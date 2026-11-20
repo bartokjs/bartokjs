@@ -1,0 +1,48 @@
+{
+  "name": "@bartokjs/template-package",
+  "private": true,
+  "version": "0.0.0",
+  "description": "TODO: one-line package description",
+  "keywords": [],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bartokjs/bartok.git",
+    "directory": "packages/_template"
+  },
+  "homepage": "https://github.com/bartokjs/bartok#readme",
+  "bugs": "https://github.com/bartokjs/bartok/issues",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown --clean",
+    "dev": "tsdown --watch",
+    "prepack": "pnpm build",
+    "test": "pnpm run /^test:/",
+    "test:unit": "vitest run",
+    "test:typecheck": "tsc -p tsconfig.json",
+    "test:lint": "eslint . --max-warnings 0",
+    "test:package": "publint"
+  },
+  "devDependencies": {
+    "@cyco130/eslint-config": "^9.0.2",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.15.0",
+    "publint": "^0.3.25",
+    "tsdown": "0.23.7",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.0"
+  },
+  "engines": {
+    "node": "22 || 24 || 26"
+  }
+}
