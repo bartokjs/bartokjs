@@ -1,0 +1,46 @@
+{
+  "name": "@bartokjs/tests-speed",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Speed benchmarks against other HTTP frameworks",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "bench": "node src/index.ts",
+    "test": "pnpm run /^test:/",
+    "test:typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:lint": "eslint . --max-warnings 0"
+  },
+  "dependencies": {
+    "@bartokjs/bartok": "workspace:*"
+  },
+  "devDependencies": {
+    "@cyco130/eslint-config": "^9.0.4",
+    "@elysiajs/node": "^1.4.5",
+    "@hono/node-server": "^2.0.0",
+    "@koa/bodyparser": "^6.1.0",
+    "@koa/router": "^15.5.0",
+    "@types/deno": "^2.5.0",
+    "@types/express": "^5.0.6",
+    "@types/koa": "^3.0.2",
+    "@types/koa__router": "^12.0.5",
+    "@types/node": "^22.20.5",
+    "@types/polka": "^0.5.7",
+    "bun-types": "^1.3.13",
+    "elysia": "^1.4.28",
+    "eslint": "^10.15.0",
+    "express": "^5.2.1",
+    "fastify": "^5.8.5",
+    "h3": "2.0.1-rc.20",
+    "hono": "^4.12.15",
+    "kill-em-all": "^0.0.5",
+    "koa": "^3.2.0",
+    "milliparsec": "^5.1.1",
+    "polka": "next",
+    "srvx": "^0.11.15",
+    "typescript": "^6.0.3"
+  },
+  "engines": {
+    "node": "22 || 24 || 26"
+  }
+}

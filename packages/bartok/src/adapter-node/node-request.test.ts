@@ -1,0 +1,599 @@
+import { EventEmitter } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { connect } from "node:net";
+import { Readable } from "node:stream";
+import { describe, expect, test } from "vitest";
+import type { Adapter, RequestHeaders, RequestOwner } from "../request.ts";
+import {
+	NodeRequest,
+	type NodeIncoming,
+	type NodeOutgoing,
+} from "./node-request.ts";
+
+interface MockReqOptions {
+	method?: string;
+	url?: string;
+	headers?: Record<string, string | string[]>;
+	encrypted?: boolean;
+	rawBody?: Buffer | string;
+	body?: Uint8Array[];
+}
+
+// A real Readable, so that the body readers work, with the few properties
+// NodeRequest reads. No socket or server is involved.
+function mockReq(options: MockReqOptions = {}): NodeIncoming {
+	const {
+		method,
+		url = "/",
+		headers = {},
+		encrypted,
+		rawBody,
+		body = [],
+	} = options;
+
+	return Object.assign(Readable.from(body), {
+		method,
+		url,
+		headers,
+		socket: { encrypted },
+		rawBody,
+	}) as unknown as NodeIncoming;
+}
+
+function mockRes(): NodeOutgoing {
+	return Object.assign(new EventEmitter(), {
+		writableEnded: false,
+	}) as unknown as NodeOutgoing;
+}
+
+function mockOwner() {
+	const waiting: Promise<unknown>[] = [];
+	const errors: unknown[] = [];
+	const owner: Adapter & RequestOwner = {
+		name: "test",
+		waitUntil(promise) {
+			waiting.push(promise);
+		},
+		reportError(error) {
+			errors.push(error);
+		},
+	};
+
+	return { owner, waiting, errors };
+}
+
+function create(options?: MockReqOptions): NodeRequest | undefined {
+	return NodeRequest.create(mockReq(options), mockRes(), mockOwner().owner);
+}
+
+function makeRequest(options?: MockReqOptions): NodeRequest {
+	const request = create(options);
+	if (!request) throw new Error("The request was rejected");
+	return request;
+}
+
+describe("request line", () => {
+	test("defaults the method to GET when missing", () => {
+		expect(makeRequest({ method: undefined }).method).toBe("GET");
+	});
+
+	test("passes the method through unchanged", () => {
+		expect(makeRequest({ method: "POST" }).method).toBe("POST");
+	});
+
+	test("splits path and query string, keeping the leading '?'", () => {
+		const request = makeRequest({ url: "/foo/bar?a=1&b=2" });
+		expect(request.path).toBe("/foo/bar");
+		expect(request.queryString).toBe("?a=1&b=2");
+	});
+
+	test("leaves the query string empty when there is no '?'", () => {
+		const request = makeRequest({ url: "/foo" });
+		expect(request.path).toBe("/foo");
+		expect(request.queryString).toBe("");
+	});
+
+	test("preserves a lone trailing '?'", () => {
+		const request = makeRequest({ url: "/foo?" });
+		expect(request.path).toBe("/foo");
+		expect(request.queryString).toBe("?");
+	});
+
+	test("defaults the target to '/' when the url is missing", () => {
+		expect(makeRequest({ url: "" }).path).toBe("/");
+	});
+
+	test("the path is canonical and the raw target is kept", () => {
+		const request = makeRequest({ url: "/a/./b/../caf%c3%a9?x=1" });
+		expect(request.path).toBe("/a/caf%C3%A9");
+		expect(request.queryString).toBe("?x=1");
+		expect(request.rawTarget).toBe("/a/./b/../caf%c3%a9?x=1");
+	});
+
+	test.each([
+		["a fragment", "/a#frag"],
+		["a backslash", "/a\\b"],
+		["asterisk form", "*"],
+		["authority form", "example.com:443"],
+	])("rejects %s", (_name, url) => {
+		expect(create({ url })).toBeUndefined();
+	});
+});
+
+describe("absolute form", () => {
+	test("is the same request as the origin form when it agrees with Host", () => {
+		const request = makeRequest({
+			url: "http://example.com/foo?a=1",
+			headers: { host: "example.com" },
+		});
+		expect(request.path).toBe("/foo");
+		expect(request.queryString).toBe("?a=1");
+		expect(request.rawHost).toBe("example.com");
+		expect(request.rawTarget).toBe("http://example.com/foo?a=1");
+	});
+
+	test("the scheme it claims is not used", () => {
+		const request = makeRequest({
+			url: "https://example.com/foo",
+			headers: { host: "example.com" },
+			encrypted: false,
+		});
+		expect(request.scheme).toBe("http");
+	});
+
+	test.each([
+		["another host", "http://other.example/foo"],
+		["another port", "http://example.com:8080/foo"],
+		["userinfo", "http://user@example.com/foo"],
+		["a foreign scheme", "ftp://example.com/foo"],
+		["a file URL", "file:///etc/passwd"],
+		["a fragment", "http://example.com/foo#frag"],
+	])("rejects %s", (_name, url) => {
+		expect(create({ url, headers: { host: "example.com" } })).toBeUndefined();
+	});
+
+	test("rejects it when there is no Host header", () => {
+		expect(create({ url: "http://example.com/foo" })).toBeUndefined();
+	});
+});
+
+describe("connection", () => {
+	test("returns the Host header as sent", () => {
+		const request = makeRequest({ headers: { host: "Example.COM:8080" } });
+		expect(request.rawHost).toBe("Example.COM:8080");
+	});
+
+	test("returns an empty host when the header is absent", () => {
+		expect(makeRequest().rawHost).toBe("");
+	});
+
+	test("takes the host from :authority on HTTP/2", () => {
+		const request = makeRequest({
+			headers: { ":authority": "example.com:8443", ":scheme": "https" },
+		});
+		expect(request.rawHost).toBe("example.com:8443");
+	});
+
+	test("reports https for encrypted sockets", () => {
+		expect(makeRequest({ encrypted: true }).scheme).toBe("https");
+	});
+
+	test("reports http for plain sockets", () => {
+		expect(makeRequest({ encrypted: false }).scheme).toBe("http");
+	});
+
+	test("the scheme comes from the socket, not from :scheme", () => {
+		const request = makeRequest({
+			headers: { ":scheme": "https" },
+			encrypted: false,
+		});
+		expect(request.scheme).toBe("http");
+	});
+
+	test("rejects a :scheme other than http and https", () => {
+		expect(create({ headers: { ":scheme": "file" } })).toBeUndefined();
+	});
+});
+
+describe("toURL()", () => {
+	test("joins scheme, host, path and query", () => {
+		const request = makeRequest({
+			url: "/a/../foo?a=1",
+			headers: { host: "example.com:8080" },
+			encrypted: true,
+		});
+		const url = request.toURL()!;
+		expect(url.href).toBe("https://example.com:8080/foo?a=1");
+		expect(url.pathname).toBe(request.path);
+	});
+
+	test("returns a new object each time", () => {
+		const request = makeRequest({ headers: { host: "example.com" } });
+		expect(request.toURL()).not.toBe(request.toURL());
+	});
+
+	test("a path that looks like a host stays a path", () => {
+		const request = makeRequest({
+			url: "//other.example/a",
+			headers: { host: "example.com" },
+		});
+		const url = request.toURL()!;
+		expect(url.host).toBe("example.com");
+		expect(url.pathname).toBe("//other.example/a");
+	});
+
+	test.each([
+		["an empty host", ""],
+		["a query in the host", "example.com?foo=bar"],
+		["a fragment in the host", "example.com#frag"],
+		["a scheme in the host", "https://example.com"],
+		["userinfo", "user:pass@example.com"],
+		["a path in the host", "example.com/evil"],
+		["a non-numeric port", "example.com:abc"],
+		["several hosts", "example.com, other.example"],
+		["a host that is not a valid address", "1.2.3.4.5"],
+	])("returns null for %s", (_name, host) => {
+		expect(makeRequest({ headers: { host } }).toURL()).toBeNull();
+	});
+});
+
+describe("headers", () => {
+	function headersOf(headers: Record<string, string | string[]>) {
+		return makeRequest({ headers }).headers;
+	}
+
+	test("reads a header, whatever the case of the name", () => {
+		const headers = headersOf({ "content-type": "text/plain" });
+		expect(headers.get("content-type")).toBe("text/plain");
+		expect(headers.get("Content-Type")).toBe("text/plain");
+		expect(headers.has("CONTENT-TYPE")).toBe(true);
+	});
+
+	test("returns null for a header that is absent", () => {
+		const headers = headersOf({});
+		expect(headers.get("x-missing")).toBeNull();
+		expect(headers.has("x-missing")).toBe(false);
+	});
+
+	test("joins a header that Node keeps as a list", () => {
+		expect(headersOf({ "set-cookie": ["a=1", "b=2"] }).get("set-cookie")).toBe(
+			"a=1, b=2",
+		);
+	});
+
+	test("hides HTTP/2 pseudo-headers", () => {
+		const headers = headersOf({
+			":path": "/",
+			":scheme": "https",
+			accept: "*/*",
+		});
+		expect(headers.get(":path")).toBeNull();
+		expect(headers.has(":path")).toBe(false);
+		expect([...headers]).toEqual([["accept", "*/*"]]);
+	});
+
+	test("iterates in every way a Headers does", () => {
+		const headers = headersOf({ accept: "*/*", "x-a": "1" });
+		expect([...headers.keys()]).toEqual(["accept", "x-a"]);
+		expect([...headers.values()]).toEqual(["*/*", "1"]);
+		expect([...headers.entries()]).toEqual([
+			["accept", "*/*"],
+			["x-a", "1"],
+		]);
+		const seen: string[] = [];
+		headers.forEach((value, name) => seen.push(`${name}=${value}`));
+		expect(seen).toEqual(["accept=*/*", "x-a=1"]);
+	});
+
+	test("is the same object on every access", () => {
+		const request = makeRequest();
+		expect(request.headers).toBe(request.headers);
+	});
+
+	test("a Fetch Headers satisfies the interface", () => {
+		const headers: RequestHeaders = new Headers({ accept: "*/*" });
+		expect(headers.get("accept")).toBe("*/*");
+	});
+});
+
+describe("bytes()", () => {
+	test("reads the whole streamed body", async () => {
+		const request = makeRequest({
+			method: "POST",
+			body: [Buffer.from("hello "), Buffer.from("world")],
+		});
+		expect(new TextDecoder().decode(await request.bytes(0))).toBe(
+			"hello world",
+		);
+	});
+
+	test("returns an empty array for bodyless methods", async () => {
+		expect(await makeRequest({ method: "GET" }).bytes(0)).toEqual(
+			new Uint8Array(),
+		);
+	});
+
+	test("rejects when the streamed body exceeds maxSize", async () => {
+		const request = makeRequest({
+			method: "POST",
+			body: [Buffer.from("hello world")],
+		});
+		await expect(request.bytes(5)).rejects.toThrow(RangeError);
+	});
+
+	test("returns a prebuffered rawBody", async () => {
+		const request = makeRequest({
+			method: "POST",
+			rawBody: Buffer.from("cached"),
+		});
+		expect(new TextDecoder().decode(await request.bytes(0))).toBe("cached");
+	});
+
+	test("accepts a prebuffered rawBody that is a string", async () => {
+		const request = makeRequest({ method: "POST", rawBody: "héllo" });
+		expect(new TextDecoder().decode(await request.bytes(0))).toBe("héllo");
+		expect(makeRequest({ method: "POST", rawBody: "héllo" }).text(0)).toBe(
+			"héllo",
+		);
+	});
+
+	test("does not enforce maxSize on a prebuffered rawBody", () => {
+		const request = makeRequest({ method: "POST", rawBody: Buffer.alloc(100) });
+		// Synchronous, and does not throw although maxSize is smaller.
+		expect(request.bytes(5)).toHaveLength(100);
+	});
+
+	test("throws on a second read", async () => {
+		const request = makeRequest({ method: "POST", body: [Buffer.from("x")] });
+		await request.bytes(0);
+		expect(() => request.bytes(0)).toThrow(TypeError);
+	});
+});
+
+describe("text()", () => {
+	test("decodes the streamed body as UTF-8", async () => {
+		const request = makeRequest({
+			method: "POST",
+			body: [Buffer.from("héllo", "utf-8")],
+		});
+		expect(await request.text(0)).toBe("héllo");
+	});
+
+	test("returns an empty string for bodyless methods", async () => {
+		expect(await makeRequest({ method: "GET" }).text(0)).toBe("");
+	});
+
+	test("decodes a prebuffered rawBody", async () => {
+		const request = makeRequest({
+			method: "POST",
+			rawBody: Buffer.from("cached", "utf-8"),
+		});
+		expect(await request.text(0)).toBe("cached");
+	});
+
+	test("consuming with bytes() blocks a later text()", async () => {
+		const request = makeRequest({ method: "POST", body: [Buffer.from("x")] });
+		await request.bytes(0);
+		expect(() => request.text(0)).toThrow(TypeError);
+	});
+});
+
+describe("bodyUsed", () => {
+	test("is false before the body is read", () => {
+		expect(makeRequest({ method: "POST" }).bodyUsed).toBe(false);
+	});
+
+	test("is true after the body is consumed", async () => {
+		const request = makeRequest({ method: "POST", body: [Buffer.from("x")] });
+		await request.bytes(0);
+		expect(request.bodyUsed).toBe(true);
+	});
+});
+
+describe("toWebRequest()", () => {
+	test("builds a Request with the URL, method, headers and body", async () => {
+		const request = makeRequest({
+			method: "POST",
+			url: "/foo?a=1",
+			headers: { host: "example.com", "content-type": "text/plain" },
+			body: [Buffer.from("hello")],
+		});
+		const web = request.toWebRequest();
+		expect(web.url).toBe("http://example.com/foo?a=1");
+		expect(web.method).toBe("POST");
+		expect(web.headers.get("content-type")).toBe("text/plain");
+		expect(await web.text()).toBe("hello");
+		expect(request.bodyUsed).toBe(true);
+	});
+
+	test("has no body for a bodyless method", () => {
+		const request = makeRequest({ headers: { host: "example.com" } });
+		expect(request.toWebRequest().body).toBeNull();
+	});
+
+	test("throws when the host is not valid, without reading the body", () => {
+		const request = makeRequest({
+			method: "POST",
+			headers: { host: "example.com?x" },
+			body: [Buffer.from("hello")],
+		});
+		expect(() => request.toWebRequest()).toThrow(TypeError);
+		expect(request.bodyUsed).toBe(false);
+	});
+
+	test("throws when the body has been read", async () => {
+		const request = makeRequest({
+			method: "POST",
+			headers: { host: "example.com" },
+			body: [Buffer.from("x")],
+		});
+		await request.bytes(0);
+		expect(() => request.toWebRequest()).toThrow(TypeError);
+	});
+});
+
+describe("abort", () => {
+	function setup() {
+		const req = mockReq();
+		const res = mockRes();
+		const request = NodeRequest.create(req, res, mockOwner().owner)!;
+		return {
+			request,
+			req: req as unknown as EventEmitter,
+			res: res as unknown as EventEmitter & { writableEnded: boolean },
+		};
+	}
+
+	test("is not aborted initially", () => {
+		expect(setup().request.aborted).toBe(false);
+	});
+
+	test("the request stream closing is not an abort", () => {
+		const { request, req } = setup();
+		req.emit("close");
+		expect(request.aborted).toBe(false);
+	});
+
+	test("the response closing before it was ended is an abort", () => {
+		const { request, res } = setup();
+		res.emit("close");
+		expect(request.aborted).toBe(true);
+	});
+
+	test("the response closing after it was ended is not an abort", () => {
+		const { request, res } = setup();
+		res.writableEnded = true;
+		res.emit("close");
+		expect(request.aborted).toBe(false);
+	});
+
+	test("an error on the response is an abort", () => {
+		const { request, res } = setup();
+		res.emit("error", new Error("boom"));
+		expect(request.aborted).toBe(true);
+	});
+
+	test("aborts a signal created before the abort, with the reason", () => {
+		const { request, req } = setup();
+		const signal = request.abortSignal;
+		expect(signal.aborted).toBe(false);
+
+		const reason = new Error("boom");
+		req.emit("error", reason);
+
+		expect(signal.aborted).toBe(true);
+		expect(signal.reason).toBe(reason);
+	});
+
+	test("returns an already-aborted signal when accessed after the abort", () => {
+		const { request, req } = setup();
+		const reason = new Error("boom");
+		req.emit("error", reason);
+
+		const signal = request.abortSignal;
+		expect(signal.aborted).toBe(true);
+		expect(signal.reason).toBe(reason);
+	});
+});
+
+describe("abort on a real server", () => {
+	async function withServer(
+		run: (port: number) => Promise<void>,
+	): Promise<{ afterBody: boolean; afterWork: boolean }> {
+		const seen = { afterBody: true, afterWork: false };
+		let done!: () => void;
+		const finished = new Promise<void>((resolve) => (done = resolve));
+
+		const server = createServer((req, res) => {
+			const request = NodeRequest.create(req, res, mockOwner().owner)!;
+			void Promise.resolve(request.text(0))
+				.then(() => {
+					seen.afterBody = request.aborted;
+					return new Promise((resolve) => setTimeout(resolve, 60));
+				})
+				.then(() => {
+					seen.afterWork = request.aborted;
+					if (!res.destroyed) res.end("ok");
+					done();
+				});
+		});
+		await new Promise<void>((resolve) => server.listen(0, resolve));
+
+		try {
+			await run((server.address() as AddressInfo).port);
+			await finished;
+		} finally {
+			server.close();
+		}
+
+		return seen;
+	}
+
+	test("reading the body does not abort the request", async () => {
+		const seen = await withServer(async (port) => {
+			const response = await fetch(`http://127.0.0.1:${port}/`, {
+				method: "POST",
+				body: "hello",
+			});
+			await response.text();
+		});
+		expect(seen).toEqual({ afterBody: false, afterWork: false });
+	});
+
+	test("a client that goes away aborts it", async () => {
+		const seen = await withServer(
+			(port) =>
+				new Promise<void>((resolve) => {
+					const socket = connect(port, "127.0.0.1", () => {
+						socket.write(
+							"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello",
+						);
+						setTimeout(() => socket.destroy(), 20);
+					});
+					socket.once("close", () => resolve());
+				}),
+		);
+		expect(seen).toEqual({ afterBody: false, afterWork: true });
+	});
+});
+
+describe("adapter", () => {
+	test("is the object the request was created with", () => {
+		const { owner } = mockOwner();
+		const request = NodeRequest.create(mockReq(), mockRes(), owner)!;
+		expect(request.adapter).toBe(owner);
+		expect(request.adapter.name).toBe("test");
+	});
+});
+
+describe("waitUntil() and reportError()", () => {
+	function setup() {
+		const { owner, waiting, errors } = mockOwner();
+		const request = NodeRequest.create(mockReq(), mockRes(), owner)!;
+		return { request, waiting, errors };
+	}
+
+	test("hands the promise to the owner", async () => {
+		const { request, waiting, errors } = setup();
+		request.waitUntil(Promise.resolve("done"));
+		expect(waiting).toHaveLength(1);
+		await waiting[0];
+		expect(errors).toEqual([]);
+	});
+
+	test("a rejection is reported and the owner's promise does not reject", async () => {
+		const { request, waiting, errors } = setup();
+		const error = new Error("background work failed");
+		request.waitUntil(Promise.reject(error));
+		await expect(waiting[0]).resolves.toBeUndefined();
+		expect(errors).toEqual([error]);
+	});
+
+	test("reportError passes the error to the owner", () => {
+		const { request, errors } = setup();
+		const error = new Error("cache write failed");
+		request.reportError(error);
+		expect(errors).toEqual([error]);
+	});
+});

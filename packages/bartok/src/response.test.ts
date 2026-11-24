@@ -1,0 +1,293 @@
+import { describe, expect, expectTypeOf, test } from "vitest";
+import type { ProducedBy } from "./composer.ts";
+import type { BaseContext } from "./request.ts";
+import {
+	BartokResponse,
+	compose,
+	json,
+	JsonResponse,
+	responseProtocol,
+	text,
+	type JsonRoundtrip,
+	type SerializedResponse,
+	type TypedResponse,
+} from "./response.ts";
+
+const ctx = { request: {} } as BaseContext;
+
+function check(fn: () => void) {
+	void fn;
+}
+
+function producedBy<H>(handler: H) {
+	void handler;
+	return expectTypeOf<ProducedBy<H>>();
+}
+
+describe("BartokResponse", () => {
+	test("has the defaults of a Fetch response", () => {
+		const response = new BartokResponse("hello");
+		expect(response.status).toBe(200);
+		expect(response.statusText).toBe("");
+		expect(response.body).toBe("hello");
+	});
+
+	test("takes status, status text and headers", () => {
+		const response = new BartokResponse(null, {
+			status: 404,
+			statusText: "Nope",
+			headers: { "x-a": "1" },
+		});
+		expect(response.status).toBe(404);
+		expect(response.statusText).toBe("Nope");
+		expect(response.headers.get("x-a")).toBe("1");
+		expectTypeOf(response.status).toEqualTypeOf<404>();
+	});
+
+	test("creates no headers object until one is needed", () => {
+		const response = new BartokResponse("hello");
+		expect(response.peekHeaders()).toBeUndefined();
+		response.headers.set("x-a", "1");
+		expect(response.peekHeaders()).toBe(response.headers);
+	});
+
+	test("headers given at creation are there when an adapter looks", () => {
+		const response = new BartokResponse("hello", { headers: { "x-a": "1" } });
+		expect(response.peekHeaders()?.get("x-a")).toBe("1");
+	});
+
+	test("the content type appears in the headers once they exist", () => {
+		const response = text("hello");
+		expect(response.headers.get("content-type")).toBe(
+			"text/plain;charset=UTF-8",
+		);
+	});
+
+	test("an explicit content-type header wins over the default", () => {
+		const response = json({}, { headers: { "content-type": "text/x-custom" } });
+		expect(response.headers.get("content-type")).toBe("text/x-custom");
+	});
+
+	test("clone() copies a response with a buffered body", () => {
+		const response = new BartokResponse("hello", {
+			status: 201,
+			headers: { "x-a": "1" },
+		});
+		const copy = response.clone();
+		copy.headers.set("x-a", "2");
+		expect(copy).not.toBe(response);
+		expect(copy.status).toBe(201);
+		expect(copy.body).toBe("hello");
+		expect(response.headers.get("x-a")).toBe("1");
+	});
+
+	test("a Fetch Response satisfies SerializedResponse", () => {
+		const response: SerializedResponse = new Response("hello");
+		expect(response.status).toBe(200);
+	});
+});
+
+describe("json()", () => {
+	test("serializes into itself", async () => {
+		const response = json({ a: 1 }, { status: 201 });
+		expect(response.typedBody).toEqual({ a: 1 });
+		const serialized = await response.serialize(ctx);
+		expect(serialized).toBe(response);
+		expect(serialized.body).toBe('{"a":1}');
+		expect(serialized.status).toBe(201);
+	});
+
+	test("needs no headers object to carry its content type", () => {
+		const response = new JsonResponse({ a: 1 });
+		expect(response.contentType).toBe("application/json");
+		expect(response.peekHeaders()).toBeUndefined();
+	});
+
+	test("undefined is sent as null", async () => {
+		expect((await json(undefined).serialize(ctx)).body).toBe("null");
+	});
+
+	test("carries body, status and content type in its type", () => {
+		check(() => {
+			const response = json({ a: 1 }, { status: 404 });
+			expectTypeOf(response).toEqualTypeOf<
+				TypedResponse<{ a: number }, 404, "application/json", { a: number }>
+			>();
+			expectTypeOf(json("x")).toEqualTypeOf<
+				TypedResponse<string, 200, "application/json", string>
+			>();
+		});
+	});
+});
+
+describe("text()", () => {
+	test("is its own serialized form", async () => {
+		const response = text("hello", { status: 202 });
+		const serialized = await response.serialize(ctx);
+		expect(serialized).toBe(response);
+		expect(serialized.body).toBe("hello");
+		expect(serialized.status).toBe(202);
+		expectTypeOf(response.status).toEqualTypeOf<202>();
+	});
+});
+
+describe("JsonRoundtrip", () => {
+	test("maps what JSON changes", () => {
+		check(() => {
+			expectTypeOf<JsonRoundtrip<string>>().toEqualTypeOf<string>();
+			expectTypeOf<JsonRoundtrip<"a" | 1 | null>>().toEqualTypeOf<
+				"a" | 1 | null
+			>();
+			expectTypeOf<JsonRoundtrip<Date>>().toEqualTypeOf<string>();
+			expectTypeOf<JsonRoundtrip<unknown>>().toEqualTypeOf<unknown>();
+			expectTypeOf<JsonRoundtrip<{ at: Date; n: number }>>().toEqualTypeOf<{
+				at: string;
+				n: number;
+			}>();
+			expectTypeOf<JsonRoundtrip<{ at: Date }[]>>().toEqualTypeOf<
+				{ at: string }[]
+			>();
+		});
+	});
+
+	test("drops what JSON cannot hold", () => {
+		check(() => {
+			expectTypeOf<
+				JsonRoundtrip<{
+					a: number;
+					fn: () => void;
+					sym: symbol;
+					undef: undefined;
+				}>
+			>().toEqualTypeOf<{ a: number }>();
+			expectTypeOf<JsonRoundtrip<{ a?: number }>>().toEqualTypeOf<{
+				a?: number;
+			}>();
+			expectTypeOf<JsonRoundtrip<Map<string, number>>>().toEqualTypeOf<{}>();
+		});
+	});
+
+	test("keeps tuples, and turns holes in arrays into null", () => {
+		check(() => {
+			expectTypeOf<JsonRoundtrip<[Date, number]>>().toEqualTypeOf<
+				[string, number]
+			>();
+			expectTypeOf<JsonRoundtrip<[undefined, () => void]>>().toEqualTypeOf<
+				[null, null]
+			>();
+		});
+	});
+});
+
+describe("the protocol", () => {
+	test("recognizes typed responses by their mark", () => {
+		expect(responseProtocol.isTyped(json({}))).toBe(true);
+		expect(responseProtocol.isTyped(text("x"))).toBe(true);
+		expect(responseProtocol.isTyped(new BartokResponse("x"))).toBe(false);
+	});
+
+	test("recognizes Bartok's serialized responses by their mark", () => {
+		expect(responseProtocol.isSerialized(new BartokResponse("x"))).toBe(true);
+		expect(responseProtocol.isSerialized(json({}))).toBe(true);
+	});
+
+	test("does not take a look-alike for a response", () => {
+		const lookAlikes = [
+			{ serialize: () => "a=1" },
+			{ status: 200, headers: new Headers(), body: null },
+			"text",
+			42,
+			null,
+			undefined,
+		];
+		for (const value of lookAlikes) {
+			expect(responseProtocol.isTyped(value)).toBe(false);
+			expect(responseProtocol.isSerialized(value)).toBe(false);
+		}
+	});
+
+	test("the error response is a plain 500", () => {
+		const response = responseProtocol.createErrorResponse();
+		expect(response.status).toBe(500);
+		expect(response.body).toBe("Internal Server Error");
+	});
+});
+
+describe("compose", () => {
+	test("runs a chain to a serialized response", async () => {
+		const handler = compose<BaseContext>()
+			.derive("user", () => ({ name: "alice" }))
+			.afterSerialization((response) => {
+				response.headers.set("x-served-by", "bartok");
+			})
+			.createHandler((c) => json({ hello: c.user.name }));
+
+		const response = await handler(ctx);
+		expect(response.status).toBe(200);
+		expect(response.body).toBe('{"hello":"alice"}');
+		expect(response.headers.get("x-served-by")).toBe("bartok");
+		expect(response.headers.get("content-type")).toBe("application/json");
+	});
+
+	test("a derive can stop the chain with a typed response", async () => {
+		const handler = compose<BaseContext>()
+			.derive("user", () => json({ error: "no session" }, { status: 401 }))
+			.createHandler(() => text("never"));
+
+		const response = await handler(ctx);
+		expect(response.status).toBe(401);
+		expect(response.body).toBe('{"error":"no session"}');
+	});
+
+	test("a Fetch Response counts as a response, also from a derive", async () => {
+		expect(responseProtocol.isSerialized(new Response("x"))).toBe(true);
+		expect(responseProtocol.isTyped(new Response("x"))).toBe(false);
+
+		// The known gap: one that is meant as a value has to be wrapped.
+		const upstream = new Response("from upstream", { status: 503 });
+		const stopped = compose<BaseContext>()
+			.derive("upstream", () => upstream)
+			.createHandler(() => text("never"));
+		expect(await stopped(ctx)).toBe(upstream);
+
+		const wrapped = compose<BaseContext>()
+			.derive("upstream", () => ({ response: upstream }))
+			.createHandler((c) =>
+				text(`upstream said ${c.upstream.response.status}`),
+			);
+		expect((await wrapped(ctx)).body).toBe("upstream said 503");
+	});
+
+	test("a handler may return a Fetch Response", async () => {
+		const fetchResponse = new Response("raw");
+		const handler = compose<BaseContext>().createHandler(() => fetchResponse);
+		expect(await handler(ctx)).toBe(fetchResponse);
+	});
+
+	test("the handler's typed responses are collected for the client", () => {
+		check(() => {
+			const handler = compose<BaseContext>()
+				.derive("user", () =>
+					Math.random() > 0.5
+						? { name: "alice" }
+						: json({ error: "no session" }, { status: 401 }),
+				)
+				.createHandler((c) => json({ hello: c.user.name, at: new Date() }));
+
+			producedBy(handler).toEqualTypeOf<
+				| TypedResponse<
+						{ error: string },
+						401,
+						"application/json",
+						{ error: string }
+				  >
+				| TypedResponse<
+						{ hello: string; at: Date },
+						200,
+						"application/json",
+						{ hello: string; at: string }
+				  >
+			>();
+		});
+	});
+});
