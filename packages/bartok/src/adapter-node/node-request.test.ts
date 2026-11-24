@@ -44,6 +44,7 @@ function mockReq(options: MockReqOptions = {}): NodeIncoming {
 function mockRes(): NodeOutgoing {
 	return Object.assign(new EventEmitter(), {
 		writableEnded: false,
+		destroyed: false,
 	}) as unknown as NodeOutgoing;
 }
 
@@ -497,16 +498,132 @@ describe("abort", () => {
 	});
 });
 
-describe("abort on a real server", () => {
+describe("abort with lazyAbort", () => {
+	function setup() {
+		const req = mockReq();
+		const res = mockRes();
+		const request = NodeRequest.create(req, res, mockOwner().owner, true)!;
+		return {
+			request,
+			req: req as unknown as EventEmitter,
+			res: res as unknown as EventEmitter & {
+				writableEnded: boolean;
+				destroyed: boolean;
+			},
+		};
+	}
+
+	const listeners = (req: EventEmitter, res: EventEmitter) =>
+		res.listenerCount("close") +
+		res.listenerCount("error") +
+		req.listenerCount("error");
+
+	test("without it, the listeners are attached at once", () => {
+		const req = mockReq();
+		const res = mockRes();
+		NodeRequest.create(req, res, mockOwner().owner);
+		expect(
+			listeners(req as unknown as EventEmitter, res as unknown as EventEmitter),
+		).toBe(3);
+	});
+
+	test("no listener is attached until a signal is asked for", () => {
+		const { request, req, res } = setup();
+		expect(listeners(req, res)).toBe(0);
+		void request.aborted;
+		expect(listeners(req, res)).toBe(0);
+		void request.abortSignal;
+		expect(listeners(req, res)).toBe(3);
+		void request.abortSignal;
+		expect(listeners(req, res)).toBe(3);
+	});
+
+	test("is not aborted initially", () => {
+		expect(setup().request.aborted).toBe(false);
+	});
+
+	test("a response destroyed before it was ended is an abort", () => {
+		const { request, res } = setup();
+		res.destroyed = true;
+		expect(request.aborted).toBe(true);
+	});
+
+	test("a response destroyed after it was ended is not an abort", () => {
+		const { request, res } = setup();
+		res.writableEnded = true;
+		res.destroyed = true;
+		expect(request.aborted).toBe(false);
+	});
+
+	test("an HTTP/2 response is read through its stream", () => {
+		const stream = { destroyed: false };
+		const res = Object.assign(new EventEmitter(), {
+			writableEnded: false,
+			stream,
+		}) as unknown as NodeOutgoing;
+		const request = NodeRequest.create(
+			mockReq(),
+			res,
+			mockOwner().owner,
+			true,
+		)!;
+		expect(request.aborted).toBe(false);
+		stream.destroyed = true;
+		expect(request.aborted).toBe(true);
+	});
+
+	test("a signal asked for before the abort fires, with the error as its reason", () => {
+		const { request, req } = setup();
+		const signal = request.abortSignal;
+		expect(signal.aborted).toBe(false);
+
+		const reason = new Error("boom");
+		req.emit("error", reason);
+		expect(signal.aborted).toBe(true);
+		expect(signal.reason).toBe(reason);
+		expect(request.aborted).toBe(true);
+	});
+
+	test("a signal asked for before the abort fires when the response closes", () => {
+		const { request, res } = setup();
+		const signal = request.abortSignal;
+
+		res.destroyed = true;
+		res.emit("close");
+		expect(signal.aborted).toBe(true);
+	});
+
+	test("a signal asked for after the abort is aborted, with the default reason", () => {
+		const { request, res } = setup();
+		res.destroyed = true;
+
+		const signal = request.abortSignal;
+		expect(signal.aborted).toBe(true);
+		expect((signal.reason as Error).name).toBe("AbortError");
+		expect(request.abortSignal).toBe(signal);
+	});
+});
+
+describe.each([
+	["with listeners", false, false],
+	["with lazyAbort", true, false],
+	["with lazyAbort and a signal", true, true],
+])("abort on a real server, %s", (_name, lazyAbort, useSignal) => {
 	async function withServer(
 		run: (port: number) => Promise<void>,
-	): Promise<{ afterBody: boolean; afterWork: boolean }> {
-		const seen = { afterBody: true, afterWork: false };
+	): Promise<{ afterBody: boolean; afterWork: boolean; signal: boolean }> {
+		const seen = { afterBody: true, afterWork: false, signal: false };
 		let done!: () => void;
 		const finished = new Promise<void>((resolve) => (done = resolve));
 
 		const server = createServer((req, res) => {
-			const request = NodeRequest.create(req, res, mockOwner().owner)!;
+			const request = NodeRequest.create(
+				req,
+				res,
+				mockOwner().owner,
+				lazyAbort,
+			)!;
+			const signal = useSignal ? request.abortSignal : undefined;
 			void Promise.resolve(request.text(0))
 				.then(() => {
 					seen.afterBody = request.aborted;
@@ -514,6 +631,7 @@ describe("abort on a real server", () => {
 				})
 				.then(() => {
 					seen.afterWork = request.aborted;
+					seen.signal = signal ? signal.aborted : request.aborted;
 					if (!res.destroyed) res.end("ok");
 					done();
 				});
@@ -538,7 +656,11 @@ describe("abort on a real server", () => {
 			});
 			await response.text();
 		});
-		expect(seen).toEqual({ afterBody: false, afterWork: false });
+		expect(seen).toEqual({
+			afterBody: false,
+			afterWork: false,
+			signal: false,
+		});
 	});
 
 	test("a client that goes away aborts it", async () => {
@@ -554,7 +676,11 @@ describe("abort on a real server", () => {
 					socket.once("close", () => resolve());
 				}),
 		);
-		expect(seen).toEqual({ afterBody: false, afterWork: true });
+		expect(seen).toEqual({
+			afterBody: false,
+			afterWork: true,
+			signal: true,
+		});
 	});
 });
 

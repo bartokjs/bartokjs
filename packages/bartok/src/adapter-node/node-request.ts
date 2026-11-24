@@ -26,11 +26,15 @@ export class NodeRequest implements BartokRequest {
 	 * be answered with a 400: a target that `parseRequestTarget` rejects, an
 	 * absolute-form target that does not agree with the `Host` header, or an
 	 * HTTP/2 `:scheme` other than `http` and `https`.
+	 *
+	 * With `lazyAbort`, no listener is attached to notice the client going
+	 * away until `abortSignal` is read (see `NodeListenerOptions`).
 	 */
 	static create(
 		req: NodeIncoming,
 		res: NodeOutgoing,
 		adapter: Adapter & RequestOwner,
+		lazyAbort = false,
 	): NodeRequest | undefined {
 		const scheme = req.headers[":scheme"];
 		if (scheme !== undefined && scheme !== "http" && scheme !== "https") {
@@ -54,6 +58,7 @@ export class NodeRequest implements BartokRequest {
 			rawTarget,
 			parsed.path,
 			parsed.queryString,
+			lazyAbort,
 		);
 	}
 
@@ -63,9 +68,12 @@ export class NodeRequest implements BartokRequest {
 	readonly queryString: string;
 	readonly rawTarget: string;
 	readonly stream: AsyncIterable<Uint8Array>;
-	aborted = false;
 
 	#req: NodeIncoming;
+	// Set only while no listeners are attached yet: the abort is then read
+	// from this response's state.
+	#unwatched: NodeOutgoing | undefined;
+	#aborted = false;
 	#headers: NodeRequestHeaders | undefined;
 	#rawBody: Buffer | string | undefined;
 	#consumed = false;
@@ -81,6 +89,7 @@ export class NodeRequest implements BartokRequest {
 		rawTarget: string,
 		path: string,
 		queryString: string,
+		lazyAbort = false,
 	) {
 		this.#req = req;
 		this.adapter = adapter;
@@ -93,16 +102,24 @@ export class NodeRequest implements BartokRequest {
 		// and leave it on the request, as a buffer or as a string.
 		this.#rawBody = (req as { rawBody?: Buffer | string }).rawBody;
 
-		// The request stream's own "close" is no sign of an abort: Node emits it
-		// as soon as the body has been read. The response closing before it was
-		// ended is.
+		if (lazyAbort) {
+			this.#unwatched = res;
+		} else {
+			this.#watch(res);
+		}
+	}
+
+	// The request stream's own "close" is no sign of an abort: Node emits it
+	// as soon as the body has been read. The response closing before it was
+	// ended is.
+	#watch(res: NodeOutgoing): void {
 		res.once("close", () => {
 			if (!res.writableEnded) this.#abort(undefined);
 		});
 		res.once("error", (error) => {
 			this.#abort(error);
 		});
-		req.once("error", (error) => {
+		this.#req.once("error", (error) => {
 			this.#abort(error);
 		});
 	}
@@ -132,13 +149,37 @@ export class NodeRequest implements BartokRequest {
 		}
 	}
 
+	get aborted(): boolean {
+		if (this.#aborted) return true;
+
+		// Without listeners, the response's own state tells: Node destroys a
+		// response when its connection closes, and if it had not been ended by
+		// then, the client went away.
+		const res = this.#unwatched;
+		if (!res || res.writableEnded) return false;
+
+		// An HTTP/2 response keeps this state on its stream.
+		return (
+			(res as ServerResponse).destroyed ??
+			(res as Http2ServerResponse).stream.destroyed
+		);
+	}
+
 	get abortSignal(): AbortSignal {
 		if (!this.#signal) {
 			if (this.aborted) {
+				// When nothing was listening, the reason is the default one.
 				this.#signal = AbortSignal.abort(this.#abortReason);
 			} else {
 				this.#abortController = new AbortController();
 				this.#signal = this.#abortController.signal;
+
+				// A signal has to be told, so the listeners are needed from here.
+				const res = this.#unwatched;
+				if (res) {
+					this.#unwatched = undefined;
+					this.#watch(res);
+				}
 			}
 		}
 
@@ -146,9 +187,9 @@ export class NodeRequest implements BartokRequest {
 	}
 
 	#abort(reason: unknown): void {
-		if (this.aborted) return;
+		if (this.#aborted) return;
 
-		this.aborted = true;
+		this.#aborted = true;
 		this.#abortReason = reason;
 		this.#abortController?.abort(reason);
 	}
