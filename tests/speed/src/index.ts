@@ -8,18 +8,27 @@ import { launchAndTest } from "kill-em-all";
 
 // A partial run: `--runtime Node --entry Bartok --entry Fastify --time 10`.
 // Both filters may be repeated, and names are matched without regard to case.
+//
+// `--rounds 5` runs every server five times, taking turns, and reports the
+// median. That evens out drift in the machine's state during a run.
+//
+// `--also "Name=/path/to/server.ts"` adds a server that is not in the list
+// below, for comparing a local variant.
 const { values: args } = parseArgs({
 	options: {
 		runtime: { type: "string", multiple: true },
 		entry: { type: "string", multiple: true },
 		time: { type: "string" },
 		warmup: { type: "string" },
+		rounds: { type: "string" },
+		also: { type: "string", multiple: true },
 	},
 });
 
 const HOST = "http://localhost:3000";
 const WARMUP_TIME = Number(args.warmup ?? 5);
 const BENCHMARK_TIME = Number(args.time ?? 30);
+const ROUNDS = Math.max(1, Number(args.rounds ?? 1));
 
 const onlyRuntimes = args.runtime?.map((name) => name.toLowerCase());
 const onlyEntries = args.entry?.map((name) => name.toLowerCase());
@@ -74,6 +83,11 @@ const entries: Entry[] = [
 	{
 		name: "Bartok",
 		entry: "bartok.ts",
+		supportedRuntimes: nodeCompatibles,
+	},
+	{
+		name: "Bartok (deferred)",
+		entry: "bartok-deferred.ts",
 		supportedRuntimes: nodeCompatibles,
 	},
 	{
@@ -183,7 +197,16 @@ interface BenchmarkEntry {
 	runtime: RuntimeName;
 	command: string;
 	cwd: string;
+	/** Requests per second for each workload, one value for each round. */
+	samples: number[][];
+	/** Microseconds of server CPU time per request, in the same layout. */
+	cpuSamples: number[][];
+	/** The average, then the median of the rounds for each workload. */
 	results: number[];
+	cpu: number[];
+	/** The largest, then each workload's spread between rounds, in percent. */
+	spread: number[];
+	failed: boolean;
 }
 
 const benchmarkEntries: BenchmarkEntry[] = [];
@@ -225,7 +248,31 @@ for (const runtime of runtimes) {
 				runtime: runtime.name,
 				command: `${runtime.runCommand} ${filename}`,
 				cwd: entryDir,
+				samples: [],
+				cpuSamples: [],
 				results: [],
+				cpu: [],
+				spread: [],
+				failed: false,
+			});
+		}
+	}
+
+	if (nodeCompatibles.includes(runtime.name)) {
+		for (const extra of args.also ?? []) {
+			const separator = extra.indexOf("=");
+			const filename = path.resolve(extra.slice(separator + 1));
+			benchmarkEntries.push({
+				name: extra.slice(0, separator),
+				runtime: runtime.name,
+				command: `${runtime.runCommand} ${filename}`,
+				cwd: path.dirname(filename),
+				samples: [],
+				cpuSamples: [],
+				results: [],
+				cpu: [],
+				spread: [],
+				failed: false,
 			});
 		}
 	}
@@ -301,30 +348,31 @@ const benchmarks: Benchmark[] = [
 	{
 		name: "Ping",
 		command: (time) =>
-			`bombardier --fasthttp -c 500 -d ${time}s http://127.0.0.1:3000/`,
+			`bombardier --fasthttp -c 500 -d ${time}s -p r -o json http://127.0.0.1:3000/`,
 	},
 	{
 		name: "Query",
 		command: (time) =>
-			`bombardier --fasthttp -c 500 -d ${time}s http://127.0.0.1:3000/id/1?name=bun`,
+			`bombardier --fasthttp -c 500 -d ${time}s -p r -o json http://127.0.0.1:3000/id/1?name=bun`,
 	},
 	{
 		name: "Body",
 		command: (time) =>
-			`bombardier --fasthttp -c 500 -d ${time}s -m POST -H 'Content-Type:application/json' -b '{"hello":"world"}' http://127.0.0.1:3000/json`,
+			`bombardier --fasthttp -c 500 -d ${time}s -p r -o json -m POST -H 'Content-Type:application/json' -b '{"hello":"world"}' http://127.0.0.1:3000/json`,
 	},
 ];
 
 const expectedTime =
-	(benchmarkEntries.length *
-		(benchmarks.length * (WARMUP_TIME + BENCHMARK_TIME) + 0.5)) |
+	(ROUNDS *
+		benchmarkEntries.length *
+		(benchmarks.length * (WARMUP_TIME + BENCHMARK_TIME) + 1.5)) |
 	0;
 
 const seconds = expectedTime % 60;
 const minutes = (expectedTime / 60) | 0;
 
 console.log(
-	`${benchmarkEntries.length} entries will be benchmarked. Expect it to take ${minutes}m ${seconds}s.\n`,
+	`${benchmarkEntries.length} entries will be benchmarked${ROUNDS > 1 ? ` in ${ROUNDS} rounds` : ""}. Expect it to take ${minutes}m ${seconds}s.\n`,
 );
 
 const denoDirs = new Set(
@@ -343,74 +391,181 @@ for (const denoDir of denoDirs) {
 if (denoDirs.size > 0) console.log();
 
 for (const entry of benchmarkEntries) {
-	console.log(`Benchmarking ${entry.name} on ${entry.runtime}`);
+	entry.samples = benchmarks.map(() => []);
+	entry.cpuSamples = benchmarks.map(() => []);
+}
 
-	const cp = spawn(entry.command, {
-		shell: true,
-		stdio: "inherit",
-		cwd: entry.cwd,
-		env: {
-			...process.env,
-			NODE_ENV: "production",
-		},
-	});
+interface BombardierOutput {
+	result: {
+		rps: { mean: number };
+		req1xx: number;
+		req2xx: number;
+		req3xx: number;
+		req4xx: number;
+		req5xx: number;
+		others: number;
+	};
+}
 
-	const kill = await launchAndTest(cp, HOST, 5000).catch((error) => {
-		console.log("Launch failed");
-		console.log(error);
-		failures.push({
-			name: entry.name,
-			runtime: entry.runtime,
-			reason: `Launch failed: ${error instanceof Error ? error.message : String(error)}`,
-		});
-	});
+async function bombard(benchmark: Benchmark, time: number) {
+	const { stdout } = await execAsync(benchmark.command(time));
+	const { result } = JSON.parse(stdout) as BombardierOutput;
+	const requests =
+		result.req1xx +
+		result.req2xx +
+		result.req3xx +
+		result.req4xx +
+		result.req5xx;
 
-	if (!kill) {
-		continue;
+	return {
+		requestsPerSecond: result.rps.mean,
+		requests,
+		// Anything but a 2xx, and requests that got no response at all.
+		failed: requests - result.req2xx + result.others,
+	};
+}
+
+// The process that listens on the port. The command is started through a
+// shell, so it is not the child process itself.
+async function findServerPid(): Promise<number | undefined> {
+	try {
+		const { stdout } = await execAsync("lsof -ti tcp:3000 -sTCP:LISTEN");
+		const pid = Number(stdout.trim().split("\n")[0]);
+		return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+	} catch {
+		return undefined;
 	}
+}
+
+// CPU time a process has used so far, in seconds, or NaN when it cannot be
+// read. `ps` prints "M:SS.cc" on macOS and "HH:MM:SS" on Linux, where it is
+// too coarse to be of much use.
+async function cpuSeconds(pid: number | undefined): Promise<number> {
+	if (pid === undefined) return NaN;
 
 	try {
-		try {
-			await runTests();
-		} catch (error) {
-			console.log("Tests failed!");
-			console.log(error);
-			failures.push({
-				name: entry.name,
-				runtime: entry.runtime,
-				reason: `Tests failed: ${error instanceof Error ? error.message : String(error)}`,
-			});
+		const { stdout } = await execAsync(`ps -o time= -p ${pid}`);
+		return stdout
+			.trim()
+			.split(":")
+			.reduce((total, part) => total * 60 + Number(part), 0);
+	} catch {
+		return NaN;
+	}
+}
+
+// With several rounds the servers take turns, so that a change in the
+// machine's state during the run touches all of them alike.
+for (let round = 1; round <= ROUNDS; round++) {
+	for (const entry of benchmarkEntries) {
+		if (entry.failed) {
 			continue;
 		}
 
-		// console.log("Tests passed");
-
-		for (const benchmark of benchmarks) {
-			// Warmup
-			if (WARMUP_TIME) {
-				await execAsync(benchmark.command(WARMUP_TIME));
-			}
-
-			// Bombard
-			const output = await execAsync(benchmark.command(BENCHMARK_TIME));
-			const lines = output.stdout.split("\n");
-			const statLine = lines[4];
-			const requestsPerSecond = statLine?.match(
-				/\s*Reqs\/sec\s*(\d+\.?\d*)/,
-			)?.[1];
-			entry.results.push(Number(requestsPerSecond));
-			console.log(`  ${benchmark.name}: ${requestsPerSecond} reqs/sec`);
-		}
-
-		// Prepend average
-		entry.results.unshift(
-			entry.results.reduce((prev, cur) => prev + cur, 0) / entry.results.length,
+		console.log(
+			`Benchmarking ${entry.name} on ${entry.runtime}` +
+				(ROUNDS > 1 ? ` (round ${round} of ${ROUNDS})` : ""),
 		);
 
-		console.log();
-	} finally {
-		await kill();
+		const fail = (reason: string) => {
+			entry.failed = true;
+			failures.push({ name: entry.name, runtime: entry.runtime, reason });
+		};
+
+		const cp = spawn(entry.command, {
+			shell: true,
+			stdio: "inherit",
+			cwd: entry.cwd,
+			env: {
+				...process.env,
+				NODE_ENV: "production",
+			},
+		});
+
+		const kill = await launchAndTest(cp, HOST, 5000).catch((error) => {
+			console.log("Launch failed");
+			console.log(error);
+			fail(
+				`Launch failed: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		});
+
+		if (!kill) {
+			continue;
+		}
+
+		try {
+			try {
+				await runTests();
+			} catch (error) {
+				console.log("Tests failed!");
+				console.log(error);
+				fail(
+					`Tests failed: ${error instanceof Error ? error.message : String(error)}`,
+				);
+				continue;
+			}
+
+			const pid = await findServerPid();
+
+			for (const [index, benchmark] of benchmarks.entries()) {
+				// Warmup
+				if (WARMUP_TIME) {
+					await execAsync(benchmark.command(WARMUP_TIME));
+				}
+
+				// Bombard
+				const cpuBefore = await cpuSeconds(pid);
+				const result = await bombard(benchmark, BENCHMARK_TIME);
+				const cpuTime = (await cpuSeconds(pid)) - cpuBefore;
+
+				// A server that answers with errors is fast for the wrong reason.
+				if (result.failed > 0) {
+					console.log(`  ${benchmark.name}: ${result.failed} requests failed`);
+					fail(`${benchmark.name}: ${result.failed} requests failed`);
+					break;
+				}
+
+				const cpuPerRequest = (cpuTime / result.requests) * 1e6;
+				entry.samples[index]!.push(result.requestsPerSecond);
+				entry.cpuSamples[index]!.push(cpuPerRequest);
+				console.log(
+					`  ${benchmark.name}: ${result.requestsPerSecond.toFixed(2)} reqs/sec, ${cpuPerRequest.toFixed(2)} µs of CPU per request`,
+				);
+			}
+
+			console.log();
+		} finally {
+			await kill();
+		}
 	}
+}
+
+function median(values: number[]) {
+	const sorted = [...values].sort((a, b) => a - b);
+	const middle = sorted.length >> 1;
+	return sorted.length % 2
+		? sorted[middle]!
+		: (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
+
+function withAverage(values: number[]) {
+	return [values.reduce((a, b) => a + b, 0) / values.length, ...values];
+}
+
+for (const entry of benchmarkEntries) {
+	if (entry.failed || entry.samples.some((rounds) => rounds.length === 0)) {
+		continue;
+	}
+
+	entry.results = withAverage(entry.samples.map(median));
+	entry.cpu = withAverage(entry.cpuSamples.map(median));
+
+	const spreads = entry.samples.map(
+		(rounds) =>
+			((Math.max(...rounds) - Math.min(...rounds)) / median(rounds)) * 100,
+	);
+	entry.spread = [Math.max(...spreads), ...spreads];
 }
 
 // Filter out entries that failed to launch (no results)
@@ -425,10 +580,12 @@ function formatTable(
 	entriesToFormat: BenchmarkEntry[],
 	columns: string[],
 	rowCells: (entry: BenchmarkEntry) => string[],
+	values: (entry: BenchmarkEntry) => number[] = (entry) => entry.results,
+	format: (value: number | undefined) => string = formatResult,
 ) {
 	const rows = entriesToFormat.map((entry) => [
 		...rowCells(entry),
-		...entry.results.map(formatResult),
+		...values(entry).map(format),
 	]);
 
 	const widths = columns.map((col, i) =>
@@ -496,6 +653,10 @@ output +=
 	"a request with URL parameters and query strings (Query), and a JSON POST body echo (Body). " +
 	"Results are in requests per second (higher is better).\n\n";
 
+if (ROUNDS > 1) {
+	output += `Each figure is the median of ${ROUNDS} rounds of ${BENCHMARK_TIME} seconds. The servers take turns within a round.\n\n`;
+}
+
 const versionLines = [
 	`- **OS:** ${os.type()} ${os.release()} (${os.arch()})`,
 	`- **CPU:** ${os.cpus()[0]!.model} (${os.cpus().length} cores)`,
@@ -518,7 +679,8 @@ const summaryEntries = completedEntries.filter(
 
 // Bartok is the framework under test; bold its rows so they jump out of
 // the comparison tables.
-const formatName = (name: string) => (name === "Bartok" ? `**${name}**` : name);
+const formatName = (name: string) =>
+	name.startsWith("Bartok") ? `**${name}**` : name;
 
 output += "## All runtimes\n\n";
 output += formatTable(
@@ -544,6 +706,31 @@ for (const runtime of runtimes) {
 			["Framework", ...benchmarkNames],
 			(e) => [formatName(e.name)],
 		);
+
+		if (runtimeEntries.every((e) => e.cpu.every(isFinite))) {
+			output += `\n### ${runtimeName}: CPU time for each request\n\n`;
+			output +=
+				"Microseconds of the server process's CPU time for each request (lower is better).\n\n";
+			output += formatTable(
+				[...runtimeEntries].sort((a, b) => a.cpu[0]! - b.cpu[0]!),
+				["Framework", ...benchmarkNames],
+				(e) => [formatName(e.name)],
+				(e) => e.cpu,
+			);
+		}
+
+		if (ROUNDS > 1) {
+			output += `\n### ${runtimeName}: spread between rounds\n\n`;
+			output +=
+				"The highest round minus the lowest, as a percentage of the median. A difference between two servers that is smaller than their spread means little.\n\n";
+			output += formatTable(
+				runtimeEntries,
+				["Framework", "Largest", ...benchmarks.map((b) => b.name)],
+				(e) => [formatName(e.name)],
+				(e) => e.spread,
+				(value) => `${value!.toFixed(1)}%`,
+			);
+		}
 	}
 }
 

@@ -17,5 +17,9 @@ pnpm --filter @bartokjs/tests-speed bench --runtime Node --entry Bartok --entry 
 
 - `--runtime` and `--entry` may be repeated.
 - `--time` and `--warmup` are in seconds for each workload (defaults: 30 and 5).
+- `--rounds 5` runs every server five times, taking turns, and reports the median of the rounds. Use it when small differences matter: it evens out drift in the machine's state, and the report gains a table of the spread between rounds.
+- `--also "Name=/path/to/server.ts"` adds a server that is not in the list, for comparing a local variant.
+
+Besides requests per second, the report gives the server's CPU time for each request, read from the process around each load run. A server that answers with anything but a 2xx under load, or drops requests, is reported as failed.
 
 Results are printed and written to `results.local.md`, which is not committed.
