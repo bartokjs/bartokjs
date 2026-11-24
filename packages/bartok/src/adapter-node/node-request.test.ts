@@ -380,6 +380,73 @@ describe("text()", () => {
 	});
 });
 
+describe.each([
+	["with listeners", false],
+	["with lazyAbort", true],
+])("reading a body, %s", (_name, lazyAbort) => {
+	function setup(body: Uint8Array[]) {
+		const req = mockReq({ method: "POST", body });
+		const request = NodeRequest.create(
+			req,
+			mockRes(),
+			mockOwner().owner,
+			lazyAbort,
+		)!;
+		return { request, req: req as unknown as EventEmitter };
+	}
+
+	// A second listener for one event makes the EventEmitter allocate an
+	// array for each request, which V8 sometimes moves to the old generation.
+	test("no event on the request gets a second listener", async () => {
+		const { request, req } = setup([Buffer.from("hello")]);
+		const reading = request.text(0);
+		for (const name of req.eventNames()) {
+			expect([name, req.listenerCount(name)]).toEqual([name, 1]);
+		}
+		expect(await reading).toBe("hello");
+	});
+
+	test("an error while reading rejects the read and marks the abort", async () => {
+		const { request, req } = setup([Buffer.from("hello")]);
+		const reading = Promise.resolve(request.text(0));
+		const error = new Error("connection reset");
+		req.emit("error", error);
+		await expect(reading).rejects.toBe(error);
+		expect(request.aborted).toBe(true);
+	});
+
+	test("a body that is too large rejects with a RangeError", async () => {
+		const { request } = setup([Buffer.from("hello world")]);
+		await expect(request.bytes(5)).rejects.toThrow(RangeError);
+	});
+});
+
+describe("reading a body after the client went away", () => {
+	test("rejects with the error that ended the request", async () => {
+		const req = mockReq({ method: "POST", body: [Buffer.from("x")] });
+		const request = NodeRequest.create(req, mockRes(), mockOwner().owner)!;
+		const error = new Error("connection reset");
+		(req as unknown as EventEmitter).emit("error", error);
+		await expect(Promise.resolve().then(() => request.text(0))).rejects.toBe(
+			error,
+		);
+	});
+
+	test("rejects when the response was destroyed, with lazyAbort", async () => {
+		const res = mockRes();
+		const request = NodeRequest.create(
+			mockReq({ method: "POST", body: [Buffer.from("x")] }),
+			res,
+			mockOwner().owner,
+			true,
+		)!;
+		(res as unknown as { destroyed: boolean }).destroyed = true;
+		await expect(Promise.resolve().then(() => request.text(0))).rejects.toThrow(
+			"The client went away",
+		);
+	});
+});
+
 describe("bodyUsed", () => {
 	test("is false before the body is read", () => {
 		expect(makeRequest({ method: "POST" }).bodyUsed).toBe(false);
