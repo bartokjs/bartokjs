@@ -159,59 +159,6 @@ describe.each([
 	});
 });
 
-describe("createNodeListener with defer", () => {
-	let server: Server;
-	let origin: string;
-
-	beforeAll(async () => {
-		server = createServer(createNodeListener(handler, { defer: true }));
-		await new Promise<void>((resolve) => server.listen(0, resolve));
-		origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-	});
-
-	afterAll(() => {
-		server.close();
-	});
-
-	test("answers as it does without it", async () => {
-		const response = await fetch(origin + "/");
-		expect(response.status).toBe(200);
-		expect(await response.text()).toBe("Hi");
-	});
-
-	test("the body can still be read after the wait", async () => {
-		const response = await fetch(origin + "/json", {
-			method: "POST",
-			body: JSON.stringify({ hello: "world" }),
-		});
-		expect(response.status).toBe(201);
-		expect(await response.json()).toEqual({ hello: "world" });
-	});
-
-	test("the handler runs after the request event, not during it", async () => {
-		const order: string[] = [];
-		const listener = createNodeListener(
-			compose<BaseContext>().createHandler(() => {
-				order.push("handler");
-				return text("ok");
-			}),
-			{ defer: true },
-		);
-		const probe = createServer((req, res) => {
-			listener(req, res);
-			order.push("after listener");
-		});
-		await new Promise<void>((resolve) => probe.listen(0, resolve));
-		try {
-			const port = (probe.address() as AddressInfo).port;
-			await (await fetch(`http://127.0.0.1:${port}/`)).text();
-		} finally {
-			probe.close();
-		}
-		expect(order).toEqual(["after listener", "handler"]);
-	});
-});
-
 describe("createNodeListener with lazyAbort", () => {
 	async function errorListeners(lazyAbort: boolean): Promise<number> {
 		let count = -1;

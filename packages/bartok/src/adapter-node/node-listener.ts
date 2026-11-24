@@ -1,6 +1,5 @@
 import type { ServerResponse } from "node:http";
 import { pipeline, Readable } from "node:stream";
-import { setImmediate } from "node:timers";
 import type { Handler } from "../composer.ts";
 import type { ResponseHeaders } from "../headers.ts";
 import type { Adapter, BaseContext, RequestOwner } from "../request.ts";
@@ -46,7 +45,7 @@ export function createNodeListener(
 		inPlace = false;
 	}
 
-	const listener = (req: NodeIncoming, res: NodeOutgoing): void => {
+	return (req, res) => {
 		const request = NodeRequest.create(req, res, adapter, lazyAbort);
 		if (!request) {
 			res.statusCode = 400;
@@ -81,23 +80,9 @@ export function createNodeListener(
 			fail(res as ServerResponse, error, report);
 		}
 	};
-
-	if (!options.defer) return listener;
-
-	return (req, res) => {
-		setImmediate(listener, req, res);
-	};
 }
 
 export interface NodeListenerOptions {
-	/**
-	 * Handles each request one turn of the event loop later. With many busy
-	 * connections, Node then reads every waiting request before any handler
-	 * runs, which raised throughput by a tenth or more in measurements. With
-	 * few connections it only adds a few microseconds to each request. Off by
-	 * default.
-	 */
-	defer?: boolean;
 	/**
 	 * Attaches no listeners to notice a client going away. `request.aborted`
 	 * is then read from the response's state, and the listeners are attached
