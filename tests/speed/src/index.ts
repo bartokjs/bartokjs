@@ -86,6 +86,16 @@ const entries: Entry[] = [
 		supportedRuntimes: nodeCompatibles,
 	},
 	{
+		name: "Bartok (router)",
+		entry: "bartok-router.ts",
+		supportedRuntimes: nodeCompatibles,
+	},
+	{
+		name: "Bartok (router, compiled)",
+		entry: "bartok-router-compiled.ts",
+		supportedRuntimes: nodeCompatibles,
+	},
+	{
 		name: "Bartok (deferred)",
 		entry: "bartok-deferred.ts",
 		supportedRuntimes: nodeCompatibles,
