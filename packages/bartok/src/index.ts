@@ -37,6 +37,10 @@ export { BartokHeaders } from "./headers.ts";
 
 export type { HeadersInit, ResponseHeaders } from "./headers.ts";
 
+export { parseJson } from "./parse-json.ts";
+
+export type { ParseJsonError, ParseJsonOptions } from "./parse-json.ts";
+
 export { RouteMatcher } from "./route-matcher.ts";
 
 export type { FindResult, RouteMatch, RouteMiss } from "./route-matcher.ts";
@@ -45,6 +49,8 @@ export {
 	bartok,
 	BartokResponse,
 	compose,
+	empty,
+	EmptyResponse,
 	json,
 	JsonResponse,
 	plugin,
@@ -57,6 +63,7 @@ export {
 } from "./response.ts";
 
 export type {
+	Chain,
 	JsonRoundtrip,
 	ResponseBody,
 	ResponseOptions,

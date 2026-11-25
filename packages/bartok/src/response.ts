@@ -2,6 +2,7 @@ import { defineApp, type RoutingProtocol } from "./app.ts";
 import {
 	defineComposer,
 	type Awaitable,
+	type Composer,
 	type ResponseProtocol,
 } from "./composer.ts";
 import {
@@ -135,7 +136,8 @@ function isBytes(value: object): value is Uint8Array {
 export interface TypedResponse<
 	Body = unknown,
 	Status extends number = number,
-	ContentType extends string = string,
+	// `undefined` for a response without a body
+	ContentType extends string | undefined = string | undefined,
 	ClientBody = unknown,
 > {
 	readonly [TYPED_RESPONSE]: true;
@@ -218,6 +220,31 @@ export class TextResponse<
 	}
 }
 
+/** A response with a status and no body. */
+export class EmptyResponse<const Status extends number = 204>
+	extends BartokResponse<Status>
+	implements TypedResponse<null, Status, undefined, null>
+{
+	static {
+		(this.prototype as any)[TYPED_RESPONSE] = true;
+		// The same for every instance.
+		(this.prototype as any).typedBody = null;
+	}
+
+	declare readonly [TYPED_RESPONSE]: true;
+	declare readonly $clientBody?: null;
+	declare contentType: undefined;
+	declare readonly typedBody: null;
+
+	constructor(options?: ResponseOptions<Status>) {
+		super(null, options);
+	}
+
+	serialize(): this {
+		return this;
+	}
+}
+
 // The status is a `const` type parameter on every response helper and class.
 // Without it, a status given in the options loses its exact type whenever the
 // call sits where a response is expected, such as a handler's return: the
@@ -239,6 +266,13 @@ export function text<const Status extends number = 200>(
 	options?: ResponseOptions<Status>,
 ): TypedResponse<string, Status, typeof TEXT_TYPE, string> {
 	return new TextResponse(body, TEXT_TYPE, options);
+}
+
+/** Creates a response with a status and no body. The status is 204 unless given. */
+export function empty<const Status extends number = 204>(
+	options?: ResponseOptions<Status>,
+): TypedResponse<null, Status, undefined, null> {
+	return new EmptyResponse(options);
 }
 
 /**
@@ -303,6 +337,17 @@ export const responseProtocol: ResponseProtocol<
  * ```
  */
 export const compose = defineComposer(responseProtocol);
+
+/**
+ * A chain of hooks for HTTP, by what it adds to the context, what it needs
+ * to find there, and what it can answer with. This is the type to give a
+ * function that returns a chain from `compose`.
+ */
+export type Chain<
+	Provides = {},
+	Requires = {},
+	Produced extends TypedResponse = never,
+> = Composer<Requires, Provides, TypedResponse, SerializedResponse, Produced>;
 
 /** How an app finds the method and the path, and answers when no route can. */
 export const routingProtocol: RoutingProtocol<

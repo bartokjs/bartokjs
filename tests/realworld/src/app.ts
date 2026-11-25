@@ -1,9 +1,4 @@
-import {
-	bartok,
-	BartokResponse,
-	json,
-	type BaseContext,
-} from "@bartokjs/bartok";
+import { bartok, empty, json, type BaseContext } from "@bartokjs/bartok";
 import type { Conduit } from "./conduit.ts";
 import { toArticle } from "./serialize.ts";
 
@@ -28,10 +23,6 @@ export const api = bartok<ConduitContext>()
 
 	.get("/api/articles/{slug}", (ctx) => {
 		const row = ctx.conduit.articles.findBySlug(ctx.params.slug);
-		if (!row) return notFound();
+		if (!row) return empty({ status: 404 });
 		return json({ article: toArticle(ctx.conduit, row, null) });
 	});
-
-function notFound() {
-	return new BartokResponse(null, { status: 404 });
-}
