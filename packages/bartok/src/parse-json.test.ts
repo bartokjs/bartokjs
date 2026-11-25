@@ -313,6 +313,139 @@ describe("parseJson with a schema", () => {
 	});
 });
 
+describe("keys that could change a prototype", () => {
+	// What the route saw, as the text of its answer: a key `__proto__` that
+	// got through is in it.
+	async function seen(body: string): Promise<string> {
+		const handler = bartok()
+			.route("", "/", parseJson(), (ctx) => json(ctx.body))
+			.createHandler();
+		const response = await handler(fake({ body, sync: true }));
+		expect(response.status).toBe(200);
+		return response.body as string;
+	}
+
+	test("are dropped in any spelling", async () => {
+		for (const key of [
+			"__proto__",
+			"\\u005f_proto__",
+			"\\u005F\\u005fproto_\\u005F",
+			"__\\u0070\\u0072\\u006f\\u0074\\u006F__",
+			"\\u005f\\u005f\\u0070\\u0072\\u006f\\u0074\\u006f\\u005f\\u005f",
+		]) {
+			expect(await seen(`{"a":1,"${key}":{"admin":true}}`), key).toBe(
+				'{"a":1}',
+			);
+			expect(await seen(`{"a":{"${key}"  \n:{"admin":true},"b":2}}`), key).toBe(
+				'{"a":{"b":2}}',
+			);
+		}
+		for (const key of [
+			"constructor",
+			"\\u0063onstructor",
+			"constructo\\u0072",
+			"\\u0063\\u006F\\u006e\\u0073\\u0074\\u0072\\u0075\\u0063\\u0074\\u006f\\u0072",
+		]) {
+			expect(await seen(`{"a":1,"${key}":{"prototype":{"x":1}}}`), key).toBe(
+				'{"a":1}',
+			);
+			// Harmless: not an object with a prototype.
+			expect(await seen(`{"${key}":"Bob"}`), key).toBe('{"constructor":"Bob"}');
+		}
+		expect(({} as { admin?: boolean }).admin).toBeUndefined();
+	});
+
+	test("the names are left alone where they are not keys", async () => {
+		for (const body of [
+			'{"a":"__proto__","b":["constructor","__proto__"]}',
+			'{"note":"set \\"__proto__\\": true, or \\"constructor\\": x"}',
+			'{"__proto":1,"proto__":2,"constructors":3,"_constructor":4}',
+			'{"caf\\u00e9":"\\u00c9t\\u00e9"}',
+		]) {
+			expect(await seen(body)).toBe(JSON.stringify(JSON.parse(body)));
+		}
+	});
+
+	test("many texts: the same as with a check of every key", async () => {
+		// What the parser did before it looked at the text first.
+		const reference = (key: string, value: unknown): unknown => {
+			if (key === "__proto__") return undefined;
+			if (
+				key === "constructor" &&
+				value !== null &&
+				typeof value === "object" &&
+				"prototype" in value
+			) {
+				return undefined;
+			}
+			return value;
+		};
+
+		let seed = 20261125;
+		const random = (n: number) => {
+			seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+			return Math.floor((seed / 4294967296) * n);
+		};
+		const names = [
+			"a",
+			"b",
+			"__proto__",
+			"constructor",
+			"prototype",
+			"__proto",
+			"proto__",
+			"constructors",
+		];
+		// A key, with some of its letters as escapes, in either case.
+		const key = () => {
+			let out = "";
+			for (const char of names[random(names.length)]!) {
+				if (random(4) === 0) {
+					const hex = char.charCodeAt(0).toString(16).padStart(4, "0");
+					out += "\\u" + (random(2) ? hex : hex.toUpperCase());
+				} else {
+					out += char;
+				}
+			}
+			return `"${out}"${["", " ", "\n\t"][random(3)]!}:`;
+		};
+		const value = (depth: number): string => {
+			switch (random(depth > 3 ? 4 : 7)) {
+				case 0:
+					return String(random(100));
+				case 1:
+					return '"text"';
+				case 2:
+					return '"\\"__proto__\\": 1"';
+				case 3:
+					return "null";
+				case 4:
+					return `[${value(depth + 1)},${value(depth + 1)}]`;
+				case 5:
+					return `{"prototype":${value(depth + 1)}}`;
+				default: {
+					const count = random(4);
+					const members = [];
+					for (let i = 0; i < count; i++) {
+						members.push(key() + value(depth + 1));
+					}
+					return `{${members.join(",")}}`;
+				}
+			}
+		};
+
+		let dropped = 0;
+		for (let i = 0; i < 3000; i++) {
+			const body = `{${key()}${value(0)},${key()}${value(0)}}`;
+			const expected = JSON.stringify(JSON.parse(body, reference));
+			if (expected !== JSON.stringify(JSON.parse(body))) dropped++;
+			expect(await seen(body), body).toBe(expected);
+		}
+		// The test is about something.
+		expect(dropped).toBeGreaterThan(500);
+	});
+});
+
 describe("a second parser for the same request", () => {
 	test("is a type error where the types can see it", () => {
 		// Once is fine: on a route, for many routes, in a chain.

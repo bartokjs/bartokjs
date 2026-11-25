@@ -130,7 +130,12 @@ export function parseJson(
 
 		let value: unknown;
 		try {
-			value = JSON.parse(text, dropUnsafe);
+			// The reviver is called for every key and value, which makes
+			// parsing three to four times slower. It is only needed for a text
+			// that has one of the two keys in it, which one look tells.
+			value = UNSAFE_KEY.test(text)
+				? JSON.parse(text, dropUnsafe)
+				: JSON.parse(text);
 		} catch {
 			return fail(ctx, "invalidJson", 400);
 		}
@@ -177,6 +182,13 @@ export function parseJson(
 
 type SchemaOutput<Schema> =
 	Schema extends StandardSchema<any, infer Output> ? Output : never;
+
+// `"__proto__":` or `"constructor":` anywhere in a JSON text, also with
+// letters written as `\u` escapes, the only escapes that can spell a
+// letter or an underscore. A text without a match has neither key. A match
+// can be a false alarm (the words inside a string), which costs time alone.
+const UNSAFE_KEY =
+	/"(?:(?:_|\\u005[Ff]){2}(?:p|\\u0070)(?:r|\\u0072)(?:o|\\u006[Ff])(?:t|\\u0074)(?:o|\\u006[Ff])(?:_|\\u005[Ff]){2}|(?:c|\\u0063)(?:o|\\u006[Ff])(?:n|\\u006[Ee])(?:s|\\u0073)(?:t|\\u0074)(?:r|\\u0072)(?:u|\\u0075)(?:c|\\u0063)(?:t|\\u0074)(?:o|\\u006[Ff])(?:r|\\u0072))"\s*:/;
 
 function dropUnsafe(key: string, value: unknown): unknown {
 	if (key === "__proto__") return undefined;
