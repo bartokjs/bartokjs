@@ -76,6 +76,71 @@ type Under<Routes, Produced> =
 type ResponsesOf<Routes> =
 	Routes extends RouteDef<any, any, infer R> ? R : never;
 
+// A chain that can be given to one route: hooks only. An app or a plugin has
+// routes of its own, which would be lost there.
+type RoutePlugin<Typed, Serialized> = Composer<
+	any,
+	any,
+	Typed,
+	Serialized,
+	any,
+	any
+> & { route?: never };
+
+// What a chain provides after the plugins of a route. As everywhere, a key
+// that comes later replaces the one before it.
+type After<Provides, Plugins> = Plugins extends readonly [
+	Composer<any, infer P, any, any, any, any>,
+	...infer Rest,
+]
+	? After<Omit<Provides, keyof P> & P, Rest>
+	: Provides;
+
+// The typed responses that the plugins of a route can give.
+type ProducedByPlugins<Plugins extends readonly unknown[]> =
+	Plugins[number] extends infer One
+		? One extends Composer<any, any, any, any, infer P, any>
+			? P
+			: never
+		: never;
+
+// What the first plugin whose requirements are not met requires, or `never`
+// when every plugin finds what it needs in the context at its place.
+type Unmet<Requires, Provides, Plugins> = Plugins extends readonly [
+	Composer<infer R, infer P, any, any, any, any>,
+	...infer Rest,
+]
+	? Context<Requires, Provides> extends R
+		? Unmet<Requires, Omit<Provides, keyof P> & P, Rest>
+		: R
+	: never;
+
+// The handler of a route: it sees the chain's context, the parameters of
+// the pattern, and what the route's plugins add.
+//
+// The check of the plugins' requirements is intersected with the function,
+// as `RequirementsMet` is in `use`: when it fails, no function has the
+// property below, and the error names what is missing. The function type
+// itself must not be inside a conditional type, or the type of what the
+// handler returns is no longer inferred exactly (a status would be `number`).
+type RouteHandler<Requires, Provides, Pattern extends string, Plugins, H> = ((
+	ctx: Context<
+		Requires,
+		After<Define<Provides, "params", PathParams<Pattern>>, Plugins>
+	>,
+) => H) &
+	([
+		Unmet<Requires, Define<Provides, "params", PathParams<Pattern>>, Plugins>,
+	] extends [never]
+		? unknown
+		: {
+				"A plugin of this route requires what the context does not have": Unmet<
+					Requires,
+					Define<Provides, "params", PathParams<Pattern>>,
+					Plugins
+				>;
+			});
+
 // The method for one HTTP method. A shared type and not a method of the
 // class for each, so that the class's type stays small when it is printed.
 type RouteMethod<
@@ -87,18 +152,28 @@ type RouteMethod<
 	Produced,
 	Routes,
 	IsPlugin extends boolean,
-> = <Pattern extends string, H extends Awaitable<Typed | Serialized>>(
+> = <
+	Pattern extends string,
+	Plugins extends readonly RoutePlugin<Typed, Serialized>[],
+	H extends Awaitable<Typed | Serialized>,
+>(
 	pattern: Pattern,
-	handler: (
-		ctx: Context<Requires, Define<Provides, "params", PathParams<Pattern>>>,
-	) => H,
+	...args: [
+		...plugins: Plugins,
+		handler: RouteHandler<Requires, Provides, Pattern, Plugins, H>,
+	]
 ) => App<
 	Requires,
 	Provides,
 	Typed,
 	Serialized,
 	Produced,
-	Routes | RouteDef<Method, Pattern, Produced | Extract<Awaited<H>, Typed>>,
+	| Routes
+	| RouteDef<
+			Method,
+			Pattern,
+			Produced | ProducedByPlugins<Plugins> | Extract<Awaited<H>, Typed>
+	  >,
 	IsPlugin
 >;
 
@@ -172,33 +247,54 @@ export class App<
 	/**
 	 * Adds a route for any method. An empty method stands for every method.
 	 * The handler's context has the parameters of the pattern as `params`.
+	 *
+	 * Chains of hooks (from `compose`) can stand between the pattern and the
+	 * handler. They apply to this route only, in the order given, after the
+	 * hooks of the chain: `post("/users", parseJson(), auth, handler)`.
 	 */
 	route<
 		Method extends string,
 		Pattern extends string,
+		Plugins extends readonly RoutePlugin<Typed, Serialized>[],
 		H extends Awaitable<Typed | Serialized>,
 	>(
 		method: Method,
 		pattern: Pattern,
-		handler: (
-			ctx: Context<Requires, Define<Provides, "params", PathParams<Pattern>>>,
-		) => H,
+		...args: [
+			...plugins: Plugins,
+			handler: RouteHandler<Requires, Provides, Pattern, Plugins, H>,
+		]
 	): App<
 		Requires,
 		Provides,
 		Typed,
 		Serialized,
 		Produced,
-		Routes | RouteDef<Method, Pattern, Produced | Extract<Awaited<H>, Typed>>,
+		| Routes
+		| RouteDef<
+				Method,
+				Pattern,
+				Produced | ProducedByPlugins<Plugins> | Extract<Awaited<H>, Typed>
+		  >,
 		IsPlugin
 	> {
 		// A malformed pattern is reported here, where it was written.
 		parsePattern(pattern);
-		this.#routes.push({
-			method,
-			pattern,
-			hooks: [...hooksOf(this), handlerHook(handler)],
-		});
+
+		const handler = args[args.length - 1] as (ctx: any) => unknown;
+		const hooks = hooksOf(this).slice();
+		for (let i = 0; i < args.length - 1; i++) {
+			const plugin = args[i] as Composer<any, any, any, any, any, any>;
+			if (plugin instanceof App) {
+				throw new TypeError(
+					`Route ${method} ${pattern}: only a chain without routes can be given to one route`,
+				);
+			}
+			hooks.push(...hooksOf(plugin));
+		}
+		hooks.push(handlerHook(handler));
+
+		this.#routes.push({ method, pattern, hooks });
 		return this as any;
 	}
 
@@ -510,9 +606,9 @@ export class App<
 			(this.prototype as any)[name] = function (
 				this: App<any, any, any, any>,
 				pattern: string,
-				handler: (ctx: any) => any,
+				...args: any[]
 			) {
-				return this.route(method, pattern, handler);
+				return (this.route as any)(method, pattern, ...args);
 			};
 		}
 	}

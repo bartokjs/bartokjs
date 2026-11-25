@@ -403,6 +403,127 @@ describe("useGroup", () => {
 	});
 });
 
+describe("plugins for one route", () => {
+	const user = compose<BaseContext>().derive(
+		"user",
+		(ctx) => ctx.request.headers.get("x-user") ?? "nobody",
+	);
+	const loggedIn = compose<{ user: string }>().beforeHandler((ctx) =>
+		ctx.user === "nobody" ? text("log in", { status: 401 }) : undefined,
+	);
+	const shout = compose<{ user: string }>().derive("user", (ctx) => ({
+		name: ctx.user.toUpperCase(),
+	}));
+
+	test("apply to that route and to no other", async () => {
+		const handler = bartok<BaseContext>()
+			.get("/me", user, (ctx) => text(`me ${ctx.user}`))
+			.get("/other", (ctx) => {
+				// @ts-expect-error: the plugin was given to the other route
+				void ctx.user;
+				return text(`other ${"user" in ctx}`);
+			})
+			.createHandler();
+		expect(await call(handler, "GET", "/me", { "x-user": "bob" })).toBe(
+			"200 me bob",
+		);
+		expect(await call(handler, "GET", "/other")).toBe("200 other false");
+	});
+
+	test("several run in the order given, each on what the ones before it added", async () => {
+		const handler = bartok<BaseContext>()
+			.get("/me", user, loggedIn, shout, (ctx) => {
+				expectTypeOf(ctx.user).toEqualTypeOf<{ name: string }>();
+				return text(`me ${ctx.user.name}`);
+			})
+			.createHandler();
+		expect(await call(handler, "GET", "/me", { "x-user": "bob" })).toBe(
+			"200 me BOB",
+		);
+		expect(await call(handler, "GET", "/me")).toBe("401 log in");
+	});
+
+	test("come after the hooks of the chain", async () => {
+		const order: string[] = [];
+		const handler = bartok<BaseContext>()
+			.beforeHandler(() => void order.push("chain"))
+			.get(
+				"/a",
+				compose().beforeHandler(() => void order.push("first")),
+				compose().beforeHandler(() => void order.push("second")),
+				() => {
+					order.push("handler");
+					return text("a");
+				},
+			)
+			.createHandler();
+		await call(handler, "GET", "/a");
+		expect(order).toEqual(["chain", "first", "second", "handler"]);
+	});
+
+	test("can use the parameters of the pattern", async () => {
+		const numericId = compose<{ params: { id: string } }>().derive(
+			"id",
+			(ctx) =>
+				/^\d+$/.test(ctx.params.id)
+					? Number(ctx.params.id)
+					: text("not a number", { status: 400 }),
+		);
+		const handler = bartok<BaseContext>()
+			.get("/items/{id}", numericId, (ctx) => {
+				expectTypeOf(ctx.id).toEqualTypeOf<number>();
+				return text(`item ${ctx.id + 1}`);
+			})
+			.createHandler();
+		expect(await call(handler, "GET", "/items/41")).toBe("200 item 42");
+		expect(await call(handler, "GET", "/items/x")).toBe("400 not a number");
+	});
+
+	test("work with route() too", async () => {
+		const handler = bartok<BaseContext>()
+			.route("PURGE", "/cache", user, (ctx) => text(`purged by ${ctx.user}`))
+			.createHandler();
+		expect(await call(handler, "PURGE", "/cache")).toBe("200 purged by nobody");
+	});
+
+	test("what a plugin can answer is one of the route's responses", () => {
+		const app = bartok<BaseContext>().get("/me", user, loggedIn, () =>
+			text("me"),
+		);
+		void app;
+		expectTypeOf<RoutesOf<typeof app>["response"]["status"]>().toEqualTypeOf<
+			200 | 401
+		>();
+	});
+
+	test("a plugin's requirements have to be met at its place", () => {
+		// @ts-expect-error: nothing provides `user`
+		bartok<BaseContext>().get("/me", loggedIn, () => text("me"));
+		// @ts-expect-error: `user` comes too late
+		bartok<BaseContext>().get("/me", loggedIn, user, () => text("me"));
+		// The chain can provide it as well.
+		bartok<BaseContext>()
+			.decorate("user", "alice")
+			.get("/me", loggedIn, () => text("me"));
+		bartok<BaseContext>().get(
+			"/items",
+			compose<{ params: { id: string } }>(),
+			// @ts-expect-error: the pattern has no `id`
+			() => text("x"),
+		);
+	});
+
+	test("only a chain without routes can be given to a route", () => {
+		const sub = bartok<BaseContext>().get("/sub", () => text("sub"));
+		expect(() =>
+			// @ts-expect-error: an app has routes of its own
+			bartok<BaseContext>().get("/a", sub, () => text("a")),
+		).toThrow(
+			"Route GET /a: only a chain without routes can be given to one route",
+		);
+	});
+});
+
 describe("fork", () => {
 	test("is an independent copy, routes included", async () => {
 		const original = bartok<BaseContext>().get("/a", () => text("a"));
