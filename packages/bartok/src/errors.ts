@@ -112,19 +112,34 @@ export type ResolveErrors<Response, Ctx> =
  * The framework's own errors go through this, and an app can use it for its
  * own: `return fail(ctx, "articleNotFound", 404, { slug })`. An error map
  * then decides in one place what such an answer looks like.
+ *
+ * An error that has nothing to say beyond its name leaves the details out:
+ * `fail(ctx, "unauthenticated", 401)`.
  */
+export function fail<Name extends string, const Status extends number>(
+	ctx: object,
+	error: Name,
+	status: Status,
+): ErrorResponse<Name, Status, undefined>;
 export function fail<Name extends string, const Status extends number, Details>(
 	ctx: object,
 	error: Name,
 	status: Status,
 	details: Details,
 	headers?: HeadersInit,
-): ErrorResponse<Name, Status, Details> {
+): ErrorResponse<Name, Status, Details>;
+export function fail<Name extends string, const Status extends number, Details>(
+	ctx: object,
+	error: Name,
+	status: Status,
+	details?: Details,
+	headers?: HeadersInit,
+): ErrorResponse<Name, Status, Details | undefined> {
 	const handler = (ctx as Record<string, unknown>)[`error:${error}`];
 	if (typeof handler === "function") {
 		// The type says what stands for this error; the chain that this is
 		// returned into turns it into the type of what the handler returns.
-		return (handler as ErrorHandler<Details>)(
+		return (handler as ErrorHandler<Details | undefined>)(
 			details,
 			ctx as BaseContext,
 		) as unknown as ErrorResponse<Name, Status, Details>;

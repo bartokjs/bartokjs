@@ -75,8 +75,8 @@ export const routingProtocol: RoutingProtocol<
 	method: (ctx: BaseContext) => ctx.request.method,
 	path: (ctx: BaseContext) => ctx.request.path,
 	createMissResponse(ctx: BaseContext, status, allow) {
-		if (status === 404) return fail(ctx, "routeNotFound", 404, undefined);
-		if (status === 400) return fail(ctx, "invalidParameter", 400, undefined);
+		if (status === 404) return fail(ctx, "routeNotFound", 404);
+		if (status === 400) return fail(ctx, "invalidParameter", 400);
 		const methods = allow ?? [];
 		return fail(
 			ctx,

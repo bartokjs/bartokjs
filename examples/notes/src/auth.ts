@@ -15,5 +15,5 @@ export const session = compose<BaseContext & { db: Db }>().derive(
 /** Lets only a user through. After it, `ctx.user` is a user. */
 export const loggedIn = compose<{ user: User | null }>().refine(
 	"user",
-	(ctx) => ctx.user ?? fail(ctx, "unauthorized", 401, undefined),
+	(ctx) => ctx.user ?? fail(ctx, "unauthorized", 401),
 );

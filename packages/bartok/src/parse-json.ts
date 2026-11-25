@@ -117,7 +117,7 @@ export function parseJson(
 		try {
 			value = JSON.parse(text, dropUnsafe);
 		} catch {
-			return fail(ctx, "invalidJson", 400, undefined);
+			return fail(ctx, "invalidJson", 400);
 		}
 
 		return checked(ctx, value);

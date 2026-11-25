@@ -360,6 +360,30 @@ describe("fail", () => {
 		>();
 	});
 
+	test("an error without details leaves them out", () => {
+		const response = fail({}, "gone", 410);
+		expectTypeOf(response).toEqualTypeOf<
+			ErrorResponse<"gone", 410, undefined>
+		>();
+		expect(response.status).toBe(410);
+		expect(response.details).toBeUndefined();
+
+		// The entry of an error map is still asked, and gets no details.
+		const seen: unknown[] = [];
+		const mapped = fail(
+			{
+				"error:gone": (details: unknown) => {
+					seen.push(details);
+					return text("gone for good", { status: 410 });
+				},
+			},
+			"gone",
+			410,
+		);
+		expect(seen).toEqual([undefined]);
+		expect((mapped as unknown as { body: unknown }).body).toBe("gone for good");
+	});
+
 	test("an error is a typed response", () => {
 		const response = fail({}, "teapot", 418, { short: true });
 		expect(response).toBeInstanceOf(ErrorResponse);

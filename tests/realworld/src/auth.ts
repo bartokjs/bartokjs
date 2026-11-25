@@ -56,5 +56,5 @@ export const optionalAuth = compose<ConduitContext>().derive("user", userOf);
 /** Lets only a user through: `ctx.user` is a user. */
 export const requireAuth = compose<ConduitContext>().derive(
 	"user",
-	(ctx) => userOf(ctx) ?? fail(ctx, "unauthenticated", 401, undefined),
+	(ctx) => userOf(ctx) ?? fail(ctx, "unauthenticated", 401),
 );

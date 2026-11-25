@@ -55,7 +55,7 @@ export const notes = bartok<BaseContext & { db: Db }>()
 		const note = ctx.db.notes.get(ctx.params.id);
 		if (!note) return fail(ctx, "noteNotFound", 404, { id: ctx.params.id });
 		if (note.authorId !== ctx.user.id) {
-			return fail(ctx, "notYourNote", 403, undefined);
+			return fail(ctx, "notYourNote", 403);
 		}
 
 		ctx.db.notes.delete(note.id);
