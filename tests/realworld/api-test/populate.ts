@@ -101,8 +101,8 @@ export async function populate2({
 	}
 
 	return {
-		john: toUser(john, await signToken(TEST_SECRET, john)),
-		jane: toUser(jane, await signToken(TEST_SECRET, jane)),
+		john: toUser(john, signToken(TEST_SECRET, john)),
+		jane: toUser(jane, signToken(TEST_SECRET, jane)),
 		slugs,
 	};
 }

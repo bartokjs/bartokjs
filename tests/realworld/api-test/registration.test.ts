@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { User } from "../src/types.ts";
 import {
+	expectInvalidFields,
 	expectUser,
 	registerJohnDoe,
 	startApp,
@@ -104,39 +105,31 @@ describe("Registration API", () => {
 			{
 				name: "username",
 				data: { user: { ...user, username: "" } },
-				errors: { username: ["can't be blank"] },
+				fields: ["username"],
 			},
 			{
 				name: "email",
 				data: { user: { ...user, email: "not-a-valid-email" } },
-				errors: { email: ["is invalid"] },
+				fields: ["email"],
 			},
 			{
 				name: "password",
 				data: { user: { ...user, password: "short" } },
-				errors: { password: ["is too short (minimum is 8 characters)"] },
+				fields: ["password"],
 			},
 			{
 				name: "email, username, and password all at once",
 				data: {
 					user: { username: "", email: "invalid-email", password: "short" },
 				},
-				errors: {
-					username: ["can't be blank"],
-					email: ["is invalid"],
-					password: ["is too short (minimum is 8 characters)"],
-				},
+				fields: ["username", "email", "password"],
 			},
 			{
 				name: "missing fields",
 				data: {
 					user: {},
 				},
-				errors: {
-					username: ["Required"],
-					email: ["Required"],
-					password: ["Required"],
-				},
+				fields: ["username", "email", "password"],
 			},
 		];
 
@@ -149,7 +142,7 @@ describe("Registration API", () => {
 				});
 
 				expect(r.status).toBe(422);
-				expect(r.error).toMatchObject({ errors: input.errors });
+				expectInvalidFields(r.error, input.fields);
 			});
 		});
 	});

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { User } from "../src/types.ts";
 import {
+	expectInvalidFields,
 	expectUser,
 	registerJohnDoe,
 	startApp,
@@ -63,11 +64,6 @@ describe("Authentication API", () => {
 		});
 
 		expect(r.status).toBe(422);
-		expect(r.error).toMatchObject({
-			errors: {
-				email: ["Required"],
-				password: ["Required"],
-			},
-		});
+		expectInvalidFields(r.error, ["email", "password"]);
 	});
 });

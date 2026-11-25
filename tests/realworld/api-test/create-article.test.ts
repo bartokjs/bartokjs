@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Article } from "../src/types.ts";
 import {
 	DATE_REGEX,
+	expectInvalidFields,
 	expectProfile,
 	registerJohnDoe,
 	startApp,
@@ -68,7 +69,7 @@ describe("Create Article API", () => {
 			});
 
 			expect(r.status).toBe(422);
-			expect(r.error).toMatchObject({ errors: { [prop]: ["can't be blank"] } });
+			expectInvalidFields(r.error, [prop]);
 		});
 	}
 });

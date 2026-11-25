@@ -4,6 +4,8 @@ The API of the [RealWorld](https://github.com/realworld-apps/realworld) demo app
 
 All 19 routes of the API are there, and the API tests pass.
 
+The same API is here a second time, written on [Fastify](https://fastify.dev) the way Fastify is meant to be used, in `fastify/`. It uses the same store and passes the same tests, so that the two can be read side by side and measured under the same load.
+
 ```sh
 pnpm build                                   # the app imports the built package
 pnpm --filter @bartokjs/tests-realworld test
@@ -15,7 +17,16 @@ pnpm --filter @bartokjs/tests-realworld test
 - `src/conduit.ts`: the store, in memory. It knows nothing about HTTP.
 - `src/serialize.ts`, `src/types.ts`: the shapes the API sends.
 - `src/server.ts`: a Node server for the API on a store.
-- `api-test/`: the tests. Each file starts a server of its own on a free port and has a store of its own.
+- `api-test/`: the tests. Each file starts a server of its own on a free port and has a store of its own. They run twice, as two Vitest projects: against the app on Bartok and against the one on Fastify. They check which fields a request got wrong, not what the messages say, since those are the validation library's.
+
+## The app on Fastify
+
+- `fastify/app.ts`: the app, from a store and a secret. It registers the plugins below, the routes under `/api`.
+- `fastify/users.ts`, `fastify/profiles.ts`, `fastify/articles.ts`, `fastify/comments.ts`: the modules, each a plugin.
+- `fastify/auth.ts`: tokens with `@fastify/jwt`, and the two hooks that tell who is asking. `fastify/errors.ts`: the error handler and the not-found handler.
+- `fastify/schemas.ts`: TypeBox schemas for what requests have to look like and for what the responses are written from.
+
+Where the two answer differently, outside what the tests check: Fastify answers a known path with the wrong method with 404 where Bartok says 405, does not ignore a trailing slash, and reads a `text/plain` body as a string (so it fails validation with 422, where Bartok turns it away with 415).
 
 ## Under load
 
@@ -24,10 +35,12 @@ pnpm --filter @bartokjs/tests-realworld test
 ```sh
 pnpm build
 node load/run.ts            # --time 10 --rounds 3 --workers 64
+node load/run.ts --only bartok-plain,fastify,fastify-plain-json
 ```
 
-It starts a server with a filled store for each of the two route engines in turn, and says how many requests a second it answers and how much CPU time a request takes.
+It starts a server with a filled store for the app on Bartok with each of its two route engines, and for the app on Fastify, in turn. It says how many requests a second each answers and how much CPU time a request takes, and which statuses each answered with, which have to be much the same. `fastify-plain-json` is the app on Fastify without its response schemas, so that it writes JSON with `JSON.stringify` like the app on Bartok; it runs only when asked for.
 
+- `load/server.ts`, `load/server-fastify.ts`: the two servers, with the same store, the same secret and the same stand-ins for the pages.
 - `load/routes.ts`: the routes with how often each is asked for. The pages of the app are in the load too, served by stand-ins, so that the router has to tell them apart.
 - `load/traffic.ts`: the generator. Routes are picked by weight, articles and users by popularity (a few get most of the requests), and about one request in twenty is junk: probes of scanners, misspelt paths, wrong methods.
 - `load/seed.ts`: fills the store with the users and articles that the generator asks for.

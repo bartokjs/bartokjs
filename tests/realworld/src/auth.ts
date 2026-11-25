@@ -1,39 +1,50 @@
 import { compose, fail } from "@bartokjs/bartok";
-import { jwtVerify, SignJWT } from "jose";
+import { createSigner, createVerifier } from "fast-jwt";
 import type { UserRow } from "./conduit.ts";
 import type { ConduitContext } from "./context.ts";
 
-// The secrets as keys. An app has one, so this stays small.
-const keys = new Map<string, Uint8Array>();
+interface Claims {
+	sub: string;
+	email: string;
+}
 
-function keyOf(secret: string): Uint8Array {
-	let key = keys.get(secret);
-	if (!key) keys.set(secret, (key = new TextEncoder().encode(secret)));
-	return key;
+interface Tokens {
+	sign(claims: Claims): string;
+	verify(token: string): Partial<Claims>;
+}
+
+// What signs and checks the tokens of a secret. An app has one secret, so
+// this stays small.
+const tokensBySecret = new Map<string, Tokens>();
+
+function tokensOf(secret: string): Tokens {
+	let tokens = tokensBySecret.get(secret);
+	if (!tokens) {
+		tokens = {
+			sign: createSigner({ key: secret, expiresIn: "30d" }),
+			verify: createVerifier({ key: secret }),
+		};
+		tokensBySecret.set(secret, tokens);
+	}
+
+	return tokens;
 }
 
 /** Makes the token that a user sends to say who they are. */
-export function signToken(secret: string, user: UserRow): Promise<string> {
-	return new SignJWT({ email: user.email })
-		.setProtectedHeader({ alg: "HS256" })
-		.setSubject(user.id)
-		.setIssuedAt()
-		.setExpirationTime("30d")
-		.sign(keyOf(secret));
+export function signToken(secret: string, user: UserRow): string {
+	return tokensOf(secret).sign({ sub: user.id, email: user.email });
 }
 
 // The user that the request's token is for, or `null`: without a token,
 // with one that is not valid, or with one for a user that is gone.
-async function userOf(ctx: ConduitContext): Promise<UserRow | null> {
+function userOf(ctx: ConduitContext): UserRow | null {
 	const header = ctx.request.headers.get("authorization");
 	const token = header && /^Token\s+(.+)$/.exec(header)?.[1];
 	if (!token) return null;
 
 	try {
-		const { payload } = await jwtVerify(token, keyOf(ctx.jwtSecret));
-		return typeof payload.sub === "string"
-			? ctx.conduit.users.findById(payload.sub)
-			: null;
+		const { sub } = tokensOf(ctx.jwtSecret).verify(token);
+		return typeof sub === "string" ? ctx.conduit.users.findById(sub) : null;
 	} catch {
 		return null;
 	}
@@ -45,6 +56,5 @@ export const optionalAuth = compose<ConduitContext>().derive("user", userOf);
 /** Lets only a user through: `ctx.user` is a user. */
 export const requireAuth = compose<ConduitContext>().derive(
 	"user",
-	async (ctx) =>
-		(await userOf(ctx)) ?? fail(ctx, "unauthenticated", 401, undefined),
+	(ctx) => userOf(ctx) ?? fail(ctx, "unauthenticated", 401, undefined),
 );

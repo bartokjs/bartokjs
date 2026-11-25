@@ -2,7 +2,7 @@
   "name": "@bartokjs/tests-realworld",
   "version": "0.0.0",
   "private": true,
-  "description": "The API of the RealWorld app (Conduit) on Bartok, with its API tests",
+  "description": "The API of the RealWorld app (Conduit) on Bartok and, to compare, on Fastify, with its API tests",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -13,7 +13,12 @@
   },
   "dependencies": {
     "@bartokjs/bartok": "workspace:*",
-    "jose": "^5.9.6",
+    "@fastify/jwt": "^10.2.9",
+    "@fastify/type-provider-typebox": "^6.3.0",
+    "fast-jwt": "^6.3.7",
+    "fastify": "^5.12.8",
+    "fastify-plugin": "^6.0.1",
+    "typebox": "^1.4.7",
     "zod": "^4.0.0"
   },
   "devDependencies": {

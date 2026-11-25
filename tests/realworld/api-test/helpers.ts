@@ -1,5 +1,6 @@
 import type { AddressInfo } from "node:net";
 import { expect } from "vitest";
+import { createConduitApp } from "../fastify/app.ts";
 import { Conduit } from "../src/conduit.ts";
 import { createConduitServer } from "../src/server.ts";
 import type { ApiErrors, Profile, User } from "../src/types.ts";
@@ -26,11 +27,31 @@ export type ApiResponse<T> =
 	| { ok: true; status: number; data: T; error?: undefined }
 	| { ok: false; status: number; data?: undefined; error?: ApiErrors };
 
-export async function startApp(): Promise<TestApp> {
-	const conduit = new Conduit();
+// The API on a free port: the one on Bartok, or with `IMPL=fastify` the
+// one on Fastify, which has to pass the same tests.
+async function listen(
+	conduit: Conduit,
+): Promise<{ origin: string; close(): Promise<void> }> {
+	if (process.env.IMPL === "fastify") {
+		const app = createConduitApp(conduit, TEST_SECRET);
+		const origin = await app.listen({ port: 0 });
+		return { origin, close: () => app.close() };
+	}
+
 	const server = createConduitServer(conduit, TEST_SECRET);
 	await new Promise<void>((resolve) => server.listen(0, resolve));
-	const origin = `http://localhost:${(server.address() as AddressInfo).port}`;
+	return {
+		origin: `http://localhost:${(server.address() as AddressInfo).port}`,
+		close: () =>
+			new Promise<void>((resolve, reject) => {
+				server.close((error) => (error ? reject(error) : resolve()));
+			}),
+	};
+}
+
+export async function startApp(): Promise<TestApp> {
+	const conduit = new Conduit();
+	const { origin, close } = await listen(conduit);
 
 	return {
 		conduit,
@@ -64,10 +85,7 @@ export async function startApp(): Promise<TestApp> {
 					};
 		},
 
-		close: () =>
-			new Promise<void>((resolve, reject) => {
-				server.close((error) => (error ? reject(error) : resolve()));
-			}),
+		close,
 	};
 }
 
@@ -111,6 +129,23 @@ export function expectUser(subject: unknown, user?: Partial<User>): void {
 	// These must not leak from the store.
 	expect(subject).not.toHaveProperty("password");
 	expect(subject).not.toHaveProperty("passwordHash");
+}
+
+/**
+ * Expects the answer to a request that did not pass validation to name the
+ * given fields, each with at least one message. What the messages say is
+ * left open: it is the validation library's wording, not the API's.
+ */
+export function expectInvalidFields(
+	error: ApiErrors | undefined,
+	fields: readonly string[],
+): void {
+	for (const field of fields) {
+		const messages = error?.errors[field];
+		expect(messages, `messages for ${field}`).toBeInstanceOf(Array);
+		expect(messages?.length, `messages for ${field}`).toBeGreaterThan(0);
+		for (const message of messages ?? []) expect(typeof message).toBe("string");
+	}
 }
 
 export function expectProfile(

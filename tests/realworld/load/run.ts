@@ -1,10 +1,11 @@
 /* eslint-disable no-console */
-// Runs the RealWorld API under the user's mock traffic, with each of the
-// two route engines, and says how many requests a second it answers and
-// how much CPU time a request takes.
+// Runs the RealWorld API under the user's mock traffic: the app on Bartok
+// with each of its two route engines, and the same app on Fastify. Says how
+// many requests a second each answers and how much CPU time a request takes.
 //
 // Needs Vegeta (https://github.com/tsenart/vegeta) on the PATH.
 // Usage: node load/run.ts [--time 10] [--rounds 3] [--workers 64]
+//                         [--only bartok-plain,fastify,fastify-plain-json]
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +23,45 @@ const TIME = option("time", 10);
 const ROUNDS = option("rounds", 3);
 const WORKERS = option("workers", 64);
 const PORT = 3000;
-const ENGINES = ["plain", "compiled"] as const;
+
+interface Variant {
+	name: string;
+	title: string;
+	/** The server to start, a file next to this one. */
+	file: string;
+	env: Record<string, string>;
+	/** Runs only when it is asked for with `--only`. */
+	extra?: boolean;
+}
+
+const ALL: Variant[] = [
+	{
+		name: "bartok-plain",
+		title: "Bartok, plain route engine",
+		file: "server.ts",
+		env: { ENGINE: "plain" },
+	},
+	{
+		name: "bartok-compiled",
+		title: "Bartok, compiled route engine",
+		file: "server.ts",
+		env: { ENGINE: "compiled" },
+	},
+	{ name: "fastify", title: "Fastify", file: "server-fastify.ts", env: {} },
+	{
+		name: "fastify-plain-json",
+		title: "Fastify without response schemas",
+		file: "server-fastify.ts",
+		env: { RESPONSE_SCHEMAS: "off" },
+		extra: true,
+	},
+];
+
+const onlyAt = process.argv.indexOf("--only");
+const only = onlyAt === -1 ? undefined : process.argv[onlyAt + 1]?.split(",");
+const VARIANTS = ALL.filter(
+	(variant) => only?.includes(variant.name) ?? !variant.extra,
+);
 
 interface Round {
 	rate: number;
@@ -40,15 +79,15 @@ async function cpuSeconds(pid: number): Promise<number> {
 	return parts.reduce((total, part) => total * 60 + part, 0);
 }
 
-function start(engine: string, targets: string): Promise<ChildProcess> {
+function start(variant: Variant, targets: string): Promise<ChildProcess> {
 	return new Promise((resolve, reject) => {
 		const server = spawn(
 			process.execPath,
-			[path.join(import.meta.dirname, "server.ts")],
+			[path.join(import.meta.dirname, variant.file)],
 			{
 				env: {
 					...process.env,
-					ENGINE: engine,
+					...variant.env,
 					PORT: String(PORT),
 					TARGETS: targets,
 				},
@@ -65,9 +104,9 @@ function start(engine: string, targets: string): Promise<ChildProcess> {
 	});
 }
 
-async function attack(engine: string, dir: string): Promise<Round> {
-	const targets = path.join(dir, `${engine}.jsonl`);
-	const server = await start(engine, targets);
+async function attack(variant: Variant, dir: string): Promise<Round> {
+	const targets = path.join(dir, `${variant.name}.jsonl`);
+	const server = await start(variant, targets);
 	try {
 		const pid = server.pid!;
 		const attackCommand = (seconds: number) =>
@@ -110,11 +149,11 @@ const median = (values: number[]) =>
 	[...values].sort((a, b) => a - b)[values.length >> 1]!;
 
 const dir = mkdtempSync(path.join(tmpdir(), "bartok-realworld-"));
-const rounds: Record<string, Round[]> = { plain: [], compiled: [] };
+const rounds = new Map<Variant, Round[]>(VARIANTS.map((v) => [v, []]));
 try {
 	for (let round = 0; round < ROUNDS; round++) {
-		for (const engine of ENGINES) {
-			rounds[engine]!.push(await attack(engine, dir));
+		for (const variant of VARIANTS) {
+			rounds.get(variant)!.push(await attack(variant, dir));
 		}
 	}
 } finally {
@@ -125,28 +164,40 @@ console.log(
 	`Node ${process.version}, ${WORKERS} connections, ${ROUNDS} rounds of ${TIME} s. Medians.\n`,
 );
 console.log(
-	"| Route engine | Requests a second | CPU for a request, µs | Median latency, ms | 99th percentile, ms |",
+	"| Server | Requests a second | CPU for a request, µs | Median latency, ms | 99th percentile, ms |",
 );
 console.log("| --- | ---: | ---: | ---: | ---: |");
-for (const engine of ENGINES) {
-	const all = rounds[engine]!;
+for (const variant of VARIANTS) {
+	const all = rounds.get(variant)!;
 	console.log(
-		`| ${engine} | ${Math.round(median(all.map((r) => r.rate)))} | ${median(all.map((r) => r.cpu)).toFixed(1)} | ${median(all.map((r) => r.p50)).toFixed(2)} | ${median(all.map((r) => r.p99)).toFixed(2)} |`,
+		`| ${variant.title} | ${Math.round(median(all.map((r) => r.rate)))} | ${median(all.map((r) => r.cpu)).toFixed(1)} | ${median(all.map((r) => r.p50)).toFixed(2)} | ${median(all.map((r) => r.p99)).toFixed(2)} |`,
 	);
 }
 
-const last = rounds.plain!.at(-1)!;
-const total = Object.values(last.statuses).reduce((a, b) => a + b, 0);
-console.log(
-	"\nWhat the server answered, in the last round with the plain engine:\n",
-);
-console.log("| Status | Share |");
-console.log("| --- | ---: |");
-for (const [status, count] of Object.entries(last.statuses).sort()) {
-	console.log(`| ${status} | ${((count / total) * 100).toFixed(1)}% |`);
+// What each server answered, in its last round. The shares have to be much
+// the same, or the servers did not do the same work.
+const statuses = new Set<string>();
+for (const all of rounds.values()) {
+	for (const status of Object.keys(all.at(-1)!.statuses)) statuses.add(status);
 }
-if (last.errors.length) {
-	console.log(
-		`\nErrors of the load tool: ${last.errors.slice(0, 5).join("; ")}`,
-	);
+
+console.log("\nWhat the servers answered, in the last round of each:\n");
+console.log(`| Status | ${VARIANTS.map((v) => v.title).join(" | ")} |`);
+console.log(`| --- | ${VARIANTS.map(() => "---:").join(" | ")} |`);
+for (const status of [...statuses].sort()) {
+	const shares = VARIANTS.map((variant) => {
+		const counts = rounds.get(variant)!.at(-1)!.statuses;
+		const total = Object.values(counts).reduce((a, b) => a + b, 0);
+		return `${(((counts[status] ?? 0) / total) * 100).toFixed(1)}%`;
+	});
+	console.log(`| ${status} | ${shares.join(" | ")} |`);
+}
+
+for (const variant of VARIANTS) {
+	const errors = rounds.get(variant)!.at(-1)!.errors;
+	if (errors.length) {
+		console.log(
+			`\nErrors of the load tool with ${variant.title}: ${errors.slice(0, 5).join("; ")}`,
+		);
+	}
 }

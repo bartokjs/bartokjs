@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { User } from "../src/types.ts";
 import {
+	expectInvalidFields,
 	expectUser,
 	registerJohnDoe,
 	startApp,
@@ -98,21 +99,21 @@ describe("Update User API", () => {
 		{
 			name: "email",
 			data: { email: "invalid email" },
-			errors: { email: ["is invalid"] },
+			fields: ["email"],
 		},
 		{
 			name: "username",
 			data: { username: "" },
-			errors: { username: ["can't be blank"] },
+			fields: ["username"],
 		},
 		{
 			name: "image",
 			data: { image: "invalid url" },
-			errors: { image: ["is invalid"] },
+			fields: ["image"],
 		},
 	];
 
-	for (const { name, data, errors } of invalidInputs) {
+	for (const { name, data, fields } of invalidInputs) {
 		it(`rejects invalid ${name}`, async () => {
 			const { token } = await registerJohnDoe(app);
 			const r = await app.call<{ user: User }>({
@@ -131,7 +132,7 @@ describe("Update User API", () => {
 			});
 
 			expect(r.status).toBe(422);
-			expect(r.error).toMatchObject({ errors });
+			expectInvalidFields(r.error, fields);
 		});
 	}
 });

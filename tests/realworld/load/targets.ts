@@ -24,7 +24,7 @@ export async function writeTargets(
 ): Promise<void> {
 	const tokens = new Map<string, string>();
 	for (const user of users) {
-		tokens.set(user.id, await signToken(secret, user));
+		tokens.set(user.id, signToken(secret, user));
 	}
 
 	let state = 2024;
