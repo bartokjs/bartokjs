@@ -1,21 +1,14 @@
 import { errorMap, json } from "@bartokjs/bartok";
 
 /**
- * What every error of the API looks like, in one place. The first six are
- * raised by Bartok and its plugins; the rest are the app's own, raised in
- * the handlers with `fail`.
+ * What every error of the API looks like, in one place. The first four are
+ * raised by Bartok's plugins; the rest are the app's own, raised in the
+ * handlers with `fail`.
+ *
+ * What is answered when no route fits a request is not here: see
+ * `onNoRoute` in app.ts.
  */
 export const apiErrors = errorMap({
-	routeNotFound: (_, ctx) =>
-		json(
-			{ error: "not_found", message: `Nothing at ${ctx.request.path}` },
-			{ status: 404 },
-		),
-	methodNotAllowed: ({ allow }) =>
-		json(
-			{ error: "method_not_allowed", allow },
-			{ status: 405, headers: { allow: allow.join(", ") } },
-		),
 	invalidJson: () => json({ error: "invalid_json" }, { status: 400 }),
 	payloadTooLarge: ({ maxSize }) =>
 		json({ error: "too_large", maxSize }, { status: 413 }),

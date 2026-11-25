@@ -40,18 +40,13 @@ export class ErrorResponse<
 	}
 }
 
-/** The errors that Bartok itself and the plugins it ships can raise. */
+/**
+ * The errors that the plugins that Bartok ships can raise.
+ *
+ * What the router answers when no route does is not among them: see
+ * `onNoRoute`.
+ */
 export interface BuiltinErrors {
-	/** No route has the path. */
-	routeNotFound: ErrorResponse<"routeNotFound", 404, undefined>;
-	/** Routes have the path, but none of them for the method. */
-	methodNotAllowed: ErrorResponse<
-		"methodNotAllowed",
-		405,
-		{ allow: readonly string[] }
-	>;
-	/** A parameter of the path is not valid percent-encoded UTF-8. */
-	invalidParameter: ErrorResponse<"invalidParameter", 400, undefined>;
 	/** The body is not JSON. */
 	invalidJson: ErrorResponse<"invalidJson", 400, undefined>;
 	/** The body is over the limit. */

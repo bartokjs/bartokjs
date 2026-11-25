@@ -19,6 +19,24 @@ const requestLog = compose().wrap((ctx) => {
 export const app = bartok()
 	.use(requestLog)
 	.use(apiErrors)
+	// What no route answers. It stands after the log, so these requests are
+	// logged too; without it they would get an empty response and no hook
+	// would run for them.
+	.onNoRoute((miss, ctx) => {
+		if (miss.status === 404) {
+			return json(
+				{ error: "not_found", message: `Nothing at ${ctx.request.path}` },
+				{ status: 404 },
+			);
+		}
+
+		if (miss.status === 405) {
+			return json(
+				{ error: "method_not_allowed", allow: miss.allow },
+				{ status: 405, headers: { allow: miss.allow.join(", ") } },
+			);
+		}
+	})
 	.decorate("db", createDb())
 	.use("/notes", notes)
 	.get("/health", () => json({ ok: true }));

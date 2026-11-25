@@ -27,7 +27,7 @@ function request(method: string, path: string, body?: string): BaseContext {
 	};
 }
 
-// "404", "404 text", or "404 error:routeNotFound" for an error that no map
+// "422 text", or "422 error:schemaMismatch" for an error that no map
 // answered.
 async function call(
 	handler: Handler<BaseContext, SerializedResponse, any>,
@@ -87,10 +87,6 @@ describe("without an error map", () => {
 		expect(await call(handler, "POST", "/even", "{")).toBe(
 			"400 error:invalidJson",
 		);
-		expect(await call(handler, "GET", "/even")).toBe(
-			"405 error:methodNotAllowed",
-		);
-		expect(await call(handler, "GET", "/odd")).toBe("404 error:routeNotFound");
 
 		const response = await handler(request("POST", "/even", "3"));
 		expect(response.body).toBe(null);
@@ -113,10 +109,6 @@ describe("errorMap", () => {
 		schemaMismatch: ({ input, issues }) =>
 			json({ where: input, problems: issues.length }, { status: 422 }),
 		invalidJson: () => text("that is not JSON", { status: 400 }),
-		routeNotFound: (_, ctx) =>
-			text(`nothing at ${ctx.request.path}`, { status: 404 }),
-		methodNotAllowed: ({ allow }) =>
-			text(`try ${allow.join(" or ")}`, { status: 405 }),
 	});
 
 	const app = bartok()
@@ -133,8 +125,6 @@ describe("errorMap", () => {
 		expect(await call(handler, "POST", "/even", "{")).toBe(
 			"400 that is not JSON",
 		);
-		expect(await call(handler, "GET", "/odd")).toBe("404 nothing at /odd");
-		expect(await call(handler, "GET", "/even")).toBe("405 try POST");
 	});
 
 	test("an error without an entry stays as it is", async () => {
@@ -166,7 +156,7 @@ describe("errorMap", () => {
 				return text("too large", { status: 413 });
 			},
 			// @ts-expect-error: an entry is a function that returns a response
-			routeNotFound: "nope",
+			invalidJson: "nope",
 		});
 	});
 
@@ -174,17 +164,17 @@ describe("errorMap", () => {
 		const asynchronous = bartok()
 			.use(
 				errorMap({
-					routeNotFound: () => Promise.resolve(text("later", { status: 404 })),
-					invalidJson: () => new Response("plain", { status: 400 }),
+					invalidJson: () => Promise.resolve(text("later", { status: 400 })),
+					schemaMismatch: () => new Response("plain", { status: 422 }),
 				}),
 			)
-			.post("/a", parseJson(), () => text("a"));
+			.post("/a", parseJson(evenNumber), () => text("a"));
 		const h = asynchronous.createHandler();
-		expect(await call(h, "GET", "/nope")).toBe("404 later");
-		expect((await h(request("POST", "/a", "{"))).status).toBe(400);
+		expect(await call(h, "POST", "/a", "{")).toBe("400 later");
+		expect((await h(request("POST", "/a", "3"))).status).toBe(422);
 		// A response without a type is not among the route's typed responses.
 		expectTypeOf<Statuses<typeof asynchronous, "/a">>().toEqualTypeOf<
-			200 | 413 | 415
+			200 | 400 | 413 | 415
 		>();
 	});
 });
@@ -306,12 +296,39 @@ describe("where an error map applies", () => {
 		expectTypeOf<BodyOf<typeof app, "/a", 422>>().toEqualTypeOf<string>();
 	});
 
-	test("the routing errors are answered by the map that the chain has in the end", async () => {
+	test("not to what the router answers when no route does", async () => {
+		// No hook runs for such a request, so no map is there, whatever its
+		// entries are called.
 		const handler = bartok()
+			.use(
+				errorMap({
+					routeNotFound: () => text("lost", { status: 404 }),
+					methodNotAllowed: () => text("no", { status: 405 }),
+				}),
+			)
 			.get("/a", () => text("a"))
-			.use(errorMap({ routeNotFound: () => text("lost", { status: 404 }) }))
 			.createHandler();
-		expect(await call(handler, "GET", "/b")).toBe("404 lost");
+		const missing = await handler(request("GET", "/b"));
+		expect([missing.status, missing.body]).toEqual([404, null]);
+		expect(missing).not.toBeInstanceOf(ErrorResponse);
+		expect((await handler(request("POST", "/a"))).status).toBe(405);
+	});
+
+	test("onNoRoute can answer through the map, with names of the app's own", async () => {
+		const handler = bartok()
+			.use(
+				errorMap({
+					nothingHere: (_: undefined, ctx) =>
+						text(`nothing at ${ctx.request.path}`, { status: 404 }),
+				}),
+			)
+			.get("/a", () => text("a"))
+			.onNoRoute((miss, ctx) =>
+				miss.status === 404 ? fail(ctx, "nothingHere", 404) : undefined,
+			)
+			.createHandler();
+		expect(await call(handler, "GET", "/b")).toBe("404 nothing at /b");
+		expect((await handler(request("POST", "/a"))).status).toBe(405);
 	});
 });
 

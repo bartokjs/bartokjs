@@ -190,19 +190,22 @@ describe("hooks apply to the routes after them", () => {
 			.get("/a", () => text("a"))
 			.beforeHandler((ctx) => void seen.push(ctx.request.path))
 			.get("/b", () => text("b"))
-			.createHandler(() => text("nothing here", { status: 404 }));
+			.createHandler();
 		await call(handler, "GET", "/a");
 		expect(seen).toEqual([]);
 		await call(handler, "GET", "/b");
-		// A request that no route has runs in all of the chain's hooks.
+		// Not for a request that no route answers.
 		await call(handler, "GET", "/c");
-		expect(seen).toEqual(["/b", "/c"]);
+		await call(handler, "POST", "/b");
+		expect(seen).toEqual(["/b"]);
 	});
 });
 
 describe("a request that no route can answer", () => {
+	const hooks: string[] = [];
 	const stamped = () =>
 		bartok()
+			.beforeHandler((ctx) => void hooks.push(ctx.request.path))
 			.afterSerialization((response) => {
 				response.headers.set("x-app", "1");
 			})
@@ -210,55 +213,306 @@ describe("a request that no route can answer", () => {
 			.post("/b", () => text("b"))
 			.get("/c/{id}", () => text("c"));
 
-	test("runs in the hooks of the chain", async () => {
+	test("gets an empty response, and no hook runs", async () => {
+		hooks.length = 0;
 		const handler = stamped().createHandler();
 		expect(await call(handler, "GET", "/a")).toBe("200 a [x-app: 1]");
-		expect(await call(handler, "GET", "/x")).toBe("404 [x-app: 1]");
-		expect(await call(handler, "GET", "/b")).toBe(
-			"405 [allow: POST] [x-app: 1]",
-		);
-		expect(await call(handler, "GET", "/c/%FF")).toBe("400 [x-app: 1]");
-	});
-
-	test("also in the hooks that were added after the routes", async () => {
-		const handler = bartok()
-			.get("/a", () => text("a"))
-			.afterSerialization((response) => {
-				response.headers.set("x-late", "1");
-			})
-			.createHandler();
-		expect(await call(handler, "GET", "/a")).toBe("200 a");
-		expect(await call(handler, "GET", "/x")).toBe("404 [x-late: 1]");
-	});
-
-	test("a handler of its own answers when no route has the path", async () => {
-		const handler = stamped()
-			.derive("site", () => "example")
-			.createHandler((ctx) =>
-				text(`${ctx.site} has no ${ctx.request.path}`, { status: 404 }),
-			);
-		expect(await call(handler, "GET", "/x")).toBe(
-			"404 example has no /x [x-app: 1]",
-		);
-		expect(await call(handler, "GET", "/b")).toBe(
-			"405 [allow: POST] [x-app: 1]",
-		);
-		expect(await call(handler, "GET", "/a")).toBe("200 a [x-app: 1]");
+		expect(await call(handler, "GET", "/x")).toBe("404");
+		expect(await call(handler, "GET", "/b")).toBe("405 [allow: POST]");
+		expect(await call(handler, "GET", "/c/%FF")).toBe("400");
+		expect(hooks).toEqual(["/a"]);
 	});
 
 	test("each 405 gets its own list of methods, also when requests overlap", async () => {
 		let release!: () => void;
 		const gate = new Promise<void>((resolve) => (release = resolve));
 		const handler = bartok()
-			.beforeHandler(() => gate)
 			.get("/a", () => text("a"))
 			.post("/b", () => text("b"))
+			.onNoRoute(async (miss) => {
+				await gate;
+				return miss.status === 405
+					? text(miss.allow.join(), { status: 405 })
+					: undefined;
+			})
 			.createHandler();
 		const first = call(handler, "PUT", "/a");
 		const second = call(handler, "PUT", "/b");
 		release();
-		expect(await first).toBe("405 [allow: GET]");
-		expect(await second).toBe("405 [allow: POST]");
+		expect(await first).toBe("405 GET");
+		expect(await second).toBe("405 POST");
+	});
+
+	test("an app's createHandler takes no handler", () => {
+		const app = bartok().get("/a", () => text("a"));
+		expect(() =>
+			// @ts-expect-error: that is for a chain from compose
+			app.createHandler(() => text("nothing here", { status: 404 })),
+		).toThrow(/takes no handler/);
+	});
+});
+
+describe("onNoRoute", () => {
+	const routes = () =>
+		bartok()
+			.get("/a", () => text("a"))
+			.post("/b", () => text("b"))
+			.put("/b", () => text("b"))
+			.get("/c/{id}", () => text("c"));
+
+	test("is told why no route answers", async () => {
+		const handler = routes()
+			.onNoRoute((miss, ctx) => {
+				expectTypeOf(miss.status).toEqualTypeOf<400 | 404 | 405>();
+				if (miss.status === 405) {
+					expectTypeOf(miss.allow).toEqualTypeOf<readonly string[]>();
+					return text(
+						`${ctx.request.method} is not one of ${miss.allow.join(", ")}`,
+						{
+							status: 405,
+						},
+					);
+				}
+				// @ts-expect-error: only a 405 has methods
+				void miss.allow;
+				return text(`${miss.status} for ${ctx.request.path}`, {
+					status: miss.status,
+				});
+			})
+			.createHandler();
+		expect(await call(handler, "GET", "/a")).toBe("200 a");
+		expect(await call(handler, "GET", "/x")).toBe("404 404 for /x");
+		expect(await call(handler, "GET", "/b")).toBe(
+			"405 GET is not one of POST, PUT",
+		);
+		expect(await call(handler, "GET", "/c/%FF")).toBe("400 400 for /c/%FF");
+	});
+
+	test("runs inside the hooks before it, and not those after", async () => {
+		const handler = bartok()
+			.decorate("site", "example")
+			.afterHandler((response) => {
+				response.headers.set("x-before", "1");
+			})
+			.onNoRoute((_miss, ctx) => {
+				// @ts-expect-error: added after this
+				void ctx.later;
+				return text(`${ctx.site} ${"later" in ctx}`, { status: 404 });
+			})
+			.decorate("later", true)
+			.afterHandler((response) => {
+				response.headers.set("x-after", "1");
+			})
+			.get("/a", () => text("a"))
+			.createHandler();
+		expect(await call(handler, "GET", "/a")).toBe(
+			"200 a [x-after: 1] [x-before: 1]",
+		);
+		expect(await call(handler, "GET", "/x")).toBe(
+			"404 example false [x-before: 1]",
+		);
+	});
+
+	test("a guard before it answers first", async () => {
+		const handler = bartok()
+			.beforeHandler((ctx) =>
+				ctx.request.headers.get("x-user")
+					? undefined
+					: text("log in", { status: 401 }),
+			)
+			.get("/a", () => text("a"))
+			.onNoRoute(() => text("nothing here", { status: 404 }))
+			.createHandler();
+		expect(await call(handler, "GET", "/x")).toBe("401 log in");
+		expect(await call(handler, "GET", "/x", { "x-user": "bob" })).toBe(
+			"404 nothing here",
+		);
+	});
+
+	test("a handler that returns nothing leaves it to the empty response", async () => {
+		for (const wait of [false, true]) {
+			const handler = routes()
+				.afterSerialization((response) => {
+					response.headers.set("x-app", "1");
+				})
+				.onNoRoute((miss) => {
+					const answer =
+						miss.status === 404 ? text("lost", { status: 404 }) : undefined;
+					return wait ? Promise.resolve(answer) : answer;
+				})
+				.createHandler();
+			expect(await call(handler, "GET", "/x")).toBe("404 lost [x-app: 1]");
+			// Still inside the hooks before it.
+			expect(await call(handler, "GET", "/b")).toBe(
+				"405 [allow: POST, PUT] [x-app: 1]",
+			);
+			expect(await call(handler, "GET", "/c/%FF")).toBe("400 [x-app: 1]");
+		}
+	});
+
+	test("an error that it throws is handled like any other", async () => {
+		const handler = routes()
+			.onError(() => text("caught", { status: 500 }))
+			.onNoRoute(() => {
+				throw new Error("broken");
+			})
+			.createHandler();
+		expect(await call(handler, "GET", "/x")).toBe("500 caught");
+	});
+
+	test("answers where its app answers", async () => {
+		const api = bartok()
+			.decorate("part", "api")
+			.get("/users", () => text("users"))
+			.onNoRoute((miss, ctx) =>
+				text(`${ctx.part}: ${miss.status}`, { status: miss.status }),
+			);
+		const admin = bartok()
+			.get("/log", () => text("log"))
+			.onNoRoute(() => text("admin: nothing", { status: 404 }));
+
+		const handler = bartok()
+			.get("/", () => text("home"))
+			.use("/api", api)
+			.use("/api/admin", admin)
+			.createHandler();
+
+		expect(await call(handler, "GET", "/api/users")).toBe("200 users");
+		expect(await call(handler, "GET", "/api/nope")).toBe("404 api: 404");
+		expect(await call(handler, "POST", "/api/users")).toBe("405 api: 405");
+		expect(await call(handler, "GET", "/api")).toBe("404 api: 404");
+		expect(await call(handler, "GET", "/api/")).toBe("404 api: 404");
+		// The longest prefix.
+		expect(await call(handler, "GET", "/api/admin/x")).toBe(
+			"404 admin: nothing",
+		);
+		// Whole segments, and nothing outside.
+		expect(await call(handler, "GET", "/apiary")).toBe("404");
+		expect(await call(handler, "GET", "/other")).toBe("404");
+		expect(await call(handler, "POST", "/")).toBe("405 [allow: GET]");
+	});
+
+	test("an app used without a prefix answers for everything, and so does a plugin", async () => {
+		const errors = bartok().onNoRoute(() =>
+			text("from the app", { status: 404 }),
+		);
+		expect(await call(bartok().use(errors).createHandler(), "GET", "/x")).toBe(
+			"404 from the app",
+		);
+		expect(
+			await call(bartok().use("/", errors).createHandler(), "GET", "/x"),
+		).toBe("404 from the app");
+
+		const feature = plugin().onNoRoute(() =>
+			text("from the plugin", { status: 404 }),
+		);
+		expect(await call(bartok().use(feature).createHandler(), "GET", "/x")).toBe(
+			"404 from the plugin",
+		);
+	});
+
+	test("the hooks of the app that uses it, from before the use, apply", async () => {
+		const api = bartok().onNoRoute(() => text("lost", { status: 404 }));
+		const handler = bartok()
+			.afterSerialization((response) => {
+				response.headers.set("x-outer", "1");
+			})
+			.use("/api", api)
+			.afterSerialization((response) => {
+				response.headers.set("x-late", "1");
+			})
+			.createHandler();
+		expect(await call(handler, "GET", "/api/x")).toBe("404 lost [x-outer: 1]");
+	});
+
+	test("in a group, with and without a prefix", async () => {
+		const handler = bartok()
+			.useGroup("/admin", (admin) =>
+				admin
+					.decorate("role", "admin")
+					.get("/log", () => text("log"))
+					.onNoRoute((_miss, ctx) => text(`no ${ctx.role}`, { status: 404 })),
+			)
+			.createHandler();
+		expect(await call(handler, "GET", "/admin/x")).toBe("404 no admin");
+		expect(await call(handler, "GET", "/x")).toBe("404");
+
+		const whole = bartok()
+			.useGroup((group) =>
+				group.onNoRoute(() => text("grouped", { status: 404 })),
+			)
+			.createHandler();
+		expect(await call(whole, "GET", "/x")).toBe("404 grouped");
+	});
+
+	test("two for the same place are reported when the handler is made", () => {
+		const nothing = () => text("nothing", { status: 404 });
+		expect(() =>
+			bartok().onNoRoute(nothing).onNoRoute(nothing).createHandler(),
+		).toThrow("onNoRoute() is given twice");
+
+		const api = bartok().onNoRoute(nothing);
+		expect(() =>
+			bartok().use("/api", api).use("/api", api).createHandler(),
+		).toThrow('onNoRoute() is given twice for what is under "/api"');
+		// Not the same place.
+		bartok()
+			.onNoRoute(nothing)
+			.use("/api", api)
+			.use("/v2", api)
+			.createHandler();
+	});
+
+	test("a copy has it too, and the handler is taken as the chain is then", async () => {
+		const app = bartok().onNoRoute(() => text("lost", { status: 404 }));
+		expect(await call(app.fork().createHandler(), "GET", "/x")).toBe(
+			"404 lost",
+		);
+
+		const plain = bartok().get("/a", () => text("a"));
+		const handler = plain.createHandler();
+		plain.onNoRoute(() => text("late", { status: 404 }));
+		expect(await call(handler, "GET", "/x")).toBe("404");
+	});
+
+	test("with the compiled matcher and a prepared context", async () => {
+		const handler = routes()
+			.onNoRoute((miss) => text(String(miss.status), { status: miss.status }))
+			.createHandler({
+				baseKeys: ["request"],
+				compileMatcher: compileRouteMatcher,
+			});
+		const ctx = handler.createContext();
+		ctx.request = request("DELETE", "/b").request;
+		expect((await handler.run(ctx)).body).toBe("405");
+	});
+});
+
+describe("any", () => {
+	test("is a route for every method", async () => {
+		const app = bartok()
+			.get("/a", () => text("get a"))
+			.any("/a", (ctx) => text(`${ctx.request.method} a`))
+			.any("/files{+rest}", (ctx) => text(`files ${ctx.params.rest}`));
+		const handler = app.createHandler();
+		expect(await call(handler, "GET", "/a")).toBe("200 get a");
+		expect(await call(handler, "BREW", "/a")).toBe("200 BREW a");
+		expect(await call(handler, "DELETE", "/files/x")).toBe("200 files /x");
+		expectTypeOf<
+			Extract<RoutesOf<typeof app>, { pattern: "/files{+rest}" }>["method"]
+		>().toEqualTypeOf<"">();
+	});
+
+	test("as a catch-all, it takes the requests with a wrong method too", async () => {
+		const handler = bartok()
+			.get("/a", () => text("a"))
+			.any("{+rest}", (ctx) =>
+				text(`nothing at ${ctx.params.rest}`, { status: 404 }),
+			)
+			.createHandler();
+		expect(await call(handler, "GET", "/x")).toBe("404 nothing at /x");
+		// Where onNoRoute would be told of a 405.
+		expect(await call(handler, "POST", "/a")).toBe("404 nothing at /a");
 	});
 });
 

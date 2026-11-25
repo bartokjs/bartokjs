@@ -1,13 +1,13 @@
 import { defineApp, type RoutingProtocol } from "./app.ts";
 import { defineComposer, type Composer, type Kind } from "./composer.ts";
 import {
-	fail,
 	type ErrorHandlers,
 	type ErrorKeys,
 	type ResolveErrors,
 } from "./errors.ts";
 import type { BaseContext } from "./request.ts";
 import {
+	empty,
 	responseProtocol,
 	type SerializedResponse,
 	type TypedResponse,
@@ -74,17 +74,10 @@ export const routingProtocol: RoutingProtocol<
 > = {
 	method: (ctx: BaseContext) => ctx.request.method,
 	path: (ctx: BaseContext) => ctx.request.path,
-	createMissResponse(ctx: BaseContext, status, allow) {
-		if (status === 404) return fail(ctx, "routeNotFound", 404);
-		if (status === 400) return fail(ctx, "invalidParameter", 400);
-		const methods = allow ?? [];
-		return fail(
-			ctx,
-			"methodNotAllowed",
-			405,
-			{ allow: methods },
-			{ allow: methods.join(", ") },
-		);
+	createMissResponse(_ctx: BaseContext, status, allow) {
+		return status === 405
+			? empty({ status, headers: { allow: (allow ?? []).join(", ") } })
+			: empty({ status });
 	},
 };
 
@@ -126,7 +119,7 @@ export const plugin = starters.plugin;
  * ```ts
  * app.use(
  * 	errorMap({
- * 		routeNotFound: () => json({ message: "Not found" }, { status: 404 }),
+ * 		invalidJson: () => json({ message: "Not JSON" }, { status: 400 }),
  * 		schemaMismatch: ({ issues }) => json({ issues }, { status: 422 }),
  * 	}),
  * );
@@ -140,6 +133,10 @@ export const plugin = starters.plugin;
  *
  * See `BuiltinErrors` for the names that Bartok itself raises. Other names
  * are an app's own, raised with `fail`.
+ *
+ * What the router answers when no route does (404, 405, 400) is not among
+ * them: no hook runs for such a request, so no map is there. See
+ * `onNoRoute`.
  */
 export function errorMap<const Map extends ErrorHandlers<Map>>(
 	map: Map,

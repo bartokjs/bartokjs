@@ -42,6 +42,19 @@ export interface RoutingProtocol<Typed, Serialized> {
 	): Awaitable<Typed | Serialized>;
 }
 
+/**
+ * Why no route answers a request, as `onNoRoute` is told:
+ *
+ * - 404: no route has the path.
+ * - 405: routes have the path, but none of them for the method. `allow`
+ *   lists the methods that they do have.
+ * - 400: a route has the path, but a parameter in it cannot be decoded.
+ */
+export type NoRoute =
+	| { readonly status: 404 }
+	| { readonly status: 405; readonly allow: readonly string[] }
+	| { readonly status: 400 };
+
 /** One route, as an app's type records it. */
 export interface RouteDef<Method extends string, Pattern extends string, R> {
 	method: Method;
@@ -271,13 +284,24 @@ type GroupBuilder<
 ) => App<any, any, Typed, Serialized, any, GroupRoutes, boolean, any>;
 
 // A prefix is a pattern of literal text: whole segments, no parameters.
-function checkPrefix(prefix: string): void {
+// Gives it back in canonical form, as request paths are.
+function checkPrefix(prefix: string): string {
 	const parsed = parsePattern(prefix);
 	if (parsed.names.length > 0) {
 		throw new TypeError(
 			`Invalid prefix "${prefix}": a prefix cannot have parameters`,
 		);
 	}
+	return parsed.parts.join("");
+}
+
+// Whether a path is under a prefix, in whole segments.
+function isUnder(prefix: string, path: string): boolean {
+	return (
+		prefix === "/" ||
+		path === prefix ||
+		(path.startsWith(prefix) && path.charCodeAt(prefix.length) === 47) /* / */
+	);
 }
 
 // See the type `Join`. Both are in canonical form already.
@@ -292,6 +316,17 @@ interface RouteRecord {
 	pattern: string;
 	hooks: Hook[];
 }
+
+// What `onNoRoute` was given, as it is kept: where it answers (`/` is
+// everywhere), and the hooks that apply to it.
+interface NoRouteRecord {
+	prefix: string;
+	hooks: Hook[];
+	handler: (miss: NoRoute, ctx: any) => unknown;
+}
+
+const NOT_FOUND: NoRoute = Object.freeze({ status: 404 });
+const BAD_PARAMETER: NoRoute = Object.freeze({ status: 400 });
 
 /**
  * A chain of hooks that also has routes.
@@ -461,6 +496,21 @@ export class App<
 		IsPlugin,
 		E
 	>;
+	/**
+	 * Adds a route for every method: `any("/proxy{+rest}", handler)`. The
+	 * same as `route("", ...)`.
+	 */
+	declare any: RouteMethod<
+		"",
+		Requires,
+		Provides,
+		Typed,
+		Serialized,
+		Produced,
+		Routes,
+		IsPlugin,
+		E
+	>;
 
 	/**
 	 * Takes in another chain as it is now.
@@ -563,8 +613,9 @@ export class App<
 	): any {
 		const prefixed = typeof prefixOrOther === "string";
 		const other = (prefixed ? maybeOther : prefixOrOther)!;
+		let prefix = "/";
 		if (prefixed) {
-			checkPrefix(prefixOrOther);
+			prefix = checkPrefix(prefixOrOther);
 			if (!(other instanceof App)) {
 				throw new TypeError(
 					`Only an app or a plugin can be used under the prefix "${prefixOrOther}": a chain from compose has no routes`,
@@ -580,10 +631,16 @@ export class App<
 		for (const route of (other as App<any, any, any, any>).#routes) {
 			this.#routes.push({
 				method: route.method,
-				pattern: prefixed
-					? joinPattern(prefixOrOther, route.pattern)
-					: route.pattern,
+				pattern: joinPattern(prefix, route.pattern),
 				hooks: [...before, ...route.hooks],
+			});
+		}
+		// What it answers when no route does, it answers in its place.
+		for (const record of (other as App<any, any, any, any>).#noRoutes) {
+			this.#noRoutes.push({
+				prefix: joinPattern(prefix, record.prefix),
+				hooks: [...before, ...record.hooks],
+				handler: record.handler,
 			});
 		}
 		if (other.#isPlugin) hooks.push(...hooksOf(other));
@@ -644,12 +701,11 @@ export class App<
 		prefixOrBuild: string | ((group: any) => any),
 		maybeBuild?: (group: any) => any,
 	): any {
+		const build = (
+			typeof prefixOrBuild === "string" ? maybeBuild : prefixOrBuild
+		) as (group: any) => App<any, any, any, any>;
 		const prefix =
-			typeof prefixOrBuild === "string" ? prefixOrBuild : undefined;
-		const build = (prefix === undefined ? prefixOrBuild : maybeBuild) as (
-			group: any,
-		) => App<any, any, any, any>;
-		if (prefix !== undefined) checkPrefix(prefix);
+			typeof prefixOrBuild === "string" ? checkPrefix(prefixOrBuild) : "/";
 
 		const group = new App<any, any, Typed, Serialized>(
 			protocolOf(this),
@@ -657,14 +713,55 @@ export class App<
 			false,
 		);
 		hooksOf(group).push(...hooksOf(this));
-		// Its routes already have this chain's hooks in front.
-		for (const route of build(group).#routes) {
-			this.#routes.push(
-				prefix === undefined
-					? route
-					: { ...route, pattern: joinPattern(prefix, route.pattern) },
-			);
+		// What it has already has this chain's hooks in front.
+		const built = build(group);
+		for (const route of built.#routes) {
+			this.#routes.push({
+				...route,
+				pattern: joinPattern(prefix, route.pattern),
+			});
 		}
+		for (const record of built.#noRoutes) {
+			this.#noRoutes.push({
+				...record,
+				prefix: joinPattern(prefix, record.prefix),
+			});
+		}
+		return this;
+	}
+
+	/**
+	 * Says what to answer when no route does: for a path that no route has
+	 * (404), for a method that the routes of a path do not have (405), and
+	 * for a parameter that cannot be decoded (400). The handler is told
+	 * which, and for a 405 the methods that would do:
+	 *
+	 * ```ts
+	 * app.onNoRoute((miss, ctx) =>
+	 * 	miss.status === 405
+	 * 		? json({ allowed: miss.allow }, { status: 405 })
+	 * 		: json({ nothing: ctx.request.path }, { status: 404 }),
+	 * );
+	 * ```
+	 *
+	 * Without it, such a request gets an empty response with that status,
+	 * and no hook runs for it. With it, the handler runs inside the hooks
+	 * that the chain has at this point, as a route added here would. A
+	 * handler that returns nothing leaves the request to the empty response.
+	 *
+	 * It answers where its app answers: an app that is used under a prefix
+	 * answers for the paths under that prefix, and where several could, the
+	 * one with the longest prefix does. Two for the same place are reported
+	 * when the handler is made.
+	 */
+	onNoRoute<H extends Awaitable<Typed | Serialized | void>>(
+		handler: (miss: NoRoute, ctx: Context<Requires, Provides>) => H,
+	): this {
+		this.#noRoutes.push({
+			prefix: "/",
+			hooks: hooksOf(this).slice(),
+			handler,
+		});
 		return this;
 	}
 
@@ -691,6 +788,7 @@ export class App<
 		>(protocolOf(this), this.#routing, this.#isPlugin);
 		hooksOf(copy).push(...hooksOf(this));
 		copy.#routes = this.#routes.slice();
+		copy.#noRoutes = this.#noRoutes.slice();
 		return copy;
 	}
 
@@ -698,39 +796,51 @@ export class App<
 	 * Makes the function that an adapter calls: it finds the route for a
 	 * request and runs it inside its hooks.
 	 *
-	 * A request that no route can answer runs inside this chain's own hooks,
-	 * like a route that was added last. With a `handler`, that handler
-	 * answers when no route has the path; without one, the answer is a plain
-	 * 404. A 405 and a 400 are always plain.
+	 * A request that no route can answer gets an empty 404, 405 or 400, and
+	 * no hook runs for it, unless `onNoRoute` says what to answer.
+	 *
+	 * An app has no handler of its own to give here, as a chain from
+	 * `compose` has: its routes are its handlers.
 	 */
 	override createHandler(
 		options?: AppHandlerOptions<Requires>,
 	): Handler<Requires, Serialized, Extract<ResponsesOf<Routes>, Typed>>;
-	override createHandler<H extends Awaitable<Typed | Serialized>>(
-		handler: (ctx: Context<Requires, Provides>) => H,
-		options?: AppHandlerOptions<Requires>,
-	): Handler<
-		Requires,
-		Serialized,
-		Extract<ResponsesOf<Routes>, Typed> | Produced | Extract<Awaited<H>, Typed>
-	>;
+	/**
+	 * Not for an app: it takes no handler. Add routes, and `onNoRoute` for
+	 * what no route answers. (The signature is here so that an app can still
+	 * stand where a chain is expected.)
+	 */
 	override createHandler(
-		handlerOrOptions?: ((ctx: any) => unknown) | AppHandlerOptions<Requires>,
-		maybeOptions?: AppHandlerOptions<Requires>,
+		handler: never,
+		options?: AppHandlerOptions<Requires>,
+	): never;
+	override createHandler(
+		options: AppHandlerOptions<Requires> | ((ctx: any) => unknown) = {},
 	): Handler<Requires, Serialized, any> {
-		const notFound =
-			typeof handlerOrOptions === "function" ? handlerOrOptions : undefined;
-		const options =
-			(typeof handlerOrOptions === "function"
-				? maybeOptions
-				: handlerOrOptions) ?? {};
+		if (typeof options === "function") {
+			throw new TypeError(
+				"An app's createHandler() takes no handler: add routes, and onNoRoute() for what no route answers",
+			);
+		}
 
 		const protocol = protocolOf(this);
 		const routing = this.#routing;
 		// As they are now: a later change to the chain does not reach the
 		// handler.
-		const rootHooks = hooksOf(this).slice();
 		const routes = this.#routes.slice();
+		// The longest prefix first, so that the first that fits is the one.
+		const noRoutes = this.#noRoutes
+			.slice()
+			.sort((a, b) => b.prefix.length - a.prefix.length);
+		noRoutes.forEach((record, index) => {
+			if (noRoutes[index + 1]?.prefix === record.prefix) {
+				throw new TypeError(
+					record.prefix === "/"
+						? "onNoRoute() is given twice"
+						: `onNoRoute() is given twice for what is under "${record.prefix}"`,
+				);
+			}
+		});
 		const onUnhandledError =
 			options.onUnhandledError ?? ((error: unknown) => console.error(error));
 
@@ -751,18 +861,16 @@ export class App<
 			baseKeys: readonly string[];
 			baseTemplate: Record<string, unknown>;
 			plans: Plan[];
-			notFound: Plan;
-			badRequest: Plan;
-			// Its last entry is replaced for every request, by one that knows
-			// the allowed methods.
-			methodNotAllowed: Plan;
+			// For a request that no route answers: without hooks, and inside
+			// the hooks of each `onNoRoute`. The last entry of these is
+			// replaced for every request, by one that knows why.
+			plain: Plan;
+			noRoutes: Plan[];
 		}
 
 		const prepare = (baseKeys: readonly string[]): Prepared => {
 			const routeKeys = [...baseKeys, "params"];
-
-			const miss = (handler: (ctx: any) => unknown) =>
-				compile([...rootHooks, handlerHook(handler)], baseKeys);
+			const placeholder = handlerHook(() => undefined);
 
 			return {
 				baseKeys,
@@ -770,15 +878,9 @@ export class App<
 					baseKeys.map((key) => [key, undefined]),
 				),
 				plans: routes.map((route) => compile(route.hooks, routeKeys)),
-				notFound: miss(
-					notFound ??
-						((ctx: any) => routing.createMissResponse(ctx, 404, undefined)),
-				),
-				badRequest: miss((ctx) =>
-					routing.createMissResponse(ctx, 400, undefined),
-				),
-				methodNotAllowed: miss((ctx) =>
-					routing.createMissResponse(ctx, 405, []),
+				plain: compile([placeholder], baseKeys),
+				noRoutes: noRoutes.map((record) =>
+					compile([...record.hooks, placeholder], baseKeys),
 				),
 			};
 		};
@@ -787,7 +889,8 @@ export class App<
 
 		const dispatch = (base: any): Awaitable<Serialized> => {
 			const p = (prepared ??= prepare(Object.keys(base)));
-			const result = find(routing.method(base), routing.path(base));
+			const path = routing.path(base);
+			const result = find(routing.method(base), path);
 
 			let plan: Plan;
 			let ctx: Record<string, unknown>;
@@ -796,19 +899,36 @@ export class App<
 				ctx = { ...plan.template };
 				ctx.params = result.params;
 			} else {
-				if (result.status === 404) {
-					plan = p.notFound;
-				} else if (result.status === 400) {
-					plan = p.badRequest;
-				} else {
-					const allow = result.allow;
-					const entries = p.methodNotAllowed.entries.slice();
-					entries[entries.length - 1] = {
-						...entries[entries.length - 1]!,
-						fn: (ctx: any) => routing.createMissResponse(ctx, 405, allow),
+				const { status, allow } = result;
+				const plain = (ctx: any) =>
+					routing.createMissResponse(ctx, status, allow);
+
+				let from = p.plain;
+				let fn: (ctx: any) => unknown = plain;
+				const index = noRoutes.findIndex((record) =>
+					isUnder(record.prefix, path),
+				);
+				if (index !== -1) {
+					const handler = noRoutes[index]!.handler;
+					const miss: NoRoute =
+						status === 404
+							? NOT_FOUND
+							: status === 400
+								? BAD_PARAMETER
+								: { status, allow: allow ?? [] };
+					from = p.noRoutes[index]!;
+					// A handler that returns nothing leaves it to the plain answer.
+					fn = (ctx) => {
+						const answer = handler(miss, ctx);
+						return answer instanceof Promise
+							? answer.then((value: unknown) => value ?? plain(ctx))
+							: (answer ?? plain(ctx));
 					};
-					plan = { ...p.methodNotAllowed, entries };
 				}
+
+				const entries = from.entries.slice();
+				entries[entries.length - 1] = { ...entries[entries.length - 1]!, fn };
+				plan = { ...from, entries };
 				ctx = { ...plan.template };
 			}
 
@@ -840,6 +960,7 @@ export class App<
 	#routing: RoutingProtocol<Typed, Serialized>;
 	#isPlugin: IsPlugin;
 	#routes: RouteRecord[] = [];
+	#noRoutes: NoRouteRecord[] = [];
 
 	static {
 		for (const [name, method] of [
@@ -848,6 +969,7 @@ export class App<
 			["put", "PUT"],
 			["patch", "PATCH"],
 			["delete", "DELETE"],
+			["any", ""],
 		] as const) {
 			(this.prototype as any)[name] = function (
 				this: App<any, any, any, any>,
