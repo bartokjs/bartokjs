@@ -6,6 +6,9 @@ import { BartokResponse, json, text } from "../response.ts";
 import { compose } from "../http.ts";
 import { createNodeListener } from "./node-listener.ts";
 
+// Whether the stream of "/stream-watched" was read.
+let streamRead = false;
+
 const handler = compose().createHandler(
 	({ request }) => {
 		switch (request.path) {
@@ -39,6 +42,18 @@ const handler = compose().createHandler(
 						yield new TextEncoder().encode("two");
 					})(),
 				);
+			case "/stream-watched":
+				return new BartokResponse(
+					(async function* () {
+						streamRead = true;
+						yield new TextEncoder().encode("watched");
+					})(),
+				);
+			case "/sized": {
+				const response = text("this is not sent for a HEAD");
+				response.headers.set("content-length", "999");
+				return request.method === "HEAD" ? response : text("sized");
+			}
 			case "/fetch":
 				return new Response("from fetch", {
 					status: 202,
@@ -57,7 +72,7 @@ describe.each([
 	["with a prepared context", handler],
 	[
 		"with a plain call",
-		// No `baseKeys`, so the listener cannot fill a context in place.
+		// No `baseKeys`: the listener says which keys it passes in.
 		compose().createHandler((ctx) => handler(ctx)),
 	],
 ])("createNodeListener %s", (_name, h) => {
@@ -137,6 +152,69 @@ describe.each([
 		expect(response.status).toBe(202);
 		expect(response.headers.get("x-kind")).toBe("fetch");
 		expect(await response.text()).toBe("from fetch");
+	});
+
+	test("a HEAD gets the headers of a GET, and no body", async () => {
+		for (const path of ["/", "/headers", "/bytes", "/nope"]) {
+			const get = await fetch(origin + path);
+			const length = (await get.arrayBuffer()).byteLength;
+			const head = await fetch(origin + path, { method: "HEAD" });
+			expect(head.status).toBe(get.status);
+			expect(await head.text()).toBe("");
+			expect(head.headers.get("content-type")).toBe(
+				get.headers.get("content-type"),
+			);
+			expect(head.headers.get("content-length")).toBe(String(length));
+		}
+		const cookies = await fetch(origin + "/headers", { method: "HEAD" });
+		expect(cookies.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+	});
+
+	test("a HEAD keeps a length that the handler gave", async () => {
+		const head = await fetch(origin + "/sized", { method: "HEAD" });
+		expect(head.headers.get("content-length")).toBe("999");
+		expect(await head.text()).toBe("");
+	});
+
+	test("a HEAD does not read a stream", async () => {
+		streamRead = false;
+		const head = await fetch(origin + "/stream-watched", { method: "HEAD" });
+		expect(head.status).toBe(200);
+		expect(await head.text()).toBe("");
+		expect(head.headers.get("content-length")).toBeNull();
+		expect(streamRead).toBe(false);
+
+		expect(await (await fetch(origin + "/stream-watched")).text()).toBe(
+			"watched",
+		);
+		expect(streamRead).toBe(true);
+
+		const fromFetch = await fetch(origin + "/fetch", { method: "HEAD" });
+		expect(fromFetch.status).toBe(202);
+		expect(fromFetch.headers.get("x-kind")).toBe("fetch");
+		expect(await fromFetch.text()).toBe("");
+	});
+
+	test("the connection is good for the next request after a HEAD", async () => {
+		const answers = await new Promise<string>((resolve, reject) => {
+			const socket = connect(port, "127.0.0.1");
+			let data = "";
+			socket.on("data", (chunk: Buffer) => {
+				data += chunk.toString();
+				if (data.endsWith("Hi")) {
+					socket.end();
+					resolve(data);
+				}
+			});
+			socket.on("error", reject);
+			socket.write(
+				"HEAD / HTTP/1.1\r\nhost: x\r\n\r\nGET / HTTP/1.1\r\nhost: x\r\n\r\n",
+			);
+		});
+		// Two responses, and "Hi" once: the first has no body.
+		expect(answers.match(/HTTP\/1\.1 200/g)).toHaveLength(2);
+		expect(answers.match(/Hi/g)).toHaveLength(1);
+		expect(answers.match(/content-length: 2/gi)).toHaveLength(2);
 	});
 
 	test("routes on the canonical path", async () => {

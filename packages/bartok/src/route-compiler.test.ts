@@ -47,7 +47,7 @@ describe("compileRouteMatcher", () => {
 		expect(find("POST", "/a")).toEqual({
 			found: false,
 			status: 405,
-			allow: ["GET"],
+			allow: ["GET", "HEAD"],
 		});
 	});
 

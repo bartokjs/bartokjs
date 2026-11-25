@@ -6,6 +6,7 @@ import type { RouteDef, RoutesOf } from "./app.ts";
 import type { Handler, ProducedBy } from "./composer.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import {
+	empty,
 	json,
 	text,
 	type SerializedResponse,
@@ -81,7 +82,7 @@ describe("routes", () => {
 	test("a path with routes for other methods is a 405 that names them", async () => {
 		expect(await call(handler, "DELETE", "/users")).toBe("405 [allow: POST]");
 		expect(await call(handler, "POST", "/users/7")).toBe(
-			"405 [allow: GET, PUT, PATCH, DELETE]",
+			"405 [allow: GET, HEAD, PUT, PATCH, DELETE]",
 		);
 	});
 
@@ -151,7 +152,9 @@ describe("routes", () => {
 			.get("/users/{id}", (ctx) => text(`user ${ctx.params.id}`))
 			.createHandler({ compileMatcher: compileRouteMatcher });
 		expect(await call(compiled, "GET", "/users/7")).toBe("200 user 7");
-		expect(await call(compiled, "POST", "/users/7")).toBe("405 [allow: GET]");
+		expect(await call(compiled, "POST", "/users/7")).toBe(
+			"405 [allow: GET, HEAD]",
+		);
 		expect(await call(compiled, "GET", "/x")).toBe("404");
 	});
 });
@@ -239,7 +242,7 @@ describe("a request that no route can answer", () => {
 		const first = call(handler, "PUT", "/a");
 		const second = call(handler, "PUT", "/b");
 		release();
-		expect(await first).toBe("405 GET");
+		expect(await first).toBe("405 GET,HEAD");
 		expect(await second).toBe("405 POST");
 	});
 
@@ -389,7 +392,7 @@ describe("onNoRoute", () => {
 		// Whole segments, and nothing outside.
 		expect(await call(handler, "GET", "/apiary")).toBe("404");
 		expect(await call(handler, "GET", "/other")).toBe("404");
-		expect(await call(handler, "POST", "/")).toBe("405 [allow: GET]");
+		expect(await call(handler, "POST", "/")).toBe("405 [allow: GET, HEAD]");
 	});
 
 	test("an app used without a prefix answers for everything, and so does a plugin", async () => {
@@ -485,6 +488,65 @@ describe("onNoRoute", () => {
 		const ctx = handler.createContext();
 		ctx.request = request("DELETE", "/b").request;
 		expect((await handler.run(ctx)).body).toBe("405");
+	});
+});
+
+describe("HEAD", () => {
+	const seen: string[] = [];
+	const app = bartok()
+		.beforeHandler((ctx) => void seen.push(ctx.request.method))
+		.get("/users/{id}", (ctx) =>
+			text(`${ctx.request.method} user ${ctx.params.id}`),
+		)
+		.get("/report", () => text("the report"))
+		.head("/report", () => empty({ status: 200, headers: { "x-rows": "12" } }))
+		.post("/posts", () => text("posted"))
+		.options("/posts", () =>
+			empty({ status: 200, headers: { allow: "POST" } }),
+		);
+	const handler = app.createHandler();
+
+	test("is answered by the GET route, inside its hooks, as a HEAD", async () => {
+		seen.length = 0;
+		// Taking the body out is the adapter's part.
+		expect(await call(handler, "HEAD", "/users/7")).toBe("200 HEAD user 7");
+		expect(await call(handler, "GET", "/users/7")).toBe("200 GET user 7");
+		expect(seen).toEqual(["HEAD", "GET"]);
+	});
+
+	test("a route of its own takes it", async () => {
+		expect(await call(handler, "HEAD", "/report")).toBe("200 [x-rows: 12]");
+		expect(await call(handler, "GET", "/report")).toBe("200 the report");
+	});
+
+	test("is a 405 where the path has no GET, and is named where it has one", async () => {
+		expect(await call(handler, "HEAD", "/posts")).toBe(
+			"405 [allow: POST, OPTIONS]",
+		);
+		expect(await call(handler, "PUT", "/users/7")).toBe(
+			"405 [allow: GET, HEAD]",
+		);
+	});
+
+	test("head and options are routes like the others", async () => {
+		expect(await call(handler, "OPTIONS", "/posts")).toBe("200 [allow: POST]");
+		// The types have the routes that were written, and no more.
+		expectTypeOf<RoutesOf<typeof app>["method"]>().toEqualTypeOf<
+			"GET" | "HEAD" | "POST" | "OPTIONS"
+		>();
+		expectTypeOf<
+			Extract<RoutesOf<typeof app>, { method: "HEAD" }>["pattern"]
+		>().toEqualTypeOf<"/report">();
+	});
+
+	test("the same HEAD route twice is still an error", () => {
+		expect(() =>
+			bartok()
+				.get("/a", () => text("a"))
+				.head("/a", () => text(""))
+				.head("/a", () => text(""))
+				.createHandler(),
+		).toThrow("Route HEAD /a is already registered");
 	});
 });
 

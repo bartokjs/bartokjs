@@ -119,6 +119,23 @@ function write(res: ServerResponse, response: SerializedResponse): void {
 	const body = response.body;
 	if (body === null) {
 		res.end();
+	} else if (res.req.method === "HEAD") {
+		// The headers that a GET would get, and no body.
+		if (typeof body === "string") {
+			if (!res.hasHeader("content-length")) {
+				res.setHeader("content-length", Buffer.byteLength(body));
+			}
+		} else if (body instanceof Uint8Array) {
+			if (!res.hasHeader("content-length")) {
+				res.setHeader("content-length", body.byteLength);
+			}
+		} else if (body instanceof Readable) {
+			// Nobody is going to read it.
+			body.destroy();
+		} else if (body instanceof ReadableStream) {
+			void body.cancel();
+		}
+		res.end();
 	} else if (typeof body === "string" || body instanceof Uint8Array) {
 		res.end(body);
 	} else {

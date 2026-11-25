@@ -41,11 +41,18 @@ export interface Entry<T> {
 	// For a route without parameters: the one result of every lookup that
 	// finds it.
 	result: RouteMatch<T> | undefined;
+	// Whether this stands in for `HEAD`, put there by a `GET` route. A
+	// `HEAD` route of the same pattern takes its place.
+	implicit?: boolean;
 }
 
 /**
  * The routes that end at one place in the tree, by method. The empty string
  * stands for every method.
+ *
+ * A `GET` route is also there under `HEAD`, unless a `HEAD` route is. So a
+ * `HEAD` is answered by its own route, else by the `GET` route, else by a
+ * route for every method, and the methods of a 405 name it.
  */
 export type Bucket<T> = Map<string, Entry<T>>;
 
@@ -168,12 +175,12 @@ export class RouteMatcher<T> {
 		const bucket = parsed.rest
 			? (node.rest ??= new Map())
 			: (node.bucket ??= new Map());
-		if (bucket.has(method)) {
+		if (bucket.has(method) && !bucket.get(method)!.implicit) {
 			throw new TypeError(
 				`Route ${method || "(every method)"} ${pattern} is already registered`,
 			);
 		}
-		bucket.set(method, {
+		const entry: Entry<T> = {
 			data,
 			names: parsed.names,
 			rest: parsed.rest,
@@ -181,13 +188,19 @@ export class RouteMatcher<T> {
 				parsed.names.length === 0
 					? Object.freeze({ found: true, data, params: NO_PARAMS })
 					: undefined,
-		});
+		};
+		bucket.set(method, entry);
+		// A `GET` route answers a `HEAD` too, until a `HEAD` route does.
+		if (method === "GET" && !bucket.has("HEAD")) {
+			bucket.set("HEAD", { ...entry, implicit: true });
+		}
 	}
 
 	/**
 	 * Finds the route for a request.
 	 *
-	 * @param method The method as sent. Methods are case-sensitive.
+	 * @param method The method as sent. Methods are case-sensitive. A `HEAD`
+	 * finds the `GET` route of a path that has no `HEAD` route.
 	 * @param path The canonical path, without the query string.
 	 */
 	find(method: string, path: string): FindResult<T> {

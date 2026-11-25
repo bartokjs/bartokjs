@@ -338,22 +338,22 @@ describe.each(variants)("%s", (_, create) => {
 		});
 
 		test("a path with routes for other methods is a 405 that names them", () => {
-			expect(find(m, "PUT", "/users")).toBe("405 GET,POST");
-			expect(find(m, "PATCH", "/users/7")).toBe("405 GET,DELETE,POST");
-			expect(find(m, "POST", "/api/x")).toBe("405 GET");
+			expect(find(m, "PUT", "/users")).toBe("405 GET,HEAD,POST");
+			expect(find(m, "PATCH", "/users/7")).toBe("405 GET,HEAD,DELETE,POST");
+			expect(find(m, "POST", "/api/x")).toBe("405 GET,HEAD");
 		});
 
 		test("the next best route is tried before giving up", () => {
 			expect(find(m, "POST", "/users/me")).toBe("POST /users/{name} name=me");
 			expect(find(m, "DELETE", "/users/me")).toBe("DELETE /users/{id} id=me");
-			expect(find(m, "PATCH", "/users/me")).toBe("405 GET,DELETE,POST");
+			expect(find(m, "PATCH", "/users/me")).toBe("405 GET,HEAD,DELETE,POST");
 		});
 
 		test("what one lookup found out does not reach the next", () => {
 			// This lookup passes a route without the method before it succeeds.
 			expect(find(m, "POST", "/users/me")).toBe("POST /users/{name} name=me");
 			expect(find(m, "POST", "/nope")).toBe("404");
-			expect(find(m, "PATCH", "/users/me")).toBe("405 GET,DELETE,POST");
+			expect(find(m, "PATCH", "/users/me")).toBe("405 GET,HEAD,DELETE,POST");
 			expect(find(m, "PATCH", "/nope")).toBe("404");
 			// A second matcher shares nothing with the first.
 			expect(find(matcher("GET /a"), "GET", "/b")).toBe("404");
@@ -365,14 +365,53 @@ describe.each(variants)("%s", (_, create) => {
 			expect(find(m, "PUT", "/any")).toBe("PUT /any");
 		});
 
+		test("a HEAD finds the GET route of its path", () => {
+			expect(find(m, "HEAD", "/users")).toBe("GET /users");
+			expect(find(m, "HEAD", "/users/me")).toBe("GET /users/me");
+			expect(find(m, "HEAD", "/users/7")).toBe("GET /users/{id} id=7");
+			expect(find(m, "HEAD", "/api/x/y")).toBe("GET /api{+rest} rest=/x/y");
+			expect(find(m, "HEAD", "/nope")).toBe("404");
+			// A route for every method, where no GET is.
+			expect(find(m, "HEAD", "/any")).toBe(" /any");
+		});
+
+		test("a HEAD route of its own comes first, whichever was added first", () => {
+			for (const routes of [
+				["GET /a", "HEAD /a", " /a"],
+				["HEAD /a", " /a", "GET /a"],
+			]) {
+				const own = matcher(...routes);
+				expect(find(own, "HEAD", "/a")).toBe("HEAD /a");
+				expect(find(own, "GET", "/a")).toBe("GET /a");
+				expect(find(own, "POST", "/a")).toBe(" /a");
+				expect(() => own.add("HEAD", "/a", "x")).toThrow(
+					"Route HEAD /a is already registered",
+				);
+			}
+		});
+
+		test("for a HEAD, the GET route comes before a route for every method", () => {
+			const both = matcher(" /a", "GET /a", " {+rest}", "GET /users/{id}");
+			expect(find(both, "HEAD", "/a")).toBe("GET /a");
+			// The path decides first: not the catch-all.
+			expect(find(both, "HEAD", "/users/7")).toBe("GET /users/{id} id=7");
+			expect(find(both, "HEAD", "/other")).toBe(" {+rest} rest=/other");
+		});
+
+		test("a HEAD is a 405 where the path has routes but no GET", () => {
+			const posts = matcher("POST /posts", "PUT /posts");
+			expect(find(posts, "HEAD", "/posts")).toBe("405 POST,PUT");
+		});
+
 		test("methods are case-sensitive", () => {
-			expect(find(m, "get", "/users")).toBe("405 GET,POST");
+			expect(find(m, "get", "/users")).toBe("405 GET,HEAD,POST");
 		});
 
 		test("the same method and pattern twice is an error", () => {
 			expect(() => m.add("GET", "/users", "x")).toThrow(
 				"Route GET /users is already registered",
 			);
+			expect(find(m, "head", "/users")).toBe("405 GET,HEAD,POST");
 			expect(() => m.add("GET", "/users/{other}", "x")).toThrow(TypeError);
 			expect(() => m.add("GET", "/api{+other}", "x")).toThrow(TypeError);
 			expect(() => m.add("", "/any", "x")).toThrow(

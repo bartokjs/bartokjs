@@ -381,6 +381,10 @@ export class App<
 	 * Adds a route for any method. An empty method stands for every method.
 	 * The handler's context has the parameters of the pattern as `params`.
 	 *
+	 * A route for `GET` answers a `HEAD` too, unless the path has a route
+	 * for `HEAD`: the handler runs as for a `GET`, with `ctx.request.method`
+	 * saying `HEAD`, and the response goes out without its body.
+	 *
 	 * Chains of hooks (from `compose`) can stand between the pattern and the
 	 * handler. They apply to this route only, in the order given, after the
 	 * hooks of the chain: `post("/users", parseJson(), auth, handler)`.
@@ -487,6 +491,33 @@ export class App<
 	>;
 	declare delete: RouteMethod<
 		"DELETE",
+		Requires,
+		Provides,
+		Typed,
+		Serialized,
+		Produced,
+		Routes,
+		IsPlugin,
+		E
+	>;
+	/**
+	 * Adds a route for `HEAD`. Seldom needed: a `GET` route answers a `HEAD`
+	 * too, with the same headers and without the body, unless the path has a
+	 * `HEAD` route of its own.
+	 */
+	declare head: RouteMethod<
+		"HEAD",
+		Requires,
+		Provides,
+		Typed,
+		Serialized,
+		Produced,
+		Routes,
+		IsPlugin,
+		E
+	>;
+	declare options: RouteMethod<
+		"OPTIONS",
 		Requires,
 		Provides,
 		Typed,
@@ -969,6 +1000,8 @@ export class App<
 			["put", "PUT"],
 			["patch", "PATCH"],
 			["delete", "DELETE"],
+			["head", "HEAD"],
+			["options", "OPTIONS"],
 			["any", ""],
 		] as const) {
 			(this.prototype as any)[name] = function (
