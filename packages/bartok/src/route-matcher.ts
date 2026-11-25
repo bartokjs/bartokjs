@@ -29,20 +29,32 @@ export interface RouteMiss {
 	allow: string[] | undefined;
 }
 
-interface Entry<T> {
+// What follows up to `RouteMatcher` is the tree that both variants of the
+// engine work on. It is exported for the compiled variant and is not part of
+// the package's interface.
+
+/** One route. */
+export interface Entry<T> {
 	data: T;
 	names: readonly string[];
 	rest: boolean;
+	// For a route without parameters: the one result of every lookup that
+	// finds it.
+	result: RouteMatch<T> | undefined;
 }
 
-// The routes that end at one place in the tree, by method. The empty string
-// stands for every method.
-type Bucket<T> = Map<string, Entry<T>>;
+/**
+ * The routes that end at one place in the tree, by method. The empty string
+ * stands for every method.
+ */
+export type Bucket<T> = Map<string, Entry<T>>;
 
-// The routes are kept in a radix tree. A node stands for some text of the
-// path: literal text (`prefix`), or, for a dynamic node, everything from the
-// first token of a segment to the end of that segment.
-class Node<T> {
+/**
+ * The routes are kept in a radix tree. A node stands for some text of the
+ * path: literal text (`prefix`), or, for a dynamic node, everything from the
+ * first token of a segment to the end of that segment.
+ */
+export class Node<T> {
 	prefix: string;
 	// The code of the first character of `prefix`.
 	first: number;
@@ -69,17 +81,23 @@ class Node<T> {
 }
 
 const NO_INNER: readonly string[] = [];
-const NO_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
-const NOT_FOUND: RouteMiss = Object.freeze({
+export const NO_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
+export const NOT_FOUND: RouteMiss = Object.freeze({
 	found: false,
 	status: 404,
 	allow: undefined,
 });
-const BAD_PARAMETER: RouteMiss = Object.freeze({
+export const BAD_PARAMETER: RouteMiss = Object.freeze({
 	found: false,
 	status: 400,
 	allow: undefined,
 });
+
+/**
+ * The tree of a matcher, for the compiled variant. Set from inside the class,
+ * which alone can reach it.
+ */
+export let rootOf: <T>(matcher: RouteMatcher<T>) => Node<T>;
 
 /**
  * Finds the route for a method and a path.
@@ -96,12 +114,18 @@ const BAD_PARAMETER: RouteMiss = Object.freeze({
  *   a 405 only when routes match the path and none of them has the method.
  * - A parameter needs at least one character and never crosses a slash.
  * - Slashes at the end of the path are ignored, except by a `{+name}`.
+ * - The result for a route without parameters is one object, the same for
+ *   every lookup, and it is frozen.
  *
  * This is the plain variant: it walks the tree for every request, and it
  * needs nothing that a platform might forbid.
  */
 export class RouteMatcher<T> {
 	#root = new Node<T>("", NO_INNER, "");
+
+	static {
+		rootOf = (matcher) => matcher.#root;
+	}
 
 	/**
 	 * Adds a route.
@@ -149,7 +173,15 @@ export class RouteMatcher<T> {
 				`Route ${method || "(every method)"} ${pattern} is already registered`,
 			);
 		}
-		bucket.set(method, { data, names: parsed.names, rest: parsed.rest });
+		bucket.set(method, {
+			data,
+			names: parsed.names,
+			rest: parsed.rest,
+			result:
+				parsed.names.length === 0
+					? Object.freeze({ found: true, data, params: NO_PARAMS })
+					: undefined,
+		});
 	}
 
 	/**
@@ -172,11 +204,11 @@ export class RouteMatcher<T> {
 				: { found: false, status: 405, allow: [...allowed] };
 		}
 
+		const result = entry.result;
+		if (result !== undefined) return result;
+
 		const names = entry.names;
 		const count = names.length;
-		if (count === 0)
-			return { found: true, data: entry.data, params: NO_PARAMS };
-
 		const params: Record<string, string> = {};
 		// The last value of a route with a `{+name}` stays as it is.
 		const decoded = entry.rest ? count - 1 : count;
