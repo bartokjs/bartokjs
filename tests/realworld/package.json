@@ -12,7 +12,8 @@
     "test:lint": "eslint . --max-warnings 0"
   },
   "dependencies": {
-    "@bartokjs/bartok": "workspace:*"
+    "@bartokjs/bartok": "workspace:*",
+    "zod": "^4.0.0"
   },
   "devDependencies": {
     "@cyco130/eslint-config": "^9.0.4",

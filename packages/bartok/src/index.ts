@@ -62,6 +62,16 @@ export {
 	TYPED_RESPONSE,
 } from "./response.ts";
 
+export { schema } from "./schema.ts";
+
+export type {
+	SchemaIssue,
+	SchemaMismatch,
+	SchemaMismatchResponse,
+	SchemaSlots,
+	StandardSchema,
+} from "./schema.ts";
+
 export type {
 	Chain,
 	JsonRoundtrip,
