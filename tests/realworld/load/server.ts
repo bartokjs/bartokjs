@@ -4,7 +4,7 @@
 //   PORT                    where to listen (3000)
 //   TARGETS, COUNT          write this many Vegeta targets to this file
 import { createServer } from "node:http";
-import { bartok, text, type BaseContext } from "@bartokjs/bartok";
+import { bartok, text } from "@bartokjs/bartok";
 import { compileRouteMatcher } from "@bartokjs/bartok/compiler";
 import { createNodeListener } from "@bartokjs/bartok/node";
 import { api } from "../src/app.ts";
@@ -21,13 +21,13 @@ const seeded = seed(conduit);
 
 // The pages of the app are not part of the API. Stand-ins for them make
 // the router tell them apart from the rest, as a real server has to.
-const pages = bartok<BaseContext>();
+const pages = bartok();
 for (const route of routes) {
 	if (route.path.startsWith("/api/")) continue;
 	pages.get(route.path.replace(/:(\w+)/g, "{$1}"), () => text(route.desc));
 }
 
-const handler = bartok<BaseContext>()
+const handler = bartok()
 	.decorate("conduit", conduit)
 	.decorate("jwtSecret", SECRET)
 	.use(api)

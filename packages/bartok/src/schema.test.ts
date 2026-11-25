@@ -64,7 +64,7 @@ async function answer(
 describe("schema", () => {
 	test("body: the checked value replaces what the parser gave", async () => {
 		const handler = (body: unknown, async = false) =>
-			bartok<BaseContext>()
+			bartok()
 				.decorate("body", body)
 				.post("/", schema({ body: numberObject(async) }), (ctx) => {
 					expectTypeOf(ctx.body).toEqualTypeOf<{ n: number }>();
@@ -91,7 +91,7 @@ describe("schema", () => {
 	});
 
 	test("query: the schema gets the raw string and gives the query", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.route("", "/", schema({ query: pageQuery }), (ctx) => {
 				expectTypeOf(ctx.query).toEqualTypeOf<{ page: number }>();
 				return json(ctx.query);
@@ -113,7 +113,7 @@ describe("schema", () => {
 	});
 
 	test("params: the checked value replaces the route's strings", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.route("", "/items/{id}", schema({ params: numericId }), (ctx) => {
 				expectTypeOf(ctx.params).toEqualTypeOf<{ id: number }>();
 				return json({ next: ctx.params.id + 1 });
@@ -134,7 +134,7 @@ describe("schema", () => {
 	});
 
 	test("all three at once, and the first that fails answers", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.decorate("body", { n: 1 } as unknown)
 			.route(
 				"",
@@ -167,7 +167,7 @@ describe("schema", () => {
 
 	test("the handler does not run when a part does not fit", async () => {
 		let ran = false;
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.route("", "/", schema({ query: pageQuery }), () => {
 				ran = true;
 				return json(1);
@@ -178,14 +178,14 @@ describe("schema", () => {
 	});
 
 	test("without slots it does nothing", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.route("", "/", schema({}), () => json("ok"))
 			.createHandler();
 		expect(await answer(handler(request("/")))).toEqual([200, "ok"]);
 	});
 
 	test("in a chain, for the routes after it", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.use(schema({ query: pageQuery }))
 			.get("/a", (ctx) => json(ctx.query.page))
 			.createHandler();
@@ -197,10 +197,8 @@ describe("schema", () => {
 
 describe("schema types", () => {
 	test("the 422 is one of the route's responses", () => {
-		const app = bartok<BaseContext>().get(
-			"/",
-			schema({ query: pageQuery }),
-			() => json("ok"),
+		const app = bartok().get("/", schema({ query: pageQuery }), () =>
+			json("ok"),
 		);
 		void app;
 		type Responses = RoutesOf<typeof app>["response"];
@@ -211,13 +209,13 @@ describe("schema types", () => {
 	});
 
 	test("the body slot needs a body in the context", () => {
-		bartok<BaseContext>().post(
+		bartok().post(
 			"/",
 			schema({ body: numberObject() }),
 			// @ts-expect-error: nothing has provided `body`
 			() => json(1),
 		);
-		bartok<BaseContext>().post(
+		bartok().post(
 			"/",
 			compose().decorate("body", 1 as unknown),
 			schema({ body: numberObject() }),
@@ -227,22 +225,16 @@ describe("schema types", () => {
 
 	test("the params slot needs a route", () => {
 		// @ts-expect-error: a chain has no `params`
-		bartok<BaseContext>().use(schema({ params: numericId }));
-		bartok<BaseContext>().get("/a/{id}", schema({ params: numericId }), () =>
-			json(1),
-		);
+		bartok().use(schema({ params: numericId }));
+		bartok().get("/a/{id}", schema({ params: numericId }), () => json(1));
 	});
 
 	test("a slot that is not given changes nothing", () => {
-		bartok<BaseContext>().get(
-			"/items/{id}",
-			schema({ query: pageQuery }),
-			(ctx) => {
-				expectTypeOf(ctx.params).toEqualTypeOf<{ id: string }>();
-				// @ts-expect-error: no body slot, no body
-				void ctx.body;
-				return json(1);
-			},
-		);
+		bartok().get("/items/{id}", schema({ query: pageQuery }), (ctx) => {
+			expectTypeOf(ctx.params).toEqualTypeOf<{ id: string }>();
+			// @ts-expect-error: no body slot, no body
+			void ctx.body;
+			return json(1);
+		});
 	});
 });

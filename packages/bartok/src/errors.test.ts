@@ -71,7 +71,7 @@ type BodyOf<App, Pattern extends string, Status extends number> =
 		: never;
 
 describe("without an error map", () => {
-	const app = bartok<BaseContext>().post(
+	const app = bartok().post(
 		"/even",
 		parseJson(),
 		schema({ body: evenNumber }),
@@ -119,7 +119,7 @@ describe("errorMap", () => {
 			text(`try ${allow.join(" or ")}`, { status: 405 }),
 	});
 
-	const app = bartok<BaseContext>()
+	const app = bartok()
 		.use(errors)
 		.post("/even", parseJson(), schema({ body: evenNumber }), (ctx) =>
 			text(`even ${ctx.body}`),
@@ -171,7 +171,7 @@ describe("errorMap", () => {
 	});
 
 	test("an entry may be asynchronous, and may return any response", async () => {
-		const asynchronous = bartok<BaseContext>()
+		const asynchronous = bartok()
 			.use(
 				errorMap({
 					routeNotFound: () => Promise.resolve(text("later", { status: 404 })),
@@ -199,7 +199,7 @@ describe("where an error map applies", () => {
 	const even = schema({ body: evenNumber });
 
 	test("to what comes after it, not before", async () => {
-		const app = bartok<BaseContext>()
+		const app = bartok()
 			.decorate("body", 3 as unknown)
 			.post("/before", even, () => text("ok"))
 			.use(shout)
@@ -214,7 +214,7 @@ describe("where an error map applies", () => {
 	});
 
 	test("a check in the chain is answered by the map before it, also when a map follows", async () => {
-		const app = bartok<BaseContext>()
+		const app = bartok()
 			.decorate("body", 3 as unknown)
 			.use(even)
 			.use(shout)
@@ -226,7 +226,7 @@ describe("where an error map applies", () => {
 	});
 
 	test("a group can answer one error differently and keeps the rest", async () => {
-		const app = bartok<BaseContext>()
+		const app = bartok()
 			.decorate("body", 3 as unknown)
 			.use(shout)
 			.use(errorMap({ invalidJson: () => text("BAD", { status: 400 }) }))
@@ -253,7 +253,7 @@ describe("where an error map applies", () => {
 		// On its own, the first has no map.
 		expectTypeOf<BodyOf<typeof plain, "/plain", 422>>().toEqualTypeOf<null>();
 
-		const app = bartok<BaseContext>()
+		const app = bartok()
 			.decorate("body", 3 as unknown)
 			.use(shout)
 			.use(plain)
@@ -269,7 +269,7 @@ describe("where an error map applies", () => {
 
 	test("a plugin can bring a map along", async () => {
 		const errors = plugin().use(shout);
-		const app = bartok<BaseContext>()
+		const app = bartok()
 			.decorate("body", 3 as unknown)
 			.use(errors)
 			.post("/a", even, () => text("ok"));
@@ -278,7 +278,7 @@ describe("where an error map applies", () => {
 	});
 
 	test("a map can be given to one route", async () => {
-		const app = bartok<BaseContext>()
+		const app = bartok()
 			.decorate("body", 3 as unknown)
 			.post("/a", shout, even, () => text("ok"))
 			.post("/b", even, shout, () => text("ok"))
@@ -294,20 +294,20 @@ describe("where an error map applies", () => {
 	});
 
 	test("in a chain from compose, and in the handler it is finished with", async () => {
-		const chain = compose<BaseContext>()
+		const chain = compose()
 			.decorate("body", 3 as unknown)
 			.use(shout)
 			.use(even);
 		const handler = chain.createHandler(() => text("ok"));
 		expect(await call(handler, "POST", "/")).toBe("422 NO");
 
-		const app = bartok<BaseContext>().post("/a", chain, () => text("ok"));
+		const app = bartok().post("/a", chain, () => text("ok"));
 		void app;
 		expectTypeOf<BodyOf<typeof app, "/a", 422>>().toEqualTypeOf<string>();
 	});
 
 	test("the routing errors are answered by the map that the chain has in the end", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.get("/a", () => text("a"))
 			.use(errorMap({ routeNotFound: () => text("lost", { status: 404 }) }))
 			.createHandler();
@@ -316,7 +316,7 @@ describe("where an error map applies", () => {
 });
 
 describe("fail", () => {
-	const app = bartok<BaseContext>()
+	const app = bartok()
 		.use(
 			errorMap({
 				articleNotFound: ({ slug }: { slug: string }) =>

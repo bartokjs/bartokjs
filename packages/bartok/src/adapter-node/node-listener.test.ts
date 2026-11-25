@@ -2,12 +2,11 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { connect } from "node:net";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import type { BaseContext } from "../request.ts";
 import { BartokResponse, json, text } from "../response.ts";
 import { compose } from "../http.ts";
 import { createNodeListener } from "./node-listener.ts";
 
-const handler = compose<BaseContext>().createHandler(
+const handler = compose().createHandler(
 	({ request }) => {
 		switch (request.path) {
 			case "/":
@@ -59,7 +58,7 @@ describe.each([
 	[
 		"with a plain call",
 		// No `baseKeys`, so the listener cannot fill a context in place.
-		compose<BaseContext>().createHandler((ctx) => handler(ctx)),
+		compose().createHandler((ctx) => handler(ctx)),
 	],
 ])("createNodeListener %s", (_name, h) => {
 	const errors: unknown[] = [];

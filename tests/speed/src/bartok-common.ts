@@ -1,7 +1,7 @@
-import { compose, json, text, type BaseContext } from "@bartokjs/bartok";
+import { compose, json, text } from "@bartokjs/bartok";
 
 // There is no router yet, so the three routes are told apart by hand.
-export const handler = compose<BaseContext>().createHandler(
+export const handler = compose().createHandler(
 	({ request }) => {
 		const { path, method } = request;
 

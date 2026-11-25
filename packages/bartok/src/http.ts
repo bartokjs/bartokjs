@@ -34,7 +34,7 @@ export interface HttpKind extends Kind {
  * Starts a chain of hooks for HTTP:
  *
  * ```ts
- * const handler = compose<BaseContext>()
+ * const handler = compose()
  * 	.derive("user", (ctx) => findUser(ctx.request))
  * 	.createHandler((ctx) => json({ name: ctx.user.name }));
  * ```
@@ -45,7 +45,8 @@ export interface HttpKind extends Kind {
 export const compose = defineComposer<
 	TypedResponse,
 	SerializedResponse,
-	HttpKind
+	HttpKind,
+	BaseContext
 >(responseProtocol);
 
 /**
@@ -87,16 +88,18 @@ export const routingProtocol: RoutingProtocol<
 	},
 };
 
-const starters = defineApp<TypedResponse, SerializedResponse, HttpKind>(
-	responseProtocol,
-	routingProtocol,
-);
+const starters = defineApp<
+	TypedResponse,
+	SerializedResponse,
+	HttpKind,
+	BaseContext
+>(responseProtocol, routingProtocol);
 
 /**
  * Starts an app: a chain of hooks with routes.
  *
  * ```ts
- * const app = bartok<BaseContext>()
+ * const app = bartok()
  * 	.derive("user", (ctx) => findUser(ctx.request))
  * 	.get("/users/{id}", (ctx) => json({ id: ctx.params.id }));
  *

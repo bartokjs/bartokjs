@@ -46,7 +46,7 @@ async function call(
 }
 
 describe("routes", () => {
-	const handler = bartok<BaseContext>()
+	const handler = bartok()
 		.get("/", () => text("home"))
 		.get("/users/{id}", (ctx) => text(`user ${ctx.params.id}`))
 		.post("/users", () => text("created", { status: 201 }))
@@ -102,7 +102,7 @@ describe("routes", () => {
 	});
 
 	test("the same route twice is reported when the handler is made", () => {
-		const app = bartok<BaseContext>()
+		const app = bartok()
 			.get("/users/{id}", () => text("a"))
 			.get("/users/{name}", () => text("b"));
 		expect(() => app.createHandler()).toThrow(
@@ -111,13 +111,13 @@ describe("routes", () => {
 	});
 
 	test("a route written as a statement is still a route", async () => {
-		const app = bartok<BaseContext>();
+		const app = bartok();
 		app.get("/a", () => text("a"));
 		expect(await call(app.createHandler(), "GET", "/a")).toBe("200 a");
 	});
 
 	test("routes that are added after the handler was made are not in it", async () => {
-		const app = bartok<BaseContext>().get("/a", () => text("a"));
+		const app = bartok().get("/a", () => text("a"));
 		const before = app.createHandler();
 		app.get("/b", () => text("b"));
 		expect(await call(before, "GET", "/b")).toBe("404");
@@ -125,7 +125,7 @@ describe("routes", () => {
 	});
 
 	test("with a prepared context", async () => {
-		const prepared = bartok<BaseContext>()
+		const prepared = bartok()
 			.get("/users/{id}", (ctx) => text(`user ${ctx.params.id}`))
 			.createHandler({ baseKeys: ["request"] });
 		const ctx = prepared.createContext();
@@ -135,7 +135,7 @@ describe("routes", () => {
 	});
 
 	test("with the compiled matcher", async () => {
-		const compiled = bartok<BaseContext>()
+		const compiled = bartok()
 			.get("/users/{id}", (ctx) => text(`user ${ctx.params.id}`))
 			.createHandler({ compileMatcher: compileRouteMatcher });
 		expect(await call(compiled, "GET", "/users/7")).toBe("200 user 7");
@@ -146,7 +146,7 @@ describe("routes", () => {
 
 describe("hooks apply to the routes after them", () => {
 	test("a hook covers what follows and nothing before", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.get("/before", (ctx) => text(`before ${"user" in ctx}`))
 			.derive("user", () => "alice")
 			.get("/after", (ctx) => text(`after ${ctx.user}`))
@@ -156,7 +156,7 @@ describe("hooks apply to the routes after them", () => {
 	});
 
 	test("a guard in the chain answers for the routes after it", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.get("/open", () => text("open"))
 			.beforeHandler((ctx) =>
 				ctx.request.headers.get("x-key") === "s3cret"
@@ -174,7 +174,7 @@ describe("hooks apply to the routes after them", () => {
 
 	test("a hook runs only for a request that reaches one of its routes", async () => {
 		const seen: string[] = [];
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.get("/a", () => text("a"))
 			.beforeHandler((ctx) => void seen.push(ctx.request.path))
 			.get("/b", () => text("b"))
@@ -190,7 +190,7 @@ describe("hooks apply to the routes after them", () => {
 
 describe("a request that no route can answer", () => {
 	const stamped = () =>
-		bartok<BaseContext>()
+		bartok()
 			.afterSerialization((response) => {
 				response.headers.set("x-app", "1");
 			})
@@ -209,7 +209,7 @@ describe("a request that no route can answer", () => {
 	});
 
 	test("also in the hooks that were added after the routes", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.get("/a", () => text("a"))
 			.afterSerialization((response) => {
 				response.headers.set("x-late", "1");
@@ -237,7 +237,7 @@ describe("a request that no route can answer", () => {
 	test("each 405 gets its own list of methods, also when requests overlap", async () => {
 		let release!: () => void;
 		const gate = new Promise<void>((resolve) => (release = resolve));
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.beforeHandler(() => gate)
 			.get("/a", () => text("a"))
 			.post("/b", () => text("b"))
@@ -251,7 +251,7 @@ describe("a request that no route can answer", () => {
 });
 
 describe("using an app", () => {
-	const posts = bartok<BaseContext>()
+	const posts = bartok()
 		.get("/posts", () => text("list"))
 		.derive("user", (ctx) => ctx.request.headers.get("x-user"))
 		.beforeHandler((ctx) =>
@@ -260,7 +260,7 @@ describe("using an app", () => {
 		.post("/posts", (ctx) => text(`created by ${ctx.user}`, { status: 201 }));
 
 	test("adds its routes, with its hooks", async () => {
-		const handler = bartok<BaseContext>().use(posts).createHandler();
+		const handler = bartok().use(posts).createHandler();
 		expect(await call(handler, "GET", "/posts")).toBe("200 list");
 		expect(await call(handler, "POST", "/posts")).toBe("401 log in");
 		expect(await call(handler, "POST", "/posts", { "x-user": "bob" })).toBe(
@@ -269,7 +269,7 @@ describe("using an app", () => {
 	});
 
 	test("its hooks do not reach the routes of the app that uses it", async () => {
-		const app = bartok<BaseContext>()
+		const app = bartok()
 			.use(posts)
 			.get("/after", (ctx) => {
 				// @ts-expect-error: the app's keys stay inside it
@@ -283,7 +283,7 @@ describe("using an app", () => {
 	});
 
 	test("the hooks before the use apply to its routes, the ones after do not", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.afterSerialization((response) => {
 				response.headers.set("x-before", "1");
 			})
@@ -300,8 +300,8 @@ describe("using an app", () => {
 	});
 
 	test("the app is taken as it is at the time", async () => {
-		const sub = bartok<BaseContext>().get("/a", () => text("a"));
-		const app = bartok<BaseContext>().use(sub);
+		const sub = bartok().get("/a", () => text("a"));
+		const app = bartok().use(sub);
 		sub.get("/b", () => text("b"));
 		expect(await call(app.createHandler(), "GET", "/b")).toBe("404");
 	});
@@ -315,15 +315,15 @@ describe("using an app", () => {
 			text(ctx.user),
 		);
 		// @ts-expect-error: nothing provides `user`
-		bartok<BaseContext>().use(needsUser);
-		bartok<BaseContext>()
+		bartok().use(needsUser);
+		bartok()
 			.derive("user", () => "alice")
 			.use(needsUser);
 	});
 });
 
 describe("using a plugin", () => {
-	const auth = plugin<BaseContext>()
+	const auth = plugin()
 		.derive("user", (ctx) => ctx.request.headers.get("x-user") ?? "nobody")
 		.get("/whoami", (ctx) => text(ctx.user))
 		.afterSerialization((response) => {
@@ -331,7 +331,7 @@ describe("using a plugin", () => {
 		});
 
 	test("is like writing its calls in place", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.get("/before", () => text("before"))
 			.use(auth)
 			.get("/after", (ctx) => text(`after ${ctx.user}`))
@@ -348,7 +348,7 @@ describe("using a plugin", () => {
 	});
 
 	test("the hooks before the use apply to its routes too", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.afterSerialization((response) => {
 				response.headers.set("x-app", "1");
 			})
@@ -358,10 +358,10 @@ describe("using a plugin", () => {
 	});
 
 	test("a chain from compose gives its hooks", async () => {
-		const isBot = compose<BaseContext>().derive("isBot", (ctx) =>
+		const isBot = compose().derive("isBot", (ctx) =>
 			ctx.request.headers.has("x-bot"),
 		);
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.use(isBot)
 			.get("/", (ctx) => text(ctx.isBot ? "bot" : "human"))
 			.createHandler();
@@ -369,8 +369,8 @@ describe("using a plugin", () => {
 	});
 
 	test("a plugin used by a plugin is still written in place", async () => {
-		const outer = plugin<BaseContext>().use(auth).decorate("site", "example");
-		const handler = bartok<BaseContext>()
+		const outer = plugin().use(auth).decorate("site", "example");
+		const handler = bartok()
 			.use(outer)
 			.get("/", (ctx) => text(`${ctx.site} ${ctx.user}`))
 			.createHandler();
@@ -383,7 +383,7 @@ describe("using a plugin", () => {
 
 describe("useGroup", () => {
 	test("its routes are added, and its hooks stay with them", async () => {
-		const app = bartok<BaseContext>()
+		const app = bartok()
 			.decorate("site", "example")
 			.useGroup((admin) =>
 				admin
@@ -402,7 +402,7 @@ describe("useGroup", () => {
 });
 
 describe("plugins for one route", () => {
-	const user = compose<BaseContext>().derive(
+	const user = compose().derive(
 		"user",
 		(ctx) => ctx.request.headers.get("x-user") ?? "nobody",
 	);
@@ -414,7 +414,7 @@ describe("plugins for one route", () => {
 	}));
 
 	test("apply to that route and to no other", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.get("/me", user, (ctx) => text(`me ${ctx.user}`))
 			.get("/other", (ctx) => {
 				// @ts-expect-error: the plugin was given to the other route
@@ -429,7 +429,7 @@ describe("plugins for one route", () => {
 	});
 
 	test("several run in the order given, each on what the ones before it added", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.get("/me", user, loggedIn, shout, (ctx) => {
 				expectTypeOf(ctx.user).toEqualTypeOf<{ name: string }>();
 				return text(`me ${ctx.user.name}`);
@@ -443,7 +443,7 @@ describe("plugins for one route", () => {
 
 	test("come after the hooks of the chain", async () => {
 		const order: string[] = [];
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.beforeHandler(() => void order.push("chain"))
 			.get(
 				"/a",
@@ -467,7 +467,7 @@ describe("plugins for one route", () => {
 					? Number(ctx.params.id)
 					: text("not a number", { status: 400 }),
 		);
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.get("/items/{id}", numericId, (ctx) => {
 				expectTypeOf(ctx.id).toEqualTypeOf<number>();
 				return text(`item ${ctx.id + 1}`);
@@ -478,16 +478,14 @@ describe("plugins for one route", () => {
 	});
 
 	test("work with route() too", async () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.route("PURGE", "/cache", user, (ctx) => text(`purged by ${ctx.user}`))
 			.createHandler();
 		expect(await call(handler, "PURGE", "/cache")).toBe("200 purged by nobody");
 	});
 
 	test("what a plugin can answer is one of the route's responses", () => {
-		const app = bartok<BaseContext>().get("/me", user, loggedIn, () =>
-			text("me"),
-		);
+		const app = bartok().get("/me", user, loggedIn, () => text("me"));
 		void app;
 		expectTypeOf<RoutesOf<typeof app>["response"]["status"]>().toEqualTypeOf<
 			200 | 401
@@ -496,14 +494,14 @@ describe("plugins for one route", () => {
 
 	test("a plugin's requirements have to be met at its place", () => {
 		// @ts-expect-error: nothing provides `user`
-		bartok<BaseContext>().get("/me", loggedIn, () => text("me"));
+		bartok().get("/me", loggedIn, () => text("me"));
 		// @ts-expect-error: `user` comes too late
-		bartok<BaseContext>().get("/me", loggedIn, user, () => text("me"));
+		bartok().get("/me", loggedIn, user, () => text("me"));
 		// The chain can provide it as well.
-		bartok<BaseContext>()
+		bartok()
 			.decorate("user", "alice")
 			.get("/me", loggedIn, () => text("me"));
-		bartok<BaseContext>().get(
+		bartok().get(
 			"/items",
 			compose<{ params: { id: string } }>(),
 			// @ts-expect-error: the pattern has no `id`
@@ -512,10 +510,10 @@ describe("plugins for one route", () => {
 	});
 
 	test("only a chain without routes can be given to a route", () => {
-		const sub = bartok<BaseContext>().get("/sub", () => text("sub"));
+		const sub = bartok().get("/sub", () => text("sub"));
 		expect(() =>
 			// @ts-expect-error: an app has routes of its own
-			bartok<BaseContext>().get("/a", sub, () => text("a")),
+			bartok().get("/a", sub, () => text("a")),
 		).toThrow(
 			"Route GET /a: only a chain without routes can be given to one route",
 		);
@@ -524,7 +522,7 @@ describe("plugins for one route", () => {
 
 describe("fork", () => {
 	test("is an independent copy, routes included", async () => {
-		const original = bartok<BaseContext>().get("/a", () => text("a"));
+		const original = bartok().get("/a", () => text("a"));
 		const copy = original.fork().get("/b", () => text("b"));
 		original.get("/c", () => text("c"));
 
@@ -537,7 +535,7 @@ describe("fork", () => {
 
 // The app that the user demoed for the earlier design, in Bartok's terms.
 describe("bots and humans", () => {
-	const isBot = compose<BaseContext>().derive("isBot", (ctx) =>
+	const isBot = compose().derive("isBot", (ctx) =>
 		/bot/i.test(ctx.request.headers.get("user-agent") ?? ""),
 	);
 
@@ -547,7 +545,7 @@ describe("bots and humans", () => {
 		})
 		.get("/private", () => text("This is a secret page for humans only"));
 
-	const app = bartok<BaseContext>()
+	const app = bartok()
 		.use(isBot)
 		.use(humans)
 		.useGroup((bots) =>
@@ -582,7 +580,7 @@ describe("bots and humans", () => {
 
 describe("types", () => {
 	test("a handler sees the chain's keys and the parameters of its pattern", () => {
-		bartok<BaseContext>()
+		bartok()
 			.derive("user", () => ({ name: "alice" }))
 			.get("/users/{id}/files{+rest}", (ctx) => {
 				expectTypeOf(ctx.params).toEqualTypeOf<{ id: string; rest: string }>();
@@ -597,7 +595,7 @@ describe("types", () => {
 	});
 
 	test("the routes are collected, each with every response it can give", () => {
-		const app = bartok<BaseContext>()
+		const app = bartok()
 			.get("/a", () => text("a"))
 			.beforeHandler(() =>
 				Math.random() > 2 ? text("no", { status: 401 }) : undefined,
@@ -630,9 +628,9 @@ describe("types", () => {
 	});
 
 	test("the routes of what is used come along, under the hooks so far", () => {
-		const sub = bartok<BaseContext>().get("/sub", () => text("sub"));
-		const feature = plugin<BaseContext>().get("/feature", () => text("f"));
-		const app = bartok<BaseContext>()
+		const sub = bartok().get("/sub", () => text("sub"));
+		const feature = plugin().get("/feature", () => text("f"));
+		const app = bartok()
 			.beforeHandler(() =>
 				Math.random() > 2 ? text("no", { status: 401 }) : undefined,
 			)
@@ -657,7 +655,7 @@ describe("types", () => {
 	test("a plugin's keys go on in the chain, an app's do not", () => {
 		const provides = plugin().decorate("a", 1);
 		const sealed = bartok().decorate("b", 2);
-		bartok<BaseContext>()
+		bartok()
 			.use(provides)
 			.use(sealed)
 			.get("/", (ctx) => {
@@ -669,11 +667,11 @@ describe("types", () => {
 
 	test("a chain from compose has no routes", () => {
 		// @ts-expect-error: hooks only
-		void compose<BaseContext>().get;
+		void compose().get;
 	});
 
 	test("the handler knows what the routes can give", () => {
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.get("/a", () => text("a"))
 			.get("/b", () => json(1, { status: 201 }))
 			.createHandler();
@@ -686,7 +684,7 @@ describe("types", () => {
 
 describe("served by the Node adapter", () => {
 	test("end to end", async () => {
-		const app = bartok<BaseContext>()
+		const app = bartok()
 			.get("/users/{id}", (ctx) => json({ id: ctx.params.id }))
 			.post("/users", () => text("created", { status: 201 }));
 		const server = createServer(

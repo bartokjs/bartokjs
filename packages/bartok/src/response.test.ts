@@ -238,7 +238,7 @@ describe("the protocol", () => {
 
 describe("compose", () => {
 	test("runs a chain to a serialized response", async () => {
-		const handler = compose<BaseContext>()
+		const handler = compose()
 			.derive("user", () => ({ name: "alice" }))
 			.afterSerialization((response) => {
 				response.headers.set("x-served-by", "bartok");
@@ -253,7 +253,7 @@ describe("compose", () => {
 	});
 
 	test("a derive can stop the chain with a typed response", async () => {
-		const handler = compose<BaseContext>()
+		const handler = compose()
 			.derive("user", () => json({ error: "no session" }, { status: 401 }))
 			.createHandler(() => text("never"));
 
@@ -268,12 +268,12 @@ describe("compose", () => {
 
 		// The known gap: one that is meant as a value has to be wrapped.
 		const upstream = new Response("from upstream", { status: 503 });
-		const stopped = compose<BaseContext>()
+		const stopped = compose()
 			.derive("upstream", () => upstream)
 			.createHandler(() => text("never"));
 		expect(await stopped(ctx)).toBe(upstream);
 
-		const wrapped = compose<BaseContext>()
+		const wrapped = compose()
 			.derive("upstream", () => ({ response: upstream }))
 			.createHandler((c) =>
 				text(`upstream said ${c.upstream.response.status}`),
@@ -283,7 +283,7 @@ describe("compose", () => {
 
 	test("a handler may return a Fetch Response", async () => {
 		const fetchResponse = new Response("raw");
-		const handler = compose<BaseContext>().createHandler(() => fetchResponse);
+		const handler = compose().createHandler(() => fetchResponse);
 		expect(await handler(ctx)).toBe(fetchResponse);
 	});
 
@@ -291,7 +291,7 @@ describe("compose", () => {
 		check(() => {
 			// A handler's return type is checked against "some response", and
 			// that must not widen the status to `number`.
-			const handler = compose<BaseContext>()
+			const handler = compose()
 				.beforeHandler((c) => {
 					if (c.request.method === "DELETE") {
 						return text("no", { status: 405 });
@@ -325,7 +325,7 @@ describe("compose", () => {
 
 	test("the handler's typed responses are collected for the client", () => {
 		check(() => {
-			const handler = compose<BaseContext>()
+			const handler = compose()
 				.derive("user", () =>
 					Math.random() > 0.5
 						? { name: "alice" }

@@ -709,17 +709,19 @@ export type RoutesOf<A> =
 
 /**
  * Binds a response protocol and a routing protocol, returning the functions
- * that start an app and a plugin.
+ * that start an app and a plugin. `Base` is what they need when they are
+ * started without saying so.
  */
 export function defineApp<
 	Typed,
 	Serialized,
 	E extends Kind = ComposerKind<Typed, Serialized>,
+	Base extends object = {},
 >(
 	protocol: ResponseProtocol<Typed, Serialized>,
 	routing: RoutingProtocol<Typed, Serialized>,
 ): {
-	app: <Requires extends object = {}>() => App<
+	app: <Requires extends object = Base>() => App<
 		Requires,
 		{},
 		Typed,
@@ -729,7 +731,7 @@ export function defineApp<
 		false,
 		E
 	>;
-	plugin: <Requires extends object = {}>() => App<
+	plugin: <Requires extends object = Base>() => App<
 		Requires,
 		{},
 		Typed,

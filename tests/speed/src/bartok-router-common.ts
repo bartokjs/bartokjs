@@ -1,7 +1,7 @@
-import { bartok, json, text, type BaseContext } from "@bartokjs/bartok";
+import { bartok, json, text } from "@bartokjs/bartok";
 
 // The same three routes as bartok-common.ts, with Bartok's own router.
-export const app = bartok<BaseContext>()
+export const app = bartok()
 	.get("/", () => text("Hi"))
 	.post("/json", (ctx) =>
 		Promise.resolve(ctx.request.text(1024 * 1024)).then((body) =>

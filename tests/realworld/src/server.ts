@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { bartok, type BaseContext } from "@bartokjs/bartok";
+import { bartok } from "@bartokjs/bartok";
 import { createNodeListener } from "@bartokjs/bartok/node";
 import { api } from "./app.ts";
 import type { Conduit } from "./conduit.ts";
@@ -12,7 +12,7 @@ export function createConduitServer(
 	conduit: Conduit,
 	jwtSecret: string,
 ): Server {
-	const handler = bartok<BaseContext>()
+	const handler = bartok()
 		.decorate("conduit", conduit)
 		.decorate("jwtSecret", jwtSecret)
 		.use(api)

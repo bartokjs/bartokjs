@@ -4,7 +4,7 @@ import { apiErrors } from "./errors.ts";
 import { notes } from "./notes.ts";
 
 /** Writes a line for every request, with how long it took. */
-const requestLog = compose<BaseContext>().wrap((ctx) => {
+const requestLog = compose().wrap((ctx) => {
 	const started = performance.now();
 	return {
 		afterSerialization(response) {
@@ -16,7 +16,7 @@ const requestLog = compose<BaseContext>().wrap((ctx) => {
 	};
 });
 
-export const app = bartok<BaseContext>()
+export const app = bartok()
 	.use(requestLog)
 	.use(apiErrors)
 	.decorate("db", createDb())

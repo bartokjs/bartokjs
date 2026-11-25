@@ -501,14 +501,17 @@ export function handlerHook(handler: (ctx: any) => unknown): Hook {
  * const compose = defineComposer(protocol);
  * const chain = compose<{ request: Request }>().derive(...);
  * ```
+ *
+ * `Base` is what a chain needs when it is started without saying so.
  */
 export function defineComposer<
 	Typed,
 	Serialized,
 	K extends Kind = ComposerKind<Typed, Serialized>,
+	Base extends object = {},
 >(
 	protocol: ResponseProtocol<Typed, Serialized>,
-): <Requires extends object = {}>() => Composer<
+): <Requires extends object = Base>() => Composer<
 	Requires,
 	{},
 	Typed,
