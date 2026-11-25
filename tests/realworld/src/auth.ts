@@ -1,13 +1,7 @@
-import { compose, fail, type BaseContext } from "@bartokjs/bartok";
+import { compose, fail } from "@bartokjs/bartok";
 import { jwtVerify, SignJWT } from "jose";
-import type { Conduit, UserRow } from "./conduit.ts";
-
-/** What the chains below need from the app that uses them. */
-export interface AuthContext extends BaseContext {
-	conduit: Conduit;
-	/** The secret that tokens are signed with. */
-	jwtSecret: string;
-}
+import type { UserRow } from "./conduit.ts";
+import type { ConduitContext } from "./context.ts";
 
 // The secrets as keys. An app has one, so this stays small.
 const keys = new Map<string, Uint8Array>();
@@ -30,7 +24,7 @@ export function signToken(secret: string, user: UserRow): Promise<string> {
 
 // The user that the request's token is for, or `null`: without a token,
 // with one that is not valid, or with one for a user that is gone.
-async function userOf(ctx: AuthContext): Promise<UserRow | null> {
+async function userOf(ctx: ConduitContext): Promise<UserRow | null> {
 	const header = ctx.request.headers.get("authorization");
 	const token = header && /^Token\s+(.+)$/.exec(header)?.[1];
 	if (!token) return null;
@@ -46,10 +40,10 @@ async function userOf(ctx: AuthContext): Promise<UserRow | null> {
 }
 
 /** Who is asking, if they say: `ctx.user` is a user or `null`. */
-export const optionalAuth = compose<AuthContext>().derive("user", userOf);
+export const optionalAuth = compose<ConduitContext>().derive("user", userOf);
 
 /** Lets only a user through: `ctx.user` is a user. */
-export const requireAuth = compose<AuthContext>().derive(
+export const requireAuth = compose<ConduitContext>().derive(
 	"user",
 	async (ctx) =>
 		(await userOf(ctx)) ?? fail(ctx, "unauthenticated", 401, undefined),

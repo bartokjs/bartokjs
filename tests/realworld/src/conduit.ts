@@ -247,6 +247,7 @@ export class Conduit {
 				title?: string;
 				description?: string;
 				body?: string;
+				tagList?: string[];
 				newSlug?: string;
 			},
 		): ArticleRow => {
@@ -290,6 +291,7 @@ export class Conduit {
 			if (patch.title != null) row.title = patch.title;
 			if (patch.description != null) row.description = patch.description;
 			if (patch.body != null) row.body = patch.body;
+			if (patch.tagList != null) row.tagList = [...patch.tagList];
 			row.updatedAt = new Date().toISOString();
 			return row;
 		},

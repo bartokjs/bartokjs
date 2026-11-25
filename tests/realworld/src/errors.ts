@@ -1,4 +1,4 @@
-import { errorMap, json, type SchemaIssue } from "@bartokjs/bartok";
+import { empty, errorMap, json, type SchemaIssue } from "@bartokjs/bartok";
 import type { ApiErrors } from "./types.ts";
 
 /**
@@ -40,4 +40,14 @@ function fieldOf(issue: SchemaIssue, fallback: string): string {
 	const last = issue.path?.at(-1);
 	if (last === undefined) return fallback;
 	return String(typeof last === "object" ? last.key : last);
+}
+
+/** There is no such article, user or comment. */
+export function notFound() {
+	return empty({ status: 404 });
+}
+
+/** It is somebody else's. */
+export function forbidden() {
+	return errors(403, { article: ["forbidden"] });
 }

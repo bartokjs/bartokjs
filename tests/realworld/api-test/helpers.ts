@@ -4,6 +4,9 @@ import { Conduit } from "../src/conduit.ts";
 import { createConduitServer } from "../src/server.ts";
 import type { ApiErrors, Profile, User } from "../src/types.ts";
 
+/** The secret that the test servers sign their tokens with. */
+export const TEST_SECRET = "a secret for the tests";
+
 /** A server on a free port, with a store of its own. */
 export interface TestApp {
 	conduit: Conduit;
@@ -25,7 +28,7 @@ export type ApiResponse<T> =
 
 export async function startApp(): Promise<TestApp> {
 	const conduit = new Conduit();
-	const server = createConduitServer(conduit, "a secret for the tests");
+	const server = createConduitServer(conduit, TEST_SECRET);
 	await new Promise<void>((resolve) => server.listen(0, resolve));
 	const origin = `http://localhost:${(server.address() as AddressInfo).port}`;
 

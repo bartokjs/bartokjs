@@ -51,8 +51,8 @@ export const UpdateUserBody = z.object({
 export const CreateArticleBody = z.object({
 	article: z.object({
 		title: z.string({ error: () => Required }).min(1, "can't be blank"),
-		description: z.string({ error: () => Required }),
-		body: z.string({ error: () => Required }),
+		description: z.string({ error: () => Required }).min(1, "can't be blank"),
+		body: z.string({ error: () => Required }).min(1, "can't be blank"),
 		tagList: z.array(z.string()).optional(),
 	}),
 });
@@ -62,6 +62,7 @@ export const UpdateArticleBody = z.object({
 		title: z.string().min(1, "can't be blank").optional(),
 		description: z.string().optional(),
 		body: z.string().optional(),
+		tagList: z.array(z.string()).optional(),
 	}),
 });
 
