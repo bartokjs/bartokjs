@@ -83,10 +83,17 @@ describe("List Articles API", () => {
 	it("rejects a limit that is not a number", async () => {
 		const r = await list("?limit=many");
 		expect(r.status).toBe(422);
+		expect(Object.keys(r.error?.errors ?? {})).toEqual(["limit"]);
 	});
 
-	it("rejects a negative offset", async () => {
-		const r = await list("?offset=-1");
+	it("rejects a negative offset, in the envelope of the API", async () => {
+		const r = await list("?offset=-1&limit=x");
 		expect(r.status).toBe(422);
+		expect(r.error).toEqual({
+			errors: {
+				limit: [expect.any(String)],
+				offset: [expect.any(String)],
+			},
+		});
 	});
 });

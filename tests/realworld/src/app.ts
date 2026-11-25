@@ -6,6 +6,7 @@ import {
 	type BaseContext,
 } from "@bartokjs/bartok";
 import type { Conduit } from "./conduit.ts";
+import { realworldErrors } from "./errors.ts";
 import { ListArticlesQuery } from "./schemas.ts";
 import { toArticle } from "./serialize.ts";
 
@@ -20,6 +21,8 @@ export interface ConduitContext extends BaseContext {
  * provides the store through the context.
  */
 export const api = bartok<ConduitContext>()
+	.use(realworldErrors)
+
 	// --- Tags ---
 
 	.get("/api/tags", (ctx) =>
