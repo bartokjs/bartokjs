@@ -92,7 +92,8 @@ export interface BartokRequest {
 	 * It applies while reading from the stream: a body that was already
 	 * buffered is returned as it is.
 	 * @throws {TypeError} If the body has already been read.
-	 * @throws {RangeError} If the body is larger than `maxSize`.
+	 * @throws {RangeError} If the body is larger than `maxSize`. The request
+	 * stays usable for answering: a response, such as a 413, can still be sent.
 	 */
 	bytes(maxSize: number): Awaitable<Uint8Array>;
 
@@ -103,7 +104,8 @@ export interface BartokRequest {
 	 * It applies while reading from the stream: a body that was already
 	 * buffered is returned as it is.
 	 * @throws {TypeError} If the body has already been read.
-	 * @throws {RangeError} If the body is larger than `maxSize`.
+	 * @throws {RangeError} If the body is larger than `maxSize`. The request
+	 * stays usable for answering: a response, such as a 413, can still be sent.
 	 */
 	text(maxSize: number): Awaitable<string>;
 

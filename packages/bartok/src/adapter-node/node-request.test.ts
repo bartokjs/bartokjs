@@ -323,6 +323,42 @@ describe("bytes()", () => {
 		await expect(request.bytes(5)).rejects.toThrow(RangeError);
 	});
 
+	test("a body over the limit does not destroy the request", async () => {
+		const req = mockReq({
+			method: "POST",
+			body: [Buffer.from("hello"), Buffer.from(" world"), Buffer.from("!")],
+		});
+		const request = NodeRequest.create(req, mockRes(), mockOwner().owner)!;
+		const readable = req as unknown as Readable;
+		const ended = new Promise((resolve) => readable.once("end", resolve));
+		await expect(request.bytes(5)).rejects.toThrow("Max size exceeded");
+
+		// The rest is read and dropped, so that an answer can be sent.
+		await ended;
+		expect(readable.errored).toBe(null);
+		expect(request.aborted).toBe(false);
+	});
+
+	test("a body that says it is over the limit is not read at all", async () => {
+		const req = mockReq({
+			method: "POST",
+			headers: { "content-length": "11" },
+			body: [Buffer.from("hello world")],
+		});
+		const request = NodeRequest.create(req, mockRes(), mockOwner().owner)!;
+		await expect(request.bytes(5)).rejects.toThrow(RangeError);
+		expect((req as unknown as Readable).readableFlowing).toBe(null);
+	});
+
+	test("a body that says it is within the limit is read", async () => {
+		const request = makeRequest({
+			method: "POST",
+			headers: { "content-length": "5" },
+			body: [Buffer.from("hello")],
+		});
+		expect(new TextDecoder().decode(await request.bytes(5))).toBe("hello");
+	});
+
 	test("returns a prebuffered rawBody", async () => {
 		const request = makeRequest({
 			method: "POST",

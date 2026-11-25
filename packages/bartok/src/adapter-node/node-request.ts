@@ -150,6 +150,12 @@ export class NodeRequest implements BartokRequest {
 		}
 
 		const req = this.#req;
+
+		// A body that says it is too large is not read at all.
+		if (maxSize && Number(req.headers["content-length"]) > maxSize) {
+			return Promise.reject(new RangeError("Max size exceeded"));
+		}
+
 		return new Promise((resolve, reject) => {
 			this.#rejectBody = reject;
 			this.#watchRequest();
@@ -157,19 +163,32 @@ export class NodeRequest implements BartokRequest {
 			let totalSize = 0;
 			const chunks: Buffer[] = [];
 
-			req.on("data", (chunk: Buffer) => {
+			const onData = (chunk: Buffer) => {
 				totalSize += chunk.length;
 				if (maxSize && totalSize > maxSize) {
-					req.destroy(new RangeError("Max size exceeded"));
+					// The request is left alone, so that an answer (a 413) can
+					// still be sent: a client that is busy sending only sees it if
+					// the connection stays open. Node reads the rest and drops
+					// it, as it does for any body that nothing reads. Destroying
+					// the request, or answering with `connection: close`, makes
+					// the client see a broken connection and no answer.
+					req.off("data", onData);
+					req.off("end", onEnd);
+					chunks.length = 0;
+					req.resume();
+					reject(new RangeError("Max size exceeded"));
 					return;
 				}
 
 				chunks.push(chunk);
-			});
+			};
 
-			req.once("end", () => {
+			const onEnd = () => {
 				resolve(Buffer.concat(chunks, totalSize));
-			});
+			};
+
+			req.on("data", onData);
+			req.once("end", onEnd);
 		});
 	}
 
