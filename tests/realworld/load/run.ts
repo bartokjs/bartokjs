@@ -6,62 +6,23 @@
 // Needs Vegeta (https://github.com/tsenart/vegeta) on the PATH.
 // Usage: node load/run.ts [--time 10] [--rounds 3] [--workers 64]
 //                         [--only bartok-plain,fastify,fastify-plain-json]
-import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
-
-const exec = promisify(execFile);
-
-function option(name: string, fallback: number): number {
-	const at = process.argv.indexOf(`--${name}`);
-	return at === -1 ? fallback : Number(process.argv[at + 1]);
-}
+import {
+	chosenVariants,
+	exec,
+	median,
+	option,
+	start,
+	stop,
+	type Variant,
+} from "./servers.ts";
 
 const TIME = option("time", 10);
 const ROUNDS = option("rounds", 3);
 const WORKERS = option("workers", 64);
-const PORT = 3000;
-
-interface Variant {
-	name: string;
-	title: string;
-	/** The server to start, a file next to this one. */
-	file: string;
-	env: Record<string, string>;
-	/** Runs only when it is asked for with `--only`. */
-	extra?: boolean;
-}
-
-const ALL: Variant[] = [
-	{
-		name: "bartok-plain",
-		title: "Bartok, plain route engine",
-		file: "server.ts",
-		env: { ENGINE: "plain" },
-	},
-	{
-		name: "bartok-compiled",
-		title: "Bartok, compiled route engine",
-		file: "server.ts",
-		env: { ENGINE: "compiled" },
-	},
-	{ name: "fastify", title: "Fastify", file: "server-fastify.ts", env: {} },
-	{
-		name: "fastify-plain-json",
-		title: "Fastify without response schemas",
-		file: "server-fastify.ts",
-		env: { RESPONSE_SCHEMAS: "off" },
-		extra: true,
-	},
-];
-
-const onlyAt = process.argv.indexOf("--only");
-const only = onlyAt === -1 ? undefined : process.argv[onlyAt + 1]?.split(",");
-const VARIANTS = ALL.filter(
-	(variant) => only?.includes(variant.name) ?? !variant.extra,
-);
+const VARIANTS = chosenVariants();
 
 interface Round {
 	rate: number;
@@ -77,31 +38,6 @@ async function cpuSeconds(pid: number): Promise<number> {
 	const { stdout } = await exec("ps", ["-o", "time=", "-p", String(pid)]);
 	const parts = stdout.trim().split(":").map(Number);
 	return parts.reduce((total, part) => total * 60 + part, 0);
-}
-
-function start(variant: Variant, targets: string): Promise<ChildProcess> {
-	return new Promise((resolve, reject) => {
-		const server = spawn(
-			process.execPath,
-			[path.join(import.meta.dirname, variant.file)],
-			{
-				env: {
-					...process.env,
-					...variant.env,
-					PORT: String(PORT),
-					TARGETS: targets,
-				},
-				stdio: ["ignore", "pipe", "inherit"],
-			},
-		);
-		server.once("error", reject);
-		server.once("exit", (code) => {
-			reject(new Error(`The server stopped with code ${code}`));
-		});
-		server.stdout!.on("data", (chunk: Buffer) => {
-			if (chunk.toString().includes("ready")) resolve(server);
-		});
-	});
 }
 
 async function attack(variant: Variant, dir: string): Promise<Round> {
@@ -140,13 +76,9 @@ async function attack(variant: Variant, dir: string): Promise<Round> {
 			errors: report.errors,
 		};
 	} finally {
-		server.removeAllListeners("exit");
-		server.kill();
+		stop(server);
 	}
 }
-
-const median = (values: number[]) =>
-	[...values].sort((a, b) => a - b)[values.length >> 1]!;
 
 const dir = mkdtempSync(path.join(tmpdir(), "bartok-realworld-"));
 const rounds = new Map<Variant, Round[]>(VARIANTS.map((v) => [v, []]));

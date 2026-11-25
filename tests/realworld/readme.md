@@ -41,6 +41,18 @@ node load/run.ts --only bartok-plain,fastify,fastify-plain-json
 It starts a server with a filled store for the app on Bartok with each of its two route engines, and for the app on Fastify, in turn. It says how many requests a second each answers and how much CPU time a request takes, and which statuses each answered with, which have to be much the same. `fastify-plain-json` is the app on Fastify without its response schemas, so that it writes JSON with `JSON.stringify` like the app on Bartok; it runs only when asked for.
 
 - `load/server.ts`, `load/server-fastify.ts`: the two servers, with the same store, the same secret and the same stand-ins for the pages.
+- `load/servers.ts`: the list of servers and how one is started, for the two runners.
+
+### Memory
+
+```sh
+node load/memory.ts         # --time 20 --rate 10000 --rounds 3 --workers 64
+```
+
+This one sends the load at a fixed rate that every server keeps up with, so that all of them do the same work, and says for each: resident memory when it has started and at its peak, the heap in use before and after the load (after a collection, so a leak would show), how much is allocated for a request, and how long garbage is collected for one. The servers report these themselves when asked with a signal (`load/memory-report.ts`).
+
+Resident memory includes what filling the store and writing the targets leave behind when a server starts, which is the same for every server. Compare the servers with each other; the numbers are not what an app needs.
+
 - `load/routes.ts`: the routes with how often each is asked for. The pages of the app are in the load too, served by stand-ins, so that the router has to tell them apart.
 - `load/traffic.ts`: the generator. Routes are picked by weight, articles and users by popularity (a few get most of the requests), and about one request in twenty is junk: probes of scanners, misspelt paths, wrong methods.
 - `load/seed.ts`: fills the store with the users and articles that the generator asks for.

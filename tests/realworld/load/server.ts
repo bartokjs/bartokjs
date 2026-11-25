@@ -9,6 +9,7 @@ import { compileRouteMatcher } from "@bartokjs/bartok/compiler";
 import { createNodeListener } from "@bartokjs/bartok/node";
 import { api } from "../src/app.ts";
 import { Conduit } from "../src/conduit.ts";
+import "./memory-report.ts";
 import { routes } from "./routes.ts";
 import { seed } from "./seed.ts";
 import { writeTargets } from "./targets.ts";

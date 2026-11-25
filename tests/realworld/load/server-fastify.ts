@@ -5,6 +5,7 @@
 //   TARGETS, COUNT  write this many Vegeta targets to this file
 import { createConduitApp } from "../fastify/app.ts";
 import { Conduit } from "../src/conduit.ts";
+import "./memory-report.ts";
 import { routes } from "./routes.ts";
 import { seed } from "./seed.ts";
 import { writeTargets } from "./targets.ts";
