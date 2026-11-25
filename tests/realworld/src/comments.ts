@@ -1,4 +1,4 @@
-import { bartok, empty, json, parseJson, schema } from "@bartokjs/bartok";
+import { bartok, empty, json, parseJson } from "@bartokjs/bartok";
 import { optionalAuth, requireAuth } from "./auth.ts";
 import type { ConduitContext } from "./context.ts";
 import { forbidden, notFound } from "./errors.ts";
@@ -10,8 +10,7 @@ export const comments = bartok<ConduitContext>()
 	.post(
 		"/api/articles/{slug}/comments",
 		requireAuth,
-		parseJson(),
-		schema({ body: AddCommentBody }),
+		parseJson(AddCommentBody),
 		(ctx) => {
 			const { slug } = ctx.params;
 			if (!ctx.conduit.articles.findBySlug(slug)) return notFound();

@@ -47,7 +47,7 @@ export const notes = bartok<BaseContext & { db: Db }>()
 	// From here on, only for a user.
 	.use(loggedIn)
 
-	.post("/notes", parseJson(), schema({ body: NewNote }), (ctx) =>
+	.post("/notes", parseJson(NewNote), (ctx) =>
 		json(ctx.db.notes.create(ctx.user.id, ctx.body), { status: 201 }),
 	)
 

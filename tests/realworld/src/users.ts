@@ -1,4 +1,4 @@
-import { bartok, json, parseJson, schema } from "@bartokjs/bartok";
+import { bartok, json, parseJson } from "@bartokjs/bartok";
 import { requireAuth, signToken } from "./auth.ts";
 import type { ConduitContext } from "./context.ts";
 import { errors } from "./errors.ts";
@@ -7,13 +7,13 @@ import { toUser } from "./serialize.ts";
 
 /** Registration, login, and the current user. */
 export const users = bartok<ConduitContext>()
-	.post("/api/users", parseJson(), schema({ body: RegisterBody }), (ctx) => {
+	.post("/api/users", parseJson(RegisterBody), (ctx) => {
 		const row = ctx.conduit.users.create(ctx.body.user);
 		const token = signToken(ctx.jwtSecret, row);
 		return json({ user: toUser(row, token) }, { status: 201 });
 	})
 
-	.post("/api/users/login", parseJson(), schema({ body: LoginBody }), (ctx) => {
+	.post("/api/users/login", parseJson(LoginBody), (ctx) => {
 		const { email, password } = ctx.body.user;
 		const row = ctx.conduit.users.findByEmail(email);
 		if (!row || row.password !== password) {
@@ -29,14 +29,8 @@ export const users = bartok<ConduitContext>()
 		return json({ user: toUser(ctx.user, token) });
 	})
 
-	.put(
-		"/api/user",
-		requireAuth,
-		parseJson(),
-		schema({ body: UpdateUserBody }),
-		(ctx) => {
-			const row = ctx.conduit.users.update(ctx.user.id, ctx.body.user);
-			const token = signToken(ctx.jwtSecret, row);
-			return json({ user: toUser(row, token) });
-		},
-	);
+	.put("/api/user", requireAuth, parseJson(UpdateUserBody), (ctx) => {
+		const row = ctx.conduit.users.update(ctx.user.id, ctx.body.user);
+		const token = signToken(ctx.jwtSecret, row);
+		return json({ user: toUser(row, token) });
+	});

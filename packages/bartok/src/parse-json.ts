@@ -1,8 +1,16 @@
 import { fail, type BuiltinErrors } from "./errors.ts";
 import { compose, type Chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
+import {
+	check,
+	type SchemaMismatchResponse,
+	type StandardSchema,
+} from "./schema.ts";
 
-export interface ParseJsonOptions {
+export interface ParseJsonOptions<
+	Schema extends StandardSchema<any, any> | undefined =
+		StandardSchema<any, any> | undefined,
+> {
 	/**
 	 * The largest body to accept, in bytes. A larger one is answered with a
 	 * 413. The default is 1 MiB.
@@ -14,6 +22,12 @@ export interface ParseJsonOptions {
 	 * alone.
 	 */
 	contentTypes?: readonly string[];
+	/**
+	 * A schema to check the body against. What the schema gives back is put
+	 * in the context in place of what was parsed, with the schema's type. A
+	 * body that does not fit is answered with a 422.
+	 */
+	schema?: Schema;
 }
 
 /**
@@ -39,20 +53,58 @@ const DEFAULT_CONTENT_TYPES: readonly string[] = ["application/json"];
  *   unless its method is `POST`: a `POST` always has to say that it sends
  *   JSON.
  *
- * What comes out is `unknown`. Check it before use.
+ * What comes out is `unknown`, unless a schema is given, as the only
+ * argument or as the option `schema`. Then the body is checked against it,
+ * and what comes out is what the schema gives back:
+ *
+ * ```ts
+ * app.post("/users", parseJson(NewUser), (ctx) => json(create(ctx.body)));
+ * app.post("/users", parseJson({ schema: NewUser, maxSize: 4096 }), ...);
+ * ```
+ *
+ * A request without a body is checked too, as `undefined`, so the schema
+ * says whether a body can be left out.
  *
  * When it cannot give a body, it answers with the errors `invalidJson`
- * (400), `payloadTooLarge` (413) or `unsupportedMediaType` (415).
+ * (400), `payloadTooLarge` (413) or `unsupportedMediaType` (415), and for
+ * a body that does not fit its schema with `schemaMismatch` (422).
  */
+export function parseJson<Schema extends StandardSchema<any, any>>(
+	schema: Schema,
+): Chain<
+	{ body: SchemaOutput<Schema> },
+	BaseContext,
+	ParseJsonError | SchemaMismatchResponse
+>;
+export function parseJson<Schema extends StandardSchema<any, any>>(
+	options: ParseJsonOptions<Schema> & { schema: Schema },
+): Chain<
+	{ body: SchemaOutput<Schema> },
+	BaseContext,
+	ParseJsonError | SchemaMismatchResponse
+>;
 export function parseJson(
-	options: ParseJsonOptions = {},
-): Chain<{ body: unknown }, BaseContext, ParseJsonError> {
-	const { maxSize = DEFAULT_MAX_SIZE, contentTypes = DEFAULT_CONTENT_TYPES } =
-		options;
+	options?: ParseJsonOptions<undefined>,
+): Chain<{ body: unknown }, BaseContext, ParseJsonError>;
+export function parseJson(
+	given: ParseJsonOptions | StandardSchema<any, any> = {},
+): Chain<{ body: unknown }, BaseContext, any> {
+	const options: ParseJsonOptions =
+		"~standard" in given ? { schema: given } : given;
+	const {
+		maxSize = DEFAULT_MAX_SIZE,
+		contentTypes = DEFAULT_CONTENT_TYPES,
+		schema,
+	} = options;
+
+	const checked = (ctx: BaseContext, value: unknown): unknown =>
+		schema ? check(ctx, "body", schema, value) : value;
 
 	const parse = (ctx: BaseContext, text: string): unknown => {
 		const request = ctx.request;
-		if (text === "" && request.method !== "POST") return undefined;
+		if (text === "" && request.method !== "POST") {
+			return checked(ctx, undefined);
+		}
 
 		const essence = /^\s*([^;\s]+)/
 			.exec(request.headers.get("content-type") ?? "")?.[1]
@@ -61,11 +113,14 @@ export function parseJson(
 			return fail(ctx, "unsupportedMediaType", 415, { accepted: contentTypes });
 		}
 
+		let value: unknown;
 		try {
-			return JSON.parse(text, dropUnsafe) as unknown;
+			value = JSON.parse(text, dropUnsafe);
 		} catch {
 			return fail(ctx, "invalidJson", 400, undefined);
 		}
+
+		return checked(ctx, value);
 	};
 
 	const failed = (ctx: BaseContext, error: unknown) => {
@@ -76,7 +131,7 @@ export function parseJson(
 		throw error;
 	};
 
-	return compose<BaseContext>().derive("body", (ctx) => {
+	return compose().derive("body", (ctx) => {
 		// The body may be at hand already, and then nothing here is
 		// asynchronous.
 		let text;
@@ -93,9 +148,12 @@ export function parseJson(
 					(error: unknown) => failed(ctx, error),
 				);
 		// The value is `unknown`, which swallows the responses in the type
-		// that is inferred, so the type is written out.
-	}) as Chain<{ body: unknown }, BaseContext, ParseJsonError>;
+		// that is inferred, so the types are written out, in the overloads.
+	}) as Chain<{ body: unknown }, BaseContext, any>;
 }
+
+type SchemaOutput<Schema> =
+	Schema extends StandardSchema<any, infer Output> ? Output : never;
 
 function dropUnsafe(key: string, value: unknown): unknown {
 	if (key === "__proto__") return undefined;

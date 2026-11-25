@@ -138,7 +138,8 @@ export function schema<
 }
 
 // The schema's output, or the error. Stays synchronous when the schema does.
-function check(
+// Exported for the body parsers, which can check what they parsed.
+export function check(
 	ctx: object,
 	input: SchemaMismatch["input"],
 	validator: StandardSchema<any, any>,

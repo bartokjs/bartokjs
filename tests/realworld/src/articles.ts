@@ -74,34 +74,27 @@ export const articles = bartok<ConduitContext>()
 		return json({ article: toArticle(ctx.conduit, row, ctx.user) });
 	})
 
-	.post(
-		"/api/articles",
-		requireAuth,
-		parseJson(),
-		schema({ body: CreateArticleBody }),
-		(ctx) => {
-			const input = ctx.body.article;
-			const row = ctx.conduit.articles.create({
-				slug: newSlug(input.title),
-				title: input.title,
-				description: input.description,
-				body: input.body,
-				tagList: input.tagList ?? [],
-				authorId: ctx.user.id,
-			});
+	.post("/api/articles", requireAuth, parseJson(CreateArticleBody), (ctx) => {
+		const input = ctx.body.article;
+		const row = ctx.conduit.articles.create({
+			slug: newSlug(input.title),
+			title: input.title,
+			description: input.description,
+			body: input.body,
+			tagList: input.tagList ?? [],
+			authorId: ctx.user.id,
+		});
 
-			return json(
-				{ article: toArticle(ctx.conduit, row, ctx.user) },
-				{ status: 201 },
-			);
-		},
-	)
+		return json(
+			{ article: toArticle(ctx.conduit, row, ctx.user) },
+			{ status: 201 },
+		);
+	})
 
 	.put(
 		"/api/articles/{slug}",
 		requireAuth,
-		parseJson(),
-		schema({ body: UpdateArticleBody }),
+		parseJson(UpdateArticleBody),
 		(ctx) => {
 			const row = ctx.conduit.articles.findBySlug(ctx.params.slug);
 			if (!row) return notFound();

@@ -3,10 +3,12 @@ import type { AddressInfo } from "node:net";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import { createNodeListener } from "./adapter-node/index.ts";
 import type { RoutesOf } from "./app.ts";
+import { ErrorResponse } from "./errors.ts";
 import { parseJson } from "./parse-json.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { json } from "./response.ts";
-import { bartok } from "./http.ts";
+import { bartok, errorMap } from "./http.ts";
+import type { StandardSchema } from "./schema.ts";
 
 interface Fake {
 	method?: string;
@@ -48,7 +50,7 @@ async function run(
 	request: Fake,
 	options?: Parameters<typeof parseJson>[0],
 ): Promise<[status: number, body?: unknown]> {
-	const handler = bartok<BaseContext>()
+	const handler = bartok()
 		.route("", "/", parseJson(options), (ctx) => json({ body: ctx.body }))
 		.createHandler();
 	const response = await handler(fake(request));
@@ -167,7 +169,7 @@ describe.each([
 			return Promise.reject(broken);
 		};
 		const errors: unknown[] = [];
-		const handler = bartok<BaseContext>()
+		const handler = bartok()
 			.route("", "/", parseJson(), (c) => json(c.body))
 			.createHandler({ onUnhandledError: (error) => errors.push(error) });
 		expect((await handler(ctx)).status).toBe(500);
@@ -175,9 +177,172 @@ describe.each([
 	});
 });
 
+// Takes { n: number } and gives { doubled: number }, so that what the schema
+// gives back can be told from what was parsed. Takes no body as well, when
+// told to.
+function doubling(
+	options: { async?: boolean; optional?: boolean } = {},
+): StandardSchema<{ n: number }, { doubled: number }> {
+	return {
+		"~standard": {
+			version: 1,
+			vendor: "test",
+			validate(value) {
+				const n = (value as { n?: unknown } | null | undefined)?.n;
+				const settled =
+					typeof n === "number"
+						? { value: { doubled: n * 2 } }
+						: value === undefined && options.optional
+							? { value: { doubled: 0 } }
+							: {
+									issues: [{ message: "expected { n: number }", path: ["n"] }],
+								};
+				return options.async ? Promise.resolve(settled) : settled;
+			},
+		},
+	};
+}
+
+describe.each([
+	["as the only argument", (s: StandardSchema<any, any>) => parseJson(s)],
+	["as an option", (s: StandardSchema<any, any>) => parseJson({ schema: s })],
+])("parseJson with a schema %s", (_, parser) => {
+	// The status, and the body that the route saw or what is known about the
+	// error.
+	async function checked(
+		request: Fake,
+		schema: StandardSchema<any, any> = doubling(),
+	): Promise<[status: number, body?: unknown]> {
+		const handler = bartok()
+			.route("", "/", parser(schema), (ctx) => json({ body: ctx.body }))
+			.createHandler();
+		const response = await handler(fake(request));
+		if (response instanceof ErrorResponse) {
+			return [response.status, response.details];
+		}
+		return [
+			response.status,
+			(JSON.parse(response.body as string) as { body: unknown }).body,
+		];
+	}
+
+	test("the route gets what the schema gives back", async () => {
+		for (const sync of [false, true]) {
+			for (const async of [false, true]) {
+				expect(
+					await checked({ body: '{"n":21}', sync }, doubling({ async })),
+				).toEqual([200, { doubled: 42 }]);
+			}
+		}
+	});
+
+	test("answers 422 for a body that does not fit, with what the schema found", async () => {
+		for (const async of [false, true]) {
+			expect(
+				await checked({ body: '{"n":"no"}' }, doubling({ async })),
+			).toEqual([
+				422,
+				{
+					input: "body",
+					issues: [{ message: "expected { n: number }", path: ["n"] }],
+				},
+			]);
+		}
+	});
+
+	test("the parser's own errors come before the schema", async () => {
+		expect(await checked({ body: "{nope" })).toEqual([400, undefined]);
+		expect(
+			await checked({ body: '{"n":1}', contentType: "text/plain" }),
+		).toEqual([415, { accepted: ["application/json"] }]);
+	});
+
+	test("a request without a body is checked as undefined", async () => {
+		expect(
+			await checked({ method: "PUT", body: "", contentType: null }),
+		).toEqual([
+			422,
+			{
+				input: "body",
+				issues: [{ message: "expected { n: number }", path: ["n"] }],
+			},
+		]);
+		expect(
+			await checked(
+				{ method: "PUT", body: "", contentType: null },
+				doubling({ optional: true }),
+			),
+		).toEqual([200, { doubled: 0 }]);
+		// A POST without a body does not get as far as the schema.
+		expect(
+			await checked(
+				{ body: "", contentType: null },
+				doubling({ optional: true }),
+			),
+		).toEqual([415, { accepted: ["application/json"] }]);
+	});
+});
+
+describe("parseJson with a schema", () => {
+	test("the other options still apply", async () => {
+		const handler = bartok()
+			.route("", "/", parseJson({ schema: doubling(), maxSize: 8 }), (ctx) =>
+				json(ctx.body),
+			)
+			.createHandler();
+		expect((await handler(fake({ body: '{"n":21}' }))).status).toBe(200);
+		expect((await handler(fake({ body: '{"n":  21}' }))).status).toBe(413);
+	});
+
+	test("the error map says what a mismatch looks like", async () => {
+		const handler = bartok()
+			.use(
+				errorMap({
+					schemaMismatch: ({ input, issues }) =>
+						json({ input, first: issues[0]?.message }, { status: 422 }),
+				}),
+			)
+			.route("", "/", parseJson(doubling()), (ctx) => json(ctx.body))
+			.createHandler();
+		const response = await handler(fake({ body: "{}" }));
+		expect(response.status).toBe(422);
+		expect(JSON.parse(response.body as string)).toEqual({
+			input: "body",
+			first: "expected { n: number }",
+		});
+	});
+});
+
 describe("parseJson types", () => {
+	test("with a schema, the body is what the schema gives, and 422 is among the responses", () => {
+		const app = bartok()
+			.post("/a", parseJson(doubling()), (ctx) => {
+				expectTypeOf(ctx.body).toEqualTypeOf<{ doubled: number }>();
+				return json({ ok: true });
+			})
+			.post("/b", parseJson({ schema: doubling(), maxSize: 10 }), (ctx) => {
+				expectTypeOf(ctx.body).toEqualTypeOf<{ doubled: number }>();
+				return json({ ok: true });
+			});
+		void app;
+		expectTypeOf<RoutesOf<typeof app>["response"]["status"]>().toEqualTypeOf<
+			200 | 400 | 413 | 415 | 422
+		>();
+	});
+
+	test("options without a schema leave the body unknown", () => {
+		const app = bartok().post("/", parseJson({ maxSize: 10 }), (ctx) => {
+			expectTypeOf(ctx.body).toBeUnknown();
+			return json({ ok: true });
+		});
+		void app;
+		expectTypeOf<RoutesOf<typeof app>["response"]["status"]>().toEqualTypeOf<
+			200 | 400 | 413 | 415
+		>();
+	});
+
 	test("the body is unknown, and the errors are among the route's responses", () => {
-		const app = bartok<BaseContext>().post("/", parseJson(), (ctx) => {
+		const app = bartok().post("/", parseJson(), (ctx) => {
 			expectTypeOf(ctx.body).toBeUnknown();
 			return json({ ok: true });
 		});
@@ -190,10 +355,8 @@ describe("parseJson types", () => {
 
 describe("parseJson over a socket", () => {
 	test("a body that is far over the limit still gets its 413, and the next request works", async () => {
-		const app = bartok<BaseContext>().post(
-			"/",
-			parseJson({ maxSize: 1024 }),
-			(ctx) => json({ body: ctx.body }),
+		const app = bartok().post("/", parseJson({ maxSize: 1024 }), (ctx) =>
+			json({ body: ctx.body }),
 		);
 		const server = createServer(
 			createNodeListener(app.createHandler({ baseKeys: ["request"] })),
