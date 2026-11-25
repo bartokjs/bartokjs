@@ -86,14 +86,12 @@ export const articles: FastifyPluginCallbackTypebox = (
 	fastify.get(
 		"/articles/:slug",
 		{
-			onRequest: fastify.authenticateOptionally,
+			onRequest: [fastify.authenticateOptionally, fastify.loadArticle],
 			schema: { params: SlugParams, response: { 200: ArticleResponse } },
 		},
-		async (request, reply) => {
-			const row = conduit.articles.findBySlug(request.params.slug);
-			if (!row) return reply.callNotFound();
-			return { article: toArticle(conduit, row, request.viewer) };
-		},
+		async (request) => ({
+			article: toArticle(conduit, request.article!, request.viewer),
+		}),
 	);
 
 	fastify.post(
@@ -121,50 +119,38 @@ export const articles: FastifyPluginCallbackTypebox = (
 	fastify.put(
 		"/articles/:slug",
 		{
-			onRequest: fastify.authenticate,
+			// In `onRequest`, so before the body is read: nobody else's
+			// article gets that far.
+			onRequest: [fastify.authenticate, fastify.loadOwnArticle],
 			schema: {
 				params: SlugParams,
 				body: UpdateArticleBody,
 				response: { 200: ArticleResponse, 403: Errors },
 			},
 		},
-		async (request, reply) => {
-			const viewer = request.viewer!;
-			const { slug } = request.params;
-			const row = conduit.articles.findBySlug(slug);
-			if (!row) return reply.callNotFound();
-			if (row.authorId !== viewer.id) {
-				return reply.code(403).send({ errors: { article: ["forbidden"] } });
-			}
-
+		async (request) => {
+			const article = request.article!;
 			const input = request.body.article;
-			const updated = conduit.articles.update(slug, {
+			const updated = conduit.articles.update(article.slug, {
 				...input,
 				newSlug:
-					input.title !== undefined && input.title !== row.title
+					input.title !== undefined && input.title !== article.title
 						? newSlug(input.title)
 						: undefined,
 			});
 
-			return { article: toArticle(conduit, updated, viewer) };
+			return { article: toArticle(conduit, updated, request.viewer) };
 		},
 	);
 
 	fastify.delete(
 		"/articles/:slug",
 		{
-			onRequest: fastify.authenticate,
+			onRequest: [fastify.authenticate, fastify.loadOwnArticle],
 			schema: { params: SlugParams },
 		},
 		async (request, reply) => {
-			const { slug } = request.params;
-			const row = conduit.articles.findBySlug(slug);
-			if (!row) return reply.callNotFound();
-			if (row.authorId !== request.viewer!.id) {
-				return reply.code(403).send({ errors: { article: ["forbidden"] } });
-			}
-
-			conduit.articles.delete(slug);
+			conduit.articles.delete(request.article!.slug);
 			return reply.send();
 		},
 	);
@@ -174,7 +160,7 @@ export const articles: FastifyPluginCallbackTypebox = (
 	fastify.post(
 		"/articles/:slug/favorite",
 		{
-			onRequest: fastify.authenticate,
+			onRequest: [fastify.authenticate, fastify.loadArticle],
 			schema: {
 				params: SlugParams,
 				response: { 200: ArticleResponse, 422: Errors },
@@ -182,34 +168,29 @@ export const articles: FastifyPluginCallbackTypebox = (
 		},
 		async (request, reply) => {
 			const viewer = request.viewer!;
-			const { slug } = request.params;
-			const row = conduit.articles.findBySlug(slug);
-			if (!row) return reply.callNotFound();
-			if (row.authorId === viewer.id) {
+			const article = request.article!;
+			if (article.authorId === viewer.id) {
 				return reply.code(422).send({
 					errors: { article: ["cannot favorite your own article"] },
 				});
 			}
 
-			conduit.favorites.add(viewer.id, slug);
-			return { article: toArticle(conduit, row, viewer) };
+			conduit.favorites.add(viewer.id, article.slug);
+			return { article: toArticle(conduit, article, viewer) };
 		},
 	);
 
 	fastify.delete(
 		"/articles/:slug/favorite",
 		{
-			onRequest: fastify.authenticate,
+			onRequest: [fastify.authenticate, fastify.loadArticle],
 			schema: { params: SlugParams, response: { 200: ArticleResponse } },
 		},
-		async (request, reply) => {
+		async (request) => {
 			const viewer = request.viewer!;
-			const { slug } = request.params;
-			const row = conduit.articles.findBySlug(slug);
-			if (!row) return reply.callNotFound();
-
-			conduit.favorites.remove(viewer.id, slug);
-			return { article: toArticle(conduit, row, viewer) };
+			const article = request.article!;
+			conduit.favorites.remove(viewer.id, article.slug);
+			return { article: toArticle(conduit, article, viewer) };
 		},
 	);
 

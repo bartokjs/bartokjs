@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { bartok, empty, json, parseJson, schema } from "@bartokjs/bartok";
 import { optionalAuth, requireAuth } from "./auth.ts";
 import type { ConduitContext } from "./context.ts";
-import { errors, forbidden, notFound } from "./errors.ts";
+import { errors, notFound } from "./errors.ts";
+import { loadArticle, loadOwnArticle } from "./load.ts";
 import {
 	CreateArticleBody,
 	FeedQuery,
@@ -63,11 +64,9 @@ export const articles = bartok<ConduitContext>()
 		});
 	})
 
-	.get("/articles/{slug}", optionalAuth, (ctx) => {
-		const row = ctx.conduit.articles.findBySlug(ctx.params.slug);
-		if (!row) return notFound();
-		return json({ article: toArticle(ctx.conduit, row, ctx.user) });
-	})
+	.get("/articles/{slug}", optionalAuth, loadArticle, (ctx) =>
+		json({ article: toArticle(ctx.conduit, ctx.article, ctx.user) }),
+	)
 
 	.post("/articles", requireAuth, parseJson(CreateArticleBody), (ctx) => {
 		const input = ctx.body.article;
@@ -86,51 +85,47 @@ export const articles = bartok<ConduitContext>()
 		);
 	})
 
-	.put("/articles/{slug}", requireAuth, parseJson(UpdateArticleBody), (ctx) => {
-		const row = ctx.conduit.articles.findBySlug(ctx.params.slug);
-		if (!row) return notFound();
-		if (row.authorId !== ctx.user.id) return forbidden();
+	.put(
+		"/articles/{slug}",
+		requireAuth,
+		// Before the body is read: nobody else's article gets that far.
+		loadOwnArticle,
+		parseJson(UpdateArticleBody),
+		(ctx) => {
+			const input = ctx.body.article;
+			const updated = ctx.conduit.articles.update(ctx.article.slug, {
+				...input,
+				newSlug:
+					input.title !== undefined && input.title !== ctx.article.title
+						? newSlug(input.title)
+						: undefined,
+			});
 
-		const input = ctx.body.article;
-		const updated = ctx.conduit.articles.update(ctx.params.slug, {
-			...input,
-			newSlug:
-				input.title !== undefined && input.title !== row.title
-					? newSlug(input.title)
-					: undefined,
-		});
+			return json({ article: toArticle(ctx.conduit, updated, ctx.user) });
+		},
+	)
 
-		return json({ article: toArticle(ctx.conduit, updated, ctx.user) });
-	})
-
-	.delete("/articles/{slug}", requireAuth, (ctx) => {
-		const row = ctx.conduit.articles.findBySlug(ctx.params.slug);
-		if (!row) return notFound();
-		if (row.authorId !== ctx.user.id) return forbidden();
-
-		ctx.conduit.articles.delete(ctx.params.slug);
+	.delete("/articles/{slug}", requireAuth, loadOwnArticle, (ctx) => {
+		ctx.conduit.articles.delete(ctx.article.slug);
 		return empty({ status: 200 });
 	})
 
 	// --- Favourites ---
 
-	.post("/articles/{slug}/favorite", requireAuth, (ctx) => {
-		const row = ctx.conduit.articles.findBySlug(ctx.params.slug);
-		if (!row) return notFound();
-		if (row.authorId === ctx.user.id) {
+	.post("/articles/{slug}/favorite", requireAuth, loadArticle, (ctx) => {
+		const { article, user } = ctx;
+		if (article.authorId === user.id) {
 			return errors(422, { article: ["cannot favorite your own article"] });
 		}
 
-		ctx.conduit.favorites.add(ctx.user.id, ctx.params.slug);
-		return json({ article: toArticle(ctx.conduit, row, ctx.user) });
+		ctx.conduit.favorites.add(user.id, article.slug);
+		return json({ article: toArticle(ctx.conduit, article, user) });
 	})
 
-	.delete("/articles/{slug}/favorite", requireAuth, (ctx) => {
-		const row = ctx.conduit.articles.findBySlug(ctx.params.slug);
-		if (!row) return notFound();
-
-		ctx.conduit.favorites.remove(ctx.user.id, ctx.params.slug);
-		return json({ article: toArticle(ctx.conduit, row, ctx.user) });
+	.delete("/articles/{slug}/favorite", requireAuth, loadArticle, (ctx) => {
+		const { article, user } = ctx;
+		ctx.conduit.favorites.remove(user.id, article.slug);
+		return json({ article: toArticle(ctx.conduit, article, user) });
 	});
 
 const LIMIT_MAX = 20;

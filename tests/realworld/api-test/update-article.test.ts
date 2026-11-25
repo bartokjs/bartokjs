@@ -125,6 +125,36 @@ describe("Update Article API", () => {
 		expect(r.status).toBe(403);
 	});
 
+	it("turns a request away before it looks at its body", async () => {
+		// A body that does not fit is a 422, but not for an article that is
+		// not there or is somebody else's.
+		const bad = { article: { title: "" } };
+		const own = await app.call({
+			url: `/api/articles/${encodeURIComponent(article.slug)}`,
+			method: "PUT",
+			token: johnsToken,
+			data: bad,
+		});
+		expect(own.status).toBe(422);
+
+		const missing = await app.call({
+			url: "/api/articles/no-such-article-1234",
+			method: "PUT",
+			token: johnsToken,
+			data: bad,
+		});
+		expect(missing.status).toBe(404);
+
+		const jane = await registerJaneFoo(app);
+		const foreign = await app.call({
+			url: `/api/articles/${encodeURIComponent(article.slug)}`,
+			method: "PUT",
+			token: jane.token,
+			data: bad,
+		});
+		expect(foreign.status).toBe(403);
+	});
+
 	it("rejects non-existent slug", async () => {
 		const r = await app.call<{ article: Article }>({
 			url: `/api/articles/invalid-slug-1234}`,

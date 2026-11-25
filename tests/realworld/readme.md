@@ -13,6 +13,7 @@ pnpm --filter @bartokjs/tests-realworld test
 
 - `src/app.ts`: the API, as an app that gets its store and its secret through the context. It puts the modules together and says what applies to all of them.
 - `src/users.ts`, `src/profiles.ts`, `src/articles.ts`, `src/comments.ts`: the modules, each an app with a chain of its own.
+- `src/load.ts`: chains for the routes that are about one article or one profile. They put the row in the context or answer 404 (and 403 for somebody else's article), so the routes do not repeat that.
 - `src/auth.ts`: who is asking, from the token. `src/errors.ts`: what errors look like. `src/schemas.ts`: what requests have to look like.
 - `src/conduit.ts`: the store, in memory. It knows nothing about HTTP.
 - `src/serialize.ts`, `src/types.ts`: the shapes the API sends.
@@ -23,7 +24,7 @@ pnpm --filter @bartokjs/tests-realworld test
 
 - `fastify/app.ts`: the app, from a store and a secret. It registers the plugins below, the routes under `/api`.
 - `fastify/users.ts`, `fastify/profiles.ts`, `fastify/articles.ts`, `fastify/comments.ts`: the modules, each a plugin.
-- `fastify/auth.ts`: tokens with `@fastify/jwt`, and the two hooks that tell who is asking. `fastify/errors.ts`: the error handler and the not-found handler.
+- `fastify/auth.ts`: tokens with `@fastify/jwt`, and the two hooks that tell who is asking. `fastify/load.ts`: the hooks that load the article or the profile of a route, the counterpart of `src/load.ts`. `fastify/errors.ts`: the error handler and the not-found handler.
 - `fastify/schemas.ts`: TypeBox schemas for what requests have to look like and for what the responses are written from.
 
 Where the two answer differently, outside what the tests check: Fastify answers a known path with the wrong method with 404 where Bartok says 405, does not ignore a trailing slash, and reads a `text/plain` body as a string (so it fails validation with 422, where Bartok turns it away with 415).

@@ -1,32 +1,28 @@
 import { bartok, json } from "@bartokjs/bartok";
 import { optionalAuth, requireAuth } from "./auth.ts";
 import type { ConduitContext } from "./context.ts";
-import { errors, notFound } from "./errors.ts";
+import { errors } from "./errors.ts";
+import { loadProfile } from "./load.ts";
 import { toProfile } from "./serialize.ts";
 
 /** Profiles, and following them. */
 export const profiles = bartok<ConduitContext>()
-	.get("/profiles/{username}", optionalAuth, (ctx) => {
-		const target = ctx.conduit.users.findByUsername(ctx.params.username);
-		if (!target) return notFound();
-		return json({ profile: toProfile(ctx.conduit, target, ctx.user) });
-	})
+	.get("/profiles/{username}", optionalAuth, loadProfile, (ctx) =>
+		json({ profile: toProfile(ctx.conduit, ctx.profile, ctx.user) }),
+	)
 
-	.post("/profiles/{username}/follow", requireAuth, (ctx) => {
-		const target = ctx.conduit.users.findByUsername(ctx.params.username);
-		if (!target) return notFound();
-		if (target.id === ctx.user.id) {
+	.post("/profiles/{username}/follow", requireAuth, loadProfile, (ctx) => {
+		const { profile, user } = ctx;
+		if (profile.id === user.id) {
 			return errors(422, { user: ["cannot follow yourself"] });
 		}
 
-		ctx.conduit.follows.add(ctx.user.id, target.id);
-		return json({ profile: toProfile(ctx.conduit, target, ctx.user) });
+		ctx.conduit.follows.add(user.id, profile.id);
+		return json({ profile: toProfile(ctx.conduit, profile, user) });
 	})
 
-	.delete("/profiles/{username}/follow", requireAuth, (ctx) => {
-		const target = ctx.conduit.users.findByUsername(ctx.params.username);
-		if (!target) return notFound();
-
-		ctx.conduit.follows.remove(ctx.user.id, target.id);
-		return json({ profile: toProfile(ctx.conduit, target, ctx.user) });
+	.delete("/profiles/{username}/follow", requireAuth, loadProfile, (ctx) => {
+		const { profile, user } = ctx;
+		ctx.conduit.follows.remove(user.id, profile.id);
+		return json({ profile: toProfile(ctx.conduit, profile, user) });
 	});

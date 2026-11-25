@@ -5,6 +5,7 @@ import { articles } from "./articles.ts";
 import { auth } from "./auth.ts";
 import { comments } from "./comments.ts";
 import { errors } from "./errors.ts";
+import { load } from "./load.ts";
 import { profiles } from "./profiles.ts";
 import { TagsResponse } from "./schemas.ts";
 import { users } from "./users.ts";
@@ -36,6 +37,7 @@ export function createConduitApp(
 	app.decorate("conduit", conduit);
 	app.register(errors);
 	app.register(auth, { secret: jwtSecret });
+	app.register(load);
 
 	app.register(
 		(api, _options, done) => {

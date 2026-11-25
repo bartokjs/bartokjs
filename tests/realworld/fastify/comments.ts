@@ -19,20 +19,17 @@ export const comments: FastifyPluginCallbackTypebox = (
 	fastify.post(
 		"/articles/:slug/comments",
 		{
-			onRequest: fastify.authenticate,
+			onRequest: [fastify.authenticate, fastify.loadArticle],
 			schema: {
 				params: SlugParams,
 				body: AddCommentBody,
 				response: { 200: CommentResponse },
 			},
 		},
-		async (request, reply) => {
+		async (request) => {
 			const viewer = request.viewer!;
-			const { slug } = request.params;
-			if (!conduit.articles.findBySlug(slug)) return reply.callNotFound();
-
 			const row = conduit.comments.create({
-				slug,
+				slug: request.article!.slug,
 				body: request.body.comment.body,
 				authorId: viewer.id,
 			});
@@ -44,19 +41,14 @@ export const comments: FastifyPluginCallbackTypebox = (
 	fastify.get(
 		"/articles/:slug/comments",
 		{
-			onRequest: fastify.authenticateOptionally,
+			onRequest: [fastify.authenticateOptionally, fastify.loadArticle],
 			schema: { params: SlugParams, response: { 200: CommentsResponse } },
 		},
-		async (request, reply) => {
-			const { slug } = request.params;
-			if (!conduit.articles.findBySlug(slug)) return reply.callNotFound();
-
-			return {
-				comments: conduit.comments
-					.list(slug)
-					.map((row) => toComment(conduit, row, request.viewer)),
-			};
-		},
+		async (request) => ({
+			comments: conduit.comments
+				.list(request.article!.slug)
+				.map((row) => toComment(conduit, row, request.viewer)),
+		}),
 	);
 
 	fastify.delete(

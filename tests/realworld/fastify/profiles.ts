@@ -13,20 +13,18 @@ export const profiles: FastifyPluginCallbackTypebox = (
 	fastify.get(
 		"/profiles/:username",
 		{
-			onRequest: fastify.authenticateOptionally,
+			onRequest: [fastify.authenticateOptionally, fastify.loadProfile],
 			schema: { params: UsernameParams, response: { 200: ProfileResponse } },
 		},
-		async (request, reply) => {
-			const target = conduit.users.findByUsername(request.params.username);
-			if (!target) return reply.callNotFound();
-			return { profile: toProfile(conduit, target, request.viewer) };
-		},
+		async (request) => ({
+			profile: toProfile(conduit, request.profile!, request.viewer),
+		}),
 	);
 
 	fastify.post(
 		"/profiles/:username/follow",
 		{
-			onRequest: fastify.authenticate,
+			onRequest: [fastify.authenticate, fastify.loadProfile],
 			schema: {
 				params: UsernameParams,
 				response: { 200: ProfileResponse, 422: Errors },
@@ -34,8 +32,7 @@ export const profiles: FastifyPluginCallbackTypebox = (
 		},
 		async (request, reply) => {
 			const viewer = request.viewer!;
-			const target = conduit.users.findByUsername(request.params.username);
-			if (!target) return reply.callNotFound();
+			const target = request.profile!;
 			if (target.id === viewer.id) {
 				return reply
 					.code(422)
@@ -50,14 +47,12 @@ export const profiles: FastifyPluginCallbackTypebox = (
 	fastify.delete(
 		"/profiles/:username/follow",
 		{
-			onRequest: fastify.authenticate,
+			onRequest: [fastify.authenticate, fastify.loadProfile],
 			schema: { params: UsernameParams, response: { 200: ProfileResponse } },
 		},
-		async (request, reply) => {
+		async (request) => {
 			const viewer = request.viewer!;
-			const target = conduit.users.findByUsername(request.params.username);
-			if (!target) return reply.callNotFound();
-
+			const target = request.profile!;
 			conduit.follows.remove(viewer.id, target.id);
 			return { profile: toProfile(conduit, target, viewer) };
 		},
