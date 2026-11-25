@@ -38,6 +38,17 @@ export interface ParseJsonOptions<
 export type ParseJsonError = BuiltinErrors[
 	"invalidJson" | "payloadTooLarge" | "unsupportedMediaType"];
 
+/**
+ * What a body parser needs to find: a request, and no `body` in the context
+ * yet.
+ *
+ * A body can be read once. A second parser for the same request (one for
+ * many routes, and another on one of them) cannot work, and this makes it a
+ * type error where it is written. The types cannot see everything, a body
+ * read by hand for one, so the parser also says so when it runs.
+ */
+export type UnreadBody = BaseContext & { body?: undefined };
+
 const DEFAULT_MAX_SIZE = 1024 * 1024;
 const DEFAULT_CONTENT_TYPES: readonly string[] = ["application/json"];
 
@@ -68,27 +79,31 @@ const DEFAULT_CONTENT_TYPES: readonly string[] = ["application/json"];
  * When it cannot give a body, it answers with the errors `invalidJson`
  * (400), `payloadTooLarge` (413) or `unsupportedMediaType` (415), and for
  * a body that does not fit its schema with `schemaMismatch` (422).
+ *
+ * A request's body can be read once, so one parser can run for a request.
+ * Where a parser is used for many routes, a route checks its body with
+ * `schema({ body })`, not with a parser of its own.
  */
 export function parseJson<Schema extends StandardSchema<any, any>>(
 	schema: Schema,
 ): Chain<
 	{ body: SchemaOutput<Schema> },
-	BaseContext,
+	UnreadBody,
 	ParseJsonError | SchemaMismatchResponse
 >;
 export function parseJson<Schema extends StandardSchema<any, any>>(
 	options: ParseJsonOptions<Schema> & { schema: Schema },
 ): Chain<
 	{ body: SchemaOutput<Schema> },
-	BaseContext,
+	UnreadBody,
 	ParseJsonError | SchemaMismatchResponse
 >;
 export function parseJson(
 	options?: ParseJsonOptions<undefined>,
-): Chain<{ body: unknown }, BaseContext, ParseJsonError>;
+): Chain<{ body: unknown }, UnreadBody, ParseJsonError>;
 export function parseJson(
 	given: ParseJsonOptions | StandardSchema<any, any> = {},
-): Chain<{ body: unknown }, BaseContext, any> {
+): Chain<{ body: unknown }, UnreadBody, any> {
 	const options: ParseJsonOptions =
 		"~standard" in given ? { schema: given } : given;
 	const {
@@ -138,6 +153,14 @@ export function parseJson(
 		try {
 			text = ctx.request.text(maxSize);
 		} catch (error) {
+			// What a request throws, before it reads anything, when its body
+			// was read already.
+			if (error instanceof TypeError) {
+				throw new TypeError(
+					"parseJson() cannot read the body of this request, because it was read already. A body can be read once. If another body parser runs for this route too, drop this one and check the body with schema({ body }).",
+					{ cause: error },
+				);
+			}
 			return failed(ctx, error);
 		}
 
@@ -149,7 +172,7 @@ export function parseJson(
 				);
 		// The value is `unknown`, which swallows the responses in the type
 		// that is inferred, so the types are written out, in the overloads.
-	}) as Chain<{ body: unknown }, BaseContext, any>;
+	}) as Chain<{ body: unknown }, UnreadBody, any>;
 }
 
 type SchemaOutput<Schema> =

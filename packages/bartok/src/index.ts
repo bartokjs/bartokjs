@@ -39,7 +39,11 @@ export type { HeadersInit, ResponseHeaders } from "./headers.ts";
 
 export { parseJson } from "./parse-json.ts";
 
-export type { ParseJsonError, ParseJsonOptions } from "./parse-json.ts";
+export type {
+	ParseJsonError,
+	ParseJsonOptions,
+	UnreadBody,
+} from "./parse-json.ts";
 
 export { ErrorResponse, fail } from "./errors.ts";
 

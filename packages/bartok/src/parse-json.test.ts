@@ -7,8 +7,8 @@ import { ErrorResponse } from "./errors.ts";
 import { parseJson } from "./parse-json.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { json } from "./response.ts";
-import { bartok, errorMap } from "./http.ts";
-import type { StandardSchema } from "./schema.ts";
+import { bartok, compose, errorMap } from "./http.ts";
+import { schema, type StandardSchema } from "./schema.ts";
 
 interface Fake {
 	method?: string;
@@ -310,6 +310,88 @@ describe("parseJson with a schema", () => {
 			input: "body",
 			first: "expected { n: number }",
 		});
+	});
+});
+
+describe("a second parser for the same request", () => {
+	test("is a type error where the types can see it", () => {
+		// Once is fine: on a route, for many routes, in a chain.
+		bartok().post("/a", parseJson(), (ctx) => json(ctx.body));
+		bartok()
+			.use(parseJson())
+			.post("/a", schema({ body: doubling() }), (ctx) =>
+				json(ctx.body.doubled),
+			);
+		compose().use(parseJson(doubling()));
+
+		// One for many routes, and another on one of them.
+		bartok()
+			.use(parseJson())
+			// @ts-expect-error: the body was read by the parser above
+			.post("/a", parseJson(doubling()), (ctx) => json(ctx.body));
+		// @ts-expect-error: twice in one chain
+		bartok().use(parseJson()).use(parseJson());
+		bartok().post(
+			"/a",
+			parseJson(),
+			parseJson(),
+			// @ts-expect-error: twice on one route
+			() => json(1),
+		);
+		// A module that says its host has read the body.
+		bartok<BaseContext & { body: unknown }>()
+			// @ts-expect-error: then it cannot read it again
+			.post("/a", parseJson(), () => json(1));
+	});
+
+	test("says what is wrong when it runs", async () => {
+		// As a request does when its body was read already: it throws before
+		// it reads.
+		const ctx = fake({ body: "{}" });
+		(ctx.request as { text: unknown }).text = () => {
+			throw new TypeError("Body already used");
+		};
+		const errors: unknown[] = [];
+		const handler = bartok()
+			.route("", "/", parseJson(), (c) => json(c.body))
+			.createHandler({ onUnhandledError: (error) => errors.push(error) });
+		expect((await handler(ctx)).status).toBe(500);
+		expect(errors).toHaveLength(1);
+		const error = errors[0] as TypeError;
+		expect(error).toBeInstanceOf(TypeError);
+		expect(error.message).toMatch(/it was read already/);
+		expect(error.message).toMatch(/schema\(\{ body \}\)/);
+		expect((error.cause as Error).message).toBe("Body already used");
+	});
+
+	test("over a socket, for a body that is read and for one that is not there", async () => {
+		const errors: unknown[] = [];
+		const app = bartok()
+			.use(parseJson())
+			// @ts-expect-error: the mistake that this is about
+			.route("", "/", parseJson(), (ctx) => json({ body: ctx.body }));
+		const server = createServer(
+			createNodeListener(
+				app.createHandler({ onUnhandledError: (error) => errors.push(error) }),
+			),
+		);
+		await new Promise<void>((resolve) => server.listen(0, resolve));
+		const origin = `http://localhost:${(server.address() as AddressInfo).port}`;
+		try {
+			const posted = await fetch(origin, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: "{}",
+			});
+			expect(posted.status).toBe(500);
+			expect((await fetch(origin)).status).toBe(500);
+			expect(errors).toHaveLength(2);
+			for (const error of errors) {
+				expect((error as Error).message).toMatch(/it was read already/);
+			}
+		} finally {
+			await new Promise((resolve) => server.close(resolve));
+		}
 	});
 });
 
