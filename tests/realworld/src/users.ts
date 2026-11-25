@@ -7,13 +7,13 @@ import { toUser } from "./serialize.ts";
 
 /** Registration, login, and the current user. */
 export const users = bartok<ConduitContext>()
-	.post("/api/users", parseJson(RegisterBody), (ctx) => {
+	.post("/users", parseJson(RegisterBody), (ctx) => {
 		const row = ctx.conduit.users.create(ctx.body.user);
 		const token = signToken(ctx.jwtSecret, row);
 		return json({ user: toUser(row, token) }, { status: 201 });
 	})
 
-	.post("/api/users/login", parseJson(LoginBody), (ctx) => {
+	.post("/users/login", parseJson(LoginBody), (ctx) => {
 		const { email, password } = ctx.body.user;
 		const row = ctx.conduit.users.findByEmail(email);
 		if (!row || row.password !== password) {
@@ -24,12 +24,12 @@ export const users = bartok<ConduitContext>()
 		return json({ user: toUser(row, token) });
 	})
 
-	.get("/api/user", requireAuth, (ctx) => {
+	.get("/user", requireAuth, (ctx) => {
 		const token = signToken(ctx.jwtSecret, ctx.user);
 		return json({ user: toUser(ctx.user, token) });
 	})
 
-	.put("/api/user", requireAuth, parseJson(UpdateUserBody), (ctx) => {
+	.put("/user", requireAuth, parseJson(UpdateUserBody), (ctx) => {
 		const row = ctx.conduit.users.update(ctx.user.id, ctx.body.user);
 		const token = signToken(ctx.jwtSecret, row);
 		return json({ user: toUser(row, token) });

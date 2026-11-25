@@ -6,13 +6,13 @@ import { toProfile } from "./serialize.ts";
 
 /** Profiles, and following them. */
 export const profiles = bartok<ConduitContext>()
-	.get("/api/profiles/{username}", optionalAuth, (ctx) => {
+	.get("/profiles/{username}", optionalAuth, (ctx) => {
 		const target = ctx.conduit.users.findByUsername(ctx.params.username);
 		if (!target) return notFound();
 		return json({ profile: toProfile(ctx.conduit, target, ctx.user) });
 	})
 
-	.post("/api/profiles/{username}/follow", requireAuth, (ctx) => {
+	.post("/profiles/{username}/follow", requireAuth, (ctx) => {
 		const target = ctx.conduit.users.findByUsername(ctx.params.username);
 		if (!target) return notFound();
 		if (target.id === ctx.user.id) {
@@ -23,7 +23,7 @@ export const profiles = bartok<ConduitContext>()
 		return json({ profile: toProfile(ctx.conduit, target, ctx.user) });
 	})
 
-	.delete("/api/profiles/{username}/follow", requireAuth, (ctx) => {
+	.delete("/profiles/{username}/follow", requireAuth, (ctx) => {
 		const target = ctx.conduit.users.findByUsername(ctx.params.username);
 		if (!target) return notFound();
 

@@ -33,11 +33,11 @@ const NewNote = z.object({
 export const notes = bartok<BaseContext & { db: Db }>()
 	.use(session)
 
-	.get("/notes", schema({ query: Page }), (ctx) =>
+	.get("/", schema({ query: Page }), (ctx) =>
 		json(ctx.db.notes.list(ctx.query)),
 	)
 
-	.get("/notes/{id}", schema({ params: NoteId }), (ctx) => {
+	.get("/{id}", schema({ params: NoteId }), (ctx) => {
 		const note = ctx.db.notes.get(ctx.params.id);
 		return note
 			? json(note)
@@ -47,11 +47,11 @@ export const notes = bartok<BaseContext & { db: Db }>()
 	// From here on, only for a user.
 	.use(loggedIn)
 
-	.post("/notes", parseJson(NewNote), (ctx) =>
+	.post("/", parseJson(NewNote), (ctx) =>
 		json(ctx.db.notes.create(ctx.user.id, ctx.body), { status: 201 }),
 	)
 
-	.delete("/notes/{id}", schema({ params: NoteId }), (ctx) => {
+	.delete("/{id}", schema({ params: NoteId }), (ctx) => {
 		const note = ctx.db.notes.get(ctx.params.id);
 		if (!note) return fail(ctx, "noteNotFound", 404, { id: ctx.params.id });
 		if (note.authorId !== ctx.user.id) {

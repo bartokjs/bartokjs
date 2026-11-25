@@ -15,7 +15,7 @@ export function createConduitServer(
 	const handler = bartok()
 		.decorate("conduit", conduit)
 		.decorate("jwtSecret", jwtSecret)
-		.use(api)
+		.use("/api", api)
 		.createHandler({ baseKeys: ["request"] });
 
 	return createServer(createNodeListener(handler));

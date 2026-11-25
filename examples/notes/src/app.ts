@@ -20,5 +20,5 @@ export const app = bartok()
 	.use(requestLog)
 	.use(apiErrors)
 	.decorate("db", createDb())
-	.use(notes)
+	.use("/notes", notes)
 	.get("/health", () => json({ ok: true }));

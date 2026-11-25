@@ -14,7 +14,7 @@ import { slugify, toArticle } from "./serialize.ts";
 /** Articles: listing, the feed, one article, writing, and favourites. */
 export const articles = bartok<ConduitContext>()
 	.get(
-		"/api/articles",
+		"/articles",
 		optionalAuth,
 		schema({ query: ListArticlesQuery }),
 		(ctx) => {
@@ -49,32 +49,27 @@ export const articles = bartok<ConduitContext>()
 		},
 	)
 
-	.get(
-		"/api/articles/feed",
-		requireAuth,
-		schema({ query: FeedQuery }),
-		(ctx) => {
-			const { conduit, query, user } = ctx;
-			const result = conduit.articles.feed({
-				followerId: user.id,
-				limit: clampLimit(query.limit),
-				offset: query.offset ?? 0,
-			});
+	.get("/articles/feed", requireAuth, schema({ query: FeedQuery }), (ctx) => {
+		const { conduit, query, user } = ctx;
+		const result = conduit.articles.feed({
+			followerId: user.id,
+			limit: clampLimit(query.limit),
+			offset: query.offset ?? 0,
+		});
 
-			return json({
-				articles: result.rows.map((row) => toArticle(conduit, row, user)),
-				articlesCount: result.total,
-			});
-		},
-	)
+		return json({
+			articles: result.rows.map((row) => toArticle(conduit, row, user)),
+			articlesCount: result.total,
+		});
+	})
 
-	.get("/api/articles/{slug}", optionalAuth, (ctx) => {
+	.get("/articles/{slug}", optionalAuth, (ctx) => {
 		const row = ctx.conduit.articles.findBySlug(ctx.params.slug);
 		if (!row) return notFound();
 		return json({ article: toArticle(ctx.conduit, row, ctx.user) });
 	})
 
-	.post("/api/articles", requireAuth, parseJson(CreateArticleBody), (ctx) => {
+	.post("/articles", requireAuth, parseJson(CreateArticleBody), (ctx) => {
 		const input = ctx.body.article;
 		const row = ctx.conduit.articles.create({
 			slug: newSlug(input.title),
@@ -91,29 +86,24 @@ export const articles = bartok<ConduitContext>()
 		);
 	})
 
-	.put(
-		"/api/articles/{slug}",
-		requireAuth,
-		parseJson(UpdateArticleBody),
-		(ctx) => {
-			const row = ctx.conduit.articles.findBySlug(ctx.params.slug);
-			if (!row) return notFound();
-			if (row.authorId !== ctx.user.id) return forbidden();
+	.put("/articles/{slug}", requireAuth, parseJson(UpdateArticleBody), (ctx) => {
+		const row = ctx.conduit.articles.findBySlug(ctx.params.slug);
+		if (!row) return notFound();
+		if (row.authorId !== ctx.user.id) return forbidden();
 
-			const input = ctx.body.article;
-			const updated = ctx.conduit.articles.update(ctx.params.slug, {
-				...input,
-				newSlug:
-					input.title !== undefined && input.title !== row.title
-						? newSlug(input.title)
-						: undefined,
-			});
+		const input = ctx.body.article;
+		const updated = ctx.conduit.articles.update(ctx.params.slug, {
+			...input,
+			newSlug:
+				input.title !== undefined && input.title !== row.title
+					? newSlug(input.title)
+					: undefined,
+		});
 
-			return json({ article: toArticle(ctx.conduit, updated, ctx.user) });
-		},
-	)
+		return json({ article: toArticle(ctx.conduit, updated, ctx.user) });
+	})
 
-	.delete("/api/articles/{slug}", requireAuth, (ctx) => {
+	.delete("/articles/{slug}", requireAuth, (ctx) => {
 		const row = ctx.conduit.articles.findBySlug(ctx.params.slug);
 		if (!row) return notFound();
 		if (row.authorId !== ctx.user.id) return forbidden();
@@ -124,7 +114,7 @@ export const articles = bartok<ConduitContext>()
 
 	// --- Favourites ---
 
-	.post("/api/articles/{slug}/favorite", requireAuth, (ctx) => {
+	.post("/articles/{slug}/favorite", requireAuth, (ctx) => {
 		const row = ctx.conduit.articles.findBySlug(ctx.params.slug);
 		if (!row) return notFound();
 		if (row.authorId === ctx.user.id) {
@@ -135,7 +125,7 @@ export const articles = bartok<ConduitContext>()
 		return json({ article: toArticle(ctx.conduit, row, ctx.user) });
 	})
 
-	.delete("/api/articles/{slug}/favorite", requireAuth, (ctx) => {
+	.delete("/articles/{slug}/favorite", requireAuth, (ctx) => {
 		const row = ctx.conduit.articles.findBySlug(ctx.params.slug);
 		if (!row) return notFound();
 

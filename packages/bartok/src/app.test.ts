@@ -401,6 +401,157 @@ describe("useGroup", () => {
 	});
 });
 
+describe("under a prefix", () => {
+	const users = bartok()
+		.get("/", () => text("list"))
+		.get("/{id}", (ctx) => text(`user ${ctx.params.id}`))
+		.get("/{id}/files{+rest}", (ctx) =>
+			text(`files of ${ctx.params.id}: ${ctx.params.rest}`),
+		);
+
+	test("the routes of an app are put under it", async () => {
+		const handler = bartok().use("/users", users).createHandler();
+		expect(await call(handler, "GET", "/users")).toBe("200 list");
+		expect(await call(handler, "GET", "/users/")).toBe("200 list");
+		expect(await call(handler, "GET", "/users/7")).toBe("200 user 7");
+		expect(await call(handler, "GET", "/users/7/files/a/b")).toBe(
+			"200 files of 7: /a/b",
+		);
+		// Not where they were.
+		expect(await call(handler, "GET", "/7")).toBe("404");
+		expect(await call(handler, "GET", "/")).toBe("404");
+	});
+
+	test("prefixes add up, and the app that is used is not changed", async () => {
+		const api = bartok().use("/users", users);
+		const handler = bartok().use("/api/v1", api).createHandler();
+		expect(await call(handler, "GET", "/api/v1/users/7")).toBe("200 user 7");
+		// The same app twice, in two places.
+		const twice = bartok()
+			.use("/a", users)
+			.use("/b", users)
+			.use(users)
+			.createHandler();
+		expect(await call(twice, "GET", "/a/7")).toBe("200 user 7");
+		expect(await call(twice, "GET", "/b/7")).toBe("200 user 7");
+		expect(await call(twice, "GET", "/7")).toBe("200 user 7");
+		expect(await call(users.createHandler(), "GET", "/7")).toBe("200 user 7");
+	});
+
+	test("a route for the rest of the path comes right after the prefix", async () => {
+		const files = bartok().get("{+rest}", (ctx) =>
+			text(`[${ctx.params.rest}]`),
+		);
+		const handler = bartok().use("/files", files).createHandler();
+		expect(await call(handler, "GET", "/files")).toBe("200 []");
+		expect(await call(handler, "GET", "/files/a/b")).toBe("200 [/a/b]");
+		// The rest of the path is whole segments, so the prefix is too.
+		expect(await call(handler, "GET", "/filesystem")).toBe("404");
+		expect(await call(handler, "GET", "/other")).toBe("404");
+	});
+
+	test("the prefix / adds nothing", async () => {
+		const handler = bartok().use("/", users).createHandler();
+		expect(await call(handler, "GET", "/")).toBe("200 list");
+		expect(await call(handler, "GET", "/7")).toBe("200 user 7");
+	});
+
+	test("the hooks before the use apply, and the app keeps its own", async () => {
+		const guarded = bartok()
+			.beforeHandler((ctx) =>
+				ctx.request.headers.get("x-user")
+					? undefined
+					: text("log in", { status: 401 }),
+			)
+			.get("/secret", () => text("secret"));
+		const handler = bartok()
+			.afterHandler((response) => {
+				response.headers.set("x-outer", "yes");
+			})
+			.use("/inside", guarded)
+			.get("/open", () => text("open"))
+			.createHandler();
+		expect(await call(handler, "GET", "/inside/secret")).toBe(
+			"401 log in [x-outer: yes]",
+		);
+		expect(
+			await call(handler, "GET", "/inside/secret", { "x-user": "bob" }),
+		).toBe("200 secret [x-outer: yes]");
+		expect(await call(handler, "GET", "/open")).toBe("200 open [x-outer: yes]");
+	});
+
+	test("a plugin's routes are put under it, and its hooks go on", async () => {
+		const feature = plugin()
+			.decorate("feature", "on")
+			.get("/status", (ctx) => text(`feature ${ctx.feature}`));
+		const handler = bartok()
+			.use("/feature", feature)
+			.get("/after", (ctx) => text(`after ${ctx.feature}`))
+			.createHandler();
+		expect(await call(handler, "GET", "/feature/status")).toBe(
+			"200 feature on",
+		);
+		expect(await call(handler, "GET", "/after")).toBe("200 after on");
+		expect(await call(handler, "GET", "/status")).toBe("404");
+	});
+
+	test("a group can have one", async () => {
+		const handler = bartok()
+			.decorate("site", "example")
+			.useGroup("/admin", (admin) =>
+				admin
+					.derive("role", () => "admin" as const)
+					.get("/", (ctx) => text(`${ctx.site} ${ctx.role}`))
+					.get("/users/{id}", (ctx) => text(`admin of ${ctx.params.id}`)),
+			)
+			.get("/users/{id}", (ctx) => text(`user ${ctx.params.id}`))
+			.createHandler();
+		expect(await call(handler, "GET", "/admin")).toBe("200 example admin");
+		expect(await call(handler, "GET", "/admin/users/7")).toBe("200 admin of 7");
+		expect(await call(handler, "GET", "/users/7")).toBe("200 user 7");
+	});
+
+	test("the same route in the same place twice is reported when the handler is made", () => {
+		const app = bartok().use("/users", users).use("/users", users);
+		expect(() => app.createHandler()).toThrow(/GET \/users/);
+	});
+
+	test.each([
+		["/users/", /Invalid route pattern "\/users\/"/],
+		["users", /Invalid route pattern "users"/],
+		["", /Invalid route pattern ""/],
+		["/a//b", /Invalid route pattern/],
+		[
+			"/orgs/{org}",
+			/Invalid prefix "\/orgs\/\{org\}": a prefix cannot have parameters/,
+		],
+		[
+			"/files{+rest}",
+			/Invalid prefix "\/files\{\+rest\}": a prefix cannot have parameters/,
+		],
+	])("the prefix %j is turned away where it is written", (prefix, message) => {
+		expect(() => bartok().use(prefix, users)).toThrow(message);
+		expect(() => bartok().useGroup(prefix, (group) => group)).toThrow(message);
+	});
+
+	test("a chain without routes cannot be used under one", () => {
+		const chain = compose().decorate("a", 1);
+		expect(() =>
+			// @ts-expect-error: a prefix is for routes, and a chain has none
+			bartok().use("/api", chain),
+		).toThrow(/Only an app or a plugin can be used under the prefix "\/api"/);
+	});
+
+	test("what the app requires still has to be there", () => {
+		const needsDb = bartok<BaseContext & { db: string }>().get("/", (ctx) =>
+			text(ctx.db),
+		);
+		// @ts-expect-error: nothing provides `db`
+		bartok().use("/data", needsDb);
+		bartok().decorate("db", "main").use("/data", needsDb);
+	});
+});
+
 describe("plugins for one route", () => {
 	const user = compose().derive(
 		"user",
@@ -650,6 +801,51 @@ describe("types", () => {
 		expectTypeOf<Statuses<"/sub">>().toEqualTypeOf<200 | 401>();
 		expectTypeOf<Statuses<"/feature">>().toEqualTypeOf<200 | 401>();
 		expectTypeOf<Statuses<"/group">>().toEqualTypeOf<200 | 401>();
+	});
+
+	test("a prefix is part of the patterns of the routes that come in", () => {
+		const users = bartok()
+			.get("/", () => text("list"))
+			.get("/{id}", (ctx) => text(ctx.params.id))
+			.post("{+rest}", () => text("rest", { status: 201 }));
+		const feature = plugin().get("/status", () => text("on"));
+		const app = bartok()
+			.beforeHandler(() =>
+				Math.random() > 2 ? text("no", { status: 401 }) : undefined,
+			)
+			.use("/api", bartok().use("/users", users))
+			.use("/", users)
+			.use("/feature", feature)
+			.useGroup("/admin", (admin) =>
+				admin.get("/", () => text("admin")).get("/log", () => text("log")),
+			);
+
+		void app;
+
+		type Routes = RoutesOf<typeof app>;
+		expectTypeOf<Routes["pattern"]>().toEqualTypeOf<
+			| "/api/users"
+			| "/api/users/{id}"
+			| "/api/users{+rest}"
+			| "/"
+			| "/{id}"
+			| "{+rest}"
+			| "/feature/status"
+			| "/admin"
+			| "/admin/log"
+		>();
+		// The method and the responses stay with the route, under the hooks
+		// of the app that uses it.
+		type Under<Pattern extends string> = Extract<Routes, { pattern: Pattern }>;
+		expectTypeOf<
+			Under<"/api/users{+rest}">["method"]
+		>().toEqualTypeOf<"POST">();
+		expectTypeOf<
+			Under<"/api/users{+rest}">["response"]["status"]
+		>().toEqualTypeOf<201 | 401>();
+		expectTypeOf<Under<"/admin/log">["response"]["status"]>().toEqualTypeOf<
+			200 | 401
+		>();
 	});
 
 	test("a plugin's keys go on in the chain, an app's do not", () => {

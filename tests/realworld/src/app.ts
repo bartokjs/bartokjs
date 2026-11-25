@@ -34,6 +34,4 @@ export const api = bartok<ConduitContext>()
 	.use(articles)
 	.use(comments)
 
-	.get("/api/tags", (ctx) =>
-		json({ tags: ctx.conduit.tags.popularityOrdered() }),
-	);
+	.get("/tags", (ctx) => json({ tags: ctx.conduit.tags.popularityOrdered() }));

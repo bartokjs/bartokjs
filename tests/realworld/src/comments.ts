@@ -8,7 +8,7 @@ import { toComment } from "./serialize.ts";
 /** The comments of an article. */
 export const comments = bartok<ConduitContext>()
 	.post(
-		"/api/articles/{slug}/comments",
+		"/articles/{slug}/comments",
 		requireAuth,
 		parseJson(AddCommentBody),
 		(ctx) => {
@@ -25,7 +25,7 @@ export const comments = bartok<ConduitContext>()
 		},
 	)
 
-	.get("/api/articles/{slug}/comments", optionalAuth, (ctx) => {
+	.get("/articles/{slug}/comments", optionalAuth, (ctx) => {
 		const { slug } = ctx.params;
 		if (!ctx.conduit.articles.findBySlug(slug)) return notFound();
 
@@ -36,7 +36,7 @@ export const comments = bartok<ConduitContext>()
 		});
 	})
 
-	.delete("/api/articles/{slug}/comments/{id}", requireAuth, (ctx) => {
+	.delete("/articles/{slug}/comments/{id}", requireAuth, (ctx) => {
 		const id = Number(ctx.params.id);
 		const row = Number.isFinite(id) ? ctx.conduit.comments.findById(id) : null;
 		if (!row || row.slug !== ctx.params.slug) return notFound();

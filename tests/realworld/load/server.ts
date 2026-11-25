@@ -30,7 +30,7 @@ for (const route of routes) {
 const handler = bartok()
 	.decorate("conduit", conduit)
 	.decorate("jwtSecret", SECRET)
-	.use(api)
+	.use("/api", api)
 	.use(pages)
 	.createHandler({
 		baseKeys: ["request"],

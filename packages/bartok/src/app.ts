@@ -78,6 +78,20 @@ type Under<E extends Kind, Ctx, Routes, Produced> =
 		? RouteDef<M, P, Resolved<E, Ctx, R> | Produced>
 		: never;
 
+// A pattern under a prefix. The prefix `/` adds nothing, and the pattern
+// `/` under a prefix is the prefix itself: a pattern does not end in a slash.
+type Join<Prefix extends string, Pattern extends string> = Prefix extends "/"
+	? Pattern
+	: Pattern extends "/"
+		? Prefix
+		: `${Prefix}${Pattern}`;
+
+// The routes of what is used under a prefix.
+type Prefixed<Prefix extends string, Routes> =
+	Routes extends RouteDef<infer M, infer P, infer R>
+		? RouteDef<M, Join<Prefix, P>, R>
+		: never;
+
 // Every typed response that the routes can give.
 type ResponsesOf<Routes> =
 	Routes extends RouteDef<any, any, infer R> ? R : never;
@@ -240,6 +254,36 @@ export interface AppHandlerOptions<
 	compileMatcher?: <T>(
 		matcher: RouteMatcher<T>,
 	) => (method: string, path: string) => FindResult<T>;
+}
+
+// What `useGroup` is given: it gets an app that starts with the chain's
+// hooks and context, and gives it back with routes.
+type GroupBuilder<
+	Requires,
+	Provides,
+	Typed,
+	Serialized,
+	Produced,
+	E extends Kind,
+	GroupRoutes,
+> = (
+	group: App<Requires, Provides, Typed, Serialized, Produced, never, false, E>,
+) => App<any, any, Typed, Serialized, any, GroupRoutes, boolean, any>;
+
+// A prefix is a pattern of literal text: whole segments, no parameters.
+function checkPrefix(prefix: string): void {
+	const parsed = parsePattern(prefix);
+	if (parsed.names.length > 0) {
+		throw new TypeError(
+			`Invalid prefix "${prefix}": a prefix cannot have parameters`,
+		);
+	}
+}
+
+// See the type `Join`. Both are in canonical form already.
+function joinPattern(prefix: string, pattern: string): string {
+	if (prefix === "/") return pattern;
+	return pattern === "/" ? prefix : prefix + pattern;
 }
 
 // A route as it is kept: the hooks that apply to it, with its handler last.
@@ -424,6 +468,13 @@ export class App<
 	 * - An app gives its routes. Its hooks stay with them.
 	 * - A plugin gives its routes, and its hooks go on in this chain.
 	 * - A chain without routes (from `compose`) gives its hooks.
+	 *
+	 * With a prefix, the routes that come in are put under it:
+	 * `use("/api", users)` makes the route `/users/{id}` of `users` the route
+	 * `/api/users/{id}`, and its route `/` the route `/api`. A prefix is
+	 * literal text in whole segments, without a slash at its end. It is for
+	 * routes, so what is used has to be an app or a plugin; hooks have no
+	 * paths, and a plugin's hooks go on in this chain as they do without one.
 	 */
 	override use<R extends object, P extends object, OP extends Typed, OR>(
 		other: App<R, P, Typed, Serialized, OP, OR, false, any> &
@@ -464,14 +515,76 @@ export class App<
 		IsPlugin,
 		E
 	>;
-	override use(other: Composer<any, any, Typed, Serialized, any, any>): any {
+	override use<
+		Prefix extends string,
+		R extends object,
+		P extends object,
+		OP extends Typed,
+		OR,
+	>(
+		prefix: Prefix,
+		other: App<R, P, Typed, Serialized, OP, OR, false, any> &
+			RequirementsMet<Context<Requires, Provides>, R>,
+	): App<
+		Requires,
+		Provides,
+		Typed,
+		Serialized,
+		Produced,
+		| Routes
+		| Under<E, Context<Requires, Provides>, Prefixed<Prefix, OR>, Produced>,
+		IsPlugin,
+		E
+	>;
+	override use<
+		Prefix extends string,
+		R extends object,
+		P extends object,
+		OP extends Typed,
+		OR,
+	>(
+		prefix: Prefix,
+		other: App<R, P, Typed, Serialized, OP, OR, true, any> &
+			RequirementsMet<Context<Requires, Provides>, R>,
+	): App<
+		Requires,
+		Omit<Provides, keyof P> & P,
+		Typed,
+		Serialized,
+		Produced | Resolved<E, Context<Requires, Provides>, OP>,
+		| Routes
+		| Under<E, Context<Requires, Provides>, Prefixed<Prefix, OR>, Produced>,
+		IsPlugin,
+		E
+	>;
+	override use(
+		prefixOrOther: string | Composer<any, any, Typed, Serialized, any, any>,
+		maybeOther?: Composer<any, any, Typed, Serialized, any, any>,
+	): any {
+		const prefixed = typeof prefixOrOther === "string";
+		const other = (prefixed ? maybeOther : prefixOrOther)!;
+		if (prefixed) {
+			checkPrefix(prefixOrOther);
+			if (!(other instanceof App)) {
+				throw new TypeError(
+					`Only an app or a plugin can be used under the prefix "${prefixOrOther}": a chain from compose has no routes`,
+				);
+			}
+		}
+
 		if (!(other instanceof App)) return super.use(other as any);
 
 		// The routes come under the hooks that this chain has so far.
 		const hooks = hooksOf(this);
 		const before = hooks.slice();
 		for (const route of (other as App<any, any, any, any>).#routes) {
-			this.#routes.push({ ...route, hooks: [...before, ...route.hooks] });
+			this.#routes.push({
+				method: route.method,
+				pattern: prefixed
+					? joinPattern(prefixOrOther, route.pattern)
+					: route.pattern,
+				hooks: [...before, ...route.hooks],
+			});
 		}
 		if (other.#isPlugin) hooks.push(...hooksOf(other));
 		return this;
@@ -481,20 +594,21 @@ export class App<
 	 * Adds routes with hooks of their own, written in place. The callback
 	 * gets an app that starts with this chain's hooks; the routes it adds
 	 * become routes of this chain, and the hooks it adds stay with them.
+	 *
+	 * With a prefix, the routes of the group are put under it, as with `use`:
+	 * in `useGroup("/admin", (admin) => admin.get("/users", ...))` the route
+	 * is `/admin/users`.
 	 */
 	useGroup<GroupRoutes>(
-		build: (
-			group: App<
-				Requires,
-				Provides,
-				Typed,
-				Serialized,
-				Produced,
-				never,
-				false,
-				E
-			>,
-		) => App<any, any, Typed, Serialized, any, GroupRoutes, boolean, any>,
+		build: GroupBuilder<
+			Requires,
+			Provides,
+			Typed,
+			Serialized,
+			Produced,
+			E,
+			GroupRoutes
+		>,
 	): App<
 		Requires,
 		Provides,
@@ -504,7 +618,39 @@ export class App<
 		Routes | GroupRoutes,
 		IsPlugin,
 		E
-	> {
+	>;
+	useGroup<Prefix extends string, GroupRoutes>(
+		prefix: Prefix,
+		build: GroupBuilder<
+			Requires,
+			Provides,
+			Typed,
+			Serialized,
+			Produced,
+			E,
+			GroupRoutes
+		>,
+	): App<
+		Requires,
+		Provides,
+		Typed,
+		Serialized,
+		Produced,
+		Routes | Prefixed<Prefix, GroupRoutes>,
+		IsPlugin,
+		E
+	>;
+	useGroup(
+		prefixOrBuild: string | ((group: any) => any),
+		maybeBuild?: (group: any) => any,
+	): any {
+		const prefix =
+			typeof prefixOrBuild === "string" ? prefixOrBuild : undefined;
+		const build = (prefix === undefined ? prefixOrBuild : maybeBuild) as (
+			group: any,
+		) => App<any, any, any, any>;
+		if (prefix !== undefined) checkPrefix(prefix);
+
 		const group = new App<any, any, Typed, Serialized>(
 			protocolOf(this),
 			this.#routing,
@@ -512,8 +658,14 @@ export class App<
 		);
 		hooksOf(group).push(...hooksOf(this));
 		// Its routes already have this chain's hooks in front.
-		this.#routes.push(...build(group as any).#routes);
-		return this as any;
+		for (const route of build(group).#routes) {
+			this.#routes.push(
+				prefix === undefined
+					? route
+					: { ...route, pattern: joinPattern(prefix, route.pattern) },
+			);
+		}
+		return this;
 	}
 
 	/** Returns an independent copy of this chain, with its routes. */
