@@ -137,7 +137,8 @@ export interface CreateHandlerOptions<Requires> {
 	/**
 	 * The keys of the context the host passes in. When given, the handler is
 	 * prepared at creation; otherwise on the first request, from the keys of
-	 * the context it receives. Required for `createContext()`.
+	 * the context it receives. A host that calls `prepare()` says them
+	 * itself, so an app seldom has to.
 	 */
 	baseKeys?: readonly (keyof Requires & string)[];
 	/**
@@ -153,9 +154,16 @@ export interface Handler<Requires, Serialized, Produced = never> {
 	/**
 	 * Creates a context with every key already in place, each holding
 	 * `undefined`. The host sets its own keys by name and passes the object to
-	 * `run()`. This is the fastest way in. Needs the `baseKeys` option.
+	 * `run()`. This is the fastest way in. The handler has to know the
+	 * host's keys for it: from `prepare()`, or from the `baseKeys` option.
 	 */
 	createContext(): Requires;
+	/**
+	 * Tells the handler which keys the host passes in, so that
+	 * `createContext()` can be used. An adapter calls this once, before the
+	 * first request. It does nothing when the handler knows its keys already.
+	 */
+	prepare(baseKeys: readonly (keyof Requires & string)[]): void;
 	/** Runs the chain on a context made by `createContext()`. */
 	run(ctx: Requires): Awaitable<Serialized>;
 	/**
@@ -466,10 +474,16 @@ export class Composer<
 
 		result.createContext = () => {
 			if (!plan) {
-				throw new Error("createContext() needs the baseKeys option");
+				throw new Error(
+					"createContext() needs prepare() or the baseKeys option",
+				);
 			}
 
 			return { ...plan.template } as Requires;
+		};
+
+		result.prepare = (baseKeys) => {
+			plan ??= compile(hooks, baseKeys);
 		};
 
 		result.run = (ctx) => run(plan!, protocol, onUnhandledError, ctx);

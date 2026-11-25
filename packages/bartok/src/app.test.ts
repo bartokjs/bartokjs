@@ -134,6 +134,18 @@ describe("routes", () => {
 		expect(response.body).toBe("user 7");
 	});
 
+	test("with a context prepared by the host", async () => {
+		const handler = bartok()
+			.get("/users/{id}", (ctx) => text(`user ${ctx.params.id}`))
+			.createHandler();
+		expect(() => handler.createContext()).toThrow("prepare()");
+		handler.prepare(["request"]);
+		const ctx = handler.createContext();
+		ctx.request = request("GET", "/users/7").request;
+		expect((await handler.run(ctx)).body).toBe("user 7");
+		expect(await call(handler, "GET", "/users/8")).toBe("200 user 8");
+	});
+
 	test("with the compiled matcher", async () => {
 		const compiled = bartok()
 			.get("/users/{id}", (ctx) => text(`user ${ctx.params.id}`))

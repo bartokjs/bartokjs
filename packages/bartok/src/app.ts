@@ -824,9 +824,14 @@ export class App<
 		const result = dispatch as Handler<Requires, Serialized, any>;
 		result.createContext = () => {
 			if (!prepared) {
-				throw new Error("createContext() needs the baseKeys option");
+				throw new Error(
+					"createContext() needs prepare() or the baseKeys option",
+				);
 			}
 			return { ...prepared.baseTemplate } as Requires;
+		};
+		result.prepare = (baseKeys) => {
+			prepared ??= prepare(baseKeys);
 		};
 		result.run = dispatch;
 		return result;

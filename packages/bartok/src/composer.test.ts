@@ -1449,9 +1449,43 @@ describe("filling the context in place", () => {
 		expect((await handler.run(b)).body).toBe("B");
 	});
 
-	test("createContext needs the baseKeys option", () => {
+	test("createContext needs the handler to know the host's keys", () => {
 		const handler = compose<Base>().createHandler(() => text("ok"));
 		expect(() => handler.createContext()).toThrow("baseKeys");
+		expect(() => handler.createContext()).toThrow("prepare()");
+	});
+
+	test("a host says its keys with prepare", async () => {
+		const handler = compose<Base>()
+			.derive("upper", (ctx) => ctx.method.toUpperCase())
+			.createHandler((ctx) => text(ctx.upper));
+
+		handler.prepare(["method"]);
+		const ctx = handler.createContext();
+		expect(Object.keys(ctx)).toEqual(["method", "upper"]);
+		ctx.method = "put";
+		expect((await handler.run(ctx)).body).toBe("PUT");
+		// The other way in still works.
+		expect((await handler({ method: "get" })).body).toBe("GET");
+	});
+
+	test("prepare does nothing when the handler knows its keys already", async () => {
+		const withOption = compose<Base & { extra?: number }>().createHandler(
+			(ctx) => text(Object.keys(ctx).join()),
+			{ baseKeys: ["method", "extra"] },
+		);
+		withOption.prepare(["method"]);
+		expect((await withOption.run(withOption.createContext())).body).toBe(
+			"method,extra",
+		);
+
+		// Also when it learnt them from a first request.
+		const lazy = compose<Base & { extra?: number }>().createHandler((ctx) =>
+			text(Object.keys(ctx).join()),
+		);
+		await lazy({ method: "get", extra: 1 });
+		lazy.prepare(["method"]);
+		expect((await lazy.run(lazy.createContext())).body).toBe("method,extra");
 	});
 
 	test("a redefined host key is isolated when baseKeys is given", async () => {

@@ -6,7 +6,6 @@ import { app } from "./bartok-router-common.ts";
 createServer(
 	createNodeListener(
 		app.createHandler({
-			baseKeys: ["request"],
 			compileMatcher: compileRouteMatcher,
 		}),
 	),

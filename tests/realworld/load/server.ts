@@ -33,7 +33,6 @@ const handler = bartok()
 	.use("/api", api)
 	.use(pages)
 	.createHandler({
-		baseKeys: ["request"],
 		compileMatcher:
 			process.env.ENGINE === "compiled" ? compileRouteMatcher : undefined,
 		// The junk in the load is not worth a line each.

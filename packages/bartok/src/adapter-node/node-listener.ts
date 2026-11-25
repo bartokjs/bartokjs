@@ -36,14 +36,9 @@ export function createNodeListener(
 
 	const lazyAbort = options.lazyAbort === true;
 
-	// Filling a prepared context is the fastest way in, but it needs the
-	// handler to have been created with `baseKeys`.
-	let inPlace = true;
-	try {
-		handler.createContext();
-	} catch {
-		inPlace = false;
-	}
+	// Filling a prepared context is the fastest way in. The handler has to
+	// know for it which keys come from here.
+	handler.prepare(["request"]);
 
 	return (req, res) => {
 		const request = NodeRequest.create(req, res, adapter, lazyAbort);
@@ -56,14 +51,9 @@ export function createNodeListener(
 		// The composer turns every error into a response. What can still throw
 		// is writing one: the platform checks header names and values here.
 		try {
-			let result: SerializedResponse | Promise<SerializedResponse>;
-			if (inPlace) {
-				const ctx = handler.createContext();
-				ctx.request = request;
-				result = handler.run(ctx);
-			} else {
-				result = handler({ request });
-			}
+			const ctx = handler.createContext();
+			ctx.request = request;
+			const result = handler.run(ctx);
 
 			if (result instanceof Promise) {
 				result

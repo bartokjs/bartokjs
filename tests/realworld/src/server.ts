@@ -16,7 +16,7 @@ export function createConduitServer(
 		.decorate("conduit", conduit)
 		.decorate("jwtSecret", jwtSecret)
 		.use("/api", api)
-		.createHandler({ baseKeys: ["request"] });
+		.createHandler();
 
 	return createServer(createNodeListener(handler));
 }

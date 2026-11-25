@@ -4,7 +4,6 @@ import { createNodeListener } from "@bartokjs/bartok/node";
 import { app } from "./app.ts";
 
 const handler = app.createHandler({
-	baseKeys: ["request"],
 	compileMatcher: compileRouteMatcher,
 });
 
