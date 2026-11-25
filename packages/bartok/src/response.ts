@@ -54,7 +54,7 @@ export interface ResponseOptions<Status extends number> {
 
 /** Bartok's own serialized response. */
 export class BartokResponse<
-	Status extends number = number,
+	const Status extends number = number,
 > implements SerializedResponse {
 	static {
 		(this.prototype as any)[RESPONSE] = true;
@@ -157,7 +157,7 @@ const TEXT_TYPE = "text/plain;charset=UTF-8";
  * A JSON response. It is typed and serialized in one object: `serialize()`
  * fills in its own body and returns itself.
  */
-export class JsonResponse<Body, Status extends number = 200>
+export class JsonResponse<Body, const Status extends number = 200>
 	extends BartokResponse<Status>
 	implements TypedResponse<Body, Status, typeof JSON_TYPE, JsonRoundtrip<Body>>
 {
@@ -186,7 +186,7 @@ export class JsonResponse<Body, Status extends number = 200>
 
 /** A plain text response. */
 export class TextResponse<
-	Status extends number = 200,
+	const Status extends number = 200,
 	ContentType extends string = typeof TEXT_TYPE,
 >
 	extends BartokResponse<Status>
@@ -217,8 +217,15 @@ export class TextResponse<
 	}
 }
 
+// The status is a `const` type parameter on every response helper and class.
+// Without it, a status given in the options loses its exact type whenever the
+// call sits where a response is expected, such as a handler's return: the
+// expected type says `number` there, and TypeScript then reads the literal
+// in `{ status: 403 }` as a number. A client could no longer tell responses
+// apart by status.
+
 /** Creates a JSON response. */
-export function json<Body, Status extends number = 200>(
+export function json<Body, const Status extends number = 200>(
 	body: Body,
 	options?: ResponseOptions<Status>,
 ): TypedResponse<Body, Status, typeof JSON_TYPE, JsonRoundtrip<Body>> {
@@ -226,7 +233,7 @@ export function json<Body, Status extends number = 200>(
 }
 
 /** Creates a plain text response. */
-export function text<Status extends number = 200>(
+export function text<const Status extends number = 200>(
 	body: string,
 	options?: ResponseOptions<Status>,
 ): TypedResponse<string, Status, typeof TEXT_TYPE, string> {

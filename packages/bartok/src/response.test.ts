@@ -264,6 +264,42 @@ describe("compose", () => {
 		expect(await handler(ctx)).toBe(fetchResponse);
 	});
 
+	test("a status given in the options keeps its exact type, wherever the call is", () => {
+		check(() => {
+			// A handler's return type is checked against "some response", and
+			// that must not widen the status to `number`.
+			const handler = compose<BaseContext>()
+				.beforeHandler((c) => {
+					if (c.request.method === "DELETE") {
+						return text("no", { status: 405 });
+					}
+				})
+				.onError(() => new JsonResponse({ error: "oops" }, { status: 500 }))
+				.createHandler((c) =>
+					c.request.method === "GET"
+						? json({ ok: true })
+						: json({ error: "forbidden" }, { status: 403 }),
+				);
+
+			producedBy(handler).toEqualTypeOf<
+				| TypedResponse<string, 405, "text/plain;charset=UTF-8", string>
+				| JsonResponse<{ error: string }, 500>
+				| TypedResponse<
+						{ ok: boolean },
+						200,
+						"application/json",
+						{ ok: boolean }
+				  >
+				| TypedResponse<
+						{ error: string },
+						403,
+						"application/json",
+						{ error: string }
+				  >
+			>();
+		});
+	});
+
 	test("the handler's typed responses are collected for the client", () => {
 		check(() => {
 			const handler = compose<BaseContext>()
