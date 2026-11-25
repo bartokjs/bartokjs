@@ -1,8 +1,8 @@
-import { bartok, empty, json, parseJson } from "@bartokjs/bartok";
+import { bartok, empty, json, parseJson, schema } from "@bartokjs/bartok";
 import { optionalAuth, requireAuth } from "./auth.ts";
 import type { ConduitContext } from "./context.ts";
 import { forbidden, notFound } from "./errors.ts";
-import { AddCommentBody } from "./schemas.ts";
+import { AddCommentBody, CommentParams } from "./schemas.ts";
 import { toComment } from "./serialize.ts";
 
 /** The comments of an article. */
@@ -36,12 +36,17 @@ export const comments = bartok<ConduitContext>()
 		});
 	})
 
-	.delete("/articles/{slug}/comments/{id}", requireAuth, (ctx) => {
-		const id = Number(ctx.params.id);
-		const row = Number.isFinite(id) ? ctx.conduit.comments.findById(id) : null;
-		if (!row || row.slug !== ctx.params.slug) return notFound();
-		if (row.authorId !== ctx.user.id) return forbidden();
+	.delete(
+		"/articles/{slug}/comments/{id}",
+		requireAuth,
+		schema({ params: CommentParams }),
+		(ctx) => {
+			const { slug, id } = ctx.params;
+			const row = ctx.conduit.comments.findById(id);
+			if (!row || row.slug !== slug) return notFound();
+			if (row.authorId !== ctx.user.id) return forbidden();
 
-		ctx.conduit.comments.delete(id);
-		return empty({ status: 200 });
-	});
+			ctx.conduit.comments.delete(id);
+			return empty({ status: 200 });
+		},
+	);

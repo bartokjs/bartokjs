@@ -1,5 +1,5 @@
 export default {
-	"{{src,api-test,load}/**/*,*}.ts?(x)": [
+	"{{src,fastify,api-test,load}/**/*,*}.ts?(x)": [
 		() => "tsc -p tsconfig.json --noEmit",
 		"eslint --max-warnings 0",
 		"vitest related --run",

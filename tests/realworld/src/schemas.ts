@@ -96,9 +96,9 @@ export const ListArticlesQuery = z.preprocess(
 
 export const FeedQuery = z.preprocess(parseQuery, z.object(PaginationFields));
 
-export const SlugParams = z.object({ slug: z.string() });
-export const UsernameParams = z.object({ username: z.string() });
-export const SlugAndCommentIdParams = z.object({
+// The parameters of a route are strings. A comment's id is a number in the
+// store, written in digits alone.
+export const CommentParams = z.object({
 	slug: z.string(),
-	id: z.coerce.number().int(),
+	id: z.string().regex(/^\d+$/).transform(Number),
 });
