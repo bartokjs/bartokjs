@@ -116,7 +116,9 @@ function hexValue(c: number): number {
 
 // Brings percent-encoding to one spelling. Returns the same string when
 // nothing has to change, and `undefined` for an unpaired surrogate.
-function canonicalizeEncoding(path: string): string | undefined {
+// Exported for route patterns, whose literal text must end up spelled the
+// same way as the path of a request.
+export function canonicalizeEncoding(path: string): string | undefined {
 	const length = path.length;
 	let result = "";
 	// Start of the part that has not been copied to `result` yet.

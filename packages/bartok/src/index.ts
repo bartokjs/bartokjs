@@ -18,6 +18,8 @@ export type {
 	RequestHeaders,
 } from "./request.ts";
 
+export type { PathParams } from "./route-pattern.ts";
+
 export { BartokHeaders } from "./headers.ts";
 
 export type { HeadersInit, ResponseHeaders } from "./headers.ts";

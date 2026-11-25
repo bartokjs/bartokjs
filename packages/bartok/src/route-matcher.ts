@@ -1,0 +1,399 @@
+import { parsePattern } from "./route-pattern.ts";
+
+/** What {@link RouteMatcher.find} returns. */
+export type FindResult<T> = RouteMatch<T> | RouteMiss;
+
+/** A route was found for the method and the path. */
+export interface RouteMatch<T> {
+	found: true;
+	/** What the route was added with. */
+	data: T;
+	/**
+	 * The parameters. A `{name}` is percent-decoded; a `{+name}` is the rest of
+	 * the path as it is. The object must not be changed.
+	 */
+	params: Readonly<Record<string, string>>;
+}
+
+/** No route can answer the request. */
+export interface RouteMiss {
+	found: false;
+	/**
+	 * - `404`: no route has this path.
+	 * - `405`: routes have this path, but none of them for this method.
+	 * - `400`: a route matches, but a parameter is not valid percent-encoded
+	 *   UTF-8.
+	 */
+	status: 400 | 404 | 405;
+	/** For a 405: the methods that routes with this path do have. */
+	allow: string[] | undefined;
+}
+
+interface Entry<T> {
+	data: T;
+	names: readonly string[];
+	rest: boolean;
+}
+
+// The routes that end at one place in the tree, by method. The empty string
+// stands for every method.
+type Bucket<T> = Map<string, Entry<T>>;
+
+// The routes are kept in a radix tree. A node stands for some text of the
+// path: literal text (`prefix`), or, for a dynamic node, everything from the
+// first token of a segment to the end of that segment.
+class Node<T> {
+	prefix: string;
+	// The code of the first character of `prefix`.
+	first: number;
+	// Literal text that can follow. No two start with the same character.
+	statics: Node<T>[] | undefined = undefined;
+	// Dynamic segments that can follow. The ones with more literal text come
+	// first.
+	dynamics: Node<T>[] | undefined = undefined;
+	// Routes that end here.
+	bucket: Bucket<T> | undefined = undefined;
+	// Routes that end here with a `{+name}`.
+	rest: Bucket<T> | undefined = undefined;
+	// Only for a dynamic node: the literal text between its tokens and after
+	// the last one.
+	inner: readonly string[];
+	suffix: string;
+
+	constructor(prefix: string, inner: readonly string[], suffix: string) {
+		this.prefix = prefix;
+		this.first = prefix.charCodeAt(0);
+		this.inner = inner;
+		this.suffix = suffix;
+	}
+}
+
+const NO_INNER: readonly string[] = [];
+const NO_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
+const NOT_FOUND: RouteMiss = Object.freeze({
+	found: false,
+	status: 404,
+	allow: undefined,
+});
+const BAD_PARAMETER: RouteMiss = Object.freeze({
+	found: false,
+	status: 400,
+	allow: undefined,
+});
+
+/**
+ * Finds the route for a method and a path.
+ *
+ * How routes are matched:
+ *
+ * - The path must be in canonical form, as `parseRequestTarget` gives it.
+ * - Literal text wins over a parameter, and a parameter wins over a
+ *   `{+name}`. Among segments with parameters, the one with more literal text
+ *   is tried first. The order in which routes were added plays no part,
+ *   except between two segments with the same amount of literal text.
+ * - The path decides first, then the method. If the best route for a path
+ *   has no handler for the method, the next best route is tried. So a miss is
+ *   a 405 only when routes match the path and none of them has the method.
+ * - A parameter needs at least one character and never crosses a slash.
+ * - Slashes at the end of the path are ignored, except by a `{+name}`.
+ *
+ * This is the plain variant: it walks the tree for every request, and it
+ * needs nothing that a platform might forbid.
+ */
+export class RouteMatcher<T> {
+	#root = new Node<T>("", NO_INNER, "");
+
+	/**
+	 * Adds a route.
+	 *
+	 * @param method The method in upper case, or the empty string for every
+	 * method. A route for a method wins over a route for every method.
+	 * @param pattern The route pattern; see `PathParams` for the syntax.
+	 * @throws {TypeError} for a malformed pattern, and for a second route with
+	 * the same method and the same pattern (the names of the parameters do not
+	 * count).
+	 */
+	add(method: string, pattern: string, data: T): void {
+		const parsed = parsePattern(pattern);
+
+		let node = this.#root;
+		for (const part of parsed.parts) {
+			if (typeof part === "string") {
+				node = insertStatic(node, part);
+				continue;
+			}
+
+			const dynamics = (node.dynamics ??= []);
+			let next = dynamics.find(
+				(other) =>
+					other.suffix === part.suffix &&
+					other.inner.length === part.inner.length &&
+					other.inner.every((text, i) => text === part.inner[i]),
+			);
+			if (!next) {
+				next = new Node<T>("", part.inner, part.suffix);
+				// Before the first one with less literal text.
+				const weight = literalLength(next);
+				let at = dynamics.length;
+				while (at > 0 && literalLength(dynamics[at - 1]!) < weight) at--;
+				dynamics.splice(at, 0, next);
+			}
+			node = next;
+		}
+
+		const bucket = parsed.rest
+			? (node.rest ??= new Map())
+			: (node.bucket ??= new Map());
+		if (bucket.has(method)) {
+			throw new TypeError(
+				`Route ${method || "(every method)"} ${pattern} is already registered`,
+			);
+		}
+		bucket.set(method, { data, names: parsed.names, rest: parsed.rest });
+	}
+
+	/**
+	 * Finds the route for a request.
+	 *
+	 * @param method The method as sent. Methods are case-sensitive.
+	 * @param path The canonical path, without the query string.
+	 */
+	find(method: string, path: string): FindResult<T> {
+		let end = path.length;
+		while (end > 1 && path.charCodeAt(end - 1) === 47 /* / */) end--;
+
+		valueCount = 0;
+		allowed = undefined;
+		const entry = walk(this.#root, path, 0, end, method);
+
+		if (entry === undefined) {
+			return allowed === undefined
+				? NOT_FOUND
+				: { found: false, status: 405, allow: [...allowed] };
+		}
+
+		const names = entry.names;
+		const count = names.length;
+		if (count === 0)
+			return { found: true, data: entry.data, params: NO_PARAMS };
+
+		const params: Record<string, string> = {};
+		// The last value of a route with a `{+name}` stays as it is.
+		const decoded = entry.rest ? count - 1 : count;
+		for (let i = 0; i < count; i++) {
+			let value = values[i]!;
+			if (i < decoded && value.indexOf("%") !== -1) {
+				try {
+					value = decodeURIComponent(value);
+				} catch {
+					return BAD_PARAMETER;
+				}
+			}
+			params[names[i]!] = value;
+		}
+
+		return { found: true, data: entry.data, params };
+	}
+}
+
+// The values of the parameters of the request being looked up, and the
+// methods of the routes that had its path but not its method. A lookup runs
+// from start to end without a break, so one set serves every matcher.
+//
+// `values` is never made shorter: `valueCount` says how many are in use.
+// Setting the length to zero for every request makes the engine give up the
+// array's storage and allocate it again, which cost a parametric lookup a
+// sixth of its time. The array keeps the last few values alive instead.
+const values: string[] = [];
+let valueCount = 0;
+let allowed: Set<string> | undefined;
+
+function disallow(bucket: Bucket<unknown>): void {
+	allowed ??= new Set();
+	for (const method of bucket.keys()) allowed.add(method);
+}
+
+// Matches the path from `pos` on, where `node` itself is already matched.
+// On success the values of the parameters are in `values`.
+function walk<T>(
+	node: Node<T>,
+	path: string,
+	pos: number,
+	end: number,
+	method: string,
+): Entry<T> | undefined {
+	for (;;) {
+		if (pos === end) {
+			const bucket = node.bucket;
+			if (bucket !== undefined) {
+				const entry = bucket.get(method) ?? bucket.get("");
+				if (entry !== undefined) return entry;
+				disallow(bucket);
+			}
+			break;
+		}
+
+		// Literal text first. At most one child can start with this character.
+		let child: Node<T> | undefined;
+		const statics = node.statics;
+		if (statics !== undefined) {
+			const first = path.charCodeAt(pos);
+			for (let i = 0; i < statics.length; i++) {
+				const candidate = statics[i]!;
+				if (candidate.first !== first) continue;
+				const prefix = candidate.prefix;
+				const length = prefix.length;
+				if (pos + length <= end) {
+					let same = 1;
+					while (
+						same < length &&
+						path.charCodeAt(pos + same) === prefix.charCodeAt(same)
+					) {
+						same++;
+					}
+					if (same === length) child = candidate;
+				}
+				break;
+			}
+		}
+
+		const dynamics = node.dynamics;
+		if (child !== undefined) {
+			const next = pos + child.prefix.length;
+			if (dynamics === undefined && node.rest === undefined) {
+				// Nothing else can match from this node, so there is nothing to
+				// come back to: go on without a call.
+				node = child;
+				pos = next;
+				continue;
+			}
+			const entry = walk(child, path, next, end, method);
+			if (entry !== undefined) return entry;
+		}
+
+		if (dynamics !== undefined) {
+			const entry = walkDynamics(dynamics, path, pos, end, method);
+			if (entry !== undefined) return entry;
+		}
+		break;
+	}
+
+	// A `{+name}` takes what is left, if that is nothing or starts a segment.
+	const rest = node.rest;
+	if (
+		rest !== undefined &&
+		(pos === path.length || path.charCodeAt(pos) === 47) /* / */
+	) {
+		const entry = rest.get(method) ?? rest.get("");
+		if (entry !== undefined) {
+			values[valueCount++] = path.slice(pos);
+			return entry;
+		}
+		disallow(rest);
+	}
+
+	return undefined;
+}
+
+// Tries the dynamic segments that can start at `pos`.
+function walkDynamics<T>(
+	dynamics: Node<T>[],
+	path: string,
+	pos: number,
+	end: number,
+	method: string,
+): Entry<T> | undefined {
+	let segmentEnd = path.indexOf("/", pos);
+	if (segmentEnd === -1 || segmentEnd > end) segmentEnd = end;
+	// A parameter needs at least one character.
+	if (segmentEnd === pos) return undefined;
+
+	const mark = valueCount;
+
+	for (let i = 0; i < dynamics.length; i++) {
+		const node = dynamics[i]!;
+
+		// The text after the last token must be at the end of the segment.
+		const suffix = node.suffix;
+		const valueEnd = segmentEnd - suffix.length;
+		if (
+			suffix !== "" &&
+			(valueEnd <= pos || !path.startsWith(suffix, valueEnd))
+		) {
+			continue;
+		}
+
+		// Each text between two tokens is taken where it occurs first, leaving
+		// the token before it at least one character.
+		const inner = node.inner;
+		let at = pos;
+		let matched = true;
+		for (let j = 0; j < inner.length; j++) {
+			const text = inner[j]!;
+			const found = path.indexOf(text, at + 1);
+			if (found === -1 || found + text.length > valueEnd) {
+				matched = false;
+				break;
+			}
+			values[valueCount++] = path.slice(at, found);
+			at = found + text.length;
+		}
+
+		if (matched && valueEnd > at) {
+			values[valueCount++] = path.slice(at, valueEnd);
+			const entry = walk(node, path, segmentEnd, end, method);
+			if (entry !== undefined) return entry;
+		}
+
+		valueCount = mark;
+	}
+
+	return undefined;
+}
+
+function literalLength(node: Node<unknown>): number {
+	let length = node.suffix.length;
+	for (const text of node.inner) length += text.length;
+	return length;
+}
+
+// Finds or makes the node where `text` ends when it is followed from `node`,
+// splitting a node whose text is shared only in part.
+function insertStatic<T>(node: Node<T>, text: string): Node<T> {
+	while (text !== "") {
+		const statics = (node.statics ??= []);
+		const first = text.charCodeAt(0);
+		const at = statics.findIndex((other) => other.first === first);
+		if (at === -1) {
+			const added = new Node<T>(text, NO_INNER, "");
+			statics.push(added);
+			return added;
+		}
+		let child = statics[at]!;
+
+		const prefix = child.prefix;
+		let common = 1;
+		while (
+			common < prefix.length &&
+			common < text.length &&
+			prefix.charCodeAt(common) === text.charCodeAt(common)
+		) {
+			common++;
+		}
+
+		if (common < prefix.length) {
+			// Put a node for the shared text between the two.
+			const shared = new Node<T>(prefix.slice(0, common), NO_INNER, "");
+			child.prefix = prefix.slice(common);
+			child.first = child.prefix.charCodeAt(0);
+			shared.statics = [child];
+			statics[at] = shared;
+			child = shared;
+		}
+
+		text = text.slice(common);
+		node = child;
+	}
+
+	return node;
+}

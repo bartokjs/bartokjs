@@ -1,0 +1,180 @@
+import { canonicalizeEncoding } from "./request-target.ts";
+
+/**
+ * The parameters of a route pattern, from the pattern's type.
+ *
+ * A pattern is a path with tokens in braces, in the syntax of RFC 6570:
+ *
+ * - `{name}` matches one or more characters inside one segment. A segment may
+ *   have several, with literal text between them: `/map/{lat}-{lng}`.
+ * - `{+name}` matches the rest of the path, slashes included, and is only
+ *   allowed at the end: `/files{+rest}`. Its value is empty or starts with a
+ *   slash.
+ *
+ * Every parameter is a string. A pattern that is not known exactly (a plain
+ * `string`) gives a record of strings.
+ *
+ * The type reads the names and nothing more. It does not check the pattern:
+ * a malformed one is rejected when the route is registered.
+ *
+ * @example
+ * type P = PathParams<"/users/{id}/files{+rest}">;
+ * // { id: string; rest: string }
+ */
+export type PathParams<Pattern extends string> = string extends Pattern
+	? Record<string, string>
+	: { [Name in ParamNames<Pattern>]: string };
+
+type ParamNames<Pattern extends string> =
+	Pattern extends `${string}{${infer Token}}${infer Rest}`
+		? (Token extends `+${infer Name}` ? Name : Token) | ParamNames<Rest>
+		: never;
+
+/** A route pattern taken apart, with its literal text in canonical form. */
+export interface ParsedPattern {
+	/**
+	 * What has to be matched, in order. A string is literal text, which may
+	 * contain slashes. A {@link DynamicPart} is everything from the first token
+	 * of a segment to the end of that segment.
+	 */
+	parts: readonly (string | DynamicPart)[];
+	/** The names of the parameters, in order. A `{+name}` is the last one. */
+	names: readonly string[];
+	/** Whether the pattern ends in a `{+name}` token. */
+	rest: boolean;
+}
+
+/**
+ * The part of a segment that starts with its first token: one or more
+ * tokens, with literal text between them and possibly after the last one.
+ * Literal text before the first token is not part of it.
+ */
+export interface DynamicPart {
+	/** The literal text between the tokens: one less than there are tokens. */
+	inner: readonly string[];
+	/** The literal text after the last token, up to the end of the segment. */
+	suffix: string;
+}
+
+const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const DOT_SEGMENT = /\/\.\.?(?:\/|$)/;
+
+/**
+ * Takes a route pattern apart and checks it.
+ *
+ * Literal text is brought to the same canonical form as the path of a
+ * request, so `/café` and `/caf%c3%a9` are the same pattern.
+ *
+ * @throws {TypeError} for a malformed pattern, with a message that says
+ * what is wrong.
+ */
+export function parsePattern(pattern: string): ParsedPattern {
+	const parts: (string | DynamicPart)[] = [];
+	const names: string[] = [];
+	// Set inside `token`, which the compiler does not follow.
+	let rest = false as boolean;
+	// The pattern again, with `{}` for every token: for checks on segments.
+	let shape = "";
+
+	const fail = (reason: string): never => {
+		throw new TypeError(`Invalid route pattern "${pattern}": ${reason}`);
+	};
+
+	const literal = (from: number, to: number): string => {
+		for (let i = from; i < to; i++) {
+			const c = pattern.charCodeAt(i);
+			if (c === 125 /* } */) fail("a } without a { before it");
+			if (c === 63 /* ? */) fail("a pattern cannot have a query string");
+			if (c === 35 /* # */ || c === 92 /* \ */ || c <= 32 || c === 127) {
+				fail(
+					`the character ${JSON.stringify(pattern[i])} is not allowed; percent-encode it`,
+				);
+			}
+		}
+		const text = canonicalizeEncoding(pattern.slice(from, to));
+		if (text === undefined) return fail("an unpaired surrogate");
+		shape += text;
+		return text;
+	};
+
+	// Reads the token that starts at `open` and returns the index after it.
+	const token = (open: number): number => {
+		const close = pattern.indexOf("}", open);
+		if (close === -1) fail("a { without a } after it");
+		let name = pattern.slice(open + 1, close);
+		if (name.startsWith("+")) {
+			name = name.slice(1);
+			rest = true;
+			if (close !== pattern.length - 1) {
+				fail(`{+${name}} is only allowed at the end`);
+			}
+			if (pattern.charCodeAt(open - 1) === 47 /* / */) {
+				fail(
+					`{+${name}} stands for the slash too; write ${pattern.slice(0, open - 1)}{+${name}}`,
+				);
+			}
+		} else {
+			shape += "{}";
+		}
+		if (!NAME.test(name) || name === "__proto__") {
+			fail(
+				`"${name}" is not a valid parameter name; use letters, digits and _, not starting with a digit`,
+			);
+		}
+		if (names.includes(name)) fail(`the name "${name}" is used twice`);
+		names.push(name);
+		return close + 1;
+	};
+
+	const length = pattern.length;
+	let i = 0;
+	while (i < length) {
+		// Literal text up to the next token.
+		let open = pattern.indexOf("{", i);
+		if (open === -1) open = length;
+		if (open > i) parts.push(literal(i, open));
+		if (open === length) break;
+
+		i = token(open);
+		if (rest) break;
+
+		// The rest of the segment that this token is in.
+		const inner: string[] = [];
+		for (;;) {
+			let end = i;
+			while (end < length) {
+				const c = pattern.charCodeAt(end);
+				if (c === 47 /* / */ || c === 123 /* { */) break;
+				end++;
+			}
+			const text = literal(i, end);
+			i = end;
+			if (
+				i === length ||
+				pattern.charCodeAt(i) === 47 /* / */ ||
+				pattern.charCodeAt(i + 1) === 43 /* + */
+			) {
+				parts.push({ inner, suffix: text });
+				break;
+			}
+			if (text === "") {
+				fail("two parameters need literal text between them");
+			}
+			inner.push(text);
+			i = token(i);
+		}
+	}
+
+	if (shape === "") {
+		if (!rest) fail("a pattern starts with /");
+	} else {
+		if (shape.charCodeAt(0) !== 47 /* / */) fail("a pattern starts with /");
+		if (shape.includes("//")) fail("an empty segment");
+		if (shape.length > 1 && shape.endsWith("/")) {
+			fail("a pattern does not end with a slash");
+		}
+		if (DOT_SEGMENT.test(shape)) fail("a . or .. segment");
+	}
+
+	return { parts, names, rest };
+}

@@ -1,0 +1,508 @@
+import { describe, expect, test } from "vitest";
+import { RouteMatcher } from "./route-matcher.ts";
+import { parsePattern } from "./route-pattern.ts";
+
+// A matcher whose data is the route itself, as "METHOD pattern".
+function matcher(...routes: string[]): RouteMatcher<string> {
+	const result = new RouteMatcher<string>();
+	for (const route of routes) {
+		const space = route.indexOf(" ");
+		result.add(route.slice(0, space), route.slice(space + 1), route);
+	}
+	return result;
+}
+
+// "GET /users/{id} id=7", or the status of a miss.
+function find(m: RouteMatcher<string>, method: string, path: string): string {
+	const result = m.find(method, path);
+	if (!result.found) {
+		return result.allow
+			? `${result.status} ${result.allow.join(",")}`
+			: String(result.status);
+	}
+	const params = Object.entries(result.params)
+		.map(([name, value]) => ` ${name}=${value}`)
+		.join("");
+	return result.data + params;
+}
+
+describe("literal routes", () => {
+	const m = matcher(
+		"GET /",
+		"GET /login",
+		"GET /api/articles",
+		"GET /api/articles/feed",
+		"GET /api/tags",
+		"GET /api/user",
+		"GET /api/users",
+	);
+
+	test.each([
+		["/", "GET /"],
+		["/login", "GET /login"],
+		["/api/articles", "GET /api/articles"],
+		["/api/articles/feed", "GET /api/articles/feed"],
+		["/api/user", "GET /api/user"],
+		["/api/users", "GET /api/users"],
+		["/api", "404"],
+		["/api/", "404"],
+		["/api/article", "404"],
+		["/api/articles/fee", "404"],
+		["/api/articles/feeds", "404"],
+		["/logi", "404"],
+		["/LOGIN", "404"],
+		["/x", "404"],
+	])("%s", (path, expected) => {
+		expect(find(m, "GET", path)).toBe(expected);
+	});
+
+	test("a route can be added after a lookup", () => {
+		const late = matcher("GET /a");
+		expect(find(late, "GET", "/ab")).toBe("404");
+		late.add("GET", "/ab", "GET /ab");
+		expect(find(late, "GET", "/ab")).toBe("GET /ab");
+		expect(find(late, "GET", "/a")).toBe("GET /a");
+	});
+});
+
+describe("parameters", () => {
+	const m = matcher(
+		"GET /users/{id}",
+		"GET /users/{id}/posts/{postId}",
+		"GET /users/@{name}",
+		"GET /pages/{name}.html",
+		"GET /map/{lat}-{lng}",
+		"GET /v{major}.{minor}/docs",
+	);
+
+	test.each([
+		["/users/7", "GET /users/{id} id=7"],
+		["/users/7/posts/12", "GET /users/{id}/posts/{postId} id=7 postId=12"],
+		["/users/@alice", "GET /users/@{name} name=alice"],
+		["/pages/about.html", "GET /pages/{name}.html name=about"],
+		["/map/38.7-9.1", "GET /map/{lat}-{lng} lat=38.7 lng=9.1"],
+		["/v2.11/docs", "GET /v{major}.{minor}/docs major=2 minor=11"],
+	])("%s", (path, expected) => {
+		expect(find(m, "GET", path)).toBe(expected);
+	});
+
+	test("a parameter needs at least one character", () => {
+		expect(find(m, "GET", "/users/")).toBe("404");
+		expect(find(m, "GET", "/users//posts/1")).toBe("404");
+		expect(find(m, "GET", "/users/@")).toBe("GET /users/{id} id=@");
+		expect(find(m, "GET", "/pages/.html")).toBe("404");
+		expect(find(m, "GET", "/map/-9.1")).toBe("404");
+		expect(find(m, "GET", "/map/38.7-")).toBe("404");
+		expect(find(m, "GET", "/v.1/docs")).toBe("404");
+	});
+
+	test("a parameter does not cross a slash", () => {
+		expect(find(m, "GET", "/users/7/8")).toBe("404");
+		expect(find(m, "GET", "/pages/a/b.html")).toBe("404");
+		expect(find(m, "GET", "/map/1/2-3")).toBe("404");
+	});
+
+	test("text between two parameters is taken where it occurs first", () => {
+		expect(find(m, "GET", "/map/x-y-z")).toBe(
+			"GET /map/{lat}-{lng} lat=x lng=y-z",
+		);
+		expect(find(m, "GET", "/map/--x")).toBe("GET /map/{lat}-{lng} lat=- lng=x");
+		expect(find(m, "GET", "/v1.2.3/docs")).toBe(
+			"GET /v{major}.{minor}/docs major=1 minor=2.3",
+		);
+	});
+
+	test("text after the last parameter is taken at the end of the segment", () => {
+		expect(find(m, "GET", "/pages/a.html.html")).toBe(
+			"GET /pages/{name}.html name=a.html",
+		);
+		expect(find(m, "GET", "/pages/a.htm")).toBe("404");
+		expect(find(m, "GET", "/pages/a.html/x")).toBe("404");
+	});
+
+	test("the names belong to the route, not to the place in the path", () => {
+		const two = matcher("GET /users/{id}", "POST /users/{name}");
+		expect(find(two, "GET", "/users/7")).toBe("GET /users/{id} id=7");
+		expect(find(two, "POST", "/users/7")).toBe("POST /users/{name} name=7");
+	});
+
+	test("a route without parameters gets an object that cannot be changed", () => {
+		const result = matcher("GET /a").find("GET", "/a");
+		expect(result.found && Object.isFrozen(result.params)).toBe(true);
+	});
+});
+
+describe("decoding", () => {
+	const m = matcher(
+		"GET /users/{name}",
+		"GET /files/{a}-{b}",
+		"GET /raw{+rest}",
+		"GET /mixed/{id}{+rest}",
+	);
+
+	test.each([
+		["/users/caf%C3%A9", "GET /users/{name} name=café"],
+		["/users/a%2Fb", "GET /users/{name} name=a/b"],
+		["/users/50%25", "GET /users/{name} name=50%"],
+		["/users/a%40b", "GET /users/{name} name=a@b"],
+		["/users/%252F", "GET /users/{name} name=%2F"],
+		["/files/a%2Db-c", "GET /files/{a}-{b} a=a-b b=c"],
+	])("%s", (path, expected) => {
+		expect(find(m, "GET", path)).toBe(expected);
+	});
+
+	test("the rest of the path is not decoded", () => {
+		expect(find(m, "GET", "/raw/a%2Fb/caf%C3%A9")).toBe(
+			"GET /raw{+rest} rest=/a%2Fb/caf%C3%A9",
+		);
+		expect(find(m, "GET", "/mixed/a%2Fb/c%2Fd")).toBe(
+			"GET /mixed/{id}{+rest} id=a/b rest=/c%2Fd",
+		);
+		expect(find(m, "GET", "/raw/%FF")).toBe("GET /raw{+rest} rest=/%FF");
+	});
+
+	test("a parameter that is not UTF-8 is a 400", () => {
+		expect(find(m, "GET", "/users/%FF")).toBe("400");
+		expect(find(m, "GET", "/users/%C3")).toBe("400");
+		expect(find(m, "GET", "/mixed/%FF/x")).toBe("400");
+	});
+});
+
+describe("the rest of the path", () => {
+	const m = matcher(
+		"GET /api{+rest}",
+		"GET /api/users",
+		"GET /files/{id}{+path}",
+	);
+
+	test.each([
+		["/api", "GET /api{+rest} rest="],
+		["/api/", "GET /api{+rest} rest=/"],
+		["/api//", "GET /api{+rest} rest=//"],
+		["/api/x", "GET /api{+rest} rest=/x"],
+		["/api/x/y/", "GET /api{+rest} rest=/x/y/"],
+		["/api//x", "GET /api{+rest} rest=//x"],
+		["/api/users", "GET /api/users"],
+		["/api/users/", "GET /api/users"],
+		["/api/users/7", "GET /api{+rest} rest=/users/7"],
+		["/api/user", "GET /api{+rest} rest=/user"],
+		["/apix", "404"],
+		["/ap", "404"],
+		["/files/7", "GET /files/{id}{+path} id=7 path="],
+		["/files/7/", "GET /files/{id}{+path} id=7 path=/"],
+		["/files/7/a/b", "GET /files/{id}{+path} id=7 path=/a/b"],
+		["/files", "404"],
+	])("%s", (path, expected) => {
+		expect(find(m, "GET", path)).toBe(expected);
+	});
+
+	test("alone, it matches every path", () => {
+		const all = matcher("GET /", "GET /a/{b}", " {+rest}");
+		expect(find(all, "GET", "/")).toBe("GET /");
+		expect(find(all, "GET", "/a/1")).toBe("GET /a/{b} b=1");
+		expect(find(all, "GET", "/a")).toBe(" {+rest} rest=/a");
+		expect(find(all, "GET", "/a/1/2")).toBe(" {+rest} rest=/a/1/2");
+		expect(find(all, "POST", "/")).toBe(" {+rest} rest=/");
+		expect(find(all, "GET", "//")).toBe("GET /");
+	});
+
+	test("the nearest one wins", () => {
+		const nested = matcher("GET {+a}", "GET /x{+b}", "GET /x/y{+c}");
+		expect(find(nested, "GET", "/x/y/z")).toBe("GET /x/y{+c} c=/z");
+		expect(find(nested, "GET", "/x/z")).toBe("GET /x{+b} b=/z");
+		expect(find(nested, "GET", "/z")).toBe("GET {+a} a=/z");
+	});
+});
+
+describe("precedence", () => {
+	test("literal text, then parameters with more literal text, then the rest", () => {
+		const m = matcher(
+			"GET {+rest}",
+			"GET /files/{name}",
+			"GET /files/{name}.html",
+			"GET /files/{a}-{b}.html",
+			"GET /files/index.html",
+			"GET /files/in{x}",
+		);
+		expect(find(m, "GET", "/files/index.html")).toBe("GET /files/index.html");
+		expect(find(m, "GET", "/files/inbox")).toBe("GET /files/in{x} x=box");
+		expect(find(m, "GET", "/files/index.htm")).toBe(
+			"GET /files/in{x} x=dex.htm",
+		);
+		expect(find(m, "GET", "/files/a-b.html")).toBe(
+			"GET /files/{a}-{b}.html a=a b=b",
+		);
+		expect(find(m, "GET", "/files/ab.html")).toBe(
+			"GET /files/{name}.html name=ab",
+		);
+		expect(find(m, "GET", "/files/ab.txt")).toBe(
+			"GET /files/{name} name=ab.txt",
+		);
+		expect(find(m, "GET", "/files/a/b")).toBe("GET {+rest} rest=/files/a/b");
+	});
+
+	test("the order in which routes are added does not matter", () => {
+		const routes = [
+			"GET /files/index.html",
+			"GET /files/{name}.html",
+			"GET /files/{name}",
+			"GET /files{+rest}",
+		];
+		for (const order of [routes, [...routes].reverse()]) {
+			const m = matcher(...order);
+			expect(find(m, "GET", "/files/index.html")).toBe("GET /files/index.html");
+			expect(find(m, "GET", "/files/a.html")).toBe(
+				"GET /files/{name}.html name=a",
+			);
+			expect(find(m, "GET", "/files/a")).toBe("GET /files/{name} name=a");
+			expect(find(m, "GET", "/files/a/b")).toBe("GET /files{+rest} rest=/a/b");
+		}
+	});
+
+	test("a later segment can send the search back to a less specific route", () => {
+		const m = matcher(
+			"GET /users/me/settings",
+			"GET /users/{id}/posts",
+			"GET /{a}/{b}/{c}",
+		);
+		expect(find(m, "GET", "/users/me/settings")).toBe("GET /users/me/settings");
+		expect(find(m, "GET", "/users/me/posts")).toBe(
+			"GET /users/{id}/posts id=me",
+		);
+		expect(find(m, "GET", "/users/me/other")).toBe(
+			"GET /{a}/{b}/{c} a=users b=me c=other",
+		);
+	});
+
+	test("values of a route that failed further on are dropped", () => {
+		const m = matcher("GET /{a}-{b}/x", "GET /{c}/y");
+		expect(find(m, "GET", "/1-2/y")).toBe("GET /{c}/y c=1-2");
+	});
+});
+
+describe("methods", () => {
+	const m = matcher(
+		"GET /users",
+		"POST /users",
+		"GET /users/me",
+		"GET /users/{id}",
+		"DELETE /users/{id}",
+		"POST /users/{name}",
+		" /any",
+		"PUT /any",
+		"GET /api{+rest}",
+	);
+
+	test("a path that no route has is a 404", () => {
+		expect(find(m, "GET", "/nope")).toBe("404");
+		expect(find(m, "PATCH", "/nope")).toBe("404");
+	});
+
+	test("a path with routes for other methods is a 405 that names them", () => {
+		expect(find(m, "PUT", "/users")).toBe("405 GET,POST");
+		expect(find(m, "PATCH", "/users/7")).toBe("405 GET,DELETE,POST");
+		expect(find(m, "POST", "/api/x")).toBe("405 GET");
+	});
+
+	test("the next best route is tried before giving up", () => {
+		expect(find(m, "POST", "/users/me")).toBe("POST /users/{name} name=me");
+		expect(find(m, "DELETE", "/users/me")).toBe("DELETE /users/{id} id=me");
+		expect(find(m, "PATCH", "/users/me")).toBe("405 GET,DELETE,POST");
+	});
+
+	test("what one lookup found out does not reach the next", () => {
+		// This lookup passes a route without the method before it succeeds.
+		expect(find(m, "POST", "/users/me")).toBe("POST /users/{name} name=me");
+		expect(find(m, "POST", "/nope")).toBe("404");
+		expect(find(m, "PATCH", "/users/me")).toBe("405 GET,DELETE,POST");
+		expect(find(m, "PATCH", "/nope")).toBe("404");
+		// A second matcher shares nothing with the first.
+		expect(find(matcher("GET /a"), "GET", "/b")).toBe("404");
+	});
+
+	test("a route for every method, and a route for one method beside it", () => {
+		expect(find(m, "GET", "/any")).toBe(" /any");
+		expect(find(m, "BREW", "/any")).toBe(" /any");
+		expect(find(m, "PUT", "/any")).toBe("PUT /any");
+	});
+
+	test("methods are case-sensitive", () => {
+		expect(find(m, "get", "/users")).toBe("405 GET,POST");
+	});
+
+	test("the same method and pattern twice is an error", () => {
+		expect(() => m.add("GET", "/users", "x")).toThrow(
+			"Route GET /users is already registered",
+		);
+		expect(() => m.add("GET", "/users/{other}", "x")).toThrow(TypeError);
+		expect(() => m.add("GET", "/api{+other}", "x")).toThrow(TypeError);
+		expect(() => m.add("", "/any", "x")).toThrow(
+			"Route (every method) /any is already registered",
+		);
+	});
+
+	test("a malformed pattern is an error", () => {
+		expect(() => m.add("GET", "/a//b", "x")).toThrow("an empty segment");
+	});
+});
+
+describe("slashes at the end", () => {
+	const m = matcher("GET /", "GET /a", "GET /a/{b}", "GET /a/{b}/c");
+
+	test.each([
+		["/", "GET /"],
+		["//", "GET /"],
+		["/a/", "GET /a"],
+		["/a///", "GET /a"],
+		["/a/1/", "GET /a/{b} b=1"],
+		["/a/1//", "GET /a/{b} b=1"],
+		["/a/1/c/", "GET /a/{b}/c b=1"],
+		["/a//1", "404"],
+		["//a", "404"],
+	])("%s", (path, expected) => {
+		expect(find(m, "GET", path)).toBe(expected);
+	});
+});
+
+describe("literal text in other spellings", () => {
+	test("a pattern matches the canonical form of a request path", () => {
+		const m = matcher("GET /café/{id}", "GET /a[1]");
+		expect(find(m, "GET", "/caf%C3%A9/7")).toBe("GET /café/{id} id=7");
+		expect(find(m, "GET", "/a%5B1%5D")).toBe("GET /a[1]");
+	});
+});
+
+describe("shared text", () => {
+	test("routes that share the start of their text stay apart", () => {
+		const m = matcher(
+			"GET /team",
+			"GET /teams",
+			"GET /teapot",
+			"GET /te",
+			"GET /tea/{kind}",
+			"GET /teams/{id}",
+			"GET /t{x}",
+		);
+		expect(find(m, "GET", "/team")).toBe("GET /team");
+		expect(find(m, "GET", "/teams")).toBe("GET /teams");
+		expect(find(m, "GET", "/teapot")).toBe("GET /teapot");
+		expect(find(m, "GET", "/te")).toBe("GET /te");
+		expect(find(m, "GET", "/tea/green")).toBe("GET /tea/{kind} kind=green");
+		expect(find(m, "GET", "/teams/7")).toBe("GET /teams/{id} id=7");
+		expect(find(m, "GET", "/tea")).toBe("GET /t{x} x=ea");
+		expect(find(m, "GET", "/teamster")).toBe("GET /t{x} x=eamster");
+		expect(find(m, "GET", "/t")).toBe("404");
+	});
+});
+
+// Every pattern is also turned into a regular expression, by the rules as
+// they are written down, and the matcher has to agree with it.
+describe("against regular expressions", () => {
+	function toRegExp(pattern: string): RegExp {
+		const parsed = parsePattern(pattern);
+		const escape = (text: string) =>
+			text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		let source = "^";
+		for (const part of parsed.parts) {
+			if (typeof part === "string") {
+				source += escape(part);
+			} else {
+				source += "([^/]+?)";
+				for (const text of part.inner) source += escape(text) + "([^/]+?)";
+				source += escape(part.suffix) + "(?=/|$)";
+			}
+		}
+		source += parsed.rest ? "((?:/.*)?)$" : "/*$";
+		return new RegExp(source);
+	}
+
+	let seed = 7;
+	const random = (n: number) => {
+		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+		return seed % n;
+	};
+	const pick = <V>(list: readonly V[]): V => list[random(list.length)]!;
+
+	const words = ["a", "b", "ab", "x", "a-b", "a.b", "-", "."];
+	function randomPattern(): string {
+		let pattern = "";
+		let names = 0;
+		for (let segments = 1 + random(3); segments > 0; segments--) {
+			pattern += "/";
+			if (random(3) === 0) {
+				pattern += pick(["a", "b", "ab", "x"]);
+				continue;
+			}
+			if (random(2) === 0) pattern += pick(["a", "x", "@"]);
+			pattern += `{p${names++}}`;
+			while (random(3) === 0)
+				pattern += pick(["-", ".", "a"]) + `{p${names++}}`;
+			if (random(3) === 0) pattern += pick(["-", ".x", "b"]);
+		}
+		if (random(4) === 0) pattern += "{+rest}";
+		return pattern;
+	}
+	function randomPath(): string {
+		let path = "";
+		for (let segments = 1 + random(4); segments > 0; segments--) {
+			path += "/" + (random(8) === 0 ? "" : pick(words) + pick(["", ...words]));
+		}
+		return path;
+	}
+
+	test("one route at a time", () => {
+		let matches = 0;
+		for (let round = 0; round < 400; round++) {
+			const pattern = randomPattern();
+			const m = matcher("GET " + pattern);
+			const re = toRegExp(pattern);
+			const names = parsePattern(pattern).names;
+			for (let n = 0; n < 40; n++) {
+				const path = randomPath();
+				const expected = re.exec(path);
+				const result = m.find("GET", path);
+				expect(result.found, `${pattern} on ${path}`).toBe(expected !== null);
+				if (result.found && expected) {
+					matches++;
+					expect(names.map((name) => result.params[name])).toEqual(
+						expected.slice(1),
+					);
+				}
+			}
+		}
+		// The test is worth nothing if hardly anything matches.
+		expect(matches).toBeGreaterThan(200);
+	});
+
+	test("many routes: a route is found when one matches, and it is one that matches", () => {
+		for (let round = 0; round < 150; round++) {
+			const patterns = new Map<string, RegExp>();
+			const m = new RouteMatcher<string>();
+			for (let n = 0; n < 12; n++) {
+				const pattern = randomPattern();
+				try {
+					m.add("GET", pattern, pattern);
+				} catch {
+					// The same route in other names.
+					continue;
+				}
+				patterns.set(pattern, toRegExp(pattern));
+			}
+			for (let n = 0; n < 40; n++) {
+				const path = randomPath();
+				const result = m.find("GET", path);
+				const candidates = [...patterns].filter(([, re]) => re.test(path));
+				expect(result.found, `${[...patterns.keys()]} on ${path}`).toBe(
+					candidates.length > 0,
+				);
+				if (result.found) {
+					const expected = patterns.get(result.data)!.exec(path)!;
+					const names = parsePattern(result.data).names;
+					expect(names.map((name) => result.params[name])).toEqual(
+						expected.slice(1),
+					);
+				}
+			}
+		}
+	});
+});
