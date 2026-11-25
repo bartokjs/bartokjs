@@ -1,10 +1,4 @@
-import { defineApp, type RoutingProtocol } from "./app.ts";
-import {
-	defineComposer,
-	type Awaitable,
-	type Composer,
-	type ResponseProtocol,
-} from "./composer.ts";
+import type { Awaitable, ResponseProtocol } from "./composer.ts";
 import {
 	BartokHeaders,
 	type HeadersInit,
@@ -238,6 +232,8 @@ export class EmptyResponse<const Status extends number = 204>
 
 	constructor(options?: ResponseOptions<Status>) {
 		super(null, options);
+		// The type's default status, which the base class does not know.
+		if (options?.status === undefined) this.status = 204 as Status;
 	}
 
 	serialize(): this {
@@ -326,65 +322,3 @@ export const responseProtocol: ResponseProtocol<
 	createErrorResponse: () =>
 		new TextResponse("Internal Server Error", TEXT_TYPE, { status: 500 }),
 };
-
-/**
- * Starts a middleware chain for HTTP:
- *
- * ```ts
- * const handler = compose<BaseContext>()
- * 	.derive("user", (ctx) => findUser(ctx.request))
- * 	.createHandler((ctx) => json({ name: ctx.user.name }));
- * ```
- */
-export const compose = defineComposer(responseProtocol);
-
-/**
- * A chain of hooks for HTTP, by what it adds to the context, what it needs
- * to find there, and what it can answer with. This is the type to give a
- * function that returns a chain from `compose`.
- */
-export type Chain<
-	Provides = {},
-	Requires = {},
-	Produced extends TypedResponse = never,
-> = Composer<Requires, Provides, TypedResponse, SerializedResponse, Produced>;
-
-/** How an app finds the method and the path, and answers when no route can. */
-export const routingProtocol: RoutingProtocol<
-	TypedResponse,
-	SerializedResponse
-> = {
-	method: (ctx: BaseContext) => ctx.request.method,
-	path: (ctx: BaseContext) => ctx.request.path,
-	createMissResponse: (status, allow) =>
-		new BartokResponse(
-			null,
-			allow ? { status, headers: { allow: allow.join(", ") } } : { status },
-		),
-};
-
-const starters = defineApp(responseProtocol, routingProtocol);
-
-/**
- * Starts an app: a chain of hooks with routes.
- *
- * ```ts
- * const app = bartok<BaseContext>()
- * 	.derive("user", (ctx) => findUser(ctx.request))
- * 	.get("/users/{id}", (ctx) => json({ id: ctx.params.id }));
- *
- * const handler = app.createHandler();
- * ```
- *
- * When another app uses it, it gives its routes and keeps its hooks to
- * them. See `plugin` for the other kind.
- */
-export const bartok = starters.app;
-
-/**
- * Starts a plugin: like an app, but when an app uses it, its hooks go on
- * applying to what follows, as if its calls were written in that place.
- *
- * For hooks alone, `compose` is enough.
- */
-export const plugin = starters.plugin;

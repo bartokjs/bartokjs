@@ -97,6 +97,10 @@ export interface Kind {
 	provides: unknown;
 	produced: unknown;
 	type: unknown;
+	// For `Resolved`, below.
+	context: unknown;
+	added: unknown;
+	resolved: unknown;
 }
 
 /** The builder of kind `K` with these type arguments. */
@@ -105,6 +109,17 @@ export type Next<K extends Kind, Requires, Provides, Produced> = (K & {
 	provides: Provides;
 	produced: Produced;
 })["type"];
+
+/**
+ * What becomes of the typed responses that one step adds to a chain, given
+ * the context at that step. The composer's own kind leaves them as they are.
+ * A kind can replace them: Bartok's HTTP layer turns the built-in errors
+ * into what the error map in the context makes of them.
+ */
+export type Resolved<K extends Kind, Ctx, Added> = (K & {
+	context: Ctx;
+	added: Added;
+})["resolved"];
 
 /** The kind of the composer itself. */
 export interface ComposerKind<Typed, Serialized> extends Kind {
@@ -115,6 +130,7 @@ export interface ComposerKind<Typed, Serialized> extends Kind {
 		Serialized,
 		this["produced"]
 	>;
+	resolved: this["added"];
 }
 
 export interface CreateHandlerOptions<Requires> {
@@ -186,7 +202,13 @@ export class Composer<
 	/** Runs before the handler. Returning a response skips the rest. */
 	beforeHandler<R extends Awaitable<Typed | Serialized | void>>(
 		fn: (ctx: Context<Requires, Provides>) => R,
-	): Next<Self, Requires, Provides, Produced | Extract<Awaited<R>, Typed>> {
+	): Next<
+		Self,
+		Requires,
+		Provides,
+		| Produced
+		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
+	> {
 		this.#hooks.push({ type: BEFORE_HANDLER, fn, key: "", value: undefined });
 		return this as any;
 	}
@@ -211,7 +233,8 @@ export class Composer<
 		Self,
 		Requires,
 		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized>>,
-		Produced | Extract<Awaited<V>, Typed>
+		| Produced
+		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<V>, Typed>>
 	> {
 		this.#hooks.push({ type: DERIVE, fn: resolver, key, value: undefined });
 		return this as any;
@@ -231,7 +254,8 @@ export class Composer<
 		Self,
 		Requires,
 		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized>>,
-		Produced | Extract<Awaited<V>, Typed>
+		| Produced
+		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<V>, Typed>>
 	> {
 		this.#hooks.push({ type: REFINE, fn: refiner, key, value: undefined });
 		return this as any;
@@ -242,7 +266,13 @@ export class Composer<
 	 */
 	afterHandler<R extends Awaitable<Typed | Serialized | void>>(
 		fn: (response: Typed, ctx: Context<Requires, Provides>) => R,
-	): Next<Self, Requires, Provides, Produced | Extract<Awaited<R>, Typed>> {
+	): Next<
+		Self,
+		Requires,
+		Provides,
+		| Produced
+		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
+	> {
 		this.#hooks.push({ type: AFTER_HANDLER, fn, key: "", value: undefined });
 		return this as any;
 	}
@@ -254,7 +284,13 @@ export class Composer<
 	 */
 	onError<R extends Awaitable<Typed | Serialized | void>>(
 		fn: (error: unknown, ctx: Context<Requires, Provides>) => R,
-	): Next<Self, Requires, Provides, Produced | Extract<Awaited<R>, Typed>> {
+	): Next<
+		Self,
+		Requires,
+		Provides,
+		| Produced
+		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
+	> {
 		this.#hooks.push({ type: ON_ERROR, fn, key: "", value: undefined });
 		return this as any;
 	}
@@ -289,7 +325,12 @@ export class Composer<
 		Self,
 		Requires,
 		Provides,
-		Produced | WrapProduced<Awaited<R>, Typed>
+		| Produced
+		| Resolved<
+				Self,
+				Context<Requires, Provides>,
+				WrapProduced<Awaited<R>, Typed>
+		  >
 	> {
 		this.#hooks.push({ type: WRAP, fn, key: "", value: undefined });
 		return this as any;
@@ -313,7 +354,12 @@ export class Composer<
 		Self,
 		Requires,
 		Define<Provides, K, WrapValue<Awaited<R>, Typed, Serialized>>,
-		Produced | WrapProduced<Awaited<R>, Typed>
+		| Produced
+		| Resolved<
+				Self,
+				Context<Requires, Provides>,
+				WrapProduced<Awaited<R>, Typed>
+		  >
 	> {
 		this.#hooks.push({
 			type: WRAP_DERIVE,
@@ -342,7 +388,12 @@ export class Composer<
 		Self,
 		Requires,
 		Define<Provides, K, WrapValue<Awaited<R>, Typed, Serialized>>,
-		Produced | WrapProduced<Awaited<R>, Typed>
+		| Produced
+		| Resolved<
+				Self,
+				Context<Requires, Provides>,
+				WrapProduced<Awaited<R>, Typed>
+		  >
 	> {
 		this.#hooks.push({
 			type: WRAP_REFINE,
@@ -364,7 +415,7 @@ export class Composer<
 		Self,
 		Requires,
 		Omit<Provides, keyof P> & P,
-		Produced | OtherProduced
+		Produced | Resolved<Self, Context<Requires, Provides>, OtherProduced>
 	> {
 		this.#hooks.push(...other.#hooks);
 		return this as any;
@@ -382,7 +433,12 @@ export class Composer<
 	createHandler<H extends Awaitable<Typed | Serialized>>(
 		handler: (ctx: Context<Requires, Provides>) => H,
 		options: CreateHandlerOptions<Requires> = {},
-	): Handler<Requires, Serialized, Produced | Extract<Awaited<H>, Typed>> {
+	): Handler<
+		Requires,
+		Serialized,
+		| Produced
+		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<H>, Typed>>
+	> {
 		const protocol = this.#protocol;
 		const hooks: Hook[] = [
 			...this.#hooks,
@@ -401,7 +457,12 @@ export class Composer<
 				onUnhandledError,
 				Object.assign({ ...plan.template }, base),
 			);
-		}) as Handler<Requires, Serialized, Produced | Extract<Awaited<H>, Typed>>;
+		}) as Handler<
+			Requires,
+			Serialized,
+			| Produced
+			| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<H>, Typed>>
+		>;
 
 		result.createContext = () => {
 			if (!plan) {
@@ -441,13 +502,19 @@ export function handlerHook(handler: (ctx: any) => unknown): Hook {
  * const chain = compose<{ request: Request }>().derive(...);
  * ```
  */
-export function defineComposer<Typed, Serialized>(
+export function defineComposer<
+	Typed,
+	Serialized,
+	K extends Kind = ComposerKind<Typed, Serialized>,
+>(
 	protocol: ResponseProtocol<Typed, Serialized>,
 ): <Requires extends object = {}>() => Composer<
 	Requires,
 	{},
 	Typed,
-	Serialized
+	Serialized,
+	never,
+	K
 > {
 	return () => new Composer(protocol);
 }

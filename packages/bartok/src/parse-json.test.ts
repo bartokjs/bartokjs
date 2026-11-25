@@ -5,7 +5,8 @@ import { createNodeListener } from "./adapter-node/index.ts";
 import type { RoutesOf } from "./app.ts";
 import { parseJson } from "./parse-json.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
-import { bartok, json } from "./response.ts";
+import { json } from "./response.ts";
+import { bartok } from "./http.ts";
 
 interface Fake {
 	method?: string;

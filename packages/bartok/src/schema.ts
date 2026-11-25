@@ -1,11 +1,6 @@
+import { fail, type BuiltinErrors } from "./errors.ts";
+import { compose, type Chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
-import {
-	compose,
-	JsonResponse,
-	type Chain,
-	type JsonRoundtrip,
-	type TypedResponse,
-} from "./response.ts";
 
 /**
  * A schema of any library that follows the Standard Schema specification
@@ -44,13 +39,12 @@ export interface SchemaMismatch {
 	issues: readonly SchemaIssue[];
 }
 
-/** The 422 response of {@link schema}. */
-export type SchemaMismatchResponse = TypedResponse<
-	SchemaMismatch,
-	422,
-	"application/json",
-	JsonRoundtrip<SchemaMismatch>
->;
+/**
+ * What {@link schema} answers with: the error `schemaMismatch`, a 422. An
+ * error map can say what it looks like, from which part did not fit and
+ * what the schema found.
+ */
+export type SchemaMismatchResponse = BuiltinErrors["schemaMismatch"];
 
 /** The parts of a request that {@link schema} can check. */
 export interface SchemaSlots<
@@ -98,8 +92,9 @@ type Needs<S, Required> = S extends StandardSchema<any, any> ? Required : {};
  * );
  * ```
  *
- * A part that does not fit is answered with a 422 that says which part and
- * lists what the schema found.
+ * A part that does not fit is answered with the error `schemaMismatch`: a
+ * 422 without a body, unless the app's error map says what to answer. The
+ * entry there is given which part did not fit and what the schema found.
  */
 export function schema<
 	Body extends StandardSchema<any, any> | undefined = undefined,
@@ -121,48 +116,47 @@ export function schema<
 	if (slots.params) {
 		const validator = slots.params;
 		chain = chain.derive("params", (ctx: any) =>
-			check("params", validator, ctx.params),
+			check(ctx, "params", validator, ctx.params),
 		);
 	}
 
 	if (slots.query) {
 		const validator = slots.query;
 		chain = chain.derive("query", (ctx: BaseContext) =>
-			check("query", validator, ctx.request.queryString),
+			check(ctx, "query", validator, ctx.request.queryString),
 		);
 	}
 
 	if (slots.body) {
 		const validator = slots.body;
 		chain = chain.derive("body", (ctx: any) =>
-			check("body", validator, ctx.body),
+			check(ctx, "body", validator, ctx.body),
 		);
 	}
 
 	return chain;
 }
 
-// The schema's output, or the 422. Stays synchronous when the schema does.
+// The schema's output, or the error. Stays synchronous when the schema does.
 function check(
+	ctx: object,
 	input: SchemaMismatch["input"],
 	validator: StandardSchema<any, any>,
 	value: unknown,
 ): unknown {
 	const result = validator["~standard"].validate(value);
 	return result instanceof Promise
-		? result.then((resolved) => settle(input, resolved))
-		: settle(input, result);
+		? result.then((resolved) => settle(ctx, input, resolved))
+		: settle(ctx, input, result);
 }
 
 function settle(
+	ctx: object,
 	input: SchemaMismatch["input"],
 	result: SchemaResult<unknown>,
 ): unknown {
 	if (result.issues) {
-		return new JsonResponse<SchemaMismatch, 422>(
-			{ input, issues: result.issues },
-			{ status: 422 },
-		);
+		return fail(ctx, "schemaMismatch", 422, { input, issues: result.issues });
 	}
 
 	return result.value;

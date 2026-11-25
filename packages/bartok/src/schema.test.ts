@@ -1,7 +1,10 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
 import type { RoutesOf } from "./app.ts";
+import { ErrorResponse } from "./errors.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
-import { bartok, compose, json } from "./response.ts";
+import type { SerializedResponse } from "./response.ts";
+import { json } from "./response.ts";
+import { bartok, compose } from "./http.ts";
 import { schema, type SchemaIssue, type StandardSchema } from "./schema.ts";
 
 // A schema from a function that returns the value or a message.
@@ -48,17 +51,14 @@ function request(path: string, queryString = ""): BaseContext {
 	};
 }
 
-// The status and the JSON body of what a handler answers.
+// The status of what a handler answers, and its JSON body, or for an error
+// what is known about it.
 async function answer(
-	response:
-		| PromiseLike<{ status: number; body: unknown }>
-		| {
-				status: number;
-				body: unknown;
-		  },
+	response: PromiseLike<SerializedResponse> | SerializedResponse,
 ): Promise<[number, unknown]> {
-	const { status, body } = await response;
-	return [status, JSON.parse(body as string)];
+	const result = await response;
+	if (result instanceof ErrorResponse) return [result.status, result.details];
+	return [result.status, JSON.parse(result.body as string)];
 }
 
 describe("schema", () => {
@@ -206,7 +206,7 @@ describe("schema types", () => {
 		type Responses = RoutesOf<typeof app>["response"];
 		expectTypeOf<Responses["status"]>().toEqualTypeOf<200 | 422>();
 		expectTypeOf<
-			Extract<Responses, { status: 422 }>["typedBody"]["issues"]
+			Extract<Responses, { status: 422 }>["details"]["issues"]
 		>().toEqualTypeOf<readonly SchemaIssue[]>();
 	});
 

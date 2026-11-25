@@ -1,0 +1,370 @@
+import { describe, expect, expectTypeOf, test } from "vitest";
+import type { RoutesOf } from "./app.ts";
+import type { Handler } from "./composer.ts";
+import { ErrorResponse, fail, type BuiltinErrors } from "./errors.ts";
+import { bartok, compose, errorMap, plugin } from "./http.ts";
+import { parseJson } from "./parse-json.ts";
+import type { BartokRequest, BaseContext } from "./request.ts";
+import {
+	json,
+	text,
+	type SerializedResponse,
+	type TypedResponse,
+} from "./response.ts";
+import { schema, type StandardSchema } from "./schema.ts";
+
+function request(method: string, path: string, body?: string): BaseContext {
+	return {
+		request: {
+			method,
+			path,
+			queryString: "",
+			headers: new Headers(
+				body === undefined ? {} : { "content-type": "application/json" },
+			),
+			text: () => body ?? "",
+		} as unknown as BartokRequest,
+	};
+}
+
+// "404", "404 text", or "404 error:routeNotFound" for an error that no map
+// answered.
+async function call(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	method: string,
+	path: string,
+	body?: string,
+): Promise<string> {
+	const response = await handler(request(method, path, body));
+	if (response instanceof ErrorResponse) {
+		return `${response.status} error:${response.error}`;
+	}
+	return `${response.status} ${response.body as string}`;
+}
+
+const evenNumber: StandardSchema<unknown, number> = {
+	"~standard": {
+		version: 1,
+		vendor: "test",
+		validate: (value) =>
+			typeof value === "number" && value % 2 === 0
+				? { value }
+				: { issues: [{ message: "not an even number" }] },
+	},
+};
+
+// The typed responses of one route of an app, its statuses, and the body
+// type of one status.
+type ResponsesOf<App, Pattern extends string> =
+	RoutesOf<App> extends infer Route
+		? Route extends { pattern: Pattern; response: infer R }
+			? R
+			: never
+		: never;
+type Statuses<App, Pattern extends string> =
+	ResponsesOf<App, Pattern> extends { status: infer S } ? S : never;
+type BodyOf<App, Pattern extends string, Status extends number> =
+	ResponsesOf<App, Pattern> extends infer R
+		? R extends { status: Status; typedBody: infer Body }
+			? Body
+			: never
+		: never;
+
+describe("without an error map", () => {
+	const app = bartok<BaseContext>().post(
+		"/even",
+		parseJson(),
+		schema({ body: evenNumber }),
+		(ctx) => text(`even ${ctx.body}`),
+	);
+	const handler = app.createHandler();
+
+	test("an error is an empty response that says what it is", async () => {
+		expect(await call(handler, "POST", "/even", "4")).toBe("200 even 4");
+		expect(await call(handler, "POST", "/even", "3")).toBe(
+			"422 error:schemaMismatch",
+		);
+		expect(await call(handler, "POST", "/even", "{")).toBe(
+			"400 error:invalidJson",
+		);
+		expect(await call(handler, "GET", "/even")).toBe(
+			"405 error:methodNotAllowed",
+		);
+		expect(await call(handler, "GET", "/odd")).toBe("404 error:routeNotFound");
+
+		const response = await handler(request("POST", "/even", "3"));
+		expect(response.body).toBe(null);
+		expect((response as BuiltinErrors["schemaMismatch"]).details).toEqual({
+			input: "body",
+			issues: [{ message: "not an even number" }],
+		});
+	});
+
+	test("the route's types have the errors as they are", () => {
+		expectTypeOf<Statuses<typeof app, "/even">>().toEqualTypeOf<
+			200 | 400 | 413 | 415 | 422
+		>();
+		expectTypeOf<BodyOf<typeof app, "/even", 422>>().toEqualTypeOf<null>();
+	});
+});
+
+describe("errorMap", () => {
+	const errors = errorMap({
+		schemaMismatch: ({ input, issues }) =>
+			json({ where: input, problems: issues.length }, { status: 422 }),
+		invalidJson: () => text("that is not JSON", { status: 400 }),
+		routeNotFound: (_, ctx) =>
+			text(`nothing at ${ctx.request.path}`, { status: 404 }),
+		methodNotAllowed: ({ allow }) =>
+			text(`try ${allow.join(" or ")}`, { status: 405 }),
+	});
+
+	const app = bartok<BaseContext>()
+		.use(errors)
+		.post("/even", parseJson(), schema({ body: evenNumber }), (ctx) =>
+			text(`even ${ctx.body}`),
+		);
+	const handler = app.createHandler();
+
+	test("says what the errors look like", async () => {
+		expect(await call(handler, "POST", "/even", "3")).toBe(
+			'422 {"where":"body","problems":1}',
+		);
+		expect(await call(handler, "POST", "/even", "{")).toBe(
+			"400 that is not JSON",
+		);
+		expect(await call(handler, "GET", "/odd")).toBe("404 nothing at /odd");
+		expect(await call(handler, "GET", "/even")).toBe("405 try POST");
+	});
+
+	test("an error without an entry stays as it is", async () => {
+		const typed = request("POST", "/even", "3");
+		(typed.request.headers as Headers).set("content-type", "text/plain");
+		const response = await handler(typed);
+		expect(response.status).toBe(415);
+		expect(response).toBeInstanceOf(ErrorResponse);
+	});
+
+	test("the route's types are those of what the entries return", () => {
+		expectTypeOf<Statuses<typeof app, "/even">>().toEqualTypeOf<
+			200 | 400 | 413 | 415 | 422
+		>();
+		expectTypeOf<BodyOf<typeof app, "/even", 422>>().toEqualTypeOf<{
+			where: "body" | "query" | "params";
+			problems: number;
+		}>();
+		expectTypeOf<BodyOf<typeof app, "/even", 400>>().toEqualTypeOf<string>();
+		// No entry for these two.
+		expectTypeOf<BodyOf<typeof app, "/even", 413>>().toEqualTypeOf<null>();
+		expectTypeOf<BodyOf<typeof app, "/even", 415>>().toEqualTypeOf<null>();
+	});
+
+	test("an entry's details have the type of the error", () => {
+		errorMap({
+			payloadTooLarge: (details) => {
+				expectTypeOf(details).toEqualTypeOf<{ maxSize: number }>();
+				return text("too large", { status: 413 });
+			},
+			// @ts-expect-error: an entry is a function that returns a response
+			routeNotFound: "nope",
+		});
+	});
+
+	test("an entry may be asynchronous, and may return any response", async () => {
+		const asynchronous = bartok<BaseContext>()
+			.use(
+				errorMap({
+					routeNotFound: () => Promise.resolve(text("later", { status: 404 })),
+					invalidJson: () => new Response("plain", { status: 400 }),
+				}),
+			)
+			.post("/a", parseJson(), () => text("a"));
+		const h = asynchronous.createHandler();
+		expect(await call(h, "GET", "/nope")).toBe("404 later");
+		expect((await h(request("POST", "/a", "{"))).status).toBe(400);
+		// A response without a type is not among the route's typed responses.
+		expectTypeOf<Statuses<typeof asynchronous, "/a">>().toEqualTypeOf<
+			200 | 413 | 415
+		>();
+	});
+});
+
+describe("where an error map applies", () => {
+	const shout = errorMap({
+		schemaMismatch: () => text("NO", { status: 422 }),
+	});
+	const whisper = errorMap({
+		schemaMismatch: () => json({ no: true }, { status: 422 }),
+	});
+	const even = schema({ body: evenNumber });
+
+	test("to what comes after it, not before", async () => {
+		const app = bartok<BaseContext>()
+			.decorate("body", 3 as unknown)
+			.post("/before", even, () => text("ok"))
+			.use(shout)
+			.post("/after", even, () => text("ok"));
+		const handler = app.createHandler();
+		expect(await call(handler, "POST", "/before")).toBe(
+			"422 error:schemaMismatch",
+		);
+		expect(await call(handler, "POST", "/after")).toBe("422 NO");
+		expectTypeOf<BodyOf<typeof app, "/before", 422>>().toEqualTypeOf<null>();
+		expectTypeOf<BodyOf<typeof app, "/after", 422>>().toEqualTypeOf<string>();
+	});
+
+	test("a check in the chain is answered by the map before it, also when a map follows", async () => {
+		const app = bartok<BaseContext>()
+			.decorate("body", 3 as unknown)
+			.use(even)
+			.use(shout)
+			.post("/a", () => text("ok"));
+		const handler = app.createHandler();
+		// The check ran before the map was there.
+		expect(await call(handler, "POST", "/a")).toBe("422 error:schemaMismatch");
+		expectTypeOf<BodyOf<typeof app, "/a", 422>>().toEqualTypeOf<null>();
+	});
+
+	test("a group can answer one error differently and keeps the rest", async () => {
+		const app = bartok<BaseContext>()
+			.decorate("body", 3 as unknown)
+			.use(shout)
+			.use(errorMap({ invalidJson: () => text("BAD", { status: 400 }) }))
+			.useGroup((group) =>
+				group.use(whisper).post("/quiet", even, () => text("ok")),
+			)
+			.post("/loud", even, () => text("ok"));
+		const handler = app.createHandler();
+		expect(await call(handler, "POST", "/quiet")).toBe('422 {"no":true}');
+		expect(await call(handler, "POST", "/loud")).toBe("422 NO");
+		expectTypeOf<BodyOf<typeof app, "/quiet", 422>>().toEqualTypeOf<{
+			no: boolean;
+		}>();
+		expectTypeOf<BodyOf<typeof app, "/loud", 422>>().toEqualTypeOf<string>();
+	});
+
+	test("an app that is used gets the map of the app that uses it, unless it has its own", async () => {
+		const plain = bartok<{ body: unknown }>().post("/plain", even, () =>
+			text("ok"),
+		);
+		const own = bartok<{ body: unknown }>()
+			.use(whisper)
+			.post("/own", even, () => text("ok"));
+		// On its own, the first has no map.
+		expectTypeOf<BodyOf<typeof plain, "/plain", 422>>().toEqualTypeOf<null>();
+
+		const app = bartok<BaseContext>()
+			.decorate("body", 3 as unknown)
+			.use(shout)
+			.use(plain)
+			.use(own);
+		const handler = app.createHandler();
+		expect(await call(handler, "POST", "/plain")).toBe("422 NO");
+		expect(await call(handler, "POST", "/own")).toBe('422 {"no":true}');
+		expectTypeOf<BodyOf<typeof app, "/plain", 422>>().toEqualTypeOf<string>();
+		expectTypeOf<BodyOf<typeof app, "/own", 422>>().toEqualTypeOf<{
+			no: boolean;
+		}>();
+	});
+
+	test("a plugin can bring a map along", async () => {
+		const errors = plugin().use(shout);
+		const app = bartok<BaseContext>()
+			.decorate("body", 3 as unknown)
+			.use(errors)
+			.post("/a", even, () => text("ok"));
+		expect(await call(app.createHandler(), "POST", "/a")).toBe("422 NO");
+		expectTypeOf<BodyOf<typeof app, "/a", 422>>().toEqualTypeOf<string>();
+	});
+
+	test("a map can be given to one route", async () => {
+		const app = bartok<BaseContext>()
+			.decorate("body", 3 as unknown)
+			.post("/a", shout, even, () => text("ok"))
+			.post("/b", even, shout, () => text("ok"))
+			.post("/c", even, () => text("ok"));
+		const handler = app.createHandler();
+		expect(await call(handler, "POST", "/a")).toBe("422 NO");
+		// In the second route the check comes before the map.
+		expect(await call(handler, "POST", "/b")).toBe("422 error:schemaMismatch");
+		expect(await call(handler, "POST", "/c")).toBe("422 error:schemaMismatch");
+		expectTypeOf<BodyOf<typeof app, "/a", 422>>().toEqualTypeOf<string>();
+		expectTypeOf<BodyOf<typeof app, "/b", 422>>().toEqualTypeOf<null>();
+		expectTypeOf<BodyOf<typeof app, "/c", 422>>().toEqualTypeOf<null>();
+	});
+
+	test("in a chain from compose, and in the handler it is finished with", async () => {
+		const chain = compose<BaseContext>()
+			.decorate("body", 3 as unknown)
+			.use(shout)
+			.use(even);
+		const handler = chain.createHandler(() => text("ok"));
+		expect(await call(handler, "POST", "/")).toBe("422 NO");
+
+		const app = bartok<BaseContext>().post("/a", chain, () => text("ok"));
+		void app;
+		expectTypeOf<BodyOf<typeof app, "/a", 422>>().toEqualTypeOf<string>();
+	});
+
+	test("the routing errors are answered by the map that the chain has in the end", async () => {
+		const handler = bartok<BaseContext>()
+			.get("/a", () => text("a"))
+			.use(errorMap({ routeNotFound: () => text("lost", { status: 404 }) }))
+			.createHandler();
+		expect(await call(handler, "GET", "/b")).toBe("404 lost");
+	});
+});
+
+describe("fail", () => {
+	const app = bartok<BaseContext>()
+		.use(
+			errorMap({
+				articleNotFound: ({ slug }: { slug: string }) =>
+					json({ missing: slug }, { status: 404 }),
+			}),
+		)
+		.get("/articles/{slug}", (ctx) =>
+			ctx.params.slug === "first"
+				? json({ title: "First" })
+				: fail(ctx, "articleNotFound", 404, { slug: ctx.params.slug }),
+		)
+		.get("/users/{name}", (ctx) =>
+			ctx.params.name === "alice"
+				? json({ name: "alice" })
+				: fail(ctx, "userNotFound", 404, undefined),
+		);
+	const handler = app.createHandler();
+
+	test("an app's own errors go through the map too", async () => {
+		expect(await call(handler, "GET", "/articles/first")).toBe(
+			'200 {"title":"First"}',
+		);
+		expect(await call(handler, "GET", "/articles/other")).toBe(
+			'404 {"missing":"other"}',
+		);
+		// No entry: the status that was given, and nothing else.
+		expect(await call(handler, "GET", "/users/bob")).toBe(
+			"404 error:userNotFound",
+		);
+	});
+
+	test("the handler's types are resolved too", () => {
+		expectTypeOf<BodyOf<typeof app, "/articles/{slug}", 404>>().toEqualTypeOf<{
+			missing: string;
+		}>();
+		expectTypeOf<
+			BodyOf<typeof app, "/users/{name}", 404>
+		>().toEqualTypeOf<null>();
+		expectTypeOf<Statuses<typeof app, "/users/{name}">>().toEqualTypeOf<
+			200 | 404
+		>();
+	});
+
+	test("an error is a typed response", () => {
+		const response = fail({}, "teapot", 418, { short: true });
+		expect(response).toBeInstanceOf(ErrorResponse);
+		expectTypeOf(response).toExtend<TypedResponse<null, 418>>();
+		expect(response.status).toBe(418);
+		expect(response.details).toEqual({ short: true });
+	});
+});

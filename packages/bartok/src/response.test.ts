@@ -3,7 +3,8 @@ import type { ProducedBy } from "./composer.ts";
 import type { BaseContext } from "./request.ts";
 import {
 	BartokResponse,
-	compose,
+	empty,
+	EmptyResponse,
 	json,
 	JsonResponse,
 	responseProtocol,
@@ -12,6 +13,7 @@ import {
 	type SerializedResponse,
 	type TypedResponse,
 } from "./response.ts";
+import { compose } from "./http.ts";
 
 const ctx = { request: {} } as BaseContext;
 
@@ -128,6 +130,27 @@ describe("text()", () => {
 		expect(serialized.body).toBe("hello");
 		expect(serialized.status).toBe(202);
 		expectTypeOf(response.status).toEqualTypeOf<202>();
+	});
+});
+
+describe("empty()", () => {
+	test("is a 204 without a body unless a status is given", () => {
+		const response = empty();
+		expectTypeOf(response.status).toEqualTypeOf<204>();
+		expect(response.status).toBe(204);
+		expect(new EmptyResponse().status).toBe(204);
+		expect(new EmptyResponse().body).toBe(null);
+		expect(response.typedBody).toBe(null);
+		expect(response.contentType).toBeUndefined();
+		expect(responseProtocol.isTyped(response)).toBe(true);
+		expect(response.serialize(ctx)).toBe(response);
+	});
+
+	test("keeps the status and the headers it is given", () => {
+		const response = empty({ status: 404, headers: { "x-why": "gone" } });
+		expectTypeOf(response.status).toEqualTypeOf<404>();
+		expect(response.status).toBe(404);
+		expect(response.headers.get("x-why")).toBe("gone");
 	});
 });
 

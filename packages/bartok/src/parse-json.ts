@@ -1,10 +1,6 @@
+import { fail, type BuiltinErrors } from "./errors.ts";
+import { compose, type Chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
-import {
-	compose,
-	EmptyResponse,
-	type Chain,
-	type TypedResponse,
-} from "./response.ts";
 
 export interface ParseJsonOptions {
 	/**
@@ -20,14 +16,13 @@ export interface ParseJsonOptions {
 	contentTypes?: readonly string[];
 }
 
-/** What {@link parseJson} answers with when it cannot give a body. */
-export type ParseJsonError =
-	// The body is not JSON.
-	| TypedResponse<null, 400, undefined, null>
-	// The body is over the limit.
-	| TypedResponse<null, 413, undefined, null>
-	// The content type is not one that is accepted.
-	| TypedResponse<null, 415, undefined, null>;
+/**
+ * What {@link parseJson} answers with when it cannot give a body: the body is
+ * not JSON (400), it is over the limit (413), or its content type is not
+ * one that is accepted (415). An error map can say what these look like.
+ */
+export type ParseJsonError = BuiltinErrors[
+	"invalidJson" | "payloadTooLarge" | "unsupportedMediaType"];
 
 const DEFAULT_MAX_SIZE = 1024 * 1024;
 const DEFAULT_CONTENT_TYPES: readonly string[] = ["application/json"];
@@ -45,6 +40,9 @@ const DEFAULT_CONTENT_TYPES: readonly string[] = ["application/json"];
  *   JSON.
  *
  * What comes out is `unknown`. Check it before use.
+ *
+ * When it cannot give a body, it answers with the errors `invalidJson`
+ * (400), `payloadTooLarge` (413) or `unsupportedMediaType` (415).
  */
 export function parseJson(
 	options: ParseJsonOptions = {},
@@ -60,19 +58,21 @@ export function parseJson(
 			.exec(request.headers.get("content-type") ?? "")?.[1]
 			?.toLowerCase();
 		if (essence === undefined || !contentTypes.includes(essence)) {
-			return new EmptyResponse({ status: 415 });
+			return fail(ctx, "unsupportedMediaType", 415, { accepted: contentTypes });
 		}
 
 		try {
 			return JSON.parse(text, dropUnsafe) as unknown;
 		} catch {
-			return new EmptyResponse({ status: 400 });
+			return fail(ctx, "invalidJson", 400, undefined);
 		}
 	};
 
-	const failed = (error: unknown): EmptyResponse<413> => {
+	const failed = (ctx: BaseContext, error: unknown) => {
 		// What a request throws for a body over the limit.
-		if (error instanceof RangeError) return new EmptyResponse({ status: 413 });
+		if (error instanceof RangeError) {
+			return fail(ctx, "payloadTooLarge", 413, { maxSize });
+		}
 		throw error;
 	};
 
@@ -83,12 +83,15 @@ export function parseJson(
 		try {
 			text = ctx.request.text(maxSize);
 		} catch (error) {
-			return failed(error);
+			return failed(ctx, error);
 		}
 
 		return typeof text === "string"
 			? parse(ctx, text)
-			: text.then((value) => parse(ctx, value), failed);
+			: text.then(
+					(value) => parse(ctx, value),
+					(error: unknown) => failed(ctx, error),
+				);
 		// The value is `unknown`, which swallows the responses in the type
 		// that is inferred, so the type is written out.
 	}) as Chain<{ body: unknown }, BaseContext, ParseJsonError>;

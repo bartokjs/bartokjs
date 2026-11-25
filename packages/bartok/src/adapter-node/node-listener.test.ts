@@ -3,7 +3,8 @@ import type { AddressInfo } from "node:net";
 import { connect } from "node:net";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { BaseContext } from "../request.ts";
-import { BartokResponse, compose, json, text } from "../response.ts";
+import { BartokResponse, json, text } from "../response.ts";
+import { compose } from "../http.ts";
 import { createNodeListener } from "./node-listener.ts";
 
 const handler = compose<BaseContext>().createHandler(

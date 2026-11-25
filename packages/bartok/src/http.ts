@@ -1,0 +1,151 @@
+import { defineApp, type RoutingProtocol } from "./app.ts";
+import { defineComposer, type Composer, type Kind } from "./composer.ts";
+import {
+	fail,
+	type ErrorHandlers,
+	type ErrorKeys,
+	type ResolveErrors,
+} from "./errors.ts";
+import type { BaseContext } from "./request.ts";
+import {
+	responseProtocol,
+	type SerializedResponse,
+	type TypedResponse,
+} from "./response.ts";
+
+/**
+ * The kind of Bartok's chains for HTTP. Where a step adds typed responses
+ * to a chain, the built-in errors among them are replaced by what the error
+ * map in the context at that step makes of them.
+ */
+export interface HttpKind extends Kind {
+	type: Composer<
+		this["requires"],
+		this["provides"],
+		TypedResponse,
+		SerializedResponse,
+		this["produced"],
+		HttpKind
+	>;
+	resolved: ResolveErrors<this["added"], this["context"]>;
+}
+
+/**
+ * Starts a chain of hooks for HTTP:
+ *
+ * ```ts
+ * const handler = compose<BaseContext>()
+ * 	.derive("user", (ctx) => findUser(ctx.request))
+ * 	.createHandler((ctx) => json({ name: ctx.user.name }));
+ * ```
+ *
+ * A chain has no routes. It can be finished with a handler, used by an app
+ * or a plugin for its hooks, or given to one route.
+ */
+export const compose = defineComposer<
+	TypedResponse,
+	SerializedResponse,
+	HttpKind
+>(responseProtocol);
+
+/**
+ * A chain of hooks for HTTP, by what it adds to the context, what it needs
+ * to find there, and what it can answer with. This is the type to give a
+ * function that returns a chain from `compose`.
+ */
+export type Chain<
+	Provides = {},
+	Requires = {},
+	Produced extends TypedResponse = never,
+> = Composer<
+	Requires,
+	Provides,
+	TypedResponse,
+	SerializedResponse,
+	Produced,
+	HttpKind
+>;
+
+/** How an app finds the method and the path, and answers when no route can. */
+export const routingProtocol: RoutingProtocol<
+	TypedResponse,
+	SerializedResponse
+> = {
+	method: (ctx: BaseContext) => ctx.request.method,
+	path: (ctx: BaseContext) => ctx.request.path,
+	createMissResponse(ctx: BaseContext, status, allow) {
+		if (status === 404) return fail(ctx, "routeNotFound", 404, undefined);
+		if (status === 400) return fail(ctx, "invalidParameter", 400, undefined);
+		const methods = allow ?? [];
+		return fail(
+			ctx,
+			"methodNotAllowed",
+			405,
+			{ allow: methods },
+			{ allow: methods.join(", ") },
+		);
+	},
+};
+
+const starters = defineApp<TypedResponse, SerializedResponse, HttpKind>(
+	responseProtocol,
+	routingProtocol,
+);
+
+/**
+ * Starts an app: a chain of hooks with routes.
+ *
+ * ```ts
+ * const app = bartok<BaseContext>()
+ * 	.derive("user", (ctx) => findUser(ctx.request))
+ * 	.get("/users/{id}", (ctx) => json({ id: ctx.params.id }));
+ *
+ * const handler = app.createHandler();
+ * ```
+ *
+ * When another app uses it, it gives its routes and keeps its hooks to
+ * them. See `plugin` for the other kind.
+ */
+export const bartok = starters.app;
+
+/**
+ * Starts a plugin: like an app, but when an app uses it, its hooks go on
+ * applying to what follows, as if its calls were written in that place.
+ *
+ * For hooks alone, `compose` is enough.
+ */
+export const plugin = starters.plugin;
+
+/**
+ * Says what to answer for errors, by name, in place of an empty response
+ * with a status:
+ *
+ * ```ts
+ * app.use(
+ * 	errorMap({
+ * 		routeNotFound: () => json({ message: "Not found" }, { status: 404 }),
+ * 		schemaMismatch: ({ issues }) => json({ issues }, { status: 422 }),
+ * 	}),
+ * );
+ * ```
+ *
+ * It applies to what comes after it in the chain, like a hook. An app that
+ * is used, or a group, can give entries of its own for the names it wants
+ * to answer differently; the others stay as they are. The types of a
+ * route's responses follow: where an error can occur, the route has the
+ * type of what the entry returns.
+ *
+ * See `BuiltinErrors` for the names that Bartok itself raises. Other names
+ * are an app's own, raised with `fail`.
+ */
+export function errorMap<const Map extends ErrorHandlers<Map>>(
+	map: Map,
+): Chain<ErrorKeys<Map>> {
+	// One context key for each name, so that giving a name again replaces
+	// that entry alone, by the rule for keys that are defined twice.
+	let chain: any = compose();
+	for (const name of Object.keys(map)) {
+		chain = chain.decorate(`error:${name}`, (map as any)[name]);
+	}
+	return chain;
+}

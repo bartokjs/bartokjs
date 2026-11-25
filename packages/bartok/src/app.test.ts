@@ -6,14 +6,12 @@ import type { RouteDef, RoutesOf } from "./app.ts";
 import type { Handler, ProducedBy } from "./composer.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import {
-	bartok,
-	compose,
 	json,
-	plugin,
 	text,
 	type SerializedResponse,
 	type TypedResponse,
 } from "./response.ts";
+import { bartok, compose, plugin } from "./http.ts";
 import { compileRouteMatcher } from "./route-compiler.ts";
 
 // A context for a request that has a method, a path and headers only.

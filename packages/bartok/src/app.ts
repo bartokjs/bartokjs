@@ -7,6 +7,7 @@ import {
 	run,
 	type Awaitable,
 	type Context,
+	type ComposerKind,
 	type CreateHandlerOptions,
 	type Define,
 	type Handler,
@@ -14,6 +15,7 @@ import {
 	type Kind,
 	type Plan,
 	type RequirementsMet,
+	type Resolved,
 	type ResponseProtocol,
 } from "./composer.ts";
 import { RouteMatcher, type FindResult } from "./route-matcher.ts";
@@ -34,9 +36,10 @@ export interface RoutingProtocol<Typed, Serialized> {
 	 * they do have), 400 when a parameter cannot be decoded.
 	 */
 	createMissResponse(
+		ctx: any,
 		status: 400 | 404 | 405,
 		allow: string[] | undefined,
-	): Typed | Serialized;
+	): Awaitable<Typed | Serialized>;
 }
 
 /** One route, as an app's type records it. */
@@ -53,6 +56,7 @@ export interface AppKind<
 	Serialized,
 	Routes,
 	IsPlugin extends boolean,
+	E extends Kind,
 > extends Kind {
 	type: App<
 		this["requires"],
@@ -61,15 +65,17 @@ export interface AppKind<
 		Serialized,
 		this["produced"],
 		Routes,
-		IsPlugin
+		IsPlugin,
+		E
 	>;
+	resolved: Resolved<E, this["context"], this["added"]>;
 }
 
 // The routes of an app that is used, as they are inside the app that uses
 // it: its hooks so far can answer first, with what they produce.
-type Under<Routes, Produced> =
+type Under<E extends Kind, Ctx, Routes, Produced> =
 	Routes extends RouteDef<infer M, infer P, infer R>
-		? RouteDef<M, P, R | Produced>
+		? RouteDef<M, P, Resolved<E, Ctx, R> | Produced>
 		: never;
 
 // Every typed response that the routes can give.
@@ -96,13 +102,48 @@ type After<Provides, Plugins> = Plugins extends readonly [
 	? After<Omit<Provides, keyof P> & P, Rest>
 	: Provides;
 
-// The typed responses that the plugins of a route can give.
-type ProducedByPlugins<Plugins extends readonly unknown[]> =
-	Plugins[number] extends infer One
-		? One extends Composer<any, any, any, any, infer P, any>
-			? P
-			: never
-		: never;
+// The typed responses that the plugins of a route can give, each resolved
+// against the context at its place.
+type ProducedByPlugins<
+	E extends Kind,
+	Requires,
+	Provides,
+	Plugins,
+> = Plugins extends readonly [
+	Composer<any, infer P, any, any, infer Added, any>,
+	...infer Rest,
+]
+	? | Resolved<E, Context<Requires, Provides>, Added>
+		| ProducedByPlugins<E, Requires, Omit<Provides, keyof P> & P, Rest>
+	: never;
+
+// Every typed response of a route: what the chain's hooks can give, what
+// the route's plugins can give, and what the handler returns.
+type RouteResponses<
+	E extends Kind,
+	Requires,
+	Provides,
+	Typed,
+	Produced,
+	Pattern extends string,
+	Plugins,
+	H,
+> =
+	| Produced
+	| ProducedByPlugins<
+			E,
+			Requires,
+			Define<Provides, "params", PathParams<Pattern>>,
+			Plugins
+	  >
+	| Resolved<
+			E,
+			Context<
+				Requires,
+				After<Define<Provides, "params", PathParams<Pattern>>, Plugins>
+			>,
+			Extract<Awaited<H>, Typed>
+	  >;
 
 // What the first plugin whose requirements are not met requires, or `never`
 // when every plugin finds what it needs in the context at its place.
@@ -152,6 +193,7 @@ type RouteMethod<
 	Produced,
 	Routes,
 	IsPlugin extends boolean,
+	E extends Kind,
 > = <
 	Pattern extends string,
 	Plugins extends readonly RoutePlugin<Typed, Serialized>[],
@@ -172,9 +214,19 @@ type RouteMethod<
 	| RouteDef<
 			Method,
 			Pattern,
-			Produced | ProducedByPlugins<Plugins> | Extract<Awaited<H>, Typed>
+			RouteResponses<
+				E,
+				Requires,
+				Provides,
+				Typed,
+				Produced,
+				Pattern,
+				Plugins,
+				H
+			>
 	  >,
-	IsPlugin
+	IsPlugin,
+	E
 >;
 
 export interface AppHandlerOptions<
@@ -221,13 +273,15 @@ export class App<
 	// The routes so far, as a union of `RouteDef`
 	Routes = never,
 	IsPlugin extends boolean = false,
+	// How the responses that a step adds are resolved; see `Resolved`
+	E extends Kind = ComposerKind<Typed, Serialized>,
 > extends Composer<
 	Requires,
 	Provides,
 	Typed,
 	Serialized,
 	Produced,
-	AppKind<Typed, Serialized, Routes, IsPlugin>
+	AppKind<Typed, Serialized, Routes, IsPlugin, E>
 > {
 	constructor(
 		protocol: ResponseProtocol<Typed, Serialized>,
@@ -274,9 +328,19 @@ export class App<
 		| RouteDef<
 				Method,
 				Pattern,
-				Produced | ProducedByPlugins<Plugins> | Extract<Awaited<H>, Typed>
+				RouteResponses<
+					E,
+					Requires,
+					Provides,
+					Typed,
+					Produced,
+					Pattern,
+					Plugins,
+					H
+				>
 		  >,
-		IsPlugin
+		IsPlugin,
+		E
 	> {
 		// A malformed pattern is reported here, where it was written.
 		parsePattern(pattern);
@@ -306,7 +370,8 @@ export class App<
 		Serialized,
 		Produced,
 		Routes,
-		IsPlugin
+		IsPlugin,
+		E
 	>;
 	declare post: RouteMethod<
 		"POST",
@@ -316,7 +381,8 @@ export class App<
 		Serialized,
 		Produced,
 		Routes,
-		IsPlugin
+		IsPlugin,
+		E
 	>;
 	declare put: RouteMethod<
 		"PUT",
@@ -326,7 +392,8 @@ export class App<
 		Serialized,
 		Produced,
 		Routes,
-		IsPlugin
+		IsPlugin,
+		E
 	>;
 	declare patch: RouteMethod<
 		"PATCH",
@@ -336,7 +403,8 @@ export class App<
 		Serialized,
 		Produced,
 		Routes,
-		IsPlugin
+		IsPlugin,
+		E
 	>;
 	declare delete: RouteMethod<
 		"DELETE",
@@ -346,7 +414,8 @@ export class App<
 		Serialized,
 		Produced,
 		Routes,
-		IsPlugin
+		IsPlugin,
+		E
 	>;
 
 	/**
@@ -357,7 +426,7 @@ export class App<
 	 * - A chain without routes (from `compose`) gives its hooks.
 	 */
 	override use<R extends object, P extends object, OP extends Typed, OR>(
-		other: App<R, P, Typed, Serialized, OP, OR, false> &
+		other: App<R, P, Typed, Serialized, OP, OR, false, any> &
 			RequirementsMet<Context<Requires, Provides>, R>,
 	): App<
 		Requires,
@@ -365,20 +434,22 @@ export class App<
 		Typed,
 		Serialized,
 		Produced,
-		Routes | Under<OR, Produced>,
-		IsPlugin
+		Routes | Under<E, Context<Requires, Provides>, OR, Produced>,
+		IsPlugin,
+		E
 	>;
 	override use<R extends object, P extends object, OP extends Typed, OR>(
-		other: App<R, P, Typed, Serialized, OP, OR, true> &
+		other: App<R, P, Typed, Serialized, OP, OR, true, any> &
 			RequirementsMet<Context<Requires, Provides>, R>,
 	): App<
 		Requires,
 		Omit<Provides, keyof P> & P,
 		Typed,
 		Serialized,
-		Produced | OP,
-		Routes | Under<OR, Produced>,
-		IsPlugin
+		Produced | Resolved<E, Context<Requires, Provides>, OP>,
+		Routes | Under<E, Context<Requires, Provides>, OR, Produced>,
+		IsPlugin,
+		E
 	>;
 	override use<R extends object, P extends object, OP extends Typed>(
 		other: Composer<R, P, Typed, Serialized, OP, any> &
@@ -388,9 +459,10 @@ export class App<
 		Omit<Provides, keyof P> & P,
 		Typed,
 		Serialized,
-		Produced | OP,
+		Produced | Resolved<E, Context<Requires, Provides>, OP>,
 		Routes,
-		IsPlugin
+		IsPlugin,
+		E
 	>;
 	override use(other: Composer<any, any, Typed, Serialized, any, any>): any {
 		if (!(other instanceof App)) return super.use(other as any);
@@ -412,8 +484,17 @@ export class App<
 	 */
 	useGroup<GroupRoutes>(
 		build: (
-			group: App<Requires, Provides, Typed, Serialized, Produced, never, false>,
-		) => App<any, any, Typed, Serialized, any, GroupRoutes, boolean>,
+			group: App<
+				Requires,
+				Provides,
+				Typed,
+				Serialized,
+				Produced,
+				never,
+				false,
+				E
+			>,
+		) => App<any, any, Typed, Serialized, any, GroupRoutes, boolean, any>,
 	): App<
 		Requires,
 		Provides,
@@ -421,7 +502,8 @@ export class App<
 		Serialized,
 		Produced,
 		Routes | GroupRoutes,
-		IsPlugin
+		IsPlugin,
+		E
 	> {
 		const group = new App<any, any, Typed, Serialized>(
 			protocolOf(this),
@@ -442,7 +524,8 @@ export class App<
 		Serialized,
 		Produced,
 		Routes,
-		IsPlugin
+		IsPlugin,
+		E
 	> {
 		const copy = new App<
 			Requires,
@@ -451,7 +534,8 @@ export class App<
 			Serialized,
 			Produced,
 			Routes,
-			IsPlugin
+			IsPlugin,
+			E
 		>(protocolOf(this), this.#routing, this.#isPlugin);
 		hooksOf(copy).push(...hooksOf(this));
 		copy.#routes = this.#routes.slice();
@@ -535,10 +619,15 @@ export class App<
 				),
 				plans: routes.map((route) => compile(route.hooks, routeKeys)),
 				notFound: miss(
-					notFound ?? (() => routing.createMissResponse(404, undefined)),
+					notFound ??
+						((ctx: any) => routing.createMissResponse(ctx, 404, undefined)),
 				),
-				badRequest: miss(() => routing.createMissResponse(400, undefined)),
-				methodNotAllowed: miss(() => routing.createMissResponse(405, [])),
+				badRequest: miss((ctx) =>
+					routing.createMissResponse(ctx, 400, undefined),
+				),
+				methodNotAllowed: miss((ctx) =>
+					routing.createMissResponse(ctx, 405, []),
+				),
 			};
 		};
 
@@ -564,7 +653,7 @@ export class App<
 					const entries = p.methodNotAllowed.entries.slice();
 					entries[entries.length - 1] = {
 						...entries[entries.length - 1]!,
-						fn: () => routing.createMissResponse(405, allow),
+						fn: (ctx: any) => routing.createMissResponse(ctx, 405, allow),
 					};
 					plan = { ...p.methodNotAllowed, entries };
 				}
@@ -622,7 +711,11 @@ export type RoutesOf<A> =
  * Binds a response protocol and a routing protocol, returning the functions
  * that start an app and a plugin.
  */
-export function defineApp<Typed, Serialized>(
+export function defineApp<
+	Typed,
+	Serialized,
+	E extends Kind = ComposerKind<Typed, Serialized>,
+>(
 	protocol: ResponseProtocol<Typed, Serialized>,
 	routing: RoutingProtocol<Typed, Serialized>,
 ): {
@@ -633,7 +726,8 @@ export function defineApp<Typed, Serialized>(
 		Serialized,
 		never,
 		never,
-		false
+		false,
+		E
 	>;
 	plugin: <Requires extends object = {}>() => App<
 		Requires,
@@ -642,7 +736,8 @@ export function defineApp<Typed, Serialized>(
 		Serialized,
 		never,
 		never,
-		true
+		true,
+		E
 	>;
 } {
 	return {

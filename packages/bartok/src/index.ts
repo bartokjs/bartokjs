@@ -41,26 +41,33 @@ export { parseJson } from "./parse-json.ts";
 
 export type { ParseJsonError, ParseJsonOptions } from "./parse-json.ts";
 
+export { ErrorResponse, fail } from "./errors.ts";
+
+export type {
+	BuiltinErrors,
+	ErrorHandler,
+	ErrorHandlers,
+	ErrorKeys,
+	ResolveErrors,
+} from "./errors.ts";
+
 export { RouteMatcher } from "./route-matcher.ts";
 
 export type { FindResult, RouteMatch, RouteMiss } from "./route-matcher.ts";
 
 export {
-	bartok,
 	BartokResponse,
-	compose,
 	empty,
 	EmptyResponse,
 	json,
 	JsonResponse,
-	plugin,
 	RESPONSE,
 	responseProtocol,
-	routingProtocol,
 	text,
 	TextResponse,
 	TYPED_RESPONSE,
 } from "./response.ts";
+export { bartok, compose, errorMap, plugin, routingProtocol } from "./http.ts";
 
 export { schema } from "./schema.ts";
 
@@ -73,10 +80,10 @@ export type {
 } from "./schema.ts";
 
 export type {
-	Chain,
 	JsonRoundtrip,
 	ResponseBody,
 	ResponseOptions,
 	SerializedResponse,
 	TypedResponse,
 } from "./response.ts";
+export type { Chain, HttpKind } from "./http.ts";
