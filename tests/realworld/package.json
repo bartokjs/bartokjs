@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@bartokjs/bartok": "workspace:*",
+    "jose": "^5.9.6",
     "zod": "^4.0.0"
   },
   "devDependencies": {

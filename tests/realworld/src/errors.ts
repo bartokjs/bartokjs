@@ -2,11 +2,12 @@ import { errorMap, json, type SchemaIssue } from "@bartokjs/bartok";
 import type { ApiErrors } from "./types.ts";
 
 /**
- * The errors that the framework and its plugins raise, in the envelope of
- * the RealWorld API: `{ errors: { field: ["message", ...] } }`.
+ * The errors that the framework and its plugins raise, and the app's own
+ * that occur in more than one place, in the envelope of the RealWorld API:
+ * `{ errors: { field: ["message", ...] } }`.
  *
- * The errors of single routes (a name that is taken, a wrong password) are
- * answered by the routes themselves.
+ * The errors of single routes (a wrong password) are answered by the routes
+ * themselves.
  */
 export const realworldErrors = errorMap({
 	schemaMismatch: ({ input, issues }) => {
@@ -21,6 +22,9 @@ export const realworldErrors = errorMap({
 	unsupportedMediaType: () =>
 		errors(415, { body: ["has an unsupported content type"] }),
 	payloadTooLarge: () => errors(413, { body: ["is too large"] }),
+
+	// Raised by the app itself.
+	unauthenticated: () => errors(401, { auth: ["unauthenticated"] }),
 });
 
 /** An error response in the envelope of the RealWorld API. */

@@ -2,26 +2,94 @@ import {
 	bartok,
 	empty,
 	json,
+	parseJson,
 	schema,
 	type BaseContext,
 } from "@bartokjs/bartok";
-import type { Conduit } from "./conduit.ts";
-import { realworldErrors } from "./errors.ts";
-import { ListArticlesQuery } from "./schemas.ts";
-import { toArticle } from "./serialize.ts";
+import { requireAuth, signToken } from "./auth.ts";
+import { UniqueViolation, type Conduit } from "./conduit.ts";
+import { errors, realworldErrors } from "./errors.ts";
+import {
+	ListArticlesQuery,
+	LoginBody,
+	RegisterBody,
+	UpdateUserBody,
+} from "./schemas.ts";
+import { toArticle, toUser } from "./serialize.ts";
 
 /** What the API needs from the app that uses it. */
 export interface ConduitContext extends BaseContext {
 	/** The store. */
 	conduit: Conduit;
+	/** The secret that tokens are signed with. */
+	jwtSecret: string;
 }
 
 /**
  * The API of the RealWorld app. It is an app of its own: whoever uses it
- * provides the store through the context.
+ * provides the store and the secret through the context.
  */
 export const api = bartok<ConduitContext>()
 	.use(realworldErrors)
+
+	// The store throws when a name, an address or a slug is taken.
+	.onError((error) => {
+		if (!(error instanceof UniqueViolation)) return;
+		return errors(
+			422,
+			Object.fromEntries(
+				error.fields.map((field) => [field, ["is already taken"]]),
+			),
+		);
+	})
+
+	// --- Registration and login ---
+
+	.post(
+		"/api/users",
+		parseJson(),
+		schema({ body: RegisterBody }),
+		async (ctx) => {
+			const row = ctx.conduit.users.create(ctx.body.user);
+			const token = await signToken(ctx.jwtSecret, row);
+			return json({ user: toUser(row, token) }, { status: 201 });
+		},
+	)
+
+	.post(
+		"/api/users/login",
+		parseJson(),
+		schema({ body: LoginBody }),
+		async (ctx) => {
+			const { email, password } = ctx.body.user;
+			const row = ctx.conduit.users.findByEmail(email);
+			if (!row || row.password !== password) {
+				return errors(422, { "email or password": ["is incorrect"] });
+			}
+
+			const token = await signToken(ctx.jwtSecret, row);
+			return json({ user: toUser(row, token) });
+		},
+	)
+
+	// --- The current user ---
+
+	.get("/api/user", requireAuth, async (ctx) => {
+		const token = await signToken(ctx.jwtSecret, ctx.user);
+		return json({ user: toUser(ctx.user, token) });
+	})
+
+	.put(
+		"/api/user",
+		requireAuth,
+		parseJson(),
+		schema({ body: UpdateUserBody }),
+		async (ctx) => {
+			const row = ctx.conduit.users.update(ctx.user.id, ctx.body.user);
+			const token = await signToken(ctx.jwtSecret, row);
+			return json({ user: toUser(row, token) });
+		},
+	)
 
 	// --- Tags ---
 
