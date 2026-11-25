@@ -4,6 +4,7 @@ export default defineConfig([
 	{
 		entry: {
 			index: "./src/index.ts",
+			compiler: "./src/route-compiler.ts",
 			node: "./src/adapter-node/index.ts",
 		},
 		fixedExtension: false,

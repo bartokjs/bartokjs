@@ -28,8 +28,8 @@ export interface ResponseProtocol<Typed, Serialized> {
 // type is read (a hook's `ctx`), never in the `Provides` accumulator.
 type Prettify<T> = { [K in keyof T]: T[K] } & {};
 
-// A key that already exists is replaced, whatever its old type was.
-type Define<Provides, K extends string, V> = K extends keyof Provides
+/** A key that already exists is replaced, whatever its old type was. */
+export type Define<Provides, K extends string, V> = K extends keyof Provides
 	? Omit<Provides, K> & { [key in K]: V }
 	: Provides & { [key in K]: V };
 
@@ -76,9 +76,46 @@ type WrapProduced<R, Typed> =
 
 // Intersected with a parameter's type as a check. When it fails, the argument
 // cannot have the property below, so the error message carries its name.
-type RequirementsMet<Ctx, R> = Ctx extends R
+export type RequirementsMet<Ctx, R> = Ctx extends R
 	? unknown
 	: { "This chain's context is missing what the other chain requires": R };
+
+/**
+ * What the methods of a builder return, as a function of the builder's new
+ * type arguments. The composer's own kind gives a composer back; a class
+ * built on the composer has a kind that gives that class back, and so gets
+ * every hook method with the right return type.
+ *
+ * The fields are `unknown` so that intersecting them with the real types
+ * gives the real types back. For the same reason the classes put no
+ * constraints on these type parameters: a constraint would have to be
+ * restated here with a conditional type, and the result would no longer be
+ * the same type as the one a subclass writes down.
+ */
+export interface Kind {
+	requires: unknown;
+	provides: unknown;
+	produced: unknown;
+	type: unknown;
+}
+
+/** The builder of kind `K` with these type arguments. */
+export type Next<K extends Kind, Requires, Provides, Produced> = (K & {
+	requires: Requires;
+	provides: Provides;
+	produced: Produced;
+})["type"];
+
+/** The kind of the composer itself. */
+export interface ComposerKind<Typed, Serialized> extends Kind {
+	type: Composer<
+		this["requires"],
+		this["provides"],
+		Typed,
+		Serialized,
+		this["produced"]
+	>;
+}
 
 export interface CreateHandlerOptions<Requires> {
 	/**
@@ -116,15 +153,31 @@ export interface Handler<Requires, Serialized, Produced = never> {
 export type ProducedBy<H> =
 	H extends Handler<any, any, infer Produced> ? Produced : never;
 
+// Set from inside the class, which alone can reach its private fields. For
+// classes that are built on the composer; not part of the package's
+// interface.
+
+/** The hooks of a chain. The array is the chain's own. */
+export let hooksOf: (
+	composer: Composer<any, any, any, any, any, any>,
+) => Hook[];
+
+/** The response protocol that a chain was made with. */
+export let protocolOf: <Typed, Serialized>(
+	composer: Composer<any, any, Typed, Serialized, any, any>,
+) => ResponseProtocol<Typed, Serialized>;
+
 export class Composer<
 	// The context this chain is run with
-	Requires extends object,
+	Requires,
 	// What this chain adds to the context
-	Provides extends object,
+	Provides,
 	Typed,
 	Serialized,
 	// Every typed response the chain can return so far
-	Produced extends Typed = never,
+	Produced = never,
+	// What the methods return: a composer, or a class built on it
+	Self extends Kind = ComposerKind<Typed, Serialized>,
 > {
 	constructor(protocol: ResponseProtocol<Typed, Serialized>) {
 		this.#protocol = protocol;
@@ -133,13 +186,7 @@ export class Composer<
 	/** Runs before the handler. Returning a response skips the rest. */
 	beforeHandler<R extends Awaitable<Typed | Serialized | void>>(
 		fn: (ctx: Context<Requires, Provides>) => R,
-	): Composer<
-		Requires,
-		Provides,
-		Typed,
-		Serialized,
-		Produced | Extract<Awaited<R>, Typed>
-	> {
+	): Next<Self, Requires, Provides, Produced | Extract<Awaited<R>, Typed>> {
 		this.#hooks.push({ type: BEFORE_HANDLER, fn, key: "", value: undefined });
 		return this as any;
 	}
@@ -148,7 +195,7 @@ export class Composer<
 	decorate<K extends string, V>(
 		key: K,
 		value: V,
-	): Composer<Requires, Define<Provides, K, V>, Typed, Serialized, Produced> {
+	): Next<Self, Requires, Define<Provides, K, V>, Produced> {
 		this.#hooks.push({ type: DECORATE, fn: undefined, key, value });
 		return this as any;
 	}
@@ -160,11 +207,10 @@ export class Composer<
 	derive<K extends string, V>(
 		key: K,
 		resolver: (ctx: Context<Requires, Provides>) => V,
-	): Composer<
+	): Next<
+		Self,
 		Requires,
 		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized>>,
-		Typed,
-		Serialized,
 		Produced | Extract<Awaited<V>, Typed>
 	> {
 		this.#hooks.push({ type: DERIVE, fn: resolver, key, value: undefined });
@@ -181,11 +227,10 @@ export class Composer<
 	>(
 		key: K,
 		refiner: (ctx: Context<Requires, Provides>) => V,
-	): Composer<
+	): Next<
+		Self,
 		Requires,
 		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized>>,
-		Typed,
-		Serialized,
 		Produced | Extract<Awaited<V>, Typed>
 	> {
 		this.#hooks.push({ type: REFINE, fn: refiner, key, value: undefined });
@@ -197,13 +242,7 @@ export class Composer<
 	 */
 	afterHandler<R extends Awaitable<Typed | Serialized | void>>(
 		fn: (response: Typed, ctx: Context<Requires, Provides>) => R,
-	): Composer<
-		Requires,
-		Provides,
-		Typed,
-		Serialized,
-		Produced | Extract<Awaited<R>, Typed>
-	> {
+	): Next<Self, Requires, Provides, Produced | Extract<Awaited<R>, Typed>> {
 		this.#hooks.push({ type: AFTER_HANDLER, fn, key: "", value: undefined });
 		return this as any;
 	}
@@ -215,13 +254,7 @@ export class Composer<
 	 */
 	onError<R extends Awaitable<Typed | Serialized | void>>(
 		fn: (error: unknown, ctx: Context<Requires, Provides>) => R,
-	): Composer<
-		Requires,
-		Provides,
-		Typed,
-		Serialized,
-		Produced | Extract<Awaited<R>, Typed>
-	> {
+	): Next<Self, Requires, Provides, Produced | Extract<Awaited<R>, Typed>> {
 		this.#hooks.push({ type: ON_ERROR, fn, key: "", value: undefined });
 		return this as any;
 	}
@@ -252,11 +285,10 @@ export class Composer<
 		>,
 	>(
 		fn: (ctx: Context<Requires, Provides>) => R,
-	): Composer<
+	): Next<
+		Self,
 		Requires,
 		Provides,
-		Typed,
-		Serialized,
 		Produced | WrapProduced<Awaited<R>, Typed>
 	> {
 		this.#hooks.push({ type: WRAP, fn, key: "", value: undefined });
@@ -277,11 +309,10 @@ export class Composer<
 	>(
 		key: K,
 		resolver: (ctx: Context<Requires, Provides>) => R,
-	): Composer<
+	): Next<
+		Self,
 		Requires,
 		Define<Provides, K, WrapValue<Awaited<R>, Typed, Serialized>>,
-		Typed,
-		Serialized,
 		Produced | WrapProduced<Awaited<R>, Typed>
 	> {
 		this.#hooks.push({
@@ -307,11 +338,10 @@ export class Composer<
 	>(
 		key: K,
 		refiner: (ctx: Context<Requires, Provides>) => R,
-	): Composer<
+	): Next<
+		Self,
 		Requires,
 		Define<Provides, K, WrapValue<Awaited<R>, Typed, Serialized>>,
-		Typed,
-		Serialized,
 		Produced | WrapProduced<Awaited<R>, Typed>
 	> {
 		this.#hooks.push({
@@ -328,13 +358,12 @@ export class Composer<
 	 * afterwards does not affect this chain.
 	 */
 	use<R extends object, P extends object, OtherProduced extends Typed>(
-		other: Composer<R, P, Typed, Serialized, OtherProduced> &
+		other: Composer<R, P, Typed, Serialized, OtherProduced, any> &
 			RequirementsMet<Context<Requires, Provides>, R>,
-	): Composer<
+	): Next<
+		Self,
 		Requires,
 		Omit<Provides, keyof P> & P,
-		Typed,
-		Serialized,
 		Produced | OtherProduced
 	> {
 		this.#hooks.push(...other.#hooks);
@@ -342,7 +371,7 @@ export class Composer<
 	}
 
 	/** Returns an independent copy of this chain. */
-	fork(): Composer<Requires, Provides, Typed, Serialized, Produced> {
+	fork(): Next<Self, Requires, Provides, Produced> {
 		const copy = new Composer<Requires, Provides, Typed, Serialized, Produced>(
 			this.#protocol,
 		);
@@ -365,7 +394,7 @@ export class Composer<
 		let plan = options.baseKeys && compile(hooks, options.baseKeys);
 
 		const result = ((base: Requires) => {
-			plan ??= compile(hooks, Object.keys(base));
+			plan ??= compile(hooks, Object.keys(base as object));
 			return run(
 				plan,
 				protocol,
@@ -389,6 +418,19 @@ export class Composer<
 
 	#protocol: ResponseProtocol<Typed, Serialized>;
 	#hooks: Hook[] = [];
+
+	static {
+		hooksOf = (composer) => composer.#hooks;
+		protocolOf = (composer) => composer.#protocol;
+	}
+}
+
+// What follows up to `defineComposer` is for classes that are built on the
+// composer. It is not part of the package's interface.
+
+/** A handler as the last hook of a chain. */
+export function handlerHook(handler: (ctx: any) => unknown): Hook {
+	return { type: BEFORE_HANDLER, fn: handler, key: "", value: undefined };
 }
 
 /**
@@ -425,8 +467,8 @@ const WRAP_REFINE = 9;
 
 const NO_VALUE = "wrapDerive and wrapRefine must return a value or a response";
 
-// A hook as registered. Every hook has the same shape, whatever its type.
-interface Hook {
+/** A hook as registered. Every hook has the same shape, whatever its type. */
+export interface Hook {
 	type: number;
 	fn: ((...args: any[]) => any) | undefined;
 	key: string;
@@ -442,7 +484,8 @@ interface Entry extends Hook {
 	index: number;
 }
 
-interface Plan {
+/** The hooks of one handler, prepared for a known set of context keys. */
+export interface Plan {
 	entries: Entry[];
 	// Has every key the chain can define, so that a context never changes
 	// shape after it is created.
@@ -450,7 +493,8 @@ interface Plan {
 	wrapCount: number;
 }
 
-function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
+/** Prepares hooks for a context that starts with `baseKeys`. */
+export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 	const base = new Set(baseKeys);
 	const keys = new Set(baseKeys);
 	const entries: Entry[] = [];
@@ -511,8 +555,11 @@ function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 
 const NO_WRAPS: undefined[] = [];
 
-// Stays synchronous until a hook returns a promise.
-function run<Typed, Serialized>(
+/**
+ * Runs a plan on a context that was made from its template. Stays
+ * synchronous until a hook returns a promise.
+ */
+export function run<Typed, Serialized>(
 	plan: Plan,
 	protocol: ResponseProtocol<Typed, Serialized>,
 	onUnhandledError: (error: unknown, ctx: any) => void,

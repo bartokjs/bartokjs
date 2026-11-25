@@ -1,3 +1,4 @@
+import { defineApp, type RoutingProtocol } from "./app.ts";
 import {
 	defineComposer,
 	type Awaitable,
@@ -302,3 +303,43 @@ export const responseProtocol: ResponseProtocol<
  * ```
  */
 export const compose = defineComposer(responseProtocol);
+
+/** How an app finds the method and the path, and answers when no route can. */
+export const routingProtocol: RoutingProtocol<
+	TypedResponse,
+	SerializedResponse
+> = {
+	method: (ctx: BaseContext) => ctx.request.method,
+	path: (ctx: BaseContext) => ctx.request.path,
+	createMissResponse: (status, allow) =>
+		new BartokResponse(
+			null,
+			allow ? { status, headers: { allow: allow.join(", ") } } : { status },
+		),
+};
+
+const starters = defineApp(responseProtocol, routingProtocol);
+
+/**
+ * Starts an app: a chain of hooks with routes.
+ *
+ * ```ts
+ * const app = bartok<BaseContext>()
+ * 	.derive("user", (ctx) => findUser(ctx.request))
+ * 	.get("/users/{id}", (ctx) => json({ id: ctx.params.id }));
+ *
+ * const handler = app.createHandler();
+ * ```
+ *
+ * When another app uses it, it gives its routes and keeps its hooks to
+ * them. See `plugin` for the other kind.
+ */
+export const bartok = starters.app;
+
+/**
+ * Starts a plugin: like an app, but when an app uses it, its hooks go on
+ * applying to what follows, as if its calls were written in that place.
+ *
+ * For hooks alone, `compose` is enough.
+ */
+export const plugin = starters.plugin;

@@ -1,10 +1,23 @@
+export { App, defineApp } from "./app.ts";
+
+export type {
+	AppHandlerOptions,
+	AppKind,
+	RouteDef,
+	RoutesOf,
+	RoutingProtocol,
+} from "./app.ts";
+
 export { Composer, defineComposer } from "./composer.ts";
 
 export type {
 	Awaitable,
+	ComposerKind,
 	Context,
 	CreateHandlerOptions,
 	Handler,
+	Kind,
+	Next,
 	ProducedBy,
 	ResponseProtocol,
 	WrapHooks,
@@ -24,13 +37,20 @@ export { BartokHeaders } from "./headers.ts";
 
 export type { HeadersInit, ResponseHeaders } from "./headers.ts";
 
+export { RouteMatcher } from "./route-matcher.ts";
+
+export type { FindResult, RouteMatch, RouteMiss } from "./route-matcher.ts";
+
 export {
+	bartok,
 	BartokResponse,
 	compose,
 	json,
 	JsonResponse,
+	plugin,
 	RESPONSE,
 	responseProtocol,
+	routingProtocol,
 	text,
 	TextResponse,
 	TYPED_RESPONSE,

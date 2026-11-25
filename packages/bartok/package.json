@@ -18,6 +18,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./dist/index.js",
+    "./compiler": "./dist/compiler.js",
     "./node": "./dist/node.js"
   },
   "publishConfig": {
