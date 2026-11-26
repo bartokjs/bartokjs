@@ -1,6 +1,6 @@
 /* eslint-disable no-console */
 // Says how much memory the RealWorld API uses under the user's mock traffic:
-// the app on Bartok, and the same app on Fastify.
+// the app on Bartok, and the same app on Fastify and on Hono.
 //
 // Unlike run.ts, the load comes at a fixed rate that every server can keep
 // up with, so that all of them do the same work: the same requests, the
@@ -42,6 +42,7 @@ const VARIANTS = chosenVariants([
 	"bartok-plain",
 	"fastify",
 	"fastify-plain-json",
+	"hono",
 ]);
 
 const MB = 1024 * 1024;

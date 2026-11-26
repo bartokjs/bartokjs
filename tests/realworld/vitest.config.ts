@@ -1,12 +1,16 @@
 import { defineConfig } from "vitest/config";
 
-// The same API tests, once against the app on Bartok and once against the
-// same app on Fastify. See api-test/helpers.ts.
+// The same API tests, against the app on Bartok and against the same app
+// on Fastify and on Hono. See api-test/helpers.ts.
 //
 // When Vitest itself runs on Bun (`pnpm run on-bun`), they run against the
-// app on Bartok behind the Bun adapter. The tests reach into the store, so
-// the server has to be in their process.
-const projects = "bun" in process.versions ? ["bun"] : ["bartok", "fastify"];
+// app on Bartok behind the Bun adapter and against the app on Hono on Bun's
+// own server. The tests reach into the store, so the server has to be in
+// their process.
+const projects =
+	"bun" in process.versions
+		? ["bun", "hono-bun"]
+		: ["bartok", "fastify", "hono"];
 
 export default defineConfig({
 	test: {

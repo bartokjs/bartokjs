@@ -1,0 +1,95 @@
+import { z } from "zod";
+
+// Realworld endpoints all wrap their request body in a top-level
+// `{ user }` / `{ article }` / `{ comment }` envelope. Schemas mirror
+// the wire shape exactly. Error messages are explicit (no zod defaults)
+// so that the wire output is stable.
+
+const Required = "Required";
+
+const Email = z.email("is invalid");
+const ImageUrl = z.url("is invalid");
+
+// Realworld treats an empty string image as "not present" — the update
+// endpoints accept an empty string in the same payload they use for
+// other field updates. Coerce empty → undefined before the URL check.
+const OptionalImage = z.preprocess(
+	(v) => (v === "" ? undefined : v),
+	ImageUrl.optional(),
+);
+
+export const RegisterBody = z.object({
+	user: z.object({
+		username: z.string({ error: () => Required }).min(1, "can't be blank"),
+		email: z.string({ error: () => Required }).pipe(Email),
+		password: z
+			.string({ error: () => Required })
+			.min(8, "is too short (minimum is 8 characters)"),
+	}),
+});
+
+export const LoginBody = z.object({
+	user: z.object({
+		email: z.string({ error: () => Required }),
+		password: z.string({ error: () => Required }),
+	}),
+});
+
+export const UpdateUserBody = z.object({
+	user: z.object({
+		username: z.string().min(1, "can't be blank").optional(),
+		email: Email.optional(),
+		password: z
+			.string()
+			.min(8, "is too short (minimum is 8 characters)")
+			.optional(),
+		bio: z.string().optional(),
+		image: OptionalImage,
+	}),
+});
+
+export const CreateArticleBody = z.object({
+	article: z.object({
+		title: z.string({ error: () => Required }).min(1, "can't be blank"),
+		description: z.string({ error: () => Required }).min(1, "can't be blank"),
+		body: z.string({ error: () => Required }).min(1, "can't be blank"),
+		tagList: z.array(z.string()).optional(),
+	}),
+});
+
+export const UpdateArticleBody = z.object({
+	article: z.object({
+		title: z.string().min(1, "can't be blank").optional(),
+		description: z.string().optional(),
+		body: z.string().optional(),
+		tagList: z.array(z.string()).optional(),
+	}),
+});
+
+export const AddCommentBody = z.object({
+	comment: z.object({
+		body: z.string({ error: () => Required }).min(1, "can't be blank"),
+	}),
+});
+
+// A query arrives as strings by name, so the numbers are coerced.
+const PaginationFields = {
+	limit: z.coerce.number().int().nonnegative().optional(),
+	offset: z.coerce.number().int().nonnegative().optional(),
+};
+
+export const ListArticlesQuery = z.object({
+	tag: z.string().optional(),
+	author: z.string().optional(),
+	favorited: z.string().optional(),
+	...PaginationFields,
+});
+
+export const FeedQuery = z.object(PaginationFields);
+
+// The parameters of a route are strings. A comment's id is a number in the
+// store, written in digits alone.
+export const CommentParams = z.object({
+	slug: z.string(),
+	id: z.string().regex(/^\d+$/).transform(Number),
+});

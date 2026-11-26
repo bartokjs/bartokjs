@@ -1,7 +1,10 @@
+import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { createBunHandler, type BunServer } from "@bartokjs/bartok/bun";
+import { serve } from "@hono/node-server";
 import { expect } from "vitest";
 import { createConduitApp } from "../fastify/app.ts";
+import { createConduitApp as createHonoApp } from "../hono/app.ts";
 import { Conduit } from "../src/conduit.ts";
 import { createConduitHandler, createConduitServer } from "../src/server.ts";
 import type { ApiErrors, Profile, User } from "../src/types.ts";
@@ -36,9 +39,11 @@ declare const Bun: {
 	}): BunServer & { port: number; stop(force?: boolean): Promise<void> };
 };
 
-// The API on a free port: the one on Bartok, or with `IMPL=fastify` the
-// one on Fastify, which has to pass the same tests. With `IMPL=bun` it is
-// the one on Bartok behind the Bun adapter, for when the tests run on Bun.
+// The API on a free port: the one on Bartok, or with `IMPL=fastify` or
+// `IMPL=hono` the one on Fastify or on Hono, which have to pass the same
+// tests. For when the tests run on Bun, `IMPL=bun` is the one on Bartok
+// behind the Bun adapter, and `IMPL=hono-bun` the one on Hono on Bun's own
+// server.
 async function listen(
 	conduit: Conduit,
 ): Promise<{ origin: string; close(): Promise<void> }> {
@@ -50,6 +55,30 @@ async function listen(
 		return {
 			origin: `http://localhost:${server.port}`,
 			close: () => server.stop(true),
+		};
+	}
+
+	if (process.env.IMPL === "hono-bun") {
+		const server = Bun.serve({
+			port: 0,
+			fetch: createHonoApp(conduit, TEST_SECRET).fetch,
+		});
+		return {
+			origin: `http://localhost:${server.port}`,
+			close: () => server.stop(true),
+		};
+	}
+
+	if (process.env.IMPL === "hono") {
+		const app = createHonoApp(conduit, TEST_SECRET);
+		const server = serve({ fetch: app.fetch, port: 0 });
+		await once(server, "listening");
+		return {
+			origin: `http://localhost:${(server.address() as AddressInfo).port}`,
+			close: () =>
+				new Promise<void>((resolve, reject) => {
+					server.close((error) => (error ? reject(error) : resolve()));
+				}),
 		};
 	}
 

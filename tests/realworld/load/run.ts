@@ -1,7 +1,8 @@
 /* eslint-disable no-console */
 // Runs the RealWorld API under the user's mock traffic: the app on Bartok
-// with each of its two route engines, and the same app on Fastify. Says how
-// many requests a second each answers and how much CPU time a request takes.
+// with each of its two route engines, and the same app on Fastify and on
+// Hono. Says how many requests a second each answers and how much CPU time
+// a request takes.
 //
 // Needs Vegeta (https://github.com/tsenart/vegeta) on the PATH.
 // Usage: node load/run.ts [--time 10] [--rounds 3] [--workers 64]
@@ -96,14 +97,19 @@ try {
 console.log(
 	`Node ${process.version}${await bunVersion(VARIANTS)}, ${WORKERS} connections, ${ROUNDS} rounds of ${TIME} s. Medians.\n`,
 );
+// The highest round minus the lowest, as a share of the median: a difference
+// between two servers that is smaller than this means little.
+const spread = (values: number[]): string =>
+	`${(((Math.max(...values) - Math.min(...values)) / median(values)) * 100).toFixed(1)}%`;
+
 console.log(
-	"| Server | Requests a second | CPU for a request, µs | Median latency, ms | 99th percentile, ms |",
+	"| Server | Requests a second | CPU for a request, µs | Median latency, ms | 99th percentile, ms | Spread of the rounds |",
 );
-console.log("| --- | ---: | ---: | ---: | ---: |");
+console.log("| --- | ---: | ---: | ---: | ---: | ---: |");
 for (const variant of VARIANTS) {
 	const all = rounds.get(variant)!;
 	console.log(
-		`| ${variant.title} | ${Math.round(median(all.map((r) => r.rate)))} | ${median(all.map((r) => r.cpu)).toFixed(1)} | ${median(all.map((r) => r.p50)).toFixed(2)} | ${median(all.map((r) => r.p99)).toFixed(2)} |`,
+		`| ${variant.title} | ${Math.round(median(all.map((r) => r.rate)))} | ${median(all.map((r) => r.cpu)).toFixed(1)} | ${median(all.map((r) => r.p50)).toFixed(2)} | ${median(all.map((r) => r.p99)).toFixed(2)} | ${spread(all.map((r) => r.rate))} |`,
 	);
 }
 

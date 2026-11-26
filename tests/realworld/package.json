@@ -16,9 +16,12 @@
     "@bartokjs/bartok": "workspace:*",
     "@fastify/jwt": "^10.2.9",
     "@fastify/type-provider-typebox": "^6.3.0",
+    "@hono/node-server": "^2.1.11",
+    "@hono/zod-validator": "^0.9.1",
     "fast-jwt": "^6.3.7",
     "fastify": "^5.12.8",
     "fastify-plugin": "^6.0.1",
+    "hono": "^4.13.21",
     "typebox": "^1.4.7",
     "zod": "^4.0.0"
   },

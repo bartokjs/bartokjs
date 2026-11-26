@@ -4,7 +4,7 @@ The API of the [RealWorld](https://github.com/realworld-apps/realworld) demo app
 
 All 19 routes of the API are there, and the API tests pass.
 
-The same API is here a second time, written on [Fastify](https://fastify.dev) the way Fastify is meant to be used, in `fastify/`. It uses the same store and passes the same tests, so that the two can be read side by side and measured under the same load.
+The same API is here twice more: written on [Fastify](https://fastify.dev) the way Fastify is meant to be used, in `fastify/`, and on [Hono](https://hono.dev) the way Hono is meant to be used, in `hono/`. They use the same store and pass the same tests, so that the three can be read side by side and measured under the same load.
 
 ```sh
 pnpm build                                   # the app imports the built package
@@ -13,12 +13,12 @@ pnpm --filter @bartokjs/tests-realworld test
 
 - `src/app.ts`: the API, as an app that gets its store and its secret through the context. It puts the modules together and says what applies to all of them.
 - `src/users.ts`, `src/profiles.ts`, `src/articles.ts`, `src/comments.ts`: the modules, each an app with a chain of its own.
-- `src/load.ts`: chains for the routes that are about one article or one profile. They put the row in the context or answer 404 (and 403 for somebody else's article), so the routes do not repeat that.
+- `src/load.ts`: chains for the routes that change something about one article or one profile. They put the row in the context or answer 404 (and 403 for somebody else's article), so the routes do not repeat that. A route that only shows one asks the store for the joined view itself.
 - `src/auth.ts`: who is asking, from the token. `src/errors.ts`: what errors look like. `src/schemas.ts`: what requests have to look like.
-- `src/conduit.ts`: the store, in memory. It knows nothing about HTTP.
+- `src/conduit.ts`: the store, shaped like a database behind a thin layer of queries. What the apps see of it is an interface whose methods are all asynchronous, as those of a real store are, and whose queries join: an article comes with its author and its favourites, as the one who asks sees them, in one call. Behind the interface is a store that keeps everything in memory. It knows nothing about HTTP.
 - `src/serialize.ts`, `src/types.ts`: the shapes the API sends.
 - `src/server.ts`: the handler of the API on a store, for an adapter of any platform, and a Node server made of it. The modules say `/users` and `/articles/{slug}`; this is where the API is put under `/api`.
-- `api-test/`: the tests. Each file starts a server of its own on a free port and has a store of its own. They run twice, as two Vitest projects: against the app on Bartok and against the one on Fastify. They check which fields a request got wrong, not what the messages say, since those are the validation library's.
+- `api-test/`: the tests. Each file starts a server of its own on a free port and has a store of its own. They run three times, as three Vitest projects: against the app on Bartok, the one on Fastify and the one on Hono. They check which fields a request got wrong, not what the messages say, since those are the validation library's.
 
 ## On Bun
 
@@ -27,7 +27,7 @@ pnpm build
 pnpm --filter @bartokjs/tests-realworld run on-bun
 ```
 
-This runs Vitest itself on Bun (`bun` has to be on the `PATH`), and the same API tests against the app on Bartok behind the adapter for Bun's own server. The tests reach into the store, so the server has to be in their process; that is why they are not run from Node with a server on Bun beside them. Vitest's default pool of workers does not end on Bun, so the script asks for threads.
+This runs Vitest itself on Bun (`bun` has to be on the `PATH`), and the same API tests against the app on Bartok behind the adapter for Bun's own server, and against the app on Hono on Bun's own server. The tests reach into the store, so the server has to be in their process; that is why they are not run from Node with a server on Bun beside them. Vitest's default pool of workers does not end on Bun, so the script asks for threads.
 
 ## The app on Fastify
 
@@ -36,7 +36,26 @@ This runs Vitest itself on Bun (`bun` has to be on the `PATH`), and the same API
 - `fastify/auth.ts`: tokens with `@fastify/jwt`, and the two hooks that tell who is asking. `fastify/load.ts`: the hooks that load the article or the profile of a route, the counterpart of `src/load.ts`. `fastify/errors.ts`: the error handler and the not-found handler.
 - `fastify/schemas.ts`: TypeBox schemas for what requests have to look like and for what the responses are written from.
 
-Where the two answer differently, outside what the tests check: Fastify answers a known path with the wrong method with 404 where Bartok says 405, does not ignore a trailing slash, and reads a `text/plain` body as a string (so it fails validation with 422, where Bartok turns it away with 415).
+## The app on Hono
+
+- `hono/app.ts`: the app, from a store and a secret. It puts the modules together under `/api` and says what applies to all of them: where they find the store and the secret (`c.var`), how large a body may be (`bodyLimit`), and what errors look like (`onError`, `notFound`).
+- `hono/users.ts`, `hono/profiles.ts`, `hono/articles.ts`, `hono/comments.ts`: the modules, each an app of its own that is mounted with `route`.
+- `hono/auth.ts`: tokens with the helpers of `hono/jwt`, and the two middleware that tell who is asking. Hono's own `jwt` middleware takes `Bearer` alone, and the RealWorld API says `Token`. `hono/load.ts`: the middleware that load the article or the profile of a route, the counterpart of `src/load.ts`.
+- `hono/schemas.ts`: zod schemas for what requests have to look like. `hono/validate.ts`: `zValidator` with the API's envelope for what does not fit. `hono/env.ts`: the type of what every handler finds in its context.
+
+## Where the three answer differently
+
+Outside what the tests check:
+
+|                                    | Bartok            | Fastify                     | Hono                |
+| ---------------------------------- | ----------------- | --------------------------- | ------------------- |
+| A known path with another method   | 405, with `allow` | 404                         | 404                 |
+| A slash at the end of a path       | answered          | 404                         | 404                 |
+| A JSON body sent as `text/plain`   | 415               | 422: it is read as a string | 422: it is not read |
+| A JSON body without a content type | 415               | 415                         | 422: it is not read |
+| A `POST` without a body            | 415               | 422                         | 422                 |
+
+All three answer a body that is not JSON with 400, one over a megabyte with 413, and a `HEAD` for a `GET` route with the headers of the `GET`.
 
 ## Under load
 
@@ -48,11 +67,11 @@ node load/run.ts            # --time 10 --rounds 3 --workers 64
 node load/run.ts --only bartok-plain,fastify,fastify-plain-json
 ```
 
-It starts a server with a filled store for the app on Bartok with each of its two route engines, and for the app on Fastify, in turn. It says how many requests a second each answers and how much CPU time a request takes, and which statuses each answered with, which have to be much the same. `fastify-plain-json` is the app on Fastify without its response schemas, so that it writes JSON with `JSON.stringify` like the app on Bartok; it runs only when asked for.
+It starts a server with a filled store for the app on Bartok with each of its two route engines, for the app on Fastify and for the app on Hono, in turn. It says how many requests a second each answers and how much CPU time a request takes, and which statuses each answered with, which have to be much the same. `fastify-plain-json` is the app on Fastify without its response schemas, so that it writes JSON with `JSON.stringify` like the app on Bartok; it runs only when asked for.
 
-Two more run only when asked for, on Bun: `bartok-bun` is the app on Bartok behind the adapter for Bun's own server, and `bartok-node-on-bun` is the same app behind the Node adapter, so that the two adapters can be told apart from the two runtimes.
+Three more run only when asked for, on Bun: `bartok-bun` is the app on Bartok behind the adapter for Bun's own server, `bartok-node-on-bun` is the same app behind the Node adapter, so that the two adapters can be told apart from the two runtimes, and `hono-bun` is the app on Hono on Bun's own server. `hono-fast-jwt` and `hono-bun-fast-jwt` are the app on Hono with its tokens made and checked by `fast-jwt`, as the other two apps do it, in place of Hono's own helpers, which use Web Crypto and cost several times as much; they too run only when asked for.
 
-- `load/server.ts`, `load/server-fastify.ts`: the two servers, with the same store, the same secret and the same stand-ins for the pages.
+- `load/server.ts`, `load/server-fastify.ts`, `load/server-hono.ts`: the three servers, with the same store, the same secret and the same stand-ins for the pages.
 - `load/servers.ts`: the list of servers and how one is started, for the two runners.
 
 ### Memory
