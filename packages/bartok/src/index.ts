@@ -75,6 +75,10 @@ export { bartok, compose, errorMap, plugin, routingProtocol } from "./http.ts";
 
 export { schema } from "./schema.ts";
 
+export { TAKES_BODY } from "./takes.ts";
+
+export type { Taken, TakesBody } from "./takes.ts";
+
 export type {
 	SchemaIssue,
 	SchemaMismatch,

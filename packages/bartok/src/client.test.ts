@@ -1,0 +1,540 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	expectTypeOf,
+	test,
+} from "vitest";
+import { createNodeListener } from "./adapter-node/node-listener.ts";
+import type { RoutesOf } from "./app.ts";
+import {
+	createClient,
+	type CallOptions,
+	type ClientRequestInit,
+	type RouteTable,
+} from "./client.ts";
+import { bartok, compose } from "./http.ts";
+import { parseJson } from "./parse-json.ts";
+import { empty, json, text } from "./response.ts";
+import { schema, type StandardSchema } from "./schema.ts";
+
+// A schema that takes `{ title: string; tags?: string[] }` and gives it
+// back with the tags always there.
+interface NewArticle {
+	title: string;
+	tags?: string[];
+}
+interface Article {
+	title: string;
+	tags: string[];
+}
+
+const NewArticle: StandardSchema<NewArticle, Article> = {
+	"~standard": {
+		version: 1,
+		vendor: "test",
+		validate(value) {
+			const given = value as Partial<NewArticle> | undefined;
+			return typeof given?.title === "string"
+				? { value: { title: given.title, tags: given.tags ?? [] } }
+				: { issues: [{ message: "A title is needed", path: ["title"] }] };
+		},
+	},
+};
+
+// One that also takes no body at all.
+const Rename: StandardSchema<{ title: string } | undefined, { title: string }> =
+	{
+		"~standard": {
+			version: 1,
+			vendor: "test",
+			validate: (value) => ({
+				value: (value as { title: string } | undefined) ?? { title: "none" },
+			}),
+		},
+	};
+
+const articles = bartok()
+	.get("/", () => json({ articles: [{ title: "First", at: new Date(0) }] }))
+	.get("/{slug}", (ctx) =>
+		ctx.params.slug === "missing"
+			? json({ error: "No such article" as const }, { status: 404 })
+			: json({ article: { slug: ctx.params.slug } }),
+	)
+	.post("/", parseJson(NewArticle), (ctx) =>
+		json({ article: ctx.body }, { status: 201 }),
+	)
+	.put("/{slug}", parseJson(), schema({ body: Rename }), (ctx) =>
+		json({ slug: ctx.params.slug, title: ctx.body.title }),
+	)
+	.patch("/{slug}", parseJson(), (ctx) => json({ got: ctx.body }))
+	.delete("/{slug}", () => empty());
+
+const api = bartok()
+	.use("/articles", articles)
+	.get("/hello", () => text("Hello"))
+	.get("/echo", (ctx) =>
+		json({
+			query: ctx.request.queryString,
+			token: ctx.request.headers.get("authorization"),
+			trace: ctx.request.headers.get("x-trace"),
+		}),
+	)
+	.get("/files{+rest}", (ctx) => json({ rest: ctx.params.rest }))
+	.get("/map/{lat}-{lng}", (ctx) => json(ctx.params))
+	.get("/broken", (): never => {
+		throw new Error("Broken on purpose");
+	})
+	.any("/any", (ctx) => json({ method: ctx.request.method }));
+
+type Routes = RoutesOf<typeof api>;
+type Route<Method, Pattern> = Extract<
+	Routes,
+	{ method: Method; pattern: Pattern }
+>;
+
+// The calls of the app, with a name.
+interface Api extends RouteTable<typeof api> {}
+
+describe("what a route takes, in its type", () => {
+	test("a parser with a schema gives the schema's input type", () => {
+		expectTypeOf<Route<"POST", "/articles">["takes"]>().toEqualTypeOf<{
+			body: NewArticle;
+		}>();
+	});
+
+	test("a parser without a schema gives unknown", () => {
+		expectTypeOf<Route<"PATCH", "/articles/{slug}">["takes"]>().toEqualTypeOf<{
+			body: unknown;
+		}>();
+	});
+
+	test("a schema for the body that comes after the parser replaces it", () => {
+		expectTypeOf<Route<"PUT", "/articles/{slug}">["takes"]>().toEqualTypeOf<{
+			body: { title: string } | undefined;
+		}>();
+	});
+
+	test("a route without a parser takes nothing", () => {
+		expectTypeOf<
+			Route<"GET", "/articles/{slug}">["takes"]
+		>().toEqualTypeOf<{}>();
+		expectTypeOf<
+			Route<"DELETE", "/articles/{slug}">["takes"]
+		>().toEqualTypeOf<{}>();
+	});
+
+	test("a parser of the chain says it for every route after it", () => {
+		const app = bartok()
+			.get("/before", () => empty())
+			.use(parseJson())
+			.post("/after", () => empty())
+			.post("/checked", schema({ body: NewArticle }), () => empty());
+
+		void app;
+
+		type Takes<Pattern> = Extract<
+			RoutesOf<typeof app>,
+			{ pattern: Pattern }
+		>["takes"];
+		expectTypeOf<Takes<"/before">>().toEqualTypeOf<{}>();
+		expectTypeOf<Takes<"/after">>().toEqualTypeOf<{ body: unknown }>();
+		expectTypeOf<Takes<"/checked">>().toEqualTypeOf<{ body: NewArticle }>();
+	});
+
+	test("it does not change with what later steps make of the body", () => {
+		const app = bartok().post(
+			"/",
+			parseJson(NewArticle),
+			compose<{ body: Article }>().derive(
+				"body",
+				(ctx) => ctx.body.tags.length,
+			),
+			(ctx) => {
+				expectTypeOf(ctx.body).toEqualTypeOf<number>();
+				return empty();
+			},
+		);
+
+		void app;
+
+		expectTypeOf<RoutesOf<typeof app>["takes"]>().toEqualTypeOf<{
+			body: NewArticle;
+		}>();
+	});
+
+	test("the handler's context has no key for it to offer", () => {
+		bartok().post("/", parseJson(NewArticle), (ctx) => {
+			expectTypeOf(ctx).toHaveProperty("body");
+			expectTypeOf<keyof typeof ctx & string>().toEqualTypeOf<
+				"request" | "params" | "body"
+			>();
+			return empty();
+		});
+	});
+});
+
+describe("the options of a call", () => {
+	test("the parameters of the pattern are needed", () => {
+		expectTypeOf<
+			CallOptions<"/articles/{slug}", {}>["params"]
+		>().toEqualTypeOf<{ slug: string }>();
+		expectTypeOf<CallOptions<"/files{+rest}", {}>["params"]>().toEqualTypeOf<{
+			rest: string;
+		}>();
+		expectTypeOf<
+			CallOptions<"/hello", {}>["params"]
+		>().toEqualTypeOf<undefined>();
+	});
+
+	test("the body is needed unless it can be left out", () => {
+		expectTypeOf<CallOptions<"/", { body: NewArticle }>>()
+			.toHaveProperty("body")
+			.toEqualTypeOf<NewArticle>();
+		expectTypeOf<{}>().not.toExtend<CallOptions<"/", { body: NewArticle }>>();
+		expectTypeOf<{}>().toExtend<CallOptions<"/", { body: unknown }>>();
+		expectTypeOf<{}>().toExtend<
+			CallOptions<"/", { body: { a: 1 } | undefined }>
+		>();
+		expectTypeOf<CallOptions<"/", {}>["body"]>().toEqualTypeOf<undefined>();
+	});
+});
+
+describe("a client", () => {
+	let server: Server;
+	let client: ReturnType<typeof createClient<typeof api>>;
+	let baseUrl: string;
+	const sent: { url: string; init: ClientRequestInit }[] = [];
+
+	beforeAll(async () => {
+		server = createServer(
+			createNodeListener(api.createHandler({ onUnhandledError() {} })),
+		);
+		await new Promise<void>((resolve) => server.listen(0, resolve));
+		baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
+		client = createClient<typeof api>({
+			baseUrl,
+			headers: { authorization: "Token abc" },
+			fetch(url, init) {
+				sent.push({ url, init });
+				return fetch(url, init);
+			},
+		});
+	});
+
+	afterAll(() => {
+		server.close();
+	});
+
+	test("calls a route by its pattern and gives the typed body", async () => {
+		const result = await client.get("/articles");
+
+		expect(result.status).toBe(200);
+		if (result.status === 200) {
+			// A date arrives as a string.
+			expectTypeOf(result.body).toEqualTypeOf<{
+				articles: { title: string; at: string }[];
+			}>();
+			expectTypeOf(result.contentType).toEqualTypeOf<"application/json">();
+			expect(result.body.articles).toEqual([
+				{ title: "First", at: "1970-01-01T00:00:00.000Z" },
+			]);
+		} else {
+			expectTypeOf(result.body).toBeUnknown();
+		}
+	});
+
+	test("the responses of a route are told apart by status", async () => {
+		const found = await client.get("/articles/{slug}", {
+			params: { slug: "hello world/?" },
+		});
+		const missing = await client.get("/articles/{slug}", {
+			params: { slug: "missing" },
+		});
+
+		if (found.status === 200) {
+			expectTypeOf(found.body).toEqualTypeOf<{ article: { slug: string } }>();
+		} else if (found.status === 404) {
+			expectTypeOf(found.body).toEqualTypeOf<{ error: "No such article" }>();
+		} else {
+			expectTypeOf(found.body).toBeUnknown();
+			expectTypeOf(found.status).not.toExtend<200 | 404>();
+		}
+
+		// The parameter is encoded on the way and decoded by the router.
+		expect(found.body).toEqual({ article: { slug: "hello world/?" } });
+		expect(missing.status).toBe(404);
+		expect(missing.body).toEqual({ error: "No such article" });
+	});
+
+	test("what is left after the declared statuses is unknown, not the last of them", async () => {
+		const result = await client.get("/articles/{slug}", {
+			params: { slug: "a" },
+		});
+
+		if (result.status !== 200) {
+			// Not the body of the 404: it can be any other status.
+			expectTypeOf(result.body).toBeUnknown();
+		}
+	});
+
+	test("sends the body as JSON, typed by the parser's schema", async () => {
+		const result = await client.post("/articles", {
+			body: { title: "Second" },
+		});
+
+		expect(result.status).toBe(201);
+		if (result.status === 201) {
+			// What the schema gives back, not what was sent.
+			expectTypeOf(result.body).toEqualTypeOf<{ article: Article }>();
+			expect(result.body).toEqual({ article: { title: "Second", tags: [] } });
+		}
+		expect(sent.at(-1)!.init.headers.get("content-type")).toBe(
+			"application/json",
+		);
+	});
+
+	test("a body that the schema refuses is a declared response", async () => {
+		const result = await client.post("/articles", {
+			// @ts-expect-error The schema's input type needs a title.
+			body: { tags: [] },
+		});
+
+		expect(result.status).toBe(422);
+		if (result.status === 422) {
+			expectTypeOf(result.body).toBeNull();
+			expectTypeOf(result.contentType).toBeUndefined();
+			expect(result.body).toBeNull();
+		}
+	});
+
+	test("a body that the schema lets out can be left out", async () => {
+		const given = await client.put("/articles/{slug}", {
+			params: { slug: "a" },
+			body: { title: "New" },
+		});
+		const none = await client.put("/articles/{slug}", {
+			params: { slug: "a" },
+		});
+
+		expect(given.body).toEqual({ slug: "a", title: "New" });
+		expect(none.body).toEqual({ slug: "a", title: "none" });
+		expect(sent.at(-1)!.init.body).toBeUndefined();
+		expect(sent.at(-1)!.init.headers.has("content-type")).toBe(false);
+	});
+
+	test("a parser without a schema takes anything", async () => {
+		const result = await client.patch("/articles/{slug}", {
+			params: { slug: "a" },
+			body: [1, "two"],
+		});
+
+		expect(result.body).toEqual({ got: [1, "two"] });
+	});
+
+	test("a response without a body gives null", async () => {
+		const result = await client.delete("/articles/{slug}", {
+			params: { slug: "a" },
+		});
+
+		expect(result.status).toBe(204);
+		if (result.status === 204) {
+			expectTypeOf(result.body).toBeNull();
+		}
+		expect(result.body).toBeNull();
+		expect(result.contentType).toBeUndefined();
+	});
+
+	test("a text response gives its text", async () => {
+		const result = await client.get("/hello");
+
+		if (result.status === 200) {
+			expectTypeOf(result.body).toBeString();
+			expectTypeOf(
+				result.contentType,
+			).toEqualTypeOf<"text/plain;charset=UTF-8">();
+		}
+		expect(result.body).toBe("Hello");
+	});
+
+	test("the query can be anything that URLSearchParams takes", async () => {
+		const asRecord = await client.get("/echo", {
+			query: { tag: "a b", limit: "5" },
+		});
+		const asString = await client.get("/echo", { query: "?tag=x" });
+		const asParams = await client.get("/echo", {
+			query: new URLSearchParams([
+				["tag", "a"],
+				["tag", "b"],
+			]),
+		});
+		const empty = await client.get("/echo", { query: {} });
+
+		expect(asRecord.body).toMatchObject({ query: "?tag=a+b&limit=5" });
+		expect(asString.body).toMatchObject({ query: "?tag=x" });
+		expect(asParams.body).toMatchObject({ query: "?tag=a&tag=b" });
+		expect(empty.body).toMatchObject({ query: "" });
+	});
+
+	test("the headers of the client and of the call are sent", async () => {
+		const result = await client.get("/echo", { headers: { "X-Trace": "1" } });
+		const over = await client.get("/echo", {
+			headers: { Authorization: "Token other" },
+		});
+
+		expect(result.body).toMatchObject({ token: "Token abc", trace: "1" });
+		expect(over.body).toMatchObject({ token: "Token other" });
+	});
+
+	test("headers from a function are asked for with every request", async () => {
+		let count = 0;
+		const counting = createClient<typeof api>({
+			baseUrl: `${baseUrl}/`,
+			headers: () => Promise.resolve({ authorization: `Token ${++count}` }),
+		});
+
+		expect((await counting.get("/echo")).body).toMatchObject({
+			token: "Token 1",
+		});
+		expect((await counting.get("/echo")).body).toMatchObject({
+			token: "Token 2",
+		});
+	});
+
+	test("the rest of a path is sent as it is", async () => {
+		const result = await client.get("/files{+rest}", {
+			params: { rest: "/a/b%20c.txt" },
+		});
+		const none = await client.get("/files{+rest}", { params: { rest: "" } });
+
+		expect(result.body).toEqual({ rest: "/a/b%20c.txt" });
+		expect(none.body).toEqual({ rest: "" });
+	});
+
+	test("several parameters in one segment", async () => {
+		const result = await client.get("/map/{lat}-{lng}", {
+			params: { lat: "41.0", lng: "29.0" },
+		});
+
+		expect(result.body).toEqual({ lat: "41.0", lng: "29.0" });
+	});
+
+	test("a route for every method can be called with each", async () => {
+		const got = await client.get("/any");
+		const posted = await client.post("/any");
+
+		expect(got.body).toEqual({ method: "GET" });
+		expect(posted.body).toEqual({ method: "POST" });
+	});
+
+	test("an error of the server is a response that the type does not have", async () => {
+		const result = await client.get("/broken");
+
+		expectTypeOf(result.body).toBeUnknown();
+		expect(result.status).toBe(500);
+		expect(result.body).toBe("Internal Server Error");
+		expect(result.response.status).toBe(500);
+	});
+
+	test("a path that no route has is one too", async () => {
+		const other = createClient<typeof api>({ baseUrl: `${baseUrl}/nowhere` });
+		const result = await other.get("/hello");
+
+		expect(result.status).toBe(404);
+		expect(result.body).toBeNull();
+	});
+
+	test("a table of the app's calls with a name gives the same client", async () => {
+		const named = createClient<Api>({ baseUrl });
+
+		const result = await named.post("/articles", { body: { title: "Named" } });
+		if (result.status === 201) {
+			expectTypeOf(result.body).toEqualTypeOf<{ article: Article }>();
+		} else if (result.status === 422) {
+			expectTypeOf(result.body).toBeNull();
+		} else {
+			expectTypeOf(result.body).toBeUnknown();
+		}
+		expect(result.body).toEqual({ article: { title: "Named", tags: [] } });
+
+		expectTypeOf(named.get).toEqualTypeOf(client.get);
+		expectTypeOf(named.delete).toEqualTypeOf(client.delete);
+		// Never called: the types alone are looked at.
+		const calls = () => [
+			// @ts-expect-error No such route.
+			named.get("/nothing"),
+			// @ts-expect-error The route needs a body.
+			named.post("/articles"),
+			// @ts-expect-error The route is not for this method.
+			named.put("/any/other"),
+		];
+		void calls;
+	});
+
+	test("the table has a route for every method under each", () => {
+		expectTypeOf<Extract<keyof Api, `${string} /any`>>().toEqualTypeOf<
+			"GET /any" | "POST /any" | "PUT /any" | "PATCH /any" | "DELETE /any"
+		>();
+		expectTypeOf<Api["DELETE /articles/{slug}"]["args"]>().toEqualTypeOf<
+			[options: CallOptions<"/articles/{slug}", {}>]
+		>();
+		expectTypeOf<Api["GET /hello"]["args"]>().toEqualTypeOf<
+			[options?: CallOptions<"/hello", {}>]
+		>();
+	});
+
+	test("a pattern that the app does not have is a type error", () => {
+		// Never called: the types alone are looked at.
+		const calls = () => [
+			// @ts-expect-error No such route.
+			client.get("/nothing"),
+			// @ts-expect-error The route is not for this method.
+			client.post("/hello"),
+			// @ts-expect-error The pattern has a parameter.
+			client.get("/articles/{slug}"),
+			// @ts-expect-error The route has no parameter of this name.
+			client.get("/articles/{slug}", { params: { id: "a" } }),
+			// @ts-expect-error The route takes no body.
+			client.get("/hello", { body: { a: 1 } }),
+			// @ts-expect-error The route needs a body.
+			client.post("/articles"),
+		];
+		void calls;
+	});
+
+	test.each([
+		["a missing parameter", {}, 'needs the parameter "slug"'],
+		["an empty parameter", { slug: "" }, "cannot be empty"],
+		["a segment of dots", { slug: ".." }, "segment of dots"],
+		["a segment of one dot", { slug: "." }, "segment of dots"],
+	])("%s is refused before anything is sent", async (_, params, message) => {
+		const before = sent.length;
+
+		await expect(
+			client.get("/articles/{slug}", {
+				params: params as { slug: string },
+			}),
+		).rejects.toThrow(message);
+		expect(sent.length).toBe(before);
+	});
+
+	test("a rest that is not a path, or has dots, is refused", async () => {
+		await expect(
+			client.get("/files{+rest}", { params: { rest: "a" } }),
+		).rejects.toThrow("start with a slash");
+		await expect(
+			client.get("/files{+rest}", { params: { rest: "/a/%2E%2e/b" } }),
+		).rejects.toThrow("segment of dots");
+	});
+
+	test("a request that gets no response rejects", async () => {
+		const nowhere = createClient<typeof api>({
+			fetch: () => Promise.reject(new TypeError("fetch failed")),
+		});
+
+		await expect(nowhere.get("/hello")).rejects.toThrow("fetch failed");
+	});
+});

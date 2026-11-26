@@ -6,6 +6,7 @@ import {
 	type SchemaMismatchResponse,
 	type StandardSchema,
 } from "./schema.ts";
+import type { TakesBody } from "./takes.ts";
 
 export interface ParseJsonOptions<
 	Schema extends StandardSchema<any, any> | undefined =
@@ -80,6 +81,9 @@ const DEFAULT_CONTENT_TYPES: readonly string[] = ["application/json"];
  * (400), `payloadTooLarge` (413) or `unsupportedMediaType` (415), and for
  * a body that does not fit its schema with `schemaMismatch` (422).
  *
+ * A route with this parser has what it takes in its type, for a typed
+ * client: the schema's input type, or `unknown` without a schema.
+ *
  * A request's body can be read once, so one parser can run for a request.
  * Where a parser is used for many routes, a route checks its body with
  * `schema({ body })`, not with a parser of its own.
@@ -87,20 +91,20 @@ const DEFAULT_CONTENT_TYPES: readonly string[] = ["application/json"];
 export function parseJson<Schema extends StandardSchema<any, any>>(
 	schema: Schema,
 ): Chain<
-	{ body: SchemaOutput<Schema> },
+	{ body: SchemaOutput<Schema> } & TakesBody<SchemaInput<Schema>>,
 	UnreadBody,
 	ParseJsonError | SchemaMismatchResponse
 >;
 export function parseJson<Schema extends StandardSchema<any, any>>(
 	options: ParseJsonOptions<Schema> & { schema: Schema },
 ): Chain<
-	{ body: SchemaOutput<Schema> },
+	{ body: SchemaOutput<Schema> } & TakesBody<SchemaInput<Schema>>,
 	UnreadBody,
 	ParseJsonError | SchemaMismatchResponse
 >;
 export function parseJson(
 	options?: ParseJsonOptions<undefined>,
-): Chain<{ body: unknown }, UnreadBody, ParseJsonError>;
+): Chain<{ body: unknown } & TakesBody<unknown>, UnreadBody, ParseJsonError>;
 export function parseJson(
 	given: ParseJsonOptions | StandardSchema<any, any> = {},
 ): Chain<{ body: unknown }, UnreadBody, any> {
@@ -182,6 +186,9 @@ export function parseJson(
 
 type SchemaOutput<Schema> =
 	Schema extends StandardSchema<any, infer Output> ? Output : never;
+
+type SchemaInput<Schema> =
+	Schema extends StandardSchema<infer Input, any> ? Input : never;
 
 // `"__proto__":` or `"constructor":` anywhere in a JSON text, also with
 // letters written as `\u` escapes, the only escapes that can spell a

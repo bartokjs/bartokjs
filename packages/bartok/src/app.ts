@@ -20,6 +20,7 @@ import {
 } from "./composer.ts";
 import { RouteMatcher, type FindResult } from "./route-matcher.ts";
 import { parsePattern, type PathParams } from "./route-pattern.ts";
+import type { Taken } from "./takes.ts";
 
 /**
  * What an app needs to know about requests and responses to route them. The
@@ -56,11 +57,22 @@ export type NoRoute =
 	| { readonly status: 400 };
 
 /** One route, as an app's type records it. */
-export interface RouteDef<Method extends string, Pattern extends string, R> {
+export interface RouteDef<
+	Method extends string,
+	Pattern extends string,
+	R,
+	Takes = {},
+> {
 	method: Method;
 	pattern: Pattern;
 	/** Every typed response that the route can give. */
 	response: R;
+	/**
+	 * What the route takes, next to the parameters of its pattern:
+	 * `{ body: ... }` when a body parser of its chain says what a request has
+	 * to send, and nothing otherwise.
+	 */
+	takes: Takes;
 }
 
 /** The kind of an app: its methods give an app back. */
@@ -87,8 +99,8 @@ export interface AppKind<
 // The routes of an app that is used, as they are inside the app that uses
 // it: its hooks so far can answer first, with what they produce.
 type Under<E extends Kind, Ctx, Routes, Produced> =
-	Routes extends RouteDef<infer M, infer P, infer R>
-		? RouteDef<M, P, Resolved<E, Ctx, R> | Produced>
+	Routes extends RouteDef<infer M, infer P, infer R, infer T>
+		? RouteDef<M, P, Resolved<E, Ctx, R> | Produced, T>
 		: never;
 
 // A pattern under a prefix. The prefix `/` adds nothing, and the pattern
@@ -101,13 +113,13 @@ type Join<Prefix extends string, Pattern extends string> = Prefix extends "/"
 
 // The routes of what is used under a prefix.
 type Prefixed<Prefix extends string, Routes> =
-	Routes extends RouteDef<infer M, infer P, infer R>
-		? RouteDef<M, Join<Prefix, P>, R>
+	Routes extends RouteDef<infer M, infer P, infer R, infer T>
+		? RouteDef<M, Join<Prefix, P>, R, T>
 		: never;
 
 // Every typed response that the routes can give.
 type ResponsesOf<Routes> =
-	Routes extends RouteDef<any, any, infer R> ? R : never;
+	Routes extends RouteDef<any, any, infer R, any> ? R : never;
 
 // A chain that can be given to one route: hooks only. An app or a plugin has
 // routes of its own, which would be lost there.
@@ -171,6 +183,12 @@ type RouteResponses<
 			>,
 			Extract<Awaited<H>, Typed>
 	  >;
+
+// What a route takes: what the context that its handler sees says about it.
+type RouteTakes<Requires, Provides, Pattern extends string, Plugins> = Taken<
+	Requires,
+	After<Define<Provides, "params", PathParams<Pattern>>, Plugins>
+>;
 
 // What the first plugin whose requirements are not met requires, or `never`
 // when every plugin finds what it needs in the context at its place.
@@ -250,7 +268,8 @@ type RouteMethod<
 				Pattern,
 				Plugins,
 				H
-			>
+			>,
+			RouteTakes<Requires, Provides, Pattern, Plugins>
 	  >,
 	IsPlugin,
 	E
@@ -420,7 +439,8 @@ export class App<
 					Pattern,
 					Plugins,
 					H
-				>
+				>,
+				RouteTakes<Requires, Provides, Pattern, Plugins>
 		  >,
 		IsPlugin,
 		E

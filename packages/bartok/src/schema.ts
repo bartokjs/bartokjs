@@ -1,6 +1,7 @@
 import { fail, type BuiltinErrors } from "./errors.ts";
 import { compose, type Chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
+import type { TakesBody } from "./takes.ts";
 
 /**
  * A schema of any library that follows the Standard Schema specification
@@ -76,6 +77,10 @@ export interface SchemaSlots<
 type Adds<S, Key extends string> =
 	S extends StandardSchema<any, infer Output> ? { [K in Key]: Output } : {};
 
+// What a schema for the body says a client has to send: its input type.
+type Takes<S> =
+	S extends StandardSchema<infer Input, any> ? TakesBody<Input> : {};
+
 // What a slot needs to find in the context.
 type Needs<S, Required> = S extends StandardSchema<any, any> ? Required : {};
 
@@ -103,7 +108,10 @@ export function schema<
 >(
 	slots: SchemaSlots<Body, Query, Params>,
 ): Chain<
-	Adds<Body, "body"> & Adds<Query, "query"> & Adds<Params, "params">,
+	Adds<Body, "body"> &
+		Takes<Body> &
+		Adds<Query, "query"> &
+		Adds<Params, "params">,
 	Needs<Body, { body: unknown }> &
 		Needs<Query, BaseContext> &
 		Needs<Params, { params: Record<string, string> }>,
