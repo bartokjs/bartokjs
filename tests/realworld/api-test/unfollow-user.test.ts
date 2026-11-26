@@ -16,7 +16,7 @@ describe("Unfollow User API", () => {
 	let janesToken: string;
 
 	beforeEach(async () => {
-		app.conduit.reset();
+		await app.conduit.reset();
 		await registerJohnDoe(app);
 		const jane = await registerJaneFoo(app);
 		janesToken = jane.token;

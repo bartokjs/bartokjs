@@ -17,7 +17,7 @@ describe("Get Comments from an Article API", () => {
 	let article: Article;
 
 	beforeEach(async () => {
-		app.conduit.reset();
+		await app.conduit.reset();
 
 		const john = await registerJohnDoe(app);
 

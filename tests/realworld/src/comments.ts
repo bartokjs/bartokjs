@@ -13,36 +13,39 @@ export const comments = bartok<ConduitContext>()
 		requireAuth,
 		loadArticle,
 		parseJson(AddCommentBody),
-		(ctx) => {
-			const row = ctx.conduit.comments.create({
+		async (ctx) => {
+			const row = await ctx.conduit.comments.create({
 				slug: ctx.article.slug,
 				body: ctx.body.comment.body,
 				authorId: ctx.user.id,
 			});
 
-			return json({ comment: toComment(ctx.conduit, row, ctx.user) });
+			// Its author is the one who asks, and nobody follows themselves.
+			const author = { ...ctx.user, following: false };
+			return json({ comment: toComment({ ...row, author }) });
 		},
 	)
 
-	.get("/articles/{slug}/comments", optionalAuth, loadArticle, (ctx) =>
-		json({
-			comments: ctx.conduit.comments
-				.list(ctx.article.slug)
-				.map((row) => toComment(ctx.conduit, row, ctx.user)),
-		}),
-	)
+	.get("/articles/{slug}/comments", optionalAuth, loadArticle, async (ctx) => {
+		const rows = await ctx.conduit.comments.list(
+			ctx.article.slug,
+			ctx.user?.id ?? null,
+		);
+
+		return json({ comments: rows.map(toComment) });
+	})
 
 	.delete(
 		"/articles/{slug}/comments/{id}",
 		requireAuth,
 		schema({ params: CommentParams }),
-		(ctx) => {
+		async (ctx) => {
 			const { slug, id } = ctx.params;
-			const row = ctx.conduit.comments.findById(id);
+			const row = await ctx.conduit.comments.findById(id);
 			if (!row || row.slug !== slug) return notFound();
 			if (row.authorId !== ctx.user.id) return forbidden();
 
-			ctx.conduit.comments.delete(id);
+			await ctx.conduit.comments.delete(id);
 			return empty({ status: 200 });
 		},
 	);

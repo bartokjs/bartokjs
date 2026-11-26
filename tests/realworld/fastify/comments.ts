@@ -28,13 +28,15 @@ export const comments: FastifyPluginCallbackTypebox = (
 		},
 		async (request) => {
 			const viewer = request.viewer!;
-			const row = conduit.comments.create({
+			const row = await conduit.comments.create({
 				slug: request.article!.slug,
 				body: request.body.comment.body,
 				authorId: viewer.id,
 			});
 
-			return { comment: toComment(conduit, row, viewer) };
+			// Its author is the one who asks, and nobody follows themselves.
+			const author = { ...viewer, following: false };
+			return { comment: toComment({ ...row, author }) };
 		},
 	);
 
@@ -44,11 +46,14 @@ export const comments: FastifyPluginCallbackTypebox = (
 			onRequest: [fastify.authenticateOptionally, fastify.loadArticle],
 			schema: { params: SlugParams, response: { 200: CommentsResponse } },
 		},
-		async (request) => ({
-			comments: conduit.comments
-				.list(request.article!.slug)
-				.map((row) => toComment(conduit, row, request.viewer)),
-		}),
+		async (request) => {
+			const rows = await conduit.comments.list(
+				request.article!.slug,
+				request.viewer?.id ?? null,
+			);
+
+			return { comments: rows.map(toComment) };
+		},
 	);
 
 	fastify.delete(
@@ -59,13 +64,13 @@ export const comments: FastifyPluginCallbackTypebox = (
 		},
 		async (request, reply) => {
 			const { slug, id } = request.params;
-			const row = conduit.comments.findById(id);
+			const row = await conduit.comments.findById(id);
 			if (!row || row.slug !== slug) return reply.callNotFound();
 			if (row.authorId !== request.viewer!.id) {
 				return reply.code(403).send({ errors: { article: ["forbidden"] } });
 			}
 
-			conduit.comments.delete(id);
+			await conduit.comments.delete(id);
 			return reply.send();
 		},
 	);

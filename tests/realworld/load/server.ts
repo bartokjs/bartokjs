@@ -28,7 +28,7 @@ const SECRET = "a secret for the load test";
 const port = Number(process.env.PORT ?? 3000);
 
 const conduit = new Conduit();
-const seeded = seed(conduit);
+const seeded = await seed(conduit);
 
 // The pages of the app are not part of the API. Stand-ins for them make
 // the router tell them apart from the rest, as a real server has to.

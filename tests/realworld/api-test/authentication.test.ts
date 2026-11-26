@@ -13,7 +13,7 @@ describe("Authentication API", () => {
 	afterAll(() => app.close());
 
 	beforeEach(async () => {
-		app.conduit.reset();
+		await app.conduit.reset();
 		await registerJohnDoe(app);
 	});
 

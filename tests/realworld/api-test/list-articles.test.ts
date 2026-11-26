@@ -17,7 +17,7 @@ describe("List Articles API", () => {
 	let slugs: string[];
 
 	beforeAll(async () => {
-		app.conduit.reset();
+		await app.conduit.reset();
 
 		const populated = await populate2(app);
 		slugs = populated.slugs;

@@ -11,8 +11,8 @@ describe("Feed Articles API", () => {
 	let me: User;
 
 	beforeAll(async () => {
-		app.conduit.reset();
-		populate(app);
+		await app.conduit.reset();
+		await populate(app);
 		const r = await app.call<{ user: User }>({
 			url: "/api/users/login",
 			method: "POST",

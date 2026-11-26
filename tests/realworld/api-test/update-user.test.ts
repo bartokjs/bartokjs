@@ -13,7 +13,7 @@ describe("Update User API", () => {
 	afterAll(() => app.close());
 
 	beforeEach(async () => {
-		app.conduit.reset();
+		await app.conduit.reset();
 	});
 
 	const updateInputs = [

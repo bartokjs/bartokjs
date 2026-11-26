@@ -20,6 +20,15 @@ export const articles: FastifyPluginCallbackTypebox = (
 ) => {
 	const { conduit } = fastify;
 
+	// An article as the API shows it to the one who asks, or `null`. After a
+	// change it is asked for again: the store has it with its author and its
+	// favourites, and between the change and the question somebody else may
+	// have deleted it.
+	async function viewOf(slug: string, viewerId: string | null) {
+		const view = await conduit.articles.view(slug, viewerId);
+		return view && toArticle(view);
+	}
+
 	fastify.get(
 		"/articles",
 		{
@@ -34,29 +43,32 @@ export const articles: FastifyPluginCallbackTypebox = (
 
 			let authorId: string | undefined;
 			if (query.author !== undefined) {
-				const author = conduit.users.findByUsername(query.author);
+				const author = await conduit.users.findByUsername(query.author);
 				if (!author) return { articles: [], articlesCount: 0 };
 				authorId = author.id;
 			}
 
 			let favoritedById: string | undefined;
 			if (query.favorited !== undefined) {
-				const fan = conduit.users.findByUsername(query.favorited);
+				const fan = await conduit.users.findByUsername(query.favorited);
 				if (!fan) return reply.callNotFound();
 				favoritedById = fan.id;
 			}
 
-			const result = conduit.articles.list({
-				tag: query.tag,
-				authorId,
-				favoritedById,
-				limit: clampLimit(query.limit),
-				offset: query.offset ?? 0,
-			});
+			const page = await conduit.articles.list(
+				{
+					tag: query.tag,
+					authorId,
+					favoritedById,
+					limit: clampLimit(query.limit),
+					offset: query.offset ?? 0,
+				},
+				viewer?.id ?? null,
+			);
 
 			return {
-				articles: result.rows.map((row) => toArticle(conduit, row, viewer)),
-				articlesCount: result.total,
+				articles: page.rows.map(toArticle),
+				articlesCount: page.total,
 			};
 		},
 	);
@@ -69,16 +81,14 @@ export const articles: FastifyPluginCallbackTypebox = (
 		},
 		async (request) => {
 			const { query } = request;
-			const viewer = request.viewer!;
-			const result = conduit.articles.feed({
-				followerId: viewer.id,
-				limit: clampLimit(query.limit),
-				offset: query.offset ?? 0,
-			});
+			const page = await conduit.articles.feed(
+				{ limit: clampLimit(query.limit), offset: query.offset ?? 0 },
+				request.viewer!.id,
+			);
 
 			return {
-				articles: result.rows.map((row) => toArticle(conduit, row, viewer)),
-				articlesCount: result.total,
+				articles: page.rows.map(toArticle),
+				articlesCount: page.total,
 			};
 		},
 	);
@@ -86,12 +96,18 @@ export const articles: FastifyPluginCallbackTypebox = (
 	fastify.get(
 		"/articles/:slug",
 		{
-			onRequest: [fastify.authenticateOptionally, fastify.loadArticle],
+			onRequest: fastify.authenticateOptionally,
 			schema: { params: SlugParams, response: { 200: ArticleResponse } },
 		},
-		async (request) => ({
-			article: toArticle(conduit, request.article!, request.viewer),
-		}),
+		async (request, reply) => {
+			const article = await viewOf(
+				request.params.slug,
+				request.viewer?.id ?? null,
+			);
+			if (!article) return reply.callNotFound();
+
+			return { article };
+		},
 	);
 
 	fastify.post(
@@ -103,7 +119,7 @@ export const articles: FastifyPluginCallbackTypebox = (
 		async (request, reply) => {
 			const viewer = request.viewer!;
 			const input = request.body.article;
-			const row = conduit.articles.create({
+			const row = await conduit.articles.create({
 				slug: newSlug(input.title),
 				title: input.title,
 				description: input.description,
@@ -112,7 +128,10 @@ export const articles: FastifyPluginCallbackTypebox = (
 				authorId: viewer.id,
 			});
 
-			return reply.code(201).send({ article: toArticle(conduit, row, viewer) });
+			const article = await viewOf(row.slug, viewer.id);
+			if (!article) return reply.callNotFound();
+
+			return reply.code(201).send({ article });
 		},
 	);
 
@@ -128,18 +147,21 @@ export const articles: FastifyPluginCallbackTypebox = (
 				response: { 200: ArticleResponse, 403: Errors },
 			},
 		},
-		async (request) => {
-			const article = request.article!;
+		async (request, reply) => {
+			const current = request.article!;
 			const input = request.body.article;
-			const updated = conduit.articles.update(article.slug, {
+			const updated = await conduit.articles.update(current.slug, {
 				...input,
 				newSlug:
-					input.title !== undefined && input.title !== article.title
+					input.title !== undefined && input.title !== current.title
 						? newSlug(input.title)
 						: undefined,
 			});
 
-			return { article: toArticle(conduit, updated, request.viewer) };
+			const article = await viewOf(updated.slug, request.viewer!.id);
+			if (!article) return reply.callNotFound();
+
+			return { article };
 		},
 	);
 
@@ -150,7 +172,7 @@ export const articles: FastifyPluginCallbackTypebox = (
 			schema: { params: SlugParams },
 		},
 		async (request, reply) => {
-			conduit.articles.delete(request.article!.slug);
+			await conduit.articles.delete(request.article!.slug);
 			return reply.send();
 		},
 	);
@@ -168,15 +190,18 @@ export const articles: FastifyPluginCallbackTypebox = (
 		},
 		async (request, reply) => {
 			const viewer = request.viewer!;
-			const article = request.article!;
-			if (article.authorId === viewer.id) {
+			const current = request.article!;
+			if (current.authorId === viewer.id) {
 				return reply.code(422).send({
 					errors: { article: ["cannot favorite your own article"] },
 				});
 			}
 
-			conduit.favorites.add(viewer.id, article.slug);
-			return { article: toArticle(conduit, article, viewer) };
+			await conduit.favorites.add(viewer.id, current.slug);
+			const article = await viewOf(current.slug, viewer.id);
+			if (!article) return reply.callNotFound();
+
+			return { article };
 		},
 	);
 
@@ -186,11 +211,14 @@ export const articles: FastifyPluginCallbackTypebox = (
 			onRequest: [fastify.authenticate, fastify.loadArticle],
 			schema: { params: SlugParams, response: { 200: ArticleResponse } },
 		},
-		async (request) => {
+		async (request, reply) => {
 			const viewer = request.viewer!;
-			const article = request.article!;
-			conduit.favorites.remove(viewer.id, article.slug);
-			return { article: toArticle(conduit, article, viewer) };
+			const current = request.article!;
+			await conduit.favorites.remove(viewer.id, current.slug);
+			const article = await viewOf(current.slug, viewer.id);
+			if (!article) return reply.callNotFound();
+
+			return { article };
 		},
 	);
 

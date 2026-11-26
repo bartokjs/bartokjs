@@ -13,7 +13,7 @@ describe("Get Profile API", () => {
 	afterAll(() => app.close());
 
 	it("gets profile", async () => {
-		app.conduit.reset();
+		await app.conduit.reset();
 		await registerJohnDoe(app);
 		const r = await app.call<{ profile: Profile }>({
 			url: "/api/profiles/John%20Doe",

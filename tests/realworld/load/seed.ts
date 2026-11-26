@@ -1,4 +1,4 @@
-import type { Conduit, UserRow } from "../src/conduit.ts";
+import type { ConduitStore, UserRow } from "../src/conduit.ts";
 import {
 	articleBodies,
 	articleDescriptions,
@@ -23,12 +23,12 @@ export interface Seeded {
  * asks for, so that most requests find something: 200 users, 500 articles
  * with tags and comments, and some following and favourites.
  */
-export function seed(conduit: Conduit): Seeded {
+export async function seed(conduit: ConduitStore): Promise<Seeded> {
 	const users: UserRow[] = [];
 	for (let i = 0; i < usernames.length; i++) {
 		try {
 			users.push(
-				conduit.users.create({
+				await conduit.users.create({
 					username: usernames[i]!,
 					email: emails[i]!,
 					password: passwords[i % passwords.length]!,
@@ -40,10 +40,10 @@ export function seed(conduit: Conduit): Seeded {
 	}
 
 	const authors = new Map<string, UserRow>();
-	articleSlugs.forEach((slug, i) => {
+	for (const [i, slug] of articleSlugs.entries()) {
 		const author = users[i % users.length]!;
 		try {
-			conduit.articles.create({
+			await conduit.articles.create({
 				slug,
 				title: articleTitles[i % articleTitles.length]!,
 				description: articleDescriptions[i % articleDescriptions.length]!,
@@ -52,28 +52,28 @@ export function seed(conduit: Conduit): Seeded {
 				authorId: author.id,
 			});
 		} catch {
-			return;
+			continue;
 		}
 		authors.set(slug, author);
 
 		for (let c = 0; c < (i % 4) + 1; c++) {
-			conduit.comments.create({
+			await conduit.comments.create({
 				slug,
 				body: commentBodies[(i + c) % commentBodies.length]!,
 				authorId: users[(i + c + 1) % users.length]!.id,
 			});
 		}
-	});
+	}
 
-	users.forEach((user, i) => {
+	for (const [i, user] of users.entries()) {
 		for (let n = 1; n <= 5; n++) {
-			conduit.follows.add(user.id, users[(i + n) % users.length]!.id);
-			conduit.favorites.add(
+			await conduit.follows.add(user.id, users[(i + n) % users.length]!.id);
+			await conduit.favorites.add(
 				user.id,
 				articleSlugs[(i * 3 + n) % articleSlugs.length]!,
 			);
 		}
-	});
+	}
 
 	return { users, authors };
 }

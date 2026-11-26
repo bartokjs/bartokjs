@@ -18,7 +18,7 @@ describe("Delete Comment API", () => {
 	let comment: Comment;
 
 	beforeEach(async () => {
-		app.conduit.reset();
+		await app.conduit.reset();
 
 		john = await registerJohnDoe(app);
 

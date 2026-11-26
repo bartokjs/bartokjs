@@ -12,7 +12,7 @@ describe("Get Current User API", () => {
 	afterAll(() => app.close());
 
 	beforeEach(async () => {
-		app.conduit.reset();
+		await app.conduit.reset();
 	});
 
 	it("gets user info", async () => {

@@ -20,7 +20,7 @@ export const users: FastifyPluginCallbackTypebox = (
 		"/users",
 		{ schema: { body: RegisterBody, response: { 201: UserResponse } } },
 		async (request, reply) => {
-			const row = conduit.users.create(request.body.user);
+			const row = await conduit.users.create(request.body.user);
 			return reply
 				.code(201)
 				.send({ user: toUser(row, fastify.signToken(row)) });
@@ -37,7 +37,7 @@ export const users: FastifyPluginCallbackTypebox = (
 		},
 		async (request, reply) => {
 			const { email, password } = request.body.user;
-			const row = conduit.users.findByEmail(email);
+			const row = await conduit.users.findByEmail(email);
 			if (!row || row.password !== password) {
 				return reply
 					.code(422)
@@ -68,7 +68,7 @@ export const users: FastifyPluginCallbackTypebox = (
 		},
 		async (request) => {
 			const { image, ...patch } = request.body.user;
-			const row = conduit.users.update(request.viewer!.id, {
+			const row = await conduit.users.update(request.viewer!.id, {
 				...patch,
 				image: image === "" ? undefined : image,
 			});

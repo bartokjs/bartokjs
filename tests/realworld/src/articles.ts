@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { bartok, empty, json, parseJson, schema } from "@bartokjs/bartok";
 import { optionalAuth, requireAuth } from "./auth.ts";
+import type { ConduitStore } from "./conduit.ts";
 import type { ConduitContext } from "./context.ts";
 import { errors, notFound } from "./errors.ts";
 import { loadArticle, loadOwnArticle } from "./load.ts";
@@ -18,59 +19,71 @@ export const articles = bartok<ConduitContext>()
 		"/articles",
 		optionalAuth,
 		schema({ query: ListArticlesQuery }),
-		(ctx) => {
+		async (ctx) => {
 			const { conduit, query, user } = ctx;
 
 			let authorId: string | undefined;
 			if (query.author !== undefined) {
-				const author = conduit.users.findByUsername(query.author);
+				const author = await conduit.users.findByUsername(query.author);
 				if (!author) return json({ articles: [], articlesCount: 0 });
 				authorId = author.id;
 			}
 
 			let favoritedById: string | undefined;
 			if (query.favorited !== undefined) {
-				const fan = conduit.users.findByUsername(query.favorited);
+				const fan = await conduit.users.findByUsername(query.favorited);
 				if (!fan) return notFound();
 				favoritedById = fan.id;
 			}
 
-			const result = conduit.articles.list({
-				tag: query.tag,
-				authorId,
-				favoritedById,
-				limit: clampLimit(query.limit),
-				offset: query.offset ?? 0,
-			});
+			const page = await conduit.articles.list(
+				{
+					tag: query.tag,
+					authorId,
+					favoritedById,
+					limit: clampLimit(query.limit),
+					offset: query.offset ?? 0,
+				},
+				user?.id ?? null,
+			);
 
 			return json({
-				articles: result.rows.map((row) => toArticle(conduit, row, user)),
-				articlesCount: result.total,
+				articles: page.rows.map(toArticle),
+				articlesCount: page.total,
 			});
 		},
 	)
 
-	.get("/articles/feed", requireAuth, schema({ query: FeedQuery }), (ctx) => {
-		const { conduit, query, user } = ctx;
-		const result = conduit.articles.feed({
-			followerId: user.id,
-			limit: clampLimit(query.limit),
-			offset: query.offset ?? 0,
-		});
+	.get(
+		"/articles/feed",
+		requireAuth,
+		schema({ query: FeedQuery }),
+		async (ctx) => {
+			const page = await ctx.conduit.articles.feed(
+				{ limit: clampLimit(ctx.query.limit), offset: ctx.query.offset ?? 0 },
+				ctx.user.id,
+			);
 
-		return json({
-			articles: result.rows.map((row) => toArticle(conduit, row, user)),
-			articlesCount: result.total,
-		});
-	})
-
-	.get("/articles/{slug}", optionalAuth, loadArticle, (ctx) =>
-		json({ article: toArticle(ctx.conduit, ctx.article, ctx.user) }),
+			return json({
+				articles: page.rows.map(toArticle),
+				articlesCount: page.total,
+			});
+		},
 	)
 
-	.post("/articles", requireAuth, parseJson(CreateArticleBody), (ctx) => {
+	.get("/articles/{slug}", optionalAuth, async (ctx) => {
+		const article = await viewOf(
+			ctx.conduit,
+			ctx.params.slug,
+			ctx.user?.id ?? null,
+		);
+
+		return article ? json({ article }) : notFound();
+	})
+
+	.post("/articles", requireAuth, parseJson(CreateArticleBody), async (ctx) => {
 		const input = ctx.body.article;
-		const row = ctx.conduit.articles.create({
+		const row = await ctx.conduit.articles.create({
 			slug: newSlug(input.title),
 			title: input.title,
 			description: input.description,
@@ -79,10 +92,8 @@ export const articles = bartok<ConduitContext>()
 			authorId: ctx.user.id,
 		});
 
-		return json(
-			{ article: toArticle(ctx.conduit, row, ctx.user) },
-			{ status: 201 },
-		);
+		const article = await viewOf(ctx.conduit, row.slug, ctx.user.id);
+		return article ? json({ article }, { status: 201 }) : notFound();
 	})
 
 	.put(
@@ -91,9 +102,9 @@ export const articles = bartok<ConduitContext>()
 		// Before the body is read: nobody else's article gets that far.
 		loadOwnArticle,
 		parseJson(UpdateArticleBody),
-		(ctx) => {
+		async (ctx) => {
 			const input = ctx.body.article;
-			const updated = ctx.conduit.articles.update(ctx.article.slug, {
+			const updated = await ctx.conduit.articles.update(ctx.article.slug, {
 				...input,
 				newSlug:
 					input.title !== undefined && input.title !== ctx.article.title
@@ -101,32 +112,51 @@ export const articles = bartok<ConduitContext>()
 						: undefined,
 			});
 
-			return json({ article: toArticle(ctx.conduit, updated, ctx.user) });
+			const article = await viewOf(ctx.conduit, updated.slug, ctx.user.id);
+			return article ? json({ article }) : notFound();
 		},
 	)
 
-	.delete("/articles/{slug}", requireAuth, loadOwnArticle, (ctx) => {
-		ctx.conduit.articles.delete(ctx.article.slug);
+	.delete("/articles/{slug}", requireAuth, loadOwnArticle, async (ctx) => {
+		await ctx.conduit.articles.delete(ctx.article.slug);
 		return empty({ status: 200 });
 	})
 
 	// --- Favourites ---
 
-	.post("/articles/{slug}/favorite", requireAuth, loadArticle, (ctx) => {
-		const { article, user } = ctx;
-		if (article.authorId === user.id) {
+	.post("/articles/{slug}/favorite", requireAuth, loadArticle, async (ctx) => {
+		if (ctx.article.authorId === ctx.user.id) {
 			return errors(422, { article: ["cannot favorite your own article"] });
 		}
 
-		ctx.conduit.favorites.add(user.id, article.slug);
-		return json({ article: toArticle(ctx.conduit, article, user) });
+		await ctx.conduit.favorites.add(ctx.user.id, ctx.article.slug);
+		const article = await viewOf(ctx.conduit, ctx.article.slug, ctx.user.id);
+		return article ? json({ article }) : notFound();
 	})
 
-	.delete("/articles/{slug}/favorite", requireAuth, loadArticle, (ctx) => {
-		const { article, user } = ctx;
-		ctx.conduit.favorites.remove(user.id, article.slug);
-		return json({ article: toArticle(ctx.conduit, article, user) });
-	});
+	.delete(
+		"/articles/{slug}/favorite",
+		requireAuth,
+		loadArticle,
+		async (ctx) => {
+			await ctx.conduit.favorites.remove(ctx.user.id, ctx.article.slug);
+			const article = await viewOf(ctx.conduit, ctx.article.slug, ctx.user.id);
+			return article ? json({ article }) : notFound();
+		},
+	);
+
+// An article as the API shows it to the one who asks, or `null`. After a
+// change it is asked for again: the store has it with its author and its
+// favourites, and between the change and the question somebody else may
+// have deleted it.
+async function viewOf(
+	conduit: ConduitStore,
+	slug: string,
+	viewerId: string | null,
+) {
+	const view = await conduit.articles.view(slug, viewerId);
+	return view && toArticle(view);
+}
 
 const LIMIT_MAX = 20;
 

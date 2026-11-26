@@ -1,8 +1,13 @@
-// Translates Conduit rows into Realworld wire shapes. The viewer-aware
-// fields (`following`, `favorited`, `favoritesCount`) are computed here
-// against the live storage state — keeping them out of the row schema.
+// Translates what the store gives into Realworld wire shapes. The store's
+// views have the viewer-aware fields (`following`, `favorited`,
+// `favoritesCount`) in them already, so nothing here asks the store.
 
-import type { ArticleRow, CommentRow, Conduit, UserRow } from "./conduit.ts";
+import type {
+	ArticleView,
+	CommentView,
+	ProfileView,
+	UserRow,
+} from "./conduit.ts";
 import type { Article, Comment, Profile, User } from "./types.ts";
 
 export function toUser(row: UserRow, token: string): User {
@@ -15,51 +20,47 @@ export function toUser(row: UserRow, token: string): User {
 	};
 }
 
+/**
+ * A profile, from a view of the store, or from a user's row together with
+ * what a route knows about `following` (it has just followed them, say).
+ */
 export function toProfile(
-	conduit: Conduit,
-	row: UserRow,
-	viewer: UserRow | null,
+	view: Pick<ProfileView, "username" | "bio" | "image" | "following">,
 ): Profile {
 	return {
-		username: row.username,
-		bio: row.bio,
-		image: row.image,
-		following: viewer ? conduit.follows.has(viewer.id, row.id) : false,
+		username: view.username,
+		bio: view.bio,
+		image: view.image,
+		following: view.following,
 	};
 }
 
-export function toArticle(
-	conduit: Conduit,
-	row: ArticleRow,
-	viewer: UserRow | null,
-): Article {
-	const author = conduit.users.findById(row.authorId)!;
+export function toArticle(view: ArticleView): Article {
 	return {
-		slug: row.slug,
-		title: row.title,
-		description: row.description,
-		body: row.body,
-		tagList: row.tagList,
-		createdAt: row.createdAt,
-		updatedAt: row.updatedAt,
-		favorited: viewer ? conduit.favorites.has(viewer.id, row.slug) : false,
-		favoritesCount: conduit.favorites.count(row.slug),
-		author: toProfile(conduit, author, viewer),
+		slug: view.slug,
+		title: view.title,
+		description: view.description,
+		body: view.body,
+		tagList: view.tagList,
+		createdAt: view.createdAt,
+		updatedAt: view.updatedAt,
+		favorited: view.favorited,
+		favoritesCount: view.favoritesCount,
+		author: toProfile(view.author),
 	};
 }
 
 export function toComment(
-	conduit: Conduit,
-	row: CommentRow,
-	viewer: UserRow | null,
+	view: Pick<CommentView, "id" | "createdAt" | "updatedAt" | "body"> & {
+		author: Parameters<typeof toProfile>[0];
+	},
 ): Comment {
-	const author = conduit.users.findById(row.authorId)!;
 	return {
-		id: row.id,
-		createdAt: row.createdAt,
-		updatedAt: row.updatedAt,
-		body: row.body,
-		author: toProfile(conduit, author, viewer),
+		id: view.id,
+		createdAt: view.createdAt,
+		updatedAt: view.updatedAt,
+		body: view.body,
+		author: toProfile(view.author),
 	};
 }
 

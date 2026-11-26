@@ -1,6 +1,6 @@
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import Fastify, { type FastifyInstance } from "fastify";
-import type { Conduit } from "../src/conduit.ts";
+import type { ConduitStore } from "../src/conduit.ts";
 import { articles } from "./articles.ts";
 import { auth } from "./auth.ts";
 import { comments } from "./comments.ts";
@@ -13,7 +13,7 @@ import { users } from "./users.ts";
 declare module "fastify" {
 	interface FastifyInstance {
 		/** The store. */
-		conduit: Conduit;
+		conduit: ConduitStore;
 	}
 }
 
@@ -22,7 +22,7 @@ declare module "fastify" {
  * It is not listening yet.
  */
 export function createConduitApp(
-	conduit: Conduit,
+	conduit: ConduitStore,
 	jwtSecret: string,
 ): FastifyInstance {
 	const app = Fastify({
@@ -51,7 +51,7 @@ export function createConduitApp(
 				.get(
 					"/tags",
 					{ schema: { response: { 200: TagsResponse } } },
-					async () => ({ tags: conduit.tags.popularityOrdered() }),
+					async () => ({ tags: await conduit.tags.popularityOrdered() }),
 				);
 
 			done();

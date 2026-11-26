@@ -17,7 +17,7 @@ describe("Update Article API", () => {
 	let johnsToken: string;
 
 	beforeEach(async () => {
-		app.conduit.reset();
+		await app.conduit.reset();
 
 		const john = await registerJohnDoe(app);
 		johnsToken = john.token;

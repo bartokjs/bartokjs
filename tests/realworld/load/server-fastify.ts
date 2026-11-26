@@ -14,7 +14,7 @@ const SECRET = "a secret for the load test";
 const port = Number(process.env.PORT ?? 3000);
 
 const conduit = new Conduit();
-const seeded = seed(conduit);
+const seeded = await seed(conduit);
 
 const app = createConduitApp(conduit, SECRET);
 

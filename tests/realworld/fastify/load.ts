@@ -43,13 +43,13 @@ export const load = fp((fastify, _options, done) => {
 
 	fastify.decorate("loadArticle", async (request, reply) => {
 		const { slug } = request.params as { slug: string };
-		request.article = conduit.articles.findBySlug(slug);
+		request.article = await conduit.articles.findBySlug(slug);
 		if (!request.article) return reply.callNotFound();
 	});
 
 	fastify.decorate("loadOwnArticle", async (request, reply) => {
 		const { slug } = request.params as { slug: string };
-		request.article = conduit.articles.findBySlug(slug);
+		request.article = await conduit.articles.findBySlug(slug);
 		if (!request.article) return reply.callNotFound();
 		if (request.article.authorId !== request.viewer!.id) {
 			return reply.code(403).send({ errors: { article: ["forbidden"] } });
@@ -58,7 +58,7 @@ export const load = fp((fastify, _options, done) => {
 
 	fastify.decorate("loadProfile", async (request, reply) => {
 		const { username } = request.params as { username: string };
-		request.profile = conduit.users.findByUsername(username);
+		request.profile = await conduit.users.findByUsername(username);
 		if (!request.profile) return reply.callNotFound();
 	});
 

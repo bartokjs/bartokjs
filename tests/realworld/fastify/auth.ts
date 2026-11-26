@@ -54,12 +54,16 @@ export const auth = fp<AuthOptions>(async (fastify, options) => {
 	async function viewerOf(request: FastifyRequest): Promise<UserRow | null> {
 		if (!request.headers.authorization) return null;
 
+		// A token that does not check out is no token. A store that fails
+		// is another matter, and is not caught here.
+		let sub: string;
 		try {
-			const { sub } = await request.jwtVerify<{ sub: string }>();
-			return fastify.conduit.users.findById(sub);
+			({ sub } = await request.jwtVerify<{ sub: string }>());
 		} catch {
 			return null;
 		}
+
+		return fastify.conduit.users.findById(sub);
 	}
 
 	fastify.decorate("authenticate", async (request, reply) => {

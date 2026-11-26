@@ -43,9 +43,9 @@ function nameToEmail(name: string): string {
  * The 26 users above, each with the password "<name>'s password", and 21
  * articles, one by each of the first 21, the oldest first.
  */
-export function populate({ conduit }: TestApp): void {
+export async function populate({ conduit }: TestApp): Promise<void> {
 	for (const name of RANDOM_NAMES) {
-		conduit.users.create({
+		await conduit.users.create({
 			email: nameToEmail(name),
 			username: name,
 			password: `${name}'s password`,
@@ -54,8 +54,8 @@ export function populate({ conduit }: TestApp): void {
 
 	// The newest is #20, so a listing reads 20 down to 0.
 	for (let i = 0; i <= 20; i++) {
-		const author = conduit.users.findByUsername(RANDOM_NAMES[i]!)!;
-		conduit.articles.create({
+		const author = (await conduit.users.findByUsername(RANDOM_NAMES[i]!))!;
+		await conduit.articles.create({
 			slug: `article-${i}`,
 			title: `Article #${i} title`,
 			description: `Article #${i} description`,
@@ -73,12 +73,12 @@ export function populate({ conduit }: TestApp): void {
 export async function populate2({
 	conduit,
 }: TestApp): Promise<{ john: User; jane: User; slugs: string[] }> {
-	const john = conduit.users.create({
+	const john = await conduit.users.create({
 		email: "john.doe@example.com",
 		username: "John Doe",
 		password: "topsecret",
 	});
-	const jane = conduit.users.create({
+	const jane = await conduit.users.create({
 		email: "jane.foo@example.com",
 		username: "Jane Foo",
 		password: "topsecret",
@@ -89,7 +89,7 @@ export async function populate2({
 		const isJohn = i <= 20;
 		const owner = isJohn ? "John" : "Jane";
 		const slug = `${isJohn ? "johns-article" : "janes-article"}-${i}`;
-		conduit.articles.create({
+		await conduit.articles.create({
 			slug,
 			title: `${owner}'s article #${i} title`,
 			description: `${owner}'s article #${i} description`,

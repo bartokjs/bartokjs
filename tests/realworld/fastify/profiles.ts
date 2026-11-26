@@ -13,12 +13,18 @@ export const profiles: FastifyPluginCallbackTypebox = (
 	fastify.get(
 		"/profiles/:username",
 		{
-			onRequest: [fastify.authenticateOptionally, fastify.loadProfile],
+			onRequest: fastify.authenticateOptionally,
 			schema: { params: UsernameParams, response: { 200: ProfileResponse } },
 		},
-		async (request) => ({
-			profile: toProfile(conduit, request.profile!, request.viewer),
-		}),
+		async (request, reply) => {
+			const profile = await conduit.users.profile(
+				request.params.username,
+				request.viewer?.id ?? null,
+			);
+			if (!profile) return reply.callNotFound();
+
+			return { profile: toProfile(profile) };
+		},
 	);
 
 	fastify.post(
@@ -39,8 +45,8 @@ export const profiles: FastifyPluginCallbackTypebox = (
 					.send({ errors: { user: ["cannot follow yourself"] } });
 			}
 
-			conduit.follows.add(viewer.id, target.id);
-			return { profile: toProfile(conduit, target, viewer) };
+			await conduit.follows.add(viewer.id, target.id);
+			return { profile: toProfile({ ...target, following: true }) };
 		},
 	);
 
@@ -53,8 +59,8 @@ export const profiles: FastifyPluginCallbackTypebox = (
 		async (request) => {
 			const viewer = request.viewer!;
 			const target = request.profile!;
-			conduit.follows.remove(viewer.id, target.id);
-			return { profile: toProfile(conduit, target, viewer) };
+			await conduit.follows.remove(viewer.id, target.id);
+			return { profile: toProfile({ ...target, following: false }) };
 		},
 	);
 

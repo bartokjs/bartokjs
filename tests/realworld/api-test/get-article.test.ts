@@ -10,7 +10,7 @@ describe("Get Article API", () => {
 	let article: Article;
 
 	beforeEach(async () => {
-		app.conduit.reset();
+		await app.conduit.reset();
 		const { token } = await registerJohnDoe(app);
 		const r = await app.call<{ article: Article }>({
 			url: "/api/articles",

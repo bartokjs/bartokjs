@@ -16,7 +16,7 @@ describe("Favorite Article API", () => {
 	let article: Article;
 
 	beforeEach(async () => {
-		app.conduit.reset();
+		await app.conduit.reset();
 
 		john = await registerJohnDoe(app);
 

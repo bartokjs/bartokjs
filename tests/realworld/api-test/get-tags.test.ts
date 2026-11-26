@@ -8,7 +8,7 @@ describe("", () => {
 	afterAll(() => app.close());
 
 	it("gets tags in popularity order", async () => {
-		app.conduit.reset();
+		await app.conduit.reset();
 		const john = await registerJohnDoe(app);
 
 		const tagList = ["aaa", "bbb", "ccc"];
