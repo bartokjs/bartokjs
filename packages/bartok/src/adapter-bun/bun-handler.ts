@@ -1,0 +1,244 @@
+import { collectWithNodeStream } from "../adapter-fetch/collect-node-stream.ts";
+import {
+	FetchRequest,
+	targetOfCheckedUrl,
+} from "../adapter-fetch/fetch-request.ts";
+import { toWebResponse } from "../adapter-fetch/fetch-response.ts";
+import type { Awaitable, Handler } from "../composer.ts";
+import type { BaseContext, RequestOwner } from "../request.ts";
+import type { SerializedResponse } from "../response.ts";
+
+/**
+ * What the adapter uses of the server that `Bun.serve` returns.
+ *
+ * It is not Bun's own type on purpose: that type differs from one version
+ * of Bun's types to the next, and a program that only names this adapter
+ * should not need them. A program that runs on Bun can have Bun's type in
+ * its place, with one line:
+ *
+ * ```ts
+ * declare module "@bartokjs/bartok/bun" {
+ * 	interface BunServer extends Bun.Server<unknown> {}
+ * }
+ * ```
+ */
+export interface BunServer {
+	requestIP(request: Request): { address: string } | null;
+	readonly protocol: "http" | "https" | null;
+}
+
+/** What a request of the Bun adapter has as its `adapter`. */
+export interface BunAdapter {
+	readonly name: "bun";
+	/** The server that `Bun.serve` returned. */
+	readonly server: BunServer;
+	/**
+	 * Bun's own request, for what needs it, such as `server.upgrade()`.
+	 * Reading its body takes the body away from Bartok.
+	 */
+	readonly request: Request;
+}
+
+// By the package's name: see the note in the Node adapter.
+declare module "@bartokjs/bartok" {
+	interface Adapters {
+		bun: BunAdapter;
+	}
+}
+
+export interface BunHandlerOptions {
+	/**
+	 * What `Bun.serve` is given as `maxRequestBodySize`: the largest body
+	 * that the server lets through. The default is Bun's own, 128 MiB.
+	 *
+	 * A body parser that takes at least this much, or that has no limit of
+	 * its own (`maxSize: 0`), leaves the limit to Bun: it reads with Bun's own
+	 * reader at once, without looking at the request first, and Bun refuses
+	 * a body that is too large by itself. A parser with a smaller limit
+	 * looks at the length that a body says, and has to count a body that says
+	 * none while it reads. So a server whose limit is that of its parsers
+	 * reads every body the fastest way:
+	 *
+	 * ```ts
+	 * const maxRequestBodySize = 1024 * 1024;
+	 * Bun.serve({
+	 * 	maxRequestBodySize,
+	 * 	fetch: createBunHandler(handler, { maxRequestBodySize }),
+	 * });
+	 * ```
+	 *
+	 * It has to be what the server has: with a number that is lower than
+	 * the server's, a parser that takes that much reads a body up to the
+	 * server's.
+	 */
+	maxRequestBodySize?: number;
+	/**
+	 * Receives an error that left no response to send, such as a header that
+	 * the platform refused, and the errors that are reported for a request.
+	 * Defaults to `console.error`.
+	 */
+	onUnhandledError?: (error: unknown) => void;
+}
+
+/**
+ * Turns a handler into the `fetch` function of `Bun.serve`:
+ *
+ * ```ts
+ * Bun.serve({ fetch: createBunHandler(app.createHandler()) });
+ * ```
+ *
+ * A first version, as the Node adapter is: `waitUntil` promises are not
+ * kept track of.
+ */
+export function createBunHandler(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	options: BunHandlerOptions = {},
+): (request: Request, server: BunServer) => Response | Promise<Response> {
+	// TODO: Reach the handler's own onUnhandledError.
+	const report =
+		options.onUnhandledError ?? ((error: unknown) => console.error(error));
+
+	const maxRequestBodySize =
+		options.maxRequestBodySize ?? DEFAULT_MAX_REQUEST_BODY_SIZE;
+
+	const owner: RequestOwner = {
+		waitUntil() {
+			// TODO: Keep track of these for a graceful shutdown.
+		},
+		reportError: report,
+	};
+
+	// Filling a prepared context is the fastest way in.
+	handler.prepare(["request"]);
+
+	return (webRequest, server) => {
+		const target = targetOfCheckedUrl(webRequest.url);
+		if (!target) return new Response(null, { status: 400 });
+
+		const method = webRequest.method;
+
+		// The composer turns every error into a response. What can still throw
+		// is making a `Response` of one: the platform checks the status and
+		// the headers there.
+		try {
+			const ctx = handler.createContext();
+			ctx.request = new BunRequest(
+				webRequest,
+				server,
+				owner,
+				target.scheme,
+				target.path,
+				target.queryString,
+				maxRequestBodySize,
+			);
+			const result = handler.run(ctx);
+
+			return result instanceof Promise
+				? result
+						.then(
+							(response) => toWebResponse(response, method),
+							(error: unknown) => fail(error, report),
+						)
+						.catch((error: unknown) => fail(error, report))
+				: toWebResponse(result, method);
+		} catch (error) {
+			return fail(error, report);
+		}
+	};
+}
+
+export class BunRequest extends FetchRequest {
+	#server: BunServer;
+	#scheme: "http" | "https" | undefined;
+	#adapter: BunAdapter | undefined;
+
+	constructor(
+		request: Request,
+		server: BunServer,
+		owner: RequestOwner,
+		scheme: "http" | "https" | undefined,
+		path: string,
+		queryString: string,
+		maxRequestBodySize: number = DEFAULT_MAX_REQUEST_BODY_SIZE,
+	) {
+		super(request, owner, path, queryString, maxRequestBodySize);
+		this.#server = server;
+		this.#scheme = scheme;
+	}
+
+	// Made when it is first asked for: most requests never look.
+	get adapter(): BunAdapter {
+		return (this.#adapter ??= {
+			name: "bun",
+			server: this.#server,
+			request: this.request,
+		});
+	}
+
+	// Bun takes the scheme of the URL from how the server listens, whatever
+	// the request line says. A request without a usable `Host` header has a
+	// URL without one, and then the server is asked.
+	get scheme(): "http" | "https" {
+		return this.#scheme ?? this.#server.protocol ?? "http";
+	}
+
+	get remoteAddress(): string | null {
+		return this.#server.requestIP(this.request)?.address ?? null;
+	}
+
+	// Bun has `node:stream`, whose `Readable.fromWeb` reads from the native
+	// source of a request's body: a small body in chunks costs 19 µs this
+	// way and 49 µs with a web reader. The buffers it reads into are 256 KiB
+	// unless told, and cleared; with 4 KiB a small body is a fifth cheaper
+	// and a large one costs the same.
+	protected override collect(
+		body: ReadableStream<Uint8Array>,
+		maxSize: number,
+	): Promise<Uint8Array> {
+		return collectWithNodeStream(body, maxSize, 4096);
+	}
+
+	override bytes(maxSize: number): Awaitable<Uint8Array> {
+		const result = super.bytes(maxSize);
+		return result instanceof Promise
+			? result.then(undefined, overServerLimit)
+			: result;
+	}
+
+	override text(maxSize: number): Awaitable<string> {
+		const result = super.text(maxSize);
+		return typeof result === "string"
+			? result
+			: result.then(undefined, overServerLimit);
+	}
+}
+
+// Bun's own default for `maxRequestBodySize`.
+const DEFAULT_MAX_REQUEST_BODY_SIZE = 128 * 1024 * 1024;
+
+// A body in chunks that goes over the server's own limit makes its read
+// fail with a plain error, which is known by its message alone. A reader
+// says "too large" with a `RangeError`, whoever found it out. (Bun has
+// answered such a request with a 413 itself by then, and what the handler
+// answers is not sent.)
+function overServerLimit(error: unknown): never {
+	if (
+		error instanceof Error &&
+		error.message === "Request body exceeded maxRequestBodySize"
+	) {
+		throw new RangeError("Max size exceeded", { cause: error });
+	}
+
+	throw error;
+}
+
+// A bare 500 in place of a response that could not be made.
+function fail(error: unknown, report: (error: unknown) => void): Response {
+	try {
+		report(error);
+	} catch {
+		// Nothing sensible is left to do with an error from the reporter.
+	}
+
+	return new Response(null, { status: 500 });
+}

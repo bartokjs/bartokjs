@@ -2,7 +2,7 @@ import type { ServerResponse } from "node:http";
 import { pipeline, Readable } from "node:stream";
 import type { Handler } from "../composer.ts";
 import type { ResponseHeaders } from "../headers.ts";
-import type { Adapter, BaseContext, RequestOwner } from "../request.ts";
+import type { BaseContext, RequestOwner } from "../request.ts";
 import { BartokResponse, type SerializedResponse } from "../response.ts";
 import {
 	NodeRequest,
@@ -26,8 +26,7 @@ export function createNodeListener(
 	const report =
 		options.onUnhandledError ?? ((error: unknown) => console.error(error));
 
-	const adapter: Adapter & RequestOwner = {
-		name: "node-http",
+	const owner: RequestOwner = {
 		waitUntil() {
 			// TODO: Keep track of these for a graceful shutdown.
 		},
@@ -41,7 +40,7 @@ export function createNodeListener(
 	handler.prepare(["request"]);
 
 	return (req, res) => {
-		const request = NodeRequest.create(req, res, adapter, lazyAbort);
+		const request = NodeRequest.create(req, res, owner, lazyAbort);
 		if (!request) {
 			res.statusCode = 400;
 			res.end();

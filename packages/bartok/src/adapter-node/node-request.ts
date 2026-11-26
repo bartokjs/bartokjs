@@ -3,7 +3,6 @@ import type { Http2ServerRequest, Http2ServerResponse } from "node:http2";
 import { Readable } from "node:stream";
 import type { Awaitable } from "../composer.ts";
 import type {
-	Adapter,
 	BartokRequest,
 	RequestHeaders,
 	RequestOwner,
@@ -19,6 +18,30 @@ export type NodeIncoming = IncomingMessage | Http2ServerRequest;
 
 export type NodeOutgoing = ServerResponse | Http2ServerResponse;
 
+/** What a request of the Node adapter has as its `adapter`. */
+export interface NodeAdapter {
+	readonly name: "node-http";
+	/**
+	 * Node's own request. Its `url` is the request target exactly as the
+	 * client sent it, before anything was made of it.
+	 */
+	readonly req: NodeIncoming;
+	/**
+	 * Node's own response. Writing to it takes the response away from
+	 * Bartok, which will still try to write its own.
+	 */
+	readonly res: NodeOutgoing;
+}
+
+// By the package's name, not by a relative path: this is what the built
+// declarations need, where the files are no longer what they are here. The
+// tsconfig maps the name to the source.
+declare module "@bartokjs/bartok" {
+	interface Adapters {
+		"node-http": NodeAdapter;
+	}
+}
+
 export class NodeRequest implements BartokRequest {
 	/**
 	 * Creates the request, or returns `undefined` when the request line must
@@ -32,7 +55,7 @@ export class NodeRequest implements BartokRequest {
 	static create(
 		req: NodeIncoming,
 		res: NodeOutgoing,
-		adapter: Adapter & RequestOwner,
+		owner: RequestOwner,
 		lazyAbort = false,
 	): NodeRequest | undefined {
 		const scheme = req.headers[":scheme"];
@@ -40,8 +63,7 @@ export class NodeRequest implements BartokRequest {
 			return undefined;
 		}
 
-		const rawTarget = req.url || "/";
-		let target: string | undefined = rawTarget;
+		let target: string | undefined = req.url || "/";
 		if (target.charCodeAt(0) !== 47 /* / */) {
 			target = stripAbsoluteForm(target, rawHostOf(req));
 			if (target === undefined) return undefined;
@@ -53,22 +75,22 @@ export class NodeRequest implements BartokRequest {
 		return new NodeRequest(
 			req,
 			res,
-			adapter,
-			rawTarget,
+			owner,
 			parsed.path,
 			parsed.queryString,
 			lazyAbort,
 		);
 	}
 
-	readonly adapter: Adapter & RequestOwner;
 	readonly method: string;
 	readonly path: string;
 	readonly queryString: string;
-	readonly rawTarget: string;
 	readonly stream: AsyncIterable<Uint8Array>;
 
 	#req: NodeIncoming;
+	#res: NodeOutgoing;
+	#owner: RequestOwner;
+	#adapter: NodeAdapter | undefined;
 	// Set only while no listeners are attached yet: the abort is then read
 	// from this response's state.
 	#unwatched: NodeOutgoing | undefined;
@@ -86,16 +108,15 @@ export class NodeRequest implements BartokRequest {
 	constructor(
 		req: NodeIncoming,
 		res: NodeOutgoing,
-		adapter: Adapter & RequestOwner,
-		rawTarget: string,
+		owner: RequestOwner,
 		path: string,
 		queryString: string,
 		lazyAbort = false,
 	) {
 		this.#req = req;
-		this.adapter = adapter;
+		this.#res = res;
+		this.#owner = owner;
 		this.method = req.method || "GET";
-		this.rawTarget = rawTarget;
 		this.path = path;
 		this.queryString = queryString;
 		this.stream = req;
@@ -192,6 +213,15 @@ export class NodeRequest implements BartokRequest {
 		});
 	}
 
+	// Made when it is first asked for: most requests never look.
+	get adapter(): NodeAdapter {
+		return (this.#adapter ??= {
+			name: "node-http",
+			req: this.#req,
+			res: this.#res,
+		});
+	}
+
 	get headers(): RequestHeaders {
 		return (this.#headers ??= new NodeRequestHeaders(this.#req.headers));
 	}
@@ -215,6 +245,11 @@ export class NodeRequest implements BartokRequest {
 		} catch {
 			return null;
 		}
+	}
+
+	get remoteAddress(): string | null {
+		// A connection that is gone, or a Unix socket, has none.
+		return this.#req.socket.remoteAddress || null;
 	}
 
 	get aborted(): boolean {
@@ -340,7 +375,7 @@ export class NodeRequest implements BartokRequest {
 	}
 
 	waitUntil(promise: Promise<unknown>): void {
-		this.adapter.waitUntil(
+		this.#owner.waitUntil(
 			promise.then(undefined, (error: unknown) => {
 				this.reportError(error);
 			}),
@@ -348,7 +383,7 @@ export class NodeRequest implements BartokRequest {
 	}
 
 	reportError(error: unknown): void {
-		this.adapter.reportError(error, this);
+		this.#owner.reportError(error, this);
 	}
 }
 

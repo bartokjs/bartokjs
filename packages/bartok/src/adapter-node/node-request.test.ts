@@ -3,8 +3,13 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { connect } from "node:net";
 import { Readable } from "node:stream";
-import { describe, expect, test } from "vitest";
-import type { Adapter, RequestHeaders, RequestOwner } from "../request.ts";
+import { describe, expect, expectTypeOf, test } from "vitest";
+import type {
+	BartokRequest,
+	RequestHeaders,
+	RequestOwner,
+} from "../request.ts";
+import type { BunServer } from "../adapter-bun/bun-handler.ts";
 import {
 	NodeRequest,
 	type NodeIncoming,
@@ -16,6 +21,7 @@ interface MockReqOptions {
 	url?: string;
 	headers?: Record<string, string | string[]>;
 	encrypted?: boolean;
+	remoteAddress?: string;
 	rawBody?: Buffer | string;
 	body?: Uint8Array[];
 }
@@ -28,6 +34,7 @@ function mockReq(options: MockReqOptions = {}): NodeIncoming {
 		url = "/",
 		headers = {},
 		encrypted,
+		remoteAddress,
 		rawBody,
 		body = [],
 	} = options;
@@ -36,7 +43,7 @@ function mockReq(options: MockReqOptions = {}): NodeIncoming {
 		method,
 		url,
 		headers,
-		socket: { encrypted },
+		socket: { encrypted, remoteAddress },
 		rawBody,
 	}) as unknown as NodeIncoming;
 }
@@ -51,8 +58,7 @@ function mockRes(): NodeOutgoing {
 function mockOwner() {
 	const waiting: Promise<unknown>[] = [];
 	const errors: unknown[] = [];
-	const owner: Adapter & RequestOwner = {
-		name: "test",
+	const owner: RequestOwner = {
 		waitUntil(promise) {
 			waiting.push(promise);
 		},
@@ -105,11 +111,11 @@ describe("request line", () => {
 		expect(makeRequest({ url: "" }).path).toBe("/");
 	});
 
-	test("the path is canonical and the raw target is kept", () => {
+	test("the path is canonical, and Node's request has the target as sent", () => {
 		const request = makeRequest({ url: "/a/./b/../caf%c3%a9?x=1" });
 		expect(request.path).toBe("/a/caf%C3%A9");
 		expect(request.queryString).toBe("?x=1");
-		expect(request.rawTarget).toBe("/a/./b/../caf%c3%a9?x=1");
+		expect(request.adapter.req.url).toBe("/a/./b/../caf%c3%a9?x=1");
 	});
 
 	test.each([
@@ -131,7 +137,7 @@ describe("absolute form", () => {
 		expect(request.path).toBe("/foo");
 		expect(request.queryString).toBe("?a=1");
 		expect(request.rawHost).toBe("example.com");
-		expect(request.rawTarget).toBe("http://example.com/foo?a=1");
+		expect(request.adapter.req.url).toBe("http://example.com/foo?a=1");
 	});
 
 	test("the scheme it claims is not used", () => {
@@ -788,11 +794,43 @@ describe.each([
 });
 
 describe("adapter", () => {
-	test("is the object the request was created with", () => {
-		const { owner } = mockOwner();
-		const request = NodeRequest.create(mockReq(), mockRes(), owner)!;
-		expect(request.adapter).toBe(owner);
-		expect(request.adapter.name).toBe("test");
+	test("has its name and what Node handed over for the request", () => {
+		const req = mockReq();
+		const res = mockRes();
+		const request = NodeRequest.create(req, res, mockOwner().owner)!;
+
+		expect(request.adapter.name).toBe("node-http");
+		expect(request.adapter.req).toBe(req);
+		expect(request.adapter.res).toBe(res);
+		// The same object each time.
+		expect(request.adapter).toBe(request.adapter);
+	});
+
+	test("its name tells the type of a request of any adapter", () => {
+		const request: BartokRequest = makeRequest();
+		const adapter = request.adapter;
+
+		// Every adapter whose module is part of the program, which here is
+		// all of them.
+		expectTypeOf(adapter.name).toEqualTypeOf<"node-http" | "bun">();
+		if (adapter.name === "node-http") {
+			expectTypeOf(adapter.req).toEqualTypeOf<NodeIncoming>();
+			expect(adapter.req.url).toBe("/");
+		} else {
+			expectTypeOf(adapter.server).toEqualTypeOf<BunServer>();
+		}
+	});
+});
+
+describe("remoteAddress", () => {
+	test("is the address of the socket", () => {
+		expect(makeRequest({ remoteAddress: "203.0.113.7" }).remoteAddress).toBe(
+			"203.0.113.7",
+		);
+	});
+
+	test("is null when the socket has none", () => {
+		expect(makeRequest().remoteAddress).toBeNull();
 	});
 });
 

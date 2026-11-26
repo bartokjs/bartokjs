@@ -7,6 +7,7 @@ export default defineConfig([
 			client: "./src/client.ts",
 			compiler: "./src/route-compiler.ts",
 			node: "./src/adapter-node/index.ts",
+			bun: "./src/adapter-bun/index.ts",
 		},
 		fixedExtension: false,
 		format: ["esm"],

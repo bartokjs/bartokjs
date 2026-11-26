@@ -26,6 +26,7 @@ export type {
 
 export type {
 	Adapter,
+	Adapters,
 	BartokRequest,
 	BaseContext,
 	RequestHeaders,

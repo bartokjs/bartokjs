@@ -1,0 +1,231 @@
+import { describe, expect, test } from "vitest";
+import {
+	BartokResponse,
+	empty,
+	json,
+	text,
+	type SerializedResponse,
+} from "../response.ts";
+import { toWebResponse } from "./fetch-response.ts";
+
+// What a handler's response is when the composer hands it over.
+function serialized(response: {
+	serialize(ctx: never): unknown;
+}): SerializedResponse {
+	return response.serialize(undefined as never) as SerializedResponse;
+}
+
+const encode = (value: string) => new TextEncoder().encode(value);
+
+describe("toWebResponse()", () => {
+	test("a JSON response", async () => {
+		const response = toWebResponse(
+			serialized(json({ a: 1 }, { status: 201 })),
+			"GET",
+		);
+
+		expect(response.status).toBe(201);
+		expect([...response.headers]).toEqual([
+			["content-type", "application/json"],
+		]);
+		expect(await response.json()).toEqual({ a: 1 });
+	});
+
+	test("a text response", async () => {
+		const response = toWebResponse(serialized(text("Hello")), "GET");
+
+		expect(response.headers.get("content-type")).toBe(
+			"text/plain;charset=UTF-8",
+		);
+		expect(await response.text()).toBe("Hello");
+	});
+
+	test("a response without a body or a content type", () => {
+		const response = toWebResponse(serialized(empty()), "GET");
+
+		expect(response.status).toBe(204);
+		expect(response.body).toBeNull();
+		expect([...response.headers]).toEqual([]);
+	});
+
+	test("the status text", () => {
+		const response = toWebResponse(
+			new BartokResponse(null, { status: 200, statusText: "Fine" }),
+			"GET",
+		);
+
+		expect(response.statusText).toBe("Fine");
+	});
+
+	test("headers that were touched, with each cookie by itself", () => {
+		const source = text("with headers");
+		source.headers.set("x-a", "1");
+		source.headers.append("set-cookie", "a=1");
+		source.headers.append("set-cookie", "b=2");
+		const response = toWebResponse(serialized(source), "GET");
+
+		expect(response.headers.get("x-a")).toBe("1");
+		expect(response.headers.get("content-type")).toBe(
+			"text/plain;charset=UTF-8",
+		);
+		expect(response.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+	});
+
+	test("a Fetch Response is given back as it is", () => {
+		const response = new Response("from fetch");
+
+		expect(
+			toWebResponse(response as unknown as SerializedResponse, "GET"),
+		).toBe(response);
+	});
+
+	test("a response of another kind, by its headers", async () => {
+		const headers = new Headers({ "x-a": "1" });
+		headers.append("set-cookie", "a=1");
+		headers.append("set-cookie", "b=2");
+		const other: SerializedResponse = {
+			status: 203,
+			statusText: "",
+			headers,
+			body: "other",
+			clone: () => other,
+		};
+		const response = toWebResponse(other, "GET");
+
+		expect(response.status).toBe(203);
+		expect(response.headers.get("x-a")).toBe("1");
+		expect(response.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+		expect(await response.text()).toBe("other");
+	});
+
+	test("bytes", async () => {
+		const response = toWebResponse(new BartokResponse(encode("bytes")), "GET");
+
+		expect(await response.text()).toBe("bytes");
+	});
+
+	test.each([204, 205, 304])(
+		"a status of %i gets no body, also for an empty text",
+		(status) => {
+			const response = toWebResponse(new BartokResponse("", { status }), "GET");
+
+			expect(response.status).toBe(status);
+			expect(response.body).toBeNull();
+		},
+	);
+
+	test("a header that the platform refuses throws", () => {
+		const source = text("never sent");
+		source.headers.set("x-bad", "line\nbreak");
+
+		expect(() => toWebResponse(serialized(source), "GET")).toThrow(TypeError);
+	});
+
+	describe("a body that is streamed", () => {
+		test("an async iterable becomes a stream of its chunks", async () => {
+			const response = toWebResponse(
+				new BartokResponse(
+					(async function* () {
+						yield encode("one ");
+						await Promise.resolve();
+						yield encode("two");
+					})(),
+				),
+				"GET",
+			);
+
+			expect(await response.text()).toBe("one two");
+		});
+
+		test("cancelling the stream ends the iterable", async () => {
+			let finished = false;
+			const response = toWebResponse(
+				new BartokResponse(
+					(async function* () {
+						try {
+							for (;;) yield encode("x");
+						} finally {
+							finished = true;
+						}
+					})(),
+				),
+				"GET",
+			);
+			const reader = response.body!.getReader();
+			await reader.read();
+			await reader.cancel();
+
+			expect(finished).toBe(true);
+		});
+
+		test("an error in the iterable is the stream's error", async () => {
+			const response = toWebResponse(
+				new BartokResponse(
+					(async function* () {
+						yield encode("x");
+						throw new Error("broke while streaming");
+					})(),
+				),
+				"GET",
+			);
+
+			await expect(response.text()).rejects.toThrow("broke while streaming");
+		});
+
+		test("a web stream is handed over as it is", async () => {
+			const stream = new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(encode("web"));
+					controller.close();
+				},
+			});
+			const response = toWebResponse(
+				new BartokResponse(stream as unknown as AsyncIterable<Uint8Array>),
+				"GET",
+			);
+
+			expect(response.body).toBe(stream);
+			expect(await response.text()).toBe("web");
+		});
+	});
+
+	describe("for a HEAD", () => {
+		test("a text keeps its body, which the runtime leaves out", async () => {
+			const response = toWebResponse(serialized(text("Hello")), "HEAD");
+
+			// The runtime needs it for the length.
+			expect(await response.text()).toBe("Hello");
+		});
+
+		test("an async iterable is not run, and is told so", async () => {
+			let started = false;
+			const body = (async function* () {
+				started = true;
+				yield encode("x");
+			})();
+			const response = toWebResponse(new BartokResponse(body), "HEAD");
+
+			expect(response.body).toBeNull();
+			expect(started).toBe(false);
+			// It is finished: asking it gives nothing more.
+			expect(await body.next()).toEqual({ done: true, value: undefined });
+		});
+
+		test("a web stream is cancelled", async () => {
+			let cancelled = false;
+			const stream = new ReadableStream<Uint8Array>({
+				cancel() {
+					cancelled = true;
+				},
+			});
+			const response = toWebResponse(
+				new BartokResponse(stream as unknown as AsyncIterable<Uint8Array>),
+				"HEAD",
+			);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(response.body).toBeNull();
+			expect(cancelled).toBe(true);
+		});
+	});
+});

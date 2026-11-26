@@ -14,8 +14,19 @@ export interface BartokRequest {
 	// --- Platform ---
 
 	/**
-	 * The adapter that created this request. One object is shared by every
-	 * request of a server.
+	 * The adapter that created this request, with what only its platform
+	 * has: the objects that the platform itself handed over for this request.
+	 * Its `name` tells which it is, and the type follows:
+	 *
+	 * ```ts
+	 * const adapter = ctx.request.adapter;
+	 * if (adapter.name === "node-http") adapter.req.socket.setNoDelay(true);
+	 * ```
+	 *
+	 * Code that uses it runs on that platform alone. The type knows the
+	 * adapters whose modules the program imports, so for an adapter that is
+	 * only named here, import its types (`import type {} from
+	 * "@bartokjs/bartok/node"`).
 	 */
 	readonly adapter: Adapter;
 
@@ -44,12 +55,6 @@ export interface BartokRequest {
 	readonly queryString: string;
 
 	/**
-	 * The request target exactly as the client sent it, before any
-	 * normalization. Not for routing.
-	 */
-	readonly rawTarget: string;
-
-	/**
 	 * The scheme of the connection, without a colon. It comes from the server
 	 * and never from what the client claims.
 	 */
@@ -69,13 +74,28 @@ export interface BartokRequest {
 	 */
 	toURL(): URL | null;
 
+	/**
+	 * The address of what connected: the client, or the proxy in front of the
+	 * server when there is one. An IP address without a port, or `null` when
+	 * the platform does not say (a Unix socket has none). It comes from the
+	 * platform and never from a header that a client can set.
+	 */
+	readonly remoteAddress: string | null;
+
 	// --- Lifecycle ---
 
-	/** Whether the client went away before the response was finished. */
+	/**
+	 * Whether the client went away before the response was finished. Always
+	 * `false` on a platform that cannot tell.
+	 */
 	readonly aborted: boolean;
 
-	/** Aborts when the client goes away before the response is finished. */
-	readonly abortSignal: AbortSignal;
+	/**
+	 * Aborts when the client goes away before the response is finished.
+	 * `undefined` on a platform that cannot tell, which `fetch` and the like
+	 * take for "no signal".
+	 */
+	readonly abortSignal: AbortSignal | undefined;
 
 	// --- Body ---
 
@@ -148,18 +168,25 @@ export interface RequestHeaders {
 }
 
 /**
- * The adapter that connects Bartok to a platform. It is where facilities
- * that only some platforms have will live. A facility a platform lacks is
- * `undefined`, so portable code checks for it before using it.
+ * What each adapter gives a request as its `adapter`, by the adapter's
+ * name. The module of an adapter adds its entry, so a program has the types
+ * of the adapters that it imports and of no others: nobody needs the types
+ * of a platform that they do not run on.
+ *
+ * An entry has `name`, the same as its key. It identifies the adapter, not
+ * the runtime: `"node-http"` is the adapter for the `node:http` API, which
+ * also runs on Bun and Deno.
  */
-export interface Adapter {
-	/**
-	 * Identifies the adapter, not the runtime: `"node-http"` is the adapter for
-	 * the `node:http` API, which also runs on Bun and Deno. For the rare
-	 * portable code that has to tell platforms apart.
-	 */
-	readonly name: string;
-}
+export interface Adapters {}
+
+/**
+ * The adapter of a request: one of the entries of {@link Adapters}, told
+ * apart by `name`. In a program that imports no adapter, a name and nothing
+ * else.
+ */
+export type Adapter = [keyof Adapters] extends [never]
+	? { readonly name: string }
+	: Adapters[keyof Adapters];
 
 /**
  * What an adapter provides, internally, for the requests it creates. The

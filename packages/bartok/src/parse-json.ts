@@ -15,6 +15,9 @@ export interface ParseJsonOptions<
 	/**
 	 * The largest body to accept, in bytes. A larger one is answered with a
 	 * 413. The default is 1 MiB.
+	 *
+	 * `0` is no limit of the parser's own. What the platform or its adapter
+	 * lets through is then all that holds a body back.
 	 */
 	maxSize?: number;
 	/**
