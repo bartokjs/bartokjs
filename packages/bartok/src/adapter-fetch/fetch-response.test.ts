@@ -48,6 +48,28 @@ describe("toWebResponse()", () => {
 		expect([...response.headers]).toEqual([]);
 	});
 
+	test("responses with a content type alone do not share their headers", () => {
+		const first = toWebResponse(serialized(text("one")), "GET");
+		first.headers.set("x-first", "1");
+		first.headers.set("content-type", "text/html");
+		const second = toWebResponse(serialized(text("two")), "GET");
+
+		expect([...second.headers]).toEqual([
+			["content-type", "text/plain;charset=UTF-8"],
+		]);
+		expect(first.headers.get("x-first")).toBe("1");
+	});
+
+	test("content types that are made up for each response all arrive", () => {
+		for (let i = 0; i < 200; i++) {
+			const typed = new BartokResponse("x");
+			typed.contentType = `application/x-test-${i}`;
+			expect(toWebResponse(typed, "GET").headers.get("content-type")).toBe(
+				`application/x-test-${i}`,
+			);
+		}
+	});
+
 	test("the status text", () => {
 		const response = toWebResponse(
 			new BartokResponse(null, { status: 200, statusText: "Fine" }),

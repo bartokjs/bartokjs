@@ -18,7 +18,7 @@ export function toWebResponse(
 	const init: {
 		status: number;
 		statusText?: string;
-		headers?: [string, string][];
+		headers?: [string, string][] | Headers;
 	} = { status };
 	if (response.statusText) init.statusText = response.statusText;
 
@@ -34,7 +34,7 @@ export function toWebResponse(
 			}
 			init.headers = pairs;
 		} else if (response.contentType !== undefined) {
-			init.headers = [["content-type", response.contentType]];
+			init.headers = typeAlone(response.contentType);
 		}
 	} else {
 		// Iteration gives each cookie by itself, under the same name.
@@ -57,6 +57,27 @@ export function toWebResponse(
 	if (status === 204 || status === 205 || status === 304) body = null;
 
 	return new Response(body as ConstructorParameters<typeof Response>[0], init);
+}
+
+// The headers of a response that has a content type and nothing else,
+// which is most responses: one `Headers` for each type, given to every
+// such response. A `Response` copies the headers that it is given, so
+// nothing that is done to a response reaches these. On Bun that copy costs
+// 0.33 µs, where pairs made for the response cost 0.79 µs and an object
+// 0.59 µs.
+const TYPES_KEPT = 64;
+const types = new Map<string, Headers>();
+
+function typeAlone(contentType: string): Headers {
+	let headers = types.get(contentType);
+	if (!headers) {
+		headers = new Headers([["content-type", contentType]]);
+		// A content type can be made up for each response. Those are not
+		// kept without end.
+		if (types.size < TYPES_KEPT) types.set(contentType, headers);
+	}
+
+	return headers;
 }
 
 function isBytes(value: object): value is Uint8Array {
