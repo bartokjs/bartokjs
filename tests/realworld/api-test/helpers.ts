@@ -1,8 +1,9 @@
 import type { AddressInfo } from "node:net";
+import { createBunHandler, type BunServer } from "@bartokjs/bartok/bun";
 import { expect } from "vitest";
 import { createConduitApp } from "../fastify/app.ts";
 import { Conduit } from "../src/conduit.ts";
-import { createConduitServer } from "../src/server.ts";
+import { createConduitHandler, createConduitServer } from "../src/server.ts";
 import type { ApiErrors, Profile, User } from "../src/types.ts";
 
 /** The secret that the test servers sign their tokens with. */
@@ -27,11 +28,31 @@ export type ApiResponse<T> =
 	| { ok: true; status: number; data: T; error?: undefined }
 	| { ok: false; status: number; data?: undefined; error?: ApiErrors };
 
+// What is used of Bun, which is there when the tests run on it.
+declare const Bun: {
+	serve(options: {
+		port: number;
+		fetch(request: Request, server: BunServer): Response | Promise<Response>;
+	}): BunServer & { port: number; stop(force?: boolean): Promise<void> };
+};
+
 // The API on a free port: the one on Bartok, or with `IMPL=fastify` the
-// one on Fastify, which has to pass the same tests.
+// one on Fastify, which has to pass the same tests. With `IMPL=bun` it is
+// the one on Bartok behind the Bun adapter, for when the tests run on Bun.
 async function listen(
 	conduit: Conduit,
 ): Promise<{ origin: string; close(): Promise<void> }> {
+	if (process.env.IMPL === "bun") {
+		const server = Bun.serve({
+			port: 0,
+			fetch: createBunHandler(createConduitHandler(conduit, TEST_SECRET)),
+		});
+		return {
+			origin: `http://localhost:${server.port}`,
+			close: () => server.stop(true),
+		};
+	}
+
 	if (process.env.IMPL === "fastify") {
 		const app = createConduitApp(conduit, TEST_SECRET);
 		const origin = await app.listen({ port: 0 });

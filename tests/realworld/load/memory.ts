@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { MemoryReport } from "./memory-report.ts";
 import {
+	bunVersion,
 	chosenVariants,
 	exec,
 	median,
@@ -55,8 +56,8 @@ interface Round {
 	heapBefore: number;
 	heapAfter: number;
 	allocatedPerRequest: number | null;
-	collections: number;
-	collectionTimePerRequest: number;
+	collections: number | null;
+	collectionTimePerRequest: number | null;
 }
 
 // Asks the server for its memory, which makes it collect garbage first.
@@ -131,9 +132,15 @@ async function measure(variant: Variant, dir: string): Promise<Round> {
 				before.allocated === null || after.allocated === null
 					? null
 					: (after.allocated - before.allocated) / load.requests,
-			collections: after.collections - before.collections,
+			collections:
+				before.collections === null || after.collections === null
+					? null
+					: after.collections - before.collections,
 			collectionTimePerRequest:
-				((after.collectionTime - before.collectionTime) / load.requests) * 1000,
+				before.collectionTime === null || after.collectionTime === null
+					? null
+					: ((after.collectionTime - before.collectionTime) / load.requests) *
+						1000,
 		};
 	} finally {
 		stop(server);
@@ -153,7 +160,7 @@ try {
 }
 
 console.log(
-	`Node ${process.version}, ${RATE} requests a second for ${TIME} s over ${WORKERS} connections, ${ROUNDS} rounds. Medians.\n`,
+	`Node ${process.version}${await bunVersion(VARIANTS)}, ${RATE} requests a second for ${TIME} s over ${WORKERS} connections, ${ROUNDS} rounds. Medians.\n`,
 );
 
 const columns: [string, (round: Round) => number | null, digits: number][] = [

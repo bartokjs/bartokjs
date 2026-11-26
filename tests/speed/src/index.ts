@@ -96,6 +96,11 @@ const entries: Entry[] = [
 		supportedRuntimes: nodeCompatibles,
 	},
 	{
+		name: "Bartok (Bun adapter)",
+		entry: "bartok-bun.ts",
+		supportedRuntimes: ["Bun"],
+	},
+	{
 		name: "Bartok (deferred)",
 		entry: "bartok-deferred.ts",
 		supportedRuntimes: nodeCompatibles,

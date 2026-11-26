@@ -22,6 +22,8 @@ export interface Variant {
 	env: Record<string, string>;
 	/** Runs only when it is asked for with `--only`. */
 	extra?: boolean;
+	/** Runs on Bun, which has to be on the `PATH`, and not on this Node. */
+	onBun?: boolean;
 }
 
 const ALL: Variant[] = [
@@ -38,6 +40,22 @@ const ALL: Variant[] = [
 		env: { ENGINE: "compiled" },
 	},
 	{ name: "fastify", title: "Fastify", file: "server-fastify.ts", env: {} },
+	{
+		name: "bartok-bun",
+		title: "Bartok on Bun, with the Bun adapter",
+		file: "server.ts",
+		env: { ENGINE: "plain", ADAPTER: "bun" },
+		extra: true,
+		onBun: true,
+	},
+	{
+		name: "bartok-node-on-bun",
+		title: "Bartok on Bun, with the Node adapter",
+		file: "server.ts",
+		env: { ENGINE: "plain" },
+		extra: true,
+		onBun: true,
+	},
 	{
 		name: "fastify-plain-json",
 		title: "Fastify without response schemas",
@@ -59,6 +77,15 @@ export function chosenVariants(fallback?: readonly string[]): Variant[] {
 	);
 }
 
+/** For the heading of a report: Bun's version, when a server runs on it. */
+export async function bunVersion(
+	variants: readonly Variant[],
+): Promise<string> {
+	if (!variants.some((variant) => variant.onBun)) return "";
+	const { stdout } = await exec("bun", ["--version"]);
+	return ` and Bun ${stdout.trim()}`;
+}
+
 /**
  * Starts a server and waits until it listens. It writes its targets for
  * Vegeta to the given file first.
@@ -70,7 +97,7 @@ export function start(
 ): Promise<ChildProcess> {
 	return new Promise((resolve, reject) => {
 		const server = spawn(
-			process.execPath,
+			variant.onBun ? "bun" : process.execPath,
 			[...(extra.nodeArgs ?? []), path.join(import.meta.dirname, variant.file)],
 			{
 				env: {

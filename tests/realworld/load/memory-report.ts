@@ -17,12 +17,22 @@ export interface MemoryReport {
 	heapUsed: number;
 	/** Memory outside the heap that belongs to objects in it, after. */
 	external: number;
-	/** Every byte allocated on the heap so far. Not known before Node 24. */
+	/**
+	 * Every byte allocated on the heap so far. Not known before Node 24, and
+	 * not on Bun, whose number under this name does not add up.
+	 */
 	allocated: number | null;
-	/** The collections so far, and the time they took, in ms. */
-	collections: number;
-	collectionTime: number;
+	/**
+	 * The collections so far, and the time they took, in ms. Not known on
+	 * Bun, which does not report them.
+	 */
+	collections: number | null;
+	collectionTime: number | null;
 }
+
+// Bun takes `--expose-gc` and has the functions that are used here, but
+// two of the numbers mean nothing on it.
+const onBun = "bun" in process.versions;
 
 if (process.env.MEMORY) {
 	let collections = 0;
@@ -40,7 +50,9 @@ if (process.env.MEMORY) {
 			total_allocated_bytes?: number;
 		};
 		// What this collection itself takes is not the load's.
-		const counted = { collections, collectionTime };
+		const counted = onBun
+			? { collections: null, collectionTime: null }
+			: { collections, collectionTime };
 
 		(globalThis as { gc?: () => void }).gc?.();
 		const after = process.memoryUsage();
@@ -51,7 +63,7 @@ if (process.env.MEMORY) {
 			heapUsedBefore: before.heapUsed,
 			heapUsed: after.heapUsed,
 			external: after.external,
-			allocated: statistics.total_allocated_bytes ?? null,
+			allocated: onBun ? null : (statistics.total_allocated_bytes ?? null),
 			...counted,
 		};
 		console.log(`memory ${JSON.stringify(report)}`);

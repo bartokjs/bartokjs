@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+	bunVersion,
 	chosenVariants,
 	exec,
 	median,
@@ -93,7 +94,7 @@ try {
 }
 
 console.log(
-	`Node ${process.version}, ${WORKERS} connections, ${ROUNDS} rounds of ${TIME} s. Medians.\n`,
+	`Node ${process.version}${await bunVersion(VARIANTS)}, ${WORKERS} connections, ${ROUNDS} rounds of ${TIME} s. Medians.\n`,
 );
 console.log(
 	"| Server | Requests a second | CPU for a request, µs | Median latency, ms | 99th percentile, ms |",

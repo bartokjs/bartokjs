@@ -17,8 +17,17 @@ pnpm --filter @bartokjs/tests-realworld test
 - `src/auth.ts`: who is asking, from the token. `src/errors.ts`: what errors look like. `src/schemas.ts`: what requests have to look like.
 - `src/conduit.ts`: the store, in memory. It knows nothing about HTTP.
 - `src/serialize.ts`, `src/types.ts`: the shapes the API sends.
-- `src/server.ts`: a Node server for the API on a store. The modules say `/users` and `/articles/{slug}`; this is where the API is put under `/api`.
+- `src/server.ts`: the handler of the API on a store, for an adapter of any platform, and a Node server made of it. The modules say `/users` and `/articles/{slug}`; this is where the API is put under `/api`.
 - `api-test/`: the tests. Each file starts a server of its own on a free port and has a store of its own. They run twice, as two Vitest projects: against the app on Bartok and against the one on Fastify. They check which fields a request got wrong, not what the messages say, since those are the validation library's.
+
+## On Bun
+
+```sh
+pnpm build
+pnpm --filter @bartokjs/tests-realworld run on-bun
+```
+
+This runs Vitest itself on Bun (`bun` has to be on the `PATH`), and the same API tests against the app on Bartok behind the adapter for Bun's own server. The tests reach into the store, so the server has to be in their process; that is why they are not run from Node with a server on Bun beside them. Vitest's default pool of workers does not end on Bun, so the script asks for threads.
 
 ## The app on Fastify
 
@@ -41,6 +50,8 @@ node load/run.ts --only bartok-plain,fastify,fastify-plain-json
 
 It starts a server with a filled store for the app on Bartok with each of its two route engines, and for the app on Fastify, in turn. It says how many requests a second each answers and how much CPU time a request takes, and which statuses each answered with, which have to be much the same. `fastify-plain-json` is the app on Fastify without its response schemas, so that it writes JSON with `JSON.stringify` like the app on Bartok; it runs only when asked for.
 
+Two more run only when asked for, on Bun: `bartok-bun` is the app on Bartok behind the adapter for Bun's own server, and `bartok-node-on-bun` is the same app behind the Node adapter, so that the two adapters can be told apart from the two runtimes.
+
 - `load/server.ts`, `load/server-fastify.ts`: the two servers, with the same store, the same secret and the same stand-ins for the pages.
 - `load/servers.ts`: the list of servers and how one is started, for the two runners.
 
@@ -53,6 +64,8 @@ node load/memory.ts         # --time 20 --rate 10000 --rounds 3 --workers 64
 This one sends the load at a fixed rate that every server keeps up with, so that all of them do the same work, and says for each: resident memory when it has started and at its peak, the heap in use before and after the load (after a collection, so a leak would show), how much is allocated for a request, and how long garbage is collected for one. The servers report these themselves when asked with a signal (`load/memory-report.ts`).
 
 Resident memory includes what filling the store and writing the targets leave behind when a server starts, which is the same for every server. Compare the servers with each other; the numbers are not what an app needs.
+
+It takes the servers on Bun too (`--only bartok-plain,bartok-bun,bartok-node-on-bun`). For those, what is allocated for a request and how long garbage is collected are left empty: Bun does not report them. The numbers of the heap are each engine's own, so between Node and Bun it is resident memory that compares.
 
 - `load/routes.ts`: the routes with how often each is asked for. The pages of the app are in the load too, served by stand-ins, so that the router has to tell them apart.
 - `load/traffic.ts`: the generator. Routes are picked by weight, articles and users by popularity (a few get most of the requests), and about one request in twenty is junk: probes of scanners, misspelt paths, wrong methods.

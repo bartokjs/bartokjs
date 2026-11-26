@@ -9,7 +9,8 @@
     "test": "pnpm run /^test:/",
     "test:unit": "vitest run",
     "test:typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:lint": "eslint . --max-warnings 0"
+    "test:lint": "eslint . --max-warnings 0",
+    "on-bun": "bun --bun vitest run --pool=threads"
   },
   "dependencies": {
     "@bartokjs/bartok": "workspace:*",
