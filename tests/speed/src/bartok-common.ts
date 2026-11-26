@@ -1,33 +1,38 @@
-import { compose, json, text } from "@bartokjs/bartok";
+import { bartok, json, parseJson, text } from "@bartokjs/bartok";
 
-// There is no router yet, so the three routes are told apart by hand.
-export const handler = compose().createHandler(({ request }) => {
-	const { path, method } = request;
+// The three routes on Bartok, twice.
 
-	if (path === "/") {
-		if (method !== "GET") return methodNotAllowed();
-		return text("Hi");
-	}
-
-	if (path === "/json") {
-		if (method !== "POST") return methodNotAllowed();
-		return Promise.resolve(request.text(1024 * 1024)).then((body) =>
-			json(JSON.parse(body) as unknown),
-		);
-	}
-
-	if (path.startsWith("/id/")) {
-		if (method !== "GET") return methodNotAllowed();
-		const id = path.slice(4);
-		const name = new URLSearchParams(request.queryString).get("name");
-		const response = text(`${id} ${name}`);
+/**
+ * As an app is meant to write them: the JSON route has Bartok's parser,
+ * which takes a body of 1 MiB at most, wants it to say that it is JSON, and
+ * leaves out keys that could change a prototype.
+ */
+export const app = bartok()
+	.get("/", () => text("Hi"))
+	.post("/json", parseJson(), (ctx) => json(ctx.body))
+	.get("/id/{id}", (ctx) => {
+		const name = new URLSearchParams(ctx.request.queryString).get("name");
+		const response = text(`${ctx.params.id} ${name}`);
 		response.headers.set("x-powered-by", "benchmark");
 		return response;
-	}
+	});
 
-	return text("Not Found", { status: 404 });
-});
-
-function methodNotAllowed() {
-	return text("Method Not Allowed", { status: 405 });
-}
+/**
+ * Doing as little as most of the other servers here do: the JSON route
+ * reads a body of any size, whatever it says it is, and parses it as it
+ * comes. Not how an app should take a body from strangers; it is here to
+ * show what the parser's care costs.
+ */
+export const unsafeApp = bartok()
+	.get("/", () => text("Hi"))
+	.post("/json", (ctx) =>
+		Promise.resolve(ctx.request.text(0)).then((body) =>
+			json(JSON.parse(body) as unknown),
+		),
+	)
+	.get("/id/{id}", (ctx) => {
+		const name = new URLSearchParams(ctx.request.queryString).get("name");
+		const response = text(`${ctx.params.id} ${name}`);
+		response.headers.set("x-powered-by", "benchmark");
+		return response;
+	});

@@ -82,28 +82,25 @@ const entries: Entry[] = [
 	// Others
 	{
 		name: "Bartok",
-		entry: "bartok.ts",
-		supportedRuntimes: nodeCompatibles,
+		entry: "bartok-node.ts",
+		// Deno runs the adapter for node:http: there is none for its own
+		// server yet.
+		supportedRuntimes: ["Node", "Deno"],
 	},
 	{
-		name: "Bartok (router)",
-		entry: "bartok-router.ts",
-		supportedRuntimes: nodeCompatibles,
-	},
-	{
-		name: "Bartok (router, compiled)",
-		entry: "bartok-router-compiled.ts",
-		supportedRuntimes: nodeCompatibles,
-	},
-	{
-		name: "Bartok (Bun adapter)",
+		name: "Bartok",
 		entry: "bartok-bun.ts",
 		supportedRuntimes: ["Bun"],
 	},
 	{
-		name: "Bartok (deferred)",
-		entry: "bartok-deferred.ts",
-		supportedRuntimes: nodeCompatibles,
+		name: "Bartok (unsafe)",
+		entry: "bartok-node-unsafe.ts",
+		supportedRuntimes: ["Node", "Deno"],
+	},
+	{
+		name: "Bartok (unsafe)",
+		entry: "bartok-bun-unsafe.ts",
+		supportedRuntimes: ["Bun"],
 	},
 	{
 		name: "srvx",

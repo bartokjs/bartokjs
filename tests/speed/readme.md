@@ -9,6 +9,8 @@ pnpm build                # the Bartok case imports the built package
 pnpm --filter @bartokjs/tests-speed bench
 ```
 
+"Bartok (unsafe)" is Bartok without its JSON parser: the route reads a body of any size and parses it as it comes, which is what most of the other servers here do. It shows what the parser's care costs.
+
 A full run takes close to an hour. For a partial run, pass filters:
 
 ```sh
