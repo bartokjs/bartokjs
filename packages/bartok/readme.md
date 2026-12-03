@@ -349,7 +349,33 @@ const app = bartok()
 - **A directory sends its `index.html`.** Asked for without a slash at its end, it is answered with a redirect (301) to the path with one, so that the links in the page are read against the right path. A file asked for with a slash at its end is not found. The option `index` names another file, or is `false` for none.
 - **A path cannot leave the directory.** Dots in a path are resolved before a route is looked for, encoded or not, so `/assets/../secret` never reaches this route. What is left is decoded name by name, and a name that is empty, or has a slash, a backslash or a NUL in it once decoded, is not found. A link in the directory is followed, wherever it leads: do not let those who upload make links.
 - **Names that start with a dot are not sent**, neither files nor what is under such a directory, unless `dotfiles` is `true`.
-- **`contentType` and `headers`** can be functions that are given the file (its path, size and time of last change): for a type that the table lacks, or for headers that differ by file. They are called for every request, and with `prescan` once for a file, at the start.
+- **`contentType` and `headers`** can be functions that are given the file (its path, size and time of last change): for a type that the table lacks, or for headers that differ by file. They are called for every request, and with `prescan` or a manifest once for a file, at the start.
+
+### A manifest
+
+`scanStatic()` reads a directory and says what it has, as an object that can be written down as JSON. A script that builds the app writes it once:
+
+```ts
+import { writeFileSync } from "node:fs";
+import { scanStatic } from "@bartokjs/bartok/static";
+
+writeFileSync("dist/static.json", JSON.stringify(scanStatic("dist/client")));
+```
+
+And the app is given it when it runs:
+
+```ts
+import manifest from "./static.json" with { type: "json" };
+
+const app = bartok().use(serveStatic("dist/client", { manifest }));
+```
+
+- **The directory is not read at the start**, and no file is asked about: a request is answered from the manifest, and the file is opened when it is sent. What the manifest lacks is not sent, whatever the directory has.
+- **A tag of what is in the file.** `scanStatic()` reads each file and gives it an `etag` made of its content, so the tag is the same after the app is built again with the file unchanged, on another machine too, where the time of a file means little. Such a file has no `last-modified`. With `hash: false` the files are not read, and the manifest has the time in place of the tag.
+- **`dotfiles` is an option of `scanStatic()`** then, since it decides what the manifest has. `index`, `contentType` and `headers` stay options of `serveStatic()`.
+- **The manifest is plain**: `{ version: 1, files: { "/css/site.css": { size, etag } } }`, each file by its path under the directory. It can be made by other means, such as from what a bundler says it wrote.
+
+`prescan: true` is the same without the file: `scanStatic()` at the start, with `hash: false`.
 
 ## License and credits
 

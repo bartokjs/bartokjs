@@ -1,4 +1,12 @@
-import { readdirSync, realpathSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+	closeSync,
+	openSync,
+	readdirSync,
+	readSync,
+	realpathSync,
+	statSync,
+} from "node:fs";
 import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,8 +23,55 @@ export interface StaticFile {
 	readonly path: string;
 	/** Its size in bytes. */
 	readonly size: number;
-	/** When it was last changed, in milliseconds. */
-	readonly lastModified: number;
+	/**
+	 * When it was last changed, in milliseconds. Not there for a file of a
+	 * manifest that has a tag in its place.
+	 */
+	readonly lastModified: number | undefined;
+	/** Its entity tag, where a manifest has one. */
+	readonly etag: string | undefined;
+}
+
+/**
+ * What a directory has, as `scanStatic` finds it: something that can be
+ * written down as JSON when an app is built, and given to `serveStatic`
+ * when it runs.
+ */
+export interface StaticManifest {
+	/** The version of this form, which is 1. */
+	readonly version: number;
+	/**
+	 * The files, each by its path under the directory, with a slash at its
+	 * start and between its names: `/css/site.css`.
+	 */
+	readonly files: Readonly<Record<string, StaticManifestFile>>;
+}
+
+export interface StaticManifestFile {
+	/** The size in bytes. */
+	readonly size: number;
+	/** The entity tag, with its quotes. */
+	readonly etag?: string;
+	/** When the file was last changed, in milliseconds. */
+	readonly lastModified?: number;
+}
+
+export interface ScanStaticOptions {
+	/**
+	 * Whether files and directories whose names start with a dot are taken.
+	 *
+	 * @default false
+	 */
+	dotfiles?: boolean;
+	/**
+	 * Whether each file is read, and gets an entity tag made of what is in
+	 * it: one that stays the same when the file is built again unchanged,
+	 * on another machine too. Without it a file has the time of its last
+	 * change, and its tag is made of that and the size.
+	 *
+	 * @default true
+	 */
+	hash?: boolean;
 }
 
 export interface ServeStaticOptions {
@@ -32,6 +87,13 @@ export interface ServeStaticOptions {
 	 * @default false
 	 */
 	prescan?: boolean;
+	/**
+	 * What the directory has, as `scanStatic` found it before, such as
+	 * when the app was built. A request is answered from it, and the
+	 * directory is not read at the start: `prescan` and `dotfiles` say
+	 * nothing then. A file that the manifest lacks is not sent.
+	 */
+	manifest?: StaticManifest;
 	/**
 	 * The file that is sent for a directory, or `false` for none. A
 	 * directory that is asked for without a slash at its end is answered
@@ -50,13 +112,13 @@ export interface ServeStaticOptions {
 	/**
 	 * The content type of a file, where it is not what the end of its name
 	 * says. Returning nothing leaves it to the name. Called for every
-	 * request, and with `prescan` once for a file.
+	 * request, and with `prescan` or a manifest once for a file.
 	 */
 	contentType?: (file: StaticFile) => string | undefined;
 	/**
 	 * More headers, such as `cache-control`: the same for every file, or
 	 * from a function that is given the file. The function is called for
-	 * every request, and with `prescan` once for a file.
+	 * every request, and with `prescan` or a manifest once for a file.
 	 */
 	headers?: HeadersInit | ((file: StaticFile) => HeadersInit | undefined);
 }
@@ -75,7 +137,8 @@ export interface ServeStaticOptions {
  * changed or removed while the server runs are seen. With `prescan` the
  * directory is read once instead, when this is called, and a request is
  * answered from what was found then: for a directory that does not change.
- * Either way a file is sent as `file()` sends one.
+ * With `manifest` it is not read at all, and what `scanStatic` found
+ * before is used. In every case a file is sent as `file()` sends one.
  *
  * Where there is no such file, the route returns `NO_MATCH`: the request
  * goes on to the next route that matches it, and to `onNoRoute`. So is a
@@ -98,6 +161,7 @@ export function serveStatic(
 	);
 	const {
 		prescan = false,
+		manifest,
 		index = "index.html",
 		dotfiles = false,
 		contentType,
@@ -105,22 +169,13 @@ export function serveStatic(
 	} = options;
 
 	// What `file()` is told about a file, so that it does not ask.
-	const told = (
-		path: string,
-		stats: { size: number; mtimeMs: number },
-	): FileOptions & { size: number } => {
-		const found: StaticFile = {
-			path,
-			size: stats.size,
-			lastModified: stats.mtimeMs,
-		};
-		return {
-			size: found.size,
-			lastModified: found.lastModified,
-			contentType: contentType?.(found),
-			headers: typeof headers === "function" ? headers(found) : headers,
-		};
-	};
+	const told = (found: StaticFile): FileOptions & { size: number } => ({
+		size: found.size,
+		lastModified: found.lastModified,
+		etag: found.etag,
+		contentType: contentType?.(found),
+		headers: typeof headers === "function" ? headers(found) : headers,
+	});
 
 	// A directory that was asked for without a slash at its end.
 	const toSlash = (request: BartokRequest) =>
@@ -134,7 +189,7 @@ export function serveStatic(
 		request: BartokRequest,
 	) => BartokResponse | NoMatch | Promise<BartokResponse | NoMatch>;
 
-	if (!prescan) {
+	if (!prescan && !manifest) {
 		respond = async (rest, request) => {
 			const segments = toSegments(rest, dotfiles);
 			if (!segments) return NO_MATCH;
@@ -145,7 +200,17 @@ export function serveStatic(
 			const stats = await look(path);
 			if (!stats) return NO_MATCH;
 			if (stats.isFile()) {
-				return slash ? NO_MATCH : file(request, path, told(path, stats));
+				if (slash) return NO_MATCH;
+				return file(
+					request,
+					path,
+					told({
+						path,
+						size: stats.size,
+						lastModified: stats.mtimeMs,
+						etag: undefined,
+					}),
+				);
 			}
 			if (!stats.isDirectory() || index === false) return NO_MATCH;
 
@@ -153,14 +218,57 @@ export function serveStatic(
 			const indexStats = await look(indexPath);
 			if (!indexStats?.isFile()) return NO_MATCH;
 			if (!slash) return toSlash(request);
-			return file(request, indexPath, told(indexPath, indexStats));
+			return file(
+				request,
+				indexPath,
+				told({
+					path: indexPath,
+					size: indexStats.size,
+					lastModified: indexStats.mtimeMs,
+					etag: undefined,
+				}),
+			);
 		};
 	} else {
-		const files = scan(directory, index, dotfiles, told);
+		const known = manifest ?? scanStatic(directory, { dotfiles, hash: false });
+		if (known.version !== 1) {
+			throw new Error(
+				`serveStatic: a manifest of version ${known.version}, where 1 is known`,
+			);
+		}
+
+		// By the rest of the path that asks for it: each file, the index
+		// file of a directory also by the directory with a slash at its end,
+		// and such a directory without the slash as what is redirected. So a
+		// path that is not here in just this form has no file, and nothing
+		// more needs checking.
+		const files = new Map<string, Known | typeof REDIRECT>();
+		const indexEnd = index === false ? undefined : `/${index}`;
+		for (const [key, entry] of Object.entries(known.files)) {
+			const path = join(directory, key);
+			const found: Known = {
+				path,
+				told: told({
+					path,
+					size: entry.size,
+					lastModified: entry.lastModified,
+					etag: entry.etag,
+				}),
+			};
+			files.set(key, found);
+			if (indexEnd !== undefined && key.endsWith(indexEnd)) {
+				const above = key.slice(0, -indexEnd.length);
+				files.set(`${above}/`, found);
+				files.set(above, REDIRECT);
+			}
+		}
+
 		respond = (rest, request) => {
 			let key = rest;
 			if (rest.includes("%")) {
-				const segments = toSegments(rest, dotfiles);
+				// Whether a name with a dot at its start is sent was said
+				// when the directory was read.
+				const segments = toSegments(rest, true);
 				if (!segments) return NO_MATCH;
 				key = segments.map((name) => `/${name}`).join("");
 				if (rest.endsWith("/")) key += "/";
@@ -179,32 +287,46 @@ export function serveStatic(
 
 const REDIRECT = Symbol("redirect");
 
-interface Scanned {
+interface Known {
 	path: string;
 	told: FileOptions & { size: number };
 }
 
-// What a directory has, by the rest of the path that asks for it: each
-// file by its names with a slash before each, the index file of a directory
-// also by the directory with a slash at its end, and such a directory
-// without the slash as what is redirected. So a path that is not here in
-// just this form has no file, and nothing more needs checking.
-function scan(
-	directory: string,
-	index: string | false,
-	dotfiles: boolean,
-	told: (
-		path: string,
-		stats: { size: number; mtimeMs: number },
-	) => FileOptions & { size: number },
-): Map<string, Scanned | typeof REDIRECT> {
-	const files = new Map<string, Scanned | typeof REDIRECT>();
+/**
+ * Reads a directory and says what it has, as a manifest: for a script that
+ * builds an app to write down as JSON, and for `serveStatic` to be given
+ * when the app runs, so that the directory is not read then.
+ *
+ * ```ts
+ * const manifest = scanStatic("dist/client");
+ * writeFileSync("dist/static.json", JSON.stringify(manifest));
+ * ```
+ *
+ * Each file is read and gets an entity tag made of what is in it, unless
+ * `hash` is `false`. A link is followed; a link to a directory that it
+ * is in is left out, and so is a link that leads nowhere. A directory that
+ * is not there is an error.
+ */
+export function scanStatic(
+	root: string | URL,
+	options: ScanStaticOptions = {},
+): StaticManifest {
+	const directory = resolve(
+		root instanceof URL || root.startsWith("file:")
+			? fileURLToPath(root)
+			: root,
+	);
+	const { dotfiles = false, hash = true } = options;
+
+	const files: Record<string, StaticManifestFile> = {};
 	// The directories that the one being read is in, by their real paths: a
 	// link to one of them would be read without end.
 	const above = new Set<string>([realpathSync(directory)]);
 
 	const read = (from: string, prefix: string) => {
-		for (const name of readdirSync(from)) {
+		// In the order of the names, so that the same directory gives the
+		// same manifest.
+		for (const name of readdirSync(from).sort()) {
 			if (!dotfiles && name.startsWith(".")) continue;
 			// A name that no path can ask for.
 			if (/[\\\0]/.test(name)) continue;
@@ -214,12 +336,9 @@ function scan(
 			if (!stats) continue;
 
 			if (stats.isFile()) {
-				const found: Scanned = { path, told: told(path, stats) };
-				files.set(`${prefix}/${name}`, found);
-				if (name === index) {
-					files.set(`${prefix}/`, found);
-					files.set(prefix, REDIRECT);
-				}
+				files[`${prefix}/${name}`] = hash
+					? { size: stats.size, etag: tagOf(path) }
+					: { size: stats.size, lastModified: stats.mtimeMs };
 			} else if (stats.isDirectory()) {
 				const real = realpathSync(path);
 				if (above.has(real)) continue;
@@ -230,7 +349,24 @@ function scan(
 		}
 	};
 	read(directory, "");
-	return files;
+	return { version: 1, files };
+}
+
+// An entity tag made of what is in a file, read a piece at a time.
+function tagOf(path: string): string {
+	const hash = createHash("sha256");
+	const piece = new Uint8Array(65536);
+	const opened = openSync(path, "r");
+	try {
+		for (;;) {
+			const count = readSync(opened, piece, 0, piece.length, null);
+			if (count === 0) break;
+			hash.update(piece.subarray(0, count));
+		}
+	} finally {
+		closeSync(opened);
+	}
+	return `"${hash.digest("base64url").slice(0, 22)}"`;
 }
 
 // The names that the rest of a path has, one for each segment, or nothing

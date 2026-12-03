@@ -1,4 +1,10 @@
 export { contentTypeOf, file } from "./file.ts";
 export type { FileOptions } from "./file.ts";
-export { serveStatic } from "./serve-static.ts";
-export type { ServeStaticOptions, StaticFile } from "./serve-static.ts";
+export { scanStatic, serveStatic } from "./serve-static.ts";
+export type {
+	ScanStaticOptions,
+	ServeStaticOptions,
+	StaticFile,
+	StaticManifest,
+	StaticManifestFile,
+} from "./serve-static.ts";

@@ -15,7 +15,11 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createNodeListener } from "../adapter-node/node-listener.ts";
 import { bartok } from "../http.ts";
 import { text } from "../response.ts";
-import { serveStatic } from "./serve-static.ts";
+import {
+	scanStatic,
+	serveStatic,
+	type ServeStaticOptions,
+} from "./serve-static.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "bartok-static-"));
 const root = join(dir, "public");
@@ -46,13 +50,28 @@ mkdirSync(join(looped, "inner"), { recursive: true });
 writeFileSync(join(looped, "inner", "file.txt"), "file");
 symlinkSync(looped, join(looped, "inner", "back"));
 
-const makeApp = (live: boolean) =>
+type Mode = "live" | "prescan" | "manifest";
+
+// What asks for a mode. A manifest goes through JSON, as one that was
+// written down does.
+const modeOf = (mode: Mode, dotfiles = false): ServeStaticOptions =>
+	mode === "live"
+		? {}
+		: mode === "prescan"
+			? { prescan: true }
+			: {
+					manifest: JSON.parse(
+						JSON.stringify(scanStatic(root, { dotfiles })),
+					) as ServeStaticOptions["manifest"],
+				};
+
+const makeApp = (mode: Mode) =>
 	bartok()
-		.use("/assets", serveStatic(root, { prescan: !live }))
+		.use("/assets", serveStatic(root, modeOf(mode)))
 		.use(
 			"/plain",
 			serveStatic(pathToFileURL(root), {
-				prescan: !live,
+				...modeOf(mode, true),
 				index: false,
 				dotfiles: true,
 				contentType: (found) =>
@@ -63,13 +82,13 @@ const makeApp = (live: boolean) =>
 		.use(
 			"/each",
 			serveStatic(root, {
-				prescan: !live,
+				...modeOf(mode),
 				index: "index.htm",
 				headers: (found) => ({ "x-size": String(found.size) }),
 			}),
 		)
 		.get("/assets/later.txt", () => text("later"))
-		.use(serveStatic(root, { prescan: !live }))
+		.use(serveStatic(root, modeOf(mode)))
 		.get("/app", () => text("app"))
 		.onNoRoute(() => text("nothing here", { status: 404 }));
 
@@ -78,15 +97,17 @@ afterAll(() => {
 });
 
 describe.each([
-	["read at the start", false],
-	["live", true],
-])("%s", (_, live) => {
+	["read at the start", "prescan"],
+	["from a manifest", "manifest"],
+	["live", "live"],
+] as const)("%s", (_, mode) => {
+	const live = mode === "live";
 	let server: Server;
 	let port: number;
 	let origin: string;
 
 	beforeAll(async () => {
-		server = createServer(createNodeListener(makeApp(live).createHandler()));
+		server = createServer(createNodeListener(makeApp(mode).createHandler()));
 		await new Promise<void>((resolve) =>
 			server.listen(0, "127.0.0.1", resolve),
 		);
@@ -129,8 +150,14 @@ describe.each([
 				"text/css;charset=UTF-8",
 			);
 			expect(response.headers.get("content-length")).toBe("6");
-			expect(response.headers.get("etag")).toMatch(/^W\/"/);
-			expect(response.headers.get("last-modified")).not.toBeNull();
+			if (mode === "manifest") {
+				// A tag of what is in the file, and no time.
+				expect(response.headers.get("etag")).toMatch(/^"[\w-]{22}"$/);
+				expect(response.headers.get("last-modified")).toBeNull();
+			} else {
+				expect(response.headers.get("etag")).toMatch(/^W\/"/);
+				expect(response.headers.get("last-modified")).not.toBeNull();
+			}
 			expect(await response.text()).toBe("body{}");
 		});
 
@@ -187,7 +214,7 @@ describe.each([
 		});
 
 		test("that is added while the server runs is seen only live", async () => {
-			const name = `new-${live}.txt`;
+			const name = `new-${mode}.txt`;
 			expect((await get(`/assets/${name}`)).status).toBe(404);
 			writeFileSync(at(name), "new");
 			try {
@@ -411,5 +438,83 @@ describe("a directory that is read at the start", () => {
 			expect(await ask("/style.css")).toEqual([200, "body{}"]);
 		});
 		expect(calls).toBe(before);
+	});
+});
+
+describe("scanStatic", () => {
+	test("says what a directory has, by path and in order", () => {
+		const manifest = scanStatic(root);
+		expect(manifest.version).toBe(1);
+		expect(Object.keys(manifest.files)).toEqual([
+			"/docs/data.bin",
+			"/docs/deep/page.html",
+			"/docs/index.html",
+			"/index.html",
+			"/link.txt",
+			"/linked/page.html",
+			"/other.html/index.htm",
+			"/style.css",
+			"/with space.txt",
+			"/çay.txt",
+		]);
+		expect(manifest.files["/style.css"]).toEqual({
+			size: 6,
+			etag: expect.stringMatching(/^"[\w-]{22}"$/) as string,
+		});
+	});
+
+	test("gives the same tag to the same content, and another to other", () => {
+		const scanned = join(dir, "scanned");
+		mkdirSync(scanned);
+		writeFileSync(join(scanned, "a.txt"), "same");
+		writeFileSync(join(scanned, "b.txt"), "same");
+		writeFileSync(join(scanned, "c.txt"), "else");
+		// More than one piece is read.
+		writeFileSync(join(scanned, "big.bin"), new Uint8Array(200_000).fill(7));
+		writeFileSync(join(scanned, "empty.txt"), "");
+		const { files } = scanStatic(pathToFileURL(scanned));
+		expect(files["/a.txt"]!.etag).toBe(files["/b.txt"]!.etag);
+		expect(files["/a.txt"]!.etag).not.toBe(files["/c.txt"]!.etag);
+		expect(files["/big.bin"]).toEqual({
+			size: 200_000,
+			etag: expect.stringMatching(/^"[\w-]{22}"$/) as string,
+		});
+		expect(files["/empty.txt"]!.size).toBe(0);
+		expect(scanStatic(scanned)).toEqual(scanStatic(scanned));
+	});
+
+	test("takes names with a dot at their start when told to", () => {
+		const { files } = scanStatic(root, { dotfiles: true });
+		expect(files["/.env"]).toBeDefined();
+		expect(files["/.hidden/inside.txt"]).toBeDefined();
+	});
+
+	test("gives the time and no tag without hash", () => {
+		const { files } = scanStatic(root, { hash: false });
+		expect(files["/style.css"]).toEqual({
+			size: 6,
+			lastModified: expect.any(Number) as number,
+		});
+	});
+
+	test("is an error for a directory that is not there", () => {
+		expect(() => scanStatic(join(dir, "none"))).toThrow(/ENOENT/);
+	});
+});
+
+describe("a manifest", () => {
+	test("is all that is sent, and the directory is not read", () => {
+		// Not there, and no error: nothing is read at the start.
+		expect(() =>
+			serveStatic(join(dir, "none"), {
+				manifest: { version: 1, files: { "/a.txt": { size: 1 } } },
+			}),
+		).not.toThrow();
+	});
+
+	test("of a version that is not known is an error", () => {
+		expect(() =>
+			serveStatic(root, { manifest: { version: 2, files: {} } }),
+		).toThrow(/version 2/);
 	});
 });
