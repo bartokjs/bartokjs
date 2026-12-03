@@ -2,6 +2,93 @@
 
 TODO: one-paragraph description of the package.
 
+## Routes that decline
+
+A hook or a handler can return `NO_MATCH` where it could return a response. The request then goes to the next route that matches it, as if this one were not there.
+
+```ts
+import { bartok, NO_MATCH, text } from "@bartokjs/bartok";
+
+const app = bartok()
+  .derive("user", (ctx) => findUser(ctx.request))
+  .get("/", (ctx) => (ctx.user?.admin ? text("The dashboard") : NO_MATCH))
+  .get("/", (ctx) => (ctx.user ? text(`Hello, ${ctx.user.name}`) : NO_MATCH))
+  .get("/", () => text("The landing page"));
+```
+
+So an app can have several routes with the same method and pattern, and which one answers is decided when the request comes.
+
+- **Who can decline.** Whatever runs on the way to the handler and can return a response: `beforeHandler`, `derive`, `refine`, `wrap`, `wrapDerive`, `wrapRefine`, and the handler. It can be a promise. A hook of the whole chain that declines does so for every route after it.
+- **Where the request goes.** First to the other routes with the same method and pattern, in the order they were added. Then to routes with a less exact pattern (`/users/me` before `/users/{id}` before `{+rest}`), and for each pattern to its routes for every method. When no route is left, `onNoRoute` answers, with a 404 or with a 405 that lists the methods of the routes that did not decline. Without `onNoRoute` it is the empty response with that status.
+- **What the route that declined leaves behind.** None of its `afterHandler`, `onError` and `afterSerialization` hooks run, also not the ones of hooks that had already run. Only `onCleanup` does (see below). What the hooks did stays done: a body that was read is read. So decline as early as you can.
+- **The next route starts over.** It gets a context of its own and its own parameters. A hook that both routes have runs once for each. If what it does is expensive, keep the result for the request, for example in a `WeakMap` with the request as the key.
+- **The typed client** gives the responses of every route of the pattern, told apart by `status` and `contentType`. It does not know of a decline that goes on to another pattern.
+
+Since a second route with the same method and pattern is not a mistake, it is not reported as one: it just never answers when the first one cannot decline. An app without routes that decline can ask for the check when it makes its handler:
+
+```ts
+const handler = app.createHandler({ rejectDuplicateRoutes: true });
+```
+
+## Rewrites
+
+A hook or a handler can return `rewrite(path)` to have the route of another path answer. The client is not told, which is what makes it different from a redirect.
+
+```ts
+import { bartok, rewrite, text } from "@bartokjs/bartok";
+
+const app = bartok()
+  .get("/", () => rewrite("/index.html"))
+  .get("/index.html", () => text("The home page"))
+  // Every path that no route has is the app's.
+  .onNoRoute((miss) =>
+    miss.status === 404 ? rewrite("/index.html") : undefined,
+  );
+```
+
+- **What changes.** The path, and nothing else: the method, the query string, the headers and the body stay. `ctx.request.path` is the new path from then on, and `ctx.request.originalPath` is the one that came. The new path is given without a query string, and is brought to canonical form like the path of a request.
+- **Who can rewrite.** Whatever can decline, and `onNoRoute`.
+- **What happens then.** The same as after a decline: nothing more of the route that rewrote runs except `onCleanup`, and the route of the new path starts over with a context of its own. A hook of the chain sees the request again, so one that rewrites must tell the requests it has rewritten apart, for example by comparing `path` and `originalPath`.
+- **The path is the app's.** In an app that is used under a prefix, the target is still a path of the whole app.
+- **What is refused.** A target with a query string, a target that is not a path, and an eleventh rewrite of one request. These are reported as unhandled errors and answered with a 500.
+- **The types** do not follow a rewrite: the typed client does not know what the target answers.
+
+A hook of the chain runs for a request that a route takes, or `onNoRoute`. So it cannot rewrite a path that nothing takes, such as `/en/about` when only `/about` is a route.
+
+`ctx.request.rewrite(path)` changes the path of the request in place and does nothing else. It does not route the request again, so it is not what a route is after: return `rewrite(path)` there.
+
+## Cleanup
+
+A hook that takes something on the way in (a transaction, a lock, a connection) has to give it back however the request ends. `afterSerialization` is not the place: it does not run for a route that declines or rewrites. `onCleanup` always runs.
+
+```ts
+import { bartok } from "@bartokjs/bartok";
+
+const app = bartok().wrapDerive("tx", async () => {
+  const tx = await db.begin();
+  return {
+    value: tx,
+    afterHandler: () => tx.commit(),
+    onError: () => tx.rollback(),
+    onCleanup: () => tx.release(),
+  };
+});
+```
+
+It is one of the hooks that `wrap`, `wrapDerive` and `wrapRefine` can return, and a hook of the chain, which is given the context:
+
+```ts
+const app = bartok()
+  .derive("span", (ctx) => tracer.start(ctx.request.path))
+  .onCleanup((ctx) => ctx.span.end());
+```
+
+- **When.** After every `afterSerialization` hook, the last one added first. It runs after a response, after an error, and after `NO_MATCH` or a rewrite.
+- **Once for each run of the chain.** A request that goes on to another route runs the hooks of the chain again, and that route starts when the cleanups of the first run are done. So `onCleanup` is about one run, not about the request: do not give back there what you keep for the whole request.
+- **Only for what the run got to.** A cleanup that was added after the hook that stopped the run does not run. In the second example the span is not ended when `derive` threw before there was one.
+- **It is not told how the run ended**, and it cannot change the response. It may return a promise, which is waited for.
+- **An error from it** is reported as an unhandled error. The other cleanups still run, and the response stays what it was.
+
 ## License and credits
 
 MIT license.
