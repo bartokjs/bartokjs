@@ -103,6 +103,75 @@ export type Define<Provides, K extends string, V> = K extends keyof Provides
 	? Omit<Provides, K> & { [key in K]: V }
 	: Provides & { [key in K]: V };
 
+// Where a context has the meta of its route: a map from entry to value.
+// Only the contexts of routes for which an entry was set have it. A symbol,
+// so that it is no key of the context for anyone else.
+const META_OF = Symbol("meta");
+
+/**
+ * An entry of the meta of routes: what it is called, the type of its value,
+ * and the value where nothing has set one. Made with `defineMeta`.
+ */
+export class MetaKey<T, D extends T | undefined = undefined> {
+	/** For messages and for tools that list meta. It need not be unique. */
+	readonly name: string;
+	/** The value of the entry for a route where nothing has set it. */
+	readonly default: D;
+	// Only so that `T` is part of the type.
+	declare readonly $type?: T;
+
+	constructor(name: string, defaultValue: D) {
+		this.name = name;
+		this.default = defaultValue;
+	}
+
+	/**
+	 * The value of this entry for the route that a context is for, or the
+	 * default where nothing has set it.
+	 */
+	get(ctx: object): T | D {
+		const values = (ctx as { [META_OF]?: Map<unknown, unknown> })[META_OF];
+		return (
+			values !== undefined && values.has(this) ? values.get(this) : this.default
+		) as T | D;
+	}
+}
+
+/**
+ * Defines an entry of the meta of routes. Meta is what is known about a
+ * route when the app is put together, not when a request comes: a hook can
+ * read what a route that is added after it says about itself.
+ *
+ * ```ts
+ * const bodyLimit = defineMeta("bodyLimit", 1_000_000);
+ *
+ * const app = bartok()
+ * 	.beforeHandler((ctx) => check(ctx.request, bodyLimit.get(ctx)))
+ * 	.post("/notes", () => …) // 1,000,000
+ * 	.post("/files", compose().meta(bodyLimit, 50_000_000), () => …);
+ * ```
+ *
+ * The entry is the object that this returns, not its name: two that are
+ * called the same are two entries. So whoever defines one decides, by
+ * exporting it or not, who can read and set it.
+ *
+ * @param name What the entry is called, for messages and tools.
+ * @param defaultValue The value for a route where nothing has set the
+ * entry. Without it, reading gives `undefined` there, and the type says so.
+ * An object is frozen, since every such route gets the same one.
+ */
+export function defineMeta<T>(name: string): MetaKey<T>;
+export function defineMeta<T>(name: string, defaultValue: T): MetaKey<T, T>;
+export function defineMeta<T>(
+	name: string,
+	defaultValue?: T,
+): MetaKey<T, T | undefined> {
+	if (typeof defaultValue === "object" && defaultValue !== null) {
+		Object.freeze(defaultValue);
+	}
+	return new MetaKey<T, T | undefined>(name, defaultValue);
+}
+
 /** The context a hook sees: what the host gives plus what the chain added. */
 export type Context<Requires, Provides> = Prettify<
 	Omit<Requires, keyof Provides> & Provides
@@ -304,6 +373,32 @@ export class Composer<
 	): Next<Self, Requires, Define<Provides, K, V>, Produced> {
 		this.#hooks.push({ type: DECORATE, fn: undefined, key, value });
 		return this as any;
+	}
+
+	/**
+	 * Sets an entry of the meta of the routes that come after it. See
+	 * `defineMeta`.
+	 *
+	 * Where the entry is set more than once for a route, the last one counts.
+	 * A function in place of a value is given what the entry is at that
+	 * point (its default when nothing has set it) and returns what it is to
+	 * be. So an entry whose value is itself a function is set with a function
+	 * that returns it.
+	 *
+	 * What a route's meta is, is fixed when the handler is made. A request
+	 * for a route without meta pays nothing for it.
+	 */
+	meta<T, D extends T | undefined>(
+		key: MetaKey<T, D>,
+		value: NoInfer<T> | ((current: NoInfer<T> | D) => NoInfer<T>),
+	): this {
+		this.#hooks.push({
+			type: META,
+			fn: undefined,
+			key: "",
+			value: [key, value],
+		});
+		return this;
 	}
 
 	/**
@@ -644,11 +739,13 @@ const AFTER_HANDLER = 4;
 const ON_ERROR = 5;
 const AFTER_SERIALIZATION = 6;
 const ON_CLEANUP = 7;
+// Never among the entries of a plan: it is settled when the plan is made.
+const META = 8;
 // The types that return per-request hooks come last, so that one comparison
 // (`type >= WRAP`) finds them.
-const WRAP = 8;
-const WRAP_DERIVE = 9;
-const WRAP_REFINE = 10;
+const WRAP = 9;
+const WRAP_DERIVE = 10;
+const WRAP_REFINE = 11;
 
 const NO_VALUE = "wrapDerive and wrapRefine must return a value or a response";
 const NOWHERE = " was returned where there are no routes to go on to";
@@ -686,6 +783,7 @@ export interface Plan {
 export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 	const base = new Set(baseKeys);
 	const keys = new Set(baseKeys);
+	let meta: Map<MetaKey<any, any>, unknown> | undefined;
 	const entries: Entry[] = [];
 	let depth = 0;
 	let wrapCount = 0;
@@ -697,6 +795,20 @@ export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 	let received = false;
 
 	for (const hook of hooks) {
+		if (hook.type === META) {
+			const [key, value] = hook.value as [MetaKey<any, any>, unknown];
+			meta ??= new Map();
+			meta.set(
+				key,
+				typeof value === "function"
+					? (value as (current: unknown) => unknown)(
+							meta.has(key) ? meta.get(key) : key.default,
+						)
+					: value,
+			);
+			continue;
+		}
+
 		let copy = false;
 		let index = hook.type >= WRAP ? wrapCount++ : 0;
 
@@ -742,6 +854,9 @@ export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 		`{${[...keys].map((key) => `${JSON.stringify(key)}:null`).join(",")}}`,
 	) as Record<string, unknown>;
 	for (const key of keys) template[key] = undefined;
+	// Copied along with the keys when a context is made from the template,
+	// or from another context.
+	if (meta) (template as { [META_OF]?: unknown })[META_OF] = meta;
 
 	return { entries, template, wrapCount, cleanups };
 }

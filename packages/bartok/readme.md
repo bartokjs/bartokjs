@@ -89,6 +89,62 @@ const app = bartok()
 - **It is not told how the run ended**, and it cannot change the response. It may return a promise, which is waited for.
 - **An error from it** is reported as an unhandled error. The other cleanups still run, and the response stays what it was.
 
+## Meta
+
+Meta is what a route says about itself when the app is put together. A hook reads it when a request comes, also a hook that was added before the route. So a plugin can be used once, with what holds for most routes, and single routes say what is different for them.
+
+An entry is defined once, with the type of its value and, if it has one, a default:
+
+```ts
+import { bartok, compose, defineMeta, text } from "@bartokjs/bartok";
+
+const bodyLimit = defineMeta("bodyLimit", 1_000_000);
+
+const app = bartok()
+  .beforeHandler((ctx) => check(ctx.request, bodyLimit.get(ctx)))
+  .post("/notes", () => text("saved"))
+  .post("/files", compose().meta(bodyLimit, 50_000_000), () => text("stored"));
+```
+
+The hook is given 1,000,000 for `/notes` and 50,000,000 for `/files`.
+
+- **Setting.** `.meta(entry, value)` on an app, a plugin, a chain from `compose`, and so on a chain that is given to one route. It applies to the routes that come after it, as hooks do: a group keeps it to itself, a plugin passes it on.
+- **Reading.** `entry.get(ctx)`, anywhere there is a context. It gives the value for the route of that context, or the default where nothing has set one. Without a default it gives `undefined` there, and the type says so.
+- **The last one counts.** A function in place of a value is given what the entry is at that point and returns what it is to be, which is how a route changes one field of an object. An entry whose value is itself a function is therefore set with a function that returns it.
+- **The entry is the object, not its name.** Two entries with the same name are two entries, and the name is only for messages and tools. Whoever defines an entry decides who can read and set it, by exporting it or not.
+- **A default that is an object is frozen**, since every route without a value of its own gets the same one.
+- **It is fixed when the handler is made.** A request for a route without meta pays nothing for the feature, and the types of a chain do not change when meta is set.
+
+`schema()` and a `parseJson()` that is given a schema write what they check with into the entry `routeSchemas`, with the slots `body`, `query` and `params`. It is there for tools that describe an app. Nothing reads it to decide what to check, so setting it by hand checks nothing.
+
+A plugin with a helper for single routes looks like this:
+
+```ts
+const cacheOptions = defineMeta<CacheOptions>("cache");
+
+export const cache = (defaults: CacheOptions) =>
+  compose()
+    .meta(cacheOptions, defaults)
+    .afterHandler((response, ctx) => {
+      const options = cacheOptions.get(ctx);
+      if (options) {
+        response.headers.set("cache-control", `max-age=${options.maxAge}`);
+      }
+    });
+
+export const cached = (overrides: Partial<CacheOptions>) =>
+  compose().meta(cacheOptions, (current) => ({
+    maxAge: 0,
+    ...current,
+    ...overrides,
+  }));
+
+const app = bartok()
+  .use(cache({ maxAge: 60 }))
+  .get("/a", () => text("a"))
+  .get("/b", cached({ maxAge: 3600 }), () => text("b"));
+```
+
 ## Cookies
 
 `cookie()` gives the routes after it `ctx.cookie`, a jar for the request. What is set or deleted on it is sent as `Set-Cookie` headers of the response.

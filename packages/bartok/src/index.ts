@@ -8,7 +8,14 @@ export type {
 	RoutingProtocol,
 } from "./app.ts";
 
-export { Composer, defineComposer, NO_MATCH, rewrite } from "./composer.ts";
+export {
+	Composer,
+	defineComposer,
+	defineMeta,
+	MetaKey,
+	NO_MATCH,
+	rewrite,
+} from "./composer.ts";
 
 export type {
 	Awaitable,
@@ -82,7 +89,7 @@ export {
 } from "./response.ts";
 export { bartok, compose, errorMap, plugin, routingProtocol } from "./http.ts";
 
-export { schema } from "./schema.ts";
+export { routeSchemas, schema } from "./schema.ts";
 
 export { TAKES_BODY } from "./takes.ts";
 
@@ -92,6 +99,7 @@ export type {
 	SchemaIssue,
 	SchemaMismatch,
 	SchemaMismatchResponse,
+	RouteSchemas,
 	SchemaSlots,
 	StandardSchema,
 } from "./schema.ts";

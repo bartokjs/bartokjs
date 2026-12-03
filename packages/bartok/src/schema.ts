@@ -1,3 +1,4 @@
+import { defineMeta } from "./composer.ts";
 import { fail, type BuiltinErrors } from "./errors.ts";
 import { compose, type Chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
@@ -101,6 +102,21 @@ type Needs<S, Required> = S extends StandardSchema<any, any> ? Required : {};
  * 422 without a body, unless the app's error map says what to answer. The
  * entry there is given which part did not fit and what the schema found.
  */
+/** The schemas that the input of a route is checked with. */
+export interface RouteSchemas {
+	body?: StandardSchema<any, any>;
+	query?: StandardSchema<any, any>;
+	params?: StandardSchema<any, any>;
+}
+
+/**
+ * The entry of a route's meta that has the schemas its input is checked
+ * with. `schema()` and a body parser that is given a schema write it, for
+ * tools that describe an app. Nothing reads it to decide what to check:
+ * setting it by hand checks nothing.
+ */
+export const routeSchemas = defineMeta<RouteSchemas>("schemas", {});
+
 export function schema<
 	Body extends StandardSchema<any, any> | undefined = undefined,
 	Query extends StandardSchema<any, any> | undefined = undefined,
@@ -142,7 +158,14 @@ export function schema<
 		);
 	}
 
-	return chain;
+	// A slot that is not given leaves what another schema() has said.
+	return chain.meta(routeSchemas, (current: RouteSchemas) => {
+		const next = { ...current };
+		if (slots.body) next.body = slots.body;
+		if (slots.query) next.query = slots.query;
+		if (slots.params) next.params = slots.params;
+		return next;
+	});
 }
 
 // The schema's output, or the error. Stays synchronous when the schema does.

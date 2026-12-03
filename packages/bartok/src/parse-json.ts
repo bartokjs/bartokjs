@@ -3,6 +3,7 @@ import { compose, type Chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
 import {
 	check,
+	routeSchemas,
 	type SchemaMismatchResponse,
 	type StandardSchema,
 } from "./schema.ts";
@@ -158,7 +159,12 @@ export function parseJson(
 		throw error;
 	};
 
-	return compose().derive("body", (ctx) => {
+	// What the body is checked with is part of what is known of the route.
+	const chain = schema
+		? compose().meta(routeSchemas, (current) => ({ ...current, body: schema }))
+		: compose();
+
+	return chain.derive("body", (ctx) => {
 		// The body may be at hand already, and then nothing here is
 		// asynchronous.
 		let text;
