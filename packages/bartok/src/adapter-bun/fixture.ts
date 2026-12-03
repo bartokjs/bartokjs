@@ -1,9 +1,13 @@
 // A server for the tests of the Bun adapter, which run it with Bun and
 // talk to it over a socket. It prints its port and stops when its input
 // ends.
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { bartok } from "../http.ts";
 import { parseJson } from "../parse-json.ts";
 import { BartokResponse, empty, json, text } from "../response.ts";
+import { file } from "../static/file.ts";
 import { createBunHandler, type BunServer } from "./bun-handler.ts";
 
 declare const Bun: {
@@ -24,7 +28,24 @@ const encode = (value: string) => new TextEncoder().encode(value);
 const log: string[] = [];
 const reported: string[] = [];
 
+// A file for `file()` to send.
+const dir = mkdtempSync(join(tmpdir(), "bartok-bun-"));
+const letters = join(dir, "letters.txt");
+writeFileSync(letters, "abcdefghijklmnopqrstuvwxyz");
+
 const app = bartok()
+	.get("/file", ({ request }) => file(request, letters))
+	.useGroup("/read", (group) =>
+		group
+			.afterSerialization(async (response) => {
+				let read = "";
+				for await (const chunk of response.body as AsyncIterable<Uint8Array>) {
+					read += new TextDecoder().decode(chunk);
+				}
+				return new BartokResponse(read.toUpperCase());
+			})
+			.get("/file", ({ request }) => file(request, letters)),
+	)
 	.get("/log", () => json({ log: log.splice(0), reported: reported.splice(0) }))
 	.get("/hello", () => text("Hello"))
 	.get("/json", () => json({ hello: "world" }, { status: 201 }))
@@ -177,5 +198,8 @@ const server = Bun.serve({
 });
 
 process.stdout.write(`port ${server.port}\n`);
-process.stdin.on("end", () => void server.stop(true));
+process.stdin.on("end", () => {
+	rmSync(dir, { recursive: true });
+	void server.stop(true);
+});
 process.stdin.resume();

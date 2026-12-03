@@ -1,4 +1,13 @@
-import { BartokResponse, type SerializedResponse } from "../response.ts";
+import {
+	BartokResponse,
+	FILE,
+	type FileBody,
+	type SerializedResponse,
+} from "../response.ts";
+
+// Bun's own way to a file: a blob that is not read until it is sent, and
+// that Bun sends without reading it into the program.
+declare const Bun: { file(path: string): Blob } | undefined;
 
 /**
  * Turns a response of a handler into the `Response` that a runtime with the
@@ -41,15 +50,27 @@ export function toWebResponse(
 		init.headers = [...response.headers];
 	}
 
-	let body = response.body;
+	let body:
+		ConstructorParameters<typeof Response>[0] | AsyncIterable<Uint8Array> =
+		response.body;
 	if (body !== null && typeof body !== "string" && !isBytes(body)) {
 		if (method === "HEAD") {
 			// Nobody is going to read it, and a runtime that is given a stream
 			// for a HEAD may read it to its end all the same.
-			discard(body);
+			discard(body as AsyncIterable<Uint8Array>);
 			body = null;
 		} else if (!(body instanceof ReadableStream)) {
-			body = toStream(body);
+			const source = (body as Partial<FileBody>)[FILE];
+			if (source && typeof Bun !== "undefined") {
+				// A file, where the platform has a better way to send one.
+				const whole = Bun.file(source.path);
+				body =
+					source.start === undefined
+						? whole
+						: whole.slice(source.start, source.end! + 1);
+			} else {
+				body = toStream(body as AsyncIterable<Uint8Array>);
+			}
 		}
 	}
 

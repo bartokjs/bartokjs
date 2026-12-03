@@ -70,6 +70,54 @@ describe.skipIf(!hasBun)("on Bun", () => {
 		return (await response.json()) as { log: string[]; reported: string[] };
 	}
 
+	describe("a file", () => {
+		const LETTERS = "abcdefghijklmnopqrstuvwxyz";
+
+		test("is sent", async () => {
+			const response = await fetch(`${origin}/file`);
+			expect(response.status).toBe(200);
+			expect(await response.text()).toBe(LETTERS);
+			expect(response.headers.get("content-type")).toBe(
+				"text/plain;charset=UTF-8",
+			);
+			expect(response.headers.get("content-length")).toBe("26");
+			expect(response.headers.get("etag")).toMatch(/^W\/"1a-/);
+		});
+
+		test("a part of it", async () => {
+			const response = await fetch(`${origin}/file`, {
+				headers: { range: "bytes=2-5" },
+			});
+			expect(response.status).toBe(206);
+			expect(await response.text()).toBe("cdef");
+			expect(response.headers.get("content-range")).toBe("bytes 2-5/26");
+			expect(response.headers.get("content-length")).toBe("4");
+		});
+
+		test("a copy that is still good gets a 304", async () => {
+			const etag = (await fetch(`${origin}/file`)).headers.get("etag")!;
+			const response = await fetch(`${origin}/file`, {
+				headers: { "if-none-match": etag },
+			});
+			expect(response.status).toBe(304);
+			expect(await response.text()).toBe("");
+		});
+
+		test("for a HEAD has its headers and is not sent", async () => {
+			const answer = await line("HEAD", "/file");
+			expect(statusOf(answer)).toBe(200);
+			expect(answer).toMatch(/^content-length: 26\r$/im);
+			expect(bodyOf(answer)).toBe("");
+		});
+
+		test("can be read by a hook", async () => {
+			const response = await fetch(`${origin}/read/file`, {
+				headers: { range: "bytes=0-2" },
+			});
+			expect(await response.text()).toBe("ABC");
+		});
+	});
+
 	describe("responses", () => {
 		test("a text response", async () => {
 			const response = await fetch(`${origin}/hello`);

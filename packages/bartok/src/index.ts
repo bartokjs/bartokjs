@@ -82,6 +82,7 @@ export {
 	BartokResponse,
 	empty,
 	EmptyResponse,
+	FILE,
 	html,
 	json,
 	JsonResponse,
@@ -110,6 +111,8 @@ export type {
 
 export type {
 	ContentTypeOptions,
+	FileBody,
+	FileSource,
 	JsonRoundtrip,
 	JsonType,
 	OtherHeadersInit,

@@ -1,9 +1,15 @@
+import { createReadStream } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { pipeline, Readable } from "node:stream";
 import type { Handler } from "../composer.ts";
 import type { ResponseHeaders } from "../headers.ts";
 import type { BaseContext, RequestOwner } from "../request.ts";
-import { BartokResponse, type SerializedResponse } from "../response.ts";
+import {
+	BartokResponse,
+	FILE,
+	type FileBody,
+	type SerializedResponse,
+} from "../response.ts";
 import {
 	NodeRequest,
 	type NodeIncoming,
@@ -144,7 +150,17 @@ function write(res: ServerResponse, response: SerializedResponse): void {
 		} else if (body instanceof ReadableStream) {
 			readable = Readable.fromWeb(body);
 		} else {
-			readable = Readable.from(body);
+			// A file is read by a stream of the file system itself, and not
+			// through its iterator.
+			const source = (body as Partial<FileBody>)[FILE];
+			readable = source
+				? createReadStream(
+						source.path,
+						source.start === undefined
+							? undefined
+							: { start: source.start, end: source.end },
+					)
+				: Readable.from(body);
 		}
 
 		pipeline(readable, res, (error) => {

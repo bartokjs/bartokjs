@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
 	BartokResponse,
+	FILE,
 	empty,
 	json,
 	text,
@@ -16,6 +17,45 @@ function serialized(response: {
 }
 
 const encode = (value: string) => new TextEncoder().encode(value);
+
+describe("a body that is a file", () => {
+	// Read as a stream it gives this; a platform's own way gives the file.
+	const body = (start?: number, end?: number) => ({
+		[FILE]: { path: "/the/file", start, end },
+		async *[Symbol.asyncIterator]() {
+			yield encode("read as a stream");
+		},
+	});
+
+	test("is read as a stream where the platform has no better way", async () => {
+		const response = toWebResponse(new BartokResponse(body()), "GET");
+		expect(await response.text()).toBe("read as a stream");
+	});
+
+	test("is given to Bun as a file of Bun's, or a part of one", async () => {
+		const asked: string[] = [];
+		(globalThis as { Bun?: unknown }).Bun = {
+			file(path: string) {
+				asked.push(path);
+				return new Blob(["the file of Bun"]);
+			},
+		};
+		try {
+			const whole = toWebResponse(new BartokResponse(body()), "GET");
+			expect(await whole.text()).toBe("the file of Bun");
+			const part = toWebResponse(new BartokResponse(body(4, 7)), "GET");
+			expect(await part.text()).toBe("file");
+			expect(asked).toEqual(["/the/file", "/the/file"]);
+
+			// Not for a HEAD, and not for a stream that is no file.
+			const head = toWebResponse(new BartokResponse(body()), "HEAD");
+			expect(head.body).toBeNull();
+			expect(asked).toHaveLength(2);
+		} finally {
+			delete (globalThis as { Bun?: unknown }).Bun;
+		}
+	});
+});
 
 describe("toWebResponse()", () => {
 	test("a JSON response", async () => {

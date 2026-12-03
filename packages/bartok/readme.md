@@ -302,6 +302,27 @@ const app = bartok()
 - **Errors get the headers.** So does what no route answers, when `onNoRoute` is given after `cors()`: it runs inside the hooks before it. Without it a 404 has no headers, and the browser reports it as a failed request and not as a 404.
 - **`Vary: Origin`** is added whenever the answer depends on the origin, which is always unless `origin` is `"*"`.
 
+## Files
+
+`file()` makes the response that sends one file. It is in an entry of its own, since it needs a file system:
+
+```ts
+import { bartok } from "@bartokjs/bartok";
+import { file } from "@bartokjs/bartok/static";
+
+const app = bartok().get("/robots.txt", (ctx) =>
+  file(ctx.request, "public/robots.txt"),
+);
+```
+
+- **The body is a stream that says that it is a file.** A hook that reads the body of a response reads it as any stream: it is an async iterable of the file's bytes, opened when it is first read and not before, so a response that is not sent opens nothing. An adapter sees that it is a file and sends it the way that is best where it runs: on Bun as a file of Bun's (`Bun.file`), which Bun sends without reading it into the program, on Node with a stream of the file system.
+- **It answers as a file server does.** The response has `content-type`, `content-length`, `etag`, `last-modified` and `accept-ranges`. A request that has a copy which is still good (`If-None-Match`, or `If-Modified-Since` where there is no tag) gets a 304. A request for a part (`Range` with one range, and `If-Range`) gets a 206 with that part, or a 416 when the file has no such part; for more than one range it gets the whole file. A `HEAD` gets the headers, and the file is not opened.
+- **The content type** follows from the end of the name, for the usual types of what a web server sends, and is `application/octet-stream` for the rest. The option `contentType` says another, and `headers` adds headers such as `cache-control`.
+- **What is known about the file can be given**: `size`, `lastModified`, `etag`. With `size` the file system is not asked about the file, and `file()` returns the response and not a promise.
+- **The path is taken as it is.** What a request says must not become part of it unchecked. A file that is not there is an error, so a 500: for a file that may not be there, look first and return `NO_MATCH`.
+
+The kinds of body a response can have stay what they were: nothing, a string, bytes, or an async iterable of bytes. A body that is a file is the last of these, with the mark `FILE` that gives its path and, for a part, the first and the last byte.
+
 ## License and credits
 
 MIT license.

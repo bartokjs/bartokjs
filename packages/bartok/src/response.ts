@@ -10,6 +10,30 @@ export type ResponseBody =
 	string | Uint8Array | AsyncIterable<Uint8Array> | null;
 
 /**
+ * Marks a body that is a file, or a part of one. Such a body is an async
+ * iterable like any other, which opens the file when it is first read. So
+ * a hook reads it as it reads any stream. An adapter that finds the mark
+ * may send the file the way its platform is best at, without reading it
+ * here. Made with `Symbol.for`, so it also works across two copies of the
+ * package.
+ */
+export const FILE: unique symbol = Symbol.for("bartok.file");
+
+/** What the mark of a body that is a file says. */
+export interface FileSource {
+	/** The path of the file in the file system. */
+	readonly path: string;
+	/** The first and the last byte of the part, for a body that is a part. */
+	readonly start: number | undefined;
+	readonly end: number | undefined;
+}
+
+/** A body that is a file, or a part of one. */
+export interface FileBody extends AsyncIterable<Uint8Array> {
+	readonly [FILE]: FileSource;
+}
+
+/**
  * A response in the form an adapter writes. The body is already one of a few
  * shapes that can be sent as they are.
  *
