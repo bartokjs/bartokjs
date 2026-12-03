@@ -118,6 +118,25 @@ function hexValue(c: number): number {
 // nothing has to change, and `undefined` for an unpaired surrogate.
 // Exported for route patterns, whose literal text must end up spelled the
 // same way as the path of a request.
+/**
+ * The canonical form of a path that a request is rewritten to.
+ *
+ * @throws {TypeError} for what cannot be the path of a request, and for a
+ * path with a query string.
+ */
+export function parseRewriteTarget(path: string): string {
+	const parsed = parseRequestTarget(path);
+	if (parsed === undefined) {
+		throw new TypeError(`A request cannot be rewritten to ${path}`);
+	}
+	if (parsed.queryString !== "") {
+		throw new TypeError(
+			`A request is rewritten to a path, without a query string: ${path}`,
+		);
+	}
+	return parsed.path;
+}
+
 export function canonicalizeEncoding(path: string): string | undefined {
 	const length = path.length;
 	let result = "";

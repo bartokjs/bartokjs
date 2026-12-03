@@ -5,7 +5,11 @@ import type {
 	RequestHeaders,
 	RequestOwner,
 } from "../request.ts";
-import { isValidHost, parseRequestTarget } from "../request-target.ts";
+import {
+	isValidHost,
+	parseRequestTarget,
+	parseRewriteTarget,
+} from "../request-target.ts";
 
 // This file and its neighbours are what the adapters for runtimes with the
 // Fetch API share: Bun, Deno, Cloudflare Workers, Fastly Compute. They are
@@ -70,6 +74,18 @@ export abstract class FetchRequest implements BartokRequest {
 	readonly method: string;
 	readonly path: string;
 	readonly queryString: string;
+
+	#originalPath: string | undefined;
+
+	get originalPath(): string {
+		return this.#originalPath ?? this.path;
+	}
+
+	rewrite(path: string): void {
+		const canonical = parseRewriteTarget(path);
+		this.#originalPath ??= this.path;
+		(this as { path: string }).path = canonical;
+	}
 
 	/** The platform's own request. */
 	protected readonly request: Request;

@@ -1,5 +1,16 @@
 export type Awaitable<T> = T | Promise<T>;
 
+// What `NO_MATCH` and the result of `rewrite()` are, so that one check
+// finds both: the request goes on to other routes, with the path it has
+// (`undefined`) or with this one.
+class Rerouted {
+	readonly path: string | undefined;
+
+	constructor(path: string | undefined) {
+		this.path = path;
+	}
+}
+
 /**
  * What a hook or a handler returns to say that its route is not the one for
  * this request, where it could have returned a response. The request then
@@ -13,7 +24,9 @@ export type Awaitable<T> = T | Promise<T>;
  *
  * Only a hook on the way to the handler can decline, and the handler itself.
  */
-export const NO_MATCH: NoMatch = Object.freeze({}) as NoMatch;
+export const NO_MATCH: NoMatch = Object.freeze(
+	new Rerouted(undefined),
+) as unknown as NoMatch;
 
 // An object and not a symbol: an `async` function that returns a `unique
 // symbol` is inferred to return a promise of a plain `symbol`, which is then
@@ -22,6 +35,40 @@ declare const NO_MATCH_BRAND: unique symbol;
 export interface NoMatch {
 	readonly [NO_MATCH_BRAND]: true;
 }
+
+/**
+ * What a hook or a handler returns to send the request to the route of
+ * another path, where it could have returned a response:
+ *
+ * ```ts
+ * app.get("/", () => rewrite("/index.html"));
+ * ```
+ *
+ * The request is routed again from the start as a request for that path:
+ * `request.path` is the new one, and `request.originalPath` is the one that
+ * came. The client is not told (that would be a redirect). The method, the
+ * query string, the headers and the body stay as they are.
+ *
+ * As with `NO_MATCH`, nothing of the route that returned it runs after
+ * that, and the route of the new path starts with a context of its own. A
+ * hook that runs for both sees the request twice, so one that rewrites every
+ * request must tell apart the ones it has rewritten: a request that is
+ * rewritten too many times is answered as an unhandled error.
+ *
+ * @param path The new path, without a query string. It is brought to
+ * canonical form like the path of a request.
+ */
+export function rewrite(path: string): Rewrite {
+	return new Rerouted(path) as unknown as Rewrite;
+}
+
+declare const REWRITE_BRAND: unique symbol;
+export interface Rewrite {
+	readonly [REWRITE_BRAND]: true;
+}
+
+/** What sends a request on to other routes. */
+export type Reroute = NoMatch | Rewrite;
 
 /**
  * How a composer tells responses apart and turns a typed response into a
@@ -231,7 +278,7 @@ export class Composer<
 	}
 
 	/** Runs before the handler. Returning a response skips the rest. */
-	beforeHandler<R extends Awaitable<Typed | Serialized | NoMatch | void>>(
+	beforeHandler<R extends Awaitable<Typed | Serialized | Reroute | void>>(
 		fn: (ctx: Context<Requires, Provides>) => R,
 	): Next<
 		Self,
@@ -263,7 +310,7 @@ export class Composer<
 	): Next<
 		Self,
 		Requires,
-		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized | NoMatch>>,
+		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized | Reroute>>,
 		| Produced
 		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<V>, Typed>>
 	> {
@@ -278,7 +325,7 @@ export class Composer<
 	refine<
 		K extends keyof Context<Requires, Provides> & string,
 		V extends Awaitable<
-			Context<Requires, Provides>[K] | Typed | Serialized | NoMatch
+			Context<Requires, Provides>[K] | Typed | Serialized | Reroute
 		>,
 	>(
 		key: K,
@@ -286,7 +333,7 @@ export class Composer<
 	): Next<
 		Self,
 		Requires,
-		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized | NoMatch>>,
+		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized | Reroute>>,
 		| Produced
 		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<V>, Typed>>
 	> {
@@ -350,7 +397,7 @@ export class Composer<
 	 */
 	wrap<
 		R extends Awaitable<
-			WrapHooks<Typed, Serialized> | Typed | Serialized | NoMatch | void
+			WrapHooks<Typed, Serialized> | Typed | Serialized | Reroute | void
 		>,
 	>(
 		fn: (ctx: Context<Requires, Provides>) => R,
@@ -378,7 +425,7 @@ export class Composer<
 	wrapDerive<
 		K extends string,
 		R extends Awaitable<
-			WrapValueHooks<unknown, Typed, Serialized> | Typed | Serialized | NoMatch
+			WrapValueHooks<unknown, Typed, Serialized> | Typed | Serialized | Reroute
 		>,
 	>(
 		key: K,
@@ -413,7 +460,7 @@ export class Composer<
 			| WrapValueHooks<Context<Requires, Provides>[K], Typed, Serialized>
 			| Typed
 			| Serialized
-			| NoMatch
+			| Reroute
 		>,
 	>(
 		key: K,
@@ -576,7 +623,7 @@ const WRAP_DERIVE = 8;
 const WRAP_REFINE = 9;
 
 const NO_VALUE = "wrapDerive and wrapRefine must return a value or a response";
-const NOWHERE = "NO_MATCH was returned where there are no routes to go on to";
+const NOWHERE = " was returned where there are no routes to go on to";
 
 /** A hook as registered. Every hook has the same shape, whatever its type. */
 export interface Hook {
@@ -675,9 +722,14 @@ export function run<Typed, Serialized>(
 	protocol: ResponseProtocol<Typed, Serialized>,
 	onUnhandledError: (error: unknown, ctx: any) => void,
 	ctx: any,
-	// What answers when the plan declines with `NO_MATCH`, and what it is
-	// given besides the plan. Without it, declining is an error.
-	decline?: (plan: Plan, state: any) => Awaitable<Serialized>,
+	// What answers when the plan declines with `NO_MATCH` or with a
+	// rewrite, and what it is given besides the plan: `state`, and the path
+	// of a rewrite. Without it, both are an error.
+	decline?: (
+		plan: Plan,
+		state: any,
+		target: string | undefined,
+	) => Awaitable<Serialized>,
 	state?: unknown,
 ): Awaitable<Serialized> {
 	const entries = plan.entries;
@@ -702,15 +754,20 @@ export function run<Typed, Serialized>(
 
 	// A hook at index `i` returned a response.
 	const stop = (
-		value: Typed | Serialized | NoMatch,
+		value: Typed | Serialized | Reroute | Rerouted,
 		i: number,
 	): Awaitable<Serialized> => {
-		if (value === NO_MATCH) {
+		if (value instanceof Rerouted) {
 			// The hooks that were entered are left as they are: for this
 			// request the plan is as if it had not run.
 			return decline === undefined
-				? fail(new Error(NOWHERE), i)
-				: decline(plan, state);
+				? fail(
+						new Error(
+							(value.path === undefined ? "NO_MATCH" : "rewrite()") + NOWHERE,
+						),
+						i,
+					)
+				: decline(plan, state, value.path);
 		}
 		reached = i;
 		if (!protocol.isTyped(value)) {
@@ -773,7 +830,7 @@ export function run<Typed, Serialized>(
 								if (
 									protocol.isTyped(v) ||
 									protocol.isSerialized(v) ||
-									v === NO_MATCH
+									v instanceof Rerouted
 								) {
 									return stop(v, ci);
 								}
@@ -791,9 +848,9 @@ export function run<Typed, Serialized>(
 					if (
 						protocol.isTyped(r) ||
 						protocol.isSerialized(r) ||
-						r === NO_MATCH
+						r instanceof Rerouted
 					) {
-						return stop(r as Typed | Serialized | NoMatch, i);
+						return stop(r as Typed | Serialized | Reroute, i);
 					}
 					if (entry.copy) {
 						activeCtx = { ...activeCtx };
@@ -820,9 +877,9 @@ export function run<Typed, Serialized>(
 									if (
 										protocol.isTyped(v) ||
 										protocol.isSerialized(v) ||
-										(v as unknown) === NO_MATCH
+										(v as unknown) instanceof Rerouted
 									) {
-										return stop(v as Typed | Serialized | NoMatch, ci);
+										return stop(v as Typed | Serialized | Reroute, ci);
 									}
 									wraps[entry.index] = v;
 								}
@@ -835,9 +892,9 @@ export function run<Typed, Serialized>(
 						if (
 							protocol.isTyped(r) ||
 							protocol.isSerialized(r) ||
-							(r as unknown) === NO_MATCH
+							(r as unknown) instanceof Rerouted
 						) {
-							return stop(r as Typed | Serialized | NoMatch, i);
+							return stop(r as Typed | Serialized | Reroute, i);
 						}
 						wraps[entry.index] = r;
 					}
@@ -858,7 +915,7 @@ export function run<Typed, Serialized>(
 								if (
 									protocol.isTyped(v) ||
 									protocol.isSerialized(v) ||
-									v === NO_MATCH
+									v instanceof Rerouted
 								) {
 									return stop(v, ci);
 								}
@@ -880,7 +937,7 @@ export function run<Typed, Serialized>(
 					if (
 						protocol.isTyped(r) ||
 						protocol.isSerialized(r) ||
-						r === NO_MATCH
+						r instanceof Rerouted
 					) {
 						return stop(r, i);
 					}

@@ -10,6 +10,7 @@ import type {
 import {
 	isValidHost,
 	parseRequestTarget,
+	parseRewriteTarget,
 	stripAbsoluteForm,
 } from "../request-target.ts";
 import { NodeRequestHeaders } from "./node-headers.ts";
@@ -86,6 +87,18 @@ export class NodeRequest implements BartokRequest {
 	readonly path: string;
 	readonly queryString: string;
 	readonly stream: AsyncIterable<Uint8Array>;
+
+	#originalPath: string | undefined;
+
+	get originalPath(): string {
+		return this.#originalPath ?? this.path;
+	}
+
+	rewrite(path: string): void {
+		const canonical = parseRewriteTarget(path);
+		this.#originalPath ??= this.path;
+		(this as { path: string }).path = canonical;
+	}
 
 	#req: NodeIncoming;
 	#res: NodeOutgoing;

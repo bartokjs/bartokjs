@@ -74,6 +74,7 @@ export const routingProtocol: RoutingProtocol<
 > = {
 	method: (ctx: BaseContext) => ctx.request.method,
 	path: (ctx: BaseContext) => ctx.request.path,
+	rewrite: (ctx: BaseContext, path) => ctx.request.rewrite(path),
 	createMissResponse(_ctx: BaseContext, status, allow) {
 		return status === 405
 			? empty({ status, headers: { allow: (allow ?? []).join(", ") } })

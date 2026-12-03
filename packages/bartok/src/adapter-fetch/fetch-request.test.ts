@@ -546,3 +546,26 @@ describe("waitUntil() and reportError()", () => {
 		expect(errors).toEqual([error]);
 	});
 });
+
+describe("rewrite()", () => {
+	test("changes the path in place and keeps the one that came", () => {
+		const request = wrap(new Request("https://example.com/"), "/en/a", "?x=1");
+		expect(request.originalPath).toBe("/en/a");
+
+		request.rewrite("/b/../a");
+		expect(request.path).toBe("/a");
+		expect(request.originalPath).toBe("/en/a");
+		expect(request.queryString).toBe("?x=1");
+
+		request.rewrite("/c");
+		expect(request.path).toBe("/c");
+		expect(request.originalPath).toBe("/en/a");
+	});
+
+	test("refuses what is not a path", () => {
+		const request = wrap(new Request("https://example.com/"), "/a");
+		expect(() => request.rewrite("/b?x=1")).toThrow(TypeError);
+		expect(() => request.rewrite("b")).toThrow(TypeError);
+		expect(request.path).toBe("/a");
+	});
+});

@@ -49,6 +49,27 @@ export interface BartokRequest {
 	readonly path: string;
 
 	/**
+	 * The path that came with the request, in the same form. It is `path`
+	 * unless the request was rewritten.
+	 */
+	readonly originalPath: string;
+
+	/**
+	 * Makes another path the path of this request, in place: `path` and
+	 * `toURL()` have the new one from then on, and `originalPath` keeps the
+	 * one that came. The query string stays.
+	 *
+	 * It does not route the request again, so it is not what a hook or a
+	 * handler of a route is after: return `rewrite(path)` there, which does
+	 * both. This is for what has the request before it is routed.
+	 *
+	 * @param path The new path, without a query string. It is brought to
+	 * canonical form.
+	 * @throws {TypeError} for what cannot be the path of a request.
+	 */
+	rewrite(path: string): void;
+
+	/**
 	 * The query string as sent, including the leading `?`, or the empty string
 	 * when there is none.
 	 */

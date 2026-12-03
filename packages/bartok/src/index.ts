@@ -8,7 +8,7 @@ export type {
 	RoutingProtocol,
 } from "./app.ts";
 
-export { Composer, defineComposer, NO_MATCH } from "./composer.ts";
+export { Composer, defineComposer, NO_MATCH, rewrite } from "./composer.ts";
 
 export type {
 	Awaitable,
@@ -19,6 +19,8 @@ export type {
 	Kind,
 	Next,
 	NoMatch,
+	Reroute,
+	Rewrite,
 	ProducedBy,
 	ResponseProtocol,
 	WrapHooks,

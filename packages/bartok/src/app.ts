@@ -13,7 +13,8 @@ import {
 	type Handler,
 	type Hook,
 	type Kind,
-	type NoMatch,
+	type Reroute,
+	type Rewrite,
 	type Plan,
 	type RequirementsMet,
 	type Resolved,
@@ -27,11 +28,19 @@ import type { Taken } from "./takes.ts";
  * What an app needs to know about requests and responses to route them. The
  * app itself knows nothing about HTTP.
  */
+// How many times one request can be rewritten. More than that is a loop.
+const MAX_REWRITES = 10;
+
 export interface RoutingProtocol<Typed, Serialized> {
 	/** The method of the request that a context is for. */
 	method(ctx: any): string;
 	/** The path of that request, in canonical form. */
 	path(ctx: any): string;
+	/**
+	 * Makes another path the path of that request, for a rewrite. Throws for
+	 * what cannot be a path.
+	 */
+	rewrite(ctx: any, path: string): void;
 	/**
 	 * The response when no route can answer: 404 when none has the path, 405
 	 * when routes have the path but not the method (`allow` lists the methods
@@ -243,7 +252,7 @@ type RouteMethod<
 > = <
 	Pattern extends string,
 	Plugins extends readonly RoutePlugin<Typed, Serialized>[],
-	H extends Awaitable<Typed | Serialized | NoMatch>,
+	H extends Awaitable<Typed | Serialized | Reroute>,
 >(
 	pattern: Pattern,
 	...args: [
@@ -423,7 +432,7 @@ export class App<
 		Method extends string,
 		Pattern extends string,
 		Plugins extends readonly RoutePlugin<Typed, Serialized>[],
-		H extends Awaitable<Typed | Serialized | NoMatch>,
+		H extends Awaitable<Typed | Serialized | Reroute>,
 	>(
 		method: Method,
 		pattern: Pattern,
@@ -816,7 +825,7 @@ export class App<
 	 * one with the longest prefix does. Two for the same place are reported
 	 * when the handler is made.
 	 */
-	onNoRoute<H extends Awaitable<Typed | Serialized | void>>(
+	onNoRoute<H extends Awaitable<Typed | Serialized | Rewrite | void>>(
 		handler: (miss: NoRoute, ctx: Context<Requires, Provides>) => H,
 	): this {
 		this.#noRoutes.push({
@@ -967,6 +976,7 @@ export class App<
 			status: 400 | 404 | 405,
 			allow: string[] | undefined,
 			hooks: boolean,
+			rewrites: number,
 		): Awaitable<Serialized> => {
 			const plain = (ctx: any) =>
 				routing.createMissResponse(ctx, status, allow);
@@ -1013,19 +1023,28 @@ export class App<
 				// A hook of the chain that declines here has nothing left to
 				// go on to but the plain answer. Without hooks, nothing can
 				// decline.
-				hooks ? () => miss(p, base, path, status, allow, false) : undefined,
+				hooks
+					? (_plan, _state, target) =>
+							target === undefined
+								? miss(p, base, path, status, allow, false, rewrites)
+								: rewriteTo(base, target, rewrites)
+					: undefined,
 			);
 		};
 
 		// A route declined: the request goes to the next one that matches it,
 		// as if the ones in `declined` were not there. Always by the plain
 		// engine, which is the one that can leave routes out.
-		const next = (base: any, declined: Set<number>): Awaitable<Serialized> => {
+		const next = (
+			base: any,
+			declined: Set<number>,
+			rewrites: number,
+		): Awaitable<Serialized> => {
 			const p = prepared!;
 			const path = routing.path(base);
 			const result = matcher.findNext(routing.method(base), path, declined);
 			if (!result.found) {
-				return miss(p, base, path, result.status, result.allow, true);
+				return miss(p, base, path, result.status, result.allow, true, rewrites);
 			}
 
 			const plan = p.plans[result.data]!;
@@ -1037,16 +1056,55 @@ export class App<
 				ctx[key] = base[key];
 			}
 
-			return run(plan, protocol, onUnhandledError, ctx, (plan) =>
-				next(base, declined.add(p.plans.indexOf(plan))),
+			return run(
+				plan,
+				protocol,
+				onUnhandledError,
+				ctx,
+				(plan, _state, target) =>
+					target === undefined
+						? next(base, declined.add(p.plans.indexOf(plan)), rewrites)
+						: rewriteTo(base, target, rewrites),
 			);
+		};
+
+		// A route, or `onNoRoute`, sent the request to another path: it gets
+		// that path and is routed from the start, with nothing left out. It
+		// has been rewritten `rewrites` times before.
+		const rewriteTo = (
+			base: any,
+			target: string,
+			rewrites: number,
+		): Awaitable<Serialized> => {
+			try {
+				if (rewrites === MAX_REWRITES) {
+					throw new Error(
+						`The request was rewritten more than ${MAX_REWRITES} times, last to ${target}`,
+					);
+				}
+				routing.rewrite(base, target);
+			} catch (error) {
+				try {
+					onUnhandledError(error, base);
+				} catch {
+					// Nothing sensible is left to do with an error from the reporter.
+				}
+				return protocol.createErrorResponse();
+			}
+			return next(base, new Set(), rewrites + 1);
 		};
 
 		// For the first route of a request. It is one function for every
 		// request, so that a request whose route does not decline pays nothing
 		// for the ones that do.
-		const declineFirst = (plan: Plan, base: any): Awaitable<Serialized> =>
-			next(base, new Set([prepared!.plans.indexOf(plan)]));
+		const declineFirst = (
+			plan: Plan,
+			base: any,
+			target: string | undefined,
+		): Awaitable<Serialized> =>
+			target === undefined
+				? next(base, new Set([prepared!.plans.indexOf(plan)]), 0)
+				: rewriteTo(base, target, 0);
 
 		const dispatch = (base: any): Awaitable<Serialized> => {
 			const p = (prepared ??= prepare(Object.keys(base)));
@@ -1054,7 +1112,7 @@ export class App<
 			const result = find(routing.method(base), path);
 
 			if (!result.found) {
-				return miss(p, base, path, result.status, result.allow, true);
+				return miss(p, base, path, result.status, result.allow, true, 0);
 			}
 
 			const plan = p.plans[result.data]!;
