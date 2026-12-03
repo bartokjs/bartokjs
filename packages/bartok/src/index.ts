@@ -3,6 +3,7 @@ export { App, defineApp } from "./app.ts";
 export type {
 	AppHandlerOptions,
 	AppKind,
+	ResolvedRoutes,
 	RouteDef,
 	RoutesOf,
 	RoutingProtocol,

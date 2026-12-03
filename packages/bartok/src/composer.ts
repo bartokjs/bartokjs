@@ -100,12 +100,22 @@ export interface ResponseProtocol<Typed, Serialized> {
 // type is read (a hook's `ctx`), never in the `Provides` accumulator.
 type Prettify<T> = { [K in keyof T]: T[K] } & {};
 
-/** A route as `onRoutesResolved` shows it. */
+/**
+ * A route as the handler has it: what `ctx.route` is for a request, and
+ * what `onRoutesResolved` shows.
+ */
 export interface ResolvedRoute {
 	/** Empty for a route that is for every method. */
 	readonly method: string;
 	/** As the handler will match it: with every prefix it was put under. */
 	readonly pattern: string;
+	/**
+	 * What the route was put under: the part of the pattern that was not
+	 * written where the route was, from the prefixes of the groups and the
+	 * apps that it is in. `/` for a route that is under none, and for one
+	 * that a hook added.
+	 */
+	readonly prefix: string;
 	/** Whether an `onRoutesResolved` hook added it. */
 	readonly generated: boolean;
 }
@@ -854,12 +864,14 @@ function metaOf(hooks: Hook[]): Map<MetaKey<any, any>, unknown> | undefined {
 export function resolvedRoute(
 	method: string,
 	pattern: string,
+	prefix: string,
 	generated: boolean,
 	hooks: Hook[],
 ): ResolvedRoute {
 	const route: ResolvedRoute & { [META_OF]?: unknown } = {
 		method,
 		pattern,
+		prefix,
 		generated,
 	};
 	const meta = metaOf(hooks);

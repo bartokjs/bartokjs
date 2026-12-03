@@ -186,13 +186,73 @@ const app = bartok()
 const handler = app.createHandler(); // The hook runs here.
 ```
 
-The hook is given one object with `routes`, `add` and `prefix`.
+The hook is given one object with `routes`, `add`, `use` and `prefix`.
 
 - **Which routes.** The ones that a `beforeHandler` in the same place would run for. In an app, the routes added after the hook. In a group, or in an app that is used in another, only routes of that group or app. From a plugin, the routes after the place where the plugin is used. In a chain that is given to one route, that route. A plugin that is used in two places runs once for each, with the routes of that place.
 - **What a route shows.** Its `method` (empty for a route that is for every method), its `pattern` as the handler matches it, so with every prefix it was put under, and whether a route hook added it (`generated`). An entry of the meta reads its value for the route: `entry.get(route)`.
 - **Adding routes.** `add(method, pattern, handler)`, while the hook runs. As with a route that is written out, chains for that route can come before the handler, and a pattern that is written as a literal gives the handler its parameters. The route is as if it had been added where the hook was: the hooks before that place apply to it, and the ones after it do not. The pattern is taken as it is; `prefix` is the prefix that the place is under, for a route that does not follow from another. An added route comes after every route that was written out, so a route of the app for the same requests is tried first, and it is not one too many for `rejectDuplicateRoutes`. It is not in the type of the app, so the typed client does not know it.
+- **Using a chain for one route.** `use(route, chain)`, while the hook runs, for a route that the hook was given. It is as if the chain had been used where the hook was, for that route only: its hooks run after the ones before that place and before the ones after it. Only that route pays for it, and the type of the route does not change. This is how a request is given what the hook has worked out for its route; see below.
 - **Order.** The hook that was added last runs first, and each runs once. A hook is not shown the routes that it adds; the hooks that were added before it are.
 - **When.** Each time `createHandler` is called, and the app stays as it was. The hook cannot wait for anything, and an error from it is thrown by `createHandler`. A hook with no routes after it does not run.
+
+### Something worked out for a route
+
+`use(route, chain)` is how a hook hands a request what it has worked out for its route when the handler was made, so that it is not worked out for every request. Meta is the usual way:
+
+```ts
+const spanName = defineMeta<string>("spanName");
+
+const tracing = compose()
+  .onRoutesResolved(({ routes, use }) => {
+    for (const route of routes) {
+      use(route, compose().meta(spanName, `${route.method} ${route.pattern}`));
+    }
+  })
+  .wrap((ctx) => {
+    const span = startSpan(spanName.get(ctx) ?? "no route");
+    return { onCleanup: () => span.end() };
+  });
+```
+
+## The route of a request
+
+`ctx.route` is the route that a request is for:
+
+```ts
+const app = bartok().use(
+  "/blog",
+  bartok().get("/posts/{id}", (ctx) => {
+    ctx.route.method; // "GET"
+    ctx.route.pattern; // "/blog/posts/{id}"
+    ctx.route.prefix; // "/blog"
+    return text("post");
+  }),
+);
+```
+
+- **`method`** is empty for a route that is for every method.
+- **`pattern`** is the pattern as the handler matches it, with every prefix that the route was put under. It is what to name a span or a metric with, in place of the path, which is different for every request.
+- **`prefix`** is what the route was put under: the part of the pattern that was not written where the route was, from the prefixes of the groups and the apps that it is in, and `/` where there are none. An app that can be used anywhere finds its own paths with it.
+- **`generated`** says whether an `onRoutesResolved` hook added the route.
+- **It is one object for each route**, made when the handler is made, and it cannot be changed. It is the same kind of object that `onRoutesResolved` shows, so an entry of the meta reads it too.
+- **Every hook of the route has it**, also one that was added to the app before the route. A handler has it in its type. A hook of the app does not: it also runs for `onNoRoute`, where there is no route. A chain that wants it says so, as it does for anything else it needs:
+
+```ts
+import {
+  compose,
+  type BaseContext,
+  type ResolvedRoute,
+} from "@bartokjs/bartok";
+
+const metrics = compose<BaseContext & { route?: ResolvedRoute }>().wrap(
+  (ctx) => {
+    const timer = startTimer(ctx.route?.pattern ?? "no route");
+    return { onCleanup: () => timer.stop() };
+  },
+);
+```
+
+`route` is a key of the context like `params`: a hook that defines a key of that name replaces it.
 
 ## Cookies
 
@@ -236,7 +296,7 @@ const app = bartok()
 
 - **Preflights are answered for each path, with what its routes allow.** When the handler is made, a route for `OPTIONS` is added for every path that has routes after `cors()`. It allows the methods that the path has, and it answers a preflight with the options of the route for the method that the preflight asks for. So `OPTIONS /notes` above allows `GET, POST, HEAD`, and a preflight for `POST` may be kept for 600 seconds. A preflight for a path without routes gets a 404, and one for a method that the path does not have is not allowed.
 - **A preflight does not run the hooks that come after `cors()`.** The browser sends it without credentials, so it must not reach `authentication` above. Use `cors()` before what a preflight should not run.
-- **A path that answers `OPTIONS` itself is left alone.** That is a path with a route for `OPTIONS`, or with a route for every method (`any`). A route for every method gets a preflight like the others when it says its methods: `corsOptions({ methods: ["GET", "POST"] })`.
+- **A path that answers `OPTIONS` itself still does, for what is not a preflight.** Where a path has a route for `OPTIONS`, preflights are answered in front of it, and every other `OPTIONS` request goes to the route. The same holds for a path with a route for every method (`any`): for such a route a preflight for any method is allowed, or, when the route says its methods (`corsOptions({ methods: ["GET", "POST"] })`), for those. With `corsOptions(false)` on such a route, preflights are left to it as well.
 - **Options.** `origin`: `"*"` (the default), one origin, a list, or a function that is given the origin and the context and says whether it may; it can return a promise. `credentials`, which needs the origins to be named: with `"*"` it is an error when the app is written or the handler is made. `allowHeaders`: without it a preflight is allowed the headers it asks for. `exposeHeaders`, `maxAge` in seconds, `privateNetworkAccess`.
 - **`corsOptions()`** changes what it is given and leaves the rest. It is a chain like any other: given to one route, or used in a group or an app for the routes after it. `corsOptions(false)` turns sharing off for a route: its responses get no headers, preflights are not allowed its method, and a path that has only such routes gets no route for `OPTIONS`.
 - **Errors get the headers.** So does what no route answers, when `onNoRoute` is given after `cors()`: it runs inside the hooks before it. Without it a 404 has no headers, and the browser reports it as a failed request and not as a 404.

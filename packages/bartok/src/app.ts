@@ -145,6 +145,14 @@ type RoutePlugin<Typed, Serialized> = Composer<
 	any
 > & { route?: never };
 
+// What a chain provides for a route: the parameters of its pattern, and
+// the route itself.
+type InRoute<Provides, Params> = Define<
+	Define<Provides, "params", Params>,
+	"route",
+	ResolvedRoute
+>;
+
 // What a chain provides after the plugins of a route. As everywhere, a key
 // that comes later replaces the one before it.
 type After<Provides, Plugins> = Plugins extends readonly [
@@ -185,22 +193,19 @@ type RouteResponses<
 	| ProducedByPlugins<
 			E,
 			Requires,
-			Define<Provides, "params", PathParams<Pattern>>,
+			InRoute<Provides, PathParams<Pattern>>,
 			Plugins
 	  >
 	| Resolved<
 			E,
-			Context<
-				Requires,
-				After<Define<Provides, "params", PathParams<Pattern>>, Plugins>
-			>,
+			Context<Requires, After<InRoute<Provides, PathParams<Pattern>>, Plugins>>,
 			Extract<Awaited<H>, Typed>
 	  >;
 
 // What a route takes: what the context that its handler sees says about it.
 type RouteTakes<Requires, Provides, Pattern extends string, Plugins> = Taken<
 	Requires,
-	After<Define<Provides, "params", PathParams<Pattern>>, Plugins>
+	After<InRoute<Provides, PathParams<Pattern>>, Plugins>
 >;
 
 // What the first plugin whose requirements are not met requires, or `never`
@@ -225,17 +230,17 @@ type Unmet<Requires, Provides, Plugins> = Plugins extends readonly [
 type RouteHandler<Requires, Provides, Pattern extends string, Plugins, H> = ((
 	ctx: Context<
 		Requires,
-		After<Define<Provides, "params", PathParams<Pattern>>, Plugins>
+		After<InRoute<Provides, PathParams<Pattern>>, Plugins>
 	>,
 ) => H) &
-	([
-		Unmet<Requires, Define<Provides, "params", PathParams<Pattern>>, Plugins>,
-	] extends [never]
+	([Unmet<Requires, InRoute<Provides, PathParams<Pattern>>, Plugins>] extends [
+		never,
+	]
 		? unknown
 		: {
 				"A plugin of this route requires what the context does not have": Unmet<
 					Requires,
-					Define<Provides, "params", PathParams<Pattern>>,
+					InRoute<Provides, PathParams<Pattern>>,
 					Plugins
 				>;
 			});
@@ -291,11 +296,32 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 			...plugins: Plugins,
 			handler: AddedHandler<
 				Requires,
-				Define<Provides, "params", AddedParams<Pattern>>,
+				InRoute<Provides, AddedParams<Pattern>>,
 				Plugins,
 				H
 			>,
 		]
+	) => void;
+	/**
+	 * Uses a chain for one of the routes, as if it had been used where the
+	 * hook was, for that route only: its hooks run after the ones before
+	 * that place and before the ones after it. So what the hook has found
+	 * out about a route when the handler is made, a request for it can be
+	 * given: as meta that the chain sets, or by a hook of the chain.
+	 *
+	 * Only that route pays for it. The type of the route does not change:
+	 * what the chain defines is not known to the route's handler. A route
+	 * hook in the chain does not run. It can only be called while the hook
+	 * runs, and with a route that the hook was given.
+	 */
+	readonly use: <R extends object>(
+		route: ResolvedRoute,
+		chain: RoutePlugin<Typed, Serialized> &
+			Composer<R, any, Typed, Serialized, any, any> &
+			RequirementsMet<
+				Context<Requires, InRoute<Provides, Record<string, string>>>,
+				R
+			>,
 	) => void;
 }
 
@@ -437,6 +463,8 @@ interface RouteRecord {
 	method: string;
 	pattern: string;
 	hooks: Hook[];
+	// What it was put under, when it is not `/`.
+	prefix?: string;
 	// Whether a route hook added it.
 	generated?: boolean;
 }
@@ -790,6 +818,7 @@ export class App<
 			this.#routes.push({
 				method: route.method,
 				pattern: joinPattern(prefix, route.pattern),
+				prefix: joinPattern(prefix, route.prefix ?? "/"),
 				hooks: [...before, ...place(route.hooks, prefix, placed)],
 			});
 		}
@@ -879,6 +908,7 @@ export class App<
 			this.#routes.push({
 				...route,
 				pattern: joinPattern(prefix, route.pattern),
+				prefix: joinPattern(prefix, route.prefix ?? "/"),
 				// A route hook of the group is under the group's prefix.
 				hooks:
 					prefix === "/"
@@ -1016,11 +1046,11 @@ export class App<
 			before: Hook[];
 			// How many route hooks are before it.
 			depth: number;
-			routes: ResolvedRoute[];
+			// Where its routes are in `routes`.
+			routes: number[];
 		}
 		const places = new Map<Hook, Place>();
-		const show = (route: RouteRecord) => {
-			let shown: ResolvedRoute | undefined;
+		const show = (route: RouteRecord, at: number) => {
 			let depth = 0;
 			route.hooks.forEach((hook, index) => {
 				if (hook.type !== ON_ROUTES_RESOLVED) return;
@@ -1034,13 +1064,7 @@ export class App<
 					};
 					places.set(hook, entry);
 				}
-				shown ??= resolvedRoute(
-					route.method,
-					route.pattern,
-					route.generated === true,
-					route.hooks,
-				);
-				entry.routes.push(shown);
+				entry.routes.push(at);
 				depth++;
 			});
 		};
@@ -1051,40 +1075,94 @@ export class App<
 		const order = [...places.values()]
 			.reverse()
 			.sort((a, b) => b.depth - a.depth);
-		for (const { hook, before, routes: seen } of order) {
+		// A route is shown as it is when the hook runs: with what the hooks
+		// that have run have used for it.
+		const shown = new WeakMap<RouteRecord, ResolvedRoute>();
+		for (const { hook, before, routes: indexes } of order) {
 			let running = true;
-			hook.fn!(
-				Object.freeze({
-					routes: Object.freeze(seen.slice()),
-					prefix: hook.key,
-					add: (method: string, pattern: string, ...args: any[]) => {
-						if (!running) {
-							throw new Error(
-								"A route can only be added while the onRoutesResolved hook runs",
-							);
-						}
-						parsePattern(pattern);
-						const hooks = before.slice();
-						for (let i = 0; i < args.length - 1; i++) {
-							if (args[i] instanceof App) {
-								throw new TypeError(
-									`Route ${method} ${pattern}: only a chain without routes can be given to one route`,
+			const seen = new Map<ResolvedRoute, number>();
+			for (const index of indexes) {
+				const route = routes[index]!;
+				let resolved = shown.get(route);
+				if (!resolved) {
+					resolved = resolvedRoute(
+						route.method,
+						route.pattern,
+						route.prefix ?? "/",
+						route.generated === true,
+						route.hooks,
+					);
+					shown.set(route, resolved);
+				}
+				seen.set(resolved, index);
+			}
+			// How many hooks each route was given, so that they stay in order.
+			const used = new Map<number, number>();
+
+			try {
+				hook.fn!(
+					Object.freeze({
+						routes: Object.freeze([...seen.keys()]),
+						prefix: hook.key,
+						use: (resolved: ResolvedRoute, chain: any) => {
+							if (!running) {
+								throw new Error(
+									"A chain can only be used for a route while the onRoutesResolved hook runs",
 								);
 							}
-							// A route hook of the chain would come after the
-							// one that is running.
-							for (const added of hooksOf(args[i])) {
-								if (added.type !== ON_ROUTES_RESOLVED) hooks.push(added);
+							const index = seen.get(resolved);
+							if (index === undefined) {
+								throw new TypeError(
+									"A chain can only be used for a route that the hook was given",
+								);
 							}
-						}
-						hooks.push(handlerHook(args[args.length - 1]));
-						const route = { method, pattern, hooks, generated: true };
-						routes.push(route);
-						show(route);
-					},
-				}),
-			);
-			running = false;
+							if (chain instanceof App) {
+								throw new TypeError(
+									"Only a chain without routes can be used for one route",
+								);
+							}
+							const route = routes[index]!;
+							const added = hooksOf(chain).filter(
+								(hook) => hook.type !== ON_ROUTES_RESOLVED,
+							);
+							const count = used.get(index) ?? 0;
+							used.set(index, count + added.length);
+							const hooks = route.hooks.slice();
+							hooks.splice(hooks.indexOf(hook) + 1 + count, 0, ...added);
+							// A route of the app is not changed: the handler has its own.
+							routes[index] = { ...route, hooks };
+						},
+						add: (method: string, pattern: string, ...args: any[]) => {
+							if (!running) {
+								throw new Error(
+									"A route can only be added while the onRoutesResolved hook runs",
+								);
+							}
+							parsePattern(pattern);
+							const hooks = before.slice();
+							for (let i = 0; i < args.length - 1; i++) {
+								if (args[i] instanceof App) {
+									throw new TypeError(
+										`Route ${method} ${pattern}: only a chain without routes can be given to one route`,
+									);
+								}
+								// A route hook of the chain would come after the
+								// one that is running.
+								for (const added of hooksOf(args[i])) {
+									if (added.type !== ON_ROUTES_RESOLVED) hooks.push(added);
+								}
+							}
+							hooks.push(handlerHook(args[args.length - 1]));
+							const route = { method, pattern, hooks, generated: true };
+							routes.push(route);
+							show(route, routes.length - 1);
+						},
+					}),
+				);
+			} finally {
+				// Also when the hook has thrown.
+				running = false;
+			}
 		}
 
 		// The routes are put together now, so that a malformed pattern, and a
@@ -1126,7 +1204,7 @@ export class App<
 		}
 
 		const prepare = (baseKeys: readonly string[]): Prepared => {
-			const routeKeys = [...baseKeys, "params"];
+			const routeKeys = [...baseKeys, "params", "route"];
 			const placeholder = handlerHook(() => undefined);
 
 			return {
@@ -1134,7 +1212,20 @@ export class App<
 				baseTemplate: Object.fromEntries(
 					baseKeys.map((key) => [key, undefined]),
 				),
-				plans: routes.map((route) => compile(route.hooks, routeKeys)),
+				plans: routes.map((route) => {
+					const plan = compile(route.hooks, routeKeys);
+					// The same object for every request to the route. A
+					// context is a copy of the template, so nothing is done
+					// for a request but to copy one more key.
+					plan.template.route = resolvedRoute(
+						route.method,
+						route.pattern,
+						route.prefix ?? "/",
+						route.generated === true,
+						route.hooks,
+					);
+					return plan;
+				}),
 				plain: compile([placeholder], baseKeys),
 				noRoutes: noRoutes.map((record) =>
 					compile([...record.hooks, placeholder], baseKeys),

@@ -358,6 +358,161 @@ describe("a route that a hook adds", () => {
 	});
 });
 
+describe("a chain that a hook uses for one route", () => {
+	const info = defineMeta<string>("info");
+
+	test("gives a request what the hook knows of the route", async () => {
+		const show = (ctx: object) => text(String(info.get(ctx)));
+		const handler = bartok()
+			.get("/before", show)
+			.use(
+				"/api",
+				bartok()
+					.onRoutesResolved(({ routes, prefix, use }) => {
+						for (const route of routes) {
+							use(
+								route,
+								compose().meta(
+									info,
+									`${route.method} ${route.pattern} under ${prefix}`,
+								),
+							);
+						}
+					})
+					.get("/notes/{id}", show)
+					.post("/notes", show),
+			)
+			.createHandler();
+
+		expect(await call(handler, "GET", "/api/notes/7")).toBe(
+			"GET /api/notes/{id} under /api",
+		);
+		expect(await call(handler, "POST", "/api/notes")).toBe(
+			"POST /api/notes under /api",
+		);
+		expect(await call(handler, "GET", "/before")).toBe("undefined");
+	});
+
+	test("runs where the hook was: after what is before it, before what is after", async () => {
+		const ran: string[] = [];
+		const handler = bartok()
+			.beforeHandler(() => void ran.push("before"))
+			.onRoutesResolved(({ routes, use }) => {
+				use(
+					routes[0]!,
+					compose().beforeHandler(() => void ran.push("first")),
+				);
+				use(
+					routes[0]!,
+					compose()
+						.beforeHandler(() => void ran.push("second"))
+						.beforeHandler(() => void ran.push("third")),
+				);
+			})
+			.beforeHandler(() => void ran.push("after"))
+			.get("/a", ok)
+			.get("/b", ok)
+			.createHandler();
+
+		await call(handler, "GET", "/a");
+		expect(ran).toEqual(["before", "first", "second", "third", "after"]);
+		ran.length = 0;
+		await call(handler, "GET", "/b");
+		expect(ran).toEqual(["before", "after"]);
+	});
+
+	test("can answer in place of the route", async () => {
+		const handler = bartok()
+			.onRoutesResolved(({ routes, use }) => {
+				use(
+					routes[0]!,
+					compose().beforeHandler((ctx) =>
+						ctx.request.headers.has("x-early") ? text("early") : undefined,
+					),
+				);
+			})
+			.get("/a", ok)
+			.createHandler();
+		expect(await call(handler, "GET", "/a")).toBe("ok");
+		const response = await handler({
+			request: {
+				method: "GET",
+				path: "/a",
+				headers: new Headers({ "x-early": "1" }),
+			} as unknown as BartokRequest,
+		});
+		expect(response.body).toBe("early");
+	});
+
+	test("sets meta that the route can change, and that hooks before are shown", async () => {
+		const seen: unknown[] = [];
+		bartok()
+			.onRoutesResolved(({ routes }) => {
+				for (const route of routes) seen.push(info.get(route));
+			})
+			.onRoutesResolved(({ routes, use }) => {
+				for (const route of routes) use(route, compose().meta(info, "hook"));
+			})
+			.get("/a", ok)
+			.get(
+				"/b",
+				compose().meta(info, (current) => `${current} and route`),
+				ok,
+			)
+			.createHandler();
+		expect(seen).toEqual(["hook", "hook and route"]);
+	});
+
+	test("leaves the app as it was", async () => {
+		const app = bartok()
+			.onRoutesResolved(({ routes, use }) => {
+				use(routes[0]!, compose().meta(info, "used"));
+			})
+			.get("/a", (ctx) => text(String(info.get(ctx))));
+		expect(await call(app.createHandler(), "GET", "/a")).toBe("used");
+		expect(await call(app.createHandler(), "GET", "/a")).toBe("used");
+		const outer = bartok().use("/sub", app).createHandler();
+		expect(await call(outer, "GET", "/sub/a")).toBe("used");
+	});
+
+	test("only for a route that the hook was given, and while it runs", () => {
+		let foreign: ResolvedRoute | undefined;
+		let late: (() => void) | undefined;
+		const app = bartok()
+			.onRoutesResolved(({ routes }) => {
+				foreign = routes.find((route) => route.pattern === "/a");
+			})
+			.get("/a", ok)
+			.onRoutesResolved(({ routes, use }) => {
+				late = () => use(routes[0]!, compose());
+				use(foreign!, compose());
+			})
+			.get("/b", ok);
+		expect(() => app.createHandler()).toThrow("that the hook was given");
+		expect(late).toThrow("while the onRoutesResolved hook runs");
+
+		const withApp = bartok()
+			.onRoutesResolved(({ routes, use }) => {
+				use(routes[0]!, bartok() as never);
+			})
+			.get("/a", ok);
+		expect(() => withApp.createHandler()).toThrow(
+			"Only a chain without routes",
+		);
+	});
+
+	test("its requirements are checked against the place", () => {
+		bartok()
+			.decorate("user", "a")
+			.onRoutesResolved(({ routes, use }) => {
+				use(routes[0]!, compose<{ user: string }>());
+				use(routes[0]!, compose<{ params: Record<string, string> }>());
+				// @ts-expect-error -- the place does not have it
+				use(routes[0]!, compose<{ missing: number }>());
+			});
+	});
+});
+
 describe("when it runs", () => {
 	test("each time a handler is made, and the app stays as it was", async () => {
 		let ran = 0;
@@ -388,7 +543,7 @@ describe("when it runs", () => {
 			.onRoutesResolved(() => undefined)
 			.get("/a", (ctx) => text(Object.keys(ctx).sort().join()))
 			.createHandler();
-		expect(await call(handler, "GET", "/a")).toBe("params,request");
+		expect(await call(handler, "GET", "/a")).toBe("params,request,route");
 	});
 });
 

@@ -236,7 +236,11 @@ describe("what a rewrite leaves behind", () => {
 			.get("/b", (ctx) => json(Object.keys(ctx).sort()))
 			.createHandler();
 		const response = await handler(request("GET", "/a/1"));
-		expect(JSON.parse(response.body as string)).toEqual(["params", "request"]);
+		expect(JSON.parse(response.body as string)).toEqual([
+			"params",
+			"request",
+			"route",
+		]);
 	});
 });
 

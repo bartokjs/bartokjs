@@ -293,7 +293,7 @@ describe("what a route that declined leaves behind", () => {
 			.createHandler();
 		const response = await handler(request("GET", "/users/7"));
 		expect(JSON.parse(response.body as string)).toEqual({
-			keys: ["params", "request"],
+			keys: ["params", "request", "route"],
 			params: { name: "7" },
 		});
 	});

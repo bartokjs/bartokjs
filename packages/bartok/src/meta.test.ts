@@ -188,7 +188,7 @@ describe("where meta reaches", () => {
 			.meta(limit, 20)
 			.get("/a", (ctx) => text(Object.keys(ctx).sort().join()))
 			.createHandler();
-		expect(await call(handler, "/a")).toBe("params,request");
+		expect(await call(handler, "/a")).toBe("params,request,route");
 	});
 });
 

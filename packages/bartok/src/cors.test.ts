@@ -465,45 +465,103 @@ describe("what a route says for itself", () => {
 });
 
 describe("a path that answers OPTIONS itself", () => {
-	test("with a route for OPTIONS is left alone", async () => {
+	test("with a route for OPTIONS: preflights are answered before it", async () => {
+		const ran: string[] = [];
 		const handler = bartok()
-			.use(cors())
+			.use(cors({ origin: APP, maxAge: 60 }))
+			.beforeHandler(() => void ran.push("after cors"))
 			.get("/a", ok)
 			.options("/a", () => text("written"))
 			.createHandler();
-		const response = await preflight(handler, "/a", APP, "GET");
-		expect(response.status).toBe(200);
-		// It is a route like any other for the headers of a response.
-		expect(response.headers).toEqual({
+
+		expect(await preflight(handler, "/a", APP, "GET")).toEqual({
+			status: 204,
+			headers: {
+				allow: "GET, HEAD, OPTIONS",
+				"access-control-allow-origin": APP,
+				"access-control-allow-methods": "GET, HEAD",
+				"access-control-max-age": "60",
+			},
+		});
+		expect(ran).toEqual([]);
+
+		// What is not a preflight, or not allowed, is the route's: a
+		// response like any other.
+		const plain = await call(handler, "OPTIONS", "/a", APP);
+		expect(plain.status).toBe(200);
+		expect(plain.headers).toEqual({
 			"content-type": TEXT,
-			"access-control-allow-origin": "*",
+			"access-control-allow-origin": APP,
+			vary: "Origin",
+		});
+		expect((await preflight(handler, "/a", APP, "DELETE")).status).toBe(200);
+		expect((await preflight(handler, "/a", OTHER, "GET")).status).toBe(200);
+	});
+
+	test("with a route for OPTIONS that turns it off is left alone", async () => {
+		const handler = bartok()
+			.use(cors())
+			.get("/a", ok)
+			.options("/a", corsOptions(false), () => text("written"))
+			.createHandler();
+		expect(await preflight(handler, "/a", APP, "GET")).toEqual({
+			status: 200,
+			headers: { "content-type": TEXT },
 		});
 	});
 
-	test("with a route for every method is left alone", async () => {
+	test("with a route for every method: a preflight for any method is allowed", async () => {
 		const handler = bartok()
 			.use(cors())
 			.any("/proxy{+rest}", () => text("proxied"))
 			.get("/both", ok)
 			.any("/both", () => text("the rest"))
 			.createHandler();
-		expect((await preflight(handler, "/proxy/x", APP, "GET")).status).toBe(200);
-		expect((await preflight(handler, "/both", APP, "GET")).status).toBe(200);
+
+		expect(await preflight(handler, "/proxy/x", APP, "PATCH")).toEqual({
+			status: 204,
+			headers: {
+				"access-control-allow-origin": "*",
+				"access-control-allow-methods": "PATCH",
+			},
+		});
+		expect(
+			(await preflight(handler, "/both", APP, "PUT")).headers[
+				"access-control-allow-methods"
+			],
+		).toBe("GET, HEAD, PUT");
+		// What is not a preflight is the route's.
+		expect((await call(handler, "OPTIONS", "/proxy/x", APP)).status).toBe(200);
+		expect((await call(handler, "OPTIONS", "/both")).status).toBe(200);
 	});
 
-	test("with a route for every method that says its methods is not", async () => {
+	test("with a route for every method that says its methods: only for those", async () => {
 		const handler = bartok()
 			.use(cors())
-			.any("/rpc", corsOptions({ methods: ["GET", "POST"] }), ok)
+			.any("/rpc", corsOptions({ methods: ["GET", "POST"] }), () => text("rpc"))
 			.createHandler();
 		expect(await preflight(handler, "/rpc", APP, "POST")).toEqual({
 			status: 204,
 			headers: {
-				allow: "GET, POST, HEAD, OPTIONS",
 				"access-control-allow-origin": "*",
 				"access-control-allow-methods": "GET, POST, HEAD",
 			},
 		});
-		expect((await call(handler, "PUT", "/rpc", APP)).status).toBe(200);
+		// Not one of them: the route gets the request, as it gets what is
+		// not a preflight.
+		const other = await preflight(handler, "/rpc", APP, "PUT");
+		expect(other.status).toBe(200);
+		expect(other.headers["access-control-allow-methods"]).toBeUndefined();
+	});
+
+	test("with a route for every method that turns it off is left alone", async () => {
+		const handler = bartok()
+			.use(cors())
+			.any("/proxy", corsOptions(false), () => text("proxied"))
+			.createHandler();
+		expect(await preflight(handler, "/proxy", APP, "GET")).toEqual({
+			status: 200,
+			headers: { "content-type": TEXT },
+		});
 	});
 });

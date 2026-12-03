@@ -1,4 +1,9 @@
-import { defineMeta, type Awaitable } from "./composer.ts";
+import {
+	defineMeta,
+	NO_MATCH,
+	type Awaitable,
+	type ResolvedRoute,
+} from "./composer.ts";
 import { compose } from "./http.ts";
 import type { BaseContext } from "./request.ts";
 import { empty } from "./response.ts";
@@ -50,8 +55,7 @@ export interface CorsOptions {
 
 	/**
 	 * For a route that is for every method (`any`): the methods that it is
-	 * taken to answer. With it the route gets an answer to preflights like
-	 * other routes. Without it the route is left to answer them itself.
+	 * taken to answer. Without it a preflight for any method is allowed.
 	 */
 	methods?: readonly string[];
 }
@@ -126,9 +130,9 @@ const policyOf = defineMeta<Policy | false>("cors");
  *
  * Preflights are answered for each path with what its routes allow: a route
  * for `OPTIONS` is added for every path that has routes after this, with
- * the methods that the path has. It is not added for a path that has a
- * route for `OPTIONS` already, or a route for every method that does not
- * say its methods (see `methods`): those answer for themselves.
+ * the methods that the path has. Where a path has a route that answers
+ * `OPTIONS` itself (one for `OPTIONS`, or one for every method), that
+ * route still gets every `OPTIONS` request that is not a preflight.
  *
  * A request that no route answers gets the headers when `onNoRoute` is
  * given after this, and not otherwise.
@@ -140,92 +144,98 @@ export function cors(options: CorsOptions = {}) {
 	return (
 		compose()
 			.meta(policyOf, () => prepare(options))
-			.onRoutesResolved(({ routes, add }) => {
-				// For each path, what answers to its methods. Nothing for a path
-				// that is left alone.
-				const paths = new Map<
-					string,
-					Map<string, Policy | false> | undefined
-				>();
+			.onRoutesResolved(({ routes, add, use }) => {
+				// What is known of each path.
+				interface Path {
+					// What answers for a method, for the routes that are for one.
+					methods: Map<string, Policy | false>;
+					// Whether it has a route for every method, and what answers
+					// for such a route when it does not say its methods.
+					any: boolean;
+					every: Policy | false;
+					// Its own route for OPTIONS, if it is shared.
+					options: ResolvedRoute | undefined;
+					alone: boolean;
+				}
+				const paths = new Map<string, Path>();
 				for (const route of routes) {
 					const policy = policyOf.get(route) ?? false;
-					if (!paths.has(route.pattern)) paths.set(route.pattern, new Map());
-					const methods = paths.get(route.pattern);
-					if (!methods) continue;
+					let path = paths.get(route.pattern);
+					if (!path) {
+						path = {
+							methods: new Map(),
+							any: false,
+							every: false,
+							options: undefined,
+							alone: false,
+						};
+						paths.set(route.pattern, path);
+					}
 
 					if (route.method === "OPTIONS") {
-						paths.set(route.pattern, undefined);
+						// Turned off for the route that answers them, preflights
+						// are that route's own.
+						if (policy) path.options ??= route;
+						else path.alone = true;
 					} else if (route.method !== "") {
-						methods.set(route.method, policy);
-					} else if (policy && policy.options.methods) {
-						for (const method of policy.options.methods) {
-							// A route for the method itself comes first.
-							if (!methods.has(method)) methods.set(method, policy);
+						if (!path.methods.has(route.method)) {
+							path.methods.set(route.method, policy);
 						}
 					} else {
-						paths.set(route.pattern, undefined);
+						path.any = true;
+						if (policy && policy.options.methods) {
+							for (const method of policy.options.methods) {
+								// A route for the method itself comes first.
+								if (!path.methods.has(method)) path.methods.set(method, policy);
+							}
+						} else {
+							path.every ||= policy;
+						}
 					}
 				}
 
-				for (const [pattern, methods] of paths) {
-					if (!methods) continue;
+				for (const [pattern, path] of paths) {
+					const { methods, every } = path;
 					// A route for GET answers HEAD as well.
 					const get = methods.get("GET");
 					if (get !== undefined && !methods.has("HEAD")) {
 						methods.set("HEAD", get);
 					}
-
 					const shared = [...methods]
 						.filter(([, policy]) => policy)
 						.map(([method]) => method);
-					if (shared.length === 0) continue;
-					const allowMethods = shared.join(", ");
-					const allow = [...methods.keys(), "OPTIONS"].join(", ");
+					if (path.alone || (shared.length === 0 && !every)) continue;
 
-					add("OPTIONS", pattern, (ctx) => {
-						const requested = ctx.request.headers;
-						const origin = requested.get("origin");
-						const method = requested.get("access-control-request-method");
-						const policy = method !== null && methods.get(method);
-						// Not a preflight, or for what is not shared: it is told
-						// the methods and nothing else.
-						if (origin === null || !policy)
-							return empty({ headers: { allow } });
+					// A route for every method allows more than can be listed.
+					const allow = path.any
+						? undefined
+						: [...methods.keys(), "OPTIONS"].join(", ");
 
-						const answer = (allowed: string | undefined) => {
-							if (allowed === undefined) return empty({ headers: { allow } });
-
-							const headers: Record<string, string> = {
-								allow,
-								"access-control-allow-origin": allowed,
-								"access-control-allow-methods": allowMethods,
-							};
-							if (policy.options.credentials) {
-								headers["access-control-allow-credentials"] = "true";
-							}
-							const allowHeaders =
-								policy.allowHeaders ??
-								requested.get("access-control-request-headers");
-							if (allowHeaders) {
-								headers["access-control-allow-headers"] = allowHeaders;
-							}
-							if (policy.maxAge !== undefined) {
-								headers["access-control-max-age"] = policy.maxAge;
-							}
-							if (
-								policy.options.privateNetworkAccess &&
-								requested.get("access-control-request-private-network")
-							) {
-								headers["access-control-allow-private-network"] = "true";
-							}
-							return empty({ headers });
-						};
-
-						const allowed = policy.allow(origin, ctx);
-						return allowed instanceof Promise
-							? allowed.then(answer)
-							: answer(allowed);
-					});
+					if (path.options) {
+						// The path's own route answers what is not a preflight.
+						use(
+							path.options,
+							compose().beforeHandler(
+								preflight(methods, every, shared, allow, () => undefined),
+							),
+						);
+					} else if (path.any) {
+						// So does its route for every method.
+						add(
+							"OPTIONS",
+							pattern,
+							preflight(methods, every, shared, allow, () => NO_MATCH),
+						);
+					} else {
+						// Nothing else answers: it is told the methods.
+						add(
+							"OPTIONS",
+							pattern,
+							preflight(methods, every, shared, allow, () =>
+								empty({ headers: { allow: allow! } }),
+							),
+						);
+					}
 				}
 			})
 			// After the route hook: the routes that it adds say everything
@@ -265,6 +275,57 @@ export function corsOptions(options: CorsOptions | false) {
 			? false
 			: prepare({ ...(current ? current.options : undefined), ...options }),
 	);
+}
+
+// What answers an OPTIONS request to a path: a preflight for a method that
+// the path shares, from an origin that may, gets what it asked for. Anything
+// else gets `otherwise`.
+function preflight<T>(
+	methods: Map<string, Policy | false>,
+	every: Policy | false,
+	shared: string[],
+	allow: string | undefined,
+	otherwise: () => T,
+) {
+	return (ctx: BaseContext) => {
+		const requested = ctx.request.headers;
+		const origin = requested.get("origin");
+		const method = requested.get("access-control-request-method");
+		if (origin === null || method === null) return otherwise();
+		const policy = methods.has(method) ? methods.get(method)! : every;
+		if (!policy) return otherwise();
+
+		const answer = (allowed: string | undefined) => {
+			if (allowed === undefined) return otherwise();
+
+			const headers: Record<string, string> = {
+				"access-control-allow-origin": allowed,
+				"access-control-allow-methods": shared.includes(method)
+					? shared.join(", ")
+					: [...shared, method].join(", "),
+			};
+			if (allow !== undefined) headers.allow = allow;
+			if (policy.options.credentials) {
+				headers["access-control-allow-credentials"] = "true";
+			}
+			const allowHeaders =
+				policy.allowHeaders ?? requested.get("access-control-request-headers");
+			if (allowHeaders) headers["access-control-allow-headers"] = allowHeaders;
+			if (policy.maxAge !== undefined) {
+				headers["access-control-max-age"] = policy.maxAge;
+			}
+			if (
+				policy.options.privateNetworkAccess &&
+				requested.get("access-control-request-private-network")
+			) {
+				headers["access-control-allow-private-network"] = "true";
+			}
+			return empty({ headers });
+		};
+
+		const allowed = policy.allow(origin, ctx);
+		return allowed instanceof Promise ? allowed.then(answer) : answer(allowed);
+	};
 }
 
 // The headers of a response to a request that is not a preflight.

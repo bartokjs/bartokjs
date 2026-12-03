@@ -183,7 +183,7 @@ describe("what a route takes, in its type", () => {
 		bartok().post("/", parseJson(NewArticle), (ctx) => {
 			expectTypeOf(ctx).toHaveProperty("body");
 			expectTypeOf<keyof typeof ctx & string>().toEqualTypeOf<
-				"request" | "params" | "body"
+				"request" | "params" | "route" | "body"
 			>();
 			return empty();
 		});
