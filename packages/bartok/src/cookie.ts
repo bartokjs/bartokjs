@@ -1,0 +1,378 @@
+import {
+	encode,
+	parse,
+	type CookieAttributes as EsCookieAttributes,
+} from "es-cookie";
+import { compose } from "./http.ts";
+import type { BartokRequest } from "./request.ts";
+
+/** Attributes that control how a cookie is stored and transmitted. */
+export interface CookieAttributes {
+	/** The domain the cookie is visible to. */
+	domain?: string;
+
+	/**
+	 * The expiration date of the cookie, either as a `Date` or as Unix time
+	 * in milliseconds. Cannot be used together with {@link maxAge}.
+	 */
+	expires?: Date | number;
+
+	/**
+	 * Number of seconds until the cookie expires. A zero or negative value
+	 * expires the cookie immediately. Cannot be used together with
+	 * {@link expires}.
+	 */
+	maxAge?: number;
+
+	/**
+	 * Whether the cookie is inaccessible to client-side JavaScript via
+	 * `document.cookie`.
+	 * @default true
+	 */
+	httpOnly?: boolean;
+
+	/**
+	 * Whether the cookie is a partitioned cookie.
+	 * See Cookies Having Independent Partitioned State (CHIPS) for details.
+	 * @default false
+	 */
+	partitioned?: boolean;
+
+	/**
+	 * The path the cookie is visible to.
+	 * @default "/"
+	 */
+	path?: string;
+
+	/**
+	 * Whether the cookie is only sent over HTTPS. Must be `true` when
+	 * `sameSite` is `"none"`.
+	 * @default true
+	 */
+	secure?: boolean;
+
+	/**
+	 * Controls when the cookie is sent with cross-site requests.
+	 * @default "lax"
+	 */
+	sameSite?: "strict" | "lax" | "none";
+}
+
+interface Change {
+	value: string;
+	attributes: CookieAttributes;
+}
+
+const NO_CHANGES: string[] = [];
+
+/**
+ * A cookie jar that lazily parses an incoming `Cookie` header and tracks
+ * mutations. Call {@link serialize} to produce `Set-Cookie` header values
+ * for every change made via {@link set} or {@link delete}.
+ */
+export class Cookie {
+	#request: Pick<BartokRequest, "headers">;
+	#jar: Map<string, string> | undefined;
+	#changes: Map<string, Change> | undefined;
+	#defaults: Omit<CookieAttributes, "expires" | "maxAge">;
+
+	/**
+	 * Creates a new cookie jar.
+	 *
+	 * @param request - The request whose `Cookie` header the jar reads.
+	 *   Parsing is deferred until the first call to {@link get}.
+	 * @param defaultAttributes - Default attributes applied to every cookie
+	 *   set through this jar. Individual {@link set} calls can override them.
+	 *   Sensible, secure defaults are used for any attribute not specified:
+	 *   `path: "/"`, `sameSite: "lax"`, `secure: true`,
+	 *   `httpOnly: true`, `partitioned: false`.
+	 * @throws {TypeError} If the defaults have `sameSite: "none"` with
+	 *   `secure: false`.
+	 */
+	constructor(
+		request: Pick<BartokRequest, "headers">,
+		defaultAttributes?: CookieAttributes,
+	) {
+		this.#request = request;
+		this.#defaults = {
+			domain: defaultAttributes?.domain,
+			httpOnly: defaultAttributes?.httpOnly ?? true,
+			secure: defaultAttributes?.secure ?? true,
+			path: defaultAttributes?.path ?? "/",
+			sameSite: defaultAttributes?.sameSite ?? "lax",
+			partitioned: defaultAttributes?.partitioned ?? false,
+		};
+
+		validateSameSiteSecure(this.#defaults);
+	}
+
+	/** Lazily parsed cookie jar. */
+	get #parsed(): Map<string, string> {
+		return (this.#jar ??= parseCookieHeader(
+			this.#request.headers.get("cookie"),
+		));
+	}
+
+	/**
+	 * Returns the value of the cookie with the given name, or `null` if it
+	 * does not exist. Pending changes from {@link set} and {@link delete}
+	 * take precedence over the original jar.
+	 */
+	get(name: string): string | null {
+		const change = this.#changes?.get(name);
+		if (change) {
+			return change.attributes.maxAge === 0 ? null : change.value;
+		}
+		return this.#parsed.get(name) ?? null;
+	}
+
+	/**
+	 * Returns every cookie visible to this jar as a plain object. Pending
+	 * changes from {@link set} take precedence over the original jar, and
+	 * cookies marked for deletion via {@link delete} are omitted.
+	 */
+	getAll(): Record<string, string> {
+		const result: Record<string, string> = {};
+		for (const [name, value] of this.#parsed) {
+			result[name] = value;
+		}
+		if (this.#changes) {
+			for (const [name, change] of this.#changes) {
+				if (change.attributes.maxAge === 0) {
+					delete result[name];
+				} else {
+					result[name] = change.value;
+				}
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Sets a cookie, or deletes it if `value` is `null`. The change is
+	 * recorded and will be included in the output of {@link serialize}.
+	 * Passing `null` is equivalent to calling {@link delete}.
+	 *
+	 * @throws {TypeError} If both `expires` and `maxAge` are specified, if
+	 *   `sameSite` is `"none"` with `secure: false`, or if the cookie name
+	 *   prefix conflicts with the resolved attributes.
+	 */
+	set(name: string, value: string | null, attributes?: CookieAttributes): void {
+		if (attributes?.expires != null && attributes.maxAge != null) {
+			throw new TypeError("Cannot set both 'expires' and 'maxAge'");
+		}
+
+		const merged: CookieAttributes = {
+			...this.#defaults,
+			...attributes,
+		};
+
+		if (value === null) {
+			merged.maxAge = 0;
+			value = "";
+		}
+
+		validateSameSiteSecure(merged);
+		enforcePrefix(name, merged, attributes);
+
+		(this.#changes ??= new Map()).set(name, { value, attributes: merged });
+	}
+
+	/**
+	 * Marks a cookie for deletion. The cookie will be serialized with
+	 * `Max-Age=0` so the client removes it. If the cookie was set with a
+	 * specific `domain` or `path`, those must be provided here for the
+	 * browser to match and remove the correct cookie.
+	 */
+	delete(
+		name: string,
+		attributes?: Pick<CookieAttributes, "domain" | "path">,
+	): void {
+		this.set(name, null, attributes);
+	}
+
+	/**
+	 * Returns an array of `Set-Cookie` header values — one for every
+	 * cookie name that was set or deleted on this jar. If the same name
+	 * is mutated more than once, only the most recent change is emitted.
+	 */
+	serialize(): string[] {
+		if (!this.#changes) return NO_CHANGES;
+
+		const headers: string[] = [];
+		for (const [name, change] of this.#changes) {
+			headers.push(serializeSetCookie(name, change.value, change.attributes));
+		}
+
+		return headers;
+	}
+}
+
+/** Parses a `Cookie` header string into a map of name-value pairs. */
+function parseCookieHeader(cookie: string | null): Map<string, string> {
+	const map = new Map<string, string>();
+	if (!cookie) return map;
+	const parsed = parse(cookie);
+	for (const name of Object.keys(parsed)) {
+		map.set(name, parsed[name]!);
+	}
+	return map;
+}
+
+/**
+ * Serializes a single cookie into a `Set-Cookie` header value. The
+ * encoding of the name/value and the standard attributes are delegated
+ * to `es-cookie`. `maxAge` and `httpOnly` are appended here because
+ * `es-cookie` (a browser-side library) does not model them.
+ */
+function serializeSetCookie(
+	name: string,
+	value: string,
+	attributes: CookieAttributes,
+): string {
+	// es-cookie treats numeric `expires` as days; we use ms-since-epoch,
+	// so promote to a Date here and let es-cookie just stringify it.
+	const expires =
+		typeof attributes.expires === "number"
+			? new Date(attributes.expires)
+			: attributes.expires;
+
+	const esAttrs = {
+		domain: attributes.domain,
+		path: attributes.path,
+		expires,
+		secure: !!attributes.secure || attributes.sameSite === "none",
+		partitioned: !!attributes.partitioned,
+		sameSite: attributes.sameSite,
+	} as EsCookieAttributes;
+
+	let header = encode(name, value, esAttrs);
+
+	if (attributes.maxAge != null) header += `; Max-Age=${attributes.maxAge}`;
+	if (attributes.httpOnly) header += "; HttpOnly";
+
+	return header;
+}
+
+/**
+ * Throws if `sameSite` is `"none"` while `secure` is explicitly `false`.
+ */
+function validateSameSiteSecure(attrs: CookieAttributes): void {
+	if (attrs.sameSite === "none" && attrs.secure === false) {
+		throw new TypeError(
+			"Cookies with SameSite=None must have the Secure attribute",
+		);
+	}
+}
+
+/**
+ * Enforces cookie name prefix constraints on the merged attributes.
+ * If a required attribute was not explicitly provided in `overrides`,
+ * it is silently corrected on `attrs`. If the caller explicitly passed
+ * a conflicting value, a {@link TypeError} is thrown.
+ *
+ * - `__Secure-`: requires `secure: true`.
+ * - `__Host-`: requires `secure: true`, `path: "/"`, and no `domain`.
+ * - `__Http-`: requires `secure: true` and `httpOnly: true`.
+ * - `__Host-Http-`: combines `__Host-` and `__Http-` constraints.
+ */
+function enforcePrefix(
+	name: string,
+	attrs: CookieAttributes,
+	overrides?: CookieAttributes,
+): void {
+	function require(
+		prefix: string,
+		key: keyof CookieAttributes,
+		required: CookieAttributes[keyof CookieAttributes],
+	): void {
+		if (attrs[key] === required) return;
+		if (overrides && key in overrides) {
+			throw new TypeError(
+				`${prefix} cookies require ${key} to be ${JSON.stringify(required)}`,
+			);
+		}
+		(attrs as Record<string, unknown>)[key] = required;
+	}
+
+	function forbid(prefix: string, key: keyof CookieAttributes): void {
+		if (!attrs[key]) return;
+		if (overrides && key in overrides) {
+			throw new TypeError(
+				`${prefix} cookies must not have the ${key} attribute`,
+			);
+		}
+		delete attrs[key];
+	}
+
+	// __Host-Http- must be checked before __Host- and __Http-
+	if (name.startsWith("__Host-Http-")) {
+		require("__Host-Http-", "secure", true);
+		require("__Host-Http-", "httpOnly", true);
+		require("__Host-Http-", "path", "/");
+		forbid("__Host-Http-", "domain");
+	} else if (name.startsWith("__Host-")) {
+		require("__Host-", "secure", true);
+		require("__Host-", "path", "/");
+		forbid("__Host-", "domain");
+	} else if (name.startsWith("__Http-")) {
+		require("__Http-", "secure", true);
+		require("__Http-", "httpOnly", true);
+	} else if (name.startsWith("__Secure-")) {
+		require("__Secure-", "secure", true);
+	}
+}
+
+/**
+ * Gives the routes after it `ctx.cookie`, a {@link Cookie} jar for the
+ * request, and sends what was set or deleted on it as `Set-Cookie` headers
+ * of the response.
+ *
+ * ```ts
+ * const app = bartok()
+ * 	.use(cookie())
+ * 	.get("/", (ctx) => {
+ * 		const visits = Number(ctx.cookie.get("visits") ?? 0) + 1;
+ * 		ctx.cookie.set("visits", String(visits), { maxAge: 86400 });
+ * 		return text(`Visit ${visits}`);
+ * 	});
+ * ```
+ *
+ * The jar is for one run of the hooks. When a route returns `NO_MATCH` or a
+ * rewrite, what it had set is dropped, and the route that the request goes
+ * on to gets a jar of its own.
+ *
+ * @param defaultAttributes - Default attributes for every cookie set
+ *   through the jar; see the constructor of {@link Cookie}.
+ * @throws {TypeError} If the defaults have `sameSite: "none"` with
+ *   `secure: false`.
+ */
+export function cookie(defaultAttributes?: CookieAttributes) {
+	// For the error, now and not on the first request.
+	validateSameSiteSecure(defaultAttributes ?? {});
+
+	return compose()
+		.derive("cookie", (ctx) => new Cookie(ctx.request, defaultAttributes))
+		.afterSerialization((response, ctx) => {
+			const serialized = ctx.cookie.serialize();
+			if (serialized.length === 0) return;
+
+			try {
+				for (const header of serialized) {
+					response.headers.append("set-cookie", header);
+				}
+				return;
+			} catch (error) {
+				// The headers of some Fetch responses cannot be changed (a
+				// redirect, what `fetch()` gave): the first `append` throws.
+				// A copy's can.
+				if (!(response instanceof Response)) throw error;
+			}
+
+			const copy = new Response(response.body, response);
+			for (const header of serialized) {
+				copy.headers.append("set-cookie", header);
+			}
+			return copy;
+		});
+}

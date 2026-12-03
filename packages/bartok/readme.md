@@ -89,6 +89,29 @@ const app = bartok()
 - **It is not told how the run ended**, and it cannot change the response. It may return a promise, which is waited for.
 - **An error from it** is reported as an unhandled error. The other cleanups still run, and the response stays what it was.
 
+## Cookies
+
+`cookie()` gives the routes after it `ctx.cookie`, a jar for the request. What is set or deleted on it is sent as `Set-Cookie` headers of the response.
+
+```ts
+import { bartok, cookie, text } from "@bartokjs/bartok";
+
+const app = bartok()
+  .use(cookie())
+  .get("/", (ctx) => {
+    const visits = Number(ctx.cookie.get("visits") ?? 0) + 1;
+    ctx.cookie.set("visits", String(visits), { maxAge: 86400 });
+    return text(`Visit ${visits}`);
+  });
+```
+
+- **Reading.** `get(name)` gives the value or `null`, and `getAll()` gives every cookie as an object. The `Cookie` header is parsed the first time one of them is called. Both see what was set or deleted on the jar since.
+- **Writing.** `set(name, value, attributes?)` and `delete(name, attributes?)`. A cookie that was set with a `domain` or a `path` is deleted with the same ones.
+- **The defaults are the safe ones:** `path: "/"`, `sameSite: "lax"`, `secure: true`, `httpOnly: true`. `cookie(defaults)` changes them for every cookie of the jar, and `set` for one.
+- **What is refused,** with a `TypeError`: `sameSite: "none"` with `secure: false`, and `expires` together with `maxAge`.
+- **Name prefixes are enforced.** A cookie named `__Secure-…`, `__Host-…`, `__Http-…` or `__Host-Http-…` gets the attributes that its prefix demands. Where you gave one that contradicts the prefix, `set` throws.
+- **The jar is for one run of the hooks.** When a route returns `NO_MATCH` or a rewrite, what it had set is dropped, and the route that the request goes on to gets a jar of its own.
+
 ## License and credits
 
 MIT license.

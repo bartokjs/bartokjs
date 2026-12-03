@@ -41,6 +41,10 @@ export { BartokHeaders } from "./headers.ts";
 
 export type { HeadersInit, ResponseHeaders } from "./headers.ts";
 
+export { Cookie, cookie } from "./cookie.ts";
+
+export type { CookieAttributes } from "./cookie.ts";
+
 export { parseJson } from "./parse-json.ts";
 
 export type {
