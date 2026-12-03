@@ -1,0 +1,415 @@
+import {
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+	symlinkSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { createServer, request as httpRequest, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { createNodeListener } from "../adapter-node/node-listener.ts";
+import { bartok } from "../http.ts";
+import { text } from "../response.ts";
+import { serveStatic } from "./serve-static.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "bartok-static-"));
+const root = join(dir, "public");
+const at = (...names: string[]) => join(root, ...names);
+
+mkdirSync(at("docs", "deep"), { recursive: true });
+mkdirSync(at("bare"));
+mkdirSync(at(".hidden"));
+mkdirSync(at("other.html"));
+writeFileSync(join(dir, "secret.txt"), "secret");
+writeFileSync(at("index.html"), "<p>Home</p>");
+writeFileSync(at("style.css"), "body{}");
+writeFileSync(at("with space.txt"), "space");
+writeFileSync(at("çay.txt"), "tea");
+writeFileSync(at(".env"), "KEY=1");
+writeFileSync(at(".hidden", "inside.txt"), "inside");
+writeFileSync(at("docs", "index.html"), "<p>Docs</p>");
+writeFileSync(at("docs", "deep", "page.html"), "<p>Deep</p>");
+writeFileSync(at("docs", "data.bin"), new Uint8Array([1, 2, 3]));
+writeFileSync(at("other.html", "index.htm"), "<p>Other</p>");
+symlinkSync(join(dir, "secret.txt"), at("link.txt"));
+symlinkSync(at("docs", "deep"), at("linked"));
+symlinkSync(join(dir, "nowhere.txt"), at("broken.txt"));
+
+// A directory with a link to itself in it.
+const looped = join(dir, "looped");
+mkdirSync(join(looped, "inner"), { recursive: true });
+writeFileSync(join(looped, "inner", "file.txt"), "file");
+symlinkSync(looped, join(looped, "inner", "back"));
+
+const makeApp = (live: boolean) =>
+	bartok()
+		.use("/assets", serveStatic(root, { prescan: !live }))
+		.use(
+			"/plain",
+			serveStatic(pathToFileURL(root), {
+				prescan: !live,
+				index: false,
+				dotfiles: true,
+				contentType: (found) =>
+					found.path.endsWith(".bin") ? "application/x-thing" : undefined,
+				headers: { "cache-control": "max-age=60" },
+			}),
+		)
+		.use(
+			"/each",
+			serveStatic(root, {
+				prescan: !live,
+				index: "index.htm",
+				headers: (found) => ({ "x-size": String(found.size) }),
+			}),
+		)
+		.get("/assets/later.txt", () => text("later"))
+		.use(serveStatic(root, { prescan: !live }))
+		.get("/app", () => text("app"))
+		.onNoRoute(() => text("nothing here", { status: 404 }));
+
+afterAll(() => {
+	rmSync(dir, { recursive: true, force: true });
+});
+
+describe.each([
+	["read at the start", false],
+	["live", true],
+])("%s", (_, live) => {
+	let server: Server;
+	let port: number;
+	let origin: string;
+
+	beforeAll(async () => {
+		server = createServer(createNodeListener(makeApp(live).createHandler()));
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+		port = (server.address() as AddressInfo).port;
+		origin = `http://127.0.0.1:${port}`;
+	});
+
+	afterAll(async () => {
+		server.closeAllConnections();
+		await new Promise((resolve) => server.close(resolve));
+	});
+
+	const get = (path: string, init?: RequestInit) =>
+		fetch(origin + path, { redirect: "manual", ...init });
+
+	// A path as it is written: `fetch` would resolve its dots first.
+	function raw(path: string): Promise<{ status: number; body: string }> {
+		return new Promise((resolve, reject) => {
+			const sent = httpRequest(
+				{ host: "127.0.0.1", port, path },
+				(response) => {
+					let body = "";
+					response.setEncoding("utf8");
+					response.on("data", (chunk: string) => (body += chunk));
+					response.on("end", () =>
+						resolve({ status: response.statusCode ?? 0, body }),
+					);
+				},
+			);
+			sent.on("error", reject);
+			sent.end();
+		});
+	}
+
+	describe("a file", () => {
+		test("is sent with its type and size", async () => {
+			const response = await get("/assets/style.css");
+			expect(response.status).toBe(200);
+			expect(response.headers.get("content-type")).toBe(
+				"text/css;charset=UTF-8",
+			);
+			expect(response.headers.get("content-length")).toBe("6");
+			expect(response.headers.get("etag")).toMatch(/^W\/"/);
+			expect(response.headers.get("last-modified")).not.toBeNull();
+			expect(await response.text()).toBe("body{}");
+		});
+
+		test("in a directory in a directory", async () => {
+			const response = await get("/assets/docs/deep/page.html");
+			expect(await response.text()).toBe("<p>Deep</p>");
+		});
+
+		test("where the app is used without a prefix", async () => {
+			const response = await get("/style.css?v=2");
+			expect(await response.text()).toBe("body{}");
+		});
+
+		test("with a name that is encoded in the path", async () => {
+			expect(await (await get("/assets/with%20space.txt")).text()).toBe(
+				"space",
+			);
+			expect(await (await get("/assets/%C3%A7ay.txt")).text()).toBe("tea");
+		});
+
+		test("answers a HEAD without a body", async () => {
+			const response = await get("/assets/style.css", { method: "HEAD" });
+			expect(response.status).toBe(200);
+			expect(response.headers.get("content-length")).toBe("6");
+			expect(await response.text()).toBe("");
+		});
+
+		test("answers a request that has a good copy with a 304", async () => {
+			const first = await get("/assets/style.css");
+			const etag = first.headers.get("etag")!;
+			await first.text();
+			const second = await get("/assets/style.css", {
+				headers: { "if-none-match": etag },
+			});
+			expect(second.status).toBe(304);
+		});
+
+		test("answers a request for a part", async () => {
+			const response = await get("/assets/style.css", {
+				headers: { range: "bytes=0-3" },
+			});
+			expect(response.status).toBe(206);
+			expect(await response.text()).toBe("body");
+		});
+
+		test("is not sent for another method", async () => {
+			const response = await get("/assets/style.css", { method: "POST" });
+			expect(response.status).toBe(404);
+		});
+
+		test("is not sent for a path with a slash at its end", async () => {
+			const response = await get("/assets/style.css/");
+			expect(response.status).toBe(404);
+		});
+
+		test("that is added while the server runs is seen only live", async () => {
+			const name = `new-${live}.txt`;
+			expect((await get(`/assets/${name}`)).status).toBe(404);
+			writeFileSync(at(name), "new");
+			try {
+				const response = await get(`/assets/${name}`);
+				expect(response.status).toBe(live ? 200 : 404);
+				expect(await response.text()).toBe(live ? "new" : "nothing here");
+			} finally {
+				unlinkSync(at(name));
+			}
+			expect((await get(`/assets/${name}`)).status).toBe(404);
+		});
+
+		test("under a link to a directory is sent", async () => {
+			expect(await (await get("/assets/linked/page.html")).text()).toBe(
+				"<p>Deep</p>",
+			);
+		});
+
+		test("is not found for a link that leads nowhere", async () => {
+			expect((await get("/assets/broken.txt")).status).toBe(404);
+		});
+
+		test("that a link leads to is sent", async () => {
+			expect(await (await get("/assets/link.txt")).text()).toBe("secret");
+		});
+	});
+
+	describe("no file", () => {
+		test("goes on to the next route", async () => {
+			const response = await get("/assets/later.txt");
+			expect(await response.text()).toBe("later");
+		});
+
+		test("goes on to a route after an app without a prefix", async () => {
+			expect(await (await get("/app")).text()).toBe("app");
+		});
+
+		test("goes on to onNoRoute", async () => {
+			const response = await get("/assets/nothing.txt");
+			expect(response.status).toBe(404);
+			expect(await response.text()).toBe("nothing here");
+		});
+
+		test("for a path under a file", async () => {
+			const response = await get("/assets/style.css/more");
+			expect(response.status).toBe(404);
+		});
+	});
+
+	describe("a directory", () => {
+		test("sends its index file", async () => {
+			const response = await get("/assets/docs/");
+			expect(response.headers.get("content-type")).toBe(
+				"text/html;charset=UTF-8",
+			);
+			expect(await response.text()).toBe("<p>Docs</p>");
+		});
+
+		test("is redirected to the path with a slash", async () => {
+			const response = await get("/assets/docs?x=1");
+			expect(response.status).toBe(301);
+			expect(response.headers.get("location")).toBe("/assets/docs/?x=1");
+		});
+
+		test("that the app is used at", async () => {
+			const bare = await get("/assets");
+			expect(bare.status).toBe(301);
+			expect(bare.headers.get("location")).toBe("/assets/");
+			expect(await (await get("/assets/")).text()).toBe("<p>Home</p>");
+			expect(await (await get("/")).text()).toBe("<p>Home</p>");
+		});
+
+		test("without an index file is not found", async () => {
+			expect((await get("/assets/bare")).status).toBe(404);
+			expect((await get("/assets/bare/")).status).toBe(404);
+		});
+
+		test("is not found where there is no index", async () => {
+			expect((await get("/plain/docs/")).status).toBe(404);
+			expect((await get("/plain/docs")).status).toBe(404);
+			expect(await (await get("/plain/docs/index.html")).text()).toBe(
+				"<p>Docs</p>",
+			);
+		});
+
+		test("sends the index file of another name", async () => {
+			expect((await get("/each/docs/")).status).toBe(404);
+			expect(await (await get("/each/other.html/")).text()).toBe(
+				"<p>Other</p>",
+			);
+		});
+	});
+
+	describe("a path that would leave the directory", () => {
+		test("by dots is resolved before the route", async () => {
+			// `/assets/../secret.txt` is `/secret.txt`, which the directory lacks.
+			expect((await raw("/assets/../secret.txt")).status).toBe(404);
+			expect((await raw("/assets/%2e%2e/secret.txt")).status).toBe(404);
+			expect((await raw("/assets/docs/../../secret.txt")).status).toBe(404);
+		});
+
+		test("by an encoded slash or backslash is not found", async () => {
+			for (const path of [
+				"/assets/..%2Fsecret.txt",
+				"/assets/..%2fsecret.txt",
+				"/assets/..%5Csecret.txt",
+				"/assets/docs%2F..%2F..%2Fsecret.txt",
+				"/assets/%2e%2e%2fsecret.txt",
+				"/assets/docs%2Fdata.bin",
+			]) {
+				const response = await raw(path);
+				expect([path, response.status]).toEqual([path, 404]);
+				expect(response.body).toBe("nothing here");
+			}
+		});
+
+		test("by a NUL, or by what cannot be decoded, is not found", async () => {
+			expect((await raw("/assets/style.css%00.txt")).status).toBe(404);
+			expect((await raw("/assets/%E0%A4%A")).status).toBe(404);
+			expect((await raw("/assets/%")).status).toBe(404);
+		});
+
+		test("with an empty segment is not found", async () => {
+			expect((await raw("/assets//style.css")).status).toBe(404);
+			expect((await raw("/assets/docs//index.html")).status).toBe(404);
+			expect((await raw("//style.css")).status).toBe(404);
+			expect((await raw("//example.com")).status).toBe(404);
+		});
+	});
+
+	describe("names that start with a dot", () => {
+		test("are not sent", async () => {
+			expect((await get("/assets/.env")).status).toBe(404);
+			expect((await get("/assets/.hidden/inside.txt")).status).toBe(404);
+			expect((await get("/assets/%2Eenv")).status).toBe(404);
+		});
+
+		test("are sent where the option says so", async () => {
+			expect(await (await get("/plain/.env")).text()).toBe("KEY=1");
+			expect(await (await get("/plain/.hidden/inside.txt")).text()).toBe(
+				"inside",
+			);
+		});
+	});
+
+	describe("options", () => {
+		test("headers for every file", async () => {
+			const response = await get("/plain/style.css");
+			expect(response.headers.get("cache-control")).toBe("max-age=60");
+			await response.text();
+		});
+
+		test("headers from a function", async () => {
+			const response = await get("/each/style.css");
+			expect(response.headers.get("x-size")).toBe("6");
+			await response.text();
+		});
+
+		test("a content type from a function, or from the name", async () => {
+			const told = await get("/plain/docs/data.bin");
+			expect(told.headers.get("content-type")).toBe("application/x-thing");
+			await told.arrayBuffer();
+			const named = await get("/plain/style.css");
+			expect(named.headers.get("content-type")).toBe("text/css;charset=UTF-8");
+			await named.text();
+		});
+	});
+});
+
+describe("a directory that is read at the start", () => {
+	test("is an error when it is not there", () => {
+		expect(() => serveStatic(join(dir, "none"), { prescan: true })).toThrow(
+			/ENOENT/,
+		);
+		expect(() => serveStatic(join(dir, "none"))).not.toThrow();
+	});
+
+	// A server for one test, and what it answers a path with.
+	async function withServer(
+		handler: Parameters<typeof createNodeListener>[0],
+		run: (ask: (path: string) => Promise<[number, string]>) => Promise<void>,
+	) {
+		const one = createServer(createNodeListener(handler));
+		await new Promise<void>((resolve) => one.listen(0, "127.0.0.1", resolve));
+		const { port } = one.address() as AddressInfo;
+		try {
+			await run(async (path) => {
+				const response = await fetch(`http://127.0.0.1:${port}${path}`);
+				return [response.status, await response.text()];
+			});
+		} finally {
+			one.closeAllConnections();
+			await new Promise((resolve) => one.close(resolve));
+		}
+	}
+
+	test("is read once, with a link to a directory above it left out", async () => {
+		const handler = bartok()
+			.use(serveStatic(looped, { prescan: true }))
+			.createHandler();
+		await withServer(handler, async (ask) => {
+			expect(await ask("/inner/file.txt")).toEqual([200, "file"]);
+			expect((await ask("/inner/back/inner/file.txt"))[0]).toBe(404);
+		});
+	});
+
+	test("calls the functions of the options once for a file", async () => {
+		let calls = 0;
+		const handler = bartok()
+			.use(
+				serveStatic(root, {
+					prescan: true,
+					headers: () => ({ "x-call": String(++calls) }),
+				}),
+			)
+			.createHandler();
+		const before = calls;
+		expect(before).toBeGreaterThan(0);
+		await withServer(handler, async (ask) => {
+			expect(await ask("/style.css")).toEqual([200, "body{}"]);
+			expect(await ask("/style.css")).toEqual([200, "body{}"]);
+		});
+		expect(calls).toBe(before);
+	});
+});
