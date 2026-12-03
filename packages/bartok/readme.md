@@ -145,6 +145,55 @@ const app = bartok()
   .get("/b", cached({ maxAge: 3600 }), () => text("b"));
 ```
 
+## Route hooks
+
+`onRoutesResolved` runs once, when the handler of an app is made, and is given the routes. It is for what can be settled before the first request: a check that every route says what it has to say, a description of the app, routes that follow from other routes.
+
+```ts
+import { bartok, defineMeta, text } from "@bartokjs/bartok";
+
+const access = defineMeta<"public" | "members">("access");
+
+const app = bartok()
+  .onRoutesResolved(({ routes, add }) => {
+    for (const route of routes) {
+      if (!access.get(route)) {
+        throw new Error(
+          `${route.method} ${route.pattern} does not say who may call it`,
+        );
+      }
+    }
+
+    // One answer to OPTIONS for each path, with the methods it has.
+    const methods = new Map<string, string[]>();
+    for (const route of routes) {
+      methods.set(route.pattern, [
+        ...(methods.get(route.pattern) ?? []),
+        route.method,
+      ]);
+    }
+    for (const [pattern, list] of methods) {
+      const allow = list.join(", ");
+      add("OPTIONS", pattern, () =>
+        text("", { status: 204, headers: { allow } }),
+      );
+    }
+  })
+  .meta(access, "members")
+  .get("/notes", () => text("notes"))
+  .post("/notes", () => text("saved"));
+
+const handler = app.createHandler(); // The hook runs here.
+```
+
+The hook is given one object with `routes`, `add` and `prefix`.
+
+- **Which routes.** The ones that a `beforeHandler` in the same place would run for. In an app, the routes added after the hook. In a group, or in an app that is used in another, only routes of that group or app. From a plugin, the routes after the place where the plugin is used. In a chain that is given to one route, that route. A plugin that is used in two places runs once for each, with the routes of that place.
+- **What a route shows.** Its `method` (empty for a route that is for every method), its `pattern` as the handler matches it, so with every prefix it was put under, and whether a route hook added it (`generated`). An entry of the meta reads its value for the route: `entry.get(route)`.
+- **Adding routes.** `add(method, pattern, handler)`, while the hook runs. As with a route that is written out, chains for that route can come before the handler, and a pattern that is written as a literal gives the handler its parameters. The route is as if it had been added where the hook was: the hooks before that place apply to it, and the ones after it do not. The pattern is taken as it is; `prefix` is the prefix that the place is under, for a route that does not follow from another. An added route comes after every route that was written out, so a route of the app for the same requests is tried first, and it is not one too many for `rejectDuplicateRoutes`. It is not in the type of the app, so the typed client does not know it.
+- **Order.** The hook that was added last runs first, and each runs once. A hook is not shown the routes that it adds; the hooks that were added before it are.
+- **When.** Each time `createHandler` is called, and the app stays as it was. The hook cannot wait for anything, and an error from it is thrown by `createHandler`. A hook with no routes after it does not run.
+
 ## Cookies
 
 `cookie()` gives the routes after it `ctx.cookie`, a jar for the request. What is set or deleted on it is sent as `Set-Cookie` headers of the response.

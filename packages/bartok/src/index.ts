@@ -27,6 +27,7 @@ export type {
 	Next,
 	NoMatch,
 	Reroute,
+	ResolvedRoute,
 	Rewrite,
 	ProducedBy,
 	ResponseProtocol,

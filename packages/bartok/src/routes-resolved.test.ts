@@ -1,0 +1,435 @@
+import { describe, expect, expectTypeOf, test } from "vitest";
+import {
+	defineMeta,
+	NO_MATCH,
+	type Handler,
+	type ResolvedRoute,
+} from "./composer.ts";
+import { bartok, compose, plugin } from "./http.ts";
+import type { BartokRequest, BaseContext } from "./request.ts";
+import { text, type SerializedResponse } from "./response.ts";
+
+function request(method: string, path: string): BaseContext {
+	return {
+		request: {
+			method,
+			path,
+			headers: new Headers(),
+		} as unknown as BartokRequest,
+	};
+}
+
+async function call(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	method: string,
+	path: string,
+): Promise<unknown> {
+	const response = await handler(request(method, path));
+	return typeof response.body === "string" ? response.body : response.status;
+}
+
+const ok = () => text("ok");
+const list = (routes: readonly ResolvedRoute[]) =>
+	routes.map((route) => `${route.method || "*"} ${route.pattern}`);
+
+describe("the routes that onRoutesResolved is given", () => {
+	test("in an app, the routes that were added after it", () => {
+		const seen: string[][] = [];
+		const app = bartok()
+			.get("/before", ok)
+			.onRoutesResolved(({ routes }) => void seen.push(list(routes)))
+			.get("/a", ok)
+			.post("/b/{id}", ok)
+			.any("/c", ok);
+		expect(seen).toEqual([]);
+		app.createHandler();
+		expect(seen).toEqual([["GET /a", "POST /b/{id}", "* /c"]]);
+	});
+
+	test("in an app that is used in another, only its own, as they are there", () => {
+		const seen: Record<string, string[]> = {};
+		const inner = bartok()
+			.onRoutesResolved(({ routes, prefix }) => {
+				seen[`inner ${prefix}`] = list(routes);
+			})
+			.get("/", ok)
+			.get("/x", ok);
+		bartok()
+			.onRoutesResolved(({ routes, prefix }) => {
+				seen[`outer ${prefix}`] = list(routes);
+			})
+			.get("/a", ok)
+			.use("/api", bartok().use("/v1", inner))
+			.get("/b", ok)
+			.createHandler();
+		expect(seen).toEqual({
+			"inner /api/v1": ["GET /api/v1", "GET /api/v1/x"],
+			"outer /": ["GET /a", "GET /api/v1", "GET /api/v1/x", "GET /b"],
+		});
+	});
+
+	test("from a plugin, the routes after the place where it is used", () => {
+		const seen: string[][] = [];
+		const routes = plugin()
+			.get("/plugin-before", ok)
+			.onRoutesResolved(({ routes }) => void seen.push(list(routes)))
+			.get("/plugin-after", ok);
+		bartok()
+			.get("/before", ok)
+			.use(routes)
+			.get("/after", ok)
+			.use("/sub", bartok().get("/a", ok))
+			.createHandler();
+		expect(seen).toEqual([["GET /plugin-after", "GET /after", "GET /sub/a"]]);
+	});
+
+	test("in a group, the routes of the group after it", () => {
+		const seen: Record<string, string[]> = {};
+		bartok()
+			.get("/before", ok)
+			.useGroup("/admin", (group) =>
+				group
+					.get("/first", ok)
+					.onRoutesResolved(({ routes, prefix }) => {
+						seen[prefix] = list(routes);
+					})
+					.get("/users", ok),
+			)
+			.get("/after", ok)
+			.createHandler();
+		expect(seen).toEqual({ "/admin": ["GET /admin/users"] });
+	});
+
+	test("in a chain that is given to one route, that route", () => {
+		const seen: string[][] = [];
+		const marked = compose().onRoutesResolved(
+			({ routes }) => void seen.push(list(routes)),
+		);
+		bartok()
+			.get("/a", marked, ok)
+			.get("/b", ok)
+			.get("/c", marked, ok)
+			.createHandler();
+		expect(seen.sort()).toEqual([["GET /a"], ["GET /c"]]);
+	});
+
+	test("each place where a plugin is used has its own", () => {
+		const seen: Record<string, string[]> = {};
+		const lister = plugin().onRoutesResolved(({ routes, prefix }) => {
+			seen[prefix] = list(routes);
+		});
+		bartok()
+			.use("/one", bartok().use(lister).get("/a", ok))
+			.use("/two", bartok().use(lister).get("/b", ok))
+			.useGroup((group) => group.use(compose().use(lister)).get("/c", ok))
+			.createHandler();
+		expect(seen).toEqual({
+			"/one": ["GET /one/a"],
+			"/two": ["GET /two/b"],
+			"/": ["GET /c"],
+		});
+	});
+
+	test("a hook without routes after it does not run", () => {
+		let ran = 0;
+		const count = () => void ran++;
+		bartok().get("/a", ok).onRoutesResolved(count).createHandler();
+		compose().onRoutesResolved(count).createHandler(ok);
+		bartok().onRoutesResolved(count).onNoRoute(ok).createHandler();
+		expect(ran).toBe(0);
+	});
+
+	test("the list cannot be changed", () => {
+		bartok()
+			.onRoutesResolved(({ routes }) => {
+				expect(Object.isFrozen(routes)).toBe(true);
+				expect(Object.isFrozen(routes[0])).toBe(true);
+			})
+			.get("/a", ok)
+			.createHandler();
+	});
+});
+
+describe("the meta of a route", () => {
+	const label = defineMeta<string>("label");
+	const limit = defineMeta("limit", 10);
+
+	test("is read with the entry", () => {
+		const seen: unknown[] = [];
+		bartok()
+			.meta(limit, 20)
+			.onRoutesResolved(({ routes }) => {
+				for (const route of routes) {
+					seen.push([route.pattern, label.get(route), limit.get(route)]);
+				}
+			})
+			.get("/a", ok)
+			.get("/b", compose().meta(label, "b").meta(limit, 30), ok)
+			.meta(label, "later")
+			.get("/c", ok)
+			.createHandler();
+		expect(seen).toEqual([
+			["/a", undefined, 20],
+			["/b", "b", 30],
+			["/c", "later", 20],
+		]);
+	});
+
+	test("is that of the whole route for a hook in a chain given to it", () => {
+		const seen: unknown[] = [];
+		bartok()
+			.get(
+				"/a",
+				compose().onRoutesResolved(
+					({ routes }) => void seen.push(label.get(routes[0]!)),
+				),
+				compose().meta(label, "after the hook"),
+				ok,
+			)
+			.createHandler();
+		expect(seen).toEqual(["after the hook"]);
+	});
+});
+
+describe("a route that a hook adds", () => {
+	test("has the hooks before the hook and not the ones after it", async () => {
+		const handler = bartok()
+			.decorate("before", "yes")
+			.onRoutesResolved(({ routes, add }) => {
+				for (const route of routes) {
+					add("OPTIONS", route.pattern, (ctx) =>
+						text(
+							`${ctx.before} ${String((ctx as { after?: string }).after)} ${ctx.params.id}`,
+						),
+					);
+				}
+			})
+			.decorate("after", "yes")
+			.get("/users/{id}", (ctx) => text(`${ctx.before} ${ctx.after}`))
+			.createHandler();
+
+		expect(await call(handler, "GET", "/users/7")).toBe("yes yes");
+		expect(await call(handler, "OPTIONS", "/users/7")).toBe("yes undefined 7");
+	});
+
+	test("is not shown to the hook that added it, and is to the ones before", () => {
+		const seen: string[] = [];
+		const generated: string[] = [];
+		bartok()
+			.onRoutesResolved(({ routes, add }) => {
+				seen.push(`first: ${list(routes).join()}`);
+				generated.push(
+					...routes.filter((route) => route.generated).map((r) => r.pattern),
+				);
+				add("GET", "/from-first", ok);
+			})
+			.get("/a", ok)
+			.onRoutesResolved(({ routes, add }) => {
+				seen.push(`second: ${list(routes).join()}`);
+				add("GET", "/from-second", ok);
+			})
+			.get("/b", ok)
+			.onRoutesResolved(({ routes, add }) => {
+				seen.push(`third: ${list(routes).join()}`);
+				add("GET", "/from-third", ok);
+			})
+			.get("/c", ok)
+			.createHandler();
+
+		expect(seen).toEqual([
+			"third: GET /c",
+			"second: GET /b,GET /c,GET /from-third",
+			"first: GET /a,GET /b,GET /c,GET /from-third,GET /from-second",
+		]);
+		expect(generated).toEqual(["/from-third", "/from-second"]);
+	});
+
+	test("in an inner place is shown to the hook of the outer one", () => {
+		const seen: string[][] = [];
+		bartok()
+			.onRoutesResolved(({ routes }) => void seen.push(list(routes)))
+			.use(
+				"/api",
+				bartok()
+					.onRoutesResolved(({ routes, prefix, add }) => {
+						add("GET", `${prefix}/routes`, () => text(list(routes).join()));
+					})
+					.get("/a", ok),
+			)
+			.get("/b", ok)
+			.createHandler();
+		expect(seen).toEqual([["GET /api/a", "GET /b", "GET /api/routes"]]);
+	});
+
+	test("comes after a route that was written out for the same request", async () => {
+		const options = { rejectDuplicateRoutes: true };
+		const build = (declines: boolean) =>
+			bartok()
+				.onRoutesResolved(({ add }) => {
+					add("GET", "/a", () => text("generated"));
+					add("GET", "/a", () => text("generated twice"));
+				})
+				.get("/a", () => (declines ? NO_MATCH : text("written")))
+				.createHandler(options);
+
+		expect(await call(build(false), "GET", "/a")).toBe("written");
+		expect(await call(build(true), "GET", "/a")).toBe("generated");
+	});
+
+	test("takes chains before its handler, as a route that is written out", async () => {
+		const seen: string[] = [];
+		const handler = bartok()
+			.decorate("from", "app")
+			.onRoutesResolved(({ add }) => {
+				add(
+					"GET",
+					"/a/{id}",
+					compose<{ params: { id: string } }>().derive("upper", (ctx) =>
+						ctx.params.id.toUpperCase(),
+					),
+					compose().afterHandler(() => void seen.push("after")),
+					(ctx) => text(`${ctx.from} ${ctx.upper}`),
+				);
+			})
+			.get("/b", ok)
+			.createHandler();
+		expect(await call(handler, "GET", "/a/x")).toBe("app X");
+		expect(seen).toEqual(["after"]);
+	});
+
+	test("has the meta that its chains set, for the hooks before", () => {
+		const label = defineMeta<string>("label");
+		const seen: unknown[] = [];
+		bartok()
+			.onRoutesResolved(({ routes }) => {
+				for (const route of routes) {
+					if (route.generated) seen.push(label.get(route));
+				}
+			})
+			.onRoutesResolved(({ add }) => {
+				add("GET", "/made", compose().meta(label, "made"), ok);
+			})
+			.get("/a", ok)
+			.createHandler();
+		expect(seen).toEqual(["made"]);
+	});
+
+	test("a route hook in one of its chains does not run", () => {
+		let ran = 0;
+		bartok()
+			.onRoutesResolved(({ add }) => {
+				add(
+					"GET",
+					"/made",
+					compose().onRoutesResolved(() => void ran++),
+					ok,
+				);
+			})
+			.get("/a", ok)
+			.createHandler();
+		expect(ran).toBe(0);
+	});
+
+	test("cannot be given an app in place of a chain", () => {
+		const app = bartok()
+			.onRoutesResolved(({ add }) => {
+				add("GET", "/made", bartok() as never, ok);
+			})
+			.get("/a", ok);
+		expect(() => app.createHandler()).toThrow("only a chain without routes");
+	});
+
+	test("cannot be added when the hook has returned", () => {
+		let late: (() => void) | undefined;
+		bartok()
+			.onRoutesResolved(({ add }) => {
+				late = () => add("GET", "/late", ok);
+			})
+			.get("/a", ok)
+			.createHandler();
+		expect(late).toThrow("only be added while");
+	});
+
+	test("with a malformed pattern is reported by createHandler", () => {
+		const app = bartok()
+			.onRoutesResolved(({ add }) => add("GET", "/a/{", ok))
+			.get("/a", ok);
+		expect(() => app.createHandler()).toThrow();
+	});
+});
+
+describe("when it runs", () => {
+	test("each time a handler is made, and the app stays as it was", async () => {
+		let ran = 0;
+		const app = bartok()
+			.onRoutesResolved(({ routes, add }) => {
+				ran++;
+				expect(list(routes)).toEqual(["GET /a"]);
+				add("GET", "/b", ok);
+			})
+			.get("/a", ok);
+		app.createHandler();
+		const handler = app.createHandler();
+		expect(ran).toBe(2);
+		expect(await call(handler, "GET", "/b")).toBe("ok");
+	});
+
+	test("an error from it is thrown by createHandler", () => {
+		const app = bartok()
+			.onRoutesResolved(({ routes }) => {
+				throw new Error(`${routes.length} route is not allowed`);
+			})
+			.get("/a", ok);
+		expect(() => app.createHandler()).toThrow("1 route is not allowed");
+	});
+
+	test("a request pays nothing: the hook is no entry of a route", async () => {
+		const handler = bartok()
+			.onRoutesResolved(() => undefined)
+			.get("/a", (ctx) => text(Object.keys(ctx).sort().join()))
+			.createHandler();
+		expect(await call(handler, "GET", "/a")).toBe("params,request");
+	});
+});
+
+describe("types", () => {
+	test("the handler of an added route has what the place has", () => {
+		const before = bartok().decorate("user", "a");
+		const after = before.onRoutesResolved(({ routes, prefix, add }) => {
+			expectTypeOf(routes).toEqualTypeOf<readonly ResolvedRoute[]>();
+			expectTypeOf(prefix).toEqualTypeOf<string>();
+			add("GET", "/a/{id}", (ctx) => {
+				expectTypeOf(ctx.user).toEqualTypeOf<string>();
+				expectTypeOf(ctx.params).toEqualTypeOf<{ id: string }>();
+				expectTypeOf(ctx.request).toEqualTypeOf<BartokRequest>();
+				return NO_MATCH;
+			});
+			// A pattern that is put together has whatever parameters are asked for.
+			add("GET", `${prefix}/a` as string, (ctx) => {
+				expectTypeOf(ctx.params).toEqualTypeOf<Record<string, string>>();
+				return NO_MATCH;
+			});
+			add(
+				"GET",
+				"/c",
+				compose().decorate("user", 1),
+				compose<{ user: number }>().derive("twice", (ctx) => ctx.user * 2),
+				(ctx) => {
+					expectTypeOf(ctx.user).toEqualTypeOf<number>();
+					expectTypeOf(ctx.twice).toEqualTypeOf<number>();
+					return NO_MATCH;
+				},
+			);
+			add(
+				"GET",
+				"/d",
+				compose<{ missing: number }>(),
+				// @ts-expect-error -- the chain requires what is not there
+				() => NO_MATCH,
+			);
+			// @ts-expect-error -- a response, or NO_MATCH or a rewrite
+			add("GET", "/b", () => 1);
+		});
+		expectTypeOf(after).toEqualTypeOf(before);
+	});
+});

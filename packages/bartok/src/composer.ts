@@ -1,3 +1,5 @@
+import type { ResolvedRoutes } from "./app.ts";
+
 export type Awaitable<T> = T | Promise<T>;
 
 // What `NO_MATCH` and the result of `rewrite()` are, so that one check
@@ -98,6 +100,16 @@ export interface ResponseProtocol<Typed, Serialized> {
 // type is read (a hook's `ctx`), never in the `Provides` accumulator.
 type Prettify<T> = { [K in keyof T]: T[K] } & {};
 
+/** A route as `onRoutesResolved` shows it. */
+export interface ResolvedRoute {
+	/** Empty for a route that is for every method. */
+	readonly method: string;
+	/** As the handler will match it: with every prefix it was put under. */
+	readonly pattern: string;
+	/** Whether an `onRoutesResolved` hook added it. */
+	readonly generated: boolean;
+}
+
 /** A key that already exists is replaced, whatever its old type was. */
 export type Define<Provides, K extends string, V> = K extends keyof Provides
 	? Omit<Provides, K> & { [key in K]: V }
@@ -127,7 +139,8 @@ export class MetaKey<T, D extends T | undefined = undefined> {
 
 	/**
 	 * The value of this entry for the route that a context is for, or the
-	 * default where nothing has set it.
+	 * default where nothing has set it. A route as `onRoutesResolved` shows
+	 * it can be given in place of a context.
 	 */
 	get(ctx: object): T | D {
 		const values = (ctx as { [META_OF]?: Map<unknown, unknown> })[META_OF];
@@ -402,6 +415,39 @@ export class Composer<
 	}
 
 	/**
+	 * Runs once when the handler of an app is made, with the routes that
+	 * come after it: the routes that a `beforeHandler` in the same place
+	 * would run for. So in an app it is given the routes added after it, in
+	 * a group or an app that is used in another only routes of that group or
+	 * app, from a plugin the routes after the place where the plugin is
+	 * used, and in a chain that is given to one route that route.
+	 *
+	 * The hook is given one object, `ResolvedRoutes`: the `routes`, each with
+	 * its method and its pattern; `add`, which adds routes; and the `prefix`
+	 * that the place is under. An entry of the meta reads its value for a
+	 * route: `entry.get(route)`. The hook is not shown the routes that it
+	 * adds. The hooks that were added before it are, since they run later:
+	 * the last one added runs first.
+	 *
+	 * It cannot wait for anything: the handler is made at once. An error
+	 * from it is thrown by `createHandler`. A hook that has no routes after
+	 * it does not run, and neither does one in a chain without routes.
+	 */
+	onRoutesResolved(
+		fn: (
+			resolved: ResolvedRoutes<Requires, Provides, Typed, Serialized>,
+		) => void,
+	): this {
+		this.#hooks.push({
+			type: ON_ROUTES_RESOLVED,
+			fn,
+			key: "/",
+			value: undefined,
+		});
+		return this;
+	}
+
+	/**
 	 * Adds a key whose value is resolved for each request. Returning a
 	 * response skips the rest.
 	 */
@@ -620,7 +666,10 @@ export class Composer<
 		Omit<Provides, keyof P> & P,
 		Produced | Resolved<Self, Context<Requires, Provides>, OtherProduced>
 	> {
-		this.#hooks.push(...other.#hooks);
+		// A route hook is in a new place here, with routes of its own.
+		for (const hook of other.#hooks) {
+			this.#hooks.push(hook.type === ON_ROUTES_RESOLVED ? { ...hook } : hook);
+		}
 		return this as any;
 	}
 
@@ -741,11 +790,14 @@ const AFTER_SERIALIZATION = 6;
 const ON_CLEANUP = 7;
 // Never among the entries of a plan: it is settled when the plan is made.
 const META = 8;
+// Neither: it runs when the handler of an app is made. Its key is the
+// prefix that the place where it was added is under.
+export const ON_ROUTES_RESOLVED = 9;
 // The types that return per-request hooks come last, so that one comparison
 // (`type >= WRAP`) finds them.
-const WRAP = 9;
-const WRAP_DERIVE = 10;
-const WRAP_REFINE = 11;
+const WRAP = 10;
+const WRAP_DERIVE = 11;
+const WRAP_REFINE = 12;
 
 const NO_VALUE = "wrapDerive and wrapRefine must return a value or a response";
 const NOWHERE = " was returned where there are no routes to go on to";
@@ -779,11 +831,47 @@ export interface Plan {
 	cleanups: boolean;
 }
 
+// The meta that hooks set, in their order, or nothing when they set none.
+function metaOf(hooks: Hook[]): Map<MetaKey<any, any>, unknown> | undefined {
+	let meta: Map<MetaKey<any, any>, unknown> | undefined;
+	for (const hook of hooks) {
+		if (hook.type !== META) continue;
+		const [key, value] = hook.value as [MetaKey<any, any>, unknown];
+		meta ??= new Map();
+		meta.set(
+			key,
+			typeof value === "function"
+				? (value as (current: unknown) => unknown)(
+						meta.has(key) ? meta.get(key) : key.default,
+					)
+				: value,
+		);
+	}
+	return meta;
+}
+
+/** A route as a route hook is shown it: an entry of the meta can read it. */
+export function resolvedRoute(
+	method: string,
+	pattern: string,
+	generated: boolean,
+	hooks: Hook[],
+): ResolvedRoute {
+	const route: ResolvedRoute & { [META_OF]?: unknown } = {
+		method,
+		pattern,
+		generated,
+	};
+	const meta = metaOf(hooks);
+	if (meta) route[META_OF] = meta;
+	return Object.freeze(route);
+}
+
 /** Prepares hooks for a context that starts with `baseKeys`. */
 export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 	const base = new Set(baseKeys);
 	const keys = new Set(baseKeys);
-	let meta: Map<MetaKey<any, any>, unknown> | undefined;
+	const meta = metaOf(hooks);
 	const entries: Entry[] = [];
 	let depth = 0;
 	let wrapCount = 0;
@@ -795,19 +883,7 @@ export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 	let received = false;
 
 	for (const hook of hooks) {
-		if (hook.type === META) {
-			const [key, value] = hook.value as [MetaKey<any, any>, unknown];
-			meta ??= new Map();
-			meta.set(
-				key,
-				typeof value === "function"
-					? (value as (current: unknown) => unknown)(
-							meta.has(key) ? meta.get(key) : key.default,
-						)
-					: value,
-			);
-			continue;
-		}
+		if (hook.type === META || hook.type === ON_ROUTES_RESOLVED) continue;
 
 		let copy = false;
 		let index = hook.type >= WRAP ? wrapCount++ : 0;

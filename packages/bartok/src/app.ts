@@ -3,7 +3,9 @@ import {
 	Composer,
 	handlerHook,
 	hooksOf,
+	ON_ROUTES_RESOLVED,
 	protocolOf,
+	resolvedRoute,
 	run,
 	type Awaitable,
 	type Context,
@@ -17,6 +19,7 @@ import {
 	type Rewrite,
 	type Plan,
 	type RequirementsMet,
+	type ResolvedRoute,
 	type Resolved,
 	type ResponseProtocol,
 } from "./composer.ts";
@@ -237,6 +240,65 @@ type RouteHandler<Requires, Provides, Pattern extends string, Plugins, H> = ((
 				>;
 			});
 
+// The parameters of a pattern that is put together when the hook runs are
+// not known, so they are whatever is asked for.
+type AddedParams<Pattern extends string> = string extends Pattern
+	? Record<string, string>
+	: PathParams<Pattern>;
+
+// As `RouteHandler`, for a context that has its parameters already.
+type AddedHandler<Requires, Provides, Plugins, H> = ((
+	ctx: Context<Requires, After<Provides, Plugins>>,
+) => H) &
+	([Unmet<Requires, Provides, Plugins>] extends [never]
+		? unknown
+		: {
+				"A plugin of this route requires what the context does not have": Unmet<
+					Requires,
+					Provides,
+					Plugins
+				>;
+			});
+
+/** What an `onRoutesResolved` hook is given. */
+export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
+	/** The routes that come after the place where the hook was added. */
+	readonly routes: readonly ResolvedRoute[];
+	/**
+	 * The prefix that the place is under: `/`, or what the group, the app
+	 * or the plugin that the hook was added in was put under.
+	 */
+	readonly prefix: string;
+	/**
+	 * Adds a route, as `route` does on an app, with chains for it before
+	 * its handler if it has any. The route is as if it had been added where
+	 * the hook was: the hooks before that place apply to it, and the ones
+	 * after it do not. The pattern is taken as it is, without the prefix.
+	 *
+	 * The route comes after every route that was written out, so such a
+	 * route for the same requests is tried first. It is not in the type of
+	 * the app. A route hook in one of its chains does not run. It can only
+	 * be called while the hook runs.
+	 */
+	readonly add: <
+		Pattern extends string,
+		Plugins extends readonly RoutePlugin<Typed, Serialized>[],
+		H extends Awaitable<Typed | Serialized | Reroute>,
+	>(
+		method: string,
+		pattern: Pattern,
+		...args: [
+			...plugins: Plugins,
+			handler: AddedHandler<
+				Requires,
+				Define<Provides, "params", AddedParams<Pattern>>,
+				Plugins,
+				H
+			>,
+		]
+	) => void;
+}
+
 // The method for one HTTP method. A shared type and not a method of the
 // class for each, so that the class's type stays small when it is printed.
 type RouteMethod<
@@ -349,11 +411,34 @@ function joinPattern(prefix: string, pattern: string): string {
 	return pattern === "/" ? prefix : prefix + pattern;
 }
 
+// Hooks as they are in a new place under a prefix. A route hook stands for
+// the place where it was added, so each one from `from` on is replaced by
+// one for the new place; `placed` has the ones that were made already, so
+// that every route of the place gets the same one.
+function place(
+	hooks: Hook[],
+	prefix: string,
+	placed: Map<Hook, Hook>,
+	from = 0,
+): Hook[] {
+	return hooks.map((hook, index) => {
+		if (hook.type !== ON_ROUTES_RESOLVED || index < from) return hook;
+		let there = placed.get(hook);
+		if (!there) {
+			there = { ...hook, key: joinPattern(prefix, hook.key) };
+			placed.set(hook, there);
+		}
+		return there;
+	});
+}
+
 // A route as it is kept: the hooks that apply to it, with its handler last.
 interface RouteRecord {
 	method: string;
 	pattern: string;
 	hooks: Hook[];
+	// Whether a route hook added it.
+	generated?: boolean;
 }
 
 // What `onNoRoute` was given, as it is kept: where it answers (`/` is
@@ -477,7 +562,8 @@ export class App<
 					`Route ${method} ${pattern}: only a chain without routes can be given to one route`,
 				);
 			}
-			hooks.push(...hooksOf(plugin));
+			// A route hook of the chain is for this route only.
+			hooks.push(...place(hooksOf(plugin), "/", new Map()));
 		}
 		hooks.push(handlerHook(handler));
 
@@ -699,11 +785,12 @@ export class App<
 		// The routes come under the hooks that this chain has so far.
 		const hooks = hooksOf(this);
 		const before = hooks.slice();
+		const placed = new Map<Hook, Hook>();
 		for (const route of (other as App<any, any, any, any>).#routes) {
 			this.#routes.push({
 				method: route.method,
 				pattern: joinPattern(prefix, route.pattern),
-				hooks: [...before, ...route.hooks],
+				hooks: [...before, ...place(route.hooks, prefix, placed)],
 			});
 		}
 		// What it answers when no route does, it answers in its place.
@@ -714,7 +801,7 @@ export class App<
 				handler: record.handler,
 			});
 		}
-		if (other.#isPlugin) hooks.push(...hooksOf(other));
+		if (other.#isPlugin) hooks.push(...place(hooksOf(other), prefix, placed));
 		return this;
 	}
 
@@ -783,13 +870,20 @@ export class App<
 			this.#routing,
 			false,
 		);
+		const outer = hooksOf(this).length;
 		hooksOf(group).push(...hooksOf(this));
 		// What it has already has this chain's hooks in front.
 		const built = build(group);
+		const placed = new Map<Hook, Hook>();
 		for (const route of built.#routes) {
 			this.#routes.push({
 				...route,
 				pattern: joinPattern(prefix, route.pattern),
+				// A route hook of the group is under the group's prefix.
+				hooks:
+					prefix === "/"
+						? route.hooks
+						: place(route.hooks, prefix, placed, outer),
 			});
 		}
 		for (const record of built.#noRoutes) {
@@ -915,6 +1009,84 @@ export class App<
 		const onUnhandledError =
 			options.onUnhandledError ?? ((error: unknown) => console.error(error));
 
+		// The route hooks, each with the routes that have it among their
+		// hooks. The hooks before it are the same for all of them.
+		interface Place {
+			hook: Hook;
+			before: Hook[];
+			// How many route hooks are before it.
+			depth: number;
+			routes: ResolvedRoute[];
+		}
+		const places = new Map<Hook, Place>();
+		const show = (route: RouteRecord) => {
+			let shown: ResolvedRoute | undefined;
+			let depth = 0;
+			route.hooks.forEach((hook, index) => {
+				if (hook.type !== ON_ROUTES_RESOLVED) return;
+				let entry = places.get(hook);
+				if (!entry) {
+					entry = {
+						hook,
+						before: route.hooks.slice(0, index),
+						depth,
+						routes: [],
+					};
+					places.set(hook, entry);
+				}
+				shown ??= resolvedRoute(
+					route.method,
+					route.pattern,
+					route.generated === true,
+					route.hooks,
+				);
+				entry.routes.push(shown);
+				depth++;
+			});
+		};
+		routes.forEach(show);
+		// The last one added runs first: what it adds is under the ones that
+		// were added before it, and they are shown it. Nothing that a hook
+		// adds is under that hook, or under one that has run.
+		const order = [...places.values()]
+			.reverse()
+			.sort((a, b) => b.depth - a.depth);
+		for (const { hook, before, routes: seen } of order) {
+			let running = true;
+			hook.fn!(
+				Object.freeze({
+					routes: Object.freeze(seen.slice()),
+					prefix: hook.key,
+					add: (method: string, pattern: string, ...args: any[]) => {
+						if (!running) {
+							throw new Error(
+								"A route can only be added while the onRoutesResolved hook runs",
+							);
+						}
+						parsePattern(pattern);
+						const hooks = before.slice();
+						for (let i = 0; i < args.length - 1; i++) {
+							if (args[i] instanceof App) {
+								throw new TypeError(
+									`Route ${method} ${pattern}: only a chain without routes can be given to one route`,
+								);
+							}
+							// A route hook of the chain would come after the
+							// one that is running.
+							for (const added of hooksOf(args[i])) {
+								if (added.type !== ON_ROUTES_RESOLVED) hooks.push(added);
+							}
+						}
+						hooks.push(handlerHook(args[args.length - 1]));
+						const route = { method, pattern, hooks, generated: true };
+						routes.push(route);
+						show(route);
+					},
+				}),
+			);
+			running = false;
+		}
+
 		// The routes are put together now, so that a malformed pattern, and a
 		// route that is there twice when that is asked for, is reported when
 		// the handler is made, not on the first request. A route's data is its
@@ -922,7 +1094,13 @@ export class App<
 		const matcher = new RouteMatcher<number>();
 		routes.forEach((route, index) => {
 			const first = matcher.add(route.method, route.pattern, index);
-			if (first !== undefined && options.rejectDuplicateRoutes) {
+			// A route that a hook added is there for what no other route
+			// answers, so it is never one too many.
+			if (
+				first !== undefined &&
+				options.rejectDuplicateRoutes &&
+				!route.generated
+			) {
 				const earlier = routes[first]!.pattern;
 				throw new TypeError(
 					`Route ${route.method || "(every method)"} ${route.pattern} is already registered` +
