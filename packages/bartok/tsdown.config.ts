@@ -8,6 +8,7 @@ export default defineConfig([
 			compiler: "./src/route-compiler.ts",
 			node: "./src/adapter-node/index.ts",
 			bun: "./src/adapter-bun/index.ts",
+			deno: "./src/adapter-deno/index.ts",
 			static: "./src/static/index.ts",
 		},
 		fixedExtension: false,

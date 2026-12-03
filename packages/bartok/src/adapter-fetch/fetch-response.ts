@@ -9,6 +9,17 @@ import {
 // that Bun sends without reading it into the program.
 declare const Bun: { file(path: string): Blob } | undefined;
 
+// Deno's: a file that is open, with a stream of its own that Deno sends
+// without the program reading it, and closes when it is at its end.
+declare const Deno:
+	| {
+			openSync(path: string): {
+				readonly readable: ReadableStream<Uint8Array>;
+				close(): void;
+			};
+	  }
+	| undefined;
+
 /**
  * Turns a response of a handler into the `Response` that a runtime with the
  * Fetch API wants.
@@ -53,6 +64,8 @@ export function toWebResponse(
 	let body:
 		ConstructorParameters<typeof Response>[0] | AsyncIterable<Uint8Array> =
 		response.body;
+	// A file that was opened here, for the case that no response is made.
+	let opened: { close(): void } | undefined;
 	if (body !== null && typeof body !== "string" && !isBytes(body)) {
 		if (method === "HEAD") {
 			// Nobody is going to read it, and a runtime that is given a stream
@@ -68,6 +81,20 @@ export function toWebResponse(
 					source.start === undefined
 						? whole
 						: whole.slice(source.start, source.end! + 1);
+			} else if (
+				source &&
+				source.start === undefined &&
+				typeof Deno !== "undefined" &&
+				status !== 204 &&
+				status !== 205 &&
+				status !== 304
+			) {
+				// A whole file on Deno. It is opened here and not when it is
+				// read: this response is about to be sent. A part of a file is
+				// read as any stream is.
+				const file = Deno.openSync(source.path);
+				opened = file;
+				body = file.readable;
 			} else {
 				body = toStream(body as AsyncIterable<Uint8Array>);
 			}
@@ -76,6 +103,18 @@ export function toWebResponse(
 
 	// A response with one of these cannot have a body, not even an empty one.
 	if (status === 204 || status === 205 || status === 304) body = null;
+
+	if (opened) {
+		try {
+			return new Response(
+				body as ConstructorParameters<typeof Response>[0],
+				init,
+			);
+		} catch (error) {
+			opened.close();
+			throw error;
+		}
+	}
 
 	return new Response(body as ConstructorParameters<typeof Response>[0], init);
 }

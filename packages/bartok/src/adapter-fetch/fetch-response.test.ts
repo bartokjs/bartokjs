@@ -55,6 +55,42 @@ describe("a body that is a file", () => {
 			delete (globalThis as { Bun?: unknown }).Bun;
 		}
 	});
+
+	test("is opened on Deno when it is whole, and closed when no response is made", async () => {
+		const opened: string[] = [];
+		let closed = 0;
+		(globalThis as { Deno?: unknown }).Deno = {
+			openSync(path: string) {
+				opened.push(path);
+				return {
+					readable: new Blob(["the file of Deno"]).stream(),
+					close: () => closed++,
+				};
+			},
+		};
+		try {
+			const whole = toWebResponse(new BartokResponse(body()), "GET");
+			expect(await whole.text()).toBe("the file of Deno");
+			expect(opened).toEqual(["/the/file"]);
+
+			// A part is read as a stream, and a HEAD opens nothing.
+			const part = toWebResponse(new BartokResponse(body(4, 7)), "GET");
+			expect(await part.text()).toBe("read as a stream");
+			const head = toWebResponse(new BartokResponse(body()), "HEAD");
+			expect(head.body).toBeNull();
+			expect(opened).toHaveLength(1);
+			expect(closed).toBe(0);
+
+			// A header that the platform refuses: the file does not stay open.
+			const refused = new BartokResponse(body());
+			refused.headers.set("x-bad", "line\nbreak");
+			expect(() => toWebResponse(refused, "GET")).toThrow();
+			expect(opened).toHaveLength(2);
+			expect(closed).toBe(1);
+		} finally {
+			delete (globalThis as { Deno?: unknown }).Deno;
+		}
+	});
 });
 
 describe("toWebResponse()", () => {

@@ -10,6 +10,7 @@ import type {
 	RequestOwner,
 } from "../request.ts";
 import type { BunServer } from "../adapter-bun/bun-handler.ts";
+import type { DenoServeInfo } from "../adapter-deno/deno-handler.ts";
 import {
 	NodeRequest,
 	type NodeIncoming,
@@ -812,12 +813,14 @@ describe("adapter", () => {
 
 		// Every adapter whose module is part of the program, which here is
 		// all of them.
-		expectTypeOf(adapter.name).toEqualTypeOf<"node-http" | "bun">();
+		expectTypeOf(adapter.name).toEqualTypeOf<"node-http" | "bun" | "deno">();
 		if (adapter.name === "node-http") {
 			expectTypeOf(adapter.req).toEqualTypeOf<NodeIncoming>();
 			expect(adapter.req.url).toBe("/");
-		} else {
+		} else if (adapter.name === "bun") {
 			expectTypeOf(adapter.server).toEqualTypeOf<BunServer>();
+		} else {
+			expectTypeOf(adapter.info).toEqualTypeOf<DenoServeInfo>();
 		}
 	});
 });

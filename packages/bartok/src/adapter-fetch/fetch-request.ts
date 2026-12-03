@@ -66,6 +66,57 @@ export function targetOfCheckedUrl(url: string): FetchTarget | undefined {
 }
 
 /**
+ * Takes the path and the query string out of a `request.url` that the
+ * runtime made by putting the `Host` header before the target, each as it
+ * came: Deno does. There the first slash after the scheme may be the
+ * header's (`Host: evil/admin?`), so the header is what is cut off, by
+ * its length.
+ *
+ * Where the URL does not start with the header, the target was a whole URL
+ * by itself, or the request had no `Host` and the runtime put its own in.
+ * The path then starts at the first slash, and the scheme is not given: in
+ * the first case it is what the client says, not how the server listens.
+ *
+ * Returns `undefined` for what must be answered with a 400, as
+ * `targetOfCheckedUrl` does.
+ */
+export function targetOfRawUrl(
+	url: string,
+	host: string | null,
+): FetchTarget | undefined {
+	let scheme: FetchTarget["scheme"];
+	let start: number;
+
+	if (url.startsWith("http://")) {
+		scheme = "http";
+		start = 7;
+	} else if (url.startsWith("https://")) {
+		scheme = "https";
+		start = 8;
+	} else {
+		return undefined;
+	}
+
+	if (
+		host &&
+		url.startsWith(host, start) &&
+		url.charCodeAt(start + host.length) === 47 /* / */
+	) {
+		start += host.length;
+	} else {
+		scheme = undefined;
+		start = url.indexOf("/", start);
+		// An origin without a path does not come from a request line.
+		if (start === -1) return undefined;
+	}
+
+	const parsed = parseRequestTarget(url.slice(start));
+	if (!parsed) return undefined;
+
+	return { scheme, path: parsed.path, queryString: parsed.queryString };
+}
+
+/**
  * A request of a runtime with the Fetch API. An adapter has a class of its
  * own on top of it, for what only its platform knows: its `adapter` object,
  * the address of the client, and the scheme where the URL does not say.

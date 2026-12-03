@@ -315,7 +315,7 @@ const app = bartok().get("/robots.txt", (ctx) =>
 );
 ```
 
-- **The body is a stream that says that it is a file.** A hook that reads the body of a response reads it as any stream: it is an async iterable of the file's bytes, opened when it is first read and not before, so a response that is not sent opens nothing. An adapter sees that it is a file and sends it the way that is best where it runs: on Bun as a file of Bun's (`Bun.file`), which Bun sends without reading it into the program, on Node with a stream of the file system.
+- **The body is a stream that says that it is a file.** A hook that reads the body of a response reads it as any stream: it is an async iterable of the file's bytes, opened when it is first read and not before, so a response that is not sent opens nothing. An adapter sees that it is a file and sends it the way that is best where it runs: on Bun as a file of Bun's (`Bun.file`), which Bun sends without reading it into the program, on Deno as a file that Deno has open (for a whole file), on Node with a stream of the file system.
 - **It answers as a file server does.** The response has `content-type`, `content-length`, `etag`, `last-modified` and `accept-ranges`. A request that has a copy which is still good (`If-None-Match`, or `If-Modified-Since` where there is no tag) gets a 304. A request for a part (`Range` with one range, and `If-Range`) gets a 206 with that part, or a 416 when the file has no such part; for more than one range it gets the whole file. A `HEAD` gets the headers, and the file is not opened.
 - **The content type** follows from the end of the name, for the usual types of what a web server sends, and is `application/octet-stream` for the rest. The option `contentType` says another, and `headers` adds headers such as `cache-control`.
 - **What is known about the file can be given**: `size`, `lastModified`, `etag`. With `size` the file system is not asked about the file, and `file()` returns the response and not a promise.
@@ -376,6 +376,34 @@ const app = bartok().use(serveStatic("dist/client", { manifest }));
 - **The manifest is plain**: `{ version: 1, files: { "/css/site.css": { size, etag } } }`, each file by its path under the directory. It can be made by other means, such as from what a bundler says it wrote.
 
 `prescan: true` is the same without the file: `scanStatic()` at the start, with `hash: false`.
+
+## Adapters
+
+An app's handler knows nothing of the platform. An adapter, each in an entry of its own, makes of it what a platform's server wants:
+
+```ts
+// Node
+import { createServer } from "node:http";
+import { createNodeListener } from "@bartokjs/bartok/node";
+createServer(createNodeListener(app.createHandler())).listen(3000);
+
+// Bun
+import { createBunHandler } from "@bartokjs/bartok/bun";
+Bun.serve({ port: 3000, fetch: createBunHandler(app.createHandler()) });
+
+// Deno
+import { createDenoHandler } from "@bartokjs/bartok/deno";
+Deno.serve({ port: 3000 }, createDenoHandler(app.createHandler()));
+```
+
+`ctx.request.adapter` has what only the platform has, told apart by its `name`: `"node-http"` (`req`, `res`), `"bun"` (`server`, `request`), `"deno"` (`info`, `request`).
+
+On Deno:
+
+- **The path does not come from the `Host` header.** Deno makes the URL of a request by putting the header before the target as it came, so a header of `evil/admin?` would move the path of a program that reads the URL. The adapter cuts the header off by its length.
+- **The scheme** is how the server listens, which the URL says, unless the target of a request was a whole URL of its own: that one gets the scheme of the requests before it. A server with a certificate can say `createDenoHandler(handler, { scheme: "https" })` and leave nothing to that.
+- **There is no limit for a body but that of a body parser**: Deno has none of its own.
+- **The signal of a request is Deno's.** Unless Deno runs with `--unstable-no-legacy-abort`, it is aborted not only when the client goes away but also when a response has been sent, and Deno prints a notice when the signal is first read.
 
 ## License and credits
 

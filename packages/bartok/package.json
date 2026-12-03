@@ -22,6 +22,7 @@
     "./compiler": "./dist/compiler.js",
     "./node": "./dist/node.js",
     "./bun": "./dist/bun.js",
+    "./deno": "./dist/deno.js",
     "./static": "./dist/static.js"
   },
   "publishConfig": {

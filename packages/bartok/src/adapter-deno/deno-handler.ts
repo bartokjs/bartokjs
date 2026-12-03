@@ -1,0 +1,191 @@
+import {
+	FetchRequest,
+	targetOfRawUrl,
+} from "../adapter-fetch/fetch-request.ts";
+import { toWebResponse } from "../adapter-fetch/fetch-response.ts";
+import type { Handler } from "../composer.ts";
+import type { BaseContext, RequestOwner } from "../request.ts";
+import type { SerializedResponse } from "../response.ts";
+
+/**
+ * What the adapter uses of the second argument of a `Deno.serve` handler.
+ *
+ * It is not Deno's own type on purpose, as with the Bun adapter: a program
+ * that only names this adapter should not need Deno's types. A program that
+ * runs on Deno can have Deno's type in its place, with one line:
+ *
+ * ```ts
+ * declare module "@bartokjs/bartok/deno" {
+ * 	interface DenoServeInfo extends Deno.ServeHandlerInfo {}
+ * }
+ * ```
+ */
+export interface DenoServeInfo {
+	/** The address of the client: one with a `hostname` for TCP. */
+	readonly remoteAddr: { readonly hostname?: string };
+	/** Settles when the request is over. */
+	readonly completed: Promise<void>;
+}
+
+/** What a request of the Deno adapter has as its `adapter`. */
+export interface DenoAdapter {
+	readonly name: "deno";
+	/** What the handler of `Deno.serve` was given beside the request. */
+	readonly info: DenoServeInfo;
+	/**
+	 * Deno's own request, for what needs it, such as
+	 * `Deno.upgradeWebSocket()`. Reading its body takes the body away from
+	 * Bartok.
+	 */
+	readonly request: Request;
+}
+
+// By the package's name: see the note in the Node adapter.
+declare module "@bartokjs/bartok" {
+	interface Adapters {
+		deno: DenoAdapter;
+	}
+}
+
+export interface DenoHandlerOptions {
+	/**
+	 * How the server listens: `"https"` for one that was given a
+	 * certificate. Without it the scheme is taken from the requests, which
+	 * say it right unless the target of a request is a whole URL; such a
+	 * request gets the scheme of the requests before it, and `"http"` when
+	 * it is the first.
+	 */
+	scheme?: "http" | "https";
+	/**
+	 * Receives an error that left no response to send, such as a header that
+	 * the platform refused, and the errors that are reported for a request.
+	 * Defaults to `console.error`.
+	 */
+	onUnhandledError?: (error: unknown) => void;
+}
+
+/**
+ * Turns a handler into the handler of `Deno.serve`:
+ *
+ * ```ts
+ * Deno.serve(createDenoHandler(app.createHandler()));
+ * ```
+ *
+ * Deno has no limit of its own for the body of a request: the limit of a
+ * body parser is the only one.
+ *
+ * The signal of a request (`abortSignal`, `aborted`) is Deno's. Unless
+ * Deno runs with `--unstable-no-legacy-abort`, it is also aborted when a
+ * response has been sent, and Deno says so once when the signal is first
+ * read.
+ *
+ * A first version, as the Node adapter is: `waitUntil` promises are not
+ * kept track of.
+ */
+export function createDenoHandler(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	options: DenoHandlerOptions = {},
+): (request: Request, info: DenoServeInfo) => Response | Promise<Response> {
+	// TODO: Reach the handler's own onUnhandledError.
+	const report =
+		options.onUnhandledError ?? ((error: unknown) => console.error(error));
+
+	const owner: RequestOwner = {
+		waitUntil() {
+			// TODO: Keep track of these for a graceful shutdown.
+		},
+		reportError: report,
+	};
+
+	// How the server listens, as told or as the last request showed that
+	// could be believed.
+	const told = options.scheme;
+	let scheme: "http" | "https" = told ?? "http";
+
+	// Filling a prepared context is the fastest way in.
+	handler.prepare(["request"]);
+
+	return (webRequest, info) => {
+		const target = targetOfRawUrl(
+			webRequest.url,
+			webRequest.headers.get("host"),
+		);
+		if (!target) return new Response(null, { status: 400 });
+		if (told === undefined && target.scheme !== undefined) {
+			scheme = target.scheme;
+		}
+
+		const method = webRequest.method;
+
+		// The composer turns every error into a response. What can still throw
+		// is making a `Response` of one: the platform checks the status and
+		// the headers there, and a file is opened.
+		try {
+			const ctx = handler.createContext();
+			ctx.request = new DenoRequest(
+				webRequest,
+				info,
+				owner,
+				scheme,
+				target.path,
+				target.queryString,
+			);
+			const result = handler.run(ctx);
+
+			return result instanceof Promise
+				? result
+						.then(
+							(response) => toWebResponse(response, method),
+							(error: unknown) => fail(error, report),
+						)
+						.catch((error: unknown) => fail(error, report))
+				: toWebResponse(result, method);
+		} catch (error) {
+			return fail(error, report);
+		}
+	};
+}
+
+export class DenoRequest extends FetchRequest {
+	readonly scheme: "http" | "https";
+	#info: DenoServeInfo;
+	#adapter: DenoAdapter | undefined;
+
+	constructor(
+		request: Request,
+		info: DenoServeInfo,
+		owner: RequestOwner,
+		scheme: "http" | "https",
+		path: string,
+		queryString: string,
+	) {
+		super(request, owner, path, queryString);
+		this.#info = info;
+		this.scheme = scheme;
+	}
+
+	// Made when it is first asked for: most requests never look.
+	get adapter(): DenoAdapter {
+		return (this.#adapter ??= {
+			name: "deno",
+			info: this.#info,
+			request: this.request,
+		});
+	}
+
+	// A server on a Unix socket has no address of a client.
+	get remoteAddress(): string | null {
+		return this.#info.remoteAddr.hostname ?? null;
+	}
+}
+
+// A bare 500 in place of a response that could not be made.
+function fail(error: unknown, report: (error: unknown) => void): Response {
+	try {
+		report(error);
+	} catch {
+		// Nothing sensible is left to do with an error from the reporter.
+	}
+
+	return new Response(null, { status: 500 });
+}

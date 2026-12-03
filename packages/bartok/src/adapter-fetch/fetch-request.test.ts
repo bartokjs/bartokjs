@@ -3,7 +3,11 @@
 // runtime does not have.
 import { describe, expect, test } from "vitest";
 import type { Adapter, RequestOwner } from "../request.ts";
-import { FetchRequest, targetOfCheckedUrl } from "./fetch-request.ts";
+import {
+	FetchRequest,
+	targetOfCheckedUrl,
+	targetOfRawUrl,
+} from "./fetch-request.ts";
 
 class TestRequest extends FetchRequest {
 	readonly adapter = { name: "test" } as unknown as Adapter;
@@ -140,6 +144,81 @@ describe("targetOfCheckedUrl()", () => {
 		["an asterisk", "*"],
 	])("refuses %s", (_name, url) => {
 		expect(targetOfCheckedUrl(url)).toBeUndefined();
+	});
+});
+
+// The URLs are what Deno 2.9 gave for such requests.
+describe("targetOfRawUrl()", () => {
+	test.each([
+		[
+			"http://Example.com:8080/a/b?x=1",
+			"Example.com:8080",
+			"http",
+			"/a/b",
+			"?x=1",
+		],
+		["https://example.com/", "example.com", "https", "/", ""],
+		["http://[::1]:8080/a", "[::1]:8080", "http", "/a", ""],
+		["http://example.com//a//b", "example.com", "http", "//a//b", ""],
+	])("%s", (url, host, scheme, path, queryString) => {
+		expect(targetOfRawUrl(url, host)).toEqual({ scheme, path, queryString });
+	});
+
+	test.each([
+		["a path and a query", "http://evil/hello?/a?x=1", "evil/hello?"],
+		["a query", "http://example.com?y=2/a?x=1", "example.com?y=2"],
+		["a scheme", "http://https://example.com/a?x=1", "https://example.com"],
+		[
+			"user information",
+			"http://user:pass@example.com/a?x=1",
+			"user:pass@example.com",
+		],
+		["two hosts", "http://a.example, b.example/a?x=1", "a.example, b.example"],
+		["a fragment", "http://evil#/a?x=1", "evil#"],
+	])("a Host header with %s does not move the path", (_name, url, host) => {
+		expect(targetOfRawUrl(url, host)).toEqual({
+			scheme: "http",
+			path: "/a",
+			queryString: "?x=1",
+		});
+	});
+
+	test.each([
+		["no Host header", "http://localhost:8000/a?x=1", null],
+		["an empty Host header", "http://localhost:8000/a?x=1", ""],
+		[
+			"a target that is a whole URL",
+			"https://other.example/a?x=1",
+			"example.com",
+		],
+		[
+			"a whole URL whose host starts with the header",
+			"http://example.community/a?x=1",
+			"example.com",
+		],
+	])("%s: the path, and no scheme to believe", (_name, url, host) => {
+		expect(targetOfRawUrl(url, host)).toEqual({
+			scheme: undefined,
+			path: "/a",
+			queryString: "?x=1",
+		});
+	});
+
+	test("the path is brought to canonical form", () => {
+		expect(
+			targetOfRawUrl("http://example.com/a/%2e%2E/caf%c3%a9", "example.com")
+				?.path,
+		).toBe("/caf%C3%A9");
+	});
+
+	test.each([
+		["a fragment", "http://example.com/a#frag", "example.com"],
+		["the authority of a CONNECT", "http://example.com:443", "example.com"],
+		["an origin without a path", "http://example.com", "example.com"],
+		["another scheme", "ftp://example.com/a", "example.com"],
+		["nothing", "", null],
+	])("refuses %s", (_name, url, host) => {
+		expect(targetOfRawUrl(url, host)).toBeUndefined();
 	});
 });
 
