@@ -217,6 +217,31 @@ const app = bartok()
 - **Name prefixes are enforced.** A cookie named `__Secure-…`, `__Host-…`, `__Http-…` or `__Host-Http-…` gets the attributes that its prefix demands. Where you gave one that contradicts the prefix, `set` throws.
 - **The jar is for one run of the hooks.** When a route returns `NO_MATCH` or a rewrite, what it had set is dropped, and the route that the request goes on to gets a jar of its own.
 
+## CORS
+
+`cors()` lets scripts of other origins use the routes that come after it. What it says for all routes, `corsOptions()` changes for one.
+
+```ts
+import { bartok, cors, corsOptions, text } from "@bartokjs/bartok";
+
+const app = bartok()
+  .use(cors({ origin: "https://app.example.com", credentials: true }))
+  .use(authentication)
+  .get("/notes", listNotes)
+  .post("/notes", corsOptions({ maxAge: 600 }), addNote)
+  .get("/feed", corsOptions({ origin: "*", credentials: false }), feed)
+  .get("/internal", corsOptions(false), internal)
+  .onNoRoute(() => undefined);
+```
+
+- **Preflights are answered for each path, with what its routes allow.** When the handler is made, a route for `OPTIONS` is added for every path that has routes after `cors()`. It allows the methods that the path has, and it answers a preflight with the options of the route for the method that the preflight asks for. So `OPTIONS /notes` above allows `GET, POST, HEAD`, and a preflight for `POST` may be kept for 600 seconds. A preflight for a path without routes gets a 404, and one for a method that the path does not have is not allowed.
+- **A preflight does not run the hooks that come after `cors()`.** The browser sends it without credentials, so it must not reach `authentication` above. Use `cors()` before what a preflight should not run.
+- **A path that answers `OPTIONS` itself is left alone.** That is a path with a route for `OPTIONS`, or with a route for every method (`any`). A route for every method gets a preflight like the others when it says its methods: `corsOptions({ methods: ["GET", "POST"] })`.
+- **Options.** `origin`: `"*"` (the default), one origin, a list, or a function that is given the origin and the context and says whether it may; it can return a promise. `credentials`, which needs the origins to be named: with `"*"` it is an error when the app is written or the handler is made. `allowHeaders`: without it a preflight is allowed the headers it asks for. `exposeHeaders`, `maxAge` in seconds, `privateNetworkAccess`.
+- **`corsOptions()`** changes what it is given and leaves the rest. It is a chain like any other: given to one route, or used in a group or an app for the routes after it. `corsOptions(false)` turns sharing off for a route: its responses get no headers, preflights are not allowed its method, and a path that has only such routes gets no route for `OPTIONS`.
+- **Errors get the headers.** So does what no route answers, when `onNoRoute` is given after `cors()`: it runs inside the hooks before it. Without it a 404 has no headers, and the browser reports it as a failed request and not as a 404.
+- **`Vary: Origin`** is added whenever the answer depends on the origin, which is always unless `origin` is `"*"`.
+
 ## License and credits
 
 MIT license.

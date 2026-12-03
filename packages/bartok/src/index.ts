@@ -50,6 +50,8 @@ export { BartokHeaders } from "./headers.ts";
 export type { HeadersInit, ResponseHeaders } from "./headers.ts";
 
 export { Cookie, cookie } from "./cookie.ts";
+export { cors, corsOptions } from "./cors.ts";
+export type { CorsOptions } from "./cors.ts";
 
 export type { CookieAttributes } from "./cookie.ts";
 

@@ -1,0 +1,509 @@
+import { describe, expect, test } from "vitest";
+import type { Handler } from "./composer.ts";
+import { cors, corsOptions } from "./cors.ts";
+import { bartok } from "./http.ts";
+import type { BartokRequest, BaseContext } from "./request.ts";
+import { text, type SerializedResponse } from "./response.ts";
+
+const APP = "https://app.example.com";
+const OTHER = "https://other.example.com";
+
+// The status and the headers of the answer, the headers with lower-case
+// names. `origin` is the origin of the request, if it has one.
+async function call(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	method: string,
+	path: string,
+	origin?: string,
+	headers: Record<string, string> = {},
+): Promise<{ status: number; headers: Record<string, string> }> {
+	const response = await handler({
+		request: {
+			method,
+			path,
+			headers: new Headers(origin ? { ...headers, origin } : headers),
+		} as unknown as BartokRequest,
+	});
+	return {
+		status: response.status,
+		headers: Object.fromEntries(new Headers(response.headers as Headers)),
+	};
+}
+
+// A preflight for a method, and maybe for headers.
+const preflight = (
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	path: string,
+	origin: string,
+	method: string,
+	headers: Record<string, string> = {},
+) =>
+	call(handler, "OPTIONS", path, origin, {
+		"access-control-request-method": method,
+		...headers,
+	});
+
+const ok = () => text("ok");
+const TEXT = "text/plain;charset=UTF-8";
+
+describe("a request that is not a preflight", () => {
+	test("from any origin may be read when nothing else is said", async () => {
+		const handler = bartok().use(cors()).get("/a", ok).createHandler();
+
+		expect((await call(handler, "GET", "/a", APP)).headers).toEqual({
+			"content-type": TEXT,
+			"access-control-allow-origin": "*",
+		});
+		// Not from another origin: there is nothing to say.
+		expect((await call(handler, "GET", "/a")).headers).toEqual({
+			"content-type": TEXT,
+		});
+	});
+
+	test("from an origin that is named, and not from another", async () => {
+		const handler = bartok()
+			.use(cors({ origin: APP }))
+			.get("/a", ok)
+			.get("/varies", () => text("ok", { headers: { vary: "Accept" } }))
+			.createHandler();
+
+		expect((await call(handler, "GET", "/a", APP)).headers).toEqual({
+			"content-type": TEXT,
+			"access-control-allow-origin": APP,
+			vary: "Origin",
+		});
+		// The answer depends on the origin, also where it is not allowed
+		// and where there is none.
+		expect((await call(handler, "GET", "/a", OTHER)).headers).toEqual({
+			"content-type": TEXT,
+			vary: "Origin",
+		});
+		expect((await call(handler, "GET", "/a")).headers).toEqual({
+			"content-type": TEXT,
+			vary: "Origin",
+		});
+		expect((await call(handler, "GET", "/varies", APP)).headers.vary).toBe(
+			"Accept, Origin",
+		);
+	});
+
+	test("from one of a list, and from one that a function accepts", async () => {
+		const listed = bartok()
+			.use(cors({ origin: [APP, "https://admin.example.com"] }))
+			.get("/a", ok)
+			.createHandler();
+		expect(
+			(await call(listed, "GET", "/a", APP)).headers[
+				"access-control-allow-origin"
+			],
+		).toBe(APP);
+		expect(
+			(await call(listed, "GET", "/a", OTHER)).headers[
+				"access-control-allow-origin"
+			],
+		).toBeUndefined();
+
+		const seen: string[] = [];
+		const decided = bartok()
+			.use(
+				cors({
+					origin: (origin, ctx) => {
+						seen.push(ctx.request.path);
+						return origin.endsWith(".example.com");
+					},
+				}),
+			)
+			.get("/a", ok)
+			.createHandler();
+		expect(
+			(await call(decided, "GET", "/a", APP)).headers[
+				"access-control-allow-origin"
+			],
+		).toBe(APP);
+		expect(
+			(await call(decided, "GET", "/a", "https://example.org")).headers[
+				"access-control-allow-origin"
+			],
+		).toBeUndefined();
+		expect(seen).toEqual(["/a", "/a"]);
+
+		const waited = bartok()
+			.use(cors({ origin: (origin) => Promise.resolve(origin === APP) }))
+			.get("/a", ok)
+			.createHandler();
+		expect((await call(waited, "GET", "/a", APP)).headers).toEqual({
+			"content-type": TEXT,
+			"access-control-allow-origin": APP,
+			vary: "Origin",
+		});
+		expect(
+			(await call(waited, "GET", "/a", OTHER)).headers[
+				"access-control-allow-origin"
+			],
+		).toBeUndefined();
+		expect(
+			(await preflight(waited, "/a", APP, "GET")).headers[
+				"access-control-allow-origin"
+			],
+		).toBe(APP);
+	});
+
+	test("with credentials and with headers to read", async () => {
+		const handler = bartok()
+			.use(
+				cors({
+					origin: APP,
+					credentials: true,
+					exposeHeaders: ["x-total", "x-page"],
+				}),
+			)
+			.get("/a", ok)
+			.createHandler();
+		expect((await call(handler, "GET", "/a", APP)).headers).toEqual({
+			"content-type": TEXT,
+			"access-control-allow-origin": APP,
+			"access-control-allow-credentials": "true",
+			"access-control-expose-headers": "x-total, x-page",
+			vary: "Origin",
+		});
+	});
+
+	test("credentials for every origin are refused when it is written", () => {
+		expect(() => cors({ credentials: true })).toThrow("have to be named");
+		expect(() => cors({ origin: "*", credentials: true })).toThrow(TypeError);
+		// For one route, when the handler is made.
+		const app = bartok()
+			.use(cors({ origin: APP, credentials: true }))
+			.get("/a", corsOptions({ origin: "*" }), ok);
+		expect(() => app.createHandler()).toThrow("have to be named");
+	});
+
+	test("a route before it has nothing of it", async () => {
+		const handler = bartok()
+			.get("/before", ok)
+			.use(cors())
+			.get("/after", ok)
+			.createHandler();
+		expect((await call(handler, "GET", "/before", APP)).headers).toEqual({
+			"content-type": TEXT,
+		});
+		expect((await preflight(handler, "/before", APP, "GET")).status).toBe(405);
+	});
+
+	test("an error gets the headers", async () => {
+		const handler = bartok()
+			.use(cors({ origin: APP }))
+			.get("/a", () => {
+				throw new Error("broken");
+			})
+			.createHandler({ onUnhandledError: () => undefined });
+		const response = await call(handler, "GET", "/a", APP);
+		expect(response.status).toBe(500);
+		expect(response.headers["access-control-allow-origin"]).toBe(APP);
+	});
+
+	test("what no route answers gets them with an onNoRoute after it", async () => {
+		const without = bartok().use(cors()).get("/a", ok).createHandler();
+		expect((await call(without, "GET", "/nowhere", APP)).headers).toEqual({});
+
+		const handler = bartok()
+			.use(cors())
+			.onNoRoute(() => undefined)
+			.get("/a", ok)
+			.createHandler();
+		const response = await call(handler, "GET", "/nowhere", APP);
+		expect(response.status).toBe(404);
+		expect(response.headers).toEqual({ "access-control-allow-origin": "*" });
+	});
+
+	test("a Fetch response, also one with headers that cannot be changed", async () => {
+		const handler = bartok()
+			.use(cors({ origin: APP }))
+			.get("/plain", () => new Response("ok", { headers: { vary: "Accept" } }))
+			.get("/redirect", () =>
+				Response.redirect("http://localhost/elsewhere", 302),
+			)
+			.createHandler();
+
+		const plain = await call(handler, "GET", "/plain", APP);
+		expect(plain.headers["access-control-allow-origin"]).toBe(APP);
+		expect(plain.headers.vary).toBe("Accept, Origin");
+
+		const redirect = await call(handler, "GET", "/redirect", APP);
+		expect(redirect.status).toBe(302);
+		expect(redirect.headers).toEqual({
+			location: "http://localhost/elsewhere",
+			"access-control-allow-origin": APP,
+			vary: "Origin",
+		});
+	});
+});
+
+describe("a preflight", () => {
+	test("is answered with the methods that the path has", async () => {
+		const handler = bartok()
+			.use(cors())
+			.get("/notes", ok)
+			.post("/notes", ok)
+			.delete("/notes/{id}", ok)
+			.createHandler();
+
+		expect(await preflight(handler, "/notes", APP, "POST")).toEqual({
+			status: 204,
+			headers: {
+				allow: "GET, POST, HEAD, OPTIONS",
+				"access-control-allow-origin": "*",
+				"access-control-allow-methods": "GET, POST, HEAD",
+			},
+		});
+		expect(
+			(await preflight(handler, "/notes/7", APP, "DELETE")).headers[
+				"access-control-allow-methods"
+			],
+		).toBe("DELETE");
+	});
+
+	test("for a method that the path does not have is told only the methods", async () => {
+		const handler = bartok().use(cors()).get("/notes", ok).createHandler();
+		expect(await preflight(handler, "/notes", APP, "DELETE")).toEqual({
+			status: 204,
+			headers: { allow: "GET, HEAD, OPTIONS" },
+		});
+	});
+
+	test("for a path without routes is not answered", async () => {
+		const handler = bartok().use(cors()).get("/notes", ok).createHandler();
+		expect(await preflight(handler, "/nowhere", APP, "GET")).toEqual({
+			status: 404,
+			headers: {},
+		});
+	});
+
+	test("from an origin that may not is told only the methods", async () => {
+		const handler = bartok()
+			.use(cors({ origin: APP }))
+			.get("/notes", ok)
+			.createHandler();
+		expect((await preflight(handler, "/notes", OTHER, "GET")).headers).toEqual({
+			allow: "GET, HEAD, OPTIONS",
+		});
+	});
+
+	test("allows the headers it asks for, or the ones that are named", async () => {
+		const asked = { "access-control-request-headers": "x-a, x-b" };
+		const reflecting = bartok().use(cors()).get("/a", ok).createHandler();
+		expect(
+			(await preflight(reflecting, "/a", APP, "GET", asked)).headers[
+				"access-control-allow-headers"
+			],
+		).toBe("x-a, x-b");
+		expect(
+			(await preflight(reflecting, "/a", APP, "GET")).headers[
+				"access-control-allow-headers"
+			],
+		).toBeUndefined();
+
+		const naming = bartok()
+			.use(cors({ allowHeaders: ["content-type", "authorization"] }))
+			.get("/a", ok)
+			.createHandler();
+		expect(
+			(await preflight(naming, "/a", APP, "GET", asked)).headers[
+				"access-control-allow-headers"
+			],
+		).toBe("content-type, authorization");
+	});
+
+	test("says the rest of what was asked of it", async () => {
+		const handler = bartok()
+			.use(
+				cors({
+					origin: APP,
+					credentials: true,
+					maxAge: 600,
+					privateNetworkAccess: true,
+					exposeHeaders: ["x-total"],
+				}),
+			)
+			.get("/a", ok)
+			.createHandler();
+
+		expect((await preflight(handler, "/a", APP, "GET")).headers).toEqual({
+			allow: "GET, HEAD, OPTIONS",
+			"access-control-allow-origin": APP,
+			"access-control-allow-methods": "GET, HEAD",
+			"access-control-allow-credentials": "true",
+			"access-control-max-age": "600",
+		});
+		expect(
+			(
+				await preflight(handler, "/a", APP, "GET", {
+					"access-control-request-private-network": "true",
+				})
+			).headers["access-control-allow-private-network"],
+		).toBe("true");
+	});
+
+	test("an OPTIONS request that is none is told the methods", async () => {
+		const handler = bartok().use(cors()).get("/a", ok).createHandler();
+		expect(await call(handler, "OPTIONS", "/a", APP)).toEqual({
+			status: 204,
+			headers: { allow: "GET, HEAD, OPTIONS" },
+		});
+	});
+
+	test("does not run the hooks that come after cors", async () => {
+		const ran: string[] = [];
+		const handler = bartok()
+			.beforeHandler(() => void ran.push("before cors"))
+			.use(cors())
+			.beforeHandler(() => void ran.push("authentication"))
+			.get("/a", ok)
+			.createHandler();
+		await preflight(handler, "/a", APP, "GET");
+		expect(ran).toEqual(["before cors"]);
+	});
+
+	test("is answered where an app with cors is used under a prefix", async () => {
+		const handler = bartok()
+			.get("/outside", ok)
+			.use(
+				"/api",
+				bartok()
+					.use(cors({ origin: APP }))
+					.get("/notes", ok),
+			)
+			.createHandler();
+		expect(
+			(await preflight(handler, "/api/notes", APP, "GET")).headers[
+				"access-control-allow-origin"
+			],
+		).toBe(APP);
+		expect((await preflight(handler, "/outside", APP, "GET")).status).toBe(405);
+	});
+});
+
+describe("what a route says for itself", () => {
+	test("is what its responses and the preflights for its method get", async () => {
+		const handler = bartok()
+			.use(cors({ origin: APP, maxAge: 60 }))
+			.get("/notes", ok)
+			.post("/notes", corsOptions({ origin: OTHER, credentials: true }), ok)
+			.createHandler();
+
+		expect(
+			(await call(handler, "GET", "/notes", APP)).headers[
+				"access-control-allow-origin"
+			],
+		).toBe(APP);
+		const posted = (await call(handler, "POST", "/notes", OTHER)).headers;
+		expect(posted["access-control-allow-origin"]).toBe(OTHER);
+		expect(posted["access-control-allow-credentials"]).toBe("true");
+
+		// A preflight is answered by what the method that it asks for says.
+		expect((await preflight(handler, "/notes", OTHER, "POST")).headers).toEqual(
+			{
+				allow: "GET, POST, HEAD, OPTIONS",
+				"access-control-allow-origin": OTHER,
+				"access-control-allow-methods": "GET, POST, HEAD",
+				"access-control-allow-credentials": "true",
+				// What it did not change is as it was.
+				"access-control-max-age": "60",
+			},
+		);
+		expect(
+			(await preflight(handler, "/notes", OTHER, "GET")).headers[
+				"access-control-allow-origin"
+			],
+		).toBeUndefined();
+	});
+
+	test("turned off, the route is not shared", async () => {
+		const handler = bartok()
+			.use(cors())
+			.get("/notes", ok)
+			.delete("/notes", corsOptions(false), ok)
+			.get("/internal", corsOptions(false), ok)
+			.createHandler();
+
+		expect((await call(handler, "DELETE", "/notes", APP)).headers).toEqual({
+			"content-type": TEXT,
+		});
+		expect((await preflight(handler, "/notes", APP, "GET")).headers).toEqual({
+			allow: "GET, DELETE, HEAD, OPTIONS",
+			"access-control-allow-origin": "*",
+			"access-control-allow-methods": "GET, HEAD",
+		});
+		expect((await preflight(handler, "/notes", APP, "DELETE")).headers).toEqual(
+			{ allow: "GET, DELETE, HEAD, OPTIONS" },
+		);
+		// A path with nothing to share gets no route for OPTIONS.
+		expect((await preflight(handler, "/internal", APP, "GET")).status).toBe(
+			405,
+		);
+	});
+
+	test("applies to the routes after it in a group", async () => {
+		const handler = bartok()
+			.use(cors({ origin: APP }))
+			.useGroup("/public", (group) =>
+				group.use(corsOptions({ origin: "*" })).get("/feed", ok),
+			)
+			.get("/notes", ok)
+			.createHandler();
+		expect(
+			(await call(handler, "GET", "/public/feed", OTHER)).headers[
+				"access-control-allow-origin"
+			],
+		).toBe("*");
+		expect(
+			(await call(handler, "GET", "/notes", OTHER)).headers[
+				"access-control-allow-origin"
+			],
+		).toBeUndefined();
+	});
+});
+
+describe("a path that answers OPTIONS itself", () => {
+	test("with a route for OPTIONS is left alone", async () => {
+		const handler = bartok()
+			.use(cors())
+			.get("/a", ok)
+			.options("/a", () => text("written"))
+			.createHandler();
+		const response = await preflight(handler, "/a", APP, "GET");
+		expect(response.status).toBe(200);
+		// It is a route like any other for the headers of a response.
+		expect(response.headers).toEqual({
+			"content-type": TEXT,
+			"access-control-allow-origin": "*",
+		});
+	});
+
+	test("with a route for every method is left alone", async () => {
+		const handler = bartok()
+			.use(cors())
+			.any("/proxy{+rest}", () => text("proxied"))
+			.get("/both", ok)
+			.any("/both", () => text("the rest"))
+			.createHandler();
+		expect((await preflight(handler, "/proxy/x", APP, "GET")).status).toBe(200);
+		expect((await preflight(handler, "/both", APP, "GET")).status).toBe(200);
+	});
+
+	test("with a route for every method that says its methods is not", async () => {
+		const handler = bartok()
+			.use(cors())
+			.any("/rpc", corsOptions({ methods: ["GET", "POST"] }), ok)
+			.createHandler();
+		expect(await preflight(handler, "/rpc", APP, "POST")).toEqual({
+			status: 204,
+			headers: {
+				allow: "GET, POST, HEAD, OPTIONS",
+				"access-control-allow-origin": "*",
+				"access-control-allow-methods": "GET, POST, HEAD",
+			},
+		});
+		expect((await call(handler, "PUT", "/rpc", APP)).status).toBe(200);
+	});
+});
