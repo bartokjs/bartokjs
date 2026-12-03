@@ -13,6 +13,7 @@ import {
 	type Handler,
 	type Hook,
 	type Kind,
+	type NoMatch,
 	type Plan,
 	type RequirementsMet,
 	type Resolved,
@@ -242,7 +243,7 @@ type RouteMethod<
 > = <
 	Pattern extends string,
 	Plugins extends readonly RoutePlugin<Typed, Serialized>[],
-	H extends Awaitable<Typed | Serialized>,
+	H extends Awaitable<Typed | Serialized | NoMatch>,
 >(
 	pattern: Pattern,
 	...args: [
@@ -286,6 +287,16 @@ export interface AppHandlerOptions<
 	compileMatcher?: <T>(
 		matcher: RouteMatcher<T>,
 	) => (method: string, path: string) => FindResult<T>;
+
+	/**
+	 * Makes a second route with the same method and pattern an error.
+	 *
+	 * Without it the second route is kept: it answers when the first one
+	 * declines with `NO_MATCH`, and never when the first one cannot. An app
+	 * that has no route that declines can turn this on to be told of a route
+	 * that was added twice by mistake.
+	 */
+	rejectDuplicateRoutes?: boolean;
 }
 
 // What `useGroup` is given: it gets an app that starts with the chain's
@@ -412,7 +423,7 @@ export class App<
 		Method extends string,
 		Pattern extends string,
 		Plugins extends readonly RoutePlugin<Typed, Serialized>[],
-		H extends Awaitable<Typed | Serialized>,
+		H extends Awaitable<Typed | Serialized | NoMatch>,
 	>(
 		method: Method,
 		pattern: Pattern,
@@ -895,12 +906,20 @@ export class App<
 		const onUnhandledError =
 			options.onUnhandledError ?? ((error: unknown) => console.error(error));
 
-		// The routes are put together now, so that a route that is there twice
-		// is reported when the handler is made, not on the first request. A
-		// route's data is its index.
+		// The routes are put together now, so that a malformed pattern, and a
+		// route that is there twice when that is asked for, is reported when
+		// the handler is made, not on the first request. A route's data is its
+		// index.
 		const matcher = new RouteMatcher<number>();
 		routes.forEach((route, index) => {
-			matcher.add(route.method, route.pattern, index);
+			const first = matcher.add(route.method, route.pattern, index);
+			if (first !== undefined && options.rejectDuplicateRoutes) {
+				const earlier = routes[first]!.pattern;
+				throw new TypeError(
+					`Route ${route.method || "(every method)"} ${route.pattern} is already registered` +
+						(earlier === route.pattern ? "" : ` as ${earlier}`),
+				);
+			}
 		});
 		const find = options.compileMatcher
 			? options.compileMatcher(matcher)
@@ -938,50 +957,47 @@ export class App<
 
 		let prepared = options.baseKeys && prepare(options.baseKeys);
 
-		const dispatch = (base: any): Awaitable<Serialized> => {
-			const p = (prepared ??= prepare(Object.keys(base)));
-			const path = routing.path(base);
-			const result = find(routing.method(base), path);
+		// The answer for a request that no route answers, through the hooks of
+		// the `onNoRoute` that it is under. With `hooks` false it is the plain
+		// answer through no hooks at all.
+		const miss = (
+			p: Prepared,
+			base: any,
+			path: string,
+			status: 400 | 404 | 405,
+			allow: string[] | undefined,
+			hooks: boolean,
+		): Awaitable<Serialized> => {
+			const plain = (ctx: any) =>
+				routing.createMissResponse(ctx, status, allow);
 
-			let plan: Plan;
-			let ctx: Record<string, unknown>;
-			if (result.found) {
-				plan = p.plans[result.data]!;
-				ctx = { ...plan.template };
-				ctx.params = result.params;
-			} else {
-				const { status, allow } = result;
-				const plain = (ctx: any) =>
-					routing.createMissResponse(ctx, status, allow);
-
-				let from = p.plain;
-				let fn: (ctx: any) => unknown = plain;
-				const index = noRoutes.findIndex((record) =>
-					isUnder(record.prefix, path),
-				);
-				if (index !== -1) {
-					const handler = noRoutes[index]!.handler;
-					const miss: NoRoute =
-						status === 404
-							? NOT_FOUND
-							: status === 400
-								? BAD_PARAMETER
-								: { status, allow: allow ?? [] };
-					from = p.noRoutes[index]!;
-					// A handler that returns nothing leaves it to the plain answer.
-					fn = (ctx) => {
-						const answer = handler(miss, ctx);
-						return answer instanceof Promise
-							? answer.then((value: unknown) => value ?? plain(ctx))
-							: (answer ?? plain(ctx));
-					};
-				}
-
-				const entries = from.entries.slice();
-				entries[entries.length - 1] = { ...entries[entries.length - 1]!, fn };
-				plan = { ...from, entries };
-				ctx = { ...plan.template };
+			let from = p.plain;
+			let fn: (ctx: any) => unknown = plain;
+			const index = hooks
+				? noRoutes.findIndex((record) => isUnder(record.prefix, path))
+				: -1;
+			if (index !== -1) {
+				const handler = noRoutes[index]!.handler;
+				const miss: NoRoute =
+					status === 404
+						? NOT_FOUND
+						: status === 400
+							? BAD_PARAMETER
+							: { status, allow: allow ?? [] };
+				from = p.noRoutes[index]!;
+				// A handler that returns nothing leaves it to the plain answer.
+				fn = (ctx) => {
+					const answer = handler(miss, ctx);
+					return answer instanceof Promise
+						? answer.then((value: unknown) => value ?? plain(ctx))
+						: (answer ?? plain(ctx));
+				};
 			}
+
+			const entries = from.entries.slice();
+			entries[entries.length - 1] = { ...entries[entries.length - 1]!, fn };
+			const plan = { ...from, entries };
+			const ctx = { ...plan.template };
 
 			const baseKeys = p.baseKeys;
 			for (let i = 0; i < baseKeys.length; i++) {
@@ -989,7 +1005,69 @@ export class App<
 				ctx[key] = base[key];
 			}
 
-			return run(plan, protocol, onUnhandledError, ctx);
+			return run(
+				plan,
+				protocol,
+				onUnhandledError,
+				ctx,
+				// A hook of the chain that declines here has nothing left to
+				// go on to but the plain answer. Without hooks, nothing can
+				// decline.
+				hooks ? () => miss(p, base, path, status, allow, false) : undefined,
+			);
+		};
+
+		// A route declined: the request goes to the next one that matches it,
+		// as if the ones in `declined` were not there. Always by the plain
+		// engine, which is the one that can leave routes out.
+		const next = (base: any, declined: Set<number>): Awaitable<Serialized> => {
+			const p = prepared!;
+			const path = routing.path(base);
+			const result = matcher.findNext(routing.method(base), path, declined);
+			if (!result.found) {
+				return miss(p, base, path, result.status, result.allow, true);
+			}
+
+			const plan = p.plans[result.data]!;
+			const ctx = { ...plan.template };
+			ctx.params = result.params;
+			const baseKeys = p.baseKeys;
+			for (let i = 0; i < baseKeys.length; i++) {
+				const key = baseKeys[i]!;
+				ctx[key] = base[key];
+			}
+
+			return run(plan, protocol, onUnhandledError, ctx, (plan) =>
+				next(base, declined.add(p.plans.indexOf(plan))),
+			);
+		};
+
+		// For the first route of a request. It is one function for every
+		// request, so that a request whose route does not decline pays nothing
+		// for the ones that do.
+		const declineFirst = (plan: Plan, base: any): Awaitable<Serialized> =>
+			next(base, new Set([prepared!.plans.indexOf(plan)]));
+
+		const dispatch = (base: any): Awaitable<Serialized> => {
+			const p = (prepared ??= prepare(Object.keys(base)));
+			const path = routing.path(base);
+			const result = find(routing.method(base), path);
+
+			if (!result.found) {
+				return miss(p, base, path, result.status, result.allow, true);
+			}
+
+			const plan = p.plans[result.data]!;
+			const ctx = { ...plan.template };
+			ctx.params = result.params;
+
+			const baseKeys = p.baseKeys;
+			for (let i = 0; i < baseKeys.length; i++) {
+				const key = baseKeys[i]!;
+				ctx[key] = base[key];
+			}
+
+			return run(plan, protocol, onUnhandledError, ctx, declineFirst, base);
 		};
 
 		const result = dispatch as Handler<Requires, Serialized, any>;

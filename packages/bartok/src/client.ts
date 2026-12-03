@@ -217,7 +217,9 @@ export type RouteTable<A> = {
 		}
 			? `${M extends "" ? Method : M} ${Pattern}`
 			: never
-	]: { args: CallArgs<Route>; result: CallResult<Route> };
+	]: Route extends RouteDef<any, any, infer R, any>
+		? { args: CallArgs<Route>; declared: Declared<R>; status: StatusOf<R> }
+		: never;
 };
 
 // The patterns that a method can call.
@@ -240,8 +242,16 @@ type Call<Table, M extends Method> = <Pattern extends Patterns<Table, M>>(
 		? Args
 		: never
 ) => Promise<
-	Entry<Table, `${M} ${Pattern}`> extends { result: infer Result }
-		? Result
+	// Routes that share a method and a pattern (the earlier ones can decline
+	// with `NO_MATCH`) are one entry whose parts are unions. The statuses that
+	// are not declared are worked out here, from all of them together: done
+	// for each route apart, what one route declares would be among the
+	// undeclared ones of the other.
+	Entry<Table, `${M} ${Pattern}`> extends {
+		declared: infer D;
+		status: infer Status;
+	}
+		? D | UndeclaredResult<Exclude<KnownStatus, Status>>
 		: never
 >;
 

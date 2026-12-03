@@ -102,13 +102,11 @@ describe("routes", () => {
 		);
 	});
 
-	test("the same route twice is reported when the handler is made", () => {
+	test("of the same route twice, the first one answers", async () => {
 		const app = bartok()
 			.get("/users/{id}", () => text("a"))
 			.get("/users/{name}", () => text("b"));
-		expect(() => app.createHandler()).toThrow(
-			"Route GET /users/{name} is already registered",
-		);
+		expect(await call(app.createHandler(), "GET", "/users/7")).toBe("200 a");
 	});
 
 	test("a route written as a statement is still a route", async () => {
@@ -539,14 +537,14 @@ describe("HEAD", () => {
 		>().toEqualTypeOf<"/report">();
 	});
 
-	test("the same HEAD route twice is still an error", () => {
-		expect(() =>
-			bartok()
-				.get("/a", () => text("a"))
-				.head("/a", () => text(""))
-				.head("/a", () => text(""))
-				.createHandler(),
-		).toThrow("Route HEAD /a is already registered");
+	test("of the same HEAD route twice, the first one answers", async () => {
+		const handler = bartok()
+			.get("/a", () => text("a"))
+			.head("/a", () => text("", { headers: { "x-route": "first" } }))
+			.head("/a", () => text("", { headers: { "x-route": "second" } }))
+			.createHandler();
+		const response = await handler(request("HEAD", "/a"));
+		expect(response.headers.get("x-route")).toBe("first");
 	});
 });
 
@@ -839,9 +837,9 @@ describe("under a prefix", () => {
 		expect(await call(handler, "GET", "/users/7")).toBe("200 user 7");
 	});
 
-	test("the same route in the same place twice is reported when the handler is made", () => {
+	test("an app can be used in the same place twice", () => {
 		const app = bartok().use("/users", users).use("/users", users);
-		expect(() => app.createHandler()).toThrow(/GET \/users/);
+		expect(() => app.createHandler()).not.toThrow();
 	});
 
 	test.each([

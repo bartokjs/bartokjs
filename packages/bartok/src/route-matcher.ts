@@ -42,17 +42,24 @@ export interface Entry<T> {
 	// finds it.
 	result: RouteMatch<T> | undefined;
 	// Whether this stands in for `HEAD`, put there by a `GET` route. A
-	// `HEAD` route of the same pattern takes its place.
-	implicit?: boolean;
+	// `HEAD` route of the same pattern comes before it.
+	implicit: boolean;
+	// The next route for the same method at the same place, for when this one
+	// declines. In the order in which the routes were added, with the ones
+	// that stand in for `HEAD` after the `HEAD` routes.
+	next: Entry<T> | undefined;
 }
 
 /**
  * The routes that end at one place in the tree, by method. The empty string
  * stands for every method.
  *
- * A `GET` route is also there under `HEAD`, unless a `HEAD` route is. So a
+ * A `GET` route is also there under `HEAD`, after the `HEAD` routes. So a
  * `HEAD` is answered by its own route, else by the `GET` route, else by a
  * route for every method, and the methods of a 405 name it.
+ *
+ * A method has its first route here. The others follow it through `next`,
+ * and only a lookup that goes on after a route declined reads them.
  */
 export type Bucket<T> = Map<string, Entry<T>>;
 
@@ -140,11 +147,16 @@ export class RouteMatcher<T> {
 	 * @param method The method in upper case, or the empty string for every
 	 * method. A route for a method wins over a route for every method.
 	 * @param pattern The route pattern; see `PathParams` for the syntax.
-	 * @throws {TypeError} for a malformed pattern, and for a second route with
-	 * the same method and the same pattern (the names of the parameters do not
-	 * count).
+	 * @throws {TypeError} for a malformed pattern.
+	 *
+	 * A second route with the same method and the same pattern (the names of
+	 * the parameters do not count) is kept behind the first. `find` never
+	 * gives it; `findNext` does once the first has declined.
+	 *
+	 * @returns The data of the first route that was there with the same
+	 * method and pattern, and `undefined` when this is the only one.
 	 */
-	add(method: string, pattern: string, data: T): void {
+	add(method: string, pattern: string, data: T): T | undefined {
 		const parsed = parsePattern(pattern);
 
 		let node = this.#root;
@@ -175,11 +187,6 @@ export class RouteMatcher<T> {
 		const bucket = parsed.rest
 			? (node.rest ??= new Map())
 			: (node.bucket ??= new Map());
-		if (bucket.has(method) && !bucket.get(method)!.implicit) {
-			throw new TypeError(
-				`Route ${method || "(every method)"} ${pattern} is already registered`,
-			);
-		}
 		const entry: Entry<T> = {
 			data,
 			names: parsed.names,
@@ -188,12 +195,16 @@ export class RouteMatcher<T> {
 				parsed.names.length === 0
 					? Object.freeze({ found: true, data, params: NO_PARAMS })
 					: undefined,
+			implicit: false,
+			next: undefined,
 		};
-		bucket.set(method, entry);
-		// A `GET` route answers a `HEAD` too, until a `HEAD` route does.
-		if (method === "GET" && !bucket.has("HEAD")) {
-			bucket.set("HEAD", { ...entry, implicit: true });
+		const first = bucket.get(method);
+		insert(bucket, method, entry);
+		// A `GET` route answers a `HEAD` too, after the `HEAD` routes.
+		if (method === "GET") {
+			insert(bucket, "HEAD", { ...entry, implicit: true });
 		}
+		return first === undefined || first.implicit ? undefined : first.data;
 	}
 
 	/**
@@ -239,6 +250,37 @@ export class RouteMatcher<T> {
 
 		return { found: true, data: entry.data, params };
 	}
+
+	/**
+	 * Finds the route for a request as `find` does, as if the routes in
+	 * `declined` were not there. For going on after a route has declined.
+	 *
+	 * @param declined The data of the routes to leave out.
+	 */
+	findNext(
+		method: string,
+		path: string,
+		declined: ReadonlySet<T>,
+	): FindResult<T> {
+		return findNext(this.#root, method, path, declined);
+	}
+}
+
+// Puts a route behind the ones that its bucket has for the method: at the
+// end, or, for a route that does not stand in for `HEAD`, before the ones
+// that do.
+function insert<T>(bucket: Bucket<T>, method: string, entry: Entry<T>): void {
+	let last = bucket.get(method);
+	if (last === undefined || (last.implicit && !entry.implicit)) {
+		entry.next = last;
+		bucket.set(method, entry);
+		return;
+	}
+	while (last.next !== undefined && (entry.implicit || !last.next.implicit)) {
+		last = last.next;
+	}
+	entry.next = last.next;
+	last.next = entry;
 }
 
 // The values of the parameters of the request being looked up, and the
@@ -441,4 +483,141 @@ function insertStatic<T>(node: Node<T>, text: string): Node<T> {
 	}
 
 	return node;
+}
+
+// What follows is the lookup of `findNext`: the same rules as `walk` and
+// `walkDynamics`, written plainly and apart from them. A lookup that leaves
+// routes out is rare, and the two functions above are sensitive to their
+// shape: a check for it inside them made every lookup slower (by a quarter
+// for a route without parameters). The tests compare the two on the same
+// routes.
+
+function findNext<T>(
+	root: Node<T>,
+	method: string,
+	path: string,
+	declined: ReadonlySet<T>,
+): FindResult<T> {
+	let end = path.length;
+	while (end > 1 && path.charCodeAt(end - 1) === 47 /* / */) end--;
+
+	const found: string[] = [];
+	const methods = new Set<string>();
+
+	// The first route from `entry` on that is not left out.
+	const remaining = (entry: Entry<T> | undefined): Entry<T> | undefined => {
+		while (entry !== undefined && declined.has(entry.data)) entry = entry.next;
+		return entry;
+	};
+
+	const pick = (bucket: Bucket<T>): Entry<T> | undefined => {
+		const entry = remaining(bucket.get(method)) ?? remaining(bucket.get(""));
+		if (entry === undefined) {
+			// A method whose routes are all left out is not one that the path
+			// has.
+			for (const [other, first] of bucket) {
+				if (remaining(first) !== undefined) methods.add(other);
+			}
+		}
+		return entry;
+	};
+
+	const walkNext = (node: Node<T>, pos: number): Entry<T> | undefined => {
+		if (pos === end) {
+			const entry = node.bucket && pick(node.bucket);
+			if (entry !== undefined) return entry;
+		} else {
+			// Literal text first. At most one child can start with this
+			// character.
+			const child = node.statics?.find(
+				(candidate) =>
+					pos + candidate.prefix.length <= end &&
+					path.startsWith(candidate.prefix, pos),
+			);
+			if (child !== undefined) {
+				const entry = walkNext(child, pos + child.prefix.length);
+				if (entry !== undefined) return entry;
+			}
+
+			let segmentEnd = path.indexOf("/", pos);
+			if (segmentEnd === -1 || segmentEnd > end) segmentEnd = end;
+			// A parameter needs at least one character.
+			for (const dynamic of segmentEnd === pos ? [] : (node.dynamics ?? [])) {
+				const mark = found.length;
+
+				// The text after the last token must be at the end of the
+				// segment.
+				const valueEnd = segmentEnd - dynamic.suffix.length;
+				if (
+					dynamic.suffix !== "" &&
+					(valueEnd <= pos || !path.startsWith(dynamic.suffix, valueEnd))
+				) {
+					continue;
+				}
+
+				// Each text between two tokens is taken where it occurs first,
+				// leaving the token before it at least one character.
+				let at = pos;
+				let matched = true;
+				for (const text of dynamic.inner) {
+					const index = path.indexOf(text, at + 1);
+					if (index === -1 || index + text.length > valueEnd) {
+						matched = false;
+						break;
+					}
+					found.push(path.slice(at, index));
+					at = index + text.length;
+				}
+
+				if (matched && valueEnd > at) {
+					found.push(path.slice(at, valueEnd));
+					const entry = walkNext(dynamic, segmentEnd);
+					if (entry !== undefined) return entry;
+				}
+
+				found.length = mark;
+			}
+		}
+
+		// A `{+name}` takes what is left, if that is nothing or starts a
+		// segment.
+		if (
+			node.rest !== undefined &&
+			(pos === path.length || path.charCodeAt(pos) === 47) /* / */
+		) {
+			const entry = pick(node.rest);
+			if (entry !== undefined) {
+				found.push(path.slice(pos));
+				return entry;
+			}
+		}
+
+		return undefined;
+	};
+
+	const entry = walkNext(root, 0);
+	if (entry === undefined) {
+		return methods.size === 0
+			? NOT_FOUND
+			: { found: false, status: 405, allow: [...methods] };
+	}
+	if (entry.result !== undefined) return entry.result;
+
+	const names = entry.names;
+	const params: Record<string, string> = {};
+	// The last value of a route with a `{+name}` stays as it is.
+	const decoded = entry.rest ? names.length - 1 : names.length;
+	for (let i = 0; i < names.length; i++) {
+		let value = found[i]!;
+		if (i < decoded && value.includes("%")) {
+			try {
+				value = decodeURIComponent(value);
+			} catch {
+				return BAD_PARAMETER;
+			}
+		}
+		params[names[i]!] = value;
+	}
+
+	return { found: true, data: entry.data, params };
 }

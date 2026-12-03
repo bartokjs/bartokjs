@@ -384,9 +384,6 @@ describe.each(variants)("%s", (_, create) => {
 				expect(find(own, "HEAD", "/a")).toBe("HEAD /a");
 				expect(find(own, "GET", "/a")).toBe("GET /a");
 				expect(find(own, "POST", "/a")).toBe(" /a");
-				expect(() => own.add("HEAD", "/a", "x")).toThrow(
-					"Route HEAD /a is already registered",
-				);
 			}
 		});
 
@@ -407,16 +404,25 @@ describe.each(variants)("%s", (_, create) => {
 			expect(find(m, "get", "/users")).toBe("405 GET,HEAD,POST");
 		});
 
-		test("the same method and pattern twice is an error", () => {
-			expect(() => m.add("GET", "/users", "x")).toThrow(
-				"Route GET /users is already registered",
+		test("of the same method and pattern twice, the first one is found", () => {
+			const twice = matcher(
+				"GET /users",
+				"GET /users/{id}",
+				"GET /api{+rest}",
+				" /any",
+				"HEAD /users",
 			);
-			expect(find(m, "head", "/users")).toBe("405 GET,HEAD,POST");
-			expect(() => m.add("GET", "/users/{other}", "x")).toThrow(TypeError);
-			expect(() => m.add("GET", "/api{+other}", "x")).toThrow(TypeError);
-			expect(() => m.add("", "/any", "x")).toThrow(
-				"Route (every method) /any is already registered",
-			);
+			twice.add("GET", "/users", "second");
+			twice.add("GET", "/users/{other}", "second");
+			twice.add("GET", "/api{+other}", "second");
+			twice.add("", "/any", "second");
+			twice.add("HEAD", "/users", "second");
+			expect(find(twice, "GET", "/users")).toBe("GET /users");
+			expect(find(twice, "GET", "/users/7")).toBe("GET /users/{id} id=7");
+			expect(find(twice, "GET", "/api/x")).toBe("GET /api{+rest} rest=/x");
+			expect(find(twice, "POST", "/any")).toBe(" /any");
+			expect(find(twice, "HEAD", "/users")).toBe("HEAD /users");
+			expect(find(twice, "POST", "/users")).toBe("405 GET,HEAD");
 		});
 
 		test("a malformed pattern is an error", () => {

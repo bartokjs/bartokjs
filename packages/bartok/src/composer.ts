@@ -1,6 +1,29 @@
 export type Awaitable<T> = T | Promise<T>;
 
 /**
+ * What a hook or a handler returns to say that its route is not the one for
+ * this request, where it could have returned a response. The request then
+ * goes to the next route that matches it, as if this one were not there, and
+ * to what answers when no route does if there is none.
+ *
+ * Nothing of the route that declined runs after that: no `afterHandler`,
+ * `onError` or `afterSerialization` hook, also not of the hooks that had
+ * already run. What they did stays done (a body that was read is read), so a
+ * route should decline as early as it can.
+ *
+ * Only a hook on the way to the handler can decline, and the handler itself.
+ */
+export const NO_MATCH: NoMatch = Object.freeze({}) as NoMatch;
+
+// An object and not a symbol: an `async` function that returns a `unique
+// symbol` is inferred to return a promise of a plain `symbol`, which is then
+// no longer told apart from a value.
+declare const NO_MATCH_BRAND: unique symbol;
+export interface NoMatch {
+	readonly [NO_MATCH_BRAND]: true;
+}
+
+/**
  * How a composer tells responses apart and turns a typed response into a
  * serialized one. The composer itself knows nothing about HTTP.
  *
@@ -208,7 +231,7 @@ export class Composer<
 	}
 
 	/** Runs before the handler. Returning a response skips the rest. */
-	beforeHandler<R extends Awaitable<Typed | Serialized | void>>(
+	beforeHandler<R extends Awaitable<Typed | Serialized | NoMatch | void>>(
 		fn: (ctx: Context<Requires, Provides>) => R,
 	): Next<
 		Self,
@@ -240,7 +263,7 @@ export class Composer<
 	): Next<
 		Self,
 		Requires,
-		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized>>,
+		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized | NoMatch>>,
 		| Produced
 		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<V>, Typed>>
 	> {
@@ -254,14 +277,16 @@ export class Composer<
 	 */
 	refine<
 		K extends keyof Context<Requires, Provides> & string,
-		V extends Awaitable<Context<Requires, Provides>[K] | Typed | Serialized>,
+		V extends Awaitable<
+			Context<Requires, Provides>[K] | Typed | Serialized | NoMatch
+		>,
 	>(
 		key: K,
 		refiner: (ctx: Context<Requires, Provides>) => V,
 	): Next<
 		Self,
 		Requires,
-		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized>>,
+		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized | NoMatch>>,
 		| Produced
 		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<V>, Typed>>
 	> {
@@ -325,7 +350,7 @@ export class Composer<
 	 */
 	wrap<
 		R extends Awaitable<
-			WrapHooks<Typed, Serialized> | Typed | Serialized | void
+			WrapHooks<Typed, Serialized> | Typed | Serialized | NoMatch | void
 		>,
 	>(
 		fn: (ctx: Context<Requires, Provides>) => R,
@@ -353,7 +378,7 @@ export class Composer<
 	wrapDerive<
 		K extends string,
 		R extends Awaitable<
-			WrapValueHooks<unknown, Typed, Serialized> | Typed | Serialized
+			WrapValueHooks<unknown, Typed, Serialized> | Typed | Serialized | NoMatch
 		>,
 	>(
 		key: K,
@@ -388,6 +413,7 @@ export class Composer<
 			| WrapValueHooks<Context<Requires, Provides>[K], Typed, Serialized>
 			| Typed
 			| Serialized
+			| NoMatch
 		>,
 	>(
 		key: K,
@@ -550,6 +576,7 @@ const WRAP_DERIVE = 8;
 const WRAP_REFINE = 9;
 
 const NO_VALUE = "wrapDerive and wrapRefine must return a value or a response";
+const NOWHERE = "NO_MATCH was returned where there are no routes to go on to";
 
 /** A hook as registered. Every hook has the same shape, whatever its type. */
 export interface Hook {
@@ -648,6 +675,10 @@ export function run<Typed, Serialized>(
 	protocol: ResponseProtocol<Typed, Serialized>,
 	onUnhandledError: (error: unknown, ctx: any) => void,
 	ctx: any,
+	// What answers when the plan declines with `NO_MATCH`, and what it is
+	// given besides the plan. Without it, declining is an error.
+	decline?: (plan: Plan, state: any) => Awaitable<Serialized>,
+	state?: unknown,
 ): Awaitable<Serialized> {
 	const entries = plan.entries;
 	const ctxs: any[] = [ctx];
@@ -671,11 +702,20 @@ export function run<Typed, Serialized>(
 
 	// A hook at index `i` returned a response.
 	const stop = (
-		value: Typed | Serialized,
+		value: Typed | Serialized | NoMatch,
 		i: number,
 	): Awaitable<Serialized> => {
+		if (value === NO_MATCH) {
+			// The hooks that were entered are left as they are: for this
+			// request the plan is as if it had not run.
+			return decline === undefined
+				? fail(new Error(NOWHERE), i)
+				: decline(plan, state);
+		}
 		reached = i;
-		if (!protocol.isTyped(value)) return runSerialized(i - 1, value);
+		if (!protocol.isTyped(value)) {
+			return runSerialized(i - 1, value as Serialized);
+		}
 		response = value;
 		return goBackward(i - 1);
 	};
@@ -730,7 +770,11 @@ export function run<Typed, Serialized>(
 						const ci = i;
 						return r.then(
 							(v) => {
-								if (protocol.isTyped(v) || protocol.isSerialized(v)) {
+								if (
+									protocol.isTyped(v) ||
+									protocol.isSerialized(v) ||
+									v === NO_MATCH
+								) {
 									return stop(v, ci);
 								}
 								if (entry.copy) {
@@ -744,8 +788,12 @@ export function run<Typed, Serialized>(
 							(e) => fail(e, ci),
 						);
 					}
-					if (protocol.isTyped(r) || protocol.isSerialized(r)) {
-						return stop(r, i);
+					if (
+						protocol.isTyped(r) ||
+						protocol.isSerialized(r) ||
+						r === NO_MATCH
+					) {
+						return stop(r as Typed | Serialized | NoMatch, i);
 					}
 					if (entry.copy) {
 						activeCtx = { ...activeCtx };
@@ -769,8 +817,12 @@ export function run<Typed, Serialized>(
 						return r.then(
 							(v) => {
 								if (v !== undefined && v !== null) {
-									if (protocol.isTyped(v) || protocol.isSerialized(v)) {
-										return stop(v, ci);
+									if (
+										protocol.isTyped(v) ||
+										protocol.isSerialized(v) ||
+										(v as unknown) === NO_MATCH
+									) {
+										return stop(v as Typed | Serialized | NoMatch, ci);
 									}
 									wraps[entry.index] = v;
 								}
@@ -780,8 +832,12 @@ export function run<Typed, Serialized>(
 						);
 					}
 					if (r !== undefined && r !== null) {
-						if (protocol.isTyped(r) || protocol.isSerialized(r)) {
-							return stop(r, i);
+						if (
+							protocol.isTyped(r) ||
+							protocol.isSerialized(r) ||
+							(r as unknown) === NO_MATCH
+						) {
+							return stop(r as Typed | Serialized | NoMatch, i);
 						}
 						wraps[entry.index] = r;
 					}
@@ -799,7 +855,11 @@ export function run<Typed, Serialized>(
 						const ci = i;
 						return r.then(
 							(v) => {
-								if (protocol.isTyped(v) || protocol.isSerialized(v)) {
+								if (
+									protocol.isTyped(v) ||
+									protocol.isSerialized(v) ||
+									v === NO_MATCH
+								) {
 									return stop(v, ci);
 								}
 								if (v === undefined || v === null) {
@@ -817,7 +877,11 @@ export function run<Typed, Serialized>(
 							(e) => fail(e, ci),
 						);
 					}
-					if (protocol.isTyped(r) || protocol.isSerialized(r)) {
+					if (
+						protocol.isTyped(r) ||
+						protocol.isSerialized(r) ||
+						r === NO_MATCH
+					) {
 						return stop(r, i);
 					}
 					if (r === undefined || r === null) {
