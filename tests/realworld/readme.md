@@ -17,7 +17,7 @@ pnpm --filter @bartokjs/tests-realworld test
 - `src/auth.ts`: who is asking, from the token. `src/errors.ts`: what errors look like. `src/schemas.ts`: what requests have to look like.
 - `src/conduit.ts`: the store, shaped like a database behind a thin layer of queries. What the apps see of it is an interface whose methods are all asynchronous, as those of a real store are, and whose queries join: an article comes with its author and its favourites, as the one who asks sees them, in one call. Behind the interface is a store that keeps everything in memory. It knows nothing about HTTP.
 - `src/serialize.ts`, `src/types.ts`: the shapes the API sends.
-- `src/server.ts`: the handler of the API on a store, for an adapter of any platform, and a Node server made of it. The modules say `/users` and `/articles/{slug}`; this is where the API is put under `/api`.
+- `src/server.ts`: the handler of the API on a store, for `serve()` or for an adapter of any platform. The modules say `/users` and `/articles/{slug}`; this is where the API is put under `/api`.
 - `api-test/`: the tests. Each file starts a server of its own on a free port and has a store of its own. They run three times, as three Vitest projects: against the app on Bartok, the one on Fastify and the one on Hono. They check which fields a request got wrong, not what the messages say, since those are the validation library's.
 
 ## On Bun

@@ -23,6 +23,13 @@
     "./node": "./dist/node.js",
     "./bun": "./dist/bun.js",
     "./deno": "./dist/deno.js",
+    "./serve": {
+      "types": "./dist/serve.d.ts",
+      "bun": "./dist/serve-bun.js",
+      "deno": "./dist/serve-deno.js",
+      "node": "./dist/serve-node.js",
+      "default": "./dist/serve.js"
+    },
     "./static": "./dist/static.js"
   },
   "publishConfig": {

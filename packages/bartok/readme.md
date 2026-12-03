@@ -377,9 +377,37 @@ const app = bartok().use(serveStatic("dist/client", { manifest }));
 
 `prescan: true` is the same without the file: `scanStatic()` at the start, with `hash: false`.
 
+## A server
+
+`serve()` starts a server for an app, on the runtime that the program runs on: Node, Bun or Deno.
+
+```ts
+import { serve } from "@bartokjs/bartok/serve";
+
+const server = serve(app, { port: 3000 });
+await server.ready;
+console.log(server.address); // { hostname: "::", port: 3000 }
+```
+
+It takes an app, or a handler (`app.createHandler(options)`) when the handler has options of its own. Without a `port` it listens on the `PORT` of the environment, and on 3000 without that; `port: 0` asks the system for a free one. `tls: { key, cert }` makes it an HTTPS server. `http2: true` is for Node; Deno takes HTTP/2 with `tls` by itself, and Bun has none.
+
+The server is returned at once and listens when `ready` resolves, which rejects when it cannot (the port is taken). `state` is `"starting"`, `"listening"`, `"closing"` or `"closed"`.
+
+**Closing.** `await server.close()` stops taking connections, waits for the requests that are being answered and for the promises that were given to `request.waitUntil()`, and resolves when the server is closed. `close({ force: true })` closes the open connections at once and waits for nothing. `await using server = serve(app)` closes at the end of the block.
+
+**Signals.** On SIGINT and SIGTERM the server closes in the same way, gives the requests 10 seconds, and ends the process. A second Ctrl+C does not wait. `gracefulShutdown: 30_000` gives another time, and `gracefulShutdown: false` leaves the signals alone (the default where the environment has `CI` or `TEST`).
+
+**A handler that answers for a long time** listens to `server.closingSignal`, which is aborted when the server starts to close, and ends by itself instead of being cut off when the time is up.
+
+It logs where it listens, a countdown while it closes, and that it closed. `onListening`, `onClosing` and `onClosed` take the place of each line, and `silent: true` of all three.
+
+`serve` of `@bartokjs/bartok/node`, `/bun` and `/deno` is the same for one runtime, with the options that only that one has: `dropPreRequestSockets` and `lazyAbort` on Node, `maxRequestBodySize` and `idleTimeout` on Bun. `@bartokjs/bartok/serve` chooses among them by the conditions `node`, `bun` and `deno` of the package.
+
+On Deno a server that already waits for its requests cannot close their connections: a `close({ force: true })` after a `close()`, and the end of the time after a signal, close the server and leave them to end by themselves, or with the process.
+
 ## Adapters
 
-An app's handler knows nothing of the platform. An adapter, each in an entry of its own, makes of it what a platform's server wants:
+An app's handler knows nothing of the platform. An adapter, each in an entry of its own, makes of it what a platform's server wants, for a program that starts the server itself:
 
 ```ts
 // Node
@@ -398,10 +426,12 @@ Deno.serve({ port: 3000 }, createDenoHandler(app.createHandler()));
 
 `ctx.request.adapter` has what only the platform has, told apart by its `name`: `"node-http"` (`req`, `res`), `"bun"` (`server`, `request`), `"deno"` (`info`, `request`).
 
+An adapter by itself keeps no track of the promises of `request.waitUntil()`: its `waitUntil` option is given each one, for who runs the server to wait for.
+
 On Deno:
 
 - **The path does not come from the `Host` header.** Deno makes the URL of a request by putting the header before the target as it came, so a header of `evil/admin?` would move the path of a program that reads the URL. The adapter cuts the header off by its length.
-- **The scheme** is how the server listens, which the URL says, unless the target of a request was a whole URL of its own: that one gets the scheme of the requests before it. A server with a certificate can say `createDenoHandler(handler, { scheme: "https" })` and leave nothing to that.
+- **The scheme** is how the server listens, which the URL says, unless the target of a request was a whole URL of its own: that one gets the scheme of the requests before it. A server with a certificate can say `createDenoHandler(handler, { scheme: "https" })` and leave nothing to that; `serve()` does.
 - **There is no limit for a body but that of a body parser**: Deno has none of its own.
 - **The signal of a request is Deno's.** Unless Deno runs with `--unstable-no-legacy-abort`, it is aborted not only when the client goes away but also when a response has been sent, and Deno prints a notice when the signal is first read.
 

@@ -1,0 +1,376 @@
+import process from "node:process";
+import type { Handler } from "../composer.ts";
+import type { BaseContext } from "../request.ts";
+import type { SerializedResponse } from "../response.ts";
+import type {
+	ClosingReason,
+	Servable,
+	Server,
+	ServerAddress,
+	ServerOptions,
+} from "./serve-interface.ts";
+
+/**
+ * What the servers of the runtimes share: the states, the order of closing,
+ * the lines that are logged, and the signals.
+ *
+ * It uses `node:process`, which Bun and Deno have as well.
+ *
+ * A server of a runtime starts its own server, calls `onNativeListening`,
+ * `onNativeError` and `onNativeClose` when that one says so, and says how
+ * to close it.
+ */
+export abstract class AbstractServer<
+	Options extends ServerOptions = ServerOptions,
+> implements Server {
+	abstract readonly runtime: "node" | "bun" | "deno";
+
+	readonly isSecure: boolean;
+
+	address: ServerAddress | null = null;
+	state: "starting" | "listening" | "closing" | "closed" = "starting";
+	closingReason: ClosingReason | null = null;
+	closingTimeoutMs = 0;
+
+	readonly ready: Promise<void>;
+	readonly closed: Promise<void>;
+	readonly closingSignal: AbortSignal;
+
+	protected readonly handler: Handler<BaseContext, SerializedResponse, any>;
+	protected readonly options: Options;
+
+	#resolveReady!: () => void;
+	#rejectReady!: (reason: unknown) => void;
+	#resolveClosed!: () => void;
+
+	#closingController = new AbortController();
+
+	#shutdownStartedAt: number | null = null;
+	#forceTimer: ReturnType<typeof setTimeout> | null = null;
+	#lastPrintedStatus = "";
+
+	#pendingPromises = new Set<Promise<unknown>>();
+	#forced = false;
+	#waitUntilAbort: (() => void) | null = null;
+
+	constructor(app: Servable, options: Options) {
+		this.handler = typeof app === "function" ? app : app.createHandler();
+		this.options = options;
+		this.isSecure = !!options.tls;
+		this.ready = new Promise<void>((resolve, reject) => {
+			this.#resolveReady = resolve;
+			this.#rejectReady = reject;
+		});
+		// Who does not wait for `ready` is told by `closed`, and should not
+		// get an unhandled rejection besides.
+		this.ready.catch(() => {});
+		this.closed = new Promise<void>((resolve) => {
+			this.#resolveClosed = resolve;
+		});
+		this.closingSignal = this.#closingController.signal;
+		// The adapters are given this as it is.
+		this.waitUntil = this.waitUntil.bind(this);
+	}
+
+	// --- For everyone ---
+
+	async close(options?: { force?: boolean }): Promise<void> {
+		return this.#shutdown({
+			reason: "close",
+			force: options?.force ?? false,
+			gracefulTimeoutMs: 0,
+		});
+	}
+
+	async [Symbol.asyncDispose](): Promise<void> {
+		await this.close();
+	}
+
+	/**
+	 * What the adapter is given for `request.waitUntil()`. A server that
+	 * closes waits for these before it is `"closed"`, unless it is forced.
+	 * The promises never reject: the request sees to that.
+	 */
+	waitUntil(promise: Promise<unknown>): void {
+		this.#pendingPromises.add(promise);
+		void promise.then(() => {
+			this.#pendingPromises.delete(promise);
+		});
+	}
+
+	// --- What the server of a runtime calls ---
+
+	/** The runtime's server listens. */
+	protected onNativeListening(address: ServerAddress): void {
+		this.address = address;
+		this.state = "listening";
+		this.#resolveReady();
+		this.#dispatchListening(address);
+	}
+
+	/** The runtime's server could not listen. */
+	protected onNativeError(error: unknown): void {
+		if (this.state !== "starting") return;
+		this.state = "closed";
+		this.#rejectReady(error);
+		this.#resolveClosed();
+	}
+
+	/** The runtime's server has closed. */
+	protected onNativeClose(): void {
+		if (this.state === "closed") return;
+
+		// The promises of `waitUntil` get their chance before the server is
+		// closed, unless it is forced.
+		if (this.state === "closing" && !this.#forced) {
+			void this.#drainAndFinalize();
+		} else {
+			this.#finalizeClose();
+		}
+	}
+
+	async #drainAndFinalize(): Promise<void> {
+		// Lets `#triggerForce` end the wait.
+		const aborted = new Promise<void>((resolve) => {
+			this.#waitUntilAbort = resolve;
+		});
+
+		while (this.#pendingPromises.size > 0 && !this.#forced) {
+			await Promise.race([
+				Promise.allSettled([...this.#pendingPromises]),
+				aborted,
+			]);
+		}
+		this.#finalizeClose();
+	}
+
+	#finalizeClose(): void {
+		const wasShuttingDown = this.state === "closing";
+		if (this.#forceTimer) {
+			clearTimeout(this.#forceTimer);
+			this.#forceTimer = null;
+		}
+		this.state = "closed";
+		this.#resolveClosed();
+		if (wasShuttingDown) this.#dispatchClosed();
+	}
+
+	// --- What the server of a runtime says ---
+
+	/**
+	 * Stops the runtime's server from taking connections. With `force` it
+	 * closes the open ones as well, and `forceCloseConnections` is not
+	 * called afterwards.
+	 */
+	protected abstract closeNative(force: boolean): void;
+
+	/**
+	 * Closes the connections that are still open after a `closeNative`
+	 * without force: for a second `close()`, a second signal, or when the
+	 * time is up.
+	 */
+	protected abstract forceCloseConnections(): void;
+
+	// --- Closing ---
+
+	async #shutdown(opts: {
+		reason: ClosingReason;
+		force: boolean;
+		gracefulTimeoutMs: number;
+	}): Promise<void> {
+		if (this.state === "starting") {
+			try {
+				await this.ready;
+			} catch {
+				return this.closed;
+			}
+		}
+		if (this.state !== "listening") {
+			// A second call can still ask for force.
+			if (opts.force && this.state === "closing") this.#triggerForce();
+			return this.closed;
+		}
+
+		this.state = "closing";
+		this.closingReason = opts.reason;
+		this.closingTimeoutMs = opts.gracefulTimeoutMs;
+		this.#shutdownStartedAt = Date.now();
+
+		this.#closingController.abort();
+		this.#dispatchClosing();
+		this.#scheduleForceTimer();
+
+		if (opts.force) this.#forced = true;
+		this.closeNative(opts.force);
+		return this.closed;
+	}
+
+	#triggerForce(): void {
+		if (this.#forced) return;
+		this.#forced = true;
+		// Ends the wait of `#drainAndFinalize` for the `waitUntil` promises.
+		this.#waitUntilAbort?.();
+		this.forceCloseConnections();
+	}
+
+	#upgradeShutdownToSignal(timeoutMs: number): void {
+		if (this.state !== "closing" || this.closingReason !== "close") return;
+		this.closingReason = "signal";
+		this.closingTimeoutMs = timeoutMs;
+		this.#shutdownStartedAt = Date.now();
+		this.#scheduleForceTimer();
+	}
+
+	#scheduleForceTimer(): void {
+		if (this.#forceTimer) clearTimeout(this.#forceTimer);
+		this.#forceTimer = null;
+		if (this.closingTimeoutMs > 0) {
+			this.#forceTimer = setTimeout(() => {
+				this.#triggerForce();
+			}, this.closingTimeoutMs);
+		}
+	}
+
+	// --- The callbacks, or the lines that are logged without them ---
+
+	#dispatchListening(address: ServerAddress): void {
+		if (this.options.onListening) {
+			this.options.onListening(address);
+		} else if (!this.options.silent) {
+			const protocol = this.isSecure ? "https" : "http";
+			const host = displayHostname(address.hostname);
+			log(`Listening on ${protocol}://${host}:${address.port}`);
+		}
+	}
+
+	#dispatchClosing(): void {
+		if (this.options.onClosing) {
+			this.options.onClosing();
+		} else if (!this.options.silent) {
+			this.#defaultClosingLogger();
+		}
+	}
+
+	#dispatchClosed(): void {
+		if (this.options.onClosed) {
+			this.options.onClosed();
+		} else if (!this.options.silent) {
+			log("Server closed.");
+		}
+	}
+
+	#defaultClosingLogger(): void {
+		// Reads `closingReason` and `closingTimeoutMs` each time, so the line
+		// follows when a signal takes over a `close()`.
+		this.#printShutdownStatus();
+		const interval = setInterval(() => this.#printShutdownStatus(), 1000);
+		void this.closed.finally(() => clearInterval(interval));
+	}
+
+	#printShutdownStatus(): void {
+		let msg: string;
+		if (this.closingTimeoutMs <= 0 || this.#shutdownStartedAt === null) {
+			msg = "Shutting down...";
+		} else {
+			const elapsed = Date.now() - this.#shutdownStartedAt;
+			const remainingMs = Math.max(0, this.closingTimeoutMs - elapsed);
+			const remainingSec = Math.ceil(remainingMs / 1000);
+			if (remainingSec === 0) return;
+			const suffix =
+				this.closingReason === "signal" ? " Press Ctrl+C again to force." : "";
+			msg = `Shutting down in ${remainingSec} seconds...${suffix}`;
+		}
+		if (msg !== this.#lastPrintedStatus) {
+			log(msg);
+			this.#lastPrintedStatus = msg;
+		}
+	}
+
+	// --- The signals ---
+
+	/**
+	 * The server of a runtime calls this once its own server is started. It
+	 * listens for SIGINT and SIGTERM if `gracefulShutdown` says so.
+	 */
+	protected installGracefulShutdown(): void {
+		const cfg =
+			this.options.gracefulShutdown ?? (!readEnv("CI") && !readEnv("TEST"));
+		if (!cfg) return;
+
+		const timeoutMs = typeof cfg === "number" ? cfg : 10_000;
+
+		// A second signal this soon after the first is taken for the same
+		// press of a key. A later one means "now".
+		const DOUBLE_PRESS_GRACE_MS = 100;
+		let firstSignalAt = 0;
+
+		const exitOnClosed = () => {
+			void this.closed.finally(() => process.exit(0));
+		};
+
+		const onSignal = () => {
+			if (this.state === "starting" || this.state === "listening") {
+				firstSignalAt = Date.now();
+				exitOnClosed();
+				void this.#shutdown({
+					reason: "signal",
+					force: false,
+					gracefulTimeoutMs: timeoutMs,
+				});
+			} else if (this.state === "closing") {
+				if (this.closingReason === "close") {
+					// A `close()` was under way: the signal takes it over,
+					// with its own time limit.
+					firstSignalAt = Date.now();
+					exitOnClosed();
+					this.#upgradeShutdownToSignal(timeoutMs);
+				} else {
+					if (Date.now() - firstSignalAt < DOUBLE_PRESS_GRACE_MS) return;
+					this.#triggerForce();
+				}
+			}
+		};
+
+		process.on("SIGINT", onSignal);
+		process.on("SIGTERM", onSignal);
+
+		void this.closed.finally(() => {
+			process.off("SIGINT", onSignal);
+			process.off("SIGTERM", onSignal);
+		});
+	}
+}
+
+/** The port that was asked for, or `PORT` of the environment, or 3000. */
+export function portOf(port: number | undefined): number {
+	if (port !== undefined) return port;
+
+	const env = readEnv("PORT");
+	if (env) {
+		const n = Number(env);
+		if (Number.isInteger(n) && n >= 0 && n <= 65535) return n;
+	}
+
+	return 3000;
+}
+
+// Deno refuses to read the environment without the permission for it. A
+// variable that cannot be read is one that is not set.
+function readEnv(name: string): string | undefined {
+	try {
+		return process.env[name];
+	} catch {
+		return undefined;
+	}
+}
+
+function displayHostname(host: string): string {
+	if (!host || host === "0.0.0.0" || host === "::") return "localhost";
+	if (host.includes(":")) return `[${host}]`;
+	return host;
+}
+
+function log(message: string): void {
+	// eslint-disable-next-line no-console
+	console.log(message);
+}

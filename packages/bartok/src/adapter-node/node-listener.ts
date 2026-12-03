@@ -20,9 +20,9 @@ import {
  * Turns a handler into a listener for `node:http`, `node:https` and
  * `node:http2` servers.
  *
- * This is a first, minimal version, enough to measure with. It has no server
- * lifecycle: `waitUntil` promises are not tracked, and reported errors go to
- * the console.
+ * It has no server of its own: `serve()` has, with a way to close it. Here
+ * the promises of `waitUntil` go to the option of that name, and to nobody
+ * without it.
  */
 export function createNodeListener(
 	handler: Handler<BaseContext, SerializedResponse, any>,
@@ -33,9 +33,7 @@ export function createNodeListener(
 		options.onUnhandledError ?? ((error: unknown) => console.error(error));
 
 	const owner: RequestOwner = {
-		waitUntil() {
-			// TODO: Keep track of these for a graceful shutdown.
-		},
+		waitUntil: options.waitUntil ?? (() => {}),
 		reportError: report,
 	};
 
@@ -93,6 +91,13 @@ export interface NodeListenerOptions {
 	 * the platform refused. Defaults to `console.error`.
 	 */
 	onUnhandledError?: (error: unknown) => void;
+	/**
+	 * Receives each promise that a request is given with `waitUntil()`, so
+	 * that who runs the server can wait for them before it ends. They never
+	 * reject. Without it nobody keeps track of them. `serve()` gives this
+	 * itself.
+	 */
+	waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 function write(res: ServerResponse, response: SerializedResponse): void {

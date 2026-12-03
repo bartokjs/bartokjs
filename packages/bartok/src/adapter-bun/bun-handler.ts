@@ -78,6 +78,13 @@ export interface BunHandlerOptions {
 	 * Defaults to `console.error`.
 	 */
 	onUnhandledError?: (error: unknown) => void;
+	/**
+	 * Receives each promise that a request is given with `waitUntil()`, so
+	 * that who runs the server can wait for them before it ends. They never
+	 * reject. Without it nobody keeps track of them. `serve()` gives this
+	 * itself.
+	 */
+	waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 /**
@@ -87,8 +94,8 @@ export interface BunHandlerOptions {
  * Bun.serve({ fetch: createBunHandler(app.createHandler()) });
  * ```
  *
- * A first version, as the Node adapter is: `waitUntil` promises are not
- * kept track of.
+ * The promises of `waitUntil` go to the option of that name, and to nobody
+ * without it. `serve()` starts the server as well, and keeps track of them.
  */
 export function createBunHandler(
 	handler: Handler<BaseContext, SerializedResponse, any>,
@@ -102,9 +109,7 @@ export function createBunHandler(
 		options.maxRequestBodySize ?? DEFAULT_MAX_REQUEST_BODY_SIZE;
 
 	const owner: RequestOwner = {
-		waitUntil() {
-			// TODO: Keep track of these for a graceful shutdown.
-		},
+		waitUntil: options.waitUntil ?? (() => {}),
 		reportError: report,
 	};
 

@@ -80,27 +80,16 @@ const entries: Entry[] = [
 	},
 
 	// Others
+	// `serve()` starts the server of the runtime that it runs on.
 	{
 		name: "Bartok",
-		entry: "bartok-node.ts",
-		// Deno runs the adapter for node:http: there is none for its own
-		// server yet.
-		supportedRuntimes: ["Node", "Deno"],
-	},
-	{
-		name: "Bartok",
-		entry: "bartok-bun.ts",
-		supportedRuntimes: ["Bun"],
+		entry: "bartok.ts",
+		supportedRuntimes: nodeCompatibles,
 	},
 	{
 		name: "Bartok (unsafe)",
-		entry: "bartok-node-unsafe.ts",
-		supportedRuntimes: ["Node", "Deno"],
-	},
-	{
-		name: "Bartok (unsafe)",
-		entry: "bartok-bun-unsafe.ts",
-		supportedRuntimes: ["Bun"],
+		entry: "bartok-unsafe.ts",
+		supportedRuntimes: nodeCompatibles,
 	},
 	{
 		name: "srvx",

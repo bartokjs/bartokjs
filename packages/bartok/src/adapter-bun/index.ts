@@ -1,4 +1,16 @@
 export { BunRequest, createBunHandler } from "./bun-handler.ts";
+export { serve } from "../serve/serve-bun.ts";
+
+export type { BunServerOptions } from "../serve/serve-bun.ts";
+export type {
+	ClosingReason,
+	Servable,
+	ServeFn,
+	Server,
+	ServerAddress,
+	ServerOptions,
+	TlsOptions,
+} from "../serve/serve-interface.ts";
 
 export type {
 	BunAdapter,

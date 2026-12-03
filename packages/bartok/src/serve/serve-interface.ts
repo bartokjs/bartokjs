@@ -1,0 +1,167 @@
+import type { Handler } from "../composer.ts";
+import type { BaseContext } from "../request.ts";
+import type { SerializedResponse } from "../response.ts";
+
+/**
+ * What `serve()` takes: a handler, or what makes one without being told
+ * anything, which an app is.
+ */
+export type Servable =
+	| Handler<BaseContext, SerializedResponse, any>
+	| { createHandler(): Handler<BaseContext, SerializedResponse, any> };
+
+/** The options of `serve()` that every runtime has. */
+export interface ServerOptions {
+	/** A key and a certificate make the server one for HTTPS. */
+	tls?: TlsOptions;
+	/**
+	 * Node: an HTTP/2 server, which with `tls` also takes HTTP/1.1. Deno
+	 * takes HTTP/2 with `tls` by itself. Bun has no HTTP/2 server, and
+	 * `serve()` throws there.
+	 */
+	http2?: boolean;
+
+	/** Where to listen. The default is the runtime's own. */
+	hostname?: string;
+	/**
+	 * The port. Without it the `PORT` environment variable, and without that
+	 * 3000. `0` asks the system for a free one: read it from `address`.
+	 */
+	port?: number;
+	reusePort?: boolean;
+	/** Node and Bun. */
+	ipv6Only?: boolean;
+
+	/**
+	 * Called once the server listens, in place of the line that is logged
+	 * otherwise.
+	 */
+	onListening?(address: ServerAddress): void;
+	/**
+	 * Called when the server starts to close, in place of the countdown that
+	 * is logged otherwise. `closingReason` and `closingTimeoutMs` of the server
+	 * say why and for how long, and can change while it closes.
+	 */
+	onClosing?(): void;
+	/**
+	 * Called when the server has closed, in place of the line that is logged
+	 * otherwise.
+	 */
+	onClosed?(): void;
+	/** Logs nothing. The callbacks are still called. */
+	silent?: boolean;
+
+	/**
+	 * Closes the server on SIGINT and SIGTERM, lets the requests that are
+	 * being answered finish, and then ends the process with `process.exit(0)`.
+	 *
+	 * - `false`: the signals are left alone.
+	 * - `true`: connections that are still open after 10 seconds are closed.
+	 * - a number: that many milliseconds instead.
+	 *
+	 * A second signal closes them at once (one within 100 ms of the first is
+	 * taken for the same press of a key).
+	 *
+	 * The default is `true`, unless the environment has `CI` or `TEST`. For
+	 * anything else (other signals, work before the end, no exit), listen for
+	 * the signal yourself and call `close()`.
+	 */
+	gracefulShutdown?: boolean | number;
+
+	/**
+	 * Receives an error that left no response to send, and the errors that
+	 * are reported for a request. Defaults to `console.error`.
+	 */
+	onUnhandledError?: (error: unknown) => void;
+}
+
+export type ClosingReason = "close" | "signal";
+
+export interface TlsOptions {
+	key: string | Uint8Array | Array<string | Uint8Array>;
+	cert: string | Uint8Array | Array<string | Uint8Array>;
+	ca?: string | Uint8Array | Array<string | Uint8Array>;
+	passphrase?: string;
+}
+
+/**
+ * A server that `serve()` started. It is returned at once, in the
+ * `"starting"` state, and listens when `ready` resolves. No request reaches
+ * a handler before that.
+ */
+export interface Server {
+	/**
+	 * Where the server listens: `null` until `ready` resolves. The port is the
+	 * real one, also when `0` was asked for.
+	 */
+	readonly address: ServerAddress | null;
+
+	/** Whether the server was given `tls`. */
+	readonly isSecure: boolean;
+
+	/** Which of the servers this is. */
+	readonly runtime: "node" | "bun" | "deno";
+
+	/**
+	 * Aborted when the server starts to close, before it waits for the
+	 * requests that are being answered. A handler that answers for a long
+	 * time (server-sent events, a long poll) listens to it beside the
+	 * request's own signal, and ends by itself instead of being cut off when
+	 * the time is up. It is aborted once: not while starting, and not when the
+	 * server could not listen.
+	 */
+	readonly closingSignal: AbortSignal;
+
+	/**
+	 * - `"starting"`: not listening yet.
+	 * - `"listening"`: takes connections.
+	 * - `"closing"`: takes none, and waits for the requests in flight.
+	 * - `"closed"`: over, also when the server could not listen.
+	 */
+	readonly state: "starting" | "listening" | "closing" | "closed";
+
+	/**
+	 * Why the server is closing: `null` before it does. `"close"` for a call
+	 * of `close()`, which becomes `"signal"` when a signal arrives meanwhile.
+	 */
+	readonly closingReason: ClosingReason | null;
+
+	/**
+	 * How many milliseconds the requests in flight are given before their
+	 * connections are closed. `0` is no limit.
+	 */
+	readonly closingTimeoutMs: number;
+
+	/**
+	 * Resolves when the server listens. Rejects when it cannot (the port is
+	 * taken, for one): the server is then `"closed"`, and `closed` resolves.
+	 */
+	readonly ready: Promise<void>;
+
+	/** Resolves when the server has closed. It never rejects. */
+	readonly closed: Promise<void>;
+
+	/**
+	 * Stops taking connections, and waits for the requests in flight and for
+	 * the promises given to `request.waitUntil()`. With `force` the open
+	 * connections are closed at once and the promises are not waited for.
+	 *
+	 * Called while starting, it waits for `ready` first. Resolves when the
+	 * server has closed.
+	 */
+	close(options?: { force?: boolean }): Promise<void>;
+
+	/** For `await using server = serve(app)`: the same as `close()`. */
+	[Symbol.asyncDispose](): Promise<void>;
+}
+
+/** Where a server listens. */
+export interface ServerAddress {
+	hostname: string;
+	port: number;
+}
+
+export type ServeFn<Options extends ServerOptions = ServerOptions> = (
+	app: Servable,
+	options?: Options,
+) => Server;

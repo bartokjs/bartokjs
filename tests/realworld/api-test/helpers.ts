@@ -1,12 +1,13 @@
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import { createBunHandler, type BunServer } from "@bartokjs/bartok/bun";
+import { serve as serveOnBun } from "@bartokjs/bartok/bun";
+import { serve as serveOnNode } from "@bartokjs/bartok/node";
 import { serve } from "@hono/node-server";
 import { expect } from "vitest";
 import { createConduitApp } from "../fastify/app.ts";
 import { createConduitApp as createHonoApp } from "../hono/app.ts";
 import { Conduit } from "../src/conduit.ts";
-import { createConduitHandler, createConduitServer } from "../src/server.ts";
+import { createConduitHandler } from "../src/server.ts";
 import type { ApiErrors, Profile, User } from "../src/types.ts";
 
 /** The secret that the test servers sign their tokens with. */
@@ -35,9 +36,12 @@ export type ApiResponse<T> =
 declare const Bun: {
 	serve(options: {
 		port: number;
-		fetch(request: Request, server: BunServer): Response | Promise<Response>;
-	}): BunServer & { port: number; stop(force?: boolean): Promise<void> };
+		fetch(request: Request): Response | Promise<Response>;
+	}): { port: number; stop(force?: boolean): Promise<void> };
 };
+
+// A server of the tests neither logs nor listens for signals.
+const QUIET = { port: 0, silent: true, gracefulShutdown: false };
 
 // The API on a free port: the one on Bartok, or with `IMPL=fastify` or
 // `IMPL=hono` the one on Fastify or on Hono, which have to pass the same
@@ -48,13 +52,14 @@ async function listen(
 	conduit: Conduit,
 ): Promise<{ origin: string; close(): Promise<void> }> {
 	if (process.env.IMPL === "bun") {
-		const server = Bun.serve({
-			port: 0,
-			fetch: createBunHandler(createConduitHandler(conduit, TEST_SECRET)),
-		});
+		const server = serveOnBun(
+			createConduitHandler(conduit, TEST_SECRET),
+			QUIET,
+		);
+		await server.ready;
 		return {
-			origin: `http://localhost:${server.port}`,
-			close: () => server.stop(true),
+			origin: `http://localhost:${server.address!.port}`,
+			close: () => server.close({ force: true }),
 		};
 	}
 
@@ -88,14 +93,11 @@ async function listen(
 		return { origin, close: () => app.close() };
 	}
 
-	const server = createConduitServer(conduit, TEST_SECRET);
-	await new Promise<void>((resolve) => server.listen(0, resolve));
+	const server = serveOnNode(createConduitHandler(conduit, TEST_SECRET), QUIET);
+	await server.ready;
 	return {
-		origin: `http://localhost:${(server.address() as AddressInfo).port}`,
-		close: () =>
-			new Promise<void>((resolve, reject) => {
-				server.close((error) => (error ? reject(error) : resolve()));
-			}),
+		origin: `http://localhost:${server.address!.port}`,
+		close: () => server.close(),
 	};
 }
 

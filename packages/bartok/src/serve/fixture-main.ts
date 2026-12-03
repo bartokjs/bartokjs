@@ -1,0 +1,367 @@
+// What the fixtures of `serve()` run, each with the `serve` of its runtime:
+// the tests start a fixture with the runtime and read what it prints.
+//
+// `checks` runs the checks below inside the runtime and prints a line of
+// JSON for each. `serve <options as JSON>` starts one server and leaves it
+// to the tests to talk to it and to send it signals.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import process from "node:process";
+import { bartok } from "../http.ts";
+import { empty, json, text } from "../response.ts";
+import type { ServeFn, Server, ServerOptions } from "./serve-interface.ts";
+
+export type Runtime = "node" | "bun" | "deno";
+
+type Check = (serve: ServeFn, runtime: Runtime) => Promise<void>;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A server for a check: on a free port, and quiet.
+const QUIET: ServerOptions = {
+	hostname: "127.0.0.1",
+	port: 0,
+	silent: true,
+	gracefulShutdown: false,
+};
+
+const originOf = (server: Server) => `http://127.0.0.1:${server.address!.port}`;
+
+// A check must not wait forever for what never happens.
+function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+	return Promise.race([
+		promise,
+		sleep(ms).then(() => {
+			throw new Error(`Timed out after ${ms} ms: ${what}`);
+		}),
+	]);
+}
+
+function gate(): { promise: Promise<void>; open(): void } {
+	let open!: () => void;
+	const promise = new Promise<void>((resolve) => (open = resolve));
+	return { promise, open };
+}
+
+const hello = bartok().get("/hello", () => text("Hello"));
+
+const checks: Record<string, Check> = {
+	"starts, answers and closes": async (serve, runtime) => {
+		const server = serve(hello, QUIET);
+		assert.equal(server.runtime, runtime);
+		assert.equal(server.isSecure, false);
+		assert.equal(server.closingReason, null);
+		assert.equal(server.closingSignal.aborted, false);
+
+		await server.ready;
+		assert.equal(server.state, "listening");
+		assert.ok(server.address!.port > 0);
+
+		const response = await fetch(`${originOf(server)}/hello`);
+		assert.equal(await response.text(), "Hello");
+
+		await within(server.close(), 2000, "close()");
+		assert.equal(server.state, "closed");
+		await server.closed;
+		await assert.rejects(fetch(`${originOf(server)}/hello`));
+	},
+
+	"takes a handler as well as an app": async (serve) => {
+		const server = serve(hello.createHandler(), QUIET);
+		await server.ready;
+		const response = await fetch(`${originOf(server)}/hello`);
+		assert.equal(await response.text(), "Hello");
+		await within(server.close(), 2000, "close()");
+	},
+
+	"a request has the adapter of the runtime": async (serve, runtime) => {
+		const app = bartok().get("/info", ({ request }) =>
+			json({ adapter: request.adapter.name, scheme: request.scheme }),
+		);
+		const server = serve(app, QUIET);
+		await server.ready;
+		const response = await fetch(`${originOf(server)}/info`);
+		assert.deepEqual(await response.json(), {
+			adapter: runtime === "node" ? "node-http" : runtime,
+			scheme: "http",
+		});
+		await within(server.close(), 2000, "close()");
+	},
+
+	"a port that is taken rejects ready, and the server is closed": async (
+		serve,
+	) => {
+		const first = serve(hello, QUIET);
+		await first.ready;
+
+		const second = serve(hello, { ...QUIET, port: first.address!.port });
+		await assert.rejects(within(second.ready, 2000, "ready"));
+		assert.equal(second.state, "closed");
+		assert.equal(second.address, null);
+		assert.equal(second.closingSignal.aborted, false);
+		await within(second.closed, 2000, "closed");
+		await within(second.close(), 2000, "close()");
+
+		await within(first.close(), 2000, "close()");
+	},
+
+	"close() while starting waits for the start": async (serve) => {
+		const server = serve(hello, QUIET);
+		await within(server.close(), 2000, "close()");
+		assert.equal(server.state, "closed");
+	},
+
+	"close() waits for a request in flight": async (serve) => {
+		const inside = gate();
+		const release = gate();
+		const app = bartok().get("/wait", async () => {
+			inside.open();
+			await release.promise;
+			return text("done");
+		});
+		const server = serve(app, QUIET);
+		await server.ready;
+
+		const answer = fetch(`${originOf(server)}/wait`).then((r) => r.text());
+		await within(inside.promise, 2000, "the request");
+
+		let closed = false;
+		const closing = server.close().then(() => (closed = true));
+		await sleep(100);
+		assert.equal(server.state, "closing");
+		assert.equal(server.closingReason, "close");
+		assert.equal(server.closingTimeoutMs, 0);
+		assert.equal(server.closingSignal.aborted, true);
+		assert.equal(closed, false);
+
+		release.open();
+		assert.equal(await within(answer, 2000, "the answer"), "done");
+		await within(closing, 2000, "close()");
+		assert.equal(server.state, "closed");
+	},
+
+	"close({ force: true }) does not wait for a request in flight": async (
+		serve,
+	) => {
+		const inside = gate();
+		const never = gate();
+		const app = bartok().get("/wait", async () => {
+			inside.open();
+			await never.promise;
+			return text("never");
+		});
+		const server = serve(app, QUIET);
+		await server.ready;
+
+		const answer = fetch(`${originOf(server)}/wait`).then(
+			() => "answered",
+			() => "cut off",
+		);
+		await within(inside.promise, 2000, "the request");
+
+		await within(server.close({ force: true }), 2000, "close()");
+		assert.equal(server.state, "closed");
+		assert.equal(await within(answer, 2000, "the answer"), "cut off");
+	},
+
+	"a second close() with force does not wait for a request in flight": async (
+		serve,
+		runtime,
+	) => {
+		const inside = gate();
+		const never = gate();
+		const app = bartok().get("/wait", async () => {
+			inside.open();
+			await never.promise;
+			return text("never");
+		});
+		const server = serve(app, QUIET);
+		await server.ready;
+
+		const answer = fetch(`${originOf(server)}/wait`).then(
+			() => "answered",
+			() => "cut off",
+		);
+		await within(inside.promise, 2000, "the request");
+
+		void server.close();
+		await sleep(100);
+		assert.equal(server.state, "closing");
+
+		await within(server.close({ force: true }), 2000, "close()");
+		assert.equal(server.state, "closed");
+		// Deno cannot close a connection once it waits for the requests:
+		// the server is closed there, and the request is left to itself.
+		if (runtime !== "deno") {
+			assert.equal(await within(answer, 2000, "the answer"), "cut off");
+		}
+	},
+
+	"close() waits for the promises of waitUntil()": async (serve) => {
+		const work = gate();
+		const app = bartok().post("/work", ({ request }) => {
+			request.waitUntil(work.promise);
+			return empty();
+		});
+		const server = serve(app, QUIET);
+		await server.ready;
+
+		const response = await fetch(`${originOf(server)}/work`, {
+			method: "POST",
+		});
+		assert.equal(response.status, 204);
+
+		let closed = false;
+		const closing = server.close().then(() => (closed = true));
+		await sleep(100);
+		assert.equal(closed, false);
+		assert.equal(server.state, "closing");
+
+		work.open();
+		await within(closing, 2000, "close()");
+	},
+
+	"a second close() with force gives up on the promises of waitUntil()": async (
+		serve,
+	) => {
+		const never = gate();
+		const app = bartok().post("/work", ({ request }) => {
+			request.waitUntil(never.promise);
+			return empty();
+		});
+		const server = serve(app, QUIET);
+		await server.ready;
+		await fetch(`${originOf(server)}/work`, { method: "POST" });
+
+		let closed = false;
+		void server.close().then(() => (closed = true));
+		await sleep(100);
+		assert.equal(closed, false);
+
+		await within(server.close({ force: true }), 2000, "close()");
+		assert.equal(server.state, "closed");
+	},
+
+	"a promise of waitUntil() that rejects is reported": async (serve) => {
+		const reported: string[] = [];
+		const app = bartok().post("/work", ({ request }) => {
+			request.waitUntil(Promise.reject(new Error("work failed")));
+			return empty();
+		});
+		const server = serve(app.createHandler(), {
+			...QUIET,
+			onUnhandledError: (error) => reported.push(String(error)),
+		});
+		await server.ready;
+		await fetch(`${originOf(server)}/work`, { method: "POST" });
+		await within(server.close(), 2000, "close()");
+		assert.deepEqual(reported, ["Error: work failed"]);
+	},
+
+	"the callbacks are called in order": async (serve) => {
+		const seen: string[] = [];
+		const server = serve(hello, {
+			...QUIET,
+			silent: false,
+			onListening: (address) => seen.push(`listening ${address.port > 0}`),
+			onClosing: () => seen.push(`closing ${server.state}`),
+			onClosed: () => seen.push(`closed ${server.state}`),
+		});
+		await server.ready;
+		await within(server.close(), 2000, "close()");
+		assert.deepEqual(seen, [
+			"listening true",
+			"closing closing",
+			"closed closed",
+		]);
+	},
+
+	"closes at the end of an await using": async (serve) => {
+		let kept: Server;
+		{
+			const server = serve(hello, QUIET);
+			kept = server;
+			await server.ready;
+			await within(server[Symbol.asyncDispose](), 2000, "the disposal");
+		}
+		assert.equal(kept.state, "closed");
+	},
+
+	"Bun refuses http2": async (serve, runtime) => {
+		if (runtime !== "bun") return;
+		assert.throws(() => serve(hello, { ...QUIET, http2: true }), /HTTP\/2/);
+	},
+
+	"Deno refuses the tls options that it does not have": async (
+		serve,
+		runtime,
+	) => {
+		if (runtime !== "deno") return;
+		const tls = { key: "key", cert: "cert" };
+		assert.throws(() => serve(hello, { ...QUIET, tls: { ...tls, ca: "ca" } }));
+		assert.throws(() =>
+			serve(hello, { ...QUIET, tls: { ...tls, passphrase: "secret" } }),
+		);
+		assert.throws(() =>
+			serve(hello, { ...QUIET, tls: { ...tls, key: ["one", "two"] } }),
+		);
+		assert.throws(() =>
+			serve(hello, { ...QUIET, tls: { ...tls, cert: ["one", "two"] } }),
+		);
+	},
+};
+
+/** The names of the checks, for the tests to have one test for each. */
+export const CHECKS = Object.keys(checks);
+
+/** What `serve <options>` is given: the options, and files for `tls`. */
+export interface FixtureOptions extends Omit<ServerOptions, "tls"> {
+	tls?: { keyFile: string; certFile: string };
+}
+
+// The app of `serve <options>`.
+const served = bartok()
+	.get("/info", ({ request }) =>
+		json({ adapter: request.adapter.name, scheme: request.scheme }),
+	)
+	.get("/slow", async () => {
+		await sleep(300);
+		return text("late");
+	})
+	.get("/hang", () => new Promise<never>(() => {}));
+
+export async function main(serve: ServeFn, runtime: Runtime): Promise<void> {
+	const mode = process.argv[2];
+
+	if (mode === "checks") {
+		for (const [name, check] of Object.entries(checks)) {
+			let error: string | undefined;
+			try {
+				await within(check(serve, runtime), 10_000, "the check");
+			} catch (thrown) {
+				error =
+					thrown instanceof Error
+						? (thrown.stack ?? String(thrown))
+						: String(thrown);
+			}
+			process.stdout.write(`${JSON.stringify({ name, error })}\n`);
+		}
+		process.exit(0);
+	}
+
+	if (mode === "serve") {
+		const { tls, ...options } = JSON.parse(process.argv[3]!) as FixtureOptions;
+		serve(served, {
+			hostname: "127.0.0.1",
+			port: 0,
+			...options,
+			tls: tls && {
+				key: readFileSync(tls.keyFile, "utf8"),
+				cert: readFileSync(tls.certFile, "utf8"),
+			},
+		});
+		return;
+	}
+
+	throw new Error(`Unknown mode: ${mode}`);
+}
