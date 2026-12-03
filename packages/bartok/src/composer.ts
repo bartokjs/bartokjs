@@ -113,6 +113,12 @@ export interface WrapHooks<Typed, Serialized> {
 	afterHandler?: (response: Typed) => Awaitable<Typed | Serialized | void>;
 	onError?: (error: unknown) => Awaitable<Typed | Serialized | void>;
 	afterSerialization?: (response: Serialized) => Awaitable<Serialized | void>;
+	/**
+	 * Runs last, and always: also when the other three do not, because a
+	 * later hook or the handler returned `NO_MATCH` or a rewrite. See
+	 * `onCleanup`.
+	 */
+	onCleanup?: () => Awaitable<void>;
 }
 
 /**
@@ -392,6 +398,27 @@ export class Composer<
 	}
 
 	/**
+	 * Runs when this run of the chain is over, whatever way it ended: with a
+	 * response, with an error, or with `NO_MATCH` or a rewrite from a later
+	 * hook or the handler, after which no other hook of the return path
+	 * runs. It is where to give back what a hook took, and it is not told how
+	 * the run ended.
+	 *
+	 * It runs once for each run that got as far as the place where it was
+	 * added, after every `afterSerialization` hook, the last one added
+	 * first. A request that goes on to another route runs the chain again,
+	 * and that route starts when the cleanup is done. So the hook is about a
+	 * run of the chain, not about the request: what is kept for the whole
+	 * request must not be given back here.
+	 *
+	 * An error from it is reported as unhandled and changes nothing else.
+	 */
+	onCleanup(fn: (ctx: Context<Requires, Provides>) => Awaitable<void>): this {
+		this.#hooks.push({ type: ON_CLEANUP, fn, key: "", value: undefined });
+		return this;
+	}
+
+	/**
 	 * Wraps the rest of the chain. May return a response to skip the rest, or
 	 * return-path hooks that share state with it through the closure.
 	 */
@@ -616,11 +643,12 @@ const REFINE = 3;
 const AFTER_HANDLER = 4;
 const ON_ERROR = 5;
 const AFTER_SERIALIZATION = 6;
+const ON_CLEANUP = 7;
 // The types that return per-request hooks come last, so that one comparison
 // (`type >= WRAP`) finds them.
-const WRAP = 7;
-const WRAP_DERIVE = 8;
-const WRAP_REFINE = 9;
+const WRAP = 8;
+const WRAP_DERIVE = 9;
+const WRAP_REFINE = 10;
 
 const NO_VALUE = "wrapDerive and wrapRefine must return a value or a response";
 const NOWHERE = " was returned where there are no routes to go on to";
@@ -637,7 +665,7 @@ export interface Hook {
 interface Entry extends Hook {
 	// DECORATE, DERIVE and WRAP_DERIVE: whether this step starts a new context.
 	copy: boolean;
-	// AFTER_SERIALIZATION: index of the context the hook sees.
+	// AFTER_SERIALIZATION and ON_CLEANUP: index of the context the hook sees.
 	// WRAP and its variants: index of the slot holding the hooks it returned.
 	index: number;
 }
@@ -649,6 +677,9 @@ export interface Plan {
 	// shape after it is created.
 	template: Record<string, unknown>;
 	wrapCount: number;
+	// Whether a hook of the chain is a cleanup. The hooks that a `wrap`
+	// returns are not known before they run.
+	cleanups: boolean;
 }
 
 /** Prepares hooks for a context that starts with `baseKeys`. */
@@ -658,6 +689,7 @@ export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 	const entries: Entry[] = [];
 	let depth = 0;
 	let wrapCount = 0;
+	let cleanups = false;
 	// Whether any hook was given the current context since it was created.
 	// Such a hook may still hold it, in a closure or for its return path, so
 	// a key it was typed with must not change under it. Only `decorate` takes
@@ -689,6 +721,9 @@ export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 				}
 				keys.add(hook.key);
 				break;
+			case ON_CLEANUP:
+				cleanups = true;
+			// Falls through.
 			case AFTER_SERIALIZATION:
 				received = true;
 				index = depth;
@@ -708,7 +743,7 @@ export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 	) as Record<string, unknown>;
 	for (const key of keys) template[key] = undefined;
 
-	return { entries, template, wrapCount };
+	return { entries, template, wrapCount, cleanups };
 }
 
 const NO_WRAPS: undefined[] = [];
@@ -743,6 +778,8 @@ export function run<Typed, Serialized>(
 	let hasError = false;
 	// Entries before this index were entered. Their return-path hooks run.
 	let reached = entries.length;
+	// Whether a cleanup is known to be among them.
+	let cleanups = plan.cleanups;
 
 	const report = (e: unknown): void => {
 		try {
@@ -760,14 +797,22 @@ export function run<Typed, Serialized>(
 		if (value instanceof Rerouted) {
 			// The hooks that were entered are left as they are: for this
 			// request the plan is as if it had not run.
-			return decline === undefined
-				? fail(
-						new Error(
-							(value.path === undefined ? "NO_MATCH" : "rewrite()") + NOWHERE,
-						),
-						i,
+			if (decline === undefined) {
+				return fail(
+					new Error(
+						(value.path === undefined ? "NO_MATCH" : "rewrite()") + NOWHERE,
+					),
+					i,
+				);
+			}
+			// Their cleanups are the exception, and what goes on waits for
+			// them: the next route runs the same hooks of the chain again.
+			const target = value.path;
+			return plan.cleanups || plan.wrapCount !== 0
+				? cleanUp(entries, ctxs, wraps, report, i - 1, undefined, () =>
+						decline(plan, state, target),
 					)
-				: decline(plan, state, value.path);
+				: decline(plan, state, target);
 		}
 		reached = i;
 		if (!protocol.isTyped(value)) {
@@ -1204,6 +1249,7 @@ export function run<Typed, Serialized>(
 				if (r !== undefined) serialized = r;
 			} else if (entry.type >= WRAP) {
 				const hooks = wraps[entry.index];
+				if (hooks?.onCleanup) cleanups = true;
 				if (hooks?.afterSerialization) {
 					let r: Awaitable<Serialized | void>;
 					try {
@@ -1231,8 +1277,71 @@ export function run<Typed, Serialized>(
 			i--;
 		}
 
-		return serialized;
+		return cleanups
+			? cleanUp(
+					entries,
+					ctxs,
+					wraps,
+					report,
+					reached - 1,
+					serialized,
+					undefined,
+				)
+			: serialized;
 	};
 
 	return goForward(0);
+}
+
+// The end of a run: the cleanups of the entries up to `i`, and then what
+// `done` gives, or `serialized` when there is no `done`. An error from a
+// cleanup is reported and changes nothing else.
+//
+// Not a closure of `run`, which would be made for every request, also for
+// the ones without a cleanup. And the response is an argument, not something
+// a `done` of the caller holds: a function that a closure takes a parameter
+// of pays for that on every call.
+function cleanUp<Serialized>(
+	entries: Entry[],
+	ctxs: any[],
+	wraps: ({ onCleanup?: () => unknown } | undefined)[],
+	report: (e: unknown) => void,
+	i: number,
+	serialized: Serialized | undefined,
+	done: (() => Awaitable<Serialized>) | undefined,
+): Awaitable<Serialized> {
+	while (i >= 0) {
+		const entry = entries[i]!;
+		let r: unknown;
+		try {
+			if (entry.type === ON_CLEANUP) {
+				r = entry.fn!(ctxs[entry.index]);
+			} else if (entry.type >= WRAP) {
+				r = wraps[entry.index]?.onCleanup?.();
+			}
+		} catch (e) {
+			report(e);
+		}
+		if (r instanceof Promise) {
+			const ci = i;
+			return r.then(
+				() => cleanUp(entries, ctxs, wraps, report, ci - 1, serialized, done),
+				(e) => {
+					report(e);
+					return cleanUp(
+						entries,
+						ctxs,
+						wraps,
+						report,
+						ci - 1,
+						serialized,
+						done,
+					);
+				},
+			);
+		}
+		i--;
+	}
+
+	return done === undefined ? (serialized as Serialized) : done();
 }
