@@ -1,0 +1,34 @@
+{
+  "name": "@bartokjs/playground",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A playground for pages rendered on Bartok",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite serve",
+    "build": "vite build --app",
+    "start": "node dist/server/entry.server.js",
+    "test": "pnpm run /^test:/",
+    "test:typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:lint": "eslint . --max-warnings 0"
+  },
+  "dependencies": {
+    "@bartokjs/bartok": "workspace:*",
+    "preact": "^11.2.0",
+    "preact-render-to-string": "^6.8.3"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.0.0",
+    "@cyco130/eslint-config": "^9.0.4",
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.15.0",
+    "typescript": "^6.0.3",
+    "vavite": "7.0.1",
+    "vite": "^8.0.16"
+  },
+  "engines": {
+    "node": "22 || 24 || 26"
+  }
+}

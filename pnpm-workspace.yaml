@@ -2,6 +2,7 @@ packages:
   - packages/*
   - examples/*
   - tests/*
+  - playground
 
 strictPeerDependencies: false
 sideEffectsCache: false
