@@ -5,10 +5,12 @@ import {
 	BartokResponse,
 	empty,
 	EmptyResponse,
+	html,
 	json,
 	JsonResponse,
 	responseProtocol,
 	text,
+	TextResponse,
 	type JsonRoundtrip,
 	type SerializedResponse,
 	type TypedResponse,
@@ -65,9 +67,11 @@ describe("BartokResponse", () => {
 		);
 	});
 
-	test("an explicit content-type header wins over the default", () => {
-		const response = json({}, { headers: { "content-type": "text/x-custom" } });
-		expect(response.headers.get("content-type")).toBe("text/x-custom");
+	test("an untyped response takes its content type from its headers", () => {
+		const response = new BartokResponse("<svg/>", {
+			headers: { "Content-Type": "image/svg+xml" },
+		});
+		expect(response.headers.get("content-type")).toBe("image/svg+xml");
 	});
 
 	test("clone() copies a response with a buffered body", () => {
@@ -130,6 +134,140 @@ describe("text()", () => {
 		expect(serialized.body).toBe("hello");
 		expect(serialized.status).toBe(202);
 		expectTypeOf(response.status).toEqualTypeOf<202>();
+	});
+});
+
+describe("html()", () => {
+	test("is text with the HTML type", async () => {
+		const response = html("<p>Hi</p>", { status: 404 });
+		expect(response.contentType).toBe("text/html;charset=UTF-8");
+		expect(response.status).toBe(404);
+		expect((await response.serialize(ctx)).body).toBe("<p>Hi</p>");
+		check(() => {
+			expectTypeOf(response).toEqualTypeOf<
+				TypedResponse<string, 404, "text/html;charset=UTF-8", string>
+			>();
+			// @ts-expect-error: it is HTML
+			html("", { contentType: "text/plain" });
+		});
+	});
+});
+
+describe("the content type", () => {
+	test("can be chosen, and is in the type", () => {
+		const csv = text("a,b", { contentType: "text/csv" });
+		expect(csv.contentType).toBe("text/csv");
+		expect(csv.headers.get("content-type")).toBe("text/csv");
+
+		const problem = json(
+			{ title: "No" },
+			{ status: 403, contentType: "application/problem+json" },
+		);
+		expect(problem.contentType).toBe("application/problem+json");
+		expect(new JsonResponse({}).contentType).toBe("application/json");
+
+		check(() => {
+			expectTypeOf(csv).toEqualTypeOf<
+				TypedResponse<string, 200, "text/csv", string>
+			>();
+			expectTypeOf(problem).toEqualTypeOf<
+				TypedResponse<
+					{ title: string },
+					403,
+					"application/problem+json",
+					{ title: string }
+				>
+			>();
+		});
+	});
+
+	test("keeps its exact type where a response is expected", () => {
+		check(() => {
+			const handler: () => TypedResponse = () =>
+				text("", { status: 201, contentType: "text/csv" });
+			void handler;
+
+			const produced = (): TypedResponse | undefined =>
+				json({}, { contentType: "application/vnd.api+json; charset=utf-8" });
+			void produced;
+
+			expectTypeOf(
+				((): TypedResponse<string, 201, "text/csv", string> =>
+					text("", { status: 201, contentType: "text/csv" }))(),
+			).toEqualTypeOf<TypedResponse<string, 201, "text/csv", string>>();
+		});
+	});
+
+	test("has to be one that a client reads the same way", () => {
+		check(() => {
+			// @ts-expect-error: not a text type
+			text("<svg/>", { contentType: "image/svg+xml" });
+			// @ts-expect-error: not a JSON type
+			json({}, { contentType: "text/plain" });
+			json({}, { contentType: "application/json; charset=utf-8" });
+			json({}, { contentType: "application/manifest+json" });
+			text("", { contentType: "text/event-stream" });
+		});
+	});
+
+	test("goes with other headers", () => {
+		const response = text("a,b", {
+			contentType: "text/csv",
+			headers: { "content-disposition": "attachment" },
+		});
+		expect([...response.headers]).toEqual([
+			["content-disposition", "attachment"],
+			["content-type", "text/csv"],
+		]);
+
+		// What an adapter writes
+		const peeked = new TextResponse("a,b", "text/csv", {
+			headers: { "x-a": "1" },
+		}).peekHeaders();
+		expect(peeked?.get("content-type")).toBe("text/csv");
+
+		const withDefault = json({}, { headers: [["x-a", "1"]] });
+		expect(withDefault.headers.get("content-type")).toBe("application/json");
+	});
+
+	test("is refused among the headers by the type", () => {
+		check(() => {
+			// @ts-expect-error: the content type is not a header here
+			text("", { headers: { "content-type": "text/html" } });
+			// @ts-expect-error: the content type is not a header here
+			json({}, { headers: { "Content-Type": "text/x-custom", "x-a": "1" } });
+			// @ts-expect-error: the content type is not a header here
+			html("", { headers: { "content-type": "text/html" } });
+			// @ts-expect-error: the content type is not a header here
+			empty({ headers: { "content-type": "text/html" } });
+
+			const shared = { "cache-control": "no-store" };
+			text("", { headers: shared });
+			text("", { headers: { ...shared, "x-a": "1" } });
+			text("", { headers: new Headers() });
+			text("", { headers: new Map([["x-a", "1"]]) });
+		});
+	});
+
+	test("is refused among the headers when the response is created", () => {
+		const loose: Record<string, string> = { "CONTENT-TYPE": "text/html" };
+		const message = /contentType option/;
+		expect(() => text("", { headers: loose })).toThrow(message);
+		expect(() => json({}, { headers: loose })).toThrow(message);
+		expect(() => html("", { headers: loose })).toThrow(message);
+		expect(() =>
+			text("", { headers: new Headers({ "Content-Type": "text/html" }) }),
+		).toThrow(TypeError);
+		expect(() => json({}, { headers: [["content-type", "x/y"]] })).toThrow(
+			TypeError,
+		);
+		expect(() => empty({ headers: loose })).toThrow(/without a body/);
+	});
+
+	test("can still be changed on a response that exists", () => {
+		const response = new JsonResponse({});
+		response.headers.set("content-type", "text/x-custom");
+		expect(response.peekHeaders()?.get("content-type")).toBe("text/x-custom");
 	});
 });
 

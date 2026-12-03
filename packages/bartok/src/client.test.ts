@@ -18,7 +18,7 @@ import {
 } from "./client.ts";
 import { bartok, compose } from "./http.ts";
 import { parseJson } from "./parse-json.ts";
-import { empty, json, text } from "./response.ts";
+import { empty, html, json, text } from "./response.ts";
 import { schema, type StandardSchema } from "./schema.ts";
 
 // A schema that takes `{ title: string; tags?: string[] }` and gives it
@@ -76,6 +76,19 @@ const articles = bartok()
 const api = bartok()
 	.use("/articles", articles)
 	.get("/hello", () => text("Hello"))
+	.get("/page", () => html("<p>Hello</p>"))
+	.get("/export", () =>
+		text("a,b", {
+			contentType: "text/csv",
+			headers: { "content-disposition": "attachment" },
+		}),
+	)
+	.get("/refused", () =>
+		json(
+			{ title: "Refused" },
+			{ status: 403, contentType: "application/problem+json" },
+		),
+	)
 	.get("/echo", (ctx) =>
 		json({
 			query: ctx.request.queryString,
@@ -358,6 +371,34 @@ describe("a client", () => {
 			).toEqualTypeOf<"text/plain;charset=UTF-8">();
 		}
 		expect(result.body).toBe("Hello");
+	});
+
+	test("a response with a content type of its own is read by that type", async () => {
+		const page = await client.get("/page");
+		if (page.status === 200) {
+			expectTypeOf(page.body).toBeString();
+			expectTypeOf(page.contentType).toEqualTypeOf<"text/html;charset=UTF-8">();
+		}
+		expect(page.body).toBe("<p>Hello</p>");
+		expect(page.contentType).toBe("text/html;charset=UTF-8");
+
+		const csv = await client.get("/export");
+		if (csv.status === 200) {
+			expectTypeOf(csv.contentType).toEqualTypeOf<"text/csv">();
+		}
+		expect(csv.body).toBe("a,b");
+		expect(csv.contentType).toBe("text/csv");
+		expect(csv.response.headers.get("content-disposition")).toBe("attachment");
+
+		const refused = await client.get("/refused");
+		if (refused.status === 403) {
+			expectTypeOf(refused.body).toEqualTypeOf<{ title: string }>();
+			expectTypeOf(
+				refused.contentType,
+			).toEqualTypeOf<"application/problem+json">();
+		}
+		expect(refused.body).toEqual({ title: "Refused" });
+		expect(refused.contentType).toBe("application/problem+json");
 	});
 
 	test("the query can be anything that URLSearchParams takes", async () => {

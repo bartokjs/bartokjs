@@ -48,6 +48,52 @@ export interface ResponseOptions<Status extends number> {
 	headers?: HeadersInit;
 }
 
+/**
+ * The headers that a typed response can be given: any but `content-type`.
+ * The content type is part of the response's type, so it has one source,
+ * which is the helper and its `contentType` option where it has one.
+ *
+ * In an object that is written in place, the two usual spellings of the name
+ * are refused by the type. In any other form, the response throws when it is
+ * created.
+ */
+export type OtherHeadersInit =
+	| (Record<string, string> & {
+			"content-type"?: never;
+			"Content-Type"?: never;
+	  })
+	| Iterable<readonly [string, string]>;
+
+/** The options of a typed response. */
+export interface TypedResponseOptions<Status extends number> {
+	status?: Status;
+	statusText?: string;
+	/** Any header but `content-type`. */
+	headers?: OtherHeadersInit;
+}
+
+/** The options of a typed response whose content type can be chosen. */
+export interface ContentTypeOptions<
+	Status extends number,
+	ContentType extends string,
+> extends TypedResponseOptions<Status> {
+	/**
+	 * The content type, in place of the usual one. It is part of the
+	 * response's type.
+	 */
+	contentType?: ContentType;
+}
+
+/** A content type that a client reads as text. */
+export type TextType = `text/${string}`;
+
+/** A content type that a client reads as JSON. */
+export type JsonType =
+	| "application/json"
+	| `application/json;${string}`
+	| `${string}+json`
+	| `${string}+json;${string}`;
+
 /** Bartok's own serialized response. */
 export class BartokResponse<
 	const Status extends number = number,
@@ -149,14 +195,48 @@ export interface TypedResponse<
 
 const JSON_TYPE = "application/json";
 const TEXT_TYPE = "text/plain;charset=UTF-8";
+const HTML_TYPE = "text/html;charset=UTF-8";
+
+/**
+ * Gives a typed response its content type, and refuses one among the
+ * headers it was given: the type would not know about it.
+ *
+ * To look, the headers are created here and not when they are first read,
+ * so the error comes from where the response is made. Nothing is lost by
+ * that: an adapter creates the headers of a response that was given any.
+ */
+function own<ContentType extends string | undefined>(
+	response: BartokResponse,
+	contentType: ContentType,
+	headersGiven: boolean,
+): ContentType {
+	if (headersGiven) {
+		const headers = response.headers;
+		if (headers.has("content-type")) {
+			throw new TypeError(
+				contentType === undefined
+					? "A response without a body cannot have a content-type header"
+					: "The content type of a typed response cannot be among its headers: use the contentType option, or html()",
+			);
+		}
+
+		if (contentType !== undefined) headers.set("content-type", contentType);
+	}
+
+	return contentType;
+}
 
 /**
  * A JSON response. It is typed and serialized in one object: `serialize()`
  * fills in its own body and returns itself.
  */
-export class JsonResponse<Body, const Status extends number = 200>
+export class JsonResponse<
+	Body,
+	const Status extends number = 200,
+	const ContentType extends JsonType = typeof JSON_TYPE,
+>
 	extends BartokResponse<Status>
-	implements TypedResponse<Body, Status, typeof JSON_TYPE, JsonRoundtrip<Body>>
+	implements TypedResponse<Body, Status, ContentType, JsonRoundtrip<Body>>
 {
 	static {
 		(this.prototype as any)[TYPED_RESPONSE] = true;
@@ -164,14 +244,19 @@ export class JsonResponse<Body, const Status extends number = 200>
 
 	declare readonly [TYPED_RESPONSE]: true;
 	declare readonly $clientBody?: JsonRoundtrip<Body>;
-	declare contentType: typeof JSON_TYPE;
+	declare contentType: ContentType;
 
 	typedBody: Body;
 
-	constructor(body: Body, options?: ResponseOptions<Status>) {
+	constructor(body: Body, options?: ContentTypeOptions<Status, ContentType>) {
 		super(null, options);
 		this.typedBody = body;
-		this.contentType = JSON_TYPE;
+		this.contentType = own(
+			this,
+			// Without the option, the type parameter is its default.
+			(options?.contentType ?? JSON_TYPE) as ContentType,
+			options?.headers !== undefined,
+		);
 	}
 
 	serialize(): this {
@@ -181,10 +266,10 @@ export class JsonResponse<Body, const Status extends number = 200>
 	}
 }
 
-/** A plain text response. */
+/** A response whose body is a string and whose content type is a text type. */
 export class TextResponse<
 	const Status extends number = 200,
-	ContentType extends string = typeof TEXT_TYPE,
+	const ContentType extends TextType = typeof TEXT_TYPE,
 >
 	extends BartokResponse<Status>
 	implements TypedResponse<string, Status, ContentType, string>
@@ -202,11 +287,11 @@ export class TextResponse<
 	constructor(
 		body: string,
 		contentType: ContentType,
-		options?: ResponseOptions<Status>,
+		options?: TypedResponseOptions<Status>,
 	) {
 		super(body, options);
 		this.typedBody = body;
-		this.contentType = contentType;
+		this.contentType = own(this, contentType, options?.headers !== undefined);
 	}
 
 	serialize(): this {
@@ -230,10 +315,11 @@ export class EmptyResponse<const Status extends number = 204>
 	declare contentType: undefined;
 	declare readonly typedBody: null;
 
-	constructor(options?: ResponseOptions<Status>) {
+	constructor(options?: TypedResponseOptions<Status>) {
 		super(null, options);
 		// The type's default status, which the base class does not know.
 		if (options?.status === undefined) this.status = 204 as Status;
+		if (options?.headers !== undefined) own(this, undefined, true);
 	}
 
 	serialize(): this {
@@ -248,25 +334,54 @@ export class EmptyResponse<const Status extends number = 204>
 // in `{ status: 403 }` as a number. A client could no longer tell responses
 // apart by status.
 
-/** Creates a JSON response. */
-export function json<Body, const Status extends number = 200>(
+// The content type is a `const` type parameter for the same reason.
+
+/**
+ * Creates a JSON response. Its content type is `application/json` unless
+ * another JSON type is given as `contentType`, such as
+ * `application/problem+json`.
+ */
+export function json<
+	Body,
+	const Status extends number = 200,
+	const ContentType extends JsonType = typeof JSON_TYPE,
+>(
 	body: Body,
-	options?: ResponseOptions<Status>,
-): TypedResponse<Body, Status, typeof JSON_TYPE, JsonRoundtrip<Body>> {
+	options?: ContentTypeOptions<Status, ContentType>,
+): TypedResponse<Body, Status, ContentType, JsonRoundtrip<Body>> {
 	return new JsonResponse(body, options);
 }
 
-/** Creates a plain text response. */
-export function text<const Status extends number = 200>(
+/**
+ * Creates a text response. Its content type is `text/plain;charset=UTF-8`
+ * unless another text type is given as `contentType`, such as `text/csv`.
+ */
+export function text<
+	const Status extends number = 200,
+	const ContentType extends TextType = typeof TEXT_TYPE,
+>(
 	body: string,
-	options?: ResponseOptions<Status>,
-): TypedResponse<string, Status, typeof TEXT_TYPE, string> {
-	return new TextResponse(body, TEXT_TYPE, options);
+	options?: ContentTypeOptions<Status, ContentType>,
+): TypedResponse<string, Status, ContentType, string> {
+	return new TextResponse(
+		body,
+		// Without the option, the type parameter is its default.
+		(options?.contentType ?? TEXT_TYPE) as ContentType,
+		options,
+	);
+}
+
+/** Creates an HTML response: `text/html;charset=UTF-8`. */
+export function html<const Status extends number = 200>(
+	body: string,
+	options?: TypedResponseOptions<Status>,
+): TypedResponse<string, Status, typeof HTML_TYPE, string> {
+	return new TextResponse(body, HTML_TYPE, options);
 }
 
 /** Creates a response with a status and no body. The status is 204 unless given. */
 export function empty<const Status extends number = 204>(
-	options?: ResponseOptions<Status>,
+	options?: TypedResponseOptions<Status>,
 ): TypedResponse<null, Status, undefined, null> {
 	return new EmptyResponse(options);
 }

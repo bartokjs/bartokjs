@@ -64,6 +64,7 @@ export {
 	BartokResponse,
 	empty,
 	EmptyResponse,
+	html,
 	json,
 	JsonResponse,
 	RESPONSE,
@@ -89,10 +90,15 @@ export type {
 } from "./schema.ts";
 
 export type {
+	ContentTypeOptions,
 	JsonRoundtrip,
+	JsonType,
+	OtherHeadersInit,
 	ResponseBody,
 	ResponseOptions,
 	SerializedResponse,
+	TextType,
 	TypedResponse,
+	TypedResponseOptions,
 } from "./response.ts";
 export type { Chain, HttpKind } from "./http.ts";

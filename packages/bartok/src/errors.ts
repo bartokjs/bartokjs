@@ -1,8 +1,8 @@
 import type { Awaitable } from "./composer.ts";
-import type { HeadersInit } from "./headers.ts";
 import type { BaseContext } from "./request.ts";
 import {
 	EmptyResponse,
+	type OtherHeadersInit,
 	type SerializedResponse,
 	type TypedResponse,
 } from "./response.ts";
@@ -32,7 +32,7 @@ export class ErrorResponse<
 		error: Name,
 		status: Status,
 		details: Details,
-		headers?: HeadersInit,
+		headers?: OtherHeadersInit,
 	) {
 		super({ status, headers });
 		this.error = error;
@@ -121,14 +121,14 @@ export function fail<Name extends string, const Status extends number, Details>(
 	error: Name,
 	status: Status,
 	details: Details,
-	headers?: HeadersInit,
+	headers?: OtherHeadersInit,
 ): ErrorResponse<Name, Status, Details>;
 export function fail<Name extends string, const Status extends number, Details>(
 	ctx: object,
 	error: Name,
 	status: Status,
 	details?: Details,
-	headers?: HeadersInit,
+	headers?: OtherHeadersInit,
 ): ErrorResponse<Name, Status, Details | undefined> {
 	const handler = (ctx as Record<string, unknown>)[`error:${error}`];
 	if (typeof handler === "function") {
