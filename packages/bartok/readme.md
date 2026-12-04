@@ -377,7 +377,60 @@ const app = bartok().use(serveStatic("dist/client", { manifest }));
 
 `prescan: true` is the same without the file: `scanStatic()` at the start, with `hash: false`.
 
-## Forms with files
+## Forms
+
+`parseFormData()` reads the form that a request has as its body, and puts it in the context as `body`: a `FormData`, which is what a library that validates forms takes. It reads `multipart/form-data`, with or without files, and `application/x-www-form-urlencoded`.
+
+```ts
+import { parseFormData } from "@bartokjs/bartok/multipart";
+
+app.post("/articles", parseFormData(), ({ body }) => {
+  const title = body.get("title"); // a string
+  const cover = body.get("cover"); // a File
+  // Or all of it to a library: parseWithZod(body, { schema })
+});
+```
+
+A multipart body is read as it comes, and the limits hold while it is, so a form that is too large is refused where it passes a limit: `maxFileSize` (4 MiB), `maxFiles` (16), `maxFieldSize` (64 KiB), `maxFieldsSize` (1 MiB for all the fields together), `maxParts` (1024) and `maxSize`, for the whole body with what is skipped (none by default: the others say how much is kept). A limit of `0` is none.
+
+A form that is `application/x-www-form-urlencoded` has no parts to tell apart while it comes, and is read whole, so **`maxSize` is the one limit that holds for it**, 1 MiB by default.
+
+A form over a limit is answered with the error `payloadTooLarge` (413), whose details say which `limit`; a body that is not a whole form with `invalidFormData` (400); another content type with `unsupportedMediaType` (415). An error map says what these look like.
+
+### Files that are not to be in memory
+
+Without more, a file is read into memory. `upload` says what else becomes of one: it is given each file while it comes, with the form so far, and returns what the form is to have for it.
+
+```ts
+import { parseFormData, StoredFile } from "@bartokjs/bartok/multipart";
+
+parseFormData({
+  maxFileSize: 100 * 1024 * 1024,
+  upload: async (file, form) => {
+    // The fields before the file input are in the form already.
+    const key = form.get("project") + "/" + crypto.randomUUID();
+    const size = await bucket.put(key, file.stream);
+
+    return new StoredFile({
+      name: file.filename,
+      type: file.contentType,
+      size,
+      open: (start, end) => bucket.read(key, start, end),
+      remove: () => bucket.delete(key),
+    });
+  },
+});
+```
+
+- **A `StoredFile` is a `File`** whose content is where it was stored. It has the `name`, the `type` and the `size` that it is given, so a schema's checks of those read nothing. `stream()`, `bytes()`, `arrayBuffer()` and `text()` ask `open(start, end)` for the bytes, and `slice()` gives a blob that asks for its own range when it is read. `remove()` takes the file away from where it is.
+- **The handler may return a string instead**, such as the key that the file was stored under, or nothing, for a file that is not wanted: that one is skipped, unread.
+- **`maxFileSize` holds while the handler reads**: `file.stream` fails with a `FormDataLimitError` when it passes the limit. What the handler had begun to store by then is for it to take away.
+- **When the form fails after files were stored**, by a limit or because the body ends early, each file that a handler returned and that has a `remove()` is removed.
+- **A stored file is not copied.** What makes a new blob of a file (`new Blob([file])`, `structuredClone`, `formData.append(name, file, anotherName)`) reads the memory behind it, where a stored file has nothing. Read it, or `slice()` it.
+
+`collectFormData(request, options)` is the same as a function, which throws a `FormDataLimitError` or a `MultipartError`. `createFormData()` gives the `FormData` that a parsed form is: the runtime's own, but on Bun, whose `FormData` gives back an empty copy of a file that is not in memory, one that keeps the files that it is given.
+
+### A form as it comes
 
 `readFormData(request)` reads a `multipart/form-data` body as it comes: it gives the fields and the files of a form one by one, in the order that the client sent them, and keeps nothing of them in memory.
 

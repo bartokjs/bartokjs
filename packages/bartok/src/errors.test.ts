@@ -152,7 +152,10 @@ describe("errorMap", () => {
 	test("an entry's details have the type of the error", () => {
 		errorMap({
 			payloadTooLarge: (details) => {
-				expectTypeOf(details).toEqualTypeOf<{ maxSize: number }>();
+				expectTypeOf(details).toEqualTypeOf<{
+					maxSize: number;
+					limit?: string;
+				}>();
 				return text("too large", { status: 413 });
 			},
 			// @ts-expect-error: an entry is a function that returns a response

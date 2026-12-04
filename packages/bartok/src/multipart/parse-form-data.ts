@@ -1,0 +1,398 @@
+import type { Awaitable } from "../composer.ts";
+import { fail, type BuiltinErrors } from "../errors.ts";
+import { compose, type Chain } from "../http.ts";
+import type { UnreadBody } from "../parse-json.ts";
+import type { BartokRequest } from "../request.ts";
+import { readFormData, type FormDataPart } from "./form-data.ts";
+import { createFormData } from "./keeping-form-data.ts";
+import {
+	BodyLimitError,
+	MultipartError,
+	parseHeaderValue,
+} from "./multipart.ts";
+
+/** A file of a form as it comes, for an {@link UploadHandler}. */
+export interface FileUpload extends FormDataPart {
+	/** The name of the file as the client sent it. Not made safe. */
+	readonly filename: string;
+}
+
+/**
+ * Says what becomes of a file of a form while it comes: it reads the file,
+ * from `file.stream` for one that is to go somewhere as it comes, and
+ * returns what is to be in the form for it.
+ *
+ * - A `File`, which may be a `StoredFile` for one that was stored.
+ * - A string, such as the key that it was stored under.
+ * - Nothing, for a file that is not wanted: it is skipped, unread.
+ *
+ * The form has the fields and the files that came before this one. The file
+ * cannot be read any more once the handler has returned. A file over
+ * `maxFileSize` fails while it is read, with a `FormDataLimitError`, and
+ * what the handler had begun to store is for it to take away.
+ */
+export type UploadHandler = (
+	file: FileUpload,
+	form: FormData,
+) => Awaitable<File | string | undefined | void>;
+
+/**
+ * The limits hold while the body is read. `0` is no limit.
+ *
+ * A form that is `application/x-www-form-urlencoded` has no parts to tell
+ * apart while it comes, and is read whole: `maxSize` is the one limit that
+ * holds for it.
+ */
+export interface FormDataOptions {
+	/**
+	 * The largest body, in bytes, with all that is in it: also a file that
+	 * is skipped. The default is 1 MiB for a form that is not multipart,
+	 * which is held in memory whole. For one that is multipart there is none
+	 * by default: the other limits say how much of it is kept.
+	 */
+	maxSize?: number;
+	/**
+	 * What becomes of a file. Without it a file is read into memory, as a
+	 * plain `File`.
+	 */
+	upload?: UploadHandler;
+	/** The largest file, in bytes. The default is 4 MiB. */
+	maxFileSize?: number;
+	/** How many files at most. The default is 16. */
+	maxFiles?: number;
+	/** The largest value of a field, in bytes. The default is 64 KiB. */
+	maxFieldSize?: number;
+	/** The largest sum of the values of all fields, in bytes. The default is 1 MiB. */
+	maxFieldsSize?: number;
+	/** How many fields and files at most. The default is 1024. */
+	maxParts?: number;
+}
+
+const DEFAULT_MAX_URL_ENCODED_SIZE = 1024 * 1024;
+const DEFAULT_MAX_FILE_SIZE = 4 * 1024 * 1024;
+const DEFAULT_MAX_FILES = 16;
+const DEFAULT_MAX_FIELD_SIZE = 64 * 1024;
+const DEFAULT_MAX_FIELDS_SIZE = 1024 * 1024;
+const DEFAULT_MAX_PARTS = 1024;
+
+/** A limit of {@link FormDataOptions} that a form is over. */
+export class FormDataLimitError extends RangeError {
+	/** The option that says the limit, or `maxHeaderSize` of the reader. */
+	readonly limit:
+		| "maxSize"
+		| "maxFileSize"
+		| "maxFiles"
+		| "maxFieldSize"
+		| "maxFieldsSize"
+		| "maxParts"
+		| "maxHeaderSize";
+	/** What the limit is. */
+	readonly max: number;
+
+	constructor(limit: FormDataLimitError["limit"], max: number) {
+		super(`The form is over the limit ${limit}, which is ${max}`);
+		this.name = "FormDataLimitError";
+		this.limit = limit;
+		this.max = max;
+	}
+}
+
+const URL_ENCODED = "application/x-www-form-urlencoded";
+const ACCEPTED: readonly string[] = ["multipart/form-data", URL_ENCODED];
+
+const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+
+/**
+ * Reads the form that a request has as its body into a `FormData`: one
+ * that is `multipart/form-data`, with or without files, or one that is
+ * `application/x-www-form-urlencoded`.
+ *
+ * The limits hold while the body is read, so a file that is too large is
+ * refused when it passes the limit, and not after it was stored. When the
+ * form fails after files were stored, by a limit or because the body ends
+ * early, each `File` that an upload handler returned and that has a
+ * `remove()` method, as a `StoredFile` has, is removed.
+ *
+ * `parseFormData` is this as a plugin.
+ *
+ * @throws {MultipartError} For a body that is not a form or not a whole one.
+ * @throws {FormDataLimitError} For a form over a limit.
+ */
+export async function collectFormData(
+	request: BartokRequest,
+	options: FormDataOptions = {},
+): Promise<FormData> {
+	const {
+		upload,
+		maxFileSize = DEFAULT_MAX_FILE_SIZE,
+		maxFiles = DEFAULT_MAX_FILES,
+		maxFieldSize = DEFAULT_MAX_FIELD_SIZE,
+		maxFieldsSize = DEFAULT_MAX_FIELDS_SIZE,
+		maxParts = DEFAULT_MAX_PARTS,
+	} = options;
+
+	const form = createFormData();
+
+	const { value: type } = parseHeaderValue(
+		request.headers.get("content-type") ?? "",
+	);
+
+	if (type === URL_ENCODED) {
+		// It is read whole, so the size of the whole is its one limit.
+		const maxSize = options.maxSize ?? DEFAULT_MAX_URL_ENCODED_SIZE;
+		let text;
+		try {
+			text = await request.text(maxSize);
+		} catch (error) {
+			if (error instanceof RangeError) {
+				throw new FormDataLimitError("maxSize", maxSize);
+			}
+			throw error;
+		}
+
+		for (const [name, value] of new URLSearchParams(text)) {
+			form.append(name, value);
+		}
+
+		return form;
+	}
+
+	// This refuses another content type, before it reads.
+	const maxSize = options.maxSize ?? 0;
+	const parts = readFormData(request, { maxSize });
+
+	const stored: File[] = [];
+	let count = 0;
+	let files = 0;
+	let fieldsSize = 0;
+
+	try {
+		for (;;) {
+			let next;
+			try {
+				next = await parts.next();
+			} catch (error) {
+				// The reader's own limit: the headers of a part.
+				if (error instanceof RangeError && !(error instanceof BodyLimitError)) {
+					throw new FormDataLimitError("maxHeaderSize", 8 * 1024);
+				}
+				throw error;
+			}
+
+			if (next.done) break;
+			const part = next.value;
+
+			if (maxParts && ++count > maxParts) {
+				throw new FormDataLimitError("maxParts", maxParts);
+			}
+
+			if (part.filename === undefined) {
+				const bytes = await limited(part, maxFieldSize, "maxFieldSize");
+				fieldsSize += bytes.length;
+				if (maxFieldsSize && fieldsSize > maxFieldsSize) {
+					throw new FormDataLimitError("maxFieldsSize", maxFieldsSize);
+				}
+
+				form.append(part.name, decoder.decode(bytes));
+				continue;
+			}
+
+			// A file input that was left empty is sent as a file without a
+			// name and without content, and is one in the form too, as it is
+			// in a form that the platform reads. It is no upload.
+			if (part.filename === "") {
+				const bytes = await limited(part, maxFileSize, "maxFileSize");
+				if (bytes.length > 0 && maxFiles && ++files > maxFiles) {
+					throw new FormDataLimitError("maxFiles", maxFiles);
+				}
+
+				form.append(part.name, memoryFile(part, bytes));
+				continue;
+			}
+
+			if (maxFiles && ++files > maxFiles) {
+				throw new FormDataLimitError("maxFiles", maxFiles);
+			}
+
+			if (!upload) {
+				const bytes = await limited(part, maxFileSize, "maxFileSize");
+				form.append(part.name, memoryFile(part, bytes));
+				continue;
+			}
+
+			const result = await upload(new LimitedUpload(part, maxFileSize), form);
+			if (result === undefined) continue;
+
+			if (typeof result !== "string") stored.push(result);
+			form.append(part.name, result);
+		}
+	} catch (error) {
+		await parts.return!();
+		await Promise.allSettled(
+			stored.map((file) => (file as { remove?: () => unknown }).remove?.()),
+		);
+		// Wherever the whole body passed its limit: between parts, in a
+		// field, or in a file that a handler was reading.
+		if (error instanceof BodyLimitError) {
+			throw new FormDataLimitError("maxSize", maxSize);
+		}
+		throw error;
+	}
+
+	return form;
+}
+
+// A file that is in memory. A part that does not say its type is text, by
+// the standard.
+function memoryFile(part: FormDataPart, bytes: Uint8Array): File {
+	return new File([bytes as Uint8Array<ArrayBuffer>], part.filename!, {
+		type: part.contentType ?? "text/plain",
+	});
+}
+
+// The body of a part under one of the limits.
+async function limited(
+	part: FormDataPart,
+	max: number,
+	limit: FormDataLimitError["limit"],
+): Promise<Uint8Array> {
+	try {
+		return await part.bytes(max);
+	} catch (error) {
+		if (error instanceof RangeError && !(error instanceof BodyLimitError)) {
+			throw new FormDataLimitError(limit, max);
+		}
+		throw error;
+	}
+}
+
+// A file for an upload handler: the part, whose body fails when it passes
+// the largest size of a file.
+class LimitedUpload implements FileUpload {
+	#part: FormDataPart;
+	#max: number;
+
+	constructor(part: FormDataPart, max: number) {
+		this.#part = part;
+		this.#max = max;
+	}
+
+	get name(): string {
+		return this.#part.name;
+	}
+
+	get filename(): string {
+		return this.#part.filename!;
+	}
+
+	get contentType(): string | undefined {
+		return this.#part.contentType;
+	}
+
+	get headers(): ReadonlyMap<string, string> {
+		return this.#part.headers;
+	}
+
+	get bodyUsed(): boolean {
+		return this.#part.bodyUsed;
+	}
+
+	get stream(): AsyncIterable<Uint8Array> {
+		const inner = this.#part.stream;
+		const max = this.#max;
+		if (!max) return inner;
+
+		return {
+			[Symbol.asyncIterator]() {
+				const iterator = inner[Symbol.asyncIterator]();
+				let size = 0;
+
+				return {
+					async next() {
+						const result = await iterator.next();
+						if (!result.done) {
+							size += result.value.length;
+							if (size > max) throw new FormDataLimitError("maxFileSize", max);
+						}
+						return result;
+					},
+					return: () => iterator.return!(),
+				};
+			},
+		};
+	}
+
+	async bytes(maxSize: number): Promise<Uint8Array> {
+		const own = this.#max;
+		// The stricter of the caller's limit and the form's.
+		if (!own || (maxSize && maxSize < own)) return this.#part.bytes(maxSize);
+		return limited(this.#part, own, "maxFileSize");
+	}
+
+	async text(maxSize: number): Promise<string> {
+		return decoder.decode(await this.bytes(maxSize));
+	}
+}
+
+/**
+ * What {@link parseFormData} answers with when it cannot give a form: the
+ * body is not a form or not a whole one (400), it is over a limit (413), or
+ * its content type is not that of a form (415). An error map can say what
+ * these look like.
+ */
+export type ParseFormDataError = BuiltinErrors[
+	"invalidFormData" | "payloadTooLarge" | "unsupportedMediaType"];
+
+/**
+ * Reads the form that a request has as its body and puts it in the context
+ * as `body`, a `FormData`: what a library that validates forms takes.
+ *
+ * ```ts
+ * app.post("/articles", parseFormData(), (ctx) => {
+ * 	const title = ctx.body.get("title");
+ * 	const cover = ctx.body.get("cover"); // a File
+ * 	...
+ * });
+ * ```
+ *
+ * It takes `multipart/form-data` and `application/x-www-form-urlencoded`.
+ * A multipart body is read as it comes, and the limits of the options hold
+ * while it is: see {@link FormDataOptions}. One that is not is read whole,
+ * and `maxSize` is the one limit that holds for it. Files are read into memory unless
+ * `upload` says what else becomes of them:
+ *
+ * ```ts
+ * parseFormData({
+ * 	maxFileSize: 100 * 1024 * 1024,
+ * 	upload: async (file, form) => store(form.get("project"), file),
+ * });
+ * ```
+ *
+ * When it cannot give a form, it answers with the errors `invalidFormData`
+ * (400), `payloadTooLarge` (413) or `unsupportedMediaType` (415). What an
+ * upload handler throws is not caught.
+ *
+ * `collectFormData(request, options)` is the same without the plugin.
+ */
+export function parseFormData(
+	options: FormDataOptions = {},
+): Chain<{ body: FormData }, UnreadBody, ParseFormDataError> {
+	return compose().derive("body", (ctx) =>
+		collectFormData(ctx.request, options).catch((error: unknown) => {
+			if (error instanceof FormDataLimitError) {
+				return fail(ctx, "payloadTooLarge", 413, {
+					maxSize: error.max,
+					limit: error.limit,
+				});
+			}
+
+			if (error instanceof MultipartError) {
+				return error.code === "contentType"
+					? fail(ctx, "unsupportedMediaType", 415, { accepted: ACCEPTED })
+					: fail(ctx, "invalidFormData", 400, { reason: error.code });
+			}
+
+			throw error;
+		}),
+	) as Chain<{ body: FormData }, UnreadBody, ParseFormDataError>;
+}

@@ -16,12 +16,15 @@ import {
 } from "../serve/fixture-main.ts";
 import type { ServeFn } from "../serve/serve-interface.ts";
 import { readFormData } from "./form-data.ts";
+import { createFormData, KeepingFormData } from "./keeping-form-data.ts";
 import { MultipartError } from "./multipart.ts";
+import { parseFormData, type UploadHandler } from "./parse-form-data.ts";
 import {
 	createBufferSearch,
 	createPortableSearch,
 	createSearch,
 } from "./search.ts";
+import { StoredFile } from "./stored-file.ts";
 
 interface Upload {
 	fields: Record<string, string>;
@@ -351,6 +354,295 @@ const checks: Record<string, Check> = {
 		await within(server.close({ force: true }), 2000, "close()");
 	},
 };
+
+// A storage in memory: a file goes to it as it comes, and a stored file is
+// what the form has for it.
+const objects = new Map<string, Uint8Array>();
+
+const store: UploadHandler = async (file) => {
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	for await (const chunk of file.stream) {
+		chunks.push(chunk.slice());
+		size += chunk.length;
+	}
+
+	const bytes = new Uint8Array(size);
+	let offset = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, offset);
+		offset += chunk.length;
+	}
+	objects.set(file.filename, bytes);
+
+	return new StoredFile({
+		name: file.filename,
+		type: file.contentType,
+		size,
+		async *open(start, end) {
+			// In pieces, as a storage gives a file.
+			for (let i = start; i < end; i += 64 * 1024) {
+				yield await Promise.resolve(
+					bytes.subarray(i, Math.min(i + 64 * 1024, end)),
+				);
+			}
+		},
+		remove: () => void objects.delete(file.filename),
+	});
+};
+
+const storedFile = (name: string, content: string) =>
+	new StoredFile({
+		name,
+		type: "text/plain",
+		size: content.length,
+		async *open(start, end) {
+			yield await Promise.resolve(
+				new TextEncoder().encode(content.slice(start, end)),
+			);
+		},
+	});
+
+// A form as a list that can be compared: a file by what it is.
+async function listed(form: FormData): Promise<unknown[]> {
+	const list = [];
+	for (const [name, value] of form) {
+		list.push(
+			typeof value === "string"
+				? [name, value]
+				: [name, "file", value.name, value.type, await value.text()],
+		);
+	}
+	return list;
+}
+
+const formChecks: Record<string, Check> = {
+	// Why there is a FormData of our own, and for which runtime. When this
+	// fails for Bun, its FormData has learned to keep a file, and ours can go.
+	"the FormData of the runtime keeps a stored file, but for that of Bun":
+		async (_, runtime) => {
+			const file = storedFile("a.txt", "stored");
+			const own = new FormData();
+			own.append("file", file);
+			const got = own.get("file") as File;
+
+			if (runtime === "bun") {
+				assert.notEqual(got, file);
+				assert.equal(got.size, 0);
+			} else {
+				assert.equal(got, file);
+				assert.equal(got.size, 6);
+				assert.equal(await got.text(), "stored");
+			}
+
+			assert.equal(
+				createFormData() instanceof KeepingFormData,
+				runtime === "bun",
+				"the FormData that keeps is for Bun",
+			);
+			await Promise.resolve();
+		},
+
+	"the FormData that keeps does what that of the runtime does": async () => {
+		let seed = 7;
+		const random = (below: number) => {
+			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+			return seed % below;
+		};
+
+		const names = ["a", "b", "c", "1"];
+		const values: (() => string | Blob)[] = [
+			() => "text",
+			() => "",
+			() => new Blob(["blob"], { type: "text/x-blob" }),
+			() => new File(["file"], "f.txt", { type: "text/x-file" }),
+			() => 42 as unknown as string,
+			() => null as unknown as string,
+		];
+
+		for (let round = 0; round < 100; round++) {
+			const ours = new KeepingFormData();
+			const theirs = new FormData();
+
+			for (let step = 0; step < 12; step++) {
+				const name = names[random(names.length)]!;
+				const value = values[random(values.length)]!();
+				const filename = random(4) === 0 ? "renamed.bin" : undefined;
+				const operation = random(10);
+
+				for (const form of [ours, theirs]) {
+					if (operation < 5) {
+						if (value instanceof Blob && filename !== undefined) {
+							form.append(name, value, filename);
+						} else form.append(name, value);
+					} else if (operation < 8) {
+						if (value instanceof Blob && filename !== undefined) {
+							form.set(name, value, filename);
+						} else form.set(name, value);
+					} else {
+						form.delete(name);
+					}
+				}
+
+				assert.equal(ours.has(name), theirs.has(name), `round ${round}`);
+			}
+
+			const expected = await listed(theirs);
+			assert.deepEqual(await listed(ours), expected, `round ${round}`);
+			assert.deepEqual([...ours.keys()], [...theirs.keys()]);
+			assert.equal(ours.getAll("a").length, theirs.getAll("a").length);
+			assert.equal(ours.get("missing"), null);
+
+			// What reads the form underneath finds the same too.
+			assert.deepEqual(
+				// eslint-disable-next-line @typescript-eslint/no-deprecated -- the reader of the platform is what ours is compared with
+				await listed(await new Response(ours).formData()),
+				// eslint-disable-next-line @typescript-eslint/no-deprecated -- the reader of the platform is what ours is compared with
+				await listed(await new Response(theirs).formData()),
+				`round ${round}, as a body`,
+			);
+		}
+	},
+
+	"a form that is parsed has the files that were stored": async (serve) => {
+		const storing = bartok().post(
+			"/store",
+			parseFormData({ upload: store, maxFileSize: 8 * 1024 * 1024 }),
+			async ({ body }) => {
+				const large = body.get("large") as File as StoredFile;
+				const small = body.get("small") as File as StoredFile;
+
+				let size = 0;
+				let sum = 0;
+				for await (const chunk of large.stream()) {
+					size += chunk.length;
+					sum = sumOf(chunk, sum);
+				}
+
+				const seen: unknown[] = [];
+				body.forEach((value, name) => seen.push([name, typeof value]));
+
+				return json({
+					formData: body instanceof FormData,
+					tag: Object.prototype.toString.call(body),
+					keys: [...body.keys()],
+					seen,
+					project: body.get("project"),
+					stored: large instanceof StoredFile && small instanceof StoredFile,
+					file: large instanceof File,
+					same:
+						body.getAll("large")[0] === (large as File) &&
+						Object.fromEntries(body).large === (large as File) &&
+						[...body.values()][1] === (large as File),
+					large: [large.name, large.type, large.size],
+					read: [size, sum],
+					tail: [...(await large.slice(-4).bytes())],
+					small: [small.name, small.size, await small.text()],
+					middle: await small.slice(5, 8).text(),
+					kept: [...objects.keys()],
+				});
+			},
+		);
+		const server = serve(storing, QUIET);
+		await server.ready;
+
+		const large = pattern(3 * 1024 * 1024 + 77);
+		const form = new FormData();
+		form.append("project", "42");
+		form.append(
+			"large",
+			new File([large], "large.bin", { type: "application/x-pattern" }),
+		);
+		form.append("small", new File(["line one\r\nline two"], "small.txt"));
+
+		const response = await within(
+			fetch(`${originOf(server)}/store`, { method: "POST", body: form }),
+			8000,
+			"the response",
+		);
+		assert.equal(response.status, 200);
+		assert.deepEqual(await response.json(), {
+			formData: true,
+			tag: "[object FormData]",
+			keys: ["project", "large", "small"],
+			seen: [
+				["project", "string"],
+				["large", "object"],
+				["small", "object"],
+			],
+			project: "42",
+			stored: true,
+			file: true,
+			same: true,
+			large: ["large.bin", "application/x-pattern", large.length],
+			read: [large.length, sumOf(large)],
+			tail: [...large.subarray(-4)],
+			small: ["small.txt", 18, "line one\r\nline two"],
+			middle: "one",
+			kept: ["large.bin", "small.txt"],
+		});
+
+		objects.clear();
+		await within(server.close({ force: true }), 2000, "close()");
+	},
+
+	"a form that is not multipart is parsed too": async (serve) => {
+		const echo = bartok().post("/form", parseFormData(), ({ body }) =>
+			json([...body]),
+		);
+		const server = serve(echo, QUIET);
+		await server.ready;
+
+		const response = await within(
+			fetch(`${originOf(server)}/form`, {
+				method: "POST",
+				body: new URLSearchParams([
+					["title", "şöyle böyle"],
+					["tag", "one"],
+					["tag", "two"],
+				]),
+			}),
+			5000,
+			"the response",
+		);
+		assert.equal(response.status, 200);
+		assert.deepEqual(await response.json(), [
+			["title", "şöyle böyle"],
+			["tag", "one"],
+			["tag", "two"],
+		]);
+
+		await within(server.close({ force: true }), 2000, "close()");
+	},
+
+	"a form over a limit is answered with a 413, and what was stored is removed":
+		async (serve) => {
+			const storing = bartok().post(
+				"/store",
+				parseFormData({ upload: store, maxFileSize: 1024 }),
+				() => json(null),
+			);
+			const server = serve(storing, QUIET);
+			await server.ready;
+
+			const form = new FormData();
+			form.append("first", new File(["fits"], "first.txt"));
+			form.append("second", new File([pattern(4096)], "second.bin"));
+
+			const response = await within(
+				fetch(`${originOf(server)}/store`, { method: "POST", body: form }),
+				5000,
+				"the response",
+			);
+			assert.equal(response.status, 413);
+			await response.arrayBuffer();
+			assert.deepEqual([...objects.keys()], []);
+
+			await within(server.close({ force: true }), 2000, "close()");
+		},
+};
+
+Object.assign(checks, formChecks);
 
 /** The names of the checks, for the tests to have one test for each. */
 export const CHECKS = Object.keys(checks);

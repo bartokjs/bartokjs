@@ -1,0 +1,646 @@
+import { describe, expect, expectTypeOf, test } from "vitest";
+import { bartok, errorMap } from "../http.ts";
+import type { BartokRequest, BaseContext } from "../request.ts";
+import { json, text } from "../response.ts";
+import { MultipartError } from "./multipart.ts";
+import {
+	collectFormData,
+	FormDataLimitError,
+	parseFormData,
+	type FormDataOptions,
+	type UploadHandler,
+} from "./parse-form-data.ts";
+import { StoredFile } from "./stored-file.ts";
+
+const encoder = new TextEncoder();
+
+// As much of a request as the parser looks at, with its body in chunks.
+function requestOf(
+	contentType: string | null,
+	body: Uint8Array,
+	chunkSize = 11,
+): BartokRequest {
+	const headers = new Headers();
+	if (contentType !== null) headers.set("content-type", contentType);
+
+	return {
+		method: "POST",
+		path: "/",
+		headers,
+		stream: (async function* () {
+			for (let i = 0; i < body.length; i += chunkSize) {
+				yield body.subarray(i, i + chunkSize);
+			}
+		})(),
+		text(maxSize: number) {
+			return maxSize && body.length > maxSize
+				? Promise.reject(new RangeError("Max size exceeded"))
+				: Promise.resolve(new TextDecoder().decode(body));
+		},
+	} as unknown as BartokRequest;
+}
+
+// A request with a form as the platform writes one.
+async function requestWith(form: FormData): Promise<BartokRequest> {
+	const response = new Response(form);
+	return requestOf(
+		response.headers.get("content-type"),
+		new Uint8Array(await response.arrayBuffer()),
+	);
+}
+
+const urlEncoded = (body: string) =>
+	requestOf("application/x-www-form-urlencoded", encoder.encode(body));
+
+// A storage in memory that takes a file as it comes, and gives a stored
+// file for it.
+function storage() {
+	const objects = new Map<string, Uint8Array>();
+	const removed: string[] = [];
+	// How many chunks each file came in.
+	const chunks = new Map<string, number>();
+
+	const upload: UploadHandler = async (file) => {
+		const key = `${file.name}/${file.filename}`;
+		const parts: Uint8Array[] = [];
+		for await (const chunk of file.stream) parts.push(chunk.slice());
+		chunks.set(key, parts.length);
+
+		const bytes = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0));
+		let offset = 0;
+		for (const part of parts) {
+			bytes.set(part, offset);
+			offset += part.length;
+		}
+		objects.set(key, bytes);
+
+		return new StoredFile({
+			name: file.filename,
+			type: file.contentType,
+			size: bytes.length,
+			async *open(start, end) {
+				yield await Promise.resolve(objects.get(key)!.subarray(start, end));
+			},
+			remove: () => {
+				objects.delete(key);
+				removed.push(key);
+			},
+		});
+	};
+
+	return { objects, removed, chunks, upload };
+}
+
+async function limitOf(reading: Promise<unknown>): Promise<string> {
+	try {
+		await reading;
+	} catch (error) {
+		if (error instanceof FormDataLimitError) {
+			return `${error.limit} ${error.max}`;
+		}
+		throw error;
+	}
+	return "none";
+}
+
+describe("collectFormData", () => {
+	test("reads a form with fields and files into a FormData", async () => {
+		const sent = new FormData();
+		sent.append("title", "A title");
+		sent.append("empty", "");
+		sent.append("tag", "one");
+		sent.append("tag", "two");
+		sent.append("cover", new File(["PNG"], "cover.png", { type: "image/png" }));
+		sent.append("notes", new File(["plain"], "notes"));
+
+		const form = await collectFormData(await requestWith(sent));
+
+		expect(form).toBeInstanceOf(FormData);
+		expect([...form.keys()]).toEqual([
+			"title",
+			"empty",
+			"tag",
+			"tag",
+			"cover",
+			"notes",
+		]);
+		expect(form.get("title")).toBe("A title");
+		expect(form.get("empty")).toBe("");
+		expect(form.getAll("tag")).toEqual(["one", "two"]);
+
+		const cover = form.get("cover") as File;
+		expect(cover).toBeInstanceOf(File);
+		expect(cover).not.toBeInstanceOf(StoredFile);
+		expect([cover.name, cover.type, cover.size]).toEqual([
+			"cover.png",
+			"image/png",
+			3,
+		]);
+		expect(await cover.text()).toBe("PNG");
+		expect((form.get("notes") as File).type).toBe("application/octet-stream");
+	});
+
+	test("reads what the platform's own reader reads", async () => {
+		const sent = new FormData();
+		sent.append("a", "1");
+		sent.append("f", new File(["content"], "f.txt", { type: "text/x-f" }));
+		sent.append("a", "şöyle");
+
+		const response = new Response(sent);
+		// eslint-disable-next-line @typescript-eslint/no-deprecated -- the reader of the platform is what ours is compared with
+		const theirs = await response.clone().formData();
+		const ours = await collectFormData(
+			requestOf(
+				response.headers.get("content-type"),
+				new Uint8Array(await response.arrayBuffer()),
+			),
+		);
+
+		const listed = async (form: FormData) => {
+			const list = [];
+			for (const [name, value] of form) {
+				list.push(
+					typeof value === "string"
+						? [name, value]
+						: [name, value.name, value.type, await value.text()],
+				);
+			}
+			return list;
+		};
+		expect(await listed(ours)).toEqual(await listed(theirs));
+	});
+
+	test("reads a form that is not multipart", async () => {
+		const form = await collectFormData(
+			urlEncoded("title=A+title&tag=one&tag=two&empty=&q=%C5%9F%26"),
+		);
+		expect([...form]).toEqual([
+			["title", "A title"],
+			["tag", "one"],
+			["tag", "two"],
+			["empty", ""],
+			["q", "ş&"],
+		]);
+	});
+
+	test("a file input that was left empty is an empty file without a name", async () => {
+		const { upload, objects } = storage();
+		const body =
+			'--b\r\nContent-Disposition: form-data; name="cover"; filename=""\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--b--';
+		const form = await collectFormData(
+			requestOf("multipart/form-data; boundary=b", encoder.encode(body)),
+			{ upload, maxFiles: 0 },
+		);
+
+		const cover = form.get("cover") as File;
+		expect([cover.name, cover.size]).toEqual(["", 0]);
+		// It is no upload.
+		expect(objects.size).toBe(0);
+	});
+
+	describe("with an upload handler", () => {
+		test("a file goes to the handler as it comes, and what it returns is in the form", async () => {
+			const { upload, objects, chunks } = storage();
+			const content = "x".repeat(500);
+			const sent = new FormData();
+			sent.append("project", "42");
+			sent.append("cover", new File([content], "cover.png"));
+
+			const form = await collectFormData(await requestWith(sent), { upload });
+
+			const cover = form.get("cover") as File as StoredFile;
+			expect(cover).toBeInstanceOf(StoredFile);
+			expect(cover).toBeInstanceOf(File);
+			expect([cover.name, cover.size]).toEqual(["cover.png", 500]);
+			expect(await cover.text()).toBe(content);
+			expect(await cover.slice(-3).text()).toBe("xxx");
+			expect(objects.has("cover/cover.png")).toBe(true);
+			// It was not collected first: the request came in chunks of 11.
+			expect(chunks.get("cover/cover.png")).toBeGreaterThan(40);
+		});
+
+		test("the handler has the form so far", async () => {
+			const seen: unknown[] = [];
+			const sent = new FormData();
+			sent.append("token", "secret");
+			sent.append("first", new File(["1"], "one.txt"));
+			sent.append("between", "x");
+			sent.append("second", new File(["2"], "two.txt"));
+
+			const form = await collectFormData(await requestWith(sent), {
+				upload: async (file, soFar) => {
+					seen.push([file.name, file.filename, [...soFar.keys()]]);
+					return `stored:${await file.text(10)}`;
+				},
+			});
+
+			expect(seen).toEqual([
+				["first", "one.txt", ["token"]],
+				["second", "two.txt", ["token", "first", "between"]],
+			]);
+			// A string is what the form has then.
+			expect(form.get("first")).toBe("stored:1");
+			expect(form.get("second")).toBe("stored:2");
+		});
+
+		test("a file that the handler returns nothing for is left out, unread", async () => {
+			const sent = new FormData();
+			sent.append("wanted", new File(["yes"], "a.txt"));
+			sent.append("unwanted", new File(["x".repeat(5000)], "b.txt"));
+			sent.append("after", "still read");
+
+			const form = await collectFormData(await requestWith(sent), {
+				// Larger than the limit, which holds for what is read alone.
+				maxFileSize: 100,
+				upload: async (file) =>
+					file.name === "wanted"
+						? new File([await file.bytes(0)], file.filename)
+						: undefined,
+			});
+
+			expect([...form.keys()]).toEqual(["wanted", "after"]);
+			expect(form.get("after")).toBe("still read");
+		});
+
+		test("what the handler throws is thrown", async () => {
+			const sent = new FormData();
+			sent.append("file", new File(["x"], "a.txt"));
+
+			await expect(
+				collectFormData(await requestWith(sent), {
+					upload: () => {
+						throw new Error("the disk is full");
+					},
+				}),
+			).rejects.toThrow("the disk is full");
+		});
+	});
+
+	describe("refuses a form over a limit", () => {
+		const form = () => {
+			const sent = new FormData();
+			sent.append("a", "x".repeat(40));
+			sent.append("b", "x".repeat(40));
+			sent.append("one", new File(["y".repeat(300)], "one.bin"));
+			sent.append("two", new File(["y".repeat(200)], "two.bin"));
+			return requestWith(sent);
+		};
+
+		test.each<[FormDataOptions, string]>([
+			[{}, "none"],
+			[{ maxFileSize: 300 }, "none"],
+			[{ maxFileSize: 299 }, "maxFileSize 299"],
+			[{ maxFiles: 2 }, "none"],
+			[{ maxFiles: 1 }, "maxFiles 1"],
+			[{ maxFieldSize: 40 }, "none"],
+			[{ maxFieldSize: 39 }, "maxFieldSize 39"],
+			[{ maxFieldsSize: 80 }, "none"],
+			[{ maxFieldsSize: 79 }, "maxFieldsSize 79"],
+			[{ maxParts: 4 }, "none"],
+			[{ maxParts: 3 }, "maxParts 3"],
+			[
+				{
+					maxFileSize: 0,
+					maxFiles: 0,
+					maxFieldSize: 0,
+					maxFieldsSize: 0,
+					maxParts: 0,
+				},
+				"none",
+			],
+		])("%j: %s", async (options, expected) => {
+			expect(await limitOf(collectFormData(await form(), options))).toBe(
+				expected,
+			);
+			// And the same when the files go to a handler.
+			expect(
+				await limitOf(
+					collectFormData(await form(), {
+						...options,
+						upload: storage().upload,
+					}),
+				),
+			).toBe(expected);
+		});
+
+		test("for a file, while the handler reads it", async () => {
+			let read = 0;
+			const reading = collectFormData(await form(), {
+				maxFileSize: 100,
+				upload: async (file) => {
+					for await (const chunk of file.stream) read += chunk.length;
+					return "stored";
+				},
+			});
+
+			expect(await limitOf(reading)).toBe("maxFileSize 100");
+			// It stopped where the limit was passed, not at the file's end.
+			expect(read).toBeLessThan(120);
+		});
+
+		test("the stricter of the handler's limit and the form's holds", async () => {
+			const tooLarge = (max: number, maxFileSize: number) =>
+				form().then((request) =>
+					collectFormData(request, {
+						maxFileSize,
+						upload: async (file) => String((await file.bytes(max)).length),
+					}).then(
+						() => "read",
+						(error: unknown) => (error as Error).name,
+					),
+				);
+
+			expect(await tooLarge(1000, 1000)).toBe("read");
+			expect(await tooLarge(1000, 250)).toBe("FormDataLimitError");
+			expect(await tooLarge(250, 1000)).toBe("RangeError");
+			expect(await tooLarge(0, 250)).toBe("FormDataLimitError");
+			expect(await tooLarge(250, 0)).toBe("RangeError");
+		});
+
+		test("for a form that is not multipart", async () => {
+			const body = `a=${"x".repeat(50)}&b=1&c=2`;
+			expect(await limitOf(collectFormData(urlEncoded(body)))).toBe("none");
+			expect(
+				await limitOf(collectFormData(urlEncoded(body), { maxSize: 60 })),
+			).toBe("none");
+			expect(
+				await limitOf(collectFormData(urlEncoded(body), { maxSize: 59 })),
+			).toBe("maxSize 59");
+			expect(
+				await limitOf(
+					collectFormData(urlEncoded(`a=${"x".repeat(1024 * 1024)}`)),
+				),
+			).toBe("maxSize 1048576");
+
+			// The size of the whole is its one limit.
+			expect(
+				await limitOf(
+					collectFormData(urlEncoded(body), {
+						maxFieldSize: 1,
+						maxFieldsSize: 1,
+						maxParts: 1,
+					}),
+				),
+			).toBe("none");
+		});
+
+		test("for the whole body, wherever it passes the limit", async () => {
+			const size = async () => {
+				let total = 0;
+				for await (const chunk of (await form()).stream) total += chunk.length;
+				return total;
+			};
+			const whole = await size();
+
+			for (const upload of [undefined, storage().upload]) {
+				const over = async (maxSize: number) =>
+					limitOf(collectFormData(await form(), { maxSize, upload }));
+
+				expect(await over(whole)).toBe("none");
+				// At the end, in a field, and in a file.
+				expect(await over(whole - 1)).toBe(`maxSize ${whole - 1}`);
+				expect(await over(100)).toBe("maxSize 100");
+				expect(await over(500)).toBe("maxSize 500");
+			}
+		});
+
+		test("what was stored is removed when the whole is over its limit", async () => {
+			const { upload, objects, removed } = storage();
+			expect(
+				await limitOf(collectFormData(await form(), { maxSize: 800, upload })),
+			).toBe("maxSize 800");
+			expect(removed).toEqual(["one/one.bin"]);
+			expect(objects.size).toBe(0);
+		});
+
+		test("for the headers of a part", async () => {
+			const body = `--b\r\nContent-Disposition: form-data; name="a"\r\nX-Long: ${"x".repeat(9000)}\r\n\r\n\r\n--b--`;
+			expect(
+				await limitOf(
+					collectFormData(
+						requestOf("multipart/form-data; boundary=b", encoder.encode(body)),
+					),
+				),
+			).toBe("maxHeaderSize 8192");
+		});
+	});
+
+	describe("when a form fails after files were stored", () => {
+		test("what was stored is removed", async () => {
+			const { upload, objects, removed } = storage();
+			const sent = new FormData();
+			sent.append("one", new File(["1"], "one.txt"));
+			sent.append("two", new File(["2"], "two.txt"));
+			sent.append("three", new File(["x".repeat(500)], "three.txt"));
+
+			expect(
+				await limitOf(
+					collectFormData(await requestWith(sent), {
+						upload,
+						maxFileSize: 100,
+					}),
+				),
+			).toBe("maxFileSize 100");
+			expect(removed).toEqual(["one/one.txt", "two/two.txt"]);
+			expect(objects.size).toBe(0);
+		});
+
+		test("also when the body ends early", async () => {
+			const { upload, removed } = storage();
+			const sent = new FormData();
+			sent.append("one", new File(["1"], "one.txt"));
+			sent.append("two", new File(["x".repeat(200)], "two.txt"));
+			const response = new Response(sent);
+			const bytes = new Uint8Array(await response.arrayBuffer());
+
+			const reading = collectFormData(
+				requestOf(
+					response.headers.get("content-type"),
+					bytes.subarray(0, bytes.length - 80),
+				),
+				{ upload },
+			);
+
+			await expect(reading).rejects.toMatchObject({ code: "truncated" });
+			expect(removed).toEqual(["one/one.txt"]);
+		});
+
+		test("a file without a way to remove it, and a string, are left", async () => {
+			const sent = new FormData();
+			sent.append("one", new File(["1"], "one.txt"));
+			sent.append("two", new File(["2"], "two.txt"));
+			sent.append("three", new File(["3"], "three.txt"));
+			let calls = 0;
+
+			await expect(
+				collectFormData(await requestWith(sent), {
+					upload: (file) => {
+						calls++;
+						if (file.name === "one") return "a key";
+						if (file.name === "two") return new File(["2"], "two.txt");
+						throw new Error("failed");
+					},
+				}),
+			).rejects.toThrow("failed");
+			expect(calls).toBe(3);
+		});
+	});
+
+	describe("refuses what is not a form", () => {
+		test.each([null, "application/json", "text/plain", "multipart/form-data"])(
+			"the content type %j",
+			async (contentType) => {
+				const reading = collectFormData(
+					requestOf(contentType, encoder.encode("{}")),
+				);
+				await expect(reading).rejects.toBeInstanceOf(MultipartError);
+				await expect(reading).rejects.toMatchObject({ code: "contentType" });
+			},
+		);
+
+		test("a part without a name", async () => {
+			const reading = collectFormData(
+				requestOf(
+					"multipart/form-data; boundary=b",
+					encoder.encode("--b\r\n\r\nvalue\r\n--b--"),
+				),
+			);
+			await expect(reading).rejects.toMatchObject({ code: "malformed" });
+		});
+	});
+});
+
+describe("parseFormData", () => {
+	const ctxOf = (request: BartokRequest): BaseContext => ({ request });
+
+	async function run(
+		request: BartokRequest,
+		options?: FormDataOptions,
+	): Promise<[status: number, body?: unknown]> {
+		const handler = bartok()
+			.route("", "/", parseFormData(options), (ctx) =>
+				json({ entries: [...ctx.body].map(([n, v]) => [n, String(v)]) }),
+			)
+			.createHandler();
+		const response = await handler(ctxOf(request));
+		return typeof response.body === "string"
+			? [response.status, JSON.parse(response.body)]
+			: [response.status];
+	}
+
+	test("puts the form in the context as body", async () => {
+		expect(await run(urlEncoded("a=1&b=2"))).toEqual([
+			200,
+			{
+				entries: [
+					["a", "1"],
+					["b", "2"],
+				],
+			},
+		]);
+
+		const sent = new FormData();
+		sent.append("a", "1");
+		sent.append("f", new File(["x"], "f.txt"));
+		expect(await run(await requestWith(sent))).toEqual([
+			200,
+			{
+				entries: [
+					["a", "1"],
+					["f", "[object File]"],
+				],
+			},
+		]);
+	});
+
+	test("the body is a FormData in the types", () => {
+		bartok().post("/", parseFormData(), (ctx) => {
+			expectTypeOf(ctx.body).toEqualTypeOf<FormData>();
+			return json(null);
+		});
+	});
+
+	test("answers what is not a form with a 415", async () => {
+		expect(
+			await run(requestOf("application/json", encoder.encode("{}"))),
+		).toEqual([415]);
+	});
+
+	test("answers a form that is not whole with a 400", async () => {
+		const request = () =>
+			requestOf(
+				"multipart/form-data; boundary=b",
+				encoder.encode(
+					'--b\r\nContent-Disposition: form-data; name="a"\r\n\r\nx',
+				),
+			);
+		expect(await run(request())).toEqual([400]);
+	});
+
+	test("answers a form over a limit with a 413", async () => {
+		expect(await run(urlEncoded("a=1&b=2&c=3"), { maxSize: 10 })).toEqual([
+			413,
+		]);
+	});
+
+	test("an error map says what these look like, and is told which", async () => {
+		const handler = bartok()
+			.use(
+				errorMap({
+					payloadTooLarge: (details) =>
+						text(`over ${details.limit} of ${details.maxSize}`, {
+							status: 413,
+						}),
+					invalidFormData: (details) => text(details.reason, { status: 400 }),
+					unsupportedMediaType: (details) =>
+						text(details.accepted.join(", "), { status: 415 }),
+				}),
+			)
+			.route("", "/", parseFormData({ maxSize: 20 }), () => json(null))
+			.createHandler();
+
+		const answer = async (request: BartokRequest) => {
+			const response = await handler(ctxOf(request));
+			return [response.status, response.body];
+		};
+
+		expect(await answer(urlEncoded("a=1&b=2&c=3&d=4&e=5&f=6"))).toEqual([
+			413,
+			"over maxSize of 20",
+		]);
+		expect(
+			await answer(
+				requestOf(
+					"multipart/form-data; boundary=b",
+					encoder.encode("--b\r\n\r\nx\r\n--b--"),
+				),
+			),
+		).toEqual([400, "malformed"]);
+		expect(await answer(requestOf("text/plain", encoder.encode("x")))).toEqual([
+			415,
+			"multipart/form-data, application/x-www-form-urlencoded",
+		]);
+	});
+
+	test("what an upload handler throws is not answered here", async () => {
+		const sent = new FormData();
+		sent.append("f", new File(["x"], "f.txt"));
+		const unhandled: unknown[] = [];
+		const handler = bartok()
+			.route(
+				"",
+				"/",
+				parseFormData({
+					upload: () => {
+						throw new Error("the disk is full");
+					},
+				}),
+				() => json(null),
+			)
+			.createHandler({ onUnhandledError: (error) => unhandled.push(error) });
+
+		const response = await handler(ctxOf(await requestWith(sent)));
+		expect(response.status).toBe(500);
+		expect(unhandled).toEqual([new Error("the disk is full")]);
+	});
+});

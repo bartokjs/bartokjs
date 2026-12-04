@@ -49,8 +49,22 @@ export class ErrorResponse<
 export interface BuiltinErrors {
 	/** The body is not JSON. */
 	invalidJson: ErrorResponse<"invalidJson", 400, undefined>;
-	/** The body is over the limit. */
-	payloadTooLarge: ErrorResponse<"payloadTooLarge", 413, { maxSize: number }>;
+	/** The body is not a form, or not a whole one. */
+	invalidFormData: ErrorResponse<
+		"invalidFormData",
+		400,
+		{ reason: "malformed" | "truncated" }
+	>;
+	/**
+	 * The body is over a limit. Where there is more than one, as for a form,
+	 * `limit` names the one, and `maxSize` is what it is, which for some is
+	 * a count.
+	 */
+	payloadTooLarge: ErrorResponse<
+		"payloadTooLarge",
+		413,
+		{ maxSize: number; limit?: string }
+	>;
 	/** The body's content type is not one that is accepted. */
 	unsupportedMediaType: ErrorResponse<
 		"unsupportedMediaType",

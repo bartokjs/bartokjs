@@ -155,6 +155,10 @@ const PADDING = 2;
 const AFTER_CR = 3;
 const HEADERS = 4;
 
+// The `RangeError` for a whole body over `maxSize`, for what is to tell it
+// from the other limits. Not exported from the package.
+export class BodyLimitError extends RangeError {}
+
 class Reader implements AsyncIterableIterator<MultipartPart> {
 	#input: AsyncIterator<Uint8Array>;
 	#delimiter: Uint8Array;
@@ -269,7 +273,7 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 
 			this.#total += value.length;
 			if (this.#maxSize && this.#total > this.#maxSize) {
-				throw new RangeError(
+				throw new BodyLimitError(
 					`The multipart body is larger than ${this.#maxSize} bytes`,
 				);
 			}
