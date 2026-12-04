@@ -22,6 +22,7 @@ export {
 } from "./parse-form-data.ts";
 
 export type {
+	CollectedFormData,
 	FileUpload,
 	FormDataOptions,
 	ParseFormDataError,

@@ -511,6 +511,8 @@ const formChecks: Record<string, Check> = {
 			async ({ body }) => {
 				const large = body.get("large") as File as StoredFile;
 				const small = body.get("small") as File as StoredFile;
+				// The small one is not kept.
+				await large.keep();
 
 				let size = 0;
 				let sum = 0;
@@ -582,6 +584,8 @@ const formChecks: Record<string, Check> = {
 			kept: ["large.bin", "small.txt"],
 		});
 
+		// What was not kept is gone when the request is done.
+		assert.deepEqual([...objects.keys()], ["large.bin"]);
 		objects.clear();
 		await within(server.close({ force: true }), 2000, "close()");
 	},

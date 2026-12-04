@@ -113,7 +113,7 @@ describe("collectFormData", () => {
 		sent.append("cover", new File(["PNG"], "cover.png", { type: "image/png" }));
 		sent.append("notes", new File(["plain"], "notes"));
 
-		const form = await collectFormData(await requestWith(sent));
+		const { form } = await collectFormData(await requestWith(sent));
 
 		expect(form).toBeInstanceOf(FormData);
 		expect([...form.keys()]).toEqual([
@@ -149,7 +149,7 @@ describe("collectFormData", () => {
 		const response = new Response(sent);
 		// eslint-disable-next-line @typescript-eslint/no-deprecated -- the reader of the platform is what ours is compared with
 		const theirs = await response.clone().formData();
-		const ours = await collectFormData(
+		const { form: ours } = await collectFormData(
 			requestOf(
 				response.headers.get("content-type"),
 				new Uint8Array(await response.arrayBuffer()),
@@ -171,7 +171,7 @@ describe("collectFormData", () => {
 	});
 
 	test("reads a form that is not multipart", async () => {
-		const form = await collectFormData(
+		const { form } = await collectFormData(
 			urlEncoded("title=A+title&tag=one&tag=two&empty=&q=%C5%9F%26"),
 		);
 		expect([...form]).toEqual([
@@ -187,7 +187,7 @@ describe("collectFormData", () => {
 		const { upload, objects } = storage();
 		const body =
 			'--b\r\nContent-Disposition: form-data; name="cover"; filename=""\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--b--';
-		const form = await collectFormData(
+		const { form } = await collectFormData(
 			requestOf("multipart/form-data; boundary=b", encoder.encode(body)),
 			{ upload, maxFiles: 0 },
 		);
@@ -206,7 +206,9 @@ describe("collectFormData", () => {
 			sent.append("project", "42");
 			sent.append("cover", new File([content], "cover.png"));
 
-			const form = await collectFormData(await requestWith(sent), { upload });
+			const { form } = await collectFormData(await requestWith(sent), {
+				upload,
+			});
 
 			const cover = form.get("cover") as File as StoredFile;
 			expect(cover).toBeInstanceOf(StoredFile);
@@ -227,7 +229,7 @@ describe("collectFormData", () => {
 			sent.append("between", "x");
 			sent.append("second", new File(["2"], "two.txt"));
 
-			const form = await collectFormData(await requestWith(sent), {
+			const { form } = await collectFormData(await requestWith(sent), {
 				upload: async (file, soFar) => {
 					seen.push([file.name, file.filename, [...soFar.keys()]]);
 					return `stored:${await file.text(10)}`;
@@ -249,7 +251,7 @@ describe("collectFormData", () => {
 			sent.append("unwanted", new File(["x".repeat(5000)], "b.txt"));
 			sent.append("after", "still read");
 
-			const form = await collectFormData(await requestWith(sent), {
+			const { form } = await collectFormData(await requestWith(sent), {
 				// Larger than the limit, which holds for what is read alone.
 				maxFileSize: 100,
 				upload: async (file) =>
@@ -486,6 +488,102 @@ describe("collectFormData", () => {
 		});
 	});
 
+	describe("cleanup()", () => {
+		const three = () => {
+			const sent = new FormData();
+			sent.append("title", "A title");
+			sent.append("one", new File(["1"], "one.txt"));
+			sent.append("two", new File(["2"], "two.txt"));
+			sent.append("three", new File(["3"], "three.txt"));
+			return requestWith(sent);
+		};
+
+		test("removes the stored files that were not kept, once", async () => {
+			const { upload, objects, removed } = storage();
+			const { form, cleanup } = await collectFormData(await three(), {
+				upload,
+			});
+
+			await (form.get("two") as File as StoredFile).keep();
+			expect(removed).toEqual([]);
+
+			await cleanup();
+			expect(removed).toEqual(["one/one.txt", "three/three.txt"]);
+			expect([...objects.keys()]).toEqual(["two/two.txt"]);
+
+			await cleanup();
+			expect(removed).toEqual(["one/one.txt", "three/three.txt"]);
+		});
+
+		test("has nothing to do for files in memory, strings, and a form that is not multipart", async () => {
+			const memory = await collectFormData(await three());
+			await memory.cleanup();
+			expect(await (memory.form.get("one") as File).text()).toBe("1");
+
+			const keys = await collectFormData(await three(), {
+				upload: (file) => `key:${file.filename}`,
+			});
+			await keys.cleanup();
+			expect(keys.form.get("one")).toBe("key:one.txt");
+
+			await (await collectFormData(urlEncoded("a=1"))).cleanup();
+		});
+
+		const failing =
+			(...names: string[]): UploadHandler =>
+			(file) =>
+				new StoredFile({
+					name: file.filename,
+					size: 0,
+					open: async function* () {},
+					remove: () => {
+						removed.push(file.name);
+						if (names.includes(file.name)) {
+							throw new Error(`cannot remove ${file.name}`);
+						}
+					},
+				});
+		const removed: string[] = [];
+
+		test("tries them all, and throws what a removal threw", async () => {
+			removed.length = 0;
+			const one = await collectFormData(await three(), {
+				upload: failing("one"),
+			});
+			await expect(one.cleanup()).rejects.toThrow("cannot remove one");
+			expect(removed).toEqual(["one", "two", "three"]);
+
+			removed.length = 0;
+			const two = await collectFormData(await three(), {
+				upload: failing("one", "three"),
+			});
+			const error: unknown = await two.cleanup().catch((e: unknown) => e);
+			expect(error).toBeInstanceOf(AggregateError);
+			expect(
+				(error as AggregateError).errors.map((e: Error) => e.message),
+			).toEqual(["cannot remove one", "cannot remove three"]);
+			expect(removed).toEqual(["one", "two", "three"]);
+		});
+
+		test("a removal that fails while the form does is not what is thrown", async () => {
+			removed.length = 0;
+			const sent = new FormData();
+			sent.append("one", new File(["1"], "one.txt"));
+			sent.append("two", new File(["2"], "two.txt"));
+			sent.append("field", "x".repeat(100));
+
+			expect(
+				await limitOf(
+					collectFormData(await requestWith(sent), {
+						upload: failing("one"),
+						maxFieldSize: 10,
+					}),
+				),
+			).toBe("maxFieldSize 10");
+			expect(removed).toEqual(["one", "two"]);
+		});
+	});
+
 	describe("refuses what is not a form", () => {
 		test.each([null, "application/json", "text/plain", "multipart/form-data"])(
 			"the content type %j",
@@ -620,6 +718,89 @@ describe("parseFormData", () => {
 			415,
 			"multipart/form-data, application/x-www-form-urlencoded",
 		]);
+	});
+
+	describe("a stored file is temporary", () => {
+		const sent = () => {
+			const form = new FormData();
+			form.append("cover", new File(["PNG"], "cover.png"));
+			form.append("unexpected", new File(["x"], "x.bin"));
+			return requestWith(form);
+		};
+
+		test("it is there for the handler, and removed after it unless it was kept", async () => {
+			const { upload, objects, removed } = storage();
+			let seen: string[] = [];
+			const handler = bartok()
+				.route("", "/", parseFormData({ upload }), async ({ body }) => {
+					seen = [...objects.keys()];
+					// The handler knows of the one field alone.
+					await (body.get("cover") as File as StoredFile).keep();
+					return json(null);
+				})
+				.createHandler();
+
+			const response = await handler(ctxOf(await sent()));
+			expect(response.status).toBe(200);
+			expect(seen).toEqual(["cover/cover.png", "unexpected/x.bin"]);
+			expect(removed).toEqual(["unexpected/x.bin"]);
+			expect([...objects.keys()]).toEqual(["cover/cover.png"]);
+		});
+
+		test("also when a later hook answers instead, and when the handler throws", async () => {
+			const refused = storage();
+			const refusing = bartok()
+				.route(
+					"",
+					"/",
+					parseFormData({ upload: refused.upload }).derive("valid", () =>
+						text("refused", { status: 422 }),
+					),
+					() => json(null),
+				)
+				.createHandler();
+
+			expect((await refusing(ctxOf(await sent()))).status).toBe(422);
+			expect(refused.objects.size).toBe(0);
+			expect(refused.removed).toHaveLength(2);
+
+			const thrown = storage();
+			const throwing = bartok()
+				.route("", "/", parseFormData({ upload: thrown.upload }), () => {
+					throw new Error("the handler failed");
+				})
+				.createHandler({ onUnhandledError: () => {} });
+
+			expect((await throwing(ctxOf(await sent()))).status).toBe(500);
+			expect(thrown.objects.size).toBe(0);
+		});
+
+		test("a removal that fails is reported, and the response stays", async () => {
+			const unhandled: unknown[] = [];
+			const handler = bartok()
+				.route(
+					"",
+					"/",
+					parseFormData({
+						upload: (file) =>
+							new StoredFile({
+								name: file.filename,
+								size: 0,
+								open: async function* () {},
+								remove: () => {
+									throw new Error("cannot remove");
+								},
+							}),
+					}),
+					() => json("done"),
+				)
+				.createHandler({ onUnhandledError: (error) => unhandled.push(error) });
+
+			const response = await handler(ctxOf(await sent()));
+			expect(response.status).toBe(200);
+			expect(unhandled).toHaveLength(1);
+			expect(unhandled[0]).toBeInstanceOf(AggregateError);
+		});
 	});
 
 	test("what an upload handler throws is not answered here", async () => {

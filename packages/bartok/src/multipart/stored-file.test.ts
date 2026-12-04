@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, expectTypeOf, test } from "vitest";
 import { StoredFile, type StoredFileInit } from "./stored-file.ts";
 
 const encoder = new TextEncoder();
@@ -182,6 +182,100 @@ describe("StoredFile", () => {
 		expect(state.removed).toBe(1);
 
 		await stored("x", { remove: undefined }).file.remove();
+	});
+
+	test("remove() asks the storage once", async () => {
+		const { file, state } = stored("x");
+		await file.remove();
+		await file.remove();
+		expect(state.removed).toBe(1);
+	});
+
+	describe("keep()", () => {
+		test("has the storage do what it takes, once, and the file is kept then", async () => {
+			let kept = 0;
+			const { file } = stored("x", { keep: () => void kept++ });
+			expect(file.kept).toBe(false);
+
+			const keeping = file.keep();
+			// Not before the storage is done.
+			expect(file.kept).toBe(false);
+			await keeping;
+			expect(file.kept).toBe(true);
+
+			await file.keep();
+			expect(kept).toBe(1);
+		});
+
+		test("marks the file alone when the storage has nothing to do", async () => {
+			const { file } = stored("x");
+			await file.keep();
+			expect(file.kept).toBe(true);
+		});
+
+		test("does not keep a file when the storage fails, and can be tried again", async () => {
+			let fails = true;
+			const { file } = stored("x", {
+				keep: () => {
+					if (fails) throw new Error("no space");
+				},
+			});
+
+			await expect(file.keep()).rejects.toThrow("no space");
+			expect(file.kept).toBe(false);
+
+			fails = false;
+			await file.keep();
+			expect(file.kept).toBe(true);
+		});
+
+		test("a file that was kept can still be removed", async () => {
+			const { file, state } = stored("x");
+			await file.keep();
+			await file.remove();
+			expect(state.removed).toBe(1);
+		});
+	});
+
+	describe("from()", () => {
+		class DiskFile extends StoredFile {
+			readonly path = "/somewhere";
+		}
+		const init = { name: "a", size: 0, open: async function* () {} };
+
+		test("gives the same object, as a stored file", () => {
+			const { file } = stored("x");
+			const plain: File = file;
+			const again = StoredFile.from(plain);
+			expect(again).toBe(file);
+			expectTypeOf(again).toEqualTypeOf<StoredFile>();
+
+			const form = new FormData();
+			form.append("file", file);
+			expect(StoredFile.from(form.get("file"))).toBe(file);
+		});
+
+		test.each([
+			["a file in memory", new File(["x"], "x.txt")],
+			["a blob", new Blob(["x"])],
+			["a string", "key"],
+			["nothing", null],
+		])("refuses %s", (_, value) => {
+			expect(() => StoredFile.from(value)).toThrow(TypeError);
+			expect(() => StoredFile.from(value)).toThrow(/not a StoredFile/);
+		});
+
+		test("of a class that extends it gives, and asks for, that class", () => {
+			const disk = new DiskFile(init);
+			const again = DiskFile.from(disk as File);
+			expect(again).toBe(disk);
+			expectTypeOf(again).toEqualTypeOf<DiskFile>();
+			expect(StoredFile.from(disk)).toBe(disk);
+
+			expect(() => DiskFile.from(new StoredFile(init))).toThrow(
+				/not a DiskFile/,
+			);
+		});
 	});
 
 	test("a storage that gives another size than it said fails the read", async () => {

@@ -10,6 +10,7 @@ import {
 	MultipartError,
 	parseHeaderValue,
 } from "./multipart.ts";
+import { StoredFile } from "./stored-file.ts";
 
 /** A file of a form as it comes, for an {@link UploadHandler}. */
 export interface FileUpload extends FormDataPart {
@@ -22,9 +23,14 @@ export interface FileUpload extends FormDataPart {
  * from `file.stream` for one that is to go somewhere as it comes, and
  * returns what is to be in the form for it.
  *
- * - A `File`, which may be a `StoredFile` for one that was stored.
- * - A string, such as the key that it was stored under.
- * - Nothing, for a file that is not wanted: it is skipped, unread.
+ * - A `File`, which is a `StoredFile` for one that was stored. Such a
+ *   file is temporary: it is removed when the request is done, unless
+ *   `keep()` was called on it by then.
+ * - A string, such as the key that it was stored under. Nothing is known of
+ *   what it names, so nothing removes that.
+ * - Nothing, for a file that is not wanted: it is skipped, unread. This is
+ *   the answer for a file in a field that is not expected, which would
+ *   otherwise be stored for every request that sends one.
  *
  * The form has the fields and the files that came before this one. The file
  * cannot be read any more once the handler has returned. A file over
@@ -102,18 +108,39 @@ const ACCEPTED: readonly string[] = ["multipart/form-data", URL_ENCODED];
 
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
+/** What {@link collectFormData} gives. */
+export interface CollectedFormData {
+	form: FormData;
+	/**
+	 * Removes every `StoredFile` that an upload handler returned and that
+	 * was not kept by then. **It is the caller's to call**, when the request
+	 * is done, however it ends. A second call does nothing.
+	 *
+	 * It tries them all, and then throws what a removal threw: the error, or
+	 * an `AggregateError` of them when there are several.
+	 */
+	cleanup(): Promise<void>;
+}
+
 /**
  * Reads the form that a request has as its body into a `FormData`: one
  * that is `multipart/form-data`, with or without files, or one that is
  * `application/x-www-form-urlencoded`.
  *
+ * **Use `parseFormData` unless you know why not.** That is this as a plugin,
+ * and it does what this leaves to the caller: the stored files of a form
+ * are temporary, and `cleanup()` is what removes the ones that were not
+ * kept. A caller that does not call it, on every way out, leaves a file
+ * behind for each upload that nobody kept: when validation refuses the form,
+ * when the code after it throws, and when a file came in a field that
+ * nobody looks at.
+ *
  * The limits hold while the body is read, so a file that is too large is
  * refused when it passes the limit, and not after it was stored. When the
- * form fails after files were stored, by a limit or because the body ends
- * early, each `File` that an upload handler returned and that has a
- * `remove()` method, as a `StoredFile` has, is removed.
- *
- * `parseFormData` is this as a plugin.
+ * form fails while it is read, by a limit or because the body ends early,
+ * the files that were stored by then are removed here, and there is nothing
+ * to clean up. What such a removal throws is not reported: the error of the
+ * form is what is thrown.
  *
  * @throws {MultipartError} For a body that is not a form or not a whole one.
  * @throws {FormDataLimitError} For a form over a limit.
@@ -121,7 +148,7 @@ const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 export async function collectFormData(
 	request: BartokRequest,
 	options: FormDataOptions = {},
-): Promise<FormData> {
+): Promise<CollectedFormData> {
 	const {
 		upload,
 		maxFileSize = DEFAULT_MAX_FILE_SIZE,
@@ -154,14 +181,14 @@ export async function collectFormData(
 			form.append(name, value);
 		}
 
-		return form;
+		return { form, cleanup: () => Promise.resolve() };
 	}
 
 	// This refuses another content type, before it reads.
 	const maxSize = options.maxSize ?? 0;
 	const parts = readFormData(request, { maxSize });
 
-	const stored: File[] = [];
+	let stored: StoredFile[] = [];
 	let count = 0;
 	let files = 0;
 	let fieldsSize = 0;
@@ -223,14 +250,12 @@ export async function collectFormData(
 			const result = await upload(new LimitedUpload(part, maxFileSize), form);
 			if (result === undefined) continue;
 
-			if (typeof result !== "string") stored.push(result);
+			if (result instanceof StoredFile) stored.push(result);
 			form.append(part.name, result);
 		}
 	} catch (error) {
 		await parts.return!();
-		await Promise.allSettled(
-			stored.map((file) => (file as { remove?: () => unknown }).remove?.()),
-		);
+		await removeAll(stored);
 		// Wherever the whole body passed its limit: between parts, in a
 		// field, or in a file that a handler was reading.
 		if (error instanceof BodyLimitError) {
@@ -239,7 +264,30 @@ export async function collectFormData(
 		throw error;
 	}
 
-	return form;
+	return {
+		form,
+		async cleanup() {
+			const unkept = stored.filter((file) => !file.kept);
+			stored = [];
+
+			const errors = await removeAll(unkept);
+			if (errors.length === 1) throw errors[0];
+			if (errors.length > 1) {
+				throw new AggregateError(
+					errors,
+					"Stored files of a form could not be removed",
+				);
+			}
+		},
+	};
+}
+
+// Removes them all, also when some fail, and gives what those threw.
+async function removeAll(files: StoredFile[]): Promise<unknown[]> {
+	const results = await Promise.allSettled(files.map((file) => file.remove()));
+	return results.flatMap((result) =>
+		result.status === "rejected" ? [result.reason as unknown] : [],
+	);
 }
 
 // A file that is in memory. A part that does not say its type is text, by
@@ -358,8 +406,10 @@ export type ParseFormDataError = BuiltinErrors[
  * It takes `multipart/form-data` and `application/x-www-form-urlencoded`.
  * A multipart body is read as it comes, and the limits of the options hold
  * while it is: see {@link FormDataOptions}. One that is not is read whole,
- * and `maxSize` is the one limit that holds for it. Files are read into memory unless
- * `upload` says what else becomes of them:
+ * and `maxSize` is the one limit that holds for it.
+ *
+ * Files are read into memory unless `upload` says what else becomes of
+ * them:
  *
  * ```ts
  * parseFormData({
@@ -368,31 +418,42 @@ export type ParseFormDataError = BuiltinErrors[
  * });
  * ```
  *
+ * A `StoredFile` that an upload handler returns is temporary: it is removed
+ * when the run of the chain is done (in `onCleanup`), however that ends,
+ * unless `keep()` was called on it. So a file is not left behind when the
+ * form is refused later, when the handler throws, or when nobody looks at
+ * the field that it came in. A file that is not kept cannot be read once
+ * the handler has returned: not by a response that streams it either.
+ *
  * When it cannot give a form, it answers with the errors `invalidFormData`
  * (400), `payloadTooLarge` (413) or `unsupportedMediaType` (415). What an
  * upload handler throws is not caught.
  *
- * `collectFormData(request, options)` is the same without the plugin.
+ * `collectFormData(request, options)` is the same without the plugin, and
+ * leaves the cleanup to the caller.
  */
 export function parseFormData(
 	options: FormDataOptions = {},
 ): Chain<{ body: FormData }, UnreadBody, ParseFormDataError> {
-	return compose().derive("body", (ctx) =>
-		collectFormData(ctx.request, options).catch((error: unknown) => {
-			if (error instanceof FormDataLimitError) {
-				return fail(ctx, "payloadTooLarge", 413, {
-					maxSize: error.max,
-					limit: error.limit,
-				});
-			}
+	return compose().wrapDerive("body", (ctx) =>
+		collectFormData(ctx.request, options).then(
+			({ form, cleanup }) => ({ value: form, onCleanup: cleanup }),
+			(error: unknown) => {
+				if (error instanceof FormDataLimitError) {
+					return fail(ctx, "payloadTooLarge", 413, {
+						maxSize: error.max,
+						limit: error.limit,
+					});
+				}
 
-			if (error instanceof MultipartError) {
-				return error.code === "contentType"
-					? fail(ctx, "unsupportedMediaType", 415, { accepted: ACCEPTED })
-					: fail(ctx, "invalidFormData", 400, { reason: error.code });
-			}
+				if (error instanceof MultipartError) {
+					return error.code === "contentType"
+						? fail(ctx, "unsupportedMediaType", 415, { accepted: ACCEPTED })
+						: fail(ctx, "invalidFormData", 400, { reason: error.code });
+				}
 
-			throw error;
-		}),
-	) as Chain<{ body: FormData }, UnreadBody, ParseFormDataError>;
+				throw error;
+			},
+		),
+	) as unknown as Chain<{ body: FormData }, UnreadBody, ParseFormDataError>;
 }

@@ -21,6 +21,13 @@ export interface StoredFileInit {
 	 * before.
 	 */
 	open(start: number, end: number): AsyncIterable<Uint8Array>;
+	/**
+	 * Makes the file one that stays, for `keep()`: what a storage does
+	 * for that to a file that it stored as a temporary one, such as moving
+	 * it to where the others are. A storage whose files stay as they are
+	 * leaves it out.
+	 */
+	keep?(): unknown;
 	/** Removes the file from where it is stored, for `remove()`. */
 	remove?(): unknown;
 }
@@ -38,11 +45,17 @@ type Open = StoredFileInit["open"];
  * and `structuredClone(file)`, and on Bun also `new Response(file)` and
  * `FormData`. For a response, give `file.stream()`. For a form, use
  * `createFormData()`, which keeps such files on every runtime.
+ *
+ * A file that came with a form is temporary until `keep()` is called: what
+ * read the form removes it when the request is done, unless it was kept.
  */
 export class StoredFile extends File {
 	#open: Open;
 	#size: number;
+	#keep: (() => unknown) | undefined;
 	#remove: (() => unknown) | undefined;
+	#kept = false;
+	#removed = false;
 
 	// `size` is a property in the types, which a getter may not replace
 	// there, so it is defined here.
@@ -63,7 +76,38 @@ export class StoredFile extends File {
 		});
 		this.#open = init.open;
 		this.#size = init.size;
+		this.#keep = init.keep;
 		this.#remove = init.remove;
+	}
+
+	/**
+	 * The file as a stored one: the same object, with the type. It is for
+	 * where the types say `File`, as what a schema gives that the browser
+	 * uses too, and for what a form gives.
+	 *
+	 * ```ts
+	 * const cover = StoredFile.from(submission.value.cover);
+	 * await cover.keep();
+	 * ```
+	 *
+	 * Called on a class that extends this one, it gives and asks for that.
+	 *
+	 * @throws {TypeError} If it is not a file of the class, such as one that
+	 * was read into memory.
+	 */
+	static from<T extends typeof StoredFile>(
+		this: T,
+		file: unknown,
+	): InstanceType<T> {
+		if (file instanceof this) return file as InstanceType<T>;
+		throw new TypeError(
+			`${this.name}.from() was given what is not a ${this.name}. A file of a form is one when an upload handler returned it`,
+		);
+	}
+
+	/** Whether `keep()` was called, and did what it was to do. */
+	get kept(): boolean {
+		return this.#kept;
 	}
 
 	override stream(): ReturnType<File["stream"]> {
@@ -88,10 +132,25 @@ export class StoredFile extends File {
 	}
 
 	/**
-	 * Removes the file from where it is stored, if its storage said how.
-	 * The object is of no use afterwards.
+	 * Says that the file is to stay where it is stored, and has the storage
+	 * do what that takes. A file that came with a form is removed when the
+	 * request is done unless this was called, and waited for: it is not
+	 * kept when this fails.
+	 */
+	async keep(): Promise<void> {
+		if (this.#kept) return;
+		await this.#keep?.();
+		this.#kept = true;
+	}
+
+	/**
+	 * Removes the file from where it is stored, if its storage said how,
+	 * also one that was kept. The object is of no use afterwards. A second
+	 * call does nothing.
 	 */
 	async remove(): Promise<void> {
+		if (this.#removed) return;
+		this.#removed = true;
 		await this.#remove?.();
 	}
 }
