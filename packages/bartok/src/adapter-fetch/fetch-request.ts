@@ -290,6 +290,10 @@ export abstract class FetchRequest implements BartokRequest {
 	reportError(error: unknown): void {
 		this.#owner.reportError(error, this);
 	}
+
+	get closingSignal(): AbortSignal | undefined {
+		return this.#owner.closingSignal;
+	}
 }
 
 const NO_BODY_METHODS = new Set(["GET", "HEAD", "TRACE"]);

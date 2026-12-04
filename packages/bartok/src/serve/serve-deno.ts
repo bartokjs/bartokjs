@@ -89,6 +89,7 @@ class DenoServer extends AbstractServer {
 					scheme: tls ? "https" : "http",
 					onUnhandledError: options.onUnhandledError,
 					waitUntil: this.waitUntil,
+					closingSignal: this.closingSignal,
 				}),
 			);
 		} catch (error) {

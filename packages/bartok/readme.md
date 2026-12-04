@@ -377,6 +377,68 @@ const app = bartok().use(serveStatic("dist/client", { manifest }));
 
 `prescan: true` is the same without the file: `scanStatic()` at the start, with `hash: false`.
 
+## Server-sent events
+
+A source sends events to any number of clients. Its `handler` is the handler of a route:
+
+```ts
+import { ServerSentEventsSource } from "@bartokjs/bartok/sse";
+
+const events = new ServerSentEventsSource({
+  open(peer) {
+    peer.sendMessage("welcome");
+  },
+});
+
+app.get("/events", events.handler);
+
+// From anywhere:
+events.broadcast({ event: "tick", data: String(Date.now()) });
+```
+
+An event has `data`, and may have a name (`event`), an `id` and a `retry` time. A peer is one client: `peer.send(event)`, `peer.sendMessage(data)`, `peer.close()`. `source.peers` is the set of the open ones, and `broadcast(event, filter?)` sends to all of them, or to those that the filter lets through.
+
+**`upgrade(ctx)`** runs for each request before there is a stream. What it returns is the peer's `data`, unless it is a response, which is then the answer in place of the stream:
+
+```ts
+const events = new ServerSentEventsSource<User, BaseContext & { user?: User }>({
+  upgrade: (ctx) => ctx.user ?? text("Who are you?", { status: 401 }),
+  open: (peer) => peer.sendMessage(`hello ${peer.data.name}`),
+});
+
+events.broadcast({ data: "for the admins" }, (peer) => peer.data.admin);
+```
+
+The second type parameter is what `upgrade` needs of the context: a route whose context does not have it is a type error. `upgrade` is also where a client that connects again is seen: it says the last `id` that it got in the `Last-Event-ID` header, and what it missed is the program's to send.
+
+The other parts of a source:
+
+- **`close(peer)`** is called when a stream is over, whichever side ended it. A client that goes away is noticed by its stream being given up, on every runtime.
+- **`shutdown(peer)`** is called for each open peer when the server starts to close, for a last event; the peer is closed after it. Without it the peers are just closed. Either way a server that closes does not wait for the clients to leave.
+- **`pingInterval`** sends a comment to each peer that often (in milliseconds), for a proxy that closes a silent connection. Bun's own limit for that (`idleTimeout`) is turned off for the request of a stream.
+- **`maxBufferBytesPerClient`** (64 KiB) is how much may wait for a client that does not read. One that is further behind is closed, and what waited for it is dropped; it connects again if it wants.
+- **`headers`** are added to the response's own, `content-type: text/event-stream` and `cache-control: no-cache`. Behind nginx, `{ "x-accel-buffering": "no" }` keeps it from holding the events back.
+
+A stream starts when the response is being sent, not when it is made: `open` is called then, and if it sends nothing a comment is sent, so that the client has the response and knows that it is connected. A response that never gets that far (a HEAD, a hook that answers something else) opens no peer.
+
+For a stream that belongs to one request there is `serverSentEvents(request, { onOpen, onClose, onShutdown, ... })`, which returns the response:
+
+```ts
+import { serverSentEvents } from "@bartokjs/bartok/sse";
+
+app.get("/clock", ({ request }) => {
+  let timer: ReturnType<typeof setInterval>;
+  return serverSentEvents(request, {
+    onOpen(peer) {
+      timer = setInterval(() => peer.sendMessage(String(Date.now())), 1000);
+    },
+    onClose() {
+      clearInterval(timer);
+    },
+  });
+});
+```
+
 ## A server
 
 `serve()` starts a server for an app, on the runtime that the program runs on: Node, Bun or Deno.
@@ -397,7 +459,7 @@ The server is returned at once and listens when `ready` resolves, which rejects 
 
 **Signals.** On SIGINT and SIGTERM the server closes in the same way, gives the requests 10 seconds, and ends the process. A second Ctrl+C does not wait. `gracefulShutdown: 30_000` gives another time, and `gracefulShutdown: false` leaves the signals alone (the default where the environment has `CI` or `TEST`).
 
-**A handler that answers for a long time** listens to `server.closingSignal`, which is aborted when the server starts to close, and ends by itself instead of being cut off when the time is up.
+**A handler that answers for a long time** listens to `request.closingSignal`, which is aborted when the server starts to close, and ends by itself instead of being cut off when the time is up. (It is the server's `closingSignal`, and `undefined` where no server tells.) Server-sent events do this by themselves.
 
 It logs where it listens, a countdown while it closes, and that it closed. `onListening`, `onClosing` and `onClosed` take the place of each line, and `silent: true` of all three.
 

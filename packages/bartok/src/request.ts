@@ -171,6 +171,15 @@ export interface BartokRequest {
 	 * same place as errors nothing handled.
 	 */
 	reportError(error: unknown): void;
+
+	/**
+	 * Aborts when the server starts to close, before it waits for the
+	 * requests that are being answered. What answers for a long time
+	 * (server-sent events, a long poll) ends by itself when it does.
+	 * `undefined` where nothing tells: `serve()` does, and an adapter that is
+	 * given a `closingSignal`.
+	 */
+	readonly closingSignal: AbortSignal | undefined;
 }
 
 /**
@@ -218,6 +227,8 @@ export interface RequestOwner {
 	waitUntil(promise: Promise<unknown>): void;
 	/** Receives the errors reported for a request. */
 	reportError(error: unknown, request: BartokRequest): void;
+	/** Aborts when the server starts to close, if anything tells. */
+	closingSignal?: AbortSignal;
 }
 
 /** The context every handler starts with. */

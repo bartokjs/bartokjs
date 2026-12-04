@@ -35,6 +35,7 @@ export function createNodeListener(
 	const owner: RequestOwner = {
 		waitUntil: options.waitUntil ?? (() => {}),
 		reportError: report,
+		closingSignal: options.closingSignal,
 	};
 
 	const lazyAbort = options.lazyAbort === true;
@@ -61,13 +62,13 @@ export function createNodeListener(
 			if (result instanceof Promise) {
 				result
 					.then((response) => {
-						write(res as ServerResponse, response);
+						write(res as ServerResponse, response, report);
 					})
 					.catch((error: unknown) => {
 						fail(res as ServerResponse, error, report);
 					});
 			} else {
-				write(res as ServerResponse, result);
+				write(res as ServerResponse, result, report);
 			}
 		} catch (error) {
 			fail(res as ServerResponse, error, report);
@@ -98,9 +99,18 @@ export interface NodeListenerOptions {
 	 * itself.
 	 */
 	waitUntil?: (promise: Promise<unknown>) => void;
+	/**
+	 * What a request has as its `closingSignal`: a signal that is aborted
+	 * when the server starts to close. `serve()` gives this itself.
+	 */
+	closingSignal?: AbortSignal;
 }
 
-function write(res: ServerResponse, response: SerializedResponse): void {
+function write(
+	res: ServerResponse,
+	response: SerializedResponse,
+	report: (error: unknown) => void,
+): void {
 	res.statusCode = response.status;
 	if (response.statusText) res.statusMessage = response.statusText;
 
@@ -169,8 +179,16 @@ function write(res: ServerResponse, response: SerializedResponse): void {
 		}
 
 		pipeline(readable, res, (error) => {
-			// TODO: Report through the request.
-			if (error) console.error(error);
+			// A client that goes away before the end is no error: the body is
+			// told by being destroyed, which is what the pipeline has done.
+			if (error && error.code !== "ERR_STREAM_PREMATURE_CLOSE") {
+				try {
+					report(error);
+				} catch {
+					// Nothing sensible is left to do with an error from the
+					// reporter.
+				}
+			}
 		});
 	}
 }

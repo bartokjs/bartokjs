@@ -13,22 +13,28 @@ import type { ServeFn, Server, ServerOptions } from "./serve-interface.ts";
 
 export type Runtime = "node" | "bun" | "deno";
 
-type Check = (serve: ServeFn, runtime: Runtime) => Promise<void>;
+export type Check = (serve: ServeFn, runtime: Runtime) => Promise<void>;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+export const sleep = (ms: number) =>
+	new Promise((resolve) => setTimeout(resolve, ms));
 
 // A server for a check: on a free port, and quiet.
-const QUIET: ServerOptions = {
+export const QUIET: ServerOptions = {
 	hostname: "127.0.0.1",
 	port: 0,
 	silent: true,
 	gracefulShutdown: false,
 };
 
-const originOf = (server: Server) => `http://127.0.0.1:${server.address!.port}`;
+export const originOf = (server: Server) =>
+	`http://127.0.0.1:${server.address!.port}`;
 
 // A check must not wait forever for what never happens.
-function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+export function within<T>(
+	promise: Promise<T>,
+	ms: number,
+	what: string,
+): Promise<T> {
 	return Promise.race([
 		promise,
 		sleep(ms).then(() => {
@@ -37,7 +43,7 @@ function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
 	]);
 }
 
-function gate(): { promise: Promise<void>; open(): void } {
+export function gate(): { promise: Promise<void>; open(): void } {
 	let open!: () => void;
 	const promise = new Promise<void>((resolve) => (open = resolve));
 	return { promise, open };
@@ -330,24 +336,31 @@ const served = bartok()
 	})
 	.get("/hang", () => new Promise<never>(() => {}));
 
+/** Runs checks one by one, prints a line of JSON for each, and exits. */
+export async function runChecks(
+	all: Record<string, Check>,
+	serve: ServeFn,
+	runtime: Runtime,
+): Promise<never> {
+	for (const [name, check] of Object.entries(all)) {
+		let error: string | undefined;
+		try {
+			await within(check(serve, runtime), 10_000, "the check");
+		} catch (thrown) {
+			error =
+				thrown instanceof Error
+					? (thrown.stack ?? String(thrown))
+					: String(thrown);
+		}
+		process.stdout.write(`${JSON.stringify({ name, error })}\n`);
+	}
+	process.exit(0);
+}
+
 export async function main(serve: ServeFn, runtime: Runtime): Promise<void> {
 	const mode = process.argv[2];
 
-	if (mode === "checks") {
-		for (const [name, check] of Object.entries(checks)) {
-			let error: string | undefined;
-			try {
-				await within(check(serve, runtime), 10_000, "the check");
-			} catch (thrown) {
-				error =
-					thrown instanceof Error
-						? (thrown.stack ?? String(thrown))
-						: String(thrown);
-			}
-			process.stdout.write(`${JSON.stringify({ name, error })}\n`);
-		}
-		process.exit(0);
-	}
+	if (mode === "checks") return runChecks(checks, serve, runtime);
 
 	if (mode === "serve") {
 		const { tls, ...options } = JSON.parse(process.argv[3]!) as FixtureOptions;

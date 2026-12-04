@@ -69,6 +69,11 @@ export interface DenoHandlerOptions {
 	 * itself.
 	 */
 	waitUntil?: (promise: Promise<unknown>) => void;
+	/**
+	 * What a request has as its `closingSignal`: a signal that is aborted
+	 * when the server starts to close. `serve()` gives this itself.
+	 */
+	closingSignal?: AbortSignal;
 }
 
 /**
@@ -100,6 +105,7 @@ export function createDenoHandler(
 	const owner: RequestOwner = {
 		waitUntil: options.waitUntil ?? (() => {}),
 		reportError: report,
+		closingSignal: options.closingSignal,
 	};
 
 	// How the server listens, as told or as the last request showed that

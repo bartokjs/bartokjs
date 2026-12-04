@@ -66,6 +66,7 @@ class BunServerImpl extends AbstractServer<BunServerOptions> {
 					maxRequestBodySize: options.maxRequestBodySize,
 					onUnhandledError: options.onUnhandledError,
 					waitUntil: this.waitUntil,
+					closingSignal: this.closingSignal,
 				}),
 
 				hostname: options.hostname,

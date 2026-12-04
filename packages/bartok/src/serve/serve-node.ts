@@ -8,6 +8,7 @@ import type {
 import type { Server as HttpsServer } from "node:https";
 import { createRequire } from "node:module";
 import type { Socket } from "node:net";
+import process from "node:process";
 import { createNodeListener } from "../adapter-node/node-listener.ts";
 import { AbstractServer, portOf } from "./abstract-server.ts";
 import type { ServeFn, ServerOptions, TlsOptions } from "./serve-interface.ts";
@@ -23,6 +24,14 @@ export interface NodeServerOptions extends ServerOptions {
 	 * Off by default: it costs a listener for each connection, 1 to 3 percent
 	 * under load when it was measured. Worth it for a server that browsers
 	 * talk to directly.
+	 *
+	 * Only before Node 26.4: from there on Node closes these connections
+	 * itself when the server closes (nodejs/node#63470), and the option has
+	 * nothing left to do. Node 22 and 24 do not have the change.
+	 *
+	 * It does nothing when this server runs on Bun: there a connection says
+	 * that it has read nothing while its request is being answered
+	 * (oven-sh/bun#28709, still so in Bun 1.4.5), and would be closed with it.
 	 */
 	dropPreRequestSockets?: boolean;
 	/** The adapter's option of the same name: see `createNodeListener`. */
@@ -44,16 +53,21 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 	#native: NativeServer;
 	// Every open connection, only with `dropPreRequestSockets` or `http2`.
 	#sockets = new Set<Socket>();
+	// Whether `dropPreRequestSockets` is on, and can be: not on Bun.
+	#drop: boolean;
 	// Every open HTTP/2 session.
 	#sessions = new Set<ServerHttp2Session>();
 
 	constructor(...args: ConstructorParameters<typeof AbstractServer>) {
 		super(...args);
+		this.#drop =
+			this.options.dropPreRequestSockets === true && !process.versions.bun;
 
 		const listener = createNodeListener(this.handler, {
 			lazyAbort: this.options.lazyAbort,
 			onUnhandledError: this.options.onUnhandledError,
 			waitUntil: this.waitUntil,
+			closingSignal: this.closingSignal,
 		});
 
 		this.#native = createNative(this.options, listener);
@@ -82,10 +96,11 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 		// kept alive stays open after its request is answered, for as long as
 		// the server keeps one. So they are closed again every 100 ms.
 		//
-		// It also waits for a connection on which no request was sent yet,
-		// which is not one "between two requests". One that has read nothing
-		// can be closed safely, if the option says so.
-		const drop = this.options.dropPreRequestSockets;
+		// Before Node 26.4 it also waits for a connection on which no request
+		// was sent yet, which `closeIdleConnections()` did not count as idle
+		// (nodejs/node#63452). One that has read nothing can be closed safely,
+		// if the option says so.
+		const drop = this.#drop;
 		if (drop) this.#dropPreRequestSockets();
 		const sweep = setInterval(() => {
 			if (drop) this.#dropPreRequestSockets();
@@ -132,7 +147,7 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 
 		// A listener for each connection costs, so only where it is needed:
 		// the HTTP/2 connections are few and live long.
-		if (this.options.dropPreRequestSockets || this.options.http2) {
+		if (this.#drop || this.options.http2) {
 			this.#native.on("connection", (socket: Socket) => {
 				this.#sockets.add(socket);
 				socket.once("close", () => this.#sockets.delete(socket));

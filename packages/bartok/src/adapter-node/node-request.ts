@@ -398,6 +398,10 @@ export class NodeRequest implements BartokRequest {
 	reportError(error: unknown): void {
 		this.#owner.reportError(error, this);
 	}
+
+	get closingSignal(): AbortSignal | undefined {
+		return this.#owner.closingSignal;
+	}
 }
 
 // HTTP/2 carries the host in `:authority`, HTTP/1 in `Host`.

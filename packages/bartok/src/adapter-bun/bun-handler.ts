@@ -85,6 +85,11 @@ export interface BunHandlerOptions {
 	 * itself.
 	 */
 	waitUntil?: (promise: Promise<unknown>) => void;
+	/**
+	 * What a request has as its `closingSignal`: a signal that is aborted
+	 * when the server starts to close. `serve()` gives this itself.
+	 */
+	closingSignal?: AbortSignal;
 }
 
 /**
@@ -111,6 +116,7 @@ export function createBunHandler(
 	const owner: RequestOwner = {
 		waitUntil: options.waitUntil ?? (() => {}),
 		reportError: report,
+		closingSignal: options.closingSignal,
 	};
 
 	// Filling a prepared context is the fastest way in.
