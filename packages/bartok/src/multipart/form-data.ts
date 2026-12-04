@@ -1,0 +1,149 @@
+import type { BartokRequest } from "../request.ts";
+import {
+	MultipartError,
+	multipartBoundary,
+	parseHeaderValue,
+	readMultipart,
+	type MultipartOptions,
+	type MultipartPart,
+} from "./multipart.ts";
+
+/** One part of a `multipart/form-data` body: a field or a file of a form. */
+export interface FormDataPart extends MultipartPart {
+	/** The name of the form's control. */
+	readonly name: string;
+	/**
+	 * The name of the file as the client sent it, or `undefined` for a part
+	 * that is not a file. It is not made safe in any way: it can have a path
+	 * in it, and anything else.
+	 *
+	 * A file input that was left empty is sent too, as a part with the file
+	 * name `""` and no content.
+	 */
+	readonly filename: string | undefined;
+	/** The content type of the part as the client sent it, if it sent one. */
+	readonly contentType: string | undefined;
+}
+
+/**
+ * Reads a request's body as `multipart/form-data`: gives the fields and the
+ * files of a form one by one, as they come, in the order that the client
+ * sent them, which for a browser is the order of the form's controls.
+ *
+ * ```ts
+ * const fields: Record<string, string> = {};
+ * for await (const part of readFormData(ctx.request)) {
+ * 	if (part.filename === undefined) {
+ * 		fields[part.name] = await part.text(65536);
+ * 	} else {
+ * 		await writeFile(pathFor(fields.project, part.name), part.stream);
+ * 	}
+ * }
+ * ```
+ *
+ * A part is to be read before the next one is asked for: what is left of
+ * its body then is skipped. Nothing is kept in memory but the headers of
+ * the part at hand, and nothing is limited but their size, and the size of
+ * the whole body if `maxSize` is given: how many parts, how large a field
+ * or a file, and which types are for the caller to say, which sees them all.
+ *
+ * @throws {MultipartError} With the code `contentType` if the request does
+ * not say that it has such a body. While reading: `malformed`, `truncated`.
+ * @throws {RangeError} While reading, for what is over a limit.
+ */
+export function readFormData(
+	request: BartokRequest,
+	options?: MultipartOptions,
+): AsyncIterableIterator<FormDataPart> {
+	const boundary = multipartBoundary(
+		request.headers.get("content-type"),
+		"form-data",
+	);
+	if (boundary === undefined) {
+		throw new MultipartError(
+			"contentType",
+			"The request's content type is not multipart/form-data with a boundary",
+		);
+	}
+
+	const parts = readMultipart(request.stream, boundary, options);
+
+	return {
+		[Symbol.asyncIterator]() {
+			return this;
+		},
+		async next() {
+			const result = await parts.next();
+			if (result.done) return result;
+
+			try {
+				return { done: false, value: new FormPart(result.value) };
+			} catch (error) {
+				await parts.return!();
+				throw error;
+			}
+		},
+		async return() {
+			await parts.return!();
+			return { done: true, value: undefined };
+		},
+	};
+}
+
+class FormPart implements FormDataPart {
+	readonly name: string;
+	readonly filename: string | undefined;
+	readonly contentType: string | undefined;
+	#part: MultipartPart;
+
+	constructor(part: MultipartPart) {
+		const disposition = part.headers.get("content-disposition");
+		const parsed =
+			disposition === undefined ? undefined : parseHeaderValue(disposition);
+		const name = parsed?.parameters.get("name");
+		if (parsed?.value !== "form-data" || name === undefined) {
+			throw new MultipartError(
+				"malformed",
+				"A part of the form has no Content-Disposition header that names its field",
+			);
+		}
+
+		const filename = parsed.parameters.get("filename");
+
+		this.#part = part;
+		this.name = unescape(name);
+		this.filename = filename === undefined ? undefined : unescape(filename);
+		this.contentType = part.headers.get("content-type");
+	}
+
+	get headers(): ReadonlyMap<string, string> {
+		return this.#part.headers;
+	}
+
+	get bodyUsed(): boolean {
+		return this.#part.bodyUsed;
+	}
+
+	get stream(): AsyncIterable<Uint8Array> {
+		return this.#part.stream;
+	}
+
+	bytes(maxSize: number): Promise<Uint8Array> {
+		return this.#part.bytes(maxSize);
+	}
+
+	text(maxSize: number): Promise<string> {
+		return this.#part.text(maxSize);
+	}
+}
+
+// The three characters that a browser escapes in a name and in a file name,
+// which the Fetch standard has a reader turn back. A name with `%22`
+// written out in it cannot be told from one with a quote.
+function unescape(value: string): string {
+	return value.includes("%")
+		? value.replace(/%(22|0A|0D)/gi, (_, code: string) =>
+				code === "22" ? '"' : code.toUpperCase() === "0A" ? "\n" : "\r",
+			)
+		: value;
+}
