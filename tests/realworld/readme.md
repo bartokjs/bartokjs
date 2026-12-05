@@ -18,7 +18,7 @@ pnpm --filter @bartokjs/tests-realworld test
 - `src/conduit.ts`: the store, shaped like a database behind a thin layer of queries. What the apps see of it is an interface whose methods are all asynchronous, as those of a real store are, and whose queries join: an article comes with its author and its favourites, as the one who asks sees them, in one call. Behind the interface is a store that keeps everything in memory. It knows nothing about HTTP.
 - `src/serialize.ts`, `src/types.ts`: the shapes the API sends.
 - `src/server.ts`: the handler of the API on a store, for `serve()` or for an adapter of any platform. The modules say `/users` and `/articles/{slug}`; this is where the API is put under `/api`.
-- `api-test/`: the tests. Each file starts a server of its own on a free port and has a store of its own. They run three times, as three Vitest projects: against the app on Bartok, the one on Fastify and the one on Hono. They check which fields a request got wrong, not what the messages say, since those are the validation library's.
+- `api-test/`: the tests. Each file starts a server of its own on a free port and has a store of its own. They run five times, as five Vitest projects: against the app on Bartok, the one on Fastify and the one on Hono, and against the two variants of those that the load is also run against (`fastify-plain-json` and `hono-fast-jwt`, see below), so that a variant that answers wrongly is not measured as if it did not. An `IMPL` that is none of the names is an error. They check which fields a request got wrong, not what the messages say, since those are the validation library's.
 
 ## On Bun
 
@@ -75,6 +75,7 @@ Three more run only when asked for, on Bun: `bartok-bun` is the app on Bartok be
 
 - `load/server.ts`, `load/server-fastify.ts`, `load/server-hono.ts`: the three servers, with the same store, the same secret and the same stand-ins for the pages.
 - `load/servers.ts`: the list of servers and how one is started, for the two runners.
+- `load/variants.ts`: what makes the two variants, for the servers of the load and for the API tests.
 
 ### Memory
 

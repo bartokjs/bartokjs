@@ -7,6 +7,7 @@ import { expect } from "vitest";
 import { createConduitApp } from "../fastify/app.ts";
 import { createConduitApp as createHonoApp } from "../hono/app.ts";
 import { Conduit } from "../src/conduit.ts";
+import { useFastJwt, withoutResponseSchemas } from "../load/variants.ts";
 import { createConduitHandler } from "../src/server.ts";
 import type { ApiErrors, Profile, User } from "../src/types.ts";
 
@@ -47,7 +48,11 @@ const QUIET = { port: 0, silent: true, gracefulShutdown: false };
 // `IMPL=hono` the one on Fastify or on Hono, which have to pass the same
 // tests. For when the tests run on Bun, `IMPL=bun` is the one on Bartok
 // behind the Bun adapter, and `IMPL=hono-bun` the one on Hono on Bun's own
-// server.
+// server. `IMPL=fastify-plain-json` and `IMPL=hono-fast-jwt` are the two
+// variants that the load is also run against (load/variants.ts).
+//
+// An `IMPL` that is none of these is an error: left to mean the app on
+// Bartok, a name that is misspelt would pass the tests of another app.
 async function listen(
 	conduit: Conduit,
 ): Promise<{ origin: string; close(): Promise<void> }> {
@@ -74,7 +79,8 @@ async function listen(
 		};
 	}
 
-	if (process.env.IMPL === "hono") {
+	if (process.env.IMPL === "hono" || process.env.IMPL === "hono-fast-jwt") {
+		if (process.env.IMPL === "hono-fast-jwt") useFastJwt(TEST_SECRET);
 		const app = createHonoApp(conduit, TEST_SECRET);
 		const server = serve({ fetch: app.fetch, port: 0 });
 		await once(server, "listening");
@@ -87,10 +93,20 @@ async function listen(
 		};
 	}
 
-	if (process.env.IMPL === "fastify") {
+	if (
+		process.env.IMPL === "fastify" ||
+		process.env.IMPL === "fastify-plain-json"
+	) {
 		const app = createConduitApp(conduit, TEST_SECRET);
+		if (process.env.IMPL === "fastify-plain-json") withoutResponseSchemas(app);
 		const origin = await app.listen({ port: 0 });
 		return { origin, close: () => app.close() };
+	}
+
+	if (process.env.IMPL !== undefined && process.env.IMPL !== "bartok") {
+		throw new Error(
+			`IMPL=${process.env.IMPL}: there is no such app to run the API tests against`,
+		);
 	}
 
 	const server = serveOnNode(createConduitHandler(conduit, TEST_SECRET), QUIET);
