@@ -86,10 +86,81 @@ describe("Cookie", () => {
 		test("strips surrounding double quotes from values", () => {
 			const jar = new Cookie(mockRequest('foo="bar"'));
 			expect(jar.get("foo")).toBe("bar");
+			// Only a pair of them.
+			expect(new Cookie(mockRequest('foo="bar')).get("foo")).toBe('"bar');
+			expect(new Cookie(mockRequest('foo="')).get("foo")).toBe('"');
+		});
+
+		test.each([
+			["no blank", "a=1;b=2"],
+			["blanks and a tab", "a=1;  b=2 ;\tc=3"],
+			["blanks around the names and the values", " a = 1 ; b = 2 "],
+			["nothing between two of them", "a=1;; b=2;"],
+		])("the cookies are parted by ; with %s", (_, header) => {
+			const jar = new Cookie(mockRequest(header));
+			expect(jar.get("a")).toBe("1");
+			expect(jar.get("b")).toBe("2");
+			expect(Object.keys(jar.getAll()).slice(0, 2)).toEqual(["a", "b"]);
+		});
+
+		test("what is not encoded well stays as it came, and the others are read", () => {
+			const jar = new Cookie(
+				mockRequest(
+					"a=%E0%A4; b=100%; c=%ZZ%20x; %E0=d; e=caf%C3%A9; flag; =v",
+				),
+			);
+			expect(jar.getAll()).toEqual({
+				a: "%E0%A4",
+				b: "100%",
+				c: "%ZZ x",
+				"%E0": "d",
+				e: "café",
+				flag: "",
+				"": "v",
+			});
+		});
+
+		test.each([
+			["a maxAge below zero", { maxAge: -1 }],
+			["an expires that is past, as a number", { expires: 0 }],
+			["an expires that is past, as a date", { expires: new Date(1000) }],
+		])("returns null for a cookie that was set with %s", (_, attributes) => {
+			const jar = new Cookie(mockRequest("foo=old; other=1"));
+			jar.set("foo", "new", attributes);
+			expect(jar.get("foo")).toBeNull();
+			expect(jar.getAll()).toEqual({ other: "1" });
+		});
+
+		test("and its value for one that is still to come", () => {
+			const jar = new Cookie(mockRequest("foo=old"));
+			jar.set("foo", "new", { expires: Date.now() + 60_000 });
+			expect(jar.get("foo")).toBe("new");
+			jar.set("foo", "newer", { maxAge: 1 });
+			expect(jar.get("foo")).toBe("newer");
 		});
 	});
 
 	describe("getAll", () => {
+		test("has a cookie that is named as something every object has", () => {
+			const jar = new Cookie(mockRequest("__proto__=x; a=1; toString=y"));
+			const all = jar.getAll();
+			expect(Object.entries(all)).toEqual([
+				["__proto__", "x"],
+				["a", "1"],
+				["toString", "y"],
+			]);
+			expect(Object.getPrototypeOf(all)).toBe(Object.prototype);
+
+			jar.set("__proto__", "z");
+			jar.delete("toString");
+			expect(Object.entries(jar.getAll())).toEqual([
+				["__proto__", "z"],
+				["a", "1"],
+			]);
+			expect(jar.get("__proto__")).toBe("z");
+			expect(jar.get("constructor")).toBeNull();
+		});
+
 		test("returns every cookie in the parsed jar", () => {
 			const jar = new Cookie(mockRequest("foo=bar; baz=qux"));
 			expect(jar.getAll()).toEqual({ foo: "bar", baz: "qux" });
@@ -139,6 +210,26 @@ describe("Cookie", () => {
 				jar.set("foo", "bar", { expires: new Date(), maxAge: 60 }),
 			).toThrow(TypeError);
 		});
+
+		test.each([NaN, Infinity, -Infinity, 1.5, "60" as unknown as number])(
+			"throws for a maxAge of %s",
+			(maxAge) => {
+				const jar = new Cookie(mockRequest());
+				expect(() => jar.set("foo", "bar", { maxAge })).toThrow(TypeError);
+				expect(() => jar.set("foo", "bar", { maxAge })).toThrow(/maxAge/);
+				expect(jar.serialize()).toEqual([]);
+			},
+		);
+
+		test.each([NaN, Infinity, new Date(NaN), new Date("no date")])(
+			"throws for an expires of %s",
+			(expires) => {
+				const jar = new Cookie(mockRequest());
+				expect(() => jar.set("foo", "bar", { expires })).toThrow(TypeError);
+				expect(() => jar.set("foo", "bar", { expires })).toThrow(/expires/);
+				expect(jar.serialize()).toEqual([]);
+			},
+		);
 
 		test("throws when sameSite=none and secure=false", () => {
 			const jar = new Cookie(mockRequest());
@@ -402,6 +493,27 @@ describe("Cookie", () => {
 				jar.set("__Host-Http-foo", "bar", { path: "/api" }),
 			).toThrow();
 		});
+
+		test.each(["__host-foo", "__HOST-foo", "__hOsT-HtTp-foo"])(
+			"a prefix is told whatever its case: %s",
+			(name) => {
+				const jar = new Cookie(mockRequest(), { domain: "example.com" });
+				expect(() => jar.set(name, "bar", { domain: "example.com" })).toThrow(
+					/must not have the domain/,
+				);
+				expect(() => jar.set(name, "bar", { secure: false })).toThrow(
+					/require secure/,
+				);
+				expect(() => jar.set(name, "bar", { path: "/x" })).toThrow(
+					/require path/,
+				);
+
+				jar.set(name, "bar");
+				expect(jar.serialize()).toEqual([
+					`${name}=bar; Path=/; Secure; SameSite=lax; HttpOnly`,
+				]);
+			},
+		);
 
 		test("__Host-Http- is matched before __Host- and __Http-", () => {
 			const jar = new Cookie(mockRequest(), {

@@ -1,8 +1,4 @@
-import {
-	encode,
-	parse,
-	type CookieAttributes as EsCookieAttributes,
-} from "es-cookie";
+import { encode, type CookieAttributes as EsCookieAttributes } from "es-cookie";
 import { compose } from "./http.ts";
 import type { BartokRequest } from "./request.ts";
 
@@ -123,7 +119,7 @@ export class Cookie {
 	get(name: string): string | null {
 		const change = this.#changes?.get(name);
 		if (change) {
-			return change.attributes.maxAge === 0 ? null : change.value;
+			return isDeletion(change.attributes) ? null : change.value;
 		}
 		return this.#parsed.get(name) ?? null;
 	}
@@ -134,20 +130,19 @@ export class Cookie {
 	 * cookies marked for deletion via {@link delete} are omitted.
 	 */
 	getAll(): Record<string, string> {
-		const result: Record<string, string> = {};
-		for (const [name, value] of this.#parsed) {
-			result[name] = value;
-		}
-		if (this.#changes) {
-			for (const [name, change] of this.#changes) {
-				if (change.attributes.maxAge === 0) {
-					delete result[name];
-				} else {
-					result[name] = change.value;
-				}
+		// Made from entries, and not by assigning: a cookie can be named
+		// `__proto__`, and assigning to that sets no property.
+		if (!this.#changes) return Object.fromEntries(this.#parsed);
+
+		const all = new Map(this.#parsed);
+		for (const [name, change] of this.#changes) {
+			if (isDeletion(change.attributes)) {
+				all.delete(name);
+			} else {
+				all.set(name, change.value);
 			}
 		}
-		return result;
+		return Object.fromEntries(all);
 	}
 
 	/**
@@ -158,7 +153,12 @@ export class Cookie {
 	 * An attribute that is left out, or given as `undefined`, has the
 	 * jar's default.
 	 *
+	 * A cookie that is set with a `maxAge` of zero or less, or with an
+	 * `expires` that is past, is one that is deleted: `get` gives `null`
+	 * for it from then on.
+	 *
 	 * @throws {TypeError} If both `expires` and `maxAge` are specified, if
+	 *   `maxAge` is not a whole number or `expires` is not a date, if
 	 *   `sameSite` is `"none"` with `secure: false`, if `path` or `domain`
 	 *   has a `;` or a control character, or if the cookie name prefix
 	 *   conflicts with the resolved attributes.
@@ -166,6 +166,20 @@ export class Cookie {
 	set(name: string, value: string | null, attributes?: CookieAttributes): void {
 		if (attributes?.expires != null && attributes.maxAge != null) {
 			throw new TypeError("Cannot set both 'expires' and 'maxAge'");
+		}
+		// A browser takes a `Max-Age` that is not digits, and an `Expires`
+		// that is no date, for none: the cookie would stay until the browser
+		// is closed, whatever was meant.
+		if (attributes?.maxAge != null && !Number.isInteger(attributes.maxAge)) {
+			throw new TypeError(
+				`The maxAge of a cookie has to be a whole number of seconds, not ${attributes.maxAge}`,
+			);
+		}
+		if (
+			attributes?.expires != null &&
+			Number.isNaN(new Date(attributes.expires).getTime())
+		) {
+			throw new TypeError("The expires of a cookie has to be a date");
 		}
 
 		// One by one, and not by spreading: an attribute that is given as
@@ -226,15 +240,55 @@ export class Cookie {
 	}
 }
 
-/** Parses a `Cookie` header string into a map of name-value pairs. */
+/**
+ * Parses a `Cookie` header string into a map of name-value pairs.
+ *
+ * The pairs are parted by `;`, with or without blanks around it: a browser
+ * writes `; `, and other clients do not always. A value loses the quotes
+ * around it, and what is percent-encoded in a name or a value is decoded,
+ * where it can be: what is not encoded well stays as it came.
+ */
 function parseCookieHeader(cookie: string | null): Map<string, string> {
 	const map = new Map<string, string>();
 	if (!cookie) return map;
-	const parsed = parse(cookie);
-	for (const name of Object.keys(parsed)) {
-		map.set(name, parsed[name]!);
+
+	for (const pair of cookie.split(";")) {
+		const equals = pair.indexOf("=");
+		const name = (equals === -1 ? pair : pair.slice(0, equals)).trim();
+		// Nothing between two `;`, or after the last one.
+		if (equals === -1 && name === "") continue;
+
+		let value = equals === -1 ? "" : pair.slice(equals + 1).trim();
+		if (value.length > 1 && value.startsWith('"') && value.endsWith('"')) {
+			value = value.slice(1, -1);
+		}
+		map.set(decode(name), decode(value));
 	}
+
 	return map;
+}
+
+function decode(text: string): string {
+	if (!text.includes("%")) return text;
+	// Each run of encoded bytes by itself, so that one that is not UTF-8
+	// does not take the rest with it.
+	return text.replace(/(?:%[\dA-F]{2})+/gi, (run) => {
+		try {
+			return decodeURIComponent(run);
+		} catch {
+			return run;
+		}
+	});
+}
+
+// Whether the attributes of a change are those of a cookie that the browser
+// drops when it gets them.
+function isDeletion(attributes: CookieAttributes): boolean {
+	if (attributes.maxAge != null) return attributes.maxAge <= 0;
+	return (
+		attributes.expires != null &&
+		new Date(attributes.expires).getTime() <= Date.now()
+	);
 }
 
 /**
@@ -347,20 +401,24 @@ function enforcePrefix(
 		delete attrs[key];
 	}
 
+	// A browser tells a prefix whatever the case of its letters, so that
+	// `__host-x` is held to what `__Host-x` is.
+	name = name.toLowerCase();
+
 	// __Host-Http- must be checked before __Host- and __Http-
-	if (name.startsWith("__Host-Http-")) {
+	if (name.startsWith("__host-http-")) {
 		require("__Host-Http-", "secure", true);
 		require("__Host-Http-", "httpOnly", true);
 		require("__Host-Http-", "path", "/");
 		forbid("__Host-Http-", "domain");
-	} else if (name.startsWith("__Host-")) {
+	} else if (name.startsWith("__host-")) {
 		require("__Host-", "secure", true);
 		require("__Host-", "path", "/");
 		forbid("__Host-", "domain");
-	} else if (name.startsWith("__Http-")) {
+	} else if (name.startsWith("__http-")) {
 		require("__Http-", "secure", true);
 		require("__Http-", "httpOnly", true);
-	} else if (name.startsWith("__Secure-")) {
+	} else if (name.startsWith("__secure-")) {
 		require("__Secure-", "secure", true);
 	}
 }
