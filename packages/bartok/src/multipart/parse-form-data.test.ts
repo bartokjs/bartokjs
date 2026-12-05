@@ -663,6 +663,31 @@ describe("collectFormData", () => {
 			expect(removed).toEqual(["one/one.txt"]);
 		});
 
+		test("a file that its upload handler kept is left", async () => {
+			const { upload, objects, removed } = storage();
+			const sent = new FormData();
+			sent.append("kept", new File(["1"], "kept.txt"));
+			sent.append("other", new File(["2"], "other.txt"));
+			sent.append("field", "x".repeat(100));
+
+			await expect(
+				limitOf(
+					collectFormData(await requestWith(sent), {
+						maxFieldSize: 10,
+						async upload(file, form) {
+							const stored = (await upload(file, form)) as StoredFile;
+							if (file.name === "kept") await stored.keep();
+							return stored;
+						},
+					}),
+				),
+			).resolves.toBe("maxFieldSize 10");
+			await settled();
+
+			expect(removed).toEqual(["other/other.txt"]);
+			expect([...objects.keys()]).toEqual(["kept/kept.txt"]);
+		});
+
 		test("a file without a way to remove it, and a string, are left", async () => {
 			const sent = new FormData();
 			sent.append("one", new File(["1"], "one.txt"));

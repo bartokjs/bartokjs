@@ -143,8 +143,8 @@ export interface CollectedFormData {
  * The limits hold while the body is read, so a file that is too large is
  * refused when it passes the limit, and not after it was stored. When the
  * form fails while it is read, by a limit or because the body ends early,
- * the files that were stored by then are removed here, and there is nothing
- * to clean up. The error of the form is thrown without waiting for that:
+ * the files that were stored by then are removed here, but for one that its
+ * upload handler kept, and there is nothing to clean up. The error of the form is thrown without waiting for that:
  * the removals are given to `request.waitUntil()`, and what one of them
  * throws is reported as that reports it.
  *
@@ -293,8 +293,10 @@ export async function collectFormData(
 	} catch (error) {
 		await parts.return!();
 		// The error of the form is the answer, and is not kept waiting. What
-		// a removal throws could not change it, and is reported.
-		if (stored.length > 0) request.waitUntil(removeAll(stored));
+		// a removal throws could not change it, and is reported. A file that
+		// its upload handler kept stays, as it does when the form is whole.
+		const unkept = stored.filter((file) => !file.kept);
+		if (unkept.length > 0) request.waitUntil(removeAll(unkept));
 		// Wherever the whole body passed its limit: between parts, in a
 		// field, or in a file that a handler was reading.
 		if (error instanceof BodyLimitError) {
