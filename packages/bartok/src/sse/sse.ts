@@ -409,9 +409,11 @@ export class ServerSentEventsSource<
 		if (!upgrade) return this.#stream(ctx.request, undefined as T);
 
 		const result = upgrade(ctx);
-		return result instanceof Promise
-			? result.then((data) => this.#answer(ctx.request, data))
-			: this.#answer(ctx.request, result);
+		// Whatever has a `then` is waited for, as in the run.
+		return typeof (result as { then?: unknown } | null | undefined)?.then ===
+			"function"
+			? Promise.resolve(result).then((data) => this.#answer(ctx.request, data))
+			: this.#answer(ctx.request, result as Awaited<typeof result>);
 	}
 
 	#answer(request: BartokRequest, data: T | AnyResponse): AnyResponse {

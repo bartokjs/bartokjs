@@ -20,7 +20,6 @@ export {
 
 export type {
 	Awaitable,
-	Waited,
 	ComposerKind,
 	Context,
 	CreateHandlerOptions,

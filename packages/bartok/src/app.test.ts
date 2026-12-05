@@ -351,6 +351,26 @@ describe("onNoRoute", () => {
 		}
 	});
 
+	test("a handler that gives an object with a then is waited for", async () => {
+		// What a library may give in place of a promise.
+		const later = <T>(value: T): Promise<T> =>
+			({
+				then(resolve: (value: T) => void) {
+					resolve(value);
+				},
+			}) as unknown as Promise<T>;
+
+		const handler = routes()
+			.onNoRoute((miss) =>
+				later(miss.status === 404 ? text("lost", { status: 404 }) : undefined),
+			)
+			.createHandler();
+
+		expect(await call(handler, "GET", "/x")).toBe("404 lost");
+		// One that resolves to nothing leaves it to the empty response.
+		expect(await call(handler, "GET", "/b")).toBe("405 [allow: POST, PUT]");
+	});
+
 	test("an error that it throws is handled like any other", async () => {
 		const handler = routes()
 			.onError(() => text("caught", { status: 500 }))

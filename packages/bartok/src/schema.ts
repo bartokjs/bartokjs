@@ -177,9 +177,10 @@ export function check(
 	value: unknown,
 ): unknown {
 	const result = validator["~standard"].validate(value);
-	return result instanceof Promise
-		? result.then((resolved) => settle(ctx, input, resolved))
-		: settle(ctx, input, result);
+	// Whatever has a `then` is waited for, as in the run.
+	return typeof (result as { then?: unknown }).then === "function"
+		? Promise.resolve(result).then((resolved) => settle(ctx, input, resolved))
+		: settle(ctx, input, result as Awaited<typeof result>);
 }
 
 function settle(

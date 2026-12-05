@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import {
 	defineComposer,
@@ -216,8 +217,8 @@ describe("type inference", () => {
 	});
 });
 
-describe("the types wait for what the run waits for", () => {
-	// Only a `then`: the run does not wait for it.
+describe("what has a then is waited for", () => {
+	// Only a `then`, as the builder of a query has.
 	interface Builder extends PromiseLike<string[]> {
 		where(column: string): Builder;
 	}
@@ -227,115 +228,164 @@ describe("the types wait for what the run waits for", () => {
 		then: (resolve, reject) => Promise.resolve(["a"]).then(resolve, reject),
 	};
 
-	test("derive gives a thenable that is no promise the type that it has", async () => {
+	// A class that says that it is a `Promise` and is none, which is how
+	// some libraries declare the builder of a query.
+	class Query implements Promise<string[]> {
+		[Symbol.toStringTag] = "Query";
+
+		then<A = string[], B = never>(
+			resolve?: ((value: string[]) => A | PromiseLike<A>) | null,
+			reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
+		): Promise<A | B> {
+			return Promise.resolve(["a"]).then(resolve, reject);
+		}
+
+		catch<B = never>(
+			reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
+		): Promise<string[] | B> {
+			return this.then(undefined, reject);
+		}
+
+		finally(done?: (() => void) | null): Promise<string[]> {
+			return Promise.resolve(["a"]).finally(done);
+		}
+	}
+
+	// The least that can be waited for: a `then` that calls back and gives
+	// nothing, where a promise's gives a promise.
+	const later = <T>(value: T): Promise<T> =>
+		({
+			then(resolve: (value: T) => void) {
+				resolve(value);
+			},
+		}) as unknown as Promise<T>;
+
+	test("derive waits for it, and the types say what it resolves to", async () => {
 		const handler = compose<Base>()
 			.derive("users", () => builder)
+			.derive("rows", () => new Query())
 			.derive("count", () => Promise.resolve(1))
 			.derive("either", (ctx) =>
 				ctx.method === "GET" ? 1 : Promise.resolve("a"),
 			)
-			.derive("waited", async () => await builder)
-			.createHandler(async (ctx) => {
-				expectTypeOf(ctx.users).toEqualTypeOf<Builder>();
+			.createHandler((ctx) => {
+				expectTypeOf(ctx.users).toEqualTypeOf<string[]>();
+				expectTypeOf(ctx.rows).toEqualTypeOf<string[]>();
 				expectTypeOf(ctx.count).toEqualTypeOf<number>();
 				expectTypeOf(ctx.either).toEqualTypeOf<number | string>();
-				expectTypeOf(ctx.waited).toEqualTypeOf<string[]>();
 
 				// What the types say is what is there.
-				expect(ctx.users).toBe(builder);
+				expect(ctx.users).toEqual(["a"]);
+				expect(ctx.rows).toEqual(["a"]);
 				expect(ctx.count).toBe(1);
 				expect(ctx.either).toBe(1);
-				expect(ctx.waited).toEqual(["a"]);
-
-				return raw((await ctx.users).join());
-			});
-
-		expect((await handler(base)).body).toBe("a");
-	});
-
-	test("refine keeps the type of a key that is a thenable", () => {
-		check(() => {
-			compose<Base>()
-				.derive("users", () => builder)
-				.refine("users", (ctx) => ctx.users.where("name"))
-				.createHandler((ctx) => {
-					expectTypeOf(ctx.users).toEqualTypeOf<Builder>();
-					throw "type test only";
-				});
-		});
-	});
-
-	test("a response behind a thenable that is no promise is not seen", () => {
-		const later: PromiseLike<Typed<401>> = Promise.resolve(text("no", 401));
-
-		check(() => {
-			const handler = compose<Base>()
-				.derive("user", () => later)
-				.createHandler((ctx) => {
-					expectTypeOf(ctx.user).toEqualTypeOf<PromiseLike<Typed<401>>>();
-					return text("ok");
-				});
-
-			producedBy(handler).toEqualTypeOf<Typed<200>>();
-		});
-	});
-
-	test("the other hooks may not return a thenable that is no promise", () => {
-		const later: PromiseLike<void> = Promise.resolve();
-
-		check(() => {
-			// @ts-expect-error: the run would not wait for it
-			compose<Base>().beforeHandler(() => later);
-			// @ts-expect-error: the run would not wait for it
-			compose<Base>().afterHandler(() => later);
-			// @ts-expect-error: the run would not wait for it
-			compose<Base>().onError(() => later);
-			// @ts-expect-error: the run would not wait for it
-			compose<Base>().wrap(() => later);
-		});
-	});
-
-	// The limit of the types: a class that says that it is a `Promise` and
-	// is none, as the builders of some libraries are declared.
-	test("a type that claims to be a promise is believed", async () => {
-		class Query implements Promise<string[]> {
-			[Symbol.toStringTag] = "Query";
-
-			then<A = string[], B = never>(
-				resolve?: ((value: string[]) => A | PromiseLike<A>) | null,
-				reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
-			): Promise<A | B> {
-				return Promise.resolve(["a"]).then(resolve, reject);
-			}
-
-			catch<B = never>(
-				reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
-			): Promise<string[] | B> {
-				return this.then(undefined, reject);
-			}
-
-			finally(done?: (() => void) | null): Promise<string[]> {
-				return Promise.resolve(["a"]).finally(done);
-			}
-		}
-
-		const query = new Query();
-
-		const handler = compose<Base>()
-			.derive("plain", () => query)
-			.derive("waited", async () => await query)
-			.createHandler((ctx) => {
-				expectTypeOf(ctx.plain).toEqualTypeOf<string[]>();
-				expectTypeOf(ctx.waited).toEqualTypeOf<string[]>();
-
-				// The first says rows and has the query.
-				expect(ctx.plain).toBe(query);
-				expect(ctx.waited).toEqual(["a"]);
 
 				return raw("ok");
 			});
 
 		expect((await handler(base)).body).toBe("ok");
+	});
+
+	test("refine waits for it", async () => {
+		const handler = compose<Base>()
+			.decorate("users", ["x"])
+			.refine("users", () => new Query())
+			.createHandler((ctx) => raw(ctx.users.join()));
+
+		expect((await handler(base)).body).toBe("a");
+	});
+
+	test("a response behind it is one that the chain can return", async () => {
+		const no: PromiseLike<Typed<401>> = Promise.resolve(text("no", 401));
+		const handler = compose<Base>()
+			.derive("user", () => no)
+			.createHandler(() => text("ok"));
+
+		producedBy(handler).toEqualTypeOf<Typed<200> | Typed<401>>();
+		expect((await handler(base)).status).toBe(401);
+	});
+
+	// An object with a `then` cannot be a value of the context as it is.
+	test("a builder that is to stay one is given inside another object", async () => {
+		const handler = compose<Base>()
+			.derive("query", () => ({ builder }))
+			.createHandler(async (ctx) => {
+				expectTypeOf(ctx.query).toEqualTypeOf<{ builder: Builder }>();
+				expect(ctx.query.builder).toBe(builder);
+				return raw((await ctx.query.builder.where("name")).join());
+			});
+
+		expect((await handler(base)).body).toBe("a");
+	});
+
+	test("every hook waits for it, and the handler", async () => {
+		const seen: string[] = [];
+		const note = (word: string) => {
+			seen.push(word);
+		};
+
+		const handler = compose<Base>()
+			.beforeHandler(() => later(note("before")))
+			.wrap(() => later({ afterHandler: () => later(note("wrap after")) }))
+			.wrapDerive("one", () => later({ value: 1 }))
+			.afterHandler((response) => later(text(response.body + "!")))
+			.afterSerialization((response) => later(raw(response.body + "?")))
+			.onCleanup(() => later(note("cleanup")))
+			.createHandler((ctx) => later(text(`ok${ctx.one}`)));
+
+		expect((await handler(base)).body).toBe("ok1!?");
+		expect(seen).toEqual(["before", "wrap after", "cleanup"]);
+	});
+
+	test("one that fails is an error of the hook", async () => {
+		const failing = {
+			then(_resolve: unknown, reject: (reason: unknown) => void) {
+				reject(new Error("no rows"));
+			},
+		} as unknown as Promise<string[]>;
+
+		const handler = compose<Base>()
+			.onError((error) => text((error as Error).message, 500))
+			.derive("rows", () => failing)
+			.createHandler(() => text("ok"));
+
+		expect(await handler(base)).toMatchObject({ body: "no rows", status: 500 });
+	});
+
+	// As inside the sandbox of a test runner, where what the platform made
+	// is no `Promise` of the realm that the test runs in.
+	test("a promise of another realm is waited for", async () => {
+		const elsewhere = runInNewContext("(value) => Promise.resolve(value)") as <
+			T,
+		>(
+			value: T,
+		) => Promise<T>;
+		expect(elsewhere(1) instanceof Promise).toBe(false);
+
+		const handler = compose<Base>()
+			.derive("word", () => elsewhere("other"))
+			.beforeHandler(() => elsewhere(undefined))
+			.createHandler((ctx) => elsewhere(raw(ctx.word)));
+
+		const result = handler(base);
+		expect(result instanceof Promise).toBe(true);
+		expect((await result).body).toBe("other");
+	});
+
+	// The run would wait; the types keep to `Promise`.
+	test("where a hook answers, the types ask for a Promise", () => {
+		const other: PromiseLike<void> = Promise.resolve();
+
+		check(() => {
+			// @ts-expect-error: only a `then`
+			compose<Base>().beforeHandler(() => other);
+			// @ts-expect-error: only a `then`
+			compose<Base>().afterHandler(() => other);
+			// @ts-expect-error: only a `then`
+			compose<Base>().onError(() => other);
+			// @ts-expect-error: only a `then`
+			compose<Base>().wrap(() => other);
+		});
 	});
 });
 

@@ -62,6 +62,30 @@ async function answer(
 }
 
 describe("schema", () => {
+	test("a schema that answers with an object with a then is waited for", async () => {
+		const thenable: StandardSchema<{ n: number }, { n: number }> = {
+			"~standard": {
+				version: 1,
+				vendor: "test",
+				validate: (value) =>
+					({
+						then(resolve: (result: unknown) => void) {
+							resolve({ value });
+						},
+					}) as never,
+			},
+		};
+
+		const response = bartok()
+			.decorate("body", { n: 21 } as unknown)
+			.post("/", schema({ body: thenable }), (ctx) =>
+				json({ doubled: ctx.body.n * 2 }),
+			)
+			.createHandler()(request("/"));
+
+		expect(await answer(response)).toEqual([200, { doubled: 42 }]);
+	});
+
 	test("body: the checked value replaces what the parser gave", async () => {
 		const handler = (body: unknown, async = false) =>
 			bartok()

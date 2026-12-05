@@ -85,8 +85,9 @@ function prepare(options: CorsOptions): Policy {
 	if (typeof origin === "function") {
 		allow = (requested, ctx) => {
 			const may = origin(requested, ctx);
-			return may instanceof Promise
-				? may.then((may) => (may ? requested : undefined))
+			// Whatever has a `then` is waited for, as in the run.
+			return typeof (may as { then?: unknown }).then === "function"
+				? Promise.resolve(may).then((may) => (may ? requested : undefined))
 				: may
 					? requested
 					: undefined;

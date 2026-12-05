@@ -3,34 +3,26 @@ import type { ResolvedRoutes } from "./app.ts";
 /**
  * What a hook or a handler may return: a value, or a promise of one.
  *
- * The promise has to be a `Promise` of the realm that Bartok runs in. What
- * comes back is looked at with `instanceof Promise`, since that is what a
- * request can afford, and anything else is taken for the value itself. So an
- * object that only has a `then` (the builder of a query, say) is not
- * waited for, and neither is a promise of another realm, such as one that
- * the platform made and that is returned as it is inside the sandbox of a
- * test runner. An `async` function always returns one that is.
+ * The run waits for anything that has a `then`, as `await` does: a
+ * `Promise`, a promise of another realm (such as one that the platform made
+ * and that is returned as it is inside the sandbox of a test runner), and
+ * an object that is none and can be waited for, such as the builder of a
+ * query. So an object with a `then` cannot be a value of the context as it
+ * is: a `derive` that is to give the builder itself gives it inside another
+ * object.
  *
- * The types follow this as far as a type can: see {@link Waited}.
+ * The types ask for a `Promise` where a hook answers, and take the value
+ * of a `derive` through `Awaited`, which looks into whatever has a
+ * `then`, as the run does.
  */
 export type Awaitable<T> = T | Promise<T>;
 
-/**
- * What the result of a hook is once the run has waited for it: what a
- * `Promise` resolves to, and anything else as it is.
- *
- * Unlike `Awaited`, it does not look into a type that only has a `then`,
- * since the run does not wait for such an object: the key of a `derive`
- * that returns one has the type of the object, and what reads it is seen to
- * have to wait.
- *
- * It cannot tell an object whose type says that it is a `Promise` when it
- * is none, which is how some libraries declare the builder of a query (a
- * class that `implements Promise`). For such a type it says what the
- * object would resolve to, and the context has the object. A resolver that
- * is `async` is right in every case.
- */
-export type Waited<T> = T extends Promise<infer V> ? Awaited<V> : T;
+// What the run asks of what a hook gave, to know whether to wait for it:
+// anything with a `then` is waited for, as `await` does. The check is
+// written out at each place (a function for it measured slower), and it
+// tells the compiler nothing, so what a hook gave is declared there as what
+// it is when it is not waited for.
+type Thenable = { then?: unknown } | null | undefined;
 
 // What `NO_MATCH` and the result of `rewrite()` are, so that one check
 // finds both: the request goes on to other routes, with the path it has
@@ -266,10 +258,10 @@ type WrapValue<R, Typed, Serialized> = R extends Typed | Serialized
 type WrapProduced<R, Typed> =
 	| Extract<R, Typed>
 	| (R extends { afterHandler?: (...args: any[]) => infer X }
-			? Extract<Waited<X>, Typed>
+			? Extract<Awaited<X>, Typed>
 			: never)
 	| (R extends { onError?: (...args: any[]) => infer X }
-			? Extract<Waited<X>, Typed>
+			? Extract<Awaited<X>, Typed>
 			: never);
 
 // Intersected with a parameter's type as a check. When it fails, the argument
@@ -413,7 +405,7 @@ export class Composer<
 		Requires,
 		Provides,
 		| Produced
-		| Resolved<Self, Context<Requires, Provides>, Extract<Waited<R>, Typed>>
+		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
 	> {
 		this.#hooks.push({ type: BEFORE_HANDLER, fn, key: "", value: undefined });
 		return this as any;
@@ -497,9 +489,9 @@ export class Composer<
 	): Next<
 		Self,
 		Requires,
-		Define<Provides, K, Exclude<Waited<V>, Typed | Serialized | Reroute>>,
+		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized | Reroute>>,
 		| Produced
-		| Resolved<Self, Context<Requires, Provides>, Extract<Waited<V>, Typed>>
+		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<V>, Typed>>
 	> {
 		this.#hooks.push({ type: DERIVE, fn: resolver, key, value: undefined });
 		return this as any;
@@ -520,9 +512,9 @@ export class Composer<
 	): Next<
 		Self,
 		Requires,
-		Define<Provides, K, Exclude<Waited<V>, Typed | Serialized | Reroute>>,
+		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized | Reroute>>,
 		| Produced
-		| Resolved<Self, Context<Requires, Provides>, Extract<Waited<V>, Typed>>
+		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<V>, Typed>>
 	> {
 		this.#hooks.push({ type: REFINE, fn: refiner, key, value: undefined });
 		return this as any;
@@ -538,7 +530,7 @@ export class Composer<
 		Requires,
 		Provides,
 		| Produced
-		| Resolved<Self, Context<Requires, Provides>, Extract<Waited<R>, Typed>>
+		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
 	> {
 		this.#hooks.push({ type: AFTER_HANDLER, fn, key: "", value: undefined });
 		return this as any;
@@ -556,7 +548,7 @@ export class Composer<
 		Requires,
 		Provides,
 		| Produced
-		| Resolved<Self, Context<Requires, Provides>, Extract<Waited<R>, Typed>>
+		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
 	> {
 		this.#hooks.push({ type: ON_ERROR, fn, key: "", value: undefined });
 		return this as any;
@@ -617,7 +609,7 @@ export class Composer<
 		| Resolved<
 				Self,
 				Context<Requires, Provides>,
-				WrapProduced<Waited<R>, Typed>
+				WrapProduced<Awaited<R>, Typed>
 		  >
 	> {
 		this.#hooks.push({ type: WRAP, fn, key: "", value: undefined });
@@ -641,12 +633,12 @@ export class Composer<
 	): Next<
 		Self,
 		Requires,
-		Define<Provides, K, WrapValue<Waited<R>, Typed, Serialized>>,
+		Define<Provides, K, WrapValue<Awaited<R>, Typed, Serialized>>,
 		| Produced
 		| Resolved<
 				Self,
 				Context<Requires, Provides>,
-				WrapProduced<Waited<R>, Typed>
+				WrapProduced<Awaited<R>, Typed>
 		  >
 	> {
 		this.#hooks.push({
@@ -676,12 +668,12 @@ export class Composer<
 	): Next<
 		Self,
 		Requires,
-		Define<Provides, K, WrapValue<Waited<R>, Typed, Serialized>>,
+		Define<Provides, K, WrapValue<Awaited<R>, Typed, Serialized>>,
 		| Produced
 		| Resolved<
 				Self,
 				Context<Requires, Provides>,
-				WrapProduced<Waited<R>, Typed>
+				WrapProduced<Awaited<R>, Typed>
 		  >
 	> {
 		this.#hooks.push({
@@ -729,7 +721,7 @@ export class Composer<
 		Requires,
 		Serialized,
 		| Produced
-		| Resolved<Self, Context<Requires, Provides>, Extract<Waited<H>, Typed>>
+		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<H>, Typed>>
 	> {
 		const protocol = this.#protocol;
 		const hooks: Hook[] = [
@@ -753,7 +745,7 @@ export class Composer<
 			Requires,
 			Serialized,
 			| Produced
-			| Resolved<Self, Context<Requires, Provides>, Extract<Waited<H>, Typed>>
+			| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<H>, Typed>>
 		>;
 
 		result.createContext = () => {
@@ -1068,15 +1060,15 @@ export function run<Typed, Serialized>(
 			const entry = entries[i]!;
 			switch (entry.type) {
 				case BEFORE_HANDLER: {
-					let r: Awaitable<Typed | Serialized | void>;
+					let r: Typed | Serialized | void;
 					try {
 						r = entry.fn!(activeCtx);
 					} catch (e) {
 						return fail(e, i);
 					}
-					if (r instanceof Promise) {
+					if (typeof (r as Thenable)?.then === "function") {
 						const ci = i;
-						return r.then(
+						return Promise.resolve(r as any).then(
 							(v) => (v === undefined ? goForward(ci + 1) : stop(v, ci)),
 							(e) => fail(e, ci),
 						);
@@ -1101,9 +1093,9 @@ export function run<Typed, Serialized>(
 					} catch (e) {
 						return fail(e, i);
 					}
-					if (r instanceof Promise) {
+					if (typeof (r as Thenable)?.then === "function") {
 						const ci = i;
-						return r.then(
+						return Promise.resolve(r as any).then(
 							(v) => {
 								if (
 									protocol.isTyped(v) ||
@@ -1139,17 +1131,15 @@ export function run<Typed, Serialized>(
 					break;
 				}
 				case WRAP: {
-					let r: Awaitable<
-						WrapHooks<Typed, Serialized> | Typed | Serialized | void
-					>;
+					let r: WrapHooks<Typed, Serialized> | Typed | Serialized | void;
 					try {
 						r = entry.fn!(activeCtx);
 					} catch (e) {
 						return fail(e, i);
 					}
-					if (r instanceof Promise) {
+					if (typeof (r as Thenable)?.then === "function") {
 						const ci = i;
-						return r.then(
+						return Promise.resolve(r as any).then(
 							(v) => {
 								if (v !== undefined && v !== null) {
 									if (
@@ -1186,9 +1176,9 @@ export function run<Typed, Serialized>(
 					} catch (e) {
 						return fail(e, i);
 					}
-					if (r instanceof Promise) {
+					if (typeof (r as Thenable)?.then === "function") {
 						const ci = i;
-						return r.then(
+						return Promise.resolve(r as any).then(
 							(v) => {
 								if (
 									protocol.isTyped(v) ||
@@ -1246,7 +1236,7 @@ export function run<Typed, Serialized>(
 			switch (entry.type) {
 				case AFTER_HANDLER: {
 					if (hasError) break;
-					let r: Awaitable<Typed | Serialized | void>;
+					let r: Typed | Serialized | void;
 					try {
 						r = entry.fn!(response, activeCtx);
 					} catch (e) {
@@ -1255,9 +1245,9 @@ export function run<Typed, Serialized>(
 						response = undefined;
 						break;
 					}
-					if (r instanceof Promise) {
+					if (typeof (r as Thenable)?.then === "function") {
 						const cj = j;
-						return r.then(
+						return Promise.resolve(r as any).then(
 							(v) => {
 								if (v !== undefined) {
 									if (!protocol.isTyped(v)) {
@@ -1285,16 +1275,16 @@ export function run<Typed, Serialized>(
 				}
 				case ON_ERROR: {
 					if (!hasError) break;
-					let r: Awaitable<Typed | Serialized | void>;
+					let r: Typed | Serialized | void;
 					try {
 						r = entry.fn!(error, activeCtx);
 					} catch (e) {
 						error = e;
 						break;
 					}
-					if (r instanceof Promise) {
+					if (typeof (r as Thenable)?.then === "function") {
 						const cj = j;
-						return r.then(
+						return Promise.resolve(r as any).then(
 							(v) => {
 								if (v !== undefined) {
 									hasError = false;
@@ -1334,18 +1324,18 @@ export function run<Typed, Serialized>(
 					const hooks = wraps[entry.index];
 					if (!hooks) break;
 					if (!hasError && hooks.afterHandler) {
-						let r: Awaitable<Typed | Serialized | void>;
+						let r: Typed | Serialized | void;
 						try {
-							r = hooks.afterHandler(response as Typed);
+							r = hooks.afterHandler(response as Typed) as typeof r;
 						} catch (e) {
 							error = e;
 							hasError = true;
 							response = undefined;
 							break;
 						}
-						if (r instanceof Promise) {
+						if (typeof (r as Thenable)?.then === "function") {
 							const cj = j;
-							return r.then(
+							return Promise.resolve(r as any).then(
 								(v) => {
 									if (v !== undefined) {
 										if (!protocol.isTyped(v)) {
@@ -1370,16 +1360,16 @@ export function run<Typed, Serialized>(
 							response = r;
 						}
 					} else if (hasError && hooks.onError) {
-						let r: Awaitable<Typed | Serialized | void>;
+						let r: Typed | Serialized | void;
 						try {
-							r = hooks.onError(error);
+							r = hooks.onError(error) as typeof r;
 						} catch (e) {
 							error = e;
 							break;
 						}
-						if (r instanceof Promise) {
+						if (typeof (r as Thenable)?.then === "function") {
 							const cj = j;
-							return r.then(
+							return Promise.resolve(r as any).then(
 								(v) => {
 									if (v !== undefined) {
 										hasError = false;
@@ -1430,15 +1420,15 @@ export function run<Typed, Serialized>(
 			return runSerialized(reached - 1, protocol.createErrorResponse());
 		}
 
-		let r: Awaitable<Serialized>;
+		let r: Serialized;
 		try {
-			r = protocol.serialize(response as Typed, ctx);
+			r = protocol.serialize(response as Typed, ctx) as typeof r;
 		} catch (e) {
 			report(e);
 			return runSerialized(reached - 1, protocol.createErrorResponse());
 		}
-		if (r instanceof Promise) {
-			return r.then(
+		if (typeof (r as Thenable)?.then === "function") {
+			return Promise.resolve(r as any).then(
 				(v) => runSerialized(reached - 1, v),
 				(e) => {
 					report(e);
@@ -1459,7 +1449,7 @@ export function run<Typed, Serialized>(
 		while (i >= 0) {
 			const entry = entries[i]!;
 			if (entry.type === AFTER_SERIALIZATION) {
-				let r: Awaitable<Serialized | void>;
+				let r: Serialized | void;
 				try {
 					r = entry.fn!(serialized, ctxs[entry.index]);
 				} catch (e) {
@@ -1468,10 +1458,10 @@ export function run<Typed, Serialized>(
 					i--;
 					continue;
 				}
-				if (r instanceof Promise) {
+				if (typeof (r as Thenable)?.then === "function") {
 					const ci = i;
 					const current = serialized;
-					return r.then(
+					return Promise.resolve(r as any).then(
 						(v) => runSerialized(ci - 1, v === undefined ? current : v),
 						(e) => {
 							report(e);
@@ -1484,19 +1474,19 @@ export function run<Typed, Serialized>(
 				const hooks = wraps[entry.index];
 				if (hooks?.onCleanup) cleanups = true;
 				if (hooks?.afterSerialization) {
-					let r: Awaitable<Serialized | void>;
+					let r: Serialized | void;
 					try {
-						r = hooks.afterSerialization(serialized);
+						r = hooks.afterSerialization(serialized) as typeof r;
 					} catch (e) {
 						report(e);
 						serialized = protocol.createErrorResponse();
 						i--;
 						continue;
 					}
-					if (r instanceof Promise) {
+					if (typeof (r as Thenable)?.then === "function") {
 						const ci = i;
 						const current = serialized;
-						return r.then(
+						return Promise.resolve(r as any).then(
 							(v) => runSerialized(ci - 1, v === undefined ? current : v),
 							(e) => {
 								report(e);
@@ -1555,9 +1545,9 @@ function cleanUp<Serialized>(
 		} catch (e) {
 			report(e);
 		}
-		if (r instanceof Promise) {
+		if (typeof (r as Thenable)?.then === "function") {
 			const ci = i;
-			return r.then(
+			return Promise.resolve(r as any).then(
 				() => cleanUp(entries, ctxs, wraps, report, ci - 1, serialized, done),
 				(e) => {
 					report(e);

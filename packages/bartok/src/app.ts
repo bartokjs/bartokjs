@@ -22,7 +22,6 @@ import {
 	type ResolvedRoute,
 	type Resolved,
 	type ResponseProtocol,
-	type Waited,
 } from "./composer.ts";
 import { RouteMatcher, type FindResult } from "./route-matcher.ts";
 import { parsePattern, type PathParams } from "./route-pattern.ts";
@@ -200,7 +199,7 @@ type RouteResponses<
 	| Resolved<
 			E,
 			Context<Requires, After<InRoute<Provides, PathParams<Pattern>>, Plugins>>,
-			Extract<Waited<H>, Typed>
+			Extract<Awaited<H>, Typed>
 	  >;
 
 // What a route takes: what the context that its handler sees says about it.
@@ -1280,8 +1279,12 @@ export class App<
 				// A handler that returns nothing leaves it to the plain answer.
 				fn = (ctx) => {
 					const answer = handler(miss, ctx);
-					return answer instanceof Promise
-						? answer.then((value: unknown) => value ?? plain(ctx))
+					// Whatever has a `then` is waited for, as in the run.
+					return typeof (answer as { then?: unknown } | null | undefined)
+						?.then === "function"
+						? Promise.resolve(answer).then(
+								(value: unknown) => value ?? plain(ctx),
+							)
 						: (answer ?? plain(ctx));
 				};
 			}

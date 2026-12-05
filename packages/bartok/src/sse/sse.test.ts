@@ -479,6 +479,20 @@ describe("upgrade", () => {
 		expect(await (await open(source)).read()).toBe("data: 7\n\n");
 	});
 
+	test("an object with a then is waited for", async () => {
+		const source = new ServerSentEventsSource<number>({
+			upgrade: () =>
+				({
+					then(resolve: (data: number) => void) {
+						resolve(7);
+					},
+				}) as unknown as Promise<number>,
+			open: (peer) => peer.sendMessage(String(peer.data)),
+		});
+
+		expect(await (await open(source)).read()).toBe("data: 7\n\n");
+	});
+
 	test("sees the request, and so the last event that the client saw", async () => {
 		const source = new ServerSentEventsSource<string | null>({
 			upgrade: ({ request }) => request.headers.get("last-event-id"),

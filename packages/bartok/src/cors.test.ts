@@ -127,6 +127,28 @@ describe("a request that is not a preflight", () => {
 		).toBeUndefined();
 		expect(seen).toEqual(["/a", "/a"]);
 
+		// An object with a `then` that is no promise is waited for as well.
+		const later = (value: boolean) =>
+			({
+				then(resolve: (value: boolean) => void) {
+					resolve(value);
+				},
+			}) as unknown as Promise<boolean>;
+		const thenable = bartok()
+			.use(cors({ origin: (origin) => later(origin === APP) }))
+			.get("/a", ok)
+			.createHandler();
+		expect(
+			(await call(thenable, "GET", "/a", APP)).headers[
+				"access-control-allow-origin"
+			],
+		).toBe(APP);
+		expect(
+			(await call(thenable, "GET", "/a", OTHER)).headers[
+				"access-control-allow-origin"
+			],
+		).toBeUndefined();
+
 		const waited = bartok()
 			.use(cors({ origin: (origin) => Promise.resolve(origin === APP) }))
 			.get("/a", ok)
