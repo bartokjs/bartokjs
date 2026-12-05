@@ -774,6 +774,14 @@ describe("on HTTP/2", () => {
 		expect(errors).toEqual([]);
 	});
 
+	test("a Fetch Response is written", async () => {
+		const { headers, body } = await get("/fetch");
+		expect(headers[":status"]).toBe(202);
+		expect(headers["x-kind"]).toBe("fetch");
+		expect(body).toBe("from fetch");
+		expect(errors).toEqual([]);
+	});
+
 	test("a header that cannot be sent is a 500, as on HTTP/1, and not a response without it", async () => {
 		const { headers, body } = await get("/bad-header");
 		expect(headers[":status"]).toBe(500);
@@ -785,5 +793,308 @@ describe("on HTTP/2", () => {
 
 		// The session goes on.
 		expect((await get("/")).body).toBe("Hi");
+	});
+});
+
+// The body of a Fetch `Response` is a stream, whatever it was made of.
+describe("a Fetch Response", () => {
+	const encode = (value: string) => new TextEncoder().encode(value);
+	const sleep = (ms: number) =>
+		new Promise((resolve) => setTimeout(resolve, ms));
+
+	// What the stream of the next response waits for before it goes on, and
+	// whether its source was told that nobody reads it.
+	let go: Promise<void> = Promise.resolve();
+	let cancelled: unknown;
+
+	const errors: unknown[] = [];
+	let server: Server;
+	let origin: string;
+	let port: number;
+
+	// A stream that gives the chunks, waiting for `go` after the first.
+	const streamOf = (...chunks: string[]) => {
+		let index = 0;
+		return new ReadableStream<Uint8Array>({
+			async pull(controller) {
+				if (index > 0) await go;
+				if (index < chunks.length) controller.enqueue(encode(chunks[index++]!));
+				else controller.close();
+			},
+			cancel(reason) {
+				cancelled = reason ?? true;
+			},
+		});
+	};
+
+	beforeAll(async () => {
+		const answering = compose().createHandler(({ request }) => {
+			switch (request.path) {
+				case "/string":
+					return new Response("made of a string", {
+						status: 201,
+						headers: { "x-kind": "fetch" },
+					});
+				case "/bytes":
+					return new Response(encode("made of bytes"));
+				case "/json":
+					return Response.json({ made: "of JSON" });
+				case "/large":
+					return new Response("x".repeat(1024 * 1024));
+				case "/empty-string":
+					return new Response("");
+				case "/none":
+					return new Response(null, { status: 204 });
+				case "/chunks":
+					return new Response(streamOf("one ", "two ", "three"));
+				case "/one-chunk-stream":
+					return new Response(streamOf("alone"));
+				case "/fails-at-once":
+					return new Response(
+						new ReadableStream<Uint8Array>({
+							pull() {
+								throw new Error("failed before the first chunk");
+							},
+						}),
+						{ status: 201, headers: { "x-ok": "1" } },
+					);
+				case "/fails-with-its-first": {
+					let first = true;
+					return new Response(
+						new ReadableStream<Uint8Array>({
+							pull(controller) {
+								if (first) {
+									first = false;
+									controller.enqueue(encode("one"));
+								} else {
+									throw new Error("failed with the first chunk");
+								}
+							},
+						}),
+						{ status: 201, headers: { "x-ok": "1" } },
+					);
+				}
+				case "/fails-later": {
+					let first = true;
+					return new Response(
+						new ReadableStream<Uint8Array>({
+							async pull(controller) {
+								if (first) {
+									first = false;
+									controller.enqueue(encode("one"));
+								} else {
+									await go;
+									throw new Error("failed after the first chunk");
+								}
+							},
+						}),
+					);
+				}
+				case "/cancel-fails":
+					return new Response(
+						new ReadableStream<Uint8Array>({
+							async pull(controller) {
+								controller.enqueue(encode("one "));
+								await go;
+							},
+							cancel() {
+								throw new Error("failed when it was told");
+							},
+						}),
+					);
+				case "/read-already": {
+					const response = new Response("read by the handler");
+					return response.text().then(() => response);
+				}
+				default:
+					return new Response(null, { status: 404 });
+			}
+		});
+
+		server = createServer(
+			createNodeListener(answering, {
+				onUnhandledError: (error) => errors.push(error),
+			}),
+		);
+		await new Promise<void>((resolve) => server.listen(0, resolve));
+		port = (server.address() as AddressInfo).port;
+		origin = `http://127.0.0.1:${port}`;
+	});
+
+	afterAll(() => {
+		server.close();
+	});
+
+	test.each([
+		["a string", "/string", "made of a string"],
+		["bytes", "/bytes", "made of bytes"],
+		["JSON", "/json", '{"made":"of JSON"}'],
+	])("made of %s is sent whole, with its length", async (_name, path, body) => {
+		const response = await fetch(origin + path);
+
+		expect(response.headers.get("content-length")).toBe(String(body.length));
+		expect(response.headers.get("transfer-encoding")).toBeNull();
+		expect(await response.text()).toBe(body);
+	});
+
+	test("has its status and its headers", async () => {
+		const response = await fetch(origin + "/string");
+
+		expect(response.status).toBe(201);
+		expect(response.headers.get("x-kind")).toBe("fetch");
+		expect(response.headers.get("content-type")).toBe(
+			"text/plain;charset=UTF-8",
+		);
+	});
+
+	test("a large body is sent whole too", async () => {
+		const response = await fetch(origin + "/large");
+
+		expect(response.headers.get("content-length")).toBe(String(1024 * 1024));
+		expect(await response.text()).toHaveLength(1024 * 1024);
+	});
+
+	test("an empty body and no body are sent as nothing", async () => {
+		const empty = await fetch(origin + "/empty-string");
+		expect(empty.status).toBe(200);
+		expect(empty.headers.get("content-length")).toBe("0");
+		expect(await empty.text()).toBe("");
+
+		const none = await fetch(origin + "/none");
+		expect(none.status).toBe(204);
+		expect(await none.text()).toBe("");
+	});
+
+	test("a stream is sent as one, and its first chunk does not wait for the rest", async () => {
+		let open = () => {};
+		go = new Promise((resolve) => (open = resolve));
+
+		const response = await fetch(origin + "/chunks");
+		expect(response.headers.get("content-length")).toBeNull();
+
+		const reader = response.body!.getReader();
+		const first = await reader.read();
+		expect(new TextDecoder().decode(first.value)).toBe("one ");
+
+		open();
+		let rest = "";
+		for (;;) {
+			const next = await reader.read();
+			if (next.done) break;
+			rest += new TextDecoder().decode(next.value);
+		}
+		expect(rest).toBe("two three");
+	});
+
+	test("so does the only chunk of a stream that is slow to end", async () => {
+		let open = () => {};
+		go = new Promise((resolve) => (open = resolve));
+
+		const response = await fetch(origin + "/one-chunk-stream");
+		const reader = response.body!.getReader();
+		const first = await reader.read();
+		expect(new TextDecoder().decode(first.value)).toBe("alone");
+
+		open();
+		expect((await reader.read()).done).toBe(true);
+	});
+
+	test.each([
+		["before its first chunk", "/fails-at-once", "before the first chunk"],
+		[
+			"with its first chunk, of which nothing was sent",
+			"/fails-with-its-first",
+			"with the first chunk",
+		],
+	])(
+		"a body that fails %s is a bare 500, and reported",
+		async (_name, path, message) => {
+			errors.length = 0;
+			const response = await fetch(origin + path);
+
+			expect(response.status).toBe(500);
+			expect(response.headers.get("x-ok")).toBeNull();
+			expect(await response.text()).toBe("");
+			expect(errors).toHaveLength(1);
+			expect(String(errors[0])).toContain(message);
+		},
+	);
+
+	test("a body that fails after its first chunk was sent takes the connection with it", async () => {
+		errors.length = 0;
+		let open = () => {};
+		go = new Promise((resolve) => (open = resolve));
+
+		const response = await fetch(origin + "/fails-later");
+		const reader = response.body!.getReader();
+		expect(new TextDecoder().decode((await reader.read()).value)).toBe("one");
+
+		open();
+		await expect(reader.read()).rejects.toThrow();
+		expect(errors).toHaveLength(1);
+		expect(String(errors[0])).toContain("failed after the first chunk");
+	});
+
+	test("one whose body the handler has read is a bare 500, and reported", async () => {
+		errors.length = 0;
+		const response = await fetch(origin + "/read-already");
+
+		expect(response.status).toBe(500);
+		expect(errors).toHaveLength(1);
+	});
+
+	test("a HEAD gets no body, and the stream is told", async () => {
+		cancelled = undefined;
+		const response = await fetch(origin + "/chunks", { method: "HEAD" });
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe("");
+		expect(cancelled).toBeDefined();
+	});
+
+	test("a client that leaves in the middle of a stream has the stream told", async () => {
+		errors.length = 0;
+		cancelled = undefined;
+		let open = () => {};
+		go = new Promise((resolve) => (open = resolve));
+
+		const socket = connect(port, "127.0.0.1");
+		socket.on("error", () => {});
+		const firstChunk = new Promise<void>((resolve) => {
+			socket.on("data", (chunk) => {
+				if (chunk.toString().includes("one ")) resolve();
+			});
+		});
+		socket.write("GET /chunks HTTP/1.1\r\nHost: example.com\r\n\r\n");
+		await firstChunk;
+		socket.destroy();
+		await sleep(30);
+
+		expect(cancelled).toBeDefined();
+		open();
+		await sleep(10);
+		expect(errors).toEqual([]);
+	});
+
+	test("a stream that fails when it is told is reported", async () => {
+		errors.length = 0;
+		let open = () => {};
+		go = new Promise((resolve) => (open = resolve));
+
+		const socket = connect(port, "127.0.0.1");
+		socket.on("error", () => {});
+		const firstChunk = new Promise<void>((resolve) => {
+			socket.on("data", (chunk) => {
+				if (chunk.toString().includes("one ")) resolve();
+			});
+		});
+		socket.write("GET /cancel-fails HTTP/1.1\r\nHost: example.com\r\n\r\n");
+		await firstChunk;
+		socket.destroy();
+		await sleep(30);
+		open();
+
+		expect(errors).toHaveLength(1);
+		expect(String(errors[0])).toContain("failed when it was told");
 	});
 });

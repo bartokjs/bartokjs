@@ -206,6 +206,11 @@ function write(
 		if (body instanceof Readable) {
 			readable = body;
 		} else if (body instanceof ReadableStream) {
+			if (!(response instanceof BartokResponse)) {
+				writeWebBody(res, body as ReadableStream<Uint8Array>, report);
+				return;
+			}
+
 			readable = Readable.fromWeb(body);
 		} else {
 			const source = (body as Partial<FileBody>)[FILE];
@@ -219,6 +224,149 @@ function write(
 
 		writeStream(res, readable, report);
 	}
+}
+
+// Sends the body of a Fetch `Response`, which is a stream also when the
+// response was made of a string or of bytes. Sent as a stream, such a body
+// goes out in chunks without a length and in two writes, which is most of
+// what answering with a `Response` costs on Node.
+//
+// So the stream is asked for two chunks. One that ends after its first, as
+// that of a string does, is sent whole, with its length. Any other goes on
+// as a stream, and its first chunk waits for the second no longer than one
+// turn of the event loop.
+function writeWebBody(
+	res: ServerResponse,
+	body: ReadableStream<Uint8Array>,
+	report: (error: unknown) => void,
+): void {
+	let reader: ReadableStreamDefaultReader<Uint8Array>;
+	try {
+		reader = body.getReader();
+	} catch (error) {
+		// A body that something else reads, or has read.
+		bodyFailed(res, error as NodeJS.ErrnoException, report);
+		return;
+	}
+
+	reader.read().then(
+		(first) => {
+			if (first.done) {
+				res.end();
+				return;
+			}
+
+			const second = reader.read();
+			let decided = false;
+
+			const asStream = () => {
+				decided = true;
+				if (res.destroyed || res.req.socket.destroyed) {
+					// The reads that are under way fail with the reason, which
+					// is nobody's error.
+					second.catch(() => {});
+					discard(body, report, reader);
+					return;
+				}
+
+				writeStream(res, restOf(first.value, second, reader, report), report);
+			};
+
+			const waiting = setImmediate(asStream);
+
+			second.then(
+				(next) => {
+					if (decided) return;
+					clearImmediate(waiting);
+
+					if (!next.done) {
+						asStream();
+						return;
+					}
+
+					decided = true;
+					try {
+						res.end(first.value);
+					} catch (error) {
+						bodyFailed(res, error as NodeJS.ErrnoException, report);
+					}
+				},
+				(error: NodeJS.ErrnoException) => {
+					// Nothing was sent, so the response can still say that
+					// it failed.
+					if (decided) return;
+					decided = true;
+					clearImmediate(waiting);
+					bodyFailed(res, error, report);
+				},
+			);
+		},
+		(error: NodeJS.ErrnoException) => {
+			bodyFailed(res, error, report);
+		},
+	);
+}
+
+// A web stream whose first chunk was read, and whose second is being read,
+// as a stream of Node.
+//
+// Not as a generator: one that waits for a chunk cannot be told to stop
+// until the chunk has come, and the source of a stream is to hear at once
+// that the client went away.
+function restOf(
+	first: Uint8Array,
+	second: ReturnType<ReadableStreamDefaultReader<Uint8Array>["read"]>,
+	reader: ReadableStreamDefaultReader<Uint8Array>,
+	report: (error: unknown) => void,
+): Readable {
+	let pending: typeof second | undefined = second;
+	// Whether the stream has ended or failed: there is nothing to tell then.
+	let over = false;
+
+	const readable = new Readable({
+		read() {
+			const next = pending ?? reader.read();
+			pending = undefined;
+			next.then(
+				(result) => {
+					if (readable.destroyed) return;
+					if (result.done) {
+						over = true;
+						readable.push(null);
+					} else {
+						readable.push(result.value);
+					}
+				},
+				(error: Error) => {
+					over = true;
+					readable.destroy(error);
+				},
+			);
+		},
+		destroy(error, callback) {
+			if (over) {
+				callback(error);
+				return;
+			}
+
+			over = true;
+			reader.cancel(error ?? undefined).then(
+				() => callback(error),
+				(cancelError: unknown) => {
+					try {
+						report(cancelError);
+					} catch {
+						// Nothing sensible is left to do with an error from the
+						// reporter.
+					}
+					callback(error);
+				},
+			);
+		},
+	});
+
+	readable.push(first);
+	return readable;
 }
 
 // Sends a body that is a stream.
@@ -351,12 +499,14 @@ function bodyFailed(
 function discard(
 	body: AsyncIterable<Uint8Array>,
 	report: (error: unknown) => void,
+	reader?: ReadableStreamDefaultReader<Uint8Array>,
 ): void {
 	let told: Promise<unknown> | undefined;
 	if (body instanceof Readable) {
 		body.destroy();
 	} else if (body instanceof ReadableStream) {
-		told = body.cancel();
+		// A stream that is being read is told through its reader.
+		told = reader ? reader.cancel() : body.cancel();
 	} else {
 		// A generator that has not started is finished by this without
 		// running any of its code. An iterable that is no iterator has not
