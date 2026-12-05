@@ -42,6 +42,9 @@ const app = bartok()
 	// grown from 4 bytes for the one, and shrunk from 30 for the other.
 	.get("/grown", (ctx) => file(ctx.request, at("letters.txt"), { size: 4 }))
 	.get("/shrunk", (ctx) => file(ctx.request, at("letters.txt"), { size: 30 }))
+	// A file that was there when it was looked up, which this is told, and
+	// that is gone when it is to be sent.
+	.get("/vanished", (ctx) => file(ctx.request, at("nothing.txt"), { size: 5 }))
 	.get("/ping", () => text("PONG"))
 	.get("/typed-by-header", (ctx) =>
 		file(ctx.request, at("letters.txt"), {
@@ -181,6 +184,37 @@ describe("a file", () => {
 
 		const request = { method: "GET", headers: new Headers() };
 		await expect(file(request, dir)).rejects.toThrow("Not a file");
+	});
+});
+
+describe("a file that cannot be opened when it is to be sent", () => {
+	test("is a bare 500 and is reported, and the connection goes on", async () => {
+		reported.length = 0;
+		const received = await onOneConnection(withNext("/vanished"));
+		expect(received.startsWith("HTTP/1.1 500 Internal Server Error\r\n")).toBe(
+			true,
+		);
+		// Nothing of the response that was to be.
+		expect(received).not.toContain("content-length: 5\r\n");
+		expect(received).not.toContain("accept-ranges");
+		expect(received.endsWith("\r\n\r\nPONG")).toBe(true);
+		expect(reported).toHaveLength(1);
+		expect((reported[0] as { code?: string }).code).toBe("ENOENT");
+	});
+
+	test("so is one that has none of the bytes that were asked for", async () => {
+		reported.length = 0;
+		const received = await onOneConnection(
+			"GET /shrunk HTTP/1.1\r\nHost: x\r\nRange: bytes=27-29\r\n\r\n" +
+				"GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+		);
+		expect(received.startsWith("HTTP/1.1 500 Internal Server Error\r\n")).toBe(
+			true,
+		);
+		expect(received).not.toContain("content-range");
+		expect(received.endsWith("\r\n\r\nPONG")).toBe(true);
+		expect(reported).toHaveLength(1);
+		expect(String(reported[0])).toMatch(/ended before the 3 bytes/);
 	});
 });
 

@@ -7,7 +7,7 @@ import { createDenoHandler, type DenoServeInfo } from "./deno-handler.ts";
 
 declare const Deno: {
 	serve(
-		options: { port: number; onListen(): void },
+		options: { port: number; onListen(): void; onError(): Response },
 		handler: (
 			request: Request,
 			info: DenoServeInfo,
@@ -27,7 +27,13 @@ const withAdapter = app.get("/adapter", ({ request }) => {
 });
 
 const server = Deno.serve(
-	{ port: 0, onListen() {} },
+	{
+		port: 0,
+		onListen() {},
+		// Deno is told of a body that fails while it is sent, after the
+		// adapter has reported it, and prints it without this.
+		onError: () => new Response(null, { status: 500 }),
+	},
 	createDenoHandler(withAdapter.createHandler({ onUnhandledError: () => {} }), {
 		onUnhandledError: (error) => reported.push(String(error)),
 	}),

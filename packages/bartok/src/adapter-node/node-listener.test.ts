@@ -17,6 +17,15 @@ import { createNodeListener } from "./node-listener.ts";
 // Whether the stream of "/stream-watched" was read.
 let streamRead = false;
 
+// A response with a body that is going to fail, and what a response that
+// was not sent must not leave behind.
+function failing(body: AsyncIterable<Uint8Array>): BartokResponse {
+	const response = new BartokResponse(body, { status: 201 });
+	response.headers.set("x-ok", "1");
+	response.headers.set("content-length", "100");
+	return response;
+}
+
 const handler = compose().createHandler(
 	({ request }) => {
 		switch (request.path) {
@@ -69,6 +78,74 @@ const handler = compose().createHandler(
 				});
 			case "/where":
 				return text(`${request.adapter.name} ${request.path}`);
+			case "/fails-first/iterable":
+				return failing(
+					// eslint-disable-next-line require-yield
+					(async function* (): AsyncGenerator<Uint8Array> {
+						await Promise.resolve();
+						throw new Error("failed before the first chunk");
+					})(),
+				);
+			case "/fails-first/readable":
+				return failing(
+					new Readable({
+						read() {
+							this.destroy(new Error("failed before the first chunk"));
+						},
+					}),
+				);
+			case "/fails-first/web-stream":
+				return failing(
+					new ReadableStream<Uint8Array>({
+						pull() {
+							throw new Error("failed before the first chunk");
+						},
+					}) as unknown as AsyncIterable<Uint8Array>,
+				);
+			case "/over/failed": {
+				const stream = new Readable({ read() {} });
+				stream.on("error", () => {});
+				stream.destroy(new Error("failed before it was asked for"));
+				return failing(stream);
+			}
+			case "/over/destroyed": {
+				const stream = new Readable({ read() {} });
+				stream.destroy();
+				return failing(stream);
+			}
+			case "/over/read": {
+				const stream = Readable.from(["read "]);
+				return (async () => {
+					let read = "";
+					for await (const chunk of stream) read += String(chunk);
+					const response = new BartokResponse(stream);
+					response.headers.set("x-read", read);
+					return response;
+				})();
+			}
+			case "/destroyed-later": {
+				let sent = false;
+				return failing(
+					new Readable({
+						read() {
+							if (sent) {
+								setTimeout(() => this.destroy(), 20);
+							} else {
+								sent = true;
+								this.push("the first chunk");
+							}
+						},
+					}),
+				);
+			}
+			case "/fails-later":
+				return failing(
+					(async function* () {
+						yield new TextEncoder().encode("the first chunk");
+						await new Promise((resolve) => setTimeout(resolve, 20));
+						throw new Error("failed after the first chunk");
+					})(),
+				);
 			default:
 				return text("Not Found", { status: 404 });
 		}
@@ -223,6 +300,110 @@ describe.each([
 		expect(answers.match(/HTTP\/1\.1 200/g)).toHaveLength(2);
 		expect(answers.match(/Hi/g)).toHaveLength(1);
 		expect(answers.match(/content-length: 2/gi)).toHaveLength(2);
+	});
+
+	test.each(["iterable", "readable", "web-stream"])(
+		"a body that fails before its first chunk is a bare 500, and reported (%s)",
+		async (kind) => {
+			errors.length = 0;
+			// The next request on the connection is answered: nothing of the
+			// first was sent that the 500 would have to follow.
+			const answers = await new Promise<string>((resolve, reject) => {
+				const socket = connect(port, "127.0.0.1", () => {
+					socket.write(
+						`GET /fails-first/${kind} HTTP/1.1\r\nHost: x\r\n\r\n` +
+							"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+					);
+				});
+				let data = "";
+				socket.on("data", (chunk) => (data += String(chunk)));
+				socket.on("close", () => resolve(data));
+				socket.on("error", reject);
+			});
+
+			expect(answers.startsWith("HTTP/1.1 500 Internal Server Error\r\n")).toBe(
+				true,
+			);
+			expect(answers).not.toContain("x-ok");
+			expect(answers).toMatch(/content-length: 0\r\n/i);
+			expect(answers.endsWith("\r\n\r\nHi")).toBe(true);
+			expect(errors).toHaveLength(1);
+			expect(String(errors[0])).toContain("failed before the first chunk");
+		},
+	);
+
+	test("a body that fails after its first chunk takes the connection with it, and is reported", async () => {
+		errors.length = 0;
+		const answer = await new Promise<string>((resolve) => {
+			const socket = connect(port, "127.0.0.1", () => {
+				socket.write(
+					"GET /fails-later HTTP/1.1\r\nHost: x\r\n\r\n" +
+						"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+				);
+			});
+			let data = "";
+			socket.on("data", (chunk) => (data += String(chunk)));
+			socket.on("close", () => resolve(data));
+			// A connection that the server breaks may be reset.
+			socket.on("error", () => {});
+		});
+
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		// The status was sent, so there is no 500, and no second response
+		// that a client would read as the rest of the body.
+		expect(answer.startsWith("HTTP/1.1 201 Created\r\n")).toBe(true);
+		expect(answer.endsWith("the first chunk")).toBe(true);
+		expect(errors).toHaveLength(1);
+		expect(String(errors[0])).toContain("failed after the first chunk");
+	});
+
+	// A pipeline finds these out by itself, and a pipe does not.
+	describe("a stream that is over before it is sent", () => {
+		test("with an error is a bare 500, with that error reported", async () => {
+			errors.length = 0;
+			const response = await fetch(origin + "/over/failed");
+			expect(response.status).toBe(500);
+			expect(response.headers.get("x-ok")).toBeNull();
+			expect(await response.text()).toBe("");
+			expect(errors).toEqual([new Error("failed before it was asked for")]);
+		});
+
+		test("destroyed with none is a bare 500, and that is reported", async () => {
+			errors.length = 0;
+			const response = await fetch(origin + "/over/destroyed");
+			expect(response.status).toBe(500);
+			expect(await response.text()).toBe("");
+			expect(errors).toHaveLength(1);
+			expect(String(errors[0])).toContain("destroyed before it was sent");
+		});
+
+		test("read to its end is a response with nothing in it", async () => {
+			errors.length = 0;
+			const response = await fetch(origin + "/over/read");
+			expect(response.status).toBe(200);
+			expect(response.headers.get("x-read")).toBe("read ");
+			expect(await response.text()).toBe("");
+			expect(errors).toEqual([]);
+		});
+	});
+
+	test("a stream that is destroyed with no error before its end takes the connection with it", async () => {
+		errors.length = 0;
+		const answer = await new Promise<string>((resolve) => {
+			const socket = connect(port, "127.0.0.1", () => {
+				socket.write("GET /destroyed-later HTTP/1.1\r\nHost: x\r\n\r\n");
+			});
+			let data = "";
+			socket.on("data", (chunk) => (data += String(chunk)));
+			socket.on("close", () => resolve(data));
+			socket.on("error", () => {});
+		});
+
+		// It does not wait without end for what is not coming.
+		expect(answer.startsWith("HTTP/1.1 201 Created\r\n")).toBe(true);
+		expect(answer.endsWith("the first chunk")).toBe(true);
+		expect(errors).toEqual([]);
 	});
 
 	test("routes on the canonical path", async () => {

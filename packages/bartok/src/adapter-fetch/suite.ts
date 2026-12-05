@@ -234,6 +234,36 @@ function runSuite(suite: FetchAdapterSuite): void {
 			expect(await response.text()).toBe("from a web stream");
 		});
 
+		test("a body that fails before its first chunk is a bare 500, and is reported", async () => {
+			await seen();
+			const answer = await line("GET", "/fails-first");
+
+			expect(statusOf(answer)).toBe(500);
+			expect(bodyOf(answer)).toBe("");
+			// Nothing of the response that was to be.
+			expect(answer.toLowerCase()).not.toContain("x-ok");
+			expect((await seen()).reported).toEqual([
+				"Error: failed before the first chunk",
+			]);
+		});
+
+		test("a body that fails after its first chunk breaks the connection, and is reported", async () => {
+			await seen();
+			const answer = await raw(
+				"GET /fails-later HTTP/1.1\r\nHost: example.com\r\n\r\n",
+			);
+			await new Promise((resolve) => setTimeout(resolve, 30));
+
+			// The status was sent, and the body is not ended as one that is
+			// whole would be.
+			expect(statusOf(answer)).toBe(201);
+			expect(answer).toContain("the first chunk");
+			expect(answer.endsWith("0\r\n\r\n")).toBe(false);
+			expect((await seen()).reported).toEqual([
+				"Error: failed after the first chunk",
+			]);
+		});
+
 		test("a Fetch Response is passed on as it is", async () => {
 			const response = await fetch(`${origin}/fetch`);
 

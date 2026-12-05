@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import { bartok } from "../http.ts";
-import { empty, json, text } from "../response.ts";
+import { BartokResponse, empty, json, text } from "../response.ts";
+import { file } from "../static/file.ts";
 import type { ServeFn, Server, ServerOptions } from "./serve-interface.ts";
 
 export type Runtime = "node" | "bun" | "deno";
@@ -263,6 +264,102 @@ const checks: Record<string, Check> = {
 		await within(server.close(), 2000, "close()");
 		assert.deepEqual(reported, ["Error: work failed"]);
 	},
+
+	"a body that fails is a bare 500 while nothing was sent, and is reported once":
+		async (serve, runtime) => {
+			const reported: string[] = [];
+			const chunk = new TextEncoder().encode("the first chunk");
+			const app = bartok()
+				.get("/first", () => {
+					const response = new BartokResponse(
+						// eslint-disable-next-line require-yield
+						(async function* (): AsyncGenerator<Uint8Array> {
+							await sleep(10);
+							throw new Error("failed first");
+						})(),
+					);
+					response.headers.set("x-ok", "1");
+					return response;
+				})
+				.get(
+					"/later",
+					() =>
+						new BartokResponse(
+							(async function* () {
+								yield chunk;
+								await sleep(10);
+								throw new Error("failed later");
+							})(),
+						),
+				)
+				// A file that was there when it was looked up, which this is
+				// told, and that is gone when it is to be sent.
+				.get("/vanished", ({ request }) =>
+					file(request, "/nowhere/nothing.txt", { size: 5 }),
+				)
+				.get("/web-stream", () => {
+					let pulls = 0;
+					return new BartokResponse(
+						new ReadableStream<Uint8Array>({
+							async pull(controller) {
+								if (pulls++ === 0) {
+									controller.enqueue(chunk);
+									return;
+								}
+								await sleep(10);
+								throw new Error("the web stream failed");
+							},
+						}) as unknown as AsyncIterable<Uint8Array>,
+					);
+				});
+			const server = serve(app.createHandler(), {
+				...QUIET,
+				onUnhandledError: (error) => reported.push(String(error)),
+			});
+			await server.ready;
+			const origin = originOf(server);
+			const seen = async () => {
+				await sleep(50);
+				return reported.splice(0);
+			};
+
+			const first = await fetch(`${origin}/first`);
+			assert.equal(first.status, 500);
+			assert.equal(first.headers.get("x-ok"), null);
+			assert.equal(await first.text(), "");
+			assert.deepEqual(await seen(), ["Error: failed first"]);
+
+			// The status is sent: the connection breaks, so that what came is
+			// not taken for the whole.
+			const later = await fetch(`${origin}/later`);
+			assert.equal(later.status, 200);
+			await assert.rejects(later.text());
+			assert.deepEqual(await seen(), ["Error: failed later"]);
+
+			for (const range of [undefined, "bytes=1-3"]) {
+				const vanished = await fetch(`${origin}/vanished`, {
+					headers: range ? { range } : {},
+				});
+				assert.equal(vanished.status, 500);
+				assert.equal(vanished.headers.get("accept-ranges"), null);
+				assert.equal(await vanished.text(), "");
+				const errors = await seen();
+				assert.equal(errors.length, 1);
+				assert.match(errors[0]!, /nothing\.txt/);
+			}
+
+			// A web stream that a handler made is read by the platform on Bun
+			// and Deno. Deno tells of its error. Bun prints it and tells nobody.
+			const stream = await fetch(`${origin}/web-stream`);
+			assert.equal(stream.status, 200);
+			await assert.rejects(stream.text());
+			assert.deepEqual(
+				await seen(),
+				runtime === "bun" ? [] : ["Error: the web stream failed"],
+			);
+
+			await within(server.close({ force: true }), 2000, "close()");
+		},
 
 	"the callbacks are called in order": async (serve) => {
 		const seen: string[] = [];

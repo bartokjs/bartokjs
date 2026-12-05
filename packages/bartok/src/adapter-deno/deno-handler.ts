@@ -2,7 +2,7 @@ import {
 	FetchRequest,
 	targetOfRawUrl,
 } from "../adapter-fetch/fetch-request.ts";
-import { toWebResponse } from "../adapter-fetch/fetch-response.ts";
+import { fail, toWebResponse } from "../adapter-fetch/fetch-response.ts";
 import type { Handler } from "../composer.ts";
 import type { BaseContext, RequestOwner } from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
@@ -70,8 +70,14 @@ export interface DenoHandlerOptions {
 	lazyAbort?: boolean;
 	/**
 	 * Receives an error that left no response to send, such as a header that
-	 * the platform refused, and the errors that are reported for a request.
-	 * Defaults to `console.error`.
+	 * the platform refused or a body that failed while it was sent, and the
+	 * errors that are reported for a request. Defaults to `console.error`.
+	 *
+	 * Deno is told of a body that fails as well, and gives the error to the
+	 * `onError` of `Deno.serve`, which prints it unless it is given. That is
+	 * also the one place that hears of the error of a web stream that a
+	 * handler made its body, which Deno reads itself. `serve()` gives an
+	 * `onError` that brings those here, and each error once.
 	 */
 	onUnhandledError?: (error: unknown) => void;
 	/**
@@ -160,11 +166,11 @@ export function createDenoHandler(
 			return result instanceof Promise
 				? result
 						.then(
-							(response) => toWebResponse(response, method),
+							(response) => toWebResponse(response, method, report),
 							(error: unknown) => fail(error, report),
 						)
 						.catch((error: unknown) => fail(error, report))
-				: toWebResponse(result, method);
+				: toWebResponse(result, method, report);
 		} catch (error) {
 			return fail(error, report);
 		}
@@ -202,15 +208,4 @@ export class DenoRequest extends FetchRequest {
 	get remoteAddress(): string | null {
 		return this.#info.remoteAddr.hostname ?? null;
 	}
-}
-
-// A bare 500 in place of a response that could not be made.
-function fail(error: unknown, report: (error: unknown) => void): Response {
-	try {
-		report(error);
-	} catch {
-		// Nothing sensible is left to do with an error from the reporter.
-	}
-
-	return new Response(null, { status: 500 });
 }

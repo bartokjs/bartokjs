@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import {
 	BartokResponse,
 	FILE,
@@ -7,7 +7,7 @@ import {
 	text,
 	type SerializedResponse,
 } from "../response.ts";
-import { toWebResponse } from "./fetch-response.ts";
+import { reportedErrors, toWebResponse } from "./fetch-response.ts";
 
 // What a handler's response is when the composer hands it over.
 function serialized(response: {
@@ -17,6 +17,30 @@ function serialized(response: {
 }
 
 const encode = (value: string) => new TextEncoder().encode(value);
+
+// What was reported, for the test that asks.
+let reported: unknown[] = [];
+const report = (error: unknown) => void reported.push(error);
+beforeEach(() => {
+	reported = [];
+});
+
+// A response that is there at once.
+function now(response: SerializedResponse, method: string): Response {
+	const result = toWebResponse(response, method, report);
+	if (result instanceof Promise) throw new Error("Not there at once");
+	return result;
+}
+
+// One that waits for the first chunk of its body.
+function streamed(
+	response: SerializedResponse,
+	method: string,
+): Promise<Response> {
+	const result = toWebResponse(response, method, report);
+	if (!(result instanceof Promise)) throw new Error("There at once");
+	return result;
+}
 
 describe("a body that is a file", () => {
 	// Read as a stream it gives this; a platform's own way gives the file.
@@ -34,7 +58,7 @@ describe("a body that is a file", () => {
 	});
 
 	test("is read as a stream where the platform has no better way", async () => {
-		const response = toWebResponse(new BartokResponse(body()), "GET");
+		const response = await streamed(new BartokResponse(body()), "GET");
 		expect(await response.text()).toBe("read as a stream");
 	});
 
@@ -47,14 +71,14 @@ describe("a body that is a file", () => {
 			},
 		};
 		try {
-			const whole = toWebResponse(new BartokResponse(body()), "GET");
+			const whole = now(new BartokResponse(body()), "GET");
 			expect(await whole.text()).toBe("the file of Bun");
-			const part = toWebResponse(new BartokResponse(body(4, 7)), "GET");
+			const part = now(new BartokResponse(body(4, 7)), "GET");
 			expect(await part.text()).toBe("file");
 			expect(asked).toEqual(["/the/file", "/the/file"]);
 
 			// Not for a HEAD, and not for a stream that is no file.
-			const head = toWebResponse(new BartokResponse(body()), "HEAD");
+			const head = now(new BartokResponse(body()), "HEAD");
 			expect(head.body).toBeNull();
 			expect(asked).toHaveLength(2);
 		} finally {
@@ -75,14 +99,14 @@ describe("a body that is a file", () => {
 			},
 		};
 		try {
-			const whole = toWebResponse(new BartokResponse(body()), "GET");
+			const whole = now(new BartokResponse(body()), "GET");
 			expect(await whole.text()).toBe("the file of Deno");
 			expect(opened).toEqual(["/the/file"]);
 
 			// A part is read as a stream, and a HEAD opens nothing.
-			const part = toWebResponse(new BartokResponse(body(4, 7)), "GET");
+			const part = await streamed(new BartokResponse(body(4, 7)), "GET");
 			expect(await part.text()).toBe("read as a stream");
-			const head = toWebResponse(new BartokResponse(body()), "HEAD");
+			const head = now(new BartokResponse(body()), "HEAD");
 			expect(head.body).toBeNull();
 			expect(opened).toHaveLength(1);
 			expect(closed).toBe(0);
@@ -90,7 +114,7 @@ describe("a body that is a file", () => {
 			// A header that the platform refuses: the file does not stay open.
 			const refused = new BartokResponse(body());
 			refused.headers.set("x-bad", "line\nbreak");
-			expect(() => toWebResponse(refused, "GET")).toThrow();
+			expect(() => now(refused, "GET")).toThrow();
 			expect(opened).toHaveLength(2);
 			expect(closed).toBe(1);
 		} finally {
@@ -101,10 +125,7 @@ describe("a body that is a file", () => {
 
 describe("toWebResponse()", () => {
 	test("a JSON response", async () => {
-		const response = toWebResponse(
-			serialized(json({ a: 1 }, { status: 201 })),
-			"GET",
-		);
+		const response = now(serialized(json({ a: 1 }, { status: 201 })), "GET");
 
 		expect(response.status).toBe(201);
 		expect([...response.headers]).toEqual([
@@ -114,7 +135,7 @@ describe("toWebResponse()", () => {
 	});
 
 	test("a text response", async () => {
-		const response = toWebResponse(serialized(text("Hello")), "GET");
+		const response = now(serialized(text("Hello")), "GET");
 
 		expect(response.headers.get("content-type")).toBe(
 			"text/plain;charset=UTF-8",
@@ -123,7 +144,7 @@ describe("toWebResponse()", () => {
 	});
 
 	test("a response without a body or a content type", () => {
-		const response = toWebResponse(serialized(empty()), "GET");
+		const response = now(serialized(empty()), "GET");
 
 		expect(response.status).toBe(204);
 		expect(response.body).toBeNull();
@@ -131,10 +152,10 @@ describe("toWebResponse()", () => {
 	});
 
 	test("responses with a content type alone do not share their headers", () => {
-		const first = toWebResponse(serialized(text("one")), "GET");
+		const first = now(serialized(text("one")), "GET");
 		first.headers.set("x-first", "1");
 		first.headers.set("content-type", "text/html");
-		const second = toWebResponse(serialized(text("two")), "GET");
+		const second = now(serialized(text("two")), "GET");
 
 		expect([...second.headers]).toEqual([
 			["content-type", "text/plain;charset=UTF-8"],
@@ -146,14 +167,14 @@ describe("toWebResponse()", () => {
 		for (let i = 0; i < 200; i++) {
 			const typed = new BartokResponse("x");
 			typed.contentType = `application/x-test-${i}`;
-			expect(toWebResponse(typed, "GET").headers.get("content-type")).toBe(
+			expect(now(typed, "GET").headers.get("content-type")).toBe(
 				`application/x-test-${i}`,
 			);
 		}
 	});
 
 	test("the status text", () => {
-		const response = toWebResponse(
+		const response = now(
 			new BartokResponse(null, { status: 200, statusText: "Fine" }),
 			"GET",
 		);
@@ -166,7 +187,7 @@ describe("toWebResponse()", () => {
 		source.headers.set("x-a", "1");
 		source.headers.append("set-cookie", "a=1");
 		source.headers.append("set-cookie", "b=2");
-		const response = toWebResponse(serialized(source), "GET");
+		const response = now(serialized(source), "GET");
 
 		expect(response.headers.get("x-a")).toBe("1");
 		expect(response.headers.get("content-type")).toBe(
@@ -178,9 +199,9 @@ describe("toWebResponse()", () => {
 	test("a Fetch Response is given back as it is", () => {
 		const response = new Response("from fetch");
 
-		expect(
-			toWebResponse(response as unknown as SerializedResponse, "GET"),
-		).toBe(response);
+		expect(now(response as unknown as SerializedResponse, "GET")).toBe(
+			response,
+		);
 	});
 
 	test("a response of another kind, by its headers", async () => {
@@ -194,7 +215,7 @@ describe("toWebResponse()", () => {
 			body: "other",
 			clone: () => other,
 		};
-		const response = toWebResponse(other, "GET");
+		const response = now(other, "GET");
 
 		expect(response.status).toBe(203);
 		expect(response.headers.get("x-a")).toBe("1");
@@ -203,7 +224,7 @@ describe("toWebResponse()", () => {
 	});
 
 	test("bytes", async () => {
-		const response = toWebResponse(new BartokResponse(encode("bytes")), "GET");
+		const response = now(new BartokResponse(encode("bytes")), "GET");
 
 		expect(await response.text()).toBe("bytes");
 	});
@@ -211,7 +232,7 @@ describe("toWebResponse()", () => {
 	test.each([204, 205, 304])(
 		"a status of %i gets no body, also for an empty text",
 		(status) => {
-			const response = toWebResponse(new BartokResponse("", { status }), "GET");
+			const response = now(new BartokResponse("", { status }), "GET");
 
 			expect(response.status).toBe(status);
 			expect(response.body).toBeNull();
@@ -222,12 +243,12 @@ describe("toWebResponse()", () => {
 		const source = text("never sent");
 		source.headers.set("x-bad", "line\nbreak");
 
-		expect(() => toWebResponse(serialized(source), "GET")).toThrow(TypeError);
+		expect(() => now(serialized(source), "GET")).toThrow(TypeError);
 	});
 
 	describe("a body that is streamed", () => {
 		test("an async iterable becomes a stream of its chunks", async () => {
-			const response = toWebResponse(
+			const response = await streamed(
 				new BartokResponse(
 					(async function* () {
 						yield encode("one ");
@@ -239,11 +260,98 @@ describe("toWebResponse()", () => {
 			);
 
 			expect(await response.text()).toBe("one two");
+			expect(reported).toEqual([]);
+		});
+
+		test("its first chunk is asked for before the response is made, and no other", async () => {
+			let given = 0;
+			const response = await streamed(
+				new BartokResponse(
+					(async function* () {
+						for (;;) {
+							given++;
+							yield encode("x");
+						}
+					})(),
+				),
+				"GET",
+			);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+
+			// The next is for whoever reads the first.
+			expect(given).toBe(1);
+			await response.body!.cancel();
+		});
+
+		test("one that fails before its first chunk is a bare 500, and reported", async () => {
+			const error = new Error("broke before the first chunk");
+			const source = new BartokResponse(
+				// eslint-disable-next-line require-yield
+				(async function* (): AsyncGenerator<Uint8Array> {
+					await Promise.resolve();
+					throw error;
+				})(),
+				{ status: 201 },
+			);
+			source.headers.set("x-a", "1");
+			const response = await streamed(source, "GET");
+
+			expect(response.status).toBe(500);
+			expect(response.body).toBeNull();
+			expect([...response.headers]).toEqual([]);
+			expect(reported).toEqual([error]);
+		});
+
+		test("so is one that cannot be asked at all", async () => {
+			const error = new Error("no iterator");
+			const response = await streamed(
+				new BartokResponse({
+					[Symbol.asyncIterator]() {
+						throw error;
+					},
+				}),
+				"GET",
+			);
+
+			expect(response.status).toBe(500);
+			expect(reported).toEqual([error]);
+		});
+
+		test("one that ends before its first chunk has no body", async () => {
+			const response = await streamed(
+				new BartokResponse((async function* () {})(), { status: 201 }),
+				"GET",
+			);
+
+			expect(response.status).toBe(201);
+			expect(response.body).toBeNull();
+			expect(reported).toEqual([]);
+		});
+
+		test("a header that the platform refuses is a 500, and the iterable is told", async () => {
+			let finished = false;
+			const source = new BartokResponse(
+				(async function* () {
+					try {
+						for (;;) yield encode("x");
+					} finally {
+						finished = true;
+					}
+				})(),
+			);
+			source.headers.set("x-bad", "line\nbreak");
+			const response = await streamed(source, "GET");
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(response.status).toBe(500);
+			expect(reported).toHaveLength(1);
+			expect(reported[0]).toBeInstanceOf(TypeError);
+			expect(finished).toBe(true);
 		});
 
 		test("cancelling the stream ends the iterable", async () => {
 			let finished = false;
-			const response = toWebResponse(
+			const response = await streamed(
 				new BartokResponse(
 					(async function* () {
 						try {
@@ -262,19 +370,60 @@ describe("toWebResponse()", () => {
 			expect(finished).toBe(true);
 		});
 
-		test("an error in the iterable is the stream's error", async () => {
-			const response = toWebResponse(
+		test("an error after the first chunk is reported, and is the stream's error", async () => {
+			const error = new Error("broke while streaming");
+			const response = await streamed(
 				new BartokResponse(
 					(async function* () {
 						yield encode("x");
-						throw new Error("broke while streaming");
+						throw error;
 					})(),
 				),
 				"GET",
 			);
 
-			await expect(response.text()).rejects.toThrow("broke while streaming");
+			// The status is sent by then.
+			expect(response.status).toBe(200);
+			await expect(response.text()).rejects.toBe(error);
+			expect(reported).toEqual([error]);
+			// For a server that the platform tells of it again.
+			expect(reportedErrors.has(error)).toBe(true);
 		});
+
+		test("on Bun the stream ends with no error, which Bun would print", async () => {
+			const error = new Error("broke while streaming");
+			const source = new BartokResponse(
+				(async function* () {
+					yield encode("x");
+					throw error;
+				})(),
+			);
+			(globalThis as { Bun?: unknown }).Bun = {};
+			try {
+				const response = await streamed(source, "GET");
+				await expect(response.text()).rejects.toBeUndefined();
+				expect(reported).toEqual([error]);
+			} finally {
+				delete (globalThis as { Bun?: unknown }).Bun;
+			}
+		});
+
+		test.each([204, 205, 304])(
+			"with a status of %i an async iterable is not run, and is told so",
+			async (status) => {
+				let started = false;
+				const body = (async function* () {
+					started = true;
+					yield encode("x");
+				})();
+				const response = now(new BartokResponse(body, { status }), "GET");
+
+				expect(response.status).toBe(status);
+				expect(response.body).toBeNull();
+				expect(started).toBe(false);
+				expect(await body.next()).toEqual({ done: true, value: undefined });
+			},
+		);
 
 		test("a web stream is handed over as it is", async () => {
 			const stream = new ReadableStream<Uint8Array>({
@@ -283,7 +432,7 @@ describe("toWebResponse()", () => {
 					controller.close();
 				},
 			});
-			const response = toWebResponse(
+			const response = now(
 				new BartokResponse(stream as unknown as AsyncIterable<Uint8Array>),
 				"GET",
 			);
@@ -295,7 +444,7 @@ describe("toWebResponse()", () => {
 
 	describe("for a HEAD", () => {
 		test("a text keeps its body, which the runtime leaves out", async () => {
-			const response = toWebResponse(serialized(text("Hello")), "HEAD");
+			const response = now(serialized(text("Hello")), "HEAD");
 
 			// The runtime needs it for the length.
 			expect(await response.text()).toBe("Hello");
@@ -307,7 +456,7 @@ describe("toWebResponse()", () => {
 				started = true;
 				yield encode("x");
 			})();
-			const response = toWebResponse(new BartokResponse(body), "HEAD");
+			const response = now(new BartokResponse(body), "HEAD");
 
 			expect(response.body).toBeNull();
 			expect(started).toBe(false);
@@ -322,7 +471,7 @@ describe("toWebResponse()", () => {
 					cancelled = true;
 				},
 			});
-			const response = toWebResponse(
+			const response = now(
 				new BartokResponse(stream as unknown as AsyncIterable<Uint8Array>),
 				"HEAD",
 			);

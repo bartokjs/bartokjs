@@ -601,6 +601,13 @@ Deno.serve({ port: 3000 }, createDenoHandler(app.createHandler()));
 
 An adapter by itself keeps no track of the promises of `request.waitUntil()`: its `waitUntil` option is given each one, for who runs the server to wait for.
 
+**A body that fails while it is sent.** A server sends the headers of a response with the first of its body, so an adapter asks a body that is an async iterable for its first chunk before anything is sent. One that fails before it has given anything is answered with a bare 500, and so is a file that cannot be opened when it is to be sent. One that fails later has had its status sent: the connection is broken, so that the client does not take what it got for the whole. Either way the error goes to the adapter's `onUnhandledError`.
+
+Two things are the platform's, on Bun and Deno:
+
+- **A web stream that a handler made** (a `ReadableStream` as the body) is given to the platform as it is, which is the fastest way for it. When it fails, Bun breaks the connection and Deno sends what it has and breaks it, also before the first chunk. Deno tells the `onError` of its server, which `serve()` gives to `onUnhandledError`. Bun prints the error and tells nobody.
+- **Bun opens a file when it sends it.** For one that it cannot open it asks the `error` function of `Bun.serve`, and without one it answers with a page of its own, which says where the file is unless Bun is told that it runs in production. `serve()` gives that function: a bare 500, and the error to `onUnhandledError`. A program that calls `Bun.serve` itself is better off with one.
+
 On Deno:
 
 - **The path does not come from the `Host` header.** Deno makes the URL of a request by putting the header before the target as it came, so a header of `evil/admin?` would move the path of a program that reads the URL. The adapter cuts the header off by its length. A header with a byte above ASCII cannot be cut off, since Deno reads it in one way for the URL and in another as a header, and is answered with a 400: no host has such a byte.

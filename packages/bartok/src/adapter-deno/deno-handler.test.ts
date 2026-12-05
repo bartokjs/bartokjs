@@ -88,6 +88,26 @@ describeFetchAdapter({
 				});
 			});
 
+			test.each([
+				["whole", ""],
+				["in part", "Range: bytes=1-3\r\n"],
+			])(
+				"a file that cannot be opened is a bare 500, and is reported (%s)",
+				async (_name, range) => {
+					await seen();
+					const answer = await raw(
+						`GET /vanished HTTP/1.1\r\nHost: example.com\r\n${range}Connection: close\r\n\r\n`,
+					);
+
+					expect(statusOf(answer)).toBe(500);
+					expect(bodyOf(answer)).toBe("");
+					expect(answer.toLowerCase()).not.toContain("accept-ranges");
+					const { reported } = await seen();
+					expect(reported).toHaveLength(1);
+					expect(reported[0]).toContain("nothing.txt");
+				},
+			);
+
 			test("no limit of the platform: a read that takes more than the body has is not refused", async () => {
 				await seen();
 				const answer = await chunkedPost("/read", "x".repeat(100_000));

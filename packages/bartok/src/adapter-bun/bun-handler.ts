@@ -3,7 +3,7 @@ import {
 	FetchRequest,
 	targetOfCheckedUrl,
 } from "../adapter-fetch/fetch-request.ts";
-import { toWebResponse } from "../adapter-fetch/fetch-response.ts";
+import { fail, toWebResponse } from "../adapter-fetch/fetch-response.ts";
 import type { Awaitable, Handler } from "../composer.ts";
 import type { BaseContext, RequestOwner } from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
@@ -74,8 +74,11 @@ export interface BunHandlerOptions {
 	maxRequestBodySize?: number;
 	/**
 	 * Receives an error that left no response to send, such as a header that
-	 * the platform refused, and the errors that are reported for a request.
-	 * Defaults to `console.error`.
+	 * the platform refused or a body that failed while it was sent, and the
+	 * errors that are reported for a request. Defaults to `console.error`.
+	 *
+	 * Not the error of a web stream that a handler made its body: Bun reads
+	 * that itself, prints the error and tells nobody.
 	 */
 	onUnhandledError?: (error: unknown) => void;
 	/**
@@ -101,6 +104,22 @@ export interface BunHandlerOptions {
  *
  * The promises of `waitUntil` go to the option of that name, and to nobody
  * without it. `serve()` starts the server as well, and keeps track of them.
+ *
+ * Bun opens a file when it sends it. For one that it cannot open it asks
+ * the `error` function of `Bun.serve`, and without one it answers with a
+ * page of its own, which says where the file is unless Bun is told that it
+ * runs in production. `serve()` gives that function. A program that calls
+ * `Bun.serve` itself is better off with one:
+ *
+ * ```ts
+ * Bun.serve({
+ * 	fetch: createBunHandler(handler),
+ * 	error(error) {
+ * 		console.error(error);
+ * 		return new Response(null, { status: 500 });
+ * 	},
+ * });
+ * ```
  */
 export function createBunHandler(
 	handler: Handler<BaseContext, SerializedResponse, any>,
@@ -147,11 +166,11 @@ export function createBunHandler(
 			return result instanceof Promise
 				? result
 						.then(
-							(response) => toWebResponse(response, method),
+							(response) => toWebResponse(response, method, report),
 							(error: unknown) => fail(error, report),
 						)
 						.catch((error: unknown) => fail(error, report))
-				: toWebResponse(result, method);
+				: toWebResponse(result, method, report);
 		} catch (error) {
 			return fail(error, report);
 		}
@@ -241,15 +260,4 @@ function overServerLimit(error: unknown): never {
 	}
 
 	throw error;
-}
-
-// A bare 500 in place of a response that could not be made.
-function fail(error: unknown, report: (error: unknown) => void): Response {
-	try {
-		report(error);
-	} catch {
-		// Nothing sensible is left to do with an error from the reporter.
-	}
-
-	return new Response(null, { status: 500 });
 }

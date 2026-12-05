@@ -26,11 +26,24 @@ declare const Deno:
  *
  * It throws what `new Response` throws, for a status or a header that the
  * platform refuses. The caller answers that with a bare 500.
+ *
+ * A body that is an async iterable is asked for its first chunk before the
+ * `Response` is made, which is why a promise may come back: a body that
+ * fails before it has given anything is answered with a bare 500, and once
+ * there is a `Response` its status is said. Nothing is sent later for it:
+ * a server sends the headers of a response with the first of its body. The
+ * promise never rejects. What fails is given to `report`, also when it is
+ * a later chunk, where all that is left is to break the connection.
+ *
+ * A web stream that the handler made is given to the platform as it is,
+ * which is the fastest way for it: what it does when it fails is the
+ * platform's.
  */
 export function toWebResponse(
 	response: SerializedResponse,
 	method: string,
-): Response {
+	report: (error: unknown) => void,
+): Response | Promise<Response> {
 	// A handler may return one, and then there is nothing to do.
 	if (response instanceof Response) return response;
 
@@ -67,9 +80,15 @@ export function toWebResponse(
 	// A file that was opened here, for the case that no response is made.
 	let opened: { close(): void } | undefined;
 	if (body !== null && typeof body !== "string" && !isBytes(body)) {
-		if (method === "HEAD") {
+		if (
+			method === "HEAD" ||
+			status === 204 ||
+			status === 205 ||
+			status === 304
+		) {
 			// Nobody is going to read it, and a runtime that is given a stream
-			// for a HEAD may read it to its end all the same.
+			// for a HEAD may read it to its end all the same. A response with
+			// one of these statuses cannot have a body.
 			discard(body as AsyncIterable<Uint8Array>);
 			body = null;
 		} else if (!(body instanceof ReadableStream)) {
@@ -78,14 +97,7 @@ export function toWebResponse(
 				// A file, where the platform has a better way to send one.
 				const whole = Bun.file(source.path);
 				body = source.whole ? whole : whole.slice(source.start, source.end + 1);
-			} else if (
-				source &&
-				source.whole &&
-				typeof Deno !== "undefined" &&
-				status !== 204 &&
-				status !== 205 &&
-				status !== 304
-			) {
+			} else if (source && source.whole && typeof Deno !== "undefined") {
 				// A whole file on Deno. It is opened here and not when it is
 				// read: this response is about to be sent. A part of a file is
 				// read as any stream is.
@@ -93,7 +105,7 @@ export function toWebResponse(
 				opened = file;
 				body = file.readable;
 			} else {
-				body = toStream(body as AsyncIterable<Uint8Array>);
+				return streamed(body as AsyncIterable<Uint8Array>, init, report);
 			}
 		}
 	}
@@ -155,25 +167,114 @@ function discard(body: AsyncIterable<Uint8Array>): void {
 	}
 }
 
-// A stream of the chunks of an async iterable. Written out, since the least
-// of the runtimes has no `ReadableStream.from` and does not take an
-// iterable as a body.
-function toStream(body: AsyncIterable<Uint8Array>): ReadableStream<Uint8Array> {
-	let iterator: AsyncIterator<Uint8Array> | undefined;
+/**
+ * A bare 500 in place of a response that could not be made, with the error
+ * reported.
+ */
+export function fail(
+	error: unknown,
+	report: (error: unknown) => void,
+): Response {
+	try {
+		report(error);
+	} catch {
+		// Nothing sensible is left to do with an error from the reporter.
+	}
 
+	return new Response(null, { status: 500 });
+}
+
+/**
+ * The errors of bodies that were reported here and that the platform is
+ * told as well, for a server that hears of them again from the platform.
+ */
+export const reportedErrors: WeakSet<object> = new WeakSet();
+
+// The response for a body that is an async iterable, once its first chunk
+// is there. Never rejects.
+async function streamed(
+	body: AsyncIterable<Uint8Array>,
+	init: ResponseInit,
+	report: (error: unknown) => void,
+): Promise<Response> {
+	let iterator: AsyncIterator<Uint8Array>;
+	let first: IteratorResult<Uint8Array>;
+	try {
+		iterator = body[Symbol.asyncIterator]();
+		first = await iterator.next();
+	} catch (error) {
+		// Nothing was sent, so this can still be said.
+		return fail(error, report);
+	}
+
+	try {
+		return new Response(
+			first.done ? null : toStream(iterator, first.value, report),
+			init,
+		);
+	} catch (error) {
+		// A status or a header that the platform refuses.
+		// And the body is told that nobody is going to read the rest.
+		if (!first.done) {
+			void Promise.resolve()
+				.then(() => iterator.return?.())
+				.catch(() => {});
+		}
+		return fail(error, report);
+	}
+}
+
+// A stream of a chunk that is there and of those that an iterator still
+// has. Written out, since the least of the runtimes has no
+// `ReadableStream.from` and does not take an iterable as a body.
+function toStream(
+	iterator: AsyncIterator<Uint8Array>,
+	first: Uint8Array,
+	report: (error: unknown) => void,
+): ReadableStream<Uint8Array> {
 	return new ReadableStream<Uint8Array>({
+		start(controller) {
+			controller.enqueue(first);
+		},
 		async pull(controller) {
-			iterator ??= body[Symbol.asyncIterator]();
-			const { done, value } = await iterator.next();
-			if (done) {
+			let result: IteratorResult<Uint8Array>;
+			try {
+				result = await iterator.next();
+			} catch (error) {
+				// The status is sent: all that is left is a connection that
+				// breaks, so that the client does not take what it has for
+				// the whole.
+				try {
+					report(error);
+				} catch {
+					// Nothing sensible is left to do with an error from the
+					// reporter.
+				}
+
+				if (typeof Bun !== "undefined") {
+					// Bun prints an error that a stream ends with and gives it
+					// to nobody. It prints nothing when there is none.
+					controller.error();
+				} else {
+					// Deno gives it to the `onError` of the server.
+					if (typeof error === "object" && error !== null) {
+						reportedErrors.add(error);
+					}
+					controller.error(error);
+				}
+
+				return;
+			}
+
+			if (result.done) {
 				controller.close();
 			} else {
-				controller.enqueue(value);
+				controller.enqueue(result.value);
 			}
 		},
 		async cancel(reason) {
 			// The client went away, or the runtime gave up on the response.
-			await (iterator ?? body[Symbol.asyncIterator]()).return?.(reason);
+			await iterator.return?.(reason);
 		},
 	});
 }

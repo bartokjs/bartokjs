@@ -2,6 +2,7 @@ import {
 	createDenoHandler,
 	type DenoServeInfo,
 } from "../adapter-deno/deno-handler.ts";
+import { fail, reportedErrors } from "../adapter-fetch/fetch-response.ts";
 import { AbstractServer, portOf } from "./abstract-server.ts";
 import type { ServeFn, ServerOptions } from "./serve-interface.ts";
 
@@ -14,6 +15,7 @@ declare const Deno: {
 			reusePort?: boolean;
 			signal?: AbortSignal;
 			onListen?(address: { hostname: string; port: number }): void;
+			onError?(error: unknown): Response;
 			key?: string;
 			cert?: string;
 		},
@@ -72,6 +74,8 @@ class DenoServer extends AbstractServer<DenoServerOptions> {
 		super(...args);
 		const options = this.options;
 		const tls = options.tls;
+		const report =
+			options.onUnhandledError ?? ((error: unknown) => console.error(error));
 
 		try {
 			this.#server = Deno.serve(
@@ -87,6 +91,17 @@ class DenoServer extends AbstractServer<DenoServerOptions> {
 							port: address.port,
 						});
 					},
+					// What Deno tells when the body of a response fails while it
+					// is sent. The adapter has reported it already when the body
+					// was one that it reads itself. A web stream that a handler
+					// made is read by Deno, and this is where its error is heard
+					// of. Without this Deno prints both.
+					onError: (error) =>
+						typeof error === "object" &&
+						error !== null &&
+						reportedErrors.has(error)
+							? new Response(null, { status: 500 })
+							: fail(error, report),
 					...(tls
 						? { key: stringifyPem(tls.key), cert: stringifyPem(tls.cert) }
 						: {}),
@@ -96,7 +111,7 @@ class DenoServer extends AbstractServer<DenoServerOptions> {
 					// have to learn it from the requests.
 					scheme: tls ? "https" : "http",
 					lazyAbort: options.lazyAbort,
-					onUnhandledError: options.onUnhandledError,
+					onUnhandledError: report,
 					waitUntil: this.waitUntil,
 					closingSignal: this.closingSignal,
 				}),

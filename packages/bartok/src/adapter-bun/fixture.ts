@@ -15,6 +15,7 @@ declare const Bun: {
 		port: number;
 		maxRequestBodySize?: number;
 		fetch(request: Request, server: BunServer): Response | Promise<Response>;
+		error?(error: unknown): Response;
 	}): BunServer & { port: number; stop(force?: boolean): Promise<void> };
 };
 
@@ -38,6 +39,7 @@ const server = Bun.serve({
 			onUnhandledError: (error) => reported.push(String(error)),
 		},
 	),
+	error: () => new Response("from the error function", { status: 500 }),
 });
 
 untilInputEnds(server.port, () => void server.stop(true));

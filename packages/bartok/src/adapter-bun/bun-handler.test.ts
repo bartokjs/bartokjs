@@ -6,7 +6,7 @@ describeFetchAdapter({
 	adapter: "bun",
 	command: "bun",
 	args: [new URL("fixture.ts", import.meta.url).pathname],
-	more({ origin, post, chunkedPost, statusOf, seen }) {
+	more({ origin, raw, post, chunkedPost, statusOf, bodyOf, seen }) {
 		describe("what only Bun has", () => {
 			test("its adapter has Bun's server and Bun's request", async () => {
 				const response = await fetch(`${origin()}/adapter`);
@@ -17,6 +17,24 @@ describeFetchAdapter({
 					same: true,
 				});
 			});
+
+			// Bun opens a file when it sends it, and answers by itself for
+			// one that it cannot open: with what the `error` function of the
+			// server gives, which the fixture has as `serve()` does.
+			test.each([
+				["whole", ""],
+				["in part", "Range: bytes=1-3\r\n"],
+			])(
+				"a file that cannot be opened is answered by the server's error function (%s)",
+				async (_name, range) => {
+					const answer = await raw(
+						`GET /vanished HTTP/1.1\r\nHost: example.com\r\n${range}Connection: close\r\n\r\n`,
+					);
+
+					expect(statusOf(answer)).toBe(500);
+					expect(bodyOf(answer)).toBe("from the error function");
+				},
+			);
 
 			// The server of the fixture lets through 64 KiB, and the adapter
 			// is told so.

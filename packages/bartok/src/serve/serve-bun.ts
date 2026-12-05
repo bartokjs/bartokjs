@@ -2,6 +2,7 @@ import {
 	createBunHandler,
 	type BunServer,
 } from "../adapter-bun/bun-handler.ts";
+import { fail } from "../adapter-fetch/fetch-response.ts";
 import { AbstractServer, portOf } from "./abstract-server.ts";
 import type { ServeFn, ServerOptions, TlsOptions } from "./serve-interface.ts";
 
@@ -9,6 +10,7 @@ import type { ServeFn, ServerOptions, TlsOptions } from "./serve-interface.ts";
 declare const Bun: {
 	serve(options: {
 		fetch(request: Request, server: BunServer): Response | Promise<Response>;
+		error?(error: unknown): Response;
 		hostname?: string;
 		port?: number;
 		reusePort?: boolean;
@@ -59,15 +61,23 @@ class BunServerImpl extends AbstractServer<BunServerOptions> {
 	constructor(...args: ConstructorParameters<typeof AbstractServer>) {
 		super(...args);
 		const options = this.options;
+		const report =
+			options.onUnhandledError ?? ((error: unknown) => console.error(error));
 
 		try {
 			this.#server = Bun.serve({
 				fetch: createBunHandler(this.handler, {
 					maxRequestBodySize: options.maxRequestBodySize,
-					onUnhandledError: options.onUnhandledError,
+					onUnhandledError: report,
 					waitUntil: this.waitUntil,
 					closingSignal: this.closingSignal,
 				}),
+				// What Bun asks when it cannot send what the adapter gave it,
+				// which is a file that it cannot open: Bun opens a file when it
+				// sends it. Without this Bun answers with a page of its own,
+				// which says where the file is when Bun is not told that it
+				// runs in production.
+				error: (error) => fail(error, report),
 
 				hostname: options.hostname,
 				port: portOf(options.port),

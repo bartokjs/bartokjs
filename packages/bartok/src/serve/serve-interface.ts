@@ -69,8 +69,9 @@ export interface ServerOptions {
 	gracefulShutdown?: boolean | number;
 
 	/**
-	 * Receives an error that left no response to send, and the errors that
-	 * are reported for a request. Defaults to `console.error`.
+	 * Receives an error that left no response to send, such as a body that
+	 * failed while it was sent, and the errors that are reported for a
+	 * request. Defaults to `console.error`.
 	 */
 	onUnhandledError?: (error: unknown) => void;
 }

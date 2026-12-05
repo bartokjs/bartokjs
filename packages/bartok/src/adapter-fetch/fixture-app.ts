@@ -24,8 +24,39 @@ const dir = mkdtempSync(join(tmpdir(), "bartok-fetch-"));
 const letters = join(dir, "letters.txt");
 writeFileSync(letters, "abcdefghijklmnopqrstuvwxyz");
 
+// A response with a body that is going to fail, and what a response that
+// was not sent must not leave behind.
+function failing(body: AsyncIterable<Uint8Array>): BartokResponse {
+	const response = new BartokResponse(body, { status: 201 });
+	response.headers.set("x-ok", "1");
+	return response;
+}
+
 export const app = bartok()
 	.get("/file", ({ request }) => file(request, letters))
+	// A file that was there when it was looked up, which this is told, and
+	// that is gone when it is to be sent.
+	.get("/vanished", ({ request }) =>
+		file(request, join(dir, "nothing.txt"), { size: 5 }),
+	)
+	.get("/fails-first", () =>
+		failing(
+			// eslint-disable-next-line require-yield
+			(async function* (): AsyncGenerator<Uint8Array> {
+				await sleep(10);
+				throw new Error("failed before the first chunk");
+			})(),
+		),
+	)
+	.get("/fails-later", () =>
+		failing(
+			(async function* () {
+				yield encode("the first chunk");
+				await sleep(20);
+				throw new Error("failed after the first chunk");
+			})(),
+		),
+	)
 	.useGroup("/read", (group) =>
 		group
 			.afterSerialization(async (response) => {
