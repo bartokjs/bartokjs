@@ -400,12 +400,13 @@ describe("what a route says for itself", () => {
 		expect(posted["access-control-allow-origin"]).toBe(OTHER);
 		expect(posted["access-control-allow-credentials"]).toBe("true");
 
-		// A preflight is answered by what the method that it asks for says.
+		// A preflight is answered by what the method that it asks for says,
+		// and is told no method that says something else.
 		expect((await preflight(handler, "/notes", OTHER, "POST")).headers).toEqual(
 			{
 				allow: "GET, POST, HEAD, OPTIONS",
 				"access-control-allow-origin": OTHER,
-				"access-control-allow-methods": "GET, POST, HEAD",
+				"access-control-allow-methods": "POST",
 				"access-control-allow-credentials": "true",
 				// What it did not change is as it was.
 				"access-control-max-age": "60",
@@ -416,6 +417,91 @@ describe("what a route says for itself", () => {
 				"access-control-allow-origin"
 			],
 		).toBeUndefined();
+	});
+
+	// A browser keeps the answer to a preflight for every method that it
+	// lists, and then sends a request of such a method without asking.
+	test("a preflight is not told the methods that are not for its origin", async () => {
+		const handler = bartok()
+			.use(cors({ origin: APP, credentials: true, maxAge: 600 }))
+			.get("/notes/{id}", corsOptions({ origin: [APP, OTHER] }), ok)
+			.put("/notes/{id}", ok)
+			.delete("/notes/{id}", ok)
+			.createHandler();
+
+		// Reading is shared with both, writing with the one.
+		const reading = await preflight(handler, "/notes/1", OTHER, "GET");
+		expect(reading.headers).toEqual({
+			allow: "GET, PUT, DELETE, HEAD, OPTIONS",
+			"access-control-allow-origin": OTHER,
+			"access-control-allow-methods": "GET, HEAD",
+			"access-control-allow-credentials": "true",
+			"access-control-max-age": "600",
+		});
+		expect(
+			(await preflight(handler, "/notes/1", OTHER, "DELETE")).headers[
+				"access-control-allow-origin"
+			],
+		).toBeUndefined();
+
+		// Routes that say the same are told together, also to the one.
+		expect(
+			(await preflight(handler, "/notes/1", APP, "PUT")).headers[
+				"access-control-allow-methods"
+			],
+		).toBe("PUT, DELETE");
+		expect(
+			(await preflight(handler, "/notes/1", APP, "GET")).headers[
+				"access-control-allow-methods"
+			],
+		).toBe("GET, HEAD");
+	});
+
+	test.each<[string, Parameters<typeof corsOptions>[0], string]>([
+		["the same, written again", { origin: [OTHER, APP] }, "GET, PUT, HEAD"],
+		["other origins", { origin: APP }, "PUT"],
+		["credentials", { origin: [APP, OTHER], credentials: true }, "PUT"],
+		["other headers", { origin: [APP, OTHER], allowHeaders: ["x-a"] }, "PUT"],
+		["another time to keep it", { origin: [APP, OTHER], maxAge: 5 }, "PUT"],
+		[
+			"a private network",
+			{ origin: [APP, OTHER], privateNetworkAccess: true },
+			"PUT",
+		],
+		["a function", { origin: () => true }, "PUT"],
+		// What a script may read is not in the answer to a preflight.
+		[
+			"other headers to read",
+			{ origin: [APP, OTHER], exposeHeaders: ["x-total"] },
+			"GET, PUT, HEAD",
+		],
+	])("a preflight for a route with %s", async (_name, options, methods) => {
+		const handler = bartok()
+			.use(cors({ origin: [APP, OTHER] }))
+			.get("/a", ok)
+			.put("/a", corsOptions(options), ok)
+			.createHandler();
+
+		expect(
+			(await preflight(handler, "/a", APP, "PUT")).headers[
+				"access-control-allow-methods"
+			],
+		).toBe(methods);
+	});
+
+	test("a preflight for routes with the same function is told both", async () => {
+		const origin = () => true;
+		const handler = bartok()
+			.use(cors({ origin }))
+			.get("/a", ok)
+			.put("/a", corsOptions({ exposeHeaders: ["x-total"] }), ok)
+			.createHandler();
+
+		expect(
+			(await preflight(handler, "/a", APP, "PUT")).headers[
+				"access-control-allow-methods"
+			],
+		).toBe("GET, PUT, HEAD");
 	});
 
 	test("turned off, the route is not shared", async () => {
@@ -530,6 +616,19 @@ describe("a path that answers OPTIONS itself", () => {
 				"access-control-allow-methods"
 			],
 		).toBe("GET, HEAD, PUT");
+
+		// A route for a method that says something else is not told to a
+		// preflight which the route for every method answers.
+		const apart = bartok()
+			.use(cors())
+			.get("/both", corsOptions({ origin: APP }), ok)
+			.any("/both", () => text("the rest"))
+			.createHandler();
+		expect(
+			(await preflight(apart, "/both", OTHER, "PUT")).headers[
+				"access-control-allow-methods"
+			],
+		).toBe("PUT");
 		// What is not a preflight is the route's.
 		expect((await call(handler, "OPTIONS", "/proxy/x", APP)).status).toBe(200);
 		expect((await call(handler, "OPTIONS", "/both")).status).toBe(200);

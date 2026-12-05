@@ -129,8 +129,10 @@ const policyOf = defineMeta<Policy | false>("cors");
  * itself with `corsOptions`.
  *
  * Preflights are answered for each path with what its routes allow: a route
- * for `OPTIONS` is added for every path that has routes after this, with
- * the methods that the path has. Where a path has a route that answers
+ * for `OPTIONS` is added for every path that has routes after this. A
+ * preflight is answered by the options of the route for the method that it
+ * asks for, and is told that method and the others of the path whose
+ * options are the same. Where a path has a route that answers
  * `OPTIONS` itself (one for `OPTIONS`, or one for every method), that
  * route still gets every `OPTIONS` request that is not a preflight.
  *
@@ -201,10 +203,27 @@ export function cors(options: CorsOptions = {}) {
 					if (get !== undefined && !methods.has("HEAD")) {
 						methods.set("HEAD", get);
 					}
-					const shared = [...methods]
-						.filter(([, policy]) => policy)
-						.map(([method]) => method);
+					const shared = [...methods].filter(([, policy]) => policy) as [
+						string,
+						Policy,
+					][];
 					if (path.alone || (shared.length === 0 && !every)) continue;
+
+					// For each of the path's options, the methods that a
+					// preflight which it answers is told: those that would be
+					// answered the same. A browser keeps the answer for every
+					// method that it lists, with the origin, the credentials and
+					// the headers of this one answer.
+					const lists = new Map<Policy, string[]>();
+					for (const policy of [...shared.map(([, policy]) => policy), every]) {
+						if (!policy || lists.has(policy)) continue;
+						lists.set(
+							policy,
+							shared
+								.filter(([, other]) => sameAnswer(policy, other))
+								.map(([method]) => method),
+						);
+					}
 
 					// A route for every method allows more than can be listed.
 					const allow = path.any
@@ -216,7 +235,7 @@ export function cors(options: CorsOptions = {}) {
 						use(
 							path.options,
 							compose().beforeHandler(
-								preflight(methods, every, shared, allow, () => undefined),
+								preflight(methods, every, lists, allow, () => undefined),
 							),
 						);
 					} else if (path.any) {
@@ -224,14 +243,14 @@ export function cors(options: CorsOptions = {}) {
 						add(
 							"OPTIONS",
 							pattern,
-							preflight(methods, every, shared, allow, () => NO_MATCH),
+							preflight(methods, every, lists, allow, () => NO_MATCH),
 						);
 					} else {
 						// Nothing else answers: it is told the methods.
 						add(
 							"OPTIONS",
 							pattern,
-							preflight(methods, every, shared, allow, () =>
+							preflight(methods, every, lists, allow, () =>
 								empty({ headers: { allow: allow! } }),
 							),
 						);
@@ -277,13 +296,42 @@ export function corsOptions(options: CorsOptions | false) {
 	);
 }
 
+// Whether a preflight is answered the same by both: for the same origins,
+// and with the same headers but for the methods.
+function sameAnswer(a: Policy, b: Policy): boolean {
+	if (a === b) return true;
+
+	const one = a.options;
+	const other = b.options;
+	return (
+		sameOrigins(one.origin ?? "*", other.origin ?? "*") &&
+		!one.credentials === !other.credentials &&
+		a.allowHeaders === b.allowHeaders &&
+		a.maxAge === b.maxAge &&
+		!one.privateNetworkAccess === !other.privateNetworkAccess
+	);
+}
+
+function sameOrigins(
+	a: NonNullable<CorsOptions["origin"]>,
+	b: NonNullable<CorsOptions["origin"]>,
+): boolean {
+	// What two functions answer cannot be known.
+	if (typeof a === "function" || typeof b === "function") return a === b;
+
+	const one = new Set(typeof a === "string" ? [a] : a);
+	const other = new Set(typeof b === "string" ? [b] : b);
+	return one.size === other.size && [...one].every((o) => other.has(o));
+}
+
 // What answers an OPTIONS request to a path: a preflight for a method that
 // the path shares, from an origin that may, gets what it asked for. Anything
-// else gets `otherwise`.
+// else gets `otherwise`. `lists` has the methods that an answer names, for
+// the options that answer.
 function preflight<T>(
 	methods: Map<string, Policy | false>,
 	every: Policy | false,
-	shared: string[],
+	lists: Map<Policy, string[]>,
 	allow: string | undefined,
 	otherwise: () => T,
 ) {
@@ -298,11 +346,12 @@ function preflight<T>(
 		const answer = (allowed: string | undefined) => {
 			if (allowed === undefined) return otherwise();
 
+			const list = lists.get(policy)!;
 			const headers: Record<string, string> = {
 				"access-control-allow-origin": allowed,
-				"access-control-allow-methods": shared.includes(method)
-					? shared.join(", ")
-					: [...shared, method].join(", "),
+				"access-control-allow-methods": list.includes(method)
+					? list.join(", ")
+					: [...list, method].join(", "),
 			};
 			if (allow !== undefined) headers.allow = allow;
 			if (policy.options.credentials) {
