@@ -151,11 +151,8 @@ function write(
 			if (!res.hasHeader("content-length")) {
 				res.setHeader("content-length", body.byteLength);
 			}
-		} else if (body instanceof Readable) {
-			// Nobody is going to read it.
-			body.destroy();
-		} else if (body instanceof ReadableStream) {
-			void body.cancel();
+		} else {
+			discard(body, report);
 		}
 		res.end();
 	} else if (typeof body === "string" || body instanceof Uint8Array) {
@@ -170,14 +167,7 @@ function write(
 		// response that has no socket yet when the connection goes, which is
 		// one that waits for the response before it on the connection.
 		if (res.destroyed || res.req.socket.destroyed) {
-			if (body instanceof Readable) {
-				body.destroy();
-			} else if (body instanceof ReadableStream) {
-				body.cancel().catch(() => {});
-			} else if (!(FILE in body)) {
-				// Calls `return()` of its iterator. A file was not opened.
-				Readable.from(body).destroy();
-			}
+			discard(body, report);
 			return;
 		}
 
@@ -211,6 +201,38 @@ function write(
 			}
 		});
 	}
+}
+
+// Lets the source of a body know that nobody is going to read it. What it
+// throws at that is reported: left alone, a web stream whose `cancel`
+// fails would end the process.
+function discard(
+	body: AsyncIterable<Uint8Array>,
+	report: (error: unknown) => void,
+): void {
+	let told: Promise<unknown> | undefined;
+	if (body instanceof Readable) {
+		body.destroy();
+	} else if (body instanceof ReadableStream) {
+		told = body.cancel();
+	} else {
+		// A generator that has not started is finished by this without
+		// running any of its code. An iterable that is no iterator has not
+		// begun anything: a file is one, and is not opened.
+		const iterator = body as Partial<AsyncIterator<Uint8Array>>;
+		if (typeof iterator.return === "function") {
+			// One that is written by hand may give what is no promise.
+			told = Promise.resolve(iterator.return());
+		}
+	}
+
+	told?.catch((error: unknown) => {
+		try {
+			report(error);
+		} catch {
+			// Nothing sensible is left to do with an error from the reporter.
+		}
+	});
 }
 
 // Sends a file, or a part of one, by a stream of the file system itself and

@@ -355,14 +355,14 @@ describe("a client that is gone", () => {
 			"an iterable",
 			() => {
 				let returned = false;
-				const iterable: AsyncIterable<Uint8Array> = {
-					[Symbol.asyncIterator]: () => ({
-						next: () => new Promise(() => {}),
-						return() {
-							returned = true;
-							return Promise.resolve({ done: true, value: undefined });
-						},
-					}),
+				// Its own iterator, as a generator is.
+				const iterable: AsyncIterableIterator<Uint8Array> = {
+					[Symbol.asyncIterator]: () => iterable,
+					next: () => new Promise(() => {}),
+					return() {
+						returned = true;
+						return Promise.resolve({ done: true, value: undefined });
+					},
 				};
 				return [iterable, () => returned];
 			},
@@ -405,6 +405,35 @@ describe("a client that is gone", () => {
 			expect(errors).toEqual([]);
 		});
 	});
+
+	// Left alone, the rejection of a `cancel` ends the process.
+	test.each(["HEAD", "GET"])(
+		"a body that fails when it is told is reported (%s)",
+		async (method) => {
+			errors.length = 0;
+			let open = () => {};
+			go = new Promise((resolve) => (open = resolve));
+			body = new ReadableStream<Uint8Array>({
+				cancel() {
+					throw new Error("cancel failed");
+				},
+			});
+
+			if (method === "HEAD") {
+				open();
+				const head = await fetch(`http://127.0.0.1:${port}/now`, {
+					method,
+				});
+				expect(head.status).toBe(200);
+			} else {
+				await leaveAfter("GET /later HTTP/1.1\r\nHost: x\r\n\r\n");
+				open();
+			}
+
+			await sleep(30);
+			expect(errors).toEqual([new Error("cancel failed")]);
+		},
+	);
 
 	test("before a file is written does not have the file opened", async () => {
 		errors.length = 0;
