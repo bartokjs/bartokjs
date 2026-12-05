@@ -228,14 +228,24 @@ export async function collectFormData(
 			// A file input that was left empty is sent as a file without a
 			// name and without content, and is one in the form too, as it is
 			// in a form that the platform reads. It is no upload.
+			//
+			// With content it is a file like any other, which a script can
+			// send (`new File([…], "")`): counted before it is read, and
+			// given to the upload handler. So the body is started, to see.
+			let file = part;
 			if (part.filename === "") {
-				const bytes = await limited(part, maxFileSize, "maxFileSize");
-				if (bytes.length > 0 && maxFiles && ++files > maxFiles) {
-					throw new FormDataLimitError("maxFiles", maxFiles);
+				const body = part.stream[Symbol.asyncIterator]();
+				let first = await body.next();
+				while (!first.done && first.value.length === 0) {
+					first = await body.next();
 				}
 
-				form.append(part.name, memoryFile(part, bytes));
-				continue;
+				if (first.done) {
+					form.append(part.name, memoryFile(part, new Uint8Array(0)));
+					continue;
+				}
+
+				file = new StartedPart(part, first.value, body);
 			}
 
 			if (maxFiles && ++files > maxFiles) {
@@ -243,12 +253,12 @@ export async function collectFormData(
 			}
 
 			if (!upload) {
-				const bytes = await limited(part, maxFileSize, "maxFileSize");
+				const bytes = await limited(file, maxFileSize, "maxFileSize");
 				form.append(part.name, memoryFile(part, bytes));
 				continue;
 			}
 
-			const result = await upload(new LimitedUpload(part, maxFileSize), form);
+			const result = await upload(new LimitedUpload(file, maxFileSize), form);
 			if (result === undefined) continue;
 
 			if (result instanceof StoredFile) stored.push(result);
@@ -315,6 +325,89 @@ async function limited(
 			throw new FormDataLimitError(limit, max);
 		}
 		throw error;
+	}
+}
+
+// A part whose body was started, to see whether it has one. What was read
+// is given first.
+class StartedPart implements FormDataPart {
+	readonly name: string;
+	readonly filename: string | undefined;
+	readonly contentType: string | undefined;
+	readonly headers: ReadonlyMap<string, string>;
+	#first: Uint8Array;
+	#rest: AsyncIterator<Uint8Array>;
+	#used = false;
+
+	constructor(
+		part: FormDataPart,
+		first: Uint8Array,
+		rest: AsyncIterator<Uint8Array>,
+	) {
+		this.name = part.name;
+		this.filename = part.filename;
+		this.contentType = part.contentType;
+		this.headers = part.headers;
+		this.#first = first;
+		this.#rest = rest;
+	}
+
+	get bodyUsed(): boolean {
+		return this.#used;
+	}
+
+	get stream(): AsyncIterable<Uint8Array> {
+		return {
+			[Symbol.asyncIterator]: () => {
+				if (this.#used) throw new TypeError("Body already used");
+				this.#used = true;
+
+				let first: Uint8Array | undefined = this.#first;
+				const rest = this.#rest;
+				return {
+					next(): Promise<IteratorResult<Uint8Array, undefined>> {
+						if (first === undefined) {
+							return rest.next() as Promise<
+								IteratorResult<Uint8Array, undefined>
+							>;
+						}
+
+						const value = first;
+						first = undefined;
+						return Promise.resolve({ done: false, value });
+					},
+					return: () =>
+						rest.return!() as Promise<IteratorResult<Uint8Array, undefined>>,
+				};
+			},
+		};
+	}
+
+	async bytes(maxSize: number): Promise<Uint8Array> {
+		const pieces: Uint8Array[] = [];
+		let size = 0;
+		for await (const piece of this.stream) {
+			size += piece.length;
+			if (maxSize && size > maxSize) {
+				throw new RangeError(`The part is larger than ${maxSize} bytes`);
+			}
+			pieces.push(piece);
+		}
+
+		if (pieces.length === 1) return pieces[0]!;
+
+		const bytes = new Uint8Array(size);
+		let offset = 0;
+		for (const piece of pieces) {
+			bytes.set(piece, offset);
+			offset += piece.length;
+		}
+
+		return bytes;
+	}
+
+	async text(maxSize: number): Promise<string> {
+		return decoder.decode(await this.bytes(maxSize));
 	}
 }
 

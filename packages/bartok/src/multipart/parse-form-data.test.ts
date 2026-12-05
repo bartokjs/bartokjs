@@ -217,6 +217,111 @@ describe("collectFormData", () => {
 		expect(objects.size).toBe(0);
 	});
 
+	// A browser sends a file without a name only for an input that was
+	// left empty. A script can send one with content.
+	describe("a file without a name that has content", () => {
+		const part = (content: string) =>
+			`--b\r\nContent-Disposition: form-data; name="cover"; filename=""\r\nContent-Type: text/x-mine\r\n\r\n${content}\r\n`;
+		const sent = (...contents: string[]) =>
+			encoder.encode(contents.map(part).join("") + "--b--");
+		const type = "multipart/form-data; boundary=b";
+
+		test.each([1, 7, 4096])(
+			"is a file in the form, in chunks of %i",
+			async (chunkSize) => {
+				const content = "x".repeat(300);
+				const { form } = await collectFormData(
+					requestOf(type, sent(content), chunkSize),
+				);
+
+				const cover = form.get("cover") as File;
+				expect([cover.name, cover.type]).toEqual(["", "text/x-mine"]);
+				expect(await cover.text()).toBe(content);
+			},
+		);
+
+		test("goes to the upload handler, as it comes", async () => {
+			const { upload, objects, chunks } = storage();
+			const content = "x".repeat(500);
+			const { form } = await collectFormData(requestOf(type, sent(content)), {
+				upload,
+			});
+
+			const cover = form.get("cover") as File;
+			expect(cover).toBeInstanceOf(StoredFile);
+			expect([cover.name, cover.size]).toEqual(["", 500]);
+			expect(new TextDecoder().decode(objects.get("cover/"))).toBe(content);
+			expect(chunks.get("cover/")).toBeGreaterThan(1);
+		});
+
+		test("can be read whole by the handler, under the limit of a file", async () => {
+			const read: string[] = [];
+			const handler: UploadHandler = async (file) => {
+				read.push(await file.text(0));
+				return undefined;
+			};
+
+			await collectFormData(requestOf(type, sent("abc".repeat(50))), {
+				upload: handler,
+			});
+			expect(read).toEqual(["abc".repeat(50)]);
+
+			expect(
+				await limitOf(
+					collectFormData(requestOf(type, sent("x".repeat(100))), {
+						upload: handler,
+						maxFileSize: 50,
+					}),
+				),
+			).toBe("maxFileSize 50");
+		});
+
+		test("counts as a file before it is read", async () => {
+			let calls = 0;
+			expect(
+				await limitOf(
+					collectFormData(requestOf(type, sent("one", "two", "three")), {
+						maxFiles: 2,
+						upload() {
+							calls++;
+							return undefined;
+						},
+					}),
+				),
+			).toBe("maxFiles 2");
+			expect(calls).toBe(2);
+
+			// One that is empty is no file, however many there are.
+			const { form } = await collectFormData(
+				requestOf(type, sent("", "one", "", "two", "")),
+				{ maxFiles: 2 },
+			);
+			expect((form.getAll("cover") as File[]).map((file) => file.size)).toEqual(
+				[0, 3, 0, 3, 0],
+			);
+		});
+
+		test("is held to the largest size of a file", async () => {
+			expect(
+				await limitOf(
+					collectFormData(requestOf(type, sent("x".repeat(100))), {
+						maxFileSize: 50,
+					}),
+				),
+			).toBe("maxFileSize 50");
+
+			const { upload } = storage();
+			expect(
+				await limitOf(
+					collectFormData(requestOf(type, sent("x".repeat(100))), {
+						maxFileSize: 50,
+						upload,
+					}),
+				),
+			).toBe("maxFileSize 50");
+		});
+	});
+
 	describe("with an upload handler", () => {
 		test("a file goes to the handler as it comes, and what it returns is in the form", async () => {
 			const { upload, objects, chunks } = storage();

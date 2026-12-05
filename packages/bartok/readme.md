@@ -470,7 +470,7 @@ A part has `name`, `filename` (`undefined` for a field) and `contentType`, its r
 - **The order is the client's.** A browser sends the controls of a form in the order of the document, so a field that a file depends on (a token, the id of what it belongs to) goes before the file input, and is there when the file comes.
 - **The limits are the caller's**, which sees every part: how many there are, how large a field or a file may be, which types are taken. A `maxSize` given to `bytes` or `text` throws a `RangeError` for a larger body, and the parts after it can still be read. The reader's own options are `maxHeaderSize` (8 KiB), for the headers of one part, and `maxSize`, for the whole body with what is skipped (no limit by default).
 - **A file name is what the client sent**, with nothing made safe: do not use it as a path.
-- **An empty file input** is a part with the file name `""` and no content.
+- **An empty file input** is a part with the file name `""` and no content. A part with that name and content is a file that a script sent (`new File([…], "")`).
 - **What is refused** is thrown as a `MultipartError` with a `code`: `contentType` for a request that is not such a form (thrown by the call, before anything is read), and `malformed` or `truncated` while reading. A body that ends before its closing delimiter is `truncated`, which is what an upload that was cut off looks like.
 
 Under it is `readMultipart(stream, boundary)`, which reads any multipart body and knows nothing of forms: a part there has `headers` and a body. `multipartBoundary(contentType, subtype?)` gets the boundary from a header. A part's `stream` can be given to another `readMultipart`, for a body with multipart parts in it.
