@@ -180,8 +180,13 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 	// How many bytes of the delimiter the chunks before ended with: they are
 	// held back until the next chunk tells whether they are one. The input
 	// starts as if a CRLF came before it, so that the first delimiter, which
-	// has none of its own, is found like the others.
+	// has none of its own, is found like the others. So does a body: a
+	// delimiter straight after the headers of a part has the CRLF of the
+	// empty line for its own, and the part has no body (RFC 2046).
 	#held = 2;
+	// How many of those bytes were not in the input, and are no part of a
+	// body if what follows is no delimiter.
+	#lent = 2;
 	// The delimiter was found, behind bytes that were given first.
 	#atDelimiter = false;
 
@@ -336,6 +341,7 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 
 			if (matched === size) {
 				this.#held = 0;
+				this.#lent = 0;
 				this.#pos = i;
 				return null;
 			}
@@ -346,11 +352,13 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 				return undefined;
 			}
 
-			// It does not, so what was held back is a part of the body. The
-			// chunk is looked at again from where it was: no delimiter can
-			// start in what matched, which has no CR in it.
+			// It does not, so what was held back is a part of the body, but for
+			// what was lent. The chunk is looked at again from where it was: no
+			// delimiter can start in what matched, which has no CR in it.
+			const lent = this.#lent;
 			this.#held = 0;
-			return delimiter.slice(0, held);
+			this.#lent = 0;
+			if (held > lent) return delimiter.slice(lent, held);
 		}
 
 		// A delimiter that is whole in the chunk.
@@ -422,6 +430,8 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 					}
 
 					this.#pos = lf + 1;
+					this.#held = 2;
+					this.#lent = 2;
 					return parseHeaders(chunk.subarray(start, line));
 				}
 
@@ -447,6 +457,8 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 						this.#state = AFTER_BOUNDARY;
 						this.#headerLength = 0;
 						this.#lineStart = 0;
+						this.#held = 2;
+						this.#lent = 2;
 						return parseHeaders(buffer.subarray(0, length - 2));
 					}
 					this.#lineStart = length;

@@ -121,6 +121,44 @@ describe("readMultipart", () => {
 		]);
 	});
 
+	test("a delimiter straight after the headers of a part ends the part", async () => {
+		// RFC 2046 allows a part without a body to go without the CRLF of
+		// one. No browser writes it so, and another reader of the same bytes
+		// sees two parts here.
+		expect(
+			await readText(
+				'--b\r\nContent-Disposition: form-data; name="a"\r\n\r\n--b\r\nContent-Disposition: form-data; name="b"; filename="x.png"\r\n\r\npayload\r\n--b--',
+			),
+		).toEqual([
+			{ headers: { "content-disposition": 'form-data; name="a"' }, body: "" },
+			{
+				headers: {
+					"content-disposition": 'form-data; name="b"; filename="x.png"',
+				},
+				body: "payload",
+			},
+		]);
+
+		// Without headers too, and before the closing delimiter.
+		expect(await readText("--b\r\n\r\n--b\r\nA: 1\r\n\r\n--b--")).toEqual([
+			{ headers: {}, body: "" },
+			{ headers: { a: "1" }, body: "" },
+		]);
+	});
+
+	test("a body that starts like a delimiter and is none is whole", async () => {
+		expect(
+			await readText(
+				"--bound\r\n\r\n--boun\r\n--bound\r\n\r\n-\r\n--bound\r\n\r\n--\r\n--bound--",
+				"bound",
+			),
+		).toEqual([
+			{ headers: {}, body: "--boun" },
+			{ headers: {}, body: "-" },
+			{ headers: {}, body: "--" },
+		]);
+	});
+
 	test("skips what is before the first delimiter and after the last", async () => {
 		expect(
 			await readText(
@@ -212,6 +250,17 @@ describe("readMultipart", () => {
 			["no parts", "--b--\r\n", []],
 			["a boundary inside a body", tricky, "malformed"],
 			[
+				"delimiters straight after headers, and bodies that start like one",
+				"--bound\r\nA: 1\r\n\r\n--bound\r\n\r\n--boun\r\n--bound \r\nB: 2\r\n\r\n--bound\r\n\r\n--\r\n--bound\r\n\r\n--bound--",
+				[
+					{ headers: { a: "1" }, body: "" },
+					{ headers: {}, body: "--boun" },
+					{ headers: { b: "2" }, body: "" },
+					{ headers: {}, body: "--" },
+					{ headers: {}, body: "" },
+				],
+			],
+			[
 				"near misses",
 				tricky.replace("\r\n--bound\r\n--bound  ", "\r\n--boun\r\n--bound  "),
 				[
@@ -281,6 +330,9 @@ describe("readMultipart", () => {
 						body = decoder.decode(new Uint8Array(bytes));
 					} while (
 						body.includes(delimiter) ||
+						// At the start of a body, the empty line before it is the
+						// CRLF of one.
+						body.startsWith("--xy") ||
 						// With the CRLF that follows a body it must not be one
 						// either.
 						`${body}\r\n--xy`.indexOf(delimiter) !== body.length
