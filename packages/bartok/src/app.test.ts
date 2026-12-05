@@ -462,6 +462,11 @@ describe("onNoRoute", () => {
 			.use("/api", api)
 			.use("/v2", api)
 			.createHandler();
+
+		// Also with another place of the same length between the two.
+		expect(() =>
+			bartok().use("/a", api).use("/b", api).use("/a", api).createHandler(),
+		).toThrow('onNoRoute() is given twice for what is under "/a"');
 	});
 
 	test("a copy has it too, and the handler is taken as the chain is then", async () => {
@@ -858,6 +863,16 @@ describe("under a prefix", () => {
 	])("the prefix %j is turned away where it is written", (prefix, message) => {
 		expect(() => bartok().use(prefix, users)).toThrow(message);
 		expect(() => bartok().useGroup(prefix, (group) => group)).toThrow(message);
+	});
+
+	test("an app cannot be used in itself, and a copy of it can", async () => {
+		const app = bartok().get("/a", () => text("a"));
+		expect(() => app.use("/v2", app)).toThrow(/cannot be used in itself/);
+		expect(() => app.use(app)).toThrow(/cannot be used in itself/);
+
+		const handler = app.use("/v2", app.fork()).createHandler();
+		expect(await call(handler, "GET", "/a")).toBe("200 a");
+		expect(await call(handler, "GET", "/v2/a")).toBe("200 a");
 	});
 
 	test("a chain without routes cannot be used under one", () => {

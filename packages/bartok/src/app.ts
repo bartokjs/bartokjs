@@ -810,6 +810,14 @@ export class App<
 
 		if (!(other instanceof App)) return super.use(other as any);
 
+		// Its routes would be added to the routes that are being read, and
+		// so without end.
+		if (other === this) {
+			throw new TypeError(
+				"An app cannot be used in itself: use a copy of it (fork())",
+			);
+		}
+
 		// The routes come under the hooks that this chain has so far.
 		const hooks = hooksOf(this);
 		const before = hooks.slice();
@@ -1027,15 +1035,19 @@ export class App<
 		const noRoutes = this.#noRoutes
 			.slice()
 			.sort((a, b) => b.prefix.length - a.prefix.length);
-		noRoutes.forEach((record, index) => {
-			if (noRoutes[index + 1]?.prefix === record.prefix) {
+		// Not by its neighbour in that order: another prefix of the same
+		// length can stand between two that are the same.
+		const seen = new Set<string>();
+		for (const { prefix } of noRoutes) {
+			if (seen.has(prefix)) {
 				throw new TypeError(
-					record.prefix === "/"
+					prefix === "/"
 						? "onNoRoute() is given twice"
-						: `onNoRoute() is given twice for what is under "${record.prefix}"`,
+						: `onNoRoute() is given twice for what is under "${prefix}"`,
 				);
 			}
-		});
+			seen.add(prefix);
+		}
 		const onUnhandledError =
 			options.onUnhandledError ?? ((error: unknown) => console.error(error));
 
