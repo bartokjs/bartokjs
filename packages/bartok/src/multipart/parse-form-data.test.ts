@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, test } from "vitest";
+import { beforeEach, describe, expect, expectTypeOf, test } from "vitest";
 import { bartok, errorMap } from "../http.ts";
 import type { BartokRequest, BaseContext } from "../request.ts";
 import { json, text } from "../response.ts";
@@ -13,6 +13,20 @@ import {
 import { StoredFile } from "./stored-file.ts";
 
 const encoder = new TextEncoder();
+
+// What the requests here were given to wait for, and what was reported to
+// them, as a server does for the rejections of what it waits for.
+const background: Promise<unknown>[] = [];
+const reported: unknown[] = [];
+
+async function settled(): Promise<void> {
+	await Promise.all(background.splice(0));
+}
+
+beforeEach(() => {
+	background.length = 0;
+	reported.length = 0;
+});
 
 // As much of a request as the parser looks at, with its body in chunks.
 function requestOf(
@@ -36,6 +50,11 @@ function requestOf(
 			return maxSize && body.length > maxSize
 				? Promise.reject(new RangeError("Max size exceeded"))
 				: Promise.resolve(new TextDecoder().decode(body));
+		},
+		waitUntil(promise: Promise<unknown>) {
+			background.push(
+				promise.catch((error: unknown) => void reported.push(error)),
+			);
 		},
 	} as unknown as BartokRequest;
 }
@@ -580,7 +599,57 @@ describe("collectFormData", () => {
 					}),
 				),
 			).toBe("maxFieldSize 10");
+
+			// It is reported where the request reports what it waits for.
+			expect(background).toHaveLength(1);
+			await settled();
 			expect(removed).toEqual(["one", "two"]);
+			expect(reported).toEqual([new Error("cannot remove one")]);
+		});
+
+		test("the error of the form does not wait for the removals", async () => {
+			let release = () => {};
+			const held = new Promise<void>((resolve) => (release = resolve));
+			let done = false;
+			const sent = new FormData();
+			sent.append("one", new File(["1"], "one.txt"));
+			sent.append("field", "x".repeat(100));
+
+			// It is thrown while the removal is still held.
+			expect(
+				await limitOf(
+					collectFormData(await requestWith(sent), {
+						maxFieldSize: 10,
+						upload: (file) =>
+							new StoredFile({
+								name: file.filename,
+								size: 0,
+								open: async function* () {},
+								remove: async () => {
+									await held;
+									done = true;
+								},
+							}),
+					}),
+				),
+			).toBe("maxFieldSize 10");
+			expect(done).toBe(false);
+
+			release();
+			await settled();
+			expect(done).toBe(true);
+			expect(reported).toEqual([]);
+		});
+
+		test("nothing is given to wait for when nothing was stored", async () => {
+			const sent = new FormData();
+			sent.append("field", "x".repeat(100));
+			expect(
+				await limitOf(
+					collectFormData(await requestWith(sent), { maxFieldSize: 10 }),
+				),
+			).toBe("maxFieldSize 10");
+			expect(background).toHaveLength(0);
 		});
 	});
 
@@ -776,7 +845,6 @@ describe("parseFormData", () => {
 		});
 
 		test("a removal that fails is reported, and the response stays", async () => {
-			const unhandled: unknown[] = [];
 			const handler = bartok()
 				.route(
 					"",
@@ -794,12 +862,58 @@ describe("parseFormData", () => {
 					}),
 					() => json("done"),
 				)
-				.createHandler({ onUnhandledError: (error) => unhandled.push(error) });
+				.createHandler();
 
 			const response = await handler(ctxOf(await sent()));
 			expect(response.status).toBe(200);
-			expect(unhandled).toHaveLength(1);
-			expect(unhandled[0]).toBeInstanceOf(AggregateError);
+
+			// Where the request reports what it waits for.
+			await settled();
+			expect(reported).toHaveLength(1);
+			expect(reported[0]).toBeInstanceOf(AggregateError);
+		});
+
+		test("the response does not wait for the removals", async () => {
+			let release = () => {};
+			const held = new Promise<void>((resolve) => (release = resolve));
+			let done = 0;
+			const handler = bartok()
+				.route(
+					"",
+					"/",
+					parseFormData({
+						upload: (file) =>
+							new StoredFile({
+								name: file.filename,
+								size: 0,
+								open: async function* () {},
+								remove: async () => {
+									await held;
+									done++;
+								},
+							}),
+					}),
+					() => json("done"),
+				)
+				.createHandler();
+
+			const response = await handler(ctxOf(await sent()));
+			expect(response.status).toBe(200);
+			expect(done).toBe(0);
+			expect(background).toHaveLength(1);
+
+			release();
+			await settled();
+			expect(done).toBe(2);
+		});
+
+		test("nothing is given to wait for without an upload handler", async () => {
+			const handler = bartok()
+				.route("", "/", parseFormData(), () => json("done"))
+				.createHandler();
+
+			expect((await handler(ctxOf(await sent()))).status).toBe(200);
+			expect(background).toHaveLength(0);
 		});
 	});
 

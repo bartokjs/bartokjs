@@ -139,8 +139,9 @@ export interface CollectedFormData {
  * refused when it passes the limit, and not after it was stored. When the
  * form fails while it is read, by a limit or because the body ends early,
  * the files that were stored by then are removed here, and there is nothing
- * to clean up. What such a removal throws is not reported: the error of the
- * form is what is thrown.
+ * to clean up. The error of the form is thrown without waiting for that:
+ * the removals are given to `request.waitUntil()`, and what one of them
+ * throws is reported as that reports it.
  *
  * @throws {MultipartError} For a body that is not a form or not a whole one.
  * @throws {FormDataLimitError} For a form over a limit.
@@ -255,7 +256,9 @@ export async function collectFormData(
 		}
 	} catch (error) {
 		await parts.return!();
-		await removeAll(stored);
+		// The error of the form is the answer, and is not kept waiting. What
+		// a removal throws could not change it, and is reported.
+		if (stored.length > 0) request.waitUntil(removeAll(stored));
 		// Wherever the whole body passed its limit: between parts, in a
 		// field, or in a file that a handler was reading.
 		if (error instanceof BodyLimitError) {
@@ -266,28 +269,29 @@ export async function collectFormData(
 
 	return {
 		form,
-		async cleanup() {
+		cleanup() {
 			const unkept = stored.filter((file) => !file.kept);
 			stored = [];
-
-			const errors = await removeAll(unkept);
-			if (errors.length === 1) throw errors[0];
-			if (errors.length > 1) {
-				throw new AggregateError(
-					errors,
-					"Stored files of a form could not be removed",
-				);
-			}
+			return removeAll(unkept);
 		},
 	};
 }
 
-// Removes them all, also when some fail, and gives what those threw.
-async function removeAll(files: StoredFile[]): Promise<unknown[]> {
+// Removes them all, also when some fail, and then throws what those threw:
+// the error, or all of them in one.
+async function removeAll(files: StoredFile[]): Promise<void> {
 	const results = await Promise.allSettled(files.map((file) => file.remove()));
-	return results.flatMap((result) =>
+	const errors = results.flatMap((result) =>
 		result.status === "rejected" ? [result.reason as unknown] : [],
 	);
+
+	if (errors.length === 1) throw errors[0];
+	if (errors.length > 1) {
+		throw new AggregateError(
+			errors,
+			"Stored files of a form could not be removed",
+		);
+	}
 }
 
 // A file that is in memory. A part that does not say its type is text, by
@@ -425,6 +429,10 @@ export type ParseFormDataError = BuiltinErrors[
  * the field that it came in. A file that is not kept cannot be read once
  * the handler has returned: not by a response that streams it either.
  *
+ * The response does not wait for the removals: they are given to
+ * `request.waitUntil()`, and what one of them throws is reported as that
+ * reports it.
+ *
  * When it cannot give a form, it answers with the errors `invalidFormData`
  * (400), `payloadTooLarge` (413) or `unsupportedMediaType` (415). What an
  * upload handler throws is not caught.
@@ -437,7 +445,15 @@ export function parseFormData(
 ): Chain<{ body: FormData }, UnreadBody, ParseFormDataError> {
 	return compose().wrapDerive("body", (ctx) =>
 		collectFormData(ctx.request, options).then(
-			({ form, cleanup }) => ({ value: form, onCleanup: cleanup }),
+			({ form, cleanup }) =>
+				// Without an upload handler no file is stored, and nothing is
+				// to be cleaned up.
+				options.upload
+					? {
+							value: form,
+							onCleanup: () => ctx.request.waitUntil(cleanup()),
+						}
+					: { value: form },
 			(error: unknown) => {
 				if (error instanceof FormDataLimitError) {
 					return fail(ctx, "payloadTooLarge", 413, {
