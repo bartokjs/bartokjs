@@ -1,8 +1,16 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { connect } from "node:net";
+import { Readable } from "node:stream";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { BartokResponse, json, text } from "../response.ts";
+import {
+	BartokResponse,
+	FILE,
+	json,
+	text,
+	type FileBody,
+	type ResponseBody,
+} from "../response.ts";
 import { compose } from "../http.ts";
 import { createNodeListener } from "./node-listener.ts";
 
@@ -263,5 +271,157 @@ describe("createNodeListener with lazyAbort", () => {
 
 	test("without it, one is attached", async () => {
 		expect(await errorListeners(false)).toBe(1);
+	});
+});
+
+describe("a client that is gone", () => {
+	// What the handler is to do for the next request: wait for `go`, and
+	// answer with `body`. It says when it has started.
+	let go: Promise<void> = Promise.resolve();
+	let body: ResponseBody = null;
+	let started = () => {};
+
+	const errors: unknown[] = [];
+	let server: Server;
+	let port: number;
+
+	beforeAll(async () => {
+		const waiting = compose().createHandler(async ({ request }) => {
+			if (request.path === "/slow") {
+				started();
+				await go;
+				return text("slow");
+			}
+
+			if (request.path === "/later") {
+				started();
+				await go;
+			}
+
+			return new BartokResponse(body);
+		});
+		server = createServer(
+			createNodeListener(waiting, {
+				onUnhandledError: (error) => errors.push(error),
+			}),
+		);
+		await new Promise<void>((resolve) => server.listen(0, resolve));
+		port = (server.address() as AddressInfo).port;
+	});
+
+	afterAll(() => {
+		server.close();
+	});
+
+	const sleep = (ms: number) =>
+		new Promise((resolve) => setTimeout(resolve, ms));
+
+	// Sends the requests, and leaves when the handler has started.
+	async function leaveAfter(requests: string): Promise<void> {
+		const socket = connect(port, "127.0.0.1");
+		socket.on("error", () => {});
+		const running = new Promise<void>((resolve) => (started = resolve));
+		socket.write(requests);
+		await running;
+		// What the handler returned for a second request is being written.
+		await sleep(10);
+		socket.destroy();
+		// The server has to see it.
+		await sleep(30);
+	}
+
+	// Each kind of body that is a stream, with what says that it was told.
+	const bodies: [string, () => [ResponseBody, () => boolean]][] = [
+		[
+			"a stream of Node",
+			() => {
+				const stream = new Readable({ read() {} });
+				return [stream, () => stream.destroyed];
+			},
+		],
+		[
+			"a web stream",
+			() => {
+				let cancelled = false;
+				const stream = new ReadableStream<Uint8Array>({
+					cancel() {
+						cancelled = true;
+					},
+				});
+				return [stream, () => cancelled];
+			},
+		],
+		[
+			"an iterable",
+			() => {
+				let returned = false;
+				const iterable: AsyncIterable<Uint8Array> = {
+					[Symbol.asyncIterator]: () => ({
+						next: () => new Promise(() => {}),
+						return() {
+							returned = true;
+							return Promise.resolve({ done: true, value: undefined });
+						},
+					}),
+				};
+				return [iterable, () => returned];
+			},
+		],
+	];
+
+	describe.each(bodies)("before %s is written", (_name, make) => {
+		test("has the body told, and nothing is reported", async () => {
+			errors.length = 0;
+			let open = () => {};
+			go = new Promise((resolve) => (open = resolve));
+			const [stream, told] = make();
+			body = stream;
+
+			await leaveAfter("GET /later HTTP/1.1\r\nHost: x\r\n\r\n");
+			expect(told()).toBe(false);
+			open();
+			await sleep(30);
+			expect(told()).toBe(true);
+			expect(errors).toEqual([]);
+		});
+
+		// The second of two requests on a connection has no socket until the
+		// first is answered. Node 22 does not close its response when the
+		// connection goes.
+		test("while it waits for the response before it, has the body told", async () => {
+			errors.length = 0;
+			let open = () => {};
+			go = new Promise((resolve) => (open = resolve));
+			const [stream, told] = make();
+			body = stream;
+
+			await leaveAfter(
+				"GET /slow HTTP/1.1\r\nHost: x\r\n\r\n" +
+					"GET /now HTTP/1.1\r\nHost: x\r\n\r\n",
+			);
+			expect(told()).toBe(true);
+			open();
+			await sleep(30);
+			expect(errors).toEqual([]);
+		});
+	});
+
+	test("before a file is written does not have the file opened", async () => {
+		errors.length = 0;
+		let open = () => {};
+		go = new Promise((resolve) => (open = resolve));
+		// There is no such file: opening it would be reported.
+		body = {
+			[FILE]: { path: "/no/such/file", start: 0, end: 9, whole: true },
+			// eslint-disable-next-line require-yield
+			async *[Symbol.asyncIterator]() {
+				throw new Error("read as a stream");
+			},
+		} as FileBody;
+
+		await leaveAfter("GET /later HTTP/1.1\r\nHost: x\r\n\r\n");
+		open();
+		await sleep(30);
+		expect(errors).toEqual([]);
 	});
 });

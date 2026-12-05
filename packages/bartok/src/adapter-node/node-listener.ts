@@ -161,6 +161,26 @@ function write(
 	} else if (typeof body === "string" || body instanceof Uint8Array) {
 		res.end(body);
 	} else {
+		// The client may have left while the handler ran. A pipeline to a
+		// response that is gone is an error on Node 24 and later, and one
+		// that leaves its source as it is: a file open, a stream that nobody
+		// ends. So the body is told here, and nothing is opened for it.
+		//
+		// The socket is asked too, for Node 22: it does not destroy a
+		// response that has no socket yet when the connection goes, which is
+		// one that waits for the response before it on the connection.
+		if (res.destroyed || res.req.socket.destroyed) {
+			if (body instanceof Readable) {
+				body.destroy();
+			} else if (body instanceof ReadableStream) {
+				body.cancel().catch(() => {});
+			} else if (!(FILE in body)) {
+				// Calls `return()` of its iterator. A file was not opened.
+				Readable.from(body).destroy();
+			}
+			return;
+		}
+
 		let readable: Readable;
 		if (body instanceof Readable) {
 			readable = body;
@@ -176,7 +196,9 @@ function write(
 			readable = Readable.from(body);
 		}
 
+		const unwatch = destroyWithConnection(res, readable);
 		pipeline(readable, res, (error) => {
+			unwatch?.();
 			// A client that goes away before the end is no error: the body is
 			// told by being destroyed, which is what the pipeline has done.
 			if (error && error.code !== "ERR_STREAM_PREMATURE_CLOSE") {
@@ -208,12 +230,14 @@ function writeFile(
 	const { path, start, end } = source;
 	const length = end - start + 1;
 	const file = createReadStream(path, { start, end });
+	const unwatch = destroyWithConnection(res, file);
 
 	// The response is ended here and not by the pipeline, once it is known
 	// that all of it was there. Only the pipeline with a promise can be
 	// told so.
 	pipelineAsync(file, res, { end: false })
 		.then(() => {
+			unwatch?.();
 			if (file.bytesRead === length) {
 				res.end();
 				return;
@@ -224,6 +248,7 @@ function writeFile(
 			);
 		})
 		.catch((error: NodeJS.ErrnoException) => {
+			unwatch?.();
 			// A pipeline that does not end the response does not destroy it.
 			res.destroy();
 			if (error.code === "ERR_STREAM_PREMATURE_CLOSE") return;
@@ -234,6 +259,25 @@ function writeFile(
 				// reporter.
 			}
 		});
+}
+
+// For Node 22, and to go when it is no longer supported. A response that
+// waits for the response before it on the connection (the requests were
+// pipelined) has no socket yet, and Node 22 does not close such a response
+// when the connection goes. A pipeline to it would then wait without end,
+// with its source open. So the source is destroyed with the connection,
+// which ends the pipeline. Gives what takes the listener off again, and
+// nothing for a response that has its socket: that one is closed by Node.
+function destroyWithConnection(
+	res: ServerResponse,
+	source: Readable,
+): (() => void) | undefined {
+	if (res.socket) return undefined;
+
+	const socket = res.req.socket;
+	const onClose = () => source.destroy();
+	socket.once("close", onClose);
+	return () => socket.off("close", onClose);
 }
 
 function writeHeaders(res: ServerResponse, headers: ResponseHeaders): void {
