@@ -18,9 +18,9 @@ export const app = bartok()
 	});
 
 /**
- * Doing as little as most of the other servers here do: the JSON route
- * reads a body of any size, whatever it says it is, and parses it as it
- * comes. Not how an app should take a body from strangers; it is here to
+ * Doing as little as five of the nine other servers here do: the JSON
+ * route reads a body of any size, whatever it says it is, and parses it as
+ * it comes. Not how an app should take a body from strangers; it is here to
  * show what the parser's care costs.
  */
 export const unsafeApp = bartok()

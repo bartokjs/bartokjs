@@ -150,5 +150,11 @@ export function stop(server: ChildProcess): void {
 	server.kill();
 }
 
-export const median = (values: number[]): number =>
-	[...values].sort((a, b) => a - b)[values.length >> 1]!;
+export function median(values: number[]): number {
+	const sorted = [...values].sort((a, b) => a - b);
+	const middle = sorted.length >> 1;
+	// Of an even number of values, what is between the two in the middle.
+	return sorted.length % 2
+		? sorted[middle]!
+		: (sorted[middle - 1]! + sorted[middle]!) / 2;
+}

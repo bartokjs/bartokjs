@@ -14,6 +14,9 @@ import { launchAndTest } from "kill-em-all";
 //
 // `--also "Name=/path/to/server.ts"` adds a server that is not in the list
 // below, for comparing a local variant.
+//
+// `--out results-body.local.md` writes the report there, and not over the
+// one of the last whole run.
 const { values: args } = parseArgs({
 	options: {
 		runtime: { type: "string", multiple: true },
@@ -22,6 +25,7 @@ const { values: args } = parseArgs({
 		warmup: { type: "string" },
 		rounds: { type: "string" },
 		also: { type: "string", multiple: true },
+		out: { type: "string" },
 	},
 });
 
@@ -456,9 +460,15 @@ async function cpuSeconds(pid: number | undefined): Promise<number> {
 }
 
 // With several rounds the servers take turns, so that a change in the
-// machine's state during the run touches all of them alike.
+// machine's state during the run touches all of them alike. Each round
+// starts with another server: what one leaves behind for the next (a warm
+// machine, a port that was just let go) is not always left to the same one.
 for (let round = 1; round <= ROUNDS; round++) {
-	for (const entry of benchmarkEntries) {
+	const order = benchmarkEntries.map(
+		(_, index) =>
+			benchmarkEntries[(index + round - 1) % benchmarkEntries.length]!,
+	);
+	for (const entry of order) {
 		if (entry.failed) {
 			continue;
 		}
@@ -656,6 +666,9 @@ output +=
 
 if (ROUNDS > 1) {
 	output += `Each figure is the median of ${ROUNDS} rounds of ${BENCHMARK_TIME} seconds. The servers take turns within a round.\n\n`;
+} else {
+	output +=
+		"Each figure is from one round. Two rounds of the same server are a few percent apart on a quiet machine, and more on a busy one: a difference of that size between two servers is not one until it is there in several rounds (`--rounds`).\n\n";
 }
 
 const versionLines = [
@@ -744,7 +757,9 @@ if (failures.length > 0) {
 	}
 }
 
-const outputFile = path.resolve(import.meta.dirname, "../results.local.md");
+const outputFile = args.out
+	? path.resolve(args.out)
+	: path.resolve(import.meta.dirname, "../results.local.md");
 writeFileSync(outputFile, output);
 
 console.log(output);
