@@ -4,7 +4,13 @@ TODO: one-paragraph description of the package.
 
 ## What a hook may return
 
-A hook or a handler returns a value or a promise of one, and the promise has to be a `Promise`. What comes back is looked at with `instanceof Promise`, and anything else is taken for the value itself. An object that only has a `then`, such as the builder of a query, is not waited for: it is what the context then has. The same goes for a promise of another realm, such as one that the platform made and that a function returns as it is inside the sandbox of a test runner. An `async` function always returns one that is waited for. The types do not know the difference: for an object with a `then` they say what it would resolve to, and the context has the object.
+A hook or a handler returns a value or a promise of one, and the promise has to be a `Promise`. What comes back is looked at with `instanceof Promise`, and anything else is taken for the value itself. An object that only has a `then`, such as the builder of a query, is not waited for: it is what the context then has. The same goes for a promise of another realm, such as one that the platform made and that a function returns as it is inside the sandbox of a test runner. An `async` function always returns one that is waited for.
+
+The types follow this as far as a type can. They look into a `Promise` and into nothing else, so the key of a `derive` that returns an object whose type only has a `then` has the type of that object, and the handler is seen to have to wait for it. **What they cannot tell is an object whose type says that it is a `Promise` when it is none**, which is how some libraries declare the builder of a query (a class that `implements Promise`). There the types say what it would resolve to, and the context has the builder. So a resolver that returns what a library gave it is better `async`:
+
+```ts
+app.derive("users", async () => await db.select().from(users));
+```
 
 ## Routes that decline
 

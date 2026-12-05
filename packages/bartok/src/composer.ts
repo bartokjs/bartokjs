@@ -11,12 +11,26 @@ import type { ResolvedRoutes } from "./app.ts";
  * the platform made and that is returned as it is inside the sandbox of a
  * test runner. An `async` function always returns one that is.
  *
- * The types do not know the difference: they take what a hook returns
- * through `Awaited`, which also looks into an object with a `then`. So
- * for such an object the type of the context says what it would resolve to,
- * and the context has the object.
+ * The types follow this as far as a type can: see {@link Waited}.
  */
 export type Awaitable<T> = T | Promise<T>;
+
+/**
+ * What the result of a hook is once the run has waited for it: what a
+ * `Promise` resolves to, and anything else as it is.
+ *
+ * Unlike `Awaited`, it does not look into a type that only has a `then`,
+ * since the run does not wait for such an object: the key of a `derive`
+ * that returns one has the type of the object, and what reads it is seen to
+ * have to wait.
+ *
+ * It cannot tell an object whose type says that it is a `Promise` when it
+ * is none, which is how some libraries declare the builder of a query (a
+ * class that `implements Promise`). For such a type it says what the
+ * object would resolve to, and the context has the object. A resolver that
+ * is `async` is right in every case.
+ */
+export type Waited<T> = T extends Promise<infer V> ? Awaited<V> : T;
 
 // What `NO_MATCH` and the result of `rewrite()` are, so that one check
 // finds both: the request goes on to other routes, with the path it has
@@ -252,10 +266,10 @@ type WrapValue<R, Typed, Serialized> = R extends Typed | Serialized
 type WrapProduced<R, Typed> =
 	| Extract<R, Typed>
 	| (R extends { afterHandler?: (...args: any[]) => infer X }
-			? Extract<Awaited<X>, Typed>
+			? Extract<Waited<X>, Typed>
 			: never)
 	| (R extends { onError?: (...args: any[]) => infer X }
-			? Extract<Awaited<X>, Typed>
+			? Extract<Waited<X>, Typed>
 			: never);
 
 // Intersected with a parameter's type as a check. When it fails, the argument
@@ -399,7 +413,7 @@ export class Composer<
 		Requires,
 		Provides,
 		| Produced
-		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
+		| Resolved<Self, Context<Requires, Provides>, Extract<Waited<R>, Typed>>
 	> {
 		this.#hooks.push({ type: BEFORE_HANDLER, fn, key: "", value: undefined });
 		return this as any;
@@ -483,9 +497,9 @@ export class Composer<
 	): Next<
 		Self,
 		Requires,
-		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized | Reroute>>,
+		Define<Provides, K, Exclude<Waited<V>, Typed | Serialized | Reroute>>,
 		| Produced
-		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<V>, Typed>>
+		| Resolved<Self, Context<Requires, Provides>, Extract<Waited<V>, Typed>>
 	> {
 		this.#hooks.push({ type: DERIVE, fn: resolver, key, value: undefined });
 		return this as any;
@@ -506,9 +520,9 @@ export class Composer<
 	): Next<
 		Self,
 		Requires,
-		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized | Reroute>>,
+		Define<Provides, K, Exclude<Waited<V>, Typed | Serialized | Reroute>>,
 		| Produced
-		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<V>, Typed>>
+		| Resolved<Self, Context<Requires, Provides>, Extract<Waited<V>, Typed>>
 	> {
 		this.#hooks.push({ type: REFINE, fn: refiner, key, value: undefined });
 		return this as any;
@@ -524,7 +538,7 @@ export class Composer<
 		Requires,
 		Provides,
 		| Produced
-		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
+		| Resolved<Self, Context<Requires, Provides>, Extract<Waited<R>, Typed>>
 	> {
 		this.#hooks.push({ type: AFTER_HANDLER, fn, key: "", value: undefined });
 		return this as any;
@@ -542,7 +556,7 @@ export class Composer<
 		Requires,
 		Provides,
 		| Produced
-		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
+		| Resolved<Self, Context<Requires, Provides>, Extract<Waited<R>, Typed>>
 	> {
 		this.#hooks.push({ type: ON_ERROR, fn, key: "", value: undefined });
 		return this as any;
@@ -603,7 +617,7 @@ export class Composer<
 		| Resolved<
 				Self,
 				Context<Requires, Provides>,
-				WrapProduced<Awaited<R>, Typed>
+				WrapProduced<Waited<R>, Typed>
 		  >
 	> {
 		this.#hooks.push({ type: WRAP, fn, key: "", value: undefined });
@@ -627,12 +641,12 @@ export class Composer<
 	): Next<
 		Self,
 		Requires,
-		Define<Provides, K, WrapValue<Awaited<R>, Typed, Serialized>>,
+		Define<Provides, K, WrapValue<Waited<R>, Typed, Serialized>>,
 		| Produced
 		| Resolved<
 				Self,
 				Context<Requires, Provides>,
-				WrapProduced<Awaited<R>, Typed>
+				WrapProduced<Waited<R>, Typed>
 		  >
 	> {
 		this.#hooks.push({
@@ -662,12 +676,12 @@ export class Composer<
 	): Next<
 		Self,
 		Requires,
-		Define<Provides, K, WrapValue<Awaited<R>, Typed, Serialized>>,
+		Define<Provides, K, WrapValue<Waited<R>, Typed, Serialized>>,
 		| Produced
 		| Resolved<
 				Self,
 				Context<Requires, Provides>,
-				WrapProduced<Awaited<R>, Typed>
+				WrapProduced<Waited<R>, Typed>
 		  >
 	> {
 		this.#hooks.push({
@@ -715,7 +729,7 @@ export class Composer<
 		Requires,
 		Serialized,
 		| Produced
-		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<H>, Typed>>
+		| Resolved<Self, Context<Requires, Provides>, Extract<Waited<H>, Typed>>
 	> {
 		const protocol = this.#protocol;
 		const hooks: Hook[] = [
@@ -739,7 +753,7 @@ export class Composer<
 			Requires,
 			Serialized,
 			| Produced
-			| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<H>, Typed>>
+			| Resolved<Self, Context<Requires, Provides>, Extract<Waited<H>, Typed>>
 		>;
 
 		result.createContext = () => {

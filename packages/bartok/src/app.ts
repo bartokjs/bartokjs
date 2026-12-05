@@ -22,6 +22,7 @@ import {
 	type ResolvedRoute,
 	type Resolved,
 	type ResponseProtocol,
+	type Waited,
 } from "./composer.ts";
 import { RouteMatcher, type FindResult } from "./route-matcher.ts";
 import { parsePattern, type PathParams } from "./route-pattern.ts";
@@ -199,7 +200,7 @@ type RouteResponses<
 	| Resolved<
 			E,
 			Context<Requires, After<InRoute<Provides, PathParams<Pattern>>, Plugins>>,
-			Extract<Awaited<H>, Typed>
+			Extract<Waited<H>, Typed>
 	  >;
 
 // What a route takes: what the context that its handler sees says about it.

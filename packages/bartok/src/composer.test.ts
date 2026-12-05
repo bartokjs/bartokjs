@@ -216,6 +216,129 @@ describe("type inference", () => {
 	});
 });
 
+describe("the types wait for what the run waits for", () => {
+	// Only a `then`: the run does not wait for it.
+	interface Builder extends PromiseLike<string[]> {
+		where(column: string): Builder;
+	}
+
+	const builder: Builder = {
+		where: () => builder,
+		then: (resolve, reject) => Promise.resolve(["a"]).then(resolve, reject),
+	};
+
+	test("derive gives a thenable that is no promise the type that it has", async () => {
+		const handler = compose<Base>()
+			.derive("users", () => builder)
+			.derive("count", () => Promise.resolve(1))
+			.derive("either", (ctx) =>
+				ctx.method === "GET" ? 1 : Promise.resolve("a"),
+			)
+			.derive("waited", async () => await builder)
+			.createHandler(async (ctx) => {
+				expectTypeOf(ctx.users).toEqualTypeOf<Builder>();
+				expectTypeOf(ctx.count).toEqualTypeOf<number>();
+				expectTypeOf(ctx.either).toEqualTypeOf<number | string>();
+				expectTypeOf(ctx.waited).toEqualTypeOf<string[]>();
+
+				// What the types say is what is there.
+				expect(ctx.users).toBe(builder);
+				expect(ctx.count).toBe(1);
+				expect(ctx.either).toBe(1);
+				expect(ctx.waited).toEqual(["a"]);
+
+				return raw((await ctx.users).join());
+			});
+
+		expect((await handler(base)).body).toBe("a");
+	});
+
+	test("refine keeps the type of a key that is a thenable", () => {
+		check(() => {
+			compose<Base>()
+				.derive("users", () => builder)
+				.refine("users", (ctx) => ctx.users.where("name"))
+				.createHandler((ctx) => {
+					expectTypeOf(ctx.users).toEqualTypeOf<Builder>();
+					throw "type test only";
+				});
+		});
+	});
+
+	test("a response behind a thenable that is no promise is not seen", () => {
+		const later: PromiseLike<Typed<401>> = Promise.resolve(text("no", 401));
+
+		check(() => {
+			const handler = compose<Base>()
+				.derive("user", () => later)
+				.createHandler((ctx) => {
+					expectTypeOf(ctx.user).toEqualTypeOf<PromiseLike<Typed<401>>>();
+					return text("ok");
+				});
+
+			producedBy(handler).toEqualTypeOf<Typed<200>>();
+		});
+	});
+
+	test("the other hooks may not return a thenable that is no promise", () => {
+		const later: PromiseLike<void> = Promise.resolve();
+
+		check(() => {
+			// @ts-expect-error: the run would not wait for it
+			compose<Base>().beforeHandler(() => later);
+			// @ts-expect-error: the run would not wait for it
+			compose<Base>().afterHandler(() => later);
+			// @ts-expect-error: the run would not wait for it
+			compose<Base>().onError(() => later);
+			// @ts-expect-error: the run would not wait for it
+			compose<Base>().wrap(() => later);
+		});
+	});
+
+	// The limit of the types: a class that says that it is a `Promise` and
+	// is none, as the builders of some libraries are declared.
+	test("a type that claims to be a promise is believed", async () => {
+		class Query implements Promise<string[]> {
+			[Symbol.toStringTag] = "Query";
+
+			then<A = string[], B = never>(
+				resolve?: ((value: string[]) => A | PromiseLike<A>) | null,
+				reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
+			): Promise<A | B> {
+				return Promise.resolve(["a"]).then(resolve, reject);
+			}
+
+			catch<B = never>(
+				reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
+			): Promise<string[] | B> {
+				return this.then(undefined, reject);
+			}
+
+			finally(done?: (() => void) | null): Promise<string[]> {
+				return Promise.resolve(["a"]).finally(done);
+			}
+		}
+
+		const query = new Query();
+
+		const handler = compose<Base>()
+			.derive("plain", () => query)
+			.derive("waited", async () => await query)
+			.createHandler((ctx) => {
+				expectTypeOf(ctx.plain).toEqualTypeOf<string[]>();
+				expectTypeOf(ctx.waited).toEqualTypeOf<string[]>();
+
+				// The first says rows and has the query.
+				expect(ctx.plain).toBe(query);
+				expect(ctx.waited).toEqual(["a"]);
+
+				return raw("ok");
+			});
+
+		expect((await handler(base)).body).toBe("ok");
+	});
+});
+
 describe("response types", () => {
 	test("every typed response the chain can return is collected", () => {
 		check(() => {
