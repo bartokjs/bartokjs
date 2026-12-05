@@ -45,6 +45,15 @@ const app = bartok()
 	// A file that was there when it was looked up, which this is told, and
 	// that is gone when it is to be sent.
 	.get("/vanished", (ctx) => file(ctx.request, at("nothing.txt"), { size: 5 }))
+	.get("/sized", (ctx) => file(ctx.request, at("letters.txt"), { size: 26 }))
+	.get("/forever", (ctx) =>
+		file(ctx.request, at("letters.txt"), {
+			headers: {
+				"cache-control": "public, max-age=31536000, immutable",
+				"x-more": "1",
+			},
+		}),
+	)
 	.get("/ping", () => text("PONG"))
 	.get("/typed-by-header", (ctx) =>
 		file(ctx.request, at("letters.txt"), {
@@ -313,6 +322,32 @@ describe("a request that has a copy", () => {
 		expect(await since("not a date")).toBe(200);
 	});
 
+	test.each([
+		"2030",
+		"2027-01-01",
+		"2027-01-01T00:00:00Z",
+		"1 January 2027",
+		"Sat, 03 Jan 2026 00:00:00",
+		"Sat, 03 Jan 2026 00:00:00 +0000",
+		"Sat, 03 Jan 2026 00:00:00 GMT, Sat, 03 Jan 2026 00:00:00 GMT",
+	])("by a date that is none of HTTP gets the file: %s", async (value) => {
+		const response = await get("/letters", { "if-modified-since": value });
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe(LETTERS);
+	});
+
+	test("that asks for any file at all gets a 304 where nothing tells a copy", async () => {
+		const response = await get("/sized", { "if-none-match": "*" });
+		expect(response.status).toBe(304);
+		expect(response.headers.get("etag")).toBeNull();
+		expect(await response.text()).toBe("");
+
+		for (const tags of ['"other"', 'W/"1a-0"', "", '"other", *']) {
+			const status = (await get("/sized", { "if-none-match": tags })).status;
+			expect(status).toBe(tags.endsWith("*") ? 304 : 200);
+		}
+	});
+
 	test("the tag counts where the request has both", async () => {
 		const response = await get("/letters", {
 			"if-none-match": '"other"',
@@ -376,6 +411,33 @@ describe("a request for a part", () => {
 		expect(await part("bytes=-0")).toEqual([416, "", "bytes */26", "0"]);
 	});
 
+	test("and the 416 does not have the headers that were given for the file", async () => {
+		const whole = await get("/forever");
+		expect(whole.headers.get("cache-control")).toBe(
+			"public, max-age=31536000, immutable",
+		);
+		const part = await get("/forever", { range: "bytes=0-1" });
+		expect(part.status).toBe(206);
+		expect(part.headers.get("cache-control")).toBe(
+			"public, max-age=31536000, immutable",
+		);
+		const copy = await get("/forever", {
+			"if-none-match": whole.headers.get("etag")!,
+		});
+		expect(copy.status).toBe(304);
+		expect(copy.headers.get("cache-control")).toBe(
+			"public, max-age=31536000, immutable",
+		);
+
+		const none = await get("/forever", { range: "bytes=26-" });
+		expect(none.status).toBe(416);
+		expect(none.headers.get("cache-control")).toBeNull();
+		expect(none.headers.get("x-more")).toBeNull();
+		expect(none.headers.get("content-range")).toBe("bytes */26");
+		expect(none.headers.get("accept-ranges")).toBe("bytes");
+		expect(none.headers.get("etag")).toBe(whole.headers.get("etag"));
+	});
+
 	test("that is more than one, or none, gets the whole file", async () => {
 		for (const range of [
 			"bytes=0-1,4-5",
@@ -395,6 +457,8 @@ describe("a request for a part", () => {
 
 		expect(await status(CHANGED_HEADER)).toBe(206);
 		expect(await status("Thu, 01 Jan 2026 00:00:00 GMT")).toBe(200);
+		// The same time, and not as a date of HTTP.
+		expect(await status("2026-01-02T03:04:05Z")).toBe(200);
 		// A weak tag does not say that the bytes are the same.
 		expect(await status(etag)).toBe(200);
 

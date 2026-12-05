@@ -30,6 +30,7 @@ mkdirSync(at("docs", "deep"), { recursive: true });
 mkdirSync(at("bare"));
 mkdirSync(at(".hidden"));
 mkdirSync(at("other.html"));
+mkdirSync(at("dotted"));
 writeFileSync(join(dir, "secret.txt"), "secret");
 writeFileSync(at("index.html"), "<p>Home</p>");
 writeFileSync(at("style.css"), "body{}");
@@ -41,6 +42,7 @@ writeFileSync(at("docs", "index.html"), "<p>Docs</p>");
 writeFileSync(at("docs", "deep", "page.html"), "<p>Deep</p>");
 writeFileSync(at("docs", "data.bin"), new Uint8Array([1, 2, 3]));
 writeFileSync(at("other.html", "index.htm"), "<p>Other</p>");
+writeFileSync(at("dotted", ".index.html"), "<p>Dotted</p>");
 symlinkSync(join(dir, "secret.txt"), at("link.txt"));
 symlinkSync(at("docs", "deep"), at("linked"));
 symlinkSync(join(dir, "nowhere.txt"), at("broken.txt"));
@@ -86,6 +88,17 @@ const makeApp = (mode: Mode) =>
 				...modeOf(mode),
 				index: "index.htm",
 				headers: (found) => ({ "x-size": String(found.size) }),
+			}),
+		)
+		// An index file whose name starts with a dot, without the dotfiles
+		// and with them.
+		.use("/dot", serveStatic(root, { ...modeOf(mode), index: ".index.html" }))
+		.use(
+			"/dots",
+			serveStatic(root, {
+				...modeOf(mode, true),
+				index: ".index.html",
+				dotfiles: true,
 			}),
 		)
 		.get("/assets/later.txt", () => text("later"))
@@ -324,6 +337,18 @@ describe.each([
 			expect((await get("/plain/docs")).status).toBe(404);
 			expect(await (await get("/plain/docs/index.html")).text()).toBe(
 				"<p>Docs</p>",
+			);
+		});
+
+		test("has no index file by a name with a dot at its start, without the dotfiles", async () => {
+			expect((await get("/dot/dotted/")).status).toBe(404);
+			expect((await get("/dot/dotted")).status).toBe(404);
+			expect((await get("/dot/dotted/.index.html")).status).toBe(404);
+
+			expect(await (await get("/dots/dotted/")).text()).toBe("<p>Dotted</p>");
+			expect((await get("/dots/dotted")).status).toBe(301);
+			expect(await (await get("/dots/dotted/.index.html")).text()).toBe(
+				"<p>Dotted</p>",
 			);
 		});
 

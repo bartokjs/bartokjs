@@ -102,6 +102,9 @@ export interface ServeStaticOptions {
 	 * it is the path that came (`originalPath`) that the redirect is to,
 	 * and whose slash counts.
 	 *
+	 * A name that starts with a dot is a file as the others are: it is sent
+	 * with `dotfiles` only.
+	 *
 	 * @default "index.html"
 	 */
 	index?: string | false;
@@ -226,6 +229,9 @@ export function serveStatic(
 				);
 			}
 			if (!stats.isDirectory() || index === false) return NO_MATCH;
+			// As where the directory is read at the start, which leaves such
+			// a file out.
+			if (!dotfiles && index.startsWith(".")) return NO_MATCH;
 
 			const indexPath = join(path, index);
 			const indexStats = await look(indexPath);
