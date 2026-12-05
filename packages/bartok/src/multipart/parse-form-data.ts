@@ -33,7 +33,9 @@ export interface FileUpload extends FormDataPart {
  *   otherwise be stored for every request that sends one.
  *
  * The form has the fields and the files that came before this one. The file
- * cannot be read any more once the handler has returned. A file over
+ * cannot be read any more once the handler has returned: a read that is
+ * still going then fails with a `TypeError`, so the handler waits for what
+ * reads the file before it returns. A file over
  * `maxFileSize` fails while it is read, with a `FormDataLimitError`, and
  * what the handler had begun to store is for it to take away.
  */

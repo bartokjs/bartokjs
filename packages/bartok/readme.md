@@ -479,7 +479,7 @@ app.post("/projects/upload", async ({ request }) => {
 
 A part has `name`, `filename` (`undefined` for a field) and `contentType`, its raw `headers`, and its body in the three forms that a request has its own: `stream`, `bytes(maxSize)` and `text(maxSize)`.
 
-- **A part is read before the next one is asked for.** What is left of its body then is skipped, and the part cannot be read any more.
+- **A part is read before the next one is asked for.** What is left of its body then is skipped, and the part cannot be read any more. A read that is still going then, because nothing waited for it, fails with a `TypeError`: it does not end as if the body were whole. The same holds for a file once its upload handler has returned.
 - **The order is the client's.** A browser sends the controls of a form in the order of the document, so a field that a file depends on (a token, the id of what it belongs to) goes before the file input, and is there when the file comes.
 - **The limits are the caller's**, which sees every part: how many there are, how large a field or a file may be, which types are taken. A `maxSize` given to `bytes` or `text` throws a `RangeError` for a larger body, and the parts after it can still be read. The reader's own options are `maxHeaderSize` (8 KiB), for the headers of one part, and `maxSize`, for the whole body with what is skipped (no limit by default).
 - **A file name is what the client sent**, with nothing made safe: do not use it as a path.

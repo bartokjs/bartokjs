@@ -38,6 +38,9 @@ export interface MultipartPart {
 	/**
 	 * The body as a stream of byte chunks. A chunk can be a view of what the
 	 * input gave: copy what is kept and changed.
+	 *
+	 * Reading it fails with a `TypeError` once the reader has gone on to the
+	 * next part, also for a read that had begun.
 	 */
 	readonly stream: AsyncIterable<Uint8Array>;
 
@@ -46,7 +49,7 @@ export interface MultipartPart {
 	 *
 	 * @param maxSize The largest body to accept, in bytes. `0` means no limit.
 	 * @throws {TypeError} If the body has already been read, or the reader
-	 * has gone on to the next part.
+	 * has gone on to the next part: also when it does while this waits.
 	 * @throws {RangeError} If the body is larger than `maxSize`. The parts
 	 * that follow can still be read.
 	 */
@@ -97,7 +100,9 @@ export class MultipartError extends Error {
  * A part is to be read before the next one is asked for: what is left of
  * its body then is skipped, and the part cannot be read any more. So the
  * memory that is used does not grow with the body, unless the caller keeps
- * what it reads.
+ * what it reads. A read that is still going when the next part is asked
+ * for, because nothing waited for it, fails with a `TypeError` and does
+ * not end as if the body were whole.
  *
  * The input is read to its end, also after the closing delimiter, unless
  * the loop is left early.
@@ -193,6 +198,9 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 	#done = false;
 	// The part whose body is being read, until the delimiter after it.
 	#current: Part | undefined;
+	// The input is being asked for more of a part's body. The input is asked
+	// by one at a time, so `next()` waits for this before it goes on.
+	#filling: Promise<void> | undefined;
 
 	constructor(
 		input: AsyncIterable<Uint8Array>,
@@ -222,6 +230,12 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 				this.#current = undefined;
 				this.#skipping = true;
 			}
+
+			// A read of the part that nothing waited for. What the input gives
+			// it is skipped here with the rest of that body, and the read fails
+			// when it asks for its next bytes. If the input fails, this does
+			// too.
+			if (this.#filling) await this.#filling;
 
 			while (this.#skipping) {
 				const piece = this.#piece();
@@ -471,9 +485,17 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 	/**
 	 * For a part: the next bytes of its body, `null` at its end, or
 	 * `undefined` when `fill()` has to be waited for first.
+	 *
+	 * It throws for a part that the reader has left behind. A part does not
+	 * ask again after the end of its body, so this is a read that was begun
+	 * and is still going: it must not end as if the body were whole.
 	 */
 	take(part: Part): Uint8Array | null | undefined {
-		if (this.#current !== part) return null;
+		if (this.#current !== part) {
+			throw new TypeError(
+				"The body of a part cannot be read on after the next part was asked for, or the reader was left: wait for the read first",
+			);
+		}
 
 		const piece = this.#piece();
 		if (piece === null) this.#current = undefined;
@@ -482,11 +504,15 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 
 	/** Asks the input for more of the body of a part. */
 	async fill(): Promise<void> {
+		const filling = this.#need();
+		this.#filling = filling;
 		try {
-			await this.#need();
+			await filling;
 		} catch (error) {
 			await this.#stop();
 			throw error;
+		} finally {
+			this.#filling = undefined;
 		}
 	}
 

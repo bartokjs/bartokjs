@@ -451,6 +451,92 @@ describe("readMultipart", () => {
 			await expect(second.text(0)).rejects.toThrow(TypeError);
 		});
 
+		// A network: each chunk comes a moment after it is asked for.
+		async function* slowly(
+			bytes: Uint8Array,
+			cuts: readonly number[],
+		): AsyncGenerator<Uint8Array> {
+			for await (const chunk of chunked(bytes, cuts)) {
+				await new Promise((resolve) => setTimeout(resolve, 5));
+				yield chunk;
+			}
+		}
+
+		const reader = (input: AsyncIterable<Uint8Array>) =>
+			search
+				? readMultipartWith(search, input, "b")
+				: readMultipart(input, "b");
+
+		// A body of 300 bytes that comes in three chunks, and two parts
+		// after it.
+		const THREE =
+			`--b\r\nX-Name: file\r\n\r\n${"A".repeat(300)}\r\n` +
+			"--b\r\nX-Name: second\r\n\r\n2\r\n" +
+			"--b\r\nX-Name: third\r\n\r\n3\r\n--b--\r\n";
+		const THREE_CUTS = [120, 240];
+
+		test.each(["bytes()", "stream"])(
+			"a read that is still going when the next one is asked for fails, and the parts after it are whole (%s)",
+			async (how) => {
+				const parts = reader(slowly(encoder.encode(THREE), THREE_CUTS));
+				const first = (await parts.next()).value!;
+
+				// Nothing waits for it.
+				const reading: Promise<Uint8Array | number> =
+					how === "bytes()"
+						? first.bytes(0)
+						: (async () => {
+								let size = 0;
+								for await (const chunk of first.stream) size += chunk.length;
+								return size;
+							})();
+				const outcome = reading.then(
+					(got) =>
+						`resolved with ${typeof got === "number" ? got : got.length}`,
+					(error: unknown) => error,
+				);
+				await new Promise((resolve) => setTimeout(resolve, 1));
+
+				const rest = [];
+				for await (const part of parts) {
+					rest.push(`${part.headers.get("x-name")}=${await part.text(0)}`);
+				}
+
+				expect(rest).toEqual(["second=2", "third=3"]);
+				const error = await outcome;
+				expect(error).toBeInstanceOf(TypeError);
+				expect((error as Error).message).toMatch(/next part/);
+			},
+		);
+
+		test("a stream that was begun cannot be read on after the next one was asked for", async () => {
+			const parts = reader(slowly(encoder.encode(THREE), THREE_CUTS));
+			const first = (await parts.next()).value!;
+			const body = first.stream[Symbol.asyncIterator]();
+			expect((await body.next()).done).toBe(false);
+
+			const second = (await parts.next()).value!;
+			await expect(body.next()).rejects.toThrow(TypeError);
+			expect(await second.text(0)).toBe("2");
+		});
+
+		test("a read that is still going when the input fails is told, and so is who asks for the next part", async () => {
+			// The body ends in the middle of the first part, a moment after
+			// its last chunk.
+			const parts = reader(
+				(async function* () {
+					yield encoder.encode(THREE).slice(0, 120);
+					await new Promise((resolve) => setTimeout(resolve, 5));
+				})(),
+			);
+			const first = (await parts.next()).value!;
+			const reading = codeOf(first.bytes(0));
+			await new Promise((resolve) => setTimeout(resolve, 1));
+
+			expect(await codeOf(parts.next())).toBe("truncated");
+			expect(await reading).toBe("truncated");
+		});
+
 		test("that is larger than was asked for leaves the next one readable", async () => {
 			const parts = readMultipart(input(), "b");
 			const first = (await parts.next()).value!;

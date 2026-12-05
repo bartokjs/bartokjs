@@ -123,6 +123,49 @@ async function limitOf(reading: Promise<unknown>): Promise<string> {
 }
 
 describe("collectFormData", () => {
+	test("an upload handler that returns while it still reads the file has that read fail, and the form is whole", async () => {
+		const sent = new FormData();
+		sent.set("doc", new File(["A".repeat(300)], "a.bin"));
+		sent.set("csrf", "token");
+		sent.set("note", "hello");
+		const request = await requestWith(sent);
+		// A network: each chunk comes a moment after it is asked for.
+		const chunks = request.stream;
+		(request as { stream: AsyncIterable<Uint8Array> }).stream =
+			(async function* () {
+				for await (const chunk of chunks) {
+					await new Promise((resolve) => setTimeout(resolve, 1));
+					yield chunk;
+				}
+			})();
+
+		let got = 0;
+		let failed: unknown;
+		const { form } = await collectFormData(request, {
+			async upload(file) {
+				// Nothing waits for this.
+				void (async () => {
+					for await (const chunk of file.stream) got += chunk.length;
+				})().catch((error: unknown) => {
+					failed = error;
+				});
+				await new Promise((resolve) => setTimeout(resolve, 3));
+				return "the key";
+			},
+		});
+		await new Promise((resolve) => setTimeout(resolve, 10));
+
+		// The fields after the file are there.
+		expect([...form]).toEqual([
+			["doc", "the key"],
+			["csrf", "token"],
+			["note", "hello"],
+		]);
+		// And the read did not end as if the file were whole.
+		expect(got).toBeLessThan(300);
+		expect(failed).toBeInstanceOf(TypeError);
+	});
+
 	test("reads a form with fields and files into a FormData", async () => {
 		const sent = new FormData();
 		sent.append("title", "A title");
