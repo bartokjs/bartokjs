@@ -50,10 +50,9 @@ declare module "@bartokjs/bartok" {
 export interface DenoHandlerOptions {
 	/**
 	 * How the server listens: `"https"` for one that was given a
-	 * certificate. Without it the scheme is taken from the requests, which
-	 * say it right unless the target of a request is a whole URL; such a
-	 * request gets the scheme of the requests before it, and `"http"` when
-	 * it is the first.
+	 * certificate. The default is `"http"`. Deno tells a handler nothing
+	 * about it, and what the URL of a request says is the client's to
+	 * choose, so it is not learned. `serve()` gives this itself.
 	 */
 	scheme?: "http" | "https";
 	/**
@@ -108,10 +107,8 @@ export function createDenoHandler(
 		closingSignal: options.closingSignal,
 	};
 
-	// How the server listens, as told or as the last request showed that
-	// could be believed.
-	const told = options.scheme;
-	let scheme: "http" | "https" = told ?? "http";
+	// How the server listens. No request says it: see `targetOfRawUrl`.
+	const scheme = options.scheme ?? "http";
 
 	// Filling a prepared context is the fastest way in.
 	handler.prepare(["request"]);
@@ -122,9 +119,6 @@ export function createDenoHandler(
 			webRequest.headers.get("host"),
 		);
 		if (!target) return new Response(null, { status: 400 });
-		if (told === undefined && target.scheme !== undefined) {
-			scheme = target.scheme;
-		}
 
 		const method = webRequest.method;
 

@@ -150,18 +150,18 @@ describe("targetOfCheckedUrl()", () => {
 // The URLs are what Deno 2.9 gave for such requests.
 describe("targetOfRawUrl()", () => {
 	test.each([
-		[
-			"http://Example.com:8080/a/b?x=1",
-			"Example.com:8080",
-			"http",
-			"/a/b",
-			"?x=1",
-		],
-		["https://example.com/", "example.com", "https", "/", ""],
-		["http://[::1]:8080/a", "[::1]:8080", "http", "/a", ""],
-		["http://example.com//a//b", "example.com", "http", "//a//b", ""],
-	])("%s", (url, host, scheme, path, queryString) => {
-		expect(targetOfRawUrl(url, host)).toEqual({ scheme, path, queryString });
+		["http://Example.com:8080/a/b?x=1", "Example.com:8080", "/a/b", "?x=1"],
+		["https://example.com/", "example.com", "/", ""],
+		["http://[::1]:8080/a", "[::1]:8080", "/a", ""],
+		["http://example.com//a//b", "example.com", "//a//b", ""],
+	])("%s", (url, host, path, queryString) => {
+		// The scheme of the URL is what a client can choose: see C7 of the
+		// review of 2026-12-05.
+		expect(targetOfRawUrl(url, host)).toEqual({
+			scheme: undefined,
+			path,
+			queryString,
+		});
 	});
 
 	test.each([
@@ -177,7 +177,7 @@ describe("targetOfRawUrl()", () => {
 		["a fragment", "http://evil#/a?x=1", "evil#"],
 	])("a Host header with %s does not move the path", (_name, url, host) => {
 		expect(targetOfRawUrl(url, host)).toEqual({
-			scheme: "http",
+			scheme: undefined,
 			path: "/a",
 			queryString: "?x=1",
 		});
@@ -196,7 +196,7 @@ describe("targetOfRawUrl()", () => {
 			"http://example.community/a?x=1",
 			"example.com",
 		],
-	])("%s: the path, and no scheme to believe", (_name, url, host) => {
+	])("%s: the path", (_name, url, host) => {
 		expect(targetOfRawUrl(url, host)).toEqual({
 			scheme: undefined,
 			path: "/a",

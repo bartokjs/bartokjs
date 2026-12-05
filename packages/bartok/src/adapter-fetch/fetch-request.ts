@@ -74,8 +74,13 @@ export function targetOfCheckedUrl(url: string): FetchTarget | undefined {
  *
  * Where the URL does not start with the header, the target was a whole URL
  * by itself, or the request had no `Host` and the runtime put its own in.
- * The path then starts at the first slash, and the scheme is not given: in
- * the first case it is what the client says, not how the server listens.
+ * The path then starts at the first slash.
+ *
+ * The scheme is never given. A target that is a whole URL is the URL by
+ * itself, with the scheme that the client wrote, and when its host is the
+ * header's, the URL is to the character what an ordinary request gives on
+ * a server of the other scheme. So the URL does not say how the server
+ * listens.
  *
  * A header with a byte above ASCII cannot be cut off, and is refused. Deno
  * reads such a header as UTF-8 for the URL and gives it as Latin-1 as a
@@ -91,14 +96,11 @@ export function targetOfRawUrl(
 	url: string,
 	host: string | null,
 ): FetchTarget | undefined {
-	let scheme: FetchTarget["scheme"];
 	let start: number;
 
 	if (url.startsWith("http://")) {
-		scheme = "http";
 		start = 7;
 	} else if (url.startsWith("https://")) {
-		scheme = "https";
 		start = 8;
 	} else {
 		return undefined;
@@ -113,7 +115,6 @@ export function targetOfRawUrl(
 	) {
 		start += host.length;
 	} else {
-		scheme = undefined;
 		start = url.indexOf("/", start);
 		// An origin without a path does not come from a request line.
 		if (start === -1) return undefined;
@@ -122,7 +123,11 @@ export function targetOfRawUrl(
 	const parsed = parseRequestTarget(url.slice(start));
 	if (!parsed) return undefined;
 
-	return { scheme, path: parsed.path, queryString: parsed.queryString };
+	return {
+		scheme: undefined,
+		path: parsed.path,
+		queryString: parsed.queryString,
+	};
 }
 
 // eslint-disable-next-line no-control-regex

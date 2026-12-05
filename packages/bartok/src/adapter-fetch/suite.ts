@@ -343,6 +343,23 @@ function runSuite(suite: FetchAdapterSuite): void {
 			});
 		});
 
+		// The URL of such a request is what an ordinary one has on a server
+		// of the other scheme.
+		test("an absolute target with the host of the request does not choose the scheme", async () => {
+			const answer = await line("GET", "https://example.com/request/a");
+
+			expect(jsonOf(answer)).toMatchObject({
+				path: "/request/a",
+				scheme: "http",
+				rawHost: "example.com",
+			});
+
+			// And it leaves nothing behind for the requests after it.
+			expect(
+				jsonOf(await line("GET", "http://other.example/request/a")),
+			).toMatchObject({ scheme: "http" });
+		});
+
 		test.each([
 			["a path and a query", "evil/hello?"],
 			["a query", "example.com?x=1"],
