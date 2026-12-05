@@ -16,6 +16,9 @@ export interface CorsOptions {
 	 * An origin is written as the browser sends it: `https://example.com`,
 	 * without a slash at its end.
 	 *
+	 * With `"*"` every response says so, whoever asked. With anything else
+	 * a response says it to the origin that asked, and has `Vary: Origin`.
+	 *
 	 * @default "*"
 	 */
 	origin?:
@@ -266,12 +269,13 @@ export function cors(options: CorsOptions = {}) {
 				const policy = policyOf.get(ctx);
 				if (!policy) return;
 
+				// For every origin, the answer is the same for every request,
+				// also for one that has no `Origin`: a cache may then give its
+				// copy to whoever asks next.
+				if (!policy.vary) return setHeaders(response, policy, "*");
+
 				const origin = ctx.request.headers.get("origin");
-				if (origin === null) {
-					return policy.vary
-						? setHeaders(response, policy, undefined)
-						: undefined;
-				}
+				if (origin === null) return setHeaders(response, policy, undefined);
 				const allowed = policy.allow(origin, ctx);
 				return allowed instanceof Promise
 					? allowed.then((allowed) => setHeaders(response, policy, allowed))
@@ -397,8 +401,6 @@ function setHeaders<R extends { headers: Headers }>(
 			headers.set("access-control-expose-headers", policy.exposeHeaders);
 		}
 	};
-
-	if (!policy.vary && allowed === undefined) return;
 
 	try {
 		set(response.headers);

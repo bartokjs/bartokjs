@@ -313,7 +313,7 @@ const app = bartok()
 - **Options.** `origin`: `"*"` (the default), one origin, a list, or a function that is given the origin and the context and says whether it may; it can return a promise. `credentials`, which needs the origins to be named: with `"*"` it is an error when the app is written or the handler is made. `allowHeaders`: without it a preflight is allowed the headers it asks for, and with an empty list none. `exposeHeaders`, `maxAge` in seconds, `privateNetworkAccess`.
 - **`corsOptions()`** changes what it is given and leaves the rest. It is a chain like any other: given to one route, or used in a group or an app for the routes after it. `corsOptions(false)` turns sharing off for a route: its responses get no headers, preflights are not allowed its method, and a path that has only such routes gets no route for `OPTIONS`.
 - **Errors get the headers.** So does what no route answers, when `onNoRoute` is given after `cors()`: it runs inside the hooks before it. Without it a 404 has no headers, and the browser reports it as a failed request and not as a 404.
-- **`Vary: Origin`** is added whenever the answer depends on the origin, which is always unless `origin` is `"*"`.
+- **`Vary: Origin`** is added whenever the answer depends on the origin, which is always unless `origin` is `"*"`. With `"*"` every response has `Access-Control-Allow-Origin: *`, also to a request without an `Origin`, so a cache can give its copy to anyone.
 
 ## Files
 

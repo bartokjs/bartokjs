@@ -54,9 +54,36 @@ describe("a request that is not a preflight", () => {
 			"content-type": TEXT,
 			"access-control-allow-origin": "*",
 		});
-		// Not from another origin: there is nothing to say.
+		// The same without an origin: the answer does not depend on who
+		// asks, so a cache can give its copy to a script of another origin.
 		expect((await call(handler, "GET", "/a")).headers).toEqual({
 			"content-type": TEXT,
+			"access-control-allow-origin": "*",
+		});
+	});
+
+	test("for every origin, a response without an origin has what a script may read too", async () => {
+		const handler = bartok()
+			.use(cors({ exposeHeaders: ["x-total"] }))
+			.get("/a", ok)
+			.get("/fetch", () => Response.redirect("https://example.com/", 302))
+			.createHandler();
+
+		const answer = await call(handler, "GET", "/a");
+		expect(answer.headers).toEqual({
+			"content-type": TEXT,
+			"access-control-allow-origin": "*",
+			"access-control-expose-headers": "x-total",
+		});
+		// And never `Vary`: there is nothing that it varies by.
+		expect((await call(handler, "GET", "/a", APP)).headers).toEqual(
+			answer.headers,
+		);
+
+		// Also a Fetch response whose headers cannot be changed.
+		expect((await call(handler, "GET", "/fetch")).headers).toMatchObject({
+			location: "https://example.com/",
+			"access-control-allow-origin": "*",
 		});
 	});
 
