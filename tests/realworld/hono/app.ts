@@ -23,7 +23,12 @@ export function createConduitApp(conduit: ConduitStore, jwtSecret: string) {
 			c.set("jwtSecret", jwtSecret);
 			await next();
 		})
-		.use(
+		// For the requests that have a body to limit, as Hono's own pages
+		// have it. For every request, it makes the server for Node build a
+		// `Request` for a GET too, which it otherwise does without.
+		.on(
+			["POST", "PUT"],
+			"*",
 			bodyLimit({
 				maxSize: 1024 * 1024,
 				onError: (c) => c.json({ errors: { body: ["is too large"] } }, 413),
