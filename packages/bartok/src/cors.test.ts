@@ -320,6 +320,134 @@ describe("a preflight", () => {
 		});
 	});
 
+	describe("for a path that two patterns have", () => {
+		const shared = (methods: string) => ({
+			status: 204,
+			headers: {
+				"access-control-allow-origin": "*",
+				"access-control-allow-methods": methods,
+			},
+		});
+
+		test("is answered by the route that the request would go to", async () => {
+			const handler = bartok()
+				.use(cors())
+				.get("/files{+rest}", ok)
+				.post("/files/upload", ok)
+				.delete("/items/{id}", ok)
+				.get("/items/special", ok)
+				// The same paths, written in two ways.
+				.get("/users/{id}", ok)
+				.put("/users/{name}", ok)
+				.createHandler();
+
+			// The requests themselves are answered, and may be read.
+			for (const [method, path] of [
+				["GET", "/files/upload"],
+				["DELETE", "/items/special"],
+				["PUT", "/users/1"],
+			] as const) {
+				const answer = await call(handler, method, path, APP);
+				expect(answer.status).toBe(200);
+				expect(answer.headers["access-control-allow-origin"]).toBe("*");
+			}
+
+			// So their preflights are allowed, by the other pattern's route.
+			expect(await preflight(handler, "/files/upload", APP, "GET")).toEqual(
+				shared("GET, HEAD"),
+			);
+			expect(await preflight(handler, "/items/special", APP, "DELETE")).toEqual(
+				shared("DELETE"),
+			);
+			expect(await preflight(handler, "/users/1", APP, "PUT")).toEqual(
+				shared("PUT"),
+			);
+
+			// The pattern's own methods are as before, with what it has.
+			expect(await preflight(handler, "/files/upload", APP, "POST")).toEqual({
+				status: 204,
+				headers: {
+					"access-control-allow-origin": "*",
+					"access-control-allow-methods": "POST",
+					allow: "POST, OPTIONS",
+				},
+			});
+			// And a method that no route has for the path is not allowed.
+			expect(await preflight(handler, "/files/upload", APP, "DELETE")).toEqual({
+				status: 204,
+				headers: { allow: "POST, OPTIONS" },
+			});
+		});
+
+		test("with the options of that route", async () => {
+			const handler = bartok()
+				.use(cors({ origin: APP, credentials: true, maxAge: 600 }))
+				.get("/files{+rest}", ok)
+				.put("/files{+rest}", corsOptions({ origin: [APP, OTHER] }), ok)
+				.post("/files/upload", corsOptions(false), ok)
+				.get("/open{+rest}", corsOptions(false), ok)
+				.post("/open/door", ok)
+				.createHandler();
+
+			// A route for `OPTIONS` is there for the other pattern alone.
+			expect(await preflight(handler, "/files/upload", APP, "GET")).toEqual({
+				status: 204,
+				headers: {
+					"access-control-allow-origin": APP,
+					"access-control-allow-methods": "GET, HEAD",
+					"access-control-allow-credentials": "true",
+					"access-control-max-age": "600",
+					allow: "GET, PUT, HEAD, OPTIONS",
+				},
+			});
+			expect(
+				(await preflight(handler, "/files/upload", OTHER, "PUT")).headers,
+			).toMatchObject({
+				"access-control-allow-origin": OTHER,
+				"access-control-allow-methods": "PUT",
+			});
+			expect(
+				(await preflight(handler, "/files/upload", OTHER, "GET")).headers[
+					"access-control-allow-origin"
+				],
+			).toBeUndefined();
+			// Turned off for the route that the request goes to.
+			expect(
+				(await preflight(handler, "/files/upload", APP, "POST")).headers[
+					"access-control-allow-origin"
+				],
+			).toBeUndefined();
+			expect(
+				(await preflight(handler, "/open/door", APP, "GET")).headers[
+					"access-control-allow-origin"
+				],
+			).toBeUndefined();
+			expect(
+				(await preflight(handler, "/open/door", APP, "POST")).headers[
+					"access-control-allow-origin"
+				],
+			).toBe(APP);
+		});
+
+		test("a route from before cors shares nothing", async () => {
+			const handler = bartok()
+				.get("/files{+rest}", ok)
+				.use(cors())
+				.post("/files/upload", ok)
+				.createHandler();
+
+			expect(
+				(await call(handler, "GET", "/files/upload", APP)).headers[
+					"access-control-allow-origin"
+				],
+			).toBeUndefined();
+			expect(await preflight(handler, "/files/upload", APP, "GET")).toEqual({
+				status: 204,
+				headers: { allow: "POST, OPTIONS" },
+			});
+		});
+	});
+
 	test("for a path without routes is not answered", async () => {
 		const handler = bartok().use(cors()).get("/notes", ok).createHandler();
 		expect(await preflight(handler, "/nowhere", APP, "GET")).toEqual({

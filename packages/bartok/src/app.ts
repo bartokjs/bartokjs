@@ -323,6 +323,22 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 				R
 			>,
 	) => void;
+	/**
+	 * Says which route a request with this method and this path goes to:
+	 * the first one that the handler tries for it, or `undefined` when no
+	 * route has the path for the method. It is for what the hook leaves
+	 * behind, a handler that it adds or a chain that it uses, to ask while
+	 * a request is answered: it throws while the hook runs, when the routes
+	 * are not all there yet.
+	 *
+	 * The path is one as a request has it (`ctx.request.path`). Every route
+	 * of the handler is looked at, not only the ones that the hook was
+	 * given. A `HEAD` finds the `GET` route of a path that has no route for
+	 * `HEAD`. A route that would decline the request with `NO_MATCH` is
+	 * still the one that is found. The route is the object that such a
+	 * request has as `ctx.route`, so an entry of the meta can read it.
+	 */
+	readonly find: (method: string, path: string) => ResolvedRoute | undefined;
 }
 
 // The method for one HTTP method. A shared type and not a method of the
@@ -1087,6 +1103,11 @@ export class App<
 		const order = [...places.values()]
 			.reverse()
 			.sort((a, b) => b.depth - a.depth);
+		// What a route hook asks the routes while a request is answered. It is
+		// there when the routes are put together, after the hooks have run.
+		const asked: {
+			find?: (method: string, path: string) => ResolvedRoute | undefined;
+		} = {};
 		// A route is shown as it is when the hook runs: with what the hooks
 		// that have run have used for it.
 		const shown = new WeakMap<RouteRecord, ResolvedRoute>();
@@ -1169,6 +1190,14 @@ export class App<
 							routes.push(route);
 							show(route, routes.length - 1);
 						},
+						find: (method: string, path: string) => {
+							if (!asked.find) {
+								throw new Error(
+									"A route can only be looked for when the handler is made: while a request is answered, not while the onRoutesResolved hook runs",
+								);
+							}
+							return asked.find(method, path);
+						},
 					}),
 				);
 			} finally {
@@ -1202,6 +1231,24 @@ export class App<
 			? options.compileMatcher(matcher)
 			: (method: string, path: string) => matcher.find(method, path);
 
+		// A route as a request has it. The same object for every request to
+		// the route, and for a route hook that looks for it.
+		const resolved: (ResolvedRoute | undefined)[] = [];
+		const routeAt = (index: number): ResolvedRoute => {
+			const route = routes[index]!;
+			return (resolved[index] ??= resolvedRoute(
+				route.method,
+				route.pattern,
+				route.prefix ?? "/",
+				route.generated === true,
+				route.hooks,
+			));
+		};
+		asked.find = (method, path) => {
+			const result = find(method, path);
+			return result.found ? routeAt(result.data) : undefined;
+		};
+
 		// What depends on the keys of the host's context, which may only be
 		// known on the first request.
 		interface Prepared {
@@ -1224,18 +1271,12 @@ export class App<
 				baseTemplate: Object.fromEntries(
 					baseKeys.map((key) => [key, undefined]),
 				),
-				plans: routes.map((route) => {
+				plans: routes.map((route, index) => {
 					const plan = compile(route.hooks, routeKeys);
 					// The same object for every request to the route. A
 					// context is a copy of the template, so nothing is done
 					// for a request but to copy one more key.
-					plan.template.route = resolvedRoute(
-						route.method,
-						route.pattern,
-						route.prefix ?? "/",
-						route.generated === true,
-						route.hooks,
-					);
+					plan.template.route = routeAt(index);
 					return plan;
 				}),
 				plain: compile([placeholder], baseKeys),

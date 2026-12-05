@@ -7,6 +7,7 @@ import {
 } from "./composer.ts";
 import { bartok, compose, plugin } from "./http.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
+import { compileRouteMatcher } from "./route-compiler.ts";
 import { text, type SerializedResponse } from "./response.ts";
 
 function request(method: string, path: string): BaseContext {
@@ -510,6 +511,95 @@ describe("a chain that a hook uses for one route", () => {
 				// @ts-expect-error -- the place does not have it
 				use(routes[0]!, compose<{ missing: number }>());
 			});
+	});
+});
+
+describe("a route that a hook looks for at a request", () => {
+	// A plugin whose routes say which route a request would go to.
+	const asking = () =>
+		compose().onRoutesResolved(({ add, find }) => {
+			add("GET", "/find/{method}{+path}", (ctx) => {
+				const route = find(ctx.params.method, ctx.params.path);
+				return text(route ? `${route.method || "*"} ${route.pattern}` : "none");
+			});
+		});
+
+	test("is the one that the request goes to, of every route of the handler", async () => {
+		const handler = bartok()
+			.get("/before", ok)
+			.use(asking())
+			.get("/files{+rest}", ok)
+			.post("/files/upload", ok)
+			.get("/items/special", ok)
+			.delete("/items/{id}", ok)
+			.any("/every", ok)
+			.createHandler();
+
+		const find = (method: string, path: string) =>
+			call(handler, "GET", `/find/${method}${path}`);
+
+		expect(await find("POST", "/files/upload")).toBe("POST /files/upload");
+		// Another pattern has the path for this method.
+		expect(await find("GET", "/files/upload")).toBe("GET /files{+rest}");
+		expect(await find("DELETE", "/items/special")).toBe("DELETE /items/{id}");
+		expect(await find("GET", "/items/special")).toBe("GET /items/special");
+		// A GET route answers a HEAD.
+		expect(await find("HEAD", "/items/special")).toBe("GET /items/special");
+		expect(await find("PATCH", "/every")).toBe("* /every");
+		// Also a route from before the hook, and one that a hook added.
+		expect(await find("GET", "/before")).toBe("GET /before");
+		expect(await find("GET", "/find/GET/x")).toBe("GET /find/{method}{+path}");
+		// No route for the method, no route for the path, and a method as
+		// it is written.
+		expect(await find("PUT", "/items/special")).toBe("none");
+		expect(await find("GET", "/nowhere")).toBe("none");
+		expect(await find("get", "/before")).toBe("none");
+	});
+
+	test("is the object that a request to it has, with its meta", async () => {
+		const label = defineMeta<string>("label");
+		let found: ResolvedRoute | undefined;
+		let had: ResolvedRoute | undefined;
+		const handler = bartok()
+			.onRoutesResolved(({ add, find }) => {
+				add("GET", "/ask", () => {
+					found = find("GET", "/a");
+					return text("asked");
+				});
+			})
+			.get("/a", compose().meta(label, "the route"), (ctx) => {
+				had = ctx.route;
+				return text("a");
+			})
+			.createHandler();
+
+		await call(handler, "GET", "/ask");
+		await call(handler, "GET", "/a");
+		expect(found).toBeDefined();
+		expect(found).toBe(had);
+		expect(label.get(found!)).toBe("the route");
+	});
+
+	test("cannot be looked for while the hook runs", () => {
+		const app = bartok()
+			.onRoutesResolved(({ find }) => void find("GET", "/a"))
+			.get("/a", ok);
+		expect(() => app.createHandler()).toThrow(
+			/only be looked for when the handler is made/,
+		);
+	});
+
+	test("with the engine that is compiled too", async () => {
+		const handler = bartok()
+			.use(asking())
+			.get("/files{+rest}", ok)
+			.post("/files/upload", ok)
+			.createHandler({ compileMatcher: compileRouteMatcher });
+
+		expect(await call(handler, "GET", "/find/GET/files/upload")).toBe(
+			"GET /files{+rest}",
+		);
+		expect(await call(handler, "GET", "/find/PUT/files/upload")).toBe("none");
 	});
 });
 

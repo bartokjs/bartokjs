@@ -118,6 +118,22 @@ function prepare(options: CorsOptions): Policy {
 // has turned it off, nothing where `cors` is not used.
 const policyOf = defineMeta<Policy | false>("cors");
 
+// What is known of each path: of the routes of one pattern.
+interface Path {
+	// What answers for a method, for the routes that are for one.
+	methods: Map<string, Policy | false>;
+	// Whether it has a route for every method, and what answers for such a
+	// route when it does not say its methods.
+	any: boolean;
+	every: Policy | false;
+	// Its own route for OPTIONS, if it is shared.
+	options: ResolvedRoute | undefined;
+	alone: boolean;
+	// For each of its options, the methods that a preflight which it
+	// answers is told.
+	lists: Map<Policy, string[]>;
+}
+
 /**
  * Lets scripts of other origins use the routes that come after it
  * (cross-origin resource sharing).
@@ -136,9 +152,11 @@ const policyOf = defineMeta<Policy | false>("cors");
  *
  * Preflights are answered for each path with what its routes allow: a route
  * for `OPTIONS` is added for every path that has routes after this. A
- * preflight is answered by the options of the route for the method that it
- * asks for, and is told that method and the others of the path whose
- * options are the same. Where a path has a route that answers
+ * preflight is answered by the options of the route that the request which
+ * it asks about would go to, also where that is a route of another pattern
+ * with the same path, and is told that method and the others of that
+ * route's path whose options are the same. Where a path has a route that
+ * answers
  * `OPTIONS` itself (one for `OPTIONS`, or one for every method), that
  * route still gets every `OPTIONS` request that is not a preflight.
  *
@@ -152,19 +170,7 @@ export function cors(options: CorsOptions = {}) {
 	return (
 		compose()
 			.meta(policyOf, () => prepare(options))
-			.onRoutesResolved(({ routes, add, use }) => {
-				// What is known of each path.
-				interface Path {
-					// What answers for a method, for the routes that are for one.
-					methods: Map<string, Policy | false>;
-					// Whether it has a route for every method, and what answers
-					// for such a route when it does not say its methods.
-					any: boolean;
-					every: Policy | false;
-					// Its own route for OPTIONS, if it is shared.
-					options: ResolvedRoute | undefined;
-					alone: boolean;
-				}
+			.onRoutesResolved(({ routes, add, use, find }) => {
 				const paths = new Map<string, Path>();
 				for (const route of routes) {
 					const policy = policyOf.get(route) ?? false;
@@ -176,6 +182,7 @@ export function cors(options: CorsOptions = {}) {
 							every: false,
 							options: undefined,
 							alone: false,
+							lists: new Map(),
 						};
 						paths.set(route.pattern, path);
 					}
@@ -220,7 +227,7 @@ export function cors(options: CorsOptions = {}) {
 					// answered the same. A browser keeps the answer for every
 					// method that it lists, with the origin, the credentials and
 					// the headers of this one answer.
-					const lists = new Map<Policy, string[]>();
+					const lists = path.lists;
 					for (const policy of [...shared.map(([, policy]) => policy), every]) {
 						if (!policy || lists.has(policy)) continue;
 						lists.set(
@@ -241,7 +248,7 @@ export function cors(options: CorsOptions = {}) {
 						use(
 							path.options,
 							compose().beforeHandler(
-								preflight(methods, every, lists, allow, () => undefined),
+								preflight(paths, path, find, allow, () => undefined),
 							),
 						);
 					} else if (path.any) {
@@ -249,14 +256,14 @@ export function cors(options: CorsOptions = {}) {
 						add(
 							"OPTIONS",
 							pattern,
-							preflight(methods, every, lists, allow, () => NO_MATCH),
+							preflight(paths, path, find, allow, () => NO_MATCH),
 						);
 					} else {
 						// Nothing else answers: it is told the methods.
 						add(
 							"OPTIONS",
 							pattern,
-							preflight(methods, every, lists, allow, () =>
+							preflight(paths, path, find, allow, () =>
 								empty({ headers: { allow: allow! } }),
 							),
 						);
@@ -332,13 +339,18 @@ function sameOrigins(
 }
 
 // What answers an OPTIONS request to a path: a preflight for a method that
-// the path shares, from an origin that may, gets what it asked for. Anything
-// else gets `otherwise`. `lists` has the methods that an answer names, for
-// the options that answer.
+// is shared there, from an origin that may, gets what it asked for. Anything
+// else gets `otherwise`.
+//
+// The route that answers a preflight is the one for its pattern, and the
+// request that it is about may go to a route of another pattern that has
+// the same path: with `POST /files/upload` and `GET /files{+rest}`, a
+// `GET` of `/files/upload`. So the routes are asked where that request
+// goes, and what is known of that path answers.
 function preflight<T>(
-	methods: Map<string, Policy | false>,
-	every: Policy | false,
-	lists: Map<Policy, string[]>,
+	paths: Map<string, Path>,
+	own: Path,
+	find: (method: string, path: string) => ResolvedRoute | undefined,
 	allow: string | undefined,
 	otherwise: () => T,
 ) {
@@ -347,20 +359,28 @@ function preflight<T>(
 		const origin = requested.get("origin");
 		const method = requested.get("access-control-request-method");
 		if (origin === null || method === null) return otherwise();
-		const policy = methods.has(method) ? methods.get(method)! : every;
+		const route = find(method, ctx.request.path);
+		// Not there for a route from before `cors()`, which shares nothing.
+		const path = route && paths.get(route.pattern);
+		if (!path) return otherwise();
+		const policy = path.methods.has(method)
+			? path.methods.get(method)!
+			: path.every;
 		if (!policy) return otherwise();
 
 		const answer = (allowed: string | undefined) => {
 			if (allowed === undefined) return otherwise();
 
-			const list = lists.get(policy)!;
+			const list = path.lists.get(policy) ?? [];
 			const headers: Record<string, string> = {
 				"access-control-allow-origin": allowed,
 				"access-control-allow-methods": list.includes(method)
 					? list.join(", ")
 					: [...list, method].join(", "),
 			};
-			if (allow !== undefined) headers.allow = allow;
+			// The methods of the pattern that this route is for: not said
+			// where another pattern answers, which has others.
+			if (allow !== undefined && path === own) headers.allow = allow;
 			if (policy.options.credentials) {
 				headers["access-control-allow-credentials"] = "true";
 			}
