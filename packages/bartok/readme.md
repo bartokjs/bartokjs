@@ -1,6 +1,373 @@
-# TODO: package title
+# Bartok
 
-TODO: one-paragraph description of the package.
+> A great composer (of type-safe servers).
+
+Bartok is an HTTP framework for Node, Bun and Deno. An app is a chain of hooks and routes, and the type of the chain carries what the chain knows: what each hook has put in the context, the parameters of each pattern, and every response that a route can answer with, down to its status. So a handler sees the context that the hooks before it made and nothing else, and a client that is made from the type of the app sees the responses that each route has. Nothing is written down a second time, and no global type is changed.
+
+```ts
+import { bartok, json, parseJson, text } from "@bartokjs/bartok";
+import { serve } from "@bartokjs/bartok/serve";
+import { z } from "zod";
+
+const NewNote = z.object({ title: z.string().min(1) });
+
+const app = bartok()
+  .get("/", () => text("Hello"))
+  .get("/notes/{id}", (ctx) => json({ id: ctx.params.id }))
+  .post("/notes", parseJson(NewNote), (ctx) =>
+    json({ title: ctx.body.title }, { status: 201 }),
+  );
+
+serve(app);
+```
+
+What it is after:
+
+- **Types that are true.** `ctx.params.id` is there because the pattern has `{id}`, and `ctx.body.title` is a string because the schema says so. A route that answers with a 201 and a 422 has those two in its type, with their bodies, and the client has them too.
+- **Care with what strangers send.** A JSON body has a size limit and has to say that it is JSON before it is parsed, and keys that could change a prototype are left out. A form has limits while it is read. Cookies are `Secure`, `HttpOnly` and `SameSite=Lax` unless told otherwise. A path is brought to one form before a route is looked for.
+- **A request pays for what its route uses.** The hooks of every route are put together once, when the handler is made. On Node the request is Node's own, and no Fetch `Request` is made of it unless something asks for one.
+
+## Install
+
+```sh
+npm install @bartokjs/bartok
+```
+
+It runs on Node 22, 24 and 26, on Bun and on Deno. It is ESM only.
+
+The package has several entries, so that a program has only what it uses: the framework is `@bartokjs/bartok`, and beside it are `/serve` (a server), `/client` (the typed client), `/static` (files), `/multipart` (forms), `/sse` (server-sent events), `/compiler` (a faster way to match routes, for where code may be made from strings), and `/node`, `/bun` and `/deno` (the adapters).
+
+## Routes
+
+A route is a method, a pattern and a handler. The handler is given the context and returns a response, or a promise of one.
+
+```ts
+import { bartok, text } from "@bartokjs/bartok";
+
+const app = bartok()
+  .get("/users/me", () => text("You"))
+  .get("/users/{id}", (ctx) => text(`User ${ctx.params.id}`))
+  .get("/pages/{name}.txt", (ctx) => text(`Page ${ctx.params.name}`))
+  .get("/files{+rest}", (ctx) => text(`The file at ${ctx.params.rest}`))
+  .any("/echo", (ctx) => text(ctx.request.method))
+  .route("PROPFIND", "/dav{+rest}", () => text("Not yet", { status: 501 }));
+```
+
+- **Methods.** `get`, `post`, `put`, `patch` and `delete`; `any` for a route that is for every method; `route(method, pattern, handler)` for any other method, written in capitals as a request has it. A `HEAD` is answered by the `GET` route of its path, without the body.
+- **`{name}`** is a parameter inside one part of the path: it never crosses a slash. A part can have text around a parameter and more than one of them, with text between two (`/pages/{name}.txt`, `/map/{from}-to-{to}`). Its value is decoded.
+- **`{+name}`** is the rest of the path, at the end of a pattern. Its value is empty or starts with a slash, and is as it came, still encoded.
+- **`ctx.params`** has the parameters of the pattern, and its type has their names.
+- **The most exact pattern answers**, not the first one written: `/users/me` before `/users/{id}` before `{+rest}`. Slashes at the end of a path are not looked at.
+- **Chains for one route** go between the pattern and the handler, any number of them: `post("/notes", parseJson(NewNote), loggedIn, handler)`. They are hooks for that route alone.
+- **When no route answers**, the response is an empty 404, an empty 405 with an `allow` header where the path has routes for other methods, or an empty 400 for a parameter that cannot be decoded. `onNoRoute` says what to answer in their place; see below.
+
+A pattern that cannot be read is an error where the route is written, not when a request comes.
+
+## Hooks
+
+A hook is a function that runs for the requests of the routes that come after it in the chain. This is where everything that is not a route goes: who is asking, a connection to a database, a check, a header for every response, a log.
+
+```ts
+import { bartok, json, text } from "@bartokjs/bartok";
+
+const app = bartok()
+  .decorate("db", createDb())
+  .derive("user", (ctx) => ctx.db.users.byRequest(ctx.request))
+  .beforeHandler((ctx) => {
+    if (ctx.user?.banned) return text("No", { status: 403 });
+  })
+  .afterSerialization((response) => {
+    response.headers.set("x-frame-options", "DENY");
+  })
+  .get("/me", (ctx) => json({ name: ctx.user?.name ?? null }));
+```
+
+On the way to the handler, in the order they were added:
+
+| Hook                          | What it does                                                     |
+| ----------------------------- | ---------------------------------------------------------------- |
+| `decorate(key, value)`        | Puts a value in the context that is the same for every request.  |
+| `derive(key, (ctx) => value)` | Puts a value in the context that is worked out for each request. |
+| `refine(key, (ctx) => value)` | Gives a key that is there a narrower type.                       |
+| `beforeHandler((ctx) => …)`   | Looks at the request, for a check.                               |
+
+On the way back, the last one added first:
+
+| Hook                                       | What it does                                                                 |
+| ------------------------------------------ | ---------------------------------------------------------------------------- |
+| `afterHandler((response, ctx) => …)`       | Sees the typed response of the handler, and may change it or return another. |
+| `onError((error, ctx) => …)`               | Sees what was thrown after it, and may return a response for it.             |
+| `afterSerialization((response, ctx) => …)` | Sees the response as it will be sent, whatever made it.                      |
+| `onCleanup((ctx) => …)`                    | Runs always, last, to give back what a hook took. See "Cleanup".             |
+
+`wrap`, `wrapDerive` and `wrapRefine` are for a hook with both halves: the function runs on the way in, and returns the hooks of the way back, which share its variables.
+
+```ts
+import { compose } from "@bartokjs/bartok";
+
+const requestLog = compose().wrap((ctx) => {
+  const started = performance.now();
+  return {
+    afterSerialization(response) {
+      const ms = (performance.now() - started).toFixed(1);
+      console.log(
+        `${ctx.request.method} ${ctx.request.path} ${response.status} ${ms} ms`,
+      );
+    },
+  };
+});
+```
+
+- **Forward only.** A hook applies to the routes that are added after it, and not to the ones before.
+- **The context is typed by the chain.** After `derive("user", …)`, every later hook and handler has `ctx.user`, with the type of what the function returns (or of what its promise resolves to). A key that is defined again has its new type from there on.
+- **A hook on the way in can answer.** When it returns a response, the handler does not run, and the response goes the way back like a handler's. Its type is added to the responses of the routes behind it. It can also decline or rewrite; see "Routes that decline" and "Rewrites".
+- **`afterHandler` is for typed responses, `afterSerialization` for all of them.** See "Responses" for which is which, and for what never reaches `afterHandler`.
+
+### A request that no route takes
+
+**Hooks run for a request that a route takes, and for no other.** The route is found first, and then its hooks run. So a path that nothing has, or a method that its path does not have, is answered with the empty 404 or 405 and runs nothing: it is not logged by a hook, gets no header from one, passes no rate limit, and has no CORS headers. Much of what a server on the open internet is sent is of this kind.
+
+`onNoRoute` is what takes such a request. It behaves like a route for everything that nothing else answers, and like a route it runs inside the hooks that were added before it, so its place decides what such a request gets:
+
+```ts
+const app = bartok()
+  .use(requestLog)
+  .use(securityHeaders)
+  // After the log and the headers: what no route takes has both.
+  .onNoRoute((miss, ctx) => {
+    if (miss.status === 404) {
+      return json(
+        { error: "not_found", path: ctx.request.path },
+        { status: 404 },
+      );
+    }
+    // Nothing returned: the plain answer, a 405 or a 400, still inside the hooks above.
+  })
+  .use(authentication)
+  .get("/notes", listNotes);
+```
+
+`miss` is `{ status: 404 }`, `{ status: 405, allow }` with the methods that the path has, or `{ status: 400 }`. An app that is used under a prefix can have one of its own, for the paths under that prefix.
+
+### Guards
+
+A hook that only refuses leaves nothing in the types:
+
+```ts
+const membersOnly = compose<{ user: User | null }>().beforeHandler((ctx) => {
+  if (!ctx.user) return fail(ctx, "unauthorized", 401);
+});
+```
+
+Whether a route is behind it depends on where the route is written, and on whether what was used in between was an app or a plugin, which may be decided in another file. Nothing stops compiling when that changes, and a route is open.
+
+So have a guard prove something, and have the routes use what it proves:
+
+```ts
+import { compose, fail } from "@bartokjs/bartok";
+
+/** Lets only a user through. After it, `ctx.user` is a user. */
+const loggedIn = compose<{ user: User | null }>().refine(
+  "user",
+  (ctx) => ctx.user ?? fail(ctx, "unauthorized", 401),
+);
+
+const app = bartok()
+  .derive("user", (ctx): User | null => findUser(ctx.request))
+  .use(loggedIn)
+  .delete("/notes/{id}", (ctx) => {
+    removeNote(ctx.params.id, ctx.user.id);
+    return empty();
+  });
+```
+
+Without `loggedIn` before it, `ctx.user.id` does not compile: the user may be `null` there. A guard for something that is not in the context yet does the same with `derive`: it puts what it has checked in the context (the session, the role, the tenant), and the routes read it from there and from nowhere else.
+
+## Apps, plugins and chains
+
+There are three ways to start a chain. They have the same hooks, and differ in whether they have routes and in what `use` makes of them.
+
+|             | What it has       | What `use` does with it                                                                         |
+| ----------- | ----------------- | ----------------------------------------------------------------------------------------------- |
+| `compose()` | Hooks.            | Its hooks go on applying in the chain that uses it.                                             |
+| `plugin()`  | Hooks and routes. | As if its calls were written in that place: its routes are added, and its hooks go on applying. |
+| `bartok()`  | Hooks and routes. | Its routes are added. Its hooks stay with its own routes.                                       |
+
+```ts
+import { bartok, compose, json, type BaseContext } from "@bartokjs/bartok";
+
+// Hooks for whoever uses it.
+const session = compose<BaseContext & { db: Db }>().derive("user", (ctx) =>
+  ctx.db.users.byRequest(ctx.request),
+);
+
+// An app of its own: it says what it needs of the context, and can be tested alone.
+const notes = bartok<BaseContext & { db: Db }>()
+  .use(session)
+  .get("/", (ctx) => json(ctx.db.notes.list()))
+  .get("/{id}", (ctx) => json(ctx.db.notes.get(ctx.params.id)));
+
+const app = bartok()
+  .decorate("db", createDb())
+  .use("/notes", notes) // GET /notes and GET /notes/{id}
+  .get("/health", (ctx) => {
+    // No ctx.user here: the session is a hook of the notes.
+    return json({ ok: true });
+  });
+```
+
+- **What a chain needs is in its type**, as the type argument of the function that starts it, and `use` checks it: using `notes` in an app without a `db` in its context is a type error at the `use`. Without the argument a chain needs the request and nothing else (`BaseContext`).
+- **A prefix.** `use("/notes", other)` puts the routes of an app or a plugin under a path.
+- **A group.** `useGroup((group) => group.use(loggedIn).get(…))`, also with a prefix, is for routes with hooks of their own that are written in place: the hooks that the group adds stay in the group.
+- **What is used is taken as it is then.** A chain that is changed after it was used is not changed where it was used. `fork()` gives a copy to go on from.
+- **A handler.** `app.createHandler(options?)` makes the function that an adapter or `serve()` runs; `serve(app)` calls it for you. A chain from `compose` is finished with `createHandler((ctx) => response)`, for where the routes are somewhere else, such as in the names of files.
+
+## The request
+
+`ctx.request` is not a Fetch `Request`. It is what the platform has, behind one interface, so that nothing is made that a route does not ask for:
+
+- `method`, `path` (in its canonical form, without the query), `queryString` (with its `?`, or empty), `headers` (`get`, `has` and the iterators of a `Headers`), `scheme`, `rawHost`, `remoteAddress`.
+- **The body can be read once**, with a limit that has to be said: `text(maxSize)`, `bytes(maxSize)`, or `stream`, an async iterable of the bytes. A limit of `0` is none. Most routes leave this to a parser: `parseJson()`, `parseFormData()`.
+- `aborted` and `abortSignal` say whether the client has gone away. `waitUntil(promise)` keeps the server from closing before a piece of work is done that the response does not wait for.
+- `toURL()` gives a `URL`, and `toWebRequest()` a Fetch `Request`, for a library that wants one.
+- `adapter` has what only the platform has. See "Adapters".
+
+## Responses
+
+`text()`, `html()`, `json()` and `empty()` make **typed responses**: the status, the content type and the type of the body are part of the type of the route, which is what the client reads.
+
+```ts
+app.get("/notes/{id}", (ctx) => {
+  const note = findNote(ctx.params.id);
+  return note
+    ? json(note, { headers: { "cache-control": "private, max-age=60" } })
+    : json({ error: "no such note" }, { status: 404 });
+});
+```
+
+The second argument has `status`, `headers` and, for `text()` and `json()`, a `contentType` of the same family (`text/csv`, `application/problem+json`). `response.headers` can be changed until the response is sent.
+
+A **serialized response** is one that is ready to be sent: a status, headers, and a body that is nothing, a string, bytes, or an async iterable of bytes. `new BartokResponse(body, options)` makes one, and a Fetch `Response` is one too. A route can return it wherever it could return a typed one, and the type of the route then says nothing about that answer. `file()`, `serveStatic()` and the responses of server-sent events are serialized responses, and so is anything that streams.
+
+A typed response is serialized after the `afterHandler` hooks, and then the `afterSerialization` hooks run. So:
+
+- **`afterHandler` sees typed responses only.** A file, a stream, the response of an event source, a `Response` that a library made, a redirect that was written by hand: none of them reaches an `afterHandler`, whether the handler returned it or a hook did. Do not put there what has to happen for every response. A header for all of them, a log, the commit of a transaction belong in `afterSerialization`, which sees every response by its `status` and its `headers`.
+- **`onError` sees what was thrown before a response was serialized**: on the way in, in the handler, in an `afterHandler`. What goes wrong later (in an `afterSerialization`, or while a body is being sent) is reported as an unhandled error, and no `onError` sees it.
+
+## Bodies and schemas
+
+`parseJson()` reads a JSON body and puts it in the context as `body`. It takes a body of 1 MiB at most (`maxSize`), wants the request to say that it is JSON, and leaves out keys that could change a prototype (`__proto__`, and a `constructor` with a `prototype`).
+
+With a schema, `ctx.body` is what the schema gives, with its type. Any library that follows [Standard Schema](https://standardschema.dev) will do: Zod, Valibot, ArkType.
+
+```ts
+import { bartok, json, parseJson, schema } from "@bartokjs/bartok";
+import { z } from "zod";
+
+const NewNote = z.object({
+  title: z.string().min(1).max(200),
+  body: z.string(),
+});
+const NoteId = z.object({ id: z.coerce.number().int() });
+
+const app = bartok()
+  .post("/notes", parseJson(NewNote), (ctx) =>
+    json(createNote(ctx.body), { status: 201 }),
+  )
+  .get(
+    "/notes/{id}",
+    schema({ params: NoteId }),
+    (ctx) => json(getNote(ctx.params.id)), // a number now
+  );
+```
+
+`schema({ body, query, params })` checks parts of a request and replaces them in the context by what the schemas give:
+
+- **`params`** is given the parameters of the pattern, which are strings.
+- **`body`** is given `ctx.body`, so a parser comes before it. Where the parser is given to the route, hand the schema to the parser as above.
+- **`query` is given the query string as it came**, with its `?`, or the empty string: there is no one way to make an object of a query string that everyone agrees on (a key that comes twice, brackets, nesting), and Bartok has not chosen one yet. So a schema for an object fails for every request unless it parses the string first:
+
+```ts
+const Page = z.preprocess(
+  (raw) => Object.fromEntries(new URLSearchParams(raw as string)),
+  z.object({ limit: z.coerce.number().int().min(1).max(50).default(20) }),
+);
+
+app.get("/notes", schema({ query: Page }), (ctx) =>
+  json(listNotes(ctx.query.limit)),
+);
+```
+
+What does not fit is answered with an error by name: `invalidJson` (400), `payloadTooLarge` (413), `unsupportedMediaType` (415), `schemaMismatch` (422). Each is an empty response with that status until an error map says what it looks like.
+
+## Errors
+
+An error that an app expects is a response, and it is returned, not thrown. `fail(ctx, name, status, details?)` makes one by name:
+
+```ts
+app.get("/notes/{id}", (ctx) => {
+  const note = findNote(ctx.params.id);
+  return note
+    ? json(note)
+    : fail(ctx, "noteNotFound", 404, { id: ctx.params.id });
+});
+```
+
+An **error map** says in one place what each name is answered with. It applies to what comes after it, like a hook:
+
+```ts
+import { errorMap, json } from "@bartokjs/bartok";
+
+const apiErrors = errorMap({
+  // Raised by Bartok's own parsers.
+  invalidJson: () => json({ error: "invalid_json" }, { status: 400 }),
+  schemaMismatch: ({ input, issues }) =>
+    json({ error: "invalid", in: input, issues }, { status: 422 }),
+  // The app's own.
+  noteNotFound: ({ id }: { id: string }) =>
+    json({ error: "note_not_found", id }, { status: 404 }),
+});
+
+const app = bartok().use(apiErrors); // and then the routes
+```
+
+- **The types follow.** A route that can fail with `noteNotFound` has the 404 of the map's entry among its responses, with its body. Without an entry the name is answered with an empty response of the status that `fail` was given.
+- **An app that is used, or a group, can give entries of its own** for the names that it wants answered differently. The others stay.
+- **What the router answers when no route does is not in the map**: no hook has run for such a request. That is `onNoRoute`.
+
+What is **thrown** is a mistake of the program. The `onError` hooks before the place where it was thrown are asked, the nearest first, and the first response that one returns is the answer. When none returns one, the answer is an empty 500, and the error is given to `onUnhandledError`, an option of `createHandler` and of `serve()`, which prints it unless told otherwise. So is everything else that nothing turned into a response: an error while a body is sent, a promise of `waitUntil` that rejects, an error from a cleanup.
+
+## The typed client
+
+`createClient` makes a client from the type of an app. It imports nothing of the server, only the type:
+
+```ts
+import { createClient } from "@bartokjs/bartok/client";
+import type { app } from "./server.ts";
+
+const client = createClient<typeof app>({
+  baseUrl: "https://example.com",
+  headers: () => ({ authorization: `Bearer ${token}` }),
+});
+
+const result = await client.get("/notes/{id}", { params: { id: "7" } });
+
+if (result.status === 200) {
+  show(result.body); // the type of what the route gives json()
+} else if (result.status === 404) {
+  showNotFound(result.body.id);
+} else {
+  throw new Error(`Unexpected answer: ${result.status}`);
+}
+```
+
+- **A route is called by its method and its pattern**, the same string that the server has, so a route is found by searching for it on either side.
+- **`params`** are needed when the pattern has any, and are encoded. **`body`** is what the route's parser takes, the input type of its schema, and is sent as JSON; a route without a parser takes none. `query` is anything that `URLSearchParams` takes, and is not typed yet.
+- **The result is one of the route's responses, told apart by `status`**, with its `body` and its `contentType`, and `response` is the `Response` itself. A JSON body is parsed and a text body is read; for anything else `body` is `null` and the response is left unread.
+- **There is always a branch without a type.** A status that the route does not declare has a `body` of `unknown`: a 500, the answer of a proxy on the way, a 404 from another version of the server. A response is never thrown, whatever its status; a request that gets no response rejects, as `fetch` does.
+- **For an app with hundreds of routes**, name its table first, which TypeScript checks faster: `interface Api extends RouteTable<typeof app> {}` and `createClient<Api>()`.
+
+The sections that follow are about single features, each by itself.
 
 ## What a hook may return
 
@@ -80,12 +447,14 @@ const app = bartok().wrapDerive("tx", async () => {
   const tx = await db.begin();
   return {
     value: tx,
-    afterHandler: () => tx.commit(),
-    onError: () => tx.rollback(),
+    afterSerialization: (response) =>
+      response.status < 400 ? tx.commit() : tx.rollback(),
     onCleanup: () => tx.release(),
   };
 });
 ```
+
+The transaction is committed in `afterSerialization` and not in `afterHandler`, which a response that is not typed never reaches: a route that answers with a file or a stream would be neither committed nor rolled back there. What was thrown and not answered is a 500 by then, and is rolled back; so is a 404 from `fail`, and which statuses count as failed is the app's to say. A route that declines or rewrites gets neither, so `release` has to cope with a transaction that is still open.
 
 It is one of the hooks that `wrap`, `wrapDerive` and `wrapRefine` can return, and a hook of the chain, which is given the context:
 
@@ -99,7 +468,27 @@ const app = bartok()
 - **Once for each run of the chain.** A request that goes on to another route runs the hooks of the chain again, and that route starts when the cleanups of the first run are done. So `onCleanup` is about one run, not about the request: do not give back there what you keep for the whole request.
 - **Only for what the run got to.** A cleanup that was added after the hook that stopped the run does not run. In the second example the span is not ended when `derive` threw before there was one.
 - **It is not told how the run ended**, and it cannot change the response. It may return a promise, which is waited for.
+- **It runs before a body that is streamed is sent.** The run is over when there is a response, and a body that is a stream is read after that, while it is sent. So such a body must not read from what a cleanup gives back: the rows of a query would be read from a connection that was released. For the same reason a span that is ended in a cleanup has the time until the response was made, not until its body was sent. There is no hook yet for the moment when a response has been sent.
 - **An error from it** is reported as an unhandled error. The other cleanups still run, and the response stays what it was.
+
+A stream takes what it needs itself, and gives it back in its `finally`, which runs when the body has been sent and also when the client goes away before that:
+
+```ts
+app.get("/export", () => {
+  async function* rows() {
+    const connection = await pool.connect();
+    try {
+      yield* connection.query("select …");
+    } finally {
+      connection.release();
+    }
+  }
+
+  return new BartokResponse(rows(), {
+    headers: { "content-type": "text/csv" },
+  });
+});
+```
 
 ## Meta
 
@@ -137,7 +526,8 @@ const cacheOptions = defineMeta<CacheOptions>("cache");
 export const cache = (defaults: CacheOptions) =>
   compose()
     .meta(cacheOptions, defaults)
-    .afterHandler((response, ctx) => {
+    // Not `afterHandler`: a file or a stream never reaches one.
+    .afterSerialization((response, ctx) => {
       const options = cacheOptions.get(ctx);
       if (options) {
         response.headers.set("cache-control", `max-age=${options.maxAge}`);

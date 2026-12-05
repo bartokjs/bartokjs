@@ -1,8 +1,17 @@
 {
   "name": "@bartokjs/bartok",
   "version": "0.0.0",
-  "description": "TODO: one-line package description",
-  "keywords": [],
+  "description": "A type-safe HTTP framework for Node, Bun and Deno",
+  "keywords": [
+    "http",
+    "server",
+    "framework",
+    "router",
+    "typescript",
+    "node",
+    "bun",
+    "deno"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",
