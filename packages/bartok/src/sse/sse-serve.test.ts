@@ -5,6 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
+import { hasRuntime } from "../serve/fixture-runtime.ts";
 import { CHECKS } from "./fixture-main.ts";
 
 const here = import.meta.dirname;
@@ -22,8 +23,7 @@ const runtimes = [
 describe.each(runtimes)(
 	"server-sent events on $runtime",
 	({ command, args }) => {
-		const found =
-			spawnSync(command, ["--version"], { encoding: "utf8" }).status === 0;
+		const found = hasRuntime(command);
 
 		describe.skipIf(!found)("behind serve()", () => {
 			const results = new Map<string, string>();

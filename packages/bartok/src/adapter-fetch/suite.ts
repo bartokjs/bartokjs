@@ -2,9 +2,10 @@
 // on its runtime: these tests run a fixture with the runtime that is on the
 // PATH and talk to it over sockets. Without the runtime they are skipped,
 // since Vitest itself runs on Node here.
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { connect } from "node:net";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { hasRuntime } from "../serve/fixture-runtime.ts";
 
 export interface FetchAdapterSuite {
 	/** What the suite is called, and what a request has as its adapter. */
@@ -35,11 +36,7 @@ export interface FetchAdapterHelpers {
 }
 
 export function describeFetchAdapter(suite: FetchAdapterSuite): void {
-	const version = spawnSync(suite.command, ["--version"], {
-		encoding: "utf8",
-	});
-
-	describe.skipIf(version.status !== 0)(suite.title, () => {
+	describe.skipIf(!hasRuntime(suite.command))(suite.title, () => {
 		runSuite(suite);
 	});
 }

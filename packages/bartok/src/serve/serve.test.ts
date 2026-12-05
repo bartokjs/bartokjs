@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { portOf } from "./abstract-server.ts";
 import { CHECKS, type FixtureOptions } from "./fixture-main.ts";
+import { hasRuntime } from "./fixture-runtime.ts";
 
 const here = import.meta.dirname;
 
@@ -46,6 +47,12 @@ const hasTls =
 		{ stdio: "ignore" },
 	).status === 0;
 
+if (!hasTls && process.env.CI === "true") {
+	throw new Error(
+		"openssl is not there to make a certificate with, and in CI the tests with TLS are not skipped",
+	);
+}
+
 afterAll(() => {
 	rmSync(tlsDir, { recursive: true });
 });
@@ -53,8 +60,7 @@ afterAll(() => {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe.each(runtimes)("serve() on $runtime", ({ runtime, command, args }) => {
-	const found =
-		spawnSync(command, ["--version"], { encoding: "utf8" }).status === 0;
+	const found = hasRuntime(command);
 
 	describe.skipIf(!found)("from inside the runtime", () => {
 		const results = new Map<string, string | undefined>();

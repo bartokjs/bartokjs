@@ -131,7 +131,7 @@ describe("StoredFile", () => {
 			[20, 30, ""],
 			[-20, 2, "01"],
 			[5, 100, "56789"],
-			// What is not a whole number, which the platform makes one of.
+			// What is not a whole number, which the standard makes one of.
 			[1.5, 3.7, "23"],
 			[2.5, undefined, "23456789"],
 			[0.5, 1.5, "01"],
@@ -157,9 +157,16 @@ describe("StoredFile", () => {
 			expect(part.size).toBe(expected.length);
 			expect(opened).toEqual([]);
 			expect(await part.text()).toBe(expected);
-			// As the platform's own.
-			expect(await native.slice(start, end).text()).toBe(expected);
-			expect(native.slice(start, end).size).toBe(part.size);
+			// As the platform's own, where that does with an offset what the
+			// standard says. Node 22 cuts one off: 1.5 is 1 for it, and
+			// `Infinity` is 0.
+			if (
+				(Number.isInteger(start ?? 0) && Number.isInteger(end ?? 0)) ||
+				new Blob(["abc"]).slice(1.5).size === 1
+			) {
+				expect(await native.slice(start, end).text()).toBe(expected);
+				expect(native.slice(start, end).size).toBe(part.size);
+			}
 			// The storage is asked for whole numbers, and not for -0.
 			for (const offset of opened.flat()) {
 				expect(Number.isInteger(offset) && !Object.is(offset, -0)).toBe(true);
