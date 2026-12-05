@@ -185,8 +185,9 @@ export async function collectFormData(
 
 		// The pairs are counted before they are parsed, and not after: on
 		// Node 24 and 26 `URLSearchParams` takes seconds for a megabyte of
-		// pairs without a `=` (6.4 s for "a&a&…", against 10 ms on Node 22).
-		// With a thousand pairs no body of that size takes long.
+		// pairs without a `=` (6.4 s for "a&a&…", against 10 ms on Node 22):
+		// nodejs/node#67652. With a thousand pairs no body of that size takes
+		// long.
 		if (maxParts) {
 			let pairs = 0;
 			let start = 0;
