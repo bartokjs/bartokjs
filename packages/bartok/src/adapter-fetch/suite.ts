@@ -365,6 +365,29 @@ function runSuite(suite: FetchAdapterSuite): void {
 			},
 		);
 
+		// A runtime may read such a header in one way for its URL and in
+		// another as a header. Each adapter says what it answers; here, that
+		// it is not what the route of the header's path answers.
+		test.each([
+			["before a slash", "\xc3\xa9/hello?"],
+			["after a slash", "evil/hello?\xc3\xa9"],
+			["that is a space", "example.com\xc2\xa0/hello?"],
+			["that is no UTF-8", "\xe9/hello?"],
+		])(
+			"a Host header with a byte above ASCII %s does not move the path",
+			async (_name, host) => {
+				const answer = await line("GET", "/request/a?x=1", `Host: ${host}\r\n`);
+
+				if (statusOf(answer) !== 400) {
+					expect(jsonOf(answer)).toMatchObject({
+						path: "/request/a",
+						queryString: "?x=1",
+						url: null,
+					});
+				}
+			},
+		);
+
 		test("headers that are forwarded are not believed", async () => {
 			const answer = await line(
 				"GET",

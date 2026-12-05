@@ -204,6 +204,26 @@ describe("targetOfRawUrl()", () => {
 		});
 	});
 
+	// Deno reads the bytes of the header as UTF-8 for the URL, and gives
+	// them as Latin-1 as the header. Where they are no UTF-8, it puts its
+	// own host into the URL.
+	test.each([
+		["before a slash", "http://é/admin?/a?x=1", "Ã©/admin?"],
+		["after a slash", "http://evil/admin?é/a?x=1", "evil/admin?Ã©"],
+		[
+			"that is a space",
+			"http://example.com\u00a0/admin?/a?x=1",
+			"example.comÂ\u00a0/admin?",
+		],
+		["that is no UTF-8", "http://localhost:8000/a?x=1", "é/admin?"],
+		["and no slash", "http://é/a?x=1", "Ã©"],
+	])(
+		"a Host header with a byte above ASCII %s is refused",
+		(_name, url, host) => {
+			expect(targetOfRawUrl(url, host)).toBeUndefined();
+		},
+	);
+
 	test("the path is brought to canonical form", () => {
 		expect(
 			targetOfRawUrl("http://example.com/a/%2e%2E/caf%c3%a9", "example.com")

@@ -590,7 +590,7 @@ An adapter by itself keeps no track of the promises of `request.waitUntil()`: it
 
 On Deno:
 
-- **The path does not come from the `Host` header.** Deno makes the URL of a request by putting the header before the target as it came, so a header of `evil/admin?` would move the path of a program that reads the URL. The adapter cuts the header off by its length.
+- **The path does not come from the `Host` header.** Deno makes the URL of a request by putting the header before the target as it came, so a header of `evil/admin?` would move the path of a program that reads the URL. The adapter cuts the header off by its length. A header with a byte above ASCII cannot be cut off, since Deno reads it in one way for the URL and in another as a header, and is answered with a 400: no host has such a byte.
 - **The scheme** is how the server listens, which the URL says, unless the target of a request was a whole URL of its own: that one gets the scheme of the requests before it. A server with a certificate can say `createDenoHandler(handler, { scheme: "https" })` and leave nothing to that; `serve()` does.
 - **There is no limit for a body but that of a body parser**: Deno has none of its own.
 - **The signal of a request is Deno's.** Unless Deno runs with `--unstable-no-legacy-abort`, it is aborted not only when the client goes away but also when a response has been sent, and Deno prints a notice when the signal is first read.

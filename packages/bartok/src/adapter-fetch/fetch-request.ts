@@ -77,6 +77,13 @@ export function targetOfCheckedUrl(url: string): FetchTarget | undefined {
  * The path then starts at the first slash, and the scheme is not given: in
  * the first case it is what the client says, not how the server listens.
  *
+ * A header with a byte above ASCII cannot be cut off, and is refused. Deno
+ * reads such a header as UTF-8 for the URL and gives it as Latin-1 as a
+ * header, so the URL does not start with what the header is here, and the
+ * first slash would be the header's again (`Host: é/admin?`). No host has
+ * such a byte, and a `Host` that is none is to be answered with a 400
+ * (RFC 9112, 3.2).
+ *
  * Returns `undefined` for what must be answered with a 400, as
  * `targetOfCheckedUrl` does.
  */
@@ -97,6 +104,8 @@ export function targetOfRawUrl(
 		return undefined;
 	}
 
+	if (host && NOT_ASCII.test(host)) return undefined;
+
 	if (
 		host &&
 		url.startsWith(host, start) &&
@@ -115,6 +124,9 @@ export function targetOfRawUrl(
 
 	return { scheme, path: parsed.path, queryString: parsed.queryString };
 }
+
+// eslint-disable-next-line no-control-regex
+const NOT_ASCII = /[^\x00-\x7f]/;
 
 /**
  * A request of a runtime with the Fetch API. An adapter has a class of its
