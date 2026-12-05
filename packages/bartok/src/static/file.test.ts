@@ -162,6 +162,16 @@ describe("a file", () => {
 		expect(contentTypeOf("font.woff2")).toBe("font/woff2");
 	});
 
+	test.each([
+		"constructor",
+		"__proto__",
+		"toString",
+		"hasOwnProperty",
+		"valueOf",
+	])("a name that ends in .%s has no type of its own", (end) => {
+		expect(contentTypeOf(`x.${end}`)).toBe("application/octet-stream");
+	});
+
 	test("that is empty is sent as nothing", async () => {
 		const response = await get("/empty");
 		expect(response.status).toBe(200);

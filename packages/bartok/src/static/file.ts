@@ -295,5 +295,9 @@ const TYPES: Record<string, string> = {
 export function contentTypeOf(path: string): string {
 	const dot = path.lastIndexOf(".");
 	const extension = dot === -1 ? "" : path.slice(dot + 1).toLowerCase();
-	return TYPES[extension] ?? "application/octet-stream";
+	// Its own: `constructor` is the end of a name too, and the table is an
+	// object.
+	return Object.hasOwn(TYPES, extension)
+		? TYPES[extension]!
+		: "application/octet-stream";
 }
