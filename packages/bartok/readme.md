@@ -398,7 +398,7 @@ app.post("/articles", parseFormData(), ({ body }) => {
 
 A multipart body is read as it comes, and the limits hold while it is, so a form that is too large is refused where it passes a limit: `maxFileSize` (4 MiB), `maxFiles` (16), `maxFieldSize` (64 KiB), `maxFieldsSize` (1 MiB for all the fields together), `maxParts` (1024) and `maxSize`, for the whole body with what is skipped (none by default: the others say how much is kept). A limit of `0` is none.
 
-A form that is `application/x-www-form-urlencoded` has no parts to tell apart while it comes, and is read whole, so **`maxSize` is the one limit that holds for it**, 1 MiB by default.
+A form that is `application/x-www-form-urlencoded` has no parts to tell apart while it comes, and is read whole, so **`maxSize` and `maxParts` are the limits that hold for it**: 1 MiB by default, and 1024 pairs of a name and a value. The limits of a field and of a file have nothing to hold there.
 
 A form over a limit is answered with the error `payloadTooLarge` (413), whose details say which `limit`; a body that is not a whole form with `invalidFormData` (400); another content type with `unsupportedMediaType` (415). An error map says what these look like.
 

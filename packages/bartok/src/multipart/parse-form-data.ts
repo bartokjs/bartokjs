@@ -46,8 +46,8 @@ export type UploadHandler = (
  * The limits hold while the body is read. `0` is no limit.
  *
  * A form that is `application/x-www-form-urlencoded` has no parts to tell
- * apart while it comes, and is read whole: `maxSize` is the one limit that
- * holds for it.
+ * apart while it comes, and is read whole: `maxSize` and `maxParts` are the
+ * limits that hold for it.
  */
 export interface FormDataOptions {
 	/**
@@ -70,7 +70,10 @@ export interface FormDataOptions {
 	maxFieldSize?: number;
 	/** The largest sum of the values of all fields, in bytes. The default is 1 MiB. */
 	maxFieldsSize?: number;
-	/** How many fields and files at most. The default is 1024. */
+	/**
+	 * How many fields and files at most. The default is 1024. For a form
+	 * that is not multipart, how many pairs of a name and a value.
+	 */
 	maxParts?: number;
 }
 
@@ -166,7 +169,9 @@ export async function collectFormData(
 	);
 
 	if (type === URL_ENCODED) {
-		// It is read whole, so the size of the whole is its one limit.
+		// It is read whole, so the limits of a field and of a file have
+		// nothing to hold: the size of the whole is its limit, and the number
+		// of its pairs.
 		const maxSize = options.maxSize ?? DEFAULT_MAX_URL_ENCODED_SIZE;
 		let text;
 		try {
@@ -176,6 +181,24 @@ export async function collectFormData(
 				throw new FormDataLimitError("maxSize", maxSize);
 			}
 			throw error;
+		}
+
+		// The pairs are counted before they are parsed, and not after: on
+		// Node 24 and 26 `URLSearchParams` takes seconds for a megabyte of
+		// pairs without a `=` (6.4 s for "a&a&…", against 10 ms on Node 22).
+		// With a thousand pairs no body of that size takes long.
+		if (maxParts) {
+			let pairs = 0;
+			let start = 0;
+			for (;;) {
+				const end = text.indexOf("&", start);
+				// What is between two `&` with nothing in it is no pair.
+				if ((end === -1 ? text.length : end) > start && ++pairs > maxParts) {
+					throw new FormDataLimitError("maxParts", maxParts);
+				}
+				if (end === -1) break;
+				start = end + 1;
+			}
 		}
 
 		for (const [name, value] of new URLSearchParams(text)) {
@@ -503,7 +526,7 @@ export type ParseFormDataError = BuiltinErrors[
  * It takes `multipart/form-data` and `application/x-www-form-urlencoded`.
  * A multipart body is read as it comes, and the limits of the options hold
  * while it is: see {@link FormDataOptions}. One that is not is read whole,
- * and `maxSize` is the one limit that holds for it.
+ * and `maxSize` and `maxParts` are the limits that hold for it.
  *
  * Files are read into memory unless `upload` says what else becomes of
  * them:

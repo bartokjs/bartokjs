@@ -498,16 +498,45 @@ describe("collectFormData", () => {
 				),
 			).toBe("maxSize 1048576");
 
-			// The size of the whole is its one limit.
+			// The limits of a field have nothing to hold: it is read whole.
 			expect(
 				await limitOf(
 					collectFormData(urlEncoded(body), {
 						maxFieldSize: 1,
 						maxFieldsSize: 1,
-						maxParts: 1,
 					}),
 				),
 			).toBe("none");
+		});
+
+		test("for the pairs of a form that is not multipart", async () => {
+			const limit = (body: string, maxParts?: number) =>
+				limitOf(collectFormData(urlEncoded(body), { maxParts }));
+
+			expect(await limit("a=1&b=2&c=3", 3)).toBe("none");
+			expect(await limit("a=1&b=2&c=3", 2)).toBe("maxParts 2");
+			expect(await limit("a&b&c", 2)).toBe("maxParts 2");
+			expect(await limit("=&=&=", 2)).toBe("maxParts 2");
+			expect(await limit("a=1&b=2&c=3", 0)).toBe("none");
+
+			// What has nothing in it is no pair, as it is none in the form.
+			expect(await limit("&&a=1&&&b=2&&", 2)).toBe("none");
+			expect(await limit("", 1)).toBe("none");
+			expect(await limit("&".repeat(5000), 1)).toBe("none");
+
+			// The default.
+			expect(await limit("a&".repeat(1024))).toBe("none");
+			expect(await limit("a&".repeat(1025))).toBe("maxParts 1024");
+		});
+
+		// On Node 24 and 26, `URLSearchParams` takes seconds for a megabyte
+		// of pairs without a `=`.
+		test("a body of pairs without a value is refused before it is parsed", async () => {
+			const started = performance.now();
+			expect(
+				await limitOf(collectFormData(urlEncoded("a&".repeat(524_288)))),
+			).toBe("maxParts 1024");
+			expect(performance.now() - started).toBeLessThan(1000);
 		});
 
 		test("for the whole body, wherever it passes the limit", async () => {
