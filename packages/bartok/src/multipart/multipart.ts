@@ -13,7 +13,8 @@ export interface MultipartOptions {
 	/**
 	 * The largest headers of one part to accept, in bytes. They are what the
 	 * reader keeps of a part by itself: a body is handed on as it comes. The
-	 * default is 8 KiB.
+	 * default is 8 KiB. A whole number above 0: what is kept has a limit,
+	 * and `0` does not say that there is none, as it does for `maxSize`.
 	 */
 	maxHeaderSize?: number;
 	/**
@@ -214,7 +215,15 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 		search: CreateSearch,
 	) {
 		this.#input = input[Symbol.asyncIterator]();
-		this.#maxHeaderSize = options.maxHeaderSize ?? DEFAULT_MAX_HEADER_SIZE;
+		const maxHeaderSize = options.maxHeaderSize ?? DEFAULT_MAX_HEADER_SIZE;
+		if (!(Number.isInteger(maxHeaderSize) && maxHeaderSize > 0)) {
+			// Not left to the first part, which a limit of 0 would refuse
+			// as too large, with every part after it.
+			throw new TypeError(
+				`maxHeaderSize has to be a whole number above 0, not ${maxHeaderSize}: the headers of a part are kept, so there is no reading them without a limit`,
+			);
+		}
+		this.#maxHeaderSize = maxHeaderSize;
 		this.#maxSize = options.maxSize ?? 0;
 
 		this.#delimiter = new TextEncoder().encode(`\r\n--${boundary}`);

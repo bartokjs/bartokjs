@@ -70,7 +70,11 @@ export interface FormDataOptions {
 	maxFiles?: number;
 	/** The largest value of a field, in bytes. The default is 64 KiB. */
 	maxFieldSize?: number;
-	/** The largest sum of the values of all fields, in bytes. The default is 1 MiB. */
+	/**
+	 * The largest sum of the values of all fields, in bytes, and of what is
+	 * kept beside them: the names of the fields and of the files. The
+	 * default is 1 MiB.
+	 */
 	maxFieldsSize?: number;
 	/**
 	 * How many fields and files at most. The default is 1024. For a form
@@ -238,6 +242,13 @@ export async function collectFormData(
 
 			if (maxParts && ++count > maxParts) {
 				throw new FormDataLimitError("maxParts", maxParts);
+			}
+
+			// What a part is called is kept as its value is, and can be as
+			// large as the headers of a part: a thousand names are megabytes.
+			fieldsSize += part.name.length + (part.filename?.length ?? 0);
+			if (maxFieldsSize && fieldsSize > maxFieldsSize) {
+				throw new FormDataLimitError("maxFieldsSize", maxFieldsSize);
 			}
 
 			if (part.filename === undefined) {

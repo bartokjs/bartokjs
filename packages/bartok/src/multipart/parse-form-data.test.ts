@@ -463,8 +463,10 @@ describe("collectFormData", () => {
 			[{ maxFiles: 1 }, "maxFiles 1"],
 			[{ maxFieldSize: 40 }, "none"],
 			[{ maxFieldSize: 39 }, "maxFieldSize 39"],
-			[{ maxFieldsSize: 80 }, "none"],
-			[{ maxFieldsSize: 79 }, "maxFieldsSize 79"],
+			// The values of the fields are 80 bytes, the names of the fields
+			// 2, and the names of the files with those of their fields 20.
+			[{ maxFieldsSize: 102 }, "none"],
+			[{ maxFieldsSize: 101 }, "maxFieldsSize 101"],
 			[{ maxParts: 4 }, "none"],
 			[{ maxParts: 3 }, "maxParts 3"],
 			[
@@ -490,6 +492,54 @@ describe("collectFormData", () => {
 					}),
 				),
 			).toBe(expected);
+		});
+
+		test("for the names, which are kept as the values are", async () => {
+			const part = (disposition: string) =>
+				`--b\r\nContent-Disposition: form-data; ${disposition}\r\n\r\n\r\n`;
+			const sent = (parts: string) =>
+				requestOf(
+					"multipart/form-data; boundary=b",
+					encoder.encode(`${parts}--b--\r\n`),
+					65536,
+				);
+			const long = "n".repeat(8000);
+
+			// 1,024 of each, the most parts that the default takes, with
+			// 8 MB of names: fields without values, files that were left
+			// empty, and files, which are not that many unless it is asked
+			// for.
+			const cases: [string, FormDataOptions][] = [
+				[`name="${long}"`, {}],
+				[`name="${long}"; filename=""`, {}],
+				[`name="${long}"; filename="a"`, { maxFiles: 0 }],
+				[`name="f"; filename="${long}"`, { maxFiles: 0 }],
+				// Also where the handler takes none of them.
+				[
+					`name="f"; filename="${long}"`,
+					{ maxFiles: 0, upload: () => undefined },
+				],
+			];
+			for (const [disposition, options] of cases) {
+				const parts = part(disposition).repeat(1024);
+				expect(await limitOf(collectFormData(sent(parts), options))).toBe(
+					"maxFieldsSize 1048576",
+				);
+				expect(
+					await limitOf(
+						collectFormData(sent(parts), { ...options, maxFieldsSize: 0 }),
+					),
+				).toBe("none");
+			}
+
+			// To the byte: a name of 8,000 and a value of 10.
+			const one = `--b\r\nContent-Disposition: form-data; name="${long}"\r\n\r\n0123456789\r\n`;
+			expect(
+				await limitOf(collectFormData(sent(one), { maxFieldsSize: 8010 })),
+			).toBe("none");
+			expect(
+				await limitOf(collectFormData(sent(one), { maxFieldsSize: 8009 })),
+			).toBe("maxFieldsSize 8009");
 		});
 
 		test("for a file, while the handler reads it", async () => {

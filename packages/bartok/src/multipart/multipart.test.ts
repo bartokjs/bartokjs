@@ -422,6 +422,29 @@ describe("readMultipart", () => {
 			).toBe("range");
 		});
 
+		test.each([0, -1, 1.5, NaN, Infinity, "8192" as unknown as number])(
+			"a maxHeaderSize of %s is refused when the reader is made",
+			(maxHeaderSize) => {
+				const input = whole(encoder.encode("--b\r\n\r\nbody\r\n--b--"));
+				const make = () =>
+					search
+						? readMultipartWith(search, input, "b", { maxHeaderSize })
+						: readMultipart(input, "b", { maxHeaderSize });
+				expect(make).toThrow(TypeError);
+				expect(make).toThrow(/maxHeaderSize/);
+			},
+		);
+
+		test("the smallest maxHeaderSize takes a part without headers", async () => {
+			const text = "--b\r\n\r\nbody\r\n--b--";
+			expect(await readText(text, "b", { maxHeaderSize: 2 })).toEqual([
+				{ headers: {}, body: "body" },
+			]);
+			expect(await codeOf(readText(text, "b", { maxHeaderSize: 1 }))).toBe(
+				"range",
+			);
+		});
+
 		test("an input that is larger than maxSize, also in what is skipped", async () => {
 			const bytes = encoder.encode(TWO_PARTS);
 			expect(
