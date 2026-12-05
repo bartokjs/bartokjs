@@ -285,6 +285,14 @@ describe("readFormData", () => {
 				'Content-Disposition: form-data; name="a\\"; filename=\\"b"\r\n',
 			],
 			[
+				"a part with a filename* alone, which is a file to some",
+				"Content-Disposition: form-data; name=\"f\"; filename*=UTF-8''%E2%82%AC.txt\r\n",
+			],
+			[
+				"a part with a filename* that names another file",
+				'Content-Disposition: form-data; name="f"; filename="a.txt"; FILENAME*=UTF-8\'\'b.php\r\n',
+			],
+			[
 				"a file name with a quote that a backslash would keep",
 				'Content-Disposition: form-data; name="f"; filename="a\\"b.txt"\r\n',
 			],

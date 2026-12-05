@@ -103,13 +103,19 @@ class FormPart implements FormDataPart {
 		// bytes (a proxy, a scanner, the storage behind this) takes the last
 		// of two names where this would take the first, and reads a backslash
 		// before a quote as an escape. A header that comes twice arrives here
-		// as one, joined with a comma, and is refused with these.
+		// as one, joined with a comma, and is refused with these. So is
+		// `filename*`, which a form must not have (RFC 7578) and which some
+		// read in place of `filename`.
 		const parsed =
 			disposition === undefined
 				? undefined
 				: parseHeaderValue(disposition, true);
 		const name = parsed?.parameters.get("name");
-		if (parsed?.value !== "form-data" || name === undefined) {
+		if (
+			parsed?.value !== "form-data" ||
+			name === undefined ||
+			parsed.parameters.has("filename*")
+		) {
 			throw new MultipartError(
 				"malformed",
 				"A part of the form has no Content-Disposition header that names its field, or one that can be read in more than one way",
