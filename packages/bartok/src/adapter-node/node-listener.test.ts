@@ -1,4 +1,10 @@
 import { createServer, type Server } from "node:http";
+import {
+	connect as connectHttp2,
+	createServer as createHttp2Server,
+	type ClientHttp2Session,
+	type Http2Server,
+} from "node:http2";
 import type { AddressInfo } from "node:net";
 import { connect } from "node:net";
 import { Readable } from "node:stream";
@@ -700,5 +706,68 @@ describe("a client that is gone", () => {
 		open();
 		await sleep(30);
 		expect(errors).toEqual([]);
+	});
+});
+
+describe("on HTTP/2", () => {
+	let server: Http2Server;
+	let session: ClientHttp2Session;
+	const errors: unknown[] = [];
+
+	beforeAll(async () => {
+		server = createHttp2Server(
+			createNodeListener(handler, {
+				onUnhandledError: (error) => errors.push(error),
+			}),
+		);
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+		const { port } = server.address() as AddressInfo;
+		session = connectHttp2(`http://127.0.0.1:${port}`);
+	});
+
+	afterAll(() => {
+		session.close();
+		server.close();
+	});
+
+	// The headers and the body of the answer to a GET.
+	function get(
+		path: string,
+	): Promise<{ headers: Record<string, unknown>; body: string }> {
+		return new Promise((resolve, reject) => {
+			const stream = session.request({ ":path": path });
+			let headers: Record<string, unknown> = {};
+			let body = "";
+			stream.setEncoding("utf8");
+			stream.on("response", (received) => (headers = { ...received }));
+			stream.on("data", (chunk: string) => (body += chunk));
+			stream.on("end", () => resolve({ headers, body }));
+			stream.on("error", reject);
+			stream.end();
+		});
+	}
+
+	test("a response is written with its headers", async () => {
+		const { headers, body } = await get("/headers");
+		expect(headers[":status"]).toBe(200);
+		expect(headers["x-powered-by"]).toBe("bartok");
+		expect(headers["set-cookie"]).toEqual(["a=1", "b=2"]);
+		expect(body).toBe("with headers");
+		expect(errors).toEqual([]);
+	});
+
+	test("a header that cannot be sent is a 500, as on HTTP/1, and not a response without it", async () => {
+		const { headers, body } = await get("/bad-header");
+		expect(headers[":status"]).toBe(500);
+		expect(headers["x-ok"]).toBeUndefined();
+		expect(headers["x-bad"]).toBeUndefined();
+		expect(body).toBe("");
+		expect(errors).toHaveLength(1);
+		expect((errors[0] as { code?: string }).code).toBe("ERR_INVALID_CHAR");
+
+		// The session goes on.
+		expect((await get("/")).body).toBe("Hi");
 	});
 });

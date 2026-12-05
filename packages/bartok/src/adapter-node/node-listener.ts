@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import type { ServerResponse } from "node:http";
+import { validateHeaderValue, type ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline as pipelineAsync } from "node:stream/promises";
 import type { Handler } from "../composer.ts";
@@ -123,6 +123,20 @@ function write(
 	response: SerializedResponse,
 	report: (error: unknown) => void,
 ): void {
+	// On HTTP/2 Node leaves out a header whose value cannot be sent (one
+	// with a CR or an LF in it), and says nothing: the response goes without
+	// it. On HTTP/1 it throws, and the response is a 500. So the values are
+	// looked at here first, by what HTTP/1 looks at them with.
+	if (res.req.httpVersionMajor === 2) {
+		const headers =
+			response instanceof BartokResponse
+				? response.peekHeaders()
+				: response.headers;
+		if (headers) {
+			for (const [name, value] of headers) validateHeaderValue(name, value);
+		}
+	}
+
 	res.statusCode = response.status;
 	if (response.statusText) res.statusMessage = response.statusText;
 
