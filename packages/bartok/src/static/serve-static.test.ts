@@ -530,13 +530,68 @@ describe("scanStatic", () => {
 });
 
 describe("a manifest", () => {
-	test("is all that is sent, and the directory is not read", () => {
+	test("is all that is sent, and the directory is not read", async () => {
 		// Not there, and no error: nothing is read at the start.
 		expect(() =>
 			serveStatic(join(dir, "none"), {
 				manifest: { version: 1, files: { "/a.txt": { size: 1 } } },
 			}),
 		).not.toThrow();
+
+		// A manifest that has less than the directory, and more.
+		const reported: unknown[] = [];
+		const server = createServer(
+			createNodeListener(
+				bartok()
+					.use(
+						serveStatic(root, {
+							manifest: {
+								version: 1,
+								files: {
+									"/style.css": { size: 6 },
+									"/gone/index.html": { size: 1 },
+								},
+							},
+						}),
+					)
+					.createHandler(),
+				// A file that cannot be opened is the listener's to report.
+				{ onUnhandledError: (error) => void reported.push(error) },
+			),
+		);
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+		const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+		const get = (path: string) => fetch(origin + path, { redirect: "manual" });
+
+		try {
+			const listed = await get("/style.css");
+			expect(listed.status).toBe(200);
+			expect(await listed.text()).toBe("body{}");
+
+			// In the directory, and not in the manifest: not sent, and not
+			// looked for.
+			expect((await get("/index.html")).status).toBe(404);
+			expect((await get("/")).status).toBe(404);
+			expect((await get("/docs")).status).toBe(404);
+			expect((await get("/docs/")).status).toBe(404);
+			expect((await get("/docs/data.bin")).status).toBe(404);
+			expect(reported).toEqual([]);
+
+			// In the manifest, and not in the directory: the manifest is
+			// believed, for the redirect of a directory too, until the file
+			// is opened.
+			const redirect = await get("/gone");
+			expect(redirect.status).toBe(301);
+			expect(redirect.headers.get("location")).toBe("/gone/");
+			expect((await get("/gone/")).status).toBe(500);
+			expect(reported).toHaveLength(1);
+			expect((reported[0] as { code?: string }).code).toBe("ENOENT");
+		} finally {
+			server.closeAllConnections();
+			await new Promise((resolve) => server.close(resolve));
+		}
 	});
 
 	test("of a version that is not known is an error", () => {

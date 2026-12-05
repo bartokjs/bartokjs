@@ -55,14 +55,30 @@ describe("compileRouteMatcher", () => {
 		const matcher = new RouteMatcher<string>();
 		const method = '");throw new Error("method");("';
 		matcher.add(method, "/a", "odd method");
+		// What ends a string or a line in JavaScript, and what a template
+		// would run. A pattern cannot have a backslash or a line break (they
+		// are refused when it is added), and a method can have anything.
+		const worse =
+			"\\\n\r\u2028${(globalThis as { broken?: boolean }).broken = true}`\\";
+		matcher.add(worse, "/worse", "worse method");
+		// `${x}` is a `$` and a parameter here: a pattern has no brace of
+		// its own.
 		matcher.add("GET", '/it\'s/"quoted"/${x}`y`', "odd text");
 		matcher.add("GET", "/b/{a}'x'{b}", "odd text between");
 		const find = compileRouteMatcher(matcher);
 
 		expect(find(method, "/a")).toMatchObject({ data: "odd method" });
 		expect(find("GET", "/a")).toMatchObject({ status: 405, allow: [method] });
+		expect(find(worse, "/worse")).toMatchObject({ data: "worse method" });
+		expect(find("GET", "/worse")).toEqual(matcher.find("GET", "/worse"));
+		expect(find("GET", "/worse")).toMatchObject({
+			status: 405,
+			allow: [worse],
+		});
+		expect((globalThis as { broken?: boolean }).broken).toBeUndefined();
 		expect(find("GET", "/it's/%22quoted%22/$%7Bx%7D%60y%60")).toMatchObject({
 			data: "odd text",
+			params: { x: "{x}" },
 		});
 		expect(find("GET", "/b/1'x'2")).toMatchObject({
 			data: "odd text between",
