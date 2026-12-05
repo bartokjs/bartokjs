@@ -62,19 +62,26 @@ export function createNodeListener(
 			const result = handler.run(ctx);
 
 			if (result instanceof Promise) {
-				result
-					.then((response) => {
+				// One `then` with both, and not a `catch` after it, which
+				// would be one more promise for every request that waits.
+				result.then(
+					(response) => {
 						// With `lazyAbort` nothing listens, and a response that has
 						// been ended no longer says whether the client had left
 						// before. So it is looked at now, and the request keeps
 						// what it sees. A response that is at hand at once needs no
 						// look: nothing can have happened since the request came.
 						if (lazyAbort) void request.aborted;
-						write(res as ServerResponse, response, report);
-					})
-					.catch((error: unknown) => {
+						try {
+							write(res as ServerResponse, response, report);
+						} catch (error) {
+							fail(res as ServerResponse, error, report);
+						}
+					},
+					(error: unknown) => {
 						fail(res as ServerResponse, error, report);
-					});
+					},
+				);
 			} else {
 				write(res as ServerResponse, result, report);
 			}

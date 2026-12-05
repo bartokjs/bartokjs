@@ -171,9 +171,15 @@ export class NodeRequest implements BartokRequest {
 		});
 	}
 
-	// Reads the whole body into one buffer. When `maxSize` is exceeded the
-	// request is destroyed, which rejects the read with a `RangeError`.
-	#collect(maxSize: number): Promise<Buffer> {
+	// Reads the whole body, and gives what `finish` makes of its pieces:
+	// they are handed over as they came, so that a body that came in one
+	// piece, as most do, is not copied, and nothing waits a second time for
+	// what is made of it. A body larger than `maxSize` rejects the read with
+	// a `RangeError`.
+	#collect<T>(
+		maxSize: number,
+		finish: (chunks: Buffer[], size: number) => T,
+	): Promise<T> {
 		if (this.aborted) {
 			return Promise.reject(
 				this.#abortReason ??
@@ -216,7 +222,13 @@ export class NodeRequest implements BartokRequest {
 			};
 
 			const onEnd = () => {
-				resolve(Buffer.concat(chunks, totalSize));
+				// What is thrown here would be thrown at Node, and not at
+				// who reads.
+				try {
+					resolve(finish(chunks, totalSize));
+				} catch (error) {
+					reject(error as Error);
+				}
 			};
 
 			req.on("data", onData);
@@ -352,10 +364,7 @@ export class NodeRequest implements BartokRequest {
 			return new Uint8Array();
 		}
 
-		return this.#collect(maxSize).then(
-			(buffer) =>
-				new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength),
-		);
+		return this.#collect(maxSize, asBytes);
 	}
 
 	text(maxSize: number): Awaitable<string> {
@@ -370,7 +379,7 @@ export class NodeRequest implements BartokRequest {
 			return "";
 		}
 
-		return this.#collect(maxSize).then((buffer) => buffer.toString("utf-8"));
+		return this.#collect(maxSize, asText);
 	}
 
 	toWebRequest(): Request {
@@ -415,6 +424,19 @@ export class NodeRequest implements BartokRequest {
 	get closingSignal(): AbortSignal | undefined {
 		return this.#owner.closingSignal;
 	}
+}
+
+// The bytes are always copied: a piece of a body is a part of the memory
+// that Node read into, which is larger, and would be kept with it.
+function asBytes(chunks: Buffer[], size: number): Uint8Array {
+	const buffer = Buffer.concat(chunks, size);
+	return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+}
+
+function asText(chunks: Buffer[], size: number): string {
+	return chunks.length === 1
+		? chunks[0]!.toString("utf-8")
+		: Buffer.concat(chunks, size).toString("utf-8");
 }
 
 // HTTP/2 carries the host in `:authority`, HTTP/1 in `Host`.

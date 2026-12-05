@@ -54,6 +54,12 @@ const handler = compose().createHandler(
 				response.headers.set("x-bad", "line\nbreak");
 				return response;
 			}
+			case "/bad-header-late": {
+				const response = text("never sent");
+				response.headers.set("x-ok", "1");
+				response.headers.set("x-bad", "line\nbreak");
+				return Promise.resolve(response);
+			}
 			case "/empty":
 				return new BartokResponse(null, { status: 204 });
 			case "/bytes":
@@ -220,6 +226,16 @@ describe.each([
 	test("a header the platform refuses becomes a bare 500 and is reported", async () => {
 		errors.length = 0;
 		const response = await fetch(origin + "/bad-header");
+		expect(response.status).toBe(500);
+		expect(await response.text()).toBe("");
+		expect(response.headers.get("x-ok")).toBeNull();
+		expect(errors).toHaveLength(1);
+		expect(String(errors[0])).toContain("x-bad");
+	});
+
+	test("so does one of a response that was waited for", async () => {
+		errors.length = 0;
+		const response = await fetch(origin + "/bad-header-late");
 		expect(response.status).toBe(500);
 		expect(await response.text()).toBe("");
 		expect(response.headers.get("x-ok")).toBeNull();

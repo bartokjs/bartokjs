@@ -423,6 +423,16 @@ describe("text()", () => {
 		expect(await request.text(0)).toBe("héllo");
 	});
 
+	test("a character that came in two pieces of the body is one character", async () => {
+		const bytes = Buffer.from("héllo", "utf-8");
+		const request = makeRequest({
+			method: "POST",
+			// The two bytes of the "é" are in different pieces.
+			body: [bytes.subarray(0, 2), bytes.subarray(2)],
+		});
+		expect(await request.text(0)).toBe("héllo");
+	});
+
 	test("returns an empty string for bodyless methods", async () => {
 		expect(await makeRequest({ method: "GET" }).text(0)).toBe("");
 	});
