@@ -3,7 +3,7 @@ import {
 	type DenoServeInfo,
 } from "../adapter-deno/deno-handler.ts";
 import { AbstractServer, portOf } from "./abstract-server.ts";
-import type { ServeFn } from "./serve-interface.ts";
+import type { ServeFn, ServerOptions } from "./serve-interface.ts";
 
 // What is used of Deno, in place of Deno's own types: see the adapter.
 declare const Deno: {
@@ -24,13 +24,19 @@ declare const Deno: {
 	): { readonly finished: Promise<void>; shutdown(): Promise<void> };
 };
 
+/** The options of `serve()` on `Deno.serve`. */
+export interface DenoServerOptions extends ServerOptions {
+	/** The adapter's option of the same name: see `createDenoHandler`. */
+	lazyAbort?: boolean;
+}
+
 /**
  * Starts a server on `Deno.serve` for an app or a handler.
  *
  * Of the `tls` options Deno takes one key and one certificate: `serve()`
  * throws for `ca`, for `passphrase`, and for more than one of either.
  */
-export const serve: ServeFn = (app, options = {}) => {
+export const serve: ServeFn<DenoServerOptions> = (app, options = {}) => {
 	const tls = options.tls;
 	if (tls) {
 		if (tls.ca !== undefined) {
@@ -54,13 +60,15 @@ export const serve: ServeFn = (app, options = {}) => {
 	return new DenoServer(app, options);
 };
 
-class DenoServer extends AbstractServer {
+class DenoServer extends AbstractServer<DenoServerOptions> {
 	override readonly runtime = "deno" as const;
 
 	#server: ReturnType<typeof Deno.serve> | null = null;
 	#abortController = new AbortController();
 
-	constructor(...args: ConstructorParameters<typeof AbstractServer>) {
+	constructor(
+		...args: ConstructorParameters<typeof AbstractServer<DenoServerOptions>>
+	) {
 		super(...args);
 		const options = this.options;
 		const tls = options.tls;
@@ -87,6 +95,7 @@ class DenoServer extends AbstractServer {
 					// The server knows how it listens: the adapter does not
 					// have to learn it from the requests.
 					scheme: tls ? "https" : "http",
+					lazyAbort: options.lazyAbort,
 					onUnhandledError: options.onUnhandledError,
 					waitUntil: this.waitUntil,
 					closingSignal: this.closingSignal,

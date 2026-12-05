@@ -56,6 +56,19 @@ export interface DenoHandlerOptions {
 	 */
 	scheme?: "http" | "https";
 	/**
+	 * Does not read the signal of a request until the program does.
+	 *
+	 * Deno makes the signal of a request when it is first read, and one that
+	 * is made after the client went away is not aborted. So the adapter
+	 * reads it for every request, and `request.aborted` is right whenever
+	 * it is asked. With this option it does not: `aborted` then only knows
+	 * of a client that left after `abortSignal` or `aborted` was first
+	 * read, and a program that never reads them does not make Deno print its
+	 * notice about the signal. No difference in speed was measured. Off by
+	 * default.
+	 */
+	lazyAbort?: boolean;
+	/**
 	 * Receives an error that left no response to send, such as a header that
 	 * the platform refused, and the errors that are reported for a request.
 	 * Defaults to `console.error`.
@@ -88,7 +101,8 @@ export interface DenoHandlerOptions {
  * The signal of a request (`abortSignal`, `aborted`) is Deno's. Unless
  * Deno runs with `--unstable-no-legacy-abort`, it is also aborted when a
  * response has been sent, and Deno says so once when the signal is first
- * read.
+ * read: at the first request, since the adapter reads it for each one (see
+ * the option `lazyAbort`).
  *
  * The promises of `waitUntil` go to the option of that name, and to nobody
  * without it. `serve()` starts the server as well, and keeps track of them.
@@ -110,6 +124,8 @@ export function createDenoHandler(
 	// How the server listens. No request says it: see `targetOfRawUrl`.
 	const scheme = options.scheme ?? "http";
 
+	const lazyAbort = options.lazyAbort === true;
+
 	// Filling a prepared context is the fastest way in.
 	handler.prepare(["request"]);
 
@@ -119,6 +135,10 @@ export function createDenoHandler(
 			webRequest.headers.get("host"),
 		);
 		if (!target) return new Response(null, { status: 400 });
+
+		// Deno makes the signal when it is first read, and one that is made
+		// after the client left does not say so.
+		if (!lazyAbort) void webRequest.signal;
 
 		const method = webRequest.method;
 

@@ -530,6 +530,17 @@ function runSuite(suite: FetchAdapterSuite): void {
 			]);
 		});
 
+		test("sets the flag for a handler that did not look before", async () => {
+			await seen();
+			await raw(
+				"GET /slow-unwatched HTTP/1.1\r\nHost: example.com\r\n\r\n",
+				30,
+			);
+			await new Promise((resolve) => setTimeout(resolve, 300));
+
+			expect((await seen()).log).toEqual(["unwatched: aborted = true"]);
+		});
+
 		test("ends a stream that was being sent", async () => {
 			await seen();
 			await raw("GET /endless HTTP/1.1\r\nHost: example.com\r\n\r\n", 80);

@@ -120,6 +120,12 @@ export const app = bartok()
 		log.push(`slow: aborted = ${request.aborted}, signal = ${signal?.aborted}`);
 		return text("late");
 	})
+	// Does not look at the signal before the client has left.
+	.get("/slow-unwatched", async ({ request }) => {
+		await sleep(200);
+		log.push(`unwatched: aborted = ${request.aborted}`);
+		return text("late");
+	})
 	.post("/echo", parseJson(), (ctx) => json({ got: ctx.body }))
 	.post("/small", parseJson({ maxSize: 16 }), (ctx) => json({ got: ctx.body }))
 	.post("/large", parseJson({ maxSize: SERVER_LIMIT }), (ctx) =>

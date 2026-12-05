@@ -572,7 +572,7 @@ The server is returned at once and listens when `ready` resolves, which rejects 
 
 It logs where it listens, a countdown while it closes, and that it closed. `onListening`, `onClosing` and `onClosed` take the place of each line, and `silent: true` of all three.
 
-`serve` of `@bartokjs/bartok/node`, `/bun` and `/deno` is the same for one runtime, with the options that only that one has: `dropPreRequestSockets` and `lazyAbort` on Node, `maxRequestBodySize` and `idleTimeout` on Bun. `@bartokjs/bartok/serve` chooses among them by the conditions `node`, `bun` and `deno` of the package.
+`serve` of `@bartokjs/bartok/node`, `/bun` and `/deno` is the same for one runtime, with the options that only that one has: `dropPreRequestSockets` and `lazyAbort` on Node, `maxRequestBodySize` and `idleTimeout` on Bun, `lazyAbort` on Deno. `@bartokjs/bartok/serve` chooses among them by the conditions `node`, `bun` and `deno` of the package.
 
 On Deno a server that already waits for its requests cannot close their connections: a `close({ force: true })` after a `close()`, and the end of the time after a signal, close the server and leave them to end by themselves, or with the process.
 
@@ -605,6 +605,7 @@ On Deno:
 - **The scheme has to be told**: `createDenoHandler(handler, { scheme: "https" })` for a server with a certificate, and `"http"` without the option. Deno says nothing about it to a handler, and the URL of a request is no witness: a client that sends a whole URL as its target chooses what it says. `serve()` gives the option itself.
 - **There is no limit for a body but that of a body parser**: Deno has none of its own.
 - **The signal of a request is Deno's.** Unless Deno runs with `--unstable-no-legacy-abort`, it is aborted not only when the client goes away but also when a response has been sent, and Deno prints a notice when the signal is first read.
+- **The adapter reads the signal for every request**, so the notice comes with the first one. Deno makes the signal when it is first read, and one that is made after the client went away does not say so: without the read, `request.aborted` would be `false` for a client that left before anything looked. The option `lazyAbort` of `createDenoHandler` and of `serve()` leaves the read to the program, for one that never asks or that reads `abortSignal` at the start of what will ask.
 
 ## License and credits
 

@@ -34,7 +34,12 @@ describe.each(runtimes)(
 					encoding: "utf8",
 					env: { ...process.env, NO_COLOR: "1" },
 				});
-				stderr = run.stderr;
+				// Deno says once how its signal behaves, when the adapter first reads
+				// one: that is no error of ours.
+				stderr = run.stderr
+					.split("\n")
+					.filter((line) => !line.startsWith("Deno.serve: request.signal "))
+					.join("\n");
 				for (const line of run.stdout.split("\n")) {
 					if (!line.startsWith("{")) continue;
 					const result = JSON.parse(line) as { name: string; error?: string };

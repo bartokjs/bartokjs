@@ -1,5 +1,57 @@
 import { describe, expect, test } from "vitest";
 import { describeFetchAdapter } from "../adapter-fetch/suite.ts";
+import { compose } from "../http.ts";
+import { text } from "../response.ts";
+import { createDenoHandler, type DenoServeInfo } from "./deno-handler.ts";
+
+// Deno makes the signal of a request when it is first read, and one that is
+// made after the client left is not aborted: that the flag is right for a
+// handler that looks late is in the suite. Here is who reads the signal.
+describe("the signal of a request", () => {
+	const info: DenoServeInfo = {
+		remoteAddr: { hostname: "127.0.0.1" },
+		completed: Promise.resolve(),
+	};
+
+	function watched() {
+		const request = new Request("http://example.com/");
+		const signal = request.signal;
+		const seen = { request, reads: 0 };
+		Object.defineProperty(request, "signal", {
+			get() {
+				seen.reads++;
+				return signal;
+			},
+		});
+		return seen;
+	}
+
+	const quiet = compose().createHandler(() => text("x"));
+	const asking = compose().createHandler(({ request }) =>
+		text(String(request.aborted)),
+	);
+
+	test("is read for every request", async () => {
+		const seen = watched();
+		const response = await createDenoHandler(quiet)(seen.request, info);
+		expect(await response.text()).toBe("x");
+		expect(seen.reads).toBe(1);
+	});
+
+	test("is not read with lazyAbort, until the program reads it", async () => {
+		const first = watched();
+		await createDenoHandler(quiet, { lazyAbort: true })(first.request, info);
+		expect(first.reads).toBe(0);
+
+		const second = watched();
+		const response = await createDenoHandler(asking, { lazyAbort: true })(
+			second.request,
+			info,
+		);
+		expect(await response.text()).toBe("false");
+		expect(second.reads).toBe(1);
+	});
+});
 
 describeFetchAdapter({
 	title: "on Deno",
