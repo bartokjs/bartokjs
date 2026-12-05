@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createNodeListener } from "../adapter-node/node-listener.ts";
+import { rewrite } from "../composer.ts";
 import { bartok } from "../http.ts";
 import { text } from "../response.ts";
 import {
@@ -90,6 +91,9 @@ const makeApp = (mode: Mode) =>
 		.get("/assets/later.txt", () => text("later"))
 		.use(serveStatic(root, modeOf(mode)))
 		.get("/app", () => text("app"))
+		// Public paths for files that are used somewhere else.
+		.get("/manual", () => rewrite("/assets/docs"))
+		.get("/guide{+rest}", (ctx) => rewrite(`/assets/docs${ctx.params.rest}`))
 		.onNoRoute(() => text("nothing here", { status: 404 }));
 
 afterAll(() => {
@@ -285,6 +289,29 @@ describe.each([
 			expect(bare.headers.get("location")).toBe("/assets/");
 			expect(await (await get("/assets/")).text()).toBe("<p>Home</p>");
 			expect(await (await get("/")).text()).toBe("<p>Home</p>");
+		});
+
+		test("that a request was rewritten to is redirected to the path that came", async () => {
+			// Not to where the files are for the app.
+			const manual = await get("/manual?x=1");
+			expect(manual.status).toBe(301);
+			expect(manual.headers.get("location")).toBe("/manual/?x=1");
+
+			const guide = await get("/guide");
+			expect(guide.status).toBe(301);
+			expect(guide.headers.get("location")).toBe("/guide/");
+			expect(await (await get("/guide/")).text()).toBe("<p>Docs</p>");
+			expect(await (await get("/guide/deep/page.html")).text()).toBe(
+				"<p>Deep</p>",
+			);
+		});
+
+		test("that a path with a slash was rewritten to without one is sent", async () => {
+			// `/manual/` reaches the route of `/manual`, which rewrites to a
+			// path without a slash. The browser has its slash.
+			const response = await get("/manual/");
+			expect(response.status).toBe(200);
+			expect(await response.text()).toBe("<p>Docs</p>");
 		});
 
 		test("without an index file is not found", async () => {

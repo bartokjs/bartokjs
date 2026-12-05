@@ -98,7 +98,9 @@ export interface ServeStaticOptions {
 	 * The file that is sent for a directory, or `false` for none. A
 	 * directory that is asked for without a slash at its end is answered
 	 * with a redirect to the path with one, so that the links of the page
-	 * are read against the right path.
+	 * are read against the right path. For a request that was rewritten,
+	 * it is the path that came (`originalPath`) that the redirect is to,
+	 * and whose slash counts.
 	 *
 	 * @default "index.html"
 	 */
@@ -177,12 +179,23 @@ export function serveStatic(
 		headers: typeof headers === "function" ? headers(found) : headers,
 	});
 
-	// A directory that was asked for without a slash at its end.
+	// A directory that was asked for without a slash at its end. The path
+	// that came is the one that the browser has, and reads the links of the
+	// page against: for a request that was rewritten, the path that it has
+	// now is where the files are for the app, and nothing that a client is
+	// to be sent to.
 	const toSlash = (request: BartokRequest) =>
 		new BartokResponse(null, {
 			status: 301,
-			headers: { location: `${request.path}/${request.queryString}` },
+			headers: { location: `${request.originalPath}/${request.queryString}` },
 		});
+
+	// Whether a request that was rewritten came with the slash that its path
+	// lacks now: `/manual/`, rewritten to a directory without one. The
+	// browser has its slash, so the index file is sent: a redirect would be
+	// to the path that came with one slash more, again and again.
+	const cameWithSlash = (request: BartokRequest) =>
+		request.originalPath !== request.path && request.originalPath.endsWith("/");
 
 	let respond: (
 		rest: string,
@@ -217,7 +230,7 @@ export function serveStatic(
 			const indexPath = join(path, index);
 			const indexStats = await look(indexPath);
 			if (!indexStats?.isFile()) return NO_MATCH;
-			if (!slash) return toSlash(request);
+			if (!slash && !cameWithSlash(request)) return toSlash(request);
 			return file(
 				request,
 				indexPath,
@@ -273,9 +286,13 @@ export function serveStatic(
 				key = segments.map((name) => `/${name}`).join("");
 				if (rest.endsWith("/")) key += "/";
 			}
-			const found = files.get(key);
+			let found = files.get(key);
+			if (found === REDIRECT) {
+				if (!cameWithSlash(request)) return toSlash(request);
+				// The index file, which is there under the path with a slash.
+				found = files.get(`${key}/`) as Known | undefined;
+			}
 			if (!found) return NO_MATCH;
-			if (found === REDIRECT) return toSlash(request);
 			return file(request, found.path, found.told);
 		};
 	}
