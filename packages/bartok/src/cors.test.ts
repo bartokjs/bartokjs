@@ -114,6 +114,33 @@ describe("a request that is not a preflight", () => {
 		);
 	});
 
+	test.each([
+		["Origin", "Origin"],
+		["origin", "origin"],
+		["Accept, Origin", "Accept, Origin"],
+		["ORIGIN ,Accept", "ORIGIN ,Accept"],
+		["*", "*"],
+		["Accept", "Accept, Origin"],
+		// Not the name, though it has it.
+		["Original, X-Origin", "Original, X-Origin, Origin"],
+	])(
+		"a response that varies by %s already is not told twice",
+		async (vary, expected) => {
+			const handler = bartok()
+				.use(cors({ origin: APP }))
+				.get("/a", () => text("ok", { headers: { vary } }))
+				.get("/fetch", () => new Response("ok", { headers: { vary } }) as never)
+				.createHandler();
+
+			for (const path of ["/a", "/fetch"]) {
+				for (const origin of [APP, OTHER, undefined]) {
+					const response = await call(handler, "GET", path, origin);
+					expect(response.headers.vary).toBe(expected);
+				}
+			}
+		},
+	);
+
 	test("from one of a list, and from one that a function accepts", async () => {
 		const listed = bartok()
 			.use(cors({ origin: [APP, "https://admin.example.com"] }))
@@ -540,6 +567,39 @@ describe("a preflight", () => {
 				})
 			).headers["access-control-allow-private-network"],
 		).toBe("true");
+		// It has to ask for it.
+		for (const asked of ["false", "0", "", "TRUE", "true, true"]) {
+			expect(
+				(
+					await preflight(handler, "/a", APP, "GET", {
+						"access-control-request-private-network": asked,
+					})
+				).headers,
+			).not.toHaveProperty("access-control-allow-private-network");
+		}
+	});
+
+	test.each([NaN, Infinity, -1, 1.5, "600" as unknown as number])(
+		"a maxAge of %s is refused when it is written",
+		(maxAge) => {
+			expect(() => cors({ maxAge })).toThrow(TypeError);
+			expect(() => cors({ maxAge })).toThrow(/maxAge/);
+			// For one route, when the handler is made.
+			const app = bartok().use(cors()).get("/a", corsOptions({ maxAge }), ok);
+			expect(() => app.createHandler()).toThrow(/maxAge/);
+		},
+	);
+
+	test("a maxAge of 0 is said", async () => {
+		const handler = bartok()
+			.use(cors({ maxAge: 0 }))
+			.get("/a", ok)
+			.createHandler();
+		expect(
+			(await preflight(handler, "/a", APP, "GET")).headers[
+				"access-control-max-age"
+			],
+		).toBe("0");
 	});
 
 	test("an OPTIONS request that is none is told the methods", async () => {
@@ -781,6 +841,36 @@ describe("a path that answers OPTIONS itself", () => {
 		});
 		expect((await preflight(handler, "/a", APP, "DELETE")).status).toBe(200);
 		expect((await preflight(handler, "/a", OTHER, "GET")).status).toBe(200);
+	});
+
+	test("with a route for OPTIONS from before cors: that route has the preflights too", async () => {
+		// It is not a route of `cors()`, which can put nothing in front of
+		// it, and it comes before the route that is added for the path.
+		const handler = bartok()
+			.options("/a", () => text("mine"))
+			.any("/b", () => text("every"))
+			.use(cors())
+			.put("/a", ok)
+			.put("/b", ok)
+			.createHandler();
+
+		expect(await preflight(handler, "/a", APP, "PUT")).toEqual({
+			status: 200,
+			headers: { "content-type": TEXT },
+		});
+		expect(
+			(await call(handler, "PUT", "/a", APP)).headers[
+				"access-control-allow-origin"
+			],
+		).toBe("*");
+
+		// A route for every method from before is behind the one for
+		// OPTIONS that is added.
+		expect((await preflight(handler, "/b", APP, "PUT")).headers).toEqual({
+			allow: "PUT, OPTIONS",
+			"access-control-allow-origin": "*",
+			"access-control-allow-methods": "PUT",
+		});
 	});
 
 	test("with a route for OPTIONS that turns it off is left alone", async () => {

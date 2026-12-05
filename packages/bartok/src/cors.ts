@@ -46,11 +46,15 @@ export interface CorsOptions {
 	/** The response headers that a script may read, besides the usual ones. */
 	exposeHeaders?: readonly string[];
 
-	/** For how many seconds the browser may keep the answer to a preflight. */
+	/**
+	 * For how many seconds the browser may keep the answer to a preflight:
+	 * a whole number, and 0 for an answer that is not to be kept.
+	 */
 	maxAge?: number;
 
 	/**
-	 * Whether a preflight that asks for access to a private network gets it
+	 * Whether a preflight that asks for access to a private network
+	 * (`Access-Control-Request-Private-Network: true`) gets it
 	 * (`Access-Control-Allow-Private-Network`).
 	 *
 	 * @default false
@@ -82,6 +86,14 @@ function prepare(options: CorsOptions): Policy {
 	if (options.credentials && origin === "*") {
 		throw new TypeError(
 			'cors: with credentials the origins have to be named, "*" is not accepted by browsers',
+		);
+	}
+	const maxAge = options.maxAge;
+	if (maxAge !== undefined && !(Number.isInteger(maxAge) && maxAge >= 0)) {
+		// A browser that cannot read the header keeps the answer for as long
+		// as it does without one.
+		throw new TypeError(
+			`cors: maxAge has to be a whole number of seconds, 0 or more, not ${maxAge}`,
 		);
 	}
 
@@ -392,7 +404,7 @@ function preflight<T>(
 			}
 			if (
 				policy.options.privateNetworkAccess &&
-				requested.get("access-control-request-private-network")
+				requested.get("access-control-request-private-network") === "true"
 			) {
 				headers["access-control-allow-private-network"] = "true";
 			}
@@ -404,6 +416,9 @@ function preflight<T>(
 	};
 }
 
+// A `Vary` that names `Origin` already, or everything.
+const VARIES_BY_ORIGIN = /(?:^|,)\s*(?:origin|\*)\s*(?:,|$)/i;
+
 // The headers of a response to a request that is not a preflight.
 function setHeaders<R extends { headers: Headers }>(
 	response: R,
@@ -411,7 +426,13 @@ function setHeaders<R extends { headers: Headers }>(
 	allowed: string | undefined,
 ): R | Response | undefined {
 	const set = (headers: Headers) => {
-		if (policy.vary) headers.append("vary", "Origin");
+		if (policy.vary) {
+			// Once: a route may have said it for itself.
+			const vary = headers.get("vary");
+			if (vary === null || !VARIES_BY_ORIGIN.test(vary)) {
+				headers.append("vary", "Origin");
+			}
+		}
 		if (allowed === undefined) return;
 		headers.set("access-control-allow-origin", allowed);
 		if (policy.options.credentials) {
