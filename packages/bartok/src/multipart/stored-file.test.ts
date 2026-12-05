@@ -98,9 +98,15 @@ describe("StoredFile", () => {
 			},
 		});
 
+		// Not a moment later either, when a stream that reads ahead would
+		// have asked.
 		const unread = file.stream();
+		const slice = file.slice(2).stream();
+		await new Promise((resolve) => setTimeout(resolve, 5));
 		expect(opened).toEqual([]);
 		await unread.cancel();
+		await slice.cancel();
+		expect(opened).toEqual([]);
 		expect(returned).toBe(false);
 
 		const reader = file.stream().getReader();
@@ -125,6 +131,22 @@ describe("StoredFile", () => {
 			[20, 30, ""],
 			[-20, 2, "01"],
 			[5, 100, "56789"],
+			// What is not a whole number, which the platform makes one of.
+			[1.5, 3.7, "23"],
+			[2.5, undefined, "23456789"],
+			[0.5, 1.5, "01"],
+			[-0.5, undefined, "0123456789"],
+			[-1.5, undefined, "89"],
+			[-2.5, undefined, "89"],
+			[2.4, 2.6, "2"],
+			[NaN, 5, "01234"],
+			[3, NaN, ""],
+			[-Infinity, Infinity, "0123456789"],
+			[Infinity, undefined, ""],
+			[0, -Infinity, ""],
+			["2" as unknown as number, "5" as unknown as number, "234"],
+			["abc" as unknown as number, 4, "0123"],
+			[null as unknown as number, 4, "0123"],
 		])("from %s to %s", async (start, end, expected) => {
 			const { file, opened } = stored(text);
 			const native = new File([text], "native.txt");
@@ -138,6 +160,10 @@ describe("StoredFile", () => {
 			// As the platform's own.
 			expect(await native.slice(start, end).text()).toBe(expected);
 			expect(native.slice(start, end).size).toBe(part.size);
+			// The storage is asked for whole numbers, and not for -0.
+			for (const offset of opened.flat()) {
+				expect(Number.isInteger(offset) && !Object.is(offset, -0)).toBe(true);
+			}
 		});
 
 		test("reads its own range, and nothing for an empty one", async () => {
@@ -205,6 +231,58 @@ describe("StoredFile", () => {
 
 			await file.keep();
 			expect(kept).toBe(1);
+		});
+
+		test("two calls at a time ask the storage once", async () => {
+			let kept = 0;
+			let done!: () => void;
+			const { file } = stored("x", {
+				keep: () => {
+					kept++;
+					return new Promise<void>((resolve) => (done = resolve));
+				},
+			});
+
+			const both = Promise.all([file.keep(), file.keep()]);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			expect(kept).toBe(1);
+			expect(file.kept).toBe(false);
+
+			done();
+			await both;
+			expect(file.kept).toBe(true);
+			expect(kept).toBe(1);
+		});
+
+		test("two calls at a time both fail when the storage does", async () => {
+			let kept = 0;
+			const { file } = stored("x", {
+				keep: async () => {
+					kept++;
+					await new Promise((resolve) => setTimeout(resolve, 1));
+					throw new Error("no space");
+				},
+			});
+
+			const [first, second] = await Promise.allSettled([
+				file.keep(),
+				file.keep(),
+			]);
+			expect(first.status).toBe("rejected");
+			expect(second.status).toBe("rejected");
+			expect(kept).toBe(1);
+			expect(file.kept).toBe(false);
+		});
+
+		test("a file that was removed is not kept", async () => {
+			let kept = 0;
+			const { file } = stored("x", { keep: () => void kept++ });
+			await file.remove();
+
+			await expect(file.keep()).rejects.toThrow(TypeError);
+			await expect(file.keep()).rejects.toThrow(/removed/);
+			expect(file.kept).toBe(false);
+			expect(kept).toBe(0);
 		});
 
 		test("marks the file alone when the storage has nothing to do", async () => {
@@ -289,6 +367,45 @@ describe("StoredFile", () => {
 			},
 		});
 		await expect(long.file.bytes()).rejects.toThrow(/4 bytes/);
+	});
+
+	test("and fails a stream of it, which had given what it got", async () => {
+		const short = stored("abcdef", { size: 9 });
+		const got: number[] = [];
+		await expect(
+			(async () => {
+				for await (const chunk of short.file.stream()) got.push(chunk.length);
+			})(),
+		).rejects.toThrow(/9 bytes/);
+		// The storage of these tests gives an empty chunk for what it lacks.
+		expect(got).toEqual([3, 3, 0]);
+
+		// What is too much is not given, and the storage is told to stop.
+		let returned = false;
+		const long = stored("abcdef", {
+			size: 4,
+			open: () => ({
+				[Symbol.asyncIterator]: () => ({
+					next: () =>
+						Promise.resolve({ done: false, value: encoder.encode("abc") }),
+					return: () => {
+						returned = true;
+						return Promise.resolve({ done: true, value: undefined });
+					},
+				}),
+			}),
+		});
+		got.length = 0;
+		await expect(
+			(async () => {
+				for await (const chunk of long.file.stream()) got.push(chunk.length);
+			})(),
+		).rejects.toThrow(/4 bytes/);
+		expect(got).toEqual([3]);
+		expect(returned).toBe(true);
+
+		// So is a slice.
+		await expect(read(short.file.slice(3).stream())).rejects.toThrow(/6 bytes/);
 	});
 
 	test("an empty file reads as nothing, without asking", async () => {

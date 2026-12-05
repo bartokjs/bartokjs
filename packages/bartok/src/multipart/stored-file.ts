@@ -55,6 +55,7 @@ export class StoredFile extends File {
 	#keep: (() => unknown) | undefined;
 	#remove: (() => unknown) | undefined;
 	#kept = false;
+	#keeping: Promise<void> | undefined;
 	#removed = false;
 
 	// `size` is a property in the types, which a getter may not replace
@@ -135,12 +136,34 @@ export class StoredFile extends File {
 	 * Says that the file is to stay where it is stored, and has the storage
 	 * do what that takes. A file that came with a form is removed when the
 	 * request is done unless this was called, and waited for: it is not
-	 * kept when this fails.
+	 * kept when this fails. The storage is asked once, also by two calls at
+	 * a time, and again after it failed.
+	 *
+	 * @throws {TypeError} For a file that was removed.
 	 */
-	async keep(): Promise<void> {
-		if (this.#kept) return;
-		await this.#keep?.();
-		this.#kept = true;
+	keep(): Promise<void> {
+		if (this.#kept) return Promise.resolve();
+		if (this.#removed) {
+			return Promise.reject(
+				new TypeError("A stored file that was removed cannot be kept"),
+			);
+		}
+
+		if (this.#keeping) return this.#keeping;
+
+		const keeping = (async () => {
+			await this.#keep?.();
+			this.#kept = true;
+		})();
+		this.#keeping = keeping;
+		// Not inside the function above: a storage that throws at once would
+		// be over before the promise is noted.
+		const over = () => {
+			this.#keeping = undefined;
+		};
+		keeping.then(over, over);
+
+		return keeping;
 	}
 
 	/**
@@ -214,9 +237,22 @@ function rangeOf(
 	start = 0,
 	end = size,
 ): [from: number, to: number] {
+	start = whole(start);
+	end = whole(end);
 	const from = start < 0 ? Math.max(size + start, 0) : Math.min(start, size);
 	const to = end < 0 ? Math.max(size + end, 0) : Math.min(end, size);
 	return [from, Math.max(to, from)];
+}
+
+// What the platform's `slice()` makes of an offset: the nearest whole
+// number, the even one of two that are as near, and 0 for what is no number.
+function whole(offset: number): number {
+	const rounded = Math.round(offset);
+	if (Number.isNaN(rounded)) return 0;
+	// `Math.round` goes up from a half. Adding 0 makes 0 of -0.
+	return (
+		(rounded - offset === 0.5 && rounded % 2 !== 0 ? rounded - 1 : rounded) + 0
+	);
 }
 
 function streamOf(
@@ -225,21 +261,37 @@ function streamOf(
 	end: number,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
 	let iterator: AsyncIterator<Uint8Array> | undefined;
+	let given = 0;
 
-	return new ReadableStream({
-		async pull(controller) {
-			// An empty range is not asked for.
-			if (start === end) return controller.close();
+	return new ReadableStream(
+		{
+			async pull(controller) {
+				// An empty range is not asked for.
+				if (start === end) return controller.close();
 
-			iterator ??= open(start, end)[Symbol.asyncIterator]();
-			const { done, value } = await iterator.next();
-			if (done) controller.close();
-			else controller.enqueue(value as Uint8Array<ArrayBuffer>);
+				iterator ??= open(start, end)[Symbol.asyncIterator]();
+				const { done, value } = await iterator.next();
+				if (!done) given += value.length;
+
+				// As `bytesOf` below: too few at the end, or too many.
+				if (done ? given !== end - start : given > end - start) {
+					if (!done) await iterator.return?.();
+					throw new Error(
+						`A stored file did not give the ${end - start} bytes that were asked for`,
+					);
+				}
+
+				if (done) controller.close();
+				else controller.enqueue(value as Uint8Array<ArrayBuffer>);
+			},
+			async cancel() {
+				await iterator?.return?.();
+			},
 		},
-		async cancel() {
-			await iterator?.return?.();
-		},
-	});
+		// Nothing is read ahead: the storage is opened by the first read, and
+		// not by a stream that is made and never read.
+		{ highWaterMark: 0 },
+	);
 }
 
 async function bytesOf(
