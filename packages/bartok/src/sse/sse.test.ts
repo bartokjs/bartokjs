@@ -689,6 +689,71 @@ describe("a server that closes", () => {
 		expect(request.reported).toEqual([new Error("shutdown failed")]);
 	});
 
+	test("a stream that starts after the server began to close gets its last word and is closed", async () => {
+		const closing = new AbortController();
+		const add = vi.spyOn(closing.signal, "addEventListener");
+		const order: string[] = [];
+		const source = new ServerSentEventsSource({
+			// What a server may close during: a look at who asks.
+			async upgrade() {
+				await new Promise((resolve) => setTimeout(resolve, 5));
+				return undefined;
+			},
+			open(peer) {
+				order.push("open");
+				peer.sendMessage("welcome");
+			},
+			async shutdown(peer) {
+				order.push("shutdown");
+				await Promise.resolve();
+				peer.send({ event: "bye" });
+			},
+			close: () => order.push("close"),
+		});
+
+		const response = source.respond(
+			ctxOf(fakeRequest({ closingSignal: closing.signal })),
+		);
+		closing.abort();
+		const reader = new Reader(await response);
+
+		expect(await reader.read()).toBe("data: welcome\n\n");
+		expect(await reader.read()).toBe("event: bye\n\n");
+		expect(await reader.read()).toBe(null);
+		expect(order).toEqual(["open", "shutdown", "close"]);
+		expect(source.peers.size).toBe(0);
+		// A signal that is aborted is not listened to.
+		expect(add).not.toHaveBeenCalled();
+	});
+
+	test("and is closed at once when there is no last word", async () => {
+		const source = new ServerSentEventsSource();
+		const reader = await open(
+			source,
+			fakeRequest({ closingSignal: AbortSignal.abort() }),
+		);
+
+		// The comment that sends the headers, and the end.
+		expect(await reader.readRaw()).toBe(":\n\n");
+		expect(await reader.read()).toBe(null);
+		expect(source.peers.size).toBe(0);
+	});
+
+	test("a peer that its open closed has no last word", async () => {
+		const shutdown = vi.fn();
+		const source = new ServerSentEventsSource({
+			open: (peer) => peer.close(),
+			shutdown,
+		});
+		const reader = await open(
+			source,
+			fakeRequest({ closingSignal: AbortSignal.abort() }),
+		);
+
+		expect(await reader.read()).toBe(null);
+		expect(shutdown).not.toHaveBeenCalled();
+	});
+
 	test("the signal is listened to once for all the peers, and not at all without one", async () => {
 		const closing = new AbortController();
 		const add = vi.spyOn(closing.signal, "addEventListener");

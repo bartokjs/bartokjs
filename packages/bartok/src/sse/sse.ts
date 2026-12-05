@@ -60,7 +60,9 @@ export interface ServerSentEventsHandler<
 	/**
 	 * Called for each open peer when the server starts to close
 	 * (`request.closingSignal`), for a last event. The peer is closed when
-	 * this is done, also when it throws: the error is reported.
+	 * this is done, also when it throws: the error is reported. A stream
+	 * that starts when the server has begun to close is opened, gets this,
+	 * and is closed.
 	 */
 	shutdown?(peer: ServerSentEventsPeer<T>): void | Promise<void>;
 
@@ -452,7 +454,8 @@ export class ServerSentEventsSource<
 		this.#peers.add(peer);
 
 		const signal = request.closingSignal;
-		if (signal) {
+		// A signal that is aborted does not tell again: see below.
+		if (signal && !signal.aborted) {
 			let server = this.#servers.get(signal);
 			if (!server) {
 				// One listener for all the peers of a server, and none while
@@ -490,6 +493,12 @@ export class ServerSentEventsSource<
 		// client knows from the start that it is connected.
 		peer.ping();
 
+		// The server began to close before the stream started, while
+		// `upgrade` was waited for or the response was on its way. Nothing
+		// will tell this peer, so it gets its last word now: a server that
+		// closes does not wait for a client to leave.
+		if (signal?.aborted && !peer.closed) this.#last(peer);
+
 		return this.#handler.pingInterval;
 	}
 
@@ -517,25 +526,27 @@ export class ServerSentEventsSource<
 
 	// A server starts to close: each of its peers gets its last word.
 	#shutdown(signal: AbortSignal): void {
-		const shutdown = this.#handler.shutdown;
-
 		for (const peer of [...this.#peers]) {
-			if (peer["~server"] !== signal) continue;
-
-			if (!shutdown) {
-				peer.close();
-				continue;
-			}
-
-			// In an async function, so that what it throws is a rejection too.
-			void (async () => shutdown(peer))()
-				.catch((error: unknown) => {
-					peer["~report"](error);
-				})
-				.finally(() => {
-					peer.close();
-				});
+			if (peer["~server"] === signal) this.#last(peer);
 		}
+	}
+
+	// The last word of a peer whose server closes, and its end.
+	#last(peer: Peer<T>): void {
+		const shutdown = this.#handler.shutdown;
+		if (!shutdown) {
+			peer.close();
+			return;
+		}
+
+		// In an async function, so that what it throws is a rejection too.
+		void (async () => shutdown(peer))()
+			.catch((error: unknown) => {
+				peer["~report"](error);
+			})
+			.finally(() => {
+				peer.close();
+			});
 	}
 }
 

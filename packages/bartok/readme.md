@@ -525,7 +525,7 @@ The second type parameter is what `upgrade` needs of the context: a route whose 
 The other parts of a source:
 
 - **`close(peer)`** is called when a stream is over, whichever side ended it. A client that goes away is noticed by its stream being given up, on every runtime.
-- **`shutdown(peer)`** is called for each open peer when the server starts to close, for a last event; the peer is closed after it. Without it the peers are just closed. Either way a server that closes does not wait for the clients to leave.
+- **`shutdown(peer)`** is called for each open peer when the server starts to close, for a last event; the peer is closed after it. Without it the peers are just closed. Either way a server that closes does not wait for the clients to leave. A stream that starts when the server has begun to close (its `upgrade` was still waited for) is opened, gets the same last word, and is closed.
 - **`pingInterval`** sends a comment to each peer that often (in milliseconds), for a proxy that closes a silent connection. Bun's own limit for that (`idleTimeout`) is turned off for the request of a stream.
 - **`maxBufferBytesPerClient`** (64 KiB) is how much may wait for a client that does not read. One that is further behind is closed, and what waited for it is dropped; it connects again if it wants.
 - **`headers`** are added to the response's own, `content-type: text/event-stream` and `cache-control: no-cache`. Behind nginx, `{ "x-accel-buffering": "no" }` keeps it from holding the events back.
