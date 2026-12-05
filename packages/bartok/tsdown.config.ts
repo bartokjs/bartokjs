@@ -9,6 +9,7 @@ export default defineConfig([
 			node: "./src/adapter-node/index.ts",
 			bun: "./src/adapter-bun/index.ts",
 			deno: "./src/adapter-deno/index.ts",
+			fetch: "./src/adapter-fetch/index.ts",
 			multipart: "./src/multipart/index.ts",
 			serve: "./src/serve/serve-stub.ts",
 			"serve-node": "./src/serve/serve-node.ts",

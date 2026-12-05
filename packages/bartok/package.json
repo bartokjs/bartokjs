@@ -32,6 +32,7 @@
     "./node": "./dist/node.js",
     "./bun": "./dist/bun.js",
     "./deno": "./dist/deno.js",
+    "./fetch": "./dist/fetch.js",
     "./multipart": "./dist/multipart.js",
     "./serve": {
       "types": "./dist/serve.d.ts",

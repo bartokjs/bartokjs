@@ -1,0 +1,187 @@
+import type { Handler } from "../composer.ts";
+import type { BaseContext, RequestOwner } from "../request.ts";
+import type { SerializedResponse } from "../response.ts";
+import {
+	FetchRequest,
+	targetOfCheckedUrl,
+	targetOfRawUrl,
+} from "./fetch-request.ts";
+import { fail, toWebResponse } from "./fetch-response.ts";
+
+/** What a request of the Fetch adapter has as its `adapter`. */
+export interface FetchAdapter {
+	readonly name: "fetch";
+	/**
+	 * The request that the handler was given. Reading its body takes the
+	 * body away from Bartok.
+	 */
+	readonly request: Request;
+}
+
+// By the package's name: see the note in the Node adapter.
+declare module "@bartokjs/bartok" {
+	interface Adapters {
+		fetch: FetchAdapter;
+	}
+}
+
+export interface FetchHandlerOptions {
+	/**
+	 * What a request has as its `scheme`. Without it, the scheme of the
+	 * request's URL.
+	 *
+	 * Give it where the URL does not say how the client came: behind a
+	 * proxy that ends TLS, and on a runtime that makes the URL of what the
+	 * client wrote, as Deno does (its own adapter knows).
+	 */
+	scheme?: "http" | "https";
+	/**
+	 * What a request has as its `remoteAddress`: a function that is given
+	 * the request and says the address of the client, when something in
+	 * the request or around it tells. Without it the address is `null`.
+	 */
+	remoteAddress?: (request: Request) => string | null;
+	/**
+	 * Receives an error that left no response to send, such as a header that
+	 * the platform refused, and the errors that are reported for a request.
+	 * Defaults to `console.error`.
+	 */
+	onUnhandledError?: (error: unknown) => void;
+	/**
+	 * Receives each promise that a request is given with `waitUntil()`, so
+	 * that who runs the handler can wait for them, or hand them to a
+	 * platform that does. They never reject. Without it nobody keeps track
+	 * of them.
+	 */
+	waitUntil?: (promise: Promise<unknown>) => void;
+	/**
+	 * What a request has as its `closingSignal`: a signal that is aborted
+	 * when the server starts to close.
+	 */
+	closingSignal?: AbortSignal;
+}
+
+/**
+ * Turns a handler into a function of the Fetch API, which takes a `Request`
+ * and answers with a `Response`:
+ *
+ * ```ts
+ * const handle = createFetchHandler(app.createHandler());
+ * const response = await handle(new Request("http://localhost/hello"));
+ * ```
+ *
+ * It is for where such a function is what is asked for: a runtime that has
+ * no adapter of its own, a route of another framework that hands its
+ * requests on, and tests, which need no server this way. Node, Bun and Deno
+ * have adapters that know more of their platform; use those to serve.
+ *
+ * The path and the query string are those of the request's URL, and the
+ * host is the `Host` header, or the host of the URL for a request without
+ * one, such as one that a test makes.
+ */
+export function createFetchHandler(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	options: FetchHandlerOptions = {},
+): (request: Request) => Response | Promise<Response> {
+	// TODO: Reach the handler's own onUnhandledError.
+	const report =
+		options.onUnhandledError ?? ((error: unknown) => console.error(error));
+
+	const owner: RequestOwner = {
+		waitUntil: options.waitUntil ?? (() => {}),
+		reportError: report,
+		closingSignal: options.closingSignal,
+	};
+
+	const scheme = options.scheme;
+	const remoteAddress = options.remoteAddress;
+
+	// Filling a prepared context is the fastest way in.
+	handler.prepare(["request"]);
+
+	return (webRequest) => {
+		// Who made the URL is not known here. A `Request` that a program
+		// makes has a URL that was parsed, and a runtime may have put the
+		// `Host` header into it as it came: the reading of a raw URL is right
+		// for both. A URL that is a path alone is what Bun gives for a request
+		// without a usable `Host`.
+		const url = webRequest.url;
+		const target =
+			url.charCodeAt(0) === 47 /* / */
+				? targetOfCheckedUrl(url)
+				: targetOfRawUrl(url, webRequest.headers.get("host"));
+		if (!target) return new Response(null, { status: 400 });
+
+		const method = webRequest.method;
+
+		// The composer turns every error into a response. What can still throw
+		// is making a `Response` of one: the platform checks the status and
+		// the headers there.
+		try {
+			const ctx = handler.createContext();
+			ctx.request = new GenericFetchRequest(
+				webRequest,
+				owner,
+				scheme ?? (url.startsWith("https:") ? "https" : "http"),
+				remoteAddress,
+				target.path,
+				target.queryString,
+			);
+			const result = handler.run(ctx);
+
+			return result instanceof Promise
+				? result
+						.then(
+							(response) => toWebResponse(response, method, report),
+							(error: unknown) => fail(error, report),
+						)
+						.catch((error: unknown) => fail(error, report))
+				: toWebResponse(result, method, report);
+		} catch (error) {
+			return fail(error, report);
+		}
+	};
+}
+
+class GenericFetchRequest extends FetchRequest {
+	readonly scheme: "http" | "https";
+	#remoteAddress: ((request: Request) => string | null) | undefined;
+	#adapter: FetchAdapter | undefined;
+
+	constructor(
+		request: Request,
+		owner: RequestOwner,
+		scheme: "http" | "https",
+		remoteAddress: ((request: Request) => string | null) | undefined,
+		path: string,
+		queryString: string,
+	) {
+		super(request, owner, path, queryString);
+		this.scheme = scheme;
+		this.#remoteAddress = remoteAddress;
+	}
+
+	// Made when it is first asked for: most requests never look.
+	get adapter(): FetchAdapter {
+		return (this.#adapter ??= { name: "fetch", request: this.request });
+	}
+
+	get remoteAddress(): string | null {
+		return this.#remoteAddress?.(this.request) ?? null;
+	}
+
+	// A request that a program made, and not a server, has a URL and may
+	// have no `Host` header: the host of the URL is then the one that was
+	// asked for.
+	override get rawHost(): string {
+		const header = this.request.headers.get("host");
+		if (header !== null) return header;
+
+		const url = this.request.url;
+		if (url.charCodeAt(0) === 47 /* / */) return "";
+
+		const start = url.indexOf("://") + 3;
+		const end = url.indexOf("/", start);
+		return end === -1 ? url.slice(start) : url.slice(start, end);
+	}
+}

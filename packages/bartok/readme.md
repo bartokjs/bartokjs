@@ -1040,7 +1040,7 @@ import { createDenoHandler } from "@bartokjs/bartok/deno";
 Deno.serve({ port: 3000 }, createDenoHandler(app.createHandler()));
 ```
 
-`ctx.request.adapter` has what only the platform has, told apart by its `name`: `"node-http"` (`req`, `res`), `"bun"` (`server`, `request`), `"deno"` (`info`, `request`).
+`ctx.request.adapter` has what only the platform has, told apart by its `name`: `"node-http"` (`req`, `res`), `"bun"` (`server`, `request`), `"deno"` (`info`, `request`), `"fetch"` (`request`).
 
 An adapter by itself keeps no track of the promises of `request.waitUntil()`: its `waitUntil` option is given each one, for who runs the server to wait for.
 
@@ -1058,6 +1058,34 @@ On Deno:
 - **There is no limit for a body but that of a body parser**: Deno has none of its own.
 - **The signal of a request is Deno's.** Unless Deno runs with `--unstable-no-legacy-abort`, it is aborted not only when the client goes away but also when a response has been sent, and Deno prints a notice when the signal is first read.
 - **The adapter reads the signal for every request**, so the notice comes with the first one. Deno makes the signal when it is first read, and one that is made after the client went away does not say so: without the read, `request.aborted` would be `false` for a client that left before anything looked. The option `lazyAbort` of `createDenoHandler` and of `serve()` leaves the read to the program, for one that never asks or that reads `abortSignal` at the start of what will ask.
+
+### A function of the Fetch API
+
+`createFetchHandler` makes of a handler a function that takes a `Request` and answers with a `Response`. It is for where such a function is what is asked for: a runtime that has no adapter of its own, a route of another framework that hands its requests on, and tests, which need no server this way.
+
+```ts
+import { createClient } from "@bartokjs/bartok/client";
+import { createFetchHandler } from "@bartokjs/bartok/fetch";
+
+const handle = createFetchHandler(app.createHandler());
+
+// In a test
+const response = await handle(new Request("http://localhost/notes/7"));
+
+// The typed client, without a server
+const client = createClient<typeof app>({
+  baseUrl: "http://localhost",
+  fetch: (url, init) => Promise.resolve(handle(new Request(url, init))),
+});
+
+// In a Hono app
+hono.all("/api/*", (c) => handle(c.req.raw));
+```
+
+- **The request** has the path and the query string of the `Request`'s URL. Its host is the `Host` header, or the host of the URL for a request without one, as one that a test makes. Its `adapter` is `"fetch"`, with the `request` that the function was given.
+- **Options.** `scheme`: without it, the scheme of the URL; give it where the URL does not say how the client came, as behind a proxy that ends TLS. `remoteAddress`: a function that is given the `Request` and says the address of the client, for where something around the request knows; without it the address is `null`. `waitUntil`, `onUnhandledError` and `closingSignal` are those of every adapter.
+- **A `HEAD`** is answered with the body that a `GET` would get when that is a string or bytes: a server of the Fetch API says its length and leaves it out. A stream is not read for it.
+- **To serve on Node, Bun or Deno, use their own adapters,** which know what this one cannot: the address of the client, the limits of the server, and on Deno that the signal of a request has to be read before the client can leave.
 
 ## License and credits
 

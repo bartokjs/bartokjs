@@ -5,6 +5,8 @@ Bartok with the libraries that it is meant to be used with. Each has a test file
 - [Better Auth](https://better-auth.com): signing up, in and out through the mount, and a route of the app that reads the session in a hook. With the `basePath` that it has by itself, with one of its own choosing, and at the root under a prefix that the mount strips.
 - [Hono](https://hono.dev): an app mounted whole, with the context of the route as its bindings, and one whose routes are said one by one, with the typed client.
 
+And the other way round, an app as a function of the Fetch API (`createFetchHandler`): as a route of a Hono app, behind the typed client without a server, and mounted in another app.
+
 ```sh
 pnpm build                                      # the tests import the built package
 pnpm --filter @bartokjs/tests-integrations test

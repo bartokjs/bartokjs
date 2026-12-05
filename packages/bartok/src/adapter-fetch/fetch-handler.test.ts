@@ -1,0 +1,344 @@
+// The handler for any runtime with the Fetch API, called as a function:
+// which is how a test of an app uses it, and how these do.
+import { describe, expect, test } from "vitest";
+import { bartok } from "../http.ts";
+import { mount } from "../mount.ts";
+import { parseJson } from "../parse-json.ts";
+import { BartokResponse, empty, json, text } from "../response.ts";
+import {
+	createFetchHandler,
+	type FetchHandlerOptions,
+} from "./fetch-handler.ts";
+
+const app = bartok()
+	.get("/hello", () => text("Hello"))
+	.get("/request{+rest}", ({ request }) =>
+		json({
+			method: request.method,
+			path: request.path,
+			queryString: request.queryString,
+			scheme: request.scheme,
+			rawHost: request.rawHost,
+			url: request.toURL()?.href ?? null,
+			remoteAddress: request.remoteAddress,
+			adapter: request.adapter.name,
+		}),
+	)
+	.post("/echo", parseJson(), (ctx) => json(ctx.body, { status: 201 }))
+	.get("/own", ({ request }) => {
+		const adapter = request.adapter;
+		return json({
+			own:
+				adapter.name === "fetch" && adapter.request === request.toWebRequest(),
+		});
+	})
+	.get("/cookies", () => {
+		const response = text("set");
+		response.headers.append("set-cookie", "a=1");
+		response.headers.append("set-cookie", "b=2");
+		return response;
+	})
+	.get(
+		"/stream",
+		() =>
+			new BartokResponse(
+				(async function* () {
+					yield new TextEncoder().encode("one ");
+					yield new TextEncoder().encode("two");
+				})(),
+			),
+	)
+	.get("/fetch-response", () => new Response("from fetch", { status: 202 }))
+	.get("/later", async () => {
+		await Promise.resolve();
+		return text("later");
+	})
+	.get("/closing", ({ request }) =>
+		json({ closing: request.closingSignal?.aborted ?? null }),
+	)
+	.get("/wait-until", ({ request }) => {
+		request.waitUntil(Promise.reject(new Error("background work failed")));
+		request.reportError(new Error("reported by hand"));
+		return empty();
+	})
+	.get("/throws", () => {
+		throw new Error("thrown by the route");
+	})
+	.get("/bad-header", () => {
+		const response = text("never sent");
+		response.headers.set("x-bad", "line\nbreak");
+		return response;
+	})
+	.use(
+		"/mounted",
+		mount((request) => Response.json({ url: request.url })),
+	);
+
+const handlerOf = (options?: FetchHandlerOptions) =>
+	createFetchHandler(app.createHandler({ onUnhandledError: () => {} }), {
+		onUnhandledError: () => {},
+		...options,
+	});
+
+const handle = handlerOf();
+
+const seen = async (request: Request, how = handle) =>
+	(await (await how(request)).json()) as Record<string, unknown>;
+
+describe("a request that a program makes", () => {
+	test("is answered, and at once by a route that answers at once", async () => {
+		const response = handle(new Request("http://localhost/hello"));
+
+		expect(response).toBeInstanceOf(Response);
+		expect((response as Response).status).toBe(200);
+		expect(await (response as Response).text()).toBe("Hello");
+	});
+
+	test("is answered with a promise by a route that waits", async () => {
+		const response = handle(new Request("http://localhost/later"));
+
+		expect(response).toBeInstanceOf(Promise);
+		expect(await (await response).text()).toBe("later");
+	});
+
+	test("has the path and the query of its URL, and the URL's host for want of a header", async () => {
+		expect(
+			await seen(new Request("https://example.com:8443/request/a/../b?x=1")),
+		).toEqual({
+			method: "GET",
+			path: "/request/b",
+			queryString: "?x=1",
+			scheme: "https",
+			rawHost: "example.com:8443",
+			url: "https://example.com:8443/request/b?x=1",
+			remoteAddress: null,
+			adapter: "fetch",
+		});
+	});
+
+	test("has the host of its `Host` header when it has one", async () => {
+		expect(
+			await seen(
+				new Request("http://127.0.0.1:3000/request/a", {
+					headers: { host: "example.com" },
+				}),
+			),
+		).toMatchObject({
+			rawHost: "example.com",
+			url: "http://example.com/request/a",
+		});
+	});
+
+	test("a body is read, and a response has its status and headers", async () => {
+		const response = await handle(
+			new Request("http://localhost/echo", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ hello: "world" }),
+			}),
+		);
+
+		expect(response.status).toBe(201);
+		expect(response.headers.get("content-type")).toBe("application/json");
+		expect(await response.json()).toEqual({ hello: "world" });
+	});
+
+	test("each cookie is a header of its own", async () => {
+		const response = await handle(new Request("http://localhost/cookies"));
+
+		expect(response.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+	});
+
+	test("a stream and a Fetch `Response` are answered", async () => {
+		const stream = await handle(new Request("http://localhost/stream"));
+		expect(await stream.text()).toBe("one two");
+
+		const fetched = await handle(
+			new Request("http://localhost/fetch-response"),
+		);
+		expect(fetched.status).toBe(202);
+		expect(await fetched.text()).toBe("from fetch");
+	});
+
+	// The body is left for who sends the response: a server of the Fetch
+	// API says its length and leaves it out. A stream is not read for it.
+	test("a HEAD is answered as a GET is, but for a stream, which is not read", async () => {
+		const response = await handle(
+			new Request("http://localhost/hello", { method: "HEAD" }),
+		);
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe("Hello");
+
+		const stream = await handle(
+			new Request("http://localhost/stream", { method: "HEAD" }),
+		);
+		expect(stream.status).toBe(200);
+		expect(stream.body).toBeNull();
+	});
+
+	test("what no route takes is a 404, and a method that a path has not is a 405", async () => {
+		expect((await handle(new Request("http://localhost/nothing"))).status).toBe(
+			404,
+		);
+
+		const response = await handle(
+			new Request("http://localhost/hello", { method: "DELETE" }),
+		);
+		expect(response.status).toBe(405);
+		expect(response.headers.get("allow")).toBe("GET, HEAD");
+	});
+
+	test("its adapter has the request itself", async () => {
+		expect(await seen(new Request("http://localhost/own"))).toEqual({
+			own: true,
+		});
+	});
+
+	test("a handler that is mounted in the app is given a request of its own", async () => {
+		expect(await seen(new Request("http://localhost/mounted/a/b?x=1"))).toEqual(
+			{
+				url: "http://localhost/a/b?x=1",
+			},
+		);
+	});
+});
+
+describe("a URL that was made of the `Host` header as it came", () => {
+	// What a runtime, or a program in front of this one, makes of a request
+	// for `/hello` whose header is `evil/request/admin?`.
+	const pasted = () =>
+		new Request("http://evil/request/admin?/hello", {
+			headers: { host: "evil/request/admin?" },
+		});
+
+	test("has the path that was asked for, and not the one in the header", async () => {
+		const response = await handle(pasted());
+
+		expect(await response.text()).toBe("Hello");
+	});
+
+	test("a header with a byte above ASCII is a 400", async () => {
+		const response = await handle(
+			new Request("http://localhost/hello", { headers: { host: "\xe9/x?" } }),
+		);
+
+		expect(response.status).toBe(400);
+	});
+});
+
+describe("a URL that is a path alone", () => {
+	// Bun gives such a URL for a request without a usable `Host` header.
+	const bare = (url: string) =>
+		new Proxy(new Request("http://localhost/"), {
+			get(target, key) {
+				if (key === "url") return url;
+				const value = Reflect.get(target, key, target) as unknown;
+				return typeof value === "function"
+					? (value.bind(target) as unknown)
+					: value;
+			},
+		});
+
+	test("is read as the target", async () => {
+		expect(await seen(bare("/request/a?x=1"))).toMatchObject({
+			path: "/request/a",
+			queryString: "?x=1",
+			scheme: "http",
+			rawHost: "",
+			url: null,
+		});
+	});
+
+	test("that is no path is a 400", async () => {
+		expect((await handle(bare("example.com:443"))).status).toBe(400);
+	});
+});
+
+describe("the options", () => {
+	test("`scheme` is the scheme of every request, whatever its URL says", async () => {
+		const secure = handlerOf({ scheme: "https" });
+
+		expect(
+			await seen(new Request("http://example.com/request/a"), secure),
+		).toMatchObject({
+			scheme: "https",
+			url: "https://example.com/request/a",
+		});
+	});
+
+	test("`remoteAddress` is asked for the address, with the request", async () => {
+		const asked: Request[] = [];
+		const withAddress = handlerOf({
+			remoteAddress(request) {
+				asked.push(request);
+				return request.headers.get("x-real-ip");
+			},
+		});
+		const request = new Request("http://localhost/request/a", {
+			headers: { "x-real-ip": "203.0.113.7" },
+		});
+
+		expect(await seen(request, withAddress)).toMatchObject({
+			remoteAddress: "203.0.113.7",
+		});
+		expect(asked).toEqual([request]);
+
+		// Not asked by a route that does not look.
+		asked.length = 0;
+		await withAddress(new Request("http://localhost/hello"));
+		expect(asked).toEqual([]);
+	});
+
+	test("`closingSignal` is what a request has as its own", async () => {
+		const controller = new AbortController();
+		const closing = handlerOf({ closingSignal: controller.signal });
+
+		expect(
+			await seen(new Request("http://localhost/closing"), closing),
+		).toEqual({ closing: false });
+		controller.abort();
+		expect(
+			await seen(new Request("http://localhost/closing"), closing),
+		).toEqual({ closing: true });
+		expect(await seen(new Request("http://localhost/closing"))).toEqual({
+			closing: null,
+		});
+	});
+
+	test("`waitUntil` is given promises that do not reject, and `onUnhandledError` what went wrong", async () => {
+		const waiting: Promise<unknown>[] = [];
+		const errors: unknown[] = [];
+		const watched = handlerOf({
+			waitUntil: (promise) => waiting.push(promise),
+			onUnhandledError: (error) => errors.push(error),
+		});
+
+		const response = await watched(new Request("http://localhost/wait-until"));
+		expect(response.status).toBe(204);
+		expect(waiting).toHaveLength(1);
+		await expect(waiting[0]).resolves.toBeUndefined();
+		expect(errors.map(String)).toEqual([
+			"Error: reported by hand",
+			"Error: background work failed",
+		]);
+	});
+
+	test("a response that the platform refuses is a bare 500, and reported", async () => {
+		const errors: unknown[] = [];
+		const watched = handlerOf({
+			onUnhandledError: (error) => errors.push(error),
+		});
+
+		const response = await watched(new Request("http://localhost/bad-header"));
+		expect(response.status).toBe(500);
+		expect(await response.text()).toBe("");
+		expect(errors).toHaveLength(1);
+	});
+});
+
+test("what a route throws is the app's to answer", async () => {
+	const response = await handle(new Request("http://localhost/throws"));
+
+	expect(response.status).toBe(500);
+	expect(await response.text()).toBe("Internal Server Error");
+});

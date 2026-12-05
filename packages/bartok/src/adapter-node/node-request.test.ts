@@ -856,12 +856,16 @@ describe.each([
 	["with lazyAbort", true, false],
 	["with lazyAbort and a signal", true, true],
 ])("abort on a real server, %s", (_name, lazyAbort, useSignal) => {
+	// `run` is the client. It is told when the server has read the body,
+	// which is when the work of 60 ms starts.
 	async function withServer(
-		run: (port: number) => Promise<void>,
+		run: (port: number, bodyRead: Promise<void>) => Promise<void>,
 	): Promise<{ afterBody: boolean; afterWork: boolean; signal: boolean }> {
 		const seen = { afterBody: true, afterWork: false, signal: false };
 		let done!: () => void;
 		const finished = new Promise<void>((resolve) => (done = resolve));
+		let read!: () => void;
+		const bodyRead = new Promise<void>((resolve) => (read = resolve));
 
 		const server = createServer((req, res) => {
 			const request = NodeRequest.create(
@@ -874,6 +878,7 @@ describe.each([
 			void Promise.resolve(request.text(0))
 				.then(() => {
 					seen.afterBody = request.aborted;
+					read();
 					return new Promise((resolve) => setTimeout(resolve, 60));
 				})
 				.then(() => {
@@ -886,7 +891,7 @@ describe.each([
 		await new Promise<void>((resolve) => server.listen(0, resolve));
 
 		try {
-			await run((server.address() as AddressInfo).port);
+			await run((server.address() as AddressInfo).port, bodyRead);
 			await finished;
 		} finally {
 			server.close();
@@ -911,14 +916,17 @@ describe.each([
 	});
 
 	test("a client that goes away aborts it", async () => {
+		// The client leaves once the server works on its request, and not
+		// after some time: on a busy machine the server may not have looked
+		// at the request by then, and would never read its body.
 		const seen = await withServer(
-			(port) =>
+			(port, bodyRead) =>
 				new Promise<void>((resolve) => {
 					const socket = connect(port, "127.0.0.1", () => {
 						socket.write(
 							"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello",
 						);
-						setTimeout(() => socket.destroy(), 20);
+						void bodyRead.then(() => socket.destroy());
 					});
 					socket.once("close", () => resolve());
 				}),
@@ -950,14 +958,18 @@ describe("adapter", () => {
 
 		// Every adapter whose module is part of the program, which here is
 		// all of them.
-		expectTypeOf(adapter.name).toEqualTypeOf<"node-http" | "bun" | "deno">();
+		expectTypeOf(adapter.name).toEqualTypeOf<
+			"node-http" | "bun" | "deno" | "fetch"
+		>();
 		if (adapter.name === "node-http") {
 			expectTypeOf(adapter.req).toEqualTypeOf<NodeIncoming>();
 			expect(adapter.req.url).toBe("/");
 		} else if (adapter.name === "bun") {
 			expectTypeOf(adapter.server).toEqualTypeOf<BunServer>();
-		} else {
+		} else if (adapter.name === "deno") {
 			expectTypeOf(adapter.info).toEqualTypeOf<DenoServeInfo>();
+		} else {
+			expectTypeOf(adapter.request).toEqualTypeOf<Request>();
 		}
 	});
 });
