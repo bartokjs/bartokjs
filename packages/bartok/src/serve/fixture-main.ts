@@ -320,9 +320,13 @@ const checks: Record<string, Check> = {
 /** The names of the checks, for the tests to have one test for each. */
 export const CHECKS = Object.keys(checks);
 
-/** What `serve <options>` is given: the options, and files for `tls`. */
+/**
+ * What `serve <options>` is given: the options, files for `tls`, and
+ * whether a second server is started that nothing is asked of.
+ */
 export interface FixtureOptions extends Omit<ServerOptions, "tls"> {
 	tls?: { keyFile: string; certFile: string };
+	idle?: boolean;
 }
 
 // The app of `serve <options>`.
@@ -363,7 +367,20 @@ export async function main(serve: ServeFn, runtime: Runtime): Promise<void> {
 	if (mode === "checks") return runChecks(checks, serve, runtime);
 
 	if (mode === "serve") {
-		const { tls, ...options } = JSON.parse(process.argv[3]!) as FixtureOptions;
+		const { tls, idle, ...options } = JSON.parse(
+			process.argv[3]!,
+		) as FixtureOptions;
+		if (idle) {
+			// As a server for metrics beside the app: it has nothing to wait
+			// for when a signal comes.
+			await serve(served, {
+				hostname: "127.0.0.1",
+				port: 0,
+				gracefulShutdown: options.gracefulShutdown,
+				silent: true,
+			}).ready;
+		}
+
 		serve(served, {
 			hostname: "127.0.0.1",
 			port: 0,

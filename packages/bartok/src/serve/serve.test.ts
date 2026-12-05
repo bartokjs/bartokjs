@@ -153,6 +153,21 @@ describe.each(runtimes)("serve() on $runtime", ({ runtime, command, args }) => {
 			expect(output).toContain("Server closed.");
 		});
 
+		test("a signal ends the process when every server has closed, not the first", async () => {
+			const origin = await start({ gracefulShutdown: 5000, idle: true });
+
+			// The other server has nothing to wait for, and is closed at once.
+			const answer = fetch(`${origin}/slow`).then(
+				(r) => r.text(),
+				() => "cut off",
+			);
+			await sleep(100);
+			child!.kill("SIGTERM");
+
+			expect(await answer).toBe("late");
+			expect(await endsWithin(2000)).toBe(0);
+		});
+
 		test("a connection that is kept alive does not keep the server", async () => {
 			const origin = await start({ gracefulShutdown: 5000 });
 

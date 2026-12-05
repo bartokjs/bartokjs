@@ -10,6 +10,13 @@ import type {
 	ServerOptions,
 } from "./serve-interface.ts";
 
+// The servers of this process that listen for the signals and have not
+// closed, and whether a signal has come. A signal closes each of them, and
+// the process is ended when the last has closed: ended by the first, the
+// others would be cut off in the middle of their requests.
+const awaited = new Set<object>();
+let exiting = false;
+
 /**
  * What the servers of the runtimes share: the states, the order of closing,
  * the lines that are logged, and the signals.
@@ -305,7 +312,7 @@ export abstract class AbstractServer<
 		let firstSignalAt = 0;
 
 		const exitOnClosed = () => {
-			void this.closed.finally(() => process.exit(0));
+			exiting = true;
 		};
 
 		const onSignal = () => {
@@ -333,10 +340,13 @@ export abstract class AbstractServer<
 
 		process.on("SIGINT", onSignal);
 		process.on("SIGTERM", onSignal);
+		awaited.add(this);
 
 		void this.closed.finally(() => {
 			process.off("SIGINT", onSignal);
 			process.off("SIGTERM", onSignal);
+			awaited.delete(this);
+			if (exiting && awaited.size === 0) process.exit(0);
 		});
 	}
 }
