@@ -87,7 +87,8 @@ export class Cookie {
 	 *   `path: "/"`, `sameSite: "lax"`, `secure: true`,
 	 *   `httpOnly: true`, `partitioned: false`.
 	 * @throws {TypeError} If the defaults have `sameSite: "none"` with
-	 *   `secure: false`.
+	 *   `secure: false`, or a `path` or a `domain` with a `;` or a control
+	 *   character.
 	 */
 	constructor(
 		request: Pick<BartokRequest, "headers">,
@@ -104,6 +105,7 @@ export class Cookie {
 		};
 
 		validateSameSiteSecure(this.#defaults);
+		validateScope(this.#defaults);
 	}
 
 	/** Lazily parsed cookie jar. */
@@ -157,8 +159,9 @@ export class Cookie {
 	 * jar's default.
 	 *
 	 * @throws {TypeError} If both `expires` and `maxAge` are specified, if
-	 *   `sameSite` is `"none"` with `secure: false`, or if the cookie name
-	 *   prefix conflicts with the resolved attributes.
+	 *   `sameSite` is `"none"` with `secure: false`, if `path` or `domain`
+	 *   has a `;` or a control character, or if the cookie name prefix
+	 *   conflicts with the resolved attributes.
 	 */
 	set(name: string, value: string | null, attributes?: CookieAttributes): void {
 		if (attributes?.expires != null && attributes.maxAge != null) {
@@ -187,6 +190,7 @@ export class Cookie {
 		}
 
 		validateSameSiteSecure(merged);
+		validateScope(merged);
 		enforcePrefix(name, merged, attributes);
 
 		(this.#changes ??= new Map()).set(name, { value, attributes: merged });
@@ -280,6 +284,30 @@ function validateSameSiteSecure(attrs: CookieAttributes): void {
 }
 
 /**
+ * Throws if `path` or `domain` has a `;` or a control character. They
+ * are written into the header as they are: a `;` would end the attribute
+ * and start another one (`/app; Domain=evil.example`), and a line break
+ * another header. A `;` is fine in the path of a request, so the path of
+ * the request at hand is enough to bring one.
+ */
+function validateScope(attrs: CookieAttributes): void {
+	for (const key of ["path", "domain"] as const) {
+		const value = attrs[key];
+		if (value === undefined) continue;
+
+		for (let i = 0; i < value.length; i++) {
+			const code = value.charCodeAt(i);
+			// `;`, the C0 controls and DEL.
+			if (code === 0x3b || code < 0x20 || code === 0x7f) {
+				throw new TypeError(
+					`The ${key} of a cookie cannot have a ";" or a control character`,
+				);
+			}
+		}
+	}
+}
+
+/**
  * Enforces cookie name prefix constraints on the merged attributes.
  * If a required attribute was not explicitly provided in `overrides`,
  * it is silently corrected on `attrs`. If the caller explicitly passed
@@ -359,11 +387,13 @@ function enforcePrefix(
  * @param defaultAttributes - Default attributes for every cookie set
  *   through the jar; see the constructor of {@link Cookie}.
  * @throws {TypeError} If the defaults have `sameSite: "none"` with
- *   `secure: false`.
+ *   `secure: false`, or a `path` or a `domain` with a `;` or a control
+ *   character.
  */
 export function cookie(defaultAttributes?: CookieAttributes) {
-	// For the error, now and not on the first request.
+	// For the errors, now and not on the first request.
 	validateSameSiteSecure(defaultAttributes ?? {});
+	validateScope(defaultAttributes ?? {});
 
 	return compose()
 		.derive("cookie", (ctx) => new Cookie(ctx.request, defaultAttributes))

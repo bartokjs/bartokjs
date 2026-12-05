@@ -188,6 +188,44 @@ describe("Cookie", () => {
 			]);
 		});
 
+		test.each([
+			["path", "/app; Domain=evil.example; SameSite=None"],
+			["path", "/a\r\nSet-Cookie: admin=1"],
+			["path", "/a\nb"],
+			["path", "/a\0b"],
+			["path", "/a\x7fb"],
+			["domain", "example.com; Max-Age=0"],
+			["domain", "example.com\r\nSet-Cookie: admin=1"],
+		] as const)(
+			"a %s that would carry another attribute or a header is refused: %j",
+			(key, value) => {
+				const jar = new Cookie(mockRequest());
+				expect(() => jar.set("sid", "v", { [key]: value })).toThrow(TypeError);
+				expect(() => jar.set("sid", "v", { [key]: value })).toThrow(
+					new RegExp(`The ${key} of a cookie`),
+				);
+				expect(() => jar.delete("sid", { [key]: value })).toThrow(TypeError);
+				expect(jar.serialize()).toEqual([]);
+
+				// As a default too, when the jar and when the plugin is made.
+				expect(() => new Cookie(mockRequest(), { [key]: value })).toThrow(
+					TypeError,
+				);
+				expect(() => cookie({ [key]: value })).toThrow(TypeError);
+			},
+		);
+
+		test("a path and a domain with what a URL has are written as they are", () => {
+			const jar = new Cookie(mockRequest());
+			jar.set("sid", "v", {
+				path: "/a b/c,d/%3B/é",
+				domain: ".sub.example.com",
+			});
+			expect(jar.serialize()).toEqual([
+				"sid=v; Domain=.sub.example.com; Path=/a b/c,d/%3B/é; Secure; SameSite=lax; HttpOnly",
+			]);
+		});
+
 		test("the latest set call wins for a given name", () => {
 			const jar = new Cookie(mockRequest());
 			jar.set("foo", "first");
