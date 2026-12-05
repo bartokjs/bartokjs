@@ -502,6 +502,81 @@ describe("bodyUsed", () => {
 	});
 });
 
+describe("a body that is read twice", () => {
+	const post = () =>
+		makeRequest({
+			method: "POST",
+			headers: { host: "example.com" },
+			body: [Buffer.from("he"), Buffer.from("llo")],
+		});
+
+	const lengthOf = async (stream: AsyncIterable<Uint8Array>) => {
+		let length = 0;
+		for await (const chunk of stream) length += chunk.length;
+		return length;
+	};
+
+	test("text() and bytes() after the stream was read throw, and do not wait", async () => {
+		for (const read of ["text", "bytes"] as const) {
+			const request = post();
+			expect(await lengthOf(request.stream)).toBe(5);
+			expect(request.bodyUsed).toBe(true);
+			expect(() => request[read](0)).toThrow(
+				new TypeError("Body already used"),
+			);
+		}
+	});
+
+	test("the same after a part of the stream was read", async () => {
+		const request = post();
+		for await (const chunk of request.stream) {
+			expect(chunk.length).toBe(2);
+			break;
+		}
+		expect(() => request.text(0)).toThrow(new TypeError("Body already used"));
+	});
+
+	test("toWebRequest() after the stream was read throws", async () => {
+		const request = post();
+		await lengthOf(request.stream);
+		expect(() => request.toWebRequest()).toThrow(
+			new TypeError("Body already used"),
+		);
+	});
+
+	test("the stream after text(), bytes() or toWebRequest() fails when it is read", async () => {
+		for (const read of ["text", "bytes"] as const) {
+			const request = post();
+			await request[read](0);
+			await expect(lengthOf(request.stream)).rejects.toThrow(
+				new TypeError("Body already used"),
+			);
+		}
+
+		const request = post();
+		expect(await request.toWebRequest().text()).toBe("hello");
+		await expect(lengthOf(request.stream)).rejects.toThrow(
+			new TypeError("Body already used"),
+		);
+	});
+
+	test("a body that the host left on the request is not the stream", async () => {
+		const request = makeRequest({
+			method: "POST",
+			body: [],
+			rawBody: "kept",
+		});
+		expect(await lengthOf(request.stream)).toBe(0);
+		expect(request.text(0)).toBe("kept");
+	});
+
+	test("a method without a body has none to use", async () => {
+		const request = makeRequest({ method: "GET", body: [] });
+		expect(await lengthOf(request.stream)).toBe(0);
+		expect(request.text(0)).toBe("");
+	});
+});
+
 describe("toWebRequest()", () => {
 	test("builds a Request with the URL, method, headers and body", async () => {
 		const request = makeRequest({

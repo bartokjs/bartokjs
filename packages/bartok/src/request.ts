@@ -128,7 +128,12 @@ export interface BartokRequest {
 	/** Whether the body has been read. */
 	readonly bodyUsed: boolean;
 
-	/** The body as a stream of byte chunks. */
+	/**
+	 * The body as a stream of byte chunks. Reading it uses the body, as
+	 * `bytes()` and `text()` do: they throw after it. Once one of them or
+	 * `toWebRequest()` has read the body, reading the stream fails with a
+	 * `TypeError`.
+	 */
 	readonly stream: AsyncIterable<Uint8Array>;
 
 	/**

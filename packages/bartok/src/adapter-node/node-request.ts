@@ -86,7 +86,6 @@ export class NodeRequest implements BartokRequest {
 	readonly method: string;
 	readonly path: string;
 	readonly queryString: string;
-	readonly stream: AsyncIterable<Uint8Array>;
 
 	#originalPath: string | undefined;
 
@@ -132,7 +131,6 @@ export class NodeRequest implements BartokRequest {
 		this.method = req.method || "GET";
 		this.path = path;
 		this.queryString = queryString;
-		this.stream = req;
 		// Some hosts read the body into memory before the listener is called
 		// and leave it on the request, as a buffer or as a string.
 		this.#rawBody = (req as { rawBody?: Buffer | string }).rawBody;
@@ -314,8 +312,22 @@ export class NodeRequest implements BartokRequest {
 		return this.#consumed || Readable.isDisturbed(this.#req);
 	}
 
+	// Node's own request, until the body was read whole: a stream that has
+	// ended gives nothing without a word, where the other platforms refuse.
+	get stream(): AsyncIterable<Uint8Array> {
+		return this.#consumed ? USED : this.#req;
+	}
+
+	// A body that was read through `stream` is used as well. Waiting for a
+	// stream that has ended would never be over. Where a host left the body
+	// on the request, or the method has none, the stream is not what is read.
 	#consume(): void {
-		if (this.#consumed) {
+		if (
+			this.#consumed ||
+			(this.#rawBody === undefined &&
+				!NO_BODY_METHODS.has(this.method) &&
+				Readable.isDisturbed(this.#req))
+		) {
 			throw new TypeError("Body already used");
 		}
 
@@ -413,3 +425,10 @@ function rawHostOf(req: NodeIncoming): string {
 }
 
 const NO_BODY_METHODS = new Set(["GET", "HEAD", "TRACE"]);
+
+// What `stream` is once the body was read whole.
+const USED: AsyncIterable<Uint8Array> = {
+	[Symbol.asyncIterator]: () => ({
+		next: () => Promise.reject(new TypeError("Body already used")),
+	}),
+};
