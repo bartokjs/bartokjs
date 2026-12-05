@@ -1,13 +1,13 @@
 import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createNodeListener } from "../adapter-node/node-listener.ts";
 import { bartok } from "../http.ts";
 import type { BartokRequest } from "../request.ts";
-import { BartokResponse, FILE, type FileBody } from "../response.ts";
+import { BartokResponse, FILE, text, type FileBody } from "../response.ts";
 import { contentTypeOf, file } from "./file.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "bartok-file-"));
@@ -38,6 +38,11 @@ const app = bartok()
 			headers: { "cache-control": "max-age=60" },
 		}),
 	)
+	// A file that is not as long as the response was told: letters.txt has
+	// grown from 4 bytes for the one, and shrunk from 30 for the other.
+	.get("/grown", (ctx) => file(ctx.request, at("letters.txt"), { size: 4 }))
+	.get("/shrunk", (ctx) => file(ctx.request, at("letters.txt"), { size: 30 }))
+	.get("/ping", () => text("PONG"))
 	.get("/typed-by-header", (ctx) =>
 		file(ctx.request, at("letters.txt"), {
 			contentType: "text/x-ignored",
@@ -48,7 +53,7 @@ const app = bartok()
 		"/marked",
 		() =>
 			new BartokResponse({
-				[FILE]: { path: at("letters.txt"), start: 2, end: 5 },
+				[FILE]: { path: at("letters.txt"), start: 2, end: 5, whole: false },
 				async *[Symbol.asyncIterator]() {
 					yield new TextEncoder().encode("not the file");
 				},
@@ -64,7 +69,11 @@ const app = bartok()
 				}
 				return new BartokResponse(text.toUpperCase());
 			})
-			.get("/letters", (ctx) => file(ctx.request, at("letters.txt"))),
+			.get("/letters", (ctx) => file(ctx.request, at("letters.txt")))
+			.get("/grown", (ctx) => file(ctx.request, at("letters.txt"), { size: 4 }))
+			.get("/shrunk", (ctx) =>
+				file(ctx.request, at("letters.txt"), { size: 30 }),
+			),
 	)
 	// A hook that puts another response in the place of the file's.
 	.useGroup("/replaced", (group) =>
@@ -76,17 +85,21 @@ const app = bartok()
 	);
 
 let server: Server;
+let port: number;
 let origin: string;
 const reported: unknown[] = [];
 
 beforeAll(async () => {
+	// What the handler reports, and what the adapter does.
+	const onUnhandledError = (error: unknown) => reported.push(error);
 	server = createServer(
-		createNodeListener(
-			app.createHandler({ onUnhandledError: (error) => reported.push(error) }),
-		),
+		createNodeListener(app.createHandler({ onUnhandledError }), {
+			onUnhandledError,
+		}),
 	);
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+	port = (server.address() as AddressInfo).port;
+	origin = `http://127.0.0.1:${port}`;
 });
 
 afterAll(() => {
@@ -96,6 +109,26 @@ afterAll(() => {
 
 const get = (path: string, headers: Record<string, string> = {}) =>
 	fetch(origin + path, { headers });
+
+// All that comes back on one connection for what is written to it, until
+// the server closes it.
+function onOneConnection(requests: string): Promise<string> {
+	return new Promise((resolve) => {
+		const socket = connect(port, "127.0.0.1");
+		let received = "";
+		socket.setEncoding("latin1");
+		socket.on("data", (chunk: string) => (received += chunk));
+		socket.on("error", () => {});
+		socket.on("close", () => resolve(received));
+		socket.write(requests);
+	});
+}
+
+// A request, and a second one behind it that asks for the connection to be
+// closed.
+const withNext = (path: string) =>
+	`GET ${path} HTTP/1.1\r\nHost: x\r\n\r\n` +
+	"GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
 
 describe("a file", () => {
 	test("is sent with what a client needs to know about it", async () => {
@@ -148,6 +181,63 @@ describe("a file", () => {
 
 		const request = { method: "GET", headers: new Headers() };
 		await expect(file(request, dir)).rejects.toThrow("Not a file");
+	});
+});
+
+describe("a file that is not as long as the response says", () => {
+	const request = {
+		method: "GET",
+		headers: new Headers(),
+	} as unknown as BartokRequest;
+
+	test("that has grown is sent as far as the response says", async () => {
+		const received = await onOneConnection(withNext("/grown"));
+		expect(received).toContain("content-length: 4\r\n");
+		// The next response of the connection starts where those bytes end.
+		expect(received).toContain("\r\n\r\nabcdHTTP/1.1 200 OK\r\n");
+		expect(received.endsWith("\r\n\r\nPONG")).toBe(true);
+	});
+
+	test("that has shrunk takes the connection with it, and is reported", async () => {
+		reported.length = 0;
+		const received = await onOneConnection(withNext("/shrunk"));
+		expect(received).toContain("content-length: 30\r\n");
+		// No second response, which would be read as the rest of the first.
+		expect(received.endsWith(`\r\n\r\n${LETTERS}`)).toBe(true);
+		expect(reported).toHaveLength(1);
+		expect(String(reported[0])).toMatch(/ended before the 30 bytes/);
+	});
+
+	test("a part of it too", async () => {
+		reported.length = 0;
+		const received = await onOneConnection(
+			"GET /shrunk HTTP/1.1\r\nHost: x\r\nRange: bytes=20-29\r\n\r\n",
+		);
+		expect(received).toContain("HTTP/1.1 206 ");
+		expect(received.endsWith("\r\n\r\nuvwxyz")).toBe(true);
+		expect(reported).toHaveLength(1);
+		expect(String(reported[0])).toMatch(/ended before the 10 bytes/);
+	});
+
+	test("read as a stream, it is the same", async () => {
+		const read = async (size: number) => {
+			let all = "";
+			const body = file(request, at("letters.txt"), { size }).body;
+			for await (const chunk of body as FileBody) {
+				all += new TextDecoder().decode(chunk);
+			}
+			return all;
+		};
+
+		expect(await read(4)).toBe("abcd");
+		await expect(read(30)).rejects.toThrow(/ended before the 30 bytes/);
+
+		// And so for a hook that reads the body.
+		expect(await (await get("/read/grown")).text()).toBe("ABCD");
+		reported.length = 0;
+		expect((await get("/read/shrunk")).status).toBe(500);
+		expect(reported).toHaveLength(1);
+		expect(String(reported[0])).toMatch(/ended before the 30 bytes/);
 	});
 });
 
@@ -336,8 +426,9 @@ describe("the body of the response", () => {
 		const whole = (await file(request, at("letters.txt"))).body as FileBody;
 		expect(whole[FILE]).toEqual({
 			path: at("letters.txt"),
-			start: undefined,
-			end: undefined,
+			start: 0,
+			end: 25,
+			whole: true,
 		});
 
 		const part = (
@@ -346,7 +437,12 @@ describe("the body of the response", () => {
 				at("letters.txt"),
 			)
 		).body as FileBody;
-		expect(part[FILE]).toEqual({ path: at("letters.txt"), start: 2, end: 5 });
+		expect(part[FILE]).toEqual({
+			path: at("letters.txt"),
+			start: 2,
+			end: 5,
+			whole: false,
+		});
 
 		// Read as any stream, it gives what the mark says.
 		let text = "";

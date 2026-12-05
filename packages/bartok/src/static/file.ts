@@ -137,11 +137,7 @@ function respond(
 	const length = end - start + 1;
 	let body: ResponseBody = null;
 	if (status < 300 && method !== "HEAD" && length > 0) {
-		body = new FileStream(
-			path,
-			status === 206 ? start : undefined,
-			status === 206 ? end : undefined,
-		);
+		body = new FileStream(path, start, end, status === 200);
 	}
 
 	const response = new BartokResponse(body, {
@@ -175,25 +171,29 @@ function respond(
 // when the reading stops. A response is not always sent (a hook may put
 // another in its place), and a file that was opened for it would stay open,
 // or fail with nobody to tell.
+//
+// The response has said how many bytes come, by the size that the file had
+// or was said to have. So a file that has grown since is read no further
+// than that, and one that ends before it is an error: who sends the body
+// must not end it as if it were whole.
 class FileStream implements FileBody {
 	readonly [FILE]: FileSource;
 
-	constructor(
-		path: string,
-		start: number | undefined,
-		end: number | undefined,
-	) {
-		this[FILE] = { path, start, end };
+	constructor(path: string, start: number, end: number, whole: boolean) {
+		this[FILE] = { path, start, end, whole };
 	}
 
-	[Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
+	async *[Symbol.asyncIterator](): AsyncGenerator<Uint8Array, void, void> {
 		const { path, start, end } = this[FILE];
-		return (
-			createReadStream(
-				path,
-				start === undefined ? undefined : { start, end },
-			) as AsyncIterable<Uint8Array>
-		)[Symbol.asyncIterator]();
+		const stream = createReadStream(path, { start, end });
+		yield* stream as AsyncIterable<Uint8Array>;
+
+		const length = end - start + 1;
+		if (stream.bytesRead !== length) {
+			throw new Error(
+				`The file ended before the ${length} bytes that its response says: ${path}`,
+			);
+		}
 	}
 }
 

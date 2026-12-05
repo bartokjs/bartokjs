@@ -20,8 +20,14 @@ const encode = (value: string) => new TextEncoder().encode(value);
 
 describe("a body that is a file", () => {
 	// Read as a stream it gives this; a platform's own way gives the file.
+	// Without a part it is the whole file, of fifteen bytes.
 	const body = (start?: number, end?: number) => ({
-		[FILE]: { path: "/the/file", start, end },
+		[FILE]: {
+			path: "/the/file",
+			start: start ?? 0,
+			end: end ?? 14,
+			whole: start === undefined,
+		},
 		async *[Symbol.asyncIterator]() {
 			yield encode("read as a stream");
 		},

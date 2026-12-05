@@ -23,9 +23,19 @@ export const FILE: unique symbol = Symbol.for("bartok.file");
 export interface FileSource {
 	/** The path of the file in the file system. */
 	readonly path: string;
-	/** The first and the last byte of the part, for a body that is a part. */
-	readonly start: number | undefined;
-	readonly end: number | undefined;
+	/**
+	 * The first and the last byte to send. The response has said how many
+	 * bytes come, so no byte after `end` is to be sent, also when the file
+	 * has more by then.
+	 */
+	readonly start: number;
+	readonly end: number;
+	/**
+	 * Whether that was the whole file when the response was made. An adapter
+	 * may then give the file to its platform as a file, where the platform
+	 * itself sees to it that the length and the bytes agree.
+	 */
+	readonly whole: boolean;
 }
 
 /** A body that is a file, or a part of one. */

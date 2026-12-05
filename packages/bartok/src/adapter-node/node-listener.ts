@@ -1,6 +1,7 @@
 import { createReadStream } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { pipeline, Readable } from "node:stream";
+import { pipeline as pipelineAsync } from "node:stream/promises";
 import type { Handler } from "../composer.ts";
 import type { ResponseHeaders } from "../headers.ts";
 import type { BaseContext, RequestOwner } from "../request.ts";
@@ -8,6 +9,7 @@ import {
 	BartokResponse,
 	FILE,
 	type FileBody,
+	type FileSource,
 	type SerializedResponse,
 } from "../response.ts";
 import {
@@ -165,17 +167,13 @@ function write(
 		} else if (body instanceof ReadableStream) {
 			readable = Readable.fromWeb(body);
 		} else {
-			// A file is read by a stream of the file system itself, and not
-			// through its iterator.
 			const source = (body as Partial<FileBody>)[FILE];
-			readable = source
-				? createReadStream(
-						source.path,
-						source.start === undefined
-							? undefined
-							: { start: source.start, end: source.end },
-					)
-				: Readable.from(body);
+			if (source) {
+				writeFile(res, source, report);
+				return;
+			}
+
+			readable = Readable.from(body);
 		}
 
 		pipeline(readable, res, (error) => {
@@ -191,6 +189,51 @@ function write(
 			}
 		});
 	}
+}
+
+// Sends a file, or a part of one, by a stream of the file system itself and
+// not through the body's iterator.
+//
+// The response has said how many bytes come, and Node does not hold a
+// response to that. So no more than those are read, also when the file has
+// grown: what came after them would be read as the next response of the
+// connection. And a file that ends before them takes the connection with
+// it: ended as it is, the next response would be read as the rest of this
+// one.
+function writeFile(
+	res: ServerResponse,
+	source: FileSource,
+	report: (error: unknown) => void,
+): void {
+	const { path, start, end } = source;
+	const length = end - start + 1;
+	const file = createReadStream(path, { start, end });
+
+	// The response is ended here and not by the pipeline, once it is known
+	// that all of it was there. Only the pipeline with a promise can be
+	// told so.
+	pipelineAsync(file, res, { end: false })
+		.then(() => {
+			if (file.bytesRead === length) {
+				res.end();
+				return;
+			}
+
+			throw new Error(
+				`The file ended before the ${length} bytes that its response says: ${path}`,
+			);
+		})
+		.catch((error: NodeJS.ErrnoException) => {
+			// A pipeline that does not end the response does not destroy it.
+			res.destroy();
+			if (error.code === "ERR_STREAM_PREMATURE_CLOSE") return;
+			try {
+				report(error);
+			} catch {
+				// Nothing sensible is left to do with an error from the
+				// reporter.
+			}
+		});
 }
 
 function writeHeaders(res: ServerResponse, headers: ResponseHeaders): void {

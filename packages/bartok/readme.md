@@ -321,7 +321,7 @@ const app = bartok().get("/robots.txt", (ctx) =>
 - **What is known about the file can be given**: `size`, `lastModified`, `etag`. With `size` the file system is not asked about the file, and `file()` returns the response and not a promise.
 - **The path is taken as it is.** What a request says must not become part of it unchecked. A file that is not there is an error, so a 500: for a file that may not be there, look first and return `NO_MATCH`.
 
-The kinds of body a response can have stay what they were: nothing, a string, bytes, or an async iterable of bytes. A body that is a file is the last of these, with the mark `FILE` that gives its path and, for a part, the first and the last byte.
+The kinds of body a response can have stay what they were: nothing, a string, bytes, or an async iterable of bytes. A body that is a file is the last of these, with the mark `FILE` that gives its path, the first and the last byte to send, and whether that is the whole file.
 
 ### A directory
 
@@ -344,7 +344,7 @@ const app = bartok()
 
 - **It is one route, whatever the number of files**: a `GET` (so a `HEAD` too) for everything under the place where it is used. The directory is a path, read against the directory that the program runs in, or a `file:` URL (`new URL("./public", import.meta.url)`).
 - **The file system is asked for every request**, so a file that is added, changed or removed while the server runs is seen. Each file is sent as `file()` sends one: with a 304 for a copy that is still good, with parts, with a tag of its size and time.
-- **`prescan: true` reads the directory once instead**, when `serveStatic()` is called, and a request is answered from what was found then, without asking the file system. It is for a directory that does not change while the server runs, such as what a build has made: a file that is added is not found, and one that is changed is sent with the size it had. A directory that is not there is then an error at the start.
+- **`prescan: true` reads the directory once instead**, when `serveStatic()` is called, and a request is answered from what was found then, without asking the file system. It is for a directory that does not change while the server runs, such as what a build has made: a file that is added is not found, and one that is changed is sent with the size it had: no further than that when it has grown, and with the connection closed where it ends when it has shrunk, since the response has said how long it is. A directory that is not there is then an error at the start.
 - **Where there is no file, the request goes on.** The route returns `NO_MATCH`, so a route that is added later for the same path gets the request, and `onNoRoute` after the last. A static app at the root can stand before the routes of the app or after them; it takes only what it has a file for.
 - **A directory sends its `index.html`.** Asked for without a slash at its end, it is answered with a redirect (301) to the path with one, so that the links in the page are read against the right path. A file asked for with a slash at its end is not found. The option `index` names another file, or is `false` for none.
 - **A path cannot leave the directory.** Dots in a path are resolved before a route is looked for, encoded or not, so `/assets/../secret` never reaches this route. What is left is decoded name by name, and a name that is empty, or has a slash, a backslash or a NUL in it once decoded, is not found. A link in the directory is followed, wherever it leads: do not let those who upload make links.

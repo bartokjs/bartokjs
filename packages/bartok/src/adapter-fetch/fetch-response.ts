@@ -77,13 +77,10 @@ export function toWebResponse(
 			if (source && typeof Bun !== "undefined") {
 				// A file, where the platform has a better way to send one.
 				const whole = Bun.file(source.path);
-				body =
-					source.start === undefined
-						? whole
-						: whole.slice(source.start, source.end! + 1);
+				body = source.whole ? whole : whole.slice(source.start, source.end + 1);
 			} else if (
 				source &&
-				source.start === undefined &&
+				source.whole &&
 				typeof Deno !== "undefined" &&
 				status !== 204 &&
 				status !== 205 &&
