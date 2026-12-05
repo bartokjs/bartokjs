@@ -63,11 +63,13 @@ All three answer a body that is not JSON with 400, one over a megabyte with 413,
 
 ```sh
 pnpm build
-node load/run.ts            # --time 10 --rounds 3 --workers 64
+node load/run.ts            # --requests 200000 --warm 20000 --rounds 3 --workers 64
 node load/run.ts --only bartok-plain,fastify,fastify-plain-json
 ```
 
-It starts a server with a filled store for the app on Bartok with each of its two route engines, for the app on Fastify and for the app on Hono, in turn. It says how many requests a second each answers and how much CPU time a request takes, and which statuses each answered with, which have to be much the same. `fastify-plain-json` is the app on Fastify without its response schemas, so that it writes JSON with `JSON.stringify` like the app on Bartok; it runs only when asked for.
+It starts a server with a filled store for the app on Bartok with each of its two route engines, for the app on Fastify and for the app on Hono, in turn. It says how many requests a second each answers and how much CPU time a request takes, and which statuses each answered with.
+
+Every server is given the same requests, and the same number of them, as fast as it takes them. The load has writes in it, so a run for a fixed time would give a faster server more requests, a larger store to answer from, and with that a lower number than it earned. Since the requests are the same, the answers have to be: the run fails when a server answers with a 5xx, when the load tool could not reach it, or when its count of a status is more than half a percent of the requests away from the first server's. (The app on Bartok takes a path with a slash at its end, and says 405 where the others say 404; that is 0.4% of the load.) The servers take turns in another order in each round. `fastify-plain-json` is the app on Fastify without its response schemas, so that it writes JSON with `JSON.stringify` like the app on Bartok; it runs only when asked for.
 
 Three more run only when asked for, on Bun: `bartok-bun` is the app on Bartok behind the adapter for Bun's own server, `bartok-node-on-bun` is the same app behind the Node adapter, so that the two adapters can be told apart from the two runtimes, and `hono-bun` is the app on Hono on Bun's own server. `hono-fast-jwt` and `hono-bun-fast-jwt` are the app on Hono with its tokens made and checked by `fast-jwt`, as the other two apps do it, in place of Hono's own helpers, which use Web Crypto and cost several times as much; they too run only when asked for.
 

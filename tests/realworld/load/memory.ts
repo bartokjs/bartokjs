@@ -92,7 +92,7 @@ async function measure(variant: Variant, dir: string): Promise<Round> {
 	try {
 		const pid = server.pid!;
 		const attack = (seconds: number) =>
-			`vegeta attack -format=json -targets=${targets} -rate=${RATE} -workers=${WORKERS} -max-workers=${WORKERS} -duration=${seconds}s`;
+			`vegeta attack -format=json -targets=${targets} -rate=${RATE} -workers=${WORKERS} -max-workers=${WORKERS} -duration=${seconds}s -max-body=0`;
 
 		const startRss = await rss(pid);
 
