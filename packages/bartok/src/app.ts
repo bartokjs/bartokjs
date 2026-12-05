@@ -265,6 +265,23 @@ type AddedHandler<Requires, Provides, Plugins, H> = ((
 				>;
 			});
 
+// A method as a request says it: a token of HTTP, in capitals. Methods are
+// told by case and every runtime gives them in capitals, so a route for
+// `get` is one for `GET` misspelt: no request reaches it, and it makes a
+// 405 with `allow: get` of every request to its path. Empty is every method.
+const METHOD = /^[!#$%&'*+\-.^_`|~0-9A-Z]*$/;
+
+function checkMethod(method: string, pattern: string): void {
+	if (METHOD.test(method)) return;
+
+	const capitals = method.toUpperCase();
+	throw new TypeError(
+		METHOD.test(capitals)
+			? `Route ${method} ${pattern}: a method is written in capitals, as a request has it: "${capitals}"`
+			: `Route ${JSON.stringify(method)} ${pattern}: this is no method of HTTP`,
+	);
+}
+
 /** What an `onRoutesResolved` hook is given. */
 export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 	/** The routes that come after the place where the hook was added. */
@@ -547,6 +564,8 @@ export class App<
 
 	/**
 	 * Adds a route for any method. An empty method stands for every method.
+	 * A method is written as a request has it, in capitals: `"get"` is an
+	 * error, and so is what is no method of HTTP at all.
 	 * The handler's context has the parameters of the pattern as `params`.
 	 *
 	 * A route for `GET` answers a `HEAD` too, unless the path has a route
@@ -595,6 +614,7 @@ export class App<
 		E
 	> {
 		// A malformed pattern is reported here, where it was written.
+		checkMethod(method, pattern);
 		parsePattern(pattern);
 
 		const handler = args[args.length - 1] as (ctx: any) => unknown;
@@ -1171,6 +1191,7 @@ export class App<
 									"A route can only be added while the onRoutesResolved hook runs",
 								);
 							}
+							checkMethod(method, pattern);
 							parsePattern(pattern);
 							const hooks = before.slice();
 							for (let i = 0; i < args.length - 1; i++) {

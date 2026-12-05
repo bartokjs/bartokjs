@@ -262,6 +262,20 @@ describe("a route that a hook adds", () => {
 		expect(seen).toEqual([["GET /api/a", "GET /b", "GET /api/routes"]]);
 	});
 
+	test("a method that is not written as a request has it is reported", () => {
+		const build = (method: string) =>
+			bartok()
+				.onRoutesResolved(({ add }) => add(method, "/a", ok))
+				.get("/b", ok);
+		expect(() => build("options").createHandler()).toThrow(
+			'Route options /a: a method is written in capitals, as a request has it: "OPTIONS"',
+		);
+		expect(() => build("GET /a").createHandler()).toThrow(
+			'Route "GET /a" /a: this is no method of HTTP',
+		);
+		expect(() => build("").createHandler()).not.toThrow();
+	});
+
 	test("comes after a route that was written out for the same request", async () => {
 		const options = { rejectDuplicateRoutes: true };
 		const build = (declines: boolean) =>

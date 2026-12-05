@@ -102,24 +102,32 @@ export function parsePattern(pattern: string): ParsedPattern {
 		const close = pattern.indexOf("}", open);
 		if (close === -1) fail("a { without a } after it");
 		let name = pattern.slice(open + 1, close);
-		if (name.startsWith("+")) {
-			name = name.slice(1);
+		const plus = name.startsWith("+");
+		if (plus) name = name.slice(1);
+
+		// The name first: what is said of the token below names it, and
+		// would say to write what is refused in its turn.
+		if (name === "__proto__") {
+			fail('"__proto__" cannot be the name of a parameter');
+		}
+		if (!NAME.test(name)) {
+			fail(
+				`"${name}" is not a valid parameter name; use letters, digits and _, not starting with a digit`,
+			);
+		}
+
+		if (plus) {
 			rest = true;
 			if (close !== pattern.length - 1) {
 				fail(`{+${name}} is only allowed at the end`);
 			}
 			if (pattern.charCodeAt(open - 1) === 47 /* / */) {
-				fail(
-					`{+${name}} stands for the slash too; write ${pattern.slice(0, open - 1)}{+${name}}`,
-				);
+				// Without every slash before it, not the last one alone.
+				const before = pattern.slice(0, open).replace(/\/+$/, "");
+				fail(`{+${name}} stands for the slash too; write ${before}{+${name}}`);
 			}
 		} else {
 			shape += "{}";
-		}
-		if (!NAME.test(name) || name === "__proto__") {
-			fail(
-				`"${name}" is not a valid parameter name; use letters, digits and _, not starting with a digit`,
-			);
 		}
 		if (names.includes(name)) fail(`the name "${name}" is used twice`);
 		names.push(name);

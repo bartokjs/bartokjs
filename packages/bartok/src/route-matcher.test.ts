@@ -641,12 +641,9 @@ describe.each(variants)("%s", (_, create) => {
 				const m = create();
 				for (let n = 0; n < 12; n++) {
 					const pattern = randomPattern();
-					try {
-						m.add("GET", pattern, pattern);
-					} catch {
-						// The same route in other names.
-						continue;
-					}
+					// The same route in other names is the first one, and both
+					// match what either does.
+					m.add("GET", pattern, pattern);
 					patterns.set(pattern, toRegExp(pattern));
 				}
 				for (let n = 0; n < 40; n++) {

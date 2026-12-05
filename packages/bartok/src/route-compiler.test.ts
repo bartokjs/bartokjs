@@ -153,11 +153,8 @@ describe("against the plain variant", () => {
 			for (let n = 0; n < 14; n++) {
 				const method = pick(["GET", "GET", "POST", "PUT", ""]);
 				const pattern = randomPattern();
-				try {
-					matcher.add(method, pattern, `${method} ${pattern}`);
-				} catch {
-					// The same route twice.
-				}
+				// The same route twice is the first one.
+				matcher.add(method, pattern, `${method} ${pattern}`);
 			}
 			const find = compileRouteMatcher(matcher);
 			for (let n = 0; n < 60; n++) {

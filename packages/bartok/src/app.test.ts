@@ -96,6 +96,38 @@ describe("routes", () => {
 		expect(Object.keys(ctx)).toEqual(["request"]);
 	});
 
+	test.each(["get", "Get", "pOST", "m-search"])(
+		"a method in small letters is reported where it is written: %s",
+		(method) => {
+			expect(() => bartok().route(method, "/a", () => text("x"))).toThrow(
+				TypeError,
+			);
+			expect(() => bartok().route(method, "/a", () => text("x"))).toThrow(
+				`Route ${method} /a: a method is written in capitals, as a request has it: "${method.toUpperCase()}"`,
+			);
+		},
+	);
+
+	test.each(["GE T", "GET\r\n", "G/T", "GET,POST", "GÉT", "get it"])(
+		"what is no method is reported where it is written: %j",
+		(method) => {
+			expect(() => bartok().route(method, "/a", () => text("x"))).toThrow(
+				`Route ${JSON.stringify(method)} /a: this is no method of HTTP`,
+			);
+		},
+	);
+
+	test("a method that is none of the usual ones is a method", async () => {
+		const handler = bartok()
+			.route("M-SEARCH", "/a", () => text("searched"))
+			.route("PROPFIND", "/a", () => text("found"))
+			.route("", "/b", () => text("every"))
+			.createHandler();
+		expect(await call(handler, "M-SEARCH", "/a")).toBe("200 searched");
+		expect(await call(handler, "PROPFIND", "/a")).toBe("200 found");
+		expect(await call(handler, "X", "/b")).toBe("200 every");
+	});
+
 	test("a malformed pattern is reported where it is written", () => {
 		expect(() => bartok().get("/a//b", () => text("x"))).toThrow(
 			'Invalid route pattern "/a//b": an empty segment',

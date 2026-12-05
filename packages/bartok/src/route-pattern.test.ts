@@ -156,7 +156,8 @@ describe("parsePattern", () => {
 		["/{id:3}", "not a valid parameter name"],
 		["/{id*}", "not a valid parameter name"],
 		["/{/rest*}", "not a valid parameter name"],
-		["/{__proto__}", "not a valid parameter name"],
+		["/{__proto__}", '"__proto__" cannot be the name of a parameter'],
+		["/a{+__proto__}", '"__proto__" cannot be the name of a parameter'],
 		["/{a{b}}", "not a valid parameter name"],
 		["/{id}/x/{id}", "used twice"],
 		["/{rest}{+rest}", "used twice"],
@@ -165,9 +166,33 @@ describe("parsePattern", () => {
 		["/api/{+rest}", "write /api{+rest}"],
 		["/{+rest}", "write {+rest}"],
 		["/api{+}", "not a valid parameter name"],
+		// Not "write {+}", which is refused too.
+		["/{+}", '"" is not a valid parameter name'],
+		["/api/{+1}", '"1" is not a valid parameter name'],
+		["//{+rest}", "write {+rest}"],
+		["/api//{+rest}", "write /api{+rest}"],
+		["/api///{+rest}", "write /api{+rest}"],
 	])("rejects %s", (pattern, reason) => {
 		expect(() => parsePattern(pattern)).toThrow(TypeError);
 		expect(() => parsePattern(pattern)).toThrow(reason);
+	});
+
+	test.each([
+		"/{+rest}",
+		"//{+rest}",
+		"/api/{+rest}",
+		"/api///{+rest}",
+		"/{a}/{+b}",
+	])("what the error for %s says to write is a pattern", (pattern) => {
+		let message = "";
+		try {
+			parsePattern(pattern);
+		} catch (error) {
+			message = (error as Error).message;
+		}
+		const written = /; write (.*)$/.exec(message)?.[1];
+		expect(written).toBeDefined();
+		expect(parsePattern(written!).rest).toBe(true);
 	});
 
 	test("the error names the pattern", () => {
