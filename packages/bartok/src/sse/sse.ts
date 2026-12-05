@@ -294,7 +294,9 @@ class Peer<T>
 		if (!this.#started && !this.#closed) {
 			this.#started = true;
 			const interval = this.#source["~opened"](this, this.#request);
-			if (interval !== undefined) {
+			// Not for a peer that `open` closed: its `close()` is over, and
+			// found no timer to clear.
+			if (interval !== undefined && !this.#closed) {
 				this.#pingTimer = setInterval(() => this.ping(), interval);
 			}
 		}

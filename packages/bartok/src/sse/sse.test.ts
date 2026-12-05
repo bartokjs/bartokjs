@@ -454,6 +454,47 @@ describe("pings", () => {
 			vi.useRealTimers();
 		}
 	});
+
+	test.each([
+		["closed", (peer: ServerSentEventsPeer) => peer.close()],
+		[
+			"threw for",
+			() => {
+				throw new Error("open failed");
+			},
+		],
+	])("are not started for a peer that its open %s", async (_, opening) => {
+		vi.useFakeTimers();
+		try {
+			const source = new ServerSentEventsSource({
+				open: opening,
+				pingInterval: 1000,
+			});
+			const reader = await open(source);
+
+			expect(await reader.read()).toBe(null);
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test("are not started for a stream that a closing server closed at once", async () => {
+		vi.useFakeTimers();
+		try {
+			const source = new ServerSentEventsSource({ pingInterval: 1000 });
+			const reader = await open(
+				source,
+				fakeRequest({ closingSignal: AbortSignal.abort() }),
+			);
+
+			expect(await reader.readRaw()).toBe(":\n\n");
+			expect(await reader.read()).toBe(null);
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });
 
 describe("upgrade", () => {
