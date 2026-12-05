@@ -45,6 +45,11 @@ export interface BartokRequest {
 	 * with `/`. Dot segments are resolved and percent-encoding has one spelling
 	 * (see `parseRequestTarget`), so this is the form to route and to look up
 	 * files with. It is still percent-encoded.
+	 *
+	 * It is not one string for each route: the router does not look at
+	 * slashes at the end, and they are kept here, so `/admin`, `/admin/` and
+	 * `/admin//` reach the same route with three paths. What is to be the
+	 * same for every request of a route is `ctx.route.pattern`.
 	 */
 	readonly path: string;
 

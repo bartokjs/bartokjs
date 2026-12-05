@@ -1,5 +1,21 @@
 import type { ResolvedRoutes } from "./app.ts";
 
+/**
+ * What a hook or a handler may return: a value, or a promise of one.
+ *
+ * The promise has to be a `Promise` of the realm that Bartok runs in. What
+ * comes back is looked at with `instanceof Promise`, since that is what a
+ * request can afford, and anything else is taken for the value itself. So an
+ * object that only has a `then` (the builder of a query, say) is not
+ * waited for, and neither is a promise of another realm, such as one that
+ * the platform made and that is returned as it is inside the sandbox of a
+ * test runner. An `async` function always returns one that is.
+ *
+ * The types do not know the difference: they take what a hook returns
+ * through `Awaited`, which also looks into an object with a `then`. So
+ * for such an object the type of the context says what it would resolve to,
+ * and the context has the object.
+ */
 export type Awaitable<T> = T | Promise<T>;
 
 // What `NO_MATCH` and the result of `rewrite()` are, so that one check

@@ -2,6 +2,10 @@
 
 TODO: one-paragraph description of the package.
 
+## What a hook may return
+
+A hook or a handler returns a value or a promise of one, and the promise has to be a `Promise`. What comes back is looked at with `instanceof Promise`, and anything else is taken for the value itself. An object that only has a `then`, such as the builder of a query, is not waited for: it is what the context then has. The same goes for a promise of another realm, such as one that the platform made and that a function returns as it is inside the sandbox of a test runner. An `async` function always returns one that is waited for. The types do not know the difference: for an object with a `then` they say what it would resolve to, and the context has the object.
+
 ## Routes that decline
 
 A hook or a handler can return `NO_MATCH` where it could return a response. The request then goes to the next route that matches it, as if this one were not there.
@@ -232,6 +236,7 @@ const app = bartok().use(
 
 - **`method`** is empty for a route that is for every method.
 - **`pattern`** is the pattern as the handler matches it, with every prefix that the route was put under. It is what to name a span or a metric with, in place of the path, which is different for every request.
+- **It is also what to tell routes apart by**, not `request.path`: a check in a hook, the key of a cache or of a rate limit. The router does not look at slashes at the end of a path, and `request.path` keeps them, so `/admin`, `/admin/` and `/admin//` are three paths for one route. A hook that asks `ctx.request.path === "/admin"` lets the other two through to the same handler.
 - **`prefix`** is what the route was put under: the part of the pattern that was not written where the route was, from the prefixes of the groups and the apps that it is in, and `/` where there are none. An app that can be used anywhere finds its own paths with it.
 - **`generated`** says whether an `onRoutesResolved` hook added the route.
 - **It is one object for each route**, made when the handler is made, and it cannot be changed. It is the same kind of object that `onRoutesResolved` shows, so an entry of the meta reads it too.
