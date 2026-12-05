@@ -604,6 +604,70 @@ describe("the body", () => {
 			expect(request.toWebRequest()).toBe(web);
 			expect(request.bodyUsed).toBe(false);
 		});
+
+		test("with the path that the platform's request has, gives that request", () => {
+			const web = new Request("https://example.com/a/b?x=1", {
+				headers: { host: "example.com" },
+			});
+			const request = wrap(web, "/a/b", "?x=1");
+
+			expect(request.toWebRequest("/a/b")).toBe(web);
+		});
+
+		test("with another path, gives a request that differs in its URL alone", async () => {
+			const web = new Request("https://example.com/api/users?x=1", {
+				method: "POST",
+				body: "hello",
+				headers: { host: "example.com", "x-test": "yes" },
+			});
+			const request = wrap(web, "/api/users", "?x=1");
+
+			const other = request.toWebRequest("/users");
+			expect(other).not.toBe(web);
+			expect(other.url).toBe("https://example.com/users?x=1");
+			expect(other.method).toBe("POST");
+			expect(other.headers.get("x-test")).toBe("yes");
+			expect(request.bodyUsed).toBe(true);
+			expect(await other.text()).toBe("hello");
+		});
+
+		test("with another path, the signal of the request is that of the new one", () => {
+			const controller = new AbortController();
+			const web = new Request("https://example.com/api/users", {
+				headers: { host: "example.com" },
+				signal: controller.signal,
+			});
+
+			const other = wrap(web, "/api/users").toWebRequest("/users");
+			expect(other.signal.aborted).toBe(false);
+			controller.abort();
+			expect(other.signal.aborted).toBe(true);
+		});
+
+		// The path that a request is routed by is not always the one of the
+		// platform's URL: a URL keeps an escape that need not be one.
+		test("with the canonical path of a URL that is not canonical, the URL is", () => {
+			const web = new Request("https://example.com/%7euser", {
+				headers: { host: "example.com" },
+			});
+			const request = wrap(web, "/~user");
+
+			const other = request.toWebRequest(request.path);
+			expect(other).not.toBe(web);
+			expect(other.url).toBe("https://example.com/~user");
+		});
+
+		test("with a path, a host that is no host is refused before the body is used", () => {
+			const web = new Request("https://example.com/", {
+				method: "POST",
+				body: "hello",
+				headers: { host: "evil/admin?" },
+			});
+			const request = wrap(web);
+
+			expect(() => request.toWebRequest("/x")).toThrow(TypeError);
+			expect(request.bodyUsed).toBe(false);
+		});
 	});
 });
 

@@ -6,6 +6,7 @@ import {
 	type ResolveErrors,
 } from "./errors.ts";
 import type { BaseContext } from "./request.ts";
+import type { TakesBody } from "./takes.ts";
 import {
 	empty,
 	responseProtocol,
@@ -66,6 +67,22 @@ export type Chain<
 	Produced,
 	HttpKind
 >;
+
+/**
+ * Says what body the routes after it take, for the typed client, where no
+ * parser says it: a handler that reads the body itself, or a mounted
+ * handler of the Fetch API.
+ *
+ * ```ts
+ * app.post("/users", takes<NewUser>(), hono.handler);
+ * ```
+ *
+ * It is a claim in the types and nothing else: no hook runs, and nothing
+ * is checked. The client sends the body as JSON.
+ */
+export function takes<Body>(): Chain<TakesBody<Body>> {
+	return compose() as any;
+}
 
 /** How an app finds the method and the path, and answers when no route can. */
 export const routingProtocol: RoutingProtocol<

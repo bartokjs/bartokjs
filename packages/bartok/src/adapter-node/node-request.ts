@@ -382,11 +382,15 @@ export class NodeRequest implements BartokRequest {
 		return this.#collect(maxSize, asText);
 	}
 
-	toWebRequest(): Request {
-		const url = this.toURL();
-		if (!url) {
+	toWebRequest(path: string = this.path): Request {
+		const host = this.rawHost;
+		if (!isValidHost(host)) {
 			throw new TypeError("The request has no valid host");
 		}
+
+		// As a string: a `Request` parses what it is given in any case, and
+		// a `URL` made first would be parsed a second time.
+		const url = this.scheme + "://" + host + path + this.queryString;
 
 		let body: ReadableStream<Uint8Array> | null = null;
 		if (!NO_BODY_METHODS.has(this.method)) {

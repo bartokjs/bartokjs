@@ -1,0 +1,30 @@
+{
+  "name": "@bartokjs/tests-integrations",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Bartok with the libraries that it is meant to be used with: handlers of the Fetch API, mounted in an app",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "pnpm run /^test:/",
+    "test:unit": "vitest run",
+    "test:typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:lint": "eslint . --max-warnings 0",
+    "on-bun": "bun --bun vitest run --pool=threads"
+  },
+  "dependencies": {
+    "@bartokjs/bartok": "workspace:*",
+    "better-auth": "^1.7.29",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@cyco130/eslint-config": "^9.0.4",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.15.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.1"
+  },
+  "engines": {
+    "node": "22 || 24 || 26"
+  }
+}

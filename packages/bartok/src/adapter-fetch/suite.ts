@@ -545,6 +545,68 @@ function runSuite(suite: FetchAdapterSuite): void {
 		});
 	});
 
+	describe("a handler of the Fetch API that is mounted", () => {
+		test("is given the request without the prefix", async () => {
+			const response = await fetch(`${origin}/mounted/a/b?x=1`, {
+				headers: { "x-test": "yes" },
+			});
+
+			expect(await response.json()).toEqual({
+				method: "GET",
+				url: `${origin}/a/b?x=1`,
+				header: "yes",
+				body: null,
+			});
+		});
+
+		test("reads the body of a request that was made for it", async () => {
+			const response = await post("/mounted/a", "the body");
+
+			expect(await response.json()).toMatchObject({
+				method: "POST",
+				url: `${origin}/a`,
+				body: "the body",
+			});
+		});
+
+		test("reads a body in chunks", async () => {
+			const answer = await chunkedPost("/mounted/a", "the body");
+
+			expect(statusOf(answer)).toBe(200);
+			expect(bodyOf(answer)).toContain('"body":"the body"');
+		});
+
+		test("that keeps the prefix is given the body too", async () => {
+			const response = await post("/mounted-whole/a", "the body");
+
+			expect(await response.json()).toMatchObject({
+				url: `${origin}/mounted-whole/a`,
+				body: "the body",
+			});
+		});
+
+		test("is given the path that the request was routed by", async () => {
+			const answer = await line("GET", "/mounted/x/../users/%2e%2e/admin/%7e");
+
+			expect(jsonOf(answer).url).toBe("http://example.com/admin/~");
+		});
+
+		test("is not asked when the Host header is no host", async () => {
+			const answer = await line("GET", "/mounted/a", "Host: evil/admin?\r\n");
+
+			expect(statusOf(answer)).toBe(400);
+		});
+
+		test("the platform's own request is given when its URL is the one", async () => {
+			const response = await fetch(`${origin}/own-request`);
+
+			expect(await response.json()).toEqual({
+				withItsPath: true,
+				withAnother: false,
+			});
+		});
+	});
+
 	describe("a client that goes away", () => {
 		test("aborts the signal and sets the flag", async () => {
 			await seen();

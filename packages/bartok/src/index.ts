@@ -92,7 +92,18 @@ export {
 	TextResponse,
 	TYPED_RESPONSE,
 } from "./response.ts";
-export { bartok, compose, errorMap, plugin, routingProtocol } from "./http.ts";
+export {
+	bartok,
+	compose,
+	errorMap,
+	plugin,
+	routingProtocol,
+	takes,
+} from "./http.ts";
+
+export { mount } from "./mount.ts";
+
+export type { FetchHandler, Mount, MountOptions } from "./mount.ts";
 
 export { routeSchemas, schema } from "./schema.ts";
 

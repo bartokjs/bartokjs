@@ -163,10 +163,23 @@ export interface BartokRequest {
 	/**
 	 * Converts this request into a Fetch API `Request`. This reads the body.
 	 *
+	 * With a path, the URL of the `Request` is made of what this request
+	 * says of itself, with that path in place of its own: `scheme`,
+	 * `rawHost`, the path, `queryString`. It is for what answers under a
+	 * prefix and wants its paths without it, and for what must see the path
+	 * that the request was routed by: give it `path`. The path is taken as
+	 * it is, so it has to be in canonical form, as `path` and a part of it
+	 * are.
+	 *
+	 * Without one, a runtime with the Fetch API gives its own request, with
+	 * the URL as the runtime made it, which is not always the one that the
+	 * request was routed by (after a rewrite, and on Deno for a `Host`
+	 * header that is no host).
+	 *
 	 * @throws {TypeError} If the body has already been read, if `rawHost` is
 	 * not a valid host, or if the method is one the Fetch API refuses.
 	 */
-	toWebRequest(): Request;
+	toWebRequest(path?: string): Request;
 
 	// --- Provided by the server ---
 

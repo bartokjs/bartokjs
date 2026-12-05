@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bartok } from "../http.ts";
+import { mount } from "../mount.ts";
 import { parseJson } from "../parse-json.ts";
 import { BartokResponse, empty, json, text } from "../response.ts";
 import { file } from "../static/file.ts";
@@ -32,7 +33,25 @@ function failing(body: AsyncIterable<Uint8Array>): BartokResponse {
 	return response;
 }
 
+// A handler of the Fetch API that says what it was given.
+const seen = async (request: Request): Promise<Response> =>
+	Response.json({
+		method: request.method,
+		url: request.url,
+		header: request.headers.get("x-test"),
+		body: request.body ? await request.text() : null,
+	});
+
 export const app = bartok()
+	.use("/mounted", mount(seen))
+	.use("/mounted-whole", mount(seen, { stripPrefix: false }))
+	.get("/own-request", ({ request }) => {
+		const own = (request.adapter as { request?: Request }).request;
+		return json({
+			withItsPath: request.toWebRequest(request.path) === own,
+			withAnother: request.toWebRequest("/other") === own,
+		});
+	})
 	.get("/file", ({ request }) => file(request, letters))
 	// A file that was there when it was looked up, which this is told, and
 	// that is gone when it is to be sent.

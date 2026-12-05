@@ -627,6 +627,29 @@ describe("toWebRequest()", () => {
 		expect(request.toWebRequest().body).toBeNull();
 	});
 
+	test("with a path, the URL has that path and the query of the request", async () => {
+		const request = makeRequest({
+			method: "POST",
+			url: "/api/users?a=1",
+			headers: { host: "example.com", "x-test": "yes" },
+			body: [Buffer.from("hello")],
+		});
+		const web = request.toWebRequest("/users");
+		expect(web.url).toBe("http://example.com/users?a=1");
+		expect(web.method).toBe("POST");
+		expect(web.headers.get("x-test")).toBe("yes");
+		expect(await web.text()).toBe("hello");
+		expect(request.path).toBe("/api/users");
+	});
+
+	test("without one, the path is the canonical one", () => {
+		const request = makeRequest({
+			url: "/a/../b/%7e",
+			headers: { host: "example.com" },
+		});
+		expect(request.toWebRequest().url).toBe("http://example.com/b/~");
+	});
+
 	test("throws when the host is not valid, without reading the body", () => {
 		const request = makeRequest({
 			method: "POST",
