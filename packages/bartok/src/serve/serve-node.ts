@@ -19,7 +19,8 @@ export interface NodeServerOptions extends ServerOptions {
 	 * When the server closes, also closes the connections on which nothing
 	 * was ever sent. A browser opens such connections ahead of time, and
 	 * `node:http` waits for them when it closes, as long as the time of
-	 * `gracefulShutdown` allows.
+	 * `gracefulShutdown` allows. With `tls` the handshake is not counted:
+	 * a connection that has done it and sent nothing else is closed too.
 	 *
 	 * Off by default: it costs a listener for each connection, 1 to 3 percent
 	 * under load when it was measured. Worth it for a server that browsers
@@ -53,6 +54,10 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 	#native: NativeServer;
 	// Every open connection, only with `dropPreRequestSockets` or `http2`.
 	#sockets = new Set<Socket>();
+	// With `tls` and `dropPreRequestSockets`, what each connection is once
+	// its handshake is done: a socket of its own, which counts what was read
+	// of what the client said and not the handshake.
+	#secured = new Set<Socket>();
 	// Whether `dropPreRequestSockets` is on, and can be: not on Bun.
 	#drop: boolean;
 	// Every open HTTP/2 session.
@@ -113,6 +118,14 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 		for (const socket of this.#sockets) {
 			if (socket.bytesRead === 0) socket.destroy();
 		}
+
+		// With `tls` the handshake is read on the connection, so the one
+		// above has read something when a client has only shaken hands, which
+		// is what a browser does ahead of time. The socket that the handshake
+		// gave has read nothing then.
+		for (const socket of this.#secured) {
+			if (socket.bytesRead === 0) socket.destroy();
+		}
 	}
 
 	protected override forceCloseConnections(): void {
@@ -151,6 +164,13 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 			this.#native.on("connection", (socket: Socket) => {
 				this.#sockets.add(socket);
 				socket.once("close", () => this.#sockets.delete(socket));
+			});
+		}
+
+		if (this.#drop && this.options.tls) {
+			this.#native.on("secureConnection", (socket: Socket) => {
+				this.#secured.add(socket);
+				socket.once("close", () => this.#secured.delete(socket));
 			});
 		}
 	}

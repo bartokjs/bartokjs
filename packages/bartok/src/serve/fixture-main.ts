@@ -424,6 +424,8 @@ export const CHECKS = Object.keys(checks);
 export interface FixtureOptions extends Omit<ServerOptions, "tls"> {
 	tls?: { keyFile: string; certFile: string };
 	idle?: boolean;
+	/** An option of Node's `serve()`. */
+	dropPreRequestSockets?: boolean;
 }
 
 // The app of `serve <options>`.

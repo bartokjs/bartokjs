@@ -6,6 +6,8 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { connect as connectHttp2 } from "node:http2";
 import { Agent as HttpsAgent, get as httpsGet } from "node:https";
+import { connect as connectTcp, type Socket } from "node:net";
+import { connect as connectTls } from "node:tls";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
@@ -312,6 +314,78 @@ describe.each(runtimes)("serve() on $runtime", ({ runtime, command, args }) => {
 				});
 			},
 		);
+
+		// What a browser opens ahead of time: a connection, with its
+		// handshake where there is one, and no request on it. Node closes
+		// these itself from 26.4 on, so it is on Node 22 and 24 that these
+		// say something about the option.
+		describe.skipIf(runtime !== "node")("dropPreRequestSockets", () => {
+			function connected(origin: string): Promise<Socket> {
+				const { protocol, hostname, port } = new URL(origin);
+				return new Promise((resolve, reject) => {
+					const socket: Socket =
+						protocol === "https:"
+							? connectTls(
+									{
+										host: hostname,
+										port: Number(port),
+										rejectUnauthorized: false,
+									},
+									() => resolve(socket),
+								)
+							: connectTcp(Number(port), hostname, () => resolve(socket));
+					socket.once("error", reject);
+				});
+			}
+
+			const kinds = [
+				{ name: "without tls", options: {} },
+				{ name: "with tls", options: { tls } },
+				{ name: "with tls and http2", options: { tls, http2: true } },
+			];
+
+			test.skipIf(!hasTls).each(kinds)(
+				"a connection that sent no request does not keep the server ($name)",
+				async ({ options }) => {
+					const origin = await start({
+						...options,
+						dropPreRequestSockets: true,
+						gracefulShutdown: 5000,
+					});
+					const socket = await connected(origin);
+					socket.on("error", () => {});
+					await sleep(100);
+					child!.kill("SIGTERM");
+
+					expect(await endsWithin(2000)).toBe(0);
+					socket.destroy();
+				},
+			);
+
+			test.skipIf(!hasTls).each(kinds)(
+				"a connection with half a request on it is left to send the rest ($name)",
+				async ({ options }) => {
+					const origin = await start({
+						...options,
+						dropPreRequestSockets: true,
+						gracefulShutdown: 5000,
+					});
+					const socket = await connected(origin);
+					let answer = "";
+					socket.on("data", (chunk) => (answer += String(chunk)));
+					socket.on("error", () => {});
+					socket.write("GET /info HTTP/1.1\r\nHost: x\r\n");
+					await sleep(100);
+					child!.kill("SIGTERM");
+					await sleep(300);
+					socket.write("Connection: close\r\n\r\n");
+
+					expect(await endsWithin(2000)).toBe(0);
+					expect(answer).toMatch(/^HTTP\/1\.1 200 OK\r\n/);
+					socket.destroy();
+				},
+			);
+		});
 
 		test.skipIf(!hasTls || runtime === "bun")(
 			"HTTP/2 with tls, and HTTP/1.1 beside it",
