@@ -383,15 +383,48 @@ describe("a client that does not read", () => {
 		peer.sendRaw("x".repeat(10));
 		await first;
 
-		// 60 and 60: the second still fits, since the limit was not reached.
+		// 60 and 40 are the limit, and no more.
 		peer.sendRaw("a".repeat(60));
-		peer.sendRaw("b".repeat(60));
+		peer.sendRaw("b".repeat(40));
 		expect(peer.closed).toBe(false);
 
 		peer.sendRaw("c");
 		expect(peer.closed).toBe(true);
 		expect(onClose).toHaveBeenCalledTimes(1);
 		expect(await reader.read()).toBe(null);
+	});
+
+	test("a chunk that would go over the limit is not added to what waits, however large", async () => {
+		let peer!: ServerSentEventsPeer;
+		const source = new ServerSentEventsSource({
+			open: (opened) => (peer = opened),
+			maxBufferBytesPerClient: 100,
+		});
+		const reader = await open(source);
+		const first = reader.read();
+		peer.sendRaw("x");
+		await first;
+
+		peer.sendRaw("a".repeat(60));
+		peer.sendRaw("b".repeat(60));
+		expect(peer.closed).toBe(true);
+		expect(await reader.read()).toBe(null);
+	});
+
+	test("an event that is larger than the limit is sent to a client that keeps up", async () => {
+		let peer!: ServerSentEventsPeer;
+		const source = new ServerSentEventsSource({
+			// Nobody reads yet when a stream opens.
+			open: (opened) => (peer = opened).sendRaw("s".repeat(500)),
+			maxBufferBytesPerClient: 100,
+		});
+		const reader = await open(source);
+		expect(await reader.read()).toBe("s".repeat(500));
+
+		// Nothing waits, and nobody reads at this moment.
+		peer.sendRaw("t".repeat(500));
+		expect(peer.closed).toBe(false);
+		expect(await reader.read()).toBe("t".repeat(500));
 	});
 
 	test("the default limit is 64 KiB", async () => {

@@ -71,8 +71,10 @@ export interface ServerSentEventsHandler<
 
 	/**
 	 * How many bytes may wait for one client that does not read them. A
-	 * client that is further behind is closed, so the most that a source
-	 * holds is this for each client. The default is 65,536 (64 KiB).
+	 * client that would be further behind is closed, so the most that a
+	 * source holds for each client is this, or one event that is larger,
+	 * which is taken when nothing waits before it. The default is 65,536
+	 * (64 KiB).
 	 */
 	maxBufferBytesPerClient?: number;
 
@@ -271,7 +273,10 @@ class Peer<T>
 			return;
 		}
 
-		if (this.#bytes >= this.#maxBuffer) {
+		// Behind what waits already. A chunk that nothing waits before is
+		// taken whatever its size: the limit is for a client that does not
+		// read, and not for how large an event may be.
+		if (this.#bytes > 0 && this.#bytes + chunk.byteLength > this.#maxBuffer) {
 			// The client does not keep up. What waits for it is dropped with
 			// it: it is told nothing more, and connects again if it wants.
 			this.#queue = [];
