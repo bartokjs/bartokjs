@@ -64,6 +64,12 @@ export function createNodeListener(
 			if (result instanceof Promise) {
 				result
 					.then((response) => {
+						// With `lazyAbort` nothing listens, and a response that has
+						// been ended no longer says whether the client had left
+						// before. So it is looked at now, and the request keeps
+						// what it sees. A response that is at hand at once needs no
+						// look: nothing can have happened since the request came.
+						if (lazyAbort) void request.aborted;
 						write(res as ServerResponse, response, report);
 					})
 					.catch((error: unknown) => {
@@ -87,6 +93,9 @@ export interface NodeListenerOptions {
 	 *
 	 * The cost: a signal that is first read after the client went away has
 	 * the default reason, not the original error. Off by default.
+	 *
+	 * A client that leaves after the response was ended is not an abort, with
+	 * the option or without it.
 	 */
 	lazyAbort?: boolean;
 	/**

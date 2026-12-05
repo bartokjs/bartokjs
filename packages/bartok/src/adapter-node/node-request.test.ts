@@ -740,6 +740,16 @@ describe("abort with lazyAbort", () => {
 		expect(request.aborted).toBe(false);
 	});
 
+	// The order of a real client that leaves: destroyed first, ended after.
+	test("an abort that was seen is still one after the response was ended", () => {
+		const { request, res } = setup();
+		res.destroyed = true;
+		expect(request.aborted).toBe(true);
+		res.writableEnded = true;
+		expect(request.aborted).toBe(true);
+		expect(request.abortSignal.aborted).toBe(true);
+	});
+
 	test("an HTTP/2 response is read through its stream", () => {
 		const stream = { destroyed: false };
 		const res = Object.assign(new EventEmitter(), {

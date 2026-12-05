@@ -272,6 +272,73 @@ describe("createNodeListener with lazyAbort", () => {
 	test("without it, one is attached", async () => {
 		expect(await errorListeners(false)).toBe(1);
 	});
+
+	// What a request says after its response, to something that was given to
+	// `waitUntil`. Nothing reads `aborted` before the response is written.
+	async function afterResponse(
+		lazyAbort: boolean,
+		leave: boolean,
+	): Promise<{ aborted: boolean; signal: boolean }> {
+		const sleep = (ms: number) =>
+			new Promise((resolve) => setTimeout(resolve, ms));
+
+		let started = () => {};
+		const running = new Promise<void>((resolve) => (started = resolve));
+		let say!: (result: { aborted: boolean; signal: boolean }) => void;
+		const said = new Promise<{ aborted: boolean; signal: boolean }>(
+			(resolve) => (say = resolve),
+		);
+
+		const slow = compose().createHandler(async ({ request }) => {
+			started();
+			await sleep(100);
+			request.waitUntil(
+				sleep(50).then(() => {
+					say({
+						aborted: request.aborted,
+						signal: request.abortSignal!.aborted,
+					});
+				}),
+			);
+			return text("slow");
+		});
+
+		const server = createServer(createNodeListener(slow, { lazyAbort }));
+		await new Promise<void>((resolve) => server.listen(0, resolve));
+		try {
+			const socket = connect((server.address() as AddressInfo).port);
+			socket.on("error", () => {});
+			socket.on("data", () => {});
+			socket.write("GET / HTTP/1.1\r\nHost: x\r\n\r\n");
+			await running;
+			if (leave) socket.destroy();
+			const result = await said;
+			socket.destroy();
+			return result;
+		} finally {
+			server.close();
+		}
+	}
+
+	test.each([true, false])(
+		"a client that left before the response is still gone after it (lazyAbort: %s)",
+		async (lazyAbort) => {
+			expect(await afterResponse(lazyAbort, true)).toEqual({
+				aborted: true,
+				signal: true,
+			});
+		},
+	);
+
+	test.each([true, false])(
+		"a client that stayed has not left after the response (lazyAbort: %s)",
+		async (lazyAbort) => {
+			expect(await afterResponse(lazyAbort, false)).toEqual({
+				aborted: false,
+				signal: false,
+			});
+		},
+	);
 });
 
 describe("a client that is gone", () => {

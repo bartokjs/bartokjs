@@ -272,11 +272,12 @@ export class NodeRequest implements BartokRequest {
 		const res = this.#unwatched;
 		if (!res || res.writableEnded) return false;
 
-		// An HTTP/2 response keeps this state on its stream.
-		return (
+		// What is seen is kept: once the response has been ended, its state
+		// no longer says which of the two came first. An HTTP/2 response
+		// keeps the state on its stream.
+		return (this.#aborted =
 			(res as ServerResponse).destroyed ??
-			(res as Http2ServerResponse).stream.destroyed
-		);
+			(res as Http2ServerResponse).stream.destroyed);
 	}
 
 	get abortSignal(): AbortSignal {
