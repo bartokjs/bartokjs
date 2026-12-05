@@ -336,6 +336,27 @@ describe("a preflight", () => {
 		).toBe("content-type, authorization");
 	});
 
+	test("an empty list of headers allows none", async () => {
+		const none = bartok()
+			.use(cors({ allowHeaders: [] }))
+			.post("/a", ok)
+			.createHandler();
+
+		// The preflight is answered, without the header: the browser then
+		// lets through the headers that are always allowed, and no other.
+		expect(
+			(
+				await preflight(none, "/a", APP, "POST", {
+					"access-control-request-headers": "x-secret, authorization",
+				})
+			).headers,
+		).toEqual({
+			"access-control-allow-origin": "*",
+			"access-control-allow-methods": "POST",
+			allow: "POST, OPTIONS",
+		});
+	});
+
 	test("says the rest of what was asked of it", async () => {
 		const handler = bartok()
 			.use(
@@ -484,6 +505,7 @@ describe("what a route says for itself", () => {
 		["other origins", { origin: APP }, "PUT"],
 		["credentials", { origin: [APP, OTHER], credentials: true }, "PUT"],
 		["other headers", { origin: [APP, OTHER], allowHeaders: ["x-a"] }, "PUT"],
+		["no headers", { origin: [APP, OTHER], allowHeaders: [] }, "PUT"],
 		["another time to keep it", { origin: [APP, OTHER], maxAge: 5 }, "PUT"],
 		[
 			"a private network",

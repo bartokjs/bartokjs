@@ -36,6 +36,7 @@ export interface CorsOptions {
 	/**
 	 * The request headers that a preflight allows, besides the ones that
 	 * are always allowed. Without it, the ones that the preflight asks for.
+	 * An empty list allows none.
 	 */
 	allowHeaders?: readonly string[];
 
@@ -104,7 +105,8 @@ function prepare(options: CorsOptions): Policy {
 		allow,
 		vary: origin !== "*",
 		exposeHeaders: options.exposeHeaders?.join(", ") || undefined,
-		allowHeaders: options.allowHeaders?.join(", ") || undefined,
+		// An empty list is not no list: it allows none.
+		allowHeaders: options.allowHeaders?.join(", "),
 		maxAge: options.maxAge === undefined ? undefined : String(options.maxAge),
 	};
 }
