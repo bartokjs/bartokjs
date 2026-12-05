@@ -281,18 +281,30 @@ export function generate<T>(
 					`path.charCodeAt(${position(segmentEnd, i - suffix.length)})===${suffix.charCodeAt(i)}`,
 				);
 			}
+			// And not inside a percent-escape: the `A` of `%2A` is no `A`.
+			if (startsWithHexDigit(suffix)) {
+				conditions.push(
+					`path.charCodeAt(${position(segmentEnd, -suffix.length - 1)})!==37`,
+					`path.charCodeAt(${position(segmentEnd, -suffix.length - 2)})!==37`,
+				);
+			}
 			before += `if(${conditions.join("&&")}){`;
 			blocks++;
 		}
 
 		// Each text between two tokens is taken where it occurs first, leaving
-		// the token before it at least one character.
+		// the token before it at least one character. What starts inside a
+		// percent-escape is not an occurrence.
 		let from = position(base, offset);
 		for (const text of node.inner) {
 			const at = `f${variables++}`;
-			before +=
-				`const ${at}=path.indexOf(${JSON.stringify(text)},${from}+1);` +
-				`if(${at}!==-1&&${at}+${text.length}<=${valueEnd}){`;
+			const quoted = JSON.stringify(text);
+			before += startsWithHexDigit(text)
+				? `let ${at}=path.indexOf(${quoted},${from}+1);` +
+					`while(${at}!==-1&&(path.charCodeAt(${at}-1)===37||path.charCodeAt(${at}-2)===37))` +
+					`${at}=path.indexOf(${quoted},${at}+1);`
+				: `const ${at}=path.indexOf(${quoted},${from}+1);`;
+			before += `if(${at}!==-1&&${at}+${text.length}<=${valueEnd}){`;
 			blocks++;
 			scope.push(at);
 			captures.push({ start: from, end: at });
@@ -348,6 +360,13 @@ const DEFAULT_FUNCTION_SIZE = 8000;
 const CALL_SIZE = 80;
 
 // A position in the path, as the generated code writes it.
+// Whether literal text could be found at the second or the third character
+// of a percent-escape: a path has those as digits and as capitals.
+function startsWithHexDigit(text: string): boolean {
+	const c = text.charCodeAt(0);
+	return (c >= 48 && c <= 57) || (c >= 65 && c <= 70);
+}
+
 function position(base: string, offset: number): string {
 	if (base === "") return String(offset);
 	if (offset === 0) return base;

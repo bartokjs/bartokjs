@@ -94,14 +94,30 @@ describe("against the plain variant", () => {
 			if (random(2) === 0) pattern += pick(["a", "x", "@"]);
 			pattern += `{p${names++}}`;
 			while (random(3) === 0)
-				pattern += pick(["-", ".", "a"]) + `{p${names++}}`;
-			if (random(3) === 0) pattern += pick(["-", ".x", "b"]);
+				pattern += pick(["-", ".", "a", "2", "A"]) + `{p${names++}}`;
+			if (random(3) === 0) pattern += pick(["-", ".x", "b", "2", "A"]);
 		}
 		if (random(4) === 0) pattern += "{+rest}";
 		return random(12) === 0 ? "{+rest}" : pattern;
 	}
 
-	const pieces = ["a", "b", "ab", "x", "a-b", "a.b", "-", ".", "users", "user"];
+	const pieces = [
+		"a",
+		"b",
+		"ab",
+		"x",
+		"a-b",
+		"a.b",
+		"-",
+		".",
+		"users",
+		"user",
+		// What a literal that is a hex digit can be mistaken in.
+		"2",
+		"A",
+		"%20",
+		"x%2A",
+	];
 	const odd = ["%41", "%2F", "%FF", "%C3%A9", "@x", ""];
 	function randomPath(): string {
 		let path = "";

@@ -569,6 +569,9 @@ describe("findNext", () => {
 			"HEAD /api/articles",
 			"GET /a/{b}/c",
 			"GET /a/b",
+			"GET /convert/{from}2{to}",
+			"GET /img/{name}A",
+			"GET /img/{anything}",
 		];
 		const m = matcher(...routes);
 		const paths = [
@@ -603,6 +606,13 @@ describe("findNext", () => {
 			"/api/articles/caf%C3%A9",
 			"/api/articles/%ff",
 			"/nothing/here",
+			"/convert/png2jpg",
+			"/convert/new%20york2boston",
+			"/convert/a%20b",
+			"/convert/a%22",
+			"/img/xA",
+			"/img/x%2A",
+			"/img/x%2AA",
 		];
 		const none = new Set<string>();
 		for (const method of ["GET", "HEAD", "POST", "DELETE", "PATCH"]) {

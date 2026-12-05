@@ -127,6 +127,10 @@ export let rootOf: <T>(matcher: RouteMatcher<T>) => Node<T>;
  *   has no handler for the method, the next best route is tried. So a miss is
  *   a 405 only when routes match the path and none of them has the method.
  * - A parameter needs at least one character and never crosses a slash.
+ * - Literal text between two parameters is taken where it occurs first, and
+ *   literal text is never found inside a percent-escape: with
+ *   `/convert/{from}2{to}`, the `2` of `/convert/new%20york2boston` is
+ *   the one after `york`.
  * - Slashes at the end of the path are ignored, except by a `{+name}`.
  * - The result for a route without parameters is one object, the same for
  *   every lookup, and it is frozen.
@@ -400,24 +404,36 @@ function walkDynamics<T>(
 	for (let i = 0; i < dynamics.length; i++) {
 		const node = dynamics[i]!;
 
-		// The text after the last token must be at the end of the segment.
+		// The text after the last token must be at the end of the segment,
+		// and not inside a percent-escape: the `A` of `%2A` is no `A`.
 		const suffix = node.suffix;
 		const valueEnd = segmentEnd - suffix.length;
 		if (
 			suffix !== "" &&
-			(valueEnd <= pos || !path.startsWith(suffix, valueEnd))
+			(valueEnd <= pos ||
+				!path.startsWith(suffix, valueEnd) ||
+				path.charCodeAt(valueEnd - 1) === 37 /* % */ ||
+				path.charCodeAt(valueEnd - 2) === 37)
 		) {
 			continue;
 		}
 
 		// Each text between two tokens is taken where it occurs first, leaving
-		// the token before it at least one character.
+		// the token before it at least one character. What starts inside a
+		// percent-escape is not an occurrence.
 		const inner = node.inner;
 		let at = pos;
 		let matched = true;
 		for (let j = 0; j < inner.length; j++) {
 			const text = inner[j]!;
-			const found = path.indexOf(text, at + 1);
+			let found = path.indexOf(text, at + 1);
+			while (
+				found !== -1 &&
+				(path.charCodeAt(found - 1) === 37 /* % */ ||
+					path.charCodeAt(found - 2) === 37)
+			) {
+				found = path.indexOf(text, found + 1);
+			}
 			if (found === -1 || found + text.length > valueEnd) {
 				matched = false;
 				break;
@@ -522,6 +538,12 @@ function findNext<T>(
 		return entry;
 	};
 
+	// Whether the character at `index` is one of the two of a
+	// percent-escape. Every `%` of a path starts one.
+	const inEscape = (index: number): boolean =>
+		path.charCodeAt(index - 1) === 37 /* % */ ||
+		path.charCodeAt(index - 2) === 37;
+
 	const walkNext = (node: Node<T>, pos: number): Entry<T> | undefined => {
 		if (pos === end) {
 			const entry = node.bucket && pick(node.bucket);
@@ -546,21 +568,27 @@ function findNext<T>(
 				const mark = found.length;
 
 				// The text after the last token must be at the end of the
-				// segment.
+				// segment, and not inside a percent-escape.
 				const valueEnd = segmentEnd - dynamic.suffix.length;
 				if (
 					dynamic.suffix !== "" &&
-					(valueEnd <= pos || !path.startsWith(dynamic.suffix, valueEnd))
+					(valueEnd <= pos ||
+						!path.startsWith(dynamic.suffix, valueEnd) ||
+						inEscape(valueEnd))
 				) {
 					continue;
 				}
 
 				// Each text between two tokens is taken where it occurs first,
-				// leaving the token before it at least one character.
+				// leaving the token before it at least one character. What
+				// starts inside a percent-escape is not an occurrence.
 				let at = pos;
 				let matched = true;
 				for (const text of dynamic.inner) {
-					const index = path.indexOf(text, at + 1);
+					let index = path.indexOf(text, at + 1);
+					while (index !== -1 && inEscape(index)) {
+						index = path.indexOf(text, index + 1);
+					}
 					if (index === -1 || index + text.length > valueEnd) {
 						matched = false;
 						break;

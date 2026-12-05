@@ -456,6 +456,51 @@ describe.each(variants)("%s", (_, create) => {
 		});
 	});
 
+	// A digit or a capital from A to F is also what a percent-escape is
+	// written with: the `2` of `%20` is no `2`.
+	describe("literal text is not found inside a percent-escape", () => {
+		const m = matcher(
+			"GET /convert/{from}2{to}",
+			"GET /img/{name}A",
+			"GET /img/{anything}",
+			"GET /pair/{a}20{b}",
+			"GET /space/{a}%20{b}",
+			"GET /three/{a}0{b}C{c}E",
+		);
+
+		test.each([
+			["/convert/png2jpg", "GET /convert/{from}2{to} from=png to=jpg"],
+			[
+				"/convert/new%20york2boston",
+				"GET /convert/{from}2{to} from=new york to=boston",
+			],
+			["/convert/a%2Bb2c", "GET /convert/{from}2{to} from=a+b to=c"],
+			["/convert/x2y%20z", "GET /convert/{from}2{to} from=x to=y z"],
+			["/convert/%2B2%2B", "GET /convert/{from}2{to} from=+ to=+"],
+			["/convert/a2%22", 'GET /convert/{from}2{to} from=a to="'],
+			// The only `2` is in an escape, as its first or its second digit.
+			["/convert/a%20b", "404"],
+			["/convert/a%22", "404"],
+			["/convert/a%C2%A2b", "404"],
+			["/img/xA", "GET /img/{name}A name=x"],
+			["/img/x%2AA", "GET /img/{name}A name=x*"],
+			["/img/x%2A", "GET /img/{anything} anything=x*"],
+			["/img/x%CA", "400"],
+			["/img/%C3%8A", "GET /img/{anything} anything=Ê"],
+			["/pair/a%2020b", "GET /pair/{a}20{b} a=a  b=b"],
+			["/pair/a20%20", "GET /pair/{a}20{b} a=a b= "],
+			["/pair/a%20b", "404"],
+			// Text that is an escape itself is found where the escape is.
+			["/space/a%20b", "GET /space/{a}%20{b} a=a b=b"],
+			["/space/a%2520b", "404"],
+			["/space/%20%20%20", "GET /space/{a}%20{b} a=  b= "],
+			["/three/%C3%8A0%0C%CE%9ECxE", "GET /three/{a}0{b}C{c}E a=Ê b=\fΞ c=x"],
+			["/three/a0bCc%CE%9E", "404"],
+		])("%s", (path, expected) => {
+			expect(find(m, "GET", path)).toBe(expected);
+		});
+	});
+
 	describe("shared text", () => {
 		test("routes that share the start of their text stay apart", () => {
 			const m = matcher(
@@ -482,6 +527,9 @@ describe.each(variants)("%s", (_, create) => {
 	// Every pattern is also turned into a regular expression, by the rules as
 	// they are written down, and the matcher has to agree with it.
 	describe("against regular expressions", () => {
+		// A value: at least one character, where an escape is one.
+		const VALUE = "((?:%[0-9A-F]{2}|[^/%])+?)";
+
 		function toRegExp(pattern: string): RegExp {
 			const parsed = parsePattern(pattern);
 			const escape = (text: string) =>
@@ -491,8 +539,8 @@ describe.each(variants)("%s", (_, create) => {
 				if (typeof part === "string") {
 					source += escape(part);
 				} else {
-					source += "([^/]+?)";
-					for (const text of part.inner) source += escape(text) + "([^/]+?)";
+					source += VALUE;
+					for (const text of part.inner) source += escape(text) + VALUE;
 					source += escape(part.suffix) + "(?=/|$)";
 				}
 			}
@@ -508,7 +556,23 @@ describe.each(variants)("%s", (_, create) => {
 		};
 		const pick = <V>(list: readonly V[]): V => list[random(list.length)]!;
 
-		const words = ["a", "b", "ab", "x", "a-b", "a.b", "-", "."];
+		const words = [
+			"a",
+			"b",
+			"ab",
+			"x",
+			"a-b",
+			"a.b",
+			"-",
+			".",
+			// What a literal that is a hex digit can be mistaken in.
+			"2",
+			"A",
+			"%20",
+			"%2A",
+			"x%2A",
+			"%C3%8A",
+		];
 		function randomPattern(): string {
 			let pattern = "";
 			let names = 0;
@@ -521,8 +585,8 @@ describe.each(variants)("%s", (_, create) => {
 				if (random(2) === 0) pattern += pick(["a", "x", "@"]);
 				pattern += `{p${names++}}`;
 				while (random(3) === 0)
-					pattern += pick(["-", ".", "a"]) + `{p${names++}}`;
-				if (random(3) === 0) pattern += pick(["-", ".x", "b"]);
+					pattern += pick(["-", ".", "a", "2", "A"]) + `{p${names++}}`;
+				if (random(3) === 0) pattern += pick(["-", ".x", "b", "2", "A"]);
 			}
 			if (random(4) === 0) pattern += "{+rest}";
 			return pattern;
@@ -531,10 +595,21 @@ describe.each(variants)("%s", (_, create) => {
 			let path = "";
 			for (let segments = 1 + random(4); segments > 0; segments--) {
 				path +=
-					"/" + (random(8) === 0 ? "" : pick(words) + pick(["", ...words]));
+					"/" +
+					(random(8) === 0
+						? ""
+						: pick(words) + pick(["", ...words]) + pick(["", "", ...words]));
 			}
 			return path;
 		}
+		// What the matcher gives for what the expression found.
+		const decoded = (groups: string[]) =>
+			groups.map((group, i) =>
+				// The rest of a path is given as it is.
+				i === groups.length - 1 && group.startsWith("/")
+					? group
+					: decodeURIComponent(group),
+			);
 
 		test("one route at a time", () => {
 			let matches = 0;
@@ -551,7 +626,7 @@ describe.each(variants)("%s", (_, create) => {
 					if (result.found && expected) {
 						matches++;
 						expect(names.map((name) => result.params[name])).toEqual(
-							expected.slice(1),
+							decoded(expected.slice(1)),
 						);
 					}
 				}
@@ -585,7 +660,7 @@ describe.each(variants)("%s", (_, create) => {
 						const expected = patterns.get(result.data)!.exec(path)!;
 						const names = parsePattern(result.data).names;
 						expect(names.map((name) => result.params[name])).toEqual(
-							expected.slice(1),
+							decoded(expected.slice(1)),
 						);
 					}
 				}
