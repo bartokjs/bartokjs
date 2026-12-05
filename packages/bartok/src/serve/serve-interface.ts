@@ -25,7 +25,8 @@ export interface ServerOptions {
 	hostname?: string;
 	/**
 	 * The port. Without it the `PORT` environment variable, and without that
-	 * 3000. `0` asks the system for a free one: read it from `address`.
+	 * 3000. `0` asks the system for a free one: read it from `address`. A
+	 * `PORT` that is no port is an error, which `serve()` throws.
 	 */
 	port?: number;
 	reusePort?: boolean;
@@ -40,7 +41,8 @@ export interface ServerOptions {
 	/**
 	 * Called when the server starts to close, in place of the countdown that
 	 * is logged otherwise. `closingReason` and `closingTimeoutMs` of the server
-	 * say why and for how long, and can change while it closes.
+	 * say why and for how long, and can change while it closes. What it
+	 * throws is reported (`onUnhandledError`), and the server closes.
 	 */
 	onClosing?(): void;
 	/**
@@ -62,7 +64,8 @@ export interface ServerOptions {
 	 * A second signal closes them at once (one within 100 ms of the first is
 	 * taken for the same press of a key).
 	 *
-	 * The default is `true`, unless the environment has `CI` or `TEST`. For
+	 * The default is `true`, unless the environment has `CI` or `TEST`
+	 * (set to something other than `0` or `false`). For
 	 * anything else (other signals, work before the end, no exit), listen for
 	 * the signal yourself and call `close()`.
 	 */

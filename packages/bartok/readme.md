@@ -564,17 +564,17 @@ await server.ready;
 console.log(server.address); // { hostname: "::", port: 3000 }
 ```
 
-It takes an app, or a handler (`app.createHandler(options)`) when the handler has options of its own. Without a `port` it listens on the `PORT` of the environment, and on 3000 without that; `port: 0` asks the system for a free one. `tls: { key, cert }` makes it an HTTPS server. `http2: true` is for Node; Deno takes HTTP/2 with `tls` by itself, and Bun has none.
+It takes an app, or a handler (`app.createHandler(options)`) when the handler has options of its own. Without a `port` it listens on the `PORT` of the environment, and on 3000 without that; `port: 0` asks the system for a free one. A `PORT` that is no port (`abc`, `99999`) is an error that `serve()` throws: it does not listen on 3000 in its place. `tls: { key, cert }` makes it an HTTPS server. `http2: true` is for Node; Deno takes HTTP/2 with `tls` by itself, and Bun has none.
 
 The server is returned at once and listens when `ready` resolves, which rejects when it cannot (the port is taken). A program that never reads `ready` is told in another way: the error is printed and the process ends with code 1, so `serve(app)` by itself does not fail without a word. `state` is `"starting"`, `"listening"`, `"closing"` or `"closed"`.
 
 **Closing.** `await server.close()` stops taking connections, waits for the requests that are being answered and for the promises that were given to `request.waitUntil()`, and resolves when the server is closed. `close({ force: true })` closes the open connections at once and waits for nothing. `await using server = serve(app)` closes at the end of the block.
 
-**Signals.** On SIGINT and SIGTERM the server closes in the same way, gives the requests 10 seconds, and ends the process. A second Ctrl+C does not wait. `gracefulShutdown: 30_000` gives another time, and `gracefulShutdown: false` leaves the signals alone (the default where the environment has `CI` or `TEST`).
+**Signals.** On SIGINT and SIGTERM the server closes in the same way, gives the requests 10 seconds, and ends the process. A second Ctrl+C does not wait. `gracefulShutdown: 30_000` gives another time, and `gracefulShutdown: false` leaves the signals alone (the default where the environment has `CI` or `TEST`, set to something other than `0` or `false`).
 
 **A handler that answers for a long time** listens to `request.closingSignal`, which is aborted when the server starts to close, and ends by itself instead of being cut off when the time is up. (It is the server's `closingSignal`, and `undefined` where no server tells.) Server-sent events do this by themselves.
 
-It logs where it listens, a countdown while it closes, and that it closed. `onListening`, `onClosing` and `onClosed` take the place of each line, and `silent: true` of all three.
+It logs where it listens, a countdown while it closes, and that it closed. `onListening`, `onClosing` and `onClosed` take the place of each line, and `silent: true` of all three. What `onClosing` throws is reported as an unhandled error, and the server closes.
 
 `serve` of `@bartokjs/bartok/node`, `/bun` and `/deno` is the same for one runtime, with the options that only that one has: `dropPreRequestSockets` and `lazyAbort` on Node, `maxRequestBodySize` and `idleTimeout` on Bun, `lazyAbort` on Deno. `@bartokjs/bartok/serve` chooses among them by the conditions `node`, `bun` and `deno` of the package.
 

@@ -272,7 +272,19 @@ export abstract class AbstractServer<
 
 	#dispatchClosing(): void {
 		if (this.options.onClosing) {
-			this.options.onClosing();
+			// Whatever it does, the server closes. Left to throw, it would
+			// leave the server in a state that says that it takes no
+			// requests, taking them, and with no `close()` that ends it.
+			try {
+				this.options.onClosing();
+			} catch (error) {
+				try {
+					(this.options.onUnhandledError ?? console.error)(error);
+				} catch {
+					// Nothing sensible is left to do with an error from the
+					// reporter.
+				}
+			}
 		} else if (!this.options.silent) {
 			this.#defaultClosingLogger();
 		}
@@ -320,8 +332,7 @@ export abstract class AbstractServer<
 	 * listens for SIGINT and SIGTERM if `gracefulShutdown` says so.
 	 */
 	protected installGracefulShutdown(): void {
-		const cfg =
-			this.options.gracefulShutdown ?? (!readEnv("CI") && !readEnv("TEST"));
+		const cfg = this.options.gracefulShutdown ?? gracefulByDefault();
 		if (!cfg) return;
 
 		const timeoutMs = typeof cfg === "number" ? cfg : 10_000;
@@ -371,17 +382,41 @@ export abstract class AbstractServer<
 	}
 }
 
-/** The port that was asked for, or `PORT` of the environment, or 3000. */
+/**
+ * The port that was asked for, or `PORT` of the environment, or 3000.
+ *
+ * @throws {RangeError} For a `PORT` that is no port. A server that listened
+ *   on 3000 then would listen where nobody looks for it, with nothing said.
+ */
 export function portOf(port: number | undefined): number {
 	if (port !== undefined) return port;
 
-	const env = readEnv("PORT");
-	if (env) {
-		const n = Number(env);
-		if (Number.isInteger(n) && n >= 0 && n <= 65535) return n;
-	}
+	const env = readEnv("PORT")?.trim();
+	if (!env) return 3000;
 
-	return 3000;
+	// Digits alone: `Number` would take `0x50` and `1e3` too.
+	const n = /^\d+$/.test(env) ? Number(env) : NaN;
+	if (!(n <= 65535)) {
+		throw new RangeError(
+			`PORT of the environment is ${JSON.stringify(env)}, which is no port: a whole number from 0 to 65535`,
+		);
+	}
+	return n;
+}
+
+/**
+ * What `gracefulShutdown` is without the option: on, unless the environment
+ * says that this is a test (`CI` or `TEST`).
+ */
+export function gracefulByDefault(): boolean {
+	return !flag("CI") && !flag("TEST");
+}
+
+// Whether a variable of the environment says yes. One that is set to say no
+// (`CI=false`, `CI=0`) does not, though it is set.
+function flag(name: string): boolean {
+	const value = readEnv(name)?.trim().toLowerCase();
+	return !!value && value !== "0" && value !== "false";
 }
 
 // Deno refuses to read the environment without the permission for it. A

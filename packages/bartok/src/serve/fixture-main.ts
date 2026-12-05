@@ -379,6 +379,45 @@ const checks: Record<string, Check> = {
 		]);
 	},
 
+	"an onClosing that throws is reported, and the server closes": async (
+		serve,
+	) => {
+		const seen: string[] = [];
+		const server = serve(hello, {
+			...QUIET,
+			onClosing: () => {
+				seen.push(`closing ${server.state}`);
+				throw new Error("no closing");
+			},
+			onClosed: () => seen.push(`closed ${server.state}`),
+			onUnhandledError: (error) => seen.push(`reported ${String(error)}`),
+		});
+		await server.ready;
+		const origin = originOf(server);
+		await within(server.close(), 2000, "close()");
+		assert.equal(server.state, "closed");
+		assert.deepEqual(seen, [
+			"closing closing",
+			"reported Error: no closing",
+			"closed closed",
+		]);
+		await assert.rejects(fetch(`${origin}/hello`));
+
+		// Also when the reporter throws.
+		const second = serve(hello, {
+			...QUIET,
+			onClosing: () => {
+				throw new Error("no closing");
+			},
+			onUnhandledError: () => {
+				throw new Error("no reporting");
+			},
+		});
+		await second.ready;
+		await within(second.close(), 2000, "close()");
+		assert.equal(second.state, "closed");
+	},
+
 	"closes at the end of an await using": async (serve) => {
 		let kept: Server;
 		{

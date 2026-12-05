@@ -11,7 +11,7 @@ import { connect as connectTls } from "node:tls";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
-import { portOf } from "./abstract-server.ts";
+import { gracefulByDefault, portOf } from "./abstract-server.ts";
 import { CHECKS, type FixtureOptions } from "./fixture-main.ts";
 import { hasRuntime } from "./fixture-runtime.ts";
 
@@ -490,16 +490,74 @@ describe("the port", () => {
 		expect(portOf(undefined)).toBe(4000);
 	});
 
-	test.each(["", "http", "70000", "-1", "80.5"])(
-		"is 3000 with a PORT of %j",
-		(value) => {
-			process.env.PORT = value;
-			expect(portOf(undefined)).toBe(3000);
-		},
-	);
+	test.each(["", "  "])("is 3000 with a PORT of %j", (value) => {
+		process.env.PORT = value;
+		expect(portOf(undefined)).toBe(3000);
+	});
+
+	test.each([
+		["0", 0],
+		["65535", 65535],
+		[" 8080 ", 8080],
+		["0080", 80],
+	])("is %j of the environment as a number", (value, port) => {
+		process.env.PORT = value;
+		expect(portOf(undefined)).toBe(port);
+	});
+
+	test.each([
+		"http",
+		"abc",
+		"99999",
+		"65536",
+		"-1",
+		"80.5",
+		"0x50",
+		"1e3",
+		"80 80",
+		"Infinity",
+	])("is an error with a PORT of %j, which is no port", (value) => {
+		process.env.PORT = value;
+		expect(() => portOf(undefined)).toThrow(RangeError);
+		expect(() => portOf(undefined)).toThrow(
+			`PORT of the environment is "${value}"`,
+		);
+		// The option is what counts where there is one.
+		expect(portOf(8080)).toBe(8080);
+	});
 
 	test("is 3000 without PORT", () => {
 		delete process.env.PORT;
 		expect(portOf(undefined)).toBe(3000);
+	});
+});
+
+describe("gracefulShutdown without the option", () => {
+	const before = { CI: process.env.CI, TEST: process.env.TEST };
+	afterEach(() => {
+		for (const name of ["CI", "TEST"] as const) {
+			if (before[name] === undefined) delete process.env[name];
+			else process.env[name] = before[name];
+		}
+	});
+
+	test.each([
+		[undefined, undefined, true],
+		["true", undefined, false],
+		["1", undefined, false],
+		[undefined, "1", false],
+		[undefined, "yes", false],
+		// Set, to say no.
+		["false", undefined, true],
+		["FALSE", "0", true],
+		["0", "", true],
+		["", "false", true],
+		["false", "true", false],
+	])("with CI=%j and TEST=%j is %j", (ci, testing, expected) => {
+		if (ci === undefined) delete process.env.CI;
+		else process.env.CI = ci;
+		if (testing === undefined) delete process.env.TEST;
+		else process.env.TEST = testing;
+		expect(gracefulByDefault()).toBe(expected);
 	});
 });
