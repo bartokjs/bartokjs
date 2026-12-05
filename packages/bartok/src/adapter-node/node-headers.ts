@@ -7,6 +7,10 @@ import type { RequestHeaders } from "../request.ts";
  * joined repeated headers.
  *
  * HTTP/2 pseudo-headers (`:path` and the like) are hidden.
+ *
+ * Node's object is a plain one, so it also answers to the names of what
+ * every object has, `constructor` and `__proto__`, with what is no header:
+ * a header is a string, or a list of them.
  */
 export class NodeRequestHeaders implements RequestHeaders {
 	#headers: IncomingHttpHeaders;
@@ -19,15 +23,16 @@ export class NodeRequestHeaders implements RequestHeaders {
 		if (name.charCodeAt(0) === 58 /* : */) return null;
 
 		const value = this.#headers[name.toLowerCase()];
-		if (value === undefined) return null;
+		if (typeof value === "string") return value;
 
-		return typeof value === "string" ? value : value.join(", ");
+		return Array.isArray(value) ? value.join(", ") : null;
 	}
 
 	has(name: string): boolean {
 		if (name.charCodeAt(0) === 58 /* : */) return false;
 
-		return this.#headers[name.toLowerCase()] !== undefined;
+		const value = this.#headers[name.toLowerCase()];
+		return typeof value === "string" || Array.isArray(value);
 	}
 
 	forEach(

@@ -264,6 +264,25 @@ describe("headers", () => {
 		expect(headers.has("x-missing")).toBe(false);
 	});
 
+	// Node's headers are a plain object, which has these without any
+	// header.
+	test.each(["constructor", "Constructor", "__proto__"])(
+		"a name that every object answers to is no header (%s)",
+		(name) => {
+			const headers = headersOf({ accept: "*/*" });
+			expect(headers.get(name)).toBeNull();
+			expect(headers.has(name)).toBe(false);
+			expect([...headers.keys()]).toEqual(["accept"]);
+		},
+	);
+
+	test("a header of such a name that was sent is read", () => {
+		const headers = headersOf({ constructor: "sent" });
+		expect(headers.get("constructor")).toBe("sent");
+		expect(headers.has("Constructor")).toBe(true);
+		expect([...headers]).toEqual([["constructor", "sent"]]);
+	});
+
 	test("joins a header that Node keeps as a list", () => {
 		expect(headersOf({ "set-cookie": ["a=1", "b=2"] }).get("set-cookie")).toBe(
 			"a=1, b=2",
