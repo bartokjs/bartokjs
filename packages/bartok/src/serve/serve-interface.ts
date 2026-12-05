@@ -135,6 +135,11 @@ export interface Server {
 	/**
 	 * Resolves when the server listens. Rejects when it cannot (the port is
 	 * taken, for one): the server is then `"closed"`, and `closed` resolves.
+	 *
+	 * A program that has not read this by then is not left to end as if all
+	 * were well: the error is printed, and `process.exitCode` is set to 1.
+	 * One that has read it is told by the rejection, and nothing else is
+	 * done.
 	 */
 	readonly ready: Promise<void>;
 

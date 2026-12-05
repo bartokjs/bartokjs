@@ -130,6 +130,29 @@ describe.each(runtimes)("serve() on $runtime", ({ runtime, command, args }) => {
 			]);
 		}
 
+		// A program that only says `serve(app)` must not end as if all
+		// were well.
+		test("a port that is taken is reported, and fails the process, when nothing read ready", () => {
+			const run = spawnSync(command, [...args, "taken", "unread"], {
+				encoding: "utf8",
+				env: { ...process.env, NO_COLOR: "1" },
+			});
+
+			expect(run.stderr).toMatch(/EADDRINUSE|AddrInUse|in use/i);
+			expect(run.status).toBe(1);
+		});
+
+		test("a port that is taken is left to a program that read ready", () => {
+			const run = spawnSync(command, [...args, "taken", "read"], {
+				encoding: "utf8",
+				env: { ...process.env, NO_COLOR: "1" },
+			});
+
+			expect(run.stdout).toBe("ready rejected\n");
+			expect(run.stderr).toBe("");
+			expect(run.status).toBe(0);
+		});
+
 		test("logs where it listens, and reads the port from there", async () => {
 			const origin = await start({ gracefulShutdown: false });
 

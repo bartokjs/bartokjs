@@ -393,5 +393,32 @@ export async function main(serve: ServeFn, runtime: Runtime): Promise<void> {
 		return;
 	}
 
+	if (mode === "taken") {
+		// A server on a port that is taken, in a program that waits for
+		// `ready` ("read") or that never looks at it.
+		const first = serve(served, {
+			hostname: "127.0.0.1",
+			port: 0,
+			silent: true,
+			gracefulShutdown: false,
+		});
+		await first.ready;
+
+		const second = serve(served, {
+			hostname: "127.0.0.1",
+			port: first.address!.port,
+			silent: true,
+			gracefulShutdown: false,
+		});
+		if (process.argv[3] === "read") {
+			await second.ready.catch(() => {
+				process.stdout.write("ready rejected\n");
+			});
+		}
+		await second.closed;
+		await first.close();
+		return;
+	}
+
 	throw new Error(`Unknown mode: ${mode}`);
 }

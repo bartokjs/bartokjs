@@ -39,13 +39,14 @@ export abstract class AbstractServer<
 	closingReason: ClosingReason | null = null;
 	closingTimeoutMs = 0;
 
-	readonly ready: Promise<void>;
 	readonly closed: Promise<void>;
 	readonly closingSignal: AbortSignal;
 
 	protected readonly handler: Handler<BaseContext, SerializedResponse, any>;
 	protected readonly options: Options;
 
+	#ready: Promise<void>;
+	#readyRead = false;
 	#resolveReady!: () => void;
 	#rejectReady!: (reason: unknown) => void;
 	#resolveClosed!: () => void;
@@ -64,13 +65,14 @@ export abstract class AbstractServer<
 		this.handler = typeof app === "function" ? app : app.createHandler();
 		this.options = options;
 		this.isSecure = !!options.tls;
-		this.ready = new Promise<void>((resolve, reject) => {
+		this.#ready = new Promise<void>((resolve, reject) => {
 			this.#resolveReady = resolve;
 			this.#rejectReady = reject;
 		});
 		// Who does not wait for `ready` is told by `closed`, and should not
-		// get an unhandled rejection besides.
-		this.ready.catch(() => {});
+		// get an unhandled rejection besides. See `onNativeError` for what
+		// such a program gets in its place.
+		this.#ready.catch(() => {});
 		this.closed = new Promise<void>((resolve) => {
 			this.#resolveClosed = resolve;
 		});
@@ -80,6 +82,13 @@ export abstract class AbstractServer<
 	}
 
 	// --- For everyone ---
+
+	// That it was read is noted: who reads it is told when the server
+	// cannot listen, and who does not has to be told in another way.
+	get ready(): Promise<void> {
+		this.#readyRead = true;
+		return this.#ready;
+	}
 
 	async close(options?: { force?: boolean }): Promise<void> {
 		return this.#shutdown({
@@ -121,6 +130,17 @@ export abstract class AbstractServer<
 		this.state = "closed";
 		this.#rejectReady(error);
 		this.#resolveClosed();
+
+		// A program that never looked at `ready` would end as if all were
+		// well, with nothing said: `serve(app)` and no more is such a
+		// program. It is told here, and the process ends with a code that
+		// says so. The program gets a turn to look first: Bun and Deno say
+		// that they cannot listen while `serve()` still runs.
+		setTimeout(() => {
+			if (this.#readyRead) return;
+			console.error(error);
+			process.exitCode = 1;
+		}, 0);
 	}
 
 	/** The runtime's server has closed. */
@@ -187,7 +207,7 @@ export abstract class AbstractServer<
 	}): Promise<void> {
 		if (this.state === "starting") {
 			try {
-				await this.ready;
+				await this.#ready;
 			} catch {
 				return this.closed;
 			}
