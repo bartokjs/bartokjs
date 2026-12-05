@@ -285,7 +285,7 @@ const app = bartok()
 
 - **Reading.** `get(name)` gives the value or `null`, and `getAll()` gives every cookie as an object. The `Cookie` header is parsed the first time one of them is called. Both see what was set or deleted on the jar since.
 - **Writing.** `set(name, value, attributes?)` and `delete(name, attributes?)`. A cookie that was set with a `domain` or a `path` is deleted with the same ones.
-- **The defaults are the safe ones:** `path: "/"`, `sameSite: "lax"`, `secure: true`, `httpOnly: true`. `cookie(defaults)` changes them for every cookie of the jar, and `set` for one.
+- **The defaults are the safe ones:** `path: "/"`, `sameSite: "lax"`, `secure: true`, `httpOnly: true`. `cookie(defaults)` changes them for every cookie of the jar, and `set` for one. An attribute that is given as `undefined` keeps its default.
 - **What is refused,** with a `TypeError`: `sameSite: "none"` with `secure: false`, and `expires` together with `maxAge`.
 - **Name prefixes are enforced.** A cookie named `__Secure-…`, `__Host-…`, `__Http-…` or `__Host-Http-…` gets the attributes that its prefix demands. Where you gave one that contradicts the prefix, `set` throws.
 - **The jar is for one run of the hooks.** When a route returns `NO_MATCH` or a rewrite, what it had set is dropped, and the route that the request goes on to gets a jar of its own.

@@ -153,6 +153,9 @@ export class Cookie {
 	 * recorded and will be included in the output of {@link serialize}.
 	 * Passing `null` is equivalent to calling {@link delete}.
 	 *
+	 * An attribute that is left out, or given as `undefined`, has the
+	 * jar's default.
+	 *
 	 * @throws {TypeError} If both `expires` and `maxAge` are specified, if
 	 *   `sameSite` is `"none"` with `secure: false`, or if the cookie name
 	 *   prefix conflicts with the resolved attributes.
@@ -162,9 +165,20 @@ export class Cookie {
 			throw new TypeError("Cannot set both 'expires' and 'maxAge'");
 		}
 
+		// One by one, and not by spreading: an attribute that is given as
+		// `undefined` is one that is not given, and the default stays. What
+		// builds its attributes from options that may be missing would
+		// otherwise take `Secure` and `HttpOnly` off without saying so.
+		const defaults = this.#defaults;
 		const merged: CookieAttributes = {
-			...this.#defaults,
-			...attributes,
+			domain: attributes?.domain ?? defaults.domain,
+			expires: attributes?.expires,
+			maxAge: attributes?.maxAge,
+			httpOnly: attributes?.httpOnly ?? defaults.httpOnly,
+			partitioned: attributes?.partitioned ?? defaults.partitioned,
+			path: attributes?.path ?? defaults.path,
+			secure: attributes?.secure ?? defaults.secure,
+			sameSite: attributes?.sameSite ?? defaults.sameSite,
 		};
 
 		if (value === null) {
@@ -287,7 +301,7 @@ function enforcePrefix(
 		required: CookieAttributes[keyof CookieAttributes],
 	): void {
 		if (attrs[key] === required) return;
-		if (overrides && key in overrides) {
+		if (overrides?.[key] !== undefined) {
 			throw new TypeError(
 				`${prefix} cookies require ${key} to be ${JSON.stringify(required)}`,
 			);
@@ -297,7 +311,7 @@ function enforcePrefix(
 
 	function forbid(prefix: string, key: keyof CookieAttributes): void {
 		if (!attrs[key]) return;
-		if (overrides && key in overrides) {
+		if (overrides?.[key] !== undefined) {
 			throw new TypeError(
 				`${prefix} cookies must not have the ${key} attribute`,
 			);

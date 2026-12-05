@@ -155,6 +155,39 @@ describe("Cookie", () => {
 			expect(header).not.toContain("HttpOnly");
 		});
 
+		test("an attribute that is given as undefined keeps its default", () => {
+			const jar = new Cookie(mockRequest());
+			jar.set("sid", "v", {
+				secure: undefined,
+				httpOnly: undefined,
+				path: undefined,
+				sameSite: undefined,
+				partitioned: undefined,
+				domain: undefined,
+			});
+			expect(jar.serialize()).toEqual([
+				"sid=v; Path=/; Secure; SameSite=lax; HttpOnly",
+			]);
+
+			// Also a default that the jar was given.
+			const other = new Cookie(mockRequest(), {
+				domain: "example.com",
+				path: "/app",
+				sameSite: "strict",
+				partitioned: true,
+			});
+			other.set("sid", "v", {
+				domain: undefined,
+				path: undefined,
+				sameSite: undefined,
+				partitioned: undefined,
+				maxAge: 60,
+			});
+			expect(other.serialize()).toEqual([
+				"sid=v; Domain=example.com; Path=/app; Secure; Partitioned; SameSite=strict; Max-Age=60; HttpOnly",
+			]);
+		});
+
 		test("the latest set call wins for a given name", () => {
 			const jar = new Cookie(mockRequest());
 			jar.set("foo", "first");
@@ -274,6 +307,24 @@ describe("Cookie", () => {
 			jar.set("__Host-foo", "bar");
 			const [header] = jar.serialize();
 			expect(header).not.toContain("Domain=");
+		});
+
+		test("an attribute that is given as undefined is not one that was passed", () => {
+			const jar = new Cookie(mockRequest(), {
+				domain: "example.com",
+				path: "/api",
+				secure: false,
+				httpOnly: false,
+			});
+			jar.set("__Host-Http-foo", "bar", {
+				domain: undefined,
+				path: undefined,
+				secure: undefined,
+				httpOnly: undefined,
+			});
+			expect(jar.serialize()).toEqual([
+				"__Host-Http-foo=bar; Path=/; Secure; SameSite=lax; HttpOnly",
+			]);
 		});
 
 		test("__Host-: silently corrects a non-/ default path", () => {
