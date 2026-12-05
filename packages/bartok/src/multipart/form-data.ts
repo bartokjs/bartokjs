@@ -98,13 +98,21 @@ class FormPart implements FormDataPart {
 
 	constructor(part: MultipartPart) {
 		const disposition = part.headers.get("content-disposition");
+		// Strictly: what decides whether a part is a field or a file, and
+		// which, must not be open to two readings. Another reader of the same
+		// bytes (a proxy, a scanner, the storage behind this) takes the last
+		// of two names where this would take the first, and reads a backslash
+		// before a quote as an escape. A header that comes twice arrives here
+		// as one, joined with a comma, and is refused with these.
 		const parsed =
-			disposition === undefined ? undefined : parseHeaderValue(disposition);
+			disposition === undefined
+				? undefined
+				: parseHeaderValue(disposition, true);
 		const name = parsed?.parameters.get("name");
 		if (parsed?.value !== "form-data" || name === undefined) {
 			throw new MultipartError(
 				"malformed",
-				"A part of the form has no Content-Disposition header that names its field",
+				"A part of the form has no Content-Disposition header that names its field, or one that can be read in more than one way",
 			);
 		}
 

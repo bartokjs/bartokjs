@@ -263,6 +263,31 @@ describe("readFormData", () => {
 				"a part without a name",
 				'Content-Disposition: form-data; filename="a"\r\n',
 			],
+			// What another reader of the same bytes reads in another way.
+			[
+				"a part with two names",
+				'Content-Disposition: form-data; name="a"; name="b"\r\n',
+			],
+			[
+				"a part with two file names",
+				'Content-Disposition: form-data; name="a"; filename="a.txt"; filename="b.php"\r\n',
+			],
+			[
+				"a part with two dispositions",
+				'Content-Disposition: form-data; name="a"\r\nContent-Disposition: form-data; name="b"\r\n',
+			],
+			[
+				"a name with text behind its closing quote",
+				'Content-Disposition: form-data; name="a"junk; filename="b"\r\n',
+			],
+			[
+				"a file name that a backslash before a quote would hide",
+				'Content-Disposition: form-data; name="a\\"; filename=\\"b"\r\n',
+			],
+			[
+				"a file name with a quote that a backslash would keep",
+				'Content-Disposition: form-data; name="f"; filename="a\\"b.txt"\r\n',
+			],
 		])("%s", async (_, headers) => {
 			const reading = read(textRequest(`--b\r\n${headers}\r\nbody\r\n--b--`));
 			await expect(reading).rejects.toMatchObject({ code: "malformed" });

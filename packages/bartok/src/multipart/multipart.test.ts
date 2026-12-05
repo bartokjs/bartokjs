@@ -693,6 +693,49 @@ describe("parseHeaderValue", () => {
 		expect(parameters.get("filename")).toBe("C:\\dir\\file.txt");
 	});
 
+	describe("strictly", () => {
+		test("gives what is well formed as it is", () => {
+			const header = 'Form-Data; Name="field" ; filename=plain.txt; x="a;b" ';
+			expect(parseHeaderValue(header, true)).toEqual(parseHeaderValue(header));
+			expect(parseHeaderValue("text/plain; ", true)).toEqual({
+				value: "text/plain",
+				parameters: new Map(),
+			});
+			// A backslash escapes nothing, and is no reason to refuse.
+			expect(
+				parseHeaderValue('form-data; name="a\\"; filename="C:\\dir\\"', true)
+					?.parameters,
+			).toEqual(
+				new Map([
+					["name", "a\\"],
+					["filename", "C:\\dir\\"],
+				]),
+			);
+		});
+
+		test.each([
+			["a parameter that comes twice", 'form-data; name="a"; name="b"'],
+			["also in another case", 'form-data; name="a"; NAME="a"'],
+			["text after a closing quote", 'form-data; name="a"junk; filename="b"'],
+			[
+				"two headers that were joined",
+				'form-data; name="a", form-data; name="b"',
+			],
+			[
+				"a quote in a value that starts with none",
+				'form-data; name="a\\"; filename=\\"b"',
+			],
+			["a quote behind a blank", 'form-data; name = "a"'],
+			["a quote that is not closed", 'form-data; name="a'],
+			["what has no =", 'form-data; name; filename="b"'],
+			["what has no = at the end", 'form-data; name="a"; junk'],
+		])("refuses %s", (_, header) => {
+			expect(parseHeaderValue(header, true)).toBeUndefined();
+			// Without it, it takes what it can.
+			expect(parseHeaderValue(header).value).toBe("form-data");
+		});
+	});
+
 	test("what is cut off is left out", () => {
 		expect(parseHeaderValue('form-data; name="a').parameters.size).toBe(0);
 		expect(parseHeaderValue("form-data; name").parameters.size).toBe(0);
