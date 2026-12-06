@@ -249,6 +249,8 @@ The second argument has `status`, `headers` and, for `text()` and `json()`, a `c
 
 A **serialized response** is one that is ready to be sent: a status, headers, and a body that is nothing, a string, bytes, or an async iterable of bytes. `new BartokResponse(body, options)` makes one, and a Fetch `Response` is one too. A route can return it wherever it could return a typed one, and the type of the route then says nothing about that answer. `file()`, `serveStatic()` and the responses of server-sent events are serialized responses, and so is anything that streams.
 
+`response.clone()` gives a copy with a body of its own, which is how a hook keeps what was answered (a cache, a log of bodies) while the response goes on to the client. A body that streams is read once for both: what the slower of the two has not read yet waits in memory.
+
 A typed response is serialized after the `afterHandler` hooks, and then the `afterSerialization` hooks run. So:
 
 - **`afterHandler` sees typed responses only.** A file, a stream, the response of an event source, a `Response` that a library made, a redirect that was written by hand: none of them reaches an `afterHandler`, whether the handler returned it or a hook did. Do not put there what has to happen for every response. A header for all of them, a log, the commit of a transaction belong in `afterSerialization`, which sees every response by its `status` and its `headers`.
