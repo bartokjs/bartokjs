@@ -2,6 +2,7 @@
 // its runtime: checks of a source behind a real server, with a client in
 // the same runtime. The tests start a fixture and read what it prints.
 import assert from "node:assert/strict";
+import { connect, type ClientHttp2Session } from "node:http2";
 import { bartok } from "../http.ts";
 import { text } from "../response.ts";
 import {
@@ -65,6 +66,66 @@ class Client {
 	/** Goes away, as a browser does when its page is closed. */
 	leave(): void {
 		this.#controller.abort();
+	}
+}
+
+// A client of an event stream over HTTP/2: one stream of a session, which
+// can have many.
+class Http2Client {
+	readonly headers: Record<string, unknown>;
+	#stream: ReturnType<ClientHttp2Session["request"]>;
+	#chunks: AsyncIterator<string>;
+	#buffer = "";
+
+	static connect(session: ClientHttp2Session, path: string) {
+		const stream = session.request({ ":path": path });
+		stream.setEncoding("utf8");
+		return within(
+			new Promise<Http2Client>((resolve, reject) => {
+				stream.on("response", (headers) =>
+					resolve(new Http2Client(stream, headers)),
+				);
+				stream.on("error", reject);
+			}),
+			2000,
+			"the response",
+		);
+	}
+
+	constructor(
+		stream: ReturnType<ClientHttp2Session["request"]>,
+		headers: Record<string, unknown>,
+	) {
+		this.headers = headers;
+		this.#stream = stream;
+		this.#chunks = (stream as AsyncIterable<string>)[Symbol.asyncIterator]();
+	}
+
+	/** The text of the next event, or `null` at the end of the stream. */
+	async next(): Promise<string | null> {
+		for (;;) {
+			const end = this.#buffer.indexOf("\n\n");
+			if (end !== -1) {
+				const event = this.#buffer.slice(0, end);
+				this.#buffer = this.#buffer.slice(end + 2);
+				// A comment is not an event.
+				if (event.startsWith(":")) continue;
+				return event;
+			}
+
+			const { done, value } = await within(
+				this.#chunks.next(),
+				5000,
+				"an event",
+			);
+			if (done) return null;
+			this.#buffer += value;
+		}
+	}
+
+	/** Lets go of this stream alone: the session stays. */
+	leave(): void {
+		this.#stream.close();
 	}
 }
 
@@ -215,6 +276,58 @@ const checks: Record<string, Check> = {
 		client.leave();
 		await within(server.close({ force: true }), 2000, "close()");
 	},
+
+	"over HTTP/2: events arrive as they are sent, on streams of one connection":
+		async (serve, runtime) => {
+			// Bun has no server for HTTP/2.
+			if (runtime === "bun") return;
+
+			const source = new ServerSentEventsSource({
+				open: (peer) => peer.sendMessage("hello"),
+				shutdown: (peer) => peer.sendMessage("bye"),
+			});
+			const server = serve(bartok().get("/events", source.handler), {
+				...QUIET,
+				http2: true,
+			});
+			await server.ready;
+
+			const session = connect(originOf(server));
+			session.on("error", () => {});
+			try {
+				const stays = await Http2Client.connect(session, "/events");
+				assert.equal(stays.headers[":status"], 200);
+				assert.equal(stays.headers["content-type"], "text/event-stream");
+				assert.equal(stays.headers["cache-control"], "no-cache");
+				// Not allowed in HTTP/2.
+				assert.equal(stays.headers.connection, undefined);
+				assert.equal(await stays.next(), "data: hello");
+
+				const leaves = await Http2Client.connect(session, "/events");
+				assert.equal(await leaves.next(), "data: hello");
+				assert.equal(source.peers.size, 2);
+
+				source.broadcast({ event: "tick", data: "1", id: "a" });
+				assert.equal(await stays.next(), "event: tick\ndata: 1\nid: a");
+				assert.equal(await leaves.next(), "event: tick\ndata: 1\nid: a");
+
+				// A stream that is let go of closes its peer, and the other
+				// stream of the connection goes on.
+				leaves.leave();
+				await until("the peer is closed", () => source.peers.size === 1);
+				source.broadcast({ data: "still here" });
+				assert.equal(await stays.next(), "data: still here");
+
+				// A server that closes says its last word and ends the stream.
+				const closing = server.close();
+				assert.equal(await stays.next(), "data: bye");
+				assert.equal(await stays.next(), null);
+				await within(closing, 2000, "close()");
+				assert.equal(source.peers.size, 0);
+			} finally {
+				session.destroy();
+			}
+		},
 
 	"a server that closes lets shutdown say a last word, and does not wait for the clients":
 		async (serve) => {
