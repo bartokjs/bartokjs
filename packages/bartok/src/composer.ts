@@ -277,6 +277,15 @@ export type RequirementsMet<Ctx, R> = Ctx extends R
 	? unknown
 	: { "This chain's context is missing what the other chain requires": R };
 
+// Intersected with the type of a chain that a chain without routes uses.
+// An app or a plugin has `route`, so it cannot have the property below, and
+// the error message carries its name.
+export type WithoutRoutes<Other> = Other extends { route: unknown }
+	? {
+			"A chain from compose cannot use an app or a plugin, whose routes would be lost": never;
+		}
+	: unknown;
+
 /**
  * What the methods of a builder return, as a function of the builder's new
  * type arguments. The composer's own kind gives a composer back; a class
@@ -695,16 +704,35 @@ export class Composer<
 	/**
 	 * Appends another chain's hooks as they are now. Changing `other`
 	 * afterwards does not affect this chain.
+	 *
+	 * The other chain is one without routes too. An app or a plugin is a
+	 * type error and throws: its routes would be lost here, and so would
+	 * what tells its hooks apart from the hooks of the chain that uses it.
+	 * Use it in an app or in a plugin.
 	 */
-	use<R extends object, P extends object, OtherProduced extends Typed>(
-		other: Composer<R, P, Typed, Serialized, OtherProduced, any> &
-			RequirementsMet<Context<Requires, Provides>, R>,
+	use<
+		R extends object,
+		P extends object,
+		OtherProduced extends Typed,
+		Other extends Composer<R, P, Typed, Serialized, OtherProduced, any>,
+	>(
+		other: Other &
+			Composer<R, P, Typed, Serialized, OtherProduced, any> &
+			RequirementsMet<Context<Requires, Provides>, R> &
+			WithoutRoutes<Other>,
 	): Next<
 		Self,
 		Requires,
 		Omit<Provides, keyof P> & P,
 		Produced | Resolved<Self, Context<Requires, Provides>, OtherProduced>
 	> {
+		// A class built on the composer takes its own kind before it comes
+		// here, so this is a chain without routes that was given one with.
+		if ("route" in other) {
+			throw new TypeError(
+				"A chain from compose cannot use an app or a plugin: its routes would be lost. Use it in an app or in a plugin",
+			);
+		}
 		// A route hook is in a new place here, with routes of its own.
 		for (const hook of other.#hooks) {
 			this.#hooks.push(hook.type === ON_ROUTES_RESOLVED ? { ...hook } : hook);

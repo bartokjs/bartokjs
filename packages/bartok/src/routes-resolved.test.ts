@@ -122,13 +122,26 @@ describe("the routes that onRoutesResolved is given", () => {
 		bartok()
 			.use("/one", bartok().use(lister).get("/a", ok))
 			.use("/two", bartok().use(lister).get("/b", ok))
-			.useGroup((group) => group.use(compose().use(lister)).get("/c", ok))
+			.useGroup((group) => group.use(lister).get("/c", ok))
 			.createHandler();
 		expect(seen).toEqual({
 			"/one": ["GET /one/a"],
 			"/two": ["GET /two/b"],
 			"/": ["GET /c"],
 		});
+	});
+
+	test("a chain that uses a chain with a hook has its own in each place too", () => {
+		const seen: string[][] = [];
+		const lister = compose().onRoutesResolved(
+			({ routes }) => void seen.push(list(routes)),
+		);
+		const outer = compose().use(lister);
+		bartok()
+			.use("/one", bartok().use(outer).get("/a", ok))
+			.use("/two", bartok().use(outer).get("/b", ok))
+			.createHandler();
+		expect(seen.sort()).toEqual([["GET /one/a"], ["GET /two/b"]]);
 	});
 
 	test("a hook without routes after it does not run", () => {

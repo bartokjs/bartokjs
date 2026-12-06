@@ -1259,6 +1259,30 @@ describe("types", () => {
 		void compose().get;
 	});
 
+	test("a chain from compose uses neither an app nor a plugin", () => {
+		const lost = /cannot use an app or a plugin: its routes would be lost/;
+		const app = bartok().get("/a", () => text("a"));
+		const routes = plugin().get("/b", () => text("b"));
+		const hooks = plugin().derive("n", () => 1);
+		// @ts-expect-error: an app has routes of its own
+		expect(() => compose().use(app)).toThrow(lost);
+		// @ts-expect-error: and so has a plugin
+		expect(() => compose().use(routes)).toThrow(lost);
+		// @ts-expect-error: one without routes is still one that could have
+		expect(() => compose().use(hooks)).toThrow(lost);
+
+		// What a plugin without routes does, a chain from compose does too,
+		// and both go into an app.
+		const chain = compose().use(compose().derive("n", () => 1));
+		bartok()
+			.use(chain)
+			.use(hooks)
+			.get("/", (ctx) => {
+				expectTypeOf(ctx.n).toEqualTypeOf<number>();
+				return text("x");
+			});
+	});
+
 	test("the handler knows what the routes can give", () => {
 		const handler = bartok()
 			.get("/a", () => text("a"))
