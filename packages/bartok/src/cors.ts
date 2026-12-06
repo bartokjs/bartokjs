@@ -126,12 +126,19 @@ function prepare(options: CorsOptions): Policy {
 	};
 }
 
+// A parameter of a pattern, with the `+` of one that takes the rest.
+const PARAMETER = /\{(\+?)[^}]*\}/g;
+
 // What `cors` and `corsOptions` have said for a route. `false` where a route
 // has turned it off, nothing where `cors` is not used.
 const policyOf = defineMeta<Policy | false>("cors");
 
-// What is known of each path: of the routes of one pattern.
+// What is known of each path: of the routes of one pattern, and of the
+// patterns that differ from it by the names of their parameters alone,
+// which take the same paths.
 interface Path {
+	// The pattern of the first of its routes.
+	pattern: string;
 	// What answers for a method, for the routes that are for one.
 	methods: Map<string, Policy | false>;
 	// Whether it has a route for every method, and what answers for such a
@@ -183,19 +190,28 @@ export function cors(options: CorsOptions = {}) {
 		compose()
 			.meta(policyOf, () => prepare(options))
 			.onRoutesResolved(({ routes, add, use, find }) => {
+				// By pattern, as a route has it, and by pattern without the
+				// names: `/notes/{id}` and `/notes/{note}` are one path.
 				const paths = new Map<string, Path>();
+				const shapes = new Map<string, Path>();
 				for (const route of routes) {
 					const policy = policyOf.get(route) ?? false;
 					let path = paths.get(route.pattern);
 					if (!path) {
-						path = {
-							methods: new Map(),
-							any: false,
-							every: false,
-							options: undefined,
-							alone: false,
-							lists: new Map(),
-						};
+						const shape = route.pattern.replace(PARAMETER, "{$1}");
+						path = shapes.get(shape);
+						if (!path) {
+							path = {
+								pattern: route.pattern,
+								methods: new Map(),
+								any: false,
+								every: false,
+								options: undefined,
+								alone: false,
+								lists: new Map(),
+							};
+							shapes.set(shape, path);
+						}
 						paths.set(route.pattern, path);
 					}
 
@@ -221,8 +237,8 @@ export function cors(options: CorsOptions = {}) {
 					}
 				}
 
-				for (const [pattern, path] of paths) {
-					const { methods, every } = path;
+				for (const path of shapes.values()) {
+					const { pattern, methods, every } = path;
 					// A route for GET answers HEAD as well.
 					const get = methods.get("GET");
 					if (get !== undefined && !methods.has("HEAD")) {
@@ -419,40 +435,28 @@ function preflight<T>(
 // A `Vary` that names `Origin` already, or everything.
 const VARIES_BY_ORIGIN = /(?:^|,)\s*(?:origin|\*)\s*(?:,|$)/i;
 
-// The headers of a response to a request that is not a preflight.
-function setHeaders<R extends { headers: Headers }>(
-	response: R,
+// The headers of a response to a request that is not a preflight. A hook
+// is given a response whose headers can be changed, also where a Fetch
+// response came with headers that cannot.
+function setHeaders(
+	response: { headers: Headers },
 	policy: Policy,
 	allowed: string | undefined,
-): R | Response | undefined {
-	const set = (headers: Headers) => {
-		if (policy.vary) {
-			// Once: a route may have said it for itself.
-			const vary = headers.get("vary");
-			if (vary === null || !VARIES_BY_ORIGIN.test(vary)) {
-				headers.append("vary", "Origin");
-			}
+): void {
+	const headers = response.headers;
+	if (policy.vary) {
+		// Once: a route may have said it for itself.
+		const vary = headers.get("vary");
+		if (vary === null || !VARIES_BY_ORIGIN.test(vary)) {
+			headers.append("vary", "Origin");
 		}
-		if (allowed === undefined) return;
-		headers.set("access-control-allow-origin", allowed);
-		if (policy.options.credentials) {
-			headers.set("access-control-allow-credentials", "true");
-		}
-		if (policy.exposeHeaders !== undefined) {
-			headers.set("access-control-expose-headers", policy.exposeHeaders);
-		}
-	};
-
-	try {
-		set(response.headers);
-		return undefined;
-	} catch (error) {
-		// The headers of some Fetch responses cannot be changed (a redirect,
-		// what `fetch()` gave): the first change throws. A copy's can.
-		if (!(response instanceof Response)) throw error;
 	}
-
-	const copy = new Response(response.body, response);
-	set(copy.headers);
-	return copy;
+	if (allowed === undefined) return;
+	headers.set("access-control-allow-origin", allowed);
+	if (policy.options.credentials) {
+		headers.set("access-control-allow-credentials", "true");
+	}
+	if (policy.exposeHeaders !== undefined) {
+		headers.set("access-control-expose-headers", policy.exposeHeaders);
+	}
 }

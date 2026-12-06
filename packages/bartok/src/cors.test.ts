@@ -363,16 +363,12 @@ describe("a preflight", () => {
 				.post("/files/upload", ok)
 				.delete("/items/{id}", ok)
 				.get("/items/special", ok)
-				// The same paths, written in two ways.
-				.get("/users/{id}", ok)
-				.put("/users/{name}", ok)
 				.createHandler();
 
 			// The requests themselves are answered, and may be read.
 			for (const [method, path] of [
 				["GET", "/files/upload"],
 				["DELETE", "/items/special"],
-				["PUT", "/users/1"],
 			] as const) {
 				const answer = await call(handler, method, path, APP);
 				expect(answer.status).toBe(200);
@@ -385,9 +381,6 @@ describe("a preflight", () => {
 			);
 			expect(await preflight(handler, "/items/special", APP, "DELETE")).toEqual(
 				shared("DELETE"),
-			);
-			expect(await preflight(handler, "/users/1", APP, "PUT")).toEqual(
-				shared("PUT"),
 			);
 
 			// The pattern's own methods are as before, with what it has.
@@ -469,6 +462,92 @@ describe("a preflight", () => {
 				],
 			).toBeUndefined();
 			expect(await preflight(handler, "/files/upload", APP, "GET")).toEqual({
+				status: 204,
+				headers: { allow: "POST, OPTIONS" },
+			});
+		});
+	});
+
+	describe("for patterns that differ by the names of their parameters", () => {
+		test("is answered as for one pattern", async () => {
+			const handler = bartok()
+				.use(cors())
+				.get("/users/{id}", ok)
+				.put("/users/{name}", ok)
+				.get("/files/{dir}/{name}.{ext}", ok)
+				.delete("/files/{a}/{b}.{c}", ok)
+				.get("/tree{+rest}", ok)
+				.post("/tree{+path}", ok)
+				.createHandler();
+
+			for (const [path, method, methods] of [
+				["/users/1", "PUT", "GET, PUT, HEAD"],
+				["/users/1", "GET", "GET, PUT, HEAD"],
+				["/files/a/b.txt", "DELETE", "GET, DELETE, HEAD"],
+				["/tree/a/b", "POST", "GET, POST, HEAD"],
+			] as const) {
+				expect(await preflight(handler, path, APP, method)).toEqual({
+					status: 204,
+					headers: {
+						"access-control-allow-origin": "*",
+						"access-control-allow-methods": methods,
+						allow: `${methods}, OPTIONS`,
+					},
+				});
+			}
+
+			// And an OPTIONS request that is no preflight is told all of them.
+			expect(await call(handler, "OPTIONS", "/users/1", APP)).toEqual({
+				status: 204,
+				headers: { allow: "GET, PUT, HEAD, OPTIONS" },
+			});
+		});
+
+		test("each route still has what it says for itself", async () => {
+			const handler = bartok()
+				.use(cors({ origin: APP }))
+				.get("/users/{id}", ok)
+				.put("/users/{name}", corsOptions({ origin: OTHER }), ok)
+				.delete("/users/{user}", corsOptions(false), ok)
+				.createHandler();
+
+			expect(
+				(await preflight(handler, "/users/1", APP, "GET")).headers,
+			).toMatchObject({
+				"access-control-allow-origin": APP,
+				"access-control-allow-methods": "GET, HEAD",
+			});
+			expect(
+				(await preflight(handler, "/users/1", OTHER, "PUT")).headers,
+			).toMatchObject({
+				"access-control-allow-origin": OTHER,
+				"access-control-allow-methods": "PUT",
+			});
+			// Not for the origin of another route, and not where it is off.
+			for (const [origin, method] of [
+				[APP, "PUT"],
+				[OTHER, "GET"],
+				[APP, "DELETE"],
+			] as const) {
+				expect(await preflight(handler, "/users/1", origin, method)).toEqual({
+					status: 204,
+					headers: { allow: "GET, PUT, DELETE, HEAD, OPTIONS" },
+				});
+			}
+		});
+
+		test("a parameter for one segment and one for the rest are two paths", async () => {
+			const handler = bartok()
+				.use(cors())
+				.get("/docs/{page}", ok)
+				.post("/docs{+rest}", ok)
+				.createHandler();
+
+			expect(await call(handler, "OPTIONS", "/docs/a", APP)).toEqual({
+				status: 204,
+				headers: { allow: "GET, HEAD, OPTIONS" },
+			});
+			expect(await call(handler, "OPTIONS", "/docs/a/b", APP)).toEqual({
 				status: 204,
 				headers: { allow: "POST, OPTIONS" },
 			});
