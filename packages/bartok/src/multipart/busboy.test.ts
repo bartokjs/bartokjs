@@ -315,6 +315,25 @@ describe("forms that are not, where the two agree", () => {
 			"malformed",
 			"error",
 		],
+		[
+			// What Go's `mime/multipart`, Ruby's `Net::HTTP` and curl before
+			// 7.81 write for a quote in what a file is called.
+			"a quote behind a backslash in a file name",
+			'--b\r\ncontent-disposition: form-data; name="f"; filename="a\\"b.txt"\r\n\r\none\r\n--b--\r\n',
+			[{ name: "f", filename: 'a"b.txt', type: "text/plain", body: "one" }],
+		],
+		[
+			// What they write for a backslash there.
+			"two backslashes in a file name",
+			'--b\r\ncontent-disposition: form-data; name="f"; filename="a\\\\b.txt"\r\n\r\none\r\n--b--\r\n',
+			[{ name: "f", filename: "a\\b.txt", type: "text/plain", body: "one" }],
+		],
+		[
+			// What .NET writes for every file.
+			"a filename* beside a file name",
+			"--b\r\ncontent-disposition: form-data; name=f; filename=\"=?utf-8?B?w7wudHh0?=\"; filename*=utf-8''%C3%BC.txt\r\n\r\none\r\n--b--\r\n",
+			[{ name: "f", filename: "ü.txt", type: "text/plain", body: "one" }],
+		],
 	])("%s", async (_, text, expected, theirWords = expected) => {
 		expect(await both(text)).toEqual([expected, theirWords]);
 	});
@@ -379,7 +398,7 @@ describe("forms that are not, where the two differ", () => {
 		[
 			// The form of RFC 5987, which RFC 7578 says not to send, and which
 			// some clients send for a name that is not ASCII.
-			"filename* : refused here",
+			"filename* alone: refused here, a file for busboy",
 			"--b\r\ncontent-disposition: form-data; name=\"f\"; filename*=UTF-8''%C3%BC.txt\r\n\r\none\r\n--b--\r\n",
 			"malformed",
 			[

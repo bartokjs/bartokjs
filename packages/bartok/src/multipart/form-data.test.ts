@@ -224,6 +224,111 @@ describe("readFormData", () => {
 		expect(stored).toEqual(["42/one.txt: one", "42/two.txt: two"]);
 	});
 
+	describe("a file name as clients write it", () => {
+		test.each([
+			[
+				"browsers, curl and undici: %22 for a quote, a backslash as it is",
+				'name="file"; filename="both\\%22x.txt"',
+				'both\\"x.txt',
+			],
+			[
+				"a browser: a backslash",
+				'name="file"; filename="back\\slash.txt"',
+				"back\\slash.txt",
+			],
+			[
+				"a browser: a path of Windows, whose backslashes are not all pairs",
+				'name="file"; filename="\\\\server\\share\\a.txt"',
+				"\\\\server\\share\\a.txt",
+			],
+			[
+				"a browser: a name that ends with a backslash",
+				'name="file"; filename="a\\"',
+				"a\\",
+			],
+			[
+				"Go and Ruby: a backslash as two",
+				'name="file"; filename="back\\\\slash.txt"',
+				"back\\slash.txt",
+			],
+			[
+				"Go and Ruby: a quote behind a backslash",
+				'name="file"; filename="quo\\"te.txt"',
+				'quo"te.txt',
+			],
+			[
+				"Go and Ruby: both",
+				'name="file"; filename="both\\\\\\"x.txt"',
+				'both\\"x.txt',
+			],
+			[
+				"Go: a name that ends with a quote",
+				'name="file"; filename="a\\""',
+				'a"',
+			],
+			[
+				"Go: a name that ends with a backslash",
+				'name="file"; filename="a\\\\"',
+				"a\\",
+			],
+			[
+				"Go: a quote, and a parameter after the name",
+				'name="file"; filename="a\\"; b"; size=2',
+				'a"; b',
+			],
+			[
+				"httpx, and requests with urllib3 1.26: a backslash as two, %22 for a quote",
+				'name="file"; filename="both\\\\%22x.txt"',
+				'both\\"x.txt',
+			],
+			[
+				".NET: both names for every file, neither in quotes",
+				"name=file; filename=plain.txt; filename*=utf-8''plain.txt",
+				"plain.txt",
+			],
+			[
+				".NET: a name that is not ASCII",
+				"name=file; filename=\"=?utf-8?B?csOpc3Vtw6kgw7wudHh0?=\"; filename*=utf-8''r%C3%A9sum%C3%A9%20%C3%BC.txt",
+				"résumé ü.txt",
+			],
+			[
+				"a filename* beside another name: the one with the star, as RFC 6266 has it",
+				'name="file"; filename="a.txt"; FILENAME*=UTF-8\'\'b.php',
+				"b.php",
+			],
+			[
+				"a filename* in quotes and with a language",
+				'name="file"; filename="a"; filename*="UTF-8\'en\'%E2%82%AC%20rates.txt"',
+				"€ rates.txt",
+			],
+			[
+				"a filename* is not read for %22 again",
+				'name="file"; filename="a"; filename*=UTF-8\'\'a%2522b',
+				"a%22b",
+			],
+		])("%s", async (_, disposition, filename) => {
+			const parts = await read(
+				textRequest(
+					`--b\r\nContent-Disposition: form-data; ${disposition}\r\n\r\nbody\r\n--b--`,
+				),
+			);
+			expect(parts).toEqual([
+				{ name: "file", filename, contentType: undefined, body: "body" },
+			]);
+		});
+
+		test("the name of a field is read as the standard has it", async () => {
+			// Two backslashes are two, also from a client that means one: a
+			// field is not to be another field to another reader.
+			const parts = await read(
+				textRequest(
+					'--b\r\nContent-Disposition: form-data; name="a\\\\b"; filename="c\\\\d"\r\n\r\nbody\r\n--b--',
+				),
+			);
+			expect(parts).toMatchObject([{ name: "a\\\\b", filename: "c\\d" }]);
+		});
+	});
+
 	describe("refuses", () => {
 		test.each([
 			null,
@@ -289,12 +394,48 @@ describe("readFormData", () => {
 				"Content-Disposition: form-data; name=\"f\"; filename*=UTF-8''%E2%82%AC.txt\r\n",
 			],
 			[
-				"a part with a filename* that names another file",
-				'Content-Disposition: form-data; name="f"; filename="a.txt"; FILENAME*=UTF-8\'\'b.php\r\n',
+				"a filename* in another charset",
+				'Content-Disposition: form-data; name="f"; filename="a"; filename*=ISO-8859-1\'\'%FC.txt\r\n',
 			],
 			[
-				"a file name with a quote that a backslash would keep",
-				'Content-Disposition: form-data; name="f"; filename="a\\"b.txt"\r\n',
+				"a filename* whose bytes are not UTF-8",
+				'Content-Disposition: form-data; name="f"; filename="a"; filename*=UTF-8\'\'%FC.txt\r\n',
+			],
+			[
+				"a filename* with a % that encodes nothing",
+				'Content-Disposition: form-data; name="f"; filename="a"; filename*=UTF-8\'\'100%.txt\r\n',
+			],
+			[
+				"a filename* that says no charset",
+				'Content-Disposition: form-data; name="f"; filename="a"; filename*=b.txt\r\n',
+			],
+			[
+				"a filename* twice",
+				"Content-Disposition: form-data; name=\"f\"; filename=\"a\"; filename*=UTF-8''b; filename*=UTF-8''c\r\n",
+			],
+			// A backslash before a quote is read as Go writes it for what a
+			// file is called alone, and not where a reader without escapes
+			// would see another field, a field for a file, or a file for a
+			// field.
+			[
+				"a field whose name has a quote behind a backslash",
+				'Content-Disposition: form-data; name="fi\\"eld"; filename="x"\r\n',
+			],
+			[
+				"a field without a file that has a quote behind a backslash",
+				'Content-Disposition: form-data; name="f"; x="a\\"b"\r\n',
+			],
+			[
+				"a file name that escapes would hide",
+				'Content-Disposition: form-data; name="f"; x="a\\"; filename="evil.php"; y=\\"b"\r\n',
+			],
+			[
+				"a filename* that escapes would hide",
+				'Content-Disposition: form-data; name="f"; filename="a\\"; filename*=UTF-8\'\'b.php; x=\\"c"\r\n',
+			],
+			[
+				"a file name with a quote that neither way of reading closes",
+				'Content-Disposition: form-data; name="f"; filename="a\\"b.txt\r\n',
 			],
 		])("%s", async (_, headers) => {
 			const reading = read(textRequest(`--b\r\n${headers}\r\nbody\r\n--b--`));
