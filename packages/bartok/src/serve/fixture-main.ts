@@ -521,6 +521,34 @@ const checks: Record<string, Check> = {
 		await within(one.close(), 2000, "close()");
 	},
 
+	"a client of IPv4 on a server that takes both has a plain address": async (
+		serve,
+	) => {
+		const app = bartok().get("/address", ({ request }) =>
+			text(request.remoteAddress ?? "none"),
+		);
+		const server = serve(app, { ...QUIET, hostname: "::" });
+		try {
+			await server.ready;
+		} catch {
+			// A machine without IPv6 has nothing to check this with.
+			return;
+		}
+		const port = server.address!.port;
+		const seen = (origin: string) =>
+			fetch(`${origin}/address`).then(
+				(response) => response.text(),
+				() => "refused",
+			);
+
+		assert.equal(await seen(`http://[::1]:${port}`), "::1");
+		// A server that takes IPv6 alone, as Deno's may, is not what this is
+		// about.
+		const plain = await seen(`http://127.0.0.1:${port}`);
+		if (plain !== "refused") assert.equal(plain, "127.0.0.1");
+		await within(server.close(), 2000, "close()");
+	},
+
 	"Bun lets no body through that is over maxRequestBodySize": async (
 		serve,
 		runtime,

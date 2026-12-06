@@ -1,5 +1,9 @@
 import type { Handler } from "../composer.ts";
-import type { BaseContext, RequestOwner } from "../request.ts";
+import {
+	clientAddress,
+	type BaseContext,
+	type RequestOwner,
+} from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
 import {
 	FetchRequest,
@@ -167,7 +171,8 @@ class GenericFetchRequest extends FetchRequest {
 	}
 
 	get remoteAddress(): string | null {
-		return this.#remoteAddress?.(this.request) ?? null;
+		const address = this.#remoteAddress?.(this.request);
+		return address ? clientAddress(address) : null;
 	}
 
 	// A request that a program made, and not a server, has a URL and may

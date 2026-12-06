@@ -2,10 +2,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Http2ServerRequest, Http2ServerResponse } from "node:http2";
 import { Readable } from "node:stream";
 import type { Awaitable } from "../composer.ts";
-import type {
-	BartokRequest,
-	RequestHeaders,
-	RequestOwner,
+import {
+	clientAddress,
+	type BartokRequest,
+	type RequestHeaders,
+	type RequestOwner,
 } from "../request.ts";
 import {
 	isValidHost,
@@ -272,7 +273,8 @@ export class NodeRequest implements BartokRequest {
 
 	get remoteAddress(): string | null {
 		// A connection that is gone, or a Unix socket, has none.
-		return this.#req.socket.remoteAddress || null;
+		const address = this.#req.socket.remoteAddress;
+		return address ? clientAddress(address) : null;
 	}
 
 	get aborted(): boolean {

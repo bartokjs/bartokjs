@@ -332,7 +332,7 @@ export abstract class AbstractServer<
 	 * listens for SIGINT and SIGTERM if `gracefulShutdown` says so.
 	 */
 	protected installGracefulShutdown(): void {
-		const cfg = this.options.gracefulShutdown ?? gracefulByDefault();
+		const cfg = this.options.gracefulShutdown ?? true;
 		if (!cfg) return;
 
 		const timeoutMs = typeof cfg === "number" ? cfg : 10_000;
@@ -402,21 +402,6 @@ export function portOf(port: number | undefined): number {
 		);
 	}
 	return n;
-}
-
-/**
- * What `gracefulShutdown` is without the option: on, unless the environment
- * says that this is a test (`CI` or `TEST`).
- */
-export function gracefulByDefault(): boolean {
-	return !flag("CI") && !flag("TEST");
-}
-
-// Whether a variable of the environment says yes. One that is set to say no
-// (`CI=false`, `CI=0`) does not, though it is set.
-function flag(name: string): boolean {
-	const value = readEnv(name)?.trim().toLowerCase();
-	return !!value && value !== "0" && value !== "false";
 }
 
 // Deno refuses to read the environment without the permission for it. A

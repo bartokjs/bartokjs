@@ -289,6 +289,13 @@ describe("the options", () => {
 		expect(asked).toEqual([]);
 	});
 
+	test("an address of IPv4 that comes as one of IPv6 is given plain", async () => {
+		const mapped = handlerOf({ remoteAddress: () => "::ffff:203.0.113.7" });
+		expect(
+			await seen(new Request("http://localhost/request"), mapped),
+		).toMatchObject({ remoteAddress: "203.0.113.7" });
+	});
+
 	test("`closingSignal` is what a request has as its own", async () => {
 		const controller = new AbortController();
 		const closing = handlerOf({ closingSignal: controller.signal });

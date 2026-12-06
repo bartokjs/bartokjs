@@ -4,7 +4,11 @@ import {
 } from "../adapter-fetch/fetch-request.ts";
 import { fail, toWebResponse } from "../adapter-fetch/fetch-response.ts";
 import type { Handler } from "../composer.ts";
-import type { BaseContext, RequestOwner } from "../request.ts";
+import {
+	clientAddress,
+	type BaseContext,
+	type RequestOwner,
+} from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
 
 /**
@@ -211,7 +215,8 @@ export class DenoRequest extends FetchRequest {
 
 	// A server on a Unix socket has no address of a client.
 	get remoteAddress(): string | null {
-		return this.#info.remoteAddr.hostname ?? null;
+		const address = this.#info.remoteAddr.hostname;
+		return address ? clientAddress(address) : null;
 	}
 
 	// Over HTTP/2 the host comes as `:authority`, and Deno gives such a

@@ -433,7 +433,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 				scheme: "http",
 				rawHost: "Example.com:8080",
 				url: "http://example.com:8080/request/a?x=1&y=%zz",
-				remoteAddress: expect.stringContaining("127.0.0.1"),
+				remoteAddress: "127.0.0.1",
 				adapter: suite.adapter,
 				aborted: false,
 				bodyUsed: false,
@@ -548,7 +548,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 			expect(jsonOf(answer)).toMatchObject({
 				scheme: "http",
 				rawHost: "example.com",
-				remoteAddress: expect.stringContaining("127.0.0.1"),
+				remoteAddress: "127.0.0.1",
 			});
 		});
 

@@ -242,6 +242,19 @@ export type Adapter = [keyof Adapters] extends [never]
 	: Adapters[keyof Adapters];
 
 /**
+ * The address of a client as an adapter gives it. A client that came over
+ * IPv4 to a server that takes IPv6 as well has its address from the
+ * system as `::ffff:203.0.113.7`; it is given as `203.0.113.7`, which is
+ * what the same client has on a server of IPv4, and what a list of
+ * addresses is written with.
+ */
+export function clientAddress(address: string): string {
+	return address.startsWith("::ffff:") && address.includes(".", 7)
+		? address.slice(7)
+		: address;
+}
+
+/**
  * What an adapter provides, internally, for the requests it creates. The
  * request's own `waitUntil()` and `reportError()` are the public way in.
  */

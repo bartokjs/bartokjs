@@ -1019,6 +1019,18 @@ describe("remoteAddress", () => {
 	test("is null when the socket has none", () => {
 		expect(makeRequest().remoteAddress).toBeNull();
 	});
+
+	test.each([
+		["::ffff:203.0.113.7", "203.0.113.7"],
+		["::1", "::1"],
+		["2001:db8::ffff:1", "2001:db8::ffff:1"],
+		// Not an address of IPv4 inside: left as it is.
+		["::ffff:cb00:7107", "::ffff:cb00:7107"],
+	])("%s is given as %s", (address, expected) => {
+		expect(makeRequest({ remoteAddress: address }).remoteAddress).toBe(
+			expected,
+		);
+	});
 });
 
 describe("waitUntil() and reportError()", () => {

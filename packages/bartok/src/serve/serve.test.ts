@@ -11,7 +11,7 @@ import { connect as connectTls } from "node:tls";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
-import { gracefulByDefault, portOf } from "./abstract-server.ts";
+import { portOf } from "./abstract-server.ts";
 import { CHECKS, type FixtureOptions } from "./fixture-main.ts";
 import { hasRuntime } from "./fixture-runtime.ts";
 
@@ -103,8 +103,9 @@ describe.each(runtimes)("serve() on $runtime", ({ runtime, command, args }) => {
 				[...args, "serve", JSON.stringify(options)],
 				{
 					stdio: ["ignore", "pipe", "inherit"],
-					// What `gracefulShutdown` looks at by default must not decide.
-					env: { ...process.env, CI: "", TEST: "" },
+					// The environment does not decide what `gracefulShutdown`
+					// is: it is on by default in CI and in a test as well.
+					env: { ...process.env, CI: "true", TEST: "1" },
 				},
 			);
 			child = started;
@@ -259,7 +260,7 @@ describe.each(runtimes)("serve() on $runtime", ({ runtime, command, args }) => {
 				],
 				{
 					stdio: ["ignore", "pipe", "inherit"],
-					env: { ...process.env, CI: "", TEST: "" },
+					env: { ...process.env, CI: "true", TEST: "1" },
 				},
 			);
 			child = started;
@@ -536,35 +537,5 @@ describe("the port", () => {
 	test("is 3000 without PORT", () => {
 		delete process.env.PORT;
 		expect(portOf(undefined)).toBe(3000);
-	});
-});
-
-describe("gracefulShutdown without the option", () => {
-	const before = { CI: process.env.CI, TEST: process.env.TEST };
-	afterEach(() => {
-		for (const name of ["CI", "TEST"] as const) {
-			if (before[name] === undefined) delete process.env[name];
-			else process.env[name] = before[name];
-		}
-	});
-
-	test.each([
-		[undefined, undefined, true],
-		["true", undefined, false],
-		["1", undefined, false],
-		[undefined, "1", false],
-		[undefined, "yes", false],
-		// Set, to say no.
-		["false", undefined, true],
-		["FALSE", "0", true],
-		["0", "", true],
-		["", "false", true],
-		["false", "true", false],
-	])("with CI=%j and TEST=%j is %j", (ci, testing, expected) => {
-		if (ci === undefined) delete process.env.CI;
-		else process.env.CI = ci;
-		if (testing === undefined) delete process.env.TEST;
-		else process.env.TEST = testing;
-		expect(gracefulByDefault()).toBe(expected);
 	});
 });

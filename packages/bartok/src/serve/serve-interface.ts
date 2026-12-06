@@ -74,8 +74,8 @@ export interface ServerOptions {
 	 * A second signal closes them at once (one within 100 ms of the first is
 	 * taken for the same press of a key).
 	 *
-	 * The default is `true`, unless the environment has `CI` or `TEST`
-	 * (set to something other than `0` or `false`). For
+	 * The default is `true`, in a test and in CI too: a server that is
+	 * started there and is to leave the signals alone says `false`. For
 	 * anything else (other signals, work before the end, no exit), listen for
 	 * the signal yourself and call `close()`.
 	 */

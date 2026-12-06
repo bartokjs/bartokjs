@@ -5,7 +5,11 @@ import {
 } from "../adapter-fetch/fetch-request.ts";
 import { fail, toWebResponse } from "../adapter-fetch/fetch-response.ts";
 import type { Awaitable, Handler } from "../composer.ts";
-import type { BaseContext, RequestOwner } from "../request.ts";
+import {
+	clientAddress,
+	type BaseContext,
+	type RequestOwner,
+} from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
 
 /**
@@ -213,7 +217,8 @@ export class BunRequest extends FetchRequest {
 	}
 
 	get remoteAddress(): string | null {
-		return this.#server.requestIP(this.request)?.address ?? null;
+		const address = this.#server.requestIP(this.request)?.address;
+		return address ? clientAddress(address) : null;
 	}
 
 	// Bun has `node:stream`, whose `Readable.fromWeb` reads from the native
