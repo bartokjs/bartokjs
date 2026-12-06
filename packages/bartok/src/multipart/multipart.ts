@@ -1,4 +1,5 @@
 import { createSearch, type CreateSearch, type Search } from "./search.ts";
+import { parseHeaderValue } from "../header-value.ts";
 
 // A reader of multipart bodies (RFC 2046, section 5.1): it is given the
 // bytes as they come and a boundary, and gives the parts one by one. It
@@ -700,88 +701,6 @@ function parseHeaders(bytes: Uint8Array): Map<string, string> {
 
 const isBlank = (code: number) => code === SPACE || code === TAB;
 
-/** A header's value with parameters, such as a content type, taken apart. */
-export interface ParsedHeaderValue {
-	/** What is before the first `;`, in lower case. */
-	value: string;
-	/** The parameters, with their names in lower case. The first one wins. */
-	parameters: Map<string, string>;
-}
-
-/**
- * Takes apart a header's value that has parameters: `Content-Type` and
- * `Content-Disposition`.
- *
- * A value in quotes ends at the next quote, as the Fetch standard reads the
- * names of a form: a backslash escapes nothing.
- *
- * It takes what it can of a value that is not well formed. With `strict`
- * it gives `undefined` for one that another reader could take apart in
- * another way: a parameter that comes twice, text between a closing quote
- * and the next `;`, a quote in a value that does not start with one, a
- * quote that is not closed, and what is between two `;` without a `=`.
- */
-export function parseHeaderValue(
-	header: string,
-	strict?: false,
-): ParsedHeaderValue;
-export function parseHeaderValue(
-	header: string,
-	strict: boolean,
-): ParsedHeaderValue | undefined;
-export function parseHeaderValue(
-	header: string,
-	strict = false,
-): ParsedHeaderValue | undefined {
-	const parameters = new Map<string, string>();
-	const first = header.indexOf(";");
-	const value = (first === -1 ? header : header.slice(0, first))
-		.trim()
-		.toLowerCase();
-
-	let i = first === -1 ? header.length : first + 1;
-	while (i < header.length) {
-		const equals = header.indexOf("=", i);
-		if (equals === -1) {
-			// Blanks after the last `;` say nothing.
-			if (strict && header.slice(i).trim() !== "") return undefined;
-			break;
-		}
-
-		const name = header.slice(i, equals).trim().toLowerCase();
-		// The `=` belongs to a later parameter.
-		if (strict && name.includes(";")) return undefined;
-		let parameter: string;
-
-		if (header[equals + 1] === '"') {
-			const close = header.indexOf('"', equals + 2);
-			if (close === -1) {
-				if (strict) return undefined;
-				break;
-			}
-			parameter = header.slice(equals + 2, close);
-			const next = header.indexOf(";", close + 1);
-			const end = next === -1 ? header.length : next;
-			if (strict && header.slice(close + 1, end).trim() !== "") {
-				return undefined;
-			}
-			i = end + 1;
-		} else {
-			const next = header.indexOf(";", equals + 1);
-			const end = next === -1 ? header.length : next;
-			parameter = header.slice(equals + 1, end).trim();
-			if (strict && parameter.includes('"')) return undefined;
-			i = end + 1;
-		}
-
-		if (name === "") continue;
-		if (!parameters.has(name)) parameters.set(name, parameter);
-		else if (strict) return undefined;
-	}
-
-	return { value, parameters };
-}
-
 /**
  * The boundary that a content type gives for a multipart body, or
  * `undefined` when it is not multipart, or not of the subtype that is asked
@@ -809,3 +728,7 @@ export function multipartBoundary(
 		? boundary
 		: undefined;
 }
+
+export { parseHeaderValue } from "../header-value.ts";
+
+export type { ParsedHeaderValue } from "../header-value.ts";

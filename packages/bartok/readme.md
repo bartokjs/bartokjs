@@ -682,6 +682,40 @@ const app = bartok()
 - **Name prefixes are enforced.** A cookie named `__Secure-…`, `__Host-…`, `__Http-…` or `__Host-Http-…` gets the attributes that its prefix demands, whatever the case of the prefix's letters (a browser holds `__host-x` to what `__Host-x` is). Where you gave one that contradicts the prefix, `set` throws.
 - **The jar is for one run of the hooks.** When a route returns `NO_MATCH` or a rewrite, what it had set is dropped, and the route that the request goes on to gets a jar of its own.
 
+## What a client would rather have
+
+`accept()` chooses among the forms that a route has of something by the `Accept` header of the request, and `acceptLanguage()` among languages by `Accept-Language`. Each takes the header and what is offered, and gives what is offered for the one that the client wants most.
+
+```ts
+import { accept, acceptLanguage, html, json, text } from "@bartokjs/bartok";
+
+app.get("/notes/{id}", (ctx) => {
+  const note = find(ctx.params.id);
+  const respond = accept(ctx.request.headers.get("accept"), {
+    "text/html": () => html(page(note)),
+    "application/json": () => json(note),
+    "*": () => text("Not acceptable", { status: 406 }),
+  });
+  return respond();
+});
+
+const greeting = acceptLanguage(ctx.request.headers.get("accept-language"), {
+  en: "Hello!",
+  fr: "Bonjour !",
+  "pt-BR": "Olá!",
+  "*": "Hello!",
+});
+```
+
+- **The order of what is offered is the server's preference.** The highest quality wins (`q`, 1 when it is left out), and among equals the one that was offered first. So does a client that says nothing: without the header, the first is given.
+- **The most exact range says the quality.** For a browser's `text/html,application/xml;q=0.9,*/*;q=0.8`, `application/json` has 0.8 and `text/html` has 1, wherever they stand. A range with `q=0` refuses what it matches: `text/*, text/html;q=0` takes any text but HTML.
+- **`"*"` is not a type or a language**: it is what is given when the client takes none of what is offered. Without it that is `undefined`, and the type says so.
+- **A language range matches what it begins**: `en` matches `en-US`. A language is also given for a range that is more exact than it, when the client asked for nothing better: `pt` for `pt-BR`. A variety that is refused (`en-GB;q=0`) is refused alone.
+- **What is offered can be anything**: values, or functions to call, as above. With functions that return responses, the route's type has them all.
+- A response that depends on a header says so: `vary: accept`.
+
+Under them is `parseHeaderList(header)`, which takes a header that is a list apart, each item with its parameters, and `parseHeaderValue(header)` for one that is a single value, such as `Content-Type`.
+
 ## CORS
 
 `cors()` lets scripts of other origins use the routes that come after it. What it says for all routes, `corsOptions()` changes for one.
