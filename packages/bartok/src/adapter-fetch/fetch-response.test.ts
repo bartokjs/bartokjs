@@ -213,7 +213,6 @@ describe("toWebResponse()", () => {
 			statusText: "",
 			headers,
 			body: "other",
-			clone: () => other,
 		};
 		const response = now(other, "GET");
 

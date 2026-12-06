@@ -55,8 +55,6 @@ export interface SerializedResponse {
 	readonly statusText: string;
 	readonly headers: ResponseHeaders;
 	readonly body: ResponseBody;
-	/** Returns an independent copy of this response. */
-	clone(): SerializedResponse;
 }
 
 /**
@@ -180,106 +178,6 @@ export class BartokResponse<
 		if (this.#headers) return this.#headers;
 		return this.#headersInit === undefined ? undefined : this.headers;
 	}
-
-	/**
-	 * An independent copy of this response.
-	 *
-	 * A body that is a stream can be read once, so it is split in two: this
-	 * response and its copy each get a stream of what the one gives, which
-	 * is read as far as the faster of the two has come. What the slower one
-	 * has not read yet is kept in memory, and the two are given the same
-	 * chunks, which are therefore not to be written into. The one stream is
-	 * told to stop when both have stopped.
-	 */
-	clone(): BartokResponse<Status> {
-		let body = this.body;
-		if (
-			body !== null &&
-			typeof body !== "string" &&
-			!isBytes(body) &&
-			// A file is opened anew by each one that reads it, and it stays a
-			// file for the adapter.
-			!(FILE in body)
-		) {
-			[this.body, body] = tee(body);
-		}
-
-		const copy = new BartokResponse(body, {
-			status: this.status,
-			statusText: this.statusText,
-			headers: this.peekHeaders(),
-		});
-		copy.contentType = this.contentType;
-
-		return copy;
-	}
-}
-
-function isBytes(value: object): value is Uint8Array {
-	return value instanceof Uint8Array;
-}
-
-type Chunks = AsyncIterable<Uint8Array>;
-
-// Two streams of one. The one is read when a branch wants a chunk and has
-// none waiting, and not before either is read. Each chunk goes to both.
-function tee(source: Chunks): [Chunks, Chunks] {
-	let iterator: AsyncIterator<Uint8Array> | undefined;
-	let pulling: Promise<void> | undefined;
-	let ended = false;
-	let failed = false;
-	let failure: unknown;
-
-	const waiting: [Uint8Array[], Uint8Array[]] = [[], []];
-	const stopped: [boolean, boolean] = [false, false];
-
-	// One read of the source at a time, whichever branch asks: both wait for
-	// the same one.
-	const pull = (): Promise<void> =>
-		(pulling ??= (async () => {
-			try {
-				iterator ??= source[Symbol.asyncIterator]();
-				const result = await iterator.next();
-				if (result.done) {
-					ended = true;
-				} else {
-					if (!stopped[0]) waiting[0].push(result.value);
-					if (!stopped[1]) waiting[1].push(result.value);
-				}
-			} catch (error) {
-				ended = failed = true;
-				failure = error;
-			} finally {
-				pulling = undefined;
-			}
-		})());
-
-	const branch = (own: 0 | 1): Chunks => ({
-		[Symbol.asyncIterator]: () => ({
-			async next() {
-				for (;;) {
-					const chunk = waiting[own].shift();
-					if (chunk !== undefined) return { done: false, value: chunk };
-					// What came before a failure is given first.
-					if (failed) throw failure;
-					if (ended || stopped[own]) return { done: true, value: undefined };
-					await pull();
-				}
-			},
-			async return() {
-				stopped[own] = true;
-				waiting[own].length = 0;
-				// The other one may still want the rest.
-				if (stopped[own === 0 ? 1 : 0] && !ended) {
-					ended = true;
-					await iterator?.return?.();
-				}
-				return { done: true, value: undefined };
-			},
-		}),
-	});
-
-	return [branch(0), branch(1)];
 }
 
 /**
