@@ -545,6 +545,26 @@ function runSuite(suite: FetchAdapterSuite): void {
 		});
 	});
 
+	describe("a Fetch response whose headers cannot be changed", () => {
+		test("is one that a hook can set a header of: a redirect", async () => {
+			const response = await fetch(`${origin}/unchangeable/redirect`, {
+				redirect: "manual",
+			});
+
+			expect(response.status).toBe(302);
+			expect(response.headers.get("location")).toBe("https://example.com/");
+			expect(response.headers.get("x-hooked")).toBe("yes");
+		});
+
+		test("and what `fetch()` gave, with its body", async () => {
+			const response = await fetch(`${origin}/unchangeable/fetched`);
+
+			expect(response.status).toBe(200);
+			expect(response.headers.get("x-hooked")).toBe("yes");
+			expect(await response.text()).toBe("fetched");
+		});
+	});
+
 	describe("a handler of the Fetch API that is mounted", () => {
 		test("is given the request without the prefix", async () => {
 			const response = await fetch(`${origin}/mounted/a/b?x=1`, {

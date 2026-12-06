@@ -45,6 +45,17 @@ const seen = async (request: Request): Promise<Response> =>
 export const app = bartok()
 	.use("/mounted", mount(seen))
 	.use("/mounted-whole", mount(seen, { stripPrefix: false }))
+	// Responses whose headers cannot be changed on some runtimes, behind a
+	// hook that sets one.
+	.use(
+		"/unchangeable",
+		bartok()
+			.afterSerialization((response) => {
+				response.headers.set("x-hooked", "yes");
+			})
+			.get("/redirect", () => Response.redirect("https://example.com/", 302))
+			.get("/fetched", () => fetch("data:text/plain,fetched")),
+	)
 	.get("/own-request", ({ request }) => {
 		const own = (request.adapter as { request?: Request }).request;
 		return json({

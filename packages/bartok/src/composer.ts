@@ -116,6 +116,13 @@ export interface ResponseProtocol<Typed, Serialized> {
 	 * nothing having turned it into a response.
 	 */
 	createErrorResponse(): Serialized;
+	/**
+	 * The response in a form that a hook may change, which is the response
+	 * itself where it is one already. It is asked before a hook is given a
+	 * serialized response that no hook was given before, and not where no
+	 * hook is. Left out, a response is given as it is. It must not throw.
+	 */
+	changeable?(response: Serialized): Serialized;
 }
 
 // Flattens an intersection into a single object type. Applied only where a
@@ -1439,6 +1446,10 @@ export function run<Typed, Serialized>(
 		return runSerialized(reached - 1, r);
 	};
 
+	// The response that the hooks of the serialized phase were last given,
+	// which the protocol was asked to make changeable.
+	let given: Serialized | undefined;
+
 	// The serialized response phase. A hook that throws turns the response
 	// into the bare error response, which still goes through the hooks
 	// further out.
@@ -1449,6 +1460,9 @@ export function run<Typed, Serialized>(
 		while (i >= 0) {
 			const entry = entries[i]!;
 			if (entry.type === AFTER_SERIALIZATION) {
+				if (serialized !== given && protocol.changeable) {
+					serialized = given = protocol.changeable(serialized);
+				}
 				let r: Serialized | void;
 				try {
 					r = entry.fn!(serialized, ctxs[entry.index]);
@@ -1474,6 +1488,9 @@ export function run<Typed, Serialized>(
 				const hooks = wraps[entry.index];
 				if (hooks?.onCleanup) cleanups = true;
 				if (hooks?.afterSerialization) {
+					if (serialized !== given && protocol.changeable) {
+						serialized = given = protocol.changeable(serialized);
+					}
 					let r: Serialized | void;
 					try {
 						r = hooks.afterSerialization(serialized) as typeof r;

@@ -470,4 +470,30 @@ export const responseProtocol: ResponseProtocol<
 	serialize: (response, ctx) => response.serialize(ctx),
 	createErrorResponse: () =>
 		new TextResponse("Internal Server Error", TEXT_TYPE, { status: 500 }),
+	// The headers of some Fetch responses cannot be changed, on Node and on
+	// Deno: those that `Response.redirect()` and `fetch()` give. A hook that
+	// sets a header, as `cors()` does, would throw for a route that answers
+	// with one. Such a response is made again, with the same body.
+	changeable(response) {
+		if (hasMark(response, RESPONSE)) return response;
+
+		try {
+			// Nothing has this name, so nothing is deleted: headers that cannot
+			// be changed refuse the call itself.
+			response.headers.delete("x-bartok-none");
+			return response;
+		} catch {
+			try {
+				return new Response((response as Response).body, {
+					status: response.status,
+					statusText: (response as Response).statusText,
+					headers: response.headers as Headers,
+				});
+			} catch {
+				// One that cannot be made again, as `Response.error()`. A hook
+				// that changes it throws, as it would have.
+				return response;
+			}
+		}
+	},
 };

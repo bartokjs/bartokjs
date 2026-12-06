@@ -481,3 +481,138 @@ describe("the types", () => {
 			.use("/y", needy);
 	});
 });
+
+describe("a Fetch response whose headers cannot be changed", () => {
+	// On Node the headers of what `Response.redirect()` and `fetch()` give
+	// refuse every change.
+	const APP = "https://app.example";
+	const redirect = () => Response.redirect("https://example.com/next", 303);
+
+	test("is that, on this runtime", () => {
+		expect(() => redirect().headers.set("x-a", "1")).toThrow(TypeError);
+	});
+
+	test("gets the headers of the hooks before it: from a mount, behind `cors()`", async () => {
+		const { origin } = await serve(
+			bartok()
+				.use(cors({ origin: APP }))
+				.use("/go", mount(redirect))
+				.use(
+					"/proxy",
+					mount(() => fetch("data:text/plain,from%20upstream")),
+				),
+		);
+
+		const response = await fetch(`${origin}/go`, {
+			headers: { origin: APP },
+			redirect: "manual",
+		});
+		expect(response.status).toBe(303);
+		expect(response.headers.get("location")).toBe("https://example.com/next");
+		expect(response.headers.get("access-control-allow-origin")).toBe(APP);
+
+		const proxied = await fetch(`${origin}/proxy`, {
+			headers: { origin: APP },
+		});
+		expect(proxied.status).toBe(200);
+		expect(proxied.headers.get("access-control-allow-origin")).toBe(APP);
+		expect(proxied.headers.get("content-type")).toBe("text/plain");
+		expect(await proxied.text()).toBe("from upstream");
+	});
+
+	test("from a route, and through every kind of hook on a serialized response", async () => {
+		const errors: unknown[] = [];
+		const handler = bartok()
+			.afterSerialization((response) => {
+				response.headers.set("x-outer", "1");
+			})
+			.use(
+				compose().wrap(() => ({
+					afterSerialization(response) {
+						response.headers.append("x-wrap", "2");
+					},
+				})),
+			)
+			.afterSerialization(async (response) => {
+				await Promise.resolve();
+				response.headers.set("x-inner", "3");
+			})
+			.get("/go", redirect)
+			.createHandler({ onUnhandledError: (error) => errors.push(error) });
+
+		const response = await handler({
+			request: { method: "GET", path: "/go" },
+		} as BaseContext);
+
+		expect(errors).toEqual([]);
+		expect(response.status).toBe(303);
+		expect([
+			response.headers.get("location"),
+			response.headers.get("x-inner"),
+			response.headers.get("x-wrap"),
+			response.headers.get("x-outer"),
+		]).toEqual(["https://example.com/next", "3", "2", "1"]);
+	});
+
+	test("that a hook puts in the place of another is one that the next hook can change", async () => {
+		const handler = bartok()
+			.afterSerialization((response) => {
+				response.headers.set("x-outer", "1");
+			})
+			.afterSerialization(() => redirect())
+			.get("/", () => text("replaced"))
+			.createHandler();
+
+		const response = await handler({
+			request: { method: "GET", path: "/" },
+		} as BaseContext);
+
+		expect(response.status).toBe(303);
+		expect(response.headers.get("x-outer")).toBe("1");
+	});
+
+	test("is given as it is where no hook is, and where its headers can be changed", async () => {
+		const given = redirect();
+		const plain = new Response("plain");
+		let seen: unknown;
+		const handler = bartok()
+			.get("/untouched", () => given)
+			.use(
+				bartok()
+					.afterSerialization((response) => {
+						seen = response;
+					})
+					.get("/plain", () => plain),
+			)
+			.createHandler();
+
+		expect(
+			await handler({
+				request: { method: "GET", path: "/untouched" },
+			} as BaseContext),
+		).toBe(given);
+		expect(
+			await handler({
+				request: { method: "GET", path: "/plain" },
+			} as BaseContext),
+		).toBe(plain);
+		expect(seen).toBe(plain);
+	});
+
+	test("one that cannot be made again fails as it did: `Response.error()`", async () => {
+		const errors: unknown[] = [];
+		const handler = bartok()
+			.afterSerialization((response) => {
+				response.headers.set("x-outer", "1");
+			})
+			.get("/", () => Response.error())
+			.createHandler({ onUnhandledError: (error) => errors.push(error) });
+
+		const response = await handler({
+			request: { method: "GET", path: "/" },
+		} as BaseContext);
+
+		expect(response.status).toBe(500);
+		expect(errors).toHaveLength(1);
+	});
+});
