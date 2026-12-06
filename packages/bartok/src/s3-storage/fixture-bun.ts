@@ -1,0 +1,5 @@
+// The fixture of the S3 storage on Bun: see `fixture-main.ts`.
+import { serve } from "../serve/serve-bun.ts";
+import { main } from "./fixture-main.ts";
+
+void main(serve, "bun");

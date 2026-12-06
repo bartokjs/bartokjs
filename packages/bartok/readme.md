@@ -862,6 +862,38 @@ A storage is an object with four functions, and `parseFormData` uses the first a
 - Call `sweep()` when the program starts, and from time to time: `setInterval(() => void uploads.sweep(), 60 * 60 * 1000).unref()`. A file that is still written to is as young as its last chunk, so an upload that takes longer than the age is not taken away while it comes.
 - Nothing is synced to the disk before `keep()` returns, as nothing is by most programs that take uploads. After a power cut a key may name a file that is not whole.
 
+**`s3Storage({ bucket, region, credentials })`**, from `@bartokjs/bartok/s3-storage`, stores files in a bucket of S3, or of a service that speaks its protocol, such as Cloudflare R2 or MinIO. It has no SDK behind it: it signs its requests itself, with the Web Crypto API, and sends them with `fetch`, so it runs wherever those are.
+
+```ts
+import { s3Storage } from "@bartokjs/bartok/s3-storage";
+
+const uploads = s3Storage({
+  bucket: "my-app",
+  region: "eu-central-1",
+  credentials: {
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
+  },
+  prefix: "uploads/",
+});
+
+// Cloudflare R2
+s3Storage({
+  endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+  region: "auto",
+  bucket: "my-app",
+  credentials,
+});
+```
+
+- **A file is stored under a temporary prefix**, `tmp/` after `prefix` unless `temporaryPrefix` says another, with its key, a UUID. **`keep()` copies it** to `prefix` and removes the temporary one, since S3 cannot rename: two requests, and a copy that the service makes, which takes longer the larger the file is. A file over 5 GB cannot be kept: that is the most that S3 copies in one request.
+- **A small file is one request.** One that is larger than `partSize` (8 MiB, and no less than 5 MiB) is sent in parts of that size, one after the other, so one part of a file is in memory while it is stored. A file can have 10,000 parts.
+- **The name and the type of a file are in the metadata of its object**, `x-amz-meta-name` and `x-amz-meta-type`, encoded as a part of a URL is. The type is also the `Content-Type` of the object. The metadata has room for about a kilobyte of name, which no name of a file on a disk is over: a longer one is cut, and the file has the name that was stored.
+- **What a program left behind** is removed by `sweep()`, which lists what is under the temporary prefix, and also aborts the uploads in parts that were begun and never completed, for which the service bills until then. Or the bucket does it: give it a lifecycle rule that expires what is under the temporary prefix after a day, and one that aborts incomplete multipart uploads. The bucket counts in days, so it takes a day or two.
+- **`credentials` can be a function**, which is asked for each request: for those of a role, which change. A `sessionToken` is sent when there is one.
+- **A request that the service answers with a status from 500 up, or that does not reach it, is made again**, twice unless `retries` says otherwise. What it refuses is thrown as an `S3Error`, with the `status` and the `code` that the service gave, such as `NoSuchKey`.
+- **The bucket is in the path of the URL**, and not in the name of the host: `https://s3.eu-central-1.amazonaws.com/my-app/…`. `endpoint` says another service than AWS.
+
 #### An upload handler
 
 `upload` is for what a storage does not say. It is given in place of `storage`: a function that is given each file while it comes, with the form so far, and returns what the form is to have for it.
