@@ -951,7 +951,7 @@ A part has `name`, `filename` (`undefined` for a field) and `contentType`, its r
 - **A part is read before the next one is asked for.** What is left of its body then is skipped, and the part cannot be read any more. A read that is still going then, because nothing waited for it, fails with a `TypeError`: it does not end as if the body were whole. The same holds for a file once its upload handler has returned.
 - **The order is the client's.** A browser sends the controls of a form in the order of the document, so a field that a file depends on (a token, the id of what it belongs to) goes before the file input, and is there when the file comes.
 - **The limits are the caller's**, which sees every part: how many there are, how large a field or a file may be, which types are taken. A `maxSize` given to `bytes` or `text` throws a `RangeError` for a larger body, and the parts after it can still be read. The reader's own options are `maxHeaderSize` (8 KiB), for the headers of one part, and `maxSize`, for the whole body with what is skipped (no limit by default). The headers are kept, so they always have a limit: a `maxHeaderSize` of `0` is an error, not no limit.
-- **A file name is what the client sent**, with nothing made safe: do not use it as a path.
+- **A file name is what the client sent**, with nothing made safe: do not use it as a path. `safeFileName()` makes of it one that can be.
 - **An empty file input** is a part with the file name `""` and no content. A part with that name and content is a file that a script sent (`new File([…], "")`).
 - **What is refused** is thrown as a `MultipartError` with a `code`: `contentType` for a request that is not such a form (thrown by the call, before anything is read), and `malformed` or `truncated` while reading. A body that ends before its closing delimiter is `truncated`, which is what an upload that was cut off looks like. A part whose `Content-Disposition` could be read in more than one way is `malformed`: a `name` or a `filename` that comes twice, the header itself twice, text behind a closing quote, a quote that is not closed, and a `filename*`, which a form must not have. Another reader of the same bytes, a proxy or a scanner, could take such a part for another field, or for a file where this sees none.
 
@@ -1069,6 +1069,36 @@ const app = bartok().use("/api", api);
 
 - **`handler`** is a handler like any other, so its route can have what any route has: a chain of its own, meta, the options of CORS. A path that was not said is the app's 404, and a method that was not is its 405 with an `Allow` header: the mounted handler is not asked. The prefix that is left out is everything that the route was put under, here `/api`.
 - **`answers<Responses>()`** is the same handler with a claim of what the route answers, and the chain **`takes<Body>()`** says what a client has to send. The typed client believes both: `client.post("/api/users", { body })` wants a `NewUser` and gives a `User` for a 201. Nothing checks them, as nothing checks any type that Bartok is told.
+
+### GraphQL
+
+There is no GraphQL plugin, and none is needed: the server of [GraphQL Yoga](https://the-guild.dev/graphql/yoga-server) is a function of the Fetch API.
+
+```ts
+import { bartok, mount, type BaseContext } from "@bartokjs/bartok";
+import { createYoga } from "graphql-yoga";
+
+const yoga = createYoga<{ user: User | null }>({
+  schema,
+  graphqlEndpoint: "/graphql",
+});
+
+const app = bartok()
+  .derive("user", (ctx) => userOf(ctx.request))
+  .use(
+    "/graphql",
+    mount<BaseContext & { user: User | null }>(yoga.fetch, {
+      stripPrefix: false,
+    }),
+  );
+```
+
+- **What the hooks of the app make is the context of a resolver**: Yoga takes what it is given as a second argument into its context, and the mount gives it the context of the route. The type parameter of `mount` says what the handler is given, and it is checked: without the `derive` above, this does not compile.
+- **`request` in a resolver is Yoga's**, the `Request` that the mount made, and not Bartok's: Yoga puts its own under that name. So say in Yoga's type parameter what the resolvers use, and not the whole context of the route.
+- **Yoga is told where it is served** (`graphqlEndpoint`), and the mount leaves the path as it is, so that the page of GraphiQL asks the right place. With `graphqlEndpoint: "/"` the mount can strip the prefix instead.
+- **A subscription is sent as server-sent events**, each as it is made.
+
+The same in a whole program: [examples/graphql](https://github.com/bartokjs/bartok/tree/main/examples/graphql).
 
 ## A server
 
