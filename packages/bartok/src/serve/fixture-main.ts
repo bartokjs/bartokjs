@@ -6,6 +6,7 @@
 // to the tests to talk to it and to send it signals.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { connect } from "node:http2";
 import process from "node:process";
 import { bartok } from "../http.ts";
 import { BartokResponse, empty, json, text } from "../response.ts";
@@ -427,6 +428,126 @@ const checks: Record<string, Check> = {
 			await within(server[Symbol.asyncDispose](), 2000, "the disposal");
 		}
 		assert.equal(kept.state, "closed");
+	},
+
+	"answers HTTP/2 without TLS, and a request has the host that was asked for":
+		async (serve, runtime) => {
+			if (runtime === "bun") return;
+
+			const app = bartok().get("/info", ({ request }) =>
+				json({
+					scheme: request.scheme,
+					rawHost: request.rawHost,
+					url: request.toURL()?.href ?? null,
+					webUrl: request.toWebRequest().url,
+				}),
+			);
+			// Node is told. Deno takes HTTP/2 on every server.
+			const server = serve(app, { ...QUIET, http2: true });
+			await server.ready;
+			const own = `127.0.0.1:${server.address!.port}`;
+
+			// One request on a connection of its own. The host goes as
+			// `:authority`, and no `Host` header is sent.
+			const get = (authority?: string) =>
+				within(
+					new Promise<unknown>((resolve, reject) => {
+						const client = connect(`http://${own}`);
+						client.on("error", reject);
+						const request = client.request(
+							authority === undefined
+								? { ":path": "/info?x=1" }
+								: { ":path": "/info?x=1", ":authority": authority },
+						);
+						let body = "";
+						request.setEncoding("utf8");
+						request.on("data", (chunk: string) => (body += chunk));
+						request.on("end", () => {
+							client.close();
+							resolve(JSON.parse(body));
+						});
+						request.on("error", reject);
+						request.end();
+					}),
+					2000,
+					"the answer over HTTP/2",
+				);
+
+			assert.deepEqual(await get(), {
+				scheme: "http",
+				rawHost: own,
+				url: `http://${own}/info?x=1`,
+				webUrl: `http://${own}/info?x=1`,
+			});
+			assert.deepEqual(await get("example.com:8443"), {
+				scheme: "http",
+				rawHost: "example.com:8443",
+				url: "http://example.com:8443/info?x=1",
+				webUrl: "http://example.com:8443/info?x=1",
+			});
+
+			await within(server.close(), 2000, "close()");
+		},
+
+	"ipv6Only leaves IPv4 out, on Node and on Bun": async (serve, runtime) => {
+		if (runtime === "deno") return;
+
+		const reached = (origin: string) =>
+			fetch(`${origin}/hello`).then(
+				(response) => response.status,
+				() => "refused",
+			);
+
+		const both = serve(hello, { ...QUIET, hostname: "::", ipv6Only: false });
+		try {
+			await both.ready;
+		} catch {
+			// A machine without IPv6 has nothing to check this with.
+			return;
+		}
+		const port = both.address!.port;
+		assert.equal(await reached(`http://[::1]:${port}`), 200);
+		assert.equal(await reached(`http://127.0.0.1:${port}`), 200);
+		await within(both.close(), 2000, "close()");
+
+		const one = serve(hello, { ...QUIET, hostname: "::", ipv6Only: true });
+		await one.ready;
+		assert.equal(await reached(`http://[::1]:${one.address!.port}`), 200);
+		assert.equal(
+			await reached(`http://127.0.0.1:${one.address!.port}`),
+			"refused",
+		);
+		await within(one.close(), 2000, "close()");
+	},
+
+	"Bun lets no body through that is over maxRequestBodySize": async (
+		serve,
+		runtime,
+	) => {
+		if (runtime !== "bun") return;
+
+		const app = bartok().post("/body", async ({ request }) =>
+			text(String((await request.bytes(0)).length)),
+		);
+		const server = serve(app, {
+			...QUIET,
+			maxRequestBodySize: 1000,
+		} as ServerOptions);
+		await server.ready;
+
+		const post = (size: number) =>
+			fetch(`${originOf(server)}/body`, {
+				method: "POST",
+				body: "x".repeat(size),
+			});
+		const fits = await post(1000);
+		assert.equal(fits.status, 200);
+		assert.equal(await fits.text(), "1000");
+		const over = await post(1001);
+		assert.equal(over.status, 413);
+		await over.arrayBuffer();
+
+		await within(server.close(), 2000, "close()");
 	},
 
 	"Bun refuses http2": async (serve, runtime) => {

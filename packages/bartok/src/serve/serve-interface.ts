@@ -29,8 +29,18 @@ export interface ServerOptions {
 	 * `PORT` that is no port is an error, which `serve()` throws.
 	 */
 	port?: number;
+	/**
+	 * Lets other servers listen on the same port, for a system that shares
+	 * the connections among them: Linux does, and others may refuse it.
+	 * Where it is refused, `ready` rejects. Deno wants the flag
+	 * `--unstable-net` for it, and ends the process without.
+	 */
 	reusePort?: boolean;
-	/** Node and Bun. */
+	/**
+	 * Node and Bun: with a hostname of IPv6 such as `::`, takes no
+	 * connections of IPv4. Without it the system decides, and most take
+	 * both. Deno takes both.
+	 */
 	ipv6Only?: boolean;
 
 	/**

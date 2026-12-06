@@ -211,4 +211,19 @@ export class DenoRequest extends FetchRequest {
 	get remoteAddress(): string | null {
 		return this.#info.remoteAddr.hostname ?? null;
 	}
+
+	// Over HTTP/2 the host comes as `:authority`, and Deno gives such a
+	// request no `Host` header: it puts the authority into the URL, after
+	// checking that it is one. So without a header the host is the URL's.
+	// A request of HTTP/1 without a `Host` has Deno's own there
+	// (`localhost` and the port), and nothing tells the two apart.
+	override get rawHost(): string {
+		const header = this.request.headers.get("host");
+		if (header !== null) return header;
+
+		const url = this.request.url;
+		const start = url.indexOf("://") + 3;
+		const end = url.indexOf("/", start);
+		return end === -1 ? url.slice(start) : url.slice(start, end);
+	}
 }
