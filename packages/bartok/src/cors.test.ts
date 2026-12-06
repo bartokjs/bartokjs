@@ -1021,6 +1021,49 @@ describe("a path that answers OPTIONS itself", () => {
 		expect(other.headers["access-control-allow-methods"]).toBeUndefined();
 	});
 
+	test.each([
+		[
+			"on the route",
+			() =>
+				bartok()
+					.use(cors())
+					.get("/items", corsOptions({ methods: ["GET", "DELETE"] }), ok),
+		],
+		[
+			"from cors() itself",
+			() =>
+				bartok()
+					.use(cors({ methods: ["GET", "POST"] }))
+					.any("/rpc", ok)
+					.post("/items", ok),
+		],
+		[
+			"from what is said for the routes after it",
+			() =>
+				bartok()
+					.use(cors())
+					.use(corsOptions({ methods: ["GET", "POST"] }))
+					.any("/rpc", ok)
+					.options("/items", ok),
+		],
+	])(
+		"a route for one method that is given methods, %s: no handler is made",
+		(_name, make) => {
+			const app = make();
+			expect(() => app.createHandler()).toThrow(TypeError);
+			expect(() => app.createHandler()).toThrow(
+				/ \/items is given `methods`.*a route for every method/,
+			);
+		},
+	);
+
+	test("methods without cors() say nothing, and nothing is refused", async () => {
+		const handler = bartok()
+			.get("/items", corsOptions({ methods: ["GET", "DELETE"] }), ok)
+			.createHandler();
+		expect((await call(handler, "GET", "/items", APP)).status).toBe(200);
+	});
+
 	test("with a route for every method that turns it off is left alone", async () => {
 		const handler = bartok()
 			.use(cors())

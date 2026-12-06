@@ -64,6 +64,10 @@ export interface CorsOptions {
 	/**
 	 * For a route that is for every method (`any`): the methods that it is
 	 * taken to answer. Without it a preflight for any method is allowed.
+	 *
+	 * A route for one method has that method, so this is for `corsOptions`
+	 * on an `any` route and nowhere else: the handler is not made when a
+	 * route for one method has it, also from `cors` or from a group.
 	 */
 	methods?: readonly string[];
 }
@@ -196,6 +200,13 @@ export function cors(options: CorsOptions = {}) {
 				const shapes = new Map<string, Path>();
 				for (const route of routes) {
 					const policy = policyOf.get(route) ?? false;
+					if (policy && policy.options.methods && route.method !== "") {
+						// It would be left out without a word, and a preflight
+						// for one of them refused.
+						throw new TypeError(
+							`cors: ${route.method} ${route.pattern} is given \`methods\`, which says what a route for every method answers. Give it to such a route alone: .any(pattern, corsOptions({ methods }), handler)`,
+						);
+					}
 					let path = paths.get(route.pattern);
 					if (!path) {
 						const shape = route.pattern.replace(PARAMETER, "{$1}");
