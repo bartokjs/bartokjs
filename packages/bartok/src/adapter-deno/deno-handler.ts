@@ -56,17 +56,19 @@ export interface DenoHandlerOptions {
 	 */
 	scheme?: "http" | "https";
 	/**
-	 * Does not read the signal of a request until the program does.
+	 * Whether the signal of a request is left alone until the program reads
+	 * it. Defaults to `true`.
 	 *
 	 * Deno makes the signal of a request when it is first read, and one that
-	 * is made after the client went away is not aborted. So the adapter
-	 * reads it for every request, and `request.aborted` is right whenever
-	 * it is asked. With this option it does not: `aborted` then only knows
-	 * of a client that left after `abortSignal` or `aborted` was first
-	 * read, and a program that never reads them does not make Deno print its
-	 * notice about the signal. The read costs: about 6 µs for each request
-	 * on Deno 2.9, which is a third of a small one. Off by
-	 * default.
+	 * is made after the client went away is not aborted. So by default
+	 * `aborted` only knows of a client that left after `abortSignal` or
+	 * `aborted` was first read: a handler that is to notice reads one of
+	 * them when it starts.
+	 *
+	 * With `false` the adapter reads the signal for every request, and
+	 * `aborted` is right whenever it is asked. That costs about 6 µs for
+	 * each request on Deno 2.9, a third of a small one, and Deno prints its
+	 * notice about the signal at the first request.
 	 */
 	lazyAbort?: boolean;
 	/**
@@ -108,8 +110,8 @@ export interface DenoHandlerOptions {
  * The signal of a request (`abortSignal`, `aborted`) is Deno's. Unless
  * Deno runs with `--unstable-no-legacy-abort`, it is also aborted when a
  * response has been sent, and Deno says so once when the signal is first
- * read: at the first request, since the adapter reads it for each one (see
- * the option `lazyAbort`).
+ * read. The adapter does not read it unless told to (see the option
+ * `lazyAbort`).
  *
  * The promises of `waitUntil` go to the option of that name, and to nobody
  * without it. `serve()` starts the server as well, and keeps track of them.
@@ -131,7 +133,7 @@ export function createDenoHandler(
 	// How the server listens. No request says it: see `targetOfRawUrl`.
 	const scheme = options.scheme ?? "http";
 
-	const lazyAbort = options.lazyAbort === true;
+	const lazyAbort = options.lazyAbort !== false;
 
 	// Filling a prepared context is the fastest way in.
 	handler.prepare(["request"]);

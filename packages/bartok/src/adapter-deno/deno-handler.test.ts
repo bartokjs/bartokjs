@@ -5,8 +5,10 @@ import { text } from "../response.ts";
 import { createDenoHandler, type DenoServeInfo } from "./deno-handler.ts";
 
 // Deno makes the signal of a request when it is first read, and one that is
-// made after the client left is not aborted: that the flag is right for a
-// handler that looks late is in the suite. Here is who reads the signal.
+// made after the client left is not aborted. The adapter leaves it alone
+// unless told to read it for every request; that the flag is then right for
+// a handler that looks late is in the suite, whose fixture tells it. Here is
+// who reads the signal.
 describe("the signal of a request", () => {
 	const info: DenoServeInfo = {
 		remoteAddr: { hostname: "127.0.0.1" },
@@ -31,25 +33,26 @@ describe("the signal of a request", () => {
 		text(String(request.aborted)),
 	);
 
-	test("is read for every request", async () => {
-		const seen = watched();
-		const response = await createDenoHandler(quiet)(seen.request, info);
-		expect(await response.text()).toBe("x");
-		expect(seen.reads).toBe(1);
-	});
-
-	test("is not read with lazyAbort, until the program reads it", async () => {
+	test("is not read until the program reads it", async () => {
 		const first = watched();
-		await createDenoHandler(quiet, { lazyAbort: true })(first.request, info);
+		const answer = await createDenoHandler(quiet)(first.request, info);
+		expect(await answer.text()).toBe("x");
 		expect(first.reads).toBe(0);
 
 		const second = watched();
-		const response = await createDenoHandler(asking, { lazyAbort: true })(
-			second.request,
-			info,
-		);
+		const response = await createDenoHandler(asking)(second.request, info);
 		expect(await response.text()).toBe("false");
 		expect(second.reads).toBe(1);
+	});
+
+	test("is read for every request with `lazyAbort: false`", async () => {
+		const seen = watched();
+		const response = await createDenoHandler(quiet, { lazyAbort: false })(
+			seen.request,
+			info,
+		);
+		expect(await response.text()).toBe("x");
+		expect(seen.reads).toBe(1);
 	});
 });
 

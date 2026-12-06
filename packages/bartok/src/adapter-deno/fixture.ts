@@ -35,6 +35,9 @@ const server = Deno.serve(
 		onError: () => new Response(null, { status: 500 }),
 	},
 	createDenoHandler(withAdapter.createHandler({ onUnhandledError: () => {} }), {
+		// So that a handler that looks late sees a client that has left,
+		// which the suite asks of every adapter.
+		lazyAbort: false,
 		onUnhandledError: (error) => reported.push(String(error)),
 	}),
 );

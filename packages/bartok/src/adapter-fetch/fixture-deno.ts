@@ -39,7 +39,8 @@ const server = Deno.serve(
 		infos.set(request, info);
 		// Deno makes the signal of a request when it is first read, and one
 		// that is made after the client left does not say so. Deno's own
-		// adapter reads it for every request, and so does this.
+		// adapter reads it for every request when it is told to, and its
+		// fixture tells it; this does the same.
 		void request.signal;
 		return handle(request);
 	},

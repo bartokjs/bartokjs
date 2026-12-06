@@ -1057,7 +1057,7 @@ On Deno:
 - **The scheme has to be told**: `createDenoHandler(handler, { scheme: "https" })` for a server with a certificate, and `"http"` without the option. Deno says nothing about it to a handler, and the URL of a request is no witness: a client that sends a whole URL as its target chooses what it says. `serve()` gives the option itself.
 - **There is no limit for a body but that of a body parser**: Deno has none of its own.
 - **The signal of a request is Deno's.** Unless Deno runs with `--unstable-no-legacy-abort`, it is aborted not only when the client goes away but also when a response has been sent, and Deno prints a notice when the signal is first read.
-- **The adapter reads the signal for every request**, so the notice comes with the first one. Deno makes the signal when it is first read, and one that is made after the client went away does not say so: without the read, `request.aborted` would be `false` for a client that left before anything looked. The option `lazyAbort` of `createDenoHandler` and of `serve()` leaves the read to the program, for one that never asks or that reads `abortSignal` at the start of what will ask.
+- **The adapter does not read the signal unless told to.** Deno makes the signal when it is first read, and one that is made after the client went away does not say so: `request.aborted` is `false` for a client that left before anything looked. A handler that is to notice reads `abortSignal` or `aborted` when it starts. `lazyAbort: false`, an option of `createDenoHandler` and of `serve()`, has the adapter read the signal for every request, so that `aborted` is right whenever it is asked. That costs a third of a small request, and the notice comes with the first one.
 
 ### A function of the Fetch API
 
