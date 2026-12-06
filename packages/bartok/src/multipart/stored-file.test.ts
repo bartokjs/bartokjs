@@ -322,6 +322,29 @@ describe("StoredFile", () => {
 		});
 	});
 
+	test("has the key that it was made with, or none", () => {
+		const open = async function* () {};
+		expect(new StoredFile({ name: "a", size: 0, open }).key).toBe("");
+		expect(new StoredFile({ key: "k1", name: "a", size: 0, open }).key).toBe(
+			"k1",
+		);
+	});
+
+	test("one that was made as kept is kept, and its storage is not asked", async () => {
+		let asked = 0;
+		const file = new StoredFile({
+			name: "a",
+			size: 0,
+			open: async function* () {},
+			kept: true,
+			keep: () => void asked++,
+		});
+
+		expect(file.kept).toBe(true);
+		await file.keep();
+		expect(asked).toBe(0);
+	});
+
 	describe("from()", () => {
 		class DiskFile extends StoredFile {
 			readonly path = "/somewhere";

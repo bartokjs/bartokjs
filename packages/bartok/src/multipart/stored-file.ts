@@ -7,6 +7,11 @@
 
 /** What a stored file is made of. A storage gives these. */
 export interface StoredFileInit {
+	/**
+	 * What the storage knows the file by, which is what a program keeps to
+	 * find the file again. Empty when it is left out.
+	 */
+	key?: string;
 	/** The name of the file. */
 	name: string;
 	/** Its media type. Empty when it is left out. */
@@ -28,6 +33,11 @@ export interface StoredFileInit {
 	 * leaves it out.
 	 */
 	keep?(): unknown;
+	/**
+	 * Whether the file is one that stays already, as one that a storage
+	 * gives by its key is. `keep()` then has nothing to do.
+	 */
+	kept?: boolean;
 	/** Removes the file from where it is stored, for `remove()`. */
 	remove?(): unknown;
 }
@@ -51,10 +61,11 @@ type Open = StoredFileInit["open"];
  */
 export class StoredFile extends File {
 	#open: Open;
+	#key: string;
 	#size: number;
 	#keep: (() => unknown) | undefined;
 	#remove: (() => unknown) | undefined;
-	#kept = false;
+	#kept: boolean;
 	#keeping: Promise<void> | undefined;
 	#removed = false;
 
@@ -76,8 +87,10 @@ export class StoredFile extends File {
 			lastModified: init.lastModified,
 		});
 		this.#open = init.open;
+		this.#key = init.key ?? "";
 		this.#size = init.size;
 		this.#keep = init.keep;
+		this.#kept = init.kept ?? false;
 		this.#remove = init.remove;
 	}
 
@@ -106,7 +119,19 @@ export class StoredFile extends File {
 		);
 	}
 
-	/** Whether `keep()` was called, and did what it was to do. */
+	/**
+	 * What the storage knows the file by: what to keep, in a database, to
+	 * ask the storage for the file again. It stays the same when the file is
+	 * kept. Empty for a file that was made without one.
+	 */
+	get key(): string {
+		return this.#key;
+	}
+
+	/**
+	 * Whether the file stays: `keep()` was called and did what it was to
+	 * do, or the file was one that stays when it was made.
+	 */
 	get kept(): boolean {
 		return this.#kept;
 	}

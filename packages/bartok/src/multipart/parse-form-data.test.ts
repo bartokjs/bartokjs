@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, expectTypeOf, test } from "vitest";
 import { bartok, errorMap } from "../http.ts";
 import type { BartokRequest, BaseContext } from "../request.ts";
 import { json, text } from "../response.ts";
+import type { FileStorage } from "./file-storage.ts";
+import { memoryStorage } from "./memory-storage.ts";
 import { MultipartError } from "./multipart.ts";
 import {
 	collectFormData,
@@ -1189,5 +1191,301 @@ describe("parseFormData", () => {
 		const response = await handler(ctxOf(await requestWith(sent)));
 		expect(response.status).toBe(500);
 		expect(unhandled).toEqual([new Error("the disk is full")]);
+	});
+});
+
+// A file input that was left empty, as a browser sends it. The platform's
+// own writer leaves the file name out for it on Node, which makes a field
+// of it.
+const EMPTY_INPUT = (name: string) =>
+	`--b\r\ncontent-disposition: form-data; name="${name}"; filename=""\r\ncontent-type: application/octet-stream\r\n\r\n\r\n`;
+
+const emptyInput = (name: string) =>
+	requestOf(
+		"multipart/form-data; boundary=b",
+		encoder.encode(EMPTY_INPUT(name) + "--b--\r\n"),
+	);
+
+describe("with a storage", () => {
+	const ctxOf = (request: BartokRequest): BaseContext => ({ request });
+
+	const sent = () => {
+		const form = new FormData();
+		form.append("title", "A title");
+		form.append("cover", new File(["PNG".repeat(100)], "cover.png"));
+		form.append(
+			"notes",
+			new File(["typed"], "notes.md", { type: "text/x-md" }),
+		);
+		return form;
+	};
+
+	test("a file goes to the storage as it comes, and the form has what the storage gives", async () => {
+		const storage = memoryStorage();
+		let chunks = 0;
+		const counting: FileStorage = {
+			...storage,
+			store: (content, info) =>
+				storage.store(
+					(async function* () {
+						for await (const chunk of content) {
+							chunks++;
+							yield chunk;
+						}
+					})(),
+					info,
+				),
+		};
+
+		const { form, cleanup } = await collectFormData(await requestWith(sent()), {
+			storage: counting,
+		});
+
+		expect(form.get("title")).toBe("A title");
+		const cover = StoredFile.from(form.get("cover"));
+		expect([cover.name, cover.size, cover.kept]).toEqual([
+			"cover.png",
+			300,
+			false,
+		]);
+		expect(await cover.text()).toBe("PNG".repeat(100));
+		// Not collected first: the request came in chunks of 11.
+		expect(chunks).toBeGreaterThan(25);
+		expect(storage.temporary.has(cover.key)).toBe(true);
+
+		// The type is what a file in memory has: what was said, or text.
+		const inMemory = (await collectFormData(await requestWith(sent()))).form;
+		expect(cover.type).toBe((inMemory.get("cover") as File).type);
+		expect(StoredFile.from(form.get("notes")).type).toBe("text/x-md");
+
+		await cover.keep();
+		await cleanup();
+		expect([...storage.kept.keys()]).toEqual([cover.key]);
+		expect(storage.temporary.size).toBe(0);
+	});
+
+	test("a file over the limit is refused as it is without one, and nothing is left of it", async () => {
+		const storage = memoryStorage();
+		const form = new FormData();
+		form.append("small", new File(["x"], "small.txt"));
+		form.append("large", new File(["x".repeat(101)], "large.txt"));
+
+		expect(
+			await limitOf(
+				collectFormData(await requestWith(form), {
+					storage,
+					maxFileSize: 100,
+				}),
+			),
+		).toBe("maxFileSize 100");
+
+		await settled();
+		expect(storage.temporary.size).toBe(0);
+		expect(reported).toEqual([]);
+	});
+
+	test("what the storage throws is thrown, and the files before it are removed", async () => {
+		const storage = memoryStorage();
+		const full = new Error("The disk is full");
+		let calls = 0;
+		const failing: FileStorage = {
+			...storage,
+			store: (content, info) =>
+				++calls === 2 ? Promise.reject(full) : storage.store(content, info),
+		};
+
+		await expect(
+			collectFormData(await requestWith(sent()), { storage: failing }),
+		).rejects.toBe(full);
+
+		await settled();
+		expect(storage.temporary.size).toBe(0);
+	});
+
+	test("an empty file input is an empty file in memory, and not stored", async () => {
+		const storage = memoryStorage();
+
+		const collected = await collectFormData(emptyInput("cover"), {
+			storage,
+		});
+
+		const cover = collected.form.get("cover") as File;
+		expect(cover).not.toBeInstanceOf(StoredFile);
+		expect([cover.name, cover.size]).toEqual(["", 0]);
+		expect(storage.temporary.size).toBe(0);
+	});
+
+	test("it is given in place of an upload handler, and not with one", async () => {
+		await expect(
+			collectFormData(await requestWith(sent()), {
+				storage: memoryStorage(),
+				upload: () => undefined,
+			}),
+		).rejects.toThrow(TypeError);
+	});
+
+	test("the plugin removes what the handler did not keep", async () => {
+		const storage = memoryStorage();
+		let coverKey = "";
+		const handler = bartok()
+			.route("", "/", parseFormData({ storage }), async ({ body }) => {
+				expect(storage.temporary.size).toBe(2);
+				const cover = StoredFile.from(body.get("cover"));
+				await cover.keep();
+				coverKey = cover.key;
+				return json(null);
+			})
+			.createHandler();
+
+		const response = await handler(ctxOf(await requestWith(sent())));
+		await settled();
+
+		expect(response.status).toBe(200);
+		expect([...storage.kept.keys()]).toEqual([coverKey]);
+		expect(storage.temporary.size).toBe(0);
+		expect(await (await storage.get(coverKey))!.text()).toBe("PNG".repeat(100));
+	});
+
+	test("the plugin answers 413 for a file over the limit, with nothing left", async () => {
+		const storage = memoryStorage();
+		const handler = bartok()
+			.route("", "/", parseFormData({ storage, maxFileSize: 10 }), () =>
+				json(null),
+			)
+			.createHandler();
+
+		const response = await handler(ctxOf(await requestWith(sent())));
+		await settled();
+
+		expect(response.status).toBe(413);
+		expect(storage.temporary.size).toBe(0);
+	});
+});
+
+describe("with the fields that may have files", () => {
+	const sent = () => {
+		const form = new FormData();
+		form.append("title", "A title");
+		form.append("cover", new File(["PNG"], "cover.png"));
+		form.append("unexpected", new File(["x".repeat(500)], "x.bin"));
+		form.append("attachments", new File(["1"], "one.txt"));
+		form.append("attachments", new File(["2"], "two.txt"));
+		form.append("after", "still read");
+		return form;
+	};
+
+	const namesOf = (form: FormData) =>
+		[...form].map(([name, value]) =>
+			typeof value === "string" ? name : `${name}: ${value.name}`,
+		);
+
+	test("a file in another field is not in the form, and the fields are", async () => {
+		const { form } = await collectFormData(await requestWith(sent()), {
+			files: ["cover", "attachments"],
+		});
+
+		expect(namesOf(form)).toEqual([
+			"title",
+			"cover: cover.png",
+			"attachments: one.txt",
+			"attachments: two.txt",
+			"after",
+		]);
+		expect(form.get("after")).toBe("still read");
+	});
+
+	test("it is not given to the storage", async () => {
+		const storage = memoryStorage();
+		const names: string[] = [];
+		const watching: FileStorage = {
+			...storage,
+			store: (content, info) => {
+				names.push(info.name);
+				return storage.store(content, info);
+			},
+		};
+
+		const { form, cleanup } = await collectFormData(await requestWith(sent()), {
+			files: ["cover", "attachments"],
+			storage: watching,
+		});
+
+		expect(names).toEqual(["cover.png", "one.txt", "two.txt"]);
+		expect(form.getAll("attachments")).toHaveLength(2);
+		expect(form.has("unexpected")).toBe(false);
+		await cleanup();
+		expect(storage.temporary.size).toBe(0);
+	});
+
+	test("nor to an upload handler", async () => {
+		const names: string[] = [];
+
+		await collectFormData(await requestWith(sent()), {
+			files: ["cover"],
+			upload: (file) => void names.push(file.name),
+		});
+
+		expect(names).toEqual(["cover"]);
+	});
+
+	test("it is not counted as a file, and is under no limit of a file", async () => {
+		const options = { files: ["cover"], maxFiles: 1, maxFileSize: 10 };
+
+		const { form } = await collectFormData(await requestWith(sent()), options);
+		expect(namesOf(form)).toEqual(["title", "cover: cover.png", "after"]);
+
+		// It is a part, and bytes of the body.
+		expect(
+			await limitOf(
+				collectFormData(await requestWith(sent()), { ...options, maxParts: 3 }),
+			),
+		).toBe("maxParts 3");
+		expect(
+			await limitOf(
+				collectFormData(await requestWith(sent()), {
+					...options,
+					maxSize: 600,
+				}),
+			),
+		).toBe("maxSize 600");
+	});
+
+	test("with none, no field may have a file", async () => {
+		const { form } = await collectFormData(await requestWith(sent()), {
+			files: [],
+		});
+
+		expect(namesOf(form)).toEqual(["title", "after"]);
+	});
+
+	test("without it a file is taken in any field", async () => {
+		const { form } = await collectFormData(await requestWith(sent()));
+
+		expect(namesOf(form)).toHaveLength(6);
+	});
+
+	test("an empty file input in another field is not in the form either", async () => {
+		expect([...(await collectFormData(emptyInput("cover"))).form]).toHaveLength(
+			1,
+		);
+		expect([
+			...(await collectFormData(emptyInput("cover"), { files: ["cover"] }))
+				.form,
+		]).toHaveLength(1);
+		expect([
+			...(await collectFormData(emptyInput("cover"), { files: ["other"] }))
+				.form,
+		]).toHaveLength(0);
+	});
+
+	test("a form that is not multipart is as it was", async () => {
+		const { form } = await collectFormData(urlEncoded("cover=text&b=2"), {
+			files: [],
+		});
+
+		expect([...form]).toEqual([
+			["cover", "text"],
+			["b", "2"],
+		]);
 	});
 });

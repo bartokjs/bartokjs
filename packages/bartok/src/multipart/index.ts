@@ -29,6 +29,10 @@ export type {
 	UploadHandler,
 } from "./parse-form-data.ts";
 
+export { safeFileName } from "./safe-file-name.ts";
+
+export type { FileStorage, StoreInfo } from "./file-storage.ts";
+
 export { StoredFile } from "./stored-file.ts";
 
 export type { StoredFileInit } from "./stored-file.ts";

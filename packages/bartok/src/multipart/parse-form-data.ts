@@ -4,6 +4,7 @@ import { compose, type Chain } from "../http.ts";
 import type { UnreadBody } from "../parse-json.ts";
 import type { BartokRequest } from "../request.ts";
 import { readFormData, type FormDataPart } from "./form-data.ts";
+import type { FileStorage } from "./file-storage.ts";
 import { createFormData } from "./keeping-form-data.ts";
 import {
 	BodyLimitError,
@@ -60,8 +61,23 @@ export interface FormDataOptions {
 	 */
 	maxSize?: number;
 	/**
-	 * What becomes of a file. Without it a file is read into memory, as a
-	 * plain `File`.
+	 * The fields that may have files. A file in another field is skipped,
+	 * unread: it is not in the form, not stored and not counted as a file.
+	 * Without it a file is taken in any field, which lets a client have a
+	 * file stored for every request by sending it in a field that nobody
+	 * looks at.
+	 */
+	files?: readonly string[];
+	/**
+	 * Where the files go, each as it comes: the form has a `StoredFile` for
+	 * each, which is temporary until `keep()` is called on it. Without it,
+	 * and without `upload`, a file is read into memory, as a plain `File`.
+	 */
+	storage?: FileStorage;
+	/**
+	 * What becomes of a file, for what `storage` does not say: it is given
+	 * each file as it comes. It is given in place of `storage`, and not
+	 * with it.
 	 */
 	upload?: UploadHandler;
 	/** The largest file, in bytes. The default is 4 MiB. */
@@ -161,12 +177,20 @@ export async function collectFormData(
 ): Promise<CollectedFormData> {
 	const {
 		upload,
+		storage,
+		files: fileFields,
 		maxFileSize = DEFAULT_MAX_FILE_SIZE,
 		maxFiles = DEFAULT_MAX_FILES,
 		maxFieldSize = DEFAULT_MAX_FIELD_SIZE,
 		maxFieldsSize = DEFAULT_MAX_FIELDS_SIZE,
 		maxParts = DEFAULT_MAX_PARTS,
 	} = options;
+
+	if (upload && storage) {
+		throw new TypeError(
+			"A form was given both `storage` and `upload`. An upload handler stores a file itself: `storage.store(file.stream, { name: file.filename })`",
+		);
+	}
 
 	const form = createFormData();
 
@@ -262,6 +286,9 @@ export async function collectFormData(
 				continue;
 			}
 
+			// A file where none is expected is passed over, unread.
+			if (fileFields && !fileFields.includes(part.name)) continue;
+
 			// A file input that was left empty is sent as a file without a
 			// name and without content, and is one in the form too, as it is
 			// in a form that the platform reads. It is no upload.
@@ -287,6 +314,19 @@ export async function collectFormData(
 
 			if (maxFiles && ++files > maxFiles) {
 				throw new FormDataLimitError("maxFiles", maxFiles);
+			}
+
+			if (storage) {
+				// What the storage throws is the stream's own error when that
+				// failed, so a file over its limit is still that.
+				const result = await storage.store(
+					new LimitedUpload(file, maxFileSize).stream,
+					// The type that a file in memory has, when none was said.
+					{ name: part.filename, type: part.contentType ?? "text/plain" },
+				);
+				stored.push(result);
+				form.append(part.name, result);
+				continue;
 			}
 
 			if (!upload) {
@@ -544,17 +584,21 @@ export type ParseFormDataError = BuiltinErrors[
  * while it is: see {@link FormDataOptions}. One that is not is read whole,
  * and `maxSize` and `maxParts` are the limits that hold for it.
  *
- * Files are read into memory unless `upload` says what else becomes of
- * them:
+ * Files are read into memory unless `storage` says where they go:
  *
  * ```ts
  * parseFormData({
+ * 	files: ["cover"],
+ * 	storage: diskStorage({ directory: "./uploads" }),
  * 	maxFileSize: 100 * 1024 * 1024,
- * 	upload: async (file, form) => store(form.get("project"), file),
  * });
  * ```
  *
- * A `StoredFile` that an upload handler returns is temporary: it is removed
+ * `files` says which fields may have one, and a file in another field is
+ * skipped, unread. `upload` is for what a storage does not say: a function
+ * that is given each file as it comes.
+ *
+ * A `StoredFile`, which a storage gives, is temporary: it is removed
  * when the run of the chain is done (in `onCleanup`), however that ends,
  * unless `keep()` was called on it. So a file is not left behind when the
  * form is refused later, when the handler throws, or when nobody looks at
@@ -578,9 +622,9 @@ export function parseFormData(
 	return compose().wrapDerive("body", (ctx) =>
 		collectFormData(ctx.request, options).then(
 			({ form, cleanup }) =>
-				// Without an upload handler no file is stored, and nothing is
-				// to be cleaned up.
-				options.upload
+				// Without a storage or an upload handler no file is stored, and
+				// nothing is to be cleaned up.
+				options.storage || options.upload
 					? {
 							value: form,
 							onCleanup: () => ctx.request.waitUntil(cleanup()),
