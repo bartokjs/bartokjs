@@ -50,8 +50,9 @@ export { BartokHeaders } from "./headers.ts";
 
 export type { HeadersInit, ResponseHeaders } from "./headers.ts";
 
-export { accept, acceptLanguage } from "./accept.ts";
-export type { Negotiated } from "./accept.ts";
+export { accept, acceptLanguage, negotiate } from "./accept.ts";
+export type { Negotiated, NegotiatedResponse } from "./accept.ts";
+export { vary } from "./vary.ts";
 export { parseHeaderList, parseHeaderValue } from "./header-value.ts";
 export type { ParsedHeaderValue } from "./header-value.ts";
 export { Cookie, cookie } from "./cookie.ts";

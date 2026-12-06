@@ -2,7 +2,10 @@
 // client would rather have, by its `Accept` and `Accept-Language` headers.
 // RFC 9110, 12.5.
 
+import { fail, type BuiltinErrors } from "./errors.ts";
 import { parseHeaderList, type ParsedHeaderValue } from "./header-value.ts";
+import type { BaseContext } from "./request.ts";
+import { vary } from "./vary.ts";
 
 /**
  * What a negotiation gives: one of the values that were offered, or
@@ -49,7 +52,7 @@ export function accept<const Offered extends Record<string, unknown>>(
 	header: string | null | undefined,
 	offered: Offered,
 ): Negotiated<Offered> {
-	return negotiate(header, offered, mediaRangeFit);
+	return choose(header, offered, mediaRangeFit);
 }
 
 /**
@@ -82,14 +85,90 @@ export function acceptLanguage<const Offered extends Record<string, unknown>>(
 	header: string | null | undefined,
 	offered: Offered,
 ): Negotiated<Offered> {
-	return negotiate(header, offered, languageRangeFit);
+	return choose(header, offered, languageRangeFit);
+}
+
+/**
+ * What `negotiate` answers with: what one of the functions that were
+ * offered returns, or the error `notAcceptable` when the client takes none
+ * of them and nothing was offered for that case under `"*"`.
+ */
+export type NegotiatedResponse<Offered extends Record<string, () => unknown>> =
+	| ReturnType<Offered[keyof Offered]>
+	| (Offered extends { "*": unknown } ? never : BuiltinErrors["notAcceptable"]);
+
+/**
+ * Answers with the form of something that the client would rather have, by
+ * the `Accept` header of the request: `accept()`, and the HTTP around it.
+ *
+ * ```ts
+ * app.get("/notes/{id}", (ctx) => {
+ * 	const note = find(ctx.params.id);
+ * 	return negotiate(ctx, {
+ * 		"text/html": () => html(page(note)),
+ * 		"application/json": () => json(note),
+ * 	});
+ * });
+ * ```
+ *
+ * - What is offered is a function for each media type, which makes the
+ *   response. The one that `accept()` chooses is called, and no other.
+ * - The response says `Vary: Accept`, whichever it is: the one under `"*"`
+ *   and the error as well. See `vary()`.
+ * - When the client takes none of the types, the function under `"*"` is
+ *   called. Without one the answer is the error `notAcceptable` (406),
+ *   whose details are the types that were `offered`, and which an error
+ *   map can say the look of.
+ *
+ * A function may return a promise of its response. What is no response (a
+ * rewrite, `NO_MATCH`) is returned as it is.
+ *
+ * @param ctx The context of the request.
+ * @param offered What makes the response for each media type, and for `"*"`.
+ */
+export function negotiate<const Offered extends Record<string, () => unknown>>(
+	ctx: BaseContext,
+	offered: Offered,
+): NegotiatedResponse<Offered> {
+	return respond(ctx, offered, "Accept", mediaRangeFit) as never;
+}
+
+// The response for what the header chooses, with the header in its `Vary`.
+function respond(
+	ctx: BaseContext,
+	offered: Record<string, () => unknown>,
+	header: string,
+	fit: Fit,
+): unknown {
+	const chosen = choose(ctx.request.headers.get(header), offered, fit);
+	const answer =
+		chosen === undefined
+			? fail(ctx, "notAcceptable", 406, { offered: Object.keys(offered) })
+			: chosen();
+
+	if (typeof (answer as { then?: unknown } | null)?.then === "function") {
+		return (answer as Promise<unknown>).then((awaited) =>
+			varied(awaited, header),
+		);
+	}
+
+	return varied(answer, header);
+}
+
+// What is no response goes on as it is.
+function varied(answer: unknown, header: string): unknown {
+	const headers = (answer as { headers?: { append?: unknown } } | undefined)
+		?.headers;
+	return typeof headers?.append === "function"
+		? vary(answer as Parameters<typeof vary>[0], header)
+		: answer;
 }
 
 // How well a range of the header fits what is offered: 0 for not at all,
 // and more for a more exact fit.
 type Fit = (range: ParsedHeaderValue, offered: ParsedHeaderValue) => number;
 
-function negotiate<Offered extends Record<string, unknown>>(
+function choose<Offered extends Record<string, unknown>>(
 	header: string | null | undefined,
 	offered: Offered,
 	fit: Fit,

@@ -1,6 +1,13 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
-import { accept, acceptLanguage } from "./accept.ts";
+import { accept, acceptLanguage, negotiate } from "./accept.ts";
+import type { RoutesOf } from "./app.ts";
+import { NO_MATCH } from "./composer.ts";
+import { cors } from "./cors.ts";
+import type { BuiltinErrors } from "./errors.ts";
 import { parseHeaderList } from "./header-value.ts";
+import { bartok, errorMap } from "./http.ts";
+import type { BartokRequest, BaseContext } from "./request.ts";
+import { html, json, text } from "./response.ts";
 
 describe("parseHeaderList", () => {
 	const listed = (header: string | null | undefined) =>
@@ -246,5 +253,176 @@ describe("acceptLanguage", () => {
 		expect(acceptLanguage("de", greetings)).toBe(undefined);
 		expect(acceptLanguage(null, greetings)).toBe("Hello");
 		expect(acceptLanguage("", { "*": "…", ...greetings })).toBe("Hello");
+	});
+});
+
+// The context of a request with these headers.
+const asking = (headers: Record<string, string> = {}) =>
+	({
+		request: {
+			method: "GET",
+			path: "/",
+			headers: new Headers(headers),
+		} as unknown as BartokRequest,
+	}) satisfies BaseContext;
+
+describe("negotiate", () => {
+	const note = { id: 1 };
+	const page = () => html("<p>1</p>");
+	const data = () => json(note);
+
+	test("answers with what the client would rather have, and says Vary: Accept", () => {
+		const offered = { "text/html": page, "application/json": data };
+
+		const asHtml = negotiate(asking({ accept: "text/html" }), offered);
+		expect(asHtml.headers.get("content-type")).toContain("text/html");
+		expect(asHtml.headers.get("vary")).toBe("Accept");
+
+		const asJson = negotiate(
+			asking({ accept: "text/html;q=0.5, application/json" }),
+			offered,
+		);
+		expect(asJson.headers.get("content-type")).toContain("application/json");
+		expect(asJson.headers.get("vary")).toBe("Accept");
+	});
+
+	test("calls the function that is chosen and no other", () => {
+		const called: string[] = [];
+		negotiate(asking({ accept: "application/json" }), {
+			"text/html": () => (called.push("html"), page()),
+			"application/json": () => (called.push("json"), data()),
+			"*": () => (called.push("*"), text("none")),
+		});
+		expect(called).toEqual(["json"]);
+	});
+
+	test("a client that says nothing gets the first, with the Vary", () => {
+		const answer = negotiate(asking(), {
+			"text/html": page,
+			"application/json": data,
+		});
+		expect(answer.headers.get("content-type")).toContain("text/html");
+		expect(answer.headers.get("vary")).toBe("Accept");
+	});
+
+	test('what is under "*" answers a client that takes none, with the Vary', () => {
+		const answer = negotiate(asking({ accept: "image/png" }), {
+			"text/html": page,
+			"*": () => text("Ask for HTML", { status: 406 }),
+		});
+		expect(answer.status).toBe(406);
+		expect(answer.headers.get("vary")).toBe("Accept");
+	});
+
+	test('without a "*" that is the error notAcceptable, with the Vary', () => {
+		const answer = negotiate(asking({ accept: "image/png" }), {
+			"text/html": page,
+			"application/json": data,
+		});
+		expect(answer).toMatchObject({
+			status: 406,
+			error: "notAcceptable",
+			details: { offered: ["text/html", "application/json"] },
+		});
+		expect(answer.headers.get("vary")).toBe("Accept");
+	});
+
+	test("an error map says what that looks like, and it has the Vary too", async () => {
+		const handler = bartok()
+			.use(
+				errorMap({
+					notAcceptable: (details) => json(details, { status: 406 }),
+				}),
+			)
+			.get("/", (ctx) => negotiate(ctx, { "text/html": page }))
+			.createHandler();
+
+		const response = await handler(asking({ accept: "image/png" }));
+		expect(response.status).toBe(406);
+		expect(JSON.parse(response.body as string)).toEqual({
+			offered: ["text/html"],
+		});
+		expect(response.headers.get("vary")).toBe("Accept");
+	});
+
+	test("a Vary that is there is added to, also the one of cors()", async () => {
+		const own = negotiate(asking({ accept: "text/html" }), {
+			"text/html": () => html("<p>", { headers: { vary: "Cookie" } }),
+		});
+		expect(own.headers.get("vary")).toBe("Cookie, Accept");
+
+		const handler = bartok()
+			.use(cors({ origin: "https://a.example" }))
+			.get("/", (ctx) => negotiate(ctx, { "application/json": data }))
+			.createHandler();
+		const response = await handler(
+			asking({ accept: "*/*", origin: "https://a.example" }),
+		);
+		expect(response.headers.get("vary")).toBe("Accept, Origin");
+	});
+
+	test("a function may give a promise of its response", async () => {
+		const answer = negotiate(asking({ accept: "application/json" }), {
+			"application/json": async () => json(note),
+		});
+		expect(answer).toBeInstanceOf(Promise);
+		expect((await answer).headers.get("vary")).toBe("Accept");
+	});
+
+	test("a response of the Fetch API, also one whose headers cannot be changed", () => {
+		const answer = negotiate(asking(), {
+			"text/html": () => Response.redirect("https://example.com/", 302),
+		});
+		expect(answer.status).toBe(302);
+		expect(answer.headers.get("location")).toBe("https://example.com/");
+		expect(answer.headers.get("vary")).toBe("Accept");
+	});
+
+	test("what is no response is returned as it is", () => {
+		expect(negotiate(asking(), { "text/html": () => NO_MATCH })).toBe(NO_MATCH);
+		expect(negotiate(asking(), { "text/html": () => undefined })).toBe(
+			undefined,
+		);
+	});
+
+	test("the type is what the functions return, and the error without a fallback", () => {
+		const without = negotiate(asking(), {
+			"text/html": page,
+			"application/json": data,
+		});
+		expectTypeOf(without).toEqualTypeOf<
+			| ReturnType<typeof page>
+			| ReturnType<typeof data>
+			| BuiltinErrors["notAcceptable"]
+		>();
+
+		const fallback = () => text("none", { status: 406 });
+		const withOne = negotiate(asking(), {
+			"text/html": page,
+			"*": fallback,
+		});
+		expectTypeOf(withOne).toEqualTypeOf<
+			ReturnType<typeof page> | ReturnType<typeof fallback>
+		>();
+
+		// Not called: it would fail.
+		void (() =>
+			negotiate(asking(), {
+				// @ts-expect-error: what is offered makes a response
+				"text/html": "a page",
+			}));
+	});
+
+	test("a route has every response among its own, also from a promise", () => {
+		const app = bartok().get("/notes/{id}", (ctx) =>
+			negotiate(ctx, {
+				"text/html": page,
+				"application/json": async () => json(note, { status: 203 }),
+			}),
+		);
+		void app;
+		expectTypeOf<RoutesOf<typeof app>["response"]["status"]>().toEqualTypeOf<
+			200 | 203 | 406
+		>();
 	});
 });

@@ -699,6 +699,42 @@ function runSuite(suite: FetchAdapterSuite): void {
 		});
 	});
 
+	describe("negotiate()", () => {
+		const asking = (accept: string) =>
+			fetch(`${origin}/negotiated`, {
+				headers: { accept },
+				redirect: "manual",
+			});
+
+		test("answers with what the client would rather have, and says Vary", async () => {
+			const asJson = await asking("text/html;q=0.5, application/json");
+			expect(asJson.headers.get("content-type")).toContain("application/json");
+			expect(asJson.headers.get("vary")).toBe("Accept");
+			expect(await asJson.json()).toEqual({ hi: true });
+
+			const asHtml = await asking("text/html, */*;q=0.1");
+			expect(asHtml.headers.get("vary")).toBe("Accept");
+			expect(await asHtml.text()).toBe("<p>hi</p>");
+		});
+
+		test("a 406 for a client that takes none, with the Vary", async () => {
+			const response = await asking("image/png");
+			await response.arrayBuffer();
+
+			expect(response.status).toBe(406);
+			expect(response.headers.get("vary")).toBe("Accept");
+		});
+
+		test("a Fetch response whose headers cannot be changed has it too", async () => {
+			const response = await asking("text/uri-list");
+			await response.arrayBuffer();
+
+			expect(response.status).toBe(302);
+			expect(response.headers.get("location")).toBe("https://example.com/");
+			expect(response.headers.get("vary")).toBe("Accept");
+		});
+	});
+
 	describe("a handler of the Fetch API that is mounted", () => {
 		test("is given the request without the prefix", async () => {
 			const response = await fetch(`${origin}/mounted/a/b?x=1`, {

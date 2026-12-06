@@ -65,6 +65,12 @@ export interface BuiltinErrors {
 		413,
 		{ maxSize: number; limit?: string }
 	>;
+	/** The client takes none of the media types that a route offers. */
+	notAcceptable: ErrorResponse<
+		"notAcceptable",
+		406,
+		{ offered: readonly string[] }
+	>;
 	/** The body's content type is not one that is accepted. */
 	unsupportedMediaType: ErrorResponse<
 		"unsupportedMediaType",

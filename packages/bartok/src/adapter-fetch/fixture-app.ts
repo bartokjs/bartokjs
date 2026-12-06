@@ -4,11 +4,12 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { negotiate } from "../accept.ts";
 import { bartok } from "../http.ts";
 import { mount } from "../mount.ts";
 import { parseJson } from "../parse-json.ts";
 import { parseBytes, parseText } from "../parse-raw.ts";
-import { BartokResponse, empty, json, text } from "../response.ts";
+import { BartokResponse, empty, html, json, text } from "../response.ts";
 import { file } from "../static/file.ts";
 import { serveStatic } from "../static/serve-static.ts";
 
@@ -224,6 +225,13 @@ export const app = bartok()
 		const body = await request.text(0);
 		return json({ length: body.length, bodyUsed: request.bodyUsed });
 	})
+	.get("/negotiated", (ctx) =>
+		negotiate(ctx, {
+			"text/html": () => html("<p>hi</p>"),
+			"application/json": () => json({ hi: true }),
+			"text/uri-list": () => Response.redirect("https://example.com/", 302),
+		}),
+	)
 	.post("/parsed-text", parseText({ contentTypes: ["*"] }), (ctx) =>
 		json({ got: ctx.body }),
 	)
