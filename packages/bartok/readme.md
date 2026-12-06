@@ -1172,6 +1172,33 @@ const app = bartok()
 
 The same in a whole program: [examples/graphql](https://github.com/bartokjs/bartok/tree/main/examples/graphql).
 
+### A request of another making
+
+On Node, most of what a mount costs is the `Request`. For a library that does real work for each request, such as Better Auth, that is a few percent, and nothing to act on. For a small app that is mounted as it is and asked very often it can be a third more requests a second. `toRequest` is for that case: it makes the `Request` that the handler is given, in place of `request.toWebRequest(path)`.
+
+```ts
+import { bartok, mount } from "@bartokjs/bartok";
+import type {} from "@bartokjs/bartok/node";
+import { NodeRequest } from "srvx/node";
+
+const app = bartok().use(
+  "/hono",
+  mount(hono.fetch, {
+    stripPrefix: false,
+    toRequest: (request, path) =>
+      request.adapter.name === "node-http"
+        ? new NodeRequest(request.adapter)
+        : request.toWebRequest(path),
+  }),
+);
+```
+
+This one is the request of [srvx](https://srvx.h3.dev) for Node: an object that passes for a `Request` and reads Node's request when something asks. Bartok has none of its own.
+
+- **`path` is the path that the handler is to see,** without the prefix unless `stripPrefix` is `false`. A request that takes its URL from Node's, as this one does, cannot be given another path: what is mounted is told where it is served (`basePath("/hono")`), and the prefix is not stripped.
+- **What such an object cannot do is between it and the handler.** This one is no `Request` to Node itself: `new Request(request)` fails for it, and with that a handler that copies its request that way.
+- **The rest is as without the option:** a request whose `Host` is no host is a 400, and a body that was read already is an error.
+
 ## A server
 
 `serve()` starts a server for an app, on the runtime that the program runs on: Node, Bun or Deno.

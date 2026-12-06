@@ -277,6 +277,122 @@ describe("an app that is a mounted handler", () => {
 	});
 });
 
+describe("with a `toRequest` of its own", () => {
+	let origin: string;
+	let port: number;
+	const made: string[] = [];
+
+	beforeAll(async () => {
+		const toRequest = (
+			request: BaseContext["request"],
+			path: string,
+		): Request => {
+			made.push(`${request.method} ${path}`);
+			return new Request(`http://made.example${path}`, {
+				method: request.method,
+				headers: { "x-test": "made by toRequest" },
+			});
+		};
+
+		const app = bartok()
+			.use("/api", mount(seen, { toRequest }))
+			.use("/whole", mount(seen, { toRequest, stripPrefix: false }))
+			.use(
+				"/as-it-is",
+				mount(seen, {
+					toRequest: (request, path) => request.toWebRequest(path),
+				}),
+			)
+			.post(
+				"/read",
+				parseJson(),
+				mount(seen, {
+					toRequest: (request, path) => request.toWebRequest(path),
+				}).handler,
+			)
+			.use(
+				"/throws",
+				mount(seen, {
+					toRequest: () => {
+						throw new Error("toRequest threw");
+					},
+				}),
+			);
+
+		({ origin, port } = await serve(app));
+	});
+
+	test("the handler is given what it returns", async () => {
+		made.length = 0;
+		const answer = await get(`${origin}/api/users/7?x=1`, {
+			headers: { "x-test": "sent" },
+		});
+
+		expect(answer).toMatchObject({
+			url: "http://made.example/users/7",
+			header: "made by toRequest",
+		});
+		expect(made).toEqual(["GET /users/7"]);
+	});
+
+	test("the path is without the prefix, or with it when told", async () => {
+		made.length = 0;
+		await get(`${origin}/api`);
+		await get(`${origin}/whole/users`);
+		await get(`${origin}/api/a/../b`);
+
+		expect(made).toEqual(["GET /", "GET /whole/users", "GET /b"]);
+	});
+
+	test("one that gives the request's own does what no option does", async () => {
+		const answer = await get(`${origin}/as-it-is/users?x=1`, {
+			method: "POST",
+			headers: { "x-test": "sent" },
+			body: "a body",
+		});
+
+		expect(answer).toMatchObject({
+			method: "POST",
+			url: `${origin}/users?x=1`,
+			header: "sent",
+			body: "a body",
+		});
+	});
+
+	test("a request with a host that is none is a 400, and it is not asked", async () => {
+		made.length = 0;
+		const answer = await raw(
+			port,
+			"GET /api/x HTTP/1.1\r\nHost: evil/admin?\r\nConnection: close\r\n\r\n",
+		);
+
+		expect(answer.startsWith("HTTP/1.1 400 ")).toBe(true);
+		expect(made).toEqual([]);
+	});
+
+	test("a body that was read already is the error that says so", async () => {
+		errors.length = 0;
+		const response = await fetch(`${origin}/read`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: "{}",
+		});
+
+		expect(response.status).toBe(500);
+		expect(String(errors[0])).toContain(
+			"mount() cannot give the body of this request to its handler, because it was read already",
+		);
+	});
+
+	test("what it throws is an error of the route", async () => {
+		errors.length = 0;
+		const response = await fetch(`${origin}/throws/x`);
+
+		expect(response.status).toBe(500);
+		expect(errors.map(String)).toEqual(["Error: toRequest threw"]);
+	});
+});
+
 describe("with `cors()` before it", () => {
 	const APP = "https://app.example";
 

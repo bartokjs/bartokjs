@@ -345,6 +345,9 @@ importers:
       hono:
         specifier: ^4.13.23
         version: 4.13.23
+      srvx:
+        specifier: ^1.0.8
+        version: 1.0.8
     devDependencies:
       '@cyco130/eslint-config':
         specifier: ^9.0.4
