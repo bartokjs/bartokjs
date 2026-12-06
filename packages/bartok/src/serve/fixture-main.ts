@@ -591,7 +591,12 @@ export interface FixtureOptions extends Omit<ServerOptions, "tls"> {
 // The app of `serve <options>`.
 const served = bartok()
 	.get("/info", ({ request }) =>
-		json({ adapter: request.adapter.name, scheme: request.scheme }),
+		json({
+			adapter: request.adapter.name,
+			scheme: request.scheme,
+			rawHost: request.rawHost,
+			url: request.toURL()?.href ?? null,
+		}),
 	)
 	.get("/slow", async () => {
 		await sleep(300);

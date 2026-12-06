@@ -402,12 +402,19 @@ describe.each(runtimes)("serve() on $runtime", ({ runtime, command, args }) => {
 					gracefulShutdown: false,
 				});
 
-				expect(JSON.parse(await getHttp2(origin, "/info"))).toMatchObject({
+				// The host that a browser asks for, which HTTP/2 does not send
+				// as a header.
+				const asked = {
 					scheme: "https",
-				});
-				expect(JSON.parse(await getSecure(`${origin}/info`))).toMatchObject({
-					scheme: "https",
-				});
+					rawHost: new URL(origin).host,
+					url: `${origin}/info`,
+				};
+				expect(JSON.parse(await getHttp2(origin, "/info"))).toMatchObject(
+					asked,
+				);
+				expect(JSON.parse(await getSecure(`${origin}/info`))).toMatchObject(
+					asked,
+				);
 			},
 		);
 
