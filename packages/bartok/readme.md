@@ -300,6 +300,38 @@ app.get("/notes", schema({ query: Page }), (ctx) =>
 
 What does not fit is answered with an error by name: `invalidJson` (400), `payloadTooLarge` (413), `unsupportedMediaType` (415), `schemaMismatch` (422). Each is an empty response with that status until an error map says what it looks like.
 
+### A body that is not JSON
+
+`parseText()` puts the body in the context as a string, and `parseBytes()` as a `Uint8Array`. Both take a body of 1 MiB at most (`maxSize`) and check its content type: `text/plain` for a text and `application/octet-stream` for bytes, unless `contentTypes` names others.
+
+```ts
+import { bartok, empty, json, parseBytes, parseText } from "@bartokjs/bartok";
+
+const app = bartok()
+  .put(
+    "/avatars/{id}",
+    parseBytes({ contentTypes: ["image/*"], maxSize: 256 * 1024 }),
+    (ctx) => json(saveAvatar(ctx.params.id, ctx.body)),
+  )
+  // The body as it was sent, for a signature that is made of it.
+  .post(
+    "/webhook",
+    parseText({ contentTypes: ["application/json"] }),
+    (ctx) => {
+      if (!signed(ctx.body, ctx.request.headers.get("x-signature"))) {
+        return empty({ status: 401 });
+      }
+      return json(received(JSON.parse(ctx.body)));
+    },
+  );
+```
+
+- **`contentTypes` is a list for every parser**, `parseJson()` too: a type without its parameters (`text/csv`), every subtype of a type (`image/*`), or `*` for anything, which also takes a request that does not say what it sends.
+- **A text is UTF-8**, whatever `charset` the request names, and a byte order mark at its start is left out, on every runtime.
+- **A request without a body** gives `""` or no bytes whatever its content type, unless it is a `POST`.
+- **Checking the type of a text keeps no other site out**: a form on any page can post `text/plain`. For JSON it does, since a form cannot send `application/json`.
+- **A body that is too large for memory** is read from `request.stream` without a parser, or sent as a form with a [storage](#a-storage).
+
 ## Errors
 
 An error that an app expects is a response, and it is returned, not thrown. `fail(ctx, name, status, details?)` makes one by name:

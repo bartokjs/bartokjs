@@ -474,6 +474,34 @@ function runSuite(suite: FetchAdapterSuite): void {
 			expect(await response.json()).toEqual({ length: 6 });
 		});
 
+		test("is given as text and as bytes by the parsers", async () => {
+			const asText = await post("/parsed-text", "héllo");
+			expect(await asText.json()).toEqual({ got: "héllo" });
+
+			const asBytes = await post("/parsed-bytes", "hé");
+			expect(await asBytes.json()).toEqual({ got: [0x68, 0xc3, 0xa9] });
+		});
+
+		test("a byte order mark is left out of a text, and not of bytes", async () => {
+			const asText = await post("/parsed-text", "\ufeffhi");
+			expect(await asText.json()).toEqual({ got: "hi" });
+
+			const asJson = await post("/echo", '\ufeff{"a":1}');
+			expect(await asJson.json()).toEqual({ got: { a: 1 } });
+
+			const asBytes = await post("/parsed-bytes", "\ufeffhi");
+			expect(await asBytes.json()).toEqual({
+				got: [0xef, 0xbb, 0xbf, 0x68, 0x69],
+			});
+
+			// A body without a length, which is read in another way. The mark
+			// is written as its three bytes.
+			const chunked = await raw(
+				"POST /parsed-text HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n\xef\xbb\xbfhi\r\n0\r\n\r\n",
+			);
+			expect(jsonOf(chunked)).toEqual({ got: "hi" });
+		});
+
 		test("as a stream of chunks", async () => {
 			const response = await post("/chunks", "x".repeat(5000));
 

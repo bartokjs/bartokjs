@@ -67,6 +67,13 @@ export type {
 	ParseJsonOptions,
 	UnreadBody,
 } from "./parse-json.ts";
+export { parseBytes, parseText } from "./parse-raw.ts";
+export type {
+	ParseBytesError,
+	ParseBytesOptions,
+	ParseTextError,
+	ParseTextOptions,
+} from "./parse-raw.ts";
 
 export { ErrorResponse, fail } from "./errors.ts";
 

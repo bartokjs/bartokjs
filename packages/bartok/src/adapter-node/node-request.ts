@@ -372,7 +372,8 @@ export class NodeRequest implements BartokRequest {
 
 		const rawBody = this.#rawBody;
 		if (rawBody !== undefined) {
-			return typeof rawBody === "string" ? rawBody : rawBody.toString("utf-8");
+			if (typeof rawBody !== "string") return decoded(rawBody);
+			return rawBody.charCodeAt(0) === 0xfeff ? rawBody.slice(1) : rawBody;
 		}
 
 		if (NO_BODY_METHODS.has(this.method)) {
@@ -438,9 +439,17 @@ function asBytes(chunks: Buffer[], size: number): Uint8Array {
 }
 
 function asText(chunks: Buffer[], size: number): string {
-	return chunks.length === 1
-		? chunks[0]!.toString("utf-8")
-		: Buffer.concat(chunks, size).toString("utf-8");
+	return decoded(
+		chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, size),
+	);
+}
+
+// As the decoder of the Fetch API does it, and so as `text()` of the other
+// runtimes: a byte order mark is left out.
+function decoded(buffer: Buffer): string {
+	return buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf
+		? buffer.toString("utf-8", 3)
+		: buffer.toString("utf-8");
 }
 
 // HTTP/2 carries the host in `:authority`, HTTP/1 in `Host`.

@@ -437,6 +437,41 @@ describe("text()", () => {
 		expect(await makeRequest({ method: "GET" }).text(0)).toBe("");
 	});
 
+	// As the Fetch API decodes a text, so that a body is the same text on
+	// every runtime.
+	test("leaves a byte order mark out", async () => {
+		const bytes = Buffer.from("\ufeffhéllo", "utf-8");
+
+		expect(await makeRequest({ method: "POST", body: [bytes] }).text(0)).toBe(
+			"héllo",
+		);
+		// The mark came in two pieces.
+		expect(
+			await makeRequest({
+				method: "POST",
+				body: [bytes.subarray(0, 2), bytes.subarray(2)],
+			}).text(0),
+		).toBe("héllo");
+		expect(makeRequest({ method: "POST", rawBody: bytes }).text(0)).toBe(
+			"héllo",
+		);
+		expect(
+			makeRequest({ method: "POST", rawBody: "\ufeffhéllo" }).text(0),
+		).toBe("héllo");
+
+		// The first one alone, and nowhere else.
+		expect(
+			await makeRequest({
+				method: "POST",
+				body: [Buffer.from("\ufeff\ufeffa\ufeff", "utf-8")],
+			}).text(0),
+		).toBe("\ufeffa\ufeff");
+		// Not from the bytes.
+		expect(
+			await makeRequest({ method: "POST", body: [bytes] }).bytes(0),
+		).toHaveLength(9);
+	});
+
 	test("decodes a prebuffered rawBody", async () => {
 		const request = makeRequest({
 			method: "POST",

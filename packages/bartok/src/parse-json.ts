@@ -1,3 +1,4 @@
+import { contentTypeCheck } from "./content-type.ts";
 import { fail, type BuiltinErrors } from "./errors.ts";
 import { compose, type Chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
@@ -25,6 +26,9 @@ export interface ParseJsonOptions<
 	 * The content types to accept, without parameters and in lower case.
 	 * Another one is answered with a 415. The default is `application/json`
 	 * alone.
+	 *
+	 * `text/*` is every subtype of `text`, and `*` is anything, also a
+	 * request that does not say what it sends.
 	 */
 	contentTypes?: readonly string[];
 	/**
@@ -120,6 +124,8 @@ export function parseJson(
 		schema,
 	} = options;
 
+	const accepts = contentTypeCheck(contentTypes);
+
 	const checked = (ctx: BaseContext, value: unknown): unknown =>
 		schema ? check(ctx, "body", schema, value) : value;
 
@@ -129,10 +135,7 @@ export function parseJson(
 			return checked(ctx, undefined);
 		}
 
-		const essence = /^\s*([^;\s]+)/
-			.exec(request.headers.get("content-type") ?? "")?.[1]
-			?.toLowerCase();
-		if (essence === undefined || !contentTypes.includes(essence)) {
+		if (!accepts(request.headers.get("content-type"))) {
 			return fail(ctx, "unsupportedMediaType", 415, { accepted: contentTypes });
 		}
 

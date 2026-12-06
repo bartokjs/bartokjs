@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { bartok } from "../http.ts";
 import { mount } from "../mount.ts";
 import { parseJson } from "../parse-json.ts";
+import { parseBytes, parseText } from "../parse-raw.ts";
 import { BartokResponse, empty, json, text } from "../response.ts";
 import { file } from "../static/file.ts";
 
@@ -205,6 +206,12 @@ export const app = bartok()
 		const body = await request.text(0);
 		return json({ length: body.length, bodyUsed: request.bodyUsed });
 	})
+	.post("/parsed-text", parseText({ contentTypes: ["*"] }), (ctx) =>
+		json({ got: ctx.body }),
+	)
+	.post("/parsed-bytes", parseBytes({ contentTypes: ["*"] }), (ctx) =>
+		json({ got: [...ctx.body] }),
+	)
 	.post("/bytes", async ({ request }) => {
 		const body = await request.bytes(1024);
 		return json({ length: body.byteLength });
