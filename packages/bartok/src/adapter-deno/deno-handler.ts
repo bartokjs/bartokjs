@@ -60,10 +60,12 @@ export interface DenoHandlerOptions {
 	 * it. Defaults to `true`.
 	 *
 	 * Deno makes the signal of a request when it is first read, and one that
-	 * is made after the client went away is not aborted. So by default
-	 * `aborted` only knows of a client that left after `abortSignal` or
-	 * `aborted` was first read: a handler that is to notice reads one of
-	 * them when it starts.
+	 * is made after the client went away says so a moment later, not at
+	 * once. So by default the first look at `aborted` says `false` for a
+	 * client that left before anything looked. A look after the next
+	 * `await` is right, and so is a listener on `abortSignal`, which is
+	 * called then. A handler that decides by one look reads `abortSignal`
+	 * or `aborted` when it starts.
 	 *
 	 * With `false` the adapter reads the signal for every request, and
 	 * `aborted` is right whenever it is asked. That costs about 6 µs for
@@ -146,7 +148,7 @@ export function createDenoHandler(
 		if (!target) return new Response(null, { status: 400 });
 
 		// Deno makes the signal when it is first read, and one that is made
-		// after the client left does not say so.
+		// after the client left says so a moment later, not at once.
 		if (!lazyAbort) void webRequest.signal;
 
 		const method = webRequest.method;

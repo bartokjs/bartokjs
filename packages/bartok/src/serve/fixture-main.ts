@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { connect } from "node:http2";
+import { connect as connectTcp } from "node:net";
 import process from "node:process";
 import { bartok } from "../http.ts";
 import { BartokResponse, empty, json, text } from "../response.ts";
@@ -549,6 +550,54 @@ const checks: Record<string, Check> = {
 
 		await within(server.close(), 2000, "close()");
 	},
+
+	"a first look at aborted after the client left: right at once, on Deno a moment later":
+		async (serve, runtime) => {
+			const started = gate();
+			const left = gate();
+			const looked = gate();
+			const seen = { first: false, second: false, told: false };
+
+			const server = serve(
+				bartok().get("/late", async (ctx) => {
+					started.open();
+					await left.promise;
+
+					// Nothing has looked at the signal until here.
+					seen.first = ctx.request.aborted;
+					ctx.request.abortSignal?.addEventListener("abort", () => {
+						seen.told = true;
+					});
+					if (ctx.request.abortSignal?.aborted) seen.told = true;
+					await sleep(50);
+					seen.second = ctx.request.aborted;
+
+					looked.open();
+					return text("late");
+				}),
+				QUIET,
+			);
+			await server.ready;
+
+			const socket = connectTcp(server.address!.port, "127.0.0.1");
+			socket.on("error", () => {});
+			socket.write("GET /late HTTP/1.1\r\nHost: example.com\r\n\r\n");
+			await within(started.promise, 2000, "the request");
+			socket.destroy();
+			await sleep(100);
+			left.open();
+			await within(looked.promise, 2000, "the handler's looks");
+			await server.close({ force: true });
+
+			// Deno makes the signal when it is first read, and one that is made
+			// after the client left says so a moment later, not at once. This
+			// is here to tell when that changes.
+			assert.deepEqual(seen, {
+				first: runtime !== "deno",
+				second: true,
+				told: true,
+			});
+		},
 
 	"Bun refuses http2": async (serve, runtime) => {
 		if (runtime !== "bun") return;
