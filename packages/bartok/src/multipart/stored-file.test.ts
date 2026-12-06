@@ -322,6 +322,23 @@ describe("StoredFile", () => {
 		});
 	});
 
+	test("has the type that it was made with on every runtime, as the standard has it", () => {
+		const open = async function* () {};
+		const typeOf = (type?: string) =>
+			new StoredFile({ name: "a", type, size: 0, open }).type;
+
+		// Bun's own files say `text/plain;charset=utf-8` for this one.
+		expect(typeOf("text/plain")).toBe("text/plain");
+		expect(typeOf("Image/PNG")).toBe("image/png");
+		expect(typeOf('text/plain; charset="utf-8"')).toBe(
+			'text/plain; charset="utf-8"',
+		);
+		expect(typeOf("text/plain\n")).toBe("");
+		expect(typeOf("téxt/plain")).toBe("");
+		expect(typeOf()).toBe("");
+		expect(typeOf("")).toBe("");
+	});
+
 	test("has the key that it was made with, or none", () => {
 		const open = async function* () {};
 		expect(new StoredFile({ name: "a", size: 0, open }).key).toBe("");

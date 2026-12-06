@@ -62,6 +62,7 @@ type Open = StoredFileInit["open"];
 export class StoredFile extends File {
 	#open: Open;
 	#key: string;
+	#type: string;
 	#size: number;
 	#keep: (() => unknown) | undefined;
 	#remove: (() => unknown) | undefined;
@@ -70,13 +71,22 @@ export class StoredFile extends File {
 	#removed = false;
 
 	// `size` is a property in the types, which a getter may not replace
-	// there, so it is defined here.
+	// there, so it is defined here. So is `type`: Bun makes
+	// `text/plain;charset=utf-8` of `text/plain`, and a file that was stored
+	// by one runtime and is read by another is to have one type.
 	static {
 		Object.defineProperty(this.prototype, "size", {
 			configurable: true,
 			enumerable: true,
 			get(this: StoredFile) {
 				return this.#size;
+			},
+		});
+		Object.defineProperty(this.prototype, "type", {
+			configurable: true,
+			enumerable: true,
+			get(this: StoredFile) {
+				return this.#type;
 			},
 		});
 	}
@@ -88,6 +98,10 @@ export class StoredFile extends File {
 		});
 		this.#open = init.open;
 		this.#key = init.key ?? "";
+		// What the standard makes of the type of a file: in small letters,
+		// and none when it has a character that a type cannot have.
+		const type = init.type ?? "";
+		this.#type = /[^\x20-\x7e]/.test(type) ? "" : type.toLowerCase();
 		this.#size = init.size;
 		this.#keep = init.keep;
 		this.#kept = init.kept ?? false;

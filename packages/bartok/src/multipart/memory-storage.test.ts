@@ -1,10 +1,10 @@
 // The storage that the tests of the form use is one like the others.
-import { describe } from "vitest";
+import { describe, test } from "vitest";
 import { memoryStorage } from "./memory-storage.ts";
-import { storageSuite } from "./storage-suite.ts";
+import { storageChecks } from "./storage-checks.ts";
 
 describe("the storage in memory", () => {
-	storageSuite(() => {
+	const checks = storageChecks(() => {
 		const storage = memoryStorage();
 		return Promise.resolve({
 			storage,
@@ -12,4 +12,6 @@ describe("the storage in memory", () => {
 			kept: () => Promise.resolve(storage.kept.size),
 		});
 	});
+
+	test.each(Object.entries(checks))("%s", (_, check) => check());
 });
