@@ -144,6 +144,13 @@ export class BartokResponse<
 	 * It lets a response be written without creating a headers object.
 	 */
 	contentType: string | undefined;
+	/**
+	 * Whether an adapter has taken the response to send it. A response is
+	 * for one request, as a Fetch `Response` with a body is: an adapter
+	 * answers with a bare 500 when it is given one for the second time, and
+	 * reports it. A hook may have written one client's headers into it.
+	 */
+	used: boolean;
 
 	#headers: BartokHeaders | undefined;
 	#headersInit: HeadersInit | undefined;
@@ -153,6 +160,7 @@ export class BartokResponse<
 		this.status = (options?.status ?? 200) as Status;
 		this.statusText = options?.statusText ?? "";
 		this.contentType = undefined;
+		this.used = false;
 		this.#headersInit = options?.headers;
 	}
 

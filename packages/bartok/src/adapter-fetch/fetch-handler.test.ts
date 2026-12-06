@@ -342,3 +342,32 @@ test("what a route throws is the app's to answer", async () => {
 	expect(response.status).toBe(500);
 	expect(await response.text()).toBe("Internal Server Error");
 });
+
+test("a response of Bartok that is returned for a second request is a bare 500, and reported", async () => {
+	const errors: unknown[] = [];
+	const shared = text("Hello");
+	let count = 0;
+	const twice = createFetchHandler(
+		bartok()
+			.afterSerialization((response) => {
+				response.headers.append("set-cookie", `client=${++count}`);
+			})
+			.get("/", () => shared)
+			.createHandler(),
+		{ onUnhandledError: (error) => errors.push(error) },
+	);
+
+	const first = await twice(new Request("http://localhost/"));
+	expect(first.status).toBe(200);
+	expect(first.headers.getSetCookie()).toEqual(["client=1"]);
+	expect(errors).toEqual([]);
+
+	// The hook has written the second client's cookie beside the first's.
+	const second = await twice(new Request("http://localhost/"));
+	expect(second.status).toBe(500);
+	expect(second.headers.getSetCookie()).toEqual([]);
+	expect(await second.text()).toBe("");
+	expect(errors.map(String)).toEqual([
+		"TypeError: The response was sent before. A response is for one request: make one each time.",
+	]);
+});

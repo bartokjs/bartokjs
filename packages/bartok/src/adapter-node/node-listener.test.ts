@@ -1098,3 +1098,35 @@ describe("a Fetch Response", () => {
 		expect(String(errors[0])).toContain("failed when it was told");
 	});
 });
+
+test("a response of Bartok that is returned for a second request is a bare 500, and reported", async () => {
+	const errors: unknown[] = [];
+	const shared = text("Hello");
+	const inner = compose().createHandler(() => shared);
+	const server = createServer(
+		createNodeListener(
+			// Through a handler that calls another: a response may go through
+			// more than one of them on its way out.
+			compose().createHandler((ctx) => inner(ctx)),
+			{ onUnhandledError: (error) => errors.push(error) },
+		),
+	);
+	await new Promise<void>((resolve) => server.listen(0, resolve));
+	try {
+		const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+		const first = await fetch(origin);
+		expect(first.status).toBe(200);
+		expect(await first.text()).toBe("Hello");
+		expect(errors).toEqual([]);
+
+		const second = await fetch(origin);
+		expect(second.status).toBe(500);
+		expect(await second.text()).toBe("");
+		expect(errors.map(String)).toEqual([
+			"TypeError: The response was sent before. A response is for one request: make one each time.",
+		]);
+	} finally {
+		server.close();
+	}
+});

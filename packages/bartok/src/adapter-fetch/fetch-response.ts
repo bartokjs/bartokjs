@@ -25,7 +25,8 @@ declare const Deno:
  * Fetch API wants.
  *
  * It throws what `new Response` throws, for a status or a header that the
- * platform refuses. The caller answers that with a bare 500.
+ * platform refuses, and for a response of Bartok that was given to an
+ * adapter before. The caller answers that with a bare 500.
  *
  * A body that is an async iterable is asked for its first chunk before the
  * `Response` is made, which is why a promise may come back: a body that
@@ -56,6 +57,13 @@ export function toWebResponse(
 	if (response.statusText) init.statusText = response.statusText;
 
 	if (response instanceof BartokResponse) {
+		if (response.used) {
+			throw new TypeError(
+				"The response was sent before. A response is for one request: make one each time.",
+			);
+		}
+		response.used = true;
+
 		const headers = response.peekHeaders();
 		if (headers) {
 			// Read the storage directly: no sorting and no iterator. Pairs keep

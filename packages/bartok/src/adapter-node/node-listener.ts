@@ -148,6 +148,13 @@ function write(
 	if (response.statusText) res.statusMessage = response.statusText;
 
 	if (response instanceof BartokResponse) {
+		if (response.used) {
+			throw new TypeError(
+				"The response was sent before. A response is for one request: make one each time.",
+			);
+		}
+		response.used = true;
+
 		const headers = response.peekHeaders();
 		if (headers) {
 			// Read the storage directly: no sorting and no iterator.
