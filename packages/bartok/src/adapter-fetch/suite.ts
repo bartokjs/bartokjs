@@ -167,6 +167,112 @@ function runSuite(suite: FetchAdapterSuite): void {
 		});
 	});
 
+	describe.each(["/site", "/site-prescan"])(
+		"a directory of files, at %s",
+		(at) => {
+			// The size of the large file that the fixture writes.
+			const LARGE_FILE = 300 * 1024 + 7;
+
+			const get = (path: string, init?: RequestInit) =>
+				fetch(origin + at + path, { redirect: "manual", ...init });
+
+			test("a file is sent with its type and its size", async () => {
+				const response = await get("/css/site.css");
+				expect(response.status).toBe(200);
+				expect(response.headers.get("content-type")).toBe(
+					"text/css;charset=UTF-8",
+				);
+				expect(response.headers.get("content-length")).toBe("18");
+				expect(await response.text()).toBe("body { margin: 0 }");
+			});
+
+			test("a name that is encoded in the path", async () => {
+				const response = await get("/a%20b.txt");
+				expect(response.status).toBe(200);
+				expect(await response.text()).toBe("with a space");
+			});
+
+			test("a large file comes whole", async () => {
+				const response = await get("/large.bin");
+				expect(response.status).toBe(200);
+				const bytes = new Uint8Array(await response.arrayBuffer());
+				expect(bytes).toHaveLength(LARGE_FILE);
+				expect(bytes.every((byte, i) => byte === i % 251)).toBe(true);
+			});
+
+			test("a part of a large file", async () => {
+				const response = await get("/large.bin", {
+					headers: { range: "bytes=250-253" },
+				});
+				expect(response.status).toBe(206);
+				expect(response.headers.get("content-range")).toBe(
+					`bytes 250-253/${LARGE_FILE}`,
+				);
+				expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([
+					250, 0, 1, 2,
+				]);
+			});
+
+			test("a HEAD has the headers and no body", async () => {
+				const answer = await line("HEAD", `${at}/large.bin`);
+				expect(statusOf(answer)).toBe(200);
+				expect(answer).toMatch(
+					new RegExp(`^content-length: ${LARGE_FILE}\\r$`, "im"),
+				);
+				expect(bodyOf(answer)).toBe("");
+			});
+
+			test("a copy that is still good gets a 304", async () => {
+				const etag = (await get("/index.html")).headers.get("etag")!;
+				expect(etag).toBeTruthy();
+				const response = await get("/index.html", {
+					headers: { "if-none-match": etag },
+				});
+				expect(response.status).toBe(304);
+				expect(await response.text()).toBe("");
+			});
+
+			test("the directory sends its index file, and is redirected to its path with a slash", async () => {
+				const response = await get("/");
+				expect(response.status).toBe(200);
+				expect(response.headers.get("content-type")).toBe(
+					"text/html;charset=UTF-8",
+				);
+				expect(await response.text()).toBe("<h1>Home</h1>");
+
+				const redirected = await get("");
+				expect(redirected.status).toBe(301);
+				expect(redirected.headers.get("location")).toBe(`${at}/`);
+				await redirected.arrayBuffer();
+			});
+
+			test("what is not there, a directory without an index, and a name with a dot at its start are not found", async () => {
+				for (const path of ["/nothing.txt", "/empty/", "/.env", "/css"]) {
+					const response = await get(path);
+					expect([path, response.status]).toEqual([path, 404]);
+					await response.arrayBuffer();
+				}
+			});
+
+			test("a path cannot leave the directory", async () => {
+				// The dots are resolved before the route is looked for, so this
+				// is the file of another route, or none.
+				expect(statusOf(await line("GET", `${at}/../file`))).toBe(200);
+				expect(statusOf(await line("GET", `${at}/../../etc/passwd`))).toBe(404);
+				for (const path of [
+					"/css%2Fsite.css",
+					"/..%2Ffile",
+					"/css%5Csite.css",
+				]) {
+					expect([path, statusOf(await line("GET", at + path))]).toEqual([
+						path,
+						404,
+					]);
+				}
+			});
+		},
+	);
+
 	describe("responses", () => {
 		test("a text response", async () => {
 			const response = await fetch(`${origin}/hello`);

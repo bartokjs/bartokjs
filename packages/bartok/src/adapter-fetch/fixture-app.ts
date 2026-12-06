@@ -1,7 +1,7 @@
 // The app that the adapters for runtimes with the Fetch API are tested
 // with. Each has a fixture of its own that serves it, with the routes that
 // only that adapter has.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bartok } from "../http.ts";
@@ -10,6 +10,7 @@ import { parseJson } from "../parse-json.ts";
 import { parseBytes, parseText } from "../parse-raw.ts";
 import { BartokResponse, empty, json, text } from "../response.ts";
 import { file } from "../static/file.ts";
+import { serveStatic } from "../static/serve-static.ts";
 
 // What the server lets through, which the adapter is told.
 export const SERVER_LIMIT = 64 * 1024;
@@ -25,6 +26,21 @@ export const reported: string[] = [];
 const dir = mkdtempSync(join(tmpdir(), "bartok-fetch-"));
 const letters = join(dir, "letters.txt");
 writeFileSync(letters, "abcdefghijklmnopqrstuvwxyz");
+
+// A directory for `serveStatic()`. The large file is more than a runtime
+// reads at once.
+const site = join(dir, "site");
+mkdirSync(join(site, "css"), { recursive: true });
+mkdirSync(join(site, "empty"));
+writeFileSync(join(site, "index.html"), "<h1>Home</h1>");
+writeFileSync(join(site, "css", "site.css"), "body { margin: 0 }");
+writeFileSync(join(site, "a b.txt"), "with a space");
+writeFileSync(join(site, ".env"), "SECRET=1");
+const LARGE_FILE = 300 * 1024 + 7;
+writeFileSync(
+	join(site, "large.bin"),
+	Uint8Array.from({ length: LARGE_FILE }, (_, i) => i % 251),
+);
 
 // A response with a body that is going to fail, and what a response that
 // was not sent must not leave behind.
@@ -65,6 +81,8 @@ export const app = bartok()
 		});
 	})
 	.get("/file", ({ request }) => file(request, letters))
+	.use("/site", serveStatic(site))
+	.use("/site-prescan", serveStatic(site, { prescan: true }))
 	// A file that was there when it was looked up, which this is told, and
 	// that is gone when it is to be sent.
 	.get("/vanished", ({ request }) =>
