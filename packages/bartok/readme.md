@@ -870,6 +870,8 @@ A form that is `application/x-www-form-urlencoded` has no parts to tell apart wh
 
 A form over a limit is answered with the error `payloadTooLarge` (413), whose details say which `limit`; a body that is not a whole form with `invalidFormData` (400); another content type with `unsupportedMediaType` (415). An error map says what these look like.
 
+A file has the `type` that its part said, in lower case, or `text/plain` when the part said none, and the same on every runtime: Bun's own files would say `text/plain;charset=utf-8` for `text/plain`. So a list of the types that a route takes can be checked against it as it is. The type and the name are what the client says, and say nothing of what is in the file.
+
 ### Files that are not to be in memory
 
 Without more, a file is read into memory. `storage` says where the files go instead, each as it comes, and `files` says which fields may have one.

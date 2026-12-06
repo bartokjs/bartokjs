@@ -386,9 +386,44 @@ async function removeAll(files: StoredFile[]): Promise<void> {
 // A file that is in memory. A part that does not say its type is text, by
 // the standard.
 function memoryFile(part: FormDataPart, bytes: Uint8Array): File {
-	return new File([bytes as Uint8Array<ArrayBuffer>], part.filename!, {
-		type: part.contentType ?? "text/plain",
-	});
+	const type = part.contentType ?? "text/plain";
+	changesTypes ??=
+		new File([], "", { type: "text/plain" }).type !== "text/plain";
+
+	return changesTypes
+		? new TypedFile(bytes, part.filename!, type)
+		: new File([bytes as Uint8Array<ArrayBuffer>], part.filename!, { type });
+}
+
+// Whether a `File` of the runtime says another type than it was given.
+// Bun's (1.4.5) does: `text/plain;charset=utf-8` for `text/plain`, the same
+// for HTML, CSS and JSON, and `text/javascript;charset=utf-8` for
+// `application/javascript`. Looked at when the first file comes.
+let changesTypes: boolean | undefined;
+
+// A file in memory that says the type that was sent, for a runtime whose
+// own says another. What an app checks against a list of types must not
+// depend on where it runs. A stored file says its type the same way.
+class TypedFile extends File {
+	#type: string;
+
+	constructor(bytes: Uint8Array, name: string, type: string) {
+		super([bytes as Uint8Array<ArrayBuffer>], name, { type });
+		// As a `File` has it: in lower case, and none for what is not ASCII.
+		this.#type = /[^\x20-\x7e]/.test(type) ? "" : type.toLowerCase();
+	}
+
+	// `type` is a property in the types, which a getter may not replace
+	// there, so it is defined here.
+	static {
+		Object.defineProperty(this.prototype, "type", {
+			configurable: true,
+			enumerable: true,
+			get(this: TypedFile) {
+				return this.#type;
+			},
+		});
+	}
 }
 
 // The body of a part under one of the limits.

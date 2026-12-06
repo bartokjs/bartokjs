@@ -2,6 +2,11 @@
 // runtime: checks of `readFormData` behind a real server, with a client in
 // the same runtime. The tests start a fixture and read what it prints.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
 import { bartok } from "../http.ts";
 import type { BartokRequest } from "../request.ts";
 import { json, text } from "../response.ts";
@@ -646,7 +651,324 @@ const formChecks: Record<string, Check> = {
 		},
 };
 
-Object.assign(checks, formChecks);
+// What a form is once it is parsed, for a client to look at.
+const described = bartok()
+	.post(
+		"/form",
+		parseFormData({ maxFileSize: 8 * 1024 * 1024 }),
+		async ({ body, request }) => {
+			const entries: unknown[] = [];
+			for (const [name, value] of body) {
+				entries.push(
+					typeof value === "string"
+						? [name, value]
+						: [
+								name,
+								{
+									name: value.name,
+									type: value.type,
+									size: value.size,
+									file: value instanceof File,
+									sum: sumOf(await value.bytes()),
+								},
+							],
+				);
+			}
+			return json({ entries, expect: request.headers.get("expect") });
+		},
+	)
+	.post("/small", parseFormData({ maxFileSize: 1024 }), () => json(null));
+
+// A run of curl: what it printed, the status, and how many bytes of the
+// body it had sent. Not waited for in a way that blocks, since the server
+// is in this process.
+function curl(
+	...args: string[]
+): Promise<{ status: number; uploaded: number; body: string }> {
+	return within(
+		new Promise((resolve, reject) => {
+			execFile(
+				"curl",
+				[
+					"--silent",
+					"--show-error",
+					"--write-out",
+					"\n%{http_code} %{size_upload}",
+					...args,
+				],
+				{ encoding: "utf8" },
+				(error, stdout, stderr) => {
+					if (error) {
+						reject(new Error(`curl failed: ${stderr || String(error)}`));
+						return;
+					}
+					const end = stdout.lastIndexOf("\n");
+					const [status, uploaded] = stdout.slice(end + 1).split(" ");
+					resolve({
+						status: Number(status),
+						uploaded: Number(uploaded),
+						body: stdout.slice(0, end),
+					});
+				},
+			);
+		}),
+		8000,
+		"curl",
+	);
+}
+
+// Whether curl is there. Where it is not, its checks pass without having
+// looked, but not in CI: checks that are skipped wherever they run are
+// checks that never run.
+function hasCurl(): Promise<boolean> {
+	return new Promise((resolve, reject) => {
+		execFile("curl", ["--version"], (error) => {
+			if (error && process.env.CI === "true") {
+				reject(
+					new Error(
+						"curl is not there to send forms with, and in CI its checks are not skipped",
+					),
+				);
+			} else {
+				resolve(!error);
+			}
+		});
+	});
+}
+
+const sentChecks: Record<string, Check> = {
+	"a file in memory has the type that was sent": async (serve) => {
+		const server = serve(described, QUIET);
+		await server.ready;
+
+		// Written by hand, for the types to be what they are here.
+		const types = [
+			"text/plain",
+			"text/html",
+			"text/css",
+			"application/json",
+			"application/javascript",
+			"TEXT/CSV",
+			"image/png",
+			"text/plain; charset=iso-8859-1",
+			undefined,
+		];
+		const body =
+			types
+				.map(
+					(type, i) =>
+						`--line\r\ncontent-disposition: form-data; name="f${i}"; filename="f${i}"\r\n${type === undefined ? "" : `content-type: ${type}\r\n`}\r\nx\r\n`,
+				)
+				.join("") + "--line--\r\n";
+
+		const response = await within(
+			fetch(`${originOf(server)}/form`, {
+				method: "POST",
+				headers: { "content-type": "multipart/form-data; boundary=line" },
+				body,
+			}),
+			5000,
+			"the response",
+		);
+		assert.equal(response.status, 200);
+		const { entries } = (await response.json()) as {
+			entries: [string, { type: string; file: boolean }][];
+		};
+		assert.deepEqual(
+			entries.map(([, file]) => [file.type, file.file]),
+			[
+				["text/plain", true],
+				["text/html", true],
+				["text/css", true],
+				["application/json", true],
+				["application/javascript", true],
+				["text/csv", true],
+				["image/png", true],
+				["text/plain; charset=iso-8859-1", true],
+				// A part that does not say its type is text.
+				["text/plain", true],
+			],
+		);
+
+		await within(server.close({ force: true }), 2000, "close()");
+	},
+
+	"what curl sends as a form is read": async (serve) => {
+		if (!(await hasCurl())) return;
+
+		const dir = mkdtempSync(join(tmpdir(), "bartok-curl-"));
+		const server = serve(described, QUIET);
+		await server.ready;
+		const url = `${originOf(server)}/form`;
+
+		try {
+			const notes = join(dir, "notes.txt");
+			const empty = join(dir, "empty.bin");
+			const large = join(dir, "large.bin");
+			writeFileSync(notes, "alpha\r\nbeta");
+			writeFileSync(empty, "");
+			const pattern3 = pattern(3 * 1024 * 1024 + 5);
+			writeFileSync(large, pattern3);
+
+			const file = (name: string, type: string, content: Uint8Array) => ({
+				name,
+				type,
+				size: content.length,
+				file: true,
+				sum: sumOf(content),
+			});
+			const text11 = new TextEncoder().encode("alpha\r\nbeta");
+			const nothing = new Uint8Array();
+
+			const sent = async (...args: string[]) => {
+				const answer = await curl(...args, url);
+				assert.equal(answer.status, 200, answer.body);
+				return JSON.parse(answer.body) as { entries: unknown; expect: unknown };
+			};
+
+			// Fields, one of them empty and one twice, one read from a file,
+			// and one that says a type, which makes it no file.
+			assert.deepEqual(
+				(
+					await sent(
+						...["-F", "title=Hello world", "-F", "empty=", "-F", "tag=one"],
+						...["-F", "tag=two", "-F", `note=<${notes}`],
+						...["-F", 'meta={"a":1};type=application/json'],
+					)
+				).entries,
+				[
+					["title", "Hello world"],
+					["empty", ""],
+					["tag", "one"],
+					["tag", "two"],
+					["note", "alpha\r\nbeta"],
+					["meta", '{"a":1}'],
+				],
+			);
+
+			// Files: with the type that curl takes from the name, with one that
+			// is given, an empty one, and two under one name.
+			assert.deepEqual(
+				(
+					await sent(
+						...["-F", `doc=@${notes}`, "-F", `doc=@${notes};type=text/csv`],
+						...["-F", `docs=@${empty}`, "-F", `docs=@${notes}`],
+					)
+				).entries,
+				[
+					["doc", file("notes.txt", "text/plain", text11)],
+					["doc", file("notes.txt", "text/csv", text11)],
+					["docs", file("empty.bin", "application/octet-stream", nothing)],
+					["docs", file("notes.txt", "text/plain", text11)],
+				],
+			);
+
+			// Names: with quotes, which curl writes as `%22`, with letters
+			// that are not ASCII, and one that is a path, which is given as it
+			// came: `safeFileName()` is for that.
+			assert.deepEqual(
+				(
+					await sent(
+						...["-F", `a=@${notes};filename="odd \\"name\\".txt"`],
+						...["-F", `b=@${notes};filename=şöyle ☃.txt`],
+						...["-F", `c=@${notes};filename=../../etc/passwd`],
+					)
+				).entries,
+				[
+					["a", file('odd "name".txt', "text/plain", text11)],
+					["b", file("şöyle ☃.txt", "text/plain", text11)],
+					["c", file("../../etc/passwd", "text/plain", text11)],
+				],
+			);
+
+			// A large file, for which curl asks first whether to send it.
+			const big = await sent("-F", `big=@${large}`);
+			assert.deepEqual(big.entries, [
+				["big", file("large.bin", "application/octet-stream", pattern3)],
+			]);
+			assert.equal(big.expect, "100-continue");
+
+			// The same without a length, in chunks.
+			assert.deepEqual(
+				(
+					await sent(
+						...["-H", "transfer-encoding: chunked"],
+						...["-F", `doc=@${notes}`],
+					)
+				).entries,
+				[["doc", file("notes.txt", "text/plain", text11)]],
+			);
+
+			// A form that is not multipart.
+			assert.deepEqual(
+				(
+					await sent(
+						...["--data-urlencode", "title=şöyle böyle & co"],
+						...["--data-urlencode", "sum=1+1=2", "-d", "tag=one&tag=two"],
+					)
+				).entries,
+				[
+					["title", "şöyle böyle & co"],
+					["sum", "1+1=2"],
+					["tag", "one"],
+					["tag", "two"],
+				],
+			);
+			assert.deepEqual((await sent("-d", "")).entries, []);
+
+			// And what is no form.
+			assert.equal((await curl("-X", "POST", url)).status, 415);
+			assert.equal(
+				(await curl("-H", "content-type: application/json", "-d", "{}", url))
+					.status,
+				415,
+			);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+			await within(server.close({ force: true }), 2000, "close()");
+		}
+	},
+
+	"a file of curl that is over the limit is a 413 before it is sent whole":
+		async (serve) => {
+			if (!(await hasCurl())) return;
+
+			const dir = mkdtempSync(join(tmpdir(), "bartok-curl-"));
+			const server = serve(described, QUIET);
+			await server.ready;
+
+			try {
+				const large = join(dir, "large.bin");
+				const size = 32 * 1024 * 1024;
+				writeFileSync(large, pattern(size));
+
+				const started = Date.now();
+				const answer = await curl(
+					...["-F", `big=@${large}`],
+					`${originOf(server)}/small`,
+				);
+				assert.equal(answer.status, 413);
+				// Between 1 and 2 MB had been sent when this was measured, on
+				// each of the three runtimes.
+				assert.ok(
+					answer.uploaded < size / 2,
+					`curl had sent ${answer.uploaded} bytes of ${size}`,
+				);
+				// Not the second that curl waits for a server that does not
+				// answer its `Expect`.
+				assert.ok(Date.now() - started < 900, "curl did not have to wait");
+
+				// And the server still answers.
+				const next = await curl(...["-F", "a=1"], `${originOf(server)}/form`);
+				assert.equal(next.status, 200);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+				await within(server.close({ force: true }), 2000, "close()");
+			}
+		},
+};
+
+Object.assign(checks, formChecks, sentChecks);
 
 /** The names of the checks, for the tests to have one test for each. */
 export const CHECKS = Object.keys(checks);
