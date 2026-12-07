@@ -326,6 +326,32 @@ const app = bartok()
 
 A handler without a schema has `ctx.request.queryString`, and `parseQuery()` or `URLSearchParams` for it: there is no `ctx.query` that nothing has checked.
 
+**A parser that goes by the schema** is a plugin. The schemas of a route are in its meta (`routeSchemas`), so a [route hook](#route-hooks) can make a parser for each route of what its schema says, once, when the handler is made:
+
+```ts
+const bySchema = compose().onRoutesResolved(({ routes, use }) => {
+  for (const route of routes) {
+    const query = routeSchemas.get(route).query;
+    if (!query) continue;
+
+    // What can be read of a schema is its library's to say.
+    const arrays = arrayKeysOf(query);
+    use(
+      route,
+      queryParser((raw) => {
+        const parsed = parseQuery(raw);
+        for (const key of arrays) parsed[key] = [parsed[key] ?? []].flat();
+        return parsed;
+      }),
+    );
+  }
+});
+
+const app = bartok().use(bySchema); // One tag is ["a"] where the schema has an array
+```
+
+A route that names a parser itself still has its own.
+
 What does not fit is answered with an error by name: `invalidJson` (400), `payloadTooLarge` (413), `unsupportedMediaType` (415), `schemaMismatch` (422). Each is an empty response with that status until an error map says what it looks like.
 
 ### A body that is not JSON

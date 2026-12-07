@@ -5,8 +5,13 @@ import type { BartokRequest, BaseContext } from "./request.ts";
 import type { SerializedResponse } from "./response.ts";
 import { json } from "./response.ts";
 import { bartok, compose } from "./http.ts";
-import { queryParser, type Query } from "./query.ts";
-import { schema, type SchemaIssue, type StandardSchema } from "./schema.ts";
+import { parseQuery, queryParser, type Query } from "./query.ts";
+import {
+	routeSchemas,
+	schema,
+	type SchemaIssue,
+	type StandardSchema,
+} from "./schema.ts";
 
 // A schema from a function that returns the value or a message.
 function make<Input, Output>(
@@ -340,6 +345,63 @@ describe("the parser of a query", () => {
 
 		expect(response.status).toBe(500);
 		expect(reported).toEqual([new Error("the parser failed")]);
+	});
+
+	// The schemas of a route are in its meta, so a plugin can make a parser
+	// for each route of what its schema says, once, when the handler is made.
+	test("a parser that is made of the schema of each route, by a route hook", async () => {
+		// A schema that says which of its keys are arrays, as one that can be
+		// asked about its shape would.
+		const tagged = Object.assign(
+			make<unknown, unknown>((value) => ({ got: value })),
+			{ arrays: ["tag"] },
+		);
+
+		let made = 0;
+		const knowing = compose().onRoutesResolved(({ routes, use }) => {
+			for (const route of routes) {
+				const arrays = (
+					routeSchemas.get(route).query as { arrays?: string[] } | undefined
+				)?.arrays;
+				if (!arrays) continue;
+
+				made++;
+				use(
+					route,
+					queryParser((raw) => {
+						const query = parseQuery(raw);
+						for (const key of arrays) query[key] = [query[key] ?? []].flat();
+						return query;
+					}),
+				);
+			}
+		});
+
+		const handler = bartok()
+			.use(knowing)
+			.route("", "/tagged", schema({ query: tagged }), (ctx) => json(ctx.query))
+			.route("", "/plain", schema({ query: anything }), (ctx) =>
+				json(ctx.query),
+			)
+			.route("", "/own", queryParser(upper), schema({ query: tagged }), (ctx) =>
+				json(ctx.query),
+			)
+			.route("", "/none", () => json(1))
+			.createHandler();
+
+		expect(made).toBe(2);
+		expect(await got(handler, "/tagged", "?tag=a&limit=5")).toEqual({
+			got: { tag: ["a"], limit: "5" },
+		});
+		expect(await got(handler, "/tagged", "?tag=a&tag=b")).toEqual({
+			got: { tag: ["a", "b"] },
+		});
+		expect(await got(handler, "/tagged")).toEqual({ got: { tag: [] } });
+		expect(await got(handler, "/plain", "?tag=a")).toEqual({
+			got: { tag: "a" },
+		});
+		// What a route names for itself comes after the hook's, and counts.
+		expect(await got(handler, "/own", "?tag=a")).toEqual({ got: "TAG=A" });
 	});
 
 	test("the context is not given a type by the parser", () => {
