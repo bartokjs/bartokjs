@@ -24,8 +24,40 @@ export interface FetchAdapterSuite {
 		| "bytes above ASCII in the path"
 		| "a Host header that is no host"
 	)[];
+	/**
+	 * The status of that answer, when it is not a 400: a server in front of
+	 * the adapter that fails on such a request, as the one of a local
+	 * emulator can.
+	 */
+	refusesWith?: number;
+	/**
+	 * What the platform takes out of a request before the adapter is asked,
+	 * where an adapter that saw it would answer with a 400.
+	 */
+	takes?: readonly "a fragment in the target"[];
+	/**
+	 * For a server in front of the adapter that ends a body that failed as
+	 * it ends one that is whole, and closes the connection behind it.
+	 */
+	endsABrokenBody?: boolean;
 	/** For a platform that has no `Request` of its own to give. */
 	noRequestOfItsOwn?: boolean;
+	/**
+	 * For a platform without a file system: the tests of files and of
+	 * directories of them are left out.
+	 */
+	noFiles?: boolean;
+	/**
+	 * For a platform where nothing tells of a client that goes away: the
+	 * tests of that are left out.
+	 */
+	noAbort?: boolean;
+	/**
+	 * For a server that keeps a connection that the client asked it to
+	 * close. An answer is then over when it is whole by what its headers
+	 * say, and not when the connection is closed.
+	 */
+	keepsConnections?: boolean;
 	/** Tests of what only this adapter has. */
 	more?(helpers: FetchAdapterHelpers): void;
 }
@@ -45,6 +77,24 @@ export interface FetchAdapterHelpers {
 	bodyOf(answer: string): string;
 	/** What the handlers logged and what was reported since the last call. */
 	seen(): Promise<{ log: string[]; reported: string[] }>;
+}
+
+// Whether an answer is whole by what its headers say: for a server that
+// does not close the connection behind it.
+function isWhole(answer: string, toHead: boolean): boolean {
+	const end = answer.indexOf("\r\n\r\n");
+	if (end === -1) return false;
+
+	const status = Number(answer.slice(9, 12));
+	if (toHead || status === 204 || status === 304) return true;
+
+	const head = answer.slice(0, end).toLowerCase();
+	if (/^transfer-encoding:.*chunked/m.test(head)) {
+		return answer.endsWith("0\r\n\r\n");
+	}
+
+	const length = /^content-length: *(\d+)/m.exec(head);
+	return length !== null && answer.length - end - 4 >= Number(length[1]);
 }
 
 export function describeFetchAdapter(suite: FetchAdapterSuite): void {
@@ -86,7 +136,16 @@ function runSuite(suite: FetchAdapterSuite): void {
 		return new Promise((resolve) => {
 			const socket = connect(port, "127.0.0.1");
 			let answer = "";
-			socket.on("data", (chunk) => (answer += chunk.toString("latin1")));
+			socket.on("data", (chunk) => {
+				answer += chunk.toString("latin1");
+				if (
+					suite.keepsConnections &&
+					closeAfter === undefined &&
+					isWhole(answer, request.startsWith("HEAD "))
+				) {
+					socket.destroy();
+				}
+			});
 			socket.on("close", () => resolve(answer));
 			socket.on("error", () => resolve(answer));
 			socket.write(Buffer.from(request, "latin1"));
@@ -105,6 +164,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 
 	const refuses = (what: NonNullable<FetchAdapterSuite["refuses"]>[number]) =>
 		suite.refuses?.includes(what) ?? false;
+	const refusal = suite.refusesWith ?? 400;
 
 	const statusOf = (answer: string) => Number(answer.slice(9, 12));
 	const bodyOf = (answer: string) =>
@@ -134,7 +194,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 			`POST ${path} HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n${body.length.toString(16)}\r\n${body}\r\n0\r\n\r\n`,
 		);
 
-	describe("a file", () => {
+	describe.skipIf(suite.noFiles)("a file", () => {
 		const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 
 		test("is sent", async () => {
@@ -182,7 +242,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 		});
 	});
 
-	describe.each(["/site", "/site-prescan"])(
+	describe.skipIf(suite.noFiles).each(["/site", "/site-prescan"])(
 		"a directory of files, at %s",
 		(at) => {
 			// The size of the large file that the fixture writes.
@@ -376,7 +436,9 @@ function runSuite(suite: FetchAdapterSuite): void {
 			// whole would be.
 			expect(statusOf(answer)).toBe(201);
 			expect(answer).toContain("the first chunk");
-			expect(answer.endsWith("0\r\n\r\n")).toBe(false);
+			if (!suite.endsABrokenBody) {
+				expect(answer.endsWith("0\r\n\r\n")).toBe(false);
+			}
 			expect((await seen()).reported).toEqual([
 				"Error: failed after the first chunk",
 			]);
@@ -488,14 +550,21 @@ function runSuite(suite: FetchAdapterSuite): void {
 		});
 
 		test("a fragment in the target is a 400", async () => {
-			expect(statusOf(await line("GET", "/request/a#frag"))).toBe(400);
+			const answer = await line("GET", "/request/a#frag");
+
+			if (suite.takes?.includes("a fragment in the target")) {
+				expect(jsonOf(answer)).toMatchObject({ path: "/request/a" });
+				return;
+			}
+
+			expect(statusOf(answer)).toBe(400);
 		});
 
 		test("the scheme and the host that an absolute target claims are not used", async () => {
 			const answer = await line("GET", "https://other.example/request/a");
 
 			if (refuses("an absolute target")) {
-				expect(statusOf(answer)).toBe(400);
+				expect(statusOf(answer)).toBe(refusal);
 				return;
 			}
 
@@ -512,7 +581,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 			const answer = await line("GET", "https://example.com/request/a");
 
 			if (refuses("an absolute target")) {
-				expect(statusOf(answer)).toBe(400);
+				expect(statusOf(answer)).toBe(refusal);
 				return;
 			}
 
@@ -541,7 +610,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 				const answer = await line("GET", "/request/a?x=1", `Host: ${host}\r\n`);
 
 				if (refuses("a Host header that is no host")) {
-					expect(statusOf(answer)).toBe(400);
+					expect([400, refusal]).toContain(statusOf(answer));
 					return;
 				}
 
@@ -568,7 +637,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 			async (_name, host) => {
 				const answer = await line("GET", "/request/a?x=1", `Host: ${host}\r\n`);
 
-				if (statusOf(answer) !== 400) {
+				if (statusOf(answer) !== 400 && statusOf(answer) !== refusal) {
 					expect(jsonOf(answer)).toMatchObject({
 						path: "/request/a",
 						queryString: "?x=1",
@@ -597,7 +666,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 				"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n",
 			);
 
-			expect(statusOf(answer)).toBe(400);
+			expect([400, refusal]).toContain(statusOf(answer));
 		});
 	});
 
@@ -824,7 +893,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 		test("is not asked when the Host header is no host", async () => {
 			const answer = await line("GET", "/mounted/a", "Host: evil/admin?\r\n");
 
-			expect(statusOf(answer)).toBe(400);
+			expect([400, refusal]).toContain(statusOf(answer));
 		});
 
 		test.skipIf(suite.noRequestOfItsOwn)(
@@ -840,7 +909,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 		);
 	});
 
-	describe("a client that goes away", () => {
+	describe.skipIf(suite.noAbort)("a client that goes away", () => {
 		test("aborts the signal and sets the flag", async () => {
 			await seen();
 			await raw("GET /slow HTTP/1.1\r\nHost: example.com\r\n\r\n", 30);

@@ -32,6 +32,12 @@ const app = bartok()
 				adapter.name === "fetch" && adapter.request === request.toWebRequest(),
 		});
 	})
+	.get("/platform", ({ request }) => {
+		const adapter = request.adapter;
+		return json({
+			platform: adapter.name === "fetch" ? (adapter.platform ?? null) : "?",
+		});
+	})
 	.get("/cookies", () => {
 		const response = text("set");
 		response.headers.append("set-cookie", "a=1");
@@ -328,6 +334,67 @@ describe("the options", () => {
 			"Error: reported by hand",
 			"Error: background work failed",
 		]);
+	});
+
+	test("what the handler is given beside the request is the adapter's `platform`, and `remoteAddress` is given it", async () => {
+		const handle = createFetchHandler<{ ip: string }>(app.createHandler(), {
+			remoteAddress: (_, platform) => platform.ip,
+		});
+
+		const platform = { ip: "203.0.113.9" };
+		const told = await handle(
+			new Request("http://localhost/platform"),
+			platform,
+		);
+		expect(await told.json()).toEqual({ platform });
+
+		const address = await handle(
+			new Request("http://localhost/request/a"),
+			platform,
+		);
+		expect(await address.json()).toMatchObject({
+			remoteAddress: "203.0.113.9",
+		});
+
+		// Without it, there is none.
+		const plain = createFetchHandler(app.createHandler());
+		const bare = await plain(new Request("http://localhost/platform"));
+		expect(await bare.json()).toEqual({ platform: null });
+	});
+
+	test("a `waitUntil` that came beside the request is the request's, and the option is not asked", async () => {
+		const forHandler: Promise<unknown>[] = [];
+		const errors: unknown[] = [];
+		const handle = createFetchHandler(app.createHandler(), {
+			waitUntil: (promise) => forHandler.push(promise),
+			onUnhandledError: (error) => errors.push(error),
+		});
+
+		// As the context of a platform is: a method that needs its object.
+		class Context {
+			waiting: Promise<unknown>[] = [];
+			waitUntil(promise: Promise<unknown>) {
+				this.waiting.push(promise);
+			}
+		}
+		const first = new Context();
+		const second = new Context();
+
+		await handle(new Request("http://localhost/wait-until"), first);
+		await handle(new Request("http://localhost/wait-until"), second);
+		await handle(new Request("http://localhost/hello"), new Context());
+
+		expect(first.waiting).toHaveLength(1);
+		expect(second.waiting).toHaveLength(1);
+		expect(forHandler).toHaveLength(0);
+		// It never rejects, and what went wrong is reported.
+		await expect(first.waiting[0]).resolves.toBeUndefined();
+		expect(errors.map(String)).toContain("Error: background work failed");
+
+		// What has no `waitUntil` leaves the option to be asked.
+		await handle(new Request("http://localhost/wait-until"), { ip: "::1" });
+		await handle(new Request("http://localhost/wait-until"), null);
+		expect(forHandler).toHaveLength(2);
 	});
 
 	test("a response that the platform refuses is a bare 500, and reported", async () => {

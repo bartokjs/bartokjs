@@ -7,6 +7,7 @@ import {
 import type { SerializedResponse } from "../response.ts";
 import {
 	FetchRequest,
+	hostOfUrl,
 	targetOfCheckedUrl,
 	targetOfRawUrl,
 } from "./fetch-request.ts";
@@ -20,6 +21,11 @@ export interface FetchAdapter {
 	 * body away from Bartok.
 	 */
 	readonly request: Request;
+	/**
+	 * What the handler was given beside the request, as it came: the context
+	 * of a platform that has one, and `undefined` otherwise.
+	 */
+	readonly platform: unknown;
 }
 
 // By the package's name: see the note in the Node adapter.
@@ -29,7 +35,7 @@ declare module "@bartokjs/bartok" {
 	}
 }
 
-export interface FetchHandlerOptions {
+export interface FetchHandlerOptions<Platform = unknown> {
 	/**
 	 * What a request has as its `scheme`. Without it, the scheme of the
 	 * request's URL.
@@ -41,10 +47,11 @@ export interface FetchHandlerOptions {
 	scheme?: "http" | "https";
 	/**
 	 * What a request has as its `remoteAddress`: a function that is given
-	 * the request and says the address of the client, when something in
-	 * the request or around it tells. Without it the address is `null`.
+	 * the request, and what the handler was given beside it, and says the
+	 * address of the client when one of them tells. Without it the address
+	 * is `null`.
 	 */
-	remoteAddress?: (request: Request) => string | null;
+	remoteAddress?: (request: Request, platform: Platform) => string | null;
 	/**
 	 * Receives an error that left no response to send, such as a header that
 	 * the platform refused, and the errors that are reported for a request,
@@ -61,6 +68,10 @@ export interface FetchHandlerOptions {
 	 * that who runs the handler can wait for them, or hand them to a
 	 * platform that does. They never reject. Without it nobody keeps track
 	 * of them.
+	 *
+	 * It is not asked when the handler was given, beside the request,
+	 * something that has a `waitUntil` of its own: that one is the
+	 * request's then.
 	 */
 	waitUntil?: (promise: Promise<unknown>) => void;
 	/**
@@ -87,11 +98,17 @@ export interface FetchHandlerOptions {
  * The path and the query string are those of the request's URL, and the
  * host is the `Host` header, or the host of the URL for a request without
  * one, such as one that a test makes.
+ *
+ * The function takes a second argument: what a platform gives a handler
+ * beside the request, such as the context of Netlify or of Vercel. It is
+ * the `platform` of the request's `adapter`, and the option
+ * `remoteAddress` is given it. When it has a `waitUntil`, that is where
+ * the `waitUntil()` of the request goes.
  */
-export function createFetchHandler(
+export function createFetchHandler<Platform = unknown>(
 	handler: Handler<BaseContext, SerializedResponse, any>,
-	options: FetchHandlerOptions = {},
-): (request: Request) => Response | Promise<Response> {
+	options: FetchHandlerOptions<Platform> = {},
+): (request: Request, platform?: Platform) => Response | Promise<Response> {
 	// An error goes to one place. What goes wrong in a run: to the handler's
 	// own `onUnhandledError`, and to the one here when the handler has
 	// none. What goes wrong here, while a response is made and sent, and
@@ -107,12 +124,13 @@ export function createFetchHandler(
 	};
 
 	const scheme = options.scheme;
-	const remoteAddress = options.remoteAddress;
+	const remoteAddress = options.remoteAddress as
+		((request: Request, platform: unknown) => string | null) | undefined;
 
 	// Filling a prepared context is the fastest way in.
 	handler.prepare(["request"]);
 
-	return (webRequest) => {
+	return (webRequest, platform) => {
 		// Who made the URL is not known here. A `Request` that a program
 		// makes has a URL that was parsed, and a runtime may have put the
 		// `Host` header into it as it came: the reading of a raw URL is right
@@ -138,6 +156,7 @@ export function createFetchHandler(
 				owner,
 				scheme ?? (url.startsWith("https:") ? "https" : "http"),
 				remoteAddress,
+				platform,
 				target.path,
 				target.queryString,
 			);
@@ -159,44 +178,59 @@ export function createFetchHandler(
 
 class GenericFetchRequest extends FetchRequest {
 	readonly scheme: "http" | "https";
-	#remoteAddress: ((request: Request) => string | null) | undefined;
+	#remoteAddress:
+		((request: Request, platform: unknown) => string | null) | undefined;
+	#platform: unknown;
 	#adapter: FetchAdapter | undefined;
 
 	constructor(
 		request: Request,
 		owner: RequestOwner,
 		scheme: "http" | "https",
-		remoteAddress: ((request: Request) => string | null) | undefined,
+		remoteAddress:
+			((request: Request, platform: unknown) => string | null) | undefined,
+		platform: unknown,
 		path: string,
 		queryString: string,
 	) {
 		super(request, owner, path, queryString);
 		this.scheme = scheme;
 		this.#remoteAddress = remoteAddress;
+		this.#platform = platform;
 	}
 
 	// Made when it is first asked for: most requests never look.
 	get adapter(): FetchAdapter {
-		return (this.#adapter ??= { name: "fetch", request: this.request });
+		return (this.#adapter ??= {
+			name: "fetch",
+			request: this.request,
+			platform: this.#platform,
+		});
 	}
 
 	get remoteAddress(): string | null {
-		const address = this.#remoteAddress?.(this.request);
+		const address = this.#remoteAddress?.(this.request, this.#platform);
 		return address ? clientAddress(address) : null;
+	}
+
+	// A platform that waits for the work of a request says so for each
+	// request, with what it gives beside it. Looked for when it is needed
+	// and not before: most requests never ask.
+	protected override keep(promise: Promise<unknown>): void {
+		const platform = this.#platform as
+			{ waitUntil?: (promise: Promise<unknown>) => void } | null | undefined;
+
+		if (typeof platform?.waitUntil === "function") {
+			platform.waitUntil(promise);
+		} else {
+			super.keep(promise);
+		}
 	}
 
 	// A request that a program made, and not a server, has a URL and may
 	// have no `Host` header: the host of the URL is then the one that was
 	// asked for.
 	override get rawHost(): string {
-		const header = this.request.headers.get("host");
-		if (header !== null) return header;
-
-		const url = this.request.url;
-		if (url.charCodeAt(0) === 47 /* / */) return "";
-
-		const start = url.indexOf("://") + 3;
-		const end = url.indexOf("/", start);
-		return end === -1 ? url.slice(start) : url.slice(start, end);
+		return this.request.headers.get("host") ?? hostOfUrl(this.request.url);
 	}
 }

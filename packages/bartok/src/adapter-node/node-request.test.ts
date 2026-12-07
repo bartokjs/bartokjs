@@ -994,7 +994,7 @@ describe("adapter", () => {
 		// Every adapter whose module is part of the program, which here is
 		// all of them.
 		expectTypeOf(adapter.name).toEqualTypeOf<
-			"node-http" | "bun" | "deno" | "fetch"
+			"node-http" | "bun" | "deno" | "fetch" | "cloudflare"
 		>();
 		if (adapter.name === "node-http") {
 			expectTypeOf(adapter.req).toEqualTypeOf<NodeIncoming>();

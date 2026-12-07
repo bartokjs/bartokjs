@@ -14,6 +14,9 @@ minimumReleaseAgeExclude:
 allowBuilds:
   esbuild: true
   unrs-resolver: true
+  # Miniflare's runtime, for the tests of the Cloudflare adapter. Its binary
+  # comes as a package of its own, and its script only looks for it.
+  workerd: false
 
 permissions:
   tsdown:

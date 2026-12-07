@@ -1,0 +1,226 @@
+import {
+	FetchRequest,
+	hostOfUrl,
+	targetOfCheckedUrl,
+} from "../adapter-fetch/fetch-request.ts";
+import { fail, toWebResponse } from "../adapter-fetch/fetch-response.ts";
+import { printError, type Handler } from "../composer.ts";
+import {
+	clientAddress,
+	type BaseContext,
+	type RequestOwner,
+} from "../request.ts";
+import { BartokResponse, type SerializedResponse } from "../response.ts";
+
+/**
+ * The context that Cloudflare gives a worker with each request, as far as
+ * it is used here. The `ExecutionContext` of Cloudflare's own types fits.
+ */
+export interface CloudflareExecutionContext {
+	waitUntil(promise: Promise<unknown>): void;
+	passThroughOnException(): void;
+}
+
+/** What a request of the Cloudflare adapter has as its `adapter`. */
+export interface CloudflareAdapter {
+	readonly name: "cloudflare";
+	/**
+	 * The request that the worker was given, with Cloudflare's `cf` on it.
+	 * Reading its body takes the body away from Bartok.
+	 */
+	readonly request: Request;
+	/**
+	 * The bindings of the worker: its variables, secrets, and the stores
+	 * and services that it was given. Their types are the program's to say
+	 * (`adapter.env as Env`), with the `Env` that `wrangler types` writes.
+	 */
+	readonly env: unknown;
+	/** The context of this request: its `waitUntil` is the request's own. */
+	readonly ctx: CloudflareExecutionContext;
+}
+
+// By the package's name: see the note in the Node adapter.
+declare module "@bartokjs/bartok" {
+	interface Adapters {
+		cloudflare: CloudflareAdapter;
+	}
+}
+
+export interface CloudflareHandlerOptions {
+	/**
+	 * Receives an error that left no response to send, such as a header that
+	 * the platform refused, and the errors that are reported for a request,
+	 * with the context of the request.
+	 *
+	 * Without it they go to the `onUnhandledError` that the handler was made
+	 * with, and are printed with `console.error` when it has none. And when
+	 * the handler has none, this one is given what goes wrong in a run as
+	 * well: so one of the two is enough to hear of everything.
+	 */
+	onUnhandledError?: (error: unknown, ctx: BaseContext) => void;
+}
+
+/**
+ * Turns a handler into the `fetch` of a Cloudflare Worker:
+ *
+ * ```ts
+ * export default {
+ * 	fetch: createCloudflareHandler(app.createHandler()),
+ * };
+ * ```
+ *
+ * - The address of the client is the header `cf-connecting-ip`, which
+ *   Cloudflare sets, and `null` where it is missing.
+ * - The scheme is that of the request's URL, which Cloudflare makes.
+ * - `request.waitUntil()` is the `waitUntil` of the context of the request:
+ *   the response is not held back, and Cloudflare lets the work go on for
+ *   as long as it lets a worker.
+ * - The bindings and the context are on the request's `adapter`, as `env`
+ *   and `ctx`.
+ * - There is no `closingSignal`: nothing tells a worker that it is about to
+ *   be stopped.
+ */
+export function createCloudflareHandler(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	options: CloudflareHandlerOptions = {},
+): (
+	request: Request,
+	env: unknown,
+	ctx: CloudflareExecutionContext,
+) => Response | Promise<Response> {
+	// An error goes to one place, as in every adapter: what goes wrong in a
+	// run to the handler's own `onUnhandledError`, and to the one here when
+	// the handler has none; what goes wrong here, and what a request
+	// reports, the other way round.
+	const own = options.onUnhandledError;
+	const report: (error: unknown, ctx: BaseContext) => void =
+		own ?? handler.onUnhandledError ?? printError;
+
+	const owner: RequestOwner = {
+		// Never asked: every request has the `waitUntil` of its own context.
+		waitUntil: () => {},
+		reportError: (error, request) => report(error, { request }),
+	};
+
+	// Filling a prepared context is the fastest way in.
+	handler.prepare(["request"]);
+
+	return (webRequest, env, executionContext) => {
+		// Cloudflare makes the URL of a host that it has parsed.
+		const target = targetOfCheckedUrl(webRequest.url);
+		if (!target) return new Response(null, { status: 400 });
+
+		const method = webRequest.method;
+
+		const ctx = handler.createContext();
+
+		// The composer turns every error into a response. What can still throw
+		// is making a `Response` of one: the platform checks the status and
+		// the headers there.
+		try {
+			ctx.request = new CloudflareRequest(
+				webRequest,
+				owner,
+				target.scheme ?? "https",
+				env,
+				executionContext,
+				target.path,
+				target.queryString,
+			);
+			const result = handler.run(ctx, own);
+
+			if (method === "HEAD") {
+				return result instanceof Promise
+					? result
+							.then(
+								(response) =>
+									toWebResponse(measured(response), method, report, ctx),
+								(error: unknown) => fail(error, report, ctx),
+							)
+							.catch((error: unknown) => fail(error, report, ctx))
+					: toWebResponse(measured(result), method, report, ctx);
+			}
+
+			return result instanceof Promise
+				? result
+						.then(
+							(response) => toWebResponse(response, method, report, ctx),
+							(error: unknown) => fail(error, report, ctx),
+						)
+						.catch((error: unknown) => fail(error, report, ctx))
+				: toWebResponse(result, method, report, ctx);
+		} catch (error) {
+			return fail(error, report, ctx);
+		}
+	};
+}
+
+// The response to a `HEAD`, with the length of the body that the `GET`
+// would have. The runtime leaves the body of such a response out and does
+// not say its length, but a `content-length` that is set stays. For a
+// string or bytes alone: a stream has no length to say, and a `Response`
+// of the Fetch API is the handler's own.
+function measured(response: SerializedResponse): SerializedResponse {
+	if (response instanceof BartokResponse) {
+		const body = response.body;
+		const length =
+			typeof body === "string"
+				? new TextEncoder().encode(body).byteLength
+				: body instanceof Uint8Array
+					? body.byteLength
+					: undefined;
+
+		if (length !== undefined && !response.headers.has("content-length")) {
+			response.headers.set("content-length", String(length));
+		}
+	}
+
+	return response;
+}
+
+class CloudflareRequest extends FetchRequest {
+	readonly scheme: "http" | "https";
+	#env: unknown;
+	#ctx: CloudflareExecutionContext;
+	#adapter: CloudflareAdapter | undefined;
+
+	constructor(
+		request: Request,
+		owner: RequestOwner,
+		scheme: "http" | "https",
+		env: unknown,
+		ctx: CloudflareExecutionContext,
+		path: string,
+		queryString: string,
+	) {
+		super(request, owner, path, queryString);
+		this.scheme = scheme;
+		this.#env = env;
+		this.#ctx = ctx;
+	}
+
+	// Made when it is first asked for: most requests never look.
+	get adapter(): CloudflareAdapter {
+		return (this.#adapter ??= {
+			name: "cloudflare",
+			request: this.request,
+			env: this.#env,
+			ctx: this.#ctx,
+		});
+	}
+
+	get remoteAddress(): string | null {
+		const address = this.request.headers.get("cf-connecting-ip");
+		return address ? clientAddress(address) : null;
+	}
+
+	// A request that another worker made, or a test, may have no `Host`
+	// header: the host of its URL is then the one that was asked for.
+	override get rawHost(): string {
+		return this.request.headers.get("host") ?? hostOfUrl(this.request.url);
+	}
+
+	protected override keep(promise: Promise<unknown>): void {
+		this.#ctx.waitUntil(promise);
+	}
+}

@@ -1315,7 +1315,7 @@ import { createDenoHandler } from "@bartokjs/bartok/deno";
 Deno.serve({ port: 3000 }, createDenoHandler(app.createHandler()));
 ```
 
-`ctx.request.adapter` has what only the platform has, told apart by its `name`: `"node-http"` (`req`, `res`), `"bun"` (`server`, `request`), `"deno"` (`info`, `request`), `"fetch"` (`request`).
+`ctx.request.adapter` has what only the platform has, told apart by its `name`: `"node-http"` (`req`, `res`), `"bun"` (`server`, `request`), `"deno"` (`info`, `request`), `"cloudflare"` (`env`, `ctx`, `request`), `"fetch"` (`request`, `platform`).
 
 An adapter by itself keeps no track of the promises of `request.waitUntil()`: its `waitUntil` option is given each one, for who runs the server to wait for.
 
@@ -1335,6 +1335,23 @@ On Deno:
 - **There is no limit for a body but that of a body parser**: Deno has none of its own.
 - **The signal of a request is Deno's.** Unless Deno runs with `--unstable-no-legacy-abort`, it is aborted not only when the client goes away but also when a response has been sent, and Deno prints a notice when the signal is first read.
 - **The adapter does not read the signal unless told to.** Deno makes the signal when it is first read, and one that is made after the client went away says so a moment later, not at once: the first look at `request.aborted` is `false` for a client that left before anything looked. A look after the next `await` is right, and a listener on `abortSignal` is called. A handler that decides by one look reads `abortSignal` or `aborted` when it starts. `lazyAbort: false`, an option of `createDenoHandler` and of `serve()`, has the adapter read the signal for every request, so that `aborted` is right whenever it is asked. That costs a third of a small request, and the notice comes with the first one.
+
+### Cloudflare Workers
+
+```ts
+import { createCloudflareHandler } from "@bartokjs/bartok/cloudflare";
+
+export default {
+  fetch: createCloudflareHandler(app.createHandler()),
+};
+```
+
+- **`request.waitUntil()` is the `waitUntil` of the worker's context**, the one of the request that it is called for: the response is not held back, and the work goes on for as long as Cloudflare lets a worker.
+- **The bindings and the context** are on the request's adapter: `ctx.request.adapter.env` and `.ctx`, once `adapter.name === "cloudflare"` has been looked at. The type of `env` is the program's to say (`adapter.env as Env`, with the `Env` that `wrangler types` writes). `adapter.request` is the worker's own request, with Cloudflare's `cf` on it.
+- **The address of the client** is the header `cf-connecting-ip`, and `null` where there is none. The scheme is that of the URL, which Cloudflare makes.
+- **A `HEAD`** has the `content-length` of the body that a `GET` would get, for a string or bytes. The runtime does not say it by itself.
+- **Not there:** a file from a disk (`file()`, `serveStatic()`), since a worker has none and its static files are served by the platform before the worker is asked; a `closingSignal`; and the compiled matcher of routes, since a worker cannot make code of strings, which is why the default matcher does not.
+- **Tested in workerd**, the runtime of Workers, through Miniflare. What stands in front of a worker that is deployed, Cloudflare's edge, was not there: what it does with a request line that is no URL, and whether a client that goes away is told to the worker, is not known from these tests.
 
 ### A function of the Fetch API
 
@@ -1360,7 +1377,8 @@ hono.all("/api/*", (c) => handle(c.req.raw));
 ```
 
 - **The request** has the path and the query string of the `Request`'s URL. Its host is the `Host` header, or the host of the URL for a request without one, as one that a test makes. Its `adapter` is `"fetch"`, with the `request` that the function was given.
-- **Options.** `scheme`: without it, the scheme of the URL; give it where the URL does not say how the client came, as behind a proxy that ends TLS. `remoteAddress`: a function that is given the `Request` and says the address of the client, for where something around the request knows; without it the address is `null`. (On every adapter, a client that came over IPv4 to a server that takes IPv6 as well has its address without the `::ffff:` that the system puts before it.) `waitUntil`, `onUnhandledError` and `closingSignal` are those of every adapter.
+- **A second argument** is what a platform gives beside the request: the context of a function on Netlify or Vercel, the `info` of Deno. The function takes it as it comes, so it can be exported as it is (`export default handle`). It is the adapter's `platform`, and the `remoteAddress` option is given it. When it has a `waitUntil`, that is where `request.waitUntil()` goes, for each request its own, and the `waitUntil` option is not asked.
+- **Options.** `scheme`: without it, the scheme of the URL; give it where the URL does not say how the client came, as behind a proxy that ends TLS. `remoteAddress`: a function that is given the `Request` and the second argument, and says the address of the client, for where one of them knows (`(_, context) => context.ip`); without it the address is `null`. (On every adapter, a client that came over IPv4 to a server that takes IPv6 as well has its address without the `::ffff:` that the system puts before it.) `waitUntil`, `onUnhandledError` and `closingSignal` are those of every adapter.
 - **A `HEAD`** is answered with the body that a `GET` would get when that is a string or bytes: a server of the Fetch API says its length and leaves it out. A stream is not read for it.
 - **To serve on Node, Bun or Deno, use their own adapters,** which know what this one cannot: the address of the client, the limits of the server, and on Deno that the signal of a request has to be read before the client can leave.
 

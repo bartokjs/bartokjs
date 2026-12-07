@@ -134,6 +134,19 @@ export function targetOfRawUrl(
 const NOT_ASCII = /[^\x00-\x7f]/;
 
 /**
+ * The host of a `request.url`, for a request that has no `Host` header:
+ * one that a program made, and not a server. Empty for a URL that is a
+ * path alone.
+ */
+export function hostOfUrl(url: string): string {
+	if (url.charCodeAt(0) === 47 /* / */) return "";
+
+	const start = url.indexOf("://") + 3;
+	const end = url.indexOf("/", start);
+	return end === -1 ? url.slice(start) : url.slice(start, end);
+}
+
+/**
  * A request of a runtime with the Fetch API. An adapter has a class of its
  * own on top of it, for what only its platform knows: its `adapter` object,
  * the address of the client, and the scheme where the URL does not say.
@@ -314,11 +327,20 @@ export abstract class FetchRequest implements BartokRequest {
 	}
 
 	waitUntil(promise: Promise<unknown>): void {
-		this.#owner.waitUntil(
+		this.keep(
 			promise.then(undefined, (error: unknown) => {
 				this.reportError(error);
 			}),
 		);
+	}
+
+	/**
+	 * Hands a promise that never rejects to whoever waits for the work of a
+	 * request: the adapter's own `waitUntil`, one for all its requests. An
+	 * adapter whose platform has one for each request gives that.
+	 */
+	protected keep(promise: Promise<unknown>): void {
+		this.#owner.waitUntil(promise);
 	}
 
 	reportError(error: unknown): void {

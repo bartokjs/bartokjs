@@ -9,6 +9,7 @@ export default defineConfig([
 			compiler: "./src/route-compiler.ts",
 			node: "./src/adapter-node/index.ts",
 			bun: "./src/adapter-bun/index.ts",
+			cloudflare: "./src/adapter-cloudflare/index.ts",
 			deno: "./src/adapter-deno/index.ts",
 			"disk-storage": "./src/disk-storage/index.ts",
 			fetch: "./src/adapter-fetch/index.ts",

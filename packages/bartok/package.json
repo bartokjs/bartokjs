@@ -32,6 +32,7 @@
     "./compiler": "./dist/compiler.js",
     "./node": "./dist/node.js",
     "./bun": "./dist/bun.js",
+    "./cloudflare": "./dist/cloudflare.js",
     "./deno": "./dist/deno.js",
     "./disk-storage": "./dist/disk-storage.js",
     "./fetch": "./dist/fetch.js",
@@ -66,7 +67,9 @@
     "@types/node": "^22.20.5",
     "busboy": "^1.6.0",
     "eslint": "^10.15.0",
+    "miniflare": "^4.20260730.0",
     "publint": "^0.3.25",
+    "rolldown": "^1.4.0",
     "tsdown": "0.23.7",
     "typescript": "^6.0.3",
     "vitest": "^5.1.1"

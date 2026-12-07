@@ -15,16 +15,15 @@ declare const Deno: {
 	exit(code: number): never;
 };
 
-// What Deno says of a request beside it, for the handler to ask about.
-const infos = new WeakMap<Request, Info>();
-
-const handle = createFetchHandler(
+const handle = createFetchHandler<Info>(
 	app.createHandler({ onUnhandledError: () => {} }),
 	{
 		// Deno makes the URL of what the client wrote, so the URL does not
 		// say how the server listens.
 		scheme: "http",
-		remoteAddress: (request) => infos.get(request)?.remoteAddr.hostname ?? null,
+		// What Deno says of a request beside it is given to the handler as
+		// it came.
+		remoteAddress: (_, info) => info.remoteAddr.hostname ?? null,
 		onUnhandledError: (error) => reported.push(String(error)),
 	},
 );
@@ -36,13 +35,12 @@ const server = Deno.serve(
 		onError: () => new Response(null, { status: 500 }),
 	},
 	(request, info) => {
-		infos.set(request, info);
 		// Deno makes the signal of a request when it is first read, and one
 		// that is made after the client left does not say so. Deno's own
 		// adapter reads it for every request when it is told to, and its
 		// fixture tells it; this does the same.
 		void request.signal;
-		return handle(request);
+		return handle(request, info);
 	},
 );
 

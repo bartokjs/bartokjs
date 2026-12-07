@@ -1,0 +1,47 @@
+// The worker for the tests of the Cloudflare adapter: the app of the
+// adapters' suite, as the `fetch` of a worker. `fixture-runner.ts` bundles
+// it and runs it in workerd.
+import { app, log, reported } from "../adapter-fetch/fixture-app.ts";
+import { bartok } from "../http.ts";
+import { json } from "../response.ts";
+import { createCloudflareHandler } from "./cloudflare-handler.ts";
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// What only a worker has, before the app of the suite.
+const worker = bartok()
+	.get("/worker", ({ request }) => {
+		const adapter = request.adapter;
+		if (adapter.name !== "cloudflare") return json({ adapter: adapter.name });
+
+		// Work that goes on after the response was sent.
+		request.waitUntil(
+			sleep(50).then(() => {
+				log.push("the work after the response is done");
+			}),
+		);
+
+		return json({
+			adapter: adapter.name,
+			greeting: (adapter.env as { GREETING: string }).GREETING,
+			colo: typeof (adapter.request as { cf?: object }).cf,
+			waitUntil: typeof adapter.ctx.waitUntil,
+			// Code from strings is refused in a worker, and the matcher of
+			// the routes does without it.
+			codeFromStrings: (() => {
+				try {
+					return (new Function("return 1") as () => number)() === 1;
+				} catch {
+					return false;
+				}
+			})(),
+		});
+	})
+	.use(app);
+
+export default {
+	fetch: createCloudflareHandler(
+		worker.createHandler({ onUnhandledError: () => {} }),
+		{ onUnhandledError: (error) => reported.push(String(error)) },
+	),
+};
