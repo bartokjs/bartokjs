@@ -151,6 +151,14 @@ export class BartokResponse<
 	 * reports it. A hook may have written one client's headers into it.
 	 */
 	used: boolean;
+	/**
+	 * Whether this is the plain answer to a request that no route took: the
+	 * empty 404, 405 or 400 that an app gives by itself. An adapter that has
+	 * somewhere else to send such a request looks at it, as the middleware
+	 * for Express does. What a route or a hook answered is never one,
+	 * whatever its status.
+	 */
+	noRoute: boolean;
 
 	#headers: BartokHeaders | undefined;
 	#headersInit: HeadersInit | undefined;
@@ -161,6 +169,7 @@ export class BartokResponse<
 		this.statusText = options?.statusText ?? "";
 		this.contentType = undefined;
 		this.used = false;
+		this.noRoute = false;
 		this.#headersInit = options?.headers;
 	}
 

@@ -96,6 +96,93 @@ export function createNodeListener(
 	};
 }
 
+/**
+ * Turns a handler into a middleware for Express, Connect and what takes
+ * theirs: a listener with a third argument, `next`.
+ *
+ * ```ts
+ * const server = express();
+ * server.use(createNodeMiddleware(app.createHandler()));
+ * server.use(express.static("public"));
+ * ```
+ *
+ * **A request that no route takes goes to `next()`**, where the listener
+ * would answer with the plain 404, 405 or 400. What a route answers is
+ * sent, whatever its status, and so is what `onNoRoute` answers: only
+ * the answer that the app gives by itself is handed on.
+ *
+ * Everything else is as in {@link createNodeListener}. An error is answered
+ * by the app and reported as there, and does not go to `next`.
+ */
+export function createNodeMiddleware(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	options: NodeListenerOptions = {},
+): (
+	req: NodeIncoming,
+	res: NodeOutgoing,
+	next: (error?: unknown) => void,
+) => void {
+	// As in the listener, and written out again: the listener is not to pay
+	// for a `next` that it does not have.
+	const own = options.onUnhandledError;
+	const report: (error: unknown, ctx: BaseContext) => void =
+		own ?? handler.onUnhandledError ?? printError;
+
+	const owner: RequestOwner = {
+		waitUntil: options.waitUntil ?? (() => {}),
+		reportError: (error, request) => report(error, { request }),
+		closingSignal: options.closingSignal,
+	};
+
+	const lazyAbort = options.lazyAbort === true;
+
+	handler.prepare(["request"]);
+
+	return (req, res, next) => {
+		const request = NodeRequest.create(req, res, owner, lazyAbort);
+		if (!request) {
+			res.statusCode = 400;
+			res.end();
+			return;
+		}
+
+		const ctx = handler.createContext();
+		ctx.request = request;
+
+		const answer = (response: SerializedResponse): void => {
+			if (response instanceof BartokResponse && response.noRoute) {
+				next();
+			} else {
+				write(res as ServerResponse, response, report, ctx);
+			}
+		};
+
+		try {
+			const result = handler.run(ctx, own);
+
+			if (result instanceof Promise) {
+				result.then(
+					(response) => {
+						if (lazyAbort) void request.aborted;
+						try {
+							answer(response);
+						} catch (error) {
+							fail(res as ServerResponse, error, (e) => report(e, ctx));
+						}
+					},
+					(error: unknown) => {
+						fail(res as ServerResponse, error, (e) => report(e, ctx));
+					},
+				);
+			} else {
+				answer(result);
+			}
+		} catch (error) {
+			fail(res as ServerResponse, error, (e) => report(e, ctx));
+		}
+	};
+}
+
 export interface NodeListenerOptions {
 	/**
 	 * Attaches no listeners to notice a client going away. `request.aborted`

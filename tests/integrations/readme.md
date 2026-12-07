@@ -7,7 +7,7 @@ Bartok with the libraries that it is meant to be used with. Each has a test file
 - [GraphQL Yoga](https://the-guild.dev/graphql/yoga-server): queries and mutations by POST and by GET, what a hook of the app made as the context of a resolver, the page of GraphiQL, and a subscription as server-sent events. Where it is told that it is, and at the root under a prefix that the mount strips.
 - A request that is not Node's own (`toRequest`, with the one of [srvx](https://srvx.h3.dev)): a Hono app and Better Auth mounted with it.
 
-And the other way round, an app as a function of the Fetch API (`createFetchHandler`): as a route of a Hono app, behind the typed client without a server, and mounted in another app.
+And the other way round, an app as a function of the Fetch API (`createFetchHandler`): as a route of a Hono app, behind the typed client without a server, and mounted in another app. And as a middleware of [Express](https://expressjs.com) and of [Connect](https://github.com/senchalabs/connect) (`createNodeMiddleware`), which answer what no route of the app takes: on Node only.
 
 ```sh
 pnpm build                                      # the tests import the built package

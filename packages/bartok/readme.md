@@ -1384,6 +1384,29 @@ On Deno:
 - **The signal of a request is Deno's.** Unless Deno runs with `--unstable-no-legacy-abort`, it is aborted not only when the client goes away but also when a response has been sent, and Deno prints a notice when the signal is first read.
 - **The adapter does not read the signal unless told to.** Deno makes the signal when it is first read, and one that is made after the client went away says so a moment later, not at once: the first look at `request.aborted` is `false` for a client that left before anything looked. A look after the next `await` is right, and a listener on `abortSignal` is called. A handler that decides by one look reads `abortSignal` or `aborted` when it starts. `lazyAbort: false`, an option of `createDenoHandler` and of `serve()`, has the adapter read the signal for every request, so that `aborted` is right whenever it is asked. That costs a third of a small request, and the notice comes with the first one.
 
+### Express and Connect
+
+`createNodeMiddleware` makes of a handler a middleware for Express, Connect and what takes theirs, such as the development server of Vite:
+
+```ts
+import express from "express";
+import { createNodeMiddleware } from "@bartokjs/bartok/node";
+
+const server = express();
+server.use(createNodeMiddleware(app.createHandler()));
+server.use(express.static("public"));
+server.listen(3000);
+```
+
+- **A request that no route takes goes to `next()`,** with nothing written and its body unread: one whose path no route has, one whose method its path does not have, and one that every route declined. So what comes after the middleware answers it, and Express's own 404 when nothing does.
+- **What a route answers is sent, whatever its status.** A 404 that a route returns for a note that is not there is that route's answer, and so is what `onNoRoute` returns. Only the plain answer that the app would give by itself is handed on, also when `onNoRoute` returned nothing. To have the app answer such requests itself, give it an `onNoRoute` that answers.
+- **An error does not go to `next`.** The app answers it, by its error map, and it is reported as with the listener.
+- **Put it before the body parsers.** A body that `express.json()` has read cannot be read again: a route with a body parser of Bartok after it fails with an error that says so.
+- **Under a path** (`server.use("/api", middleware)`) the app sees the path as Express leaves it, without the `/api`, as a router of Express does. The whole is Express's `originalUrl`, on `ctx.request.adapter.req`.
+- **The request is Node's as it came:** the scheme and the address are the connection's, not what Express makes of them with `trust proxy`.
+
+The options are those of `createNodeListener`.
+
 ### Cloudflare Workers
 
 ```ts
@@ -1456,7 +1479,7 @@ An adapter is three things: a request (a class that implements `BartokRequest`),
 - `clientAddress(address)` takes the `::ffff:` off an address of IPv4.
 - `printError` is where an error goes when no `onUnhandledError` was given, and `RequestOwner` the type of what a request is given for its `waitUntil()` and `reportError()`.
 
-A response of Bartok is written without making its headers: `response.peekHeaders()` gives them when the response has any, with `flat` as their names and values in turn, and `response.contentType` is the type of one that has none. A response is for one request: an adapter refuses one whose `used` is set, and sets it.
+A response of Bartok is written without making its headers: `response.peekHeaders()` gives them when the response has any, with `flat` as their names and values in turn, and `response.contentType` is the type of one that has none. A response is for one request: an adapter refuses one whose `used` is set, and sets it. An adapter that has somewhere else to send what no route takes looks at `noRoute`, which is set on the plain 404, 405 or 400 that an app answers by itself and on nothing else.
 
 ## License and credits
 

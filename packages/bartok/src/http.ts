@@ -10,6 +10,7 @@ import type { TakesBody } from "./takes.ts";
 import {
 	empty,
 	responseProtocol,
+	type BartokResponse,
 	type SerializedResponse,
 	type TypedResponse,
 } from "./response.ts";
@@ -93,9 +94,13 @@ export const routingProtocol: RoutingProtocol<
 	path: (ctx: BaseContext) => ctx.request.path,
 	rewrite: (ctx: BaseContext, path) => ctx.request.rewrite(path),
 	createMissResponse(_ctx: BaseContext, status, allow) {
-		return status === 405
-			? empty({ status, headers: { allow: (allow ?? []).join(", ") } })
-			: empty({ status });
+		const response =
+			status === 405
+				? empty({ status, headers: { allow: (allow ?? []).join(", ") } })
+				: empty({ status });
+		// For an adapter that has somewhere else to send the request.
+		(response as unknown as BartokResponse).noRoute = true;
+		return response;
 	},
 };
 
