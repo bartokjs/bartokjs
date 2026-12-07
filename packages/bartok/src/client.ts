@@ -30,18 +30,42 @@ export interface ClientRequestInit {
 	signal?: AbortSignal;
 }
 
-/** What a query string can be given as: what `URLSearchParams` takes. */
+// A query as it is written in a URL, without its `?`.
+function queryString(query: QueryInit): string {
+	if (
+		typeof query === "string" ||
+		query instanceof URLSearchParams ||
+		Symbol.iterator in query
+	) {
+		return new URLSearchParams(query as string).toString();
+	}
+
+	const params = new URLSearchParams();
+	for (const key of Object.keys(query)) {
+		const value = query[key];
+		if (typeof value === "string") params.append(key, value);
+		else if (value) for (const item of value) params.append(key, item);
+	}
+	return params.toString();
+}
+
+/**
+ * What a query string can be given as: what `URLSearchParams` takes, and
+ * an object as the server's `parseQuery` gives it, with an array for a
+ * key that is to come more than once. A key without a value is left out.
+ */
 export type QueryInit =
 	| string
 	| URLSearchParams
-	| Record<string, string>
+	| Record<string, string | readonly string[] | undefined>
 	| Iterable<[string, string]>;
 
 // What a call takes beside the pattern, whatever the route.
 interface CommonOptions {
 	/**
-	 * The query string. Not typed yet: a route's schema gets the raw string,
-	 * so its type says nothing about what to send.
+	 * The query string. Not typed yet by the route's schema. An array is
+	 * written as a key that comes once for each of its values, which is
+	 * what the server's parser reads as an array.
 	 */
 	query?: QueryInit;
 	/** Headers for this request, over those of the client. */
@@ -318,9 +342,7 @@ export function createClient<A extends object>(
 		): Promise<UndeclaredResult> => {
 			let url = base + expand(pattern, options.params);
 			if (options.query !== undefined) {
-				const query = new URLSearchParams(
-					options.query as Record<string, string>,
-				).toString();
+				const query = queryString(options.query);
 				if (query) url += `?${query}`;
 			}
 

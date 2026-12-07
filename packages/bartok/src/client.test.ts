@@ -401,6 +401,14 @@ describe("a client", () => {
 		expect(refused.contentType).toBe("application/problem+json");
 	});
 
+	test("an array in a query is a key that comes once for each value, and a key without a value is left out", async () => {
+		const result = await client.get("/echo", {
+			query: { tag: ["a b", "c"], limit: "5", author: undefined, none: [] },
+		});
+
+		expect(result.body).toMatchObject({ query: "?tag=a+b&tag=c&limit=5" });
+	});
+
 	test("the query can be anything that URLSearchParams takes", async () => {
 		const asRecord = await client.get("/echo", {
 			query: { tag: "a b", limit: "5" },

@@ -288,18 +288,43 @@ const app = bartok()
 
 - **`params`** is given the parameters of the pattern, which are strings.
 - **`body`** is given `ctx.body`, so a parser comes before it. Where the parser is given to the route, hand the schema to the parser as above.
-- **`query` is given the query string as it came**, with its `?`, or the empty string: there is no one way to make an object of a query string that everyone agrees on (a key that comes twice, brackets, nesting), and Bartok has not chosen one yet. So a schema for an object fails for every request unless it parses the string first:
+- **`query` is given the query as an object**: a string for a key that comes once, and an array of strings for a key that comes more than once (`?tag=a&tag=b&limit=5` is `{ tag: ["a", "b"], limit: "5" }`).
 
 ```ts
-const Page = z.preprocess(
-  (raw) => Object.fromEntries(new URLSearchParams(raw as string)),
-  z.object({ limit: z.coerce.number().int().min(1).max(50).default(20) }),
-);
+const Page = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  // One tag comes as a string, two as an array.
+  tag: z
+    .union([z.string(), z.array(z.string())])
+    .transform((tag) => [tag].flat())
+    .default([]),
+});
 
 app.get("/notes", schema({ query: Page }), (ctx) =>
-  json(listNotes(ctx.query.limit)),
+  json(listNotes(ctx.query.limit, ctx.query.tag)),
 );
 ```
+
+That is the form that a form of a browser, `URLSearchParams` and OpenAPI (the style `form`, exploded) all write, and the only one that they agree on. So a key that is to be one value and comes twice does not fit its schema, and is a 422, where taking the last one would say nothing. Brackets and dots in a key are part of the key, and `parseQuery()` is the function by itself.
+
+**Another parser** is named with `queryParser()`, for the routes that come after it, as a hook is: in an app for its routes, in a group for the group's, in the chain of one route for that route, and the last one counts. It is given the query string without its `?`:
+
+```ts
+import { parse } from "qs";
+
+const app = bartok()
+  .use(queryParser(parse)) // filter[status]=open, for these routes
+  .get("/notes", schema({ query: Filter }), listNotes)
+  // The string as it came, for this one.
+  .get(
+    "/search",
+    queryParser((raw) => raw),
+    schema({ query: Raw }),
+    search,
+  );
+```
+
+A handler without a schema has `ctx.request.queryString`, and `parseQuery()` or `URLSearchParams` for it: there is no `ctx.query` that nothing has checked.
 
 What does not fit is answered with an error by name: `invalidJson` (400), `payloadTooLarge` (413), `unsupportedMediaType` (415), `schemaMismatch` (422). Each is an empty response with that status until an error map says what it looks like.
 
@@ -399,7 +424,7 @@ if (result.status === 200) {
 ```
 
 - **A route is called by its method and its pattern**, the same string that the server has, so a route is found by searching for it on either side.
-- **`params`** are needed when the pattern has any, and are encoded. **`body`** is what the route's parser takes, the input type of its schema, and is sent as JSON; a route without a parser takes none. `query` is anything that `URLSearchParams` takes, and is not typed yet.
+- **`params`** are needed when the pattern has any, and are encoded. **`body`** is what the route's parser takes, the input type of its schema, and is sent as JSON; a route without a parser takes none. `query` is anything that `URLSearchParams` takes, or an object with an array for a key that is to come more than once, which is what the server's parser reads as an array. It is not typed by the route's schema yet.
 - **The result is one of the route's responses, told apart by `status`**, with its `body` and its `contentType`, and `response` is the `Response` itself. A JSON body is parsed and a text body is read; for anything else `body` is `null` and the response is left unread.
 - **There is always a branch without a type.** A status that the route does not declare has a `body` of `unknown`: a 500, the answer of a proxy on the way, a 404 from another version of the server. A response is never thrown, whatever its status; a request that gets no response rejects, as `fetch` does.
 - **For an app with hundreds of routes**, name its table first, which TypeScript checks faster: `interface Api extends RouteTable<typeof app> {}` and `createClient<Api>()`.

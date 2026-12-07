@@ -72,29 +72,21 @@ export const AddCommentBody = z.object({
 	}),
 });
 
-// Query parsers. The schema slot delivers the raw `?...` string;
-// preprocess into a flat string map so the inner object validates.
-function parseQuery(v: unknown): unknown {
-	if (typeof v !== "string") return v;
-	return Object.fromEntries(new URLSearchParams(v));
-}
-
+// Queries. A schema is given the query as an object of strings, and of
+// arrays for a key that comes more than once, which none of these takes.
 const PaginationFields = {
 	limit: z.coerce.number().int().nonnegative().optional(),
 	offset: z.coerce.number().int().nonnegative().optional(),
 };
 
-export const ListArticlesQuery = z.preprocess(
-	parseQuery,
-	z.object({
-		tag: z.string().optional(),
-		author: z.string().optional(),
-		favorited: z.string().optional(),
-		...PaginationFields,
-	}),
-);
+export const ListArticlesQuery = z.object({
+	tag: z.string().optional(),
+	author: z.string().optional(),
+	favorited: z.string().optional(),
+	...PaginationFields,
+});
 
-export const FeedQuery = z.preprocess(parseQuery, z.object(PaginationFields));
+export const FeedQuery = z.object(PaginationFields);
 
 // The parameters of a route are strings. A comment's id is a number in the
 // store, written in digits alone.

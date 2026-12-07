@@ -117,6 +117,10 @@ export { mount } from "./mount.ts";
 
 export type { FetchHandler, Mount, MountOptions } from "./mount.ts";
 
+export { parseQuery, queryParser } from "./query.ts";
+
+export type { Query, QueryParser } from "./query.ts";
+
 export { routeSchemas, schema } from "./schema.ts";
 
 export { TAKES_BODY } from "./takes.ts";

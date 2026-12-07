@@ -1,6 +1,7 @@
 import { defineMeta } from "./composer.ts";
 import { fail, type BuiltinErrors } from "./errors.ts";
 import { compose, type Chain } from "./http.ts";
+import { queryOf } from "./query.ts";
 import type { BaseContext } from "./request.ts";
 import type { TakesBody } from "./takes.ts";
 
@@ -60,9 +61,11 @@ export interface SchemaSlots<
 	 */
 	body?: Body;
 	/**
-	 * For the query string. The schema is given the raw string with its
-	 * leading `?` (or the empty string) and does the parsing itself. The
-	 * result is put in the context as `query`.
+	 * For the query string. The schema is given what the query parser of
+	 * the route makes of it: by default the object of `parseQuery`, with a
+	 * string for a key that comes once and an array for one that comes more
+	 * than once. `queryParser()` names another parser. The result is put in
+	 * the context as `query`.
 	 */
 	query?: Query;
 	/**
@@ -147,7 +150,7 @@ export function schema<
 	if (slots.query) {
 		const validator = slots.query;
 		chain = chain.derive("query", (ctx: BaseContext) =>
-			check(ctx, "query", validator, ctx.request.queryString),
+			check(ctx, "query", validator, queryOf(ctx)),
 		);
 	}
 

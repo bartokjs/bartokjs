@@ -5,6 +5,7 @@ import type { BartokRequest, BaseContext } from "./request.ts";
 import type { SerializedResponse } from "./response.ts";
 import { json } from "./response.ts";
 import { bartok, compose } from "./http.ts";
+import { queryParser, type Query } from "./query.ts";
 import { schema, type SchemaIssue, type StandardSchema } from "./schema.ts";
 
 // A schema from a function that returns the value or a message.
@@ -35,10 +36,13 @@ const numberObject = (async = false) =>
 	}, async);
 
 // "?page=2" gives { page: 2 }.
-const pageQuery = make<string, { page: number }>((value) => {
-	const page = Number(new URLSearchParams(value as string).get("page") ?? "1");
+const pageQuery = make<Query, { page: number }>((value) => {
+	const page = Number((value as Query).page ?? "1");
 	return Number.isInteger(page) && page > 0 ? { page } : "page is not valid";
 });
+
+// Gives back what it was given, whatever that is.
+const anything = make<unknown, unknown>((value) => ({ got: value }));
 
 const numericId = make<{ id: string }, { id: number }>((value) => {
 	const id = Number((value as { id: string }).id);
@@ -114,7 +118,7 @@ describe("schema", () => {
 		expect((await answer(handler(undefined, true)))[0]).toBe(422);
 	});
 
-	test("query: the schema gets the raw string and gives the query", async () => {
+	test("query: the schema gets the query as an object and gives the query", async () => {
 		const handler = bartok()
 			.route("", "/", schema({ query: pageQuery }), (ctx) => {
 				expectTypeOf(ctx.query).toEqualTypeOf<{ page: number }>();
@@ -216,6 +220,136 @@ describe("schema", () => {
 		const ctx = request("/a", "?page=5");
 		(ctx.request as { method: string }).method = "GET";
 		expect(await answer(handler(ctx))).toEqual([200, 5]);
+	});
+});
+
+describe("the parser of a query", () => {
+	// The halves of each pair, the wrong way round: no parser that there is.
+	const backwards = (raw: string) => raw.split("").reverse().join("");
+	const upper = (raw: string) => raw.toUpperCase();
+	const got = async (
+		handler: (ctx: BaseContext) => unknown,
+		path: string,
+		queryString = "",
+	) =>
+		(
+			await answer(handler(request(path, queryString)) as SerializedResponse)
+		)[1];
+
+	test("without one, a key that comes once is a string and one that comes twice an array", async () => {
+		const handler = bartok()
+			.route("", "/", schema({ query: anything }), (ctx) => json(ctx.query))
+			.createHandler();
+
+		expect(await got(handler, "/", "?tag=a&limit=5&tag=b")).toEqual({
+			got: { tag: ["a", "b"], limit: "5" },
+		});
+		expect(await got(handler, "/")).toEqual({ got: {} });
+		// Only the first `?` is no part of the query.
+		expect(await got(handler, "/", "??a=1")).toEqual({ got: { "?a": "1" } });
+	});
+
+	test("one that is named is given the string without its `?`", async () => {
+		const handler = bartok()
+			.use(queryParser((raw) => raw))
+			.route("", "/", schema({ query: anything }), (ctx) => json(ctx.query))
+			.createHandler();
+
+		expect(await got(handler, "/", "?a=1&a=2")).toEqual({ got: "a=1&a=2" });
+		expect(await got(handler, "/")).toEqual({ got: "" });
+		expect(await got(handler, "/", "?")).toEqual({ got: "" });
+	});
+
+	test("it is for the routes after it, and the last one counts", async () => {
+		const handler = bartok()
+			.route("", "/before", schema({ query: anything }), (ctx) =>
+				json(ctx.query),
+			)
+			.use(queryParser(backwards))
+			.route("", "/after", schema({ query: anything }), (ctx) =>
+				json(ctx.query),
+			)
+			.route(
+				"",
+				"/own",
+				queryParser(upper),
+				schema({ query: anything }),
+				(ctx) => json(ctx.query),
+			)
+			.route("", "/after-that", schema({ query: anything }), (ctx) =>
+				json(ctx.query),
+			)
+			.createHandler();
+
+		expect(await got(handler, "/before", "?ab=c")).toEqual({
+			got: { ab: "c" },
+		});
+		expect(await got(handler, "/after", "?ab=c")).toEqual({ got: "c=ba" });
+		expect(await got(handler, "/own", "?ab=c")).toEqual({ got: "AB=C" });
+		expect(await got(handler, "/after-that", "?ab=c")).toEqual({
+			got: "c=ba",
+		});
+	});
+
+	test("a group keeps its own to itself, and an app that is used has that of where it is used", async () => {
+		const part = bartok().route("", "/x", schema({ query: anything }), (ctx) =>
+			json(ctx.query),
+		);
+		const partWithItsOwn = bartok()
+			.use(queryParser(upper))
+			.route("", "/x", schema({ query: anything }), (ctx) => json(ctx.query));
+
+		const handler = bartok()
+			.useGroup("/group", (group) =>
+				group
+					.use(queryParser(backwards))
+					.route("", "/x", schema({ query: anything }), (ctx) =>
+						json(ctx.query),
+					),
+			)
+			.route("", "/outside", schema({ query: anything }), (ctx) =>
+				json(ctx.query),
+			)
+			.use(queryParser(backwards))
+			.use("/part", part)
+			.use("/part-with-its-own", partWithItsOwn)
+			.createHandler();
+
+		expect(await got(handler, "/group/x", "?ab=c")).toEqual({ got: "c=ba" });
+		expect(await got(handler, "/outside", "?ab=c")).toEqual({
+			got: { ab: "c" },
+		});
+		expect(await got(handler, "/part/x", "?ab=c")).toEqual({ got: "c=ba" });
+		expect(await got(handler, "/part-with-its-own/x", "?ab=c")).toEqual({
+			got: "AB=C",
+		});
+	});
+
+	test("what it throws is an error like that of any hook", async () => {
+		const reported: unknown[] = [];
+		const handler = bartok()
+			.use(
+				queryParser(() => {
+					throw new Error("the parser failed");
+				}),
+			)
+			.route("", "/", schema({ query: anything }), (ctx) => json(ctx.query))
+			.createHandler({ onUnhandledError: (error) => reported.push(error) });
+
+		const response = await handler(request("/", "?a=1"));
+
+		expect(response.status).toBe(500);
+		expect(reported).toEqual([new Error("the parser failed")]);
+	});
+
+	test("the context is not given a type by the parser", () => {
+		bartok()
+			.use(queryParser((raw) => raw))
+			.get("/", (ctx) => {
+				// @ts-expect-error: a parser by itself adds nothing
+				void ctx.query;
+				return json(1);
+			});
 	});
 });
 
