@@ -123,9 +123,9 @@ export type { Query, QueryParser } from "./query.ts";
 
 export { routeSchemas, schema } from "./schema.ts";
 
-export { TAKES_BODY } from "./takes.ts";
+export { TAKES_BODY, TAKES_QUERY } from "./takes.ts";
 
-export type { Taken, TakesBody } from "./takes.ts";
+export type { Taken, TakesBody, TakesQuery } from "./takes.ts";
 
 export type {
 	SchemaIssue,

@@ -3,7 +3,7 @@ import { fail, type BuiltinErrors } from "./errors.ts";
 import { compose, type Chain } from "./http.ts";
 import { queryOf } from "./query.ts";
 import type { BaseContext } from "./request.ts";
-import type { TakesBody } from "./takes.ts";
+import type { TakesBody, TakesQuery } from "./takes.ts";
 
 /**
  * A schema of any library that follows the Standard Schema specification
@@ -85,6 +85,10 @@ type Adds<S, Key extends string> =
 type Takes<S> =
 	S extends StandardSchema<infer Input, any> ? TakesBody<Input> : {};
 
+// And one for the query: its input type too, for the typed client.
+type TakesAsQuery<S> =
+	S extends StandardSchema<infer Input, any> ? TakesQuery<Input> : {};
+
 // What a slot needs to find in the context.
 type Needs<S, Required> = S extends StandardSchema<any, any> ? Required : {};
 
@@ -130,6 +134,7 @@ export function schema<
 	Adds<Body, "body"> &
 		Takes<Body> &
 		Adds<Query, "query"> &
+		TakesAsQuery<Query> &
 		Adds<Params, "params">,
 	Needs<Body, { body: unknown }> &
 		Needs<Query, BaseContext> &

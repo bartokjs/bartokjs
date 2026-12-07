@@ -20,6 +20,14 @@ export interface ClientOptions {
 		| (() => Awaitable<Record<string, string> | undefined>);
 	/** Sends the request, in place of the global `fetch`. */
 	fetch?: (url: string, init: ClientRequestInit) => Promise<Response>;
+	/**
+	 * Writes a query that is given as an object, in place of the client's
+	 * own way, and gives the query string without its `?`. For a server
+	 * whose routes read the query with a parser of their own
+	 * (`queryParser()`): what is named here has to write what that one
+	 * reads, as `stringify` of `qs` does for its `parse`.
+	 */
+	querySerializer?: (query: Record<string, unknown>) => string;
 }
 
 /** What the client gives `fetch` with the URL. */
@@ -43,10 +51,30 @@ function queryString(query: QueryInit): string {
 	const params = new URLSearchParams();
 	for (const key of Object.keys(query)) {
 		const value = query[key];
-		if (typeof value === "string") params.append(key, value);
-		else if (value) for (const item of value) params.append(key, item);
+		if (typeof value === "string") {
+			params.append(key, value);
+		} else if (Array.isArray(value)) {
+			for (const item of value as string[]) params.append(key, item);
+		} else if (value !== undefined) {
+			// An object in an object is a dialect, and every parser has its own.
+			throw new TypeError(
+				`The query has neither a string nor an array as "${key}": the client writes those alone, unless it is given a querySerializer`,
+			);
+		}
 	}
 	return params.toString();
+}
+
+// Whether a query is an object with a key for each of its parts, which is
+// what a serializer of the program's own is given.
+function isRecord(
+	query: QueryInit,
+): query is Record<string, string | readonly string[] | undefined> {
+	return (
+		typeof query === "object" &&
+		!(query instanceof URLSearchParams) &&
+		!(Symbol.iterator in query)
+	);
 }
 
 /**
@@ -62,12 +90,6 @@ export type QueryInit =
 
 // What a call takes beside the pattern, whatever the route.
 interface CommonOptions {
-	/**
-	 * The query string. Not typed yet by the route's schema. An array is
-	 * written as a key that comes once for each of its values, which is
-	 * what the server's parser reads as an array.
-	 */
-	query?: QueryInit;
 	/** Headers for this request, over those of the client. */
 	headers?: Record<string, string>;
 	signal?: AbortSignal;
@@ -88,11 +110,76 @@ type BodyOption<Takes> = Takes extends { body: infer Body }
 		: { body: Body }
 	: { body?: undefined };
 
+// One value of a query as it is written: once, or once for each.
+type Written = string | readonly string[];
+
+// What has to be given for a value that a schema takes as `T`. What can be
+// written as it is stays: a string, with the literals that a schema names,
+// and an array of them. An object keeps its keys, for a dialect that has
+// objects. Everything else (a number, a date, the `unknown` of a schema
+// that takes anything and makes a number of it) is a string when it is
+// sent, so a string is what is asked for.
+type WrittenAs<T, Otherwise> = unknown extends T
+	? Otherwise
+	: T extends string | undefined
+		? T
+		: T extends readonly (infer Item)[]
+			? readonly WrittenAs<Item, string>[]
+			: T extends Date | ((...args: never[]) => unknown)
+				? Otherwise
+				: T extends object
+					? { [K in keyof T]: WrittenAs<T[K], Written> }
+					: Otherwise;
+
+/**
+ * The query of a call, from the input type of the route's schema for it.
+ * The keys stay, and so does which of them can be left out.
+ */
+export type QueryOf<Input> = unknown extends Input
+	? QueryInit
+	: Input extends readonly unknown[] | Date | ((...args: never[]) => unknown)
+		? QueryInit
+		: Input extends object
+			? { [K in keyof Input]: WrittenAs<Input[K], Written> }
+			: QueryInit;
+
+// The query: typed when the route has a schema for it, and needed when the
+// schema needs any of its keys.
+type QueryOption<Takes> = Takes extends { query: infer Input }
+	? {} extends QueryOf<Input>
+		? {
+				/**
+				 * The query, as the route's schema takes it. An array is written
+				 * as a key that comes once for each of its values, which is what
+				 * the server's parser reads as an array, and a key without a value
+				 * is left out.
+				 */
+				query?: QueryOf<Input>;
+			}
+		: {
+				/**
+				 * The query, as the route's schema takes it. An array is written
+				 * as a key that comes once for each of its values, which is what
+				 * the server's parser reads as an array, and a key without a value
+				 * is left out.
+				 */
+				query: QueryOf<Input>;
+			}
+	: {
+			/**
+			 * The query string. The route has no schema for it, so it is
+			 * anything that can be written as one. An array is written as a key
+			 * that comes once for each of its values, which is what the server's
+			 * parser reads as an array.
+			 */
+			query?: QueryInit;
+		};
+
 type Flat<T> = { [K in keyof T]: T[K] } & {};
 
 /** What a call of a route takes beside the pattern. */
 export type CallOptions<Pattern extends string, Takes> = Flat<
-	ParamsOption<Pattern> & BodyOption<Takes> & CommonOptions
+	ParamsOption<Pattern> & BodyOption<Takes> & QueryOption<Takes> & CommonOptions
 >;
 
 // The second argument can be left out when nothing in it is needed.
@@ -325,7 +412,12 @@ export function createClient<A extends object>(
 ): Client<
 	A extends App<any, any, any, any, any, any, any, any> ? RouteTable<A> : A
 > {
-	const { baseUrl = "", headers: defaults, fetch: send } = options;
+	const {
+		baseUrl = "",
+		headers: defaults,
+		fetch: send,
+		querySerializer,
+	} = options;
 	const base = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
 
 	const call =
@@ -342,7 +434,10 @@ export function createClient<A extends object>(
 		): Promise<UndeclaredResult> => {
 			let url = base + expand(pattern, options.params);
 			if (options.query !== undefined) {
-				const query = queryString(options.query);
+				const query =
+					querySerializer && isRecord(options.query)
+						? querySerializer(options.query)
+						: queryString(options.query);
 				if (query) url += `?${query}`;
 			}
 

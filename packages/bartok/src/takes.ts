@@ -22,13 +22,38 @@ export interface TakesBody<Input> {
 }
 
 /**
- * What a route takes, from the context its handler sees: `{ body: ... }`
+ * The key under which a chain says what query its routes take, as
+ * {@link TAKES_BODY} is for the body. Type only: no context ever has it.
+ */
+export const TAKES_QUERY: unique symbol = Symbol.for("bartok.takes-query");
+
+/**
+ * What a schema for the query adds to the type of the context, next to
+ * `query`: the schema's input type, which is the query before the schema
+ * has worked on it.
+ */
+export interface TakesQuery<Input> {
+	readonly [TAKES_QUERY]?: [Input];
+}
+
+/**
+ * What a route takes, from the context its handler sees: `body` and `query`
  * when a step of the chain said so, and nothing otherwise.
  */
 export type Taken<Requires, Provides> = typeof TAKES_BODY extends keyof Provides
-	? { body: Sent<Provides[typeof TAKES_BODY]> }
+	? WithQuery<Requires, Provides, { body: Sent<Provides[typeof TAKES_BODY]> }>
 	: typeof TAKES_BODY extends keyof Requires
-		? { body: Sent<Requires[typeof TAKES_BODY]> }
-		: {};
+		? WithQuery<Requires, Provides, { body: Sent<Requires[typeof TAKES_BODY]> }>
+		: WithQuery<Requires, Provides, {}>;
+
+// A route without a schema for its query is what it was without this.
+type WithQuery<Requires, Provides, Body> =
+	typeof TAKES_QUERY extends keyof Provides
+		? Flat<Body & { query: Sent<Provides[typeof TAKES_QUERY]> }>
+		: typeof TAKES_QUERY extends keyof Requires
+			? Flat<Body & { query: Sent<Requires[typeof TAKES_QUERY]> }>
+			: Body;
+
+type Flat<T> = { [K in keyof T]: T[K] } & {};
 
 type Sent<Marker> = Marker extends [infer Input] ? Input : never;

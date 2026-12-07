@@ -14,10 +14,13 @@ import {
 	createClient,
 	type CallOptions,
 	type ClientRequestInit,
+	type QueryInit,
+	type QueryOf,
 	type RouteTable,
 } from "./client.ts";
 import { bartok, compose } from "./http.ts";
 import { parseJson } from "./parse-json.ts";
+import { queryParser } from "./query.ts";
 import { empty, html, json, text } from "./response.ts";
 import { schema, type StandardSchema } from "./schema.ts";
 
@@ -57,6 +60,73 @@ const Rename: StandardSchema<{ title: string } | undefined, { title: string }> =
 		},
 	};
 
+// A schema for a query, as a library gives one: a word that is needed, an
+// order out of two, tags that come once or more than once, and a limit that
+// is taken as anything and made a number.
+interface SearchInput {
+	q: string;
+	sort?: "asc" | "desc";
+	tag?: string | string[];
+	limit?: unknown;
+}
+interface Search {
+	q: string;
+	sort: "asc" | "desc";
+	tags: string[];
+	limit: number;
+}
+
+const Search: StandardSchema<SearchInput, Search> = {
+	"~standard": {
+		version: 1,
+		vendor: "test",
+		validate(value) {
+			const given = value as SearchInput;
+			return typeof given.q === "string"
+				? {
+						value: {
+							q: given.q,
+							sort: given.sort ?? "asc",
+							tags: [given.tag ?? []].flat(),
+							limit: Number(given.limit ?? 20),
+						},
+					}
+				: { issues: [{ message: "A word is needed", path: ["q"] }] };
+		},
+	},
+};
+
+// One whose keys can all be left out.
+const Paging: StandardSchema<{ page?: number }, { page: number }> = {
+	"~standard": {
+		version: 1,
+		vendor: "test",
+		validate: (value) => ({
+			value: { page: Number((value as { page?: string }).page ?? 1) },
+		}),
+	},
+};
+
+// And one for a dialect that has objects in objects.
+interface Filter {
+	filter: { status: "open" | "closed"; owner?: { id: number } };
+}
+const Filter: StandardSchema<Filter, Filter> = {
+	"~standard": {
+		version: 1,
+		vendor: "test",
+		validate: (value) => ({ value: value as Filter }),
+	},
+};
+
+// The dialect: the whole query as JSON, under one key.
+const dialect = {
+	parse: (queryString: string): unknown =>
+		JSON.parse(new URLSearchParams(queryString).get("json") ?? "{}"),
+	stringify: (query: Record<string, unknown>): string =>
+		new URLSearchParams({ json: JSON.stringify(query) }).toString(),
+};
+
 const articles = bartok()
 	.get("/", () => json({ articles: [{ title: "First", at: new Date(0) }] }))
 	.get("/{slug}", (ctx) =>
@@ -95,6 +165,17 @@ const api = bartok()
 			token: ctx.request.headers.get("authorization"),
 			trace: ctx.request.headers.get("x-trace"),
 		}),
+	)
+	.get("/search", schema({ query: Search }), (ctx) => json(ctx.query))
+	.get("/pages", schema({ query: Paging }), (ctx) => json(ctx.query))
+	.post("/search", parseJson(NewArticle), schema({ query: Search }), (ctx) =>
+		json({ query: ctx.query, body: ctx.body }),
+	)
+	.get(
+		"/filtered",
+		queryParser(dialect.parse),
+		schema({ query: Filter }),
+		(ctx) => json(ctx.query),
 	)
 	.get("/files{+rest}", (ctx) => json({ rest: ctx.params.rest }))
 	.get("/map/{lat}-{lng}", (ctx) => json(ctx.params))
@@ -179,6 +260,36 @@ describe("what a route takes, in its type", () => {
 		}>();
 	});
 
+	test("a schema for the query gives its input type, beside the body", () => {
+		expectTypeOf<Route<"GET", "/search">["takes"]>().toEqualTypeOf<{
+			query: SearchInput;
+		}>();
+		expectTypeOf<Route<"POST", "/search">["takes"]>().toEqualTypeOf<{
+			body: NewArticle;
+			query: SearchInput;
+		}>();
+	});
+
+	test("a schema for the query in the chain says it for every route after it, and a later one replaces it", () => {
+		const app = bartok()
+			.get("/before", () => empty())
+			.use(schema({ query: Paging }))
+			.get("/after", () => empty())
+			.get("/other", schema({ query: Search }), () => empty());
+
+		void app;
+
+		type Takes<Pattern> = Extract<
+			RoutesOf<typeof app>,
+			{ pattern: Pattern }
+		>["takes"];
+		expectTypeOf<Takes<"/before">>().toEqualTypeOf<{}>();
+		expectTypeOf<Takes<"/after">>().toEqualTypeOf<{
+			query: { page?: number };
+		}>();
+		expectTypeOf<Takes<"/other">>().toEqualTypeOf<{ query: SearchInput }>();
+	});
+
 	test("the handler's context has no key for it to offer", () => {
 		bartok().post("/", parseJson(NewArticle), (ctx) => {
 			expectTypeOf(ctx).toHaveProperty("body");
@@ -213,6 +324,83 @@ describe("the options of a call", () => {
 			CallOptions<"/", { body: { a: 1 } | undefined }>
 		>();
 		expectTypeOf<CallOptions<"/", {}>["body"]>().toEqualTypeOf<undefined>();
+	});
+});
+
+describe("the query of a call", () => {
+	test("has the keys of the schema's input, and what can be left out there can be left out here", () => {
+		expectTypeOf<QueryOf<SearchInput>>().toEqualTypeOf<{
+			q: string;
+			sort?: "asc" | "desc";
+			tag?: string | readonly string[];
+			limit?: string | readonly string[];
+		}>();
+	});
+
+	test("what is not a string when the schema takes it is a string when it is sent", () => {
+		expectTypeOf<
+			QueryOf<{
+				page: number;
+				draft: boolean;
+				since: Date;
+				ids: number[];
+				either: string | number;
+				nothing: string | null;
+				whatever: any;
+			}>
+		>().toEqualTypeOf<{
+			page: string | readonly string[];
+			draft: string | readonly string[];
+			since: string | readonly string[];
+			ids: readonly string[];
+			either: string | readonly string[];
+			nothing: string | readonly string[];
+			whatever: string | readonly string[];
+		}>();
+	});
+
+	test("literals and their arrays stay, and so do objects, for a dialect that has them", () => {
+		expectTypeOf<
+			QueryOf<{
+				sort: "asc" | "desc";
+				fields: ("id" | "title")[];
+				filter: { status: "open" | "closed"; owner?: { id: number } };
+			}>
+		>().toEqualTypeOf<{
+			sort: "asc" | "desc";
+			fields: readonly ("id" | "title")[];
+			filter: {
+				status: "open" | "closed";
+				owner?: { id: string | readonly string[] };
+			};
+		}>();
+	});
+
+	test("a schema that takes anything, or what is no object, leaves the query as it is without one", () => {
+		expectTypeOf<QueryOf<unknown>>().toEqualTypeOf<QueryInit>();
+		expectTypeOf<QueryOf<any>>().toEqualTypeOf<QueryInit>();
+		expectTypeOf<QueryOf<string>>().toEqualTypeOf<QueryInit>();
+		expectTypeOf<QueryOf<string[]>>().toEqualTypeOf<QueryInit>();
+	});
+
+	test("it is needed when the schema needs a key, and typed by the route", () => {
+		expectTypeOf<CallOptions<"/", { query: SearchInput }>>()
+			.toHaveProperty("query")
+			.toEqualTypeOf<QueryOf<SearchInput>>();
+		expectTypeOf<{}>().not.toExtend<CallOptions<"/", { query: SearchInput }>>();
+		expectTypeOf<{}>().toExtend<
+			CallOptions<"/", { query: { page?: number } }>
+		>();
+		expectTypeOf<CallOptions<"/", {}>["query"]>().toEqualTypeOf<
+			QueryInit | undefined
+		>();
+
+		expectTypeOf<Api["GET /search"]["args"]>().toEqualTypeOf<
+			[options: CallOptions<"/search", { query: SearchInput }>]
+		>();
+		expectTypeOf<Api["GET /pages"]["args"]>().toEqualTypeOf<
+			[options?: CallOptions<"/pages", { query: { page?: number } }>]
+		>();
 	});
 });
 
@@ -426,6 +614,105 @@ describe("a client", () => {
 		expect(asString.body).toMatchObject({ query: "?tag=x" });
 		expect(asParams.body).toMatchObject({ query: "?tag=a&tag=b" });
 		expect(empty.body).toMatchObject({ query: "" });
+	});
+
+	test("a query is typed by the route's schema, and the server reads what the client writes", async () => {
+		const result = await client.get("/search", {
+			query: { q: "a b", sort: "desc", tag: ["x", "y"], limit: "5" },
+		});
+
+		expect(sent.at(-1)!.url).toBe(
+			baseUrl + "/search?q=a+b&sort=desc&tag=x&tag=y&limit=5",
+		);
+		if (result.status === 200) {
+			expectTypeOf(result.body).toEqualTypeOf<Search>();
+		}
+		expect(result.body).toEqual({
+			q: "a b",
+			sort: "desc",
+			tags: ["x", "y"],
+			limit: 5,
+		});
+
+		const least = await client.get("/search", { query: { q: "a" } });
+		expect(least.body).toEqual({ q: "a", sort: "asc", tags: [], limit: 20 });
+
+		const refused = await client.get("/search", {
+			query: {} as { q: string },
+		});
+		expect(refused.status).toBe(422);
+
+		const paged = await client.get("/pages");
+		expect(paged.body).toEqual({ page: 1 });
+
+		const both = await client.post("/search", {
+			query: { q: "a", tag: "x" },
+			body: { title: "T" },
+		});
+		expect(both.body).toEqual({
+			query: { q: "a", sort: "asc", tags: ["x"], limit: 20 },
+			body: { title: "T", tags: [] },
+		});
+
+		// Never called: the types alone are looked at.
+		const calls = () => [
+			// @ts-expect-error The schema needs a query.
+			client.get("/search"),
+			// @ts-expect-error The schema needs `q`.
+			client.get("/search", { query: { sort: "asc" } }),
+			// @ts-expect-error The schema has no such order.
+			client.get("/search", { query: { q: "a", sort: "up" } }),
+			// @ts-expect-error A number is a string when it is sent.
+			client.get("/search", { query: { q: "a", limit: 5 } }),
+			// @ts-expect-error The schema has no such key.
+			client.get("/search", { query: { q: "a", page: "2" } }),
+			// @ts-expect-error A query that is typed is given as an object.
+			client.get("/search", { query: "q=a" }),
+		];
+		void calls;
+	});
+
+	test("an object in a query is refused before anything is sent, unless the client has a serializer", async () => {
+		const before = sent.length;
+
+		await expect(
+			client.get("/filtered", { query: { filter: { status: "open" } } }),
+		).rejects.toThrow('neither a string nor an array as "filter"');
+		expect(sent.length).toBe(before);
+	});
+
+	test("a serializer of the program's own writes the query that is given as an object", async () => {
+		const urls: string[] = [];
+		const other = createClient<typeof api>({
+			baseUrl,
+			querySerializer: dialect.stringify,
+			fetch(url, init) {
+				urls.push(url);
+				return fetch(url, init);
+			},
+		});
+
+		const result = await other.get("/filtered", {
+			query: { filter: { status: "open", owner: { id: "7" } } },
+		});
+		expect(result.body).toEqual({
+			filter: { status: "open", owner: { id: "7" } },
+		});
+		expect(urls[0]).toBe(
+			baseUrl +
+				"/filtered?json=" +
+				encodeURIComponent('{"filter":{"status":"open","owner":{"id":"7"}}}'),
+		);
+
+		// What is a query string already is sent as it is.
+		await other.get("/echo", { query: "a=1" });
+		await other.get("/echo", { query: new URLSearchParams({ b: "2" }) });
+		await other.get("/echo", { query: [["c", "3"]] });
+		expect(urls.slice(1)).toEqual([
+			baseUrl + "/echo?a=1",
+			baseUrl + "/echo?b=2",
+			baseUrl + "/echo?c=3",
+		]);
 	});
 
 	test("the headers of the client and of the call are sent", async () => {

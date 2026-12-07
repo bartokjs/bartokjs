@@ -82,9 +82,9 @@ export interface RouteDef<
 	/** Every typed response that the route can give. */
 	response: R;
 	/**
-	 * What the route takes, next to the parameters of its pattern:
-	 * `{ body: ... }` when a body parser of its chain says what a request has
-	 * to send, and nothing otherwise.
+	 * What the route takes, next to the parameters of its pattern: `body`
+	 * when a body parser of its chain says what a request has to send,
+	 * `query` when a schema is given for it, and nothing otherwise.
 	 */
 	takes: Takes;
 }
