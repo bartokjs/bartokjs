@@ -139,7 +139,9 @@ export type DetailsIn<
 
 /**
  * Answers with an error by name: with what the error map in the context
- * says for it, or else with an empty response of the given status.
+ * says for it, or else with an empty response of the given status. So the
+ * status is what the answer has when no entry says otherwise: an entry's
+ * response has its own.
  *
  * The framework's own errors go through this, and an app can use it for its
  * own: `return fail(ctx, "articleNotFound", 404, { slug })`. An error map

@@ -479,6 +479,39 @@ describe("fail", () => {
 		bartok().get("/", (ctx) => fail(ctx, "articleNotFound", 404, { id: 1 }));
 	});
 
+	test("the status is the entry's, where there is one", async () => {
+		const teapots = bartok()
+			.use(errorMap({ teapot: () => text("a teapot", { status: 418 }) }))
+			.get("/mapped", (ctx) => fail(ctx, "teapot", 400))
+			.get("/plain", (ctx) => fail(ctx, "kettle", 400));
+		const made = teapots.createHandler();
+		// What fail() is given is what the answer has without an entry.
+		expect(await call(made, "GET", "/mapped")).toBe("418 a teapot");
+		expect(await call(made, "GET", "/plain")).toBe("400 error:kettle");
+		expectTypeOf<Statuses<typeof teapots, "/mapped">>().toEqualTypeOf<418>();
+		expectTypeOf<Statuses<typeof teapots, "/plain">>().toEqualTypeOf<400>();
+	});
+
+	test("a function of the app's own says a name and its status once", async () => {
+		const articleNotFound = (ctx: object, slug: string) =>
+			fail(ctx, "articleNotFound", 404, { slug });
+
+		const articles = bartok()
+			.use(
+				errorMap({
+					articleNotFound: ({ slug }: { slug: string }) =>
+						json({ missing: slug }, { status: 404 }),
+				}),
+			)
+			.get("/articles/{slug}", (ctx) => articleNotFound(ctx, ctx.params.slug));
+		expect(await call(articles.createHandler(), "GET", "/articles/none")).toBe(
+			'404 {"missing":"none"}',
+		);
+		expectTypeOf<
+			BodyOf<typeof articles, "/articles/{slug}", 404>
+		>().toEqualTypeOf<{ missing: string }>();
+	});
+
 	test("an error is a typed response", () => {
 		const response = fail({}, "teapot", 418, { short: true });
 		expect(response).toBeInstanceOf(ErrorResponse);

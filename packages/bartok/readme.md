@@ -417,8 +417,8 @@ const apiErrors = errorMap({
 const app = bartok().use(apiErrors); // and then the routes
 ```
 
-- **The types follow.** A route that can fail with `noteNotFound` has the 404 of the map's entry among its responses, with its body. Without an entry the name is answered with an empty response of the status that `fail` was given.
-- **The details are checked.** Where the map has an entry for a name, `fail` takes the details that the entry takes, and nothing else: `fail(ctx, "noteNotFound", 404, { slug })` does not compile under the map above. For one of Bartok's own names that holds without an entry too. The name is not checked: one that no map has an entry for is an error of its own, and is answered with an empty response.
+- **The types follow.** A route that can fail with `noteNotFound` has the 404 of the map's entry among its responses, with its body. Without an entry the name is answered with an empty response of the status that `fail` was given. With one, the status is that of the entry's response, and the one given to `fail` is not used.
+- **The details are checked.** Where the map has an entry for a name, `fail` takes the details that the entry takes, and nothing else: `fail(ctx, "noteNotFound", 404, { slug })` does not compile under the map above. For one of Bartok's own names that holds without an entry too. The name is not checked: one that no map has an entry for is an error of its own, and is answered with an empty response. An app that wants a name and its status written once makes a function of it: `const noteNotFound = (ctx: object, id: string) => fail(ctx, "noteNotFound", 404, { id })`.
 - **An app that is used, or a group, can give entries of its own** for the names that it wants answered differently. The others stay.
 - **What the router answers when no route does is not in the map**: no hook has run for such a request. That is `onNoRoute`.
 
