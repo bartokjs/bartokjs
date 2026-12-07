@@ -12,6 +12,7 @@ export default defineConfig([
 			cloudflare: "./src/adapter-cloudflare/index.ts",
 			deno: "./src/adapter-deno/index.ts",
 			"disk-storage": "./src/disk-storage/index.ts",
+			fastly: "./src/adapter-fastly/index.ts",
 			fetch: "./src/adapter-fetch/index.ts",
 			multipart: "./src/multipart/index.ts",
 			"s3-storage": "./src/s3-storage/index.ts",

@@ -1315,7 +1315,7 @@ import { createDenoHandler } from "@bartokjs/bartok/deno";
 Deno.serve({ port: 3000 }, createDenoHandler(app.createHandler()));
 ```
 
-`ctx.request.adapter` has what only the platform has, told apart by its `name`: `"node-http"` (`req`, `res`), `"bun"` (`server`, `request`), `"deno"` (`info`, `request`), `"cloudflare"` (`env`, `ctx`, `request`), `"fetch"` (`request`, `platform`).
+`ctx.request.adapter` has what only the platform has, told apart by its `name`: `"node-http"` (`req`, `res`), `"bun"` (`server`, `request`), `"deno"` (`info`, `request`), `"cloudflare"` (`env`, `ctx`, `request`), `"fastly"` (`event`, `request`), `"fetch"` (`request`, `platform`).
 
 An adapter by itself keeps no track of the promises of `request.waitUntil()`: its `waitUntil` option is given each one, for who runs the server to wait for.
 
@@ -1352,6 +1352,21 @@ export default {
 - **A `HEAD`** has the `content-length` of the body that a `GET` would get, for a string or bytes. The runtime does not say it by itself.
 - **Not there:** a file from a disk (`file()`, `serveStatic()`), since a worker has none and its static files are served by the platform before the worker is asked; a `closingSignal`; and the compiled matcher of routes, since a worker cannot make code of strings, which is why the default matcher does not.
 - **Tested in workerd**, the runtime of Workers, through Miniflare. What stands in front of a worker that is deployed, Cloudflare's edge, was not there: what it does with a request line that is no URL, and whether a client that goes away is told to the worker, is not known from these tests.
+
+### Fastly Compute
+
+```ts
+import { createFastlyListener } from "@bartokjs/bartok/fastly";
+
+addEventListener("fetch", createFastlyListener(app.createHandler()));
+```
+
+- **`request.waitUntil()` is the `waitUntil` of the event**, and the event is on the request's adapter: `ctx.request.adapter.event`, once `adapter.name === "fastly"` has been looked at.
+- **The address of the client** is the one that the event says. **The scheme** is `https` for a client that came with TLS, as the event says too, and the option `scheme` says it where that is not to be gone by. It is never what the URL claims: the platform makes the URL of the `Host` header and the target as they came, and the adapter cuts the header off by its length, as on Deno.
+- **A request has no `abortSignal`, and `aborted` stays `false`.** The platform has no signals, and tells a service nothing of a client that goes away.
+- **A service starts anew for every request**, from what its modules were when it was built. What an app keeps at the top of a module (a counter, a cache, a pool) is what it was then, each time. Nothing of Bartok waits for a first request.
+- **Not there:** a file from a disk (`file()`, `serveStatic()`) and a `closingSignal`.
+- **Tested in Viceroy**, the platform's local server, with a service that is compiled as one for the platform is. Fastly's edge was not there.
 
 ### A function of the Fetch API
 

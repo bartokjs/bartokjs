@@ -53,6 +53,8 @@ Inside a package, `pnpm test` similarly fans out to `test:unit` (vitest), `test:
 
 The tests of the S3 storage run against an S3 in memory (`packages/bartok/src/s3-storage/fake-s3.ts`). To run them against real S3-compatible services as well, name those in the environment variable `BARTOK_TEST_S3`, as JSON: its shape is at the top of `packages/bartok/src/s3-storage/fixture-main.ts`. They have been run against MinIO and Versity Gateway.
 
+The adapter for Cloudflare Workers is tested inside workerd, through Miniflare, which is a development dependency: the suite of the Fetch adapters runs against a worker that `packages/bartok/src/adapter-cloudflare/fixture-runner.ts` bundles and starts. The adapter for Fastly Compute has a test that compiles a service and runs it in Viceroy, which is skipped unless the environment variable `BARTOK_TEST_FASTLY` names the two tools, as JSON: its shape is at the top of `packages/bartok/src/adapter-fastly/fastly-listener.viceroy.test.ts`.
+
 ## Versioning and publishing
 
 - `./version <semver-arg>` (e.g. `./version patch`, `./version 1.2.0`) bumps every package in `packages/*` and rewrites `examples/*` deps to drop the `workspace:` protocol so they pin to the new version. Run this from a clean tree — it edits `package.json` files and the lockfile.
