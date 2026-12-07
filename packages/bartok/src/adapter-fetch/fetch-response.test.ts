@@ -27,7 +27,7 @@ beforeEach(() => {
 
 // A response that is there at once.
 function now(response: SerializedResponse, method: string): Response {
-	const result = toWebResponse(response, method, report);
+	const result = toWebResponse(response, method, report, undefined);
 	if (result instanceof Promise) throw new Error("Not there at once");
 	return result;
 }
@@ -37,7 +37,7 @@ function streamed(
 	response: SerializedResponse,
 	method: string,
 ): Promise<Response> {
-	const result = toWebResponse(response, method, report);
+	const result = toWebResponse(response, method, report, undefined);
 	if (!(result instanceof Promise)) throw new Error("There at once");
 	return result;
 }

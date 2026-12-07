@@ -2,7 +2,7 @@ import { createReadStream } from "node:fs";
 import { validateHeaderValue, type ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline as pipelineAsync } from "node:stream/promises";
-import type { Handler } from "../composer.ts";
+import { printError, type Handler } from "../composer.ts";
 import type { ResponseHeaders } from "../headers.ts";
 import type { BaseContext, RequestOwner } from "../request.ts";
 import {
@@ -30,13 +30,17 @@ export function createNodeListener(
 	handler: Handler<BaseContext, SerializedResponse, any>,
 	options: NodeListenerOptions = {},
 ): (req: NodeIncoming, res: NodeOutgoing) => void {
-	// TODO: Reach the handler's own onUnhandledError.
-	const report =
-		options.onUnhandledError ?? ((error: unknown) => console.error(error));
+	// An error goes to one place. What goes wrong in a run: to the handler's
+	// own `onUnhandledError`, and to the one here when the handler has
+	// none. What goes wrong here, while a response is made and sent, and
+	// what a request reports: the other way round.
+	const own = options.onUnhandledError;
+	const report: (error: unknown, ctx: BaseContext) => void =
+		own ?? handler.onUnhandledError ?? printError;
 
 	const owner: RequestOwner = {
 		waitUntil: options.waitUntil ?? (() => {}),
-		reportError: report,
+		reportError: (error, request) => report(error, { request }),
 		closingSignal: options.closingSignal,
 	};
 
@@ -54,12 +58,13 @@ export function createNodeListener(
 			return;
 		}
 
+		const ctx = handler.createContext();
+		ctx.request = request;
+
 		// The composer turns every error into a response. What can still throw
 		// is writing one: the platform checks header names and values here.
 		try {
-			const ctx = handler.createContext();
-			ctx.request = request;
-			const result = handler.run(ctx);
+			const result = handler.run(ctx, own);
 
 			if (result instanceof Promise) {
 				// One `then` with both, and not a `catch` after it, which
@@ -73,20 +78,20 @@ export function createNodeListener(
 						// look: nothing can have happened since the request came.
 						if (lazyAbort) void request.aborted;
 						try {
-							write(res as ServerResponse, response, report);
+							write(res as ServerResponse, response, report, ctx);
 						} catch (error) {
-							fail(res as ServerResponse, error, report);
+							fail(res as ServerResponse, error, (e) => report(e, ctx));
 						}
 					},
 					(error: unknown) => {
-						fail(res as ServerResponse, error, report);
+						fail(res as ServerResponse, error, (e) => report(e, ctx));
 					},
 				);
 			} else {
-				write(res as ServerResponse, result, report);
+				write(res as ServerResponse, result, report, ctx);
 			}
 		} catch (error) {
-			fail(res as ServerResponse, error, report);
+			fail(res as ServerResponse, error, (e) => report(e, ctx));
 		}
 	};
 }
@@ -107,10 +112,16 @@ export interface NodeListenerOptions {
 	lazyAbort?: boolean;
 	/**
 	 * Receives an error that left no response to send, such as a header that
-	 * the platform refused or a body that failed while it was sent. Defaults
-	 * to `console.error`.
+	 * the platform refused or a body that failed while it was sent, and the
+	 * errors that are reported for a request, with the context of the
+	 * request.
+	 *
+	 * Without it they go to the `onUnhandledError` that the handler was made
+	 * with, and are printed with `console.error` when it has none. And when
+	 * the handler has none, this one is given what goes wrong in a run as
+	 * well: so one of the two is enough to hear of everything.
 	 */
-	onUnhandledError?: (error: unknown) => void;
+	onUnhandledError?: (error: unknown, ctx: BaseContext) => void;
 	/**
 	 * Receives each promise that a request is given with `waitUntil()`, so
 	 * that who runs the server can wait for them before it ends. They never
@@ -128,7 +139,8 @@ export interface NodeListenerOptions {
 function write(
 	res: ServerResponse,
 	response: SerializedResponse,
-	report: (error: unknown) => void,
+	report: (error: unknown, ctx: BaseContext) => void,
+	ctx: BaseContext,
 ): void {
 	// On HTTP/2 Node leaves out a header whose value cannot be sent (one
 	// with a CR or an LF in it), and says nothing: the response goes without
@@ -190,12 +202,16 @@ function write(
 				res.setHeader("content-length", body.byteLength);
 			}
 		} else {
-			discard(body, report);
+			discard(body, (error) => report(error, ctx));
 		}
 		res.end();
 	} else if (typeof body === "string" || body instanceof Uint8Array) {
 		res.end(body);
 	} else {
+		// A body that is sent over time says later what went wrong, and says
+		// which request it was for. Only such a body pays for that.
+		const tell = (error: unknown): void => report(error, ctx);
+
 		// The client may have left while the handler ran. A pipeline to a
 		// response that is gone is an error on Node 24 and later, and one
 		// that leaves its source as it is: a file open, a stream that nobody
@@ -205,7 +221,7 @@ function write(
 		// response that has no socket yet when the connection goes, which is
 		// one that waits for the response before it on the connection.
 		if (res.destroyed || res.req.socket.destroyed) {
-			discard(body, report);
+			discard(body, tell);
 			return;
 		}
 
@@ -214,7 +230,7 @@ function write(
 			readable = body;
 		} else if (body instanceof ReadableStream) {
 			if (!(response instanceof BartokResponse)) {
-				writeWebBody(res, body as ReadableStream<Uint8Array>, report);
+				writeWebBody(res, body as ReadableStream<Uint8Array>, tell);
 				return;
 			}
 
@@ -223,22 +239,22 @@ function write(
 				reader = (body as ReadableStream<Uint8Array>).getReader();
 			} catch (error) {
 				// A body that something else reads, or has read.
-				bodyFailed(res, error as NodeJS.ErrnoException, report);
+				bodyFailed(res, error as NodeJS.ErrnoException, tell);
 				return;
 			}
 
-			readable = ofReader(reader, report);
+			readable = ofReader(reader, tell);
 		} else {
 			const source = (body as Partial<FileBody>)[FILE];
 			if (source) {
-				writeFile(res, source, report);
+				writeFile(res, source, tell);
 				return;
 			}
 
 			readable = Readable.from(body);
 		}
 
-		writeStream(res, readable, report);
+		writeStream(res, readable, tell);
 	}
 }
 

@@ -267,6 +267,24 @@ const checks: Record<string, Check> = {
 		assert.deepEqual(reported, ["Error: work failed"]);
 	},
 
+	"what a route throws goes to the onUnhandledError of serve(), with the context":
+		async (serve) => {
+			const reported: string[] = [];
+			const app = bartok().get("/throws", () => {
+				throw new Error("thrown by the route");
+			});
+			const server = serve(app, {
+				...QUIET,
+				onUnhandledError: (error, ctx) =>
+					reported.push(`${ctx?.request.path}: ${String(error)}`),
+			});
+			await server.ready;
+			const response = await fetch(`${originOf(server)}/throws`);
+			assert.equal(response.status, 500);
+			await within(server.close(), 2000, "close()");
+			assert.deepEqual(reported, ["/throws: Error: thrown by the route"]);
+		},
+
 	"a body that fails is a bare 500 while nothing was sent, and is reported once":
 		async (serve, runtime) => {
 			const reported: string[] = [];

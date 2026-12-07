@@ -348,8 +348,9 @@ export interface CreateHandlerOptions<Requires> {
 	 */
 	baseKeys?: readonly (keyof Requires & string)[];
 	/**
-	 * Receives every error that nothing turned into a response. Defaults to
-	 * `console.error`.
+	 * Receives every error that nothing turned into a response. Without it
+	 * they go to the `onUnhandledError` of the adapter or of `serve()`, and
+	 * are printed with `console.error` where there is none either.
 	 */
 	onUnhandledError?: (error: unknown, ctx: Requires) => void;
 }
@@ -370,8 +371,21 @@ export interface Handler<Requires, Serialized, Produced = never> {
 	 * first request. It does nothing when the handler knows its keys already.
 	 */
 	prepare(baseKeys: readonly (keyof Requires & string)[]): void;
-	/** Runs the chain on a context made by `createContext()`. */
-	run(ctx: Requires): Awaitable<Serialized>;
+	/**
+	 * Runs the chain on a context made by `createContext()`. An adapter
+	 * gives its own `onUnhandledError` as well, if it has one: the errors
+	 * of the run go there when the handler was made without one.
+	 */
+	run(
+		ctx: Requires,
+		onUnhandledError?: (error: unknown, ctx: Requires) => void,
+	): Awaitable<Serialized>;
+	/**
+	 * The `onUnhandledError` that the handler was made with, if any. An
+	 * adapter that has none of its own reports to it.
+	 */
+	readonly onUnhandledError:
+		((error: unknown, ctx: Requires) => void) | undefined;
 	/**
 	 * Type only, never set: every typed response the handler can return.
 	 * Read it with `ProducedBy`.
@@ -763,8 +777,8 @@ export class Composer<
 			...this.#hooks,
 			{ type: BEFORE_HANDLER, fn: handler, key: "", value: undefined },
 		];
-		const onUnhandledError =
-			options.onUnhandledError ?? ((error: unknown) => console.error(error));
+		const own = options.onUnhandledError;
+		const onUnhandledError = own ?? printError;
 
 		let plan = options.baseKeys && compile(hooks, options.baseKeys);
 
@@ -797,7 +811,11 @@ export class Composer<
 			plan ??= compile(hooks, baseKeys);
 		};
 
-		result.run = (ctx) => run(plan!, protocol, onUnhandledError, ctx);
+		result.run = (ctx, fallback) =>
+			run(plan!, protocol, own ?? fallback ?? printError, ctx);
+
+		// The interface says that it is not to be set, which is for others.
+		(result as { onUnhandledError: typeof own }).onUnhandledError = own;
 
 		return result;
 	}
@@ -1008,6 +1026,11 @@ export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 
 const NO_WRAPS: undefined[] = [];
 
+/** What an error goes to that nobody asked for. */
+export const printError = (error: unknown): void => {
+	console.error(error);
+};
+
 /**
  * Runs a plan on a context that was made from its template. Stays
  * synchronous until a hook returns a promise.
@@ -1019,11 +1042,13 @@ export function run<Typed, Serialized>(
 	ctx: any,
 	// What answers when the plan declines with `NO_MATCH` or with a
 	// rewrite, and what it is given besides the plan: `state`, and the path
-	// of a rewrite. Without it, both are an error.
+	// of a rewrite, and what this run reports to. Without it, both are an
+	// error.
 	decline?: (
 		plan: Plan,
 		state: any,
 		target: string | undefined,
+		onUnhandledError: (error: unknown, ctx: any) => void,
 	) => Awaitable<Serialized>,
 	state?: unknown,
 ): Awaitable<Serialized> {
@@ -1070,9 +1095,9 @@ export function run<Typed, Serialized>(
 			const target = value.path;
 			return plan.cleanups || plan.wrapCount !== 0
 				? cleanUp(entries, ctxs, wraps, report, i - 1, undefined, () =>
-						decline(plan, state, target),
+						decline(plan, state, target, onUnhandledError),
 					)
-				: decline(plan, state, target);
+				: decline(plan, state, target, onUnhandledError);
 		}
 		reached = i;
 		if (!protocol.isTyped(value)) {

@@ -1130,3 +1130,94 @@ test("a response of Bartok that is returned for a second request is a bare 500, 
 		server.close();
 	}
 });
+
+describe("an error goes to one `onUnhandledError`", () => {
+	// "/throws" goes wrong in the run, "/bad-header" where the response is
+	// written, and "/stream" while its body is sent.
+	async function reported(
+		path: string,
+		given: { handler: boolean; adapter: boolean },
+	): Promise<string[]> {
+		const reports: string[] = [];
+		const to =
+			(name: string) =>
+			(error: unknown, ctx: { request: { path: string } }): void => {
+				reports.push(
+					`${name} ${ctx.request.path}: ${(error as Error).message}`,
+				);
+			};
+		const inner = compose().createHandler(
+			({ request }) => {
+				if (request.path === "/throws") throw new Error("thrown");
+				if (request.path === "/stream") {
+					return failing(
+						(async function* () {
+							yield new TextEncoder().encode("one");
+							await new Promise((resolve) => setTimeout(resolve, 10));
+							throw new Error("the body failed");
+						})(),
+					);
+				}
+				const response = text("never sent");
+				response.headers.set("x-bad", "line\nbreak");
+				return response;
+			},
+			given.handler ? { onUnhandledError: to("handler") } : {},
+		);
+		const server = createServer(
+			createNodeListener(
+				inner,
+				given.adapter ? { onUnhandledError: to("adapter") } : {},
+			),
+		);
+		await new Promise<void>((resolve) => server.listen(0, resolve));
+		try {
+			const port = (server.address() as AddressInfo).port;
+			await fetch(`http://127.0.0.1:${port}${path}`)
+				.then((response) => response.text())
+				.catch(() => {});
+		} finally {
+			server.close();
+		}
+		return reports;
+	}
+
+	test("the handler's alone hears of everything", async () => {
+		const given = { handler: true, adapter: false };
+		expect(await reported("/throws", given)).toEqual([
+			"handler /throws: thrown",
+		]);
+		expect((await reported("/bad-header", given))[0]).toMatch(
+			/^handler \/bad-header: /,
+		);
+		expect(await reported("/stream", given)).toEqual([
+			"handler /stream: the body failed",
+		]);
+	});
+
+	test("the adapter's alone hears of everything", async () => {
+		const given = { handler: false, adapter: true };
+		expect(await reported("/throws", given)).toEqual([
+			"adapter /throws: thrown",
+		]);
+		expect((await reported("/bad-header", given))[0]).toMatch(
+			/^adapter \/bad-header: /,
+		);
+		expect(await reported("/stream", given)).toEqual([
+			"adapter /stream: the body failed",
+		]);
+	});
+
+	test("with both, each hears of its own", async () => {
+		const given = { handler: true, adapter: true };
+		expect(await reported("/throws", given)).toEqual([
+			"handler /throws: thrown",
+		]);
+		expect((await reported("/bad-header", given))[0]).toMatch(
+			/^adapter \/bad-header: /,
+		);
+		expect(await reported("/stream", given)).toEqual([
+			"adapter /stream: the body failed",
+		]);
+	});
+});

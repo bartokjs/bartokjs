@@ -3,6 +3,7 @@ import {
 	type DenoServeInfo,
 } from "../adapter-deno/deno-handler.ts";
 import { fail, reportedErrors } from "../adapter-fetch/fetch-response.ts";
+import { printError } from "../composer.ts";
 import { AbstractServer, portOf } from "./abstract-server.ts";
 import type { ServeFn, ServerOptions } from "./serve-interface.ts";
 
@@ -74,8 +75,7 @@ class DenoServer extends AbstractServer<DenoServerOptions> {
 		super(...args);
 		const options = this.options;
 		const tls = options.tls;
-		const report =
-			options.onUnhandledError ?? ((error: unknown) => console.error(error));
+		const own = options.onUnhandledError;
 
 		try {
 			this.#server = Deno.serve(
@@ -101,7 +101,7 @@ class DenoServer extends AbstractServer<DenoServerOptions> {
 						error !== null &&
 						reportedErrors.has(error)
 							? new Response(null, { status: 500 })
-							: fail(error, report),
+							: fail(error, own ?? printError, undefined),
 					...(tls
 						? { key: stringifyPem(tls.key), cert: stringifyPem(tls.cert) }
 						: {}),
@@ -111,7 +111,7 @@ class DenoServer extends AbstractServer<DenoServerOptions> {
 					// have to learn it from the requests.
 					scheme: tls ? "https" : "http",
 					lazyAbort: options.lazyAbort,
-					onUnhandledError: report,
+					onUnhandledError: own,
 					waitUntil: this.waitUntil,
 					closingSignal: this.closingSignal,
 				}),

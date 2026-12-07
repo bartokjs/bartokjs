@@ -3,7 +3,12 @@ import type { AddressInfo } from "node:net";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import { createNodeListener } from "./adapter-node/index.ts";
 import type { RouteDef, RoutesOf } from "./app.ts";
-import type { Handler, ProducedBy } from "./composer.ts";
+import {
+	NO_MATCH,
+	rewrite,
+	type Handler,
+	type ProducedBy,
+} from "./composer.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import {
 	empty,
@@ -1319,5 +1324,74 @@ describe("served by the Node adapter", () => {
 		} finally {
 			await new Promise((resolve) => server.close(resolve));
 		}
+	});
+});
+
+describe("the `onUnhandledError` that a run is given", () => {
+	const app = bartok()
+		.get("/throws", () => {
+			throw new Error("thrown by the route");
+		})
+		.get("/declines", () => NO_MATCH)
+		.get("/{any}", () => {
+			throw new Error("thrown by the next route");
+		})
+		.get("/loop/a", () => rewrite("/loop/b"))
+		.get("/loop/b", () => rewrite("/loop/a"))
+		.onNoRoute(() => {
+			throw new Error("thrown by onNoRoute");
+		});
+
+	// What the run reported to the one it was given, for a request.
+	async function given(
+		path: string,
+		options?: { onUnhandledError(error: unknown): void },
+	): Promise<string[]> {
+		const reports: string[] = [];
+		const handler = app.createHandler({ baseKeys: ["request"], ...options });
+		const ctx = handler.createContext();
+		ctx.request = request("GET", path).request;
+		const response = await handler.run(ctx, (error, ctx) => {
+			reports.push(`${ctx.request.path}: ${(error as Error).message}`);
+		});
+		expect(response.status).toBe(500);
+		return reports;
+	}
+
+	test("is what a route reports to when the handler has none of its own", async () => {
+		expect(await given("/throws")).toEqual(["/throws: thrown by the route"]);
+	});
+
+	test("also for the route after one that declined", async () => {
+		expect(await given("/declines")).toEqual([
+			"/declines: thrown by the next route",
+		]);
+	});
+
+	test("also for what no route takes", async () => {
+		expect(await given("/no/such")).toEqual(["/no/such: thrown by onNoRoute"]);
+	});
+
+	test("also for a rewrite that fails", async () => {
+		// The request of these tests has no `rewrite()`, so the first
+		// rewrite is what fails. It is reported where the eleventh would be.
+		const reports = await given("/loop/a");
+		expect(reports).toHaveLength(1);
+		expect(reports[0]).toMatch(/^\/loop\/a: /);
+	});
+
+	test("is left alone when the handler has one", async () => {
+		const own: unknown[] = [];
+		const onUnhandledError = (error: unknown) => {
+			own.push(error);
+		};
+		expect(await given("/throws", { onUnhandledError })).toEqual([]);
+		expect(await given("/declines", { onUnhandledError })).toEqual([]);
+		expect(await given("/no/such", { onUnhandledError })).toEqual([]);
+		expect(own).toHaveLength(3);
+		expect(app.createHandler({ onUnhandledError }).onUnhandledError).toBe(
+			onUnhandledError,
+		);
+		expect(app.createHandler().onUnhandledError).toBeUndefined();
 	});
 });

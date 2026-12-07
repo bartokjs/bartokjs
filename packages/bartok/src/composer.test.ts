@@ -1531,6 +1531,51 @@ describe("unhandled errors", () => {
 	});
 });
 
+describe("the `onUnhandledError` that a run is given", () => {
+	const throwing = () => {
+		throw new Error("boom");
+	};
+
+	test("is what the run reports to when the handler has none of its own", async () => {
+		const reports: [unknown, Base][] = [];
+		const handler = compose<Base>().createHandler(throwing, {
+			baseKeys: ["method"],
+		});
+		expect(handler.onUnhandledError).toBeUndefined();
+
+		const ctx = handler.createContext();
+		ctx.method = "GET";
+		const res = await handler.run(ctx, (error, ctx) => {
+			reports.push([error, ctx]);
+		});
+		expect(res.status).toBe(500);
+		expect(reports).toHaveLength(1);
+		expect((reports[0]![0] as Error).message).toBe("boom");
+		expect(reports[0]![1]).toBe(ctx);
+	});
+
+	test("is left alone when the handler has one", async () => {
+		const own: unknown[] = [];
+		const given: unknown[] = [];
+		const onUnhandledError = (error: unknown) => {
+			own.push(error);
+		};
+		const handler = compose<Base>().createHandler(throwing, {
+			baseKeys: ["method"],
+			onUnhandledError,
+		});
+		expect(handler.onUnhandledError).toBe(onUnhandledError);
+
+		const ctx = handler.createContext();
+		ctx.method = "GET";
+		await handler.run(ctx, (error) => {
+			given.push(error);
+		});
+		expect(own).toHaveLength(1);
+		expect(given).toEqual([]);
+	});
+});
+
 describe("use and fork", () => {
 	test("the other chain's hooks apply", async () => {
 		const greet = compose().derive("greeting", () => "hola");

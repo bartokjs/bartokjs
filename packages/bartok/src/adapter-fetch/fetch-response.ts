@@ -33,17 +33,19 @@ declare const Deno:
  * fails before it has given anything is answered with a bare 500, and once
  * there is a `Response` its status is said. Nothing is sent later for it:
  * a server sends the headers of a response with the first of its body. The
- * promise never rejects. What fails is given to `report`, also when it is
+ * promise never rejects. What fails is given to `report`, with `ctx`, which
+ * is whatever the caller has to say which request it was, also when it is
  * a later chunk, where all that is left is to break the connection.
  *
  * A web stream that the handler made is given to the platform as it is,
  * which is the fastest way for it: what it does when it fails is the
  * platform's.
  */
-export function toWebResponse(
+export function toWebResponse<Ctx>(
 	response: SerializedResponse,
 	method: string,
-	report: (error: unknown) => void,
+	report: (error: unknown, ctx: Ctx) => void,
+	ctx: Ctx,
 ): Response | Promise<Response> {
 	// A handler may return one, and then there is nothing to do.
 	if (response instanceof Response) return response;
@@ -113,7 +115,9 @@ export function toWebResponse(
 				opened = file;
 				body = file.readable;
 			} else {
-				return streamed(body as AsyncIterable<Uint8Array>, init, report);
+				return streamed(body as AsyncIterable<Uint8Array>, init, (error) =>
+					report(error, ctx),
+				);
 			}
 		}
 	}
@@ -179,12 +183,13 @@ function discard(body: AsyncIterable<Uint8Array>): void {
  * A bare 500 in place of a response that could not be made, with the error
  * reported.
  */
-export function fail(
+export function fail<Ctx>(
 	error: unknown,
-	report: (error: unknown) => void,
+	report: (error: unknown, ctx: Ctx) => void,
+	ctx: Ctx,
 ): Response {
 	try {
-		report(error);
+		report(error, ctx);
 	} catch {
 		// Nothing sensible is left to do with an error from the reporter.
 	}
@@ -212,7 +217,7 @@ async function streamed(
 		first = await iterator.next();
 	} catch (error) {
 		// Nothing was sent, so this can still be said.
-		return fail(error, report);
+		return fail(error, report, undefined);
 	}
 
 	try {
@@ -228,7 +233,7 @@ async function streamed(
 				.then(() => iterator.return?.())
 				.catch(() => {});
 		}
-		return fail(error, report);
+		return fail(error, report, undefined);
 	}
 }
 

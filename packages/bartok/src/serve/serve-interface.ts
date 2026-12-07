@@ -84,9 +84,17 @@ export interface ServerOptions {
 	/**
 	 * Receives an error that left no response to send, such as a body that
 	 * failed while it was sent, and the errors that are reported for a
-	 * request. Defaults to `console.error`.
+	 * request, with the context of the request. Where nothing says which
+	 * request it was, or there was none, the context is `undefined`: what
+	 * `onClosing` throws, a file that Bun cannot open, a web stream that
+	 * fails on Deno.
+	 *
+	 * It is given what goes wrong in a run as well when the handler was made
+	 * without an `onUnhandledError` of its own, as that of `serve(app)` is.
+	 * Without it, what belongs to a request goes to the handler's, and all is
+	 * printed with `console.error` where there is neither.
 	 */
-	onUnhandledError?: (error: unknown) => void;
+	onUnhandledError?: (error: unknown, ctx: BaseContext | undefined) => void;
 }
 
 export type ClosingReason = "close" | "signal";

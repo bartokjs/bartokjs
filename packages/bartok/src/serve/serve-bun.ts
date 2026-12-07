@@ -3,6 +3,7 @@ import {
 	type BunServer,
 } from "../adapter-bun/bun-handler.ts";
 import { fail } from "../adapter-fetch/fetch-response.ts";
+import { printError } from "../composer.ts";
 import { AbstractServer, portOf } from "./abstract-server.ts";
 import type { ServeFn, ServerOptions, TlsOptions } from "./serve-interface.ts";
 
@@ -61,14 +62,13 @@ class BunServerImpl extends AbstractServer<BunServerOptions> {
 	constructor(...args: ConstructorParameters<typeof AbstractServer>) {
 		super(...args);
 		const options = this.options;
-		const report =
-			options.onUnhandledError ?? ((error: unknown) => console.error(error));
+		const own = options.onUnhandledError;
 
 		try {
 			this.#server = Bun.serve({
 				fetch: createBunHandler(this.handler, {
 					maxRequestBodySize: options.maxRequestBodySize,
-					onUnhandledError: report,
+					onUnhandledError: own,
 					waitUntil: this.waitUntil,
 					closingSignal: this.closingSignal,
 				}),
@@ -77,7 +77,7 @@ class BunServerImpl extends AbstractServer<BunServerOptions> {
 				// sends it. Without this Bun answers with a page of its own,
 				// which says where the file is when Bun is not told that it
 				// runs in production.
-				error: (error) => fail(error, report),
+				error: (error) => fail(error, own ?? printError, undefined),
 
 				hostname: options.hostname,
 				port: portOf(options.port),

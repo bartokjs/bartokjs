@@ -1,4 +1,4 @@
-import type { Handler } from "../composer.ts";
+import { printError, type Handler } from "../composer.ts";
 import {
 	clientAddress,
 	type BaseContext,
@@ -47,10 +47,15 @@ export interface FetchHandlerOptions {
 	remoteAddress?: (request: Request) => string | null;
 	/**
 	 * Receives an error that left no response to send, such as a header that
-	 * the platform refused, and the errors that are reported for a request.
-	 * Defaults to `console.error`.
+	 * the platform refused, and the errors that are reported for a request,
+	 * with the context of the request.
+	 *
+	 * Without it they go to the `onUnhandledError` that the handler was made
+	 * with, and are printed with `console.error` when it has none. And when
+	 * the handler has none, this one is given what goes wrong in a run as
+	 * well: so one of the two is enough to hear of everything.
 	 */
-	onUnhandledError?: (error: unknown) => void;
+	onUnhandledError?: (error: unknown, ctx: BaseContext) => void;
 	/**
 	 * Receives each promise that a request is given with `waitUntil()`, so
 	 * that who runs the handler can wait for them, or hand them to a
@@ -87,13 +92,17 @@ export function createFetchHandler(
 	handler: Handler<BaseContext, SerializedResponse, any>,
 	options: FetchHandlerOptions = {},
 ): (request: Request) => Response | Promise<Response> {
-	// TODO: Reach the handler's own onUnhandledError.
-	const report =
-		options.onUnhandledError ?? ((error: unknown) => console.error(error));
+	// An error goes to one place. What goes wrong in a run: to the handler's
+	// own `onUnhandledError`, and to the one here when the handler has
+	// none. What goes wrong here, while a response is made and sent, and
+	// what a request reports: the other way round.
+	const own = options.onUnhandledError;
+	const report: (error: unknown, ctx: BaseContext) => void =
+		own ?? handler.onUnhandledError ?? printError;
 
 	const owner: RequestOwner = {
 		waitUntil: options.waitUntil ?? (() => {}),
-		reportError: report,
+		reportError: (error, request) => report(error, { request }),
 		closingSignal: options.closingSignal,
 	};
 
@@ -118,11 +127,12 @@ export function createFetchHandler(
 
 		const method = webRequest.method;
 
+		const ctx = handler.createContext();
+
 		// The composer turns every error into a response. What can still throw
 		// is making a `Response` of one: the platform checks the status and
 		// the headers there.
 		try {
-			const ctx = handler.createContext();
 			ctx.request = new GenericFetchRequest(
 				webRequest,
 				owner,
@@ -131,18 +141,18 @@ export function createFetchHandler(
 				target.path,
 				target.queryString,
 			);
-			const result = handler.run(ctx);
+			const result = handler.run(ctx, own);
 
 			return result instanceof Promise
 				? result
 						.then(
-							(response) => toWebResponse(response, method, report),
-							(error: unknown) => fail(error, report),
+							(response) => toWebResponse(response, method, report, ctx),
+							(error: unknown) => fail(error, report, ctx),
 						)
-						.catch((error: unknown) => fail(error, report))
-				: toWebResponse(result, method, report);
+						.catch((error: unknown) => fail(error, report, ctx))
+				: toWebResponse(result, method, report, ctx);
 		} catch (error) {
-			return fail(error, report);
+			return fail(error, report, ctx);
 		}
 	};
 }

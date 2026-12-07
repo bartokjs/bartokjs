@@ -1,6 +1,6 @@
 // The handler for any runtime with the Fetch API, called as a function:
 // which is how a test of an app uses it, and how these do.
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { bartok } from "../http.ts";
 import { mount } from "../mount.ts";
 import { parseJson } from "../parse-json.ts";
@@ -377,4 +377,90 @@ test("a response of Bartok that is returned for a second request is a bare 500, 
 	expect(errors.map(String)).toEqual([
 		"TypeError: The response was sent before. A response is for one request: make one each time.",
 	]);
+});
+
+describe("an error goes to one `onUnhandledError`", () => {
+	// "/throws" goes wrong in the run, "/bad-header" where the response is
+	// made, and "/wait-until" reports through the request, twice.
+	async function reported(
+		path: string,
+		given: { handler: boolean; adapter: boolean },
+	): Promise<string[]> {
+		const reports: string[] = [];
+		const to =
+			(name: string) =>
+			(error: unknown, ctx: { request: { path: string } }): void => {
+				reports.push(`${name} ${ctx.request.path}: ${String(error)}`);
+			};
+		const printed = vi.spyOn(console, "error").mockImplementation((error) => {
+			reports.push(`printed: ${String(error)}`);
+		});
+		try {
+			const handle = createFetchHandler(
+				app.createHandler(
+					given.handler ? { onUnhandledError: to("handler") } : {},
+				),
+				given.adapter ? { onUnhandledError: to("adapter") } : {},
+			);
+			await handle(new Request("http://localhost" + path));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		} finally {
+			printed.mockRestore();
+		}
+		return reports;
+	}
+
+	const THROWN = "Error: thrown by the route";
+
+	test("the handler's alone hears of everything", async () => {
+		const given = { handler: true, adapter: false };
+		expect(await reported("/throws", given)).toEqual([
+			`handler /throws: ${THROWN}`,
+		]);
+		const sending = await reported("/bad-header", given);
+		expect(sending).toHaveLength(1);
+		expect(sending[0]).toMatch(/^handler \/bad-header: /);
+		expect(await reported("/wait-until", given)).toEqual([
+			"handler /wait-until: Error: reported by hand",
+			"handler /wait-until: Error: background work failed",
+		]);
+	});
+
+	test("the adapter's alone hears of everything", async () => {
+		const given = { handler: false, adapter: true };
+		expect(await reported("/throws", given)).toEqual([
+			`adapter /throws: ${THROWN}`,
+		]);
+		const sending = await reported("/bad-header", given);
+		expect(sending).toHaveLength(1);
+		expect(sending[0]).toMatch(/^adapter \/bad-header: /);
+		expect(await reported("/wait-until", given)).toEqual([
+			"adapter /wait-until: Error: reported by hand",
+			"adapter /wait-until: Error: background work failed",
+		]);
+	});
+
+	test("with both, each hears of its own", async () => {
+		const given = { handler: true, adapter: true };
+		expect(await reported("/throws", given)).toEqual([
+			`handler /throws: ${THROWN}`,
+		]);
+		expect((await reported("/bad-header", given))[0]).toMatch(
+			/^adapter \/bad-header: /,
+		);
+		expect(await reported("/wait-until", given)).toEqual([
+			"adapter /wait-until: Error: reported by hand",
+			"adapter /wait-until: Error: background work failed",
+		]);
+	});
+
+	test("with neither, all of it is printed", async () => {
+		const given = { handler: false, adapter: false };
+		expect(await reported("/throws", given)).toEqual([`printed: ${THROWN}`]);
+		expect((await reported("/bad-header", given))[0]).toMatch(/^printed: /);
+		expect(await reported("/wait-until", given)).toEqual([
+			"printed: Error: reported by hand",
+			"printed: Error: background work failed",
+		]);
+	});
 });

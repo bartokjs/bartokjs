@@ -6,6 +6,7 @@ import {
 	ON_ROUTES_RESOLVED,
 	protocolOf,
 	resolvedRoute,
+	printError,
 	run,
 	type Awaitable,
 	type Context,
@@ -1084,8 +1085,8 @@ export class App<
 			}
 			seen.add(prefix);
 		}
-		const onUnhandledError =
-			options.onUnhandledError ?? ((error: unknown) => console.error(error));
+		const own = options.onUnhandledError;
+		type Report = (error: unknown, ctx: any) => void;
 
 		// The route hooks, each with the routes that have it among their
 		// hooks. The hooks before it are the same for all of them.
@@ -1320,6 +1321,7 @@ export class App<
 			allow: string[] | undefined,
 			hooks: boolean,
 			rewrites: number,
+			report: Report,
 		): Awaitable<Serialized> => {
 			const plain = (ctx: any) =>
 				routing.createMissResponse(ctx, status, allow);
@@ -1365,7 +1367,7 @@ export class App<
 			return run(
 				plan,
 				protocol,
-				onUnhandledError,
+				report,
 				ctx,
 				// A hook of the chain that declines here has nothing left to
 				// go on to but the plain answer. Without hooks, nothing can
@@ -1373,8 +1375,8 @@ export class App<
 				hooks
 					? (_plan, _state, target) =>
 							target === undefined
-								? miss(p, base, path, status, allow, false, rewrites)
-								: rewriteTo(base, target, rewrites)
+								? miss(p, base, path, status, allow, false, rewrites, report)
+								: rewriteTo(base, target, rewrites, report)
 					: undefined,
 			);
 		};
@@ -1386,12 +1388,22 @@ export class App<
 			base: any,
 			declined: Set<number>,
 			rewrites: number,
+			report: Report,
 		): Awaitable<Serialized> => {
 			const p = prepared!;
 			const path = routing.path(base);
 			const result = matcher.findNext(routing.method(base), path, declined);
 			if (!result.found) {
-				return miss(p, base, path, result.status, result.allow, true, rewrites);
+				return miss(
+					p,
+					base,
+					path,
+					result.status,
+					result.allow,
+					true,
+					rewrites,
+					report,
+				);
 			}
 
 			const plan = p.plans[result.data]!;
@@ -1403,15 +1415,10 @@ export class App<
 				ctx[key] = base[key];
 			}
 
-			return run(
-				plan,
-				protocol,
-				onUnhandledError,
-				ctx,
-				(plan, _state, target) =>
-					target === undefined
-						? next(base, declined.add(p.plans.indexOf(plan)), rewrites)
-						: rewriteTo(base, target, rewrites),
+			return run(plan, protocol, report, ctx, (plan, _state, target) =>
+				target === undefined
+					? next(base, declined.add(p.plans.indexOf(plan)), rewrites, report)
+					: rewriteTo(base, target, rewrites, report),
 			);
 		};
 
@@ -1422,6 +1429,7 @@ export class App<
 			base: any,
 			target: string,
 			rewrites: number,
+			report: Report,
 		): Awaitable<Serialized> => {
 			try {
 				if (rewrites === MAX_REWRITES) {
@@ -1432,13 +1440,13 @@ export class App<
 				routing.rewrite(base, target);
 			} catch (error) {
 				try {
-					onUnhandledError(error, base);
+					report(error, base);
 				} catch {
 					// Nothing sensible is left to do with an error from the reporter.
 				}
 				return protocol.createErrorResponse();
 			}
-			return next(base, new Set(), rewrites + 1);
+			return next(base, new Set(), rewrites + 1, report);
 		};
 
 		// For the first route of a request. It is one function for every
@@ -1448,18 +1456,31 @@ export class App<
 			plan: Plan,
 			base: any,
 			target: string | undefined,
+			report: Report,
 		): Awaitable<Serialized> =>
 			target === undefined
-				? next(base, new Set([prepared!.plans.indexOf(plan)]), 0)
-				: rewriteTo(base, target, 0);
+				? next(base, new Set([prepared!.plans.indexOf(plan)]), 0, report)
+				: rewriteTo(base, target, 0, report);
 
-		const dispatch = (base: any): Awaitable<Serialized> => {
+		// What an adapter gives as its own `onUnhandledError` is what the
+		// request reports to when the handler was made without one.
+		const dispatch = (base: any, fallback?: Report): Awaitable<Serialized> => {
+			const report = own ?? fallback ?? printError;
 			const p = (prepared ??= prepare(Object.keys(base)));
 			const path = routing.path(base);
 			const result = find(routing.method(base), path);
 
 			if (!result.found) {
-				return miss(p, base, path, result.status, result.allow, true, 0);
+				return miss(
+					p,
+					base,
+					path,
+					result.status,
+					result.allow,
+					true,
+					0,
+					report,
+				);
 			}
 
 			const plan = p.plans[result.data]!;
@@ -1472,7 +1493,7 @@ export class App<
 				ctx[key] = base[key];
 			}
 
-			return run(plan, protocol, onUnhandledError, ctx, declineFirst, base);
+			return run(plan, protocol, report, ctx, declineFirst, base);
 		};
 
 		const result = dispatch as Handler<Requires, Serialized, any>;
@@ -1488,6 +1509,8 @@ export class App<
 			prepared ??= prepare(baseKeys);
 		};
 		result.run = dispatch;
+		// The interface says that it is not to be set, which is for others.
+		(result as { onUnhandledError: typeof own }).onUnhandledError = own;
 		return result;
 	}
 

@@ -1,5 +1,5 @@
 import process from "node:process";
-import type { Handler } from "../composer.ts";
+import { printError, type Handler } from "../composer.ts";
 import type { BaseContext } from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
 import type {
@@ -279,7 +279,7 @@ export abstract class AbstractServer<
 				this.options.onClosing();
 			} catch (error) {
 				try {
-					(this.options.onUnhandledError ?? console.error)(error);
+					(this.options.onUnhandledError ?? printError)(error, undefined);
 				} catch {
 					// Nothing sensible is left to do with an error from the
 					// reporter.

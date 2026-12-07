@@ -372,6 +372,8 @@ const app = bartok().use(apiErrors); // and then the routes
 
 What is **thrown** is a mistake of the program. The `onError` hooks before the place where it was thrown are asked, the nearest first, and the first response that one returns is the answer. When none returns one, the answer is an empty 500, and the error is given to `onUnhandledError`, an option of `createHandler` and of `serve()`, which prints it unless told otherwise. So is everything else that nothing turned into a response: an error while a body is sent, a promise of `waitUntil` that rejects, an error from a cleanup.
 
+`onUnhandledError(error, ctx)` can be given in two places, and **one is enough**. That of `createHandler` is the handler's: it is for what goes wrong in a run. That of `serve()`, or of an adapter, is the server's: it is for what goes wrong while a response is sent, and for what a request reports. Given one of them, it hears of both kinds; given both, each hears of its own; given neither, the error is printed with `console.error`. `ctx` is the context of the request. For the one of `serve()` it is `undefined` for the few errors that no request can be named for (what `onClosing` throws, a file that Bun cannot open, a web stream that fails on Deno), and those go to `serve()`'s alone.
+
 ## The typed client
 
 `createClient` makes a client from the type of an app. It imports nothing of the server, only the type:
