@@ -1,7 +1,13 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
 import type { RoutesOf } from "./app.ts";
 import type { Handler } from "./composer.ts";
-import { ErrorResponse, fail, type BuiltinErrors } from "./errors.ts";
+import {
+	ErrorResponse,
+	fail,
+	type BuiltinErrors,
+	type ErrorHandler,
+	type ErrorKeys,
+} from "./errors.ts";
 import { bartok, compose, errorMap, plugin } from "./http.ts";
 import { parseJson } from "./parse-json.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
@@ -402,6 +408,75 @@ describe("fail", () => {
 		);
 		expect(seen).toEqual([undefined]);
 		expect((mapped as unknown as { body: unknown }).body).toBe("gone for good");
+	});
+
+	test("the details have to be what the entry in the context takes", () => {
+		const mapped = bartok().use(
+			errorMap({
+				articleNotFound: ({ slug }: { slug: string }) =>
+					json({ missing: slug }, { status: 404 }),
+				teapot: () => text("a teapot", { status: 418 }),
+			}),
+		);
+
+		mapped.get("/right", (ctx) =>
+			fail(ctx, "articleNotFound", 404, { slug: "a" }),
+		);
+		mapped.get("/wrong", (ctx) =>
+			// @ts-expect-error: the entry takes a slug
+			fail(ctx, "articleNotFound", 404, { id: 1 }),
+		);
+		mapped.get("/wrong-type", (ctx) =>
+			// @ts-expect-error: the slug is a string
+			fail(ctx, "articleNotFound", 404, { slug: 1 }),
+		);
+		// @ts-expect-error: the entry takes details
+		mapped.get("/none", (ctx) => fail(ctx, "articleNotFound", 404));
+		mapped.post("/after-a-parser", parseJson(), (ctx) =>
+			// @ts-expect-error: the entry takes a slug
+			fail(ctx, "articleNotFound", 404, { id: 1 }),
+		);
+
+		// An entry that takes nothing is given anything, or nothing.
+		mapped.get("/anything", (ctx) => fail(ctx, "teapot", 418, { hot: true }));
+		mapped.get("/nothing", (ctx) => fail(ctx, "teapot", 418));
+		mapped.get("/headers", (ctx) =>
+			fail(ctx, "teapot", 418, undefined, { "retry-after": "60" }),
+		);
+
+		// A name that the context has no entry for is not checked, so a name
+		// that is mistyped is not caught.
+		mapped.get("/typo", (ctx) => fail(ctx, "articleNotfound", 404, { id: 1 }));
+	});
+
+	test("the details of a built-in error are its own, without an entry too", () => {
+		fail({}, "payloadTooLarge", 413, { maxSize: 1 });
+		fail({}, "payloadTooLarge", 413, { maxSize: 1, limit: "files" });
+		// @ts-expect-error: the limit is called maxSize
+		fail({}, "payloadTooLarge", 413, { max: 1 });
+		// @ts-expect-error: it has details
+		fail({}, "payloadTooLarge", 413);
+		// One that has none takes none.
+		fail({}, "invalidJson", 400);
+		// @ts-expect-error: it has no details
+		fail({}, "invalidJson", 400, { line: 1 });
+	});
+
+	test("a module is checked against the entries that it says it needs", () => {
+		type NeedsArticles = BaseContext &
+			ErrorKeys<{ articleNotFound: ErrorHandler<{ slug: string }> }>;
+
+		compose<NeedsArticles>().createHandler((ctx) =>
+			fail(ctx, "articleNotFound", 404, { slug: "a" }),
+		);
+		compose<NeedsArticles>().createHandler((ctx) =>
+			// @ts-expect-error: the entry takes a slug
+			fail(ctx, "articleNotFound", 404, { id: 1 }),
+		);
+
+		// One that says nothing is answered by the map of the app that uses
+		// it, and is not checked.
+		bartok().get("/", (ctx) => fail(ctx, "articleNotFound", 404, { id: 1 }));
 	});
 
 	test("an error is a typed response", () => {

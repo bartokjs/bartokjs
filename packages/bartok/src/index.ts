@@ -80,6 +80,7 @@ export { ErrorResponse, fail } from "./errors.ts";
 
 export type {
 	BuiltinErrors,
+	DetailsIn,
 	ErrorHandler,
 	ErrorHandlers,
 	ErrorKeys,

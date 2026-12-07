@@ -121,6 +121,23 @@ export type ResolveErrors<Response, Ctx> =
 		: Response;
 
 /**
+ * What can be given to {@link fail} as the details of an error, by the
+ * context that it is raised in: what the entry for that name in the error
+ * map there takes. For a name without an entry there, it is what the
+ * built-in error of that name has, and for a name that is neither, anything.
+ */
+export type DetailsIn<
+	Ctx,
+	Name extends string,
+> = `error:${Name}` extends keyof Ctx
+	? Ctx[`error:${Name}`] extends (details: infer Taken, ...rest: any[]) => any
+		? Taken
+		: unknown
+	: Name extends keyof BuiltinErrors
+		? BuiltinErrors[Name]["details"]
+		: unknown;
+
+/**
  * Answers with an error by name: with what the error map in the context
  * says for it, or else with an empty response of the given status.
  *
@@ -128,20 +145,25 @@ export type ResolveErrors<Response, Ctx> =
  * own: `return fail(ctx, "articleNotFound", 404, { slug })`. An error map
  * then decides in one place what such an answer looks like.
  *
+ * The details have to be what the entry for the name takes, where the
+ * context has one: see {@link DetailsIn}. The name is not checked: one
+ * that no map has an entry for is an empty response of the given status.
+ *
  * An error that has nothing to say beyond its name leaves the details out:
  * `fail(ctx, "unauthenticated", 401)`.
  */
-export function fail<Name extends string, const Status extends number>(
-	ctx: object,
+export function fail<
+	Ctx extends object,
+	Name extends string,
+	const Status extends number,
+	Details extends DetailsIn<Ctx, Name> = undefined & DetailsIn<Ctx, Name>,
+>(
+	ctx: Ctx,
 	error: Name,
 	status: Status,
-): ErrorResponse<Name, Status, undefined>;
-export function fail<Name extends string, const Status extends number, Details>(
-	ctx: object,
-	error: Name,
-	status: Status,
-	details: Details,
-	headers?: OtherHeadersInit,
+	...rest: undefined extends DetailsIn<Ctx, Name>
+		? [details?: Details, headers?: OtherHeadersInit]
+		: [details: Details, headers?: OtherHeadersInit]
 ): ErrorResponse<Name, Status, Details>;
 export function fail<Name extends string, const Status extends number, Details>(
 	ctx: object,
