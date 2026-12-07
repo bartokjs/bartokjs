@@ -1,0 +1,54 @@
+# @bartokjs/uwebsockets
+
+Runs a [Bartok](https://github.com/bartokjs/bartok) app on [uWebSockets.js](https://github.com/uNetworking/uWebSockets.js), a server for Node that is written in C++.
+
+## Install
+
+uWebSockets.js is not on npm. It is installed from GitHub, by the tag of a version:
+
+```sh
+npm install @bartokjs/bartok @bartokjs/uwebsockets "uWebSockets.js@github:uNetworking/uWebSockets.js#v20.72.0"
+```
+
+It has to be version 20.62.0 or later, and one that has a binary for the version of Node that runs it. It runs on Node alone.
+
+## Use
+
+```ts
+import { bartok, text } from "@bartokjs/bartok";
+import { createUWebSocketsHandler } from "@bartokjs/uwebsockets";
+import { App } from "uWebSockets.js";
+
+const app = bartok().get("/", () => text("Hello"));
+
+App()
+  .any("/*", createUWebSocketsHandler(app.createHandler()))
+  .listen(3000, (socket) => {
+    if (!socket) throw new Error("Could not listen on port 3000");
+  });
+```
+
+`createUWebSocketsHandler` makes of a handler what a route of uWebSockets.js takes. The app of uWebSockets.js is the program's own: its WebSockets, its other routes, how it listens and how it closes stay with the program. There is no `serve()` for it.
+
+## Options
+
+- **`scheme`**: `"https"` for an `SSLApp`, and `"http"` without the option. The library does not say which of the two an app is, so the program has to.
+- **`onUnhandledError`**, **`waitUntil`** and **`closingSignal`** are those of every adapter of Bartok. An error goes to one place: what goes wrong in a run to the `onUnhandledError` of the handler, what goes wrong while a response is sent to this one, and each to the other when its own was not given.
+
+## What is different on uWebSockets.js
+
+Everything of Bartok works as on its other servers. These are the things that the library decides.
+
+- **`ctx.request.adapter`** has the `name` `"uwebsockets"`, and the `res` and `req` of the library. `req` is good until the handler first waits for something, and no longer: the library keeps it for the time of its own call alone. Everything that it says is on the request of Bartok, which copies it. Writing to `res` takes the response away from Bartok, which will still try to write its own.
+- **The body of a request is read before its response is sent, or not at all.** What was not read by then is let through unread, and a read after it fails with a `TypeError`.
+- **`request.remoteAddress` is `null` once the response was sent**, unless it was read before. The library answers for as long as its response is there.
+- **The library answers some requests itself, with a 400**, and the app is not asked: a target that is a whole URL, a byte above ASCII in the path, a `Host` header that is missing, empty or no host, and a request of HTTP/1.0.
+- **A second request on a connection whose first still waits for its response closes the connection.** Clients that send their requests one after the other, as browsers and `fetch` do, never see it. A client that sends them at once (pipelining) has to stay with handlers that answer at once.
+- **A response has a `Date` and a `uWebSockets` header** that the library adds.
+- **A stream is sent in chunks, and with its length when the response says one.** A response with a `content-length` whose body gives more is cut at that length, and one whose body gives fewer has its connection broken, so that no client takes what it got for the whole. A file is sent with its length.
+
+## License and credits
+
+MIT license.
+
+- [Fatih Aygün](https://github.com/cyco130) and [contributors](https://github.com/bartokjs/bartok/graphs/contributors).

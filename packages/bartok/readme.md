@@ -1266,6 +1266,8 @@ Deno.serve({ port: 3000 }, createDenoHandler(app.createHandler()));
 
 An adapter by itself keeps no track of the promises of `request.waitUntil()`: its `waitUntil` option is given each one, for who runs the server to wait for.
 
+**uWebSockets.js** has its adapter in a package of its own, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets), since it needs the library installed.
+
 **A body that fails while it is sent.** A server sends the headers of a response with the first of its body, so an adapter asks a body that is an async iterable for its first chunk before anything is sent. One that fails before it has given anything is answered with a bare 500, and so is a file that cannot be opened when it is to be sent. One that fails later has had its status sent: the connection is broken, so that the client does not take what it got for the whole. Either way the error goes to the adapter's `onUnhandledError`.
 
 Two things are the platform's, on Bun and Deno:
@@ -1308,6 +1310,19 @@ hono.all("/api/*", (c) => handle(c.req.raw));
 - **Options.** `scheme`: without it, the scheme of the URL; give it where the URL does not say how the client came, as behind a proxy that ends TLS. `remoteAddress`: a function that is given the `Request` and says the address of the client, for where something around the request knows; without it the address is `null`. (On every adapter, a client that came over IPv4 to a server that takes IPv6 as well has its address without the `::ffff:` that the system puts before it.) `waitUntil`, `onUnhandledError` and `closingSignal` are those of every adapter.
 - **A `HEAD`** is answered with the body that a `GET` would get when that is a string or bytes: a server of the Fetch API says its length and leaves it out. A stream is not read for it.
 - **To serve on Node, Bun or Deno, use their own adapters,** which know what this one cannot: the address of the client, the limits of the server, and on Deno that the signal of a request has to be read before the client can leave.
+
+### An adapter of your own
+
+An adapter is three things: a request (a class that implements `BartokRequest`), a call of the handler (`handler.createContext()`, the request put on it, `handler.run(ctx)`), and a writer of what comes back, which is a `BartokResponse` or a Fetch `Response`. The adapters of this package and `@bartokjs/uwebsockets` are the examples.
+
+`@bartokjs/bartok/adapter` has what they are written with, beside what the main entry exports:
+
+- `parseRequestTarget(target)` gives the path of a request in canonical form and its query string, or `undefined` for a target that is to be answered with a 400. `stripAbsoluteForm(target, host)` makes a target that is a whole URL into one that it takes. `parseRewriteTarget(path)` is for the request's `rewrite()`.
+- `isValidHost(rawHost)` says whether a `Host` header can be made into a URL, for `toURL()` and `toWebRequest()`.
+- `clientAddress(address)` takes the `::ffff:` off an address of IPv4.
+- `printError` is where an error goes when no `onUnhandledError` was given, and `RequestOwner` the type of what a request is given for its `waitUntil()` and `reportError()`.
+
+A response of Bartok is written without making its headers: `response.peekHeaders()` gives them when the response has any, with `flat` as their names and values in turn, and `response.contentType` is the type of one that has none. A response is for one request: an adapter refuses one whose `used` is set, and sets it.
 
 ## License and credits
 

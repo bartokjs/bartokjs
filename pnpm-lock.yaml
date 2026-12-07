@@ -291,6 +291,36 @@ importers:
         specifier: ^5.1.1
         version: 5.1.1(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(yaml@2.9.1))
 
+  packages/uwebsockets:
+    devDependencies:
+      '@bartokjs/bartok':
+        specifier: workspace:*
+        version: link:../bartok
+      '@cyco130/eslint-config':
+        specifier: ^9.0.4
+        version: 9.0.4(@typescript-eslint/utils@8.73.0(eslint@10.15.0)(typescript@6.0.3))(eslint@10.15.0)(typescript@6.0.3)
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      eslint:
+        specifier: ^10.15.0
+        version: 10.15.0
+      publint:
+        specifier: ^0.3.25
+        version: 0.3.25
+      tsdown:
+        specifier: 0.23.7
+        version: 0.23.7(publint@0.3.25)(typescript@6.0.3)
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      uWebSockets.js:
+        specifier: github:uNetworking/uWebSockets.js#v20.72.0
+        version: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(yaml@2.9.1))
+
   playground:
     dependencies:
       '@bartokjs/bartok':
@@ -425,6 +455,9 @@ importers:
       '@bartokjs/bartok':
         specifier: workspace:*
         version: link:../../packages/bartok
+      '@bartokjs/uwebsockets':
+        specifier: workspace:*
+        version: link:../../packages/uwebsockets
     devDependencies:
       '@cyco130/eslint-config':
         specifier: ^9.0.4
@@ -498,6 +531,9 @@ importers:
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
+      uWebSockets.js:
+        specifier: github:uNetworking/uWebSockets.js#v20.72.0
+        version: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712
 
 packages:
 
@@ -3458,6 +3494,10 @@ packages:
     resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
     engines: {node: '>=14.17'}
     hasBin: true
+
+  uWebSockets.js@https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712:
+    resolution: {gitHosted: true, integrity: sha512-o8KFtAY01PNLUvvl+LdLFIWxDUGxPCnrq0e98SsqX8YpcnkbT0MqsUkjPpnoWrtR0lmHAv0kBCZEMrpxkA2SJA==, tarball: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712}
+    version: 20.72.0
 
   uint8array-extras@1.6.0:
     resolution: {integrity: sha512-8iAasVS4wUx0gPLjH8Xtz2PeDzTSiy8QiLGu2DT3X5GU+egFEQhpnbtkehbAwjvDcxIERmCYcysiODFmE3Ud0Q==}
@@ -6757,6 +6797,8 @@ snapshots:
       - supports-color
 
   typescript@6.0.3: {}
+
+  uWebSockets.js@https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712: {}
 
   uint8array-extras@1.6.0: {}
 

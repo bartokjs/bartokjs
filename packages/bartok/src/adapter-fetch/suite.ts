@@ -14,6 +14,18 @@ export interface FetchAdapterSuite {
 	/** The command that runs the fixture, and its arguments. */
 	command: string;
 	args: string[];
+	/**
+	 * What the platform answers with a 400 of its own, before the adapter is
+	 * asked. The tests of what an adapter makes of such a request expect the
+	 * 400 then: the request did not move anything, since it reached nothing.
+	 */
+	refuses?: readonly (
+		| "an absolute target"
+		| "bytes above ASCII in the path"
+		| "a Host header that is no host"
+	)[];
+	/** For a platform that has no `Request` of its own to give. */
+	noRequestOfItsOwn?: boolean;
 	/** Tests of what only this adapter has. */
 	more?(helpers: FetchAdapterHelpers): void;
 }
@@ -90,6 +102,9 @@ function runSuite(suite: FetchAdapterSuite): void {
 		headers = "Host: example.com\r\n",
 	) =>
 		raw(`${method} ${target} HTTP/1.1\r\n${headers}Connection: close\r\n\r\n`);
+
+	const refuses = (what: NonNullable<FetchAdapterSuite["refuses"]>[number]) =>
+		suite.refuses?.includes(what) ?? false;
 
 	const statusOf = (answer: string) => Number(answer.slice(9, 12));
 	const bodyOf = (answer: string) =>
@@ -452,8 +467,18 @@ function runSuite(suite: FetchAdapterSuite): void {
 				`/request/caf${Buffer.from("é").toString("latin1")}`,
 				"/request/caf%C3%A9",
 			],
-		])("the path is canonical: %s", async (_name, target, path) => {
-			expect(jsonOf(await line("GET", target)).path).toBe(path);
+		])("the path is canonical: %s", async (name, target, path) => {
+			const answer = await line("GET", target);
+
+			if (
+				name === "raw bytes of UTF-8" &&
+				refuses("bytes above ASCII in the path")
+			) {
+				expect(statusOf(answer)).toBe(400);
+				return;
+			}
+
+			expect(jsonOf(answer).path).toBe(path);
 		});
 
 		test("a path that leaves the route by dot segments does not reach it", async () => {
@@ -469,6 +494,11 @@ function runSuite(suite: FetchAdapterSuite): void {
 		test("the scheme and the host that an absolute target claims are not used", async () => {
 			const answer = await line("GET", "https://other.example/request/a");
 
+			if (refuses("an absolute target")) {
+				expect(statusOf(answer)).toBe(400);
+				return;
+			}
+
 			expect(jsonOf(answer)).toMatchObject({
 				path: "/request/a",
 				scheme: "http",
@@ -480,6 +510,11 @@ function runSuite(suite: FetchAdapterSuite): void {
 		// of the other scheme.
 		test("an absolute target with the host of the request does not choose the scheme", async () => {
 			const answer = await line("GET", "https://example.com/request/a");
+
+			if (refuses("an absolute target")) {
+				expect(statusOf(answer)).toBe(400);
+				return;
+			}
 
 			expect(jsonOf(answer)).toMatchObject({
 				path: "/request/a",
@@ -504,6 +539,11 @@ function runSuite(suite: FetchAdapterSuite): void {
 			"a Host header with %s does not move the path, and gives no URL",
 			async (_name, host) => {
 				const answer = await line("GET", "/request/a?x=1", `Host: ${host}\r\n`);
+
+				if (refuses("a Host header that is no host")) {
+					expect(statusOf(answer)).toBe(400);
+					return;
+				}
 
 				expect(jsonOf(answer)).toMatchObject({
 					path: "/request/a",
@@ -787,14 +827,17 @@ function runSuite(suite: FetchAdapterSuite): void {
 			expect(statusOf(answer)).toBe(400);
 		});
 
-		test("the platform's own request is given when its URL is the one", async () => {
-			const response = await fetch(`${origin}/own-request`);
+		test.skipIf(suite.noRequestOfItsOwn)(
+			"the platform's own request is given when its URL is the one",
+			async () => {
+				const response = await fetch(`${origin}/own-request`);
 
-			expect(await response.json()).toEqual({
-				withItsPath: true,
-				withAnother: false,
-			});
-		});
+				expect(await response.json()).toEqual({
+					withItsPath: true,
+					withAnother: false,
+				});
+			},
+		);
 	});
 
 	describe("a client that goes away", () => {

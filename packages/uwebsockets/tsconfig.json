@@ -1,0 +1,34 @@
+{
+	"compilerOptions": {
+		"noEmit": true,
+
+		"checkJs": true,
+		"forceConsistentCasingInFileNames": true,
+		"skipLibCheck": true,
+
+		"strict": true,
+		"noImplicitOverride": true,
+		"noUncheckedIndexedAccess": true,
+
+		"module": "nodenext",
+		"esModuleInterop": true,
+		"verbatimModuleSyntax": true,
+		"isolatedModules": true,
+		"moduleDetection": "force",
+		"resolveJsonModule": true,
+		"allowImportingTsExtensions": true,
+
+		"target": "es2022",
+		"lib": ["es2022"],
+		"types": ["node"],
+
+		// The core as it is written, not as it was last built: what is checked
+		// and tested here is checked and tested against the source beside it.
+		// The build takes the built package (tsconfig.build.json).
+		"paths": {
+			"@bartokjs/bartok": ["../bartok/src/index.ts"],
+			"@bartokjs/bartok/adapter": ["../bartok/src/adapter.ts"]
+		}
+	},
+	"exclude": ["node_modules", "dist"]
+}

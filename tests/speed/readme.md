@@ -11,6 +11,8 @@ pnpm --filter @bartokjs/tests-speed bench
 
 "Bartok (unsafe)" is Bartok without its JSON parser: the route reads a body of any size and parses it as it comes. It shows what the parser's care costs. Five of the nine other servers here do the same with a body (the bare server, srvx, Elysia, h3 and Hono echo one of 2 MiB), and four have a limit as Bartok's parser has (Express, Fastify and Koa answer it with a 413, Polka with a 500): the Body column compares Bartok with the first five through its unsafe entry, and with the other four through the plain one.
 
+"uWebSockets" is in the list of runtimes though it is none: [uWebSockets.js](https://github.com/uNetworking/uWebSockets.js) is a server for Node that is not Node's own, and what runs on it is compared with what runs beside it. Its rows are the library by itself, with its own router, and Bartok on it through `@bartokjs/uwebsockets` (`--runtime uWebSockets`).
+
 Polka's lead on Node is not its router: it hands every request to its handler one turn of the event loop later (`setImmediate`). A bare server that does the same gains 11 to 15% at 64 and at 500 connections, and loses 9% with one connection; the likely reason is that Node then reads all the requests that wait before it runs their handlers. So Polka is ahead of the bare server here, which does less.
 
 A full run takes close to an hour. For a partial run, pass filters:

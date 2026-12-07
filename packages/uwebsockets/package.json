@@ -1,0 +1,60 @@
+{
+  "name": "@bartokjs/uwebsockets",
+  "version": "0.0.0",
+  "description": "Runs a Bartok app on uWebSockets.js",
+  "keywords": [
+    "bartok",
+    "http",
+    "server",
+    "adapter",
+    "uwebsockets",
+    "node"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bartokjs/bartok.git",
+    "directory": "packages/uwebsockets"
+  },
+  "homepage": "https://github.com/bartokjs/bartok#readme",
+  "bugs": "https://github.com/bartokjs/bartok/issues",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown --clean",
+    "dev": "tsdown --watch",
+    "prepack": "pnpm build",
+    "test": "pnpm run /^test:/",
+    "test:unit": "vitest run",
+    "test:typecheck": "tsc -p tsconfig.json",
+    "test:lint": "eslint . --max-warnings 0",
+    "test:package": "publint"
+  },
+  "devDependencies": {
+    "@bartokjs/bartok": "workspace:*",
+    "@cyco130/eslint-config": "^9.0.4",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.15.0",
+    "publint": "^0.3.25",
+    "tsdown": "0.23.7",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.1",
+    "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"
+  },
+  "engines": {
+    "node": "22 || 24 || 26"
+  },
+  "peerDependencies": {
+    "@bartokjs/bartok": "workspace:^",
+    "uWebSockets.js": ">=20.62.0"
+  }
+}

@@ -50,10 +50,12 @@ const runtimes: Runtime[] = [
 		name: "Deno",
 		runCommand: "deno run --allow-net --allow-env",
 	},
-	// {
-	// 	name: "uWebSockets",
-	// 	runCommand: "node",
-	// },
+	// No runtime: a server for Node that is not Node's own. It has a place
+	// here because what runs on it is compared with what runs beside it.
+	{
+		name: "uWebSockets",
+		runCommand: "node",
+	},
 	// {
 	// 	name: "Cloudflare",
 	// 	runCommand: "wrangler dev --log-level=none --port 3000",
@@ -83,6 +85,12 @@ const entries: Entry[] = [
 		supportedRuntimes: ["Deno"],
 	},
 
+	{
+		name: "uWebSockets.js",
+		entry: "uws.ts",
+		supportedRuntimes: ["uWebSockets"],
+	},
+
 	// Others
 	// `serve()` starts the server of the runtime that it runs on.
 	{
@@ -94,6 +102,16 @@ const entries: Entry[] = [
 		name: "Bartok (unsafe)",
 		entry: "bartok-unsafe.ts",
 		supportedRuntimes: nodeCompatibles,
+	},
+	{
+		name: "Bartok",
+		entry: "bartok-uws.ts",
+		supportedRuntimes: ["uWebSockets"],
+	},
+	{
+		name: "Bartok (unsafe)",
+		entry: "bartok-uws-unsafe.ts",
+		supportedRuntimes: ["uWebSockets"],
 	},
 	{
 		name: "srvx",
