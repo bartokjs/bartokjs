@@ -20,6 +20,7 @@ export default defineConfig([
 			"serve-node": "./src/serve/serve-node.ts",
 			"serve-bun": "./src/serve/serve-bun.ts",
 			"serve-deno": "./src/serve/serve-deno.ts",
+			session: "./src/session/index.ts",
 			sse: "./src/sse/index.ts",
 			static: "./src/static/index.ts",
 		},
