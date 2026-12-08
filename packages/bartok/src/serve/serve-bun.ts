@@ -4,7 +4,7 @@ import {
 } from "../adapter-bun/bun-handler.ts";
 import { fail } from "../adapter-fetch/fetch-response.ts";
 import { printError } from "../composer.ts";
-import { AbstractServer, portOf } from "./abstract-server.ts";
+import { AbstractServer, forwardingOf, portOf } from "./abstract-server.ts";
 import type { ServeFn, ServerOptions, TlsOptions } from "./serve-interface.ts";
 
 // What is used of Bun, in place of Bun's own types: see the adapter.
@@ -63,10 +63,13 @@ class BunServerImpl extends AbstractServer<BunServerOptions> {
 		super(...args);
 		const options = this.options;
 		const own = options.onUnhandledError;
+		// Not in the `try`: what is wrong with these is thrown.
+		const forwarding = forwardingOf(options);
 
 		try {
 			this.#server = Bun.serve({
 				fetch: createBunHandler(this.handler, {
+					...forwarding,
 					maxRequestBodySize: options.maxRequestBodySize,
 					onUnhandledError: own,
 					waitUntil: this.waitUntil,

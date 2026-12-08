@@ -1,5 +1,10 @@
 import { printError, type Awaitable, type Handler } from "../composer.ts";
 import {
+	behindProxy,
+	createForwarding,
+	type ForwardingOptions,
+} from "../forwarding.ts";
+import {
 	clientAddress,
 	type BaseContext,
 	type RequestOwner,
@@ -43,14 +48,16 @@ declare module "@bartokjs/bartok" {
 export interface FetchHandlerOptions<
 	Platform = unknown,
 	Handed extends Response | undefined | void = Response,
-> {
+> extends ForwardingOptions {
 	/**
 	 * What a request has as its `scheme`. Without it, the scheme of the
 	 * request's URL.
 	 *
 	 * Give it where the URL does not say how the client came: behind a
 	 * proxy that ends TLS, and on a runtime that makes the URL of what the
-	 * client wrote, as Deno does (its own adapter knows).
+	 * client wrote, as Deno does (its own adapter knows). An `origin` says
+	 * the scheme as well, and comes first; so does a proxy that is believed
+	 * (`proxy`), for a request that came through it.
 	 */
 	scheme?: "http" | "https";
 	/**
@@ -58,6 +65,10 @@ export interface FetchHandlerOptions<
 	 * the request, and what the handler was given beside it, and says the
 	 * address of the client when one of them tells. Without it the address
 	 * is `null`.
+	 *
+	 * With `proxy`, this is the address of what connected, and the request
+	 * has the one that the proxies say. A list of proxies that are believed
+	 * needs it, to know who connected; a number of them does not.
 	 */
 	remoteAddress?: (request: Request, platform: Platform) => string | null;
 	/**
@@ -175,6 +186,13 @@ export function createFetchHandler<Platform = unknown>(
 		| ((request: Request, platform: unknown) => Awaitable<Response | undefined>)
 		| undefined;
 
+	// Behind a proxy the requests are of a class that says what the proxy
+	// says. Which it is is settled here, once.
+	const forwarding = createForwarding(options);
+	const RequestClass = forwarding
+		? behindProxy(GenericFetchRequest, forwarding)
+		: GenericFetchRequest;
+
 	// Filling a prepared context is the fastest way in.
 	handler.prepare(["request"]);
 
@@ -199,7 +217,7 @@ export function createFetchHandler<Platform = unknown>(
 		// is making a `Response` of one: the platform checks the status and
 		// the headers there.
 		try {
-			ctx.request = new GenericFetchRequest(
+			ctx.request = new RequestClass(
 				webRequest,
 				owner,
 				scheme ?? (url.startsWith("https:") ? "https" : "http"),
@@ -234,7 +252,7 @@ export function createFetchHandler<Platform = unknown>(
 }
 
 class GenericFetchRequest extends FetchRequest {
-	readonly scheme: "http" | "https";
+	#scheme: "http" | "https";
 	#remoteAddress:
 		((request: Request, platform: unknown) => string | null) | undefined;
 	#platform: unknown;
@@ -251,9 +269,15 @@ class GenericFetchRequest extends FetchRequest {
 		queryString: string,
 	) {
 		super(request, owner, path, queryString);
-		this.scheme = scheme;
+		this.#scheme = scheme;
 		this.#remoteAddress = remoteAddress;
 		this.#platform = platform;
+	}
+
+	// An accessor, as the address and the host are: behind a proxy a class
+	// on top of this one says another.
+	get scheme(): "http" | "https" {
+		return this.#scheme;
 	}
 
 	// Made when it is first asked for: most requests never look.

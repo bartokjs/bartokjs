@@ -83,6 +83,11 @@ export interface BartokRequest {
 	/**
 	 * The scheme of the connection, without a colon. It comes from the server
 	 * and never from what the client claims.
+	 *
+	 * For a server that was told where it stands (the options `origin` and
+	 * `proxy` of an adapter and of `serve()`), it is the scheme that the
+	 * public came by: that of the origin, or what a proxy that is believed
+	 * says.
 	 */
 	readonly scheme: "http" | "https";
 
@@ -90,6 +95,9 @@ export interface BartokRequest {
 	 * The host the client asked for, with the port if it sent one, exactly as
 	 * sent. It is not validated or normalized and may be empty: check it
 	 * before trusting it, or use `toURL()`.
+	 *
+	 * For a server that was told where it stands, it is the host of the
+	 * `origin`, or what a proxy says that is believed for the host.
 	 */
 	readonly rawHost: string;
 
@@ -105,6 +113,11 @@ export interface BartokRequest {
 	 * server when there is one. An IP address without a port, or `null` when
 	 * the platform does not say (a Unix socket has none). It comes from the
 	 * platform and never from a header that a client can set.
+	 *
+	 * For a server that was told which proxies to believe (the option
+	 * `proxy`), it is the address of the client as they say it: the nearest
+	 * one that is no proxy of those. What connected is then asked of the
+	 * platform, through `adapter`.
 	 */
 	readonly remoteAddress: string | null;
 

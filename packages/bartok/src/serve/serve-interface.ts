@@ -1,4 +1,5 @@
 import type { Handler } from "../composer.ts";
+import type { ForwardingOptions } from "../forwarding.ts";
 import type { BaseContext } from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
 
@@ -10,8 +11,18 @@ export type Servable =
 	| Handler<BaseContext, SerializedResponse, any>
 	| { createHandler(): Handler<BaseContext, SerializedResponse, any> };
 
-/** The options of `serve()` that every runtime has. */
-export interface ServerOptions {
+/**
+ * The options of `serve()` that every runtime has.
+ *
+ * `origin` and `proxy` say where the server stands, for one that has a
+ * proxy in front of it. Without `origin` it is the `ORIGIN` environment
+ * variable, and without `proxy` it is `TRUST_PROXY`: a number of proxies
+ * (`1`), or addresses and ranges with commas between them
+ * (`10.0.0.0/8, 127.0.0.1`). One that is not what it is to be is an error,
+ * which `serve()` throws. `proxy: 0` believes none, whatever the
+ * environment says.
+ */
+export interface ServerOptions extends ForwardingOptions {
 	/** A key and a certificate make the server one for HTTPS. */
 	tls?: TlsOptions;
 	/**

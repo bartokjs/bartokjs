@@ -674,3 +674,103 @@ describe("the option `onNoRoute`", () => {
 		}
 	});
 });
+
+describe("the options `origin` and `proxy`", () => {
+	const forwarded = {
+		"x-forwarded-for": "1.1.1.1, 203.0.113.7",
+		"x-forwarded-proto": "https",
+		"x-forwarded-host": "example.com",
+	};
+
+	const ask = async (options: FetchHandlerOptions<{ ip?: string }>) => {
+		const handle = createFetchHandler(app.createHandler(), options);
+		const response = await handle(
+			new Request("http://inner.internal:3000/request/a?x=1", {
+				headers: forwarded,
+			}),
+			{ ip: "10.0.0.1" },
+		);
+		return (await response.json()) as Record<string, unknown>;
+	};
+
+	test("without them nothing is believed", async () => {
+		expect(await ask({})).toMatchObject({
+			scheme: "http",
+			rawHost: "inner.internal:3000",
+			remoteAddress: null,
+		});
+	});
+
+	test("an origin is the scheme and the host, also over `scheme`", async () => {
+		expect(
+			await ask({ origin: "https://example.com", scheme: "http" }),
+		).toMatchObject({
+			scheme: "https",
+			rawHost: "example.com",
+			url: "https://example.com/request/a?x=1",
+			remoteAddress: null,
+		});
+	});
+
+	test("a number of proxies needs no address of what connected", async () => {
+		expect(
+			await ask({ proxy: { trust: 1, host: "x-forwarded-host" } }),
+		).toMatchObject({
+			url: "https://example.com/request/a?x=1",
+			remoteAddress: "203.0.113.7",
+		});
+	});
+
+	test("a list goes by the address that `remoteAddress` gives", async () => {
+		const proxy = ["10.0.0.0/8"];
+
+		// Nothing says what connected: nothing is believed.
+		expect(await ask({ proxy })).toMatchObject({
+			scheme: "http",
+			remoteAddress: null,
+		});
+
+		expect(
+			await ask({ proxy, remoteAddress: (_request, platform) => platform.ip! }),
+		).toMatchObject({ scheme: "https", remoteAddress: "203.0.113.7" });
+
+		expect(
+			await ask({ proxy, remoteAddress: () => "192.0.2.1" }),
+		).toMatchObject({ scheme: "http", remoteAddress: "192.0.2.1" });
+	});
+
+	test("what is mounted is given the URL that the public sees", async () => {
+		const seen: string[] = [];
+		const mounted = bartok().use(
+			"/auth",
+			mount((request) => {
+				seen.push(request.url);
+				return new Response("ok");
+			}),
+		);
+
+		const handle = createFetchHandler(mounted.createHandler(), {
+			origin: "https://example.com",
+		});
+		await handle(
+			new Request("http://inner.internal:3000/auth/callback?code=1"),
+		);
+		await handle(
+			new Request("http://inner.internal:3000/auth/token", {
+				method: "POST",
+				body: "a=1",
+			}),
+		);
+
+		expect(seen).toEqual([
+			"https://example.com/callback?code=1",
+			"https://example.com/token",
+		]);
+	});
+
+	test("options that are wrong are refused when the function is made", () => {
+		expect(() =>
+			createFetchHandler(app.createHandler(), { proxy: true as never }),
+		).toThrow(TypeError);
+	});
+});

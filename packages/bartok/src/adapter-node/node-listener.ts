@@ -3,6 +3,11 @@ import { validateHeaderValue, type ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline as pipelineAsync } from "node:stream/promises";
 import { printError, type Handler } from "../composer.ts";
+import {
+	behindProxy,
+	createForwarding,
+	type ForwardingOptions,
+} from "../forwarding.ts";
 import type { ResponseHeaders } from "../headers.ts";
 import type { BaseContext, RequestOwner } from "../request.ts";
 import {
@@ -46,12 +51,19 @@ export function createNodeListener(
 
 	const lazyAbort = options.lazyAbort === true;
 
+	// Behind a proxy the requests are of a class that says what the proxy
+	// says. Which it is is settled here, once.
+	const forwarding = createForwarding(options);
+	const RequestClass = forwarding
+		? behindProxy(NodeRequest, forwarding)
+		: NodeRequest;
+
 	// Filling a prepared context is the fastest way in. The handler has to
 	// know for it which keys come from here.
 	handler.prepare(["request"]);
 
 	return (req, res) => {
-		const request = NodeRequest.create(req, res, owner, lazyAbort);
+		const request = RequestClass.create(req, res, owner, lazyAbort);
 		if (!request) {
 			res.statusCode = 400;
 			res.end();
@@ -147,10 +159,15 @@ export function createNodeMiddleware(
 	// that.
 	const printing = !own && !handler.onUnhandledError;
 
+	const forwarding = createForwarding(options);
+	const RequestClass = forwarding
+		? behindProxy(NodeRequest, forwarding)
+		: NodeRequest;
+
 	handler.prepare(["request"]);
 
 	return (req, res, next) => {
-		const request = NodeRequest.create(req, res, owner, lazyAbort);
+		const request = RequestClass.create(req, res, owner, lazyAbort);
 		if (!request) {
 			res.statusCode = 400;
 			res.end();
@@ -235,7 +252,7 @@ export function createNodeMiddleware(
 	};
 }
 
-export interface NodeListenerOptions {
+export interface NodeListenerOptions extends ForwardingOptions {
 	/**
 	 * Attaches no listeners to notice a client going away. `request.aborted`
 	 * is then read from the response's state, and the listeners are attached

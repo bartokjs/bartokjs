@@ -5,6 +5,11 @@ import {
 import { fail, toWebResponse } from "../adapter-fetch/fetch-response.ts";
 import { printError, type Handler } from "../composer.ts";
 import {
+	behindProxy,
+	createForwarding,
+	type ForwardingOptions,
+} from "../forwarding.ts";
+import {
 	clientAddress,
 	type BaseContext,
 	type RequestOwner,
@@ -51,7 +56,7 @@ declare module "@bartokjs/bartok" {
 	}
 }
 
-export interface DenoHandlerOptions {
+export interface DenoHandlerOptions extends ForwardingOptions {
 	/**
 	 * How the server listens: `"https"` for one that was given a
 	 * certificate. The default is `"http"`. Deno tells a handler nothing
@@ -150,6 +155,13 @@ export function createDenoHandler(
 
 	const lazyAbort = options.lazyAbort !== false;
 
+	// Behind a proxy the requests are of a class that says what the proxy
+	// says. Which it is is settled here, once.
+	const forwarding = createForwarding(options);
+	const RequestClass = forwarding
+		? behindProxy(DenoRequest, forwarding)
+		: DenoRequest;
+
 	// Filling a prepared context is the fastest way in.
 	handler.prepare(["request"]);
 
@@ -172,7 +184,7 @@ export function createDenoHandler(
 		// is making a `Response` of one: the platform checks the status and
 		// the headers there, and a file is opened.
 		try {
-			ctx.request = new DenoRequest(
+			ctx.request = new RequestClass(
 				webRequest,
 				info,
 				owner,
@@ -197,7 +209,7 @@ export function createDenoHandler(
 }
 
 export class DenoRequest extends FetchRequest {
-	readonly scheme: "http" | "https";
+	#scheme: "http" | "https";
 	#info: DenoServeInfo;
 	#adapter: DenoAdapter | undefined;
 
@@ -211,7 +223,13 @@ export class DenoRequest extends FetchRequest {
 	) {
 		super(request, owner, path, queryString);
 		this.#info = info;
-		this.scheme = scheme;
+		this.#scheme = scheme;
+	}
+
+	// An accessor, as the address and the host are: behind a proxy a class
+	// on top of this one says another.
+	get scheme(): "http" | "https" {
+		return this.#scheme;
 	}
 
 	// Made when it is first asked for: most requests never look.

@@ -6,6 +6,11 @@ import {
 import { fail, toWebResponse } from "../adapter-fetch/fetch-response.ts";
 import { printError, type Awaitable, type Handler } from "../composer.ts";
 import {
+	behindProxy,
+	createForwarding,
+	type ForwardingOptions,
+} from "../forwarding.ts";
+import {
 	clientAddress,
 	type BaseContext,
 	type RequestOwner,
@@ -50,7 +55,7 @@ declare module "@bartokjs/bartok" {
 	}
 }
 
-export interface BunHandlerOptions {
+export interface BunHandlerOptions extends ForwardingOptions {
 	/**
 	 * What `Bun.serve` is given as `maxRequestBodySize`: the largest body
 	 * that the server lets through. The default is Bun's own, 128 MiB.
@@ -152,6 +157,13 @@ export function createBunHandler(
 		closingSignal: options.closingSignal,
 	};
 
+	// Behind a proxy the requests are of a class that says what the proxy
+	// says. Which it is is settled here, once.
+	const forwarding = createForwarding(options);
+	const RequestClass = forwarding
+		? behindProxy(BunRequest, forwarding)
+		: BunRequest;
+
 	// Filling a prepared context is the fastest way in.
 	handler.prepare(["request"]);
 
@@ -167,7 +179,7 @@ export function createBunHandler(
 		// is making a `Response` of one: the platform checks the status and
 		// the headers there.
 		try {
-			ctx.request = new BunRequest(
+			ctx.request = new RequestClass(
 				webRequest,
 				server,
 				owner,

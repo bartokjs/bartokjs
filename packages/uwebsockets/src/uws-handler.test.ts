@@ -601,3 +601,61 @@ describe("where an error goes", () => {
 		});
 	});
 });
+
+describe("behind a proxy", () => {
+	const app = bartok().get("/request", ({ request }) =>
+		json({
+			scheme: request.scheme,
+			rawHost: request.rawHost,
+			remoteAddress: request.remoteAddress,
+			url: request.toURL()?.href ?? null,
+			webUrl: request.toWebRequest().url,
+		}),
+	);
+
+	const headers = {
+		"x-forwarded-for": "1.1.1.1, 203.0.113.7",
+		"x-forwarded-proto": "https",
+		"x-forwarded-host": "example.com",
+	};
+
+	const ask = async (options: UWebSocketsHandlerOptions) => {
+		const served = await serve(app.createHandler(), options);
+		try {
+			const response = await fetch(served.origin + "/request", { headers });
+			return (await response.json()) as Record<string, string | null>;
+		} finally {
+			served.close();
+		}
+	};
+
+	test("nothing is believed until it is asked for", async () => {
+		expect(await ask({})).toMatchObject({
+			scheme: "http",
+			remoteAddress: "127.0.0.1",
+		});
+	});
+
+	test("a proxy is believed for the address and the scheme, and for the host when it is asked for", async () => {
+		expect(await ask({ proxy: 1 })).toMatchObject({
+			scheme: "https",
+			remoteAddress: "203.0.113.7",
+		});
+
+		expect(
+			await ask({ proxy: { trust: ["127.0.0.1"], host: "x-forwarded-host" } }),
+		).toMatchObject({
+			remoteAddress: "203.0.113.7",
+			url: "https://example.com/request",
+			webUrl: "https://example.com/request",
+		});
+	});
+
+	test("an origin is the scheme and the host of every request", async () => {
+		expect(await ask({ origin: "https://example.com" })).toMatchObject({
+			url: "https://example.com/request",
+			webUrl: "https://example.com/request",
+			remoteAddress: "127.0.0.1",
+		});
+	});
+});

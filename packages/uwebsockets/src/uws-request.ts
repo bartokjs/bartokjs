@@ -189,9 +189,7 @@ export class UWebSocketsRequest implements BartokRequest {
 		if (!isValidHost(host)) return null;
 
 		try {
-			return new URL(
-				this.#scheme + "://" + host + this.path + this.queryString,
-			);
+			return new URL(this.scheme + "://" + host + this.path + this.queryString);
 		} catch {
 			return null;
 		}
@@ -310,7 +308,7 @@ export class UWebSocketsRequest implements BartokRequest {
 			throw new TypeError("The request has no valid host");
 		}
 
-		const url = this.#scheme + "://" + host + path + this.queryString;
+		const url = this.scheme + "://" + host + path + this.queryString;
 
 		let body: ReadableStream<Uint8Array> | null = null;
 		if (!NO_BODY_METHODS.has(this.method)) {

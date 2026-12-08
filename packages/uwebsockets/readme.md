@@ -33,6 +33,7 @@ App()
 ## Options
 
 - **`scheme`**: `"https"` for an `SSLApp`, and `"http"` without the option. The library does not say which of the two an app is, so the program has to.
+- **`origin`** and **`proxy`** are for a server with a proxy in front of it: with them a request says the scheme, the host and the client's address that the public sees. They are those of every adapter of Bartok, and its readme has what they mean ("Behind a proxy").
 - **`onUnhandledError`**, **`waitUntil`** and **`closingSignal`** are those of every adapter of Bartok. An error goes to one place: what goes wrong in a run to the `onUnhandledError` of the handler, what goes wrong while a response is sent to this one, and each to the other when its own was not given.
 
 ## What is different on uWebSockets.js

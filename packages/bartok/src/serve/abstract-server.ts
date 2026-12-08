@@ -1,5 +1,6 @@
 import process from "node:process";
 import { printError, type Handler } from "../composer.ts";
+import { createForwarding, type ForwardingOptions } from "../forwarding.ts";
 import type { BaseContext } from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
 import type {
@@ -402,6 +403,52 @@ export function portOf(port: number | undefined): number {
 		);
 	}
 	return n;
+}
+
+/**
+ * The `origin` and the `proxy` that were asked for, and for one that was
+ * not, what the environment has as `ORIGIN` and as `TRUST_PROXY`: a number
+ * of proxies, or addresses and ranges with commas between them.
+ *
+ * @throws {TypeError} For either that is not what it is to be, whoever said
+ *   it: a server that believed nothing then would answer as if all were
+ *   well, with the wrong addresses.
+ */
+export function forwardingOf(options: ForwardingOptions): ForwardingOptions {
+	let origin = options.origin;
+	if (origin === undefined) {
+		origin = readEnv("ORIGIN")?.trim() || undefined;
+		if (origin !== undefined) checkEnv("ORIGIN", { origin });
+	}
+
+	let proxy = options.proxy;
+	if (proxy === undefined) {
+		const env = readEnv("TRUST_PROXY")?.trim();
+		if (env) {
+			// Digits alone, as with `PORT`.
+			proxy = /^\d+$/.test(env)
+				? Number(env)
+				: env.split(",").map((entry) => entry.trim());
+			checkEnv("TRUST_PROXY", { proxy });
+		}
+	}
+
+	// What the options said is checked here as well, and not left to the
+	// adapter: this is called where what is thrown reaches the caller.
+	createForwarding({ origin, proxy });
+
+	return { origin, proxy };
+}
+
+function checkEnv(name: string, options: ForwardingOptions): void {
+	try {
+		createForwarding(options);
+	} catch (error) {
+		throw new TypeError(
+			`${name} of the environment: ${(error as Error).message}`,
+			{ cause: error },
+		);
+	}
 }
 
 // Deno refuses to read the environment without the permission for it. A

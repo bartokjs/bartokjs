@@ -53,8 +53,11 @@ export class NodeRequest implements BartokRequest {
 	 *
 	 * With `lazyAbort`, no listener is attached to notice the client going
 	 * away until `abortSignal` is read (see `NodeListenerOptions`).
+	 *
+	 * The request is one of the class that this is called on.
 	 */
 	static create(
+		this: typeof NodeRequest,
 		req: NodeIncoming,
 		res: NodeOutgoing,
 		owner: RequestOwner,
@@ -74,7 +77,9 @@ export class NodeRequest implements BartokRequest {
 		const parsed = parseRequestTarget(target);
 		if (!parsed) return undefined;
 
-		return new NodeRequest(
+		// The class that was asked, which behind a proxy is one on top of
+		// this.
+		return new this(
 			req,
 			res,
 			owner,

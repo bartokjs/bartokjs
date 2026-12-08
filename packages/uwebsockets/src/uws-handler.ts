@@ -6,10 +6,13 @@ import {
 	FILE,
 	type BaseContext,
 	type FileBody,
+	type ForwardingOptions,
 	type Handler,
 	type SerializedResponse,
 } from "@bartokjs/bartok";
 import {
+	behindProxy,
+	createForwarding,
 	parseRequestTarget,
 	printError,
 	type RequestOwner,
@@ -23,7 +26,12 @@ import {
 	whenGone,
 } from "./uws-request.ts";
 
-export interface UWebSocketsHandlerOptions {
+/**
+ * The options of {@link createUWebSocketsHandler}. `origin` and `proxy`
+ * are for a server with a proxy in front of it, as with the adapters of
+ * Bartok itself.
+ */
+export interface UWebSocketsHandlerOptions extends ForwardingOptions {
 	/**
 	 * The scheme of every request: `"https"` for an `SSLApp`. The library
 	 * does not say which of the two an app is, so this has to. `"http"`
@@ -88,6 +96,13 @@ export function createUWebSocketsHandler(
 
 	const scheme = options.scheme ?? "http";
 
+	// Behind a proxy the requests are of a class that says what the proxy
+	// says. Which it is is settled here, once.
+	const forwarding = createForwarding(options);
+	const RequestClass = forwarding
+		? behindProxy(UWebSocketsRequest, forwarding)
+		: UWebSocketsRequest;
+
 	// Filling a prepared context is the fastest way in.
 	handler.prepare(["request"]);
 
@@ -101,7 +116,7 @@ export function createUWebSocketsHandler(
 		}
 
 		const query = req.getQuery();
-		const request = new UWebSocketsRequest(
+		const request = new RequestClass(
 			res,
 			req,
 			owner,

@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import type { Socket } from "node:net";
 import process from "node:process";
 import { createNodeListener } from "../adapter-node/node-listener.ts";
-import { AbstractServer, portOf } from "./abstract-server.ts";
+import { AbstractServer, forwardingOf, portOf } from "./abstract-server.ts";
 import type { ServeFn, ServerOptions, TlsOptions } from "./serve-interface.ts";
 
 /** The options of `serve()` on `node:http`, `node:https` and `node:http2`. */
@@ -69,6 +69,7 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 			this.options.dropPreRequestSockets === true && !process.versions.bun;
 
 		const listener = createNodeListener(this.handler, {
+			...forwardingOf(this.options),
 			lazyAbort: this.options.lazyAbort,
 			onUnhandledError: this.options.onUnhandledError,
 			waitUntil: this.waitUntil,

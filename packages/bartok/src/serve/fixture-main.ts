@@ -97,6 +97,96 @@ const checks: Record<string, Check> = {
 		await within(server.close(), 2000, "close()");
 	},
 
+	"behind a proxy, a request says what the proxy says": async (serve) => {
+		const app = bartok().get("/request", ({ request }) =>
+			json({
+				scheme: request.scheme,
+				rawHost: request.rawHost,
+				remoteAddress: request.remoteAddress,
+				url: request.toURL()?.href ?? null,
+				webUrl: request.toWebRequest().url,
+			}),
+		);
+
+		const headers = {
+			"x-forwarded-for": "1.1.1.1, 203.0.113.7",
+			"x-forwarded-proto": "https",
+			"x-forwarded-host": "example.com",
+		};
+
+		const ask = async (options: ServerOptions) => {
+			const server = serve(app, { ...QUIET, ...options });
+			await server.ready;
+			try {
+				const response = await fetch(`${originOf(server)}/request`, {
+					headers,
+				});
+				const said = (await response.json()) as Record<string, string | null>;
+				said.own = `127.0.0.1:${server.address!.port}`;
+				return said;
+			} finally {
+				await within(server.close(), 2000, "close()");
+			}
+		};
+
+		// Nothing is believed until it is asked for.
+		let said = await ask({});
+		assert.equal(said.scheme, "http");
+		assert.equal(said.rawHost, said.own);
+		assert.equal(said.remoteAddress, "127.0.0.1");
+		assert.equal(said.webUrl, `http://${said.own}/request`);
+
+		// One proxy: the address and the scheme, and not the host.
+		said = await ask({ proxy: 1 });
+		assert.equal(said.scheme, "https");
+		assert.equal(said.rawHost, said.own);
+		assert.equal(said.remoteAddress, "203.0.113.7");
+		assert.equal(said.url, `https://${said.own}/request`);
+		assert.equal(said.webUrl, `https://${said.own}/request`);
+
+		// By its address, and the host as well.
+		said = await ask({
+			proxy: { trust: ["127.0.0.0/8"], host: "x-forwarded-host" },
+		});
+		assert.equal(said.remoteAddress, "203.0.113.7");
+		assert.equal(said.url, "https://example.com/request");
+		assert.equal(said.webUrl, "https://example.com/request");
+
+		said = await ask({ proxy: ["10.0.0.0/8"] });
+		assert.equal(said.scheme, "http");
+		assert.equal(said.remoteAddress, "127.0.0.1");
+
+		// An origin, with no header believed.
+		said = await ask({ origin: "https://example.com:8443" });
+		assert.equal(said.url, "https://example.com:8443/request");
+		assert.equal(said.webUrl, "https://example.com:8443/request");
+		assert.equal(said.remoteAddress, "127.0.0.1");
+
+		// The environment, for what the options do not say.
+		process.env.TRUST_PROXY = "1";
+		process.env.ORIGIN = "https://env.example";
+		try {
+			said = await ask({});
+			assert.equal(said.url, "https://env.example/request");
+			assert.equal(said.remoteAddress, "203.0.113.7");
+
+			said = await ask({ proxy: 0, origin: "http://option.example" });
+			assert.equal(said.url, "http://option.example/request");
+			assert.equal(said.remoteAddress, "127.0.0.1");
+
+			process.env.TRUST_PROXY = "yes";
+			assert.throws(() => serve(app, QUIET), /TRUST_PROXY of the environment/);
+		} finally {
+			delete process.env.TRUST_PROXY;
+			delete process.env.ORIGIN;
+		}
+
+		assert.throws(
+			() => serve(app, { ...QUIET, proxy: true as never }),
+			TypeError,
+		);
+	},
+
 	"a port that is taken rejects ready, and the server is closed": async (
 		serve,
 	) => {

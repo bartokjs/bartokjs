@@ -118,6 +118,11 @@ export { mount } from "./mount.ts";
 
 export type { FetchHandler, Mount, MountOptions } from "./mount.ts";
 
+export type {
+	ForwardingOptions,
+	ProxyOptions,
+	ProxyTrust,
+} from "./forwarding.ts";
 export { parseQuery, queryParser } from "./query.ts";
 
 export type { Query, QueryParser } from "./query.ts";

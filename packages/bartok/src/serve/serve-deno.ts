@@ -4,7 +4,7 @@ import {
 } from "../adapter-deno/deno-handler.ts";
 import { fail, reportedErrors } from "../adapter-fetch/fetch-response.ts";
 import { printError } from "../composer.ts";
-import { AbstractServer, portOf } from "./abstract-server.ts";
+import { AbstractServer, forwardingOf, portOf } from "./abstract-server.ts";
 import type { ServeFn, ServerOptions } from "./serve-interface.ts";
 
 // What is used of Deno, in place of Deno's own types: see the adapter.
@@ -76,6 +76,8 @@ class DenoServer extends AbstractServer<DenoServerOptions> {
 		const options = this.options;
 		const tls = options.tls;
 		const own = options.onUnhandledError;
+		// Not in the `try`: what is wrong with these is thrown.
+		const forwarding = forwardingOf(options);
 
 		try {
 			this.#server = Deno.serve(
@@ -107,6 +109,7 @@ class DenoServer extends AbstractServer<DenoServerOptions> {
 						: {}),
 				},
 				createDenoHandler(this.handler, {
+					...forwarding,
 					// The server knows how it listens: the adapter does not
 					// have to learn it from the requests.
 					scheme: tls ? "https" : "http",
