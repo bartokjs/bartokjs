@@ -1420,7 +1420,8 @@ export default {
 ```
 
 - **`request.waitUntil()` is the `waitUntil` of the worker's context**, the one of the request that it is called for: the response is not held back, and the work goes on for as long as Cloudflare lets a worker.
-- **The bindings and the context** are on the request's adapter: `ctx.request.adapter.env` and `.ctx`, once `adapter.name === "cloudflare"` has been looked at. The type of `env` is the program's to say (`adapter.env as Env`, with the `Env` that `wrangler types` writes). `adapter.request` is the worker's own request, with Cloudflare's `cf` on it.
+- **`bindings<Env>()` puts the bindings into the context**, as `ctx.env`, for the routes after it: `bartok().use(bindings<Env>())`, from the same entry. The type is the program's to say, as the `Env` that `wrangler types` writes; nothing checks it.
+- **The bindings and the context** are also on the request's adapter: `ctx.request.adapter.env` and `.ctx`, once `adapter.name === "cloudflare"` has been looked at. `adapter.request` is the worker's own request, with Cloudflare's `cf` on it.
 - **The address of the client** is the header `cf-connecting-ip`, and `null` where there is none. The scheme is that of the URL, which Cloudflare makes.
 - **A `HEAD`** has the `content-length` of the body that a `GET` would get, for a string or bytes. The runtime does not say it by itself.
 - **Not there:** a file from a disk (`file()`, `serveStatic()`), since a worker has none and its static files are served by the platform before the worker is asked; a `closingSignal`; and the compiled matcher of routes, since a worker cannot make code of strings, which is why the default matcher does not.

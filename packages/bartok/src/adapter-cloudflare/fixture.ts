@@ -4,13 +4,14 @@
 import { app, log, reported } from "../adapter-fetch/fixture-app.ts";
 import { bartok } from "../http.ts";
 import { json } from "../response.ts";
+import { bindings } from "./bindings.ts";
 import { createCloudflareHandler } from "./cloudflare-handler.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // What only a worker has, before the app of the suite.
 const worker = bartok()
-	.get("/worker", ({ request }) => {
+	.get("/worker", bindings<{ GREETING: string }>(), ({ request, env }) => {
 		const adapter = request.adapter;
 		if (adapter.name !== "cloudflare") return json({ adapter: adapter.name });
 
@@ -23,7 +24,7 @@ const worker = bartok()
 
 		return json({
 			adapter: adapter.name,
-			greeting: (adapter.env as { GREETING: string }).GREETING,
+			greeting: env.GREETING,
 			colo: typeof (adapter.request as { cf?: object }).cf,
 			waitUntil: typeof adapter.ctx.waitUntil,
 			// Code from strings is refused in a worker, and the matcher of

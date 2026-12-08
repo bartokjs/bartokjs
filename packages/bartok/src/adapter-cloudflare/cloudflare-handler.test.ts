@@ -1,9 +1,10 @@
 // The Cloudflare adapter called as a function, on Node: what it makes of
 // what a worker is given. Inside workerd it is tested with the suite of the
 // adapters, in `cloudflare-handler.workerd.test.ts`.
-import { describe, expect, test } from "vitest";
+import { describe, expect, expectTypeOf, test } from "vitest";
 import { bartok } from "../http.ts";
 import { BartokResponse, empty, json, text } from "../response.ts";
+import { bindings } from "./bindings.ts";
 import {
 	createCloudflareHandler,
 	type CloudflareExecutionContext,
@@ -165,6 +166,41 @@ describe("the Cloudflare adapter", () => {
 			sameRequest: true,
 			sameAdapter: true,
 		});
+	});
+
+	test("`bindings()` puts the bindings into the context, with the type that it is given", async () => {
+		interface Env {
+			GREETING: string;
+		}
+
+		const greeter = bartok()
+			.use(bindings<Env>())
+			.get("/greet", (ctx) => {
+				expectTypeOf(ctx.env).toEqualTypeOf<Env>();
+				return text(`${ctx.env.GREETING}, worker`);
+			});
+
+		const reported: unknown[] = [];
+		const made = greeter.createHandler({
+			onUnhandledError: (error) => reported.push(error),
+		});
+		const response = await createCloudflareHandler(made)(
+			new Request("https://example.com/greet"),
+			{ GREETING: "Hello" } satisfies Env,
+			new Context(),
+		);
+		expect(await response.text()).toBe("Hello, worker");
+
+		// A request that came another way has none.
+		const elsewhere = await made({
+			request: {
+				method: "GET",
+				path: "/greet",
+				adapter: { name: "test" },
+			},
+		} as unknown as Parameters<typeof made>[0]);
+		expect(elsewhere.status).toBe(500);
+		expect(String(reported[0])).toContain("bindings() found no bindings");
 	});
 
 	test("`waitUntil()` is that of the request's context, with promises that do not reject", async () => {
