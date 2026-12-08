@@ -258,7 +258,7 @@ describe("a rewrite that cannot be", () => {
 			.get("/query", () => rewrite("/b?x=1"))
 			.get("/relative", () => rewrite("b"))
 			.createHandler({ onUnhandledError });
-		expect(await call(handler, "GET", path)).toBe("500 Internal Server Error");
+		expect(await call(handler, "GET", path)).toBe("500");
 		expect(onUnhandledError).toHaveBeenCalledOnce();
 		expect(String(onUnhandledError.mock.calls[0]![0])).toContain(message);
 		// It is nobody's error: the route that rewrote is out of it.

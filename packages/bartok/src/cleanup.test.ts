@@ -71,7 +71,7 @@ describe("onCleanup", () => {
 			)
 			.createHandler({ onUnhandledError });
 
-		expect(await call(handler, "/unhandled")).toBe("500 Internal Server Error");
+		expect(await call(handler, "/unhandled")).toBe("500");
 		expect(cleanup).toHaveBeenCalledTimes(1);
 		expect(await call(handler, "/handled")).toBe("500 caught");
 		expect(cleanup).toHaveBeenCalledTimes(2);
@@ -193,7 +193,7 @@ describe("a cleanup that wrap returns", () => {
 				throw new Error("broken");
 			})
 			.createHandler({ onUnhandledError: () => {} });
-		expect(await call(handler, "/a")).toBe("500 Internal Server Error");
+		expect(await call(handler, "/a")).toBe("500");
 		expect(cleanup).toHaveBeenCalledOnce();
 	});
 });

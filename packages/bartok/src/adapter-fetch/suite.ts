@@ -455,7 +455,8 @@ function runSuite(suite: FetchAdapterSuite): void {
 			const response = await fetch(`${origin}/throw`);
 
 			expect(response.status).toBe(500);
-			expect(await response.text()).toBe("Internal Server Error");
+			expect(await response.text()).toBe("");
+			expect(response.headers.get("content-type")).toBeNull();
 		});
 
 		test("a header that the platform refuses gives a bare 500 and is reported", async () => {

@@ -771,7 +771,8 @@ describe("a client", () => {
 
 		expectTypeOf(result.body).toBeUnknown();
 		expect(result.status).toBe(500);
-		expect(result.body).toBe("Internal Server Error");
+		// The 500 of the framework has no body.
+		expect(result.body).toBeNull();
 		expect(result.response.status).toBe(500);
 	});
 

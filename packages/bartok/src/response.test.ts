@@ -354,10 +354,11 @@ describe("the protocol", () => {
 		}
 	});
 
-	test("the error response is a plain 500", () => {
+	test("the error response is an empty 500", () => {
 		const response = responseProtocol.createErrorResponse();
 		expect(response.status).toBe(500);
-		expect(response.body).toBe("Internal Server Error");
+		expect(response.body).toBeNull();
+		expect(response.headers.get("content-type")).toBeNull();
 	});
 });
 

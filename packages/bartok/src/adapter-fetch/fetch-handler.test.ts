@@ -414,7 +414,7 @@ test("what a route throws is the app's to answer", async () => {
 	const response = await handle(new Request("http://localhost/throws"));
 
 	expect(response.status).toBe(500);
-	expect(await response.text()).toBe("Internal Server Error");
+	expect(await response.text()).toBe("");
 });
 
 test("a response of Bartok that is returned for a second request is a bare 500, and reported", async () => {

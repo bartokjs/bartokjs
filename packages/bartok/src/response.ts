@@ -462,8 +462,8 @@ export const responseProtocol: ResponseProtocol<
 	isSerialized: (value): value is SerializedResponse =>
 		hasMark(value, RESPONSE) || value instanceof Response,
 	serialize: (response, ctx) => response.serialize(ctx),
-	createErrorResponse: () =>
-		new TextResponse("Internal Server Error", TEXT_TYPE, { status: 500 }),
+	// Empty, as everything is that Bartok answers by itself.
+	createErrorResponse: () => new EmptyResponse({ status: 500 }),
 	// The headers of some Fetch responses cannot be changed, on Node and on
 	// Deno: those that `Response.redirect()` and `fetch()` give. A hook that
 	// sets a header, as `cors()` does, would throw for a route that answers
