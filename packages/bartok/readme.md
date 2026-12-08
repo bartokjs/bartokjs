@@ -1401,7 +1401,8 @@ server.listen(3000);
 
 - **A request that no route takes goes to `next()`,** with nothing written and its body unread: one whose path no route has, one whose method its path does not have, and one that every route declined. So what comes after the middleware answers it, and Express's own 404 when nothing does.
 - **What a route answers is sent, whatever its status.** A 404 that a route returns for a note that is not there is that route's answer, and so is what `onNoRoute` returns. Only the plain answer that the app would give by itself is handed on, also when `onNoRoute` returned nothing. To have the app answer such requests itself, give it an `onNoRoute` that answers.
-- **An error does not go to `next`.** The app answers it, by its error map, and it is reported as with the listener.
+- **An error that nothing handled goes to `next(error)`,** with nothing written: what was thrown and answered by no `onError` hook, where the app by itself would answer with the empty 500. So the error handlers of Express hear of it, and the development server of Vite shows it. To have the app answer its errors itself, give it an `onError` that answers. What a route returns is no such error, whatever its status, and neither is an error of the error map.
+- **Bartok does not print an error that it hands on**, since who gets it does. An `onUnhandledError` that was given, to the middleware or to `createHandler`, is still told. What leaves nothing to hand on is reported as with the listener: a response that cannot be written, a body that fails while it is sent, an error from a cleanup.
 - **Put it before the body parsers.** A body that `express.json()` has read cannot be read again: a route with a body parser of Bartok after it fails with an error that says so.
 - **Under a path** (`server.use("/api", middleware)`) the app sees the path as Express leaves it, without the `/api`, as a router of Express does. The whole is Express's `originalUrl`, on `ctx.request.adapter.req`.
 - **The request is Node's as it came:** the scheme and the address are the connection's, not what Express makes of them with `trust proxy`.
@@ -1480,7 +1481,7 @@ An adapter is three things: a request (a class that implements `BartokRequest`),
 - `clientAddress(address)` takes the `::ffff:` off an address of IPv4.
 - `printError` is where an error goes when no `onUnhandledError` was given, and `RequestOwner` the type of what a request is given for its `waitUntil()` and `reportError()`.
 
-A response of Bartok is written without making its headers: `response.peekHeaders()` gives them when the response has any, with `flat` as their names and values in turn, and `response.contentType` is the type of one that has none. A response is for one request: an adapter refuses one whose `used` is set, and sets it. An adapter that has somewhere else to send what no route takes looks at `noRoute`, which is set on the plain 404, 405 or 400 that an app answers by itself and on nothing else.
+A response of Bartok is written without making its headers: `response.peekHeaders()` gives them when the response has any, with `flat` as their names and values in turn, and `response.contentType` is the type of one that has none. A response is for one request: an adapter refuses one whose `used` is set, and sets it. An adapter that has somewhere else to send what no route takes looks at `noRoute`, which is set on the plain 404, 405 or 400 that an app answers by itself and on nothing else. One that has somebody else to give an error to looks at `unhandled`, which is set on the plain 500 for an error that nothing handled, with the error as `thrown`.
 
 ## License and credits
 

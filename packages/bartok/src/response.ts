@@ -132,6 +132,11 @@ export class BartokResponse<
 > implements SerializedResponse {
 	static {
 		(this.prototype as any)[RESPONSE] = true;
+		// What nearly every response has for these, so that only a response
+		// that is marked has a field for it.
+		(this.prototype as any).noRoute = false;
+		(this.prototype as any).unhandled = false;
+		(this.prototype as any).thrown = undefined;
 	}
 
 	declare readonly [RESPONSE]: true;
@@ -158,7 +163,17 @@ export class BartokResponse<
 	 * for Express does. What a route or a hook answered is never one,
 	 * whatever its status.
 	 */
-	noRoute: boolean;
+	declare noRoute: boolean;
+	/**
+	 * Whether this is the plain answer to an error that nothing handled: the
+	 * empty 500 that is given when something was thrown and no `onError`
+	 * hook answered. `thrown` is what was thrown. An adapter that has
+	 * somebody else to give such an error to looks at it, as the middleware
+	 * for Express does. What an `onError` hook answered is never one.
+	 */
+	declare unhandled: boolean;
+	/** What was thrown, for a response that is `unhandled`. */
+	declare thrown: unknown;
 
 	#headers: BartokHeaders | undefined;
 	#headersInit: HeadersInit | undefined;
@@ -169,7 +184,6 @@ export class BartokResponse<
 		this.statusText = options?.statusText ?? "";
 		this.contentType = undefined;
 		this.used = false;
-		this.noRoute = false;
 		this.#headersInit = options?.headers;
 	}
 
@@ -463,7 +477,13 @@ export const responseProtocol: ResponseProtocol<
 		hasMark(value, RESPONSE) || value instanceof Response,
 	serialize: (response, ctx) => response.serialize(ctx),
 	// Empty, as everything is that Bartok answers by itself.
-	createErrorResponse: () => new EmptyResponse({ status: 500 }),
+	createErrorResponse: (error) => {
+		const response = new EmptyResponse({ status: 500 });
+		// For an adapter that has somebody else to give the error to.
+		response.unhandled = true;
+		response.thrown = error;
+		return response;
+	},
 	// The headers of some Fetch responses cannot be changed, on Node and on
 	// Deno: those that `Response.redirect()` and `fetch()` give. A hook that
 	// sets a header, as `cors()` does, would throw for a route that answers

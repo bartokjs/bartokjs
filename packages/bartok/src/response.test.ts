@@ -355,10 +355,25 @@ describe("the protocol", () => {
 	});
 
 	test("the error response is an empty 500", () => {
-		const response = responseProtocol.createErrorResponse();
+		const thrown = new Error("on purpose");
+		const response = responseProtocol.createErrorResponse(thrown);
 		expect(response.status).toBe(500);
 		expect(response.body).toBeNull();
 		expect(response.headers.get("content-type")).toBeNull();
+		// It says what it is, and has what was thrown.
+		expect(response).toMatchObject({ unhandled: true, thrown, noRoute: false });
+	});
+
+	test("a response has no field for a mark that it does not have", () => {
+		const response = text("plain");
+		expect(response).toMatchObject({
+			noRoute: false,
+			unhandled: false,
+			thrown: undefined,
+		});
+		for (const mark of ["noRoute", "unhandled", "thrown"]) {
+			expect(Object.hasOwn(response, mark)).toBe(false);
+		}
 	});
 });
 

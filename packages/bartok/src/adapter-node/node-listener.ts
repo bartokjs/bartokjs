@@ -111,8 +111,14 @@ export function createNodeListener(
  * sent, whatever its status, and so is what `onNoRoute` answers: only
  * the answer that the app gives by itself is handed on.
  *
- * Everything else is as in {@link createNodeListener}. An error is answered
- * by the app and reported as there, and does not go to `next`.
+ * **An error that nothing handled goes to `next(error)`**, where the
+ * listener would answer with the plain 500: what was thrown and answered
+ * by no `onError` hook. So the error handlers of Express hear of it, and
+ * the development server of Vite shows it. It is not printed here as
+ * well; an `onUnhandledError` that was given, here or to the handler,
+ * is still told.
+ *
+ * Everything else is as in {@link createNodeListener}.
  */
 export function createNodeMiddleware(
 	handler: Handler<BaseContext, SerializedResponse, any>,
@@ -136,6 +142,11 @@ export function createNodeMiddleware(
 
 	const lazyAbort = options.lazyAbort === true;
 
+	// Whether what a run reports would only be printed. An error that is
+	// handed to `next` is then not printed here as well: who gets it does
+	// that.
+	const printing = !own && !handler.onUnhandledError;
+
 	handler.prepare(["request"]);
 
 	return (req, res, next) => {
@@ -149,36 +160,77 @@ export function createNodeMiddleware(
 		const ctx = handler.createContext();
 		ctx.request = request;
 
-		const answer = (response: SerializedResponse): void => {
-			if (response instanceof BartokResponse && response.noRoute) {
-				next();
-			} else {
-				write(res as ServerResponse, response, report, ctx);
+		// What the run reported and is not printed yet: until it has
+		// answered, it is not known which of it is handed on.
+		let held: unknown[] | undefined;
+		let answered = false;
+		const hold = printing
+			? (error: unknown): void => {
+					if (answered) {
+						printError(error);
+					} else {
+						(held ??= []).push(error);
+					}
+				}
+			: own;
+
+		// Prints what was held, but for the error that was handed on.
+		const release = (handedOn: boolean, thrown?: unknown): void => {
+			answered = true;
+			if (!held) return;
+
+			for (const error of held) {
+				if (handedOn && error === thrown) {
+					handedOn = false;
+				} else {
+					printError(error);
+				}
 			}
+			held = undefined;
+		};
+
+		const answer = (response: SerializedResponse): void => {
+			if (response instanceof BartokResponse) {
+				if (response.noRoute) {
+					release(false);
+					next();
+					return;
+				}
+
+				if (response.unhandled) {
+					release(true, response.thrown);
+					next(response.thrown);
+					return;
+				}
+			}
+
+			release(false);
+			write(res as ServerResponse, response, report, ctx);
+		};
+
+		// For what leaves no response to send, and nothing to hand on.
+		const failed = (error: unknown): void => {
+			release(false);
+			fail(res as ServerResponse, error, (e) => report(e, ctx));
 		};
 
 		try {
-			const result = handler.run(ctx, own);
+			const result = handler.run(ctx, hold);
 
 			if (result instanceof Promise) {
-				result.then(
-					(response) => {
-						if (lazyAbort) void request.aborted;
-						try {
-							answer(response);
-						} catch (error) {
-							fail(res as ServerResponse, error, (e) => report(e, ctx));
-						}
-					},
-					(error: unknown) => {
-						fail(res as ServerResponse, error, (e) => report(e, ctx));
-					},
-				);
+				result.then((response) => {
+					if (lazyAbort) void request.aborted;
+					try {
+						answer(response);
+					} catch (error) {
+						failed(error);
+					}
+				}, failed);
 			} else {
 				answer(result);
 			}
 		} catch (error) {
-			fail(res as ServerResponse, error, (e) => report(e, ctx));
+			failed(error);
 		}
 	};
 }

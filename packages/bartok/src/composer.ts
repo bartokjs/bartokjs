@@ -113,9 +113,10 @@ export interface ResponseProtocol<Typed, Serialized> {
 	serialize(response: Typed, ctx: any): Awaitable<Serialized>;
 	/**
 	 * The response sent when an error reaches the end of the chain with
-	 * nothing having turned it into a response.
+	 * nothing having turned it into a response. It is given the error, which
+	 * was reported already.
 	 */
-	createErrorResponse(): Serialized;
+	createErrorResponse(error: unknown): Serialized;
 	/**
 	 * The response in a form that a hook may change, which is the response
 	 * itself where it is one already. It is asked before a hook is given a
@@ -1477,7 +1478,7 @@ export function run<Typed, Serialized>(
 	const serialize = (): Awaitable<Serialized> => {
 		if (hasError) {
 			report(error);
-			return runSerialized(reached - 1, protocol.createErrorResponse());
+			return runSerialized(reached - 1, protocol.createErrorResponse(error));
 		}
 
 		let r: Serialized;
@@ -1485,14 +1486,14 @@ export function run<Typed, Serialized>(
 			r = protocol.serialize(response as Typed, ctx) as typeof r;
 		} catch (e) {
 			report(e);
-			return runSerialized(reached - 1, protocol.createErrorResponse());
+			return runSerialized(reached - 1, protocol.createErrorResponse(e));
 		}
 		if (typeof (r as Thenable)?.then === "function") {
 			return Promise.resolve(r as any).then(
 				(v) => runSerialized(reached - 1, v),
 				(e) => {
 					report(e);
-					return runSerialized(reached - 1, protocol.createErrorResponse());
+					return runSerialized(reached - 1, protocol.createErrorResponse(e));
 				},
 			);
 		}
@@ -1521,7 +1522,7 @@ export function run<Typed, Serialized>(
 					r = entry.fn!(serialized, ctxs[entry.index]);
 				} catch (e) {
 					report(e);
-					serialized = protocol.createErrorResponse();
+					serialized = protocol.createErrorResponse(e);
 					i--;
 					continue;
 				}
@@ -1532,7 +1533,7 @@ export function run<Typed, Serialized>(
 						(v) => runSerialized(ci - 1, v === undefined ? current : v),
 						(e) => {
 							report(e);
-							return runSerialized(ci - 1, protocol.createErrorResponse());
+							return runSerialized(ci - 1, protocol.createErrorResponse(e));
 						},
 					);
 				}
@@ -1549,7 +1550,7 @@ export function run<Typed, Serialized>(
 						r = hooks.afterSerialization(serialized) as typeof r;
 					} catch (e) {
 						report(e);
-						serialized = protocol.createErrorResponse();
+						serialized = protocol.createErrorResponse(e);
 						i--;
 						continue;
 					}
@@ -1560,7 +1561,7 @@ export function run<Typed, Serialized>(
 							(v) => runSerialized(ci - 1, v === undefined ? current : v),
 							(e) => {
 								report(e);
-								return runSerialized(ci - 1, protocol.createErrorResponse());
+								return runSerialized(ci - 1, protocol.createErrorResponse(e));
 							},
 						);
 					}

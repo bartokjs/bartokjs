@@ -24,6 +24,17 @@ const app = bartok()
 		});
 	})
 	.get("/missing", () => json({ error: "no such thing" }, { status: 404 }))
+	.get("/throws", () => {
+		throw new Error("on purpose");
+	})
+	.use(
+		"/caught",
+		bartok()
+			.onError(() => json({ error: "caught" }, { status: 500 }))
+			.get("/throws", () => {
+				throw new Error("for the hook");
+			}),
+	)
 	.post("/echo", parseJson(), (ctx) => json({ got: ctx.body }));
 
 const middleware = createNodeMiddleware(app.createHandler());
@@ -125,6 +136,55 @@ describe.runIf(onNode)("Bartok as a middleware of Express", () => {
 		});
 	});
 
+	test("an error that nothing handled goes to the error handlers of Express", async () => {
+		const seen: unknown[] = [];
+		const server = express();
+		server.use(middleware);
+		server.use(((error, _req, res, next) => {
+			// An error handler is told by its four parameters.
+			void next;
+			seen.push(error);
+			res.status(503).send("Express answers");
+		}) satisfies express.ErrorRequestHandler);
+		const origin = await listen(server);
+
+		const response = await fetch(origin + "/throws");
+		expect(response.status).toBe(503);
+		expect(await response.text()).toBe("Express answers");
+		expect(seen).toHaveLength(1);
+		expect((seen[0] as Error).message).toBe("on purpose");
+
+		// What a hook of the app answered is the app's answer.
+		const caught = await fetch(origin + "/caught/throws");
+		expect(caught.status).toBe(500);
+		expect(await caught.json()).toEqual({ error: "caught" });
+		expect(seen).toHaveLength(1);
+	});
+
+	test("and to Express's own when it has none", async () => {
+		const server = express();
+		// Express prints an error that it answers itself, but not in a test.
+		server.set("env", "test");
+		server.use(middleware);
+		const origin = await listen(server);
+
+		const printed: unknown[] = [];
+		const print = console.error;
+		console.error = (...args: unknown[]) => printed.push(args);
+		try {
+			const response = await fetch(origin + "/throws");
+			expect(response.status).toBe(500);
+			// Outside of production Express shows what was thrown.
+			expect(await response.text()).toContain("Error: on purpose");
+			// It prints a moment after it has answered, where it prints.
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		} finally {
+			console.error = print;
+		}
+		// Bartok does not print what it has handed on.
+		expect(printed).toEqual([]);
+	});
+
 	test("after a body parser of Express the body is gone", async () => {
 		const reported: unknown[] = [];
 		const server = express();
@@ -136,6 +196,12 @@ describe.runIf(onNode)("Bartok as a middleware of Express", () => {
 				}),
 			),
 		);
+		// The error is Express's to answer.
+		server.use(((_error, _req, res, next) => {
+			// An error handler is told by its four parameters.
+			void next;
+			res.status(500).end();
+		}) satisfies express.ErrorRequestHandler);
 		const origin = await listen(server);
 
 		const response = await fetch(origin + "/echo", {
@@ -172,5 +238,24 @@ describe.runIf(onNode)("Bartok as a middleware of Connect", () => {
 		const nothing = await fetch(origin + "/nothing");
 		expect(nothing.status).toBe(404);
 		expect(await nothing.text()).toContain("Cannot GET /nothing");
+	});
+
+	test("an error that nothing handled goes to the error handlers of Connect", async () => {
+		const seen: unknown[] = [];
+		const server = connect();
+		server.use(middleware);
+		server.use(((error, _req, res, next) => {
+			// An error handler is told by its four parameters.
+			void next;
+			seen.push(error);
+			res.statusCode = 503;
+			res.end("Connect answers");
+		}) satisfies connect.ErrorHandleFunction);
+		const origin = await listen(server);
+
+		const response = await fetch(origin + "/throws");
+		expect(response.status).toBe(503);
+		expect(await response.text()).toBe("Connect answers");
+		expect((seen[0] as Error).message).toBe("on purpose");
 	});
 });
