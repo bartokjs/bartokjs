@@ -1,4 +1,4 @@
-import { printError, type Handler } from "../composer.ts";
+import { printError, type Awaitable, type Handler } from "../composer.ts";
 import {
 	clientAddress,
 	type BaseContext,
@@ -11,7 +11,7 @@ import {
 	targetOfCheckedUrl,
 	targetOfRawUrl,
 } from "./fetch-request.ts";
-import { fail, toWebResponse } from "./fetch-response.ts";
+import { fail, handOn, toWebResponse } from "./fetch-response.ts";
 
 /** What a request of the Fetch adapter has as its `adapter`. */
 export interface FetchAdapter {
@@ -35,7 +35,15 @@ declare module "@bartokjs/bartok" {
 	}
 }
 
-export interface FetchHandlerOptions<Platform = unknown> {
+/**
+ * The options of {@link createFetchHandler}. `Handed` is what its
+ * `onNoRoute` may return: a `Response` unless it is said to be more, as
+ * `FetchHandlerOptions<Context, Response | undefined>`.
+ */
+export interface FetchHandlerOptions<
+	Platform = unknown,
+	Handed extends Response | undefined | void = Response,
+> {
 	/**
 	 * What a request has as its `scheme`. Without it, the scheme of the
 	 * request's URL.
@@ -79,6 +87,23 @@ export interface FetchHandlerOptions<Platform = unknown> {
 	 * when the server starts to close.
 	 */
 	closingSignal?: AbortSignal;
+	/**
+	 * Where a request goes that no route takes, in place of the plain 404,
+	 * 405 or 400 that the app would answer with by itself. It is given the
+	 * request as it came, with its body unread unless a hook of the app
+	 * read it, and what the handler was given beside it. What it returns
+	 * is what the function returns:
+	 *
+	 * - a `Response`, such as that of a fetch to an origin, or the one that
+	 *   a platform has for "carry on" (`next()` of `@vercel/functions`);
+	 * - nothing, for a platform that takes that for "carry on", as Netlify
+	 *   and Vercel do for what runs in front of a site.
+	 *
+	 * It is not asked for what a route answers, whatever its status, nor
+	 * for what the app's own `onNoRoute` answers. What it throws is a bare
+	 * 500, and is reported.
+	 */
+	onNoRoute?: (request: Request, platform: Platform) => Awaitable<Handed>;
 }
 
 /**
@@ -104,11 +129,30 @@ export interface FetchHandlerOptions<Platform = unknown> {
  * the `platform` of the request's `adapter`, and the option
  * `remoteAddress` is given it. When it has a `waitUntil`, that is where
  * the `waitUntil()` of the request goes.
+ *
+ * With the option `onNoRoute`, a request that no route takes is handed on
+ * and not answered. The function can then return nothing, if that is what
+ * the option returns, and its type says so.
  */
 export function createFetchHandler<Platform = unknown>(
 	handler: Handler<BaseContext, SerializedResponse, any>,
-	options: FetchHandlerOptions<Platform> = {},
-): (request: Request, platform?: Platform) => Response | Promise<Response> {
+	options?: FetchHandlerOptions<Platform>,
+): (request: Request, platform?: Platform) => Response | Promise<Response>;
+// With an `onNoRoute` that may return nothing.
+export function createFetchHandler<Platform = unknown>(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	options: FetchHandlerOptions<Platform, Response | undefined | void>,
+): (
+	request: Request,
+	platform?: Platform,
+) => Response | undefined | Promise<Response | undefined>;
+export function createFetchHandler<Platform = unknown>(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	options: FetchHandlerOptions<Platform, Response | undefined | void> = {},
+): (
+	request: Request,
+	platform?: Platform,
+) => Response | undefined | Promise<Response | undefined> {
 	// An error goes to one place. What goes wrong in a run: to the handler's
 	// own `onUnhandledError`, and to the one here when the handler has
 	// none. What goes wrong here, while a response is made and sent, and
@@ -126,6 +170,10 @@ export function createFetchHandler<Platform = unknown>(
 	const scheme = options.scheme;
 	const remoteAddress = options.remoteAddress as
 		((request: Request, platform: unknown) => string | null) | undefined;
+	// One that returns nothing returns `undefined`, whatever its type says.
+	const onNoRoute = options.onNoRoute as
+		| ((request: Request, platform: unknown) => Awaitable<Response | undefined>)
+		| undefined;
 
 	// Filling a prepared context is the fastest way in.
 	handler.prepare(["request"]);
@@ -162,14 +210,23 @@ export function createFetchHandler<Platform = unknown>(
 			);
 			const result = handler.run(ctx, own);
 
+			// With somewhere else to send what no route took, the plain answer
+			// is not sent: a Fetch `Response` is never one.
 			return result instanceof Promise
 				? result
 						.then(
-							(response) => toWebResponse(response, method, report, ctx),
+							(response) =>
+								onNoRoute !== undefined &&
+								(response as { noRoute?: boolean }).noRoute === true
+									? handOn(onNoRoute(webRequest, platform), report, ctx)
+									: toWebResponse(response, method, report, ctx),
 							(error: unknown) => fail(error, report, ctx),
 						)
 						.catch((error: unknown) => fail(error, report, ctx))
-				: toWebResponse(result, method, report, ctx);
+				: onNoRoute !== undefined &&
+					  (result as { noRoute?: boolean }).noRoute === true
+					? handOn(onNoRoute(webRequest, platform), report, ctx)
+					: toWebResponse(result, method, report, ctx);
 		} catch (error) {
 			return fail(error, report, ctx);
 		}

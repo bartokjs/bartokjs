@@ -3,8 +3,12 @@ import {
 	hostOfUrl,
 	targetOfCheckedUrl,
 } from "../adapter-fetch/fetch-request.ts";
-import { fail, toWebResponse } from "../adapter-fetch/fetch-response.ts";
-import { printError, type Handler } from "../composer.ts";
+import {
+	fail,
+	handOn,
+	toWebResponse,
+} from "../adapter-fetch/fetch-response.ts";
+import { printError, type Awaitable, type Handler } from "../composer.ts";
 import {
 	clientAddress,
 	type BaseContext,
@@ -46,7 +50,31 @@ declare module "@bartokjs/bartok" {
 	}
 }
 
-export interface CloudflareHandlerOptions {
+export interface CloudflareHandlerOptions<Env = unknown> {
+	/**
+	 * Where a request goes that no route takes, in place of the plain 404,
+	 * 405 or 400 that the app would answer with by itself: to the static
+	 * assets of the worker, or to an origin behind it.
+	 *
+	 * ```ts
+	 * createCloudflareHandler(app.createHandler(), {
+	 * 	onNoRoute: (request, env: Env) => env.ASSETS.fetch(request),
+	 * });
+	 * ```
+	 *
+	 * It is given what the worker was given: the request as it came, with
+	 * its body unread unless a hook of the app read it, the bindings and the
+	 * context. A worker has to answer, so it returns a `Response`.
+	 *
+	 * It is not asked for what a route answers, whatever its status, nor
+	 * for what the app's own `onNoRoute` answers. What it throws is a bare
+	 * 500, and is reported.
+	 */
+	onNoRoute?: (
+		request: Request,
+		env: Env,
+		ctx: CloudflareExecutionContext,
+	) => Awaitable<Response>;
 	/**
 	 * Receives an error that left no response to send, such as a header that
 	 * the platform refused, and the errors that are reported for a request,
@@ -80,12 +108,12 @@ export interface CloudflareHandlerOptions {
  * - There is no `closingSignal`: nothing tells a worker that it is about to
  *   be stopped.
  */
-export function createCloudflareHandler(
+export function createCloudflareHandler<Env = unknown>(
 	handler: Handler<BaseContext, SerializedResponse, any>,
-	options: CloudflareHandlerOptions = {},
+	options: CloudflareHandlerOptions<Env> = {},
 ): (
 	request: Request,
-	env: unknown,
+	env: Env,
 	ctx: CloudflareExecutionContext,
 ) => Response | Promise<Response> {
 	// An error goes to one place, as in every adapter: what goes wrong in a
@@ -101,6 +129,8 @@ export function createCloudflareHandler(
 		waitUntil: () => {},
 		reportError: (error, request) => report(error, { request }),
 	};
+
+	const onNoRoute = options.onNoRoute;
 
 	// Filling a prepared context is the fastest way in.
 	handler.prepare(["request"]);
@@ -128,6 +158,26 @@ export function createCloudflareHandler(
 				target.queryString,
 			);
 			const result = handler.run(ctx, own);
+
+			// With somewhere else to send what no route took, the plain answer
+			// is not sent: a Fetch `Response` is never one.
+			if (onNoRoute !== undefined) {
+				const send = (response: SerializedResponse) =>
+					(response as { noRoute?: boolean }).noRoute === true
+						? handOn(onNoRoute(webRequest, env, executionContext), report, ctx)
+						: toWebResponse(
+								method === "HEAD" ? measured(response) : response,
+								method,
+								report,
+								ctx,
+							);
+
+				return result instanceof Promise
+					? result
+							.then(send, (error: unknown) => fail(error, report, ctx))
+							.catch((error: unknown) => fail(error, report, ctx))
+					: send(result);
+			}
 
 			if (method === "HEAD") {
 				return result instanceof Promise

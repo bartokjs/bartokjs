@@ -1,6 +1,7 @@
 // The handler for any runtime with the Fetch API, called as a function:
 // which is how a test of an app uses it, and how these do.
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, expectTypeOf, test, vi } from "vitest";
+import { NO_MATCH } from "../composer.ts";
 import { bartok } from "../http.ts";
 import { mount } from "../mount.ts";
 import { parseJson } from "../parse-json.ts";
@@ -529,5 +530,147 @@ describe("an error goes to one `onUnhandledError`", () => {
 			"printed: Error: reported by hand",
 			"printed: Error: background work failed",
 		]);
+	});
+});
+
+describe("the option `onNoRoute`", () => {
+	const routes = bartok()
+		.get("/hello", () => text("Hello"))
+		.get("/gone", () => empty({ status: 404 }))
+		.get("/declines", () => NO_MATCH)
+		.post("/echo", parseJson(), (ctx) => json(ctx.body))
+		.use(
+			"/answered",
+			bartok().onNoRoute((miss) => text("the app's own", miss)),
+		);
+
+	interface Context {
+		origin: string;
+	}
+
+	const asked: [string, Context | undefined][] = [];
+	const errors: unknown[] = [];
+	const handedOn = createFetchHandler(
+		routes.createHandler({ onUnhandledError: (error) => errors.push(error) }),
+		{
+			onNoRoute: (request, context: Context | undefined) => {
+				asked.push([request.url, context]);
+				return new Response(`from ${context?.origin ?? "elsewhere"}`);
+			},
+		},
+	);
+
+	test("is given a request that no route takes, and what it returns is the answer", async () => {
+		const context = { origin: "the origin" };
+
+		for (const [method, path] of [
+			["GET", "/nothing"],
+			// A method that its path does not have, and one that every route
+			// declined.
+			["DELETE", "/hello"],
+			["GET", "/declines"],
+		] as const) {
+			asked.length = 0;
+			const request = new Request(`http://localhost${path}`, { method });
+			const response = await handedOn(request, context);
+
+			expect(response.status).toBe(200);
+			expect(await response.text()).toBe("from the origin");
+			expect(asked).toEqual([[request.url, context]]);
+		}
+	});
+
+	test("is not asked for what a route answers, nor for what the app's own `onNoRoute` does", async () => {
+		asked.length = 0;
+
+		const hello = await handedOn(new Request("http://localhost/hello"));
+		expect(await hello.text()).toBe("Hello");
+		const gone = await handedOn(new Request("http://localhost/gone"));
+		expect(gone.status).toBe(404);
+		const answered = await handedOn(
+			new Request("http://localhost/answered/nothing"),
+		);
+		expect([answered.status, await answered.text()]).toEqual([
+			404,
+			"the app's own",
+		]);
+
+		expect(asked).toEqual([]);
+	});
+
+	test("gets the request with its body unread", async () => {
+		const forwards = createFetchHandler(routes.createHandler(), {
+			onNoRoute: async (request) => new Response(await request.text()),
+		});
+		const response = await forwards(
+			new Request("http://localhost/nothing", { method: "POST", body: "kept" }),
+		);
+		expect(await response.text()).toBe("kept");
+	});
+
+	test("may return nothing, and the function then returns nothing", async () => {
+		const passes = createFetchHandler(routes.createHandler(), {
+			onNoRoute: () => undefined,
+		});
+		expectTypeOf(passes).returns.toEqualTypeOf<
+			Response | undefined | Promise<Response | undefined>
+		>();
+
+		expect(await passes(new Request("http://localhost/nothing"))).toBe(
+			undefined,
+		);
+		const hello = await passes(new Request("http://localhost/hello"));
+		expect(await hello?.text()).toBe("Hello");
+
+		// After a wait too, and with nothing said at all.
+		const later = createFetchHandler<Context>(routes.createHandler(), {
+			onNoRoute: async () => {},
+		});
+		expect(await later(new Request("http://localhost/nothing"))).toBe(
+			undefined,
+		);
+	});
+
+	test("the function returns a response where the option does, and without it", () => {
+		expectTypeOf(handedOn).returns.toEqualTypeOf<
+			Response | Promise<Response>
+		>();
+		expectTypeOf(
+			createFetchHandler(routes.createHandler()),
+		).returns.toEqualTypeOf<Response | Promise<Response>>();
+		// Options that are not said to hand on nothing.
+		const options: FetchHandlerOptions<Context> = {};
+		expectTypeOf(
+			createFetchHandler(routes.createHandler(), options),
+		).returns.toEqualTypeOf<Response | Promise<Response>>();
+		const mayPass: FetchHandlerOptions<Context, Response | undefined> = {};
+		expectTypeOf(
+			createFetchHandler(routes.createHandler(), mayPass),
+		).returns.toEqualTypeOf<
+			Response | undefined | Promise<Response | undefined>
+		>();
+	});
+
+	test("what it throws is a bare 500, and is reported", async () => {
+		for (const onNoRoute of [
+			() => {
+				throw new Error("from the option");
+			},
+			() => Promise.reject(new Error("from the option")),
+		]) {
+			errors.length = 0;
+			const fails = createFetchHandler(
+				routes.createHandler({
+					onUnhandledError: (error) => errors.push(error),
+				}),
+				{ onNoRoute },
+			);
+
+			const response = await fails(new Request("http://localhost/nothing"));
+			expect(response?.status).toBe(500);
+			expect(await response?.text()).toBe("");
+			expect(errors).toHaveLength(1);
+			expect(String(errors[0])).toContain("from the option");
+		}
 	});
 });

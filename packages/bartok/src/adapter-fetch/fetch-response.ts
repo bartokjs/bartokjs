@@ -291,3 +291,22 @@ function toStream(
 		},
 	});
 }
+
+/**
+ * What an `onNoRoute` of an adapter gave for a request that no route took,
+ * as the function of the adapter returns it: a promise that rejects is a
+ * bare 500, and reported.
+ */
+export function handOn<T, Ctx>(
+	handed: T | PromiseLike<T>,
+	report: (error: unknown, ctx: Ctx) => void,
+	ctx: Ctx,
+): T | Response | Promise<T | Response> {
+	// Whatever has a `then` is waited for, as in the run.
+	return typeof (handed as { then?: unknown } | null | undefined)?.then ===
+		"function"
+		? Promise.resolve(handed).catch((error: unknown) =>
+				fail(error, report, ctx),
+			)
+		: (handed as T);
+}

@@ -278,3 +278,89 @@ describe("the Cloudflare adapter", () => {
 		});
 	});
 });
+
+describe("the option `onNoRoute` of the Cloudflare adapter", () => {
+	interface Env {
+		ASSETS: { fetch(request: Request): Promise<Response> };
+	}
+
+	const env: Env = {
+		ASSETS: {
+			fetch: (request) =>
+				Promise.resolve(
+					new Response(`an asset for ${new URL(request.url).pathname}`),
+				),
+		},
+	};
+
+	const errors: unknown[] = [];
+	const withAssets = createCloudflareHandler(
+		app.createHandler({ onUnhandledError: (error) => errors.push(error) }),
+		{ onNoRoute: (request, env: Env) => env.ASSETS.fetch(request) },
+	);
+
+	test("hands a request that no route takes to the bindings", async () => {
+		const context = new Context();
+		const asset = await withAssets(
+			new Request("https://example.com/logo.png"),
+			env,
+			context,
+		);
+		expect(await asset.text()).toBe("an asset for /logo.png");
+
+		// A method that its path does not have, and a HEAD.
+		for (const method of ["DELETE", "HEAD"]) {
+			const response = await withAssets(
+				new Request(
+					method === "HEAD"
+						? "https://example.com/logo.png"
+						: "https://example.com/hello",
+					{ method },
+				),
+				env,
+				context,
+			);
+			expect(await response.text()).toContain("an asset for");
+		}
+	});
+
+	test("answers its routes as without it", async () => {
+		const hello = await withAssets(
+			new Request("https://example.com/hello"),
+			env,
+			new Context(),
+		);
+		expect(await hello.text()).toBe("Hello");
+
+		const head = await withAssets(
+			new Request("https://example.com/hello", { method: "HEAD" }),
+			env,
+			new Context(),
+		);
+		expect(head.headers.get("content-length")).toBe("5");
+	});
+
+	test("is given the context too, and what it throws is a bare 500", async () => {
+		errors.length = 0;
+		const seen: unknown[] = [];
+		const fails = createCloudflareHandler(
+			app.createHandler({ onUnhandledError: (error) => errors.push(error) }),
+			{
+				onNoRoute: (_request, _env, context) => {
+					seen.push(context);
+					throw new Error("no assets");
+				},
+			},
+		);
+
+		const context = new Context();
+		const response = await fails(
+			new Request("https://example.com/nothing"),
+			{},
+			context,
+		);
+		expect(response.status).toBe(500);
+		expect(seen).toEqual([context]);
+		expect(String(errors[0])).toContain("no assets");
+	});
+});
