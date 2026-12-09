@@ -1466,7 +1466,7 @@ import { createDenoHandler } from "@bartokjs/bartok/deno";
 Deno.serve({ port: 3000 }, createDenoHandler(app.createHandler()));
 ```
 
-`ctx.request.adapter` has what only the platform has, told apart by its `name`: `"node-http"` (`req`, `res`), `"bun"` (`server`, `request`), `"deno"` (`info`, `request`), `"cloudflare"` (`env`, `ctx`, `request`), `"fastly"` (`event`, `request`), `"fetch"` (`request`, `platform`).
+`ctx.request.adapter` has what only the platform has, told apart by its `name`: `"node-http"` (`req`, `res`), `"bun"` (`server`, `request`), `"deno"` (`info`, `request`), `"cloudflare"` (`env`, `ctx`, `request`), `"fastly"` (`event`, `request`), `"aws-lambda"` (`event`, `context`, `responseStream`), `"fetch"` (`request`, `platform`).
 
 An adapter by itself keeps no track of the promises of `request.waitUntil()`: its `waitUntil` option is given each one, for who runs the server to wait for.
 
@@ -1544,6 +1544,38 @@ addEventListener("fetch", createFastlyListener(app.createHandler()));
 - **A service starts anew for every request**, from what its modules were when it was built. What an app keeps at the top of a module (a counter, a cache, a pool) is what it was then, each time. Nothing of Bartok waits for a first request.
 - **Not there:** a file from a disk (`file()`, `serveStatic()`) and a `closingSignal`.
 - **Tested in Viceroy**, the platform's local server, with a service that is compiled as one for the platform is. Fastly's edge was not there.
+
+### AWS Lambda
+
+For a function that is invoked by a function URL or by an HTTP API of API Gateway, which send events of payload format 2.0:
+
+```ts
+import { createLambdaHandler } from "@bartokjs/bartok/aws-lambda";
+
+export const handler = createLambdaHandler(app.createHandler());
+```
+
+And for a function whose response is streamed, behind a function URL with the invoke mode `RESPONSE_STREAM`:
+
+```ts
+import { createStreamingLambdaHandler } from "@bartokjs/bartok/aws-lambda";
+
+export const handler = createStreamingLambdaHandler(app.createHandler());
+```
+
+- **Which of the two.** `createLambdaHandler` answers with a response that is whole, which is what an HTTP API takes, and a function URL unless it is told otherwise. A body that comes over time is read to its end first, and Lambda takes 6 MB. `createStreamingLambdaHandler` sends a body as it comes, and is for a function URL that streams alone: an HTTP API cannot stream, and a function that is made for a stream answers nothing useful to an invocation that is not one.
+- **`request.waitUntil()` holds the response back in the first, and not in the second.** A function is stopped when it returns, so the first does not return before that work is done, and the response waits with it. The second ends the response and then waits. This counts for whatever uses `waitUntil()`, as `cache()` does for what it keeps.
+- **The request is the event,** which is in memory: no `Request` is made of it, and the text of a body is the string of the event. A limit for a body holds all the same, for what the app is given of it. `ctx.request.adapter` has the `event`, the `context` that came beside it, and the `responseStream` of a function that streams, once `adapter.name === "aws-lambda"` has been looked at.
+- **The path** is as the client sent it from a function URL, and decoded from an HTTP API, in events of one shape. The adapter takes an event for that of a function URL by its domain name (`….lambda-url.….on.aws`), and encodes the path of every other again, so that nothing is decoded twice: a `%252F` of a client is one segment either way. What an HTTP API decoded is lost before the function is asked: a `%2F` arrives as a slash. The option `encodedPath` says which it is, for what the adapter cannot know.
+- **A stage with a name** is before the path as API Gateway gives it (`/prod/books`), and the app is asked for that path: put the app under the name (`bartok().use("/prod", app)`), or use the stage `$default`.
+- **The address of the client** is the one that the event says, the scheme is `https`, and the host is the `Host` header. Behind something else that the public comes by, as CloudFront in front of a function URL, the options `origin` and `proxy` are what they are for a server: see [Behind a proxy](#behind-a-proxy).
+- **A response that is whole** has a text as it is, and bytes as a text where they are one in UTF-8 and in base64 otherwise. Each cookie is an entry of the result's `cookies`. Its length is left to the platform, but for a `HEAD`, which is told the length that a `GET` would get.
+- **A response that is streamed** says its length where that is known: of a body that is whole, of a file, and what the response itself says. A body that fails after its first chunk fails the function, once the work of `waitUntil()` is done: that is how the client hears that what it has is not the whole, and Lambda counts it as an error of the function. The error is reported before.
+- **A request has no `abortSignal`, and `aborted` stays `false`:** nothing tells a function of a client that goes away. There is no `closingSignal`.
+- **An event of another shape** (payload format 1.0 of a REST API, a load balancer, anything that is no request) is not answered: the function fails, with an error that says what it takes.
+- **The types** of the event, the context and the result are written out in the entry, so that nothing has to be installed for them. Those of `@types/aws-lambda` fit them.
+- **Lambda also runs an app as a server**, for which `serve()` is enough and no adapter is needed. A function as above costs nothing while nobody comes, which is what it is good for: little traffic, and traffic in bursts.
+- **Tested with events that were made by hand, and through a stand-in for a function URL** that was written after AWS's documentation and the source of Lambda's runtime. AWS itself was not there: what an HTTP API does to a path, and what a function URL makes of a length that a streamed response says, is not known from these tests.
 
 ### A function of the Fetch API
 

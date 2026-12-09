@@ -9,6 +9,7 @@ import type {
 	RequestHeaders,
 	RequestOwner,
 } from "../request.ts";
+import type { LambdaEvent } from "../adapter-aws-lambda/lambda-event.ts";
 import type { BunServer } from "../adapter-bun/bun-handler.ts";
 import type { DenoServeInfo } from "../adapter-deno/deno-handler.ts";
 import {
@@ -994,7 +995,13 @@ describe("adapter", () => {
 		// Every adapter whose module is part of the program, which here is
 		// all of them.
 		expectTypeOf(adapter.name).toEqualTypeOf<
-			"node-http" | "bun" | "deno" | "fetch" | "cloudflare" | "fastly"
+			| "node-http"
+			| "bun"
+			| "deno"
+			| "fetch"
+			| "cloudflare"
+			| "fastly"
+			| "aws-lambda"
 		>();
 		if (adapter.name === "node-http") {
 			expectTypeOf(adapter.req).toEqualTypeOf<NodeIncoming>();
@@ -1003,6 +1010,8 @@ describe("adapter", () => {
 			expectTypeOf(adapter.server).toEqualTypeOf<BunServer>();
 		} else if (adapter.name === "deno") {
 			expectTypeOf(adapter.info).toEqualTypeOf<DenoServeInfo>();
+		} else if (adapter.name === "aws-lambda") {
+			expectTypeOf(adapter.event).toEqualTypeOf<LambdaEvent>();
 		} else {
 			expectTypeOf(adapter.request).toEqualTypeOf<Request>();
 		}

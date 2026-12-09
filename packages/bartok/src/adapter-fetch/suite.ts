@@ -40,6 +40,17 @@ export interface FetchAdapterSuite {
 	 * it ends one that is whole, and closes the connection behind it.
 	 */
 	endsABrokenBody?: boolean;
+	/**
+	 * For a platform that is given a response whole: a body that fails
+	 * after its first chunk is then answered as one that fails before it,
+	 * with a bare 500.
+	 */
+	buffersResponses?: boolean;
+	/**
+	 * The scheme that a request has, when it is not that of the connection
+	 * to the fixture: for a platform that takes nothing but HTTPS.
+	 */
+	scheme?: "http" | "https";
 	/** For a platform that has no `Request` of its own to give. */
 	noRequestOfItsOwn?: boolean;
 	/**
@@ -95,6 +106,23 @@ function isWhole(answer: string, toHead: boolean): boolean {
 
 	const length = /^content-length: *(\d+)/m.exec(head);
 	return length !== null && answer.length - end - 4 >= Number(length[1]);
+}
+
+// What a body in chunks says, as far as it came. The answers here are read
+// as Latin-1, so a character is a byte.
+function unchunked(body: string): string {
+	let all = "";
+	let at = 0;
+	for (;;) {
+		const lineEnd = body.indexOf("\r\n", at);
+		if (lineEnd === -1) return all;
+
+		const size = parseInt(body.slice(at, lineEnd), 16);
+		if (!(size > 0)) return all;
+
+		all += body.slice(lineEnd + 2, lineEnd + 2 + size);
+		at = lineEnd + 2 + size + 2;
+	}
 }
 
 export function describeFetchAdapter(suite: FetchAdapterSuite): void {
@@ -165,10 +193,19 @@ function runSuite(suite: FetchAdapterSuite): void {
 	const refuses = (what: NonNullable<FetchAdapterSuite["refuses"]>[number]) =>
 		suite.refuses?.includes(what) ?? false;
 	const refusal = suite.refusesWith ?? 400;
+	const scheme = suite.scheme ?? "http";
+	// The origin as a request says it, which has the scheme above.
+	const said = () => origin.replace("http", scheme);
 
 	const statusOf = (answer: string) => Number(answer.slice(9, 12));
-	const bodyOf = (answer: string) =>
-		answer.slice(answer.indexOf("\r\n\r\n") + 4);
+	// The body of an answer, put together when it came in chunks.
+	const bodyOf = (answer: string) => {
+		const end = answer.indexOf("\r\n\r\n");
+		const body = answer.slice(end + 4);
+		return /^transfer-encoding:.*chunked/im.test(answer.slice(0, end))
+			? unchunked(body)
+			: body;
+	};
 	const jsonOf = (answer: string) =>
 		JSON.parse(bodyOf(answer)) as Record<string, unknown>;
 
@@ -427,6 +464,18 @@ function runSuite(suite: FetchAdapterSuite): void {
 
 		test("a body that fails after its first chunk breaks the connection, and is reported", async () => {
 			await seen();
+
+			if (suite.buffersResponses) {
+				const answer = await line("GET", "/fails-later");
+
+				expect(statusOf(answer)).toBe(500);
+				expect(answer.toLowerCase()).not.toContain("x-ok");
+				expect((await seen()).reported).toEqual([
+					"Error: failed after the first chunk",
+				]);
+				return;
+			}
+
 			const answer = await raw(
 				"GET /fails-later HTTP/1.1\r\nHost: example.com\r\n\r\n",
 			);
@@ -508,9 +557,9 @@ function runSuite(suite: FetchAdapterSuite): void {
 				method: "GET",
 				path: "/request/a",
 				queryString: "?x=1&y=%zz",
-				scheme: "http",
+				scheme,
 				rawHost: "Example.com:8080",
-				url: "http://example.com:8080/request/a?x=1&y=%zz",
+				url: `${scheme}://example.com:8080/request/a?x=1&y=%zz`,
 				remoteAddress: "127.0.0.1",
 				adapter: suite.adapter,
 				aborted: false,
@@ -571,7 +620,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 
 			expect(jsonOf(answer)).toMatchObject({
 				path: "/request/a",
-				scheme: "http",
+				scheme,
 				rawHost: "example.com",
 			});
 		});
@@ -588,14 +637,14 @@ function runSuite(suite: FetchAdapterSuite): void {
 
 			expect(jsonOf(answer)).toMatchObject({
 				path: "/request/a",
-				scheme: "http",
+				scheme,
 				rawHost: "example.com",
 			});
 
 			// And it leaves nothing behind for the requests after it.
 			expect(
 				jsonOf(await line("GET", "http://other.example/request/a")),
-			).toMatchObject({ scheme: "http" });
+			).toMatchObject({ scheme });
 		});
 
 		test.each([
@@ -618,7 +667,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 				expect(jsonOf(answer)).toMatchObject({
 					path: "/request/a",
 					queryString: "?x=1",
-					scheme: "http",
+					scheme,
 					rawHost: host,
 					url: null,
 				});
@@ -656,7 +705,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 			);
 
 			expect(jsonOf(answer)).toMatchObject({
-				scheme: "http",
+				scheme,
 				rawHost: "example.com",
 				remoteAddress: "127.0.0.1",
 			});
@@ -853,7 +902,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 
 			expect(await response.json()).toEqual({
 				method: "GET",
-				url: `${origin}/a/b?x=1`,
+				url: `${said()}/a/b?x=1`,
 				header: "yes",
 				body: null,
 			});
@@ -864,7 +913,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 
 			expect(await response.json()).toMatchObject({
 				method: "POST",
-				url: `${origin}/a`,
+				url: `${said()}/a`,
 				body: "the body",
 			});
 		});
@@ -880,7 +929,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 			const response = await post("/mounted-whole/a", "the body");
 
 			expect(await response.json()).toMatchObject({
-				url: `${origin}/mounted-whole/a`,
+				url: `${said()}/mounted-whole/a`,
 				body: "the body",
 			});
 		});
@@ -888,7 +937,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 		test("is given the path that the request was routed by", async () => {
 			const answer = await line("GET", "/mounted/x/../users/%2e%2e/admin/%7e");
 
-			expect(jsonOf(answer).url).toBe("http://example.com/admin/~");
+			expect(jsonOf(answer).url).toBe(`${scheme}://example.com/admin/~`);
 		});
 
 		test("is not asked when the Host header is no host", async () => {
