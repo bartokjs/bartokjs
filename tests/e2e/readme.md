@@ -1,0 +1,152 @@
+# End-to-end tests
+
+Bartok where it needs a tool or a platform to run. Two kinds of tests live here:
+
+- **The suite of the core's adapters** (`src/cloudflare`, `src/fastly`), run where the core's own tests cannot go: in workerd, the runtime of Cloudflare Workers, and in Viceroy, the local server of Fastly Compute. These run the core's source.
+- **The testbed** (`src/testbed`): one app with an entry for every platform, and tests that use nothing but `fetch`. It names the package as a program does and runs what was built. The tests start it on every platform that can be started on this machine, or run against one that is there already: a deployment.
+
+```sh
+pnpm build                                   # the testbed runs the built package
+pnpm --filter @bartokjs/tests-e2e test       # everything
+pnpm --filter @bartokjs/tests-e2e testbed    # the testbed alone
+```
+
+## What has to be installed
+
+Node runs the tests. Whatever else is missing is skipped, and its tests with it. With `CI=true` nothing is skipped: a missing tool fails the run.
+
+| What                           | For                                    | Where it comes from                                                                                                                                                                                                              |
+| ------------------------------ | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bun, Deno                      | the testbed on each                    | on the `PATH`                                                                                                                                                                                                                    |
+| workerd                        | Cloudflare Workers                     | a dependency (through Miniflare)                                                                                                                                                                                                 |
+| The compiler of Fastly Compute | Fastly Compute                         | a dependency (`@fastly/js-compute`, whose install script downloads Wasmtime)                                                                                                                                                     |
+| Viceroy                        | Fastly Compute                         | not on npm: on the `PATH`, or where the Fastly CLI keeps the one that `fastly compute serve` downloads. `BARTOK_TEST_FASTLY` names another, as JSON: `{ "viceroy": "<path>" }`                                                   |
+| Docker                         | AWS Lambda's own runtime               | running. The image `public.ecr.aws/lambda/nodejs:24` is pulled when it is missing. The function runs in AWS's runtime for Node.js, and the tests stand in for the rest: the Runtime API that hands it events, and a function URL |
+| uWebSockets.js                 | the adapter of `@bartokjs/uwebsockets` | a dependency, from GitHub                                                                                                                                                                                                        |
+
+## The testbed
+
+`src/testbed/app.ts` is the app, and `tests.ts` what is asked of it: the request as the app sees it (the URL, the address of the client, the path in every encoding, the headers), responses (their length, their type, bodies that come in pieces, a body that fails on the way), files, the bodies of requests, cookies and sessions, the typed client, server-sent events, the cache, CORS, `waitUntil()`, and a client that goes away.
+
+`platforms.ts` lists the platforms. Each says what it is known to **lack**, and a test of such a thing is expected to fail there (`test.fails`). So a platform that starts to do what it did not is noticed: the test fails for having passed, and the entry in `platforms.ts` is to be taken out.
+
+| `TEST_PLATFORM`                              | What                                                                          | Started by the tests |
+| -------------------------------------------- | ----------------------------------------------------------------------------- | -------------------- |
+| `node`, `bun`, `deno`                        | `serve()`, by the condition of the package that each runtime gives            | yes                  |
+| `node-on-bun`, `node-on-deno`                | the adapter for Node, on the other two                                        | yes                  |
+| `uwebsockets`                                | uWebSockets.js                                                                | yes                  |
+| `fetch`                                      | `createFetchHandler`, called without a server                                 | yes                  |
+| `workerd`                                    | a worker, through Miniflare                                                   | yes                  |
+| `viceroy`                                    | a service of Fastly Compute                                                   | yes, with Viceroy    |
+| `lambda-runtime`, `lambda-runtime-streaming` | a function in Lambda's runtime, with a whole response and with a streamed one | yes, with Docker     |
+| `cloudflare`                                 | a worker that is deployed                                                     | no                   |
+| `lambda-url`, `lambda-url-streaming`         | a function URL, in `BUFFERED` and in `RESPONSE_STREAM`                        | no                   |
+| `lambda-http-api`                            | an HTTP API of API Gateway                                                    | no                   |
+| `netlify`, `netlify-edge`                    | a function of Netlify, and one of Netlify Edge                                | no                   |
+| `vercel`                                     | a function of Vercel                                                          | no                   |
+| `deno-deploy`                                | an app of Deno Deploy                                                         | no                   |
+| `fastly`                                     | a service that is deployed                                                    | no                   |
+
+### Against what is there already
+
+```sh
+TEST_HOST=https://bartok-testbed.example.workers.dev TEST_PLATFORM=cloudflare pnpm run testbed
+```
+
+- `TEST_HOST` is where the testbed answers. With it nothing is started, and the tests run against it alone, each up to three times, since a request over a network fails now and then.
+- `TEST_PLATFORM` says what it is, by a name of the table above: which adapter the request is to name, and what is expected to fail.
+- `TEST_IP` is the address that the app is to see as the client's. Without it any address that is not the machine's own passes. The tests ask no service for it.
+
+A server that was started by hand is tested the same way: `TEST_HOST=http://127.0.0.1:3000 TEST_PLATFORM=node`.
+
+Over HTTPS the two tests of the words beside a status are skipped: `fetch` speaks HTTP/2 where the server does (Node's since Node 26), and a status has no words there.
+
+## Deploying
+
+Nothing here deploys by itself. For each platform there is a build, which makes what the platform is given out of the testbed and the built package, and the configuration that the platform's tool reads, in `deploy/<platform>`. The tool is yours to install and to log in.
+
+```sh
+pnpm build                          # at the root
+cd tests/e2e
+pnpm run build-for <platform>       # cloudflare, aws, netlify, netlify-edge, vercel, deno, fastly
+cd deploy/<platform>                # then the platform's own command, below
+```
+
+**What a deployed platform is said to lack in `platforms.ts` is a guess** until the tests have run there. A test that fails, or one that fails for having passed, says what the platform does: correct the entry.
+
+### Cloudflare Workers
+
+```sh
+pnpm run build-for cloudflare
+cd deploy/cloudflare
+pnpm dlx wrangler deploy
+```
+
+`wrangler.jsonc` names the worker (`dist/worker.mjs`, already one module) and the files of `src/testbed/public` as its static assets: a path that is one of them is answered without the worker. It has the compatibility flag `enable_request_signal`, by which the signal of a request says that the client went away, and no `nodejs_compat`: the testbed needs nothing of Node there.
+
+### AWS Lambda
+
+```sh
+pnpm run build-for aws
+cd deploy/aws
+sam deploy --stack-name bartok-testbed --resolve-s3 --capabilities CAPABILITY_IAM
+```
+
+`template.yaml` has two functions on the runtime for Node.js 24, each with `public` beside its code: one that answers with a whole response, behind a function URL and behind an HTTP API, and one that streams, behind a function URL. The three addresses are the outputs of the stack, each with the `TEST_PLATFORM` that it is tested as. The function URLs are open to anyone (`AuthType: NONE`): `sam delete --stack-name bartok-testbed` takes everything down.
+
+What the tests do not ask, and is worth a look there:
+
+- `curl -i <HttpApi>/unstreamed/text`: the HTTP API sends this path to the streaming function, to see what a function that was made for a stream answers where there is none.
+- `curl -iN "<StreamingFunctionUrl>/bin-stream?delay=100"`: whether the pieces come one by one, and `curl -i <StreamingFunctionUrl>/text`: whether the length that the response says is sent, with or without `Transfer-Encoding: chunked` beside it.
+- `curl -i <StreamingFunctionUrl>/broken`: what a client sees of a body that fails after its first piece.
+- `curl -N <StreamingFunctionUrl>/abort`, stopped with Ctrl-C: the function's log says after how many of its 100 pieces the body ended (`sam logs --stack-name bartok-testbed --name Streaming`). A hundred means that the function heard nothing of the client.
+- `curl -s -o /dev/null -w "%{time_total}\n" -X POST <url>/work/x` beside the same for `<url>/text`: whether the response is over for the client before the work of `waitUntil()` is, which takes 100 ms.
+- The other runtimes: `Runtime` in the template.
+
+Not in the template: a stage with a name, a domain of one's own with an API mapping, and CloudFront in front of a function URL.
+
+### Netlify
+
+```sh
+pnpm run build-for netlify          # or: netlify-edge
+cd deploy/netlify
+pnpm dlx netlify-cli deploy --prod
+```
+
+One site, of the files of `public`, with one of two things, whichever was built last: a function behind it, which is asked for every path that is not a file of the site (`preferStatic`), or a function of Netlify Edge in front of it, which hands on what no route of the app takes. The second is the one use here of `onNoRoute` that returns nothing. It hands on a method that a path does not have as well, so the 405 is the platform's there, and its test is expected to fail.
+
+Netlify bundles both again when it deploys, and reads `config` out of the text of the file: the build writes it at the end, as it stands in Netlify's examples.
+
+### Vercel
+
+```sh
+pnpm run build-for vercel
+cd deploy/vercel
+pnpm dlx vercel deploy --prod
+```
+
+A project without a framework: `api/index.mjs` is the function, with the `fetch` that Vercel takes as a default export, and `vercel.json` sends every path to it that is not a file of `public`. The address of the client and `waitUntil` come from `@vercel/functions`, which is bundled in. `supportsCancellation` is on, so that the signal of a request says that the client went away. Deploy to production: other deployments are behind Vercel's own login by default.
+
+To be seen there first: which path the function is given for a request that was rewritten to it. If it is `/api`, every test fails, and `vercel.json` needs another way.
+
+### Deno Deploy
+
+```sh
+pnpm run build-for deno
+cd deploy/deno
+deno deploy create --org <org> --app bartok-testbed --source local --runtime-mode dynamic --entrypoint dist/main.mjs
+deno deploy --org <org> --app bartok-testbed --prod
+```
+
+A program (`dist/main.mjs`) that calls `Deno.serve` with the adapter for Deno, and `public` beside it, which the app serves itself. The first command makes the app, once. The tool may write a `deno.json` with the organization and the app, which is not checked in.
+
+The program can be run here as well: `DENO_SERVE_ADDRESS=tcp:127.0.0.1:8000 deno run -A dist/main.mjs`, tested as `TEST_PLATFORM=deno-deploy`.
+
+### Fastly Compute
+
+```sh
+cd deploy/fastly
+fastly compute publish
+```
+
+The CLI runs the build itself (`[scripts]` of `fastly.toml`), which compiles the service to `bin/main.wasm`, makes a service at the first run and writes its id into `fastly.toml`. A service has no disk and nothing in memory from one request to the next, and its Web Crypto API does not encrypt: the tests of those are expected to fail, as in Viceroy.
