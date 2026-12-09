@@ -22,11 +22,51 @@
 		"lib": ["es2022"],
 		"types": ["node"],
 
-		// What is run here is the core as it is written, by its files: the
-		// suite of the adapters and its app are part of the core's source.
-		// Its adapters add their entries to `Adapters` by the package's name.
+		// The core is checked as it is written, by its files. Two kinds of
+		// code are here. The suite of the adapters and its app are part of the
+		// core's source, and are run from it: the core's adapters add their
+		// entries to `Adapters` by the package's name, which has to be the
+		// source then. The testbed names the package as a program does, and
+		// what it runs is what was built: for the checker that is to be the
+		// same types, or a response of the one would be none of the other.
 		"paths": {
-			"@bartokjs/bartok": ["../../packages/bartok/src/index.ts"]
+			"@bartokjs/bartok": ["../../packages/bartok/src/index.ts"],
+			"@bartokjs/bartok/adapter": ["../../packages/bartok/src/adapter.ts"],
+			"@bartokjs/bartok/aws-lambda": [
+				"../../packages/bartok/src/adapter-aws-lambda/index.ts"
+			],
+			"@bartokjs/bartok/bun": [
+				"../../packages/bartok/src/adapter-bun/index.ts"
+			],
+			"@bartokjs/bartok/cache": ["../../packages/bartok/src/cache/index.ts"],
+			"@bartokjs/bartok/client": ["../../packages/bartok/src/client.ts"],
+			"@bartokjs/bartok/cloudflare": [
+				"../../packages/bartok/src/adapter-cloudflare/index.ts"
+			],
+			"@bartokjs/bartok/deno": [
+				"../../packages/bartok/src/adapter-deno/index.ts"
+			],
+			"@bartokjs/bartok/fastly": [
+				"../../packages/bartok/src/adapter-fastly/index.ts"
+			],
+			"@bartokjs/bartok/fetch": [
+				"../../packages/bartok/src/adapter-fetch/index.ts"
+			],
+			"@bartokjs/bartok/multipart": [
+				"../../packages/bartok/src/multipart/index.ts"
+			],
+			"@bartokjs/bartok/node": [
+				"../../packages/bartok/src/adapter-node/index.ts"
+			],
+			"@bartokjs/bartok/serve": [
+				"../../packages/bartok/src/serve/serve-stub.ts"
+			],
+			"@bartokjs/bartok/session": [
+				"../../packages/bartok/src/session/index.ts"
+			],
+			"@bartokjs/bartok/sse": ["../../packages/bartok/src/sse/index.ts"],
+			"@bartokjs/bartok/static": ["../../packages/bartok/src/static/index.ts"],
+			"@bartokjs/uwebsockets": ["../../packages/uwebsockets/src/index.ts"]
 		}
 	},
 	// The core's main entry is named: nothing here imports it, and a module

@@ -1,28 +1,22 @@
-// Runs the worker of `worker.ts` in workerd, the runtime of Cloudflare
-// Workers, through Miniflare. Run with Node. It prints its port and stops
-// when its input ends, as the fixtures of the other runtimes do.
+// Runs a worker in workerd, the runtime of Cloudflare Workers, through
+// Miniflare: the one of `worker.ts`, or the one whose file is named as the
+// argument, by its place from here. Run with Node. It prints its port and
+// stops when its input ends, as the fixtures of the other runtimes do.
 //
 // workerd is the runtime and not the platform: in front of a worker that is
 // deployed stands Cloudflare's edge, which has parsed the request and made
 // its URL, and here Miniflare puts a worker of its own in that place.
 import type { Readable } from "node:stream";
 import { Miniflare } from "miniflare";
-import { rolldown } from "rolldown";
+import { bundle } from "../bundle.ts";
 
-const bundle = await rolldown({
-	input: new URL(process.argv[2] ?? "worker.ts", import.meta.url).pathname,
-	platform: "neutral",
-	external: [/^node:/],
-	logLevel: "silent",
-});
-const { output } = await bundle.generate({
-	format: "esm",
-	codeSplitting: false,
-});
-await bundle.close();
+const code = await bundle(
+	new URL(process.argv[2] ?? "worker.ts", import.meta.url).pathname,
+	{ external: [/^node:/] },
+);
 
 const miniflare = new Miniflare({
-	modules: [{ type: "ESModule", path: "worker.mjs", contents: output[0].code }],
+	modules: [{ type: "ESModule", path: "worker.mjs", contents: code }],
 	compatibilityDate: "2026-07-01",
 	// For the files of the suite's app, which are made with `node:fs`.
 	compatibilityFlags: ["nodejs_compat"],

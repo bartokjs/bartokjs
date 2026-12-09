@@ -1,0 +1,7 @@
+{
+	// For Bun, which reads the `paths` of a tsconfig.json when it runs a
+	// program: the testbed is to run the package as it was built, and
+	// tsconfig.json sends the checker to the core's source. The tests start
+	// Bun with this file in its place.
+	"compilerOptions": {}
+}

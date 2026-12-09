@@ -1,0 +1,169 @@
+// The platforms that the testbed runs on, each with what is known not to
+// work there. A test of such a thing is expected to fail on that platform,
+// so the day it passes is noticed.
+//
+// A platform with `start` is one that the tests start themselves. The others
+// are deployed by hand and tested where they are, by `TEST_HOST`, with
+// `TEST_PLATFORM` naming the platform: see the readme.
+import { hasRuntime } from "../../../../packages/bartok/src/serve/fixture-runtime.ts";
+import { fastlyTools, startInViceroy } from "../fastly/viceroy.ts";
+import { here, spawned, type Target } from "./launch.ts";
+
+export type Lacking =
+	/** Files from a disk: the files of a site are the platform's to serve. */
+	| "files"
+	/** The length of a response that says it. */
+	| "a length"
+	/** A response that says nothing of its type and is sent so. */
+	| "an untyped response"
+	/** A response whose body reaches the client while it is still made. */
+	| "a response in pieces"
+	/** A request whose body is read while it is still sent. */
+	| "a request in pieces"
+	/** The words beside a status. */
+	| "a status text"
+	/** Words beside a status that are not the usual ones. */
+	| "a status text of its own"
+	/** Word of a client that goes away. */
+	| "a client that leaves"
+	/** Encryption in the Web Crypto API, which a session in a cookie can use. */
+	| "encryption"
+	/** Anything kept in memory from one request to the next. */
+	| "memory"
+	/** The address of the client. */
+	| "an address";
+
+export interface Platform {
+	/** What `TEST_PLATFORM` names it by. */
+	name: string;
+	title: string;
+	/** What a request has as the name of its adapter. */
+	adapter: string;
+	lacks?: readonly Lacking[];
+	/**
+	 * How many pieces a body that is sent byte by byte has to come in at
+	 * least, where what stands in front puts some together.
+	 * @default 3
+	 */
+	minChunks?: number;
+	/** Why the tests cannot start it here, when they cannot. */
+	missing?(): string | undefined;
+	start?(): Promise<Target>;
+}
+
+const without = (command: string) => () =>
+	hasRuntime(command) ? undefined : `${command} is not installed`;
+
+// Bun reads the `paths` of a tsconfig.json when it runs a program, and
+// those of this package lead to the core's source: see tsconfig.run.json.
+const BUN = ["--tsconfig-override", here("../../tsconfig.run.json")];
+
+export const platforms: Platform[] = [
+	{
+		name: "node",
+		title: "Node",
+		adapter: "node-http",
+		start: () => spawned("node", [here("entry-serve.ts")]),
+	},
+	{
+		name: "bun",
+		title: "Bun",
+		adapter: "bun",
+		// Bun says `application/octet-stream` for bytes that say nothing, and
+		// has the usual words beside a status whatever it is given.
+		lacks: ["an untyped response", "a status text of its own"],
+		missing: without("bun"),
+		start: () => spawned("bun", [...BUN, here("entry-serve.ts")]),
+	},
+	{
+		name: "deno",
+		title: "Deno",
+		adapter: "deno",
+		// Deno has the usual words beside a status whatever it is given.
+		lacks: ["a status text of its own"],
+		missing: without("deno"),
+		start: () => spawned("deno", ["run", "-A", here("entry-serve.ts")]),
+	},
+	{
+		name: "node-on-bun",
+		title: "the adapter for Node, on Bun",
+		adapter: "node-http",
+		missing: without("bun"),
+		start: () => spawned("bun", [...BUN, here("entry-node.ts")]),
+	},
+	{
+		name: "node-on-deno",
+		title: "the adapter for Node, on Deno",
+		adapter: "node-http",
+		missing: without("deno"),
+		start: () => spawned("deno", ["run", "-A", here("entry-node.ts")]),
+	},
+	{
+		name: "uwebsockets",
+		title: "uWebSockets.js",
+		adapter: "uwebsockets",
+		start: () => spawned("node", [here("entry-uwebsockets.ts")]),
+	},
+	{
+		name: "fetch",
+		title: "a function of the Fetch API, without a server",
+		adapter: "fetch",
+		// What a server adds to a response is not there: the length of a
+		// body, the usual words beside a status. Nothing is given beside
+		// the request, so nothing says an address.
+		lacks: ["an address", "a length", "a status text", "files"],
+		async start() {
+			const { default: handle } = await import("./entry-fetch.ts");
+			return {
+				origin: "http://bartok.test",
+				fetch: (input, init) =>
+					Promise.resolve(handle(new Request(input, init), undefined)),
+			};
+		},
+	},
+	{
+		name: "workerd",
+		title: "a worker in workerd",
+		adapter: "cloudflare",
+		// Through Miniflare a client that goes away is not seen.
+		lacks: ["files", "a client that leaves"],
+		start: () =>
+			spawned("node", [
+				here("../cloudflare/runner.ts"),
+				"../testbed/entry-cloudflare.ts",
+			]),
+	},
+	{
+		name: "viceroy",
+		title: "a service of Fastly Compute in Viceroy",
+		adapter: "fastly",
+		// A service starts anew for every request, and hears nothing of a
+		// client that goes away. Its Web Crypto API signs and does not encrypt.
+		lacks: [
+			"files",
+			"memory",
+			"a client that leaves",
+			"encryption",
+			"a status text of its own",
+		],
+		missing: () => (fastlyTools() ? undefined : "Viceroy is not installed"),
+		async start() {
+			const service = await startInViceroy(
+				here("entry-fastly.ts"),
+				fastlyTools()!,
+			);
+			return { origin: service.origin, fetch, stop: service.stop };
+		},
+	},
+];
+
+/** The platform that `TEST_PLATFORM` names. */
+export function platformNamed(name: string | undefined): Platform {
+	const found = platforms.find((platform) => platform.name === name);
+	if (!found) {
+		throw new Error(
+			`TEST_PLATFORM is to name what runs at TEST_HOST, and is ${name === undefined ? "not set" : `"${name}"`}. One of: ${platforms.map((platform) => platform.name).join(", ")}`,
+		);
+	}
+	return found;
+}

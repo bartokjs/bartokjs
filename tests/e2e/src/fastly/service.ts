@@ -1,6 +1,6 @@
 // A service for the tests of the Fastly adapter: compiled with the compiler
 // of `@fastly/js-compute` and run in Viceroy by
-// `fastly-listener.viceroy.test.ts`. Nothing of Node is used here.
+// `fastly.test.ts`. Nothing of Node is used here.
 //
 // A service is started anew for every request, so it cannot keep what it
 // saw for a test to ask about later: what is to be seen is printed, and the

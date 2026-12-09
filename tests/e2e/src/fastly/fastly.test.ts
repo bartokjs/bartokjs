@@ -1,105 +1,37 @@
 // The Fastly adapter in a service that is compiled as one for Fastly
-// Compute is, and run in Viceroy, the platform's local server.
-//
-// It needs two things that are not installed here, and is skipped without
-// them. They are named in the environment variable `BARTOK_TEST_FASTLY`, as
-// JSON: `{ "viceroy": "<the path of the viceroy binary>", "compiler":
-// "<the path of dist/cli/js-compute-runtime-cli.js of @fastly/js-compute>" }`.
-//
-// Viceroy is not Fastly's edge: what stands in front of a service that is
-// deployed is not here.
-import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { connect, createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { promisify } from "node:util";
-import { rolldown } from "rolldown";
+// Compute is, and run in Viceroy, the platform's local server: see
+// `viceroy.ts` for what that takes, and for when these tests are skipped.
+import { connect } from "node:net";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { fastlyTools, startInViceroy, type RunningService } from "./viceroy.ts";
 
-const tools = process.env.BARTOK_TEST_FASTLY
-	? (JSON.parse(process.env.BARTOK_TEST_FASTLY) as {
-			viceroy: string;
-			compiler: string;
-		})
-	: undefined;
+const tools = fastlyTools();
 
 describe.skipIf(!tools)("the Fastly adapter in Viceroy", () => {
-	let dir: string;
-	let viceroy: ChildProcess;
+	let service: RunningService;
 	let port: number;
 	let origin: string;
-	let output = "";
 
 	beforeAll(async () => {
-		dir = mkdtempSync(join(tmpdir(), "bartok-fastly-"));
-
-		const bundle = await rolldown({
-			input: new URL("./service.ts", import.meta.url).pathname,
-			platform: "neutral",
-			logLevel: "silent",
-		});
-		const { output: chunks } = await bundle.generate({
-			format: "esm",
-			codeSplitting: false,
-		});
-		await bundle.close();
-		writeFileSync(join(dir, "service.js"), chunks[0].code);
-
-		await promisify(execFile)(process.execPath, [
-			tools!.compiler,
-			join(dir, "service.js"),
-			join(dir, "service.wasm"),
-		]);
-
-		port = await new Promise<number>((resolve) => {
-			const probe = createServer().listen(0, "127.0.0.1", () => {
-				const free = (probe.address() as { port: number }).port;
-				probe.close(() => resolve(free));
-			});
-		});
-		origin = `http://127.0.0.1:${port}`;
-
-		viceroy = spawn(
-			tools!.viceroy,
-			[
-				"serve",
-				join(dir, "service.wasm"),
-				"--addr",
-				`127.0.0.1:${port}`,
-				"--log-stdout",
-				"--log-stderr",
-			],
-			{ stdio: ["ignore", "pipe", "pipe"] },
+		service = await startInViceroy(
+			new URL("./service.ts", import.meta.url).pathname,
+			tools!,
 		);
-		viceroy.stdout!.on("data", (chunk: Buffer) => (output += chunk.toString()));
-		viceroy.stderr!.on("data", (chunk: Buffer) => (output += chunk.toString()));
-
-		for (let tries = 0; ; tries++) {
-			try {
-				await fetch(`${origin}/hello`);
-				break;
-			} catch (error) {
-				if (tries === 100) throw error;
-				await new Promise((resolve) => setTimeout(resolve, 100));
-			}
-		}
+		({ port, origin } = service);
 	}, 120_000);
 
 	afterAll(() => {
-		viceroy?.kill();
-		if (dir) rmSync(dir, { recursive: true });
+		service?.stop();
 	});
 
 	// What the service printed since the last call.
 	async function seen(): Promise<string[]> {
 		await new Promise((resolve) => setTimeout(resolve, 100));
-		const lines = output
+		return service
+			.printed()
 			.split("\n")
 			.map((line) => /seen: (.*)$/.exec(line)?.[1])
 			.filter((line) => line !== undefined);
-		output = "";
-		return lines;
 	}
 
 	function raw(request: string): Promise<string> {

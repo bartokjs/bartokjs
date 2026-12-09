@@ -13,6 +13,10 @@ minimumReleaseAgeExclude:
 
 allowBuilds:
   esbuild: true
+  # The compiler of Fastly Compute, for tests/e2e. Its script downloads
+  # Wasmtime, which the compiler runs, from that project's releases, and
+  # checks it against a hash that the package has.
+  "@fastly/js-compute": true
   unrs-resolver: true
   # Miniflare's runtime, for the tests of the Cloudflare adapter. Its binary
   # comes as a package of its own, and its script only looks for it.

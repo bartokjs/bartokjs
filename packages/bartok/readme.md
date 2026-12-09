@@ -1542,7 +1542,7 @@ addEventListener("fetch", createFastlyListener(app.createHandler()));
 - **The address of the client** is the one that the event says. **The scheme** is `https` for a client that came with TLS, as the event says too, and the option `scheme` says it where that is not to be gone by. It is never what the URL claims: the platform makes the URL of the `Host` header and the target as they came, and the adapter cuts the header off by its length, as on Deno.
 - **A request has no `abortSignal`, and `aborted` stays `false`.** The platform has no signals, and tells a service nothing of a client that goes away.
 - **A service starts anew for every request**, from what its modules were when it was built. What an app keeps at the top of a module (a counter, a cache, a pool) is what it was then, each time. Nothing of Bartok waits for a first request.
-- **Not there:** a file from a disk (`file()`, `serveStatic()`) and a `closingSignal`.
+- **Not there:** a file from a disk (`file()`, `serveStatic()`) and a `closingSignal`. The platform's Web Crypto API signs and does not encrypt (as of `@fastly/js-compute` 4.4), so a session is kept with `SignedCookieStore` there, or in a store: `EncryptedCookieStore` fails.
 - **Tested in Viceroy**, the platform's local server, with a service that is compiled as one for the platform is. Fastly's edge was not there.
 
 ### AWS Lambda
