@@ -1,0 +1,243 @@
+// What the fixtures of the cache run, each with the `serve` of its
+// runtime: checks of `cache()` behind a real server, with a client in the
+// same runtime. The tests start a fixture and read what it prints.
+import assert from "node:assert/strict";
+import { bartok } from "../http.ts";
+import { BartokResponse, json, text } from "../response.ts";
+import {
+	originOf,
+	QUIET,
+	runChecks,
+	sleep,
+	type Check,
+	type Runtime,
+} from "../serve/fixture-main.ts";
+import type { ServeFn } from "../serve/serve-interface.ts";
+import { memoryCacheStore } from "./memory-store.ts";
+import { redisCacheStore } from "./redis-store.ts";
+import { cache, type CacheOptions } from "./response-cache.ts";
+import { webCacheStore } from "./web-cache-store.ts";
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+// What a route answers with, by the name in its path.
+const answers: Record<string, (n: number) => unknown> = {
+	text: (n) => text(`text ${n}`, { headers: { "x-n": String(n) } }),
+	json: (n) => json({ n, text: "héllo" }),
+	bytes: () => new BartokResponse(new Uint8Array([0, 255, 1, 128])),
+	generator: (n) =>
+		new BartokResponse(
+			(async function* () {
+				yield bytes("a generator ");
+				await sleep(5);
+				yield bytes(String(n));
+			})(),
+			{ headers: { "content-type": "text/plain" } },
+		),
+	stream: (n) =>
+		new BartokResponse(
+			new ReadableStream<Uint8Array>({
+				async start(controller) {
+					controller.enqueue(bytes("a stream "));
+					await sleep(5);
+					controller.enqueue(bytes(String(n)));
+					controller.close();
+				},
+			}),
+			{ headers: { "content-type": "text/plain" } },
+		),
+	fetch: (n) => new Response(`a response ${n}`),
+	slow: async (n) => {
+		await sleep(50);
+		return text(`slow ${n}`);
+	},
+};
+
+// A server with a cache before its routes, which count how often each was
+// asked, and a way to wait until what was to be kept is kept.
+async function serving(serve: ServeFn, options: Omit<CacheOptions, "ttl">) {
+	const asked: Record<string, number> = {};
+	const reported: string[] = [];
+
+	const app = bartok()
+		.use(cache({ ttl: 60, ...options }))
+		.get("/{kind}", (ctx) => {
+			const kind = ctx.params.kind;
+			asked[kind] = (asked[kind] ?? 0) + 1;
+			return answers[kind]!(asked[kind]) as BartokResponse;
+		});
+
+	const server = serve(app.createHandler(), {
+		...QUIET,
+		onUnhandledError: (error) => void reported.push(String(error)),
+	});
+	await server.ready;
+	const origin = originOf(server);
+
+	return {
+		asked,
+		reported,
+		get: (path: string, init?: RequestInit) => fetch(origin + path, init),
+		// What is kept is written behind the response.
+		kept: () => sleep(30),
+		close: () => server.close({ force: true }),
+	};
+}
+
+const kinds = ["text", "json", "generator", "stream", "fetch"];
+
+async function keepsAll(
+	serve: ServeFn,
+	options: Omit<CacheOptions, "ttl">,
+): Promise<void> {
+	const server = await serving(serve, options);
+	try {
+		const first: Record<string, string> = {};
+		for (const kind of kinds) {
+			const response = await server.get(`/${kind}`);
+			assert.equal(response.status, 200);
+			assert.equal(response.headers.get("age"), null, kind);
+			first[kind] = await response.text();
+			await server.kept();
+		}
+
+		for (const kind of kinds) {
+			const response = await server.get(`/${kind}`);
+			assert.equal(await response.text(), first[kind], kind);
+			// By the `Date` of the response, which has whole seconds.
+			assert.match(response.headers.get("age")!, /^[01]$/, kind);
+			assert.equal(server.asked[kind], 1, kind);
+		}
+
+		const typed = await server.get("/json");
+		assert.equal(typed.headers.get("content-type"), "application/json");
+		assert.deepEqual(await typed.json(), { n: 1, text: "héllo" });
+		assert.equal((await server.get("/text")).headers.get("x-n"), "1");
+
+		// Bytes that are no text come back as they were.
+		await (await server.get("/bytes")).arrayBuffer();
+		await server.kept();
+		assert.deepEqual(
+			new Uint8Array(await (await server.get("/bytes")).arrayBuffer()),
+			new Uint8Array([0, 255, 1, 128]),
+		);
+		assert.equal(server.asked.bytes, 1);
+
+		// A `HEAD` is answered from what a `GET` left.
+		const head = await server.get("/text", { method: "HEAD" });
+		assert.match(head.headers.get("age")!, /^[01]$/);
+		assert.equal(server.asked.text, 1);
+
+		assert.deepEqual(server.reported, []);
+	} finally {
+		await server.close();
+	}
+}
+
+const checks: Record<string, Check> = {
+	"responses of every kind of body are kept in memory, and given again as they were":
+		(serve) => keepsAll(serve, { storage: memoryCacheStore() }),
+
+	"they are kept as strings and given again as they were": async (serve) => {
+		const strings = new Map<string, string>();
+		await keepsAll(serve, {
+			storage: redisCacheStore({
+				get: async (key) => strings.get(key) ?? null,
+				setex: async (key, _seconds, value) => void strings.set(key, value),
+				del: async (key) => void strings.delete(key),
+			}),
+		});
+		assert.equal(strings.size, kinds.length + 1);
+	},
+
+	"requests at the same time for what is not kept are answered by one run of the route":
+		async (serve) => {
+			const server = await serving(serve, { storage: memoryCacheStore() });
+			try {
+				const all = await Promise.all(
+					[1, 2, 3, 4].map(() => server.get("/slow")),
+				);
+				const texts = await Promise.all(all.map((r) => r.text()));
+
+				assert.deepEqual(texts, ["slow 1", "slow 1", "slow 1", "slow 1"]);
+				assert.equal(server.asked.slow, 1);
+			} finally {
+				await server.close();
+			}
+		},
+
+	"a stream whose client leaves is not kept": async (serve) => {
+		const store = memoryCacheStore();
+		const app = bartok()
+			.use(cache({ storage: store, ttl: 60 }))
+			.get(
+				"/long",
+				() =>
+					new BartokResponse(
+						new ReadableStream<Uint8Array>({
+							async pull(controller) {
+								await sleep(10);
+								controller.enqueue(bytes("x".repeat(1000)));
+							},
+						}),
+					),
+			);
+		const server = serve(app.createHandler(), QUIET);
+		await server.ready;
+		try {
+			const controller = new AbortController();
+			const response = await fetch(`${originOf(server)}/long`, {
+				signal: controller.signal,
+			});
+			const reader = response.body!.getReader();
+			await reader.read();
+			controller.abort();
+			await reader.read().catch(() => {});
+			await sleep(200);
+
+			assert.equal(store.count, 0);
+		} finally {
+			await server.close({ force: true });
+		}
+	},
+
+	"the cache of the platform keeps them where there is one, and where there is none that is reported and the routes answer":
+		async (serve, runtime: Runtime) => {
+			const has =
+				typeof (globalThis as { caches?: unknown }).caches === "object";
+			assert.equal(has, runtime === "deno");
+
+			if (has) {
+				// A name of its own for each run: Deno keeps a cache on a disk.
+				const name = `bartok-test-${Date.now()}-${Math.random()}`;
+				try {
+					await keepsAll(serve, { storage: webCacheStore({ name }) });
+				} finally {
+					await (
+						globalThis as unknown as {
+							caches: { delete(name: string): Promise<boolean> };
+						}
+					).caches.delete(name);
+				}
+				return;
+			}
+
+			const server = await serving(serve, { storage: webCacheStore() });
+			try {
+				for (let n = 1; n <= 2; n++) {
+					assert.equal(await (await server.get("/text")).text(), `text ${n}`);
+					await server.kept();
+				}
+				assert.equal(server.reported.length, 4);
+				assert.match(server.reported[0]!, /no Web Cache API/);
+			} finally {
+				await server.close();
+			}
+		},
+};
+
+export const CHECKS = Object.keys(checks);
+
+export function main(serve: ServeFn, runtime: Runtime): Promise<never> {
+	return runChecks(checks, serve, runtime);
+}

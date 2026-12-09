@@ -1,0 +1,557 @@
+import type { Awaitable, WrapHooks } from "../composer.ts";
+import { compose } from "../http.ts";
+import type { BartokRequest, BaseContext } from "../request.ts";
+import {
+	BartokResponse,
+	FILE,
+	type SerializedResponse,
+	type TypedResponse,
+} from "../response.ts";
+import { record } from "./record.ts";
+import type { CachedResponse, CacheEntry, CacheStore } from "./store.ts";
+
+type Entry = CacheEntry<CachedResponse>;
+
+/** What `onResponse` is told of a response. */
+export interface CacheInfo {
+	/** Whether the response is one that was kept. */
+	hit: boolean;
+	/** Whether it is one that is no longer fresh, given within `swr`. */
+	stale: boolean;
+}
+
+export interface CacheOptions<Ctx extends BaseContext = BaseContext> {
+	/**
+	 * Where the responses are kept, or a function that says it for a
+	 * request, for a store that comes with the request, as a binding of a
+	 * worker does.
+	 */
+	storage:
+		| CacheStore<CacheEntry<CachedResponse>>
+		| ((ctx: Ctx) => Awaitable<CacheStore<CacheEntry<CachedResponse>>>);
+	/** For how many seconds a response is fresh. */
+	ttl: number;
+	/**
+	 * For how many more seconds a response that is no longer fresh is still
+	 * given, while one request has a new one made: the first that finds it
+	 * so, which waits for its own.
+	 * @default 0
+	 */
+	swr?: number;
+	/**
+	 * Has a response made again a little before it stops being fresh, by a
+	 * draw at each request: see `computeCached`. The request that draws it
+	 * is the one that has the new one made, and waits for it.
+	 */
+	xfetchBeta?: number;
+	/**
+	 * What a response is kept under.
+	 * @default The path and the query string of the request.
+	 */
+	key?: (ctx: Ctx) => string;
+	/**
+	 * The headers of a request that a response depends on, such as
+	 * `"accept-language"`: their values are a part of what the response is
+	 * kept under. A response whose `Vary` names a header that is not among
+	 * them is not kept.
+	 */
+	vary?: readonly string[];
+	/**
+	 * Which responses are kept, in place of those with the status 200. What
+	 * is never kept stays so: see `cache`.
+	 */
+	shouldCache?: (response: SerializedResponse, ctx: Ctx) => boolean;
+	/**
+	 * How large a body may be for its response to be kept, in bytes (for a
+	 * string, in characters). Of a body that is a stream, this much is held
+	 * in memory while it is sent.
+	 * @default 1048576 (1 MiB)
+	 */
+	maxSize?: number;
+	/**
+	 * Whether requests for what is not kept wait for the one that is
+	 * making it, in place of making it each.
+	 * @default true
+	 */
+	coalesce?: boolean;
+	/**
+	 * Sees every response that goes through the cache, with whether it was
+	 * kept: for a header that says so, a count. It may change the response
+	 * or return another. What it does is for this one request: a response
+	 * is kept as it was before.
+	 */
+	onResponse?: (
+		response: SerializedResponse,
+		info: CacheInfo,
+		ctx: Ctx,
+	) => Awaitable<SerializedResponse | void>;
+}
+
+// For how long a body that is a stream is waited for. One that is neither
+// read to its end nor told that it will not be would otherwise hold what
+// waits for it for good: the requests for the same thing, and a server
+// that closes.
+const RECORDING_LIMIT = 30_000;
+
+// As in `computeCached`.
+const XFETCH_PADDING_FACTOR = 5;
+
+/**
+ * Keeps the responses of the routes after it, and answers with what was
+ * kept:
+ *
+ * ```ts
+ * const app = bartok()
+ * 	.use(cache({ storage: memoryCacheStore(), ttl: 60, swr: 600 }))
+ * 	.get("/books/:id", (ctx) => json(db.book(ctx.params.id)));
+ * ```
+ *
+ * **What is before it in the chain runs for every request, and what is
+ * after it does not run for one that is answered from the cache.** So a
+ * guard belongs before it, and what makes a response differ from one
+ * client to the next belongs in the key.
+ *
+ * What is kept:
+ *
+ * - The answers to `GET`. A `HEAD` is answered from what a `GET` left, and
+ *   leaves nothing itself. Every other method goes through untouched.
+ * - Those with the status 200, or which `shouldCache` says. Never a part
+ *   (206) or a 304.
+ * - Never a response that sets a cookie, and never one whose
+ *   `Cache-Control` says `no-store` or `private`.
+ * - Never one whose `Vary` names a header that the `vary` option does not.
+ * - Never a file, and no body that is larger than `maxSize`.
+ *
+ * A body that is a stream is kept while it is sent: the client reads it,
+ * and what it reads is put aside. Nothing is kept when the client leaves
+ * before the end.
+ *
+ * A store that fails does not fail a request: one that cannot be read is
+ * taken to have nothing, and both that and a failed write are reported.
+ *
+ * To take a response out before its time, ask the store:
+ * `storage.removeItem(key)`.
+ */
+export function cache<Ctx extends BaseContext = BaseContext>(
+	options: CacheOptions<Ctx>,
+) {
+	const {
+		storage,
+		xfetchBeta,
+		shouldCache,
+		onResponse,
+		key: keyOf,
+		coalesce = true,
+		maxSize = 1024 * 1024,
+	} = options;
+	const ttl = options.ttl * 1000;
+	const swr = (options.swr ?? 0) * 1000;
+	const varied = (options.vary ?? []).map((name) => name.toLowerCase());
+
+	if (!(ttl > 0) || !(swr >= 0)) {
+		throw new TypeError(
+			`A response is fresh for a number of seconds above zero, and given for a number of seconds after that: not for ${options.ttl} and ${options.swr}`,
+		);
+	}
+
+	// The responses that are being made, by what they will be kept under.
+	// Each resolves with what was kept, or with nothing.
+	const inflight = new Map<string, Promise<Entry | undefined>>();
+
+	function isDrawn(entry: Entry, now: number): boolean {
+		return (
+			!!xfetchBeta &&
+			!!entry.delta &&
+			now - entry.delta * xfetchBeta * Math.log(Math.random() || 1e-15) >=
+				entry.expiry
+		);
+	}
+
+	function isStorable(response: SerializedResponse, ctx: Ctx): boolean {
+		const status = response.status;
+		if (status === 206 || status === 304) return false;
+		if (shouldCache ? !shouldCache(response, ctx) : status !== 200) {
+			return false;
+		}
+
+		const headers = response.headers;
+		if (headers.getSetCookie().length !== 0) return false;
+
+		const control = headers.get("cache-control");
+		if (
+			control !== null &&
+			/(?:^|,)\s*(?:no-store|private)\s*(?:=|,|$)/i.test(control)
+		) {
+			return false;
+		}
+
+		const vary = headers.get("vary");
+		if (vary !== null) {
+			for (const name of vary.split(",")) {
+				const lower = name.trim().toLowerCase();
+				// A `*` is among them for no option.
+				if (lower !== "" && !varied.includes(lower)) return false;
+			}
+		}
+
+		return true;
+	}
+
+	function keep(delta: number): number {
+		return (
+			ttl + swr + (xfetchBeta ? delta * xfetchBeta * XFETCH_PADDING_FACTOR : 0)
+		);
+	}
+
+	async function put(
+		store: CacheStore<Entry>,
+		key: string,
+		entry: Entry,
+		request: BartokRequest,
+	): Promise<void> {
+		try {
+			await store.setItem(key, entry, keep(entry.delta ?? 0));
+		} catch (error) {
+			request.reportError(error);
+		}
+	}
+
+	async function after(
+		response: SerializedResponse,
+		hit: boolean,
+		stale: boolean,
+		ctx: Ctx,
+	): Promise<SerializedResponse> {
+		return (await onResponse!(response, { hit, stale }, ctx)) ?? response;
+	}
+
+	function answer(
+		entry: Entry,
+		stale: boolean,
+		now: number,
+		ctx: Ctx,
+	): Awaitable<SerializedResponse> {
+		const { value } = entry;
+		const response = new BartokResponse(value.body, {
+			status: value.status,
+			statusText: value.statusText,
+			headers: value.headers,
+		});
+
+		const made = madeAt(value);
+		if (!Number.isNaN(made)) {
+			response.headers.set(
+				"age",
+				String(Math.max(0, Math.floor((now - made) / 1000))),
+			);
+		}
+
+		return onResponse ? after(response, true, stale, ctx) : response;
+	}
+
+	// What a request is answered with, once it is known what the store has
+	// for it: a response that was kept, or the hooks that keep the one
+	// that is made. Nothing is waited for but another request that is
+	// making the same thing, so a store that answers at once costs no turn
+	// of the event loop.
+	function decide(
+		ctx: Ctx,
+		head: boolean,
+		store: CacheStore<Entry>,
+		key: string,
+		entry: Entry | null | undefined,
+		started: number,
+	): Awaitable<Answer> {
+		// Whether nothing that can be given is there: only then is there
+		// something to wait for.
+		let cold = true;
+
+		// What is under the key may be something else's, by a mistake with
+		// the keys of a store that is shared.
+		if (
+			entry &&
+			typeof entry.value?.status === "number" &&
+			Array.isArray(entry.value.headers)
+		) {
+			const now = Date.now();
+			const fresh = entry.expiry > now;
+
+			if (fresh || entry.expiry + swr > now) {
+				// One request has it made again, and waits for its own: the
+				// first that finds it no longer fresh, or that draws the lot.
+				// A `HEAD` cannot be that one.
+				const pays =
+					!head && !inflight.has(key) && (!fresh || isDrawn(entry, now));
+				if (!pays) return answer(entry, !fresh, now, ctx);
+
+				cold = false;
+			}
+
+			discard(entry.value.body);
+		}
+
+		if (cold && coalesce) {
+			const pending = inflight.get(key);
+			if (pending) {
+				return pending.then((made) =>
+					made
+						? answer(made, false, Date.now(), ctx)
+						: head
+							? undefined
+							: make(ctx, store, key, started),
+				);
+			}
+		}
+
+		// The answer to a `HEAD` has no body to keep.
+		return head ? undefined : make(ctx, store, key, started);
+	}
+
+	// The hooks of a request whose response is made, and kept if it can be.
+	function make(
+		ctx: Ctx,
+		store: CacheStore<Entry>,
+		key: string,
+		started: number,
+	): WrapHooks<TypedResponse, SerializedResponse> {
+		const { request } = ctx;
+
+		// Not for one that has waited in vain and finds another at it: it
+		// would wait again, and so would each of those that waited with it.
+		let settle: ((entry: Entry | undefined) => void) | undefined;
+		if (!inflight.has(key)) {
+			let resolve!: (entry: Entry | undefined) => void;
+			const promise = new Promise<Entry | undefined>((r) => {
+				resolve = r;
+			});
+
+			inflight.set(key, promise);
+			settle = (entry) => {
+				if (inflight.get(key) === promise) inflight.delete(key);
+				resolve(entry);
+			};
+		}
+
+		return {
+			afterSerialization(response) {
+				const finish = settle;
+				settle = undefined;
+
+				let entry: Entry | undefined;
+				let recording = false;
+
+				if (isStorable(response, ctx)) {
+					const body = response.body;
+
+					if (
+						body === null ||
+						typeof body === "string" ||
+						body instanceof Uint8Array
+					) {
+						const size =
+							body === null
+								? 0
+								: typeof body === "string"
+									? body.length
+									: body.byteLength;
+
+						if (size <= maxSize) {
+							entry = {
+								value: kept(response, body),
+								expiry: Date.now() + ttl,
+								delta: Date.now() - started,
+							};
+							request.waitUntil(put(store, key, entry, request));
+						}
+					} else if (!(FILE in body)) {
+						// As the response is now: what is done to it later is
+						// for this request.
+						const value = kept(response, null);
+						const recorded = record(body, maxSize);
+						recording = true;
+
+						request.waitUntil(
+							within(recorded.recorded).then((bytes) => {
+								if (!bytes) {
+									finish?.(undefined);
+									return;
+								}
+
+								value.body = bytes;
+								const entry: Entry = {
+									value,
+									expiry: Date.now() + ttl,
+									delta: Date.now() - started,
+								};
+								finish?.(entry);
+								return put(store, key, entry, request);
+							}),
+						);
+
+						response = withBody(response, recorded.body);
+					}
+				}
+
+				if (!recording) finish?.(entry);
+
+				return onResponse ? after(response, false, false, ctx) : response;
+			},
+
+			// For a run that ended without a response: a route that declined,
+			// a rewrite.
+			onCleanup() {
+				settle?.(undefined);
+				settle = undefined;
+			},
+		};
+	}
+
+	function lookup(
+		ctx: Ctx,
+		head: boolean,
+		store: CacheStore<Entry>,
+	): Awaitable<Answer> {
+		const { request } = ctx;
+		const started = Date.now();
+
+		let key = keyOf ? keyOf(ctx) : request.path + request.queryString;
+		for (const name of varied) {
+			key += "\n" + name + ":" + (request.headers.get(name) ?? "");
+		}
+
+		// A store that cannot be read is taken to have nothing.
+		let got: Awaitable<Entry | null | undefined>;
+		try {
+			got = store.getItem(key);
+		} catch (error) {
+			request.reportError(error);
+			return decide(ctx, head, store, key, undefined, started);
+		}
+
+		if (!isThenable(got)) return decide(ctx, head, store, key, got, started);
+
+		return got.then(
+			(entry) => decide(ctx, head, store, key, entry, started),
+			(error: unknown) => {
+				request.reportError(error);
+				return decide(ctx, head, store, key, undefined, started);
+			},
+		);
+	}
+
+	return compose<Ctx>().wrap((ctx) => {
+		const method = ctx.request.method;
+		if (method !== "GET" && method !== "HEAD") return;
+
+		const own = ctx as unknown as Ctx;
+		const head = method === "HEAD";
+		if (typeof storage !== "function") return lookup(own, head, storage);
+
+		const store = storage(own);
+		return isThenable(store)
+			? store.then((store) => lookup(own, head, store))
+			: lookup(own, head, store);
+	});
+}
+
+// What the hook answers a request with.
+type Answer =
+	SerializedResponse | WrapHooks<TypedResponse, SerializedResponse> | void;
+
+const isThenable = <T>(value: Awaitable<T>): value is Promise<T> =>
+	typeof (value as { then?: unknown } | null | undefined)?.then === "function";
+
+// A response as it is kept. The time is said when the response does not
+// say it, so that an answer from the cache can say how old it is.
+function kept(
+	response: SerializedResponse,
+	body: string | Uint8Array | null,
+): CachedResponse {
+	const headers: [string, string][] = [];
+	let dated = false;
+
+	response.headers.forEach((value, name) => {
+		if (name === "age") return;
+		if (name === "date") dated = true;
+		headers.push([name, value]);
+	});
+
+	if (!dated) headers.push(["date", new Date().toUTCString()]);
+
+	return {
+		status: response.status,
+		statusText: response.statusText,
+		headers,
+		body,
+	};
+}
+
+// When a response that is kept was made, by its `Date`, or `NaN`. A store
+// in memory gives the same object each time, and the header is read once
+// for it: reading it for each answer was most of what an answer cost.
+const dates = new WeakMap<CachedResponse, number>();
+
+function madeAt(value: CachedResponse): number {
+	let made = dates.get(value);
+	if (made === undefined) {
+		made = NaN;
+		for (const [name, text] of value.headers) {
+			if (name === "date") {
+				made = Date.parse(text);
+				break;
+			}
+		}
+		dates.set(value, made);
+	}
+
+	return made;
+}
+
+// The response with another body. One of the Fetch API is made again: its
+// body cannot be changed.
+function withBody(
+	response: SerializedResponse,
+	body: AsyncIterable<Uint8Array>,
+): SerializedResponse {
+	if (response instanceof BartokResponse) {
+		response.body = body;
+		return response;
+	}
+
+	return new BartokResponse(body, {
+		status: response.status,
+		statusText: response.statusText,
+		headers: response.headers.entries(),
+	});
+}
+
+// Lets a body that a store gave know that it will not be read.
+function discard(body: CachedResponse["body"]): void {
+	if (body === null || typeof body === "string" || body instanceof Uint8Array) {
+		return;
+	}
+
+	if (typeof ReadableStream === "function" && body instanceof ReadableStream) {
+		body.cancel().catch(() => {});
+		return;
+	}
+
+	const iterator = body as Partial<AsyncIterator<Uint8Array>>;
+	if (typeof iterator.return === "function") {
+		void Promise.resolve(iterator.return()).catch(() => {});
+	}
+}
+
+// What a promise resolves to, or nothing when it takes too long.
+function within<T>(promise: Promise<T | undefined>): Promise<T | undefined> {
+	return new Promise((resolve) => {
+		const timer = setTimeout(() => resolve(undefined), RECORDING_LIMIT);
+		// A process is not kept running for it.
+		(timer as { unref?: () => void }).unref?.();
+
+		void promise.then((value) => {
+			clearTimeout(timer);
+			resolve(value);
+		});
+	});
+}

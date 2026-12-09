@@ -1,0 +1,1115 @@
+import { createServer, request as nodeRequest, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { Readable } from "node:stream";
+import {
+	afterAll,
+	afterEach,
+	describe,
+	expect,
+	expectTypeOf,
+	test,
+	vi,
+} from "vitest";
+import { createFetchHandler } from "../adapter-fetch/fetch-handler.ts";
+import { createNodeListener } from "../adapter-node/node-listener.ts";
+import { NO_MATCH, type Handler } from "../composer.ts";
+import { bartok, compose } from "../http.ts";
+import type { BaseContext } from "../request.ts";
+import {
+	BartokResponse,
+	json,
+	text,
+	type SerializedResponse,
+} from "../response.ts";
+import { file } from "../static/file.ts";
+import { memoryCacheStore, type MemoryCacheStore } from "./memory-store.ts";
+import { redisCacheStore } from "./redis-store.ts";
+import { cache, type CacheInfo, type CacheOptions } from "./response-cache.ts";
+import type { CachedResponse, CacheEntry, CacheStore } from "./store.ts";
+
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+// The time stands still, on a whole second: a `Date` header has no more.
+const fakeDate = () =>
+	vi.useFakeTimers({
+		toFake: ["Date"],
+		now: new Date("2026-12-09T12:00:00Z"),
+	});
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A handler as a function of the Fetch API, with what its requests gave it
+// to wait for and what they reported.
+function serving(app: {
+	createHandler(): Handler<BaseContext, SerializedResponse, any>;
+}) {
+	const waits: Promise<unknown>[] = [];
+	const reported: unknown[] = [];
+	const handle = createFetchHandler(app.createHandler(), {
+		waitUntil: (promise) => void waits.push(promise),
+		onUnhandledError: (error) => void reported.push(error),
+	});
+
+	return {
+		reported,
+		send: async (path: string, init?: RequestInit): Promise<Response> =>
+			handle(new Request(`http://localhost${path}`, init)),
+		/** What is kept has been kept. */
+		async settled(): Promise<void> {
+			while (waits.length) await waits.shift();
+		},
+	};
+}
+
+// An app with one cached route that counts how often it was asked.
+function counting(
+	options: Partial<CacheOptions> = {},
+	answer: (n: number, ctx: BaseContext) => unknown = (n) => text(`answer ${n}`),
+) {
+	const store = (options.storage as MemoryCacheStore) ?? memoryCacheStore();
+	let asked = 0;
+
+	const app = bartok()
+		.use(cache({ storage: store, ttl: 60, ...options }))
+		.any("{+rest}", (ctx) => answer(++asked, ctx) as BartokResponse);
+
+	return { store, ...serving(app), asked: () => asked };
+}
+
+describe("a response that is kept", () => {
+	test("is the answer to the next request, as it was, and says how old it is", async () => {
+		fakeDate();
+		const { send, settled, asked } = counting({}, (n) =>
+			json({ n }, { status: 200, headers: { "x-made": "once", etag: '"1"' } }),
+		);
+
+		const first = await send("/a");
+		expect(await first.json()).toEqual({ n: 1 });
+		expect(first.headers.get("age")).toBeNull();
+		await settled();
+
+		vi.advanceTimersByTime(12_500);
+		const second = await send("/a");
+
+		expect(second.status).toBe(200);
+		expect(await second.json()).toEqual({ n: 1 });
+		expect(second.headers.get("content-type")).toBe("application/json");
+		expect(second.headers.get("x-made")).toBe("once");
+		expect(second.headers.get("etag")).toBe('"1"');
+		expect(second.headers.get("age")).toBe("12");
+		expect(Date.parse(second.headers.get("date")!)).toBeLessThanOrEqual(
+			Date.now() - 12_000,
+		);
+		expect(asked()).toBe(1);
+
+		// Each answer is a response of its own.
+		expect(await (await send("/a")).json()).toEqual({ n: 1 });
+		expect(asked()).toBe(1);
+	});
+
+	test("is kept under the path and the query string, or under what `key` says", async () => {
+		const { send, settled, asked } = counting();
+
+		for (const path of ["/a", "/a?x=1", "/a?x=2", "/b", "/a/"]) {
+			await send(path);
+			await settled();
+		}
+		expect(asked()).toBe(5);
+
+		expect(await (await send("/a?x=1")).text()).toBe("answer 2");
+		expect(asked()).toBe(5);
+
+		const byPath = counting({ key: (ctx) => ctx.request.path });
+		await byPath.send("/a?x=1");
+		await byPath.settled();
+		expect(await (await byPath.send("/a?x=2")).text()).toBe("answer 1");
+	});
+
+	test("is fresh for `ttl` seconds, and made again after them", async () => {
+		fakeDate();
+		const { send, settled, asked, store } = counting({ ttl: 10 });
+		const setItem = vi.spyOn(store, "setItem");
+
+		await send("/a");
+		await settled();
+		expect(setItem).toHaveBeenCalledWith("/a", expect.anything(), 10_000);
+
+		vi.advanceTimersByTime(9999);
+		expect(await (await send("/a")).text()).toBe("answer 1");
+
+		vi.advanceTimersByTime(1);
+		expect(await (await send("/a")).text()).toBe("answer 2");
+		await settled();
+		expect(await (await send("/a")).text()).toBe("answer 2");
+		expect(asked()).toBe(2);
+	});
+
+	test("is taken out by asking the store", async () => {
+		const { send, settled, store } = counting();
+
+		await send("/a");
+		await settled();
+		store.removeItem("/a");
+
+		expect(await (await send("/a")).text()).toBe("answer 2");
+	});
+
+	test("a time that is none is refused when the cache is made", () => {
+		const storage = memoryCacheStore();
+
+		for (const options of [{ ttl: 0 }, { ttl: NaN }, { ttl: 1, swr: -1 }]) {
+			expect(() => cache({ storage, ...options })).toThrow(TypeError);
+		}
+	});
+});
+
+describe("the methods", () => {
+	test("a `HEAD` is answered from what a `GET` left, and leaves nothing itself", async () => {
+		const { send, settled, asked, store } = counting();
+
+		const before = await send("/a", { method: "HEAD" });
+		expect(before.status).toBe(200);
+		await settled();
+		expect(store.count).toBe(0);
+		expect(asked()).toBe(1);
+
+		await send("/a");
+		await settled();
+
+		const head = await send("/a", { method: "HEAD" });
+		expect(head.status).toBe(200);
+		expect(head.headers.get("age")).toMatch(/^[01]$/);
+		expect(asked()).toBe(2);
+	});
+
+	test("every other method goes through untouched", async () => {
+		const { send, settled, asked, store } = counting();
+
+		for (const method of ["POST", "PUT", "DELETE", "PATCH", "OPTIONS"]) {
+			expect(await (await send("/a", { method })).text()).toMatch(/^answer/);
+		}
+		await settled();
+
+		expect(asked()).toBe(5);
+		expect(store.count).toBe(0);
+
+		// And is not answered from what a `GET` left.
+		await send("/a");
+		await settled();
+		expect(await (await send("/a", { method: "POST" })).text()).toBe(
+			"answer 7",
+		);
+	});
+});
+
+describe("what is not kept", () => {
+	async function keptAfter(
+		answer: (n: number, ctx: BaseContext) => unknown,
+		options: Partial<CacheOptions> = {},
+	): Promise<boolean> {
+		const { send, settled, store, reported } = counting(options, answer);
+
+		await (await send("/a")).arrayBuffer();
+		await settled();
+		expect(reported).toEqual([]);
+
+		return store.count === 1;
+	}
+
+	test("a status that is not 200, unless `shouldCache` says so, and never a part or a 304", async () => {
+		expect(await keptAfter(() => text("ok"))).toBe(true);
+
+		for (const status of [201, 204, 301, 404, 500]) {
+			expect(
+				await keptAfter(() => new BartokResponse(null, { status })),
+				String(status),
+			).toBe(false);
+		}
+
+		const shouldCache = vi.fn<NonNullable<CacheOptions["shouldCache"]>>(
+			(response) => response.status < 500,
+		);
+		expect(
+			await keptAfter(() => text("gone", { status: 404 }), { shouldCache }),
+		).toBe(true);
+		expect(
+			await keptAfter(() => text("broken", { status: 500 }), { shouldCache }),
+		).toBe(false);
+		expect(shouldCache.mock.calls[0]![1].request.path).toBe("/a");
+
+		for (const status of [206, 304]) {
+			expect(
+				await keptAfter(() => new BartokResponse(null, { status }), {
+					shouldCache: () => true,
+				}),
+			).toBe(false);
+		}
+	});
+
+	test("a response that sets a cookie, whatever `shouldCache` says", async () => {
+		expect(
+			await keptAfter(
+				() => text("for one", { headers: { "set-cookie": "a=b" } }),
+				{ shouldCache: () => true },
+			),
+		).toBe(false);
+	});
+
+	test("a response whose `Cache-Control` says `no-store` or `private`", async () => {
+		const withControl = (value: string) =>
+			keptAfter(() => text("x", { headers: { "cache-control": value } }));
+
+		for (const value of [
+			"no-store",
+			"private",
+			"Private, max-age=60",
+			"max-age=60, NO-STORE",
+			'max-age=0 , private="set-cookie"',
+		]) {
+			expect(await withControl(value), value).toBe(false);
+		}
+
+		for (const value of [
+			"public, max-age=60",
+			"no-cache",
+			"max-age=0, must-revalidate",
+			"x-private, no-storefront",
+		]) {
+			expect(await withControl(value), value).toBe(true);
+		}
+	});
+
+	test("a response whose `Vary` names a header that the option does not", async () => {
+		const varying = (value: string, vary?: string[]) =>
+			keptAfter(() => text("x", { headers: { vary: value } }), { vary });
+
+		expect(await varying("Accept-Language")).toBe(false);
+		expect(await varying("*", ["accept-language"])).toBe(false);
+		expect(await varying("Accept-Language, Origin", ["accept-language"])).toBe(
+			false,
+		);
+
+		expect(await varying("accept-language", ["Accept-Language"])).toBe(true);
+		expect(
+			await varying(" Origin ,Accept-Language", ["accept-language", "origin"]),
+		).toBe(true);
+	});
+
+	test("a body that is larger than `maxSize`, and a file", async () => {
+		expect(await keptAfter(() => text("12345"), { maxSize: 5 })).toBe(true);
+		expect(await keptAfter(() => text("123456"), { maxSize: 5 })).toBe(false);
+		expect(
+			await keptAfter(() => new BartokResponse(bytes("123456")), {
+				maxSize: 5,
+			}),
+		).toBe(false);
+
+		expect(
+			await keptAfter((_n, ctx) =>
+				file(ctx.request, new URL(import.meta.url).pathname),
+			),
+		).toBe(false);
+	});
+});
+
+describe("the headers of a request that a response depends on", () => {
+	test("are a part of what it is kept under", async () => {
+		const { send, settled, asked } = counting(
+			{ vary: ["Accept-Language"] },
+			(n, ctx) =>
+				text(`${ctx.request.headers.get("accept-language")} ${n}`, {
+					headers: { vary: "Accept-Language" },
+				}),
+		);
+		const speaking = (language?: string) =>
+			send("/a", language ? { headers: { "accept-language": language } } : {});
+
+		for (const language of ["en", "fr", undefined]) {
+			await speaking(language);
+			await settled();
+		}
+
+		expect(await (await speaking("fr")).text()).toBe("fr 2");
+		expect(await (await speaking("en")).text()).toBe("en 1");
+		expect(await (await speaking()).text()).toBe("null 3");
+		expect(asked()).toBe(3);
+	});
+});
+
+describe("a body that is a stream", () => {
+	const streams: Record<string, () => unknown> = {
+		"a generator": () =>
+			new BartokResponse(
+				(async function* () {
+					yield bytes("Hello, ");
+					await sleep(1);
+					yield bytes("stream");
+				})(),
+				{ headers: { "content-type": "text/plain" } },
+			),
+		"a web stream": () =>
+			new BartokResponse(
+				new ReadableStream<Uint8Array>({
+					start(controller) {
+						controller.enqueue(bytes("Hello, "));
+						controller.enqueue(bytes("stream"));
+						controller.close();
+					},
+				}),
+				{ headers: { "content-type": "text/plain" } },
+			),
+		"a stream of Node": () =>
+			new BartokResponse(Readable.from([bytes("Hello, "), bytes("stream")]), {
+				headers: { "content-type": "text/plain" },
+			}),
+		"a response of the Fetch API": () =>
+			new Response("Hello, stream", {
+				headers: { "content-type": "text/plain" },
+			}),
+	};
+
+	test.each(Object.keys(streams))(
+		"%s is kept while it is sent, and is whole in the next answer",
+		async (kind) => {
+			const { send, settled, asked, store } = counting({}, streams[kind]!);
+
+			const first = await send("/a");
+			expect(store.count).toBe(0);
+			expect(await first.text()).toBe("Hello, stream");
+			await settled();
+
+			const kept = store.getItem("/a") as CacheEntry<CachedResponse>;
+			expect(kept.value.body).toEqual(bytes("Hello, stream"));
+
+			const second = await send("/a");
+			expect(await second.text()).toBe("Hello, stream");
+			expect(second.headers.get("content-type")).toBe("text/plain");
+			expect(second.headers.get("age")).toMatch(/^[01]$/);
+			expect(asked()).toBe(1);
+		},
+	);
+
+	test("one that is larger than `maxSize` is sent whole and not kept", async () => {
+		const { send, settled, store } = counting(
+			{ maxSize: 10 },
+			streams["a generator"]!,
+		);
+
+		expect(await (await send("/a")).text()).toBe("Hello, stream");
+		await settled();
+
+		expect(store.count).toBe(0);
+	});
+
+	test("one whose client leaves is not kept", async () => {
+		const { send, settled, store } = counting(
+			{},
+			() =>
+				new BartokResponse(
+					(async function* () {
+						yield bytes("a");
+						await sleep(20);
+						yield bytes("b");
+					})(),
+				),
+		);
+
+		const response = await send("/a");
+		const reader = response.body!.getReader();
+		await reader.read();
+		await reader.cancel();
+		await settled();
+
+		expect(store.count).toBe(0);
+	});
+
+	test("what is done to the response after the cache is for that request, and not kept", async () => {
+		const store = memoryCacheStore();
+		const app = bartok()
+			.afterSerialization((response) => {
+				response.headers.set("x-request", "one");
+			})
+			.use(cache({ storage: store, ttl: 60 }))
+			.get("/a", streams["a generator"]! as () => BartokResponse);
+		const { send, settled } = serving(app);
+
+		const first = await send("/a");
+		expect(first.headers.get("x-request")).toBe("one");
+		await first.text();
+		await settled();
+
+		const kept = store.getItem("/a") as CacheEntry<CachedResponse>;
+		expect(kept.value.headers.map(([name]) => name)).toEqual([
+			"content-type",
+			"date",
+		]);
+	});
+
+	test("one that nobody reads or drops is given up after a while, and what waits for it goes on", async () => {
+		vi.useFakeTimers();
+		const store = memoryCacheStore();
+		let asked = 0;
+		const app = bartok()
+			// Another response, and the one with the stream is left as it is.
+			.afterSerialization(() =>
+				asked === 1 ? new BartokResponse("another") : undefined,
+			)
+			.use(cache({ storage: store, ttl: 60 }))
+			.get("/a", () => {
+				asked++;
+				return new BartokResponse(
+					new ReadableStream<Uint8Array>({
+						start(controller) {
+							controller.enqueue(bytes(`stream ${asked}`));
+							controller.close();
+						},
+					}),
+				);
+			});
+		const { send, settled } = serving(app);
+
+		expect(await (await send("/a")).text()).toBe("another");
+
+		let second: string | undefined;
+		void send("/a").then(async (response) => {
+			second = await response.text();
+		});
+		await vi.advanceTimersByTimeAsync(29_000);
+		expect(second).toBeUndefined();
+		expect(asked).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(1001);
+		expect(second).toBe("stream 2");
+		await settled();
+		expect(store.count).toBe(1);
+	});
+});
+
+describe("a response that is no longer fresh", () => {
+	// A route that answers when it is told to.
+	function slow(options: Partial<CacheOptions>) {
+		const gates: (() => void)[] = [];
+		const made = counting({ ttl: 10, ...options }, async (n) => {
+			if (n > 1) await new Promise<void>((resolve) => gates.push(resolve));
+			return text(`answer ${n}`);
+		});
+
+		return { ...made, open: () => gates.shift()!() };
+	}
+
+	test("is given within `swr` to all but one request, which has a new one made and waits for it", async () => {
+		fakeDate();
+		const { send, settled, asked, open } = slow({ swr: 60 });
+
+		await send("/a");
+		await settled();
+		vi.advanceTimersByTime(15_000);
+
+		const paying = send("/a");
+		await sleep(5);
+		expect(asked()).toBe(2);
+
+		// The others have the old one, and no route is asked for them.
+		for (let i = 0; i < 3; i++) {
+			const stale = await send("/a");
+			expect(await stale.text()).toBe("answer 1");
+			expect(stale.headers.get("age")).toBe("15");
+		}
+		const head = await send("/a", { method: "HEAD" });
+		expect(head.headers.get("age")).toBe("15");
+		expect(asked()).toBe(2);
+
+		open();
+		expect(await (await paying).text()).toBe("answer 2");
+		await settled();
+
+		const fresh = await send("/a");
+		expect(await fresh.text()).toBe("answer 2");
+		expect(fresh.headers.get("age")).toBe("0");
+		expect(asked()).toBe(2);
+	});
+
+	test("is kept for the two times together, and is not given after them", async () => {
+		fakeDate();
+		const { send, settled, asked, store } = counting({ ttl: 10, swr: 20 });
+		const setItem = vi.spyOn(store, "setItem");
+
+		await send("/a");
+		await settled();
+		expect(setItem).toHaveBeenCalledWith("/a", expect.anything(), 30_000);
+
+		// A store that keeps for longer than it was asked to.
+		vi.spyOn(store, "getItem").mockReturnValue(setItem.mock.calls[0]![1]);
+		vi.advanceTimersByTime(30_001);
+
+		expect(await (await send("/a")).text()).toBe("answer 2");
+		expect(asked()).toBe(2);
+	});
+
+	test("a `HEAD` has the old one and has nothing made", async () => {
+		fakeDate();
+		const { send, settled, asked } = counting({ ttl: 10, swr: 60 });
+
+		await send("/a");
+		await settled();
+		vi.advanceTimersByTime(15_000);
+
+		const head = await send("/a", { method: "HEAD" });
+		expect(head.headers.get("age")).toBe("15");
+		expect(asked()).toBe(1);
+	});
+
+	test("with `xfetchBeta`, the request that draws the lot has a fresh one made again", async () => {
+		fakeDate();
+		const { send, settled, asked, store } = counting(
+			{ ttl: 10, xfetchBeta: 1 },
+			(n) => {
+				// It takes 100 ms to make.
+				vi.advanceTimersByTime(100);
+				return text(`answer ${n}`);
+			},
+		);
+		const setItem = vi.spyOn(store, "setItem");
+
+		await send("/a");
+		await settled();
+		// Kept for longer, by five times what it took.
+		expect(setItem).toHaveBeenCalledWith("/a", expect.anything(), 10_500);
+		vi.advanceTimersByTime(9800);
+
+		vi.spyOn(Math, "random").mockReturnValue(0.99);
+		expect(await (await send("/a")).text()).toBe("answer 1");
+		expect(asked()).toBe(1);
+
+		vi.spyOn(Math, "random").mockReturnValue(1e-10);
+		const head = await send("/a", { method: "HEAD" });
+		expect(head.headers.get("age")).toBe("9");
+		expect(asked()).toBe(1);
+
+		expect(await (await send("/a")).text()).toBe("answer 2");
+		expect(asked()).toBe(2);
+	});
+});
+
+describe("requests at the same time for what is not kept", () => {
+	function gated(
+		options: Partial<CacheOptions> = {},
+		answer: (n: number) => unknown = (n) => text(`answer ${n}`),
+	) {
+		const gates: (() => void)[] = [];
+		const made = counting(options, async (n) => {
+			await new Promise<void>((resolve) => gates.push(resolve));
+			return answer(n);
+		});
+
+		return {
+			...made,
+			waiting: () => gates.length,
+			open: () => {
+				for (const gate of gates.splice(0)) gate();
+			},
+		};
+	}
+
+	const texts = (responses: Response[]) =>
+		Promise.all(responses.map((response) => response.text()));
+
+	test("wait for the one that is making it, and are answered with what it made", async () => {
+		const { send, asked, waiting, open } = gated();
+
+		const all = [send("/a"), send("/a"), send("/a"), send("/b")];
+		await sleep(5);
+		expect(waiting()).toBe(2);
+
+		open();
+		expect(await texts(await Promise.all(all))).toEqual([
+			"answer 1",
+			"answer 1",
+			"answer 1",
+			"answer 2",
+		]);
+		expect(asked()).toBe(2);
+	});
+
+	test("make it each when the one that was making it has nothing to keep, and do not wait a second time", async () => {
+		const { send, asked, waiting, open } = gated({}, (n) =>
+			text(`answer ${n}`, { status: n === 1 ? 500 : 200 }),
+		);
+
+		const all = [send("/a"), send("/a"), send("/a")];
+		await sleep(5);
+		expect(waiting()).toBe(1);
+
+		open();
+		await sleep(5);
+		// The two that waited are both at it now.
+		expect(waiting()).toBe(2);
+
+		open();
+		const responses = await Promise.all(all);
+		expect(responses.map((response) => response.status)).toEqual([
+			500, 200, 200,
+		]);
+		expect(asked()).toBe(3);
+	});
+
+	test("wait for a body that is a stream to be whole", async () => {
+		const { send, asked, open } = gated(
+			{},
+			() =>
+				new BartokResponse(
+					(async function* () {
+						yield bytes("slow ");
+						await sleep(20);
+						yield bytes("stream");
+					})(),
+				),
+		);
+
+		const first = send("/a");
+		const second = send("/a");
+		await sleep(5);
+		open();
+
+		let secondAnswered = false;
+		void second.then(() => {
+			secondAnswered = true;
+		});
+
+		const response = await first;
+		await sleep(5);
+		expect(secondAnswered).toBe(false);
+
+		expect(await response.text()).toBe("slow stream");
+		expect(await (await second).text()).toBe("slow stream");
+		expect(asked()).toBe(1);
+	});
+
+	test("do not wait when `coalesce` is `false`", async () => {
+		const { send, asked, waiting, open } = gated({ coalesce: false });
+
+		const all = [send("/a"), send("/a")];
+		await sleep(5);
+		expect(waiting()).toBe(2);
+
+		open();
+		expect(await texts(await Promise.all(all))).toEqual([
+			"answer 1",
+			"answer 2",
+		]);
+		expect(asked()).toBe(2);
+	});
+
+	test("are not held by a route that declined, or that threw", async () => {
+		const storage = memoryCacheStore();
+		let asked = 0;
+		const app = bartok()
+			.use(cache({ storage, ttl: 60 }))
+			.get("/a", async () => {
+				await sleep(5);
+				if (++asked === 1) return NO_MATCH;
+				if (asked === 2) throw new Error("on purpose");
+				return text(`answer ${asked}`);
+			});
+		const { send } = serving(app);
+
+		const all = await Promise.all([send("/a"), send("/a"), send("/a")]);
+
+		expect(all.map((response) => response.status).sort()).toEqual([
+			200, 404, 500,
+		]);
+		expect(await (await send("/a")).text()).toBe("answer 3");
+	});
+});
+
+describe("a store", () => {
+	test("that fails does not fail a request: it is taken to have nothing, and both failures are reported", async () => {
+		const failing: CacheStore = {
+			getItem: () => Promise.reject(new Error("cannot read")),
+			setItem: () => {
+				throw new Error("cannot write");
+			},
+		};
+		const { send, settled, reported, asked } = counting({ storage: failing });
+
+		for (let i = 1; i <= 2; i++) {
+			const response = await send("/a");
+			expect(response.status).toBe(200);
+			expect(await response.text()).toBe(`answer ${i}`);
+			await settled();
+		}
+
+		expect(reported.map((error) => (error as Error).message)).toEqual([
+			"cannot read",
+			"cannot write",
+			"cannot read",
+			"cannot write",
+		]);
+		expect(asked()).toBe(2);
+	});
+
+	test("may be said for each request, as one that comes with it", async () => {
+		const stores = { a: memoryCacheStore(), b: memoryCacheStore() };
+		const storage = vi.fn(async (ctx: BaseContext) =>
+			ctx.request.headers.get("x-tenant") === "b" ? stores.b : stores.a,
+		);
+		const { send, settled } = counting({ storage });
+		const as = (tenant: string) =>
+			send("/a", { headers: { "x-tenant": tenant } });
+
+		await as("a");
+		await settled();
+		await as("b");
+		await settled();
+
+		expect(await (await as("a")).text()).toBe("answer 1");
+		expect(await (await as("b")).text()).toBe("answer 2");
+		expect([stores.a.count, stores.b.count]).toEqual([1, 1]);
+	});
+
+	test("that keeps strings gives back the same answers", async () => {
+		const strings = new Map<string, string>();
+		const storage = redisCacheStore({
+			get: async (key) => strings.get(key) ?? null,
+			setex: async (key, _seconds, value) => void strings.set(key, value),
+			del: async (key) => void strings.delete(key),
+		});
+		const { send, settled, asked } = counting({ storage }, (n) =>
+			n === 1
+				? json({ héllo: "wörld" }, { headers: { "x-n": "1" } })
+				: new BartokResponse(
+						(async function* () {
+							yield new Uint8Array([0, 255, 1]);
+						})(),
+					),
+		);
+
+		await send("/json");
+		await (await send("/bytes")).arrayBuffer();
+		await settled();
+		expect([...strings.keys()]).toEqual(["cache:/json", "cache:/bytes"]);
+
+		const first = await send("/json");
+		expect(first.headers.get("x-n")).toBe("1");
+		expect(await first.json()).toEqual({ héllo: "wörld" });
+		expect(new Uint8Array(await (await send("/bytes")).arrayBuffer())).toEqual(
+			new Uint8Array([0, 255, 1]),
+		);
+		expect(asked()).toBe(2);
+	});
+
+	test("that has something else under the key is taken to have nothing", async () => {
+		const { send, settled, store } = counting();
+		store.setItem(
+			"/a",
+			{ value: "a value of `computeCached`", expiry: Date.now() + 1000 },
+			1000,
+		);
+
+		expect(await (await send("/a")).text()).toBe("answer 1");
+		await settled();
+		expect(await (await send("/a")).text()).toBe("answer 1");
+	});
+
+	test("that gives a body as a stream has it read by the one request, and told when it is not used", async () => {
+		fakeDate();
+		let cancelled = 0;
+		const entry = (): CacheEntry<CachedResponse> => ({
+			value: {
+				status: 200,
+				statusText: "",
+				headers: [["content-type", "text/plain"]],
+				body: new ReadableStream<Uint8Array>({
+					start(controller) {
+						controller.enqueue(bytes("from a stream"));
+						controller.close();
+					},
+					cancel() {
+						cancelled++;
+					},
+				}),
+			},
+			expiry: 10_000 + Date.now(),
+		});
+		let kept: CacheEntry<CachedResponse> | undefined = entry();
+		const storage: CacheStore<CacheEntry<CachedResponse>> = {
+			getItem: () => kept,
+			setItem: () => {
+				kept = undefined;
+			},
+		};
+		const { send, settled, asked } = counting({ storage, ttl: 10 });
+
+		expect(await (await send("/a")).text()).toBe("from a stream");
+		expect(asked()).toBe(0);
+
+		// Too old to be given: it is told, and the route is asked.
+		kept = entry();
+		vi.advanceTimersByTime(20_000);
+		expect(await (await send("/a")).text()).toBe("answer 1");
+		await settled();
+		expect(cancelled).toBe(1);
+	});
+});
+
+describe("`onResponse`", () => {
+	test("sees every response with whether it was kept, and what it does is for the one request", async () => {
+		fakeDate();
+		const seen: CacheInfo[] = [];
+		const { send, settled, store } = counting({
+			ttl: 10,
+			swr: 60,
+			onResponse(response, info, ctx) {
+				seen.push(info);
+				response.headers.set(
+					"cache-status",
+					`bartok; ${info.hit ? "hit" : "fwd=miss"}; path=${ctx.request.path}`,
+				);
+			},
+		});
+
+		const miss = await send("/a");
+		expect(miss.headers.get("cache-status")).toBe("bartok; fwd=miss; path=/a");
+		await settled();
+
+		const hit = await send("/a");
+		expect(hit.headers.get("cache-status")).toBe("bartok; hit; path=/a");
+
+		vi.advanceTimersByTime(15_000);
+		await send("/a", { method: "HEAD" });
+		await send("/a");
+
+		expect(seen).toEqual([
+			{ hit: false, stale: false },
+			{ hit: true, stale: false },
+			{ hit: true, stale: true },
+			// The one that has the new one made.
+			{ hit: false, stale: false },
+		]);
+
+		const kept = store.getItem("/a") as CacheEntry<CachedResponse>;
+		expect(kept.value.headers.map(([name]) => name)).not.toContain(
+			"cache-status",
+		);
+	});
+
+	test("may return another response, and may take its time", async () => {
+		const { send, settled } = counting({
+			async onResponse(response, { hit }) {
+				await sleep(1);
+				return new BartokResponse(
+					`${hit ? "kept" : "made"}: ${String(response.body)}`,
+				);
+			},
+		});
+
+		expect(await (await send("/a")).text()).toBe("made: answer 1");
+		await settled();
+		expect(await (await send("/a")).text()).toBe("kept: answer 1");
+	});
+});
+
+describe("where the cache is in the chain", () => {
+	test("what is before it runs for every request, and what is after it does not run for an answer that was kept", async () => {
+		const log: string[] = [];
+		const app = bartok()
+			.beforeHandler((ctx) => {
+				log.push("guard");
+				if (ctx.request.headers.get("authorization") !== "yes") {
+					return text("No", { status: 401 });
+				}
+			})
+			.afterSerialization((response) => {
+				log.push("outer after");
+				response.headers.set("x-outer", "each time");
+			})
+			.use(cache({ storage: memoryCacheStore(), ttl: 60 }))
+			.derive("inner", () => {
+				log.push("inner");
+				return 1;
+			})
+			.afterHandler(() => {
+				log.push("inner after");
+			})
+			.get("/a", () => {
+				log.push("handler");
+				return text("secret");
+			});
+		const { send, settled } = serving(app);
+		const allowed = { headers: { authorization: "yes" } };
+
+		await send("/a", allowed);
+		await settled();
+		expect(log.splice(0)).toEqual([
+			"guard",
+			"inner",
+			"handler",
+			"inner after",
+			"outer after",
+		]);
+
+		const hit = await send("/a", allowed);
+		expect(await hit.text()).toBe("secret");
+		expect(hit.headers.get("x-outer")).toBe("each time");
+		expect(log.splice(0)).toEqual(["guard", "outer after"]);
+
+		// The guard answers before the cache is asked.
+		const refused = await send("/a");
+		expect(refused.status).toBe(401);
+		expect(await refused.text()).toBe("No");
+	});
+
+	test("it adds no response to those of the routes after it, and may be given to one route", async () => {
+		const storage = memoryCacheStore();
+		const chain = cache({ storage, ttl: 60 });
+		expectTypeOf(chain).toEqualTypeOf(compose<BaseContext>());
+
+		let asked = 0;
+		const app = bartok()
+			.get("/kept", cache({ storage, ttl: 60 }), () => text(`kept ${++asked}`))
+			.get("/made", () => text(`made ${++asked}`));
+		const { send, settled } = serving(app);
+
+		for (const path of ["/kept", "/made", "/kept", "/made"]) {
+			await send(path);
+			await settled();
+		}
+
+		expect(await (await send("/kept")).text()).toBe("kept 1");
+		expect(await (await send("/made")).text()).toBe("made 4");
+	});
+});
+
+describe("what the options ask of the context", () => {
+	test("is said as the type parameter, and is there for the key and for the store", async () => {
+		type Ctx = BaseContext & { tenant: string };
+		const stores: Record<string, MemoryCacheStore> = {
+			a: memoryCacheStore(),
+			b: memoryCacheStore(),
+		};
+		const byTenant = cache<Ctx>({
+			storage: (ctx) => stores[ctx.tenant]!,
+			key: (ctx) => ctx.tenant + ":" + ctx.request.path,
+			ttl: 60,
+		});
+
+		let asked = 0;
+		const app = bartok()
+			.derive("tenant", (ctx) => ctx.request.headers.get("x-tenant") ?? "a")
+			.use(byTenant)
+			.get("/a", (ctx) => text(`${ctx.tenant} ${++asked}`));
+		const { send, settled } = serving(app);
+
+		// @ts-expect-error The cache needs a tenant in the context.
+		bartok().use(byTenant);
+
+		for (const tenant of ["a", "b"]) {
+			await send("/a", { headers: { "x-tenant": tenant } });
+			await settled();
+		}
+
+		expect(
+			await (await send("/a", { headers: { "x-tenant": "b" } })).text(),
+		).toBe("b 2");
+		expect(stores.a!.getItem("a:/a")).toBeDefined();
+		expect(stores.b!.getItem("b:/a")).toBeDefined();
+	});
+});
+
+describe("on a server of Node", () => {
+	const servers: Server[] = [];
+
+	afterAll(() => {
+		for (const server of servers) {
+			server.closeAllConnections();
+			server.close();
+		}
+	});
+
+	async function listening(
+		answer: () => BartokResponse,
+		options: Partial<CacheOptions> = {},
+	) {
+		const store = memoryCacheStore();
+		const waits: Promise<unknown>[] = [];
+		const app = bartok()
+			.use(cache({ storage: store, ttl: 60, ...options }))
+			.get("/a", answer);
+		const server = createServer(
+			createNodeListener(app.createHandler({ onUnhandledError: () => {} }), {
+				waitUntil: (promise) => void waits.push(promise),
+			}),
+		);
+		servers.push(server);
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+
+		return {
+			store,
+			origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+			async settled(): Promise<void> {
+				while (waits.length) await waits.shift();
+			},
+		};
+	}
+
+	test("a stream is sent as it comes, kept, and sent whole with its length the next time", async () => {
+		const { origin, store, settled } = await listening(
+			() =>
+				new BartokResponse(
+					(async function* () {
+						yield bytes("Hello, ");
+						await sleep(10);
+						yield bytes("Node");
+					})(),
+					{ headers: { "content-type": "text/plain" } },
+				),
+		);
+
+		const first = await fetch(`${origin}/a`);
+		expect(first.headers.get("transfer-encoding")).toBe("chunked");
+		expect(await first.text()).toBe("Hello, Node");
+		await settled();
+		expect(store.count).toBe(1);
+
+		const second = await fetch(`${origin}/a`);
+		expect(second.headers.get("content-length")).toBe("11");
+		expect(second.headers.get("age")).toMatch(/^[01]$/);
+		expect(await second.text()).toBe("Hello, Node");
+
+		const head = await fetch(`${origin}/a`, { method: "HEAD" });
+		expect(head.headers.get("content-length")).toBe("11");
+	});
+
+	test("a stream whose client leaves is not kept, and its source is told", async () => {
+		let told = false;
+		const { origin, store, settled } = await listening(() => {
+			const source = new Readable({ read() {} });
+			source.push(bytes("the first chunk"));
+			source.on("close", () => {
+				told = true;
+			});
+			return new BartokResponse(source);
+		});
+
+		await new Promise<void>((resolve, reject) => {
+			const leaving = nodeRequest(`${origin}/a`, (response) => {
+				response.once("data", () => {
+					leaving.destroy();
+					resolve();
+				});
+			});
+			leaving.on("error", reject);
+			leaving.end();
+		});
+
+		await settled();
+		expect(store.count).toBe(0);
+		expect(told).toBe(true);
+	});
+});
