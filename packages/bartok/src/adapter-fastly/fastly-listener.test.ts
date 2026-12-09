@@ -1,6 +1,6 @@
 // The Fastly adapter called as a function, on Node, with an event that is
 // made by hand. In a service that is compiled and run as on the platform it
-// is tested in `fastly-listener.viceroy.test.ts`.
+// is tested in `tests/e2e`, in Viceroy.
 import { describe, expect, test } from "vitest";
 import { bartok } from "../http.ts";
 import { empty, json, text } from "../response.ts";

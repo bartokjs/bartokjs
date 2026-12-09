@@ -1,13 +1,13 @@
 // The Cloudflare adapter in workerd, with everything that the adapters for
 // runtimes with the Fetch API are tested with.
 import { expect, test } from "vitest";
-import { describeFetchAdapter } from "../adapter-fetch/suite.ts";
+import { describeFetchAdapter } from "../../../../packages/bartok/src/adapter-fetch/suite.ts";
 
 describeFetchAdapter({
 	title: "the Cloudflare adapter on workerd",
 	adapter: "cloudflare",
 	command: "node",
-	args: [new URL("fixture-runner.ts", import.meta.url).pathname],
+	args: [new URL("./runner.ts", import.meta.url).pathname],
 	// A worker has no disk: files are the platform's to serve.
 	noFiles: true,
 	// Through Miniflare a client that goes away is not seen.

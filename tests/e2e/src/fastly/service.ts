@@ -5,13 +5,18 @@
 // A service is started anew for every request, so it cannot keep what it
 // saw for a test to ask about later: what is to be seen is printed, and the
 // test reads what Viceroy logs.
-import { bartok } from "../http.ts";
-import { parseJson } from "../parse-json.ts";
-import { BartokResponse, empty, json, text } from "../response.ts";
+import { bartok } from "../../../../packages/bartok/src/http.ts";
+import { parseJson } from "../../../../packages/bartok/src/parse-json.ts";
+import {
+	BartokResponse,
+	empty,
+	json,
+	text,
+} from "../../../../packages/bartok/src/response.ts";
 import {
 	createFastlyListener,
 	type FastlyFetchEvent,
-} from "./fastly-listener.ts";
+} from "../../../../packages/bartok/src/adapter-fastly/fastly-listener.ts";
 
 declare function addEventListener(
 	type: "fetch",

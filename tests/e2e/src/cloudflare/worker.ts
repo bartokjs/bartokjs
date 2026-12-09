@@ -1,11 +1,15 @@
 // The worker for the tests of the Cloudflare adapter: the app of the
-// adapters' suite, as the `fetch` of a worker. `fixture-runner.ts` bundles
+// adapters' suite, as the `fetch` of a worker. `runner.ts` bundles
 // it and runs it in workerd.
-import { app, log, reported } from "../adapter-fetch/fixture-app.ts";
-import { bartok } from "../http.ts";
-import { json } from "../response.ts";
-import { bindings } from "./bindings.ts";
-import { createCloudflareHandler } from "./cloudflare-handler.ts";
+import {
+	app,
+	log,
+	reported,
+} from "../../../../packages/bartok/src/adapter-fetch/fixture-app.ts";
+import { bartok } from "../../../../packages/bartok/src/http.ts";
+import { json } from "../../../../packages/bartok/src/response.ts";
+import { bindings } from "../../../../packages/bartok/src/adapter-cloudflare/bindings.ts";
+import { createCloudflareHandler } from "../../../../packages/bartok/src/adapter-cloudflare/cloudflare-handler.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

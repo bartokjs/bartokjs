@@ -1,0 +1,29 @@
+{
+  "name": "@bartokjs/tests-e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Bartok on the platforms that need a tool to be run on, and on what is deployed: the suite of the adapters in workerd, in Viceroy and against a server that is there already",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "pnpm run /^test:/",
+    "test:unit": "vitest run",
+    "test:typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:lint": "eslint . --max-warnings 0"
+  },
+  "dependencies": {
+    "@bartokjs/bartok": "workspace:*"
+  },
+  "devDependencies": {
+    "@cyco130/eslint-config": "^9.0.4",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.15.0",
+    "miniflare": "^4.20260730.0",
+    "rolldown": "^1.4.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.1"
+  },
+  "engines": {
+    "node": "22 || 24 || 26"
+  }
+}

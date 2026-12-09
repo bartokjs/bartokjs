@@ -1,0 +1,36 @@
+{
+	"compilerOptions": {
+		"noEmit": true,
+
+		"checkJs": true,
+		"forceConsistentCasingInFileNames": true,
+		"skipLibCheck": true,
+
+		"strict": true,
+		"noImplicitOverride": true,
+		"noUncheckedIndexedAccess": true,
+
+		"module": "nodenext",
+		"esModuleInterop": true,
+		"verbatimModuleSyntax": true,
+		"isolatedModules": true,
+		"moduleDetection": "force",
+		"resolveJsonModule": true,
+		"allowImportingTsExtensions": true,
+
+		"target": "es2022",
+		"lib": ["es2022"],
+		"types": ["node"],
+
+		// What is run here is the core as it is written, by its files: the
+		// suite of the adapters and its app are part of the core's source.
+		// Its adapters add their entries to `Adapters` by the package's name.
+		"paths": {
+			"@bartokjs/bartok": ["../../packages/bartok/src/index.ts"]
+		}
+	},
+	// The core's main entry is named: nothing here imports it, and a module
+	// that is only added to is not taken into the program for that.
+	"include": [".", "../../packages/bartok/src/index.ts"],
+	"exclude": ["node_modules", "dist", "deploy/*/dist"]
+}

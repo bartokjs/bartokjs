@@ -13,11 +13,7 @@ let origin: string;
 beforeAll(async () => {
 	child = spawn(
 		"node",
-		[
-			new URL("../adapter-cloudflare/fixture-runner.ts", import.meta.url)
-				.pathname,
-			"../cache/fixture-worker.ts",
-		],
+		[new URL("./runner.ts", import.meta.url).pathname, "cache-worker.ts"],
 		{ stdio: ["pipe", "pipe", "inherit"] },
 	);
 

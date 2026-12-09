@@ -35,7 +35,7 @@ describe.skipIf(!tools)("the Fastly adapter in Viceroy", () => {
 		dir = mkdtempSync(join(tmpdir(), "bartok-fastly-"));
 
 		const bundle = await rolldown({
-			input: new URL("fixture.ts", import.meta.url).pathname,
+			input: new URL("./service.ts", import.meta.url).pathname,
 			platform: "neutral",
 			logLevel: "silent",
 		});

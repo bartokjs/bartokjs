@@ -1,4 +1,4 @@
-// Runs the worker of `fixture.ts` in workerd, the runtime of Cloudflare
+// Runs the worker of `worker.ts` in workerd, the runtime of Cloudflare
 // Workers, through Miniflare. Run with Node. It prints its port and stops
 // when its input ends, as the fixtures of the other runtimes do.
 //
@@ -10,7 +10,7 @@ import { Miniflare } from "miniflare";
 import { rolldown } from "rolldown";
 
 const bundle = await rolldown({
-	input: new URL(process.argv[2] ?? "fixture.ts", import.meta.url).pathname,
+	input: new URL(process.argv[2] ?? "worker.ts", import.meta.url).pathname,
 	platform: "neutral",
 	external: [/^node:/],
 	logLevel: "silent",
