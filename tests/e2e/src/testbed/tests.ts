@@ -104,7 +104,11 @@ export function describeTestbed(
 			const response = await ask("/ip-and-url");
 			const { url } = (await response.json()) as { url: string };
 
-			expect(url).toBe(`${target().origin}/ip-and-url`);
+			// The scheme is the platform's where it takes one alone.
+			const origin = platform.scheme
+				? target().origin.replace(/^http:/, `${platform.scheme}:`)
+				: target().origin;
+			expect(url).toBe(`${origin}/ip-and-url`);
 		});
 
 		having("an address")("has the address of the client", async () => {
@@ -633,7 +637,10 @@ export function describeTestbed(
 			return seen;
 		}
 
-		having("memory", "a client that leaves")(
+		// The app is asked what it saw while it still answers.
+		(lacks("two at once")
+			? test.skip
+			: having("memory", "a client that leaves"))(
 			"ends the body that was being sent, and aborts the signal",
 			async () => {
 				expect(await leave()).toEqual({

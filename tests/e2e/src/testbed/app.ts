@@ -326,7 +326,8 @@ export const app = bartok()
 		}),
 	)
 	// A body that goes on until the client leaves, and what was seen of its
-	// leaving.
+	// leaving. It ends by itself after five seconds, for a platform that
+	// tells nothing of that.
 	.get("/abort", ({ request }) => {
 		left.started = true;
 		left.aborted = false;
@@ -336,15 +337,23 @@ export const app = bartok()
 			left.aborted = true;
 		});
 
+		// On Lambda nothing can be asked afterwards: a second request goes to
+		// another copy of the function. Its log says what was seen.
+		const logged = request.adapter.name === "aws-lambda";
+
 		return new BartokResponse(
 			(async function* () {
+				let sent = 0;
 				try {
-					for (;;) {
+					for (; sent < 100; sent++) {
 						yield new Uint8Array([1, 2, 3, 4]);
 						await sleep(50);
 					}
 				} finally {
 					left.ended = true;
+					if (logged) {
+						console.warn(`/abort: the body ended after ${sent} of 100 chunks`);
+					}
 				}
 			})(),
 		);

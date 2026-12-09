@@ -7,6 +7,7 @@
 // `TEST_PLATFORM` naming the platform: see the readme.
 import { hasRuntime } from "../../../../packages/bartok/src/serve/fixture-runtime.ts";
 import { fastlyTools, startInViceroy } from "../fastly/viceroy.ts";
+import { hasDocker, startInLambda } from "../lambda/docker.ts";
 import { here, spawned, type Target } from "./launch.ts";
 
 export type Lacking =
@@ -31,7 +32,13 @@ export type Lacking =
 	/** Anything kept in memory from one request to the next. */
 	| "memory"
 	/** The address of the client. */
-	| "an address";
+	| "an address"
+	/**
+	 * A second request in the same process while a first is answered. The
+	 * tests that need one are left out, and not expected to fail: the second
+	 * request waits for the first, or goes to a process that knows nothing.
+	 */
+	| "two at once";
 
 export interface Platform {
 	/** What `TEST_PLATFORM` names it by. */
@@ -40,6 +47,12 @@ export interface Platform {
 	/** What a request has as the name of its adapter. */
 	adapter: string;
 	lacks?: readonly Lacking[];
+	/**
+	 * The scheme that a request has, where it is not the one that the tests
+	 * come by: for a platform that takes nothing but HTTPS, behind a
+	 * stand-in that is asked over HTTP.
+	 */
+	scheme?: "https";
 	/**
 	 * How many pieces a body that is sent byte by byte has to come in at
 	 * least, where what stands in front puts some together.
@@ -155,7 +168,38 @@ export const platforms: Platform[] = [
 			return { origin: service.origin, fetch, stop: service.stop };
 		},
 	},
+	{
+		name: "lambda-runtime",
+		title: "a function in Lambda's runtime, with a whole response",
+		adapter: "aws-lambda",
+		scheme: "https",
+		lacks: [
+			"a response in pieces",
+			"a status text of its own",
+			"a client that leaves",
+			"two at once",
+		],
+		missing: () => (hasDocker() ? undefined : "Docker is not running"),
+		start: () => lambda("entry-lambda.ts"),
+	},
+	{
+		name: "lambda-runtime-streaming",
+		title: "a function in Lambda's runtime, with a streamed response",
+		adapter: "aws-lambda",
+		scheme: "https",
+		lacks: ["a status text of its own", "a client that leaves", "two at once"],
+		missing: () => (hasDocker() ? undefined : "Docker is not running"),
+		start: () => lambda("entry-lambda-streaming.ts"),
+	},
 ];
+
+async function lambda(entry: string): Promise<Target> {
+	const running = await startInLambda(here(entry), {
+		from: here("public"),
+		as: "public",
+	});
+	return { origin: running.origin, fetch, stop: running.stop };
+}
 
 /** The platform that `TEST_PLATFORM` names. */
 export function platformNamed(name: string | undefined): Platform {
