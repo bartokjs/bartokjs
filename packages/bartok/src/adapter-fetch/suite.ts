@@ -21,6 +21,7 @@ export interface FetchAdapterSuite {
 	 */
 	refuses?: readonly (
 		| "an absolute target"
+		| "an absolute target of another host"
 		| "bytes above ASCII in the path"
 		| "a Host header that is no host"
 	)[];
@@ -51,6 +52,11 @@ export interface FetchAdapterSuite {
 	 * to the fixture: for a platform that takes nothing but HTTPS.
 	 */
 	scheme?: "http" | "https";
+	/**
+	 * For a server that closes the connection of a `CONNECT` without an
+	 * answer, as Node's does when nothing listens for one.
+	 */
+	dropsConnect?: boolean;
 	/** For a platform that has no `Request` of its own to give. */
 	noRequestOfItsOwn?: boolean;
 	/**
@@ -613,7 +619,10 @@ function runSuite(suite: FetchAdapterSuite): void {
 		test("the scheme and the host that an absolute target claims are not used", async () => {
 			const answer = await line("GET", "https://other.example/request/a");
 
-			if (refuses("an absolute target")) {
+			if (
+				refuses("an absolute target") ||
+				refuses("an absolute target of another host")
+			) {
 				expect(statusOf(answer)).toBe(refusal);
 				return;
 			}
@@ -643,7 +652,14 @@ function runSuite(suite: FetchAdapterSuite): void {
 
 			// And it leaves nothing behind for the requests after it.
 			expect(
-				jsonOf(await line("GET", "http://other.example/request/a")),
+				jsonOf(
+					await line(
+						"GET",
+						refuses("an absolute target of another host")
+							? "/request/a"
+							: "http://other.example/request/a",
+					),
+				),
 			).toMatchObject({ scheme });
 		});
 
@@ -716,7 +732,8 @@ function runSuite(suite: FetchAdapterSuite): void {
 				"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n",
 			);
 
-			expect([400, refusal]).toContain(statusOf(answer));
+			if (suite.dropsConnect) expect(answer).toBe("");
+			else expect([400, refusal]).toContain(statusOf(answer));
 		});
 	});
 
