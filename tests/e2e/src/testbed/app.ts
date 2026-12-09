@@ -77,7 +77,7 @@ function sizeOf(queryString: string): number {
 	return Number.isInteger(size) && size >= 0 && size <= 8 * MEBIBYTE ? size : 0;
 }
 
-/** The error of `/throw`, which the entries do not print. */
+/** The error of `/throw` and of `/broken`, which the entries do not print. */
 export const ON_PURPOSE = "thrown on purpose";
 
 /**
@@ -271,6 +271,18 @@ export const app = bartok()
 	.get("/throw", () => {
 		throw new Error(ON_PURPOSE);
 	})
+	// A body that fails after its first piece.
+	.get(
+		"/broken",
+		() =>
+			new BartokResponse(
+				(async function* () {
+					yield encode("the first piece");
+					await sleep(50);
+					throw new Error(ON_PURPOSE);
+				})(),
+			),
+	)
 	// For the typed client.
 	.get("/notes/{id}", ({ params }) => {
 		const note = notes.get(params.id);

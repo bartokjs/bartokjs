@@ -4,7 +4,12 @@ import config from "@cyco130/eslint-config/node";
 export default [
 	...config,
 	{
-		ignores: ["dist/", "node_modules/"],
+		ignores: [
+			"**/dist/",
+			"deploy/vercel/api/",
+			"deploy/fastly/bin/",
+			"node_modules/",
+		],
 	},
 	{
 		languageOptions: {

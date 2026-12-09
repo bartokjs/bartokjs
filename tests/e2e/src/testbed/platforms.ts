@@ -19,6 +19,11 @@ export type Lacking =
 	| "an untyped response"
 	/** A response whose body reaches the client while it is still made. */
 	| "a response in pieces"
+	/**
+	 * A body that is broken off where it failed: what stands in front ends
+	 * it as it would a whole one.
+	 */
+	| "a body that is broken off"
 	/** A request whose body is read while it is still sent. */
 	| "a request in pieces"
 	/** The words beside a status. */
@@ -34,6 +39,11 @@ export type Lacking =
 	/** The address of the client. */
 	| "an address"
 	/**
+	 * A 405 of the app's own: what no route takes is handed on, and the
+	 * platform's to answer.
+	 */
+	| "a refusal of its own"
+	/**
 	 * A second request in the same process while a first is answered. The
 	 * tests that need one are left out, and not expected to fail: the second
 	 * request waits for the first, or goes to a process that knows nothing.
@@ -47,6 +57,11 @@ export interface Platform {
 	/** What a request has as the name of its adapter. */
 	adapter: string;
 	lacks?: readonly Lacking[];
+	/**
+	 * Whether the files of `public` are the platform's to serve, and not
+	 * the app's: what is said of their type is the platform's then.
+	 */
+	servesFiles?: boolean;
 	/**
 	 * The scheme that a request has, where it is not the one that the tests
 	 * come by: for a platform that takes nothing but HTTPS, behind a
@@ -138,8 +153,9 @@ export const platforms: Platform[] = [
 		name: "workerd",
 		title: "a worker in workerd",
 		adapter: "cloudflare",
-		// Through Miniflare a client that goes away is not seen.
-		lacks: ["files", "a client that leaves"],
+		// Through Miniflare a client that goes away is not seen, and a body
+		// that failed is ended by Miniflare's own worker in front.
+		lacks: ["files", "a client that leaves", "a body that is broken off"],
 		start: () =>
 			spawned("node", [
 				here("../cloudflare/runner.ts"),
@@ -190,6 +206,78 @@ export const platforms: Platform[] = [
 		lacks: ["a status text of its own", "a client that leaves", "two at once"],
 		missing: () => (hasDocker() ? undefined : "Docker is not running"),
 		start: () => lambda("entry-lambda-streaming.ts"),
+	},
+
+	// What is deployed by hand: see the readme. What these are said to lack
+	// is a guess until the tests have run there, and the guess says so.
+	{
+		name: "cloudflare",
+		title: "a worker of Cloudflare Workers",
+		adapter: "cloudflare",
+		servesFiles: true,
+		// Guessed, by workerd: with the flag that wrangler.jsonc has, the
+		// signal is aborted, and then nothing of the request runs any more,
+		// so a body is not ended.
+		lacks: ["a client that leaves"],
+	},
+	{
+		name: "lambda-url",
+		title: "a function URL of AWS Lambda, with a whole response",
+		adapter: "aws-lambda",
+		// Guessed: as in the runtime. Every request may get a function of
+		// its own.
+		lacks: ["a response in pieces", "a client that leaves", "two at once"],
+	},
+	{
+		name: "lambda-url-streaming",
+		title: "a function URL of AWS Lambda, with a streamed response",
+		adapter: "aws-lambda",
+		// Guessed: as in the runtime.
+		lacks: ["a client that leaves", "two at once"],
+	},
+	{
+		name: "lambda-http-api",
+		title: "an HTTP API of API Gateway in front of AWS Lambda",
+		adapter: "aws-lambda",
+		// Guessed: as a function URL with a whole response.
+		lacks: ["a response in pieces", "a client that leaves", "two at once"],
+	},
+	{
+		name: "netlify",
+		title: "a function of Netlify",
+		adapter: "fetch",
+		servesFiles: true,
+		// Guessed: a function is one of AWS Lambda.
+		lacks: ["a client that leaves", "two at once"],
+	},
+	{
+		name: "netlify-edge",
+		title: "a function of Netlify Edge",
+		adapter: "fetch",
+		servesFiles: true,
+		// The first is by the entry. The second is guessed.
+		lacks: ["a refusal of its own", "a client that leaves"],
+	},
+	{
+		name: "vercel",
+		title: "a function of Vercel",
+		adapter: "fetch",
+		servesFiles: true,
+	},
+	{
+		name: "deno-deploy",
+		title: "an app of Deno Deploy",
+		adapter: "deno",
+		// For a server of the entry that is started by hand, over HTTP.
+		scheme: "https",
+	},
+	{
+		name: "fastly",
+		title: "a service of Fastly Compute",
+		adapter: "fastly",
+		// As in Viceroy, but for the words beside a status, which are in
+		// front of the service there.
+		lacks: ["files", "memory", "a client that leaves", "encryption"],
 	},
 ];
 

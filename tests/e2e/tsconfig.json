@@ -72,5 +72,11 @@
 	// The core's main entry is named: nothing here imports it, and a module
 	// that is only added to is not taken into the program for that.
 	"include": [".", "../../packages/bartok/src/index.ts"],
-	"exclude": ["node_modules", "dist", "deploy/*/dist"]
+	"exclude": [
+		"node_modules",
+		"dist",
+		"deploy/*/dist",
+		"deploy/vercel/api",
+		"deploy/fastly/bin"
+	]
 }

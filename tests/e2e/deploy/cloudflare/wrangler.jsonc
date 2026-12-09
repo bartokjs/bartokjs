@@ -1,0 +1,12 @@
+// The testbed as a worker of Cloudflare Workers, with the files of `public`
+// as its static assets: a path that is one of them is answered without the
+// worker. Made by `pnpm run build-for cloudflare`.
+{
+	"name": "bartok-testbed",
+	"main": "dist/worker.mjs",
+	"compatibility_date": "2026-07-01",
+	// For the signal of a request, which says so when the client goes away.
+	// Nothing of Node is needed: there is no `nodejs_compat` here.
+	"compatibility_flags": ["enable_request_signal"],
+	"assets": { "directory": "../../src/testbed/public" },
+}

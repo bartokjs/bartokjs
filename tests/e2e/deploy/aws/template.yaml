@@ -1,0 +1,54 @@
+# The testbed on AWS Lambda, for SAM: a function that answers with a whole
+# response, behind a function URL and behind an HTTP API of API Gateway, and
+# one that streams, behind a function URL. Their code is made by
+# `pnpm run build-for aws`. The outputs are what TEST_HOST is given.
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: The testbed of Bartok
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    Handler: index.handler
+    MemorySize: 512
+    Timeout: 30
+
+Resources:
+  Whole:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: dist/whole/
+      FunctionUrlConfig:
+        AuthType: NONE
+        InvokeMode: BUFFERED
+      Events:
+        # Every path of the API that no other route has.
+        Api:
+          Type: HttpApi
+
+  Streaming:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: dist/streaming/
+      FunctionUrlConfig:
+        AuthType: NONE
+        InvokeMode: RESPONSE_STREAM
+      Events:
+        # Not for the tests: to see what a function that was made for a
+        # stream answers where there is none.
+        Api:
+          Type: HttpApi
+          Properties:
+            Path: /unstreamed/{rest+}
+            Method: ANY
+
+Outputs:
+  FunctionUrl:
+    Description: "TEST_PLATFORM=lambda-url"
+    Value: !GetAtt WholeUrl.FunctionUrl
+  StreamingFunctionUrl:
+    Description: "TEST_PLATFORM=lambda-url-streaming"
+    Value: !GetAtt StreamingUrl.FunctionUrl
+  HttpApi:
+    Description: "TEST_PLATFORM=lambda-http-api"
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"

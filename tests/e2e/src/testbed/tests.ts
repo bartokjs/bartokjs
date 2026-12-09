@@ -88,6 +88,10 @@ export function describeTestbed(
 		headers?: RequestInit["headers"],
 	) => ask(path, { method: "POST", body, headers });
 
+	// Over HTTPS `fetch` speaks HTTP/2 where the server does (Node's does
+	// since Node 26), and a status has no words beside it there.
+	const wordless = () => target().origin.startsWith("https:");
+
 	// A name that no run before this one has used, for what a server that
 	// goes on running keeps.
 	const fresh = () => crypto.randomUUID();
@@ -279,15 +283,20 @@ export function describeTestbed(
 			expect(await response.text()).toBe("");
 		});
 
-		having("a status text")("the usual words beside a status", async () => {
-			const response = await ask("/status");
+		having("a status text")(
+			"the usual words beside a status",
+			async ({ skip }) => {
+				skip(wordless(), "over HTTPS");
+				const response = await ask("/status");
 
-			expect(response.statusText).toBe("Bad Request");
-		});
+				expect(response.statusText).toBe("Bad Request");
+			},
+		);
 
 		having("a status text of its own")(
 			"words of its own beside a status",
-			async () => {
+			async ({ skip }) => {
+				skip(wordless(), "over HTTPS");
 				const response = await ask("/status?custom");
 
 				expect(response.status).toBe(400);
@@ -310,13 +319,16 @@ export function describeTestbed(
 			await response.arrayBuffer();
 		});
 
-		test("a 405 for a method that the path does not have", async () => {
-			const response = await ask("/text", { method: "DELETE" });
+		having("a refusal of its own")(
+			"a 405 for a method that the path does not have",
+			async () => {
+				const response = await ask("/text", { method: "DELETE" });
 
-			expect(response.status).toBe(405);
-			expect(response.headers.get("allow")).toContain("GET");
-			await response.arrayBuffer();
-		});
+				expect(response.status).toBe(405);
+				expect(response.headers.get("allow")).toContain("GET");
+				await response.arrayBuffer();
+			},
+		);
 
 		test("a bare 500 for a handler that throws", async () => {
 			const response = await ask("/throw");
@@ -324,6 +336,25 @@ export function describeTestbed(
 			expect(response.status).toBe(500);
 			expect(await response.text()).toBe("");
 		});
+
+		having("a body that is broken off")(
+			"a body that fails after it began is not taken for a whole one",
+			async () => {
+				const response = await ask("/broken", {
+					headers: { "accept-encoding": "identity" },
+				});
+
+				if (lacks("a response in pieces")) {
+					// Nothing was sent yet when it failed.
+					expect(response.status).toBe(500);
+					expect(await response.text()).toBe("");
+					return;
+				}
+
+				expect(response.status).toBe(200);
+				await expect(response.text()).rejects.toThrow();
+			},
+		);
 
 		test("many at once", async () => {
 			const responses = await Promise.all(
@@ -343,7 +374,11 @@ export function describeTestbed(
 
 			expect(response.status).toBe(200);
 			expect(await response.text()).toContain("This is a static file!");
-			expect(typeOf(response)).toBe("text/plain;charset=utf-8");
+			if (platform.servesFiles) {
+				expect(typeOf(response)).toContain("text/plain");
+			} else {
+				expect(typeOf(response)).toBe("text/plain;charset=utf-8");
+			}
 		});
 
 		having("files")(
@@ -617,7 +652,12 @@ export function describeTestbed(
 		// What the app saw, once the body has ended or the time is up.
 		async function leave() {
 			const controller = new AbortController();
-			const response = await ask("/abort", { signal: controller.signal });
+			// Uncompressed: what compresses in front of the app, as Miniflare
+			// does, keeps the first pieces until there is more.
+			const response = await ask("/abort", {
+				signal: controller.signal,
+				headers: { "accept-encoding": "identity" },
+			});
 
 			const reader = response.body!.getReader();
 			const first = await reader.read();

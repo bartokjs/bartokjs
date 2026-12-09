@@ -1,20 +1,17 @@
-// A function of the Fetch API: what the functions of Netlify and Vercel
-// are, and what Deno Deploy takes. The second argument is the platform's,
-// and where it says the address of the client, that is the request's.
+// A function of the Fetch API: what the tests call without a server, and
+// what a function of Netlify is. The second argument is the platform's:
+// Netlify says the address of the client there, and has a `waitUntil`,
+// which is the request's then. The files of `public` are the platform's to
+// serve there, before the function is asked.
 import { createFetchHandler } from "@bartokjs/bartok/fetch";
 import { app, report } from "./app.ts";
 
 interface Context {
-	/** Netlify. */
 	ip?: string;
-	/** Deno. */
-	remoteAddr?: { hostname?: string };
+	waitUntil?(promise: Promise<unknown>): void;
 }
 
 export default createFetchHandler<Context | undefined>(
 	app.createHandler({ onUnhandledError: report }),
-	{
-		remoteAddress: (_request, context) =>
-			context?.ip ?? context?.remoteAddr?.hostname ?? null,
-	},
+	{ remoteAddress: (_request, context) => context?.ip ?? null },
 );

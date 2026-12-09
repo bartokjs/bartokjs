@@ -1,0 +1,11 @@
+# The testbed as a service of Fastly Compute. The CLI runs the build, which
+# compiles the service to bin/main.wasm, and writes the id of the service
+# that it makes into this file.
+manifest_version = 3
+name = "bartok-testbed"
+description = "The testbed of Bartok"
+authors = []
+language = "javascript"
+
+[scripts]
+build = "node ../build.ts fastly"

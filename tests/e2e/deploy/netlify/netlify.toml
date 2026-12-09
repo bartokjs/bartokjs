@@ -1,0 +1,9 @@
+# The testbed on Netlify: a site of the files of `public`, with a function
+# behind it (`pnpm run build-for netlify`) or a function of Netlify Edge in
+# front of it (`pnpm run build-for netlify-edge`). Nothing is built there.
+[build]
+publish = "dist/public"
+edge_functions = "dist/edge-functions"
+
+[functions]
+directory = "dist/functions"

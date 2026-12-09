@@ -142,3 +142,15 @@ dist
 ehthumbs.db
 Thumbs.db
 Desktop.ini
+
+# What tests/e2e makes to deploy, and what the platforms' tools keep
+tests/e2e/deploy/vercel/api
+tests/e2e/deploy/vercel/public
+tests/e2e/deploy/fastly/bin
+tests/e2e/deploy/fastly/pkg
+tests/e2e/deploy/deno/deno.json
+.wrangler
+.netlify
+.vercel
+.aws-sam
+samconfig.toml
