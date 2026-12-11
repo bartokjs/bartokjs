@@ -1342,9 +1342,9 @@ The other parts of a source:
 
 - **`close(peer)`** is called when a stream is over, whichever side ended it. A client that goes away is noticed by its stream being given up, on every runtime.
 - **`shutdown(peer)`** is called for each open peer when the server starts to close, for a last event; the peer is closed after it. Without it the peers are just closed. Either way a server that closes does not wait for the clients to leave. A stream that starts when the server has begun to close (its `upgrade` was still waited for) is opened, gets the same last word, and is closed.
-- **`pingInterval`** sends a comment to each peer that often (in milliseconds), for a proxy that closes a silent connection. Bun's own limit for that (`idleTimeout`) is turned off for the request of a stream.
+- **`pingInterval`** sends a comment to each peer that often (in milliseconds), for a [proxy](#events-behind-a-proxy) that closes a silent connection. Bun's own limit for that (`idleTimeout`) is turned off for the request of a stream.
 - **`maxBufferBytesPerClient`** (64 KiB) is how much may wait for a client that does not read. One that would be further behind is closed, and what waited for it is dropped; it connects again if it wants. An event that is larger than the limit is still sent to a client that keeps up: it is taken when nothing waits before it.
-- **`headers`** are added to the response's own, `content-type: text/event-stream` and `cache-control: no-cache`. Behind nginx, `{ "x-accel-buffering": "no" }` keeps it from holding the events back.
+- **`headers`** are added to the response's own, `content-type: text/event-stream` and `cache-control: no-cache`.
 
 A stream starts when the response is being sent, not when it is made: `open` is called then, and if it sends nothing a comment is sent, so that the client has the response and knows that it is connected. A response that never gets that far (a HEAD, a hook that answers something else) opens no peer.
 
@@ -1365,6 +1365,14 @@ app.get("/clock", ({ request }) => {
   });
 });
 ```
+
+### Events behind a proxy
+
+A stream asks two things of a proxy: that it passes on what comes when it comes, and that it leaves a connection open on which nothing is said. Tried with the `EventSource` of a browser behind nginx, Caddy, HAProxy, Apache and Traefik, each set up to pass requests on and nothing else:
+
+- **nginx holds a stream back where it speaks HTTP/1.0 to the server**, which it did by default before 1.29.7 (March 2026). The client gets nothing until the stream ends, and an `EventSource` is not open until then. `headers: { "x-accel-buffering": "no" }` on the source turns that off for the response, with nginx as it is. So does `proxy_http_version 1.1` in its configuration, or `proxy_buffering off`. The other four pass events on as they come, and so does nginx from 1.29.7.
+- **A stream on which nothing is said is cut** after 60 seconds by nginx (`proxy_read_timeout`) and by Apache (`ProxyTimeout`), and by HAProxy after its `timeout server`. The client connects again, and has missed what was sent in between unless the program sends it after (`Last-Event-ID`). A `pingInterval` under that time keeps the stream. Caddy and Traefik leave it open.
+- **Apache does not say that a client left** until it has passed something on to it a few times: `close` is called some pings later, and without pings when Apache cuts the stream. The others end the server's side at once.
 
 ## Mounting a Fetch handler
 
