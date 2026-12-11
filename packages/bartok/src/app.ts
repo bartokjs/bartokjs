@@ -300,7 +300,8 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 	 *
 	 * The route comes after every route that was written out, so such a
 	 * route for the same requests is tried first. It is not in the type of
-	 * the app. A route hook in one of its chains does not run. It can only
+	 * the app. A chain with a route hook of its own is refused: that hook
+	 * would come after the one that is running, and never run. It can only
 	 * be called while the hook runs.
 	 */
 	readonly add: <
@@ -328,9 +329,10 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 	 * given: as meta that the chain sets, or by a hook of the chain.
 	 *
 	 * Only that route pays for it. The type of the route does not change:
-	 * what the chain defines is not known to the route's handler. A route
-	 * hook in the chain does not run. It can only be called while the hook
-	 * runs, and with a route that the hook was given.
+	 * what the chain defines is not known to the route's handler. A chain
+	 * with a route hook of its own is refused, as `add` refuses it. It can
+	 * only be called while the hook runs, and with a route that the hook was
+	 * given.
 	 */
 	readonly use: <R extends object>(
 		route: ResolvedRoute,
@@ -518,6 +520,11 @@ interface HookPlace {
 	hook: Hook;
 	before: Hook[];
 }
+
+// A route hook of such a chain would come after the one that is running,
+// and the order of the hooks is settled before the first of them runs.
+const LATE_ROUTE_HOOK =
+	"a chain that a route hook gives to a route cannot have a route hook of its own, which would never run";
 
 const NOT_FOUND: NoRoute = Object.freeze({ status: 404 });
 const BAD_PARAMETER: NoRoute = Object.freeze({ status: 400 });
@@ -1229,9 +1236,12 @@ export class App<
 								);
 							}
 							const route = routes[index]!;
-							const added = hooksOf(chain).filter(
-								(hook) => hook.type !== ON_ROUTES_RESOLVED,
-							);
+							const added = hooksOf(chain);
+							if (added.some((hook) => hook.type === ON_ROUTES_RESOLVED)) {
+								throw new TypeError(
+									`Route ${route.method} ${route.pattern}: ${LATE_ROUTE_HOOK}`,
+								);
+							}
 							const count = used.get(index) ?? 0;
 							used.set(index, count + added.length);
 							const hooks = route.hooks.slice();
@@ -1254,10 +1264,13 @@ export class App<
 										`Route ${method} ${pattern}: only a chain without routes can be given to one route`,
 									);
 								}
-								// A route hook of the chain would come after the
-								// one that is running.
 								for (const added of hooksOf(args[i])) {
-									if (added.type !== ON_ROUTES_RESOLVED) hooks.push(added);
+									if (added.type === ON_ROUTES_RESOLVED) {
+										throw new TypeError(
+											`Route ${method} ${pattern}: ${LATE_ROUTE_HOOK}`,
+										);
+									}
+									hooks.push(added);
 								}
 							}
 							hooks.push(handlerHook(args[args.length - 1]));

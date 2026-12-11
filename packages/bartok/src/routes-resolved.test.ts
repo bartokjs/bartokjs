@@ -457,9 +457,9 @@ describe("a route that a hook adds", () => {
 		expect(seen).toEqual(["made"]);
 	});
 
-	test("a route hook in one of its chains does not run", () => {
+	test("cannot be given a chain with a route hook of its own, which would never run", () => {
 		let ran = 0;
-		bartok()
+		const app = bartok()
 			.onRoutesResolved(({ add }) => {
 				add(
 					"GET",
@@ -468,8 +468,10 @@ describe("a route that a hook adds", () => {
 					ok,
 				);
 			})
-			.get("/a", ok)
-			.createHandler();
+			.get("/a", ok);
+		expect(() => app.createHandler()).toThrow(
+			"Route GET /made: a chain that a route hook gives to a route cannot have a route hook of its own",
+		);
 		expect(ran).toBe(0);
 	});
 
@@ -642,6 +644,22 @@ describe("a chain that a hook uses for one route", () => {
 		expect(() => withApp.createHandler()).toThrow(
 			"Only a chain without routes",
 		);
+	});
+
+	test("not with a chain that has a route hook of its own, which would never run", () => {
+		let ran = 0;
+		const app = bartok()
+			.onRoutesResolved(({ routes, use }) => {
+				use(
+					routes[0]!,
+					compose().onRoutesResolved(() => void ran++),
+				);
+			})
+			.get("/a", ok);
+		expect(() => app.createHandler()).toThrow(
+			"Route GET /a: a chain that a route hook gives to a route cannot have a route hook of its own",
+		);
+		expect(ran).toBe(0);
 	});
 
 	test("its requirements are checked against the place", () => {
