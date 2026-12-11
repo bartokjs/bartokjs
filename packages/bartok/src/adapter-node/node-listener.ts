@@ -399,7 +399,8 @@ function write(
 				return;
 			}
 
-			readable = ofReader(reader, tell);
+			writeReader(res, reader, tell);
+			return;
 		} else {
 			const source = (body as Partial<FileBody>)[FILE];
 			if (source) {
@@ -457,9 +458,7 @@ function writeWebBody(
 					return;
 				}
 
-				const rest = ofReader(reader, report, second);
-				rest.push(first.value);
-				writeStream(res, rest, report);
+				writeReader(res, reader, report, first.value, second);
 			};
 
 			const waiting = setImmediate(asStream);
@@ -497,79 +496,128 @@ function writeWebBody(
 	);
 }
 
-// A web stream that is read through a reader, as a stream of Node. A read
-// that is under way already can be given, and its chunk comes first.
+// Sends a web stream that is read through a reader, without a stream of
+// Node between them: what is read is written, for as long as the response
+// takes more, and then again when it has drained. A chunk that was read
+// already can be given, and a read that is under way, whose chunk comes
+// next.
 //
-// Not as a generator: one that waits for a chunk cannot be told to stop
-// until the chunk has come, and the source of a stream is to hear at once
-// that the client went away.
+// Chunks that are all there are read one after the other within a turn of
+// the event loop, and Node sends what is written within a turn together.
 //
-// And not with `Readable.fromWeb`, nor by one read for each time the stream
-// is asked: the stream asks again in a later tick, so each chunk of a body
-// whose chunks are all there went out in a write of its own. Reading on
-// for as long as the stream takes more sends such chunks together, which
-// gave 31,000 responses of 16 chunks a second where the other gave 8,500.
-function ofReader(
+// A stream of Node over the reader, piped to the response, costs about
+// 5 µs more for each response: 41,600 responses of one chunk a second
+// where this gives 52,600, and 25,600 against 28,200 for a stream as a
+// page that is rendered makes it. `Readable.fromWeb` is no faster
+// than that for chunks that come over time, and reads a chunk for each
+// turn, so chunks that are all there go out in a write each: 10,000
+// responses of 16 chunks a second where this gives 42,000.
+function writeReader(
+	res: ServerResponse,
 	reader: ReadableStreamDefaultReader<Uint8Array>,
 	report: (error: unknown) => void,
+	first?: Uint8Array,
 	pending?: ReturnType<ReadableStreamDefaultReader<Uint8Array>["read"]>,
-): Readable {
-	// Whether the stream has ended or failed: there is nothing to tell then.
+): void {
+	// Whether the body has ended or failed, or the client has gone.
 	let over = false;
-	let reading = false;
+
+	const tell = (error: unknown): void => {
+		try {
+			report(error);
+		} catch {
+			// Nothing sensible is left to do with an error from the reporter.
+		}
+	};
+
+	const unwatch = (): void => {
+		res.off("close", onClose);
+		res.off("drain", onDrain);
+		socket?.off("close", onClose);
+	};
+
+	// The client went away before the end, which is no error: the source
+	// is told at once.
+	const onClose = (): void => {
+		if (over) return;
+		over = true;
+		unwatch();
+		reader.cancel().catch(tell);
+		// For Node 22: a response that has no socket yet is not closed
+		// with its connection.
+		if (!res.destroyed) res.destroy();
+	};
+
+	const onDrain = (): void => {
+		if (!over) reader.read().then(onChunk, onError);
+	};
+
+	const write = (chunk: Uint8Array): boolean => {
+		try {
+			return res.write(chunk);
+		} catch (error) {
+			// What is no bytes and no string.
+			over = true;
+			unwatch();
+			reader.cancel(error).catch(tell);
+			bodyFailed(res, error as NodeJS.ErrnoException, report);
+			return false;
+		}
+	};
 
 	const onChunk = (
 		result: Awaited<
 			ReturnType<ReadableStreamDefaultReader<Uint8Array>["read"]>
 		>,
-	) => {
-		if (readable.destroyed) return;
+	): void => {
+		if (over) return;
 		if (result.done) {
 			over = true;
-			readable.push(null);
-		} else if (readable.push(result.value)) {
+			unwatch();
+			res.end();
+		} else if (write(result.value)) {
 			reader.read().then(onChunk, onError);
-		} else {
-			reading = false;
+		} else if (!over) {
+			res.once("drain", onDrain);
 		}
 	};
 
-	const onError = (error: Error) => {
+	const onError = (error: NodeJS.ErrnoException): void => {
+		// A read that fails because the stream was told to stop.
+		if (over) return;
 		over = true;
-		readable.destroy(error);
+		unwatch();
+		bodyFailed(res, error, report);
 	};
 
-	const readable = new Readable({
-		read() {
-			if (reading) return;
-			reading = true;
-			const next = pending ?? reader.read();
-			pending = undefined;
-			next.then(onChunk, onError);
-		},
-		destroy(error, callback) {
-			if (over) {
-				callback(error);
-				return;
-			}
-
+	// For Node 22: see `destroyWithConnection`.
+	const socket = res.socket ? undefined : res.req.socket;
+	socket?.once("close", onClose);
+	res.once("close", onClose);
+	res.on("error", (error) => {
+		if (!over) {
 			over = true;
-			reader.cancel(error ?? undefined).then(
-				() => callback(error),
-				(cancelError: unknown) => {
-					try {
-						report(cancelError);
-					} catch {
-						// Nothing sensible is left to do with an error from the
-						// reporter.
-					}
-					callback(error);
-				},
-			);
-		},
+			unwatch();
+			reader.cancel(error).catch(tell);
+		}
+
+		tell(error);
 	});
 
-	return readable;
+	// The chunk after the first is read already, or about to be: it is
+	// written whatever the response says to the first, and the response is
+	// waited for after that.
+	if (first !== undefined) {
+		write(first);
+		if (over) {
+			// The read that is under way fails with the reason, which is
+			// nobody's error.
+			pending?.catch(() => {});
+			return;
+		}
+	}
+
+	(pending ?? reader.read()).then(onChunk, onError);
 }
 
 // Sends a body that is a stream.

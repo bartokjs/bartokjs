@@ -1235,3 +1235,165 @@ describe("an error goes to one `onUnhandledError`", () => {
 		]);
 	});
 });
+
+// A web stream is written as it is read, with no stream of Node between
+// the two: what that has to do by itself.
+describe("a web stream as the body", () => {
+	const sleep = (ms: number) =>
+		new Promise((resolve) => setTimeout(resolve, ms));
+
+	const CHUNK = new Uint8Array(64 * 1024).fill(97);
+	const CHUNKS = 2000;
+
+	// How often the source of "/…/large" was asked.
+	let asked = 0;
+	const large = () => {
+		asked = 0;
+		return new ReadableStream<Uint8Array>({
+			pull(controller) {
+				if (asked++ < CHUNKS) controller.enqueue(CHUNK);
+				else controller.close();
+			},
+		});
+	};
+
+	// A stream of what is given, which fails where an `Error` stands.
+	const streamOf = (...parts: unknown[]) => {
+		let index = 0;
+		return new ReadableStream<Uint8Array>({
+			async pull(controller) {
+				// The first is sent before the next is made.
+				if (index > 0) await sleep(20);
+				const part = parts[index++];
+				if (part instanceof Error) controller.error(part);
+				else if (part === undefined) controller.close();
+				else controller.enqueue(part as Uint8Array);
+			},
+		});
+	};
+
+	const one = new TextEncoder().encode("one ");
+	const bodies: Record<string, () => ReadableStream<Uint8Array>> = {
+		large,
+		"fails-at-once": () => streamOf(new Error("failed at once")),
+		"fails-later": () => streamOf(one, new Error("failed later")),
+		"no-bytes-at-once": () => streamOf({ not: "bytes" }),
+		"no-bytes-later": () => streamOf(one, { not: "bytes" }),
+		strings: () => streamOf(one, "two ", "three"),
+	};
+
+	const errors: unknown[] = [];
+	let server: Server;
+	let port: number;
+
+	beforeAll(async () => {
+		const answering = compose().createHandler(({ request }) => {
+			const [, kind, name] = request.path.split("/");
+			const body = bodies[name!]!();
+			if (kind === "fetch") {
+				return new Response(body, { status: 201, headers: { "x-ok": "1" } });
+			}
+
+			const response = new BartokResponse(body, { status: 201 });
+			response.headers.set("x-ok", "1");
+			return response;
+		});
+
+		server = createServer(
+			createNodeListener(answering, {
+				onUnhandledError: (error) => errors.push(error),
+			}),
+		);
+		await new Promise<void>((resolve) => server.listen(0, resolve));
+		port = (server.address() as AddressInfo).port;
+	});
+
+	afterAll(() => {
+		server.close();
+	});
+
+	// What a client is sent until the connection ends, and whether it ended
+	// in order.
+	const exchange = (path: string) =>
+		new Promise<{ text: string; whole: boolean }>((resolve) => {
+			const socket = connect(port, "127.0.0.1");
+			let text = "";
+			let whole = true;
+			socket.on("error", () => (whole = false));
+			socket.on("data", (chunk: Buffer) => (text += chunk.toString("latin1")));
+			socket.on("close", () => resolve({ text, whole }));
+			socket.write(
+				`GET ${path} HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n`,
+			);
+		});
+
+	describe.each([
+		["of a response of Bartok's own", "own"],
+		["of a Fetch Response", "fetch"],
+	])("%s", (_name, kind) => {
+		test("is not read ahead of a client that does not read, and is sent whole to one that does", async () => {
+			const socket = connect(port, "127.0.0.1");
+			socket.on("error", () => {});
+			// Nothing reads the socket yet.
+			socket.pause();
+			socket.write(
+				`GET /${kind}/large HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n`,
+			);
+
+			await sleep(300);
+			// What the buffers between the two hold, and not all of it.
+			expect(asked).toBeGreaterThan(0);
+			expect(asked).toBeLessThan(CHUNKS / 2);
+
+			let received = 0;
+			const ended = new Promise<void>((resolve) => socket.on("close", resolve));
+			socket.on("data", (chunk: Buffer) => (received += chunk.byteLength));
+			socket.resume();
+			await ended;
+
+			expect(asked).toBe(CHUNKS + 1);
+			expect(received).toBeGreaterThan(CHUNKS * CHUNK.byteLength);
+		}, 20_000);
+
+		test("one that fails before its first chunk is a bare 500, and reported", async () => {
+			errors.length = 0;
+			const { text } = await exchange(`/${kind}/fails-at-once`);
+
+			expect(text).toMatch(/^HTTP\/1\.1 500 /);
+			expect(text).not.toContain("x-ok");
+			expect(errors.map(String)).toEqual(["Error: failed at once"]);
+		});
+
+		test("one that fails later takes the connection with it, and is reported", async () => {
+			errors.length = 0;
+			const { text } = await exchange(`/${kind}/fails-later`);
+
+			expect(text).toMatch(/^HTTP\/1\.1 201 /);
+			expect(text).toContain("one ");
+			// No last chunk: the client knows that this is not all of it.
+			expect(text.endsWith("0\r\n\r\n")).toBe(false);
+			expect(errors.map(String)).toEqual(["Error: failed later"]);
+		});
+
+		test("one that gives what is no bytes fails as one that throws", async () => {
+			errors.length = 0;
+			const atOnce = await exchange(`/${kind}/no-bytes-at-once`);
+			expect(atOnce.text).toMatch(/^HTTP\/1\.1 500 /);
+			expect(errors).toHaveLength(1);
+			expect((errors[0] as NodeJS.ErrnoException).code).toBe(
+				"ERR_INVALID_ARG_TYPE",
+			);
+
+			errors.length = 0;
+			const later = await exchange(`/${kind}/no-bytes-later`);
+			expect(later.text).toMatch(/^HTTP\/1\.1 201 /);
+			expect(later.text.endsWith("0\r\n\r\n")).toBe(false);
+			expect(errors).toHaveLength(1);
+		});
+
+		test("strings among its chunks are sent as they are", async () => {
+			const response = await fetch(`http://127.0.0.1:${port}/${kind}/strings`);
+			expect(await response.text()).toBe("one two three");
+		});
+	});
+});
