@@ -144,12 +144,11 @@ describe("the routes that onRoutesResolved is given", () => {
 		expect(seen.sort()).toEqual([["GET /one/a"], ["GET /two/b"]]);
 	});
 
-	test("a hook without routes after it does not run", () => {
+	test("a hook of a chain that is made a handler by itself does not run", () => {
 		let ran = 0;
-		const count = () => void ran++;
-		bartok().get("/a", ok).onRoutesResolved(count).createHandler();
-		compose().onRoutesResolved(count).createHandler(ok);
-		bartok().onRoutesResolved(count).onNoRoute(ok).createHandler();
+		compose()
+			.onRoutesResolved(() => void ran++)
+			.createHandler(ok);
 		expect(ran).toBe(0);
 	});
 
@@ -161,6 +160,122 @@ describe("the routes that onRoutesResolved is given", () => {
 			})
 			.get("/a", ok)
 			.createHandler();
+	});
+});
+
+describe("a hook without routes after it", () => {
+	test("runs once, and is given none", () => {
+		const seen: unknown[] = [];
+		const app = bartok()
+			.get("/a", ok)
+			.onRoutesResolved(({ routes, prefix }) => {
+				expect(Object.isFrozen(routes)).toBe(true);
+				seen.push([list(routes), prefix]);
+			});
+		app.createHandler();
+		expect(seen).toEqual([[[], "/"]]);
+
+		// As any other, each time a handler is made.
+		app.createHandler();
+		expect(seen.length).toBe(2);
+	});
+
+	test("runs in an app that has nothing but an answer for what no route takes", () => {
+		const seen: string[] = [];
+		const api = bartok()
+			.onRoutesResolved(({ prefix }) => void seen.push(prefix))
+			.onNoRoute(ok);
+		bartok().use("/api", api).createHandler();
+		api.createHandler();
+		expect(seen).toEqual(["/api", "/"]);
+	});
+
+	test("runs once for each place: in an app that is used, in a group, from a plugin", () => {
+		const seen: string[] = [];
+		const late = (name: string) =>
+			compose().onRoutesResolved(({ routes, prefix }) => {
+				seen.push(`${name} ${prefix} ${list(routes).join()}`);
+			});
+		const inner = bartok().get("/a", ok).use(late("inner"));
+		const lister = plugin().use(late("plugin"));
+
+		bartok()
+			.use("/one", inner)
+			.use("/two", bartok().use("/deep", inner))
+			.useGroup("/three", (group) => group.get("/b", ok).use(late("group")))
+			.useGroup((group) => group.use(late("plain group")))
+			.use("/four", lister)
+			.use(lister)
+			.get("/c", ok)
+			.use(lister)
+			.createHandler();
+
+		expect(seen.sort()).toEqual([
+			"group /three ",
+			"inner /one ",
+			"inner /two/deep ",
+			"plain group / ",
+			"plugin / ",
+			"plugin / GET /c",
+			"plugin /four GET /c",
+		]);
+	});
+
+	test("the routes that it adds have the hooks before it, and are shown to the hooks before it", async () => {
+		const seen: string[] = [];
+		const handler = bartok()
+			.decorate("outer", "outer")
+			.onRoutesResolved(({ routes }) => {
+				seen.push(`outer: ${list(routes).join()}`);
+			})
+			.use(
+				"/api",
+				bartok()
+					.decorate("inner", "inner")
+					.onRoutesResolved(({ routes }) => {
+						seen.push(`inner: ${list(routes).join()}`);
+					})
+					.onRoutesResolved(({ routes, prefix, add }) => {
+						seen.push(`last: ${list(routes).join()}`);
+						add("GET", `${prefix}/made`, (ctx) =>
+							// The app does not know what it is used in.
+							text(`${(ctx as { outer?: string }).outer} ${ctx.inner}`),
+						);
+					}),
+			)
+			.createHandler();
+
+		// Neither of the three had a route when the handler was made.
+		expect(seen).toEqual([
+			"last: ",
+			"inner: GET /api/made",
+			"outer: GET /api/made",
+		]);
+		expect(await call(handler, "GET", "/api/made")).toBe("outer inner");
+	});
+
+	test("is still there in a copy of the app", () => {
+		let ran = 0;
+		const app = bartok().use(
+			"/api",
+			bartok().onRoutesResolved(() => void ran++),
+		);
+		app.fork().createHandler();
+		expect(ran).toBe(1);
+	});
+
+	test("can say that it was used too late", () => {
+		const describing = plugin().onRoutesResolved(({ routes }) => {
+			if (routes.length === 0) {
+				throw new Error("Use this before the routes that it is to describe");
+			}
+		});
+		expect(() =>
+			bartok().get("/a", ok).use(describing).createHandler(),
+		).toThrow("before the routes");
+		expect(() =>
+			bartok().use(describing).get("/a", ok).createHandler(),
+		).not.toThrow();
 	});
 });
 

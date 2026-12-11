@@ -494,7 +494,8 @@ export class Composer<
 	 *
 	 * It cannot wait for anything: the handler is made at once. An error
 	 * from it is thrown by `createHandler`. A hook that has no routes after
-	 * it does not run, and neither does one in a chain without routes.
+	 * it runs as well, and is given none. One in a chain that is made a
+	 * handler by itself, without an app, does not run.
 	 */
 	onRoutesResolved(
 		fn: (

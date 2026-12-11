@@ -511,6 +511,14 @@ interface NoRouteRecord {
 	handler: (miss: NoRoute, ctx: any) => unknown;
 }
 
+// Where a route hook of something that was used stands: the hook as it is
+// in that place, and the hooks before it. A hook is found through the
+// routes after it; this is for the one that has none.
+interface HookPlace {
+	hook: Hook;
+	before: Hook[];
+}
+
 const NOT_FOUND: NoRoute = Object.freeze({ status: 404 });
 const BAD_PARAMETER: NoRoute = Object.freeze({ status: 400 });
 
@@ -875,8 +883,30 @@ export class App<
 				handler: record.handler,
 			});
 		}
+		for (const record of (
+			other as App<any, any, any, any>
+		).#routeHookPlaces()) {
+			this.#hookPlaces.push({
+				hook: place([record.hook], prefix, placed)[0]!,
+				before: [...before, ...place(record.before, prefix, placed)],
+			});
+		}
 		if (other.#isPlugin) hooks.push(...place(hooksOf(other), prefix, placed));
 		return this;
+	}
+
+	// Where this chain has route hooks: in its own hooks, and in what it
+	// used. A plugin's are found both ways, as the same hooks.
+	#routeHookPlaces(from = 0): HookPlace[] {
+		const hooks = hooksOf(this);
+		const found = this.#hookPlaces.slice();
+		for (let index = from; index < hooks.length; index++) {
+			const hook = hooks[index]!;
+			if (hook.type === ON_ROUTES_RESOLVED) {
+				found.push({ hook, before: hooks.slice(0, index) });
+			}
+		}
+		return found;
 	}
 
 	/**
@@ -967,6 +997,17 @@ export class App<
 				prefix: joinPattern(prefix, record.prefix),
 			});
 		}
+		// The hooks before the group are this chain's own.
+		for (const record of built.#routeHookPlaces(outer)) {
+			this.#hookPlaces.push(
+				prefix === "/"
+					? record
+					: {
+							hook: place([record.hook], prefix, placed)[0]!,
+							before: place(record.before, prefix, placed, outer),
+						},
+			);
+		}
 		return this;
 	}
 
@@ -1029,6 +1070,7 @@ export class App<
 		hooksOf(copy).push(...hooksOf(this));
 		copy.#routes = this.#routes.slice();
 		copy.#noRoutes = this.#noRoutes.slice();
+		copy.#hookPlaces = this.#hookPlaces.slice();
 		return copy;
 	}
 
@@ -1118,6 +1160,17 @@ export class App<
 			});
 		};
 		routes.forEach(show);
+		// A route hook with no route after it runs all the same, and is given
+		// none: it may add some, and it is where a plugin can say that it was
+		// used too late.
+		for (const { hook, before } of this.#routeHookPlaces()) {
+			if (places.has(hook)) continue;
+			let depth = 0;
+			for (const earlier of before) {
+				if (earlier.type === ON_ROUTES_RESOLVED) depth++;
+			}
+			places.set(hook, { hook, before, depth, routes: [] });
+		}
 		// The last one added runs first: what it adds is under the ones that
 		// were added before it, and they are shown it. Nothing that a hook
 		// adds is under that hook, or under one that has run.
@@ -1518,6 +1571,7 @@ export class App<
 	#isPlugin: IsPlugin;
 	#routes: RouteRecord[] = [];
 	#noRoutes: NoRouteRecord[] = [];
+	#hookPlaces: HookPlace[] = [];
 
 	static {
 		for (const [name, method] of [
