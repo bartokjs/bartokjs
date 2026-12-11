@@ -1654,11 +1654,66 @@ export default {
 - **`request.waitUntil()` is the `waitUntil` of the worker's context**, the one of the request that it is called for: the response is not held back, and the work goes on for as long as Cloudflare lets a worker.
 - **`bindings<Env>()` puts the bindings into the context**, as `ctx.env`, for the routes after it: `bartok().use(bindings<Env>())`, from the same entry. The type is the program's to say, as the `Env` that `wrangler types` writes; nothing checks it.
 - **The bindings and the context** are also on the request's adapter: `ctx.request.adapter.env` and `.ctx`, once `adapter.name === "cloudflare"` has been looked at. `adapter.request` is the worker's own request, with Cloudflare's `cf` on it.
-- **The option `onNoRoute` hands on a request that no route takes**, to the static assets of the worker or to an origin behind it: `createCloudflareHandler(app.createHandler(), { onNoRoute: (request, env: Env) => env.ASSETS.fetch(request) })`. It is given what the worker was given, and returns a `Response`, since a worker has to answer. What a route answers is sent, whatever its status.
+- **The option `onNoRoute` hands on a request that no route takes**, to the static assets of the worker or to an origin behind it: `createCloudflareHandler(app.createHandler(), { onNoRoute: (request, env: Env) => env.ASSETS.fetch(request) })`. It is given what the worker was given, and returns a `Response`, since a worker has to answer. What a route answers is sent, whatever its status. See [static assets](#static-assets) below.
 - **The address of the client** is the header `cf-connecting-ip`, and `null` where there is none. The scheme is that of the URL, which Cloudflare makes.
 - **A `HEAD`** has the `content-length` of the body that a `GET` would get, for a string or bytes. The runtime does not say it by itself.
-- **Not there:** a file from a disk (`file()`, `serveStatic()`), since a worker has none and its static files are served by the platform before the worker is asked; a `closingSignal`; and the compiled matcher of routes, since a worker cannot make code of strings, which is why the default matcher does not.
+- **Not there:** a file from a disk (`file()`, `serveStatic()`), since a worker has none and its static files are the platform's to serve, which is what [static assets](#static-assets) below is about; a `closingSignal`; and the compiled matcher of routes, since a worker cannot make code of strings, which is why the default matcher does not.
 - **Tested in workerd**, the runtime of Workers, through Miniflare. What stands in front of a worker that is deployed, Cloudflare's edge, was not there: what it does with a request line that is no URL, and whether a client that goes away is told to the worker, is not known from these tests.
+
+#### Static assets
+
+The static files of a worker are Cloudflare's to serve: a folder that the configuration of the worker names, which the worker reaches through a binding.
+
+```jsonc
+// wrangler.jsonc
+{
+  "main": "src/worker.ts",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+  },
+}
+```
+
+```ts
+import { bartok, json } from "@bartokjs/bartok";
+import { bindings, createCloudflareHandler } from "@bartokjs/bartok/cloudflare";
+
+interface Env {
+  ASSETS: Fetcher;
+}
+
+const app = bartok()
+  .use(bindings<Env>())
+  .get("/api/hello", () => json({ hello: "world" }))
+  // A file behind a hook of the app.
+  .useGroup("/members", (group) =>
+    group
+      .beforeHandler(membersOnly)
+      .get("{+rest}", (ctx) =>
+        ctx.env.ASSETS.fetch(ctx.request.toWebRequest()),
+      ),
+  )
+  // One file for every address under a path.
+  .get("/app{+rest}", (ctx) =>
+    ctx.env.ASSETS.fetch(ctx.request.toWebRequest("/")),
+  );
+
+export default {
+  fetch: createCloudflareHandler(app.createHandler(), {
+    // And the files for what no route takes.
+    onNoRoute: (request, env: Env) => env.ASSETS.fetch(request),
+  }),
+};
+```
+
+- **Which of the two is asked first is in the configuration**, and it decides what the app can do with a file. Without `run_worker_first` the files are: a request for a file that is there never reaches the worker, so no hook of the app runs for it. **A guard in the app does not guard such a file**, no hook sets a header on it, and a route with the path of a file is never asked. With `run_worker_first: true` the routes are asked first, and `onNoRoute` hands on what none of them takes. In between is a list of the paths that the worker is asked first for, such as `["/api/*", "/members/*"]`.
+- **A route gives a file by returning what the binding answers**, which is a `Response`: the hooks after the route run for it, so an `afterSerialization` sets its headers. Give the binding the request, as `ctx.request.toWebRequest()` does, and not an address alone: the files are served with an `etag`, and a visitor whose copy is still good is answered with a 304 only when the binding is told what the visitor has.
+- **Another file than the one that was asked for** is named by the address that the assets serve it at: `toWebRequest("/")` and `toWebRequest("/about")`, not `/index.html` and `/about.html`, from which the assets redirect, and the redirect would go to the visitor.
+- **What the assets do not have either** is theirs to answer: with an empty 404, or with what `not_found_handling` in the configuration says, a page of the folder (`"404-page"`) or its `index.html` for every address (`"single-page-application"`).
+- **A method that a path's routes do not have is handed on as well**, as everything that no route takes: the answer is then the assets' and not the app's 405 with its `Allow`. The assets cannot be skipped for it, since a page of the folder and a route that takes its form may share a path.
+- **Tested in workerd** through Miniflare, which serves a folder as Cloudflare does and gives the worker the binding. What Cloudflare's edge keeps of a file was not there.
 
 ### Fastly Compute
 

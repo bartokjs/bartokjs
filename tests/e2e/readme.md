@@ -2,7 +2,7 @@
 
 Bartok where it needs a tool or a platform to run. Two kinds of tests live here:
 
-- **The suite of the core's adapters** (`src/cloudflare`, `src/fastly`), run where the core's own tests cannot go: in workerd, the runtime of Cloudflare Workers, and in Viceroy, the local server of Fastly Compute. These run the core's source.
+- **The suite of the core's adapters** (`src/cloudflare`, `src/fastly`), run where the core's own tests cannot go: in workerd, the runtime of Cloudflare Workers, and in Viceroy, the local server of Fastly Compute. These run the core's source. Beside the suite, `src/cloudflare` has the cache on the platform's own `caches` and a worker with static assets (`assets.test.ts`, with the folder `assets/` as the worker's assets and the binding `ASSETS`).
 - **The testbed** (`src/testbed`): one app with an entry for every platform, and tests that use nothing but `fetch`. It names the package as a program does and runs what was built. The tests start it on every platform that can be started on this machine, or run against one that is there already: a deployment.
 
 ```sh

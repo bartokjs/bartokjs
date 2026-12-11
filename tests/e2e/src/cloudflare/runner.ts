@@ -3,6 +3,11 @@
 // argument, by its place from here. Run with Node. It prints its port and
 // stops when its input ends, as the fixtures of the other runtimes do.
 //
+// A second argument gives the worker static assets, as JSON: the folder
+// `directory` (by its place from here), whether the worker runs before
+// the assets are looked at (`workerFirst`), and what the assets answer
+// when they have nothing (`notFound`). The binding is `ASSETS`.
+//
 // workerd is the runtime and not the platform: in front of a worker that is
 // deployed stands Cloudflare's edge, which has parsed the request and made
 // its URL, and here Miniflare puts a worker of its own in that place.
@@ -15,12 +20,31 @@ const code = await bundle(
 	{ external: [/^node:/] },
 );
 
+const assets = process.argv[3]
+	? (JSON.parse(process.argv[3]) as {
+			directory: string;
+			workerFirst?: boolean;
+			notFound?: "single-page-application" | "404-page" | "none";
+		})
+	: undefined;
+
 const miniflare = new Miniflare({
 	modules: [{ type: "ESModule", path: "worker.mjs", contents: code }],
 	compatibilityDate: "2026-07-01",
 	// For the files of the suite's app, which are made with `node:fs`.
 	compatibilityFlags: ["nodejs_compat"],
 	bindings: { GREETING: "Hello from a binding" },
+	...(assets && {
+		assets: {
+			directory: new URL(assets.directory, import.meta.url).pathname,
+			binding: "ASSETS",
+			routerConfig: {
+				has_user_worker: true,
+				invoke_user_worker_ahead_of_assets: assets.workerFirst === true,
+			},
+			assetConfig: { not_found_handling: assets.notFound ?? "none" },
+		},
+	}),
 	host: "127.0.0.1",
 	port: 0,
 	// workerd says on its error output what it refuses by itself, which the
