@@ -164,7 +164,7 @@ type Merged<Types> = (
  * **A parser that takes a form gives up what a JSON parser alone has**: a
  * form on another site cannot send `application/json`, but it can send a
  * form, with the cookies of the visitor. A route that takes both is as open
- * to that as a route that takes a form.
+ * to that as a route that takes a form. `csrf()` before it closes both.
  */
 export function parseBody<
 	const Parsers extends readonly [AnyParser, ...AnyParser[]],

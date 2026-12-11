@@ -58,6 +58,8 @@ export type { ParsedHeaderValue } from "./header-value.ts";
 export { Cookie, cookie } from "./cookie.ts";
 export { cors, corsOptions } from "./cors.ts";
 export type { CorsOptions } from "./cors.ts";
+export { csrf } from "./csrf.ts";
+export type { CsrfOptions } from "./csrf.ts";
 
 export type { CookieAttributes } from "./cookie.ts";
 

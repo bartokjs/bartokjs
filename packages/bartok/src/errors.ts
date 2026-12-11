@@ -81,6 +81,19 @@ export interface BuiltinErrors {
 	>;
 	/** A part of the request does not fit its schema. */
 	schemaMismatch: ErrorResponse<"schemaMismatch", 422, SchemaMismatch>;
+	/**
+	 * A page of another site made the browser send the request (`csrf()`).
+	 * `site` is what `Sec-Fetch-Site` said and `origin` what `Origin`
+	 * did, each `null` where the request had none. `own` is the origin
+	 * that the request was made to, when `origin` was compared with it:
+	 * `null` when `site` settled it, and for a request without a host
+	 * that is one.
+	 */
+	crossSiteRequest: ErrorResponse<
+		"crossSiteRequest",
+		403,
+		{ site: string | null; origin: string | null; own: string | null }
+	>;
 }
 
 /**
