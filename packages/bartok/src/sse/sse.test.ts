@@ -121,26 +121,32 @@ class Reader {
 }
 
 describe("the response", () => {
-	test("is an event stream that is not cached", async () => {
+	test("is an event stream that is not cached, and that nginx is not to hold back", async () => {
 		const { response } = await open(new ServerSentEventsSource());
 
 		expect(response.status).toBe(200);
 		expect(Object.fromEntries(response.headers)).toEqual({
 			"content-type": "text/event-stream",
 			"cache-control": "no-cache",
+			"x-accel-buffering": "no",
 		});
 	});
 
 	test("has the headers of the source, which win", async () => {
 		const source = new ServerSentEventsSource({
-			headers: { "x-accel-buffering": "no", "cache-control": "no-store" },
+			headers: {
+				"x-accel-buffering": "yes",
+				"cache-control": "no-store",
+				"x-one": "1",
+			},
 		});
 		const { response } = await open(source);
 
 		expect(Object.fromEntries(response.headers)).toEqual({
 			"content-type": "text/event-stream",
 			"cache-control": "no-store",
-			"x-accel-buffering": "no",
+			"x-accel-buffering": "yes",
+			"x-one": "1",
 		});
 	});
 });

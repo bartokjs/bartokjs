@@ -448,6 +448,12 @@ export class ServerSentEventsSource<
 		if (!headers.has("cache-control")) {
 			headers.set("cache-control", "no-cache");
 		}
+		// nginx holds a response back where it speaks HTTP/1.0 to the server,
+		// its default before 1.29.7: nothing reaches the client until the
+		// stream ends. This tells it not to, and means nothing to anything else.
+		if (!headers.has("x-accel-buffering")) {
+			headers.set("x-accel-buffering", "no");
+		}
 
 		return response;
 	}
