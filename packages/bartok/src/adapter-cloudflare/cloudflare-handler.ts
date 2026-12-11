@@ -66,6 +66,17 @@ export interface CloudflareHandlerOptions<Env = unknown> {
 	 * its body unread unless a hook of the app read it, the bindings and the
 	 * context. A worker has to answer, so it returns a `Response`.
 	 *
+	 * The last thing that it is given is that plain answer, for when the
+	 * assets have nothing either. The app's 405 with its `allow`, for a
+	 * method that a path's routes do not have, is kept so:
+	 *
+	 * ```ts
+	 * onNoRoute: async (request, env: Env, _ctx, plain) => {
+	 * 	const asset = await env.ASSETS.fetch(request);
+	 * 	return plain.status === 405 && asset.status >= 400 ? plain : asset;
+	 * },
+	 * ```
+	 *
 	 * It is not asked for what a route answers, whatever its status, nor
 	 * for what the app's own `onNoRoute` answers. What it throws is a bare
 	 * 500, and is reported.
@@ -74,6 +85,7 @@ export interface CloudflareHandlerOptions<Env = unknown> {
 		request: Request,
 		env: Env,
 		ctx: CloudflareExecutionContext,
+		plain: Response,
 	) => Awaitable<Response>;
 	/**
 	 * Receives an error that left no response to send, such as a header that
@@ -160,11 +172,17 @@ export function createCloudflareHandler<Env = unknown>(
 			const result = handler.run(ctx, own);
 
 			// With somewhere else to send what no route took, the plain answer
-			// is not sent: a Fetch `Response` is never one.
+			// is given to that and not sent: a Fetch `Response` is never one.
 			if (onNoRoute !== undefined) {
 				const send = (response: SerializedResponse) =>
 					(response as { noRoute?: boolean }).noRoute === true
-						? handOn(onNoRoute(webRequest, env, executionContext), report, ctx)
+						? handOn(
+								method === "HEAD" ? measured(response) : response,
+								method,
+								(plain) => onNoRoute(webRequest, env, executionContext, plain),
+								report,
+								ctx,
+							)
 						: toWebResponse(
 								method === "HEAD" ? measured(response) : response,
 								method,

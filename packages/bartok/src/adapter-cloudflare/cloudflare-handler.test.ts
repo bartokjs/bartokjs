@@ -324,6 +324,36 @@ describe("the option `onNoRoute` of the Cloudflare adapter", () => {
 		}
 	});
 
+	test("is given the plain answer last, which it may return", async () => {
+		const seen: [number, string | null][] = [];
+		const fallsBack = createCloudflareHandler(app.createHandler(), {
+			onNoRoute: (_request, _env: Env, _context, plain) => {
+				seen.push([plain.status, plain.headers.get("allow")]);
+				return plain;
+			},
+		});
+
+		const nothing = await fallsBack(
+			new Request("https://example.com/logo.png"),
+			env,
+			new Context(),
+		);
+		expect(nothing.status).toBe(404);
+
+		const method = await fallsBack(
+			new Request("https://example.com/hello", { method: "DELETE" }),
+			env,
+			new Context(),
+		);
+		expect(method.status).toBe(405);
+		expect(method.headers.get("allow")).toContain("GET");
+
+		expect(seen).toEqual([
+			[404, null],
+			[405, method.headers.get("allow")],
+		]);
+	});
+
 	test("answers its routes as without it", async () => {
 		const hello = await withAssets(
 			new Request("https://example.com/hello"),

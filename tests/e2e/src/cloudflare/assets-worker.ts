@@ -15,6 +15,8 @@ const app = bartok()
 	.use(bindings<Env>())
 	.get("/api/hello", () => json({ hello: "world" }))
 	.post("/api/hello", () => json({ posted: true }))
+	// A route for the form of a page that is an asset.
+	.post("/contact", () => json({ sent: true }))
 	// A route with the path of an asset.
 	.get("/style.css", () => text("from the route"))
 	// One asset, whatever was asked for under the path: named by the
@@ -51,6 +53,10 @@ const app = bartok()
 
 export default {
 	fetch: createCloudflareHandler(app.createHandler(), {
-		onNoRoute: (request, env: Env) => env.ASSETS.fetch(request),
+		// The assets, and the app's 405 where they have nothing either.
+		onNoRoute: async (request, env: Env, _ctx, plain) => {
+			const asset = await env.ASSETS.fetch(request);
+			return plain.status === 405 && asset.status >= 400 ? plain : asset;
+		},
 	}),
 };

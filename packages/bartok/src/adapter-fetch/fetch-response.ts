@@ -304,15 +304,29 @@ function toStream(
 }
 
 /**
- * What an `onNoRoute` of an adapter gave for a request that no route took,
- * as the function of the adapter returns it: a promise that rejects is a
- * bare 500, and reported.
+ * Asks an `onNoRoute` of an adapter about a request that no route took,
+ * with the plain answer that it is asked in place of, and gives what it
+ * says as the function of the adapter returns it: a promise that rejects
+ * is a bare 500, and reported. What is thrown here is the caller's to
+ * catch, as what `toWebResponse` throws is.
  */
 export function handOn<T, Ctx>(
-	handed: T | PromiseLike<T>,
+	response: SerializedResponse,
+	method: string,
+	ask: (plain: Response) => T | PromiseLike<T>,
 	report: (error: unknown, ctx: Ctx) => void,
 	ctx: Ctx,
 ): T | Response | Promise<T | Response> {
+	// The plain answer is made whether it is looked at or not: its status
+	// is what tells a path that nothing has from a method that a path's
+	// routes do not have.
+	const plain = toWebResponse(response, method, report, ctx);
+	if (plain instanceof Promise) {
+		// Only when a hook has given the plain answer a body that streams.
+		return plain.then(ask).catch((error: unknown) => fail(error, report, ctx));
+	}
+
+	const handed = ask(plain);
 	// Whatever has a `then` is waited for, as in the run.
 	return typeof (handed as { then?: unknown } | null | undefined)?.then ===
 		"function"

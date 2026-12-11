@@ -150,6 +150,14 @@ describe("static assets that are looked at before the worker", () => {
 		expect(await response.text()).toBe("for members\n");
 	});
 
+	test("a form that is sent to the address of its page does not reach its route", async () => {
+		const response = await fetch(`${worker.origin}/contact`, {
+			method: "POST",
+		});
+		expect(response.status).toBe(405);
+		expect(response.headers.get("allow")).toBeNull();
+	});
+
 	test("what neither has is answered by the assets, through `onNoRoute`", async () => {
 		const response = await fetch(`${worker.origin}/nothing`);
 		expect(response.status).toBe(404);
@@ -211,12 +219,30 @@ describe("static assets behind a worker that runs first", () => {
 		expect(await response.text()).toContain("<title>Not here</title>");
 	});
 
-	// To be mended, or to stay: the plan's item on static assets.
-	test("a method that a path's routes do not have is answered by the assets, and not with the app's `Allow`", async () => {
+	test("a method that a path's routes do not have gets the app's 405, since the assets have nothing for it", async () => {
 		const response = await fetch(`${worker.origin}/api/hello`, {
 			method: "PUT",
 		});
 		expect(response.status).toBe(405);
-		expect(response.headers.get("allow")).toBeNull();
+		expect(response.headers.get("allow")).toBe("GET, HEAD, POST");
+	});
+
+	test("an asset at a path whose routes have other methods is served", async () => {
+		// `GET /contact` is a page of the folder, and `POST /contact` a
+		// route: the app would say 405 to the first.
+		const page = await fetch(`${worker.origin}/contact`);
+		expect(page.status).toBe(200);
+		expect(await page.text()).toContain("<title>Contact</title>");
+
+		const posted = await fetch(`${worker.origin}/contact`, {
+			method: "POST",
+		});
+		expect(await posted.json()).toEqual({ sent: true });
+
+		const other = await fetch(`${worker.origin}/contact`, {
+			method: "DELETE",
+		});
+		expect(other.status).toBe(405);
+		expect(other.headers.get("allow")).toBe("POST");
 	});
 });

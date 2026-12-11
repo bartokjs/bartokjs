@@ -102,19 +102,35 @@ export interface FetchHandlerOptions<
 	 * Where a request goes that no route takes, in place of the plain 404,
 	 * 405 or 400 that the app would answer with by itself. It is given the
 	 * request as it came, with its body unread unless a hook of the app
-	 * read it, and what the handler was given beside it. What it returns
-	 * is what the function returns:
+	 * read it, what the handler was given beside it, and that plain answer.
+	 * What it returns is what the function returns:
 	 *
 	 * - a `Response`, such as that of a fetch to an origin, or the one that
 	 *   a platform has for "carry on" (`next()` of `@vercel/functions`);
 	 * - nothing, for a platform that takes that for "carry on", as Netlify
 	 *   and Vercel do for what runs in front of a site.
 	 *
+	 * The plain answer is for one that asks elsewhere and finds nothing
+	 * there: `plain.status` tells a path that the app does not have (404)
+	 * from a method that its path does not have (405, with `allow`), and
+	 * `plain` can be returned as it is.
+	 *
+	 * ```ts
+	 * onNoRoute: async (request, _platform, plain) => {
+	 * 	const response = await fetch(request);
+	 * 	return plain.status === 405 && response.status >= 400 ? plain : response;
+	 * },
+	 * ```
+	 *
 	 * It is not asked for what a route answers, whatever its status, nor
 	 * for what the app's own `onNoRoute` answers. What it throws is a bare
 	 * 500, and is reported.
 	 */
-	onNoRoute?: (request: Request, platform: Platform) => Awaitable<Handed>;
+	onNoRoute?: (
+		request: Request,
+		platform: Platform,
+		plain: Response,
+	) => Awaitable<Handed>;
 }
 
 /**
@@ -183,7 +199,11 @@ export function createFetchHandler<Platform = unknown>(
 		((request: Request, platform: unknown) => string | null) | undefined;
 	// One that returns nothing returns `undefined`, whatever its type says.
 	const onNoRoute = options.onNoRoute as
-		| ((request: Request, platform: unknown) => Awaitable<Response | undefined>)
+		| ((
+				request: Request,
+				platform: unknown,
+				plain: Response,
+		  ) => Awaitable<Response | undefined>)
 		| undefined;
 
 	// Behind a proxy the requests are of a class that says what the proxy
@@ -229,21 +249,33 @@ export function createFetchHandler<Platform = unknown>(
 			const result = handler.run(ctx, own);
 
 			// With somewhere else to send what no route took, the plain answer
-			// is not sent: a Fetch `Response` is never one.
+			// is given to that and not sent: a Fetch `Response` is never one.
 			return result instanceof Promise
 				? result
 						.then(
 							(response) =>
 								onNoRoute !== undefined &&
 								(response as { noRoute?: boolean }).noRoute === true
-									? handOn(onNoRoute(webRequest, platform), report, ctx)
+									? handOn(
+											response,
+											method,
+											(plain) => onNoRoute(webRequest, platform, plain),
+											report,
+											ctx,
+										)
 									: toWebResponse(response, method, report, ctx),
 							(error: unknown) => fail(error, report, ctx),
 						)
 						.catch((error: unknown) => fail(error, report, ctx))
 				: onNoRoute !== undefined &&
 					  (result as { noRoute?: boolean }).noRoute === true
-					? handOn(onNoRoute(webRequest, platform), report, ctx)
+					? handOn(
+							result,
+							method,
+							(plain) => onNoRoute(webRequest, platform, plain),
+							report,
+							ctx,
+						)
 					: toWebResponse(result, method, report, ctx);
 		} catch (error) {
 			return fail(error, report, ctx);

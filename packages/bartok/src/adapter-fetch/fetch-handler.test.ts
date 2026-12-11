@@ -598,6 +598,68 @@ describe("the option `onNoRoute`", () => {
 		expect(asked).toEqual([]);
 	});
 
+	test("is given the plain answer, which it may return", async () => {
+		const seen: [number, string | null][] = [];
+		const fallsBack = createFetchHandler(routes.createHandler(), {
+			onNoRoute: (_request, _platform, plain) => {
+				seen.push([plain.status, plain.headers.get("allow")]);
+				return plain;
+			},
+		});
+
+		const nothing = await fallsBack(new Request("http://localhost/nothing"));
+		expect(nothing.status).toBe(404);
+
+		const method = await fallsBack(
+			new Request("http://localhost/hello", { method: "DELETE" }),
+		);
+		expect([method.status, method.headers.get("allow")]).toEqual([
+			405,
+			"GET, HEAD",
+		]);
+
+		const head = await fallsBack(
+			new Request("http://localhost/echo", { method: "HEAD" }),
+		);
+		expect([head.status, head.headers.get("allow")]).toEqual([405, "POST"]);
+
+		expect(seen).toEqual([
+			[404, null],
+			[405, "GET, HEAD"],
+			[405, "POST"],
+		]);
+	});
+
+	test("the plain answer for a method that a path lacks is kept when elsewhere has nothing", async () => {
+		const elsewhere = (request: Request) =>
+			new URL(request.url).pathname === "/echo" && request.method === "GET"
+				? new Response("a page")
+				: new Response(null, { status: 404 });
+		const keeps = createFetchHandler(routes.createHandler(), {
+			onNoRoute: (request, _platform, plain) => {
+				const response = elsewhere(request);
+				return plain.status === 405 && response.status >= 400
+					? plain
+					: response;
+			},
+		});
+
+		// A page and the route that takes its form, at one path.
+		const page = await keeps(new Request("http://localhost/echo"));
+		expect(await page.text()).toBe("a page");
+
+		const refused = await keeps(
+			new Request("http://localhost/echo", { method: "PUT" }),
+		);
+		expect([refused.status, refused.headers.get("allow")]).toEqual([
+			405,
+			"POST",
+		]);
+
+		const nothing = await keeps(new Request("http://localhost/nothing"));
+		expect([nothing.status, nothing.headers.get("allow")]).toEqual([404, null]);
+	});
+
 	test("gets the request with its body unread", async () => {
 		const forwards = createFetchHandler(routes.createHandler(), {
 			onNoRoute: async (request) => new Response(await request.text()),
