@@ -182,7 +182,12 @@ const api = bartok()
 	.get("/broken", (): never => {
 		throw new Error("Broken on purpose");
 	})
-	.any("/any", (ctx) => json({ method: ctx.request.method }));
+	.any("/any", (ctx) => json({ method: ctx.request.method }))
+	.head("/export", () => empty({ headers: { "x-rows": "1" } }))
+	.options("/hello", () => empty({ headers: { allow: "GET, HEAD, OPTIONS" } }))
+	.route("PURGE", "/articles/{slug}", (ctx) =>
+		json({ purged: ctx.params.slug }),
+	);
 
 type Routes = RoutesOf<typeof api>;
 type Route<Method, Pattern> = Extract<
@@ -770,6 +775,148 @@ describe("a client", () => {
 		expect(posted.body).toEqual({ method: "POST" });
 	});
 
+	test("a HEAD is answered by the route of a GET, and has no body", async () => {
+		const result = await client.head("/articles/{slug}", {
+			params: { slug: "first" },
+		});
+
+		expect(sent.at(-1)!.init.method).toBe("HEAD");
+		expect(result.status).toBe(200);
+		if (result.status === 200 || result.status === 404) {
+			// The response says the type of the body that a GET would get.
+			expectTypeOf(result.contentType).toEqualTypeOf<"application/json">();
+			expectTypeOf(result.body).toBeNull();
+		} else {
+			expectTypeOf(result.body).toBeUnknown();
+		}
+		expect(result.contentType).toBe("application/json");
+		expect(result.body).toBeNull();
+		expect(result.response.headers.get("content-length")).toBe(
+			String(JSON.stringify({ article: { slug: "first" } }).length),
+		);
+
+		const missing = await client.head("/articles/{slug}", {
+			params: { slug: "missing" },
+		});
+		expect(missing.status).toBe(404);
+		expect(missing.body).toBeNull();
+	});
+
+	test("nothing reads the answer to a HEAD, a reader neither", async () => {
+		let read = 0;
+		const options = {
+			baseUrl,
+			readers: { "text/plain": () => ++read },
+		};
+		const reading = createClient<typeof api, typeof options>(options);
+
+		const got = await reading.get("/hello");
+		if (got.status === 200) expectTypeOf(got.body).toBeNumber();
+		const head = await reading.head("/hello");
+		if (head.status === 200) expectTypeOf(head.body).toBeNull();
+
+		expect(got.body).toBe(1);
+		expect(head.body).toBeNull();
+		expect(read).toBe(1);
+	});
+
+	test("a HEAD goes to the route for HEAD of a path that has one", async () => {
+		const result = await client.head("/export");
+
+		// What the GET route of the path answers is not in the type.
+		expectTypeOf(result.status).toEqualTypeOf<
+			Awaited<ReturnType<typeof client.delete<"/articles/{slug}">>>["status"]
+		>();
+		expect(result.status).toBe(204);
+		expect(result.response.headers.get("x-rows")).toBe("1");
+		expect(result.body).toBeNull();
+	});
+
+	test("a HEAD and an OPTIONS can be sent to a route for every method", async () => {
+		const head = await client.head("/any");
+		const options = await client.options("/any");
+
+		expect(head.status).toBe(200);
+		expect(head.body).toBeNull();
+		if (options.status === 200) {
+			expectTypeOf(options.body).toEqualTypeOf<{ method: string }>();
+		}
+		expect(options.body).toEqual({ method: "OPTIONS" });
+	});
+
+	test("a route for OPTIONS is called as any other", async () => {
+		const result = await client.options("/hello");
+
+		if (result.status === 204) expectTypeOf(result.body).toBeNull();
+		expect(result.status).toBe(204);
+		expect(result.response.headers.get("allow")).toBe("GET, HEAD, OPTIONS");
+	});
+
+	test("a route for a method of its own is called with the method as a string", async () => {
+		const result = await client.request("PURGE", "/articles/{slug}", {
+			params: { slug: "first" },
+		});
+
+		expect(sent.at(-1)!.init.method).toBe("PURGE");
+		if (result.status === 200) {
+			expectTypeOf(result.body).toEqualTypeOf<{ purged: string }>();
+		} else {
+			expectTypeOf(result.body).toBeUnknown();
+		}
+		expect(result.body).toEqual({ purged: "first" });
+	});
+
+	test("a method as a string calls what its function calls", async () => {
+		const got = await client.request("GET", "/articles/{slug}", {
+			params: { slug: "first" },
+		});
+		expectTypeOf(got).toEqualTypeOf<
+			Awaited<ReturnType<typeof client.get<"/articles/{slug}">>>
+		>();
+		expect(got.body).toEqual({ article: { slug: "first" } });
+
+		const posted = await client.request("POST", "/articles", {
+			body: { title: "As a string" },
+		});
+		if (posted.status === 201) {
+			expectTypeOf(posted.body).toEqualTypeOf<{ article: Article }>();
+		}
+		expect(posted.status).toBe(201);
+
+		const head = await client.request("HEAD", "/hello");
+		expectTypeOf(head).toEqualTypeOf<
+			Awaited<ReturnType<typeof client.head<"/hello">>>
+		>();
+		expect(head.body).toBeNull();
+		expect(head.response.headers.get("content-length")).toBe("5");
+
+		// A method that is known only when the program runs.
+		const method = "DELETE" as "GET" | "DELETE";
+		const either = await client.request(method, "/articles/{slug}", {
+			params: { slug: "first" },
+		});
+		expect(either.status).toBe(204);
+
+		// Never called: the types alone are looked at.
+		const calls = () => [
+			// @ts-expect-error No route has this method.
+			client.request("TRACE", "/hello"),
+			// @ts-expect-error The route is not for this method.
+			client.request("PURGE", "/hello"),
+			// @ts-expect-error The pattern has a parameter.
+			client.request("PURGE", "/articles/{slug}"),
+			// @ts-expect-error The route needs a body.
+			client.request("POST", "/articles"),
+			// @ts-expect-error No route answers a GET or a HEAD there.
+			client.head("/nothing"),
+			// @ts-expect-error A HEAD has the parameters of the GET.
+			client.head("/articles/{slug}"),
+			// @ts-expect-error The path has no route for OPTIONS.
+			client.options("/page"),
+		];
+		void calls;
+	});
+
 	test("an error of the server is a response that the type does not have", async () => {
 		const result = await client.get("/broken");
 
@@ -817,7 +964,13 @@ describe("a client", () => {
 
 	test("the table has a route for every method under each", () => {
 		expectTypeOf<Extract<keyof Api, `${string} /any`>>().toEqualTypeOf<
-			"GET /any" | "POST /any" | "PUT /any" | "PATCH /any" | "DELETE /any"
+			| "GET /any"
+			| "POST /any"
+			| "PUT /any"
+			| "PATCH /any"
+			| "DELETE /any"
+			| "HEAD /any"
+			| "OPTIONS /any"
 		>();
 		expectTypeOf<Api["DELETE /articles/{slug}"]["args"]>().toEqualTypeOf<
 			[options: CallOptions<"/articles/{slug}", {}>]

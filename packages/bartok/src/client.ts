@@ -452,12 +452,15 @@ export type CallResult<Route> =
 		? Declared<R> | UndeclaredResult<Exclude<KnownStatus, StatusOf<R>>>
 		: never;
 
-type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+// The methods that the client has a function for, which are the ones that
+// a route for every method is in the table as.
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
 
 /**
  * The calls that a client of an app can make: for each, under its method
  * and its pattern (`"GET /articles/{slug}"`), what it takes and what it
- * gives. A route for every method is there under each.
+ * gives. A route for every method is there under each of those that the
+ * client has a function for.
  *
  * A client can be made from the app's type alone. For an app with many
  * routes, give its table a name first, as an interface:
@@ -486,7 +489,7 @@ export type RouteTable<A> = {
 };
 
 // The patterns that a method can call.
-type Patterns<Table, M extends Method> = keyof Table extends infer Key
+type Patterns<Table, M extends string> = keyof Table extends infer Key
 	? Key extends `${M} ${infer Pattern}`
 		? Pattern
 		: never
@@ -497,7 +500,7 @@ type Entry<Table, Key> = Key extends keyof Table ? Table[Key] : never;
 // A call looks up what the table has worked out and does nothing else with
 // the routes: what a call costs the type checker must not depend on how
 // many routes there are.
-type Call<Table, M extends Method, Readers> = <
+type Call<Table, M extends string, Readers> = <
 	Pattern extends Patterns<Table, M>,
 >(
 	pattern: Pattern,
@@ -520,10 +523,64 @@ type Call<Table, M extends Method, Readers> = <
 		: never
 >;
 
+// What answers a `HEAD` for a pattern: the route for `HEAD`, or else what
+// answers a `GET` there, as on the server.
+type HeadEntry<Table, Pattern extends string> = Pattern extends unknown
+	? `HEAD ${Pattern}` extends keyof Table
+		? Table[`HEAD ${Pattern}`]
+		: Entry<Table, `GET ${Pattern}`>
+	: never;
+
+// A declared response as a `HEAD` gets it: without its body.
+type Headed<D> = D extends {
+	status: infer Status;
+	contentType: infer ContentType;
+}
+	? {
+			status: Status;
+			contentType: ContentType;
+			body: null;
+			response: Response;
+		}
+	: never;
+
+// The methods that a table has routes for. Where it has one for `GET`,
+// a `HEAD` is answered too.
+type Methods<Table> = keyof Table extends infer Key
+	? Key extends `${infer M} ${string}`
+		? M | (M extends "GET" ? "HEAD" : never)
+		: never
+	: never;
+
+type Found<Table, M extends string, Pattern extends string> = M extends "HEAD"
+	? HeadEntry<Table, Pattern>
+	: Entry<Table, `${M} ${Pattern}`>;
+
+// The patterns that a method can call, a `HEAD` among them.
+type PatternsAs<Table, M extends string> = Patterns<
+	Table,
+	M extends "HEAD" ? "HEAD" | "GET" : M
+>;
+
+type ArgsAs<Table, M extends string, Pattern extends string> =
+	Found<Table, M, Pattern> extends { args: infer Args extends unknown[] }
+		? Args
+		: never;
+
+type ResultAs<Table, M extends string, Pattern extends string, Readers> =
+	Found<Table, M, Pattern> extends {
+		declared: infer D;
+		status: infer Status;
+	}
+		? | (M extends "HEAD" ? Headed<D> : Reread<D, Readers>)
+			| UndeclaredResult<Exclude<KnownStatus, Status>>
+		: never;
+
 /**
  * A client for the calls of a {@link RouteTable}: one function for each
- * method. `Readers` is what its options read responses with, by content
- * type, where that changes the type of a body.
+ * method, and `request` for a method that is given as a string. `Readers`
+ * is what its options read responses with, by content type, where that
+ * changes the type of a body.
  */
 export interface Client<Table, Readers = {}> {
 	get: Call<Table, "GET", Readers>;
@@ -531,6 +588,31 @@ export interface Client<Table, Readers = {}> {
 	put: Call<Table, "PUT", Readers>;
 	patch: Call<Table, "PATCH", Readers>;
 	delete: Call<Table, "DELETE", Readers>;
+	/**
+	 * Sends a `HEAD`, which is answered as a `GET` is, without the body: to
+	 * the route for `HEAD` of a path, or else to what answers a `GET` there.
+	 * The `body` of the result is `null`, whatever content type the response
+	 * says, and its headers are in `response`.
+	 */
+	head: <Pattern extends PatternsAs<Table, "HEAD">>(
+		pattern: Pattern,
+		...args: ArgsAs<Table, "HEAD", Pattern>
+	) => Promise<ResultAs<Table, "HEAD", Pattern, Readers>>;
+	options: Call<Table, "OPTIONS", Readers>;
+	/**
+	 * Calls a route with the method as a string: for a method that the
+	 * client has no function for, as a route has it that was added with
+	 * `route(method, …)`, and for a program that has the method as a value.
+	 *
+	 * ```ts
+	 * await client.request("PURGE", "/cache/{key}", { params: { key } });
+	 * ```
+	 */
+	request: <M extends Methods<Table>, Pattern extends PatternsAs<Table, M>>(
+		method: M,
+		pattern: Pattern,
+		...args: ArgsAs<Table, M, Pattern>
+	) => Promise<ResultAs<Table, M, Pattern, Readers>>;
 }
 
 /**
@@ -550,7 +632,9 @@ export interface Client<Table, Readers = {}> {
  * A route is called by its method and its pattern, as it was added. The
  * parameters of the pattern, and the body when the route has a body parser,
  * are typed from the route; the result is typed from what the route can
- * answer.
+ * answer. There is a function for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`,
+ * `HEAD` and `OPTIONS`, and `request(method, pattern, options)` for any
+ * other method.
  *
  * A body is sent as what it is:
  *
@@ -653,7 +737,8 @@ export function createClient<
 			const contentType = response.headers.get("content-type") ?? undefined;
 			const essence = contentType && essenceOf(contentType);
 			let body: unknown = null;
-			if (essence) {
+			// The answer to a `HEAD` says the type of a body that it does not have.
+			if (essence && method !== "HEAD") {
 				const reader = readers.get(essence);
 				const decode = codecs.get(essence)?.decode;
 				if (reader) {
@@ -676,6 +761,10 @@ export function createClient<
 		put: call("PUT"),
 		patch: call("PATCH"),
 		delete: call("DELETE"),
+		head: call("HEAD"),
+		options: call("OPTIONS"),
+		request: (method: string, ...rest: Parameters<ReturnType<typeof call>>) =>
+			call(method)(...rest),
 	} as Client<any> as never;
 }
 
