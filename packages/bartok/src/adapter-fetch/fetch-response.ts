@@ -287,7 +287,18 @@ function toStream(
 		},
 		async cancel(reason) {
 			// The client went away, or the runtime gave up on the response.
-			await iterator.return?.(reason);
+			try {
+				await iterator.return?.(reason);
+			} catch (error) {
+				// What a body throws when it is told to stop would go to the
+				// runtime, which tells nobody.
+				try {
+					report(error);
+				} catch {
+					// Nothing sensible is left to do with an error from the
+					// reporter.
+				}
+			}
 		},
 	});
 }

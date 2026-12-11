@@ -1008,6 +1008,17 @@ function runSuite(suite: FetchAdapterSuite): void {
 				expect.stringMatching(/^endless stream ended after \d+ chunks$/),
 			]);
 		});
+
+		test("what a stream throws when it is told to stop is reported", async () => {
+			await seen();
+			await raw(
+				"GET /endless-failing HTTP/1.1\r\nHost: example.com\r\n\r\n",
+				80,
+			);
+			await new Promise((resolve) => setTimeout(resolve, 200));
+
+			expect((await seen()).reported).toEqual(["Error: failed while stopping"]);
+		});
 	});
 
 	describe("waitUntil() and reportError()", () => {

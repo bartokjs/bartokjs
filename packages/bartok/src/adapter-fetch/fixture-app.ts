@@ -179,6 +179,22 @@ export const app = bartok()
 			})(),
 		);
 	})
+	// Throws when it is told to stop, as a body does whose cleanup fails.
+	.get("/endless-failing", () => {
+		return new BartokResponse(
+			(async function* () {
+				try {
+					for (;;) {
+						yield encode("chunk\n");
+						await sleep(20);
+					}
+				} finally {
+					// eslint-disable-next-line no-unsafe-finally -- what is tried
+					throw new Error("failed while stopping");
+				}
+			})(),
+		);
+	})
 	.get("/web-stream", () => {
 		return new BartokResponse(
 			new ReadableStream<Uint8Array>({
