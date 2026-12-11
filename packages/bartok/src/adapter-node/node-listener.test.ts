@@ -1171,13 +1171,27 @@ describe("an error goes to one `onUnhandledError`", () => {
 			),
 		);
 		await new Promise<void>((resolve) => server.listen(0, resolve));
+		let outcome: string;
 		try {
 			const port = (server.address() as AddressInfo).port;
-			await fetch(`http://127.0.0.1:${port}${path}`)
-				.then((response) => response.text())
-				.catch(() => {});
+			outcome = await fetch(`http://127.0.0.1:${port}${path}`)
+				.then(
+					async (response) =>
+						`was answered with ${response.status} and ${JSON.stringify(await response.text())}`,
+				)
+				.catch(
+					(error: unknown) =>
+						`failed with ${String(error)} (${String((error as Error).cause)})`,
+				);
 		} finally {
 			server.close();
+		}
+		// Every case here has something to report. Once in many runs of the
+		// whole suite there was nothing: this says what the client saw then.
+		if (reports.length === 0) {
+			throw new Error(
+				`Nothing was reported for ${path}: the request ${outcome}`,
+			);
 		}
 		return reports;
 	}
