@@ -541,7 +541,7 @@ describe("the types", () => {
 			Route<"GET", "/api/users/{id}">["response"]["status"]
 		>().toEqualTypeOf<200 | 404>();
 		expectTypeOf<Route<"POST", "/api/users">["takes"]>().toEqualTypeOf<{
-			body: NewUser;
+			body: { "application/json": NewUser };
 		}>();
 		expectTypeOf<Route<"GET", "/api/plain">["response"]>().toBeNever();
 		expectTypeOf<Route<"GET", "/api/plain">["takes"]>().toEqualTypeOf<{}>();

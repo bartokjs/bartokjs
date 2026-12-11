@@ -354,6 +354,8 @@ A route that names a parser itself still has its own.
 
 What does not fit is answered with an error by name: `invalidJson` (400), `payloadTooLarge` (413), `unsupportedMediaType` (415), `schemaMismatch` (422). Each is an empty response with that status until an error map says what it looks like.
 
+A route's type says what it takes, **by content type**, for the [typed client](#the-typed-client): the input type of the parser's schema as `application/json` here, and for the other parsers what the sections below say.
+
 ### A body that is not JSON
 
 `parseText()` puts the body in the context as a string, and `parseBytes()` as a `Uint8Array`. Both take a body of 1 MiB at most (`maxSize`) and check its content type: `text/plain` for a text and `application/octet-stream` for bytes, unless `contentTypes` names others.
@@ -385,6 +387,58 @@ const app = bartok()
 - **A request without a body** gives `""` or no bytes whatever its content type, unless it is a `POST`.
 - **Checking the type of a text keeps no other site out**: a form on any page can post `text/plain`. For JSON it does, since a form cannot send `application/json`.
 - **A body that is too large for memory** is read from `request.stream` without a parser, or sent as a form with a [storage](#a-storage).
+
+### More than one kind of body
+
+A request's body can be read once, so a route has one parser. `parseBody()` is one parser made of several: it reads the body with the one that takes its content type.
+
+```ts
+import { bartok, json, parseBody, parseJson } from "@bartokjs/bartok";
+import { parseFormData } from "@bartokjs/bartok/multipart";
+
+app.post(
+  "/articles",
+  parseBody(
+    parseJson(NewArticle),
+    parseFormData({ schema: NewArticleForm, files: ["cover"] }),
+  ),
+  (ctx) => json(createArticle(ctx.body), { status: 201 }),
+);
+```
+
+- **Each parser keeps its own options, limits and schema.** It is given parsers as they are made: `parseJson()`, `parseFormData()`, `parseText()`, `parseBytes()`, `parseEncoded()`.
+- **`ctx.body` is what any of them gives.** Two schemas that give the same thing, as above, leave a handler that need not know what was sent. Otherwise the body is told apart by what it is (`ctx.body instanceof FormData`) or by what the schemas put in it.
+- **A content type that two of them take is read by the first**, and a request whose content type none of them takes is left to the first as well. It answers as it does alone: with `unsupportedMediaType` (415), whose details name the content types of all of them, or with what it makes of a request without a body.
+- **A route that takes a form is open to a form of another site.** A parser for JSON alone keeps one out, since a form cannot send `application/json`. Beside a parser for forms it does not: such a route is as open as a route that takes a form.
+- **`schema({ body })` after it** checks what any of them gave, which is for an app that has one parser for all its routes.
+
+### Another notation
+
+A codec is another notation for what JSON is the usual one for: MessagePack, CBOR, one that keeps a `Date` a `Date`. It is one object, in a file that the server and the client both import:
+
+```ts
+import { defineCodec } from "@bartokjs/bartok/client";
+import { decode, encode } from "@msgpack/msgpack";
+
+export const msgpack = defineCodec({
+  contentType: "application/msgpack",
+  encode: (value) => encode(value), // a string or bytes
+  decode: (body) => decode(body), // from bytes
+});
+```
+
+```ts
+import { encoded, parseEncoded } from "@bartokjs/bartok";
+
+app.post("/events", parseEncoded(msgpack, NewEvent), (ctx) =>
+  encoded(msgpack, record(ctx.body), { status: 201 }),
+);
+```
+
+- **`parseEncoded(codec, schema?)`** is `parseJson()` for that notation: the size limit (`maxSize`), the content type, a request without a body, and the schema are as they are there. What the codec throws for a body is the error `invalidBody` (400). What it gives is taken as it is: keys that could change a prototype are the codec's to leave out.
+- **`encoded(codec, value, options?)`** is `json()` for it: a typed response with the codec's content type. For the typed client its body has the type of the value as it is, since what a notation does to a value is not known of a codec.
+- **A route that takes JSON as well** has both: `parseBody(parseJson(NewEvent), parseEncoded(msgpack, NewEvent))`.
+- **Either half can be left out**, by a program that only reads or only writes. A codec with `decode` alone is a parser for any content type that has none here.
 
 ## Errors
 
@@ -452,11 +506,37 @@ if (result.status === 200) {
 
 - **A route is called by its method and its pattern**, the same string that the server has, so a route is found by searching for it on either side.
 - **`params`** are needed when the pattern has any, and are encoded. **`body`** is what the route's parser takes, the input type of its schema, and is sent as JSON; a route without a parser takes none.
+- **A body that is not JSON is sent as what it is**, for a route whose parser takes it: a `FormData` as `multipart/form-data` and a `URLSearchParams` as `application/x-www-form-urlencoded` (`parseFormData()`), and bytes as `application/octet-stream` (`parseBytes()`: an `ArrayBuffer`, a view of one, or a `Blob`, which may say its own type). Everything else is JSON, a string too.
+- **`contentType` in a call says otherwise**, and the types ask for it where the body would not be sent right without it: `{ body: "Hello", contentType: "text/plain" }` for `parseText()`, `{ body: bytes, contentType: "image/png" }` for a parser that takes `image/*`, and the content type of a [codec](#another-notation), which the client has to be given: `createClient<typeof app>({ codecs: [msgpack] })`. A client that has the codec reads the responses of that type with it too.
+- **A route that takes more than one kind of body** (`parseBody()`) is called with any of them, each checked against what the route takes as that.
 - **`query` is typed by the route's schema for it**, from the schema's input type: its keys, and which of them can be left out. A value is typed as it is written in a URL. A string stays what the schema says, with its literals (`sort?: "asc" | "desc"`), and so does an array of strings, which is written as a key that comes once for each value. Everything else is a string or an array of strings: the `limit` of `z.coerce.number()` is given as `"5"`, since that is what is sent. A key without a value is left out. A route without a schema for its query takes anything that `URLSearchParams` takes, or such an object.
 - **For a server that reads the query with a parser of its own**, the client is given what writes it: `createClient<typeof app>({ querySerializer: stringify })`, with the `stringify` of `qs` for a server that has `queryParser(parse)`. It is given a query that is an object, and gives the query string without its `?`. An object in a query keeps its keys in the type, and without a serializer the client refuses to send one: there is no one way to write it.
 - **The result is one of the route's responses, told apart by `status`**, with its `body` and its `contentType`, and `response` is the `Response` itself. A JSON body is parsed and a text body is read; for anything else `body` is `null` and the response is left unread.
 - **There is always a branch without a type.** A status that the route does not declare has a `body` of `unknown`: a 500, the answer of a proxy on the way, a 404 from another version of the server. A response is never thrown, whatever its status; a request that gets no response rejects, as `fetch` does.
 - **For an app with hundreds of routes**, name its table first, which TypeScript checks faster: `interface Api extends RouteTable<typeof app> {}` and `createClient<Api>()`.
+
+**A reader** reads the responses of one content type in place of the client's own way: an error for a problem document, an iterator for a stream of events.
+
+```ts
+import { createClient, type ClientOptions } from "@bartokjs/bartok/client";
+
+const options = {
+  baseUrl: "https://example.com",
+  readers: {
+    "application/problem+json": async (response) =>
+      new ProblemError(await response.json()),
+  },
+} satisfies ClientOptions;
+
+const client = createClient<typeof app, typeof options>(options);
+
+const result = await client.get("/notes/{id}", { params: { id: "7" } });
+if (result.status === 404) throw result.body; // a ProblemError
+```
+
+- **The key is the content type** without its parameters and in lower case. A reader comes before a codec and before the client's own way for the same type.
+- **The type of the options is given second**, and then a response of such a type has what its reader returns as its `body`. Without it the readers run all the same, and the types are those of the routes.
+- **It is given the response unread, and the request**: its URL, what was given to `fetch` with it, and the `fetch` of the client. So a reader of a stream can ask again where the stream broke off.
 
 The sections that follow are about single features, each by itself.
 
@@ -607,7 +687,7 @@ The hook is given 1,000,000 for `/notes` and 50,000,000 for `/files`.
 - **A default that is an object is frozen**, since every route without a value of its own gets the same one.
 - **It is fixed when the handler is made.** A request for a route without meta pays nothing for the feature, and the types of a chain do not change when meta is set.
 
-`schema()` and a `parseJson()` that is given a schema write what they check with into the entry `routeSchemas`, with the slots `body`, `query` and `params`. It is there for tools that describe an app. Nothing reads it to decide what to check, so setting it by hand checks nothing.
+`schema()` writes what it checks with into the entry `routeSchemas`, with the slots `body`, `query` and `params`. A body parser writes `bodyTypes` there: the content types that it takes, as its `contentTypes` has them, each with the schema that it checks a body of that type with, or `undefined`. For `parseBody()` those are the content types of all its parsers. It is there for tools that describe an app. Nothing reads it to decide what to check, so setting it by hand checks nothing.
 
 A plugin with a helper for single routes looks like this:
 
@@ -1060,6 +1140,10 @@ A form that is `application/x-www-form-urlencoded` has no parts to tell apart wh
 
 A form over a limit is answered with the error `payloadTooLarge` (413), whose details say which `limit`; a body that is not a whole form with `invalidFormData` (400); another content type with `unsupportedMediaType` (415). An error map says what these look like.
 
+**With a schema**, as the only argument or as the option `schema`, the form is checked, and `ctx.body` is what the schema gives: `parseFormData(NewArticleForm)`. The schema is given the `FormData` itself, so it is one that takes a form, of a library that validates forms or of your own. Making an object of a form (which fields are numbers, which come more than once, what an empty one means) is left to it. A form that does not fit is answered with `schemaMismatch` (422), and the files that were stored for it are removed.
+
+For the typed client a route with this parser takes a `FormData` or a `URLSearchParams`, whatever the schema: the names of the fields are not in the type.
+
 A file has the `type` that its part said, in lower case, or `text/plain` when the part said none, and the same on every runtime: Bun's own files would say `text/plain;charset=utf-8` for `text/plain`. So a list of the types that a route takes can be checked against it as it is. The type and the name are what the client says, and say nothing of what is in the file.
 
 ### Files that are not to be in memory
@@ -1330,7 +1414,7 @@ const app = bartok().use("/api", api);
 ```
 
 - **`handler`** is a handler like any other, so its route can have what any route has: a chain of its own, meta, the options of CORS. A path that was not said is the app's 404, and a method that was not is its 405 with an `Allow` header: the mounted handler is not asked. The prefix that is left out is everything that the route was put under, here `/api`.
-- **`answers<Responses>()`** is the same handler with a claim of what the route answers, and the chain **`takes<Body>()`** says what a client has to send. The typed client believes both: `client.post("/api/users", { body })` wants a `NewUser` and gives a `User` for a 201. Nothing checks them, as nothing checks any type that Bartok is told.
+- **`answers<Responses>()`** is the same handler with a claim of what the route answers, and the chain **`takes<Body>()`** says what a client has to send. The typed client believes both: `client.post("/api/users", { body })` wants a `NewUser` and gives a `User` for a 201. Nothing checks them, as nothing checks any type that Bartok is told. The body is sent as JSON unless a content type is named second: `takes<SentBytes, "image/*">()`.
 
 ### GraphQL
 

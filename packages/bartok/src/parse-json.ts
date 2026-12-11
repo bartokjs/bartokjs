@@ -1,18 +1,21 @@
+import { bodyParser, type UnreadBody } from "./body-parser.ts";
 import { contentTypeCheck } from "./content-type.ts";
 import { fail, type BuiltinErrors } from "./errors.ts";
-import { compose, type Chain } from "./http.ts";
+import type { Chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
 import {
 	check,
-	routeSchemas,
 	type SchemaMismatchResponse,
 	type StandardSchema,
 } from "./schema.ts";
 import type { TakesBody } from "./takes.ts";
 
+export type { UnreadBody } from "./body-parser.ts";
+
 export interface ParseJsonOptions<
 	Schema extends StandardSchema<any, any> | undefined =
 		StandardSchema<any, any> | undefined,
+	Types extends readonly string[] = readonly string[],
 > {
 	/**
 	 * The largest body to accept, in bytes. A larger one is answered with a
@@ -30,7 +33,7 @@ export interface ParseJsonOptions<
 	 * `text/*` is every subtype of `text`, and `*` is anything, also a
 	 * request that does not say what it sends.
 	 */
-	contentTypes?: readonly string[];
+	contentTypes?: Types;
 	/**
 	 * A schema to check the body against. What the schema gives back is put
 	 * in the context in place of what was parsed, with the schema's type. A
@@ -46,17 +49,6 @@ export interface ParseJsonOptions<
  */
 export type ParseJsonError = BuiltinErrors[
 	"invalidJson" | "payloadTooLarge" | "unsupportedMediaType"];
-
-/**
- * What a body parser needs to find: a request, and no `body` in the context
- * yet.
- *
- * A body can be read once. A second parser for the same request (one for
- * many routes, and another on one of them) cannot work, and this makes it a
- * type error where it is written. The types cannot see everything, a body
- * read by hand for one, so the parser also says so when it runs.
- */
-export type UnreadBody = BaseContext & { body?: undefined };
 
 const DEFAULT_MAX_SIZE = 1024 * 1024;
 const DEFAULT_CONTENT_TYPES: readonly string[] = ["application/json"];
@@ -90,7 +82,8 @@ const DEFAULT_CONTENT_TYPES: readonly string[] = ["application/json"];
  * a body that does not fit its schema with `schemaMismatch` (422).
  *
  * A route with this parser has what it takes in its type, for a typed
- * client: the schema's input type, or `unknown` without a schema.
+ * client: the schema's input type, or `unknown` without a schema, as each
+ * of the content types that are accepted.
  *
  * A request's body can be read once, so one parser can run for a request.
  * Where a parser is used for many routes, a route checks its body with
@@ -99,23 +92,36 @@ const DEFAULT_CONTENT_TYPES: readonly string[] = ["application/json"];
 export function parseJson<Schema extends StandardSchema<any, any>>(
 	schema: Schema,
 ): Chain<
-	{ body: SchemaOutput<Schema> } & TakesBody<SchemaInput<Schema>>,
+	{ body: SchemaOutput<Schema> } & TakesBody<{
+		"application/json": SchemaInput<Schema>;
+	}>,
 	UnreadBody,
 	ParseJsonError | SchemaMismatchResponse
 >;
-export function parseJson<Schema extends StandardSchema<any, any>>(
-	options: ParseJsonOptions<Schema> & { schema: Schema },
+export function parseJson<
+	Schema extends StandardSchema<any, any>,
+	const Types extends readonly string[] = readonly ["application/json"],
+>(
+	options: ParseJsonOptions<Schema, Types> & { schema: Schema },
 ): Chain<
-	{ body: SchemaOutput<Schema> } & TakesBody<SchemaInput<Schema>>,
+	{ body: SchemaOutput<Schema> } & TakesBody<
+		Record<Types[number], SchemaInput<Schema>>
+	>,
 	UnreadBody,
 	ParseJsonError | SchemaMismatchResponse
 >;
-export function parseJson(
-	options?: ParseJsonOptions<undefined>,
-): Chain<{ body: unknown } & TakesBody<unknown>, UnreadBody, ParseJsonError>;
+export function parseJson<
+	const Types extends readonly string[] = readonly ["application/json"],
+>(
+	options?: ParseJsonOptions<undefined, Types>,
+): Chain<
+	{ body: unknown } & TakesBody<Record<Types[number], unknown>>,
+	UnreadBody,
+	ParseJsonError
+>;
 export function parseJson(
 	given: ParseJsonOptions | StandardSchema<any, any> = {},
-): Chain<{ body: unknown }, UnreadBody, any> {
+): Chain<any, UnreadBody, any> {
 	const options: ParseJsonOptions =
 		"~standard" in given ? { schema: given } : given;
 	const {
@@ -129,14 +135,18 @@ export function parseJson(
 	const checked = (ctx: BaseContext, value: unknown): unknown =>
 		schema ? check(ctx, "body", schema, value) : value;
 
-	const parse = (ctx: BaseContext, text: string): unknown => {
+	const parse = (
+		ctx: BaseContext,
+		text: string,
+		accepted: readonly string[],
+	): unknown => {
 		const request = ctx.request;
 		if (text === "" && request.method !== "POST") {
 			return checked(ctx, undefined);
 		}
 
 		if (!accepts(request.headers.get("content-type"))) {
-			return fail(ctx, "unsupportedMediaType", 415, { accepted: contentTypes });
+			return fail(ctx, "unsupportedMediaType", 415, { accepted });
 		}
 
 		let value: unknown;
@@ -162,12 +172,9 @@ export function parseJson(
 		throw error;
 	};
 
-	// What the body is checked with is part of what is known of the route.
-	const chain = schema
-		? compose().meta(routeSchemas, (current) => ({ ...current, body: schema }))
-		: compose();
-
-	return chain.derive("body", (ctx) => {
+	// What a 415 names is given by `parseBody()`, which has other parsers
+	// beside this one.
+	const read = (ctx: BaseContext, accepted = contentTypes): unknown => {
 		// The body may be at hand already, and then nothing here is
 		// asynchronous.
 		let text;
@@ -186,14 +193,16 @@ export function parseJson(
 		}
 
 		return typeof text === "string"
-			? parse(ctx, text)
+			? parse(ctx, text, accepted)
 			: text.then(
-					(value) => parse(ctx, value),
+					(value) => parse(ctx, value, accepted),
 					(error: unknown) => failed(ctx, error),
 				);
-		// The value is `unknown`, which swallows the responses in the type
-		// that is inferred, so the types are written out, in the overloads.
-	}) as Chain<{ body: unknown }, UnreadBody, any>;
+	};
+
+	// The value is `unknown`, which swallows the responses in the type that
+	// is inferred, so the types are written out, in the overloads.
+	return bodyParser(read, { contentTypes, accepts, schema, wraps: false });
 }
 
 type SchemaOutput<Schema> =

@@ -247,7 +247,7 @@ const HTML_TYPE = "text/html;charset=UTF-8";
  * so the error comes from where the response is made. Nothing is lost by
  * that: an adapter creates the headers of a response that was given any.
  */
-function own<ContentType extends string | undefined>(
+export function own<ContentType extends string | undefined>(
 	response: BartokResponse,
 	contentType: ContentType,
 	headersGiven: boolean,

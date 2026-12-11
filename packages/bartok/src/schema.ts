@@ -3,7 +3,7 @@ import { fail, type BuiltinErrors } from "./errors.ts";
 import { compose, type Chain } from "./http.ts";
 import { queryOf } from "./query.ts";
 import type { BaseContext } from "./request.ts";
-import type { TakesBody, TakesQuery } from "./takes.ts";
+import type { ChecksBody, TakesQuery } from "./takes.ts";
 
 /**
  * A schema of any library that follows the Standard Schema specification
@@ -81,9 +81,10 @@ export interface SchemaSlots<
 type Adds<S, Key extends string> =
 	S extends StandardSchema<any, infer Output> ? { [K in Key]: Output } : {};
 
-// What a schema for the body says a client has to send: its input type.
+// What a schema for the body says a client has to send: its input type, as
+// whatever the parser before it takes.
 type Takes<S> =
-	S extends StandardSchema<infer Input, any> ? TakesBody<Input> : {};
+	S extends StandardSchema<infer Input, any> ? ChecksBody<Input> : {};
 
 // And one for the query: its input type too, for the typed client.
 type TakesAsQuery<S> =
@@ -111,16 +112,27 @@ type Needs<S, Required> = S extends StandardSchema<any, any> ? Required : {};
  */
 /** The schemas that the input of a route is checked with. */
 export interface RouteSchemas {
+	/**
+	 * What `schema({ body })` checks the body with, whatever its content
+	 * type, after the parser and what that checked it with.
+	 */
 	body?: StandardSchema<any, any>;
+	/**
+	 * The content types that the route's body parser takes, as its
+	 * `contentTypes` has them (`application/json`, `text/*`), each with the
+	 * schema that the parser checks a body of that type with: `undefined`
+	 * for a type that it does not check.
+	 */
+	bodyTypes?: Record<string, StandardSchema<any, any> | undefined>;
 	query?: StandardSchema<any, any>;
 	params?: StandardSchema<any, any>;
 }
 
 /**
  * The entry of a route's meta that has the schemas its input is checked
- * with. `schema()` and a body parser that is given a schema write it, for
- * tools that describe an app. Nothing reads it to decide what to check:
- * setting it by hand checks nothing.
+ * with. `schema()` and the body parsers write it, for tools that describe
+ * an app. Nothing reads it to decide what to check: setting it by hand
+ * checks nothing.
  */
 export const routeSchemas = defineMeta<RouteSchemas>("schemas", {});
 

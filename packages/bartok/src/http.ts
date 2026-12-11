@@ -6,7 +6,7 @@ import {
 	type ResolveErrors,
 } from "./errors.ts";
 import type { BaseContext } from "./request.ts";
-import type { TakesBody } from "./takes.ts";
+import type { ChecksBody, TakesBody } from "./takes.ts";
 import {
 	empty,
 	responseProtocol,
@@ -79,9 +79,16 @@ export type Chain<
  * ```
  *
  * It is a claim in the types and nothing else: no hook runs, and nothing
- * is checked. The client sends the body as JSON.
+ * is checked. The client sends the body as JSON, unless another content
+ * type is named:
+ *
+ * ```ts
+ * app.put("/avatar", takes<SentBytes, "image/*">(), (ctx) => ...);
+ * ```
  */
-export function takes<Body>(): Chain<TakesBody<Body>> {
+export function takes<Body, Type extends string = "application/json">(): Chain<
+	TakesBody<Record<Type, Body>> & ChecksBody<never>
+> {
 	return compose() as any;
 }
 

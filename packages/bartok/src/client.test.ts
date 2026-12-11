@@ -196,19 +196,19 @@ interface Api extends RouteTable<typeof api> {}
 describe("what a route takes, in its type", () => {
 	test("a parser with a schema gives the schema's input type", () => {
 		expectTypeOf<Route<"POST", "/articles">["takes"]>().toEqualTypeOf<{
-			body: NewArticle;
+			body: { "application/json": NewArticle };
 		}>();
 	});
 
 	test("a parser without a schema gives unknown", () => {
 		expectTypeOf<Route<"PATCH", "/articles/{slug}">["takes"]>().toEqualTypeOf<{
-			body: unknown;
+			body: { "application/json": unknown };
 		}>();
 	});
 
 	test("a schema for the body that comes after the parser replaces it", () => {
 		expectTypeOf<Route<"PUT", "/articles/{slug}">["takes"]>().toEqualTypeOf<{
-			body: { title: string } | undefined;
+			body: { "application/json": { title: string } | undefined };
 		}>();
 	});
 
@@ -235,8 +235,12 @@ describe("what a route takes, in its type", () => {
 			{ pattern: Pattern }
 		>["takes"];
 		expectTypeOf<Takes<"/before">>().toEqualTypeOf<{}>();
-		expectTypeOf<Takes<"/after">>().toEqualTypeOf<{ body: unknown }>();
-		expectTypeOf<Takes<"/checked">>().toEqualTypeOf<{ body: NewArticle }>();
+		expectTypeOf<Takes<"/after">>().toEqualTypeOf<{
+			body: { "application/json": unknown };
+		}>();
+		expectTypeOf<Takes<"/checked">>().toEqualTypeOf<{
+			body: { "application/json": NewArticle };
+		}>();
 	});
 
 	test("it does not change with what later steps make of the body", () => {
@@ -256,7 +260,7 @@ describe("what a route takes, in its type", () => {
 		void app;
 
 		expectTypeOf<RoutesOf<typeof app>["takes"]>().toEqualTypeOf<{
-			body: NewArticle;
+			body: { "application/json": NewArticle };
 		}>();
 	});
 
@@ -265,7 +269,7 @@ describe("what a route takes, in its type", () => {
 			query: SearchInput;
 		}>();
 		expectTypeOf<Route<"POST", "/search">["takes"]>().toEqualTypeOf<{
-			body: NewArticle;
+			body: { "application/json": NewArticle };
 			query: SearchInput;
 		}>();
 	});
@@ -315,14 +319,14 @@ describe("the options of a call", () => {
 	});
 
 	test("the body is needed unless it can be left out", () => {
-		expectTypeOf<CallOptions<"/", { body: NewArticle }>>()
+		type Json<Body> = { body: { "application/json": Body } };
+
+		expectTypeOf<CallOptions<"/", Json<NewArticle>>>()
 			.toHaveProperty("body")
 			.toEqualTypeOf<NewArticle>();
-		expectTypeOf<{}>().not.toExtend<CallOptions<"/", { body: NewArticle }>>();
-		expectTypeOf<{}>().toExtend<CallOptions<"/", { body: unknown }>>();
-		expectTypeOf<{}>().toExtend<
-			CallOptions<"/", { body: { a: 1 } | undefined }>
-		>();
+		expectTypeOf<{}>().not.toExtend<CallOptions<"/", Json<NewArticle>>>();
+		expectTypeOf<{}>().toExtend<CallOptions<"/", Json<unknown>>>();
+		expectTypeOf<{}>().toExtend<CallOptions<"/", Json<{ a: 1 } | undefined>>>();
 		expectTypeOf<CallOptions<"/", {}>["body"]>().toEqualTypeOf<undefined>();
 	});
 });

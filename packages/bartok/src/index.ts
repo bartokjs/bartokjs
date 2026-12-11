@@ -61,13 +61,21 @@ export type { CorsOptions } from "./cors.ts";
 
 export type { CookieAttributes } from "./cookie.ts";
 
+export { parseBody } from "./body-parser.ts";
+
+export type { UnreadBody } from "./body-parser.ts";
+
+export { defineCodec } from "./client.ts";
+
+export type { Codec } from "./client.ts";
+
+export { encoded, EncodedResponse, parseEncoded } from "./encoded.ts";
+
+export type { ParseEncodedError, ParseEncodedOptions } from "./encoded.ts";
+
 export { parseJson } from "./parse-json.ts";
 
-export type {
-	ParseJsonError,
-	ParseJsonOptions,
-	UnreadBody,
-} from "./parse-json.ts";
+export type { ParseJsonError, ParseJsonOptions } from "./parse-json.ts";
 export { parseBytes, parseText } from "./parse-raw.ts";
 export type {
 	ParseBytesError,
@@ -129,9 +137,16 @@ export type { Query, QueryParser } from "./query.ts";
 
 export { routeSchemas, schema } from "./schema.ts";
 
-export { TAKES_BODY, TAKES_QUERY } from "./takes.ts";
+export { CHECKS_BODY, TAKES_BODY, TAKES_QUERY } from "./takes.ts";
 
-export type { Taken, TakesBody, TakesQuery } from "./takes.ts";
+export type {
+	ChecksBody,
+	FormTypes,
+	SentBytes,
+	Taken,
+	TakesBody,
+	TakesQuery,
+} from "./takes.ts";
 
 export type {
 	SchemaIssue,

@@ -235,21 +235,24 @@ describe("the schemas of a route", () => {
 	const Query = accept<{ page: string }>();
 	const Params = accept<{ id: string }>();
 
-	// Which slots a route has, and with which schema.
+	const name = (value: unknown) =>
+		["Body", "Other", "Query", "Params"][
+			[Body, Other, Query, Params].indexOf(value as typeof Body)
+		] ?? "none";
+
+	// Which slots a route has, and which content types its parser takes,
+	// each with its schema.
 	const seen = (ctx: object) => {
-		const schemas = routeSchemas.get(ctx);
+		const { bodyTypes = {}, ...slots } = routeSchemas.get(ctx);
 		return text(
-			Object.entries(schemas)
-				.map(
-					([slot, value]) =>
-						`${slot}:${["Body", "Other", "Query", "Params"][[Body, Other, Query, Params].indexOf(value)]}`,
-				)
+			Object.entries({ ...slots, ...bodyTypes })
+				.map(([key, value]) => `${key}:${name(value)}`)
 				.sort()
 				.join(),
 		);
 	};
 
-	test("are what schema() and parseJson() check with", async () => {
+	test("are what schema() and parseJson() check with, and what the parser takes", async () => {
 		const handler = bartok()
 			.get("/none", seen)
 			.get("/users/{id}", schema({ query: Query, params: Params }), seen)
@@ -274,13 +277,16 @@ describe("the schemas of a route", () => {
 		const get = request("/users/7");
 		Object.assign(get.request, { queryString: "" });
 		expect((await handler(get)).body).toBe("params:Params,query:Query");
-		expect(await post("/parsed")).toBe("body:Body");
-		expect(await post("/options")).toBe("body:Body");
-		expect(await post("/unchecked")).toBe("");
-		expect(await post("/both")).toBe("body:Other,query:Query");
+		expect(await post("/parsed")).toBe("application/json:Body");
+		expect(await post("/options")).toBe("application/json:Body");
+		// A parser without a schema says what it takes all the same.
+		expect(await post("/unchecked")).toBe("application/json:none");
+		expect(await post("/both")).toBe(
+			"application/json:none,body:Other,query:Query",
+		);
 	});
 
-	test("the type of the entry has the three slots", () => {
+	test("the type of the entry has the slots, and the content types of the body", () => {
 		expectTypeOf(routeSchemas.get({})).toEqualTypeOf<RouteSchemas>();
 	});
 });

@@ -26,6 +26,7 @@ export type {
 	FileUpload,
 	FormDataOptions,
 	ParseFormDataError,
+	ParseFormDataOptions,
 	UploadHandler,
 } from "./parse-form-data.ts";
 

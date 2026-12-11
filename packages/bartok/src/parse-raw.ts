@@ -1,11 +1,14 @@
+import { bodyParser, type UnreadBody } from "./body-parser.ts";
 import { contentTypeCheck } from "./content-type.ts";
 import { fail, type BuiltinErrors } from "./errors.ts";
-import { compose, type Chain } from "./http.ts";
-import type { UnreadBody } from "./parse-json.ts";
+import type { Chain } from "./http.ts";
 import type { Awaitable } from "./composer.ts";
 import type { BaseContext } from "./request.ts";
+import type { SentBytes, TakesBody } from "./takes.ts";
 
-export interface ParseTextOptions {
+export interface ParseTextOptions<
+	Types extends readonly string[] = readonly string[],
+> {
 	/**
 	 * The largest body to accept, in bytes. A larger one is answered with a
 	 * 413. The default is 1 MiB.
@@ -21,10 +24,12 @@ export interface ParseTextOptions {
 	 * `text/*` is every subtype of `text`, and `*` is anything, also a
 	 * request that does not say what it sends.
 	 */
-	contentTypes?: readonly string[];
+	contentTypes?: Types;
 }
 
-export interface ParseBytesOptions {
+export interface ParseBytesOptions<
+	Types extends readonly string[] = readonly string[],
+> {
 	/**
 	 * The largest body to accept, in bytes. A larger one is answered with a
 	 * 413. The default is 1 MiB.
@@ -41,7 +46,7 @@ export interface ParseBytesOptions {
 	 * `image/*` is every subtype of `image`, and `*` is anything, also a
 	 * request that does not say what it sends.
 	 */
-	contentTypes?: readonly string[];
+	contentTypes?: Types;
 }
 
 /**
@@ -99,17 +104,26 @@ const DEFAULT_MAX_SIZE = 1024 * 1024;
  * Checking the type does not keep a form on another site from posting here,
  * as it does for JSON: a form can send `text/plain`.
  *
+ * A route with this parser has what it takes in its type, for a typed
+ * client: a string, as each of the content types that are accepted.
+ *
  * A request's body can be read once, so one parser can run for a request.
  */
-export function parseText(
-	options: ParseTextOptions = {},
-): Chain<{ body: string }, UnreadBody, ParseTextError> {
+export function parseText<
+	const Types extends readonly string[] = readonly ["text/plain"],
+>(
+	options: ParseTextOptions<Types> = {},
+): Chain<
+	{ body: string } & TakesBody<Record<Types[number], string>>,
+	UnreadBody,
+	ParseTextError
+> {
 	return parser(
 		"parseText",
 		(ctx, maxSize) => ctx.request.text(maxSize),
 		options.maxSize,
 		options.contentTypes ?? DEFAULT_TEXT_TYPES,
-	) as Chain<{ body: string }, UnreadBody, ParseTextError>;
+	);
 }
 
 const DEFAULT_TEXT_TYPES: readonly string[] = ["text/plain"];
@@ -137,17 +151,27 @@ const DEFAULT_TEXT_TYPES: readonly string[] = ["text/plain"];
  * A body that should not be in memory is read from `request.stream`, with
  * no parser.
  *
+ * A route with this parser has what it takes in its type, for a typed
+ * client: bytes as `fetch` sends them (an `ArrayBuffer`, a view of one, or
+ * a `Blob`), as each of the content types that are accepted.
+ *
  * A request's body can be read once, so one parser can run for a request.
  */
-export function parseBytes(
-	options: ParseBytesOptions = {},
-): Chain<{ body: Uint8Array }, UnreadBody, ParseBytesError> {
+export function parseBytes<
+	const Types extends readonly string[] = readonly ["application/octet-stream"],
+>(
+	options: ParseBytesOptions<Types> = {},
+): Chain<
+	{ body: Uint8Array } & TakesBody<Record<Types[number], SentBytes>>,
+	UnreadBody,
+	ParseBytesError
+> {
 	return parser(
 		"parseBytes",
 		(ctx, maxSize) => ctx.request.bytes(maxSize),
 		options.maxSize,
 		options.contentTypes ?? DEFAULT_BYTES_TYPES,
-	) as Chain<{ body: Uint8Array }, UnreadBody, ParseBytesError>;
+	);
 }
 
 const DEFAULT_BYTES_TYPES: readonly string[] = ["application/octet-stream"];
@@ -160,13 +184,17 @@ function parser<Body extends string | Uint8Array>(
 ) {
 	const accepts = contentTypeCheck(contentTypes);
 
-	const checked = (ctx: BaseContext, body: Body) => {
+	const checked = (
+		ctx: BaseContext,
+		body: Body,
+		accepted: readonly string[],
+	) => {
 		const request = ctx.request;
 		if (body.length === 0 && request.method !== "POST") return body;
 
 		return accepts(request.headers.get("content-type"))
 			? body
-			: fail(ctx, "unsupportedMediaType", 415, { accepted: contentTypes });
+			: fail(ctx, "unsupportedMediaType", 415, { accepted });
 	};
 
 	const failed = (ctx: BaseContext, error: unknown) => {
@@ -177,7 +205,9 @@ function parser<Body extends string | Uint8Array>(
 		throw error;
 	};
 
-	return compose().derive("body", (ctx) => {
+	// What a 415 names is given by `parseBody()`, which has other parsers
+	// beside this one.
+	const derive = (ctx: BaseContext, accepted = contentTypes) => {
 		// The body may be at hand already, and then nothing here is
 		// asynchronous.
 		let body;
@@ -197,9 +227,16 @@ function parser<Body extends string | Uint8Array>(
 
 		return typeof (body as Promise<Body>).then === "function"
 			? (body as Promise<Body>).then(
-					(value) => checked(ctx, value),
+					(value) => checked(ctx, value, accepted),
 					(error: unknown) => failed(ctx, error),
 				)
-			: checked(ctx, body as Body);
+			: checked(ctx, body as Body, accepted);
+	};
+
+	return bodyParser(derive, {
+		contentTypes,
+		accepts,
+		schema: undefined,
+		wraps: false,
 	});
 }

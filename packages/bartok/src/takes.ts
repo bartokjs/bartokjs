@@ -14,11 +14,37 @@ export const TAKES_BODY: unique symbol = Symbol.for("bartok.takes-body");
 
 /**
  * What a body parser adds to the type of the context, next to `body`: the
- * body as a client has to send it, before the parser and its schema have
- * worked on it. For a schema that is the schema's input type.
+ * content types that it takes, each with the body as a client has to send
+ * it, before the parser and its schema have worked on it.
+ *
+ * ```ts
+ * TakesBody<{ "application/json": NewArticle }>
+ * TakesBody<{ "multipart/form-data": FormData; "text/*": string }>
+ * ```
+ *
+ * A content type is written as a parser's `contentTypes` has it: a media
+ * type without parameters and in lower case, `text/*` for every subtype,
+ * or `*` for anything.
  */
-export interface TakesBody<Input> {
-	readonly [TAKES_BODY]?: [Input];
+export interface TakesBody<Types> {
+	readonly [TAKES_BODY]?: [Types];
+}
+
+/**
+ * The key under which a chain says what its routes check a body against,
+ * whatever its content type. Type only, as {@link TAKES_BODY} is.
+ */
+export const CHECKS_BODY: unique symbol = Symbol.for("bartok.checks-body");
+
+/**
+ * What `schema({ body })` adds to the type of the context, next to `body`:
+ * the schema's input type. It comes after a parser and does not know which,
+ * so it is said apart from what the parser says: a client sends this, as
+ * every content type that the parser takes. Without a parser that says
+ * anything, as JSON.
+ */
+export interface ChecksBody<Input> {
+	readonly [CHECKS_BODY]?: [Input];
 }
 
 /**
@@ -37,14 +63,51 @@ export interface TakesQuery<Input> {
 }
 
 /**
+ * What a client can send where a route reads bytes: what `fetch` sends as
+ * it is.
+ */
+export type SentBytes = ArrayBuffer | ArrayBufferView | Blob;
+
+/** What the form parser takes, and what a client sends for each. */
+export interface FormTypes {
+	"multipart/form-data": FormData;
+	"application/x-www-form-urlencoded": URLSearchParams;
+}
+
+/**
  * What a route takes, from the context its handler sees: `body` and `query`
  * when a step of the chain said so, and nothing otherwise.
+ *
+ * `body` has a key for every content type that the route takes, with what
+ * a client sends as that type.
  */
-export type Taken<Requires, Provides> = typeof TAKES_BODY extends keyof Provides
-	? WithQuery<Requires, Provides, { body: Sent<Provides[typeof TAKES_BODY]> }>
-	: typeof TAKES_BODY extends keyof Requires
-		? WithQuery<Requires, Provides, { body: Sent<Requires[typeof TAKES_BODY]> }>
-		: WithQuery<Requires, Provides, {}>;
+export type Taken<Requires, Provides> = WithQuery<
+	Requires,
+	Provides,
+	Body<
+		Marked<Requires, Provides, typeof TAKES_BODY>,
+		Marked<Requires, Provides, typeof CHECKS_BODY>
+	>
+>;
+
+// What is said under a key: by the chain of the route, or else by what the
+// chain needs. `never` when neither says anything.
+type Marked<Requires, Provides, Key> = Key extends keyof Provides
+	? Sent<Provides[Key]>
+	: Key extends keyof Requires
+		? Sent<Requires[Key]>
+		: never;
+
+// A schema for the body says what is sent, and the parser as what.
+type Body<Types, Checked> = [Checked] extends [never]
+	? [Types] extends [never]
+		? {}
+		: { body: Types }
+	: {
+			body: [Types] extends [never]
+				? { "application/json": Checked }
+				: { [K in keyof Types]: Checked };
+		};
 
 // A route without a schema for its query is what it was without this.
 type WithQuery<Requires, Provides, Body> =

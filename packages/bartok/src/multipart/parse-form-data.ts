@@ -1,8 +1,15 @@
+import { bodyParser, isResponse, type UnreadBody } from "../body-parser.ts";
 import type { Awaitable } from "../composer.ts";
+import { contentTypeCheck } from "../content-type.ts";
 import { fail, type BuiltinErrors } from "../errors.ts";
-import { compose, type Chain } from "../http.ts";
-import type { UnreadBody } from "../parse-json.ts";
-import type { BartokRequest } from "../request.ts";
+import type { Chain } from "../http.ts";
+import type { BartokRequest, BaseContext } from "../request.ts";
+import {
+	check,
+	type SchemaMismatchResponse,
+	type StandardSchema,
+} from "../schema.ts";
+import type { FormTypes, TakesBody } from "../takes.ts";
 import { readFormData, type FormDataPart } from "./form-data.ts";
 import type { FileStorage } from "./file-storage.ts";
 import { createFormData } from "./keeping-form-data.ts";
@@ -602,6 +609,21 @@ class LimitedUpload implements FileUpload {
 export type ParseFormDataError = BuiltinErrors[
 	"invalidFormData" | "payloadTooLarge" | "unsupportedMediaType"];
 
+/** The options of {@link parseFormData}: those of a form, and a schema. */
+export interface ParseFormDataOptions<
+	Schema extends StandardSchema<any, any> | undefined =
+		StandardSchema<any, any> | undefined,
+> extends FormDataOptions {
+	/**
+	 * A schema to check the form against. **It is given the `FormData`**, so
+	 * it is one that takes a form: of a library that validates forms, or one
+	 * of your own. What it gives back is put in the context in place of the
+	 * form, with the schema's type. A form that does not fit is answered
+	 * with a 422, and the files that were stored for it are removed.
+	 */
+	schema?: Schema;
+}
+
 /**
  * Reads the form that a request has as its body and puts it in the context
  * as `body`, a `FormData`: what a library that validates forms takes.
@@ -644,27 +666,98 @@ export type ParseFormDataError = BuiltinErrors[
  * `request.waitUntil()`, and what one of them throws is reported as that
  * reports it.
  *
+ * With a schema, as the only argument or as the option `schema`, the form
+ * is checked against it, and what comes out is what the schema gives back:
+ *
+ * ```ts
+ * app.post("/articles", parseFormData(NewArticleForm), (ctx) =>
+ * 	json(create(ctx.body)),
+ * );
+ * ```
+ *
+ * The schema is given the `FormData` itself. Making an object of a form
+ * (which fields are numbers, which come more than once, what an empty one
+ * means) is left to it.
+ *
  * When it cannot give a form, it answers with the errors `invalidFormData`
- * (400), `payloadTooLarge` (413) or `unsupportedMediaType` (415). What an
+ * (400), `payloadTooLarge` (413) or `unsupportedMediaType` (415), and for
+ * a form that does not fit its schema with `schemaMismatch` (422). What an
  * upload handler throws is not caught.
+ *
+ * A route with this parser has what it takes in its type, for a typed
+ * client: a `FormData`, which is sent as `multipart/form-data`, or a
+ * `URLSearchParams`, which is sent as `application/x-www-form-urlencoded`.
  *
  * `collectFormData(request, options)` is the same without the plugin, and
  * leaves the cleanup to the caller.
  */
+export function parseFormData<Schema extends StandardSchema<any, any>>(
+	schema: Schema,
+): Chain<
+	{ body: SchemaOutput<Schema> } & TakesBody<FormTypes>,
+	UnreadBody,
+	ParseFormDataError | SchemaMismatchResponse
+>;
+export function parseFormData<Schema extends StandardSchema<any, any>>(
+	options: ParseFormDataOptions<Schema> & { schema: Schema },
+): Chain<
+	{ body: SchemaOutput<Schema> } & TakesBody<FormTypes>,
+	UnreadBody,
+	ParseFormDataError | SchemaMismatchResponse
+>;
 export function parseFormData(
-	options: FormDataOptions = {},
-): Chain<{ body: FormData }, UnreadBody, ParseFormDataError> {
-	return compose().wrapDerive("body", (ctx) =>
+	options?: ParseFormDataOptions<undefined>,
+): Chain<
+	{ body: FormData } & TakesBody<FormTypes>,
+	UnreadBody,
+	ParseFormDataError
+>;
+export function parseFormData(
+	given: ParseFormDataOptions | StandardSchema<any, any> = {},
+): Chain<any, UnreadBody, any> {
+	const options: ParseFormDataOptions =
+		"~standard" in given ? { schema: given } : given;
+	const { schema } = options;
+	// Without a storage or an upload handler no file is stored, and nothing
+	// is to be cleaned up.
+	const stores = Boolean(options.storage || options.upload);
+
+	// What a 415 names is given by `parseBody()`, which has other parsers
+	// beside this one.
+	const read = (ctx: BaseContext, accepted = ACCEPTED) =>
 		collectFormData(ctx.request, options).then(
-			({ form, cleanup }) =>
-				// Without a storage or an upload handler no file is stored, and
-				// nothing is to be cleaned up.
-				options.storage || options.upload
-					? {
-							value: form,
-							onCleanup: () => ctx.request.waitUntil(cleanup()),
-						}
-					: { value: form },
+			({ form, cleanup }) => {
+				const onCleanup = () => ctx.request.waitUntil(cleanup());
+				const given = (value: unknown) =>
+					stores ? { value, onCleanup } : { value };
+
+				if (!schema) return given(form);
+
+				// A form that its schema refuses goes no further, so nothing
+				// would clean up after it.
+				const settled = (value: unknown) => {
+					if (!isResponse(value)) return given(value);
+					if (stores) onCleanup();
+					return value;
+				};
+
+				const thrown = (error: unknown): never => {
+					if (stores) onCleanup();
+					throw error;
+				};
+
+				let checked;
+				try {
+					checked = check(ctx, "body", schema, form);
+				} catch (error) {
+					return thrown(error);
+				}
+
+				return typeof (checked as PromiseLike<unknown> | undefined)?.then ===
+					"function"
+					? (checked as PromiseLike<unknown>).then(settled, thrown)
+					: settled(checked);
+			},
 			(error: unknown) => {
 				if (error instanceof FormDataLimitError) {
 					return fail(ctx, "payloadTooLarge", 413, {
@@ -675,12 +768,23 @@ export function parseFormData(
 
 				if (error instanceof MultipartError) {
 					return error.code === "contentType"
-						? fail(ctx, "unsupportedMediaType", 415, { accepted: ACCEPTED })
+						? fail(ctx, "unsupportedMediaType", 415, { accepted })
 						: fail(ctx, "invalidFormData", 400, { reason: error.code });
 				}
 
 				throw error;
 			},
-		),
-	) as unknown as Chain<{ body: FormData }, UnreadBody, ParseFormDataError>;
+		);
+
+	return bodyParser(read, {
+		contentTypes: ACCEPTED,
+		accepts: acceptsForm,
+		schema,
+		wraps: true,
+	});
 }
+
+const acceptsForm = contentTypeCheck(ACCEPTED);
+
+type SchemaOutput<Schema> =
+	Schema extends StandardSchema<any, infer Output> ? Output : never;

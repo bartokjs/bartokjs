@@ -49,6 +49,8 @@ export class ErrorResponse<
 export interface BuiltinErrors {
 	/** The body is not JSON. */
 	invalidJson: ErrorResponse<"invalidJson", 400, undefined>;
+	/** The body is not what its codec reads: `contentType` is the codec's. */
+	invalidBody: ErrorResponse<"invalidBody", 400, { contentType: string }>;
 	/** The body is not a form, or not a whole one. */
 	invalidFormData: ErrorResponse<
 		"invalidFormData",
