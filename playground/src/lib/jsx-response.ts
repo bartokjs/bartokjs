@@ -70,6 +70,9 @@ async function render(ctx: BaseContext, element: JSX.Element): Promise<string> {
 		clientEntryPath = "/src/entry.client.tsx";
 	}
 
+	// TODO: Pass component and props separately
+	const props = element.props.children.props;
+
 	let page = `<!DOCTYPE html><html lang="en">
 		<head>
 			<meta charset="UTF-8">
@@ -77,6 +80,10 @@ async function render(ctx: BaseContext, element: JSX.Element): Promise<string> {
 		</head>
 		<body>
 			<div id="root">${renderToString(element)}</div>
+			<script id="props" type="json">${
+				// TODO: Escape special characters
+				JSON.stringify(props)
+			}</script>
 			<script type="module" src="${clientEntryPath}"></script>
 		</body>
 	</html>`;

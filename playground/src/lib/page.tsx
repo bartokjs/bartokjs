@@ -1,7 +1,7 @@
 import {
+	App,
 	empty,
 	plugin,
-	type App,
 	type Awaitable,
 	type BaseContext,
 	type Context,
@@ -12,7 +12,8 @@ import {
 	type TypedResponse,
 } from "@bartokjs/bartok";
 import type { ComponentType } from "preact";
-import type { JsxResponse } from "./jsx-response.ts";
+import { jsx, type JsxResponse } from "./jsx-response.ts";
+import { App as AppComponent } from "../App.tsx";
 
 /** A page without data: one route, which renders it. */
 export function page<Path extends string>(
@@ -44,9 +45,19 @@ export function page(
 	pageImporter: () => Promise<PageModule<any>>,
 	dataImporter?: () => Promise<PageDataModule<any, TypedResponse>>,
 ): PagePlugin<any> {
-	// TODO: Render the page
-	void pageImporter;
-	const result = plugin().get(path, () => new Response());
+	const result = plugin().get(path, async (ctx) => {
+		const { default: Component } = await pageImporter();
+
+		const dataResponse = await (await dataImporter?.())?.load(ctx);
+		const props = dataResponse?.typedBody ?? {};
+
+		return jsx(
+			<AppComponent>
+				<Component {...props} />
+			</AppComponent>,
+		);
+	});
+
 	if (!dataImporter) return result;
 
 	const rest = REST.exec(path)?.[1];

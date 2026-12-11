@@ -1,10 +1,6 @@
 import { bartok } from "@bartokjs/bartok";
-import TodoPage from "./routes/todo/(todo).page.tsx";
-import Home from "./routes/(home).page.tsx";
 import { createNodeListener, serve } from "@bartokjs/bartok/node";
-import { jsx } from "./lib/jsx-response.ts";
-import { App } from "./App.tsx";
-import { readAllTodos } from "./crud.ts";
+import { page } from "./lib/page.tsx";
 
 // TODO: Static server
 
@@ -14,18 +10,12 @@ import { readAllTodos } from "./crud.ts";
 // }
 
 const app = bartok()
-	.get("/", () =>
-		jsx(
-			<App>
-				<Home />
-			</App>,
-		),
-	)
-	.get("/todo", () =>
-		jsx(
-			<App>
-				<TodoPage todos={readAllTodos()} />
-			</App>,
+	.use(page("/", () => import("./routes/(home).page.tsx")))
+	.use(
+		page(
+			"/todo",
+			() => import("./routes/todo/(todo).page.tsx"),
+			() => import("./routes/todo/(todo).data.ts"),
 		),
 	);
 

@@ -6,6 +6,9 @@ import type { TodoItem } from "../../crud";
 export default function TodoPage(props: { todos: TodoItem[] }) {
 	const { todos } = props;
 
+	// eslint-disable-next-line no-console
+	console.log("Rendering with", props);
+
 	const [text, setText] = useState("");
 
 	// const { mutate: create } = useServerSideMutation(
