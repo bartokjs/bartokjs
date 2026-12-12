@@ -201,7 +201,7 @@ export class MetaKey<T, D extends T | undefined = undefined> {
  * const app = bartok()
  * 	.beforeHandler((ctx) => check(ctx.request, bodyLimit.get(ctx)))
  * 	.post("/notes", () => …) // 1,000,000
- * 	.post("/files", compose().meta(bodyLimit, 50_000_000), () => …);
+ * 	.post("/files", meta(bodyLimit, 50_000_000), () => …);
  * ```
  *
  * The entry is the object that this returns, not its name: two that are

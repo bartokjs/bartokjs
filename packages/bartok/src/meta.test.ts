@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
 import { defineMeta, NO_MATCH, type Handler } from "./composer.ts";
-import { bartok, compose, plugin } from "./http.ts";
+import { bartok, compose, meta, plugin } from "./http.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { parseJson } from "./parse-json.ts";
 import { json, text, type SerializedResponse } from "./response.ts";
@@ -117,6 +117,44 @@ describe("an entry of the meta", () => {
 			.createHandler();
 		expect(await call(handler, "/a")).toBe("1");
 		expect(await call(handler, "/b")).toBe("#1");
+	});
+});
+
+describe("meta() by itself", () => {
+	test("is a chain that sets an entry, for one route or for those after it", async () => {
+		const handler = bartok()
+			.derive("allowed", (ctx) => limit.get(ctx))
+			.get("/a", (ctx) => text(String(ctx.allowed)))
+			.get("/b", meta(limit, 50), (ctx) => text(String(ctx.allowed)))
+			.use(meta(limit, (current) => current * 3))
+			.get("/c", (ctx) => text(String(ctx.allowed)))
+			.get(
+				"/d",
+				meta(limit, (current) => current + 1),
+				(ctx) => text(String(ctx.allowed)),
+			)
+			.createHandler();
+
+		expect(await call(handler, "/a")).toBe("10");
+		expect(await call(handler, "/b")).toBe("50");
+		expect(await call(handler, "/c")).toBe("30");
+		expect(await call(handler, "/d")).toBe("31");
+	});
+
+	test("takes what the entry takes, and leaves the type of a chain as it was", () => {
+		// @ts-expect-error -- a number is expected
+		meta(limit, "many");
+		// @ts-expect-error -- so is one from a function
+		meta(limit, () => "many");
+		meta(label, (current) => {
+			expectTypeOf(current).toEqualTypeOf<string | undefined>();
+			return current ?? "none";
+		});
+
+		expectTypeOf(meta(limit, 20)).toEqualTypeOf(compose());
+
+		const before = bartok().decorate("a", 1);
+		expectTypeOf(before.use(meta(limit, 20))).toEqualTypeOf(before);
 	});
 });
 

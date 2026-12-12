@@ -1,5 +1,10 @@
 import { defineApp, type RoutingProtocol } from "./app.ts";
-import { defineComposer, type Composer, type Kind } from "./composer.ts";
+import {
+	defineComposer,
+	type Composer,
+	type Kind,
+	type MetaKey,
+} from "./composer.ts";
 import {
 	type ErrorHandlers,
 	type ErrorKeys,
@@ -50,6 +55,25 @@ export const compose = defineComposer<
 	HttpKind,
 	BaseContext
 >(responseProtocol);
+
+/**
+ * A chain that sets an entry of the meta and does nothing else, to give to
+ * one route or to `use`:
+ *
+ * ```ts
+ * app.post("/files", meta(bodyLimit, 50_000_000), () => …);
+ * ```
+ *
+ * It is `compose().meta(key, value)`, and takes what that takes: a value,
+ * or a function that is given what the entry is at that point and returns
+ * what it is to be. See `defineMeta`.
+ */
+export function meta<T, D extends T | undefined>(
+	key: MetaKey<T, D>,
+	value: NoInfer<T> | ((current: NoInfer<T> | D) => NoInfer<T>),
+) {
+	return compose().meta(key, value);
+}
 
 /**
  * A chain of hooks for HTTP, by what it adds to the context, what it needs

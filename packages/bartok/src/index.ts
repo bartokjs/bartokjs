@@ -119,6 +119,7 @@ export {
 	bartok,
 	compose,
 	errorMap,
+	meta,
 	plugin,
 	routingProtocol,
 	takes,

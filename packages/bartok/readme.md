@@ -670,19 +670,19 @@ Meta is what a route says about itself when the app is put together. A hook read
 An entry is defined once, with the type of its value and, if it has one, a default:
 
 ```ts
-import { bartok, compose, defineMeta, text } from "@bartokjs/bartok";
+import { bartok, defineMeta, meta, text } from "@bartokjs/bartok";
 
 const bodyLimit = defineMeta("bodyLimit", 1_000_000);
 
 const app = bartok()
   .beforeHandler((ctx) => check(ctx.request, bodyLimit.get(ctx)))
   .post("/notes", () => text("saved"))
-  .post("/files", compose().meta(bodyLimit, 50_000_000), () => text("stored"));
+  .post("/files", meta(bodyLimit, 50_000_000), () => text("stored"));
 ```
 
 The hook is given 1,000,000 for `/notes` and 50,000,000 for `/files`.
 
-- **Setting.** `.meta(entry, value)` on an app, a plugin, a chain from `compose`, and so on a chain that is given to one route. It applies to the routes that come after it, as hooks do: a group keeps it to itself, a plugin passes it on.
+- **Setting.** `meta(entry, value)` is a chain that sets an entry and does nothing else, to give to one route or to `use`. `.meta(entry, value)` is the same as a call on an app, a plugin or a chain from `compose`. Either way it applies to the routes that come after it, as hooks do: a group keeps it to itself, a plugin passes it on.
 - **Reading.** `entry.get(ctx)`, anywhere there is a context. It gives the value for the route of that context, or the default where nothing has set one. Without a default it gives `undefined` there, and the type says so.
 - **The last one counts.** A function in place of a value is given what the entry is at that point and returns what it is to be, which is how a route changes one field of an object. An entry whose value is itself a function is therefore set with a function that returns it.
 - **The entry is the object, not its name.** Two entries with the same name are two entries, and the name is only for messages and tools. Whoever defines an entry decides who can read and set it, by exporting it or not.
@@ -708,7 +708,7 @@ export const cache = (defaults: CacheOptions) =>
     });
 
 export const cached = (overrides: Partial<CacheOptions>) =>
-  compose().meta(cacheOptions, (current) => ({
+  meta(cacheOptions, (current) => ({
     maxAge: 0,
     ...current,
     ...overrides,
@@ -781,7 +781,7 @@ const spanName = defineMeta<string>("spanName");
 const tracing = compose()
   .onRoutesResolved(({ routes, use }) => {
     for (const route of routes) {
-      use(route, compose().meta(spanName, `${route.method} ${route.pattern}`));
+      use(route, meta(spanName, `${route.method} ${route.pattern}`));
     }
   })
   .wrap((ctx) => {
