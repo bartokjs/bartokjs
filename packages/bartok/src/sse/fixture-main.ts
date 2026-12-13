@@ -3,8 +3,10 @@
 // the same runtime. The tests start a fixture and read what it prints.
 import assert from "node:assert/strict";
 import { connect, type ClientHttp2Session } from "node:http2";
+import { createClient, type ClientOptions } from "../client.ts";
+import { eventStreamReader, type EventStream } from "../event-stream-reader.ts";
 import { bartok } from "../http.ts";
-import { text } from "../response.ts";
+import { empty, text } from "../response.ts";
 import {
 	originOf,
 	QUIET,
@@ -15,7 +17,11 @@ import {
 	type Runtime,
 } from "../serve/fixture-main.ts";
 import type { ServeFn } from "../serve/serve-interface.ts";
-import { ServerSentEventsSource, type ServerSentEventsPeer } from "./sse.ts";
+import {
+	ServerSentEventsSource,
+	serverSentEvents,
+	type ServerSentEventsPeer,
+} from "./sse.ts";
 
 // A client of an event stream: reads one event at a time.
 class Client {
@@ -405,6 +411,226 @@ const checks: Record<string, Check> = {
 		await until("all are closed", () => source.peers.size === 0);
 		await within(server.close({ force: true }), 2000, "close()");
 	},
+
+	"a generator's events reach the client as it yields them, and it is told when the client goes away":
+		async (serve) => {
+			let made = 0;
+			let state = "new";
+			const app = bartok().get("/events", ({ request }) =>
+				serverSentEvents(request, async function* (signal) {
+					state = "running";
+					try {
+						for (;;) {
+							yield { data: String(++made) };
+							await sleep(20);
+							if (signal.aborted) state = "aborted";
+						}
+					} finally {
+						state += ", cleaned";
+					}
+				}),
+			);
+			const server = serve(app, QUIET);
+			await server.ready;
+
+			const client = await Client.connect(`${originOf(server)}/events`);
+			assert.equal(client.response.status, 200);
+			assert.equal(
+				client.response.headers.get("content-type"),
+				"text/event-stream",
+			);
+			assert.equal(await client.next(), "data: 1");
+			assert.equal(await client.next(), "data: 2");
+			assert.equal(await client.next(), "data: 3");
+
+			client.leave();
+			await until("the generator is told", () => state.endsWith("cleaned"));
+			assert.equal(state, "aborted, cleaned");
+			// It is asked for nothing more.
+			const then = made;
+			await sleep(100);
+			assert.equal(made, then);
+
+			await within(server.close({ force: true }), 2000, "close()");
+		},
+
+	"the client has the response before a generator has an event": async (
+		serve,
+	) => {
+		let cleaned = false;
+		const app = bartok().get("/events", ({ request }) =>
+			// eslint-disable-next-line require-yield
+			serverSentEvents(request, async function* (signal) {
+				try {
+					await new Promise((resolve) =>
+						signal.addEventListener("abort", resolve),
+					);
+				} finally {
+					cleaned = true;
+				}
+			}),
+		);
+		const server = serve(app, QUIET);
+		await server.ready;
+
+		const client = await Client.connect(`${originOf(server)}/events`);
+		assert.equal(client.response.status, 200);
+
+		client.leave();
+		await until("the generator is told", () => cleaned);
+		await within(server.close({ force: true }), 2000, "close()");
+	},
+
+	"a generator that ends ends the response": async (serve) => {
+		const app = bartok().get("/events", ({ request }) =>
+			serverSentEvents(request, async function* () {
+				yield { data: "one" };
+				await sleep(10);
+				yield { event: "last", data: "two" };
+			}),
+		);
+		const server = serve(app, QUIET);
+		await server.ready;
+
+		const client = await Client.connect(`${originOf(server)}/events`);
+		assert.equal(await client.next(), "data: one");
+		assert.equal(await client.next(), "event: last\ndata: two");
+		assert.equal(await client.next(), null);
+
+		await within(server.close(), 2000, "close()");
+	},
+
+	"a HEAD gets the headers of a generator's stream and starts no generator":
+		async (serve) => {
+			let started = 0;
+			const app = bartok().get("/events", ({ request }) =>
+				serverSentEvents(request, async function* () {
+					started++;
+					yield { data: "one" };
+				}),
+			);
+			const server = serve(app, QUIET);
+			await server.ready;
+
+			const response = await within(
+				fetch(`${originOf(server)}/events`, { method: "HEAD" }),
+				2000,
+				"the response",
+			);
+			assert.equal(response.status, 200);
+			assert.equal(response.headers.get("content-type"), "text/event-stream");
+			assert.equal(await response.text(), "");
+			await sleep(50);
+			assert.equal(started, 0);
+
+			await within(server.close(), 2000, "close()");
+		},
+
+	"a server that closes ends a generator's stream, and does not wait for the client":
+		async (serve) => {
+			let cleaned = 0;
+			const app = bartok().get("/events", ({ request }) =>
+				serverSentEvents(request, async function* (signal) {
+					try {
+						yield { data: "hello" };
+						await new Promise((resolve) =>
+							signal.addEventListener("abort", resolve),
+						);
+					} finally {
+						cleaned++;
+					}
+				}),
+			);
+			const server = serve(app, QUIET);
+			await server.ready;
+
+			const clients = [
+				await Client.connect(`${originOf(server)}/events`),
+				await Client.connect(`${originOf(server)}/events`),
+			];
+			for (const client of clients) {
+				assert.equal(await client.next(), "data: hello");
+			}
+
+			// Not forced: the streams end by themselves.
+			const closing = server.close();
+			for (const client of clients) assert.equal(await client.next(), null);
+			await within(closing, 2000, "close()");
+			assert.equal(cleaned, 2);
+		},
+
+	"a generator's stream that is silent for longer than the server waits stays open":
+		async (serve, runtime) => {
+			let resume!: () => void;
+			const app = bartok().get("/events", ({ request }) =>
+				serverSentEvents(request, async function* () {
+					yield { data: "hello" };
+					await new Promise<void>((resolve) => (resume = resolve));
+					yield { data: "still here" };
+				}),
+			);
+			// See the same check of a source, above.
+			const options = { ...QUIET, idleTimeout: 2 };
+			const server = serve(app, options);
+			await server.ready;
+
+			const client = await Client.connect(`${originOf(server)}/events`);
+			assert.equal(await client.next(), "data: hello");
+			await sleep(runtime === "bun" ? 6000 : 100);
+
+			resume();
+			assert.equal(await client.next(), "data: still here");
+			assert.equal(await client.next(), null);
+
+			await within(server.close(), 2000, "close()");
+		},
+
+	"the client's reader reads a generator's stream, and asks again where it ended":
+		async (serve) => {
+			let streams = 0;
+			const app = bartok().get("/count", ({ request }) => {
+				const from = Number(request.headers.get("last-event-id") ?? 0);
+				// What stops a client that asks again.
+				if (from >= 4) return empty();
+
+				streams++;
+				return serverSentEvents(request, async function* () {
+					yield { retry: 10 };
+					yield {
+						event: "count",
+						data: `${from + 1}\nż 🎻`,
+						id: `${from + 1}`,
+					};
+					await sleep(10);
+					yield { data: String(from + 2), id: String(from + 2) };
+				});
+			});
+			const server = serve(app, QUIET);
+			await server.ready;
+
+			const options = {
+				baseUrl: originOf(server),
+				readers: {
+					"text/event-stream": eventStreamReader({ reconnect: true }),
+				},
+			} satisfies ClientOptions;
+			const client = createClient<typeof app, typeof options>(options);
+
+			const result = await within(client.get("/count"), 2000, "the response");
+			assert.equal(result.status, 200);
+
+			const events = [];
+			for await (const event of result.body as EventStream) events.push(event);
+			assert.deepEqual(events, [
+				{ event: "count", data: "1\nż 🎻", lastEventId: "1" },
+				{ event: "message", data: "2", lastEventId: "2" },
+				{ event: "count", data: "3\nż 🎻", lastEventId: "3" },
+				{ event: "message", data: "4", lastEventId: "4" },
+			]);
+			assert.equal(streams, 2);
+
+			await within(server.close(), 2000, "close()");
+		},
 };
 
 /** The names of the checks, for the tests to have one test for each. */

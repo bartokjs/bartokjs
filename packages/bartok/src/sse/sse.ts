@@ -22,7 +22,11 @@ export interface ServerSentEvent {
 	id?: string;
 	/** The name of the event: without one a client takes it as `message`. */
 	event?: string;
-	/** The data. Each of its lines is sent as a line of its own. */
+	/**
+	 * The data. Each of its lines is sent as a line of its own. An event
+	 * without data is sent, and a browser's `EventSource` gives it to nobody:
+	 * what a page is to see has data, if only an empty text.
+	 */
 	data?: string;
 	/**
 	 * How many milliseconds the client should wait before it connects again
@@ -122,6 +126,17 @@ export interface ServerSentEventsInit {
 	/** See {@link ServerSentEventsHandler.shutdown}. */
 	onShutdown?: (peer: ServerSentEventsPeer) => void | Promise<void>;
 }
+
+/**
+ * The events of one response, as `serverSentEvents()` takes them: an async
+ * iterable, or a function that makes one, which an async generator function
+ * is. The function is given a signal that is aborted when the stream is
+ * over: the client went away, the server started to close, or the events
+ * ended.
+ */
+export type ServerSentEventsIterable =
+	| AsyncIterable<ServerSentEvent>
+	| ((signal: AbortSignal) => AsyncIterable<ServerSentEvent>);
 
 const encoder = new TextEncoder();
 // `:\n\n`, a comment.
@@ -345,6 +360,298 @@ class Peer<T>
 }
 
 /**
+ * The body of a response whose events come from an iterable. Unlike a peer
+ * it holds nothing: the iterable is asked for an event when the client can
+ * take one, so a client that is slow slows its iterable down, and nothing
+ * is dropped.
+ *
+ * Like a peer it starts when it is first read: a response that nobody
+ * reads has called no function and started no generator.
+ */
+class Iterated implements AsyncIterableIterator<Uint8Array> {
+	#request: BartokRequest;
+	#events: ServerSentEventsIterable;
+	#interval: number | undefined;
+
+	#controller = new AbortController();
+	#iterator: AsyncIterator<ServerSentEvent> | undefined;
+	#over = false;
+	// The iterator was asked for an event and has not answered.
+	#asked = false;
+	// The reader, when it waits for a chunk, and the timer of its ping.
+	#waiting:
+		| {
+				resolve: (result: IteratorResult<Uint8Array>) => void;
+				reject: (error: unknown) => void;
+		  }
+		| undefined;
+	#timer: ReturnType<typeof setTimeout> | undefined;
+	// What the iterator answered when no reader waited, which is when the
+	// reader had been given a ping meanwhile.
+	#held: Uint8Array | undefined;
+	#failure: { error: unknown } | undefined;
+
+	constructor(
+		request: BartokRequest,
+		events: ServerSentEventsIterable,
+		interval: number | undefined,
+	) {
+		this.#request = request;
+		this.#events = events;
+		this.#interval = interval;
+	}
+
+	[Symbol.asyncIterator](): this {
+		return this;
+	}
+
+	next(): Promise<IteratorResult<Uint8Array>> {
+		const held = this.#held;
+		if (held) {
+			this.#held = undefined;
+			return Promise.resolve({ done: false, value: held });
+		}
+
+		const failure = this.#failure;
+		if (failure) {
+			this.#failure = undefined;
+			return Promise.reject(failure.error);
+		}
+
+		if (this.#over) return Promise.resolve(DONE);
+
+		if (!this.#iterator) {
+			try {
+				this.#start();
+			} catch (error) {
+				this.#close();
+				return Promise.reject(error);
+			}
+
+			// A server sends the headers of a response with the first of its
+			// body, and some adapters make the response when they have that.
+			// So the first is a comment, and the client knows that it is
+			// connected before there is an event.
+			return Promise.resolve(this.#over ? DONE : { done: false, value: PING });
+		}
+
+		return new Promise((resolve, reject) => {
+			this.#waiting = { resolve, reject };
+			if (this.#interval !== undefined) {
+				this.#timer = setTimeout(this.#ping, this.#interval);
+			}
+			if (!this.#asked) this.#ask();
+		});
+	}
+
+	// The client went away, or nobody is going to read the response.
+	return(): Promise<IteratorResult<Uint8Array>> {
+		this.#held = undefined;
+		const failure = this.#failure;
+		if (failure) {
+			// Nobody is left to be given it.
+			this.#failure = undefined;
+			this.#request.reportError(failure.error);
+		}
+
+		this.#stop();
+		return Promise.resolve(DONE);
+	}
+
+	#start(): void {
+		const request = this.#request;
+		const events = this.#events;
+		const iterable =
+			typeof events === "function" ? events(this.#controller.signal) : events;
+		this.#iterator = iterable[Symbol.asyncIterator]();
+
+		// Bun closes a connection on which nothing was sent for 10 seconds,
+		// unless the request is told otherwise.
+		const adapter = request.adapter as {
+			name: string;
+			server?: { timeout?(request: Request, seconds: number): void };
+			request?: Request;
+		};
+		if (adapter.name === "bun" && adapter.request) {
+			adapter.server?.timeout?.(adapter.request, 0);
+		}
+
+		const closing = request.closingSignal;
+		if (!closing) return;
+		if (closing.aborted) {
+			// The server began to close while the response was on its way.
+			this.#stop();
+		} else {
+			closing.addEventListener("abort", this.#stop);
+		}
+	}
+
+	#ask(): void {
+		this.#asked = true;
+		let answer: Promise<IteratorResult<ServerSentEvent>>;
+		try {
+			// An iterator that is written by hand may give what is no promise.
+			answer = Promise.resolve(this.#iterator!.next());
+		} catch (error) {
+			answer = Promise.reject(error);
+		}
+		answer.then(this.#answered, this.#failed);
+	}
+
+	#answered = (result: IteratorResult<ServerSentEvent>): void => {
+		this.#asked = false;
+		// It was told to stop meanwhile: what it still had is not sent.
+		if (this.#over) return;
+
+		if (result.done) {
+			this.#close();
+			this.#give(DONE);
+			return;
+		}
+
+		let text: string;
+		try {
+			text = format(result.value);
+		} catch (error) {
+			// An event that cannot be sent ends the stream as an error of the
+			// iterator would, and the iterator is told.
+			this.#close();
+			this.#tell();
+			this.#fail(error);
+			return;
+		}
+
+		// An event with nothing in it is not sent.
+		if (!text) {
+			this.#ask();
+			return;
+		}
+
+		const chunk = encoder.encode(text);
+		if (this.#waiting) {
+			this.#give({ done: false, value: chunk });
+		} else {
+			this.#held = chunk;
+		}
+	};
+
+	#failed = (error: unknown): void => {
+		this.#asked = false;
+		if (this.#over) {
+			this.#late(error);
+			return;
+		}
+
+		this.#close();
+		this.#fail(error);
+	};
+
+	// The body fails, which is the adapter's to deal with: the connection
+	// breaks and the error is reported, as for any body that is a stream.
+	#fail(error: unknown): void {
+		const waiting = this.#waiting;
+		if (waiting) {
+			this.#waiting = undefined;
+			waiting.reject(error);
+		} else {
+			this.#failure = { error };
+		}
+	}
+
+	#give(result: IteratorResult<Uint8Array>): void {
+		const waiting = this.#waiting;
+		if (!waiting) return;
+
+		this.#waiting = undefined;
+		if (this.#timer !== undefined) {
+			clearTimeout(this.#timer);
+			this.#timer = undefined;
+		}
+		waiting.resolve(result);
+	}
+
+	// Nothing came for as long as the interval: the reader gets a comment,
+	// and the iterator goes on being waited for.
+	#ping = (): void => {
+		this.#timer = undefined;
+		this.#give({ done: false, value: PING });
+	};
+
+	// The stream is over, whoever ended it.
+	#close(): void {
+		this.#over = true;
+		if (this.#timer !== undefined) {
+			clearTimeout(this.#timer);
+			this.#timer = undefined;
+		}
+		this.#request.closingSignal?.removeEventListener("abort", this.#stop);
+		this.#controller.abort();
+	}
+
+	// The stream is ended from outside: the client went away, or the server
+	// starts to close. The response ends here and now, and does not wait for
+	// an iterator that is busy: that one hears of it through the signal, and
+	// by `return()` when it next yields.
+	#stop = (): void => {
+		if (this.#over) return;
+
+		this.#close();
+		this.#tell();
+		this.#give(DONE);
+	};
+
+	// Tells the iterator that no more is wanted, which runs the `finally`
+	// blocks of a generator.
+	#tell(): void {
+		// Before the start there is no iterator. A generator that was given
+		// as it is can be finished all the same, which runs none of its code;
+		// an iterable that is no iterator has not begun anything.
+		const iterator =
+			this.#iterator ??
+			(this.#events as Partial<AsyncIterator<ServerSentEvent>>);
+		if (typeof iterator.return !== "function") return;
+
+		let told: Promise<unknown>;
+		try {
+			told = Promise.resolve(iterator.return());
+		} catch (error) {
+			told = Promise.reject(error);
+		}
+		told.catch(this.#late);
+	}
+
+	// What the iterator throws once it was told to stop. An error of an
+	// abort is how most of what takes a signal stops, and is none of ours.
+	#late = (error: unknown): void => {
+		if ((error as { name?: unknown } | null)?.name === "AbortError") return;
+		this.#request.reportError(error);
+	};
+}
+
+// A response that is an event stream of the given body.
+function eventStream(
+	body: AsyncIterable<Uint8Array>,
+	init: HeadersInit | undefined,
+): BartokResponse<200> {
+	const response = new BartokResponse<200>(body, { headers: init });
+	const headers = response.headers;
+	if (!headers.has("content-type")) {
+		headers.set("content-type", "text/event-stream");
+	}
+	if (!headers.has("cache-control")) {
+		headers.set("cache-control", "no-cache");
+	}
+	// nginx holds a response back where it speaks HTTP/1.0 to the server,
+	// its default before 1.29.7: nothing reaches the client until the
+	// stream ends. This tells it not to, and means nothing to anything else.
+	if (!headers.has("x-accel-buffering")) {
+		headers.set("x-accel-buffering", "no");
+	}
+
+	return response;
+}
+
+/**
  * A source of server-sent events for any number of clients:
  *
  * ```ts
@@ -438,24 +745,7 @@ export class ServerSentEventsSource<
 			handler.maxBufferBytesPerClient ?? DEFAULT_MAX_BUFFER,
 		);
 
-		const response = new BartokResponse<200>(peer, {
-			headers: handler.headers,
-		});
-		const headers = response.headers;
-		if (!headers.has("content-type")) {
-			headers.set("content-type", "text/event-stream");
-		}
-		if (!headers.has("cache-control")) {
-			headers.set("cache-control", "no-cache");
-		}
-		// nginx holds a response back where it speaks HTTP/1.0 to the server,
-		// its default before 1.29.7: nothing reaches the client until the
-		// stream ends. This tells it not to, and means nothing to anything else.
-		if (!headers.has("x-accel-buffering")) {
-			headers.set("x-accel-buffering", "no");
-		}
-
-		return response;
+		return eventStream(peer, handler.headers);
 	}
 
 	/**
@@ -590,12 +880,53 @@ function isResponse(value: unknown): value is AnyResponse {
  * });
  * ```
  *
+ * Or the events of an async generator, which is asked for the next when
+ * the client has taken the last:
+ *
+ * ```ts
+ * app.get("/clock", ({ request }) =>
+ * 	serverSentEvents(request, async function* (signal) {
+ * 		while (!signal.aborted) {
+ * 			yield { data: String(Date.now()) };
+ * 			await sleep(1000, undefined, { signal });
+ * 		}
+ * 	}),
+ * );
+ * ```
+ *
+ * The signal is aborted when the stream is over. When the client goes away
+ * or the server starts to close, the response ends at once and the
+ * generator is told with `return()`, so its `finally` blocks run: at
+ * once when it waits at a `yield`, and when it next yields otherwise,
+ * which the signal is there to bring about. When the generator ends, so
+ * does the response, and a client connects again: an answer that is not a
+ * 200 is what stops it. What the generator throws breaks the connection
+ * and is reported.
+ *
  * For events that go to many clients, see {@link ServerSentEventsSource}.
  */
 export function serverSentEvents(
 	request: BartokRequest,
-	options: ServerSentEventsInit = {},
+	events: ServerSentEventsIterable,
+	options?: Pick<ServerSentEventsInit, "headers" | "pingInterval">,
+): SerializedResponse;
+export function serverSentEvents(
+	request: BartokRequest,
+	options?: ServerSentEventsInit,
+): SerializedResponse;
+export function serverSentEvents(
+	request: BartokRequest,
+	second: ServerSentEventsIterable | ServerSentEventsInit = {},
+	third: Pick<ServerSentEventsInit, "headers" | "pingInterval"> = {},
 ): SerializedResponse {
+	if (typeof second === "function" || Symbol.asyncIterator in second) {
+		return eventStream(
+			new Iterated(request, second, third.pingInterval),
+			third.headers,
+		);
+	}
+
+	const options = second;
 	const source = new ServerSentEventsSource({
 		open: options.onOpen,
 		close: options.onClose,

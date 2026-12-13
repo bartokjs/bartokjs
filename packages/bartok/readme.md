@@ -540,6 +540,33 @@ if (result.status === 404) throw result.body; // a ProblemError
 - **The type of the options is given second**, and then a response of such a type has what its reader returns as its `body`. Without it the readers run all the same, and the types are those of the routes.
 - **It is given the response unread, and the request**: its URL, what was given to `fetch` with it, and the `fetch` of the client. So a reader of a stream can ask again where the stream broke off.
 
+**A stream of server-sent events** is left unread by the client, since it may never end: its `body` is `null` and the `response` is there to be read. `eventStreamReader()` is a reader that makes its body the events:
+
+```ts
+import {
+  createClient,
+  eventStreamReader,
+  type ClientOptions,
+  type EventStream,
+} from "@bartokjs/bartok/client";
+
+const options = {
+  readers: { "text/event-stream": eventStreamReader({ reconnect: true }) },
+} satisfies ClientOptions;
+
+const client = createClient<typeof app, typeof options>(options);
+
+const { body } = await client.get("/clock");
+for await (const event of body as EventStream) {
+  console.log(event.event, event.data, event.lastEventId);
+}
+```
+
+- **It reads as a browser's `EventSource` does**: an event is a `message` unless it has a name, lines of data are joined, comments are passed over, an event without data is not given, and an ID stays until another is said.
+- **Leaving the loop lets go of the connection**, and so does the `signal` of the call, which ends the loop with the error of the abort.
+- **`reconnect`** asks again when a stream ends or breaks, with the same request and the last ID in `Last-Event-ID`, after the time that the stream said with `retry` (3 seconds until it does, or the option `retry`). It goes on until the server answers with a 204; another answer that is no event stream is an error, with the response as its `cause`. Without it the events end where the response ends.
+- **The type is not there yet**: a route that answers with a stream does not say so in its type, so the `body` is `unknown` and the program says what it is.
+
 The sections that follow are about single features, each by itself.
 
 ## What a hook may return
@@ -1425,6 +1452,31 @@ app.get("/clock", ({ request }) => {
   });
 });
 ```
+
+Or it takes the events of an **async generator**, in place of those options:
+
+```ts
+import { setTimeout as sleep } from "node:timers/promises";
+
+app.get("/clock", ({ request }) =>
+  serverSentEvents(request, async function* (signal) {
+    while (!signal.aborted) {
+      yield { data: String(Date.now()) };
+      await sleep(1000, undefined, { signal });
+    }
+  }),
+);
+```
+
+- **The generator is asked for an event when the client can take one.** Nothing waits in between, so a client that is slow slows its generator down, and nothing is dropped. What is given can also be an async iterable as it is, without a function.
+- **The signal is aborted when the stream is over.** When the client goes away or the server starts to close, the response ends at once and the generator is told with `return()`, which runs its `finally` blocks: at once when it waits at a `yield`, and when it next yields otherwise. The signal is what cuts short what it waits for meanwhile, and an `AbortError` that it throws then is not reported.
+- **When the generator ends, so does the response**, and a client that is an `EventSource` connects again: what stops it is an answer that is not a 200, such as a 204. What the generator throws breaks the connection and is reported.
+- **The options** are `headers` and `pingInterval`, in the third place. There is no last word for a server that closes: for that there is `onShutdown` above.
+- **Nothing runs for a response that is not sent**: the function is called when the stream starts, and the first that is sent is a comment, as above.
+
+An event without `data` is sent like any other, and a browser's `EventSource` gives it to nobody: what a page is to see has data.
+
+To read such a stream with the typed client, see [its reader of events](#the-typed-client).
 
 ### Events behind a proxy
 

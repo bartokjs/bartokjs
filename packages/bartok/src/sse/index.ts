@@ -5,5 +5,6 @@ export type {
 	ServerSentEvent,
 	ServerSentEventsHandler,
 	ServerSentEventsInit,
+	ServerSentEventsIterable,
 	ServerSentEventsPeer,
 } from "./sse.ts";

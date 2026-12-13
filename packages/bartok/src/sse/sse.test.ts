@@ -9,6 +9,7 @@ import {
 	ServerSentEventsSource,
 	serverSentEvents,
 	type AnyResponse,
+	type ServerSentEventsIterable,
 	type ServerSentEventsPeer,
 } from "./sse.ts";
 
@@ -909,6 +910,498 @@ describe("serverSentEvents()", () => {
 		closing.abort();
 
 		expect(await waiting).toBe("event: bye\n\n");
+	});
+});
+
+describe("serverSentEvents() of an iterable", () => {
+	const eventsOf = (
+		request: FakeRequest,
+		events: ServerSentEventsIterable,
+		options?: { headers?: Record<string, string>; pingInterval?: number },
+	) =>
+		new Reader(
+			serverSentEvents(request as unknown as BartokRequest, events, options),
+		);
+
+	// Something to wait for that a signal can cut short, as a timer or a
+	// fetch can be.
+	const forever = (signal: AbortSignal) =>
+		new Promise<never>((_, reject) => {
+			signal.addEventListener("abort", () => {
+				reject(new DOMException("Aborted", "AbortError"));
+			});
+		});
+
+	// Lets what is waiting for a promise go on.
+	const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+	test("sends what a generator yields, and ends when it does", async () => {
+		const reader = eventsOf(fakeRequest(), async function* () {
+			yield { data: "one" };
+			yield { event: "tick", data: "two\nlines", id: "a" };
+		});
+
+		expect(Object.fromEntries(reader.response.headers)).toEqual({
+			"content-type": "text/event-stream",
+			"cache-control": "no-cache",
+			"x-accel-buffering": "no",
+		});
+		expect(await reader.read()).toBe("data: one\n\n");
+		expect(await reader.read()).toBe(
+			"event: tick\ndata: two\ndata: lines\nid: a\n\n",
+		);
+		expect(await reader.read()).toBeNull();
+		// And stays ended.
+		expect(await reader.read()).toBeNull();
+	});
+
+	test("has the headers of its options, which win", () => {
+		const reader = eventsOf(fakeRequest(), (async function* () {})(), {
+			headers: { "cache-control": "no-store", "x-one": "1" },
+		});
+
+		expect(Object.fromEntries(reader.response.headers)).toEqual({
+			"content-type": "text/event-stream",
+			"cache-control": "no-store",
+			"x-accel-buffering": "no",
+			"x-one": "1",
+		});
+	});
+
+	test("starts with a comment, before the generator has anything", async () => {
+		let asked = false;
+		const reader = eventsOf(fakeRequest(), async function* (signal) {
+			asked = true;
+			await forever(signal);
+			yield {};
+		});
+
+		expect(await reader.readRaw()).toBe(":\n\n");
+		expect(asked).toBe(false);
+
+		await reader.cancel();
+	});
+
+	test("takes an iterable as well as a function", async () => {
+		const events = {
+			async *[Symbol.asyncIterator]() {
+				yield { data: "one" };
+			},
+		};
+		const reader = eventsOf(fakeRequest(), events);
+
+		expect(await reader.read()).toBe("data: one\n\n");
+		expect(await reader.read()).toBeNull();
+	});
+
+	test("asks for an event when the client takes one, and not before", async () => {
+		let made = 0;
+		const reader = eventsOf(fakeRequest(), async function* () {
+			for (;;) yield { data: String(++made) };
+		});
+
+		expect(await reader.read()).toBe("data: 1\n\n");
+		await tick();
+		expect(made).toBe(1);
+
+		expect(await reader.read()).toBe("data: 2\n\n");
+		await tick();
+		expect(made).toBe(2);
+
+		await reader.cancel();
+	});
+
+	test("an event with nothing in it is not sent", async () => {
+		const reader = eventsOf(fakeRequest(), async function* () {
+			yield {};
+			yield { data: "one" };
+		});
+
+		expect(await reader.read()).toBe("data: one\n\n");
+	});
+
+	test("a response that nobody reads calls no function", async () => {
+		const events = vi.fn();
+		const response = serverSentEvents(
+			fakeRequest() as unknown as BartokRequest,
+			events,
+		) as BartokResponse;
+
+		await (response.body as unknown as AsyncIterator<Uint8Array>).return!();
+
+		expect(events).not.toHaveBeenCalled();
+	});
+
+	test("and finishes a generator that was given as it is, without running it", async () => {
+		let ran = false;
+		const events = (async function* () {
+			ran = true;
+			yield {};
+		})();
+		const response = serverSentEvents(
+			fakeRequest() as unknown as BartokRequest,
+			events,
+		) as BartokResponse;
+
+		await (response.body as unknown as AsyncIterator<Uint8Array>).return!();
+
+		expect(await events.next()).toEqual({ done: true, value: undefined });
+		expect(ran).toBe(false);
+	});
+
+	describe("a client that goes away", () => {
+		test("ends a generator that waits at a yield, and aborts its signal", async () => {
+			let signal: AbortSignal | undefined;
+			let cleaned = false;
+			const reader = eventsOf(fakeRequest(), async function* (s) {
+				signal = s;
+				try {
+					for (;;) yield { data: "one" };
+				} finally {
+					cleaned = true;
+				}
+			});
+
+			await reader.read();
+			expect(signal!.aborted).toBe(false);
+
+			await reader.cancel();
+			await tick();
+
+			expect(signal!.aborted).toBe(true);
+			expect(cleaned).toBe(true);
+			expect(await reader.read()).toBeNull();
+		});
+
+		test("ends the read that waits, and a generator that is busy through its signal", async () => {
+			const request = fakeRequest();
+			let cleaned = false;
+			const reader = eventsOf(request, async function* (signal) {
+				try {
+					yield { data: "one" };
+					await forever(signal);
+					yield { data: "never" };
+				} finally {
+					cleaned = true;
+				}
+			});
+
+			await reader.read();
+			const waiting = reader.read();
+			await tick();
+			expect(cleaned).toBe(false);
+
+			await reader.cancel();
+
+			expect(await waiting).toBeNull();
+			await tick();
+			expect(cleaned).toBe(true);
+			// What stops with an abort error has stopped as it was told.
+			expect(request.reported).toEqual([]);
+		});
+
+		test("does not wait for a generator that does not listen", async () => {
+			let resume!: () => void;
+			let after = "";
+			const reader = eventsOf(fakeRequest(), async function* () {
+				await new Promise<void>((resolve) => (resume = resolve));
+				after += "resumed";
+				try {
+					yield { data: "nobody gets this" };
+					after += ", went on";
+				} finally {
+					after += ", cleaned";
+				}
+			});
+
+			const waiting = reader.read();
+			await tick();
+			await reader.cancel();
+			expect(await waiting).toBeNull();
+
+			// It is told when it next yields.
+			resume();
+			await tick();
+			expect(after).toBe("resumed, cleaned");
+		});
+
+		test("what the generator throws when it is told is reported, unless it is the abort", async () => {
+			const request = fakeRequest();
+			const reader = eventsOf(request, async function* () {
+				try {
+					for (;;) yield { data: "one" };
+				} finally {
+					// eslint-disable-next-line no-unsafe-finally
+					throw new Error("cleanup failed");
+				}
+			});
+
+			await reader.read();
+			await reader.cancel();
+			await tick();
+
+			expect(request.reported).toEqual([new Error("cleanup failed")]);
+		});
+
+		test("and so is what a busy generator throws afterwards", async () => {
+			const request = fakeRequest();
+			let resume!: () => void;
+			const reader = eventsOf(request, async function* () {
+				await new Promise<void>((resolve) => (resume = resolve));
+				throw new Error("too late");
+				yield {};
+			});
+
+			const waiting = reader.read();
+			await tick();
+			await reader.cancel();
+			await waiting;
+			resume();
+			await tick();
+
+			expect(request.reported).toEqual([new Error("too late")]);
+		});
+	});
+
+	describe("a server that closes", () => {
+		test("ends the stream at once and tells the generator", async () => {
+			const closing = new AbortController();
+			const request = fakeRequest({ closingSignal: closing.signal });
+			let cleaned = false;
+			let signal: AbortSignal | undefined;
+			const reader = eventsOf(request, async function* (s) {
+				signal = s;
+				try {
+					yield { data: "one" };
+					await forever(s);
+				} finally {
+					cleaned = true;
+				}
+			});
+
+			await reader.read();
+			const waiting = reader.read();
+			await tick();
+
+			closing.abort();
+
+			expect(await waiting).toBeNull();
+			await tick();
+			expect(signal!.aborted).toBe(true);
+			expect(cleaned).toBe(true);
+			expect(request.reported).toEqual([]);
+		});
+
+		test("ends one that the client is not reading", async () => {
+			const closing = new AbortController();
+			const request = fakeRequest({ closingSignal: closing.signal });
+			let cleaned = false;
+			const reader = eventsOf(request, async function* () {
+				try {
+					for (;;) yield { data: "one" };
+				} finally {
+					cleaned = true;
+				}
+			});
+
+			await reader.read();
+			closing.abort();
+			await tick();
+
+			expect(cleaned).toBe(true);
+			expect(await reader.read()).toBeNull();
+		});
+
+		test("a stream that starts after that is empty, and its generator runs nothing", async () => {
+			const closing = new AbortController();
+			closing.abort();
+			let ran = false;
+			const reader = eventsOf(
+				fakeRequest({ closingSignal: closing.signal }),
+				async function* () {
+					ran = true;
+					yield { data: "one" };
+				},
+			);
+
+			expect(await reader.readRaw()).toBeNull();
+			await tick();
+			expect(ran).toBe(false);
+		});
+
+		test("the signal is not listened to after the end, nor without a stream", async () => {
+			const closing = new AbortController();
+			const add = vi.spyOn(closing.signal, "addEventListener");
+			const remove = vi.spyOn(closing.signal, "removeEventListener");
+			const request = fakeRequest({ closingSignal: closing.signal });
+
+			const reader = eventsOf(request, async function* () {
+				yield { data: "one" };
+			});
+			expect(add).not.toHaveBeenCalled();
+
+			await reader.read();
+			expect(add).toHaveBeenCalledTimes(1);
+			expect(await reader.read()).toBeNull();
+			expect(remove).toHaveBeenCalledWith("abort", add.mock.calls[0]![1]);
+		});
+	});
+
+	describe("an error", () => {
+		test("of the generator fails the body, and aborts the signal", async () => {
+			const request = fakeRequest();
+			let signal: AbortSignal | undefined;
+			const reader = eventsOf(request, async function* (s) {
+				signal = s;
+				yield { data: "one" };
+				throw new Error("broken");
+			});
+
+			await reader.read();
+			await expect(reader.read()).rejects.toThrow("broken");
+			expect(signal!.aborted).toBe(true);
+			// The adapter reports what a body fails with.
+			expect(request.reported).toEqual([]);
+			expect(await reader.read()).toBeNull();
+		});
+
+		test("of the function that makes the events fails the body", async () => {
+			const reader = eventsOf(fakeRequest(), () => {
+				throw new Error("no events");
+			});
+
+			await expect(reader.readRaw()).rejects.toThrow("no events");
+			expect(await reader.read()).toBeNull();
+		});
+
+		test("in an event fails the body, and the generator is told", async () => {
+			let cleaned = false;
+			const reader = eventsOf(fakeRequest(), async function* () {
+				try {
+					yield { event: "two\nlines" };
+					yield { data: "never" };
+				} finally {
+					cleaned = true;
+				}
+			});
+
+			await expect(reader.read()).rejects.toThrow(
+				"An event name cannot have a line break",
+			);
+			await tick();
+			expect(cleaned).toBe(true);
+		});
+	});
+
+	describe("pingInterval", () => {
+		test("sends a comment while the generator has nothing, and then what it has", async () => {
+			let resume!: () => void;
+			const reader = eventsOf(
+				fakeRequest(),
+				async function* () {
+					await new Promise<void>((resolve) => (resume = resolve));
+					yield { data: "at last" };
+				},
+				{ pingInterval: 10 },
+			);
+
+			expect(await reader.readRaw()).toBe(":\n\n");
+			expect(await reader.read()).toBe(":\n\n");
+			expect(await reader.read()).toBe(":\n\n");
+
+			resume();
+			expect(await reader.read()).toBe("data: at last\n\n");
+			expect(await reader.read()).toBeNull();
+		});
+
+		test("what the generator had while the comment was sent is not lost", async () => {
+			let resume!: () => void;
+			const reader = eventsOf(
+				fakeRequest(),
+				async function* () {
+					await new Promise<void>((resolve) => (resume = resolve));
+					yield { data: "one" };
+					yield { data: "two" };
+				},
+				{ pingInterval: 10 },
+			);
+
+			await reader.readRaw();
+			expect(await reader.read()).toBe(":\n\n");
+			// Nobody reads now, as when the comment is being written.
+			resume();
+			await tick();
+
+			expect(await reader.read()).toBe("data: one\n\n");
+			expect(await reader.read()).toBe("data: two\n\n");
+			expect(await reader.read()).toBeNull();
+		});
+
+		test("nor is an error that it had then", async () => {
+			const request = fakeRequest();
+			let resume!: () => void;
+			const events = async function* () {
+				await new Promise<void>((resolve) => (resume = resolve));
+				throw new Error("broken");
+				yield {};
+			};
+
+			const reader = eventsOf(request, events, { pingInterval: 10 });
+			await reader.readRaw();
+			expect(await reader.read()).toBe(":\n\n");
+			resume();
+			await tick();
+			await expect(reader.read()).rejects.toThrow("broken");
+
+			// A client that went away meanwhile cannot be given it.
+			const gone = eventsOf(request, events, { pingInterval: 10 });
+			await gone.readRaw();
+			expect(await gone.read()).toBe(":\n\n");
+			resume();
+			await tick();
+			await gone.cancel();
+			expect(request.reported).toEqual([new Error("broken")]);
+		});
+
+		test("leaves no timer behind", async () => {
+			vi.useFakeTimers();
+			try {
+				const reader = eventsOf(
+					fakeRequest(),
+					async function* (signal) {
+						yield { data: "one" };
+						await forever(signal);
+					},
+					{ pingInterval: 1000 },
+				);
+
+				await reader.read();
+				expect(vi.getTimerCount()).toBe(0);
+
+				const waiting = reader.read();
+				expect(vi.getTimerCount()).toBe(1);
+
+				await reader.cancel();
+				expect(await waiting).toBeNull();
+				expect(vi.getTimerCount()).toBe(0);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+	});
+
+	test("on Bun the request is told not to time out", async () => {
+		const timeout = vi.fn();
+		const webRequest = new Request("http://localhost/events");
+		const request = fakeRequest({
+			adapter: { name: "bun", server: { timeout }, request: webRequest },
+		});
+
+		const reader = eventsOf(request, async function* () {});
+		expect(timeout).not.toHaveBeenCalled();
+
+		await reader.readRaw();
+		expect(timeout).toHaveBeenCalledWith(webRequest, 0);
 	});
 });
 

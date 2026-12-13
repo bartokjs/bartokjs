@@ -747,7 +747,10 @@ export function createClient<
 					body = decode(new Uint8Array(await response.arrayBuffer()));
 				} else if (isJson(essence)) {
 					body = await response.json();
-				} else if (essence.startsWith("text/")) {
+				} else if (essence.startsWith("text/") && essence !== EVENTS) {
+					// A stream of events may never end: it is left unread, for a
+					// reader of such (`eventStreamReader()`) or for whoever takes
+					// the response.
 					body = await response.text();
 				}
 			}
@@ -776,6 +779,7 @@ const isJson = (essence: string): boolean =>
 	essence === "application/json" || essence.endsWith("+json");
 
 const OCTETS = "application/octet-stream";
+const EVENTS = "text/event-stream";
 
 // Puts the body of a call in the request, with its content type. `named`
 // is the type that the call says, which the headers may say as well.
