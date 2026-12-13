@@ -29,3 +29,26 @@ pnpm --filter @bartokjs/tests-speed bench --runtime Node --entry Bartok --entry 
 Besides requests per second, the report gives the server's CPU time for each request, read from the process around each load run. A server that answers with anything but a 2xx under load, or drops requests, is reported as failed.
 
 Results are printed and written to `results.local.md`, which is not committed. `--out other.local.md` writes them somewhere else, so that a partial run does not take the place of the last whole one.
+
+## WebSockets
+
+A second benchmark compares the WebSockets that each runtime has by itself (the `ws` library on Node, Bun's, Deno's, uWebSockets.js) with Bartok and `@bartokjs/ws` on the same runtime. It asks what the layer costs, and not which runtime is fastest. The servers are in `src/ws/`.
+
+```sh
+pnpm build
+pnpm --filter @bartokjs/tests-speed bench:ws
+```
+
+The load comes from `src/ws/client.ts`, run with Bun in four processes of 16 connections each, so that the clients are not what is measured. The workloads:
+
+- **Echo**, one message at a time for a connection. A server then reads and writes once for each message, which is most of the work, and all the servers are close to each other.
+- **Echo, 32 at a time**, of a short text and of 4 KiB of bytes. Messages come and go several at a time, and what is done for each one shows.
+- **A room of 64**: what one client says is sent to all. Bartok and the runtime by itself send to each client in turn. Bun and uWebSockets.js have a row for their topics as well, which `@bartokjs/ws` does not have: that row is what sending in the library, and not from JavaScript, is worth.
+
+The report gives the messages a second that the clients got (the median of the rounds, and their range), the server's CPU time for a message, and Bartok's rate as a share of the runtime's own. A server that loses a connection under load is reported as failed.
+
+- `--runtime` may be repeated; `--time`, `--warmup` and `--rounds` are as above (defaults: 10, 2 and 3).
+- `--also "Name=/path/to/server.ts"` adds a server for Node.
+- Results are written to `results-ws.local.md`, or where `--out` says.
+
+Two rows are not the layer's cost but that of what it gives a program. On Node a text is a string here, where `ws` by itself hands on the bytes that came: `ws` with strings is as far behind as Bartok is. On uWebSockets.js a message is copied before the program gets it, since the library takes its bytes back when the function returns: that is seen with 4 KiB of bytes.
