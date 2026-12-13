@@ -344,7 +344,7 @@ export class TextResponse<
 /** A response with a status and no body. */
 export class EmptyResponse<const Status extends number = 204>
 	extends BartokResponse<Status>
-	implements TypedResponse<null, Status, undefined, null>
+	implements TypedResponse<null, Status, undefined, undefined>
 {
 	static {
 		(this.prototype as any)[TYPED_RESPONSE] = true;
@@ -353,7 +353,7 @@ export class EmptyResponse<const Status extends number = 204>
 	}
 
 	declare readonly [TYPED_RESPONSE]: true;
-	declare readonly $clientBody?: null;
+	declare readonly $clientBody?: undefined;
 	declare contentType: undefined;
 	declare readonly typedBody: null;
 
@@ -424,7 +424,7 @@ export function html<const Status extends number = 200>(
 /** Creates a response with a status and no body. The status is 204 unless given. */
 export function empty<const Status extends number = 204>(
 	options?: TypedResponseOptions<Status>,
-): TypedResponse<null, Status, undefined, null> {
+): TypedResponse<null, Status, undefined, undefined> {
 	return new EmptyResponse(options);
 }
 

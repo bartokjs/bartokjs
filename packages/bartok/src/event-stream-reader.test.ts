@@ -546,7 +546,7 @@ describe("in the client", () => {
 
 		expect(result.status).toBe(200);
 		expect(result.contentType).toBe("text/event-stream");
-		expect(result.body).toBeNull();
+		expect(result.body).toBeUndefined();
 		expect(result.response.bodyUsed).toBe(false);
 		await result.response.body!.cancel();
 	});

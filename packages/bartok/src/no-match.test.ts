@@ -1,9 +1,10 @@
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import type { RoutesOf } from "./app.ts";
-import { createClient } from "./client.ts";
+import { createClient, type ClientOptions } from "./client.ts";
 import { NO_MATCH, type Handler, type NoMatch } from "./composer.ts";
 import { bartok, compose } from "./http.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
+import { readText } from "./readers.ts";
 import { json, text, type SerializedResponse } from "./response.ts";
 import { compileRouteMatcher } from "./route-compiler.ts";
 import { RouteMatcher } from "./route-matcher.ts";
@@ -399,7 +400,11 @@ describe("types", () => {
 			.get("/same", () => json({ a: 1 }))
 			.get("/same", () => text("b"));
 		void api;
-		const client = createClient<typeof api>({ baseUrl: "http://localhost" });
+		const options = {
+			baseUrl: "http://localhost",
+			readers: { "text/plain": readText },
+		} satisfies ClientOptions;
+		const client = createClient<typeof api, typeof options>(options);
 
 		async function calls() {
 			const root = await client.get("/");

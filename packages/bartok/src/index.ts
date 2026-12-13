@@ -67,7 +67,7 @@ export { parseBody } from "./body-parser.ts";
 
 export type { UnreadBody } from "./body-parser.ts";
 
-export { defineCodec } from "./client.ts";
+export { defineCodec, jsonCodec } from "./client.ts";
 
 export type { Codec } from "./client.ts";
 

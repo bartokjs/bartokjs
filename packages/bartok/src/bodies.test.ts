@@ -442,7 +442,9 @@ class ProblemError extends Error {
 describe("a client and the bodies of an app", () => {
 	let server: Server;
 	let baseUrl: string;
-	let client: ReturnType<typeof createClient<typeof api>>;
+	// What the client reads beside JSON has to be in the type of its options.
+	const codecs = { codecs: [dated, shouted] } satisfies ClientOptions;
+	let client: ReturnType<typeof createClient<typeof api, typeof codecs>>;
 	const sent: { url: string; init: ClientRequestInit }[] = [];
 
 	const recording = (url: string, init: ClientRequestInit) => {
@@ -456,10 +458,10 @@ describe("a client and the bodies of an app", () => {
 		);
 		await new Promise<void>((resolve) => server.listen(0, resolve));
 		baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
-		client = createClient<typeof api>({
+		client = createClient<typeof api, typeof codecs>({
+			...codecs,
 			baseUrl,
 			fetch: recording,
-			codecs: [dated, shouted],
 		});
 	});
 
@@ -754,9 +756,12 @@ describe("a client and the bodies of an app", () => {
 	test("a codec that writes a text answers with it", async () => {
 		const result = await client.get("/shout");
 
-		// The codec only writes, so the client reads the response as any text.
+		// The codec only writes, so the client leaves the response unread,
+		// and the type knows.
 		expect(result.contentType).toBe("text/x-shouted");
-		expect(result.body).toBe("QUIET");
+		if (result.status === 200) expectTypeOf(result.body).toBeUndefined();
+		expect(result.body).toBeUndefined();
+		expect(await result.response.text()).toBe("QUIET");
 	});
 
 	test("a client without the codec refuses to send what it cannot write, before anything is sent", async () => {
@@ -774,7 +779,8 @@ describe("a client and the bodies of an app", () => {
 		// And it has nothing to read such a response with.
 		const result = await plain.post("/either", { body: {} });
 		expect(result.contentType).toBe("application/x-dated");
-		expect(result.body).toBeNull();
+		if (result.status === 200) expectTypeOf(result.body).toBeUndefined();
+		expect(result.body).toBeUndefined();
 		expect(await result.response.text()).toContain("$date");
 	});
 
@@ -920,29 +926,21 @@ describe("a client and the bodies of an app", () => {
 			expect(again.status).toBe(403);
 		});
 
-		test("without their type the readers run all the same, and the types are the route's", async () => {
-			const untyped = createClient<typeof api>({ ...options, baseUrl });
-
-			const problem = await untyped.get("/problem");
-
-			if (problem.status === 403) {
-				expectTypeOf(problem.body).toEqualTypeOf<{
-					title: string;
-					status: number;
-				}>();
-			}
-			expect(problem.body).toBeInstanceOf(ProblemError);
-		});
-
-		test("a reader comes before a codec of the same type", async () => {
-			const both = createClient<typeof api>({
-				baseUrl,
+		test("a reader comes before a codec of the same type, in the type as well", async () => {
+			const options = {
 				codecs: [dated],
-				readers: { "application/x-dated": () => "read" },
+				readers: { "application/x-dated": () => "read" as const },
+			} satisfies ClientOptions;
+			const both = createClient<typeof api, typeof options>({
+				...options,
+				baseUrl,
 			});
 
 			const result = await both.post("/either", { body: {} });
 
+			if (result.status === 200) {
+				expectTypeOf(result.body).toEqualTypeOf<"read">();
+			}
 			expect(result.body).toBe("read");
 		});
 	});

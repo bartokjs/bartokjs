@@ -39,12 +39,37 @@ export interface Codec<ContentType extends string = string> {
 
 /**
  * Gives a {@link Codec} back as it is, with its content type in its type,
- * which is what a route's type and a call of the client go by.
+ * which is what a route's type and a call of the client go by, and with
+ * which of its halves it has: a client reads the responses of a content
+ * type whose codec has `decode`, and the type of their `body` says so.
  */
-export function defineCodec<const ContentType extends string>(
-	codec: Codec<ContentType>,
-): Codec<ContentType> {
+export function defineCodec<const C extends Codec>(codec: C): C {
 	return codec;
+}
+
+/**
+ * A codec for a content type that is JSON by another name, such as
+ * `application/problem+json`. The client reads `application/json` by
+ * itself and no other type, so a client that is to read such a response is
+ * given this:
+ *
+ * ```ts
+ * const options = {
+ * 	codecs: [jsonCodec("application/problem+json")],
+ * } satisfies ClientOptions;
+ * ```
+ *
+ * The body keeps the type that the route says. On the server it is a codec
+ * like any other, for `parseEncoded()` and `encoded()`.
+ */
+export function jsonCodec<const ContentType extends string>(
+	contentType: ContentType,
+): Required<Codec<ContentType>> {
+	return {
+		contentType,
+		encode: (value) => JSON.stringify(value),
+		decode: (body) => JSON.parse(new TextDecoder().decode(body)) as unknown,
+	};
 }
 
 /** The request that a response answers, as a {@link ResponseReader} is given it. */
@@ -96,6 +121,9 @@ export interface ClientOptions {
 	 * The notations that the client knows beside JSON, by their content
 	 * types. A response of such a type is read with its codec, and a body is
 	 * written with it when the call names its type (`contentType`).
+	 *
+	 * As with `readers`, the type of the options is given second: what the
+	 * client reads is in the type of every `body`.
 	 */
 	codecs?: readonly Codec[];
 	/**
@@ -115,8 +143,10 @@ export interface ClientOptions {
 	 * ```
 	 *
 	 * The type of the options is given second, so that a response of such a
-	 * type has what its reader returns as the type of its `body`. Without
-	 * it the readers run all the same, and the types are those of the routes.
+	 * type has what its reader returns as the type of its `body`. Readers
+	 * and codecs are not taken without it: what the client reads is in the
+	 * type of every `body`, which is `undefined` for a content type that
+	 * nothing reads.
 	 */
 	readers?: Record<string, ResponseReader>;
 }
@@ -392,12 +422,71 @@ type Declared<R> = R extends {
 	: never;
 
 // The readers that the type of a client's options has, by content type.
-// Options without a type of their own say nothing of them.
 type ReadersOf<Options> = Options extends { readers: infer Readers }
 	? string extends keyof Readers
 		? {}
 		: Readers
 	: {};
+
+// The content types that the codecs of a client's options read, in lower
+// case as the client looks them up: `Sure` for the codecs whose type says
+// that they have `decode`, as `defineCodec()` gives them, or else for
+// those whose type leaves it open, as a `Codec` that is written by hand
+// does. A codec that only writes reads nothing.
+type CodecsOf<Options, Sure extends boolean> = Options extends {
+	codecs: readonly (infer One)[];
+}
+	? One extends { contentType: infer ContentType extends string }
+		? string extends ContentType
+			? never
+			: (
+						One extends { decode: (...args: never[]) => unknown }
+							? true
+							: "decode" extends keyof One
+								? false
+								: "writes alone"
+				  ) extends Sure
+				? Lowercase<ContentType>
+				: never
+		: never
+	: never;
+
+/**
+ * What a client reads beside `application/json`, as the type of its
+ * options says it: its readers by content type, the content types that its
+ * codecs read, and those that a codec may read.
+ */
+export interface ClientReads<Options = {}> {
+	readers: ReadersOf<Options>;
+	codecs: CodecsOf<Options, true>;
+	maybe: CodecsOf<Options, false>;
+}
+
+// Said in place of readers or codecs whose type the client was not given.
+// It would read with them all the same, and the types of the bodies would
+// say that it does not.
+type Untyped =
+	"Give the type of the options second: createClient<typeof app, typeof options>(options)";
+
+// The options as `createClient` takes them: readers and codecs only as
+// the type of the options has them.
+type OptionsArg<Options> = Options &
+	Omit<ClientOptions, "readers" | "codecs"> & {
+		readers?: Options extends { readers: infer Readers }
+			? string extends keyof Readers
+				? Untyped
+				: Readers
+			: Untyped;
+		codecs?: Options extends { codecs: infer Codecs }
+			? Codecs extends readonly (infer One)[]
+				? [One] extends [{ contentType: infer ContentType }]
+					? string extends ContentType
+						? Untyped
+						: Codecs
+					: Codecs
+				: Untyped
+			: Untyped;
+	};
 
 // A content type without its parameters, in lower case.
 type EssenceOf<ContentType> = ContentType extends `${infer Essence};${string}`
@@ -406,17 +495,54 @@ type EssenceOf<ContentType> = ContentType extends `${infer Essence};${string}`
 		? Lowercase<ContentType>
 		: never;
 
-// A declared response as the client's readers leave it: the body of a
-// content type that has a reader is what the reader gives.
-type Reread<D, Readers> = [keyof Readers] extends [never]
-	? D
-	: D extends { contentType: infer ContentType }
-		? EssenceOf<ContentType> extends infer Essence extends keyof Readers
-			? Readers[Essence] extends (...args: never[]) => infer Given
-				? Omit<D, "body"> & { body: Awaited<Given> }
-				: D
-			: D
-		: D;
+// A declared response as the client gives it, which depends on what the
+// client reads.
+type Reread<D, Reads extends ClientReads> = D extends {
+	status: infer Status;
+	contentType: infer ContentType;
+	body: infer Body;
+}
+	? {
+			status: Status;
+			contentType: ContentType;
+			body: BodyRead<ContentType, Body, Reads>;
+			response: Response;
+		}
+	: never;
+
+// The body of a declared response:
+//
+// - What the reader of its content type gives, when there is one.
+// - What the route says, for JSON and for a type that a codec reads. Where
+//   the type of a codec does not say whether it reads, that or `undefined`.
+// - `undefined` for any other type, which the client leaves unread, and
+//   for a response that has no content type and so no body.
+// - `unknown` where the type does not say one content type: the client
+//   reads by the type that comes.
+type BodyRead<ContentType, Body, Reads extends ClientReads> = [
+	ContentType,
+] extends [undefined]
+	? undefined
+	: [ContentType] extends [string]
+		? string extends ContentType
+			? unknown
+			: // A pattern, as `text/${string}`.
+				{} extends Record<ContentType & string, 1>
+				? unknown
+				: EssenceOf<ContentType> extends infer Essence
+					? Essence extends keyof Reads["readers"]
+						? Reads["readers"][Essence] extends (
+								...args: never[]
+							) => infer Given
+							? Awaited<Given>
+							: Body
+						: Essence extends "application/json" | Reads["codecs"]
+							? Body
+							: Essence extends Reads["maybe"]
+								? Body | undefined
+								: undefined
+					: never
+		: unknown;
 
 type StatusOf<R> = R extends { readonly status: infer Status } ? Status : never;
 
@@ -436,11 +562,13 @@ export interface UndeclaredResult<Status extends number = number> {
  * What a call gives: one of the responses in the route's type, told apart
  * by `status`, or one that the type does not have.
  *
- * - `body` is the parsed body for JSON, the text for a text type, and
- *   `null` for a response without a body or of another type. A client
- *   that was given codecs or readers reads the content types of those too.
- * - `response` is the response itself. Its body is read already when
- *   `body` is not `null`.
+ * - `body` is the parsed body of an `application/json` response, and
+ *   `undefined` when the client read nothing: a response without a body,
+ *   or one of another type. A client that was given codecs or readers
+ *   reads the content types of those too. A `null` is one that the
+ *   server sent as JSON.
+ * - `response` is the response itself. Its body is unread when `body` is
+ *   `undefined`: a type that the client does not read is read from here.
  *
  * The statuses that the route does not declare are in the type too, with
  * an `unknown` body. So a branch for one status has the type of that
@@ -500,7 +628,7 @@ type Entry<Table, Key> = Key extends keyof Table ? Table[Key] : never;
 // A call looks up what the table has worked out and does nothing else with
 // the routes: what a call costs the type checker must not depend on how
 // many routes there are.
-type Call<Table, M extends string, Readers> = <
+type Call<Table, M extends string, Reads extends ClientReads> = <
 	Pattern extends Patterns<Table, M>,
 >(
 	pattern: Pattern,
@@ -519,7 +647,7 @@ type Call<Table, M extends string, Readers> = <
 		declared: infer D;
 		status: infer Status;
 	}
-		? Reread<D, Readers> | UndeclaredResult<Exclude<KnownStatus, Status>>
+		? Reread<D, Reads> | UndeclaredResult<Exclude<KnownStatus, Status>>
 		: never
 >;
 
@@ -539,7 +667,7 @@ type Headed<D> = D extends {
 	? {
 			status: Status;
 			contentType: ContentType;
-			body: null;
+			body: undefined;
 			response: Response;
 		}
 	: never;
@@ -567,38 +695,43 @@ type ArgsAs<Table, M extends string, Pattern extends string> =
 		? Args
 		: never;
 
-type ResultAs<Table, M extends string, Pattern extends string, Readers> =
+type ResultAs<
+	Table,
+	M extends string,
+	Pattern extends string,
+	Reads extends ClientReads,
+> =
 	Found<Table, M, Pattern> extends {
 		declared: infer D;
 		status: infer Status;
 	}
-		? | (M extends "HEAD" ? Headed<D> : Reread<D, Readers>)
+		? | (M extends "HEAD" ? Headed<D> : Reread<D, Reads>)
 			| UndeclaredResult<Exclude<KnownStatus, Status>>
 		: never;
 
 /**
  * A client for the calls of a {@link RouteTable}: one function for each
- * method, and `request` for a method that is given as a string. `Readers`
- * is what its options read responses with, by content type, where that
- * changes the type of a body.
+ * method, and `request` for a method that is given as a string. `Reads`
+ * is what it reads beside JSON, which the type of every body depends on:
+ * `ClientReads<typeof options>`.
  */
-export interface Client<Table, Readers = {}> {
-	get: Call<Table, "GET", Readers>;
-	post: Call<Table, "POST", Readers>;
-	put: Call<Table, "PUT", Readers>;
-	patch: Call<Table, "PATCH", Readers>;
-	delete: Call<Table, "DELETE", Readers>;
+export interface Client<Table, Reads extends ClientReads = ClientReads> {
+	get: Call<Table, "GET", Reads>;
+	post: Call<Table, "POST", Reads>;
+	put: Call<Table, "PUT", Reads>;
+	patch: Call<Table, "PATCH", Reads>;
+	delete: Call<Table, "DELETE", Reads>;
 	/**
 	 * Sends a `HEAD`, which is answered as a `GET` is, without the body: to
 	 * the route for `HEAD` of a path, or else to what answers a `GET` there.
-	 * The `body` of the result is `null`, whatever content type the response
-	 * says, and its headers are in `response`.
+	 * The `body` of the result is `undefined`, whatever content type the
+	 * response says, and its headers are in `response`.
 	 */
 	head: <Pattern extends PatternsAs<Table, "HEAD">>(
 		pattern: Pattern,
 		...args: ArgsAs<Table, "HEAD", Pattern>
-	) => Promise<ResultAs<Table, "HEAD", Pattern, Readers>>;
-	options: Call<Table, "OPTIONS", Readers>;
+	) => Promise<ResultAs<Table, "HEAD", Pattern, Reads>>;
+	options: Call<Table, "OPTIONS", Reads>;
 	/**
 	 * Calls a route with the method as a string: for a method that the
 	 * client has no function for, as a route has it that was added with
@@ -612,7 +745,7 @@ export interface Client<Table, Readers = {}> {
 		method: M,
 		pattern: Pattern,
 		...args: ArgsAs<Table, M, Pattern>
-	) => Promise<ResultAs<Table, M, Pattern, Readers>>;
+	) => Promise<ResultAs<Table, M, Pattern, Reads>>;
 }
 
 /**
@@ -661,6 +794,12 @@ export interface Client<Table, Readers = {}> {
  * The type to give is the app's, or a {@link RouteTable} of it that has
  * been given a name, which is checked faster for an app with many routes.
  *
+ * A response is read when it is `application/json`, and left unread
+ * otherwise, with `undefined` as its `body` and the `response` there to
+ * read it from. What else the client reads is given to it: `codecs` for
+ * other notations (`jsonCodec()` for JSON by another name), and `readers`
+ * for anything (`readText`, `readBytes`, `eventStreamReader()`).
+ *
  * The client has the routes as types only: when it runs, it knows nothing
  * about them. It sends what it is told to, and reads the response by its
  * content type. It cannot check that a response is one that the route
@@ -673,15 +812,16 @@ export interface Client<Table, Readers = {}> {
  */
 export function createClient<
 	A extends object,
-	Options extends ClientOptions = ClientOptions,
+	Options extends ClientOptions = {},
 >(
 	// What is given can have more than the type that is named for it says:
 	// a base URL that is known only when the program runs, for one.
-	options: Options & ClientOptions = {} as Options,
+	given: OptionsArg<Options> = {} as OptionsArg<Options>,
 ): Client<
 	A extends App<any, any, any, any, any, any, any, any> ? RouteTable<A> : A,
-	ReadersOf<Options>
+	ClientReads<Options>
 > {
+	const options = given as ClientOptions;
 	const { baseUrl = "", headers: defaults, querySerializer } = options;
 	const base = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
 
@@ -736,7 +876,8 @@ export function createClient<
 
 			const contentType = response.headers.get("content-type") ?? undefined;
 			const essence = contentType && essenceOf(contentType);
-			let body: unknown = null;
+			// What nothing reads stays unread, and is in `response`.
+			let body: unknown;
 			// The answer to a `HEAD` says the type of a body that it does not have.
 			if (essence && method !== "HEAD") {
 				const reader = readers.get(essence);
@@ -745,13 +886,8 @@ export function createClient<
 					body = await reader(response, { url, init, fetch: send });
 				} else if (decode) {
 					body = decode(new Uint8Array(await response.arrayBuffer()));
-				} else if (isJson(essence)) {
+				} else if (essence === JSON_TYPE) {
 					body = await response.json();
-				} else if (essence.startsWith("text/") && essence !== EVENTS) {
-					// A stream of events may never end: it is left unread, for a
-					// reader of such (`eventStreamReader()`) or for whoever takes
-					// the response.
-					body = await response.text();
 				}
 			}
 
@@ -778,8 +914,8 @@ const essenceOf = (contentType: string): string =>
 const isJson = (essence: string): boolean =>
 	essence === "application/json" || essence.endsWith("+json");
 
+const JSON_TYPE = "application/json";
 const OCTETS = "application/octet-stream";
-const EVENTS = "text/event-stream";
 
 // Puts the body of a call in the request, with its content type. `named`
 // is the type that the call says, which the headers may say as well.

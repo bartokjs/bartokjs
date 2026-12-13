@@ -12,7 +12,10 @@ import { createNodeListener } from "./adapter-node/node-listener.ts";
 import type { RoutesOf } from "./app.ts";
 import {
 	createClient,
+	jsonCodec,
 	type CallOptions,
+	type ClientOptions,
+	type Codec,
 	type ClientRequestInit,
 	type QueryInit,
 	type QueryOf,
@@ -21,6 +24,7 @@ import {
 import { bartok, compose } from "./http.ts";
 import { parseJson } from "./parse-json.ts";
 import { queryParser } from "./query.ts";
+import { readBytes, readText } from "./readers.ts";
 import { empty, html, json, text } from "./response.ts";
 import { schema, type StandardSchema } from "./schema.ts";
 
@@ -146,6 +150,7 @@ const articles = bartok()
 const api = bartok()
 	.use("/articles", articles)
 	.get("/hello", () => text("Hello"))
+	.get("/null", () => json(null))
 	.get("/page", () => html("<p>Hello</p>"))
 	.get("/export", () =>
 		text("a,b", {
@@ -515,9 +520,9 @@ describe("a client", () => {
 
 		expect(result.status).toBe(422);
 		if (result.status === 422) {
-			expectTypeOf(result.body).toBeNull();
+			expectTypeOf(result.body).toBeUndefined();
 			expectTypeOf(result.contentType).toBeUndefined();
-			expect(result.body).toBeNull();
+			expect(result.body).toBeUndefined();
 		}
 	});
 
@@ -545,57 +550,122 @@ describe("a client", () => {
 		expect(result.body).toEqual({ got: [1, "two"] });
 	});
 
-	test("a response without a body gives null", async () => {
+	test("a response without a body gives undefined", async () => {
 		const result = await client.delete("/articles/{slug}", {
 			params: { slug: "a" },
 		});
 
 		expect(result.status).toBe(204);
 		if (result.status === 204) {
-			expectTypeOf(result.body).toBeNull();
+			expectTypeOf(result.body).toBeUndefined();
 		}
-		expect(result.body).toBeNull();
+		expect(result.body).toBeUndefined();
 		expect(result.contentType).toBeUndefined();
 	});
 
-	test("a text response gives its text", async () => {
+	test("a null that the server sent as JSON is null", async () => {
+		const result = await client.get("/null");
+
+		if (result.status === 200) expectTypeOf(result.body).toBeNull();
+		expect(result.body).toBeNull();
+	});
+
+	test("a response that is not JSON is left unread, and is there to be read", async () => {
 		const result = await client.get("/hello");
 
 		if (result.status === 200) {
-			expectTypeOf(result.body).toBeString();
+			expectTypeOf(result.body).toBeUndefined();
 			expectTypeOf(
 				result.contentType,
 			).toEqualTypeOf<"text/plain;charset=UTF-8">();
 		}
-		expect(result.body).toBe("Hello");
+		expect(result.body).toBeUndefined();
+		expect(result.response.bodyUsed).toBe(false);
+		expect(await result.response.text()).toBe("Hello");
+
+		const page = await client.get("/page");
+		if (page.status === 200) expectTypeOf(page.body).toBeUndefined();
+		expect(page.body).toBeUndefined();
+		expect(page.contentType).toBe("text/html;charset=UTF-8");
+		expect(await page.response.text()).toBe("<p>Hello</p>");
 	});
 
-	test("a response with a content type of its own is read by that type", async () => {
-		const page = await client.get("/page");
-		if (page.status === 200) {
-			expectTypeOf(page.body).toBeString();
-			expectTypeOf(page.contentType).toEqualTypeOf<"text/html;charset=UTF-8">();
-		}
-		expect(page.body).toBe("<p>Hello</p>");
-		expect(page.contentType).toBe("text/html;charset=UTF-8");
-
-		const csv = await client.get("/export");
-		if (csv.status === 200) {
-			expectTypeOf(csv.contentType).toEqualTypeOf<"text/csv">();
-		}
-		expect(csv.body).toBe("a,b");
-		expect(csv.contentType).toBe("text/csv");
-		expect(csv.response.headers.get("content-disposition")).toBe("attachment");
-
+	test("JSON by another name is left unread too", async () => {
 		const refused = await client.get("/refused");
+
 		if (refused.status === 403) {
-			expectTypeOf(refused.body).toEqualTypeOf<{ title: string }>();
+			expectTypeOf(refused.body).toBeUndefined();
 			expectTypeOf(
 				refused.contentType,
 			).toEqualTypeOf<"application/problem+json">();
 		}
+		expect(refused.body).toBeUndefined();
+		expect(await refused.response.json()).toEqual({ title: "Refused" });
+	});
+
+	test("the helpers read what the client does not: text, bytes, JSON by another name", async () => {
+		const options = {
+			codecs: [jsonCodec("application/problem+json")],
+			readers: {
+				"text/plain": readText,
+				"text/html": readText,
+				"text/csv": readBytes,
+			},
+		} satisfies ClientOptions;
+		const reading = createClient<typeof api, typeof options>({
+			...options,
+			baseUrl,
+		});
+
+		const hello = await reading.get("/hello");
+		if (hello.status === 200) expectTypeOf(hello.body).toBeString();
+		expect(hello.body).toBe("Hello");
+
+		const page = await reading.get("/page");
+		if (page.status === 200) expectTypeOf(page.body).toBeString();
+		expect(page.body).toBe("<p>Hello</p>");
+
+		const csv = await reading.get("/export");
+		if (csv.status === 200) {
+			expectTypeOf(csv.body).toEqualTypeOf<Uint8Array>();
+			expectTypeOf(csv.contentType).toEqualTypeOf<"text/csv">();
+		}
+		expect(new TextDecoder().decode(csv.body as Uint8Array)).toBe("a,b");
+		expect(csv.response.headers.get("content-disposition")).toBe("attachment");
+
+		// A codec leaves the body the type that the route says.
+		const refused = await reading.get("/refused");
+		if (refused.status === 403) {
+			expectTypeOf(refused.body).toEqualTypeOf<{ title: string }>();
+		}
 		expect(refused.body).toEqual({ title: "Refused" });
-		expect(refused.contentType).toBe("application/problem+json");
+
+		// JSON itself is read as before.
+		const article = await reading.get("/articles/{slug}", {
+			params: { slug: "first" },
+		});
+		if (article.status === 200) {
+			expectTypeOf(article.body).toEqualTypeOf<{ article: { slug: string } }>();
+		}
+		expect(article.body).toEqual({ article: { slug: "first" } });
+	});
+
+	test("readers and codecs are not taken without the type of the options", () => {
+		const options = {
+			codecs: [jsonCodec("application/problem+json")],
+			readers: { "text/plain": readText },
+		} satisfies ClientOptions;
+
+		// The types of the bodies would say that nothing reads these.
+		// @ts-expect-error The type of the options is not given.
+		void createClient<typeof api>({ ...options, baseUrl });
+		// @ts-expect-error Readers alone, written in place.
+		void createClient<typeof api>({ readers: { "text/plain": readText } });
+		// @ts-expect-error Options whose type does not say which.
+		void createClient<typeof api, ClientOptions>(options);
+
+		void createClient<typeof api, typeof options>(options);
+		void createClient<typeof api, typeof options>({ ...options, baseUrl });
 	});
 
 	test("an array in a query is a key that comes once for each value, and a key without a value is left out", async () => {
@@ -785,12 +855,12 @@ describe("a client", () => {
 		if (result.status === 200 || result.status === 404) {
 			// The response says the type of the body that a GET would get.
 			expectTypeOf(result.contentType).toEqualTypeOf<"application/json">();
-			expectTypeOf(result.body).toBeNull();
+			expectTypeOf(result.body).toBeUndefined();
 		} else {
 			expectTypeOf(result.body).toBeUnknown();
 		}
 		expect(result.contentType).toBe("application/json");
-		expect(result.body).toBeNull();
+		expect(result.body).toBeUndefined();
 		expect(result.response.headers.get("content-length")).toBe(
 			String(JSON.stringify({ article: { slug: "first" } }).length),
 		);
@@ -799,7 +869,7 @@ describe("a client", () => {
 			params: { slug: "missing" },
 		});
 		expect(missing.status).toBe(404);
-		expect(missing.body).toBeNull();
+		expect(missing.body).toBeUndefined();
 	});
 
 	test("nothing reads the answer to a HEAD, a reader neither", async () => {
@@ -813,10 +883,10 @@ describe("a client", () => {
 		const got = await reading.get("/hello");
 		if (got.status === 200) expectTypeOf(got.body).toBeNumber();
 		const head = await reading.head("/hello");
-		if (head.status === 200) expectTypeOf(head.body).toBeNull();
+		if (head.status === 200) expectTypeOf(head.body).toBeUndefined();
 
 		expect(got.body).toBe(1);
-		expect(head.body).toBeNull();
+		expect(head.body).toBeUndefined();
 		expect(read).toBe(1);
 	});
 
@@ -829,7 +899,7 @@ describe("a client", () => {
 		>();
 		expect(result.status).toBe(204);
 		expect(result.response.headers.get("x-rows")).toBe("1");
-		expect(result.body).toBeNull();
+		expect(result.body).toBeUndefined();
 	});
 
 	test("a HEAD and an OPTIONS can be sent to a route for every method", async () => {
@@ -837,7 +907,7 @@ describe("a client", () => {
 		const options = await client.options("/any");
 
 		expect(head.status).toBe(200);
-		expect(head.body).toBeNull();
+		expect(head.body).toBeUndefined();
 		if (options.status === 200) {
 			expectTypeOf(options.body).toEqualTypeOf<{ method: string }>();
 		}
@@ -847,7 +917,7 @@ describe("a client", () => {
 	test("a route for OPTIONS is called as any other", async () => {
 		const result = await client.options("/hello");
 
-		if (result.status === 204) expectTypeOf(result.body).toBeNull();
+		if (result.status === 204) expectTypeOf(result.body).toBeUndefined();
 		expect(result.status).toBe(204);
 		expect(result.response.headers.get("allow")).toBe("GET, HEAD, OPTIONS");
 	});
@@ -887,7 +957,7 @@ describe("a client", () => {
 		expectTypeOf(head).toEqualTypeOf<
 			Awaited<ReturnType<typeof client.head<"/hello">>>
 		>();
-		expect(head.body).toBeNull();
+		expect(head.body).toBeUndefined();
 		expect(head.response.headers.get("content-length")).toBe("5");
 
 		// A method that is known only when the program runs.
@@ -923,7 +993,7 @@ describe("a client", () => {
 		expectTypeOf(result.body).toBeUnknown();
 		expect(result.status).toBe(500);
 		// The 500 of the framework has no body.
-		expect(result.body).toBeNull();
+		expect(result.body).toBeUndefined();
 		expect(result.response.status).toBe(500);
 	});
 
@@ -932,7 +1002,7 @@ describe("a client", () => {
 		const result = await other.get("/hello");
 
 		expect(result.status).toBe(404);
-		expect(result.body).toBeNull();
+		expect(result.body).toBeUndefined();
 	});
 
 	test("a table of the app's calls with a name gives the same client", async () => {
@@ -942,7 +1012,7 @@ describe("a client", () => {
 		if (result.status === 201) {
 			expectTypeOf(result.body).toEqualTypeOf<{ article: Article }>();
 		} else if (result.status === 422) {
-			expectTypeOf(result.body).toBeNull();
+			expectTypeOf(result.body).toBeUndefined();
 		} else {
 			expectTypeOf(result.body).toBeUnknown();
 		}
@@ -1030,5 +1100,43 @@ describe("a client", () => {
 		});
 
 		await expect(nowhere.get("/hello")).rejects.toThrow("fetch failed");
+	});
+});
+
+describe("a codec whose type does not say whether it reads", () => {
+	test("gives a body that may be undefined", () => {
+		const byHand: Codec<"application/problem+json"> = {
+			contentType: "application/problem+json",
+			decode: () => ({ title: "Read" }),
+		};
+		const options = { codecs: [byHand] } satisfies ClientOptions;
+		const client = createClient<typeof api, typeof options>(options);
+
+		// Never called: the types alone are looked at.
+		const calls = async () => {
+			const refused = await client.get("/refused");
+			if (refused.status === 403) {
+				expectTypeOf(refused.body).toEqualTypeOf<
+					{ title: string } | undefined
+				>();
+			}
+		};
+		void calls;
+	});
+});
+
+describe("jsonCodec()", () => {
+	test("writes and reads JSON under the content type that it is given", () => {
+		const codec = jsonCodec("application/merge-patch+json");
+
+		expectTypeOf(
+			codec.contentType,
+		).toEqualTypeOf<"application/merge-patch+json">();
+		const written = codec.encode({ title: "żółć", tags: null });
+		expect(written).toBe('{"title":"żółć","tags":null}');
+		expect(codec.decode(new TextEncoder().encode(written as string))).toEqual({
+			title: "żółć",
+			tags: null,
+		});
 	});
 });
