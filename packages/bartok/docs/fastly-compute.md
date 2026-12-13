@@ -1,0 +1,49 @@
+# Fastly Compute
+
+**Tested:** in Viceroy, the platform's local server, with a service that was compiled as below, by the tests of the repository. **Not yet:** Fastly's edge.
+
+```ts
+// src/service.ts
+import { createFastlyListener } from "@bartokjs/bartok/fastly";
+import { app } from "./app.ts";
+
+addEventListener("fetch", createFastlyListener(app.createHandler()));
+```
+
+A service is one file of JavaScript that Fastly's compiler, `@fastly/js-compute`, makes into WebAssembly. So there are two steps: one file of the entry ([bundling.md](bundling.md), `platform: "neutral"`), and the compiler on that.
+
+```toml
+# fastly.toml
+manifest_version = 3
+name = "my-app"
+language = "javascript"
+
+[scripts]
+build = "node build.ts && js-compute-runtime dist/service.js bin/main.wasm"
+```
+
+```sh
+npm install --save-dev @fastly/js-compute rolldown
+fastly compute serve      # on your machine, in Viceroy
+fastly compute publish
+```
+
+The CLI runs the build itself. At the first `publish` it makes a service and writes its id into `fastly.toml`.
+
+- **A service starts anew for every request**, from what its modules were when it was compiled. What an app keeps at the top of a module (a counter, a cache, a pool) is what it was then, each time: keep it in a store of the platform.
+- **The address of the client and the scheme** are the platform's to say, and the adapter takes them from it: nothing is to be set.
+- **A request has no `abortSignal`**: the platform tells a service nothing of a client that goes away.
+- **A session in a cookie is signed, not encrypted.** The platform's Web Crypto API does not encrypt (as of `@fastly/js-compute` 4.4), so `EncryptedCookieStore` fails there: use `SignedCookieStore`, or a store.
+
+## Files
+
+A service has no disk, so `file()` and `serveStatic()` are not for it. Fastly has a package of its own for the files of a site, `@fastly/compute-js-static-publish`, which was not tried with Bartok.
+
+## What is different
+
+The whole list is under [Fastly Compute](../readme.md#fastly-compute) in the readme.
+
+## To be seen on a deployment
+
+- The words beside a status, which Viceroy puts there itself.
+- What the edge does with a request before the service is asked.

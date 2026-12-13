@@ -1,0 +1,48 @@
+# Deno Deploy
+
+**Tested:** the program below, on Deno itself, listening where it is told as Deno Deploy tells it (`DENO_SERVE_ADDRESS`), by the tests of the repository. **Not yet:** Deno Deploy. The commands are from the reference of its tool.
+
+An app of Deno Deploy is a program that calls `Deno.serve`, so the adapter for Deno is all it takes:
+
+```ts
+// src/main.ts
+import { createDenoHandler } from "@bartokjs/bartok/deno";
+import { app } from "./app.ts";
+
+Deno.serve(createDenoHandler(app.createHandler(), { scheme: "https" }));
+```
+
+```sh
+deno deploy create --org <org> --app my-app --source local --runtime-mode dynamic --entrypoint src/main.ts
+deno deploy --org <org> --app my-app --prod
+```
+
+The first command makes the app, once. The tool may write a `deno.json` with the organization and the app.
+
+- **`Deno.serve` and not `serve()`**: called without a port, it listens where the platform says.
+- **`scheme: "https"` has to be said.** Deno tells a handler nothing of the scheme, and Deno Deploy takes nothing but HTTPS.
+- **To try the same program on your machine**: `DENO_SERVE_ADDRESS=tcp:127.0.0.1:8000 deno run -A src/main.ts`. A request says `https` there too, since the entry says so.
+- **For one file** in place of the sources, bundle with `external: [/^node:/]` ([bundling.md](bundling.md)), which is what the tests of the repository run.
+
+## Files
+
+An app has a disk, with what was deployed with it. `serveStatic()` serves a folder beside the program:
+
+```ts
+import { bartok } from "@bartokjs/bartok";
+import { serveStatic } from "@bartokjs/bartok/static";
+import { app } from "./app.ts";
+
+const appWithFiles = bartok()
+  .use(app)
+  .use(serveStatic(new URL("./public", import.meta.url)));
+```
+
+## What is different
+
+What is said of Deno under [Adapters](../readme.md#adapters) in the readme holds here: the signal of a request is read only when asked for, and there is no limit for a body but that of a body parser.
+
+## To be seen on a deployment
+
+- Whether an app whose entry is a file that was bundled beforehand needs more than its entrypoint.
+- The address of the client and the `Host` header behind the platform's own router.

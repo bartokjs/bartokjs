@@ -1603,6 +1603,8 @@ With either option `scheme`, `rawHost` and `remoteAddress` of a request say what
 
 ## Adapters
 
+How to deploy on each platform (the entry, the configuration, the commands, and what to set behind a proxy) has a page each in [`docs/`](https://github.com/bartokjs/bartok/tree/main/packages/bartok/docs), which is in the package as well.
+
 An app's handler knows nothing of the platform. An adapter, each in an entry of its own, makes of it what a platform's server wants, for a program that starts the server itself:
 
 ```ts

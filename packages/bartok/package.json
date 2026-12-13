@@ -21,7 +21,8 @@
   "homepage": "https://github.com/bartokjs/bartok#readme",
   "bugs": "https://github.com/bartokjs/bartok/issues",
   "files": [
-    "dist"
+    "dist",
+    "docs"
   ],
   "type": "module",
   "sideEffects": false,
