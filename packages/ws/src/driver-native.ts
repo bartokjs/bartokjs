@@ -66,7 +66,7 @@ export function upgradeBun(handshake: Handshake): Response | undefined {
 		},
 		message(socket: BunSocket, message: string | Uint8Array) {
 			// Bun has a limit for the whole server, and has let this one
-			// through: this is a lower one, of the source.
+			// through: this is a lower one, of the hub.
 			if (sizeOf(message) > max) {
 				socket.close(TOO_BIG, "");
 				return;

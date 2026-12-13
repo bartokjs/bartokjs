@@ -19,7 +19,7 @@ import {
 	type Runtime,
 } from "../../bartok/src/serve/fixture-main.ts";
 import type { ServeFn } from "../../bartok/src/serve/serve-interface.ts";
-import { webSocket, WebSocketSource, type WebSocketData } from "./index.ts";
+import { webSocket, WebSocketHub, type WebSocketData } from "./index.ts";
 
 // The client of the runtime, with what it got in the order that it came.
 class Client {
@@ -179,11 +179,11 @@ export const checks: Record<string, Check> = {
 		await within(server.close({ force: true }), 2000, "close()");
 	},
 
-	"a source has its peers, their data from upgrade, and broadcasts": async (
+	"a hub has its peers, their data from upgrade, and broadcasts": async (
 		serve,
 	) => {
 		const closed: [string, number, string][] = [];
-		const source = new WebSocketSource<
+		const hub = new WebSocketHub<
 			{ name: string },
 			{ request: BartokRequest; name: string | null }
 		>({
@@ -191,7 +191,7 @@ export const checks: Record<string, Check> = {
 				ctx.name ? { name: ctx.name } : text("Who?", { status: 401 }),
 			open: (peer) => peer.send(`hello ${peer.data.name}`),
 			message(peer, data) {
-				source.broadcast(
+				hub.broadcast(
 					`${peer.data.name}: ${data as string}`,
 					(other) => other !== peer,
 				);
@@ -201,7 +201,7 @@ export const checks: Record<string, Check> = {
 		});
 		const app = bartok()
 			.derive("name", (ctx) => ctx.request.toURL()!.searchParams.get("name"))
-			.get("/chat", source.handler);
+			.get("/chat", hub.handler);
 		const server = serve(app, QUIET);
 		await server.ready;
 		const origin = originOf(server);
@@ -210,11 +210,11 @@ export const checks: Record<string, Check> = {
 		const bob = await Client.connect(`${origin}/chat?name=bob`);
 		assert.equal(await ada.next(), "hello ada");
 		assert.equal(await bob.next(), "hello bob");
-		assert.equal(source.peers.size, 2);
+		assert.equal(hub.peers.size, 2);
 
 		ada.send("hi");
 		assert.equal(await bob.next(), "ada: hi");
-		source.broadcast("to all");
+		hub.broadcast("to all");
 		assert.equal(await ada.next(), "to all");
 		assert.equal(await bob.next(), "to all");
 
@@ -222,17 +222,17 @@ export const checks: Record<string, Check> = {
 		const refused = await handshake(origin, "/chat");
 		assert.equal(refused.status, 401);
 		refused.socket.destroy();
-		assert.equal(source.peers.size, 2);
+		assert.equal(hub.peers.size, 2);
 
 		await ada.close(4000, "bye");
-		await until("ada's peer is closed", () => source.peers.size === 1);
+		await until("ada's peer is closed", () => hub.peers.size === 1);
 		assert.deepEqual(closed, [["ada", 4000, "bye"]]);
 
-		source.broadcast("still here");
+		hub.broadcast("still here");
 		assert.equal(await bob.next(), "still here");
 
 		await bob.close();
-		await until("bob's peer is closed", () => source.peers.size === 0);
+		await until("bob's peer is closed", () => hub.peers.size === 0);
 		await within(server.close({ force: true }), 2000, "close()");
 	},
 
@@ -244,7 +244,7 @@ export const checks: Record<string, Check> = {
 					response.headers.append("set-cookie", "seen=1");
 				})
 				.get("/socket", ({ request }) =>
-					webSocket(request, { headers: { "x-source": "here" } }),
+					webSocket(request, { headers: { "x-hub": "here" } }),
 				);
 			const server = serve(app, QUIET);
 			await server.ready;
@@ -259,7 +259,7 @@ export const checks: Record<string, Check> = {
 				head,
 				/\r\nsec-websocket-accept: s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=(\r\n|$)/i,
 			);
-			assert.match(head, /\r\nx-source: here(\r\n|$)/i);
+			assert.match(head, /\r\nx-hub: here(\r\n|$)/i);
 			assert.match(head, /\r\nx-hook: ran(\r\n|$)/i);
 			assert.match(head, /\r\nset-cookie: seen=1(\r\n|$)/i);
 
@@ -286,7 +286,7 @@ export const checks: Record<string, Check> = {
 		await within(server.close({ force: true }), 2000, "close()");
 	},
 
-	"a page of another origin is refused, unless the source names it": async (
+	"a page of another origin is refused, unless the hub names it": async (
 		serve,
 	) => {
 		const app = bartok()
@@ -329,7 +329,7 @@ export const checks: Record<string, Check> = {
 		await within(server.close({ force: true }), 2000, "close()");
 	},
 
-	"a subprotocol is the first that the client offers and the source speaks":
+	"a subprotocol is the first that the client offers and the hub speaks":
 		async (serve) => {
 			const protocols: string[] = [];
 			const app = bartok().get("/socket", ({ request }) =>
@@ -464,18 +464,18 @@ export const checks: Record<string, Check> = {
 		serve,
 	) => {
 		const said: string[] = [];
-		const source = new WebSocketSource({
+		const hub = new WebSocketHub({
 			shutdown(peer) {
 				peer.send("closing");
 				said.push("shutdown");
 			},
 			close: (_peer, code) => void said.push(`close ${code}`),
 		});
-		const server = serve(bartok().get("/socket", source.handler), QUIET);
+		const server = serve(bartok().get("/socket", hub.handler), QUIET);
 		await server.ready;
 
 		const client = await Client.connect(`${originOf(server)}/socket`);
-		await until("the peer is open", () => source.peers.size === 1);
+		await until("the peer is open", () => hub.peers.size === 1);
 
 		const closing = server.close();
 		assert.equal(await client.next(), "closing");
@@ -485,38 +485,38 @@ export const checks: Record<string, Check> = {
 		await within(closing, 3000, "close()");
 		await until("close was called", () => said.length === 2);
 		assert.deepEqual(said, ["shutdown", "close 1001"]);
-		assert.equal(source.peers.size, 0);
+		assert.equal(hub.peers.size, 0);
 	},
 
 	"a client that does not read is closed when too much waits for it": async (
 		serve,
 	) => {
 		const closed: number[] = [];
-		const source = new WebSocketSource({
+		const hub = new WebSocketHub({
 			maxBufferBytesPerClient: 256 * 1024,
 			close: (_peer, code) => void closed.push(code),
 		});
-		const server = serve(bartok().get("/socket", source.handler), QUIET);
+		const server = serve(bartok().get("/socket", hub.handler), QUIET);
 		await server.ready;
 
 		// A client that connects and then reads nothing.
 		const { status, socket } = await handshake(originOf(server), "/socket");
 		assert.equal(status, 101);
 		socket.pause();
-		await until("the peer is open", () => source.peers.size === 1);
-		const [peer] = source.peers;
+		await until("the peer is open", () => hub.peers.size === 1);
+		const [peer] = hub.peers;
 
 		// More than the buffers between the two can take, in pieces that
 		// each fit by themselves.
 		const piece = encode("x".repeat(64 * 1024));
 		for (let i = 0; i < 4096 && !peer!.closed; i++) {
-			source.broadcast(piece);
+			hub.broadcast(piece);
 			if (i % 64 === 63) await sleep(1);
 		}
 
 		assert.equal(peer!.closed, true);
 		await until("close was called", () => closed.length !== 0);
-		assert.equal(source.peers.size, 0);
+		assert.equal(hub.peers.size, 0);
 
 		socket.destroy();
 		await within(server.close({ force: true }), 2000, "close()");
@@ -526,8 +526,8 @@ export const checks: Record<string, Check> = {
 		// A program cannot send one on Deno.
 		if (runtime === "deno") return;
 
-		const source = new WebSocketSource({ pingInterval: 20 });
-		const server = serve(bartok().get("/socket", source.handler), QUIET);
+		const hub = new WebSocketHub({ pingInterval: 20 });
+		const server = serve(bartok().get("/socket", hub.handler), QUIET);
 		await server.ready;
 
 		const { status, socket, rest } = await handshake(
@@ -542,7 +542,7 @@ export const checks: Record<string, Check> = {
 		);
 
 		socket.destroy();
-		await until("the peer is closed", () => source.peers.size === 0);
+		await until("the peer is closed", () => hub.peers.size === 0);
 		await within(server.close({ force: true }), 2000, "close()");
 	},
 };

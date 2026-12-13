@@ -4,7 +4,7 @@
 //
 // A connection of a worker belongs to the request that made it: another
 // request may not send to it. So one connection by itself is tried in the
-// worker, and a source with many in a Durable Object (`/room`), where all
+// worker, and a hub with many in a Durable Object (`/room`), where all
 // the connections are in one place.
 //
 // workerd is the runtime and not the platform: what Cloudflare's edge does
@@ -149,7 +149,7 @@ describe("WebSockets in workerd", () => {
 		expect((await seen()).closed).toEqual([["echo", 4000, "bye"]]);
 	});
 
-	test("in a Durable Object, a source has its peers, their data from upgrade, and broadcasts", async () => {
+	test("in a Durable Object, a hub has its peers, their data from upgrade, and broadcasts", async () => {
 		const ada = await Client.connect("/room/chat?name=ada");
 		const bob = await Client.connect("/room/chat?name=bob");
 		expect(await ada.next()).toBe("hello ada");
@@ -159,7 +159,7 @@ describe("WebSockets in workerd", () => {
 		ada.socket.send("hi");
 		expect(await bob.next()).toBe("ada: hi");
 
-		// The source closes a peer, with a code and a reason.
+		// The hub closes a peer, with a code and a reason.
 		bob.socket.send("leave");
 		expect(await bob.closed).toEqual({ code: 4001, reason: "asked to" });
 
@@ -199,11 +199,11 @@ describe("WebSockets in workerd", () => {
 		const head = await handshake("/chat?name=eve");
 
 		expect(statusOf(head)).toBe(101);
-		expect(head).toMatch(/\r\nx-source: here(\r\n|$)/i);
+		expect(head).toMatch(/\r\nx-hub: here(\r\n|$)/i);
 		expect(head).toMatch(/\r\nx-hook: ran(\r\n|$)/i);
 	});
 
-	test("a subprotocol is the first that the client offers and the source speaks", async () => {
+	test("a subprotocol is the first that the client offers and the hub speaks", async () => {
 		const client = await Client.connect("/chat?name=carol", ["v1", "v2"]);
 		expect(client.socket.protocol).toBe("v1");
 		await client.close();

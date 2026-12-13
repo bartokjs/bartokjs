@@ -1,6 +1,6 @@
 # @bartokjs/ws
 
-WebSockets for a [Bartok](https://github.com/bartokjs/bartok) app, with one API on Node, Bun, Deno, Cloudflare Workers and uWebSockets.js. It is shaped like the server-sent events of the core (`@bartokjs/bartok/sse`): a function for one connection, and a source for many.
+WebSockets for a [Bartok](https://github.com/bartokjs/bartok) app, with one API on Node, Bun, Deno, Cloudflare Workers and uWebSockets.js. It is shaped like the server-sent events of the core (`@bartokjs/bartok/sse`): a function for one connection, and a hub for many.
 
 ## Install
 
@@ -37,12 +37,12 @@ A message is a `string` when the client sent a text and a `Uint8Array` when it s
 
 What the handler knows of the request by then is what the functions close over: the user that a hook found, a parameter of the path. A handler that refuses a client returns another response in place of this one.
 
-### A source, for many clients
+### A hub, for many clients
 
 ```ts
-import { WebSocketSource } from "@bartokjs/ws";
+import { WebSocketHub } from "@bartokjs/ws";
 
-const chat = new WebSocketSource<
+const chat = new WebSocketHub<
   { name: string },
   { request: BartokRequest; user: User | null }
 >({
@@ -72,7 +72,7 @@ chat.peers.size;
 
 ## The answer to the handshake is a response
 
-A request that the source takes is answered with a response of the status 101, which goes through the chain as any response does. So an `afterSerialization` hook sees it, and the headers that the hooks and the source (`headers`) give it are sent with the answer to the handshake: a cookie, for one. The connection is made where the adapter would send that response.
+A request that the hub takes is answered with a response of the status 101, which goes through the chain as any response does. So an `afterSerialization` hook sees it, and the headers that the hooks and the hub (`headers`) give it are sent with the answer to the handshake: a cookie, for one. The connection is made where the adapter would send that response.
 
 What is answered otherwise:
 
@@ -83,10 +83,10 @@ What is answered otherwise:
 
 ## Options
 
-Of a source, and of `webSocket()`:
+Of a hub, and of `webSocket()`:
 
 - **`origins`**: other origins whose pages may connect, as one origin, a list, or a function. Without it only the site's own pages may. A browser sends the site's cookies with a handshake whoever's page asked for it, the same-origin rule does not hold a WebSocket back, and the `csrf()` of the core lets a `GET` pass: so this is what keeps another site's page from speaking as the visitor. A request without an `Origin` header is not from a browser, and passes.
-- **`protocols`**: the subprotocols that the source speaks. The first that the client offers and that is among them is chosen, and is the peer's `protocol`.
+- **`protocols`**: the subprotocols that the hub speaks. The first that the client offers and that is among them is chosen, and is the peer's `protocol`.
 - **`maxMessageBytes`**: the largest message that is taken, 1 MiB unless told. A client that sends a larger one is closed with the code 1009.
 - **`maxBufferBytesPerClient`**: how much may wait for a client that does not read, 64 KiB unless told. A client that would be further behind is closed.
 - **`pingInterval`**: sends a ping to each peer this often, in milliseconds.
@@ -94,13 +94,13 @@ Of a source, and of `webSocket()`:
 
 ## What each platform needs
 
-|                    | The connection is made by | What the program does                                                                                                                     |
-| ------------------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Node               | the `ws` library          | Nothing with `serve()`. A program with its own server listens for upgrades: see below.                                                    |
-| Bun                | `server.upgrade()`        | Nothing with `serve()`. A program that calls `Bun.serve` gives it `websocket: bunWebSocket`.                                              |
-| Deno               | `Deno.upgradeWebSocket()` | Nothing.                                                                                                                                  |
-| Cloudflare Workers | a `WebSocketPair`         | Nothing for a connection that is spoken to by itself. A source that sends from one client to another runs in a Durable Object: see below. |
-| uWebSockets.js     | the library               | Adds a behavior beside its route: `.ws("/*", createUWebSocketsBehavior(handle))`, see the readme of `@bartokjs/uwebsockets`.              |
+|                    | The connection is made by | What the program does                                                                                                                  |
+| ------------------ | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Node               | the `ws` library          | Nothing with `serve()`. A program with its own server listens for upgrades: see below.                                                 |
+| Bun                | `server.upgrade()`        | Nothing with `serve()`. A program that calls `Bun.serve` gives it `websocket: bunWebSocket`.                                           |
+| Deno               | `Deno.upgradeWebSocket()` | Nothing.                                                                                                                               |
+| Cloudflare Workers | a `WebSocketPair`         | Nothing for a connection that is spoken to by itself. A hub that sends from one client to another runs in a Durable Object: see below. |
+| uWebSockets.js     | the library               | Adds a behavior beside its route: `.ws("/*", createUWebSocketsBehavior(handle))`, see the readme of `@bartokjs/uwebsockets`.           |
 
 **Node with a server of the program's own** needs a listener for the server's `upgrade` event, which is where Node sends such a request, and an option that sends only WebSockets there:
 
@@ -133,7 +133,7 @@ Bun.serve({
 });
 ```
 
-**On Cloudflare Workers a connection belongs to the request that made it.** Its own functions (`open`, `message`, `close`) may speak to it, and nothing else may: a `broadcast()` that reaches the peer of another request is refused by the platform, which is reported as an error, and the source gives that peer up. And two requests need not even be in the same instance of the worker. What Cloudflare has for many clients that speak to each other is a Durable Object, where all of them are in one place. The handler runs in one as it does in the worker, and a source needs nothing else:
+**On Cloudflare Workers a connection belongs to the request that made it.** Its own functions (`open`, `message`, `close`) may speak to it, and nothing else may: a `broadcast()` that reaches the peer of another request is refused by the platform, which is reported as an error, and the hub gives that peer up. And two requests need not even be in the same instance of the worker. What Cloudflare has for many clients that speak to each other is a Durable Object, where all of them are in one place. The handler runs in one as it does in the worker, and a hub needs nothing else:
 
 ```ts
 import { createCloudflareHandler } from "@bartokjs/bartok/cloudflare";

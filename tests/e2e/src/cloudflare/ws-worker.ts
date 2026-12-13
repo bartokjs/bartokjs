@@ -5,15 +5,15 @@
 // The same app runs in two places. In the worker, where a connection
 // belongs to the request that made it, and nothing else may speak to it.
 // And in a Durable Object (what is asked under `/room`), where all the
-// connections are in one place, and a source can send to all of them.
+// connections are in one place, and a hub can send to all of them.
 import { bartok, json, text, type BartokRequest } from "@bartokjs/bartok";
 import { createCloudflareHandler } from "@bartokjs/bartok/cloudflare";
-import { webSocket, WebSocketSource } from "@bartokjs/ws";
+import { webSocket, WebSocketHub } from "@bartokjs/ws";
 
 const closed: [string, number, string][] = [];
 const reported: string[] = [];
 
-const chat = new WebSocketSource<
+const chat = new WebSocketHub<
 	{ name: string },
 	{ request: BartokRequest; name: string | null }
 >({
@@ -31,7 +31,7 @@ const chat = new WebSocketSource<
 		);
 	},
 	close: (peer, code, reason) => closed.push([peer.data.name, code, reason]),
-	headers: { "x-source": "here" },
+	headers: { "x-hub": "here" },
 	protocols: ["v2", "v1"],
 });
 

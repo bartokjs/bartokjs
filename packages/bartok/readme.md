@@ -1511,7 +1511,7 @@ A stream asks two things of a proxy: that it passes on what comes when it comes,
 
 ## WebSockets
 
-WebSockets are in a package of their own, [`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws), shaped as the server-sent events are: `webSocket(request, { onOpen, onMessage, onClose })` as the answer of a route, and a `WebSocketSource` for many clients. It runs on Node (with the `ws` library), Bun, Deno, Cloudflare Workers and uWebSockets.js.
+WebSockets are in a package of their own, [`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws), shaped as the server-sent events are: `webSocket(request, { onOpen, onMessage, onClose })` as the answer of a route, and a `WebSocketHub` for many clients. It runs on Node (with the `ws` library), Bun, Deno, Cloudflare Workers and uWebSockets.js.
 
 ```ts
 import { webSocket } from "@bartokjs/ws";

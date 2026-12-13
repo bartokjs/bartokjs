@@ -27,7 +27,7 @@ import { upgradeCloudflare, upgradeDeno } from "./driver-web.ts";
 export type AnyResponse = SerializedResponse | TypedResponse;
 
 /**
- * What a source of WebSockets is made of. There is one for all the
+ * What a hub of WebSockets is made of. There is one for all the
  * connections; what belongs to one connection is on its peer.
  */
 export interface WebSocketHandler<
@@ -86,7 +86,7 @@ export interface WebSocketHandler<
 		| ((origin: string, ctx: Ctx) => Awaitable<boolean>);
 
 	/**
-	 * The subprotocols that the source speaks. The first that the client
+	 * The subprotocols that the hub speaks. The first that the client
 	 * offers and that is among these is chosen, and is the peer's
 	 * `protocol`. A client that offers none of them connects without one.
 	 */
@@ -107,7 +107,7 @@ export interface WebSocketHandler<
 	/**
 	 * How many bytes may wait for one client that does not read them. A
 	 * client that would be further behind is closed, so the most that a
-	 * source holds for each client is this, or one message that is larger,
+	 * hub holds for each client is this, or one message that is larger,
 	 * which is taken when nothing waits before it. The default is 65,536
 	 * (64 KiB). A text is counted by its length.
 	 */
@@ -215,7 +215,7 @@ class Peer<T> implements WebSocketPeer<T>, Listener {
 	data: T;
 	readonly protocol: string;
 
-	#source: WebSocketSource<T, any>;
+	#hub: WebSocketHub<T, any>;
 	#request: BartokRequest;
 	#maxBuffer: number;
 	#connection: Connection | undefined;
@@ -235,13 +235,13 @@ class Peer<T> implements WebSocketPeer<T>, Listener {
 	"~server": AbortSignal | undefined;
 
 	constructor(
-		source: WebSocketSource<T, any>,
+		hub: WebSocketHub<T, any>,
 		request: BartokRequest,
 		data: T,
 		protocol: string,
 		maxBuffer: number,
 	) {
-		this.#source = source;
+		this.#hub = hub;
 		this.#request = request;
 		this.data = data;
 		this.protocol = protocol;
@@ -324,12 +324,12 @@ class Peer<T> implements WebSocketPeer<T>, Listener {
 
 	"~opened"(connection: Connection): void {
 		this.#connection = connection;
-		this.#source["~opened"](this, this.#request);
+		this.#hub["~opened"](this, this.#request);
 	}
 
 	"~message"(data: WebSocketData): void {
 		// What arrives after the peer was told to close is nobody's.
-		if (!this.#closed) this.#source["~message"](this, data);
+		if (!this.#closed) this.#hub["~message"](this, data);
 	}
 
 	"~closed"(code: number, reason: string): void {
@@ -339,9 +339,9 @@ class Peer<T> implements WebSocketPeer<T>, Listener {
 
 		const said = this.#said;
 		if (said) {
-			this.#source["~closed"](this, said[0], said[1]);
+			this.#hub["~closed"](this, said[0], said[1]);
 		} else {
-			this.#source["~closed"](this, code, reason);
+			this.#hub["~closed"](this, code, reason);
 		}
 	}
 }
@@ -353,10 +353,10 @@ const NOTHING: AsyncIterator<Uint8Array> = {
 };
 
 /**
- * A source of WebSockets for any number of clients:
+ * A hub of WebSockets for any number of clients:
  *
  * ```ts
- * const chat = new WebSocketSource({
+ * const chat = new WebSocketHub({
  * 	open(peer) {
  * 		peer.send("welcome");
  * 	},
@@ -370,14 +370,14 @@ const NOTHING: AsyncIterator<Uint8Array> = {
  *
  * `T` is the type of a peer's `data`, which `upgrade` returns. `Ctx` is
  * what `upgrade` needs of the context: a route whose context has at least
- * that can use the source.
+ * that can use the hub.
  *
- * The answer to a request that the source takes is a response with the
+ * The answer to a request that the hub takes is a response with the
  * status 101, which passes the hooks of the chain as any other, and whose
  * headers are sent with the answer to the handshake. The connection is
  * made when the adapter would send that response.
  */
-export class WebSocketSource<
+export class WebSocketHub<
 	T = undefined,
 	Ctx extends BaseContext = BaseContext,
 > {
@@ -423,7 +423,7 @@ export class WebSocketSource<
 		}
 	}
 
-	/** The source as the handler of a route: `app.get("/chat", s.handler)`. */
+	/** The hub as the handler of a route: `app.get("/chat", s.handler)`. */
 	readonly handler = (ctx: Ctx): Awaitable<AnyResponse> => this.respond(ctx);
 
 	/**
@@ -729,13 +729,13 @@ function isResponse(value: unknown): value is AnyResponse {
  * found, a parameter of the path) is what the functions close over. A
  * handler that refuses a client returns another response in its place.
  *
- * For messages that go to many clients, see {@link WebSocketSource}.
+ * For messages that go to many clients, see {@link WebSocketHub}.
  */
 export function webSocket(
 	request: BartokRequest,
 	options: WebSocketInit = {},
 ): Awaitable<AnyResponse> {
-	const source = new WebSocketSource({
+	const hub = new WebSocketHub({
 		open: options.onOpen,
 		message: options.onMessage,
 		close: options.onClose,
@@ -748,5 +748,5 @@ export function webSocket(
 		pingInterval: options.pingInterval,
 	});
 
-	return source.respond({ request });
+	return hub.respond({ request });
 }

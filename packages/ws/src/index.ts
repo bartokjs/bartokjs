@@ -1,8 +1,4 @@
-export { webSocket, WebSocketSource } from "./source.ts";
+export { webSocket, WebSocketHub } from "./hub.ts";
 
-export type {
-	WebSocketHandler,
-	WebSocketInit,
-	WebSocketPeer,
-} from "./source.ts";
+export type { WebSocketHandler, WebSocketInit, WebSocketPeer } from "./hub.ts";
 export type { WebSocketData } from "./connection.ts";
