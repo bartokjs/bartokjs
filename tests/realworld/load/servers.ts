@@ -41,6 +41,30 @@ const ALL: Variant[] = [
 	},
 	{ name: "fastify", title: "Fastify", file: "server-fastify.ts", env: {} },
 	{ name: "hono", title: "Hono", file: "server-hono.ts", env: {} },
+	{ name: "elysia", title: "Elysia", file: "server-elysia.ts", env: {} },
+	{
+		name: "elysia-fast-jwt",
+		title: "Elysia with fast-jwt",
+		file: "server-elysia.ts",
+		env: { TOKENS: "fast-jwt" },
+		extra: true,
+	},
+	{
+		name: "elysia-bun",
+		title: "Elysia on Bun",
+		file: "server-elysia.ts",
+		env: {},
+		extra: true,
+		onBun: true,
+	},
+	{
+		name: "elysia-bun-fast-jwt",
+		title: "Elysia on Bun with fast-jwt",
+		file: "server-elysia.ts",
+		env: { TOKENS: "fast-jwt" },
+		extra: true,
+		onBun: true,
+	},
 	{
 		name: "hono-bun",
 		title: "Hono on Bun",
@@ -126,6 +150,9 @@ export function start(
 			{
 				env: {
 					...process.env,
+					// As a server that is deployed has it. Elysia looks at it,
+					// and so does Bun's server.
+					NODE_ENV: "production",
 					...variant.env,
 					...extra.env,
 					PORT: String(PORT),

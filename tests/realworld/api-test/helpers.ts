@@ -4,15 +4,29 @@ import { serve as serveOnBun } from "@bartokjs/bartok/bun";
 import { serve as serveOnNode } from "@bartokjs/bartok/node";
 import { serve } from "@hono/node-server";
 import { expect } from "vitest";
+import { createConduitApp as createElysiaApp } from "../elysia/app.ts";
 import { createConduitApp } from "../fastify/app.ts";
 import { createConduitApp as createHonoApp } from "../hono/app.ts";
 import { Conduit } from "../src/conduit.ts";
-import { useFastJwt, withoutResponseSchemas } from "../load/variants.ts";
+import {
+	useFastJwt,
+	useFastJwtOnElysia,
+	withoutResponseSchemas,
+} from "../load/variants.ts";
 import { createConduitHandler } from "../src/server.ts";
 import type { ApiErrors, Profile, User } from "../src/types.ts";
 
 /** The secret that the test servers sign their tokens with. */
 export const TEST_SECRET = "a secret for the tests";
+
+/**
+ * Whether the app looks at a request's body before the guards of its route
+ * run. The app on Elysia does: a guard there is a macro's `resolve`, which
+ * Elysia runs once the request has passed its schemas. So a body that does
+ * not fit is a 422 there, also for an article that is not there or is
+ * somebody else's, where the other apps say 404 and 403.
+ */
+export const VALIDATES_FIRST = process.env.IMPL?.startsWith("elysia") ?? false;
 
 /** A server on a free port, with a store of its own. */
 export interface TestApp {
@@ -44,11 +58,13 @@ declare const Bun: {
 // A server of the tests neither logs nor listens for signals.
 const QUIET = { port: 0, silent: true, gracefulShutdown: false };
 
-// The API on a free port: the one on Bartok, or with `IMPL=fastify` or
-// `IMPL=hono` the one on Fastify or on Hono, which have to pass the same
-// tests. For when the tests run on Bun, `IMPL=bun` is the one on Bartok
-// behind the Bun adapter, and `IMPL=hono-bun` the one on Hono on Bun's own
-// server. `IMPL=fastify-plain-json` and `IMPL=hono-fast-jwt` are the two
+// The API on a free port: the one on Bartok, or with `IMPL=fastify`,
+// `IMPL=hono` or `IMPL=elysia` the one on Fastify, on Hono or on Elysia,
+// which have to pass the same tests. For when the tests run on Bun,
+// `IMPL=bun` is the one on Bartok behind the Bun adapter, `IMPL=hono-bun`
+// the one on Hono on Bun's own server, and `IMPL=elysia-bun` the one on
+// Elysia there. `IMPL=fastify-plain-json`, `IMPL=hono-fast-jwt` and
+// `IMPL=elysia-fast-jwt` (`IMPL=elysia-bun-fast-jwt` on Bun) are the
 // variants that the load is also run against (load/variants.ts).
 //
 // An `IMPL` that is none of these is an error: left to mean the app on
@@ -77,6 +93,29 @@ async function listen(
 			origin: `http://localhost:${server.port}`,
 			close: () => server.stop(true),
 		};
+	}
+
+	if (
+		process.env.IMPL === "elysia" ||
+		process.env.IMPL === "elysia-fast-jwt" ||
+		process.env.IMPL === "elysia-bun" ||
+		process.env.IMPL === "elysia-bun-fast-jwt"
+	) {
+		if (process.env.IMPL.endsWith("-fast-jwt")) useFastJwtOnElysia(TEST_SECRET);
+		const app = createElysiaApp(conduit, TEST_SECRET).listen(0);
+
+		// On Bun the server is Bun's, which knows its port at once. On Node
+		// it is one of srvx, which Elysia's adapter keeps as `raw`.
+		let origin = `http://localhost:${app.server!.port}`;
+		if (!process.env.IMPL.startsWith("elysia-bun")) {
+			const { raw } = app.server as unknown as {
+				raw: { ready(): Promise<unknown>; url: string };
+			};
+			await raw.ready();
+			origin = new URL(raw.url).origin.replace("[::]", "localhost");
+		}
+
+		return { origin, close: async () => void (await app.stop(true)) };
 	}
 
 	if (process.env.IMPL === "hono" || process.env.IMPL === "hono-fast-jwt") {

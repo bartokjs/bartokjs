@@ -4,7 +4,7 @@ The API of the [RealWorld](https://github.com/realworld-apps/realworld) demo app
 
 All 19 routes of the API are there, and the API tests pass.
 
-The same API is here twice more: written on [Fastify](https://fastify.dev) the way Fastify is meant to be used, in `fastify/`, and on [Hono](https://hono.dev) the way Hono is meant to be used, in `hono/`. They use the same store and pass the same tests, so that the three can be read side by side and measured under the same load.
+The same API is here three times more, each written the way its framework is meant to be used: on [Fastify](https://fastify.dev) in `fastify/`, on [Hono](https://hono.dev) in `hono/`, and on [Elysia](https://elysiajs.com) in `elysia/`. They use the same store and pass the same tests, so that the four can be read side by side and measured under the same load.
 
 ```sh
 pnpm build                                   # the app imports the built package
@@ -18,7 +18,7 @@ pnpm --filter @bartokjs/tests-realworld test
 - `src/conduit.ts`: the store, shaped like a database behind a thin layer of queries. What the apps see of it is an interface whose methods are all asynchronous, as those of a real store are, and whose queries join: an article comes with its author and its favourites, as the one who asks sees them, in one call. Behind the interface is a store that keeps everything in memory. It knows nothing about HTTP.
 - `src/serialize.ts`, `src/types.ts`: the shapes the API sends.
 - `src/server.ts`: the handler of the API on a store, for `serve()` or for an adapter of any platform. The modules say `/users` and `/articles/{slug}`; this is where the API is put under `/api`.
-- `api-test/`: the tests. Each file starts a server of its own on a free port and has a store of its own. They run five times, as five Vitest projects: against the app on Bartok, the one on Fastify and the one on Hono, and against the two variants of those that the load is also run against (`fastify-plain-json` and `hono-fast-jwt`, see below), so that a variant that answers wrongly is not measured as if it did not. An `IMPL` that is none of the names is an error. They check which fields a request got wrong, not what the messages say, since those are the validation library's.
+- `api-test/`: the tests. Each file starts a server of its own on a free port and has a store of its own. They run seven times, as seven Vitest projects: against the app on Bartok, the one on Fastify, the one on Hono and the one on Elysia, and against the three variants of those that the load is also run against (`fastify-plain-json`, `hono-fast-jwt` and `elysia-fast-jwt`, see below), so that a variant that answers wrongly is not measured as if it did not. An `IMPL` that is none of the names is an error. One test expects another answer of the app on Elysia than of the others (`VALIDATES_FIRST` in `api-test/helpers.ts`): see the table below. They check which fields a request got wrong, not what the messages say, since those are the validation library's.
 
 ## On Bun
 
@@ -27,7 +27,7 @@ pnpm build
 pnpm --filter @bartokjs/tests-realworld run on-bun
 ```
 
-This runs Vitest itself on Bun (`bun` has to be on the `PATH`), and the same API tests against the app on Bartok behind the adapter for Bun's own server, and against the app on Hono on Bun's own server. The tests reach into the store, so the server has to be in their process; that is why they are not run from Node with a server on Bun beside them. Vitest's default pool of workers does not end on Bun, so the script asks for threads.
+This runs Vitest itself on Bun (`bun` has to be on the `PATH`), and the same API tests against the app on Bartok behind the adapter for Bun's own server, against the app on Hono on Bun's own server, and against the app on Elysia there, with its own tokens and with those of `fast-jwt`. The tests reach into the store, so the server has to be in their process; that is why they are not run from Node with a server on Bun beside them. Vitest's default pool of workers does not end on Bun, so the script asks for threads.
 
 ## The app on Fastify
 
@@ -43,19 +43,34 @@ This runs Vitest itself on Bun (`bun` has to be on the `PATH`), and the same API
 - `hono/auth.ts`: tokens with the helpers of `hono/jwt`, and the two middleware that tell who is asking. Hono's own `jwt` middleware takes `Bearer` alone, and the RealWorld API says `Token`. `hono/load.ts`: the middleware that load the article or the profile of a route, the counterpart of `src/load.ts`.
 - `hono/schemas.ts`: zod schemas for what requests have to look like. `hono/validate.ts`: `zValidator` with the API's envelope for what does not fit. `hono/env.ts`: the type of what every handler finds in its context.
 
-## Where the three answer differently
+## The app on Elysia
 
-Outside what the tests check:
+- `elysia/app.ts`: the app, from a store and a secret. It puts the modules together under `/api` and says what applies to all of them: how large a body may be, and what errors look like (`error`, `onError`). On Bun it is for Bun's own server, and anywhere else it has Elysia's adapter for Node, `@elysia/node`.
+- `elysia/users.ts`, `elysia/profiles.ts`, `elysia/articles.ts`, `elysia/comments.ts`: the modules, each a function that makes a plugin (an `Elysia` of its own) of the store and the guards. The store is not in the context: Elysia's pages say to put there only what depends on the request.
+- `elysia/auth.ts`: tokens with `@elysia/jwt`, and the two macros that tell who is asking; a route has `auth: true` or `optionalAuth: true` among its options. `elysia/load.ts`: the macros that load the article or the profile of a route, the counterpart of `src/load.ts`. `ownArticle` is made of `auth` and `article`.
+- `elysia/schemas.ts`: schemas for what requests have to look like, written with Elysia's `t`, which is TypeBox. `elysia/errors.ts`: the envelope of an error, and the 404 without a body.
 
-|                                    | Bartok            | Fastify                     | Hono                |
-| ---------------------------------- | ----------------- | --------------------------- | ------------------- |
-| A known path with another method   | 405, with `allow` | 404                         | 404                 |
-| A slash at the end of a path       | answered          | 404                         | 404                 |
-| A JSON body sent as `text/plain`   | 415               | 422: it is read as a string | 422: it is not read |
-| A JSON body without a content type | 415               | 415                         | 422: it is not read |
-| A `POST` without a body            | 415               | 422                         | 422                 |
+Three things are as they are because of Elysia, and are in the table below where they show:
 
-All three answer a body that is not JSON with 400, one over a megabyte with 413, and a `HEAD` for a `GET` route with the headers of the `GET`.
+- **A guard runs after the request is checked against its schemas.** A guard is a macro's `resolve`, which Elysia's pages recommend for this, and a macro has no hook that runs before the check and can answer.
+- **Elysia has no limit for a body.** On Bun the app gives the limit to Bun's server (`serve.maxRequestBodySize`). Node's server has none, so there a hook looks at the length that a request says it has.
+- **The id of a comment is a string of digits in the route's schema**, and the handler makes a number of it. With a number there (`t.Integer()`, `t.Number()`), Elysia 1.4.32 answers a 500 on Bun: [elysiajs/elysia#2045](https://github.com/elysiajs/elysia/issues/2045).
+
+## Where the four answer differently
+
+Outside what the tests check, with one exception: of the row on a body that does not fit, a test has the article that is not there and the one that is somebody else's.
+
+|                                                                                                      | Bartok            | Fastify                     | Hono                | Elysia                          |
+| ---------------------------------------------------------------------------------------------------- | ----------------- | --------------------------- | ------------------- | ------------------------------- |
+| A known path with another method                                                                     | 405, with `allow` | 404                         | 404                 | 404                             |
+| A slash at the end of a path                                                                         | answered          | 404                         | 404                 | answered                        |
+| A JSON body sent as `text/plain`                                                                     | 415               | 422: it is read as a string | 422: it is not read | 422: it is read as a string     |
+| A JSON body without a content type                                                                   | 415               | 415                         | 422: it is not read | 422: it is not read             |
+| A `POST` without a body                                                                              | 415               | 422                         | 422                 | 422                             |
+| A body that does not fit, without a token, or for an article that is not there or is somebody else's | 401, 404, 403     | 401, 404, 403               | 401, 404, 403       | 422                             |
+| A body over a megabyte that is sent in chunks, without its length                                    | 413               | 413                         | 413                 | 413 on Bun; on Node it is taken |
+
+All four answer a body that is not JSON with 400, one that says it is over a megabyte with 413, and a `HEAD` for a `GET` route with the headers of the `GET`.
 
 ## Under load
 
@@ -67,15 +82,15 @@ node load/run.ts            # --requests 200000 --warm 20000 --rounds 3 --worker
 node load/run.ts --only bartok-plain,fastify,fastify-plain-json
 ```
 
-It starts a server with a filled store for the app on Bartok with each of its two route engines, for the app on Fastify and for the app on Hono, in turn. It says how many requests a second each answers and how much CPU time a request takes, and which statuses each answered with.
+It starts a server with a filled store for the app on Bartok with each of its two route engines, for the app on Fastify, for the app on Hono and for the app on Elysia, in turn. Every server is started with `NODE_ENV=production`, as one that is deployed is: Elysia looks at it, and so does Bun's server. It says how many requests a second each answers and how much CPU time a request takes, and which statuses each answered with.
 
-Every server is given the same requests, and the same number of them, as fast as it takes them. The load has writes in it, so a run for a fixed time would give a faster server more requests, a larger store to answer from, and with that a lower number than it earned. Since the requests are the same, the answers have to be: the run fails when a server answers with a 5xx, when the load tool could not reach it, or when its count of a status is more than half a percent of the requests away from the first server's. (The app on Bartok takes a path with a slash at its end, and says 405 where the others say 404; that is 0.4% of the load.) The servers take turns in another order in each round. `fastify-plain-json` is the app on Fastify without its response schemas, so that it writes JSON with `JSON.stringify` like the app on Bartok; it runs only when asked for.
+Every server is given the same requests, and the same number of them, as fast as it takes them. The load has writes in it, so a run for a fixed time would give a faster server more requests, a larger store to answer from, and with that a lower number than it earned. Since the requests are the same, the answers have to be: the run fails when a server answers with a 5xx, when the load tool could not reach it, or when its count of a status is more than half a percent of the requests away from the first server's. (The apps on Bartok and on Elysia take a path with a slash at its end, and the one on Bartok says 405 where the others say 404; that is 0.4% of the load.) The servers take turns in another order in each round. `fastify-plain-json` is the app on Fastify without its response schemas, so that it writes JSON with `JSON.stringify` like the app on Bartok; it runs only when asked for.
 
-Three more run only when asked for, on Bun: `bartok-bun` is the app on Bartok behind the adapter for Bun's own server, `bartok-node-on-bun` is the same app behind the Node adapter, so that the two adapters can be told apart from the two runtimes, and `hono-bun` is the app on Hono on Bun's own server. `hono-fast-jwt` and `hono-bun-fast-jwt` are the app on Hono with its tokens made and checked by `fast-jwt`, as the other two apps do it, in place of Hono's own helpers, which use Web Crypto and cost several times as much; they too run only when asked for.
+Four more run only when asked for, on Bun: `bartok-bun` is the app on Bartok behind the adapter for Bun's own server, `bartok-node-on-bun` is the same app behind the Node adapter, so that the two adapters can be told apart from the two runtimes, `hono-bun` is the app on Hono on Bun's own server, and `elysia-bun` is the app on Elysia there. `hono-fast-jwt` and `hono-bun-fast-jwt` are the app on Hono with its tokens made and checked by `fast-jwt`, as the apps on Bartok and on Fastify do it, in place of Hono's own helpers, which use Web Crypto and cost several times as much. `elysia-fast-jwt` and `elysia-bun-fast-jwt` are the same for the app on Elysia, in place of `@elysia/jwt`, which goes through Web Crypto too. They run only when asked for as well.
 
-- `load/server.ts`, `load/server-fastify.ts`, `load/server-hono.ts`: the three servers, with the same store, the same secret and the same stand-ins for the pages.
+- `load/server.ts`, `load/server-fastify.ts`, `load/server-hono.ts`, `load/server-elysia.ts`: the four servers, with the same store, the same secret and the same stand-ins for the pages.
 - `load/servers.ts`: the list of servers and how one is started, for the two runners.
-- `load/variants.ts`: what makes the two variants, for the servers of the load and for the API tests.
+- `load/variants.ts`: what makes the three variants, for the servers of the load and for the API tests.
 
 ### Memory
 

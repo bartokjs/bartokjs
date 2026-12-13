@@ -1,8 +1,8 @@
 /* eslint-disable no-console */
 // Runs the RealWorld API under the user's mock traffic: the app on Bartok
-// with each of its two route engines, and the same app on Fastify and on
-// Hono. Says how many requests a second each answers and how much CPU time
-// a request takes.
+// with each of its two route engines, and the same app on Fastify, on Hono
+// and on Elysia. Says how many requests a second each answers and how much
+// CPU time a request takes.
 //
 // Every server is given the same requests, and the same number of them, as
 // fast as it takes them: the load has writes in it, so a server that was

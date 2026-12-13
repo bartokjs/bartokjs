@@ -1,6 +1,6 @@
 /* eslint-disable no-console */
-// Lets memory.ts ask a load server how much memory it uses. Imported by both
-// servers, and does nothing unless MEMORY is set.
+// Lets memory.ts ask a load server how much memory it uses. Imported by every
+// server, and does nothing unless MEMORY is set.
 //
 // On SIGUSR2 the server collects garbage (it has to be started with
 // --expose-gc) and writes one line, "memory " and JSON.

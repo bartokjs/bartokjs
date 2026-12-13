@@ -1,8 +1,9 @@
-// What makes the variants of two of the apps that the load is run against.
+// What makes the variants of three of the apps that the load is run against.
 // Here, and not in the servers of the load, so that the API tests can run
 // against the same apps: a variant that answers wrongly is fast for the
 // wrong reason.
 import { createVerifier } from "fast-jwt";
+import { tokens as elysiaTokens } from "../elysia/auth.ts";
 import type { createConduitApp } from "../fastify/app.ts";
 import { tokens } from "../hono/auth.ts";
 import { signToken } from "../src/auth.ts";
@@ -33,4 +34,22 @@ export function useFastJwt(secret: string): void {
 	};
 	tokens.sign = signToken;
 	tokens.verify = (token) => check(token);
+}
+
+/**
+ * The same for the app on Elysia: `@elysia/jwt` makes and checks a token
+ * with `jose`, which goes through Web Crypto as Hono's helpers do.
+ */
+export function useFastJwtOnElysia(secret: string): void {
+	const check = createVerifier({ key: secret }) as (token: string) => {
+		sub?: unknown;
+	};
+	elysiaTokens.sign = (_jwt, user) => signToken(secret, user);
+	elysiaTokens.verify = (_jwt, token) => {
+		try {
+			return check(token);
+		} catch {
+			return false;
+		}
+	};
 }

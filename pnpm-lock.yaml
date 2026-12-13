@@ -452,6 +452,12 @@ importers:
       '@bartokjs/bartok':
         specifier: workspace:*
         version: link:../../packages/bartok
+      '@elysia/jwt':
+        specifier: ^1.4.2
+        version: 1.4.2(elysia@1.4.32(@sinclair/typebox@0.34.52)(exact-mirror@0.2.9(@sinclair/typebox@0.34.52))(file-type@22.3.0(supports-color@10.2.2))(openapi-types@12.1.3)(typescript@6.0.3))
+      '@elysia/node':
+        specifier: ^1.4.7
+        version: 1.4.7(elysia@1.4.32(@sinclair/typebox@0.34.52)(exact-mirror@0.2.9(@sinclair/typebox@0.34.52))(file-type@22.3.0(supports-color@10.2.2))(openapi-types@12.1.3)(typescript@6.0.3))
       '@fastify/jwt':
         specifier: ^10.2.9
         version: 10.2.9
@@ -464,6 +470,9 @@ importers:
       '@hono/zod-validator':
         specifier: ^0.9.1
         version: 0.9.1(hono@4.13.21)(zod@4.6.7)
+      elysia:
+        specifier: ^1.4.28
+        version: 1.4.32(@sinclair/typebox@0.34.52)(exact-mirror@0.2.9(@sinclair/typebox@0.34.52))(file-type@22.3.0(supports-color@10.2.2))(openapi-types@12.1.3)(typescript@6.0.3)
       fast-jwt:
         specifier: ^6.3.7
         version: 6.3.7
@@ -1045,6 +1054,16 @@ packages:
     peerDependencies:
       eslint: '10'
       typescript: '6'
+
+  '@elysia/jwt@1.4.2':
+    resolution: {integrity: sha512-KhLe6XxI+NHoYZiHqPhWg8SU0v+pegsxXsZSa/CXic/BrjlFbO26uTERtOQNlnByp/IGUB4qpLF6kQhvfYvGyg==}
+    peerDependencies:
+      elysia: '>= 1.4.27'
+
+  '@elysia/node@1.4.7':
+    resolution: {integrity: sha512-DQmj0GgqXhq2zxDiRT4I0htKztZtvUx2eO9dK1U3m2qnhj7RV3gu4xn9NK5q7XAzOUshIR5y0LeOCAznPJgWxA==}
+    peerDependencies:
+      elysia: '>= 1.4.22'
 
   '@elysiajs/node@1.4.5':
     resolution: {integrity: sha512-K58HEre7RQWZOkLcMNl2RFnuZFzmUUyxHRBSfC2XaJz4j2AjrpHKu/f26tN9LRi3nx1L0PbH22vgZ4O2Fqppbw==}
@@ -3370,6 +3389,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -5861,6 +5881,17 @@ snapshots:
       - eslint-import-resolver-node
       - eslint-plugin-import
       - supports-color
+
+  '@elysia/jwt@1.4.2(elysia@1.4.32(@sinclair/typebox@0.34.52)(exact-mirror@0.2.9(@sinclair/typebox@0.34.52))(file-type@22.3.0(supports-color@10.2.2))(openapi-types@12.1.3)(typescript@6.0.3))':
+    dependencies:
+      elysia: 1.4.32(@sinclair/typebox@0.34.52)(exact-mirror@0.2.9(@sinclair/typebox@0.34.52))(file-type@22.3.0(supports-color@10.2.2))(openapi-types@12.1.3)(typescript@6.0.3)
+      jose: 6.2.19
+
+  '@elysia/node@1.4.7(elysia@1.4.32(@sinclair/typebox@0.34.52)(exact-mirror@0.2.9(@sinclair/typebox@0.34.52))(file-type@22.3.0(supports-color@10.2.2))(openapi-types@12.1.3)(typescript@6.0.3))':
+    dependencies:
+      crossws: 0.4.17(srvx@0.11.22)
+      elysia: 1.4.32(@sinclair/typebox@0.34.52)(exact-mirror@0.2.9(@sinclair/typebox@0.34.52))(file-type@22.3.0(supports-color@10.2.2))(openapi-types@12.1.3)(typescript@6.0.3)
+      srvx: 0.11.22
 
   '@elysiajs/node@1.4.5(elysia@1.4.32(@sinclair/typebox@0.34.52)(exact-mirror@0.2.9(@sinclair/typebox@0.34.52))(file-type@22.3.0(supports-color@10.2.2))(openapi-types@12.1.3)(typescript@6.0.3))':
     dependencies:
