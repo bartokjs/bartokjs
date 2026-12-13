@@ -1,6 +1,6 @@
 # Cloudflare Workers
 
-**Tested:** in workerd, the runtime of Workers, through Miniflare, by the tests of the repository: a worker that was bundled beforehand ([bundling.md](bundling.md)), its bindings, and static assets that are asked before the worker and after it. **Not yet:** a deployment, and a worker that Wrangler bundles from the entry. What Cloudflare's edge does in front of a worker was not there.
+**Tested:** in workerd, the runtime of Workers, through Miniflare, by the tests of the repository: a worker that was bundled beforehand ([bundling.md](bundling.md)), its bindings, static assets that are asked before the worker and after it, and WebSockets in the worker and in a Durable Object. **Not yet:** a deployment, and a worker that Wrangler bundles from the entry. What Cloudflare's edge does in front of a worker was not there.
 
 ```ts
 // src/worker.ts
@@ -65,6 +65,10 @@ A worker has no disk, so `file()` and `serveStatic()` are not for it. The files 
 
 As this stands, a request for a file that is there never reaches the worker: no hook of the app runs for it, and a guard in the app does not guard it. To have the app asked first, and to hand on what no route takes, see [Static assets](../readme.md#static-assets) in the readme.
 
+## WebSockets
+
+[`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws) makes them, with a `WebSocketPair`, and the worker needs nothing for it. A connection of a worker belongs to the request that made it, so what sends from one client to another runs in a Durable Object: `createCloudflareHandler(handler)` is called in the object's `fetch` as it is in the worker's, with the object's `env` and its state in the place of the context. The readme of the package has the entry.
+
 ## What is different
 
 The whole list is under [Cloudflare Workers](../readme.md#cloudflare-workers) in the readme. In short: no file from a disk, no `closingSignal`, and the default matcher of routes alone, since a worker cannot make code of strings. `request.waitUntil()` is the worker's own, and does not hold the response back.
@@ -74,3 +78,4 @@ The whole list is under [Cloudflare Workers](../readme.md#cloudflare-workers) in
 - What the edge does with a request whose first line is no URL, before the worker is asked.
 - Whether a client that goes away is told to the worker as it is in workerd.
 - What the edge keeps of a static asset, and for how long.
+- A WebSocket through the edge: the handshake, and how long a connection is kept in a worker and in a Durable Object.

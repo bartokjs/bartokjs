@@ -18,11 +18,14 @@ import { BartokResponse, type SerializedResponse } from "../response.ts";
 
 /**
  * The context that Cloudflare gives a worker with each request, as far as
- * it is used here. The `ExecutionContext` of Cloudflare's own types fits.
+ * it is used here. The `ExecutionContext` of Cloudflare's own types fits,
+ * and so does the state of a Durable Object, for a handler that is called
+ * in one.
  */
 export interface CloudflareExecutionContext {
 	waitUntil(promise: Promise<unknown>): void;
-	passThroughOnException(): void;
+	/** A Durable Object has none. */
+	passThroughOnException?(): void;
 }
 
 /** What a request of the Cloudflare adapter has as its `adapter`. */

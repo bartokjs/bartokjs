@@ -1,6 +1,6 @@
 # @bartokjs/ws
 
-WebSockets for a [Bartok](https://github.com/bartokjs/bartok) app, with one API on Node, Bun, Deno and uWebSockets.js. It is shaped like the server-sent events of the core (`@bartokjs/bartok/sse`): a function for one connection, and a source for many.
+WebSockets for a [Bartok](https://github.com/bartokjs/bartok) app, with one API on Node, Bun, Deno, Cloudflare Workers and uWebSockets.js. It is shaped like the server-sent events of the core (`@bartokjs/bartok/sse`): a function for one connection, and a source for many.
 
 ## Install
 
@@ -8,7 +8,7 @@ WebSockets for a [Bartok](https://github.com/bartokjs/bartok) app, with one API 
 npm install @bartokjs/bartok @bartokjs/ws
 ```
 
-On Node the connections are made by the [`ws`](https://github.com/websockets/ws) library, which is a dependency of this package and is loaded when the first client connects. Bun and Deno have WebSockets of their own, and `ws` is never loaded there.
+On Node the connections are made by the [`ws`](https://github.com/websockets/ws) library, which is a dependency of this package and is loaded when the first client connects. Bun, Deno and Cloudflare Workers have WebSockets of their own, and `ws` is never loaded there.
 
 ## Use
 
@@ -94,12 +94,13 @@ Of a source, and of `webSocket()`:
 
 ## What each platform needs
 
-|                | The connection is made by | What the program does                                                                                                        |
-| -------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Node           | the `ws` library          | Nothing with `serve()`. A program with its own server listens for upgrades: see below.                                       |
-| Bun            | `server.upgrade()`        | Nothing with `serve()`. A program that calls `Bun.serve` gives it `websocket: bunWebSocket`.                                 |
-| Deno           | `Deno.upgradeWebSocket()` | Nothing.                                                                                                                     |
-| uWebSockets.js | the library               | Adds a behavior beside its route: `.ws("/*", createUWebSocketsBehavior(handle))`, see the readme of `@bartokjs/uwebsockets`. |
+|                    | The connection is made by | What the program does                                                                                                                     |
+| ------------------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Node               | the `ws` library          | Nothing with `serve()`. A program with its own server listens for upgrades: see below.                                                    |
+| Bun                | `server.upgrade()`        | Nothing with `serve()`. A program that calls `Bun.serve` gives it `websocket: bunWebSocket`.                                              |
+| Deno               | `Deno.upgradeWebSocket()` | Nothing.                                                                                                                                  |
+| Cloudflare Workers | a `WebSocketPair`         | Nothing for a connection that is spoken to by itself. A source that sends from one client to another runs in a Durable Object: see below. |
+| uWebSockets.js     | the library               | Adds a behavior beside its route: `.ws("/*", createUWebSocketsBehavior(handle))`, see the readme of `@bartokjs/uwebsockets`.              |
 
 **Node with a server of the program's own** needs a listener for the server's `upgrade` event, which is where Node sends such a request, and an option that sends only WebSockets there:
 
@@ -132,12 +133,48 @@ Bun.serve({
 });
 ```
 
+**On Cloudflare Workers a connection belongs to the request that made it.** Its own functions (`open`, `message`, `close`) may speak to it, and nothing else may: a `broadcast()` that reaches the peer of another request is refused by the platform, which is reported as an error, and the source gives that peer up. And two requests need not even be in the same instance of the worker. What Cloudflare has for many clients that speak to each other is a Durable Object, where all of them are in one place. The handler runs in one as it does in the worker, and a source needs nothing else:
+
+```ts
+import { createCloudflareHandler } from "@bartokjs/bartok/cloudflare";
+
+const handle = createCloudflareHandler(app.createHandler());
+
+export class Room {
+  #state: DurableObjectState;
+  #env: Env;
+
+  constructor(state: DurableObjectState, env: Env) {
+    this.#state = state;
+    this.#env = env;
+  }
+
+  fetch(request: Request) {
+    return handle(request, this.#env, this.#state);
+  }
+}
+
+export default {
+  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    // What is for the room goes to the one object that is the room.
+    return new URL(request.url).pathname === "/chat"
+      ? env.ROOM.get(env.ROOM.idFromName("lobby")).fetch(request)
+      : handle(request, env, ctx);
+  },
+};
+```
+
+The class is bound in the configuration of the worker (here as `ROOM`), as Cloudflare's documentation of Durable Objects has it. This was run in workerd, through Miniflare, and not on Cloudflare.
+
+**A bundler for a worker** finds the `import("ws")` of the driver for Node, which a worker never runs. One that reads the condition `browser` of a package takes the few lines that `ws` has for it (tried with esbuild and the conditions `workerd`, `worker` and `browser`: 19 KB for this whole package). One that does not is told to leave `ws` outside (`external`), or it puts all of the library into the worker.
+
 What differs between them:
 
-- **The limit of a message** is Node's to keep (a larger message is not read). Bun has one limit for the whole server (its own unless told, in the option `webSocket` of `serve()`) and uWebSockets.js one for a behavior (16 KiB unless told), and a message has passed it when `maxMessageBytes` is looked at: so that can only be a lower one there. On Deno the message has arrived before it is counted.
-- **A ping** cannot be sent by a program on Deno, so `pingInterval` does nothing there.
-- **A client that is too far behind** is cut off on Node, Bun and uWebSockets.js. The last two have a limit of their own for it as well, and drop a message that goes over it: the connection is then closed here. Deno has no way to close without the other side: the peer is closed for the program at once, and the connection goes when the client or Deno ends it.
+- **The limit of a message** is Node's to keep (a larger message is not read). Bun has one limit for the whole server (its own unless told, in the option `webSocket` of `serve()`) and uWebSockets.js one for a behavior (16 KiB unless told), and a message has passed it when `maxMessageBytes` is looked at: so that can only be a lower one there. On Deno and Cloudflare Workers the message has arrived before it is counted.
+- **A ping** cannot be sent by a program on Deno and Cloudflare Workers, so `pingInterval` does nothing there.
+- **A client that is too far behind** is cut off on Node, Bun and uWebSockets.js. The last two have a limit of their own for it as well, and drop a message that goes over it: the connection is then closed here. Deno has no way to close without the other side: the peer is closed for the program at once, and the connection goes when the client or Deno ends it. Cloudflare Workers do not say how much waits for a client, so nobody is cut off there.
 - **On Node, a client that leaves while the handler still runs** is not seen to leave until the connection is made: the request is not aborted for it, and its peer opens and closes.
+- **A server that closes** is what `shutdown` is called for, and a worker is told of none: it is not called on Cloudflare Workers.
 - **HTTP/2** has no WebSockets in this form. A server of `serve()` with `http2` and `tls` speaks HTTP/1.1 as well, and takes a WebSocket there; one with `http2` alone takes none.
 
 ## What is not there
@@ -146,6 +183,7 @@ What differs between them:
 - Topics. `broadcast()` with a filter is what sends to some.
 - Compression of messages (`permessage-deflate`).
 - Telling a peer that answers no ping from one that is only quiet.
+- The hibernation of a Durable Object's WebSockets, by which Cloudflare keeps a connection while the object is out of memory: a connection here keeps its object in memory.
 
 ## License and credits
 

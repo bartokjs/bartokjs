@@ -400,6 +400,9 @@ importers:
       '@bartokjs/uwebsockets':
         specifier: workspace:*
         version: link:../../packages/uwebsockets
+      '@bartokjs/ws':
+        specifier: workspace:*
+        version: link:../../packages/ws
       uWebSockets.js:
         specifier: github:uNetworking/uWebSockets.js#v20.72.0
         version: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712

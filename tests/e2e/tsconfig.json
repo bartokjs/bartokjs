@@ -32,6 +32,7 @@
 		"paths": {
 			"@bartokjs/bartok": ["../../packages/bartok/src/index.ts"],
 			"@bartokjs/bartok/adapter": ["../../packages/bartok/src/adapter.ts"],
+			"@bartokjs/ws": ["../../packages/ws/src/index.ts"],
 			"@bartokjs/bartok/aws-lambda": [
 				"../../packages/bartok/src/adapter-aws-lambda/index.ts"
 			],

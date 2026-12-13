@@ -16,6 +16,7 @@
   "dependencies": {
     "@bartokjs/bartok": "workspace:*",
     "@bartokjs/uwebsockets": "workspace:*",
+    "@bartokjs/ws": "workspace:*",
     "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"
   },
   "devDependencies": {

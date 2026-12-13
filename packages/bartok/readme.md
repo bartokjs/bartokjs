@@ -1509,6 +1509,22 @@ A stream asks two things of a proxy: that it passes on what comes when it comes,
 - **A stream on which nothing is said is cut** after 60 seconds by nginx (`proxy_read_timeout`) and by Apache (`ProxyTimeout`), and by HAProxy after its `timeout server`. The client connects again, and has missed what was sent in between unless the program sends it after (`Last-Event-ID`). A `pingInterval` under that time keeps the stream. Caddy and Traefik leave it open.
 - **Apache does not say that a client left** until it has passed something on to it a few times: `close` is called some pings later, and without pings when Apache cuts the stream. The others end the server's side at once.
 
+## WebSockets
+
+WebSockets are in a package of their own, [`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws), shaped as the server-sent events are: `webSocket(request, { onOpen, onMessage, onClose })` as the answer of a route, and a `WebSocketSource` for many clients. It runs on Node (with the `ws` library), Bun, Deno, Cloudflare Workers and uWebSockets.js.
+
+```ts
+import { webSocket } from "@bartokjs/ws";
+
+app.get("/echo", ({ request }) =>
+  webSocket(request, { onMessage: (peer, data) => peer.send(data) }),
+);
+```
+
+`serve()` needs nothing for it. A program that starts its own server gives it what the platform wants: on Node a listener for the server's `upgrade` event (`createNodeUpgradeListener(handler)` of `@bartokjs/bartok/node`), on Bun the functions for its WebSockets (`websocket: bunWebSocket` of `@bartokjs/bartok/bun`). The readme of the package has both. On Bun the limits of WebSockets are the server's, and `serve()` takes them as its option `webSocket`.
+
+What the core has of this is one thing. A response whose body is marked with `UPGRADE` is not sent: the adapter calls the function of the mark in the place where it would send, with the request and the response as every hook left it, and the function does with the connection what it will. A request that asks for an upgrade is a request like any other until then, so the hooks, the guards and the routes are what they are for everything else.
+
 ## Mounting a Fetch handler
 
 Much of what a server needs comes as a function that takes a `Request` and answers with a `Response`: an authentication library, tRPC, GraphQL Yoga, an app that was written with another framework. `mount()` makes an app of such a function, to use where its requests are to go.
@@ -1910,7 +1926,7 @@ An adapter is three things: a request (a class that implements `BartokRequest`),
 - `clientAddress(address)` takes the `::ffff:` off an address of IPv4.
 - `printError` is where an error goes when no `onUnhandledError` was given, and `RequestOwner` the type of what a request is given for its `waitUntil()` and `reportError()`.
 
-A response of Bartok is written without making its headers: `response.peekHeaders()` gives them when the response has any, with `flat` as their names and values in turn, and `response.contentType` is the type of one that has none. A response is for one request: an adapter refuses one whose `used` is set, and sets it. An adapter that has somewhere else to send what no route takes looks at `noRoute`, which is set on the plain 404, 405 or 400 that an app answers by itself and on nothing else. One that has somebody else to give an error to looks at `unhandled`, which is set on the plain 500 for an error that nothing handled, with the error as `thrown`.
+A response of Bartok is written without making its headers: `response.peekHeaders()` gives them when the response has any, with `flat` as their names and values in turn, and `response.contentType` is the type of one that has none. A response is for one request: an adapter refuses one whose `used` is set, and sets it. An adapter that has somewhere else to send what no route takes looks at `noRoute`, which is set on the plain 404, 405 or 400 that an app answers by itself and on nothing else. One that has somebody else to give an error to looks at `unhandled`, which is set on the plain 500 for an error that nothing handled, with the error as `thrown`. A body that has `UPGRADE` is not written: its function is called with the request and the response, and takes the connection over (see [WebSockets](#websockets)). Who makes such a body makes it for the adapters that it knows: `@bartokjs/ws` answers with a 501 behind any other.
 
 ## License and credits
 

@@ -3,10 +3,12 @@
 // argument, by its place from here. Run with Node. It prints its port and
 // stops when its input ends, as the fixtures of the other runtimes do.
 //
-// A second argument gives the worker static assets, as JSON: the folder
-// `directory` (by its place from here), whether the worker runs before
-// the assets are looked at (`workerFirst`), and what the assets answer
-// when they have nothing (`notFound`). The binding is `ASSETS`.
+// A second argument says what else the worker is given, as JSON. Static
+// assets: the folder `directory` (by its place from here), whether the
+// worker runs before the assets are looked at (`workerFirst`), and what the
+// assets answer when they have nothing (`notFound`); the binding is
+// `ASSETS`. And Durable Objects (`durableObjects`): the class that the
+// worker exports for each binding.
 //
 // workerd is the runtime and not the platform: in front of a worker that is
 // deployed stands Cloudflare's edge, which has parsed the request and made
@@ -17,15 +19,21 @@ import { bundle } from "../bundle.ts";
 
 const code = await bundle(
 	new URL(process.argv[2] ?? "worker.ts", import.meta.url).pathname,
-	{ external: [/^node:/] },
+	// `ws` is what `@bartokjs/ws` makes its connections with on Node, and
+	// loads there alone: nothing of it belongs in a worker.
+	{ external: [/^node:/, "ws"] },
 );
 
-const assets = process.argv[3]
+const given = process.argv[3]
 	? (JSON.parse(process.argv[3]) as {
-			directory: string;
+			directory?: string;
 			workerFirst?: boolean;
 			notFound?: "single-page-application" | "404-page" | "none";
+			durableObjects?: Record<string, string>;
 		})
+	: undefined;
+const assets = given?.directory
+	? { ...given, directory: given.directory }
 	: undefined;
 
 const miniflare = new Miniflare({
@@ -34,6 +42,7 @@ const miniflare = new Miniflare({
 	// For the files of the suite's app, which are made with `node:fs`.
 	compatibilityFlags: ["nodejs_compat"],
 	bindings: { GREETING: "Hello from a binding" },
+	...(given?.durableObjects && { durableObjects: given.durableObjects }),
 	...(assets && {
 		assets: {
 			directory: new URL(assets.directory, import.meta.url).pathname,
