@@ -1,7 +1,8 @@
 /* eslint-disable no-console */
 // The RealWorld API on Hono with a filled store, for the load test: the
 // same store, the same load and the same stand-ins as server.ts. On Node
-// it is served by @hono/node-server; on Bun by Bun's own server.
+// it is served by @hono/node-server; on Bun and on Deno by their own
+// servers.
 //   TOKENS=fast-jwt make and check tokens with the library that the other
 //                   two apps use, in place of Hono's helpers: see
 //                   variants.ts
@@ -16,12 +17,18 @@ import { seed } from "./seed.ts";
 import { writeTargets } from "./targets.ts";
 import { useFastJwt } from "./variants.ts";
 
-// What is used of Bun, which is there when this runs on it.
+// What is used of Bun and of Deno, which are there when this runs on them.
 declare const Bun: {
 	serve(options: {
 		port: number;
 		fetch(request: Request): Response | Promise<Response>;
 	}): unknown;
+};
+declare const Deno: {
+	serve(
+		options: { port: number; onListen(): void },
+		fetch: (request: Request) => Response | Promise<Response>,
+	): unknown;
 };
 
 const SECRET = "a secret for the load test";
@@ -51,7 +58,9 @@ if (process.env.TARGETS) {
 	);
 }
 
-if ("bun" in process.versions) {
+if ("deno" in process.versions) {
+	Deno.serve({ port, onListen: () => console.log("ready") }, app.fetch);
+} else if ("bun" in process.versions) {
 	Bun.serve({ port, fetch: app.fetch });
 	console.log("ready");
 } else {

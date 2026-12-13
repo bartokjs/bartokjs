@@ -24,15 +24,17 @@ export interface MemoryReport {
 	allocated: number | null;
 	/**
 	 * The collections so far, and the time they took, in ms. Not known on
-	 * Bun, which does not report them.
+	 * Bun and on Deno, which do not report them.
 	 */
 	collections: number | null;
 	collectionTime: number | null;
 }
 
 // Bun takes `--expose-gc` and has the functions that are used here, but
-// two of the numbers mean nothing on it.
+// two of the numbers mean nothing on it. Deno counts what is allocated as
+// Node does, and reports no collection.
 const onBun = "bun" in process.versions;
+const onDeno = "deno" in process.versions;
 
 if (process.env.MEMORY) {
 	let collections = 0;
@@ -50,9 +52,10 @@ if (process.env.MEMORY) {
 			total_allocated_bytes?: number;
 		};
 		// What this collection itself takes is not the load's.
-		const counted = onBun
-			? { collections: null, collectionTime: null }
-			: { collections, collectionTime };
+		const counted =
+			onBun || onDeno
+				? { collections: null, collectionTime: null }
+				: { collections, collectionTime };
 
 		(globalThis as { gc?: () => void }).gc?.();
 		const after = process.memoryUsage();

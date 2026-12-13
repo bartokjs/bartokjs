@@ -24,6 +24,8 @@ export interface Variant {
 	extra?: boolean;
 	/** Runs on Bun, which has to be on the `PATH`, and not on this Node. */
 	onBun?: boolean;
+	/** Runs on Deno, which has to be on the `PATH`, and not on this Node. */
+	onDeno?: boolean;
 }
 
 const ALL: Variant[] = [
@@ -105,6 +107,38 @@ const ALL: Variant[] = [
 		onBun: true,
 	},
 	{
+		name: "bartok-deno",
+		title: "Bartok on Deno, with the Deno adapter",
+		file: "server.ts",
+		env: { ENGINE: "plain", ADAPTER: "deno" },
+		extra: true,
+		onDeno: true,
+	},
+	{
+		name: "bartok-node-on-deno",
+		title: "Bartok on Deno, with the Node adapter",
+		file: "server.ts",
+		env: { ENGINE: "plain" },
+		extra: true,
+		onDeno: true,
+	},
+	{
+		name: "hono-deno",
+		title: "Hono on Deno",
+		file: "server-hono.ts",
+		env: {},
+		extra: true,
+		onDeno: true,
+	},
+	{
+		name: "hono-deno-fast-jwt",
+		title: "Hono on Deno with fast-jwt",
+		file: "server-hono.ts",
+		env: { TOKENS: "fast-jwt" },
+		extra: true,
+		onDeno: true,
+	},
+	{
 		name: "bartok-uws",
 		title: "Bartok on uWebSockets.js",
 		file: "server.ts",
@@ -132,13 +166,26 @@ export function chosenVariants(fallback?: readonly string[]): Variant[] {
 	);
 }
 
-/** For the heading of a report: Bun's version, when a server runs on it. */
+/**
+ * For the heading of a report: the versions of Bun and of Deno, when a
+ * server runs on them.
+ */
 export async function bunVersion(
-	variants: readonly Variant[],
+	variants: readonly Pick<Variant, "onBun" | "onDeno">[],
 ): Promise<string> {
-	if (!variants.some((variant) => variant.onBun)) return "";
-	const { stdout } = await exec("bun", ["--version"]);
-	return ` and Bun ${stdout.trim()}`;
+	let versions = "";
+	if (variants.some((variant) => variant.onBun)) {
+		const { stdout } = await exec("bun", ["--version"]);
+		versions += ` and Bun ${stdout.trim()}`;
+	}
+	if (variants.some((variant) => variant.onDeno)) {
+		const { stdout } = await exec("deno", [
+			"eval",
+			"console.log(Deno.version.deno)",
+		]);
+		versions += ` and Deno ${stdout.trim()}`;
+	}
+	return versions;
 }
 
 /**
@@ -151,9 +198,17 @@ export function start(
 	extra: { nodeArgs?: string[]; env?: Record<string, string> } = {},
 ): Promise<ChildProcess> {
 	return new Promise((resolve, reject) => {
+		// Deno is given every permission, and takes the flags of the engine
+		// in one of its own.
+		const flags = extra.nodeArgs ?? [];
 		const server = spawn(
-			variant.onBun ? "bun" : process.execPath,
-			[...(extra.nodeArgs ?? []), path.join(import.meta.dirname, variant.file)],
+			variant.onDeno ? "deno" : variant.onBun ? "bun" : process.execPath,
+			[
+				...(variant.onDeno
+					? ["run", "-A", ...flags.map((flag) => `--v8-flags=${flag}`)]
+					: flags),
+				path.join(import.meta.dirname, variant.file),
+			],
 			{
 				env: {
 					...process.env,

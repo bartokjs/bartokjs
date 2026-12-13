@@ -88,6 +88,8 @@ Every server is given the same requests, and the same number of them, as fast as
 
 Four more run only when asked for, on Bun: `bartok-bun` is the app on Bartok behind the adapter for Bun's own server, `bartok-node-on-bun` is the same app behind the Node adapter, so that the two adapters can be told apart from the two runtimes, `hono-bun` is the app on Hono on Bun's own server, and `elysia-bun` is the app on Elysia there. `hono-fast-jwt` and `hono-bun-fast-jwt` are the app on Hono with its tokens made and checked by `fast-jwt`, as the apps on Bartok and on Fastify do it, in place of Hono's own helpers, which use Web Crypto and cost several times as much. `elysia-fast-jwt` and `elysia-bun-fast-jwt` are the same for the app on Elysia, in place of `@elysia/jwt`, which goes through Web Crypto too. They run only when asked for as well. So does `bartok-uws`, the app on Bartok on [uWebSockets.js](https://github.com/uNetworking/uWebSockets.js) with `@bartokjs/uwebsockets`, which runs on Node alone.
 
+And four on Deno, which has to be on the `PATH`: `bartok-deno` is the app on Bartok behind the adapter for Deno's own server, `bartok-node-on-deno` is the same app behind the Node adapter, `hono-deno` is the app on Hono on Deno's own server, and `hono-deno-fast-jwt` is that with the tokens of `fast-jwt`. The apps on Fastify and on Elysia are not run there. Neither are the API tests: on Deno, what says that the servers answer alike is the load itself, status by status.
+
 - `load/server.ts`, `load/server-fastify.ts`, `load/server-hono.ts`, `load/server-elysia.ts`: the four servers, with the same store, the same secret and the same stand-ins for the pages.
 - `load/servers.ts`: the list of servers and how one is started, for the two runners.
 - `load/variants.ts`: what makes the three variants, for the servers of the load and for the API tests.
@@ -102,9 +104,25 @@ This one sends the load at a fixed rate that every server keeps up with, so that
 
 Resident memory includes what filling the store and writing the targets leave behind when a server starts, which is the same for every server. Compare the servers with each other; the numbers are not what an app needs.
 
-It takes the servers on Bun too (`--only bartok-plain,bartok-bun,bartok-node-on-bun`). For those, what is allocated for a request and how long garbage is collected are left empty: Bun does not report them. The numbers of the heap are each engine's own, so between Node and Bun it is resident memory that compares.
+It takes the servers on Bun too (`--only bartok-plain,bartok-bun,bartok-node-on-bun`). For those, what is allocated for a request and how long garbage is collected are left empty: Bun does not report them. The numbers of the heap are each engine's own, so between Node and Bun it is resident memory that compares. It takes the servers on Deno as well, which says how much is allocated but not how often garbage is collected or for how long.
 
 - `load/routes.ts`: the routes with how often each is asked for. The pages of the app are in the load too, served by stand-ins, so that the router has to tell them apart.
 - `load/traffic.ts`: the generator. Routes are picked by weight, articles and users by popularity (a few get most of the requests), and about one request in twenty is junk: probes of scanners, misspelt paths, wrong methods.
 - `load/seed.ts`: fills the store with the users and articles that the generator asks for.
 - `load/targets.ts`: turns the generator's requests into targets for Vegeta, with tokens. A request that deletes an article or gives it a new title goes to an unpopular one: the generator picks every article by popularity, and against a real store the popular ones would soon be gone.
+
+## Before the first request
+
+`measure/` has two measurements of what an app costs before it answers anything.
+
+```sh
+pnpm build
+node measure/cold-start.ts  # --runs 20 --only none,hello-bartok,hono-bun
+node measure/check-time.ts  # --rounds 5
+```
+
+`cold-start.ts` says how long a server takes from the start of its process: until it listens, then for a first GET, then for a first POST with a JSON body. For each framework there are two programs in `measure/cold/`: two routes, which is what the framework itself costs, and the RealWorld API on an empty store, which is what an app costs with the libraries that it uses. `none` is the runtime's own server with no framework, the floor under all of them. Each is started from its sources on Node, on Bun and on Deno (`bun` and `deno` have to be on the `PATH`), where its framework runs there, and on Node once more as one minified file that [Rolldown](https://rolldown.rs) made of it, as it would be deployed to a function; for those it says how large the file is. The files are in the system's cache by then: it is a process that starts, not a machine.
+
+What an app costs here is mostly its libraries. The apps on Bartok and on Fastify make their tokens with `fast-jwt`, which takes longer to load than Hono's own helpers for them, and more so on Bun and on Deno; the apps on Bartok and on Hono check their requests with Zod, and those on Fastify and on Elysia with TypeBox.
+
+`check-time.ts` says how long the type checker takes for each app alone, with the compiler options of this package, a process for each run, and how many types it made and instantiated on the way, which do not depend on the machine. An app is checked twice: by itself, and with a client that calls three of its routes and reads what they answer (`measure/check/`), where its framework has a client that is typed from the app. The checker works out a type when something asks for it, so an app alone can cost little where its routes are in a type that nothing has read yet. "The store alone" is what the four apps share, with the types of Node.

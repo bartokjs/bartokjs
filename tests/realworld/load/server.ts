@@ -2,12 +2,14 @@
 // The RealWorld API with a filled store, for the load test: see run.ts.
 //   ENGINE=plain|compiled   which route engine to use
 //   ADAPTER=bun             Bun's own server, when this runs on Bun
+//   ADAPTER=deno            Deno's own server, when this runs on Deno
 //   ADAPTER=uws             uWebSockets.js, which runs on Node alone
 //   PORT                    where to listen (3000)
 //   TARGETS, COUNT          write this many Vegeta targets to this file
 import { bartok, text } from "@bartokjs/bartok";
 import { serve as serveOnBun } from "@bartokjs/bartok/bun";
 import { compileRouteMatcher } from "@bartokjs/bartok/compiler";
+import { serve as serveOnDeno } from "@bartokjs/bartok/deno";
 import { serve as serveOnNode } from "@bartokjs/bartok/node";
 import { api } from "../src/app.ts";
 import { Conduit } from "../src/conduit.ts";
@@ -67,9 +69,14 @@ if (process.env.ADAPTER === "uws") {
 			});
 	});
 } else {
-	// The server of `node:http` also when this runs on Bun, unless told:
-	// the two are compared there. The signal is seen to below.
-	const serve = process.env.ADAPTER === "bun" ? serveOnBun : serveOnNode;
+	// The server of `node:http` also when this runs on Bun or on Deno,
+	// unless told: the two are compared there. The signal is seen to below.
+	const serve =
+		process.env.ADAPTER === "bun"
+			? serveOnBun
+			: process.env.ADAPTER === "deno"
+				? serveOnDeno
+				: serveOnNode;
 	await serve(handler, { port, silent: true, gracefulShutdown: false }).ready;
 }
 console.log("ready");
