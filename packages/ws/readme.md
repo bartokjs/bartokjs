@@ -88,7 +88,7 @@ Of a hub, and of `webSocket()`:
 - **`origins`**: other origins whose pages may connect, as one origin, a list, or a function. Without it only the site's own pages may. A browser sends the site's cookies with a handshake whoever's page asked for it, the same-origin rule does not hold a WebSocket back, and the `csrf()` of the core lets a `GET` pass: so this is what keeps another site's page from speaking as the visitor. A request without an `Origin` header is not from a browser, and passes.
 - **`protocols`**: the subprotocols that the hub speaks. The first that the client offers and that is among them is chosen, and is the peer's `protocol`.
 - **`maxMessageBytes`**: the largest message that is taken, 1 MiB unless told. A client that sends a larger one is closed with the code 1009.
-- **`maxBufferBytesPerClient`**: how much may wait for a client that does not read, 64 KiB unless told. A client that would be further behind is closed.
+- **`maxBufferBytesPerClient`**: how much may wait for a client that does not read, 64 KiB unless told. A client that would be further behind is closed. What waits is what the system has not taken from the server yet: a client that reads is not behind for being sent several messages in one go, as long as the system takes them.
 - **`pingInterval`**: sends a ping to each peer this often, in milliseconds.
 - **`headers`**: headers for the answer to the handshake.
 
@@ -172,7 +172,7 @@ What differs between them:
 
 - **The limit of a message** is Node's to keep (a larger message is not read). Bun has one limit for the whole server (its own unless told, in the option `webSocket` of `serve()`) and uWebSockets.js one for a behavior (16 KiB unless told), and a message has passed it when `maxMessageBytes` is looked at: so that can only be a lower one there. On Deno and Cloudflare Workers the message has arrived before it is counted.
 - **A ping** cannot be sent by a program on Deno and Cloudflare Workers, so `pingInterval` does nothing there.
-- **A client that is too far behind** is cut off on Node, Bun and uWebSockets.js. The last two have a limit of their own for it as well, and drop a message that goes over it: the connection is then closed here. Deno has no way to close without the other side: the peer is closed for the program at once, and the connection goes when the client or Deno ends it. Cloudflare Workers do not say how much waits for a client, so nobody is cut off there.
+- **A client that is too far behind** is cut off on Node, Bun and uWebSockets.js. The last two have a limit of their own for it as well, and drop a message that goes over it: the connection is then closed here. Deno has no way to close without the other side: the peer is closed for the program at once, and the connection goes when the client or Deno ends it. Cloudflare Workers do not say how much waits for a client, so nobody is cut off there. On Deno a message counts as waiting from the moment that it is sent, before Deno has tried to send it: so a client is judged there by what waited when the messages of one go began.
 - **On Node, a client that leaves while the handler still runs** is not seen to leave until the connection is made: the request is not aborted for it, and its peer opens and closes.
 - **A server that closes** is what `shutdown` is called for, and a worker is told of none: it is not called on Cloudflare Workers.
 - **HTTP/2** has no WebSockets in this form. A server of `serve()` with `http2` and `tls` speaks HTTP/1.1 as well, and takes a WebSocket there; one with `http2` alone takes none.

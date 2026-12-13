@@ -84,14 +84,46 @@ export function upgradeCloudflare(handshake: Handshake): Response {
 	return response;
 }
 
+// A `WebSocket` of the web counts a message as waiting from the moment
+// that it is sent, before anything has tried to give it to the client. So
+// what waits says nothing of the client while messages are still being
+// sent in one go: three of them would look like a client that is behind.
+// What tells is what was waiting when the sending began, and that is what
+// a connection says until the platform has had its turn. This counts the
+// turns, with one timer for all the connections that send in one.
+let turn = 0;
+let turning = false;
+const nextTurn = () => {
+	turning = false;
+	turn++;
+};
+
 function wire(socket: WebSocketLike, handshake: Handshake, open: boolean) {
 	const listener = handshake.listener;
 	const max = handshake.maxMessageBytes;
 	socket.binaryType = "arraybuffer";
 
+	// The turn in which this connection last began to send, and what
+	// waited then.
+	let sentIn = -1;
+	let waitedThen = 0;
+
 	const connection: Connection = {
 		send(data) {
-			if (socket.readyState === OPEN) socket.send(data);
+			if (socket.readyState !== OPEN) return;
+
+			// Where nothing says what waits (Cloudflare Workers), there is
+			// nothing to keep track of.
+			if (sentIn !== turn && socket.bufferedAmount !== undefined) {
+				sentIn = turn;
+				waitedThen = socket.bufferedAmount;
+				if (!turning) {
+					turning = true;
+					setTimeout(nextTurn, 0);
+				}
+			}
+
+			socket.send(data);
 		},
 		// A `WebSocket` of the web has no way to send one.
 		ping() {},
@@ -117,7 +149,8 @@ function wire(socket: WebSocketLike, handshake: Handshake, open: boolean) {
 			listener["~closed"](ABNORMAL, "");
 		},
 		get buffered() {
-			return socket.bufferedAmount ?? 0;
+			const waiting = socket.bufferedAmount ?? 0;
+			return sentIn === turn ? Math.min(waiting, waitedThen) : waiting;
 		},
 	};
 

@@ -74,7 +74,7 @@ describe("WebSockets on uWebSockets.js", () => {
 
 describe("what only uWebSockets.js has", () => {
 	// A handshake by hand: the first line of the answer.
-	function ask(port: number, path: string): Promise<string> {
+	function ask(port: number, path: string, leaveAfter = 150): Promise<string> {
 		return new Promise((resolve) => {
 			const socket = connect(port, "127.0.0.1", () => {
 				socket.write(
@@ -87,9 +87,11 @@ describe("what only uWebSockets.js has", () => {
 			setTimeout(() => {
 				socket.destroy();
 				resolve(got.split("\r\n")[0]!);
-			}, 150);
+			}, leaveAfter);
 		});
 	}
+
+	const opened: string[] = [];
 
 	function listen(
 		make: (handle: ReturnType<typeof createUWebSocketsHandler>) => void,
@@ -97,6 +99,12 @@ describe("what only uWebSockets.js has", () => {
 	) {
 		const app = bartok()
 			.get("/socket", ({ request }) => webSocket(request))
+			.get("/slow", async ({ request }) => {
+				await sleep(100);
+				return webSocket(request, {
+					onOpen: () => void opened.push("slow"),
+				});
+			})
 			.get("/throws", () => {
 				const body: UpgradeBody = {
 					[UPGRADE]: () => {
@@ -170,6 +178,47 @@ describe("what only uWebSockets.js has", () => {
 			// connection is closed.
 			expect(await ask(port, "/throws")).toBe("");
 			expect(reported).toEqual([new Error("thrown by the upgrade")]);
+		} finally {
+			uws.close();
+		}
+	});
+
+	// The library does not let a response be upgraded whose client is gone.
+	test("a client that leaves while the handler waits is not upgraded", async () => {
+		const reported: unknown[] = [];
+		let listening: us_listen_socket | false = false;
+		let uws!: ReturnType<typeof App>;
+		listen((handle) => {
+			uws = App()
+				.ws("/*", createUWebSocketsBehavior(handle))
+				.any("/*", handle)
+				.listen("127.0.0.1", 0, (socket) => {
+					listening = socket;
+				});
+		}, reported);
+
+		try {
+			const port = us_socket_local_port(
+				listening as unknown as us_listen_socket,
+			);
+
+			// One that stays is upgraded after the wait.
+			expect(await ask(port, "/slow", 250)).toBe(
+				"HTTP/1.1 101 Switching Protocols",
+			);
+			expect(opened).toEqual(["slow"]);
+
+			// One that leaves in the middle of it is not, and nothing is
+			// said of it: a client may leave.
+			expect(await ask(port, "/slow", 30)).toBe("");
+			await sleep(200);
+			expect(opened).toEqual(["slow"]);
+			expect(reported).toEqual([]);
+
+			// And the server is as it was.
+			expect(await ask(port, "/socket")).toBe(
+				"HTTP/1.1 101 Switching Protocols",
+			);
 		} finally {
 			uws.close();
 		}

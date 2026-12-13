@@ -488,6 +488,37 @@ export const checks: Record<string, Check> = {
 		assert.equal(hub.peers.size, 0);
 	},
 
+	"messages sent in one go reach a client that reads, though they are more than may wait":
+		async (serve) => {
+			const closed: number[] = [];
+			const piece = "x".repeat(40 * 1024);
+			const app = bartok().get("/socket", ({ request }) =>
+				webSocket(request, {
+					// The default, said here for what the check is about.
+					maxBufferBytesPerClient: 64 * 1024,
+					onOpen(peer) {
+						// Nothing has tried to send the first when the third is
+						// sent: that they wait says nothing of the client.
+						for (let i = 0; i < 3; i++) peer.send(piece);
+						peer.send("done");
+					},
+					onClose: (_peer, code) => void closed.push(code),
+				}),
+			);
+			const server = serve(app, QUIET);
+			await server.ready;
+
+			const client = await Client.connect(`${originOf(server)}/socket`);
+			for (let i = 0; i < 3; i++) {
+				assert.equal((await client.next())?.length, piece.length);
+			}
+			assert.equal(await client.next(), "done");
+			assert.deepEqual(closed, []);
+
+			await client.close();
+			await within(server.close({ force: true }), 2000, "close()");
+		},
+
 	"a client that does not read is closed when too much waits for it": async (
 		serve,
 	) => {
