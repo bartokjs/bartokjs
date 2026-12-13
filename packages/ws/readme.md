@@ -1,6 +1,6 @@
 # @bartokjs/ws
 
-WebSockets for a [Bartok](https://github.com/bartokjs/bartok) app, with one API on Node, Bun and Deno. It is shaped like the server-sent events of the core (`@bartokjs/bartok/sse`): a function for one connection, and a source for many.
+WebSockets for a [Bartok](https://github.com/bartokjs/bartok) app, with one API on Node, Bun, Deno and uWebSockets.js. It is shaped like the server-sent events of the core (`@bartokjs/bartok/sse`): a function for one connection, and a source for many.
 
 ## Install
 
@@ -94,11 +94,12 @@ Of a source, and of `webSocket()`:
 
 ## What each platform needs
 
-|      | The connection is made by | What the program does                                                                        |
-| ---- | ------------------------- | -------------------------------------------------------------------------------------------- |
-| Node | the `ws` library          | Nothing with `serve()`. A program with its own server listens for upgrades: see below.       |
-| Bun  | `server.upgrade()`        | Nothing with `serve()`. A program that calls `Bun.serve` gives it `websocket: bunWebSocket`. |
-| Deno | `Deno.upgradeWebSocket()` | Nothing.                                                                                     |
+|                | The connection is made by | What the program does                                                                                                        |
+| -------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Node           | the `ws` library          | Nothing with `serve()`. A program with its own server listens for upgrades: see below.                                       |
+| Bun            | `server.upgrade()`        | Nothing with `serve()`. A program that calls `Bun.serve` gives it `websocket: bunWebSocket`.                                 |
+| Deno           | `Deno.upgradeWebSocket()` | Nothing.                                                                                                                     |
+| uWebSockets.js | the library               | Adds a behavior beside its route: `.ws("/*", createUWebSocketsBehavior(handle))`, see the readme of `@bartokjs/uwebsockets`. |
 
 **Node with a server of the program's own** needs a listener for the server's `upgrade` event, which is where Node sends such a request, and an option that sends only WebSockets there:
 
@@ -133,9 +134,9 @@ Bun.serve({
 
 What differs between them:
 
-- **The limit of a message** is Node's to keep (a larger message is not read). Bun has one limit for the whole server (its own unless told, in the option `webSocket` of `serve()`), and a message has passed it when `maxMessageBytes` is looked at: so that can only be a lower one there. On Deno the message has arrived before it is counted.
+- **The limit of a message** is Node's to keep (a larger message is not read). Bun has one limit for the whole server (its own unless told, in the option `webSocket` of `serve()`) and uWebSockets.js one for a behavior (16 KiB unless told), and a message has passed it when `maxMessageBytes` is looked at: so that can only be a lower one there. On Deno the message has arrived before it is counted.
 - **A ping** cannot be sent by a program on Deno, so `pingInterval` does nothing there.
-- **A client that is too far behind** is cut off on Node and Bun. Deno has no way to close without the other side: the peer is closed for the program at once, and the connection goes when the client or Deno ends it.
+- **A client that is too far behind** is cut off on Node, Bun and uWebSockets.js. The last two have a limit of their own for it as well, and drop a message that goes over it: the connection is then closed here. Deno has no way to close without the other side: the peer is closed for the program at once, and the connection goes when the client or Deno ends it.
 - **On Node, a client that leaves while the handler still runs** is not seen to leave until the connection is made: the request is not aborted for it, and its peer opens and closes.
 - **HTTP/2** has no WebSockets in this form. A server of `serve()` with `http2` and `tls` speaks HTTP/1.1 as well, and takes a WebSocket there; one with `http2` alone takes none.
 

@@ -8,7 +8,11 @@ import {
 	parseRewriteTarget,
 	type RequestOwner,
 } from "@bartokjs/bartok/adapter";
-import type { HttpRequest, HttpResponse } from "uWebSockets.js";
+import type {
+	HttpRequest,
+	HttpResponse,
+	us_socket_context_t,
+} from "uWebSockets.js";
 import { formatAddress } from "./address.ts";
 import { Body } from "./body.ts";
 import { FlatRequestHeaders, valueOf } from "./headers.ts";
@@ -30,7 +34,40 @@ export interface UWebSocketsAdapter {
 	 * Bartok, which copies it.
 	 */
 	readonly req: HttpRequest;
+	/**
+	 * For a request that asks for a WebSocket and came by the `upgrade` of
+	 * the behavior that `createUWebSocketsBehavior` makes: what the
+	 * `upgrade()` of the library's response is given beside what the
+	 * connection is to carry. A body that is marked with `UPGRADE` is given
+	 * the request for these.
+	 */
+	readonly upgrade?: UWebSocketsUpgrade;
 }
+
+/**
+ * What the library's `upgrade()` wants of the request that asked: taken
+ * from it while it could be read.
+ */
+export interface UWebSocketsUpgrade {
+	/** The `Sec-WebSocket-Key` header. */
+	readonly key: string;
+	/** The `Sec-WebSocket-Protocol` header: what the client offers. */
+	readonly protocol: string;
+	/** The `Sec-WebSocket-Extensions` header. */
+	readonly extensions: string;
+	/** What the library gave the behavior's `upgrade` as its third argument. */
+	readonly context: us_socket_context_t;
+}
+
+/**
+ * What each request that came by a behavior's `upgrade` has for it, by
+ * its response. Kept here and not on the request, where every request
+ * would have a place for it.
+ *
+ * @internal
+ */
+export const upgrades: WeakMap<HttpResponse, UWebSocketsUpgrade> =
+	new WeakMap();
 
 declare module "@bartokjs/bartok" {
 	interface Adapters {
@@ -169,6 +206,7 @@ export class UWebSocketsRequest implements BartokRequest {
 			name: "uwebsockets",
 			res: this.#res,
 			req: this.#req,
+			upgrade: upgrades.get(this.#res),
 		});
 	}
 

@@ -45,7 +45,10 @@ export function upgradeBun(handshake: Handshake): Response | undefined {
 		open(socket: BunSocket) {
 			listener["~opened"]({
 				send(data) {
-					socket.send(data);
+					// Bun has a limit of its own for what waits, for the whole
+					// server, and drops what goes over it. A connection with a
+					// message missing is worth nothing: it is closed.
+					if (socket.send(data) === DROPPED_BY_BUN) socket.terminate();
 				},
 				ping() {
 					socket.ping();
@@ -117,6 +120,10 @@ interface UwsAdapter {
 
 const decoder = new TextDecoder();
 
+// What `send()` returns for a message that was not taken.
+const DROPPED_BY_BUN = 0;
+const DROPPED_BY_UWS = 2;
+
 /** On uWebSockets.js, with the `upgrade()` of its response. */
 export function upgradeUWebSockets(handshake: Handshake): void {
 	const adapter = handshake.request.adapter as unknown as UwsAdapter;
@@ -163,7 +170,13 @@ export function upgradeUWebSockets(handshake: Handshake): void {
 function connectionOf(socket: UwsSocket): Connection {
 	return {
 		send(data) {
-			socket.send(data, typeof data !== "string");
+			// The library has a limit of its own for what waits, the
+			// behavior's `maxBackpressure`, and drops what goes over it. A
+			// connection with a message missing is worth nothing: it is
+			// closed.
+			if (socket.send(data, typeof data !== "string") === DROPPED_BY_UWS) {
+				socket.close();
+			}
 		},
 		ping() {
 			socket.ping();

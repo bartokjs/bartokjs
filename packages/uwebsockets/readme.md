@@ -30,6 +30,32 @@ App()
 
 `createUWebSocketsHandler` makes of a handler what a route of uWebSockets.js takes. The app of uWebSockets.js is the program's own: its WebSockets, its other routes, how it listens and how it closes stay with the program. There is no `serve()` for it.
 
+## WebSockets
+
+The WebSockets of [`@bartokjs/ws`](../ws/readme.md) are made by the library itself here. It upgrades a request in a behavior and not in a route, so the program adds one beside the route, made of the same handler:
+
+```ts
+import {
+  createUWebSocketsBehavior,
+  createUWebSocketsHandler,
+} from "@bartokjs/uwebsockets";
+
+const handle = createUWebSocketsHandler(app.createHandler());
+
+App()
+  .ws(
+    "/*",
+    createUWebSocketsBehavior(handle, { maxPayloadLength: 1024 * 1024 }),
+  )
+  .any("/*", handle)
+  .listen(3000, () => {});
+```
+
+- **A request that asks for a WebSocket goes to the behavior**, which runs it as the route would: the hooks, the route, the adapter are the same. What the handler answers is written as it always is, and a response of `@bartokjs/ws` makes the connection.
+- **Without the behavior** such a request comes by the route, where nothing can be upgraded: it is answered with a 501, and reported.
+- **The limits are the behavior's**, the same for every connection that it takes, and go in the second argument: `maxPayloadLength` (16 KiB unless told), `maxBackpressure` (64 KiB), `idleTimeout`, `compression`. A source's `maxMessageBytes` can only be a lower limit than the behavior's. A message for a client that is further behind than `maxBackpressure` is dropped by the library, and `@bartokjs/ws` closes the connection for it.
+- **The program's own WebSockets** are other calls of `ws()`, for other patterns, as before.
+
 ## Options
 
 - **`scheme`**: `"https"` for an `SSLApp`, and `"http"` without the option. The library does not say which of the two an app is, so the program has to.

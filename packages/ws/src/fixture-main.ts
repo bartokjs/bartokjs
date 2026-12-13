@@ -147,7 +147,7 @@ async function until(what: string, condition: () => boolean): Promise<void> {
 
 const encode = (value: string) => new TextEncoder().encode(value);
 
-const checks: Record<string, Check> = {
+export const checks: Record<string, Check> = {
 	"a text and bytes go both ways, each as what it is": async (serve) => {
 		const got: WebSocketData[] = [];
 		const app = bartok().get("/echo", ({ request }) =>

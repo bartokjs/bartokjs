@@ -4,11 +4,14 @@ import { Readable } from "node:stream";
 import {
 	BartokResponse,
 	FILE,
+	UPGRADE,
 	type BaseContext,
 	type FileBody,
 	type ForwardingOptions,
 	type Handler,
 	type SerializedResponse,
+	type Upgrade,
+	type UpgradeBody,
 } from "@bartokjs/bartok";
 import {
 	behindProxy,
@@ -17,11 +20,17 @@ import {
 	printError,
 	type RequestOwner,
 } from "@bartokjs/bartok/adapter";
-import type { HttpRequest, HttpResponse } from "uWebSockets.js";
+import type {
+	HttpRequest,
+	HttpResponse,
+	WebSocket,
+	WebSocketBehavior,
+} from "uWebSockets.js";
 import {
 	finish,
 	isOver,
 	leave,
+	upgrades,
 	UWebSocketsRequest,
 	whenGone,
 } from "./uws-request.ts";
@@ -167,7 +176,88 @@ export function createUWebSocketsHandler(
 	};
 }
 
+/**
+ * What a connection carries from its upgrade on, with the behavior of
+ * {@link createUWebSocketsBehavior}: the functions for its events, which
+ * are given the WebSocket of the library and what the library gives.
+ */
+export interface UWebSocketsEvents {
+	open?(ws: WebSocket<UWebSocketsEvents>): void;
+	message?(
+		ws: WebSocket<UWebSocketsEvents>,
+		message: ArrayBuffer,
+		isBinary: boolean,
+	): void;
+	close?(
+		ws: WebSocket<UWebSocketsEvents>,
+		code: number,
+		message: ArrayBuffer,
+	): void;
+	drain?(ws: WebSocket<UWebSocketsEvents>): void;
+}
+
+/**
+ * Makes what `ws()` of uWebSockets.js takes, for an app that has
+ * WebSockets, of the route handler that `createUWebSocketsHandler` made:
+ *
+ * ```ts
+ * const handle = createUWebSocketsHandler(app.createHandler());
+ *
+ * App()
+ * 	.ws("/*", createUWebSocketsBehavior(handle))
+ * 	.any("/*", handle)
+ * 	.listen(3000, () => {});
+ * ```
+ *
+ * A request that asks for a WebSocket goes to the behavior, which runs it
+ * as the route would. What the handler answers is written as it always
+ * is. The exception is a response whose body is marked with `UPGRADE`:
+ * nothing of it is written, and the function of the mark is called, which
+ * finds what the library's `upgrade()` wants in the `upgrade` of the
+ * request's `adapter`. Each event of a connection is then handed to the
+ * function of the same name in what the connection was upgraded with.
+ *
+ * The limits of the library are the behavior's, so they are the same for
+ * every connection that it takes: `maxPayloadLength` (16 KiB unless
+ * told), `idleTimeout`, `maxBackpressure`, `compression` and the rest go
+ * in the second argument.
+ */
+export function createUWebSocketsBehavior(
+	handle: (res: HttpResponse, req: HttpRequest) => void,
+	limits: Omit<
+		WebSocketBehavior<UWebSocketsEvents>,
+		"upgrade" | "open" | "message" | "close" | "drain"
+	> = {},
+): WebSocketBehavior<UWebSocketsEvents> {
+	return {
+		...limits,
+		upgrade(res, req, context) {
+			// The request can be read until the first wait, and no longer.
+			upgrades.set(res, {
+				key: req.getHeader("sec-websocket-key"),
+				protocol: req.getHeader("sec-websocket-protocol"),
+				extensions: req.getHeader("sec-websocket-extensions"),
+				context,
+			});
+			handle(res, req);
+		},
+		open(ws) {
+			ws.getUserData().open?.(ws);
+		},
+		message(ws, message, isBinary) {
+			ws.getUserData().message?.(ws, message, isBinary);
+		},
+		close(ws, code, message) {
+			ws.getUserData().close?.(ws, code, message);
+		},
+		drain(ws) {
+			ws.getUserData().drain?.(ws);
+		},
+	};
+}
+
 const BAD_REQUEST = "400 Bad Request";
+const NOT_IMPLEMENTED = "501 Not Implemented";
 const INTERNAL_SERVER_ERROR = "500 Internal Server Error";
 
 // Writes a response. To be called where the library gathers what is
@@ -229,6 +319,12 @@ function write(
 	// which request it was for. Only such a body pays for that.
 	const tell = (error: unknown): void => report(error, ctx);
 
+	const upgrade = (body as Partial<UpgradeBody>)[UPGRADE];
+	if (upgrade) {
+		handOver(res, request, upgrade, response, tell);
+		return;
+	}
+
 	if (head || hasNoBody(response.status)) {
 		const length = writeHead(res, response, own, -1, false);
 		finish(request);
@@ -247,6 +343,40 @@ function write(
 	const source = sourceOf(body, tell);
 	leave(request);
 	void pump(res, request, response, own, source, tell);
+}
+
+// Gives the response of the library to a body that takes the connection
+// over, and writes nothing of the response of Bartok.
+function handOver(
+	res: HttpResponse,
+	request: UWebSocketsRequest,
+	upgrade: Upgrade,
+	response: SerializedResponse,
+	tell: (error: unknown) => void,
+): void {
+	// From here the response is not this file's to touch.
+	finish(request);
+
+	if (!upgrades.has(res)) {
+		// The request came by a route, where the library upgrades nothing.
+		res.writeStatus(NOT_IMPLEMENTED).end();
+		tell(
+			new Error(
+				'A request for an upgrade was not answered: it came by a route. Add app.ws("/*", createUWebSocketsBehavior(handle)) beside the route.',
+			),
+		);
+		return;
+	}
+
+	try {
+		const result = upgrade(request, response);
+		if (result instanceof Promise) result.catch(tell);
+	} catch (error) {
+		// Nothing may have been written yet, or the connection may be the
+		// function's by now: there is no telling, so nothing is written.
+		tell(error);
+		res.close();
+	}
 }
 
 // The status and the headers, of which nothing is written before all of it
