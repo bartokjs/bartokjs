@@ -1,6 +1,11 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { connect as connectTls } from "node:tls";
 import type { Duplex } from "node:stream";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compose } from "../http.ts";
@@ -329,6 +334,96 @@ describe("serve() on Node", () => {
 			await sleep(50);
 			await server.close({ force: true });
 			await left;
+		} finally {
+			await server.close({ force: true });
+		}
+	});
+});
+
+// A key and a certificate, if `openssl` is there to make them.
+const tlsDir = mkdtempSync(join(tmpdir(), "bartok-upgrade-"));
+const keyFile = join(tlsDir, "key.pem");
+const certFile = join(tlsDir, "cert.pem");
+const hasTls =
+	spawnSync(
+		"openssl",
+		[
+			..."req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost".split(
+				" ",
+			),
+			"-keyout",
+			keyFile,
+			"-out",
+			certFile,
+		],
+		{ stdio: "ignore" },
+	).status === 0;
+
+if (!hasTls && process.env.CI === "true") {
+	throw new Error(
+		"openssl is not there to make a certificate with, and in CI the tests with TLS are not skipped",
+	);
+}
+
+afterAll(() => {
+	rmSync(tlsDir, { recursive: true });
+});
+
+describe.skipIf(!hasTls)("serve() on Node with TLS", () => {
+	// A browser asks for a WebSocket over HTTP/1.1, also of a server that
+	// speaks HTTP/2 too.
+	test.each([
+		["on node:https", false],
+		["on node:http2", true],
+	])("listens for upgrades %s", async (_name, http2) => {
+		const server = serve(handler, {
+			port: 0,
+			hostname: "127.0.0.1",
+			gracefulShutdown: false,
+			silent: true,
+			http2,
+			tls: {
+				key: readFileSync(keyFile, "utf8"),
+				cert: readFileSync(certFile, "utf8"),
+			},
+		});
+		await server.ready;
+
+		try {
+			calls.length = 0;
+			const got = await new Promise<string>((resolve) => {
+				const socket = connectTls(
+					{
+						port: server.address!.port,
+						host: "127.0.0.1",
+						rejectUnauthorized: false,
+						ALPNProtocols: ["http/1.1"],
+					},
+					() => {
+						socket.write(
+							"GET /shout HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+						);
+					},
+				);
+				let got = "";
+				let said = false;
+				socket.on("data", (chunk) => {
+					got += chunk.toString();
+					if (!said) {
+						said = true;
+						socket.write("secure\n");
+					}
+				});
+				socket.on("error", () => {});
+				setTimeout(() => {
+					socket.destroy();
+					resolve(got);
+				}, 200);
+			});
+
+			expect(calls).toEqual(["node-http /shout 101"]);
+			expect(got).toMatch(/^HTTP\/1\.1 101 /);
+			expect(got).toContain("SECURE\n");
 		} finally {
 			await server.close({ force: true });
 		}

@@ -91,10 +91,12 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 		const listener = createNodeListener(this.handler, listenerOptions);
 
 		this.#native = createNative(this.options, listener);
-		// A request for a WebSocket, which is nothing that HTTP/2 has in
-		// this form. An app without one answers it as it answers any other
-		// request, and nothing is paid for a request that asks for none.
-		if (!this.options.http2) {
+		// A request for a WebSocket. An app without one answers it as it
+		// answers any other request, and nothing is paid for a request that
+		// asks for none. HTTP/2 has nothing of this form, so a server that
+		// speaks it alone gets none: one with `tls` speaks HTTP/1.1 as well,
+		// which is how a browser asks.
+		if (!this.options.http2 || this.options.tls) {
 			const onUpgrade = createNodeUpgradeListener(
 				this.handler,
 				listenerOptions,
@@ -236,7 +238,9 @@ function createNative(
 // any other: one that asks for HTTP/2 on the way, which some clients send
 // with a body. (Node 22.23 and 24.15 have the option, and the types of
 // the Node that this is checked against do not. A Node without it sends
-// all of them there.)
+// all of them there, and so does a server of `node:http2`, which does not
+// take the option: but that one speaks HTTP/1.1 with TLS alone, where no
+// client asks for HTTP/2 this way.)
 const upgradeOptions = {
 	shouldUpgradeCallback: (req: IncomingMessage): boolean =>
 		req.headers.upgrade?.toLowerCase() === "websocket",
