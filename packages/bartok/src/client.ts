@@ -911,9 +911,6 @@ export function createClient<
 const essenceOf = (contentType: string): string =>
 	contentType.split(";", 1)[0]!.trim().toLowerCase();
 
-const isJson = (essence: string): boolean =>
-	essence === "application/json" || essence.endsWith("+json");
-
 const JSON_TYPE = "application/json";
 const OCTETS = "application/octet-stream";
 
@@ -956,12 +953,14 @@ function write(
 	} else if (
 		typeof body === "string" &&
 		essence !== undefined &&
-		!isJson(essence)
+		essence !== JSON_TYPE
 	) {
 		init.body = body;
 	} else if (
 		essence === undefined ||
-		isJson(essence) ||
+		// JSON by another name is written by its codec, above, as it is read
+		// by it: the client takes nothing but this for JSON by itself.
+		essence === JSON_TYPE ||
 		// A parser for JSON can be told to take a text type, which a request
 		// from another origin can be sent as without being asked about first.
 		essence.startsWith("text/")

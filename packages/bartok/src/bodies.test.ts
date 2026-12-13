@@ -19,6 +19,7 @@ import { parseBody } from "./body-parser.ts";
 import {
 	createClient,
 	defineCodec,
+	jsonCodec,
 	type CallOptions,
 	type ClientOptions,
 	type ClientRequest,
@@ -818,6 +819,60 @@ describe("a client and the bodies of an app", () => {
 
 		expect(type).toBe("text/plain");
 		expect(result.body).toEqual({ title: "Simple", tags: [] });
+	});
+
+	test("JSON by another name is written by its codec, and not without one", async () => {
+		const app = bartok().post(
+			"/",
+			parseJson({
+				schema: NewArticle,
+				contentTypes: ["application/merge-patch+json"],
+			}),
+			(ctx) => json(ctx.body),
+		);
+		const handler = createFetchHandler(app.createHandler());
+		const asked: { type: string | null; body: unknown }[] = [];
+		const fetch = async (url: string, init: ClientRequestInit) => {
+			asked.push({ type: init.headers.get("content-type"), body: init.body });
+			return handler(new Request(url, init));
+		};
+		const call = {
+			body: { title: "Patch" },
+			contentType: "application/merge-patch+json",
+		} as const;
+
+		// The client takes nothing but `application/json` for JSON by itself,
+		// in what it sends as in what it reads.
+		const plain = createClient<typeof app>({
+			baseUrl: "http://localhost",
+			fetch,
+		});
+		await expect(plain.post("/", call)).rejects.toThrow(
+			/cannot send this body as application\/merge-patch\+json.*no codec/,
+		);
+		expect(asked).toEqual([]);
+
+		const options = {
+			codecs: [jsonCodec("application/merge-patch+json")],
+		} satisfies ClientOptions;
+		const patching = createClient<typeof app, typeof options>({
+			...options,
+			baseUrl: "http://localhost",
+			fetch,
+		});
+		const result = await patching.post("/", call);
+
+		expect(asked).toEqual([
+			{ type: "application/merge-patch+json", body: '{"title":"Patch"}' },
+		]);
+		expect(result.body).toEqual({ title: "Patch", tags: [] });
+
+		// A text is sent as it is, as for any type that a call names.
+		await plain.post("/", {
+			body: '{"title":"By hand"}' as never,
+			contentType: "application/merge-patch+json",
+		});
+		expect(asked.at(-1)!.body).toBe('{"title":"By hand"}');
 	});
 
 	test("a schema after parseBody checks what any of the parsers gave", async () => {
