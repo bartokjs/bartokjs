@@ -116,10 +116,14 @@ export interface ContentTypeOptions<
 	contentType?: ContentType;
 }
 
-/** A content type that a client reads as text. */
+/** A content type that is text, which `text()` can be given. */
 export type TextType = `text/${string}`;
 
-/** A content type that a client reads as JSON. */
+/**
+ * A content type that is JSON, by that name or another, which `json()` can
+ * be given. A client reads the first by itself, and another with a codec
+ * (`jsonCodec()`).
+ */
 export type JsonType =
 	| "application/json"
 	| `application/json;${string}`
