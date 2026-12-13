@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
 
 // The same API tests, against the app on Bartok and against the same app
-// on Fastify, on Hono and on Elysia, and against the three variants of
+// on Fastify, on Hono and on Elysia, and against the four variants of
 // those that the load is run against as well. See api-test/helpers.ts.
 //
 // When Vitest itself runs on Bun (`pnpm run on-bun`), they run against the
@@ -13,6 +13,7 @@ const projects =
 		? ["bun", "hono-bun", "elysia-bun", "elysia-bun-fast-jwt"]
 		: [
 				"bartok",
+				"bartok-uws",
 				"fastify",
 				"fastify-plain-json",
 				"hono",

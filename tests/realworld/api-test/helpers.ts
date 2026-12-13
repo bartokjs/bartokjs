@@ -65,7 +65,9 @@ const QUIET = { port: 0, silent: true, gracefulShutdown: false };
 // the one on Hono on Bun's own server, and `IMPL=elysia-bun` the one on
 // Elysia there. `IMPL=fastify-plain-json`, `IMPL=hono-fast-jwt` and
 // `IMPL=elysia-fast-jwt` (`IMPL=elysia-bun-fast-jwt` on Bun) are the
-// variants that the load is also run against (load/variants.ts).
+// variants that the load is also run against (load/variants.ts), and
+// `IMPL=bartok-uws` is the app on Bartok on uWebSockets.js, which the load
+// is run against too.
 //
 // An `IMPL` that is none of these is an error: left to mean the app on
 // Bartok, a name that is misspelt would pass the tests of another app.
@@ -81,6 +83,30 @@ async function listen(
 		return {
 			origin: `http://localhost:${server.address!.port}`,
 			close: () => server.close({ force: true }),
+		};
+	}
+
+	if (process.env.IMPL === "bartok-uws") {
+		// Imported here: the library has no binary for Bun, where the tests
+		// run too.
+		const { createUWebSocketsHandler } = await import("@bartokjs/uwebsockets");
+		const { default: uWS } = await import("uWebSockets.js");
+		const app = uWS
+			.App()
+			.any(
+				"/*",
+				createUWebSocketsHandler(createConduitHandler(conduit, TEST_SECRET)),
+			);
+		const port = await new Promise<number>((resolve, reject) => {
+			app.listen(0, (socket) => {
+				if (socket) resolve(uWS.us_socket_local_port(socket));
+				else reject(new Error("Could not listen"));
+			});
+		});
+		return {
+			origin: `http://localhost:${port}`,
+			// Closes the connections that are open too.
+			close: () => Promise.resolve(app.close()).then(() => {}),
 		};
 	}
 

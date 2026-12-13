@@ -2,6 +2,7 @@
 // The RealWorld API with a filled store, for the load test: see run.ts.
 //   ENGINE=plain|compiled   which route engine to use
 //   ADAPTER=bun             Bun's own server, when this runs on Bun
+//   ADAPTER=uws             uWebSockets.js, which runs on Node alone
 //   PORT                    where to listen (3000)
 //   TARGETS, COUNT          write this many Vegeta targets to this file
 import { bartok, text } from "@bartokjs/bartok";
@@ -51,10 +52,26 @@ if (process.env.TARGETS) {
 	);
 }
 
-// The server of `node:http` also when this runs on Bun, unless told: the
-// two are compared there. The signal is seen to below.
-const serve = process.env.ADAPTER === "bun" ? serveOnBun : serveOnNode;
-await serve(handler, { port, silent: true, gracefulShutdown: false }).ready;
+if (process.env.ADAPTER === "uws") {
+	// Imported here: the library has no binary for Bun, where this file
+	// runs too.
+	const { createUWebSocketsHandler } = await import("@bartokjs/uwebsockets");
+	const { default: uWS } = await import("uWebSockets.js");
+	await new Promise<void>((resolve, reject) => {
+		uWS
+			.App()
+			.any("/*", createUWebSocketsHandler(handler))
+			.listen(port, (socket) => {
+				if (socket) resolve();
+				else reject(new Error(`Could not listen on port ${port}`));
+			});
+	});
+} else {
+	// The server of `node:http` also when this runs on Bun, unless told:
+	// the two are compared there. The signal is seen to below.
+	const serve = process.env.ADAPTER === "bun" ? serveOnBun : serveOnNode;
+	await serve(handler, { port, silent: true, gracefulShutdown: false }).ready;
+}
 console.log("ready");
 
 // So that a profile, if one is being taken, is written when the run ends.

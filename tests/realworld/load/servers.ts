@@ -105,6 +105,13 @@ const ALL: Variant[] = [
 		onBun: true,
 	},
 	{
+		name: "bartok-uws",
+		title: "Bartok on uWebSockets.js",
+		file: "server.ts",
+		env: { ENGINE: "plain", ADAPTER: "uws" },
+		extra: true,
+	},
+	{
 		name: "fastify-plain-json",
 		title: "Fastify without response schemas",
 		file: "server-fastify.ts",
