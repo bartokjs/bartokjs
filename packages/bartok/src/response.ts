@@ -458,8 +458,11 @@ export type JsonRoundtrip<T> = unknown extends T
 
 type NotInJson = ((...args: any[]) => any) | symbol | undefined;
 
-// Inside an array, what has no JSON form becomes `null`.
-type JsonElement<T> = [T] extends [NotInJson] ? null : JsonRoundtrip<T>;
+// Inside an array, what has no JSON form becomes `null`, where an item may
+// be that as well as where it is. An array that is always empty (`[]`, whose
+// items are `never`) stays one.
+type JsonElement<T> =
+	JsonRoundtrip<Exclude<T, NotInJson>> | (T extends NotInJson ? null : never);
 
 function hasMark(value: unknown, mark: symbol): boolean {
 	return (

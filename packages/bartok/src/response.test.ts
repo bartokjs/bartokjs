@@ -323,6 +323,32 @@ describe("JsonRoundtrip", () => {
 			expectTypeOf<JsonRoundtrip<[undefined, () => void]>>().toEqualTypeOf<
 				[null, null]
 			>();
+			// An item that may be missing is `null` when it is.
+			expectTypeOf<JsonRoundtrip<(number | undefined)[]>>().toEqualTypeOf<
+				(number | null)[]
+			>();
+			expectTypeOf<JsonRoundtrip<(Date | undefined)[]>>().toEqualTypeOf<
+				(string | null)[]
+			>();
+			expectTypeOf<JsonRoundtrip<unknown[]>>().toEqualTypeOf<unknown[]>();
+		});
+	});
+
+	test("an array that is always empty stays one", () => {
+		check(() => {
+			expectTypeOf<JsonRoundtrip<never[]>>().toEqualTypeOf<never[]>();
+			expectTypeOf<JsonRoundtrip<[]>>().toEqualTypeOf<[]>();
+
+			// As a route has it that answers with no items on one path and
+			// with some on another.
+			expectTypeOf(json({ items: [], count: 0 })).toEqualTypeOf<
+				TypedResponse<
+					{ items: never[]; count: number },
+					200,
+					"application/json",
+					{ items: never[]; count: number }
+				>
+			>();
 		});
 	});
 });
