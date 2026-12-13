@@ -1,6 +1,11 @@
 import { createReadStream } from "node:fs";
-import { validateHeaderValue, type ServerResponse } from "node:http";
-import { Readable } from "node:stream";
+import {
+	ServerResponse,
+	validateHeaderValue,
+	type IncomingMessage,
+} from "node:http";
+import type { Socket } from "node:net";
+import { Readable, type Duplex } from "node:stream";
 import { pipeline as pipelineAsync } from "node:stream/promises";
 import { printError, type Handler } from "../composer.ts";
 import {
@@ -16,9 +21,13 @@ import {
 	type FileBody,
 	type FileSource,
 	type SerializedResponse,
+	type Upgrade,
+	type UpgradeBody,
+	UPGRADE,
 } from "../response.ts";
 import {
 	NodeRequest,
+	upgrades,
 	type NodeIncoming,
 	type NodeOutgoing,
 } from "./node-request.ts";
@@ -252,6 +261,72 @@ export function createNodeMiddleware(
 	};
 }
 
+/**
+ * Turns a handler into a listener for the `upgrade` event of a
+ * `node:http` or `node:https` server, which is where Node sends a request
+ * that asks for another protocol, such as a WebSocket, when somebody
+ * listens there:
+ *
+ * ```ts
+ * const handler = app.createHandler();
+ * const server = createServer(
+ * 	{
+ * 		shouldUpgradeCallback: (req) =>
+ * 			req.headers.upgrade?.toLowerCase() === "websocket",
+ * 	},
+ * 	createNodeListener(handler),
+ * );
+ * server.on("upgrade", createNodeUpgradeListener(handler));
+ * ```
+ *
+ * The request runs as any other, with the adapter of any other. Node has
+ * no response for it, so one is made here: what the handler answers is
+ * written as it always is, and the connection is closed after it. The
+ * exception is a response whose body is marked with `UPGRADE`: nothing of
+ * it is written, and the function of the mark is called, which finds the
+ * connection in the `upgrade` of the request's `adapter`.
+ *
+ * Nothing reads the connection while the handler runs, so a client that
+ * leaves meanwhile is not seen to: the request is not aborted, and who
+ * takes the connection finds it gone.
+ *
+ * Without `shouldUpgradeCallback` every request that asks for an upgrade
+ * comes here, and not only those for a WebSocket: one with a body, which
+ * some clients send when they ask for HTTP/2, comes without it. `serve()`
+ * does both.
+ *
+ * The options are those of {@link createNodeListener}, and should be the
+ * same.
+ */
+export function createNodeUpgradeListener(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	options: NodeListenerOptions = {},
+): (req: IncomingMessage, socket: Duplex, head: Buffer) => void {
+	const listener = createNodeListener(handler, options);
+
+	return (req, socket, head) => {
+		// Node has taken its own listeners off the connection. Without one
+		// an error of the connection would be thrown at the process.
+		socket.on("error", destroyOnError);
+
+		const res = new ServerResponse(req);
+		res.assignSocket(socket as Socket);
+		// The connection is nobody's when the response is written: Node has
+		// let go of it, so it is closed here.
+		res.shouldKeepAlive = false;
+		res.once("finish", () => {
+			(socket as Socket).destroySoon();
+		});
+
+		upgrades.set(res, { socket, head });
+		listener(req, res);
+	};
+}
+
+function destroyOnError(this: Duplex): void {
+	this.destroy();
+}
+
 export interface NodeListenerOptions extends ForwardingOptions {
 	/**
 	 * Attaches no listeners to notice a client going away. `request.aborted`
@@ -402,6 +477,12 @@ function write(
 			writeReader(res, reader, tell);
 			return;
 		} else {
+			const upgrade = (body as Partial<UpgradeBody>)[UPGRADE];
+			if (upgrade) {
+				handOver(res, upgrade, response, ctx, tell);
+				return;
+			}
+
 			const source = (body as Partial<FileBody>)[FILE];
 			if (source) {
 				writeFile(res, source, tell);
@@ -412,6 +493,52 @@ function write(
 		}
 
 		writeStream(res, readable, tell);
+	}
+}
+
+// Gives the connection to a body that takes it over, and writes nothing
+// of the response.
+function handOver(
+	res: ServerResponse,
+	upgrade: Upgrade,
+	response: SerializedResponse,
+	ctx: BaseContext,
+	tell: (error: unknown) => void,
+): void {
+	const given = upgrades.get(res);
+	if (!given) {
+		// The request came as any other, so Node still has the connection
+		// and reads it as HTTP: nothing else can be spoken on it. What was
+		// set for the response that is not sent is taken back.
+		for (const name of res.getHeaderNames()) res.removeHeader(name);
+		res.statusCode = 501;
+		res.statusMessage = "";
+		res.end();
+		tell(
+			new Error(
+				'A request for an upgrade was not answered: the server has no listener for it. Add server.on("upgrade", createNodeUpgradeListener(handler)), or use serve().',
+			),
+		);
+		return;
+	}
+
+	const socket = given.socket;
+	// The response lets go of the connection, and this file of its errors:
+	// who takes the connection listens for its own.
+	res.detachSocket(socket as Socket);
+	socket.off("error", destroyOnError);
+
+	try {
+		const result = upgrade(ctx.request, response);
+		if (result instanceof Promise) {
+			result.catch((error: unknown) => {
+				socket.destroy();
+				tell(error);
+			});
+		}
+	} catch (error) {
+		socket.destroy();
+		tell(error);
 	}
 }
 

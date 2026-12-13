@@ -36,6 +36,57 @@ export interface BunServer {
 	readonly protocol: "http" | "https" | null;
 }
 
+/**
+ * What `Bun.serve` takes as its `websocket`, for a server whose app has
+ * WebSockets:
+ *
+ * ```ts
+ * Bun.serve({
+ * 	fetch: createBunHandler(app.createHandler()),
+ * 	websocket: bunWebSocket,
+ * });
+ * ```
+ *
+ * Bun has one set of these functions for a whole server, and upgrades no
+ * request on a server without one. This one hands each event to the
+ * function of the same name in the `data` that the connection was upgraded
+ * with (`server.upgrade(request, { data })`), which is how a body that is
+ * marked with `UPGRADE` gets them. `serve()` gives this itself.
+ *
+ * Bun's limits are for the whole server too, and go beside the functions:
+ * `{ ...bunWebSocket, maxPayloadLength: 64 * 1024 }`.
+ */
+export const bunWebSocket: BunWebSocketEvents<BunWebSocket> = {
+	open(ws) {
+		ws.data.open?.(ws);
+	},
+	message(ws, message) {
+		ws.data.message?.(ws, message);
+	},
+	close(ws, code, reason) {
+		ws.data.close?.(ws, code, reason);
+	},
+	drain(ws) {
+		ws.data.drain?.(ws);
+	},
+};
+
+/** The events of a WebSocket on Bun, as `Bun.serve` and `bunWebSocket` have them. */
+export interface BunWebSocketEvents<Socket> {
+	open?(ws: Socket): void;
+	message?(ws: Socket, message: string | Uint8Array): void;
+	close?(ws: Socket, code: number, reason: string): void;
+	drain?(ws: Socket): void;
+}
+
+/**
+ * What `bunWebSocket` uses of a WebSocket of Bun's: its `data`, which has
+ * the functions for its events. They are given the socket as Bun made it.
+ */
+export interface BunWebSocket {
+	readonly data: BunWebSocketEvents<any>;
+}
+
 /** What a request of the Bun adapter has as its `adapter`. */
 export interface BunAdapter {
 	readonly name: "bun";

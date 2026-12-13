@@ -1,4 +1,4 @@
-export { BunRequest, createBunHandler } from "./bun-handler.ts";
+export { BunRequest, bunWebSocket, createBunHandler } from "./bun-handler.ts";
 export { serve } from "../serve/serve-bun.ts";
 
 export type { BunServerOptions } from "../serve/serve-bun.ts";

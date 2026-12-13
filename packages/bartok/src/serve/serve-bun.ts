@@ -1,4 +1,5 @@
 import {
+	bunWebSocket,
 	createBunHandler,
 	type BunServer,
 } from "../adapter-bun/bun-handler.ts";
@@ -12,6 +13,7 @@ declare const Bun: {
 	serve(options: {
 		fetch(request: Request, server: BunServer): Response | Promise<Response>;
 		error?(error: unknown): Response;
+		websocket?: object;
 		hostname?: string;
 		port?: number;
 		reusePort?: boolean;
@@ -41,6 +43,20 @@ export interface BunServerOptions extends ServerOptions {
 	 * slowly, such as server-sent events, needs more than the default.
 	 */
 	idleTimeout?: number;
+	/**
+	 * Bun's limits for the WebSockets of the server, which it has for all
+	 * of them together: `maxPayloadLength`, `idleTimeout`,
+	 * `backpressureLimit`, `closeOnBackpressureLimit`, `sendPings`,
+	 * `perMessageDeflate`, as `Bun.serve` takes them in its `websocket`.
+	 */
+	webSocket?: {
+		maxPayloadLength?: number;
+		idleTimeout?: number;
+		backpressureLimit?: number;
+		closeOnBackpressureLimit?: boolean;
+		sendPings?: boolean;
+		perMessageDeflate?: boolean | object;
+	};
 }
 
 /** Starts a server on `Bun.serve` for an app or a handler. */
@@ -81,6 +97,10 @@ class BunServerImpl extends AbstractServer<BunServerOptions> {
 				// which says where the file is when Bun is not told that it
 				// runs in production.
 				error: (error) => fail(error, own ?? printError, undefined),
+				// Bun upgrades no request on a server without these. A server
+				// that never upgrades one pays nothing for them, as far as
+				// that can be measured.
+				websocket: { ...options.webSocket, ...bunWebSocket },
 
 				hostname: options.hostname,
 				port: portOf(options.port),

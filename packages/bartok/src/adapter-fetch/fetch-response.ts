@@ -1,8 +1,11 @@
+import type { BartokRequest } from "../request.ts";
 import {
 	BartokResponse,
 	FILE,
+	UPGRADE,
 	type FileBody,
 	type SerializedResponse,
+	type UpgradeBody,
 } from "../response.ts";
 
 // Bun's own way to a file: a blob that is not read until it is sent, and
@@ -102,6 +105,18 @@ export function toWebResponse<Ctx>(
 			discard(body as AsyncIterable<Uint8Array>);
 			body = null;
 		} else if (!(body instanceof ReadableStream)) {
+			const upgrade = (body as Partial<UpgradeBody>)[UPGRADE];
+			if (upgrade) {
+				// Nothing of the response is sent. What comes back is the
+				// platform's own answer to an upgrade, or nothing where the
+				// platform has the connection by now. Every adapter's `ctx`
+				// is the context of the request.
+				return upgrade(
+					(ctx as { request: BartokRequest }).request,
+					response,
+				) as Response;
+			}
+
 			const source = (body as Partial<FileBody>)[FILE];
 			if (source && typeof Bun !== "undefined") {
 				// A file, where the platform has a better way to send one.

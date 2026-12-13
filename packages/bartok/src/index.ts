@@ -114,6 +114,7 @@ export {
 	text,
 	TextResponse,
 	TYPED_RESPONSE,
+	UPGRADE,
 } from "./response.ts";
 export {
 	bartok,
@@ -164,6 +165,8 @@ export type {
 	ContentTypeOptions,
 	FileBody,
 	FileSource,
+	Upgrade,
+	UpgradeBody,
 	JsonRoundtrip,
 	JsonType,
 	OtherHeadersInit,

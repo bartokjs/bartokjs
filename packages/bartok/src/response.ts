@@ -4,7 +4,7 @@ import {
 	type HeadersInit,
 	type ResponseHeaders,
 } from "./headers.ts";
-import type { BaseContext } from "./request.ts";
+import type { BartokRequest, BaseContext } from "./request.ts";
 
 export type ResponseBody =
 	string | Uint8Array | AsyncIterable<Uint8Array> | null;
@@ -41,6 +41,42 @@ export interface FileSource {
 /** A body that is a file, or a part of one. */
 export interface FileBody extends AsyncIterable<Uint8Array> {
 	readonly [FILE]: FileSource;
+}
+
+/**
+ * Marks a body that takes the connection over for another protocol, which
+ * is how a WebSocket starts. An adapter that finds the mark sends nothing
+ * of the response: it calls the function that the mark has, and that does
+ * what the platform has for it, with what the request's `adapter` gives.
+ * So the response has passed every hook as any other, and its headers are
+ * the function's to send along. Made with `Symbol.for`, so it also works
+ * across two copies of the package.
+ *
+ * The body is an async iterable like any other, and an empty one: that is
+ * what a hook that reads it finds, and what an adapter that does not know
+ * the mark sends.
+ */
+export const UPGRADE: unique symbol = Symbol.for("bartok.upgrade");
+
+/**
+ * What the mark of a body that takes the connection over has: a function
+ * that an adapter calls in place of sending the response, with the request
+ * and the response.
+ *
+ * What it returns is for the adapter. One for a platform of the Fetch API
+ * gives it to the platform as its own answer: the platform's response to an
+ * upgrade, or nothing where the platform has taken the connection by then,
+ * as Bun has. The others do nothing with it, but for a promise that
+ * rejects, which they report as they report what the function throws.
+ */
+export type Upgrade = (
+	request: BartokRequest,
+	response: SerializedResponse,
+) => unknown;
+
+/** A body that takes the connection over. */
+export interface UpgradeBody extends AsyncIterable<Uint8Array> {
+	readonly [UPGRADE]: Upgrade;
 }
 
 /**

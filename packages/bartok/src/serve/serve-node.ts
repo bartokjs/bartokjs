@@ -1,5 +1,10 @@
 import { Buffer } from "node:buffer";
-import { createServer, type Server as HttpServer } from "node:http";
+import {
+	createServer,
+	type Server as HttpServer,
+	type IncomingMessage,
+	type ServerOptions as ServerOptionsOfNode,
+} from "node:http";
 import type {
 	Http2SecureServer,
 	Http2Server,
@@ -8,8 +13,13 @@ import type {
 import type { Server as HttpsServer } from "node:https";
 import { createRequire } from "node:module";
 import type { Socket } from "node:net";
+import type { Duplex } from "node:stream";
 import process from "node:process";
-import { createNodeListener } from "../adapter-node/node-listener.ts";
+import {
+	createNodeListener,
+	createNodeUpgradeListener,
+	type NodeListenerOptions,
+} from "../adapter-node/node-listener.ts";
 import { AbstractServer, forwardingOf, portOf } from "./abstract-server.ts";
 import type { ServeFn, ServerOptions, TlsOptions } from "./serve-interface.ts";
 
@@ -62,21 +72,42 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 	#drop: boolean;
 	// Every open HTTP/2 session.
 	#sessions = new Set<ServerHttp2Session>();
+	// Every open connection that a request for an upgrade came on: Node's
+	// server no longer counts those among the ones that it can close.
+	#upgraded = new Set<Duplex>();
 
 	constructor(...args: ConstructorParameters<typeof AbstractServer>) {
 		super(...args);
 		this.#drop =
 			this.options.dropPreRequestSockets === true && !process.versions.bun;
 
-		const listener = createNodeListener(this.handler, {
+		const listenerOptions: NodeListenerOptions = {
 			...forwardingOf(this.options),
 			lazyAbort: this.options.lazyAbort,
 			onUnhandledError: this.options.onUnhandledError,
 			waitUntil: this.waitUntil,
 			closingSignal: this.closingSignal,
-		});
+		};
+		const listener = createNodeListener(this.handler, listenerOptions);
 
 		this.#native = createNative(this.options, listener);
+		// A request for a WebSocket, which is nothing that HTTP/2 has in
+		// this form. An app without one answers it as it answers any other
+		// request, and nothing is paid for a request that asks for none.
+		if (!this.options.http2) {
+			const onUpgrade = createNodeUpgradeListener(
+				this.handler,
+				listenerOptions,
+			);
+			this.#native.on(
+				"upgrade",
+				(req: IncomingMessage, socket: Duplex, head: Buffer) => {
+					this.#upgraded.add(socket);
+					socket.once("close", () => this.#upgraded.delete(socket));
+					onUpgrade(req, socket, head);
+				},
+			);
+		}
 		this.#wireEvents();
 		this.#native.listen({
 			host: this.options.hostname,
@@ -135,6 +166,7 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 			for (const socket of this.#sockets) socket.destroy();
 		} else {
 			(this.#native as HttpServer).closeAllConnections();
+			for (const socket of this.#upgraded) socket.destroy();
 		}
 	}
 
@@ -184,7 +216,7 @@ function createNative(
 	listener: (req: any, res: any) => void,
 ): NativeServer {
 	const tls = options.tls;
-	if (!tls && !options.http2) return createServer(listener);
+	if (!tls && !options.http2) return createServer(upgradeOptions, listener);
 
 	const require = createRequire(import.meta.url);
 
@@ -196,8 +228,19 @@ function createNative(
 	}
 
 	const https = require("node:https") as typeof import("node:https");
-	return https.createServer(keysOf(tls!), listener);
+	return https.createServer({ ...keysOf(tls!), ...upgradeOptions }, listener);
 }
+
+// Of the requests that ask for another protocol, only those for a
+// WebSocket go to the listener of `upgrade`. The others stay requests as
+// any other: one that asks for HTTP/2 on the way, which some clients send
+// with a body. (Node 22.23 and 24.15 have the option, and the types of
+// the Node that this is checked against do not. A Node without it sends
+// all of them there.)
+const upgradeOptions = {
+	shouldUpgradeCallback: (req: IncomingMessage): boolean =>
+		req.headers.upgrade?.toLowerCase() === "websocket",
+} as ServerOptionsOfNode;
 
 function closeIdleConnections(server: NativeServer): void {
 	// The same gap in the types as for `closeAllConnections`.

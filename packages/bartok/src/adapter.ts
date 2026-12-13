@@ -2,8 +2,8 @@
 // the adapters of this package take the same things from where they are.
 // The rest of what an adapter needs is in the main entry: `Handler`,
 // `BaseContext`, `BartokRequest`, `RequestHeaders`, `BartokResponse` with
-// `peekHeaders()`, `BartokHeaders` with `flat`, and `FILE` for a body that
-// is a file.
+// `peekHeaders()`, `BartokHeaders` with `flat`, `FILE` for a body that
+// is a file, and `UPGRADE` for one that takes the connection over.
 
 export {
 	isValidHost,

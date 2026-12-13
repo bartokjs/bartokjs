@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import {
 	BartokResponse,
 	FILE,
+	UPGRADE,
 	empty,
 	json,
 	text,
@@ -120,6 +121,41 @@ describe("a body that is a file", () => {
 		} finally {
 			delete (globalThis as { Deno?: unknown }).Deno;
 		}
+	});
+});
+
+describe("a body that takes the connection over", () => {
+	const request = { path: "/socket" };
+	const seen: unknown[] = [];
+	const body = (answer: unknown) => ({
+		[UPGRADE]: (...args: unknown[]) => {
+			seen.push(...args);
+			return answer;
+		},
+		// eslint-disable-next-line require-yield
+		async *[Symbol.asyncIterator]() {
+			throw new Error("read as a stream");
+		},
+	});
+
+	test("is asked in place of a response being made, and its answer is the platform's", () => {
+		seen.length = 0;
+		const answer = new Response(null, { status: 200 });
+		const response = new BartokResponse(body(answer), { status: 101 });
+		response.headers.set("x-from", "the handler");
+
+		// A `Response` with the status 101 cannot be made, and none is.
+		const result = toWebResponse(response, "GET", report, { request });
+
+		expect(result).toBe(answer);
+		expect(seen).toEqual([request, response]);
+		expect(reported).toEqual([]);
+	});
+
+	test("may answer with nothing, for a platform that has the connection by then", () => {
+		const response = new BartokResponse(body(undefined), { status: 101 });
+
+		expect(toWebResponse(response, "GET", report, { request })).toBe(undefined);
 	});
 });
 

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Http2ServerRequest, Http2ServerResponse } from "node:http2";
-import { Readable } from "node:stream";
+import { Readable, type Duplex } from "node:stream";
 import type { Awaitable } from "../composer.ts";
 import {
 	clientAddress,
@@ -33,7 +33,29 @@ export interface NodeAdapter {
 	 * Bartok, which will still try to write its own.
 	 */
 	readonly res: NodeOutgoing;
+	/**
+	 * The connection, for a request that asks for another protocol and came
+	 * by the server's `upgrade` event (`createNodeUpgradeListener`), and
+	 * what was read from it beyond the request. A body that is marked with
+	 * `UPGRADE` is given the request for these.
+	 */
+	readonly upgrade?: NodeUpgrade;
 }
+
+/** What Node gives a listener of `upgrade` beside the request. */
+export interface NodeUpgrade {
+	readonly socket: Duplex;
+	readonly head: Buffer;
+}
+
+/**
+ * The connection of each request that came by the `upgrade` event, by its
+ * response. Kept here and not on the request, where every request would
+ * have a place for it.
+ *
+ * @internal
+ */
+export const upgrades: WeakMap<NodeOutgoing, NodeUpgrade> = new WeakMap();
 
 // By the package's name, not by a relative path: this is what the built
 // declarations need, where the files are no longer what they are here. The
@@ -248,6 +270,7 @@ export class NodeRequest implements BartokRequest {
 			name: "node-http",
 			req: this.#req,
 			res: this.#res,
+			upgrade: upgrades.get(this.#res),
 		});
 	}
 

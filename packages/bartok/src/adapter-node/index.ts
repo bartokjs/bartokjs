@@ -1,4 +1,8 @@
-export { createNodeListener, createNodeMiddleware } from "./node-listener.ts";
+export {
+	createNodeListener,
+	createNodeMiddleware,
+	createNodeUpgradeListener,
+} from "./node-listener.ts";
 export { NodeRequest } from "./node-request.ts";
 export { serve } from "../serve/serve-node.ts";
 
@@ -18,4 +22,5 @@ export type {
 	NodeAdapter,
 	NodeIncoming,
 	NodeOutgoing,
+	NodeUpgrade,
 } from "./node-request.ts";
