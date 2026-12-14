@@ -68,6 +68,7 @@ chat.peers.size;
 - **`open(peer)`**, **`message(peer, data)`** and **`close(peer, code, reason)`** are called for the connection. `close` is called once, whichever side ended it: with what the client said, with what `peer.close()` was told, or with 1006 for a connection that broke.
 - **`shutdown(peer)`** is called for each open peer when the server starts to close, for a last message. The peer is then closed with the code 1001.
 - **What `message` throws** (or a promise of it that rejects) is reported as an error of the request, and closes the connection with the code 1011.
+- **A `message` that waits is not waited for.** The next message is given while the promise of the last is pending, and so is `close`, as the platforms themselves do it: what has to happen in order is the program's to keep in order. `open` is not waited for either, so what must be done before the first message is done before its first `await`.
 - **A peer** has `send(data)`, `ping()`, `close(code?, reason?)`, `closed`, `data` and `protocol`.
 
 ## The answer to the handshake is a response
