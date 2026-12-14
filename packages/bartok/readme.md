@@ -1790,7 +1790,8 @@ A list by itself is the one before the app: `middleware: [compression()]`. It is
 - **What goes wrong in the app is the app's**, as without middleware: `onError`, the empty 500, `onUnhandledError`. No middleware for errors hears of it. For that, the app is the middleware of an Express app, above.
 - **What a middleware leaves on the request** (`req.user`) is on `ctx.request.adapter.req`, without a type.
 - **One that reads the body takes it from the app.** The place is for what answers early and what wraps the response.
-- **A request for a WebSocket does not pass through them**, and on an HTTP/2 server they are given what Node has there in place of a request and a response of HTTP/1, which was not tried.
+- **A request for a WebSocket does not pass through them.**
+- **On a server of HTTP/2** they are given what Node has there in place of a request and a response of HTTP/1.1. `compression`, `helmet` and `morgan` were run so, and did what they do.
 
 A server without the option is the one that knows nothing of it, and pays nothing.
 
@@ -1799,6 +1800,23 @@ A server without the option is the one that knows nothing of it, and pays nothin
 - **A body that comes in pieces is flushed after each.** What compresses holds what it is given until it has enough, so a piece would reach the client with the last one. It gives the response a `flush()` for this, which the listener calls after every piece. Server-sent events say `no-transform` besides, and are not compressed at all.
 - **A part of a file is compressed as the part that it is**, under a `Content-Range` that speaks of the file: so it is behind Express too. A part under a kilobyte is sent as it is.
 - **The length of a body that passes uncompressed is not said**: it is sent in chunks.
+
+**Tried with these too**, each as it comes from its package:
+
+- **`helmet`**: its headers are on everything that is sent, the app's plain 404 too.
+- **`morgan`**: a line for each request. The length of the response is not in it (`-`): it asks the response for the header, and Bartok leaves the length of a whole body to Node.
+- **`serve-static`**, after the app: a file for what no route takes, with its parts and its 304. A route comes before a file of the same name.
+- **`http-proxy-middleware`**, after the app: what no route takes goes to another server, with its body, which nothing has read.
+
+**What asks for Express itself goes inside an app of Express**, which is a middleware as any other. `express-rate-limit` is such a one: it reads `req.ip` and answers with `res.status()`, which Node's own do not have, so by itself it fails when the limit is reached.
+
+```ts
+const limits = express();
+limits.disable("x-powered-by");
+limits.use(rateLimit({ windowMs: 60_000, limit: 100 }));
+
+serve(app, { middleware: [limits] });
+```
 
 #### When a response has been sent
 
