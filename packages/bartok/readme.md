@@ -1635,6 +1635,32 @@ This one is the request of [srvx](https://srvx.h3.dev) for Node: an object that 
 - **What such an object cannot do is between it and the handler.** This one is no `Request` to Node itself: `new Request(request)` fails for it, and with that a handler that copies its request that way.
 - **The rest is as without the option:** a request whose `Host` is no host is a 400, and a body that was read already is an error.
 
+## A proxy
+
+`proxy()` gives an app that hands its requests to another server and answers with what that server answers: for a service that the app stands in front of, and for an old server whose routes are moved over one at a time.
+
+```ts
+import { bartok, text } from "@bartokjs/bartok";
+import { proxy } from "@bartokjs/bartok/proxy";
+
+const app = bartok()
+  .get("/", () => text("Hello"))
+  // `/api/users?page=2` is asked of the other as `/v2/users?page=2`.
+  .use("/api", proxy("http://127.0.0.1:4000/v2"));
+```
+
+- **It is shaped as a [mount](#mounting-a-fetch-handler) is**: an app with one route, for every method and every path under the place where it is used. The hooks before the `use` run for it, a more exact route of the using app is asked first, and without a prefix it is given what no other route takes. `stripPrefix: false` asks the other server for the whole path, and `handler` of what it returns is the handler for a route of an ordinary app.
+- **What the client sent is passed on**: the method, the path that the request was routed by, the query string, the body as it comes, and the headers, the cookies and the `authorization` among them. So it is for a server of your own. `headers` in the options are added, and come over those of the request.
+- **Not passed on** is what is said to the next server alone (`connection` and what it names, `transfer-encoding`, `upgrade` and the like), in either direction, and `host`, which is the other server's own.
+- **The other server is told who asked**, in `x-forwarded-for`, `x-forwarded-host` and `x-forwarded-proto`. They are what the request says of itself (`remoteAddress`, `rawHost`, `scheme`), so behind a proxy that the server [was told of](#behind-a-proxy) they name the client. What the client sent under those names is not passed on. With `forwarded: false` nothing is set, and the client's are passed as any other header.
+- **What comes back** is the status, the headers and the body as it comes, every `Set-Cookie` by itself. A redirect goes to the client and is not followed. Nothing is rewritten: a `Location` and the domain of a cookie are the other server's. A hook after it can set a header of the answer, as of any other.
+- **A body that the other server compressed goes to the client as it is** on Node, which is asked through `node:http` and not through `fetch`, and on Bun. On Deno and in a worker `fetch` decodes it: the answer then no longer says `Content-Encoding` and the length of what was encoded, and the other server is asked for what the runtime can decode, whatever the client takes. What stands in front of a worker compresses it again for a client that takes that (seen in workerd behind Miniflare, which does there what Cloudflare's edge does).
+- **A server that cannot be reached**, or that breaks before it answers, is an empty 502. With `timeout` (in milliseconds) one that does not begin its answer in time is an empty 504; a body that has begun may take as long as it likes. Both are reported, unless `onError` in the options answers in their place. One that breaks in the middle of its body breaks the client's, which Bun prints by itself.
+- **`fetch` in the options** asks the other server in place of the means of the runtime: the `fetch` of a binding to another worker, or one of a test.
+- **WebSockets are not passed on**: such a request reaches the other server without its `Upgrade`. On Node, `http-proxy-middleware` is a [middleware](#middleware-of-node-around-the-app) that does.
+
+Run by the tests on Node, Bun and Deno, and in workerd; against a server with TLS by hand, on Node.
+
 ## A server
 
 `serve()` starts a server for an app, on the runtime that the program runs on: Node, Bun or Deno.
