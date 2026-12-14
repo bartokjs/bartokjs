@@ -457,8 +457,10 @@ describe("a client and the bodies of an app", () => {
 		server = createServer(
 			createNodeListener(api.createHandler({ onUnhandledError() {} })),
 		);
-		await new Promise<void>((resolve) => server.listen(0, resolve));
-		baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+		baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 		client = createClient<typeof api, typeof codecs>({
 			...codecs,
 			baseUrl,

@@ -428,8 +428,10 @@ describe("a client", () => {
 		server = createServer(
 			createNodeListener(api.createHandler({ onUnhandledError() {} })),
 		);
-		await new Promise<void>((resolve) => server.listen(0, resolve));
-		baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+		baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 		client = createClient<typeof api>({
 			baseUrl,
 			headers: { authorization: "Token abc" },

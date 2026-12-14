@@ -1308,8 +1308,10 @@ describe("served by the Node adapter", () => {
 		const server = createServer(
 			createNodeListener(app.createHandler({ baseKeys: ["request"] })),
 		);
-		await new Promise<void>((resolve) => server.listen(0, resolve));
-		const origin = `http://localhost:${(server.address() as AddressInfo).port}`;
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+		const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
 		try {
 			const found = await fetch(`${origin}/users/caf%C3%A9?x=1`);

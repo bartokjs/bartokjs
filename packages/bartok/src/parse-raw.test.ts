@@ -416,8 +416,10 @@ describe("over a socket", () => {
 		const server = createServer(
 			createNodeListener(app.createHandler({ baseKeys: ["request"] })),
 		);
-		await new Promise<void>((resolve) => server.listen(0, resolve));
-		const origin = `http://localhost:${(server.address() as AddressInfo).port}`;
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+		const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 		const post = (body: string) =>
 			fetch(origin + "/text", { method: "POST", body });
 
