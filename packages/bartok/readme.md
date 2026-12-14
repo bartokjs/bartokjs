@@ -691,7 +691,7 @@ const app = bartok()
 - **Once for each run of the chain.** A request that goes on to another route runs the hooks of the chain again, and that route starts when the cleanups of the first run are done. So `onCleanup` is about one run, not about the request: do not give back there what you keep for the whole request.
 - **Only for what the run got to.** A cleanup that was added after the hook that stopped the run does not run. In the second example the span is not ended when `derive` threw before there was one.
 - **It is not told how the run ended**, and it cannot change the response. It may return a promise, which is waited for.
-- **It runs before a body that is streamed is sent.** The run is over when there is a response, and a body that is a stream is read after that, while it is sent. So such a body must not read from what a cleanup gives back: the rows of a query would be read from a connection that was released. For the same reason a span that is ended in a cleanup has the time until the response was made, not until its body was sent. There is no hook yet for the moment when a response has been sent.
+- **It runs before a body that is streamed is sent.** The run is over when there is a response, and a body that is a stream is read after that, while it is sent. So such a body must not read from what a cleanup gives back: the rows of a query would be read from a connection that was released. For the same reason a span that is ended in a cleanup has the time until the response was made, not until its body was sent. There is no hook for the moment when a response has been sent: where a server is given a `Response`, it is not told what became of it. On Node [a middleware can wait for it](#when-a-response-has-been-sent).
 - **An error from it** is reported as an unhandled error. The other cleanups still run, and the response stays what it was.
 
 A stream takes what it needs itself, and gives it back in its `finally`, which runs when the body has been sent and also when the client goes away before that:
@@ -1799,6 +1799,36 @@ A server without the option is the one that knows nothing of it, and pays nothin
 - **A body that comes in pieces is flushed after each.** What compresses holds what it is given until it has enough, so a piece would reach the client with the last one. It gives the response a `flush()` for this, which the listener calls after every piece. Server-sent events say `no-transform` besides, and are not compressed at all.
 - **A part of a file is compressed as the part that it is**, under a `Content-Range` that speaks of the file: so it is behind Express too. A part under a kilobyte is sent as it is.
 - **The length of a body that passes uncompressed is not said**: it is sent in chunks.
+
+#### When a response has been sent
+
+The app has no hook for it, and Node tells: its response closes when everything was sent, or when the client went away before that. A middleware before the app can wait for that, which is the place for a log of requests with the time that they really took.
+
+```ts
+serve(app, {
+  middleware: [
+    (req, res, next) => {
+      const start = performance.now();
+
+      res.on("close", () => {
+        const ms = Math.round(performance.now() - start);
+        // Not finished: the client went away before the end.
+        const how = res.writableFinished ? "sent" : "cut off";
+        console.log(
+          `${req.method} ${req.url} ${res.statusCode}, ${how} after ${ms} ms`,
+        );
+      });
+
+      next();
+    },
+  ],
+});
+```
+
+- **It closes once for every response**, also on a connection that is kept for the next request, and for whatever answers: a route, an error of the app, the plain 404, another middleware.
+- **`writableFinished` says that all of it was given to the system**, not that the client has it. It is false for a body in pieces that the client did not wait for.
+- **Put it first**, so that it also sees what a middleware after it answers.
+- **Elsewhere nothing tells.** What runs anywhere is in [Cleanup](#cleanup): a stream gives back what it took in its own `finally`, and `waitUntil()` is for work that the response does not wait for.
 
 ### Cloudflare Workers
 

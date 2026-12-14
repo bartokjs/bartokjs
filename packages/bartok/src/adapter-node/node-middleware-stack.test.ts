@@ -58,6 +58,18 @@ const app = bartok()
 				})(),
 				{ headers: { "content-type": "text/plain" } },
 			),
+	)
+	.get(
+		"/slow",
+		() =>
+			new BartokResponse(
+				(async function* () {
+					yield encode("one ");
+					await sleep(200);
+					yield encode("two");
+				})(),
+				{ headers: { "content-type": "text/plain" } },
+			),
 	);
 
 const handler = app.createHandler();
@@ -434,6 +446,71 @@ describe("a response that can be flushed", () => {
 
 		expect(await (await fetch(origin + "/")).text()).toBe("from the app");
 		expect(counted.flushes).toBe(0);
+	});
+});
+
+describe("a middleware that waits for the response to close", () => {
+	// The recipe of the readme: what was sent, and whether all of it.
+	const closed: [string | undefined, number, boolean][] = [];
+	let done: () => void = () => undefined;
+
+	const watching: NodeMiddleware = (req, res, next) => {
+		res.on("close", () => {
+			closed.push([req.url, res.statusCode, res.writableFinished]);
+			done();
+		});
+		next();
+	};
+
+	afterEach(() => {
+		closed.length = 0;
+	});
+
+	async function ask(path: string): Promise<string> {
+		const origin = await listen([watching]);
+		const over = new Promise<void>((resolve) => (done = resolve));
+		const response = await fetch(origin + path);
+		const body = await response.text();
+		await over;
+		return body;
+	}
+
+	test("is told of a whole body that was sent", async () => {
+		expect(await ask("/")).toBe("from the app");
+		expect(closed).toEqual([["/", 200, true]]);
+	});
+
+	test("and of a body in pieces, after the last of them", async () => {
+		expect(await ask("/pieces")).toBe("one two three");
+		expect(closed).toEqual([["/pieces", 200, true]]);
+	});
+
+	test("and of what the app answers when it throws", async () => {
+		await ask("/throws");
+		expect(closed).toEqual([["/throws", 500, true]]);
+	});
+
+	test("and of what no route takes", async () => {
+		await ask("/nothing");
+		expect(closed).toEqual([["/nothing", 404, true]]);
+	});
+
+	test("a client that leaves in the middle is told apart", async () => {
+		const origin = await listen([watching]);
+		const over = new Promise<void>((resolve) => (done = resolve));
+
+		await new Promise<void>((resolve) => {
+			const request = http.get(origin + "/slow", (response) => {
+				response.once("data", () => {
+					request.destroy();
+					resolve();
+				});
+			});
+			request.on("error", () => undefined);
+		});
+
+		await over;
+		expect(closed).toEqual([["/slow", 200, false]]);
 	});
 });
 
