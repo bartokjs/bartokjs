@@ -128,7 +128,7 @@ describe("the response", () => {
 		expect(response.status).toBe(200);
 		expect(Object.fromEntries(response.headers)).toEqual({
 			"content-type": "text/event-stream",
-			"cache-control": "no-cache",
+			"cache-control": "no-cache, no-transform",
 			"x-accel-buffering": "no",
 		});
 	});
@@ -943,7 +943,7 @@ describe("serverSentEvents() of an iterable", () => {
 
 		expect(Object.fromEntries(reader.response.headers)).toEqual({
 			"content-type": "text/event-stream",
-			"cache-control": "no-cache",
+			"cache-control": "no-cache, no-transform",
 			"x-accel-buffering": "no",
 		});
 		expect(await reader.read()).toBe("data: one\n\n");

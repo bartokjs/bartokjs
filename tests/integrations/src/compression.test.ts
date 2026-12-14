@@ -1,13 +1,12 @@
-// A middleware of Node that wraps the response, in front of Bartok as it
-// is: `compression`, in a Connect app. What is here says what holds and
-// what does not, for the idea of a place for such middleware in the
-// adapter. Nothing in Bartok knows of it.
+// A middleware of Node that wraps the response, in front of Bartok:
+// `compression`. First in a Connect app, where nothing of Bartok knows of
+// it, which says what holds and what does not. Then as the middleware of
+// `serve()`, where the adapter flushes what comes in pieces.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http, {
 	createServer,
 	type IncomingHttpHeaders,
 	type Server,
-	type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -17,7 +16,11 @@ import compression from "compression";
 import connect, { type NextHandleFunction } from "connect";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { bartok, BartokResponse, json, text } from "@bartokjs/bartok";
-import { createNodeMiddleware } from "@bartokjs/bartok/node";
+import {
+	createNodeMiddleware,
+	serve,
+	type Server as BartokServer,
+} from "@bartokjs/bartok/node";
 import { serverSentEvents } from "@bartokjs/bartok/sse";
 import { file } from "@bartokjs/bartok/static";
 
@@ -77,8 +80,9 @@ const app = bartok()
 			await gate();
 			yield { data: "last" };
 		});
-		if (request.queryString === "?no-transform") {
-			response.headers.set("cache-control", "no-cache, no-transform");
+		// As events were before they said `no-transform` by themselves.
+		if (request.queryString === "?transformed") {
+			response.headers.set("cache-control", "no-cache");
 		}
 		return response;
 	})
@@ -130,19 +134,8 @@ const middleware = createNodeMiddleware(
 	app.createHandler({ onUnhandledError: (error) => void reported.push(error) }),
 );
 
-// What the adapter could do for a body that comes in pieces: `compression`
-// gives the response a `flush()`, which sends what it holds.
-const flushing: NextHandleFunction = (_req, res, next) => {
-	const write = res.write.bind(res) as (...args: unknown[]) => boolean;
-	res.write = ((...args: unknown[]) => {
-		const taken = write(...args);
-		(res as ServerResponse & { flush?(): void }).flush?.();
-		return taken;
-	}) as ServerResponse["write"];
-	next();
-};
-
 const servers: Server[] = [];
+let served: BartokServer | undefined;
 
 async function listen(...before: NextHandleFunction[]): Promise<number> {
 	const stack = connect();
@@ -157,7 +150,8 @@ async function listen(...before: NextHandleFunction[]): Promise<number> {
 
 let alone: number;
 let compressed: number;
-let flushed: number;
+// By `serve()`, with the middleware as its own.
+let own: number;
 
 beforeAll(async () => {
 	if (!onNode) return;
@@ -165,10 +159,22 @@ beforeAll(async () => {
 	// Its types are those of Express, whose requests are Node's with more.
 	const gzip = () => compression() as unknown as NextHandleFunction;
 	compressed = await listen(gzip());
-	flushed = await listen(gzip(), flushing);
+
+	// Given as it comes: the types of a list take a middleware of Express.
+	served = serve(app, {
+		hostname: "127.0.0.1",
+		port: 0,
+		silent: true,
+		gracefulShutdown: false,
+		middleware: [compression()],
+		onUnhandledError: (error) => void reported.push(error),
+	});
+	await served.ready;
+	own = served.address!.port;
 });
 
-afterAll(() => {
+afterAll(async () => {
+	await served?.close({ force: true });
 	for (const server of servers) {
 		server.close();
 		server.closeAllConnections();
@@ -224,10 +230,12 @@ function ask(
 					},
 					body: () => Buffer.concat(decoded),
 					over: new Promise((over) => {
-						response.on("close", () =>
-							// What was decoded comes a turn later.
-							setTimeout(() => over(response.complete), 20),
-						);
+						// Whole when all of it was decoded, and not before.
+						readable.on("end", () => over(true));
+						readable.on("error", () => over(false));
+						response.on("close", () => {
+							if (!response.complete) over(false);
+						});
 					}),
 					leave: () => request.destroy(),
 				});
@@ -395,32 +403,51 @@ describe.runIf(onNode)(
 			});
 		});
 
-		test("and so are server-sent events, which are worth nothing then", async () => {
-			expect(await firstBeforeLast(alone, "/events")).toEqual({
+		test("and so are server-sent events that do not say `no-transform`, which are worth nothing then", async () => {
+			expect(await firstBeforeLast(alone, "/events?transformed")).toEqual({
 				early: true,
 				encoding: undefined,
 			});
-			expect(await firstBeforeLast(compressed, "/events")).toEqual({
+			expect(await firstBeforeLast(compressed, "/events?transformed")).toEqual({
 				early: false,
 				encoding: "gzip",
 			});
 		});
 
-		test("events that say `no-transform` are left alone, and come as they are sent", async () => {
-			expect(await firstBeforeLast(compressed, "/events?no-transform")).toEqual(
-				{ early: true, encoding: undefined },
-			);
+		test("server-sent events say it, are left alone, and come as they are sent", async () => {
+			expect(await firstBeforeLast(compressed, "/events")).toEqual({
+				early: true,
+				encoding: undefined,
+			});
 		});
 
-		test("with a flush after every piece both come as they are sent, compressed", async () => {
-			expect(await firstBeforeLast(flushed, "/stream")).toEqual({
+		test("as the middleware of serve(), what comes in pieces comes as it is sent, compressed", async () => {
+			expect(await firstBeforeLast(own, "/stream")).toEqual({
 				early: true,
 				encoding: "gzip",
 			});
-			expect(await firstBeforeLast(flushed, "/events")).toEqual({
+			expect(await firstBeforeLast(own, "/events?transformed")).toEqual({
 				early: true,
 				encoding: "gzip",
 			});
+			expect(await firstBeforeLast(own, "/events")).toEqual({
+				early: true,
+				encoding: undefined,
+			});
+		});
+
+		test("and a body that is there whole is compressed as behind Connect", async () => {
+			const large = await whole(own, "/large");
+			expect(large.headers["content-encoding"]).toBe("gzip");
+			expect(large.body().toString()).toBe(LARGE);
+
+			const big = await whole(own, "/big");
+			expect(big.body().byteLength).toBe(320 * PIECE.byteLength);
+
+			reported.length = 0;
+			const broken = await ask(own, "/broken");
+			expect(await broken.over).toBe(false);
+			expect(reported).toHaveLength(1);
 		});
 
 		// As behind Express: the range is one of the file as it is, and what

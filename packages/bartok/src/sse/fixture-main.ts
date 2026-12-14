@@ -159,7 +159,10 @@ const checks: Record<string, Check> = {
 				client.response.headers.get("content-type"),
 				"text/event-stream",
 			);
-			assert.equal(client.response.headers.get("cache-control"), "no-cache");
+			assert.equal(
+				client.response.headers.get("cache-control"),
+				"no-cache, no-transform",
+			);
 			assert.equal(await client.next(), "data: hello");
 			assert.equal(source.peers.size, 1);
 
@@ -304,7 +307,7 @@ const checks: Record<string, Check> = {
 				const stays = await Http2Client.connect(session, "/events");
 				assert.equal(stays.headers[":status"], 200);
 				assert.equal(stays.headers["content-type"], "text/event-stream");
-				assert.equal(stays.headers["cache-control"], "no-cache");
+				assert.equal(stays.headers["cache-control"], "no-cache, no-transform");
 				// Not allowed in HTTP/2.
 				assert.equal(stays.headers.connection, undefined);
 				assert.equal(await stays.next(), "data: hello");

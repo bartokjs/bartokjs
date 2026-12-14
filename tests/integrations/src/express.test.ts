@@ -4,7 +4,11 @@ import connect from "connect";
 import express from "express";
 import { afterAll, describe, expect, test } from "vitest";
 import { bartok, json, parseJson, text } from "@bartokjs/bartok";
-import { createNodeMiddleware } from "@bartokjs/bartok/node";
+import {
+	createNodeMiddleware,
+	errorMiddleware,
+	serve,
+} from "@bartokjs/bartok/node";
 
 // The middleware is for Node's own servers, which Express and Connect are
 // made for: on another runtime this would say how well that acts as Node.
@@ -259,3 +263,81 @@ describe.runIf(onNode)("Bartok as a middleware of Connect", () => {
 		expect((seen[0] as Error).message).toBe("on purpose");
 	});
 });
+
+describe.runIf(onNode)(
+	"Express as the middleware of a server of Bartok",
+	() => {
+		test("an Express app after the app answers what the app has no route for", async () => {
+			// An app that is moved over a route at a time: what Bartok has not
+			// got yet is still Express's.
+			const old = express();
+			old.get("/old", (_req, res) => {
+				res.send("from Express");
+			});
+			old.get("/old-throws", () => {
+				throw new Error("thrown in Express");
+			});
+
+			const heard: unknown[] = [];
+			const server = serve(app, {
+				hostname: "127.0.0.1",
+				port: 0,
+				silent: true,
+				gracefulShutdown: false,
+				onUnhandledError: () => {},
+				middleware: {
+					before: [
+						(_req, res, next) => {
+							res.setHeader("x-before", "ran");
+							next();
+						},
+					],
+					after: [
+						old,
+						errorMiddleware((error, _req, _res, next) => {
+							heard.push(error);
+							next(error);
+						}),
+					],
+				},
+			});
+			await server.ready;
+			const origin = `http://127.0.0.1:${String(server.address!.port)}`;
+
+			try {
+				const own = await fetch(origin + "/");
+				expect(await own.text()).toBe("from Bartok");
+				expect(own.headers.get("x-before")).toBe("ran");
+				expect(own.headers.get("x-powered-by")).toBeNull();
+
+				const theirs = await fetch(origin + "/old");
+				expect(await theirs.text()).toBe("from Express");
+				expect(theirs.headers.get("x-before")).toBe("ran");
+
+				// What neither has: Express passes on what it is given with a
+				// `next`, so the answer is the plain one of the app.
+				const nothing = await fetch(origin + "/nothing");
+				expect(nothing.status).toBe(404);
+				expect(await nothing.text()).toBe("");
+
+				// And so it passes its errors on: to a middleware for errors, and
+				// from there to the server, which answers with a bare 500.
+				const theirError = await fetch(origin + "/old-throws");
+				expect(theirError.status).toBe(500);
+				expect(await theirError.text()).toBe("");
+				expect((heard[0] as Error).message).toBe("thrown in Express");
+				heard.length = 0;
+
+				// What a route of Bartok answers is sent, whatever its status.
+				const missing = await fetch(origin + "/missing");
+				expect(await missing.json()).toEqual({ error: "no such thing" });
+
+				// An error of the app is the app's: Express does not hear of it.
+				expect((await fetch(origin + "/throws")).status).toBe(500);
+				expect(heard).toEqual([]);
+			} finally {
+				await server.close({ force: true });
+			}
+		});
+	},
+);

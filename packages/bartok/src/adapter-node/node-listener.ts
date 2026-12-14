@@ -26,6 +26,11 @@ import {
 	UPGRADE,
 } from "../response.ts";
 import {
+	runMiddleware,
+	type NodeMiddlewareList,
+	type NodeMiddlewareOption,
+} from "./node-middleware-stack.ts";
+import {
 	NodeRequest,
 	upgrades,
 	type NodeIncoming,
@@ -44,6 +49,20 @@ export function createNodeListener(
 	handler: Handler<BaseContext, SerializedResponse, any>,
 	options: NodeListenerOptions = {},
 ): (req: NodeIncoming, res: NodeOutgoing) => void {
+	// With middleware it is another listener, so that this one pays nothing
+	// for a place that it does not have.
+	const middleware = options.middleware;
+	if (middleware) {
+		const lists = Array.isArray(middleware)
+			? { before: middleware as NodeMiddlewareList }
+			: (middleware as Exclude<NodeMiddlewareOption, NodeMiddlewareList>);
+		const before = lists.before ?? [];
+		const after = lists.after ?? [];
+		if (before.length + after.length > 0) {
+			return createListenerWithMiddleware(handler, options, before, after);
+		}
+	}
+
 	// An error goes to one place. What goes wrong in a run: to the handler's
 	// own `onUnhandledError`, and to the one here when the handler has
 	// none. What goes wrong here, while a response is made and sent, and
@@ -143,11 +162,29 @@ export function createNodeListener(
  */
 export function createNodeMiddleware(
 	handler: Handler<BaseContext, SerializedResponse, any>,
-	options: NodeListenerOptions = {},
+	options: Omit<NodeListenerOptions, "middleware"> = {},
 ): (
 	req: NodeIncoming,
 	res: NodeOutgoing,
 	next: (error?: unknown) => void,
+) => void {
+	return nodeMiddleware(handler, options, false);
+}
+
+// The middleware, for an app of somebody else or, with `inside`, for the
+// listener that has middleware of its own around it. There the plain answer
+// of a request that no route takes is not lost: `next` is given what
+// writes it, for when nothing after the app answers. And an error that
+// nothing handled is not handed on: it is reported and answered as the
+// listener does it.
+function nodeMiddleware(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	options: Omit<NodeListenerOptions, "middleware">,
+	inside: boolean,
+): (
+	req: NodeIncoming,
+	res: NodeOutgoing,
+	next: (error?: unknown, plain?: () => void) => void,
 ) => void {
 	// As in the listener, and written out again: the listener is not to pay
 	// for a `next` that it does not have.
@@ -166,7 +203,7 @@ export function createNodeMiddleware(
 	// Whether what a run reports would only be printed. An error that is
 	// handed to `next` is then not printed here as well: who gets it does
 	// that.
-	const printing = !own && !handler.onUnhandledError;
+	const printing = !inside && !own && !handler.onUnhandledError;
 
 	const forwarding = createForwarding(options);
 	const RequestClass = forwarding
@@ -219,11 +256,21 @@ export function createNodeMiddleware(
 			if (response instanceof BartokResponse) {
 				if (response.noRoute) {
 					release(false);
-					next();
+					if (inside) {
+						next(undefined, () => {
+							try {
+								write(res as ServerResponse, response, report, ctx);
+							} catch (error) {
+								failed(error);
+							}
+						});
+					} else {
+						next();
+					}
 					return;
 				}
 
-				if (response.unhandled) {
+				if (response.unhandled && !inside) {
 					release(true, response.thrown);
 					next(response.thrown);
 					return;
@@ -302,7 +349,12 @@ export function createNodeUpgradeListener(
 	handler: Handler<BaseContext, SerializedResponse, any>,
 	options: NodeListenerOptions = {},
 ): (req: IncomingMessage, socket: Duplex, head: Buffer) => void {
-	const listener = createNodeListener(handler, options);
+	// Without the middleware: a request for another protocol has no
+	// response of Node's for one to wrap.
+	const listener = createNodeListener(
+		handler,
+		options.middleware ? { ...options, middleware: undefined } : options,
+	);
 
 	return (req, socket, head) => {
 		// Node has taken its own listeners off the connection. Without one
@@ -327,7 +379,179 @@ function destroyOnError(this: Duplex): void {
 	this.destroy();
 }
 
+// The listener of a server that has middleware: the list before the app,
+// the app, and the list after it, which gets what no route takes.
+function createListenerWithMiddleware(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	options: NodeListenerOptions,
+	before: NodeMiddlewareList,
+	after: NodeMiddlewareList,
+): (req: NodeIncoming, res: NodeOutgoing) => void {
+	const app = nodeMiddleware(handler, options, true);
+
+	const report: (error: unknown, ctx: BaseContext) => void =
+		options.onUnhandledError ?? handler.onUnhandledError ?? printError;
+
+	// For an error of a middleware, which is reported with a request as
+	// every error is: one is made for it then, and listens to nothing.
+	const owner: RequestOwner = {
+		waitUntil: options.waitUntil ?? (() => {}),
+		reportError: (error, request) => report(error, { request }),
+		closingSignal: options.closingSignal,
+	};
+	const forwarding = createForwarding(options);
+	const RequestClass = forwarding
+		? behindProxy(NodeRequest, forwarding)
+		: NodeRequest;
+
+	const tell = (req: NodeIncoming, res: NodeOutgoing, error: unknown): void => {
+		try {
+			const request = RequestClass.create(req, res, owner, true);
+			if (request) {
+				report(error, { request });
+			} else {
+				printError(error);
+			}
+		} catch {
+			// Nothing sensible is left to do with an error from the reporter.
+		}
+	};
+
+	return (req, res) => {
+		const late = (error: unknown) => tell(req, res, error);
+
+		// What the lists come to when nothing has answered: the error that
+		// no middleware took, the plain answer of the app, or nothing at all,
+		// when a middleware took an error and passed the request on.
+		const end = (error: unknown, plain?: () => void): void => {
+			if (error != null) {
+				tell(req, res, error);
+				if (res.headersSent) {
+					// What was sent of the response cannot be taken back, and
+					// is not to look whole.
+					res.destroy();
+				} else {
+					fail(res as ServerResponse, error, noReport);
+				}
+			} else if (plain) {
+				plain();
+			} else {
+				fail404(res as ServerResponse);
+			}
+		};
+
+		runMiddleware(
+			before,
+			req as IncomingMessage,
+			res as ServerResponse,
+			undefined,
+			(error) => {
+				if (error != null) {
+					// The app is passed by, as any middleware is that is not for
+					// errors.
+					runMiddleware(
+						after,
+						req as IncomingMessage,
+						res as ServerResponse,
+						error,
+						end,
+						late,
+					);
+					return;
+				}
+
+				// What compresses gives the response a `flush()`, and holds
+				// what it is given until then, or until it has enough.
+				if (typeof (res as Flushable).flush === "function") {
+					flushAfterEveryWrite(res as ServerResponse & Flushable);
+				}
+
+				app(req, res, (_error, plain) => {
+					if (after.length === 0) {
+						end(undefined, plain);
+						return;
+					}
+
+					runMiddleware(
+						after,
+						req as IncomingMessage,
+						res as ServerResponse,
+						undefined,
+						(error) => end(error, plain),
+						late,
+					);
+				});
+			},
+			late,
+		);
+	};
+}
+
+interface Flushable {
+	flush?(): void;
+}
+
+// A body that comes in pieces is written piece by piece, and each is to
+// reach the client when it is written: an event, above all. A body that
+// is there whole is ended with, and needs nothing.
+function flushAfterEveryWrite(res: ServerResponse & Flushable): void {
+	const write = res.write as (...args: unknown[]) => boolean;
+	res.write = function (this: ServerResponse & Flushable, ...args: unknown[]) {
+		const taken = write.apply(this, args);
+		this.flush!();
+		return taken;
+	} as ServerResponse["write"];
+}
+
+function noReport(): void {}
+
+// For a request that an error middleware passed on without an answer.
+function fail404(res: ServerResponse): void {
+	if (!res.headersSent) {
+		res.setHeader("content-length", 0);
+		res.statusCode = 404;
+	}
+	if (!res.writableEnded) res.end();
+}
+
 export interface NodeListenerOptions extends ForwardingOptions {
+	/**
+	 * Middleware of Node, as Connect and Express have them, around the app:
+	 * a list that runs before it, or `{ before, after }`.
+	 *
+	 * ```ts
+	 * serve(app, { middleware: [compression()] });
+	 * ```
+	 *
+	 * - **Before the app**, each is called in turn with Node's request and
+	 *   response and a `next`. One that answers ends the request there,
+	 *   and the app is not asked. One that wraps the response, as what
+	 *   compresses does, sees everything that the app writes.
+	 * - **After the app** come the requests that no route takes, in place
+	 *   of the app's plain 404, 405 or 400: for a server of static files,
+	 *   say. That plain answer is sent when they all call `next` too.
+	 * - **An error** of a middleware (what it throws, what a promise of it
+	 *   rejects with, what it gives to `next`) goes to the next middleware
+	 *   for errors, in either list: one with four parameters, given through
+	 *   `errorMiddleware()`. The app is passed by. Without one that takes it, it is reported as an error
+	 *   that left no response (`onUnhandledError`) and answered with a bare
+	 *   500. What goes wrong in the app is the app's, as without
+	 *   middleware: no middleware for errors hears of it.
+	 *
+	 * What a middleware leaves on Node's request is to be found there:
+	 * `ctx.request.adapter.req`. One that reads the body takes it from the
+	 * app's parsers. A response that has a `flush()`, which what compresses
+	 * gives it, is flushed after every piece of a body that comes in
+	 * pieces, so that an event reaches its client when it is sent.
+	 *
+	 * A request for an upgrade, such as a WebSocket's, does not pass
+	 * through them. On an HTTP/2 server they get what Node has there in
+	 * place of a request and a response of HTTP/1, which not every
+	 * middleware takes.
+	 *
+	 * Without the option, the listener is the one that knows nothing of it.
+	 */
+	middleware?: NodeMiddlewareOption;
 	/**
 	 * Attaches no listeners to notice a client going away. `request.aborted`
 	 * is then read from the response's state, and the listeners are attached

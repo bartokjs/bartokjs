@@ -638,8 +638,10 @@ function eventStream(
 	if (!headers.has("content-type")) {
 		headers.set("content-type", "text/event-stream");
 	}
+	// `no-transform` is for what compresses on the way, a middleware or a
+	// proxy: it would keep events until it has enough of them to send.
 	if (!headers.has("cache-control")) {
-		headers.set("cache-control", "no-cache");
+		headers.set("cache-control", "no-cache, no-transform");
 	}
 	// nginx holds a response back where it speaks HTTP/1.0 to the server,
 	// its default before 1.29.7: nothing reaches the client until the

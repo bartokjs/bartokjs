@@ -1454,7 +1454,7 @@ The other parts of a source:
 - **`shutdown(peer)`** is called for each open peer when the server starts to close, for a last event; the peer is closed after it. Without it the peers are just closed. Either way a server that closes does not wait for the clients to leave. A stream that starts when the server has begun to close (its `upgrade` was still waited for) is opened, gets the same last word, and is closed.
 - **`pingInterval`** sends a comment to each peer that often (in milliseconds), for a [proxy](#events-behind-a-proxy) that closes a silent connection. Bun's own limit for that (`idleTimeout`) is turned off for the request of a stream.
 - **`maxBufferBytesPerClient`** (64 KiB) is how much may wait for a client that does not read. One that would be further behind is closed, and what waited for it is dropped; it connects again if it wants. An event that is larger than the limit is still sent to a client that keeps up: it is taken when nothing waits before it.
-- **`headers`** are added to the response's own, and come before them: `content-type: text/event-stream`, `cache-control: no-cache`, and `x-accel-buffering: no` for an [nginx](#events-behind-a-proxy) in front.
+- **`headers`** are added to the response's own, and come before them: `content-type: text/event-stream`, `cache-control: no-cache, no-transform`, and `x-accel-buffering: no` for an [nginx](#events-behind-a-proxy) in front.
 
 A stream starts when the response is being sent, not when it is made: `open` is called then, and if it sends nothing a comment is sent, so that the client has the response and knows that it is connected. A response that never gets that far (a HEAD, a hook that answers something else) opens no peer.
 
@@ -1507,6 +1507,7 @@ A stream asks two things of a proxy: that it passes on what comes when it comes,
 
 - **nginx holds a response back where it speaks HTTP/1.0 to the server**, which it did by default before 1.29.7 (March 2026): the client would get nothing until the stream ends, and an `EventSource` would not be open until then. So a stream says `x-accel-buffering: no`, which turns that off for the response, with nginx as it is; it means nothing to anything else. The other four pass events on as they come, and so does nginx from 1.29.7.
 - **A stream on which nothing is said is cut** after 60 seconds by nginx (`proxy_read_timeout`) and by Apache (`ProxyTimeout`), and by HAProxy after its `timeout server`. The client connects again, and has missed what was sent in between unless the program sends it after (`Last-Event-ID`). A `pingInterval` under that time keeps the stream. Caddy and Traefik leave it open.
+- **What compresses on the way keeps events** until it has enough of them to send, or until the stream ends. So a stream says `no-transform`, which is HTTP's word for leaving a response as it is. The `compression` middleware of Node goes by it (tried in front of Bartok: without it the first event came with the last); what each proxy and CDN makes of it was not tried.
 - **Apache does not say that a client left** until it has passed something on to it a few times: `close` is called some pings later, and without pings when Apache cuts the stream. The others end the server's side at once.
 
 ## WebSockets
@@ -1756,7 +1757,48 @@ server.listen(3000);
 - **Under a path** (`server.use("/api", middleware)`) the app sees the path as Express leaves it, without the `/api`, as a router of Express does. The whole is Express's `originalUrl`, on `ctx.request.adapter.req`.
 - **The request is Node's as it came:** the scheme and the address are the connection's, not what Express makes of them with `trust proxy`.
 
-The options are those of `createNodeListener`.
+The options are those of `createNodeListener`, but for `middleware`.
+
+### Middleware of Node around the app
+
+The other way round: a server of Bartok's own takes the middleware that was written for Express and Connect, for what Node has already and an app would have to do again. Compression, above all.
+
+```ts
+import compression from "compression";
+import express from "express";
+import { serve } from "@bartokjs/bartok/node";
+
+// An app of Express that is moved over, a route at a time.
+const old = express();
+old.get("/reports", (req, res) => {
+  res.send("still from Express");
+});
+
+serve(app, {
+  middleware: {
+    before: [compression()],
+    after: [old],
+  },
+});
+```
+
+A list by itself is the one before the app: `middleware: [compression()]`. It is an option of `serve()` of `@bartokjs/bartok/node` and of `createNodeListener`, and of Node alone: the app stays what runs anywhere, and the server says what stands around it.
+
+- **Before the app**, each is called in turn with Node's request and response and a `next`. One that answers ends the request there, and the app is not asked. One that wraps the response sees everything that the app writes.
+- **After the app** come the requests that no route takes, where the app would answer with its plain 404, 405 or 400. That answer is sent when they all pass the request on too, which an app of Express does with what it has no route for. What a route answers is sent, whatever its status, as with `createNodeMiddleware`.
+- **An error of a middleware** (what it throws, what a promise of it rejects with, what it gives to `next`) goes to the next middleware for errors, in either list, and the app is passed by. Such a one has four parameters, as in Express, and is put in a list through `errorMiddleware()`, which is for the types alone. Without one that takes it, the error goes to `onUnhandledError` and is answered with a bare 500.
+- **What goes wrong in the app is the app's**, as without middleware: `onError`, the empty 500, `onUnhandledError`. No middleware for errors hears of it. For that, the app is the middleware of an Express app, above.
+- **What a middleware leaves on the request** (`req.user`) is on `ctx.request.adapter.req`, without a type.
+- **One that reads the body takes it from the app.** The place is for what answers early and what wraps the response.
+- **A request for a WebSocket does not pass through them**, and on an HTTP/2 server they are given what Node has there in place of a request and a response of HTTP/1, which was not tried.
+
+A server without the option is the one that knows nothing of it, and pays nothing.
+
+**Tried with `compression`** (1.8), by the tests of the repository. A large body is compressed and the same when decoded, a small one passes, a `HEAD` has its headers, a file gets its 304, what the app encoded itself is left alone, a body that fails is cut off for the client, and a client that leaves is seen to. Three things to know:
+
+- **A body that comes in pieces is flushed after each.** What compresses holds what it is given until it has enough, so a piece would reach the client with the last one. It gives the response a `flush()` for this, which the listener calls after every piece. Server-sent events say `no-transform` besides, and are not compressed at all.
+- **A part of a file is compressed as the part that it is**, under a `Content-Range` that speaks of the file: so it is behind Express too. A part under a kilobyte is sent as it is.
+- **The length of a body that passes uncompressed is not said**: it is sent in chunks.
 
 ### Cloudflare Workers
 

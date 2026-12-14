@@ -47,6 +47,12 @@ export interface NodeServerOptions extends ServerOptions {
 	dropPreRequestSockets?: boolean;
 	/** The adapter's option of the same name: see `createNodeListener`. */
 	lazyAbort?: boolean;
+	/**
+	 * Middleware of Node around the app, as Connect and Express have them:
+	 * a list that runs before it, or `{ before, after }`. The adapter's
+	 * option of the same name: see `createNodeListener`.
+	 */
+	middleware?: NodeListenerOptions["middleware"];
 }
 
 /**
@@ -84,6 +90,7 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 		const listenerOptions: NodeListenerOptions = {
 			...forwardingOf(this.options),
 			lazyAbort: this.options.lazyAbort,
+			middleware: this.options.middleware,
 			onUnhandledError: this.options.onUnhandledError,
 			waitUntil: this.waitUntil,
 			closingSignal: this.closingSignal,
