@@ -1,6 +1,6 @@
 # Behind a proxy
 
-**Tested:** the options, against requests with the headers that a proxy adds, by the tests of the repository. The configurations of nginx and Caddy below are the usual ones and were not run for this page. No hosting platform was tried.
+**Tested:** the options, against requests with the headers that a proxy adds, by the tests of the repository. The configurations of nginx and Caddy below were run once by hand (nginx 1.31 and Caddy 2.11, each in a container in front of a server on Node, over HTTP and without TLS): what a request says of itself there, an `X-Forwarded-For` that the client wrote, and WebSockets. No hosting platform was tried.
 
 A server behind nginx, a load balancer or the router of a hosting platform is connected to by the proxy and not by the client. Unless it is told where it stands, a request says `http` as its scheme, the proxy's address as the client's, and perhaps a host that only the proxy knows. Then a link that the app writes is wrong, a cookie is not marked `Secure`, a limit by address counts everybody as one, and [`csrf()`](../readme.md#csrf) may refuse a visitor's own form.
 
@@ -39,6 +39,29 @@ example.com {
 ```
 
 With `TRUST_PROXY=1`. Caddy passes the host on and sets `X-Forwarded-For` and `X-Forwarded-Proto` by itself.
+
+## WebSockets
+
+Caddy passes a WebSocket on by itself. nginx does not pass the two headers that ask for one, so the app sees a plain request and [`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws) answers it with a 426, until it is told:
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    location / {
+        # The lines above, and:
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+    }
+}
+```
+
+- **A server that does not know its origin refuses its own pages.** The handshake of a page is held against the origin of the request, and behind a proxy that ends TLS a server that was told nothing thinks that it is asked over `http`: a page of `https://example.com` gets a 403. `ORIGIN`, or `TRUST_PROXY` with a proxy that says the scheme, is what it takes, as for `csrf()`.
+- **nginx closes a connection that is silent for a minute** (`proxy_read_timeout`, 60 seconds unless told), and the client sees it break (1006). A ping from the server counts: with `pingInterval` under the proxy's patience the connection stayed. That was run on Node; a program cannot send a ping on Deno and on Cloudflare Workers. Caddy kept a silent connection for the 70 seconds that it was watched.
+- Messages (a text, 900 kB of bytes) and the code and reason of a close came through both as they were sent.
 
 ## A load balancer, and a platform that runs a server
 

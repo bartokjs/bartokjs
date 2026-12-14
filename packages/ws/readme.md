@@ -180,6 +180,14 @@ What differs between them:
 - **A server that closes** is what `shutdown` is called for, and a worker is told of none: it is not called on Cloudflare Workers.
 - **HTTP/2** has no WebSockets in this form. A server of `serve()` with `http2` and `tls` speaks HTTP/1.1 as well, and takes a WebSocket there; one with `http2` alone takes none.
 
+## Behind a proxy
+
+- **The proxy has to pass a WebSocket on.** Caddy does; nginx needs two lines for it, without which the app is asked a plain request and answers 426.
+- **The server has to know its origin**, or the pages of its own site are refused with a 403: behind a proxy that ends TLS it thinks `http` unless it is told (`ORIGIN` or `TRUST_PROXY` of `serve()`).
+- **A proxy closes a connection that is silent for long**, nginx after a minute: `pingInterval` below that keeps it, where a program can send a ping.
+
+The lines for nginx and what was run are in [Behind a proxy](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/behind-a-proxy.md#websockets) of the core's documentation.
+
 ## What is not there
 
 - The types of the messages, and a socket in the typed client.
