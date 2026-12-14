@@ -108,8 +108,12 @@ export interface WebSocketHandler<
 	 * How many bytes may wait for one client that does not read them. A
 	 * client that would be further behind is closed, so the most that a
 	 * hub holds for each client is this, or one message that is larger,
-	 * which is taken when nothing waits before it. The default is 65,536
-	 * (64 KiB). A text is counted by its length.
+	 * which is taken when nothing waits before it. The default is 1,048,576
+	 * (1 MiB). A text is counted by its length.
+	 *
+	 * Bun and uWebSockets.js have a limit of their own for it, so this can
+	 * only be a lower one there: uWebSockets.js has 64 KiB unless its
+	 * behavior is told otherwise (`maxBackpressure`).
 	 */
 	maxBufferBytesPerClient?: number;
 
@@ -165,7 +169,7 @@ export interface WebSocketInit extends Pick<
 }
 
 const DEFAULT_MAX_MESSAGE = 1024 * 1024;
-const DEFAULT_MAX_BUFFER = 64 * 1024;
+const DEFAULT_MAX_BUFFER = 1024 * 1024;
 
 const GOING_AWAY = 1001;
 const ABNORMAL = 1006;
