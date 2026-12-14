@@ -1232,6 +1232,22 @@ const app = bartok().use(serveStatic("dist/client", { manifest }));
 
 `prescan: true` is the same without the file: `scanStatic()` at the start, with `hash: false`.
 
+### Files that were compressed before
+
+A build that writes `app.js.br` and `app.js.gz` beside `app.js` has done the work of compressing once, and better than a server does it for each request. `precompressed` sends those:
+
+```ts
+const app = bartok().use(
+  serveStatic("dist/client", { manifest, precompressed: true }),
+);
+```
+
+- **A client that takes it is sent the compressed file as the file that it is of**: with the content type of `app.js`, `Content-Encoding: br` and `Vary: Accept-Encoding`. One that does not is sent `app.js`, also with the `Vary`, since which of them is sent hangs on the request. A file with nothing beside it is as ever.
+- **`true` is `["br", "gzip"]`**, for files that end in `.br` and `.gz`. A list names the encodings, the one that is rather sent first; `"zstd"` is `.zst`. Among those that the client takes, with a weight that is not 0, the order of the list decides and not the client's.
+- **It needs `prescan` or a manifest**, and is an error without one: which files have such a file beside them is found when the directory is read, so a request costs no question to the file system, and a file with nothing beside it costs nothing more than before.
+- **Each form is a file of its own to a cache**: its own tag, its own size, and its own parts, since a `Range` is a part of what is sent.
+- **Nothing is compressed here, and nothing checks that the two are the same file.** A compressed file that is asked for by its own name is sent as the file that it is.
+
 ## Forms
 
 `parseFormData()` reads the form that a request has as its body, and puts it in the context as `body`: a `FormData`, which is what a library that validates forms takes. It reads `multipart/form-data`, with or without files, and `application/x-www-form-urlencoded`.

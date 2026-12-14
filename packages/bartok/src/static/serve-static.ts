@@ -15,7 +15,7 @@ import type { HeadersInit } from "../headers.ts";
 import { bartok } from "../http.ts";
 import type { BartokRequest } from "../request.ts";
 import { BartokResponse } from "../response.ts";
-import { file, type FileOptions } from "./file.ts";
+import { contentTypeOf, file, type FileOptions } from "./file.ts";
 
 /** A file that `serveStatic` is about to send. */
 export interface StaticFile {
@@ -74,6 +74,16 @@ export interface ScanStaticOptions {
 	hash?: boolean;
 }
 
+/** An encoding that a file may have been compressed with before. */
+export type StaticEncoding = "br" | "gzip" | "zstd";
+
+// The end of the name of a file that was compressed with each.
+const ENDS: Record<StaticEncoding, string> = {
+	br: ".br",
+	gzip: ".gz",
+	zstd: ".zst",
+};
+
 export interface ServeStaticOptions {
 	/**
 	 * Whether the directory is read once, when `serveStatic` is called,
@@ -114,6 +124,25 @@ export interface ServeStaticOptions {
 	 * @default false
 	 */
 	dotfiles?: boolean;
+	/**
+	 * Whether a file is sent as it was compressed before, to a client that
+	 * takes that: for `/app.js`, the file `/app.js.br` or `/app.js.gz`
+	 * beside it, with `Content-Encoding` and `Vary: Accept-Encoding`. The
+	 * files are those that a build writes; nothing is compressed here, and
+	 * nothing checks that the two are the same file.
+	 *
+	 * `true` is `["br", "gzip"]`. A list names the encodings, the one that
+	 * is rather sent first: `"br"` (`.br`), `"gzip"` (`.gz`), `"zstd"`
+	 * (`.zst`). What the client takes is read from its `Accept-Encoding`,
+	 * and among those the order of the list decides, not the client's.
+	 *
+	 * Which files have such a file beside them is found when the directory
+	 * is read: so it needs `prescan` or a `manifest`, and is an error
+	 * without one of them.
+	 *
+	 * @default false
+	 */
+	precompressed?: boolean | readonly StaticEncoding[];
 	/**
 	 * The content type of a file, where it is not what the end of its name
 	 * says. Returning nothing leaves it to the name. Called for every
@@ -172,6 +201,16 @@ export function serveStatic(
 		contentType,
 		headers,
 	} = options;
+
+	const encodings: readonly StaticEncoding[] =
+		options.precompressed === true
+			? ["br", "gzip"]
+			: options.precompressed || [];
+	if (encodings.length !== 0 && !prescan && !manifest) {
+		throw new Error(
+			"serveStatic: `precompressed` needs `prescan` or a `manifest`, since which files were compressed before is found when the directory is read",
+		);
+	}
 
 	// What `file()` is told about a file, so that it does not ask.
 	const told = (found: StaticFile): FileOptions & { size: number } => ({
@@ -273,8 +312,39 @@ export function serveStatic(
 					lastModified: entry.lastModified,
 					etag: entry.etag,
 				}),
+				encoded: undefined,
 			};
 			files.set(key, found);
+
+			for (const encoding of encodings) {
+				const other = known.files[key + ENDS[encoding]];
+				if (!other) continue;
+				// The same file in another form: what is said of the file is
+				// said of it, but for its size and for what tells a copy of
+				// it from one of the other.
+				(found.encoded ??= []).push({
+					encoding,
+					path: path + ENDS[encoding],
+					told: {
+						size: other.size,
+						lastModified: other.lastModified,
+						etag: other.etag,
+						contentType: found.told.contentType ?? contentTypeOf(path),
+						headers: withHeaders(found.told.headers, [
+							["content-encoding", encoding],
+							["vary", "accept-encoding"],
+						]),
+					},
+				});
+			}
+
+			if (found.encoded) {
+				// Which of them is sent hangs on the request: something that
+				// keeps answers has to know.
+				found.told.headers = withHeaders(found.told.headers, [
+					["vary", "accept-encoding"],
+				]);
+			}
 			if (indexEnd !== undefined && key.endsWith(indexEnd)) {
 				const above = key.slice(0, -indexEnd.length);
 				files.set(`${above}/`, found);
@@ -299,6 +369,21 @@ export function serveStatic(
 				found = files.get(`${key}/`) as Known | undefined;
 			}
 			if (!found) return NO_MATCH;
+
+			if (found.encoded) {
+				const taken = request.headers.get("accept-encoding");
+				const other = taken && firstTaken(found.encoded, taken);
+				if (other) {
+					const response = file(request, other.path, other.told);
+					// A copy that is still good is not sent, so nothing is
+					// encoded.
+					if (response.status === 304) {
+						response.headers.delete("content-encoding");
+					}
+					return response;
+				}
+			}
+
 			return file(request, found.path, found.told);
 		};
 	}
@@ -313,6 +398,62 @@ const REDIRECT = Symbol("redirect");
 interface Known {
 	path: string;
 	told: FileOptions & { size: number };
+	/** The file as it was compressed before, the one rather sent first. */
+	encoded: Encoded[] | undefined;
+}
+
+interface Encoded {
+	encoding: StaticEncoding;
+	path: string;
+	told: FileOptions & { size: number };
+}
+
+// Headers with more after them.
+function withHeaders(
+	init: HeadersInit | undefined,
+	more: [string, string][],
+): [string, string][] {
+	const all: [string, string][] = [];
+	if (init) {
+		if (Symbol.iterator in init) {
+			for (const [name, value] of init) all.push([name, value]);
+		} else {
+			for (const name in init) all.push([name, init[name]!]);
+		}
+	}
+
+	all.push(...more);
+	return all;
+}
+
+// The first of the forms of a file that an `Accept-Encoding` takes: one
+// that it names, or that its `*` stands for, with a weight that is not 0.
+function firstTaken(encoded: Encoded[], header: string): Encoded | undefined {
+	let any = false;
+	const named = new Map<string, boolean>();
+	for (const part of header.split(",")) {
+		const [name, ...parameters] = part.split(";");
+		const coding = name!.trim().toLowerCase();
+		if (coding === "") continue;
+
+		let taken = true;
+		for (const parameter of parameters) {
+			const [key, value] = parameter.split("=");
+			if (key!.trim().toLowerCase() === "q") {
+				// Not a number is not a weight: the encoding is not taken.
+				taken = Number(value?.trim() || "x") > 0;
+			}
+		}
+
+		if (coding === "*") any = taken;
+		else named.set(coding, taken);
+	}
+
+	for (const one of encoded) {
+		if (named.get(one.encoding) ?? any) return one;
+	}
+
+	return undefined;
 }
 
 /**

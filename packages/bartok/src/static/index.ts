@@ -4,6 +4,7 @@ export { scanStatic, serveStatic } from "./serve-static.ts";
 export type {
 	ScanStaticOptions,
 	ServeStaticOptions,
+	StaticEncoding,
 	StaticFile,
 	StaticManifest,
 	StaticManifestFile,
