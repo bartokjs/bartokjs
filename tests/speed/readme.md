@@ -51,4 +51,4 @@ The report gives the messages a second that the clients got (the median of the r
 - `--also "Name=/path/to/server.ts"` adds a server for Node.
 - Results are written to `results-ws.local.md`, or where `--out` says.
 
-Two rows are not the layer's cost but that of what it gives a program. On Node a text is a string here, where `ws` by itself hands on the bytes that came: `ws` with strings is as far behind as Bartok is. On uWebSockets.js a message is copied before the program gets it, since the library takes its bytes back when the function returns: that is seen with 4 KiB of bytes.
+Two rows are not the layer's cost but that of what it gives a program. On Node a text is a string here, where `ws` by itself hands on the bytes that came: `ws` with strings is as far behind as Bartok is. That is in the echo alone: for a broadcast the text is made into bytes once for all the clients, and the room is where `ws` by itself is. On uWebSockets.js a message is copied before the program gets it, since the library takes its bytes back when the function returns: that is seen with 4 KiB of bytes.

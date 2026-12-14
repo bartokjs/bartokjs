@@ -8,7 +8,12 @@ export type WebSocketData = string | Uint8Array;
  * it is called once the connection has said that it is closed.
  */
 export interface Connection {
-	send(data: WebSocketData): void;
+	/**
+	 * A text that goes to many comes with `once`, the same one for each of
+	 * them: where a platform can send a text as bytes, the bytes are made
+	 * for the first and kept there for the rest.
+	 */
+	send(data: WebSocketData, once?: Once): void;
 	/** Sends a ping, where the platform lets a program send one. */
 	ping(): void;
 	/** Starts to close: the other side is told, and answers. */
@@ -17,6 +22,11 @@ export interface Connection {
 	terminate(): void;
 	/** How many bytes wait for a client that does not read them. */
 	readonly buffered: number;
+}
+
+/** What is made of a text once, for all that it is sent to. */
+export interface Once {
+	bytes?: Uint8Array;
 }
 
 /** What a connection tells of itself: a peer is this. */

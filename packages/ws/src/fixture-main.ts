@@ -214,9 +214,11 @@ export const checks: Record<string, Check> = {
 
 		ada.send("hi");
 		assert.equal(await bob.next(), "ada: hi");
-		hub.broadcast("to all");
-		assert.equal(await ada.next(), "to all");
-		assert.equal(await bob.next(), "to all");
+		// A text for many is made into bytes once where the platform can
+		// send those: it is still a text for each, and the same one.
+		hub.broadcast("to all, with ünicode");
+		assert.equal(await ada.next(), "to all, with ünicode");
+		assert.equal(await bob.next(), "to all, with ünicode");
 
 		// What `upgrade` answers is the answer, and no peer is made.
 		const refused = await handshake(origin, "/chat");

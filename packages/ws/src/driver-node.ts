@@ -84,10 +84,17 @@ function hand(server: WebSocketServer, handshake: Handshake): void {
 	);
 }
 
+const BINARY = { binary: true };
+const TEXT = { binary: false };
+
 function connectionOf(socket: WebSocket): Connection {
 	return {
-		send(data) {
-			socket.send(data, { binary: typeof data !== "string" });
+		send(data, once) {
+			if (typeof data !== "string") socket.send(data, BINARY);
+			// The library writes a text to each socket as a string, which is
+			// turned into bytes there every time.
+			else if (once) socket.send((once.bytes ??= Buffer.from(data)), TEXT);
+			else socket.send(data, TEXT);
 		},
 		ping() {
 			socket.ping();

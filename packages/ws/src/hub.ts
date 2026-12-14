@@ -17,6 +17,7 @@ import {
 	type Connection,
 	type Driver,
 	type Listener,
+	type Once,
 	type WebSocketData,
 } from "./connection.ts";
 import { upgradeBun, upgradeUWebSockets } from "./driver-native.ts";
@@ -265,7 +266,7 @@ class Peer<T> implements WebSocketPeer<T>, Listener {
 	 *
 	 * @internal
 	 */
-	"~push"(data: WebSocketData, size: number): void {
+	"~push"(data: WebSocketData, size: number, once?: Once): void {
 		const connection = this.#connection;
 		if (this.#closed || !connection) return;
 
@@ -279,7 +280,7 @@ class Peer<T> implements WebSocketPeer<T>, Listener {
 				return;
 			}
 
-			connection.send(data);
+			connection.send(data, once);
 		} catch (error) {
 			this["~report"](error);
 			this.#break();
@@ -449,9 +450,10 @@ export class WebSocketHub<
 		if (this.#peers.size === 0) return;
 
 		const size = sizeOf(data);
+		const once: Once | undefined = typeof data === "string" ? {} : undefined;
 		// A copy: a peer that is closed by this leaves the set.
 		for (const peer of [...this.#peers]) {
-			if (!filter || filter(peer)) peer["~push"](data, size);
+			if (!filter || filter(peer)) peer["~push"](data, size, once);
 		}
 	}
 
