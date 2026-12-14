@@ -186,7 +186,9 @@ describe.each([
 				},
 			}),
 		);
-		await new Promise<void>((resolve) => server.listen(0, resolve));
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
 		port = (server.address() as AddressInfo).port;
 		origin = `http://127.0.0.1:${port}`;
 	});
@@ -456,7 +458,9 @@ describe("createNodeListener with lazyAbort", () => {
 			listener(req, res);
 			count = res.listenerCount("error");
 		});
-		await new Promise<void>((resolve) => server.listen(0, resolve));
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
 		try {
 			const port = (server.address() as AddressInfo).port;
 			const response = await fetch(`http://127.0.0.1:${port}/`);
@@ -507,7 +511,9 @@ describe("createNodeListener with lazyAbort", () => {
 		});
 
 		const server = createServer(createNodeListener(slow, { lazyAbort }));
-		await new Promise<void>((resolve) => server.listen(0, resolve));
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
 		try {
 			const socket = connect((server.address() as AddressInfo).port);
 			socket.on("error", () => {});
@@ -575,7 +581,9 @@ describe("a client that is gone", () => {
 				onUnhandledError: (error) => errors.push(error),
 			}),
 		);
-		await new Promise<void>((resolve) => server.listen(0, resolve));
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
 		port = (server.address() as AddressInfo).port;
 	});
 
@@ -916,7 +924,9 @@ describe("a Fetch Response", () => {
 				onUnhandledError: (error) => errors.push(error),
 			}),
 		);
-		await new Promise<void>((resolve) => server.listen(0, resolve));
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
 		port = (server.address() as AddressInfo).port;
 		origin = `http://127.0.0.1:${port}`;
 	});
@@ -1111,7 +1121,7 @@ test("a response of Bartok that is returned for a second request is a bare 500, 
 			{ onUnhandledError: (error) => errors.push(error) },
 		),
 	);
-	await new Promise<void>((resolve) => server.listen(0, resolve));
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	try {
 		const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
@@ -1170,7 +1180,9 @@ describe("an error goes to one `onUnhandledError`", () => {
 				given.adapter ? { onUnhandledError: to("adapter") } : {},
 			),
 		);
-		await new Promise<void>((resolve) => server.listen(0, resolve));
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
 		let outcome: string;
 		try {
 			const port = (server.address() as AddressInfo).port;
@@ -1304,7 +1316,9 @@ describe("a web stream as the body", () => {
 				onUnhandledError: (error) => errors.push(error),
 			}),
 		);
-		await new Promise<void>((resolve) => server.listen(0, resolve));
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
 		port = (server.address() as AddressInfo).port;
 	});
 
