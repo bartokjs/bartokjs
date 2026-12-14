@@ -3,7 +3,7 @@
 Bartok where it needs a tool or a platform to run. Two kinds of tests live here:
 
 - **The suite of the core's adapters** (`src/cloudflare`, `src/fastly`), run where the core's own tests cannot go: in workerd, the runtime of Cloudflare Workers, and in Viceroy, the local server of Fastly Compute. These run the core's source. Beside the suite, `src/cloudflare` has the cache on the platform's own `caches` and a worker with static assets (`assets.test.ts`, with the folder `assets/` as the worker's assets and the binding `ASSETS`).
-- **The testbed** (`src/testbed`): one app with an entry for every platform, and tests that use nothing but `fetch`. It names the package as a program does and runs what was built. The tests start it on every platform that can be started on this machine, or run against one that is there already: a deployment.
+- **The testbed** (`src/testbed`): one app with an entry for every platform, and tests that use nothing but `fetch` and a `WebSocket`. It names the package as a program does and runs what was built. The tests start it on every platform that can be started on this machine, or run against one that is there already: a deployment.
 
 ```sh
 pnpm build                                   # the testbed runs the built package
@@ -26,7 +26,7 @@ Node runs the tests. Whatever else is missing is skipped, and its tests with it.
 
 ## The testbed
 
-`src/testbed/app.ts` is the app, and `tests.ts` what is asked of it: the request as the app sees it (the URL, the address of the client, the path in every encoding, the headers), responses (their length, their type, bodies that come in pieces, a body that fails on the way), files, the bodies of requests, cookies and sessions, the typed client, server-sent events, the cache, CORS, `waitUntil()`, and a client that goes away.
+`src/testbed/app.ts` is the app, and `tests.ts` what is asked of it: the request as the app sees it (the URL, the address of the client, the path in every encoding, the headers), responses (their length, their type, bodies that come in pieces, a body that fails on the way), files, the bodies of requests, cookies and sessions, the typed client, server-sent events, the cache, CORS, `waitUntil()`, a WebSocket (`@bartokjs/ws`), and a client that goes away.
 
 `platforms.ts` lists the platforms. Each says what it is known to **lack**, and a test of such a thing is expected to fail there (`test.fails`). So a platform that starts to do what it did not is noticed: the test fails for having passed, and the entry in `platforms.ts` is to be taken out.
 

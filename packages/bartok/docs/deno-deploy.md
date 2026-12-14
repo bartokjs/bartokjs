@@ -46,3 +46,4 @@ What is said of Deno under [Adapters](../readme.md#adapters) in the readme holds
 
 - Whether an app whose entry is a file that was bundled beforehand needs more than its entrypoint.
 - The address of the client and the `Host` header behind the platform's own router.
+- A WebSocket of [`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws) through the platform's router: on Deno by itself it is tested.

@@ -25,6 +25,7 @@ import {
 	type SessionStore,
 } from "@bartokjs/bartok/session";
 import { serverSentEvents } from "@bartokjs/bartok/sse";
+import { webSocket } from "@bartokjs/ws";
 
 const MEBIBYTE = 1024 * 1024;
 
@@ -132,6 +133,17 @@ const notes = new Map<string, { title: string }>();
 const responses = memoryCacheStore();
 
 export const app = bartok()
+	// A WebSocket that says again what it is told, and closes when it is
+	// told to. Where a platform has none the answer is a 501.
+	.get("/ws", ({ request }) =>
+		webSocket(request, {
+			onOpen: (peer) => peer.send("welcome"),
+			onMessage(peer, data) {
+				if (data === "bye") peer.close(4001, "asked to");
+				else peer.send(data);
+			},
+		}),
+	)
 	.get("/", ({ request }) =>
 		html(
 			`<h1>Hello from Bartok!</h1><p>URL: <span>${escape(request.toURL()?.href ?? "")}</span></p><p>Your IP address is: <span>${escape(request.remoteAddress ?? "")}</span></p>`,

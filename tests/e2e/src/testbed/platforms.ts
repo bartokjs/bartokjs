@@ -43,6 +43,8 @@ export type Lacking =
 	 * platform's to answer.
 	 */
 	| "a refusal of its own"
+	/** A connection that is made a WebSocket of. */
+	| "WebSockets"
 	/**
 	 * A second request in the same process while a first is answered. The
 	 * tests that need one are left out, and not expected to fail: the second
@@ -139,7 +141,7 @@ export const platforms: Platform[] = [
 		// What a server adds to a response is not there: the length of a
 		// body, the usual words beside a status. Nothing is given beside
 		// the request, so nothing says an address.
-		lacks: ["an address", "a length", "a status text", "files"],
+		lacks: ["an address", "a length", "a status text", "files", "WebSockets"],
 		async start() {
 			const { default: handle } = await import("./entry-fetch.ts");
 			return {
@@ -174,6 +176,7 @@ export const platforms: Platform[] = [
 			"a client that leaves",
 			"encryption",
 			"a status text of its own",
+			"WebSockets",
 		],
 		missing: () => (fastlyTools() ? undefined : "Viceroy is not installed"),
 		async start() {
@@ -194,6 +197,7 @@ export const platforms: Platform[] = [
 			"a status text of its own",
 			"a client that leaves",
 			"two at once",
+			"WebSockets",
 		],
 		missing: () => (hasDocker() ? undefined : "Docker is not running"),
 		start: () => lambda("entry-lambda.ts"),
@@ -203,7 +207,12 @@ export const platforms: Platform[] = [
 		title: "a function in Lambda's runtime, with a streamed response",
 		adapter: "aws-lambda",
 		scheme: "https",
-		lacks: ["a status text of its own", "a client that leaves", "two at once"],
+		lacks: [
+			"a status text of its own",
+			"a client that leaves",
+			"two at once",
+			"WebSockets",
+		],
 		missing: () => (hasDocker() ? undefined : "Docker is not running"),
 		start: () => lambda("entry-lambda-streaming.ts"),
 	},
@@ -226,21 +235,31 @@ export const platforms: Platform[] = [
 		adapter: "aws-lambda",
 		// Guessed: as in the runtime. Every request may get a function of
 		// its own.
-		lacks: ["a response in pieces", "a client that leaves", "two at once"],
+		lacks: [
+			"a response in pieces",
+			"a client that leaves",
+			"two at once",
+			"WebSockets",
+		],
 	},
 	{
 		name: "lambda-url-streaming",
 		title: "a function URL of AWS Lambda, with a streamed response",
 		adapter: "aws-lambda",
 		// Guessed: as in the runtime.
-		lacks: ["a client that leaves", "two at once"],
+		lacks: ["a client that leaves", "two at once", "WebSockets"],
 	},
 	{
 		name: "lambda-http-api",
 		title: "an HTTP API of API Gateway in front of AWS Lambda",
 		adapter: "aws-lambda",
 		// Guessed: as a function URL with a whole response.
-		lacks: ["a response in pieces", "a client that leaves", "two at once"],
+		lacks: [
+			"a response in pieces",
+			"a client that leaves",
+			"two at once",
+			"WebSockets",
+		],
 	},
 	{
 		name: "netlify",
@@ -248,21 +267,26 @@ export const platforms: Platform[] = [
 		adapter: "fetch",
 		servesFiles: true,
 		// Guessed: a function is one of AWS Lambda.
-		lacks: ["a client that leaves", "two at once"],
+		lacks: ["a client that leaves", "two at once", "WebSockets"],
 	},
 	{
 		name: "netlify-edge",
 		title: "a function of Netlify Edge",
 		adapter: "fetch",
 		servesFiles: true,
-		// The first is by the entry. The second is guessed.
-		lacks: ["a refusal of its own", "a client that leaves"],
+		// The first is by the entry. The others are guessed: the function
+		// runs on Deno, whose way to a WebSocket is tried there, and whether
+		// what stands in front lets one through was not seen.
+		lacks: ["a refusal of its own", "a client that leaves", "WebSockets"],
 	},
 	{
 		name: "vercel",
 		title: "a function of Vercel",
 		adapter: "fetch",
 		servesFiles: true,
+		// By the package: it knows no way to a WebSocket on Node behind the
+		// plain adapter.
+		lacks: ["WebSockets"],
 	},
 	{
 		name: "deno-deploy",
@@ -277,7 +301,13 @@ export const platforms: Platform[] = [
 		adapter: "fastly",
 		// As in Viceroy, but for the words beside a status, which are in
 		// front of the service there.
-		lacks: ["files", "memory", "a client that leaves", "encryption"],
+		lacks: [
+			"files",
+			"memory",
+			"a client that leaves",
+			"encryption",
+			"WebSockets",
+		],
 	},
 ];
 

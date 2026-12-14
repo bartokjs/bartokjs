@@ -123,6 +123,8 @@ const server = createServer(
 server.on("upgrade", createNodeUpgradeListener(handler));
 ```
 
+The adapter for Node makes WebSockets on Bun and on Deno too, for a program that was written for Node and runs there with `node:http`: the `ws` library is what makes them then.
+
 **Bun with a server of the program's own:**
 
 ```ts
@@ -167,7 +169,7 @@ export default {
 
 The class is bound in the configuration of the worker (here as `ROOM`), as Cloudflare's documentation of Durable Objects has it. This was run in workerd, through Miniflare, and not on Cloudflare.
 
-**A bundler for a worker** finds the `import("ws")` of the driver for Node, which a worker never runs. One that reads the condition `browser` of a package takes the few lines that `ws` has for it (tried with esbuild and the conditions `workerd`, `worker` and `browser`: 19 KB for this whole package). One that does not is told to leave `ws` outside (`external`), or it puts all of the library into the worker.
+**A bundler for a worker** finds the `import("ws")` of the driver for Node, which a worker never runs. One that reads the condition `browser` of a package takes the few lines that `ws` has for it (tried with esbuild and the conditions `workerd`, `worker` and `browser`: 19 KB for this whole package). One that does not is told to leave `ws` outside (`external`), or it puts all of the library into the worker, where it does nothing but weigh: a worker that was bundled so ran in workerd, without Node's modules, and was 188 KB larger before it was minified.
 
 What differs between them:
 

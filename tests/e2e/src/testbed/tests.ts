@@ -1,5 +1,5 @@
-// What the testbed's app is asked on every platform, with `fetch` alone:
-// the tests come the way a client does, so they are as good for what is
+// What the testbed's app is asked on every platform, with `fetch` and a
+// `WebSocket` alone: the tests come the way a client does, so they are as good for what is
 // deployed as for what runs here.
 //
 // Most of them were the tests of Hattip's testbed.
@@ -646,6 +646,123 @@ export function describeTestbed(
 				}
 			},
 		);
+	});
+
+	describe("a WebSocket", () => {
+		// The client is the one that the runtime of the tests has.
+		function connect() {
+			const socket = new WebSocket(
+				`${target().origin.replace(/^http/, "ws")}/ws`,
+			);
+			socket.binaryType = "arraybuffer";
+
+			const got: (string | ArrayBuffer)[] = [];
+			let wake: (() => void) | undefined;
+			let failed = false;
+			let closed: { code: number; reason: string } | undefined;
+
+			socket.addEventListener("message", (event) => {
+				got.push(event.data as string | ArrayBuffer);
+				wake?.();
+			});
+			socket.addEventListener("error", () => {
+				failed = true;
+				wake?.();
+			});
+			socket.addEventListener("close", (event) => {
+				closed = { code: event.code, reason: event.reason };
+				wake?.();
+			});
+
+			// What comes next, or the word that nothing will.
+			async function wait<T>(what: () => T | undefined): Promise<T> {
+				const until = Date.now() + 5000;
+				for (;;) {
+					const found = what();
+					if (found !== undefined) return found;
+					if (failed) throw new Error("The connection failed");
+					if (Date.now() > until) throw new Error("Nothing came in time");
+
+					await new Promise<void>((resolve) => {
+						wake = resolve;
+						setTimeout(resolve, 100);
+					});
+				}
+			}
+
+			return {
+				socket,
+				next: () =>
+					wait(() => got.shift() ?? (closed ? fail("closed") : undefined)),
+				closed: () => wait(() => closed),
+			};
+		}
+
+		function fail(why: string): never {
+			throw new Error(`The connection is ${why}`);
+		}
+
+		having("WebSockets")(
+			"says again what it is told, a text and bytes",
+			async () => {
+				const client = connect();
+				try {
+					expect(await client.next()).toBe("welcome");
+
+					client.socket.send("a text, with ünicode 🙂");
+					expect(await client.next()).toBe("a text, with ünicode 🙂");
+
+					client.socket.send(new Uint8Array([0, 1, 2, 255]));
+					const bytes = await client.next();
+					expect(bytes).toBeInstanceOf(ArrayBuffer);
+					expect([...new Uint8Array(bytes as ArrayBuffer)]).toEqual([
+						0, 1, 2, 255,
+					]);
+				} finally {
+					client.socket.close();
+				}
+			},
+		);
+
+		having("WebSockets")(
+			"takes a message that is larger than a packet, whole",
+			async () => {
+				const client = connect();
+				try {
+					expect(await client.next()).toBe("welcome");
+
+					const sent = pattern(200_000);
+					client.socket.send(sent);
+					const back = new Uint8Array((await client.next()) as ArrayBuffer);
+					expect(back.byteLength).toBe(sent.byteLength);
+					expect(back.every((byte, i) => byte === sent[i])).toBe(true);
+				} finally {
+					client.socket.close();
+				}
+			},
+		);
+
+		having("WebSockets")(
+			"is closed by the app, with its code and its reason",
+			async () => {
+				const client = connect();
+				expect(await client.next()).toBe("welcome");
+
+				client.socket.send("bye");
+				expect(await client.closed()).toEqual({
+					code: 4001,
+					reason: "asked to",
+				});
+			},
+		);
+
+		test("a request that asks for none is told to", async () => {
+			const response = await ask("/ws");
+			// The app says `upgrade: websocket` with it, which is a header of
+			// one connection: it does not come through workerd.
+			expect(response.status).toBe(426);
+			await response.body?.cancel();
+		});
 	});
 
 	describe("a client that goes away", () => {

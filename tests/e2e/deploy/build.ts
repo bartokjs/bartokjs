@@ -22,6 +22,10 @@ function emptied(path: string): string {
 
 // What runs on Node keeps its imports of Node's own modules, and so does
 // what runs on Deno, where they are to be had by that name.
+//
+// The `ws` library, which `@bartokjs/ws` loads on Node alone, goes into
+// every one of these whole, and does nothing where it is not loaded: left
+// outside, it would be an import for the platform's own tool to find.
 const NODE = { platform: "node" } as const;
 const WITH_NODE_MODULES = { external: [/^node:/] };
 
