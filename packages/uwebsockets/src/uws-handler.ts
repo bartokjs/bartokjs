@@ -18,7 +18,6 @@ import {
 	createForwarding,
 	parseRequestTarget,
 	printError,
-	type RequestOwner,
 } from "@bartokjs/bartok/adapter";
 import type {
 	HttpRequest,
@@ -28,11 +27,16 @@ import type {
 } from "uWebSockets.js";
 import {
 	finish,
+	finishLast,
+	isCounted,
 	isOver,
 	leave,
+	settle,
 	upgrades,
 	UWebSocketsRequest,
 	whenGone,
+	type InFlight,
+	type Owner,
 } from "./uws-request.ts";
 
 /**
@@ -89,6 +93,20 @@ export function createUWebSocketsHandler(
 	handler: Handler<BaseContext, SerializedResponse, any>,
 	options: UWebSocketsHandlerOptions = {},
 ): (res: HttpResponse, req: HttpRequest) => void {
+	return createCountingHandler(handler, options, undefined);
+}
+
+/**
+ * What `createUWebSocketsHandler` makes, for `serve()`: with a count of
+ * the requests in flight, which a server that closes waits for.
+ *
+ * @internal
+ */
+export function createCountingHandler(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	options: UWebSocketsHandlerOptions,
+	inFlight: InFlight | undefined,
+): (res: HttpResponse, req: HttpRequest) => void {
 	// An error goes to one place. What goes wrong in a run: to the handler's
 	// own `onUnhandledError`, and to the one here when the handler has
 	// none. What goes wrong here, while a response is written, and what a
@@ -97,10 +115,11 @@ export function createUWebSocketsHandler(
 	const report: (error: unknown, ctx: BaseContext) => void =
 		own ?? handler.onUnhandledError ?? printError;
 
-	const owner: RequestOwner = {
+	const owner: Owner = {
 		waitUntil: options.waitUntil ?? (() => {}),
 		reportError: (error, request) => report(error, { request }),
 		closingSignal: options.closingSignal,
+		inFlight,
 	};
 
 	const scheme = options.scheme ?? "http";
@@ -260,6 +279,11 @@ const BAD_REQUEST = "400 Bad Request";
 const NOT_IMPLEMENTED = "501 Not Implemented";
 const INTERNAL_SERVER_ERROR = "500 Internal Server Error";
 
+// From this size on a body of a server that counts its requests is given to
+// the library in the way that tells when all of it went out: see
+// `sendWhole`. In characters for a string, which has no fewer bytes.
+const LARGE = 64 * 1024;
+
 // Writes a response. To be called where the library gathers what is
 // written: inside its own call, or inside `cork()`.
 //
@@ -287,6 +311,18 @@ function write(
 	const head = request.method === "HEAD";
 
 	if (body === null || typeof body === "string" || body instanceof Uint8Array) {
+		if (
+			body !== null &&
+			(typeof body === "string" ? body.length : body.byteLength) >= LARGE &&
+			isCounted(request) &&
+			!head &&
+			!hasNoBody(response.status)
+		) {
+			writeHead(res, response, own, -1, false);
+			sendWhole(res, request, body);
+			return;
+		}
+
 		const length = writeHead(res, response, own, -1, false);
 		finish(request);
 
@@ -343,6 +379,41 @@ function write(
 	const source = sourceOf(body, tell);
 	leave(request);
 	void pump(res, request, response, own, source, tell);
+}
+
+// Sends a large body that is there whole, for a server that counts its
+// requests in flight.
+//
+// `end()` takes all of a body at once, and keeps what the client has not
+// taken yet, without a word of when that has gone out: a server that
+// closes its connections when its last request is over would cut such a
+// body off. `tryEnd()` says whether all of it went, and what did not is
+// given again when there is room, so the request is in flight until then.
+function sendWhole(
+	res: HttpResponse,
+	request: UWebSocketsRequest,
+	body: string | Uint8Array,
+): void {
+	// What is given again is given from where the library stopped, which it
+	// says in bytes.
+	const bytes = typeof body === "string" ? Buffer.from(body) : body;
+	const total = bytes.byteLength;
+
+	leave(request);
+	finishLast(request);
+
+	const start = res.getWriteOffset();
+	if (res.tryEnd(bytes, total)[1]) {
+		settle(request);
+		return;
+	}
+
+	// A client that goes away now ends the wait: `leave` saw to that.
+	res.onWritable((offset) => {
+		const [taken, done] = res.tryEnd(bytes.subarray(offset - start), total);
+		if (done) settle(request);
+		return taken || done;
+	});
 }
 
 // Gives the response of the library to a body that takes the connection
@@ -665,11 +736,15 @@ async function pump(
 			chunk = chunk.subarray(0, total - sent);
 		}
 		sent += chunk.byteLength;
+		// The last piece may not be taken whole: the response is over for
+		// the request, and in flight for a server that closes until all of
+		// it went.
 		const last = sent === total;
-		if (last) finish(request);
+		if (last) finishLast(request);
 
 		unsentAt = res.getWriteOffset();
 		const [taken, done] = res.tryEnd(chunk, total);
+		if (done) settle(request);
 		ok = taken;
 		ended = done;
 		unsent = taken || done ? undefined : chunk;
@@ -686,8 +761,13 @@ async function pump(
 			);
 
 			if (whole) {
-				finish(request);
-				res.end((first as IteratorYieldResult<Uint8Array>).value);
+				const all = (first as IteratorYieldResult<Uint8Array>).value;
+				if (all.byteLength >= LARGE && isCounted(request)) {
+					sendWhole(res, request, all);
+				} else {
+					finish(request);
+					res.end(all);
+				}
 				ended = true;
 			} else if (first.done) {
 				finish(request);
@@ -703,6 +783,7 @@ async function pump(
 						const rest = unsent.subarray(offset - unsentAt);
 						unsentAt = offset;
 						const [taken, done] = res.tryEnd(rest, total);
+						if (done) settle(request);
 						ended = done;
 						if (!taken && !done) {
 							unsent = rest;

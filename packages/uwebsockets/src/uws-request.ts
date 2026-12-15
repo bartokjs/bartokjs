@@ -69,6 +69,28 @@ export interface UWebSocketsUpgrade {
 export const upgrades: WeakMap<HttpResponse, UWebSocketsUpgrade> =
 	new WeakMap();
 
+/**
+ * What a server that closes waits for, which `serve()` gives the handler
+ * and nothing else does: how many requests have left the library's call
+ * with their response still to come or still going out, and whom to tell
+ * when the last of them is over. The library has no count of its own.
+ *
+ * @internal
+ */
+export interface InFlight {
+	count: number;
+	onNone: (() => void) | undefined;
+}
+
+/**
+ * Whom the requests of a handler belong to.
+ *
+ * @internal
+ */
+export interface Owner extends RequestOwner {
+	inFlight?: InFlight;
+}
+
 declare module "@bartokjs/bartok" {
 	interface Adapters {
 		uwebsockets: UWebSocketsAdapter;
@@ -95,6 +117,18 @@ export let isOver: (request: UWebSocketsRequest) => boolean;
  */
 export let finish: (request: UWebSocketsRequest) => void;
 
+/**
+ * As `finish`, for a response whose last piece the library may not take
+ * whole: it is still in flight for a server that closes, until `settle`.
+ */
+export let finishLast: (request: UWebSocketsRequest) => void;
+
+/** All of the response went out, after a `finishLast`. */
+export let settle: (request: UWebSocketsRequest) => void;
+
+/** Whether a server counts the requests in flight: see `InFlight`. */
+export let isCounted: (request: UWebSocketsRequest) => boolean;
+
 /** Calls back once, when the client goes away before the response is over. */
 export let whenGone: (
 	request: UWebSocketsRequest,
@@ -108,7 +142,16 @@ export class UWebSocketsRequest implements BartokRequest {
 		finish = (request) => {
 			request.#open = false;
 			request.#body?.release();
+			if (request.#counted) request.#settle();
 		};
+		finishLast = (request) => {
+			request.#open = false;
+			request.#body?.release();
+		};
+		settle = (request) => {
+			if (request.#counted) request.#settle();
+		};
+		isCounted = (request) => request.#owner.inFlight !== undefined;
 		whenGone = (request, callback) => {
 			request.#onGone = callback;
 		};
@@ -132,7 +175,7 @@ export class UWebSocketsRequest implements BartokRequest {
 
 	#res: HttpResponse;
 	#req: HttpRequest;
-	#owner: RequestOwner;
+	#owner: Owner;
 	#scheme: "http" | "https";
 	// The names and the values in turn, as the library gave them: the names
 	// in lower case, a header that came twice in two places.
@@ -144,6 +187,8 @@ export class UWebSocketsRequest implements BartokRequest {
 	// library's response may be touched at all.
 	#open = true;
 	#left = false;
+	// Whether a server that closes waits for this one.
+	#counted = false;
 	#aborted = false;
 	#abortController: AbortController | undefined;
 	#signal: AbortSignal | undefined;
@@ -158,7 +203,7 @@ export class UWebSocketsRequest implements BartokRequest {
 	constructor(
 		res: HttpResponse,
 		req: HttpRequest,
-		owner: RequestOwner,
+		owner: Owner,
 		scheme: "http" | "https",
 		path: string,
 		queryString: string,
@@ -181,9 +226,15 @@ export class UWebSocketsRequest implements BartokRequest {
 		if (this.#left || !this.#open) return;
 
 		this.#left = true;
+		const inFlight = this.#owner.inFlight;
+		if (inFlight) {
+			inFlight.count++;
+			this.#counted = true;
+		}
 		this.#res.onAborted(() => {
 			this.#aborted = true;
 			this.#open = false;
+			if (this.#counted) this.#settle();
 			this.#abortController?.abort();
 			this.#body?.fail(
 				new Error("The client went away before the body was read"),
@@ -198,6 +249,12 @@ export class UWebSocketsRequest implements BartokRequest {
 		if (!this.#body && !NO_BODY_METHODS.has(this.method)) {
 			this.#body = new Body(this.#res);
 		}
+	}
+
+	#settle(): void {
+		this.#counted = false;
+		const inFlight = this.#owner.inFlight!;
+		if (--inFlight.count === 0) inFlight.onNone?.();
 	}
 
 	// Made when it is first asked for: most requests never look.

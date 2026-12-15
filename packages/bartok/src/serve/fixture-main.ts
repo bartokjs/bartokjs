@@ -14,7 +14,11 @@ import { BartokResponse, empty, json, text } from "../response.ts";
 import { file } from "../static/file.ts";
 import type { ServeFn, Server, ServerOptions } from "./serve-interface.ts";
 
-export type Runtime = "node" | "bun" | "deno";
+/**
+ * What a `serve()` runs on. That of `@bartokjs/uwebsockets` runs these
+ * checks too: it is on Node, with a server that is not Node's.
+ */
+export type Runtime = "node" | "bun" | "deno" | "uwebsockets";
 
 export type Check = (serve: ServeFn, runtime: Runtime) => Promise<void>;
 
@@ -57,7 +61,7 @@ const hello = bartok().get("/hello", () => text("Hello"));
 const checks: Record<string, Check> = {
 	"starts, answers and closes": async (serve, runtime) => {
 		const server = serve(hello, QUIET);
-		assert.equal(server.runtime, runtime);
+		assert.equal(server.runtime, runtime === "uwebsockets" ? "node" : runtime);
 		assert.equal(server.isSecure, false);
 		assert.equal(server.closingReason, null);
 		assert.equal(server.closingSignal.aborted, false);
@@ -541,7 +545,7 @@ const checks: Record<string, Check> = {
 
 	"answers HTTP/2 without TLS, and a request has the host that was asked for":
 		async (serve, runtime) => {
-			if (runtime === "bun") return;
+			if (runtime === "bun" || runtime === "uwebsockets") return;
 
 			const app = bartok().get("/info", ({ request }) =>
 				json({
@@ -599,7 +603,7 @@ const checks: Record<string, Check> = {
 		},
 
 	"ipv6Only leaves IPv4 out, on Node and on Bun": async (serve, runtime) => {
-		if (runtime === "deno") return;
+		if (runtime === "deno" || runtime === "uwebsockets") return;
 
 		const reached = (origin: string) =>
 			fetch(`${origin}/hello`).then(
@@ -810,7 +814,20 @@ export async function runChecks(
 	process.exit(0);
 }
 
-export async function main(serve: ServeFn, runtime: Runtime): Promise<void> {
+/**
+ * `tlsOf` makes the `tls` of a server of the files of the tests, for a
+ * `serve()` that does not take what is in them.
+ */
+export async function main(
+	serve: ServeFn,
+	runtime: Runtime,
+	tlsOf: (files: { keyFile: string; certFile: string }) => object = (
+		files,
+	) => ({
+		key: readFileSync(files.keyFile, "utf8"),
+		cert: readFileSync(files.certFile, "utf8"),
+	}),
+): Promise<void> {
 	const mode = process.argv[2];
 
 	if (mode === "checks") return runChecks(checks, serve, runtime);
@@ -834,10 +851,7 @@ export async function main(serve: ServeFn, runtime: Runtime): Promise<void> {
 			hostname: "127.0.0.1",
 			port: 0,
 			...options,
-			tls: tls && {
-				key: readFileSync(tls.keyFile, "utf8"),
-				cert: readFileSync(tls.certFile, "utf8"),
-			},
+			tls: tls && (tlsOf(tls) as ServerOptions["tls"]),
 		});
 		return;
 	}

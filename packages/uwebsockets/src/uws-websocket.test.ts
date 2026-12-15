@@ -1,6 +1,7 @@
 // WebSockets on uWebSockets.js: the checks that `@bartokjs/ws` runs on
-// Node, Bun and Deno, here against a server of the library in this
-// process, with the client of Node. And what only this adapter has.
+// Node, Bun and Deno, here against the `serve()` of this package and
+// against a server of the library that the program made itself, both in
+// this process, with the client of Node. And what only this adapter has.
 import { connect } from "node:net";
 import {
 	bartok,
@@ -22,6 +23,7 @@ import type {
 } from "../../bartok/src/serve/serve-interface.ts";
 import { checks } from "../../ws/src/fixture-main.ts";
 import { webSocket } from "../../ws/src/index.ts";
+import { serve } from "./serve.ts";
 import {
 	createUWebSocketsBehavior,
 	createUWebSocketsHandler,
@@ -29,9 +31,10 @@ import {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// What the checks need of `serve()`, which this adapter has none of: a
-// server on a free port that can be closed, and that says when it closes.
-const serve: ServeFn = (app, options = {}) => {
+// What the checks need of a `serve()`, for an app of the library that
+// the program made itself: a server on a free port that can be closed, and
+// that says when it closes.
+const byHand: ServeFn = (app, options = {}) => {
 	const closing = new AbortController();
 	const handle = createUWebSocketsHandler(
 		"createHandler" in app ? app.createHandler() : app,
@@ -66,7 +69,10 @@ const serve: ServeFn = (app, options = {}) => {
 	} as unknown as Server;
 };
 
-describe("WebSockets on uWebSockets.js", () => {
+describe.each([
+	{ name: "serve()", serve: serve as ServeFn },
+	{ name: "an app of the library", serve: byHand },
+])("WebSockets on uWebSockets.js, with $name", ({ serve }) => {
 	test.each(Object.entries(checks))("%s", async (_name, check) => {
 		await check(serve, "node");
 	});

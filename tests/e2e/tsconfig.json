@@ -62,6 +62,9 @@
 			"@bartokjs/bartok/serve": [
 				"../../packages/bartok/src/serve/serve-stub.ts"
 			],
+			"@bartokjs/bartok/server-base": [
+				"../../packages/bartok/src/serve/server-base.ts"
+			],
 			"@bartokjs/bartok/session": [
 				"../../packages/bartok/src/session/index.ts"
 			],

@@ -1760,7 +1760,7 @@ Deno.serve({ port: 3000 }, createDenoHandler(app.createHandler()));
 
 An adapter by itself keeps no track of the promises of `request.waitUntil()`: its `waitUntil` option is given each one, for who runs the server to wait for.
 
-**uWebSockets.js** has its adapter in a package of its own, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets), since it needs the library installed.
+**uWebSockets.js** has its adapter in a package of its own, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets), since it needs the library installed. It has a `serve()` of its own there as well.
 
 **A body that fails while it is sent.** A server sends the headers of a response with the first of its body, so an adapter asks a body that is an async iterable for its first chunk before anything is sent. One that fails before it has given anything is answered with a bare 500, and so is a file that cannot be opened when it is to be sent. One that fails later has had its status sent: the connection is broken, so that the client does not take what it got for the whole. Either way the error goes to the adapter's `onUnhandledError`.
 
@@ -2059,6 +2059,8 @@ An adapter is three things: a request (a class that implements `BartokRequest`),
 - `printError` is where an error goes when no `onUnhandledError` was given, and `RequestOwner` the type of what a request is given for its `waitUntil()` and `reportError()`.
 
 A response of Bartok is written without making its headers: `response.peekHeaders()` gives them when the response has any, with `flat` as their names and values in turn, and `response.contentType` is the type of one that has none. A response is for one request: an adapter refuses one whose `used` is set, and sets it. An adapter that has somewhere else to send what no route takes looks at `noRoute`, which is set on the plain 404, 405 or 400 that an app answers by itself and on nothing else. One that has somebody else to give an error to looks at `unhandled`, which is set on the plain 500 for an error that nothing handled, with the error as `thrown`. A body that has `UPGRADE` is not written: its function is called with the request and the response, and takes the connection over (see [WebSockets](#websockets)). Who makes such a body makes it for the adapters that it knows: `@bartokjs/ws` answers with a 501 behind any other.
+
+**A `serve()` of your own**, on a server that is none of the runtimes', is made of `@bartokjs/bartok/server-base`: `AbstractServer` has everything that the `serve()` of this package does but the server itself, which are the states, the order of closing, `waitUntil()`, the lines that are logged and the signals. A class that extends it starts its server, tells what happens to it (`onNativeListening`, `onNativeError`, `onNativeClose`) and says how to close it (`closeNative`, `forceCloseConnections`). `portOf` and `forwardingOf` read `PORT`, `ORIGIN` and `TRUST_PROXY` as the others do. It uses `node:process`. `@bartokjs/uwebsockets` is the example.
 
 ## License and credits
 

@@ -14,6 +14,13 @@ export default defineConfig({
 				replacement: new URL("../bartok/src/adapter.ts", import.meta.url)
 					.pathname,
 			},
+			{
+				find: /^@bartokjs\/bartok\/server-base$/,
+				replacement: new URL(
+					"../bartok/src/serve/server-base.ts",
+					import.meta.url,
+				).pathname,
+			},
 		],
 	},
 });

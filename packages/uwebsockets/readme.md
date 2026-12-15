@@ -16,10 +16,28 @@ It has to be version 20.62.0 or later, and one that has a binary for the version
 
 ```ts
 import { bartok, text } from "@bartokjs/bartok";
-import { createUWebSocketsHandler } from "@bartokjs/uwebsockets";
-import { App } from "uWebSockets.js";
+import { serve } from "@bartokjs/uwebsockets";
 
 const app = bartok().get("/", () => text("Hello"));
+
+serve(app, { port: 3000 });
+```
+
+`serve()` is the `serve()` of Bartok (`@bartokjs/bartok/serve`) on a server of uWebSockets.js: the same options, the same server with its `ready`, its `close()` and its `closingSignal`, the same lines logged, and the same closing at SIGINT and SIGTERM. The readme of Bartok has all of that ("A server"). What is different here:
+
+- **`tls` is what `SSLApp()` of the library takes**: the names of files (`key_file_name`, `cert_file_name`, `ca_file_name`, `passphrase` and the rest), and not what is in them. The library reads them itself, and says nothing of what is wrong with them: `serve()` throws when it refuses them.
+- **No `http2` and no `ipv6Only`**: the library has neither. Without a `hostname` it listens for IPv6 and IPv4.
+- **`reusePort` shares a port on Linux alone**, and only a port that is named: the library has nothing for it elsewhere. Without it a port that another server has is refused, as on the runtimes. The library does not say why it cannot listen, so the error of `ready` does not either.
+- **`webSocket`** has the library's limits for the WebSockets: see below.
+- **`server.app`** is the app of the library, for what only it has: `publish()`, more server names, a route of the program's own.
+- **`server.runtime` is `"node"`.**
+- **Closing.** The library does not say which of its connections are between two requests, so the server counts what is under way: the requests whose response is still to come or still going out, and the open WebSockets. When there are none, and the promises of `waitUntil()` are done, every connection that is left is closed. That is a little less than what the server of Node knows: a response of less than 64 KiB that its client has not taken yet, because it reads slowly or not at all, is cut off. A request that a route of the program's own answers (`server.app`) is not counted.
+
+### An app of the library that is the program's own
+
+```ts
+import { createUWebSocketsHandler } from "@bartokjs/uwebsockets";
+import { App } from "uWebSockets.js";
 
 App()
   .any("/*", createUWebSocketsHandler(app.createHandler()))
@@ -28,11 +46,17 @@ App()
   });
 ```
 
-`createUWebSocketsHandler` makes of a handler what a route of uWebSockets.js takes. The app of uWebSockets.js is the program's own: its WebSockets, its other routes, how it listens and how it closes stay with the program. There is no `serve()` for it.
+`createUWebSocketsHandler` makes of a handler what a route of uWebSockets.js takes. The app of uWebSockets.js is the program's own then: its WebSockets, its other routes, how it listens and how it closes stay with the program.
 
 ## WebSockets
 
-The WebSockets of [`@bartokjs/ws`](../ws/readme.md) are made by the library itself here. It upgrades a request in a behavior and not in a route, so the program adds one beside the route, made of the same handler:
+The WebSockets of [`@bartokjs/ws`](../ws/readme.md) are made by the library itself here. With `serve()` there is nothing to add, and the library's limits go in the option `webSocket`:
+
+```ts
+serve(app, { webSocket: { maxPayloadLength: 1024 * 1024 } });
+```
+
+The library upgrades a request in a behavior and not in a route. A program with an app of its own adds one beside the route, made of the same handler:
 
 ```ts
 import {
@@ -53,14 +77,14 @@ App()
 
 - **A request that asks for a WebSocket goes to the behavior**, which runs it as the route would: the hooks, the route, the adapter are the same. What the handler answers is written as it always is, and a response of `@bartokjs/ws` makes the connection.
 - **Without the behavior** such a request comes by the route, where nothing can be upgraded: it is answered with a 501, and reported.
-- **The limits are the behavior's**, the same for every connection that it takes, and go in the second argument: `maxPayloadLength` (16 KiB unless told), `maxBackpressure` (64 KiB), `idleTimeout`, `compression`. A hub's `maxMessageBytes` and `maxBufferBytesPerClient` can only be lower limits than the behavior's: for a client to be let as far behind as a hub lets one by default (1 MiB), `maxBackpressure` is to be raised to that. A message for a client that is further behind than `maxBackpressure` is dropped by the library, and `@bartokjs/ws` closes the connection for it.
+- **The limits are the behavior's**, the same for every connection that it takes, and go in the second argument, or in `webSocket` of `serve()`: `maxPayloadLength` (16 KiB unless told), `maxBackpressure` (64 KiB), `idleTimeout`, `compression`. A hub's `maxMessageBytes` and `maxBufferBytesPerClient` can only be lower limits than the behavior's: for a client to be let as far behind as a hub lets one by default (1 MiB), `maxBackpressure` is to be raised to that. A message for a client that is further behind than `maxBackpressure` is dropped by the library, and `@bartokjs/ws` closes the connection for it.
 - **The program's own WebSockets** are other calls of `ws()`, for other patterns, as before.
 
-## Options
+## Options of the handler
 
 - **`scheme`**: `"https"` for an `SSLApp`, and `"http"` without the option. The library does not say which of the two an app is, so the program has to.
 - **`origin`** and **`proxy`** are for a server with a proxy in front of it: with them a request says the scheme, the host and the client's address that the public sees. They are those of every adapter of Bartok, and its readme has what they mean ("Behind a proxy").
-- **`onUnhandledError`**, **`waitUntil`** and **`closingSignal`** are those of every adapter of Bartok. An error goes to one place: what goes wrong in a run to the `onUnhandledError` of the handler, what goes wrong while a response is sent to this one, and each to the other when its own was not given.
+- **`onUnhandledError`**, **`waitUntil`** and **`closingSignal`** are those of every adapter of Bartok. `serve()` gives all three, and the `scheme`. An error goes to one place: what goes wrong in a run to the `onUnhandledError` of the handler, what goes wrong while a response is sent to this one, and each to the other when its own was not given.
 
 ## What is different on uWebSockets.js
 

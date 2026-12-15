@@ -19,6 +19,16 @@ const awaited = new Set<object>();
 let exiting = false;
 
 /**
+ * The options that every server has, whatever it takes for `tls`: the
+ * base only looks whether there is one. A server that cannot take the keys
+ * and the certificates themselves, as one of uWebSockets.js cannot, has
+ * its own there.
+ */
+export type AbstractServerOptions = Omit<ServerOptions, "tls"> & {
+	tls?: object;
+};
+
+/**
  * What the servers of the runtimes share: the states, the order of closing,
  * the lines that are logged, and the signals.
  *
@@ -27,9 +37,12 @@ let exiting = false;
  * A server of a runtime starts its own server, calls `onNativeListening`,
  * `onNativeError` and `onNativeClose` when that one says so, and says how
  * to close it.
+ *
+ * For a `serve()` on another server it is exported, as
+ * `@bartokjs/bartok/server-base`.
  */
 export abstract class AbstractServer<
-	Options extends ServerOptions = ServerOptions,
+	Options extends AbstractServerOptions = ServerOptions,
 > implements Server {
 	abstract readonly runtime: "node" | "bun" | "deno";
 

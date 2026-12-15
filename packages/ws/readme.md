@@ -95,13 +95,13 @@ Of a hub, and of `webSocket()`:
 
 ## What each platform needs
 
-|                    | The connection is made by | What the program does                                                                                                                  |
-| ------------------ | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Node               | the `ws` library          | Nothing with `serve()`. A program with its own server listens for upgrades: see below.                                                 |
-| Bun                | `server.upgrade()`        | Nothing with `serve()`. A program that calls `Bun.serve` gives it `websocket: bunWebSocket`.                                           |
-| Deno               | `Deno.upgradeWebSocket()` | Nothing.                                                                                                                               |
-| Cloudflare Workers | a `WebSocketPair`         | Nothing for a connection that is spoken to by itself. A hub that sends from one client to another runs in a Durable Object: see below. |
-| uWebSockets.js     | the library               | Adds a behavior beside its route: `.ws("/*", createUWebSocketsBehavior(handle))`, see the readme of `@bartokjs/uwebsockets`.           |
+|                    | The connection is made by | What the program does                                                                                                                         |
+| ------------------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node               | the `ws` library          | Nothing with `serve()`. A program with its own server listens for upgrades: see below.                                                        |
+| Bun                | `server.upgrade()`        | Nothing with `serve()`. A program that calls `Bun.serve` gives it `websocket: bunWebSocket`.                                                  |
+| Deno               | `Deno.upgradeWebSocket()` | Nothing.                                                                                                                                      |
+| Cloudflare Workers | a `WebSocketPair`         | Nothing for a connection that is spoken to by itself. A hub that sends from one client to another runs in a Durable Object: see below.        |
+| uWebSockets.js     | the library               | Nothing with the `serve()` of `@bartokjs/uwebsockets`. A program with an app of the library adds a behavior beside its route: see its readme. |
 
 **Node with a server of the program's own** needs a listener for the server's `upgrade` event, which is where Node sends such a request, and an option that sends only WebSockets there:
 

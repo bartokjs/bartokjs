@@ -82,7 +82,9 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 	// server no longer counts those among the ones that it can close.
 	#upgraded = new Set<Duplex>();
 
-	constructor(...args: ConstructorParameters<typeof AbstractServer>) {
+	constructor(
+		...args: ConstructorParameters<typeof AbstractServer<NodeServerOptions>>
+	) {
 		super(...args);
 		this.#drop =
 			this.options.dropPreRequestSockets === true && !process.versions.bun;

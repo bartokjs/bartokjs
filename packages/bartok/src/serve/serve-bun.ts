@@ -75,7 +75,9 @@ class BunServerImpl extends AbstractServer<BunServerOptions> {
 
 	#server: ReturnType<typeof Bun.serve> | null = null;
 
-	constructor(...args: ConstructorParameters<typeof AbstractServer>) {
+	constructor(
+		...args: ConstructorParameters<typeof AbstractServer<BunServerOptions>>
+	) {
 		super(...args);
 		const options = this.options;
 		const own = options.onUnhandledError;

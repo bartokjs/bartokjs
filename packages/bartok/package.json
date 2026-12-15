@@ -50,6 +50,7 @@
       "node": "./dist/serve-node.js",
       "default": "./dist/serve.js"
     },
+    "./server-base": "./dist/server-base.js",
     "./session": "./dist/session.js",
     "./sse": "./dist/sse.js",
     "./static": "./dist/static.js"
