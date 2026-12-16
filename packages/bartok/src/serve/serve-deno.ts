@@ -4,42 +4,112 @@ import {
 } from "../adapter-deno/deno-handler.ts";
 import { fail, reportedErrors } from "../adapter-fetch/fetch-response.ts";
 import { printError } from "../composer.ts";
-import { AbstractServer, forwardingOf, portOf } from "./abstract-server.ts";
-import type { ServeFn, ServerOptions } from "./serve-interface.ts";
+import {
+	AbstractServer,
+	forwardingOf,
+	IN_SECOND,
+	portOf,
+	refuseOwned,
+} from "./abstract-server.ts";
+import type { Servable, Server, ServerOptions } from "./serve-interface.ts";
 
 // What is used of Deno, in place of Deno's own types: see the adapter.
 declare const Deno: {
 	serve(
 		options: {
+			[option: string]: unknown;
 			hostname?: string;
 			port?: number;
 			reusePort?: boolean;
 			signal?: AbortSignal;
 			onListen?(address: { hostname: string; port: number }): void;
 			onError?(error: unknown): Response;
-			key?: string;
-			cert?: string;
+			key?: unknown;
+			cert?: unknown;
 		},
 		handler: (
 			request: Request,
 			info: DenoServeInfo,
 		) => Response | Promise<Response>,
-	): { readonly finished: Promise<void>; shutdown(): Promise<void> };
+	): NativeServer;
 };
 
-/** The options of `serve()` on `Deno.serve`. */
-export interface DenoServerOptions extends ServerOptions {
+interface NativeServer {
+	readonly finished: Promise<void>;
+	shutdown(): Promise<void>;
+}
+
+// What `Deno.serve` takes and what it returns, by Deno's own types, in a
+// program that has them: nothing of Deno is named here, so a program
+// without them is given none.
+type OptionsOfDeno = typeof globalThis extends {
+	Deno: { serve(options: infer Options, ...rest: any[]): any };
+}
+	? Options
+	: never;
+type ServerOfDeno = typeof globalThis extends {
+	Deno: { serve(...args: any[]): infer Native };
+}
+	? Native
+	: NativeServer;
+
+// `Omit` for each of several shapes, which `Deno.serve` has.
+type Without<Type, Keys extends PropertyKey> = Type extends unknown
+	? Omit<Type, Keys>
+	: never;
+
+/** The option of `serve()` on Deno that is Bartok's own. */
+export interface DenoOwnServerOptions {
 	/** The adapter's option of the same name: see `createDenoHandler`. */
 	lazyAbort?: boolean;
 }
+
+/**
+ * The options of `serve()` that Deno alone has: the third argument of the
+ * `serve()` of `@bartokjs/bartok/deno`.
+ *
+ * Beside the one of Bartok's own, it is what `Deno.serve` takes
+ * (`tcpBacklog`, `keyFormat`, …), by Deno's own types where the program
+ * has them, and anything where it has not.
+ *
+ * What `serve()` says itself is not among them, and `serve()` throws for
+ * it: where the server listens, what handles a request and an error, and
+ * the signal that ends the server. `key` and `cert` can be given here in
+ * place of those in `tls`: each of them in one of the two places.
+ */
+export type DenoServerOptions = DenoOwnServerOptions &
+	([OptionsOfDeno] extends [never]
+		? { [option: string]: unknown }
+		: Without<OptionsOfDeno, keyof typeof OWNED>);
+
+// What `serve()` says itself, and so refuses among the options of Deno.
+const OWNED = {
+	port: IN_SECOND,
+	hostname: IN_SECOND,
+	reusePort: IN_SECOND,
+	tls: IN_SECOND,
+	http2: IN_SECOND,
+	handler: "serve() handles the requests itself",
+	onError: "serve() handles the errors itself, with onUnhandledError",
+	onListen: "serve() has onListening, in the second argument",
+	signal: "serve() closes the server itself, with server.close()",
+	path: "serve() listens on a host and a port",
+};
 
 /**
  * Starts a server on `Deno.serve` for an app or a handler.
  *
  * Of the `tls` options Deno takes one key and one certificate: `serve()`
  * throws for `ca`, for `passphrase`, and for more than one of either.
+ *
+ * The third argument has what Deno alone takes: see `DenoServerOptions`.
+ * The server of Deno is `server.deno`.
  */
-export const serve: ServeFn<DenoServerOptions> = (app, options = {}) => {
+export function serve(
+	app: Servable,
+	options: ServerOptions = {},
+	platform: DenoServerOptions = {},
+): Server & { readonly deno: ServerOfDeno } {
 	const tls = options.tls;
 	if (tls) {
 		if (tls.ca !== undefined) {
@@ -60,21 +130,32 @@ export const serve: ServeFn<DenoServerOptions> = (app, options = {}) => {
 		}
 	}
 
-	return new DenoServer(app, options);
-};
+	refuseOwned(platform, "Deno", OWNED);
+	const own = platform as { key?: unknown; cert?: unknown };
+	if (tls && (own.key !== undefined || own.cert !== undefined)) {
+		throw new TypeError(
+			"serve(): the key and the certificate are given twice, in tls and among the options of Deno: give them in one of the two",
+		);
+	}
 
-class DenoServer extends AbstractServer<DenoServerOptions> {
+	return new DenoServer(app, options, platform);
+}
+
+class DenoServer extends AbstractServer {
 	override readonly runtime = "deno" as const;
 
-	#server: ReturnType<typeof Deno.serve> | null = null;
+	#server: NativeServer | null = null;
 	#abortController = new AbortController();
 
 	constructor(
-		...args: ConstructorParameters<typeof AbstractServer<DenoServerOptions>>
+		app: Servable,
+		options: ServerOptions,
+		platform: DenoServerOptions,
 	) {
-		super(...args);
-		const options = this.options;
 		const tls = options.tls;
+		const { lazyAbort, ...native } = platform;
+		const secure = !!tls || (native as { key?: unknown }).key !== undefined;
+		super(app, options, secure);
 		const own = options.onUnhandledError;
 		// Not in the `try`: what is wrong with these is thrown.
 		const forwarding = forwardingOf(options);
@@ -82,6 +163,8 @@ class DenoServer extends AbstractServer<DenoServerOptions> {
 		try {
 			this.#server = Deno.serve(
 				{
+					...native,
+
 					hostname: options.hostname,
 					port: portOf(options.port),
 					reusePort: options.reusePort,
@@ -112,8 +195,8 @@ class DenoServer extends AbstractServer<DenoServerOptions> {
 					...forwarding,
 					// The server knows how it listens: the adapter does not
 					// have to learn it from the requests.
-					scheme: tls ? "https" : "http",
-					lazyAbort: options.lazyAbort,
+					scheme: secure ? "https" : "http",
+					lazyAbort,
 					onUnhandledError: own,
 					waitUntil: this.waitUntil,
 					closingSignal: this.closingSignal,
@@ -131,6 +214,16 @@ class DenoServer extends AbstractServer<DenoServerOptions> {
 		void this.#server.finished.then(onFinished, onFinished);
 
 		this.installGracefulShutdown();
+	}
+
+	/** The server that `Deno.serve` returned. */
+	get deno(): ServerOfDeno {
+		if (!this.#server) {
+			throw new Error(
+				"There is no server of Deno: it could not be started, as ready says",
+			);
+		}
+		return this.#server as ServerOfDeno;
 	}
 
 	// `finished` tells when either way is done.

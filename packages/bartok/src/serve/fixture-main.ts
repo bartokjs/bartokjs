@@ -12,7 +12,7 @@ import process from "node:process";
 import { bartok } from "../http.ts";
 import { BartokResponse, empty, json, text } from "../response.ts";
 import { file } from "../static/file.ts";
-import type { ServeFn, Server, ServerOptions } from "./serve-interface.ts";
+import type { Servable, Server, ServerOptions } from "./serve-interface.ts";
 
 /**
  * What a `serve()` runs on. That of `@bartokjs/uwebsockets` runs these
@@ -20,7 +20,17 @@ import type { ServeFn, Server, ServerOptions } from "./serve-interface.ts";
  */
 export type Runtime = "node" | "bun" | "deno" | "uwebsockets";
 
-export type Check = (serve: ServeFn, runtime: Runtime) => Promise<void>;
+/**
+ * The `serve()` of a runtime, with whatever it takes as the options of its
+ * own: a check that gives some looks at the runtime first.
+ */
+export type AnyServe = (
+	app: Servable,
+	options?: ServerOptions,
+	platform?: any,
+) => Server;
+
+export type Check = (serve: AnyServe, runtime: Runtime) => Promise<void>;
 
 export const sleep = (ms: number) =>
 	new Promise((resolve) => setTimeout(resolve, ms));
@@ -670,10 +680,7 @@ const checks: Record<string, Check> = {
 		const app = bartok().post("/body", async ({ request }) =>
 			text(String((await request.bytes(0)).length)),
 		);
-		const server = serve(app, {
-			...QUIET,
-			maxRequestBodySize: 1000,
-		} as ServerOptions);
+		const server = serve(app, QUIET, { maxRequestBodySize: 1000 });
 		await server.ready;
 
 		const post = (size: number) =>
@@ -739,6 +746,106 @@ const checks: Record<string, Check> = {
 			});
 		},
 
+	"what serve() says itself is refused among the options of the runtime":
+		async (serve, runtime) => {
+			// That of uWebSockets.js has one argument for its options.
+			if (runtime === "uwebsockets") return;
+
+			const refused = (platform: object, what: RegExp) =>
+				assert.throws(() => serve(hello, QUIET, platform), what);
+			refused({ port: 3000 }, /port cannot be among the options of/);
+			refused({ hostname: "::1" }, /hostname cannot be among/);
+			refused({ reusePort: true }, /reusePort cannot be among/);
+			refused({ http2: true }, /http2 cannot be among/);
+			if (runtime === "node") {
+				refused({ host: "::1" }, /has it as hostname/);
+				refused({ tls: {} }, /tls cannot be among/);
+				refused({ path: "/tmp/socket" }, /a host and a port/);
+				refused({ signal: new AbortController().signal }, /server\.close/);
+				refused({ shouldUpgradeCallback: () => true }, /upgrades/);
+			} else if (runtime === "bun") {
+				refused({ fetch: () => new Response() }, /fetch cannot be among/);
+				refused({ error: () => new Response() }, /onUnhandledError/);
+				refused({ routes: {} }, /in place of the app/);
+				refused({ unix: "/tmp/socket" }, /a host and a port/);
+				refused({ websocket: { message() {} } }, /message cannot be among/);
+			} else {
+				refused({ handler: () => new Response() }, /handler cannot be among/);
+				refused({ onError: () => new Response() }, /onUnhandledError/);
+				refused({ onListen() {} }, /onListening/);
+				refused({ signal: new AbortController().signal }, /server\.close/);
+				refused({ path: "/tmp/socket" }, /a host and a port/);
+			}
+		},
+
+	"a key of tls is given in one place": async (serve, runtime) => {
+		if (runtime === "uwebsockets") return;
+
+		// Nothing is started: these are thrown before.
+		const tls = { key: "key", cert: "cert" };
+		const twice = (platform: object) =>
+			assert.throws(
+				() => serve(hello, { ...QUIET, tls }, platform),
+				/given twice/,
+			);
+		if (runtime === "node") {
+			twice({ key: "another" });
+			twice({ cert: "another" });
+		} else if (runtime === "bun") {
+			twice({ tls: { key: "another" } });
+			twice({ tls: [{ key: "another", cert: "another" }] });
+		} else {
+			twice({ key: "another", cert: "another" });
+		}
+	},
+
+	"an option of the runtime reaches its server, which the server has": async (
+		serve,
+		runtime,
+	) => {
+		if (runtime === "uwebsockets") return;
+
+		if (runtime === "node") {
+			const server = serve(hello, QUIET, {
+				keepAliveTimeout: 1234,
+				maxHeaderSize: 1024,
+				backlog: 16,
+			}) as Server & {
+				node: { listening: boolean; keepAliveTimeout: number };
+			};
+			await server.ready;
+			assert.equal(server.node.listening, true);
+			assert.equal(server.node.keepAliveTimeout, 1234);
+			// Node answers a head that is too large itself.
+			const large = await fetch(originOf(server), {
+				headers: { "x-large": "x".repeat(4096) },
+			});
+			assert.equal(large.status, 431);
+			await large.arrayBuffer();
+			assert.equal((await fetch(`${originOf(server)}/hello`)).status, 200);
+			await within(server.close(), 2000, "close()");
+		} else if (runtime === "bun") {
+			const server = serve(hello, QUIET, {
+				id: "of-the-check",
+				development: false,
+				websocket: { maxPayloadLength: 1024 },
+			}) as Server & { bun: { id: string; port: number } };
+			await server.ready;
+			assert.equal(server.bun.id, "of-the-check");
+			assert.equal(server.bun.port, server.address!.port);
+			assert.equal((await fetch(`${originOf(server)}/hello`)).status, 200);
+			await within(server.close(), 2000, "close()");
+		} else {
+			const server = serve(hello, QUIET, { tcpBacklog: 16 }) as Server & {
+				deno: { addr: { port: number } };
+			};
+			await server.ready;
+			assert.equal(server.deno.addr.port, server.address!.port);
+			assert.equal((await fetch(`${originOf(server)}/hello`)).status, 200);
+			await within(server.close(), 2000, "close()");
+		}
+	},
+
 	"Bun refuses http2": async (serve, runtime) => {
 		if (runtime !== "bun") return;
 		assert.throws(() => serve(hello, { ...QUIET, http2: true }), /HTTP\/2/);
@@ -773,8 +880,8 @@ export const CHECKS = Object.keys(checks);
 export interface FixtureOptions extends Omit<ServerOptions, "tls"> {
 	tls?: { keyFile: string; certFile: string };
 	idle?: boolean;
-	/** An option of Node's `serve()`. */
-	dropPreRequestSockets?: boolean;
+	/** The third argument of `serve()`: the options of its runtime alone. */
+	platform?: Record<string, unknown>;
 }
 
 // The app of `serve <options>`.
@@ -796,7 +903,7 @@ const served = bartok()
 /** Runs checks one by one, prints a line of JSON for each, and exits. */
 export async function runChecks(
 	all: Record<string, Check>,
-	serve: ServeFn,
+	serve: AnyServe,
 	runtime: Runtime,
 ): Promise<never> {
 	for (const [name, check] of Object.entries(all)) {
@@ -815,17 +922,23 @@ export async function runChecks(
 }
 
 /**
- * `tlsOf` makes the `tls` of a server of the files of the tests, for a
- * `serve()` that does not take what is in them.
+ * `tlsOf` makes of the files of the tests what a server is given for TLS,
+ * as options of `serve()` and as options of its runtime, for a `serve()`
+ * that does not take what is in the files.
  */
 export async function main(
-	serve: ServeFn,
+	serve: AnyServe,
 	runtime: Runtime,
-	tlsOf: (files: { keyFile: string; certFile: string }) => object = (
-		files,
-	) => ({
-		key: readFileSync(files.keyFile, "utf8"),
-		cert: readFileSync(files.certFile, "utf8"),
+	tlsOf: (files: { keyFile: string; certFile: string }) => {
+		options?: object;
+		platform?: object;
+	} = (files) => ({
+		options: {
+			tls: {
+				key: readFileSync(files.keyFile, "utf8"),
+				cert: readFileSync(files.certFile, "utf8"),
+			},
+		},
 	}),
 ): Promise<void> {
 	const mode = process.argv[2];
@@ -833,9 +946,10 @@ export async function main(
 	if (mode === "checks") return runChecks(checks, serve, runtime);
 
 	if (mode === "serve") {
-		const { tls, idle, ...options } = JSON.parse(
+		const { tls, idle, platform, ...options } = JSON.parse(
 			process.argv[3]!,
 		) as FixtureOptions;
+		const secure = tls ? tlsOf(tls) : {};
 		if (idle) {
 			// As a server for metrics beside the app: it has nothing to wait
 			// for when a signal comes.
@@ -847,12 +961,11 @@ export async function main(
 			}).ready;
 		}
 
-		serve(served, {
-			hostname: "127.0.0.1",
-			port: 0,
-			...options,
-			tls: tls && (tlsOf(tls) as ServerOptions["tls"]),
-		});
+		serve(
+			served,
+			{ hostname: "127.0.0.1", port: 0, ...options, ...secure.options },
+			{ ...platform, ...secure.platform },
+		);
 		return;
 	}
 

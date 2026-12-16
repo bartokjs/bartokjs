@@ -413,12 +413,18 @@ importers:
       '@fastly/js-compute':
         specifier: ^4.4.2
         version: 4.4.2(bare-buffer@3.7.4)(typescript@6.0.3)
+      '@types/deno':
+        specifier: ^2.5.0
+        version: 2.7.0
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
       '@vercel/functions':
         specifier: ^3.12.2
         version: 3.12.2(ws@8.21.0)
+      bun-types:
+        specifier: ^1.3.13
+        version: 1.4.5
       eslint:
         specifier: ^10.15.0
         version: 10.15.0(supports-color@10.2.2)

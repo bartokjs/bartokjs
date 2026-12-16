@@ -557,20 +557,25 @@ describe("where middleware is not", () => {
 
 describe("serve() on Node", () => {
 	test("takes the middleware of the listener", async () => {
-		const server = serve(app, {
-			hostname: "127.0.0.1",
-			port: 0,
-			silent: true,
-			gracefulShutdown: false,
-			middleware: {
-				before: [named("first")],
-				after: [
-					(_req, res) => {
-						res.end("after the app");
-					},
-				],
+		const server = serve(
+			app,
+			{
+				hostname: "127.0.0.1",
+				port: 0,
+				silent: true,
+				gracefulShutdown: false,
 			},
-		});
+			{
+				middleware: {
+					before: [named("first")],
+					after: [
+						(_req, res) => {
+							res.end("after the app");
+						},
+					],
+				},
+			},
+		);
 		await server.ready;
 		const origin = `http://127.0.0.1:${String(server.address!.port)}`;
 

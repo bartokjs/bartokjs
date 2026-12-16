@@ -1,0 +1,18 @@
+{
+	// The options of `serve()` that one runtime alone has are typed by the
+	// runtime's own types in a program that has them. `check.ts` is such a
+	// program, with the types of Node, Bun and Deno together: it names the
+	// package as a program does (no `paths`), so what is checked is the types
+	// that were built.
+	"compilerOptions": {
+		"noEmit": true,
+		"skipLibCheck": true,
+		"strict": true,
+		"module": "nodenext",
+		"verbatimModuleSyntax": true,
+		"target": "es2022",
+		"lib": ["es2022"],
+		"types": ["node", "bun-types", "deno"]
+	},
+	"include": ["check.ts"]
+}

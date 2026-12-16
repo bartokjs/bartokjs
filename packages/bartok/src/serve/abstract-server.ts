@@ -75,10 +75,14 @@ export abstract class AbstractServer<
 	#forced = false;
 	#waitUntilAbort: (() => void) | null = null;
 
-	constructor(app: Servable, options: Options) {
+	/**
+	 * `secure` is for a server whose keys are not in `tls` of the options,
+	 * but among the options of its platform.
+	 */
+	constructor(app: Servable, options: Options, secure = !!options.tls) {
 		this.handler = typeof app === "function" ? app : app.createHandler();
 		this.options = options;
-		this.isSecure = !!options.tls;
+		this.isSecure = secure;
 		this.#ready = new Promise<void>((resolve, reject) => {
 			this.#resolveReady = resolve;
 			this.#rejectReady = reject;
@@ -452,6 +456,30 @@ export function forwardingOf(options: ForwardingOptions): ForwardingOptions {
 
 	return { origin, proxy };
 }
+
+/**
+ * Throws for an option of a platform (the third argument of its `serve()`)
+ * that `serve()` says itself. `owned` has, for each such name, where it goes
+ * or why it cannot be given. A type cannot do this alone: the options of a
+ * platform take anything where the types of the platform are not installed.
+ */
+export function refuseOwned(
+	platform: object,
+	name: string,
+	owned: Readonly<Record<string, string>>,
+): void {
+	for (const key in owned) {
+		if ((platform as Record<string, unknown>)[key] !== undefined) {
+			throw new TypeError(
+				`serve(): ${key} cannot be among the options of ${name}: ${owned[key]}`,
+			);
+		}
+	}
+}
+
+/** What `refuseOwned` says of an option that every `serve()` has. */
+export const IN_SECOND =
+	"it is an option of serve() itself, in the second argument";
 
 function checkEnv(name: string, options: ForwardingOptions): void {
 	try {

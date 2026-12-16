@@ -374,8 +374,11 @@ const checks: Record<string, Check> = {
 		// seconds, give or take a few: with 2 a stream was cut within 6 when
 		// it was tried without what the source does about it. The others
 		// have no such option, and no such limit.
-		const options = { ...QUIET, idleTimeout: 2 };
-		const server = serve(bartok().get("/events", source.handler), options);
+		const server = serve(
+			bartok().get("/events", source.handler),
+			QUIET,
+			runtime === "bun" ? { idleTimeout: 2 } : {},
+		);
 		await server.ready;
 
 		const client = await Client.connect(`${originOf(server)}/events`);
@@ -573,8 +576,11 @@ const checks: Record<string, Check> = {
 				}),
 			);
 			// See the same check of a source, above.
-			const options = { ...QUIET, idleTimeout: 2 };
-			const server = serve(app, options);
+			const server = serve(
+				app,
+				QUIET,
+				runtime === "bun" ? { idleTimeout: 2 } : {},
+			);
 			await server.ready;
 
 			const client = await Client.connect(`${originOf(server)}/events`);

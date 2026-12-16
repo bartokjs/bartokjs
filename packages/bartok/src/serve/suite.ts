@@ -5,7 +5,7 @@
 // Called once for each `serve()` of the core (`serve.test.ts`), and by a
 // package that has one of its own, as `@bartokjs/uwebsockets` does.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { connect as connectHttp2 } from "node:http2";
 import { Agent as HttpsAgent, get as httpsGet } from "node:https";
 import { connect as connectTcp, type Socket } from "node:net";
@@ -322,6 +322,27 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 				},
 			);
 
+			// The forms of a key that one runtime alone takes go there, and
+			// make an HTTPS server as `tls` does.
+			test.skipIf(!hasTls || runtime === "uwebsockets")(
+				"with the keys among the options of the runtime it is an HTTPS server",
+				async () => {
+					const keys = {
+						key: readFileSync(keyFile, "utf8"),
+						cert: readFileSync(certFile, "utf8"),
+					};
+					const origin = await start({
+						platform: runtime === "bun" ? { tls: keys } : keys,
+						gracefulShutdown: false,
+					});
+
+					expect(origin).toMatch(/^https:/);
+					expect(JSON.parse(await getSecure(`${origin}/info`))).toMatchObject({
+						scheme: "https",
+					});
+				},
+			);
+
 			// What a browser opens ahead of time: a connection, with its
 			// handshake where there is one, and no request on it. Node closes
 			// these itself from 26.4 on, so it is on Node 22 and 24 that these
@@ -356,7 +377,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 					async ({ options }) => {
 						const origin = await start({
 							...options,
-							dropPreRequestSockets: true,
+							platform: { dropPreRequestSockets: true },
 							gracefulShutdown: 5000,
 						});
 						const socket = await connected(origin);
@@ -374,7 +395,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 					async ({ options }) => {
 						const origin = await start({
 							...options,
-							dropPreRequestSockets: true,
+							platform: { dropPreRequestSockets: true },
 							gracefulShutdown: 5000,
 						});
 						const socket = await connected(origin);

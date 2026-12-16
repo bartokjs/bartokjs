@@ -2,6 +2,10 @@
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { forwardingOf, portOf } from "./abstract-server.ts";
+import type { BunServerOptions } from "./serve-bun.ts";
+import type { DenoServerOptions } from "./serve-deno.ts";
+import type { NodeServerOptions } from "./serve-node.ts";
+import type { ServeFn } from "./serve-interface.ts";
 import { describeServe, type ServeSuite } from "./suite.ts";
 
 const here = import.meta.dirname;
@@ -17,6 +21,46 @@ const runtimes: ServeSuite[] = [
 ];
 
 for (const runtime of runtimes) describeServe(runtime);
+
+// For the checker alone. This package is checked with the types of Node
+// and without those of Bun and Deno, which is what a program on Node has:
+// `tests/e2e/platform-types` checks with all three.
+test("the options of a runtime, in a program without the types of Bun and Deno", () => {
+	const shared: ServeFn = () => {
+		throw new Error("Not called");
+	};
+	// @ts-expect-error: a third argument is of the `serve()` of one runtime.
+	void (() => shared(() => new Response(), {}, {}));
+
+	const node: NodeServerOptions = { keepAliveTimeout: 5000, backlog: 511 };
+	// @ts-expect-error: a wrong value
+	const wrongNode: NodeServerOptions = { keepAliveTimeout: "soon" };
+	// @ts-expect-error: what serve() says itself
+	const ownedNode: NodeServerOptions = { port: 3000 };
+
+	// Anything, but for what Bartok reads itself.
+	const bun: BunServerOptions = {
+		idleTimeout: 30,
+		development: false,
+		websocket: { maxPayloadLength: 1024, publishToSelf: true },
+	};
+	// @ts-expect-error: a wrong value of what Bartok reads
+	const wrongBun: BunServerOptions = { idleTimeout: "soon" };
+
+	const deno: DenoServerOptions = { lazyAbort: true, tcpBacklog: 511 };
+	// @ts-expect-error: a wrong value of Bartok's own
+	const wrongDeno: DenoServerOptions = { lazyAbort: "yes" };
+
+	expect([
+		node,
+		wrongNode,
+		ownedNode,
+		bun,
+		wrongBun,
+		deno,
+		wrongDeno,
+	]).toHaveLength(7);
+});
 
 describe("the origin and the proxies of the environment", () => {
 	const before = {

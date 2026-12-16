@@ -279,12 +279,14 @@ describe.runIf(onNode)(
 			});
 
 			const heard: unknown[] = [];
-			const server = serve(app, {
+			const quiet = {
 				hostname: "127.0.0.1",
 				port: 0,
 				silent: true,
 				gracefulShutdown: false,
 				onUnhandledError: () => {},
+			};
+			const server = serve(app, quiet, {
 				middleware: {
 					before: [
 						(_req, res, next) => {

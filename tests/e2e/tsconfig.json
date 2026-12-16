@@ -81,6 +81,9 @@
 		"dist",
 		"deploy/*/dist",
 		"deploy/vercel/api",
-		"deploy/fastly/bin"
+		"deploy/fastly/bin",
+		// Checked by itself, with the types of Bun and Deno: see its own
+		// tsconfig.json.
+		"platform-types"
 	]
 }

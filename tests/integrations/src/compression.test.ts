@@ -161,14 +161,17 @@ beforeAll(async () => {
 	compressed = await listen(gzip());
 
 	// Given as it comes: the types of a list take a middleware of Express.
-	served = serve(app, {
-		hostname: "127.0.0.1",
-		port: 0,
-		silent: true,
-		gracefulShutdown: false,
-		middleware: [compression()],
-		onUnhandledError: (error) => void reported.push(error),
-	});
+	served = serve(
+		app,
+		{
+			hostname: "127.0.0.1",
+			port: 0,
+			silent: true,
+			gracefulShutdown: false,
+			onUnhandledError: (error) => void reported.push(error),
+		},
+		{ middleware: [compression()] },
+	);
 	await served.ready;
 	own = served.address!.port;
 });

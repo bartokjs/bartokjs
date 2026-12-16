@@ -29,6 +29,7 @@ serve(app, { port: 3000 });
 - **No `http2` and no `ipv6Only`**: the library has neither. Without a `hostname` it listens for IPv6 and IPv4.
 - **`reusePort` shares a port on Linux alone**, and only a port that is named: the library has nothing for it elsewhere. Without it a port that another server has is refused, as on the runtimes. The library does not say why it cannot listen, so the error of `ready` does not either.
 - **`webSocket`** has the library's limits for the WebSockets: see below.
+- **One object of options.** The `serve()` of a runtime in Bartok takes what that runtime alone has as a third argument. This one has no such argument: what the library alone has (`tls`, `webSocket`) is among its options.
 - **`server.app`** is the app of the library, for what only it has: `publish()`, more server names, a route of the program's own.
 - **`server.runtime` is `"node"`.**
 - **Closing.** The library does not say which of its connections are between two requests, so the server counts what is under way: the requests whose response is still to come or still going out, and the open WebSockets. When there are none, and the promises of `waitUntil()` are done, every connection that is left is closed. That is a little less than what the server of Node knows: a response of less than 64 KiB that its client has not taken yet, because it reads slowly or not at all, is cut off. A request that a route of the program's own answers (`server.app`) is not counted.

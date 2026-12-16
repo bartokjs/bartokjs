@@ -1,7 +1,10 @@
 export { createDenoHandler, DenoRequest } from "./deno-handler.ts";
 export { serve } from "../serve/serve-deno.ts";
 
-export type { DenoServerOptions } from "../serve/serve-deno.ts";
+export type {
+	DenoOwnServerOptions,
+	DenoServerOptions,
+} from "../serve/serve-deno.ts";
 
 export type {
 	ClosingReason,

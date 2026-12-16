@@ -20,6 +20,7 @@ import {
 	serve,
 	type NodeServerOptions,
 	type Server,
+	type ServerOptions,
 } from "@bartokjs/bartok/node";
 
 // See express.test.ts.
@@ -64,18 +65,25 @@ afterAll(async () => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
+// `platform` is the third argument of `serve()`, where the middleware of
+// Node are given.
 async function listen(
-	options: NodeServerOptions,
+	platform: NodeServerOptions,
 	served: Parameters<typeof serve>[0] = app,
+	options: ServerOptions = {},
 ): Promise<string> {
-	const server = serve(served, {
-		hostname: "127.0.0.1",
-		port: 0,
-		silent: true,
-		gracefulShutdown: false,
-		onUnhandledError: (error) => void reported.push(error),
-		...options,
-	});
+	const server = serve(
+		served,
+		{
+			hostname: "127.0.0.1",
+			port: 0,
+			silent: true,
+			gracefulShutdown: false,
+			onUnhandledError: (error) => void reported.push(error),
+			...options,
+		},
+		platform,
+	);
 	servers.push(server);
 	await server.ready;
 	return `http://127.0.0.1:${String(server.address!.port)}`;
@@ -284,16 +292,19 @@ describe.runIf(onNode)("on a server of HTTP/2", () => {
 
 	test("morgan, helmet and compression do what they do over HTTP/1.1", async () => {
 		const lines: string[] = [];
-		const origin = await listen({
-			http2: true,
-			middleware: [
-				morgan(":method :url :status", {
-					stream: { write: (line) => void lines.push(line.trim()) },
-				}),
-				helmet(),
-				compression(),
-			],
-		});
+		const origin = await listen(
+			{
+				middleware: [
+					morgan(":method :url :status", {
+						stream: { write: (line) => void lines.push(line.trim()) },
+					}),
+					helmet(),
+					compression(),
+				],
+			},
+			app,
+			{ http2: true },
+		);
 		reported.length = 0;
 
 		const client = connect(origin);

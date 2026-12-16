@@ -9,7 +9,8 @@ if (process.argv[2] === "own") {
 } else {
 	// The library reads the key and the certificate from the files itself.
 	void main(serveFn, "uwebsockets", (files) => ({
-		key_file_name: files.keyFile,
-		cert_file_name: files.certFile,
+		options: {
+			tls: { key_file_name: files.keyFile, cert_file_name: files.certFile },
+		},
 	}));
 }

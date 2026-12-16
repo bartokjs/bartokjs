@@ -1698,7 +1698,23 @@ The server is returned at once and listens when `ready` resolves, which rejects 
 
 It logs where it listens, a countdown while it closes, and that it closed. `onListening`, `onClosing` and `onClosed` take the place of each line, and `silent: true` of all three. What `onClosing` throws is reported as an unhandled error, and the server closes.
 
-`serve` of `@bartokjs/bartok/node`, `/bun` and `/deno` is the same for one runtime, with the options that only that one has: `dropPreRequestSockets` and `lazyAbort` on Node, `maxRequestBodySize` and `idleTimeout` on Bun, `lazyAbort` on Deno. `@bartokjs/bartok/serve` chooses among them by the conditions `node`, `bun` and `deno` of the package.
+**What one runtime alone has.** `serve` of `@bartokjs/bartok/serve` takes the options that mean the same on Node, Bun and Deno, and chooses the server by the conditions `node`, `bun` and `deno` of the package. `serve` of `@bartokjs/bartok/node`, `/bun` and `/deno` is the same function for one runtime, and takes a third argument: what that runtime alone has. So a program that tunes a runtime says in its import which one it is for.
+
+```ts
+import { serve } from "@bartokjs/bartok/node";
+
+const server = serve(
+  app,
+  { port: 3000 },
+  { keepAliveTimeout: 65_000, maxHeaderSize: 32 * 1024 },
+);
+```
+
+- **It is what the runtime's own server takes, and a few of Bartok's.** On Node the options of `createServer()` of `node:http`, with `tls` those of `node:https`, `backlog` and `exclusive` of `listen()`, and Bartok's `middleware`, `lazyAbort` and `dropPreRequestSockets`. On Bun the options of `Bun.serve`: `idleTimeout`, `maxRequestBodySize` (which the body parsers are told as well), `development`, and the limits of `websocket`. On Deno those of `Deno.serve`, and Bartok's `lazyAbort`.
+- **It is typed by the runtime's own types.** Node's always. Bun's and Deno's where the program has them (`@types/bun`, or Deno's own checker), and where it has not, the argument takes anything: Bartok names the types of neither, so a program on Node is given none of them.
+- **What `serve()` says itself cannot be given there**: where it listens (`port`, `hostname`, `reusePort`), what handles a request and an error, the signal that ends the server, the `routes` of Bun. They are not in the type, and `serve()` throws for one and says where it goes.
+- **The keys of TLS can be given there, in the forms that one runtime takes**: `pfx` on Node, a `tls` with `serverName` on Bun, `keyFormat` on Deno. They make an HTTPS server as `tls` does. A key is given in one of the two places: `serve()` throws for one that is in both.
+- **The server of the runtime** is `server.node`, `server.bun` or `server.deno`, for what only it has.
 
 On Deno a server that already waits for its requests cannot close their connections: a `close({ force: true })` after a `close()`, and the end of the time after a signal, close the server and leave them to end by themselves, or with the process.
 
@@ -1772,7 +1788,7 @@ On Deno:
 - **The scheme has to be told**: `createDenoHandler(handler, { scheme: "https" })` for a server with a certificate, and `"http"` without the option. Deno says nothing about it to a handler, and the URL of a request is no witness: a client that sends a whole URL as its target chooses what it says. `serve()` gives the option itself.
 - **There is no limit for a body but that of a body parser**: Deno has none of its own.
 - **The signal of a request is Deno's.** Unless Deno runs with `--unstable-no-legacy-abort`, it is aborted not only when the client goes away but also when a response has been sent, and Deno prints a notice when the signal is first read.
-- **The adapter does not read the signal unless told to.** Deno makes the signal when it is first read, and one that is made after the client went away says so a moment later, not at once: the first look at `request.aborted` is `false` for a client that left before anything looked. A look after the next `await` is right, and a listener on `abortSignal` is called. A handler that decides by one look reads `abortSignal` or `aborted` when it starts. `lazyAbort: false`, an option of `createDenoHandler` and of `serve()`, has the adapter read the signal for every request, so that `aborted` is right whenever it is asked. That costs a third of a small request, and the notice comes with the first one.
+- **The adapter does not read the signal unless told to.** Deno makes the signal when it is first read, and one that is made after the client went away says so a moment later, not at once: the first look at `request.aborted` is `false` for a client that left before anything looked. A look after the next `await` is right, and a listener on `abortSignal` is called. A handler that decides by one look reads `abortSignal` or `aborted` when it starts. `lazyAbort: false`, an option of `createDenoHandler` and one of Deno's options of `serve()` (its third argument), has the adapter read the signal for every request, so that `aborted` is right whenever it is asked. That costs a third of a small request, and the notice comes with the first one.
 
 ### Express and Connect
 
@@ -1813,15 +1829,19 @@ old.get("/reports", (req, res) => {
   res.send("still from Express");
 });
 
-serve(app, {
-  middleware: {
-    before: [compression()],
-    after: [old],
+serve(
+  app,
+  { port: 3000 },
+  {
+    middleware: {
+      before: [compression()],
+      after: [old],
+    },
   },
-});
+);
 ```
 
-A list by itself is the one before the app: `middleware: [compression()]`. It is an option of `serve()` of `@bartokjs/bartok/node` and of `createNodeListener`, and of Node alone: the app stays what runs anywhere, and the server says what stands around it.
+A list by itself is the one before the app: `middleware: [compression()]`. It is one of [Node's options](#a-server) of `serve()` of `@bartokjs/bartok/node`, its third argument, and an option of `createNodeListener`. It is of Node alone: the app stays what runs anywhere, and the server says what stands around it.
 
 - **Before the app**, each is called in turn with Node's request and response and a `next`. One that answers ends the request there, and the app is not asked. One that wraps the response sees everything that the app writes.
 - **After the app** come the requests that no route takes, where the app would answer with its plain 404, 405 or 400. That answer is sent when they all pass the request on too, which an app of Express does with what it has no route for. What a route answers is sent, whatever its status, as with `createNodeMiddleware`.
@@ -1854,7 +1874,7 @@ const limits = express();
 limits.disable("x-powered-by");
 limits.use(rateLimit({ windowMs: 60_000, limit: 100 }));
 
-serve(app, { middleware: [limits] });
+serve(app, {}, { middleware: [limits] });
 ```
 
 #### When a response has been sent
@@ -1862,24 +1882,28 @@ serve(app, { middleware: [limits] });
 The app has no hook for it, and Node tells: its response closes when everything was sent, or when the client went away before that. A middleware before the app can wait for that, which is the place for a log of requests with the time that they really took.
 
 ```ts
-serve(app, {
-  middleware: [
-    (req, res, next) => {
-      const start = performance.now();
+serve(
+  app,
+  {},
+  {
+    middleware: [
+      (req, res, next) => {
+        const start = performance.now();
 
-      res.on("close", () => {
-        const ms = Math.round(performance.now() - start);
-        // Not finished: the client went away before the end.
-        const how = res.writableFinished ? "sent" : "cut off";
-        console.log(
-          `${req.method} ${req.url} ${res.statusCode}, ${how} after ${ms} ms`,
-        );
-      });
+        res.on("close", () => {
+          const ms = Math.round(performance.now() - start);
+          // Not finished: the client went away before the end.
+          const how = res.writableFinished ? "sent" : "cut off";
+          console.log(
+            `${req.method} ${req.url} ${res.statusCode}, ${how} after ${ms} ms`,
+          );
+        });
 
-      next();
-    },
-  ],
-});
+        next();
+      },
+    ],
+  },
+);
 ```
 
 - **It closes once for every response**, also on a connection that is kept for the next request, and for whatever answers: a route, an error of the app, the plain 404, another middleware.

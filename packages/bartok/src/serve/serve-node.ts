@@ -10,9 +10,12 @@ import type {
 	Http2Server,
 	ServerHttp2Session,
 } from "node:http2";
-import type { Server as HttpsServer } from "node:https";
+import type {
+	Server as HttpsServer,
+	ServerOptions as ServerOptionsOfHttps,
+} from "node:https";
 import { createRequire } from "node:module";
-import type { Socket } from "node:net";
+import type { ListenOptions, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import process from "node:process";
 import {
@@ -20,11 +23,40 @@ import {
 	createNodeUpgradeListener,
 	type NodeListenerOptions,
 } from "../adapter-node/node-listener.ts";
-import { AbstractServer, forwardingOf, portOf } from "./abstract-server.ts";
-import type { ServeFn, ServerOptions, TlsOptions } from "./serve-interface.ts";
+import {
+	AbstractServer,
+	forwardingOf,
+	IN_SECOND,
+	portOf,
+	refuseOwned,
+} from "./abstract-server.ts";
+import type {
+	Servable,
+	Server,
+	ServerOptions,
+	TlsOptions,
+} from "./serve-interface.ts";
 
-/** The options of `serve()` on `node:http`, `node:https` and `node:http2`. */
-export interface NodeServerOptions extends ServerOptions {
+/**
+ * The options of `serve()` that Node alone has: the third argument of the
+ * `serve()` of `@bartokjs/bartok/node`.
+ *
+ * Beside the three of Bartok's own, it is what Node takes: the options of
+ * `createServer()` of `node:http` (`keepAliveTimeout`, `requestTimeout`,
+ * `maxHeaderSize`, …), with `tls` or `http2` those of `node:https` and
+ * `node:tls` (`minVersion`, `ciphers`, `SNICallback`, …), and `backlog`
+ * and `exclusive` of `listen()`.
+ *
+ * What `serve()` says itself is not among them, and `serve()` throws for
+ * it: where the server listens, and which requests are upgrades. The keys
+ * of TLS (`key`, `cert`, `ca`, `passphrase`, `pfx`) can be given here
+ * in the forms that Node alone takes, in place of those in `tls`: each of
+ * them in one of the two places.
+ */
+export interface NodeServerOptions
+	extends
+		Omit<ServerOptionsOfHttps, "shouldUpgradeCallback">,
+		Pick<ListenOptions, "backlog" | "exclusive"> {
 	/**
 	 * When the server closes, also closes the connections on which nothing
 	 * was ever sent. A browser opens such connections ahead of time, and
@@ -55,19 +87,43 @@ export interface NodeServerOptions extends ServerOptions {
 	middleware?: NodeListenerOptions["middleware"];
 }
 
+type NativeServer = HttpServer | HttpsServer | Http2Server | Http2SecureServer;
+
 /**
  * Starts a server on `node:http` for an app or a handler, or on
  * `node:https` or `node:http2` if the options say so.
+ *
+ * The third argument has what Node alone takes: see `NodeServerOptions`.
+ * The server of Node is `server.node`.
  */
-export const serve: ServeFn<NodeServerOptions> = (app, options = {}) =>
-	new NodeServer(app, options);
+export function serve(
+	app: Servable,
+	options: ServerOptions = {},
+	platform: NodeServerOptions = {},
+): Server & { readonly node: NativeServer } {
+	return new NodeServer(app, options, platform);
+}
 
-type NativeServer = HttpServer | HttpsServer | Http2Server | Http2SecureServer;
+// What `serve()` says itself, and so refuses among the options of Node.
+const OWNED = {
+	port: IN_SECOND,
+	hostname: IN_SECOND,
+	host: "serve() has it as hostname, in the second argument",
+	reusePort: IN_SECOND,
+	ipv6Only: IN_SECOND,
+	tls: IN_SECOND,
+	http2: IN_SECOND,
+	path: "serve() listens on a host and a port",
+	signal: "serve() closes the server itself, with server.close()",
+	shouldUpgradeCallback: "serve() says which requests are upgrades",
+};
 
-class NodeServer extends AbstractServer<NodeServerOptions> {
+const KEYS = ["key", "cert", "ca", "passphrase"] as const;
+
+class NodeServer extends AbstractServer {
 	override readonly runtime = "node" as const;
 
-	#native: NativeServer;
+	readonly node: NativeServer;
 	// Every open connection, only with `dropPreRequestSockets` or `http2`.
 	#sockets = new Set<Socket>();
 	// With `tls` and `dropPreRequestSockets`, what each connection is once
@@ -83,34 +139,61 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 	#upgraded = new Set<Duplex>();
 
 	constructor(
-		...args: ConstructorParameters<typeof AbstractServer<NodeServerOptions>>
+		app: Servable,
+		options: ServerOptions,
+		platform: NodeServerOptions,
 	) {
-		super(...args);
-		this.#drop =
-			this.options.dropPreRequestSockets === true && !process.versions.bun;
+		refuseOwned(platform, "Node", OWNED);
+		const tls = options.tls;
+		if (tls) {
+			for (const key of KEYS) {
+				if (tls[key] !== undefined && platform[key] !== undefined) {
+					throw new TypeError(
+						`serve(): ${key} is given twice, in tls and among the options of Node: give it in one of the two`,
+					);
+				}
+			}
+		}
+		// A server whose keys are among the options of Node alone is one of
+		// `node:https` as well.
+		const secure =
+			!!tls ||
+			platform.key !== undefined ||
+			platform.cert !== undefined ||
+			platform.pfx !== undefined;
+		super(app, options, secure);
+		const {
+			dropPreRequestSockets,
+			lazyAbort,
+			middleware,
+			backlog,
+			exclusive,
+			...native
+		} = platform;
+		this.#drop = dropPreRequestSockets === true && !process.versions.bun;
 
 		const listenerOptions: NodeListenerOptions = {
 			...forwardingOf(this.options),
-			lazyAbort: this.options.lazyAbort,
-			middleware: this.options.middleware,
+			lazyAbort,
+			middleware,
 			onUnhandledError: this.options.onUnhandledError,
 			waitUntil: this.waitUntil,
 			closingSignal: this.closingSignal,
 		};
 		const listener = createNodeListener(this.handler, listenerOptions);
 
-		this.#native = createNative(this.options, listener);
+		this.node = createNative(this.options, secure, native, listener);
 		// A request for a WebSocket. An app without one answers it as it
 		// answers any other request, and nothing is paid for a request that
 		// asks for none. HTTP/2 has nothing of this form, so a server that
 		// speaks it alone gets none: one with `tls` speaks HTTP/1.1 as well,
 		// which is how a browser asks.
-		if (!this.options.http2 || this.options.tls) {
+		if (!this.options.http2 || secure) {
 			const onUpgrade = createNodeUpgradeListener(
 				this.handler,
 				listenerOptions,
 			);
-			this.#native.on(
+			this.node.on(
 				"upgrade",
 				(req: IncomingMessage, socket: Duplex, head: Buffer) => {
 					this.#upgraded.add(socket);
@@ -120,17 +203,19 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 			);
 		}
 		this.#wireEvents();
-		this.#native.listen({
+		this.node.listen({
 			host: this.options.hostname,
 			port: portOf(this.options.port),
 			ipv6Only: this.options.ipv6Only,
 			reusePort: this.options.reusePort,
+			backlog,
+			exclusive,
 		});
 		this.installGracefulShutdown();
 	}
 
 	protected override closeNative(force: boolean): void {
-		this.#native.close();
+		this.node.close();
 		// An HTTP/2 server that closes leaves its sessions open on Node 22
 		// (26 closes them itself). Closing one lets its requests finish.
 		for (const session of this.#sessions) session.close();
@@ -152,7 +237,7 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 		if (drop) this.#dropPreRequestSockets();
 		const sweep = setInterval(() => {
 			if (drop) this.#dropPreRequestSockets();
-			closeIdleConnections(this.#native);
+			closeIdleConnections(this.node);
 		}, 100);
 		void this.closed.finally(() => clearInterval(sweep));
 	}
@@ -176,27 +261,27 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 			// An HTTP/2 server has nothing that closes its connections.
 			for (const socket of this.#sockets) socket.destroy();
 		} else {
-			(this.#native as HttpServer).closeAllConnections();
+			(this.node as HttpServer).closeAllConnections();
 			for (const socket of this.#upgraded) socket.destroy();
 		}
 	}
 
 	#wireEvents() {
-		this.#native.on("listening", () => {
-			const addr = this.#native.address() as { address: string; port: number };
+		this.node.on("listening", () => {
+			const addr = this.node.address() as { address: string; port: number };
 			this.onNativeListening({ hostname: addr.address, port: addr.port });
 		});
 
-		this.#native.on("error", (error: Error) => {
+		this.node.on("error", (error: Error) => {
 			this.onNativeError(error);
 		});
 
-		this.#native.on("close", () => {
+		this.node.on("close", () => {
 			this.onNativeClose();
 		});
 
 		if (this.options.http2) {
-			this.#native.on("session", (session: ServerHttp2Session) => {
+			this.node.on("session", (session: ServerHttp2Session) => {
 				this.#sessions.add(session);
 				session.once("close", () => this.#sessions.delete(session));
 			});
@@ -205,14 +290,14 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 		// A listener for each connection costs, so only where it is needed:
 		// the HTTP/2 connections are few and live long.
 		if (this.#drop || this.options.http2) {
-			this.#native.on("connection", (socket: Socket) => {
+			this.node.on("connection", (socket: Socket) => {
 				this.#sockets.add(socket);
 				socket.once("close", () => this.#sockets.delete(socket));
 			});
 		}
 
-		if (this.#drop && this.options.tls) {
-			this.#native.on("secureConnection", (socket: Socket) => {
+		if (this.#drop && this.isSecure) {
+			this.node.on("secureConnection", (socket: Socket) => {
 				this.#secured.add(socket);
 				socket.once("close", () => this.#secured.delete(socket));
 			});
@@ -223,23 +308,36 @@ class NodeServer extends AbstractServer<NodeServerOptions> {
 // `node:https` and `node:http2` take 2 ms each to load, so they are loaded
 // by the server that needs them.
 function createNative(
-	options: NodeServerOptions,
+	options: ServerOptions,
+	secure: boolean,
+	native: ServerOptionsOfHttps,
 	listener: (req: any, res: any) => void,
 ): NativeServer {
-	const tls = options.tls;
-	if (!tls && !options.http2) return createServer(upgradeOptions, listener);
+	if (!secure && !options.http2) {
+		return createServer({ ...native, ...upgradeOptions }, listener);
+	}
 
 	const require = createRequire(import.meta.url);
+	const keys = options.tls ? keysOf(options.tls) : {};
 
 	if (options.http2) {
 		const http2 = require("node:http2") as typeof import("node:http2");
-		return tls
-			? http2.createSecureServer({ ...keysOf(tls), allowHTTP1: true }, listener)
-			: http2.createServer(listener);
+		// What Node takes for a server of `node:http` and not for one of
+		// `node:http2` is passed over there.
+		const forHttp2 = native as import("node:http2").SecureServerOptions;
+		return secure
+			? http2.createSecureServer(
+					{ ...forHttp2, ...keys, allowHTTP1: true },
+					listener,
+				)
+			: http2.createServer(forHttp2, listener);
 	}
 
 	const https = require("node:https") as typeof import("node:https");
-	return https.createServer({ ...keysOf(tls!), ...upgradeOptions }, listener);
+	return https.createServer(
+		{ ...native, ...keys, ...upgradeOptions },
+		listener,
+	);
 }
 
 // Of the requests that ask for another protocol, only those for a
@@ -260,13 +358,16 @@ function closeIdleConnections(server: NativeServer): void {
 	(server as { closeIdleConnections?: () => void }).closeIdleConnections?.();
 }
 
+// Only what was given: a key that is not in `tls` may be among the options
+// of Node.
 function keysOf(tls: TlsOptions) {
-	return {
+	const keys: Pick<ServerOptionsOfHttps, (typeof KEYS)[number]> = {
 		key: bufferize(tls.key),
 		cert: bufferize(tls.cert),
-		ca: bufferize(tls.ca),
-		passphrase: tls.passphrase,
 	};
+	if (tls.ca !== undefined) keys.ca = bufferize(tls.ca);
+	if (tls.passphrase !== undefined) keys.passphrase = tls.passphrase;
+	return keys;
 }
 
 function bufferize(

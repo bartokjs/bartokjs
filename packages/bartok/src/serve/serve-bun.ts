@@ -5,12 +5,19 @@ import {
 } from "../adapter-bun/bun-handler.ts";
 import { fail } from "../adapter-fetch/fetch-response.ts";
 import { printError } from "../composer.ts";
-import { AbstractServer, forwardingOf, portOf } from "./abstract-server.ts";
-import type { ServeFn, ServerOptions, TlsOptions } from "./serve-interface.ts";
+import {
+	AbstractServer,
+	forwardingOf,
+	IN_SECOND,
+	portOf,
+	refuseOwned,
+} from "./abstract-server.ts";
+import type { Servable, Server, ServerOptions } from "./serve-interface.ts";
 
 // What is used of Bun, in place of Bun's own types: see the adapter.
 declare const Bun: {
 	serve(options: {
+		[option: string]: unknown;
 		fetch(request: Request, server: BunServer): Response | Promise<Response>;
 		error?(error: unknown): Response;
 		websocket?: object;
@@ -18,18 +25,40 @@ declare const Bun: {
 		port?: number;
 		reusePort?: boolean;
 		ipv6Only?: boolean;
-		idleTimeout?: number;
-		maxRequestBodySize?: number;
-		tls?: TlsOptions;
-	}): BunServer & {
-		readonly hostname?: string;
-		readonly port?: number;
-		stop(closeActiveConnections?: boolean): Promise<void>;
-	};
+		tls?: unknown;
+	}): NativeServer;
 };
 
-/** The options of `serve()` on `Bun.serve`. */
-export interface BunServerOptions extends ServerOptions {
+type NativeServer = BunServer & {
+	readonly hostname?: string;
+	readonly port?: number;
+	stop(closeActiveConnections?: boolean): Promise<void>;
+};
+
+// What `Bun.serve` takes and what it returns, by Bun's own types, in a
+// program that has them: nothing of Bun is named here, so a program without
+// them is given none.
+type OptionsOfBun = typeof globalThis extends {
+	Bun: { serve(options: infer Options, ...rest: any[]): any };
+}
+	? Options
+	: never;
+type ServerOfBun = typeof globalThis extends {
+	Bun: { serve(...args: any[]): infer Native };
+}
+	? Native
+	: BunServer;
+
+// `Omit` for each of several shapes, which `Bun.serve` has.
+type Without<Type, Keys extends PropertyKey> = Type extends unknown
+	? Omit<Type, Keys>
+	: never;
+
+/**
+ * Those options of `serve()` on Bun that Bartok reads as well, or takes a
+ * part of. They are the same in a program without Bun's types.
+ */
+export interface BunOwnServerOptions {
 	/**
 	 * The largest body of a request that the server lets through. The
 	 * default is Bun's own, 128 MiB. Both Bun and the adapter are told, so a
@@ -40,55 +69,145 @@ export interface BunServerOptions extends ServerOptions {
 	/**
 	 * How many seconds a connection may be silent before Bun closes it: 10
 	 * by default, 255 at most, and `0` for no limit. A response that is sent
-	 * slowly, such as server-sent events, needs more than the default.
+	 * slowly needs more than the default. For a stream of server-sent
+	 * events Bartok turns it off.
 	 */
 	idleTimeout?: number;
 	/**
 	 * Bun's limits for the WebSockets of the server, which it has for all
 	 * of them together: `maxPayloadLength`, `idleTimeout`,
 	 * `backpressureLimit`, `closeOnBackpressureLimit`, `sendPings`,
-	 * `perMessageDeflate`, as `Bun.serve` takes them in its `websocket`.
+	 * `perMessageDeflate`, and what else `Bun.serve` takes in its
+	 * `websocket`. Its functions are Bartok's own: `serve()` throws for one.
 	 */
-	webSocket?: {
-		maxPayloadLength?: number;
-		idleTimeout?: number;
-		backpressureLimit?: number;
-		closeOnBackpressureLimit?: boolean;
-		sendPings?: boolean;
-		perMessageDeflate?: boolean | object;
-	};
+	websocket?: [OptionsOfBun] extends [{ websocket?: infer WebSocket }]
+		? Omit<NonNullable<WebSocket>, (typeof EVENTS)[number]>
+		: {
+				[option: string]: unknown;
+				maxPayloadLength?: number;
+				idleTimeout?: number;
+				backpressureLimit?: number;
+				closeOnBackpressureLimit?: boolean;
+				sendPings?: boolean;
+				perMessageDeflate?: boolean | object;
+			};
 }
 
-/** Starts a server on `Bun.serve` for an app or a handler. */
-export const serve: ServeFn<BunServerOptions> = (app, options = {}) => {
+/**
+ * The options of `serve()` that Bun alone has: the third argument of the
+ * `serve()` of `@bartokjs/bartok/bun`.
+ *
+ * It is what `Bun.serve` takes (`development`, `id`, `http3`, …), by Bun's
+ * own types where the program has them (`@types/bun`), and anything where
+ * it has not.
+ *
+ * What `serve()` says itself is not among them, and `serve()` throws for
+ * it: where the server listens, what handles a request and an error, and
+ * `routes`, which would answer in place of the app. `tls` can be given here
+ * in the form that Bun alone takes, with what `tls` of `serve()` does not
+ * have (`serverName`, a file of Bun for a key): each key of it in one of
+ * the two places.
+ */
+export type BunServerOptions = BunOwnServerOptions &
+	([OptionsOfBun] extends [never]
+		? { [option: string]: unknown }
+		: Without<OptionsOfBun, keyof BunOwnServerOptions | keyof typeof OWNED>);
+
+// What `serve()` says itself, and so refuses among the options of Bun.
+const OWNED = {
+	port: IN_SECOND,
+	hostname: IN_SECOND,
+	reusePort: IN_SECOND,
+	ipv6Only: IN_SECOND,
+	http2: IN_SECOND,
+	fetch: "serve() handles the requests itself",
+	error: "serve() handles the errors itself, with onUnhandledError",
+	routes: "they would answer in place of the app",
+	unix: "serve() listens on a host and a port",
+};
+
+// The functions of `websocket`, which are those of `bunWebSocket`.
+const EVENTS = ["message", "open", "close", "drain", "ping", "pong"] as const;
+
+/**
+ * Starts a server on `Bun.serve` for an app or a handler.
+ *
+ * The third argument has what Bun alone takes: see `BunServerOptions`. The
+ * server of Bun is `server.bun`.
+ */
+export function serve(
+	app: Servable,
+	options: ServerOptions = {},
+	platform: BunServerOptions = {},
+): Server & { readonly bun: ServerOfBun } {
 	if (options.http2) {
 		throw new Error(
 			"Bun has no HTTP/2 server: remove the http2 option, or run on Node or Deno",
 		);
 	}
 
-	return new BunServerImpl(app, options);
-};
+	refuseOwned(platform, "Bun", OWNED);
+	if (platform.websocket) {
+		refuseOwned(
+			platform.websocket,
+			"Bun's websocket",
+			Object.fromEntries(
+				EVENTS.map((name) => [name, "its functions are those of serve()"]),
+			),
+		);
+	}
 
-class BunServerImpl extends AbstractServer<BunServerOptions> {
+	return new BunServerImpl(app, options, platform, tlsOf(options, platform));
+}
+
+// The `tls` that `Bun.serve` is given: that of `serve()`, that of the
+// options of Bun, or the two as one where neither has a key of the other.
+function tlsOf(options: ServerOptions, platform: BunServerOptions): unknown {
+	const shared = options.tls;
+	const own = (platform as { tls?: unknown }).tls;
+	if (!shared || own === undefined || own === null) return shared ?? own;
+
+	if (typeof own !== "object" || Array.isArray(own)) {
+		throw new TypeError(
+			"serve(): tls is given twice, in the second argument and among the options of Bun, where it is a list: give all of it there",
+		);
+	}
+	for (const key in shared) {
+		if (
+			shared[key as keyof typeof shared] !== undefined &&
+			(own as Record<string, unknown>)[key] !== undefined
+		) {
+			throw new TypeError(
+				`serve(): ${key} is given twice, in tls and in the tls of the options of Bun: give it in one of the two`,
+			);
+		}
+	}
+	return { ...own, ...shared };
+}
+
+class BunServerImpl extends AbstractServer {
 	override readonly runtime = "bun" as const;
 
-	#server: ReturnType<typeof Bun.serve> | null = null;
+	#server: NativeServer | null = null;
 
 	constructor(
-		...args: ConstructorParameters<typeof AbstractServer<BunServerOptions>>
+		app: Servable,
+		options: ServerOptions,
+		platform: BunServerOptions,
+		tls: unknown,
 	) {
-		super(...args);
-		const options = this.options;
+		super(app, options, !!tls);
 		const own = options.onUnhandledError;
 		// Not in the `try`: what is wrong with these is thrown.
 		const forwarding = forwardingOf(options);
 
 		try {
 			this.#server = Bun.serve({
+				...platform,
+
 				fetch: createBunHandler(this.handler, {
 					...forwarding,
-					maxRequestBodySize: options.maxRequestBodySize,
+					maxRequestBodySize: platform.maxRequestBodySize,
 					onUnhandledError: own,
 					waitUntil: this.waitUntil,
 					closingSignal: this.closingSignal,
@@ -102,15 +221,13 @@ class BunServerImpl extends AbstractServer<BunServerOptions> {
 				// Bun upgrades no request on a server without these. A server
 				// that never upgrades one pays nothing for them, as far as
 				// that can be measured.
-				websocket: { ...options.webSocket, ...bunWebSocket },
+				websocket: { ...platform.websocket, ...bunWebSocket },
 
 				hostname: options.hostname,
 				port: portOf(options.port),
 				reusePort: options.reusePort,
 				ipv6Only: options.ipv6Only,
-				idleTimeout: options.idleTimeout,
-				maxRequestBodySize: options.maxRequestBodySize,
-				tls: options.tls,
+				tls,
 			});
 		} catch (error) {
 			// `ready` says that the server could not listen, as on the other
@@ -125,6 +242,16 @@ class BunServerImpl extends AbstractServer<BunServerOptions> {
 			port: this.#server.port ?? 0,
 		});
 		this.installGracefulShutdown();
+	}
+
+	/** The server that `Bun.serve` returned. */
+	get bun(): ServerOfBun {
+		if (!this.#server) {
+			throw new Error(
+				"There is no server of Bun: it could not be started, as ready says",
+			);
+		}
+		return this.#server as ServerOfBun;
 	}
 
 	protected override closeNative(force: boolean): void {

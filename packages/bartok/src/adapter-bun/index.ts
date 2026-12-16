@@ -1,7 +1,10 @@
 export { BunRequest, bunWebSocket, createBunHandler } from "./bun-handler.ts";
 export { serve } from "../serve/serve-bun.ts";
 
-export type { BunServerOptions } from "../serve/serve-bun.ts";
+export type {
+	BunOwnServerOptions,
+	BunServerOptions,
+} from "../serve/serve-bun.ts";
 export type {
 	ClosingReason,
 	Servable,

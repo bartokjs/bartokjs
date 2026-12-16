@@ -3,7 +3,13 @@
 //
 // An entry of its own, and not a part of `@bartokjs/bartok/adapter`: it
 // uses `node:process`, which an adapter has no need of.
-export { AbstractServer, forwardingOf, portOf } from "./abstract-server.ts";
+export {
+	AbstractServer,
+	forwardingOf,
+	IN_SECOND,
+	portOf,
+	refuseOwned,
+} from "./abstract-server.ts";
 export type { AbstractServerOptions } from "./abstract-server.ts";
 
 export type {
