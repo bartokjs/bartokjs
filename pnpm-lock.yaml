@@ -382,6 +382,12 @@ importers:
       eslint:
         specifier: ^10.15.0
         version: 10.15.0(supports-color@10.2.2)
+      eslint-scope:
+        specifier: ^9.1.2
+        version: 9.1.2
+      magic-string:
+        specifier: ^0.30.21
+        version: 0.30.21
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -391,6 +397,9 @@ importers:
       vite:
         specifier: ^8.0.16
         version: 8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
 
   tests/e2e:
     dependencies:
