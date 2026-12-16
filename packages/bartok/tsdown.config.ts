@@ -18,6 +18,7 @@ export default defineConfig([
 			fetch: "./src/adapter-fetch/index.ts",
 			multipart: "./src/multipart/index.ts",
 			proxy: "./src/proxy/index.ts",
+			"request-id": "./src/request-id/index.ts",
 			"s3-storage": "./src/s3-storage/index.ts",
 			serve: "./src/serve/serve-stub.ts",
 			"serve-node": "./src/serve/serve-node.ts",
