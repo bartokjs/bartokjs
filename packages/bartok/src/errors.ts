@@ -96,6 +96,17 @@ export interface BuiltinErrors {
 	>;
 	/** The request took longer than it has (`timeout()`): `ms` is its time. */
 	timeout: ErrorResponse<"timeout", 503, { ms: number }>;
+	/**
+	 * The client asked more often than it may (`rateLimit()`). `limit` is
+	 * what passes in a window, of the limit that is named `name` (`""` for
+	 * the limiter's own), and `retryAfter` in how many seconds a request
+	 * would pass again, as the `Retry-After` of the answer says.
+	 */
+	tooManyRequests: ErrorResponse<
+		"tooManyRequests",
+		429,
+		{ name: string; limit: number; retryAfter: number }
+	>;
 }
 
 /**
