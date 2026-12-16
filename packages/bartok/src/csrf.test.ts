@@ -23,7 +23,7 @@ const routes = (chain = csrf()) =>
 		)
 		.use(chain)
 		.get("/transfer", () => text("a form"))
-		.any("/transfer", (ctx) => {
+		.all("/transfer", (ctx) => {
 			done.push(ctx.request.method);
 			return text("done");
 		});

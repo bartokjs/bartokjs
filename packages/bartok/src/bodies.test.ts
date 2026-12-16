@@ -171,7 +171,7 @@ const api = bartok()
 			);
 		},
 	)
-	.any(
+	.all(
 		"/anything",
 		parseBody(parseJson(), parseText(), parseBytes()),
 		(ctx) => {
@@ -189,7 +189,7 @@ const api = bartok()
 			});
 		},
 	)
-	.any("/form-first", parseBody(parseFormData(), parseJson()), () => empty())
+	.all("/form-first", parseBody(parseFormData(), parseJson()), () => empty())
 	.post("/events", parseEncoded(dated, NewEvent), (ctx) => {
 		expectTypeOf(ctx.body).toEqualTypeOf<NewEvent>();
 		return encoded(

@@ -62,11 +62,11 @@ export interface CorsOptions {
 	privateNetworkAccess?: boolean;
 
 	/**
-	 * For a route that is for every method (`any`): the methods that it is
+	 * For a route that is for every method (`all`): the methods that it is
 	 * taken to answer. Without it a preflight for any method is allowed.
 	 *
 	 * A route for one method has that method, so this is for `corsOptions`
-	 * on an `any` route and nowhere else: the handler is not made when a
+	 * on an `all` route and nowhere else: the handler is not made when a
 	 * route for one method has it, also from `cors` or from a group.
 	 */
 	methods?: readonly string[];
@@ -204,7 +204,7 @@ export function cors(options: CorsOptions = {}) {
 						// It would be left out without a word, and a preflight
 						// for one of them refused.
 						throw new TypeError(
-							`cors: ${route.method} ${route.pattern} is given \`methods\`, which says what a route for every method answers. Give it to such a route alone: .any(pattern, corsOptions({ methods }), handler)`,
+							`cors: ${route.method} ${route.pattern} is given \`methods\`, which says what a route for every method answers. Give it to such a route alone: .all(pattern, corsOptions({ methods }), handler)`,
 						);
 					}
 					let path = paths.get(route.pattern);

@@ -610,12 +610,12 @@ describe("HEAD", () => {
 	});
 });
 
-describe("any", () => {
+describe("all", () => {
 	test("is a route for every method", async () => {
 		const app = bartok()
 			.get("/a", () => text("get a"))
-			.any("/a", (ctx) => text(`${ctx.request.method} a`))
-			.any("/files{+rest}", (ctx) => text(`files ${ctx.params.rest}`));
+			.all("/a", (ctx) => text(`${ctx.request.method} a`))
+			.all("/files{+rest}", (ctx) => text(`files ${ctx.params.rest}`));
 		const handler = app.createHandler();
 		expect(await call(handler, "GET", "/a")).toBe("200 get a");
 		expect(await call(handler, "BREW", "/a")).toBe("200 BREW a");
@@ -628,7 +628,7 @@ describe("any", () => {
 	test("as a catch-all, it takes the requests with a wrong method too", async () => {
 		const handler = bartok()
 			.get("/a", () => text("a"))
-			.any("{+rest}", (ctx) =>
+			.all("{+rest}", (ctx) =>
 				text(`nothing at ${ctx.params.rest}`, { status: 404 }),
 			)
 			.createHandler();

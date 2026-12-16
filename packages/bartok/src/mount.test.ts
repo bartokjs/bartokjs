@@ -526,7 +526,7 @@ describe("the types", () => {
 	type Route<M, P> = Extract<Routes, { method: M; pattern: P }>;
 
 	test("what `mount` returns is what an app with such a route is", () => {
-		const written = bartok().any("{+rest}", (): Promise<Response> =>
+		const written = bartok().all("{+rest}", (): Promise<Response> =>
 			Promise.resolve(new Response()),
 		);
 

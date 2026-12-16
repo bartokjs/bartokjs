@@ -37,7 +37,7 @@ describe("ctx.route", () => {
 		const handler = bartok()
 			.get("/notes/{id}", show)
 			.post("/notes", show)
-			.any("/rest", show)
+			.all("/rest", show)
 			.createHandler();
 
 		expect(await call(handler, "GET", "/notes/7")).toEqual({

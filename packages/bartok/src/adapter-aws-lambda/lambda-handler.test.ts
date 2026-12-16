@@ -51,7 +51,7 @@ const encode = (value: string) => new TextEncoder().encode(value);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // What a handler says of the request that it was given.
-const said = bartok().any("{+rest}", ({ request }) =>
+const said = bartok().all("{+rest}", ({ request }) =>
 	json({
 		method: request.method,
 		path: request.path,
@@ -341,7 +341,7 @@ describe("the body of an event", () => {
 				used: request.bodyUsed,
 			});
 		})
-		.any("/has-none", async ({ request }) =>
+		.all("/has-none", async ({ request }) =>
 			json({ text: await request.text(0), used: request.bodyUsed }),
 		);
 	const handle = createLambdaHandler(app.createHandler());

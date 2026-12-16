@@ -259,7 +259,7 @@ export function proxy<Ctx extends BaseContext = BaseContext>(
 
 	// As in `mount()`: the types of a route are worked out from a context
 	// that is known.
-	const app = (bartok as any)().any("{+rest}", handler);
+	const app = (bartok as any)().all("{+rest}", handler);
 
 	return Object.assign(app, { handler, answers: () => handler });
 }

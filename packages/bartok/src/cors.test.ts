@@ -927,7 +927,7 @@ describe("a path that answers OPTIONS itself", () => {
 		// it, and it comes before the route that is added for the path.
 		const handler = bartok()
 			.options("/a", () => text("mine"))
-			.any("/b", () => text("every"))
+			.all("/b", () => text("every"))
 			.use(cors())
 			.put("/a", ok)
 			.put("/b", ok)
@@ -967,9 +967,9 @@ describe("a path that answers OPTIONS itself", () => {
 	test("with a route for every method: a preflight for any method is allowed", async () => {
 		const handler = bartok()
 			.use(cors())
-			.any("/proxy{+rest}", () => text("proxied"))
+			.all("/proxy{+rest}", () => text("proxied"))
 			.get("/both", ok)
-			.any("/both", () => text("the rest"))
+			.all("/both", () => text("the rest"))
 			.createHandler();
 
 		expect(await preflight(handler, "/proxy/x", APP, "PATCH")).toEqual({
@@ -990,7 +990,7 @@ describe("a path that answers OPTIONS itself", () => {
 		const apart = bartok()
 			.use(cors())
 			.get("/both", corsOptions({ origin: APP }), ok)
-			.any("/both", () => text("the rest"))
+			.all("/both", () => text("the rest"))
 			.createHandler();
 		expect(
 			(await preflight(apart, "/both", OTHER, "PUT")).headers[
@@ -1005,7 +1005,7 @@ describe("a path that answers OPTIONS itself", () => {
 	test("with a route for every method that says its methods: only for those", async () => {
 		const handler = bartok()
 			.use(cors())
-			.any("/rpc", corsOptions({ methods: ["GET", "POST"] }), () => text("rpc"))
+			.all("/rpc", corsOptions({ methods: ["GET", "POST"] }), () => text("rpc"))
 			.createHandler();
 		expect(await preflight(handler, "/rpc", APP, "POST")).toEqual({
 			status: 204,
@@ -1034,7 +1034,7 @@ describe("a path that answers OPTIONS itself", () => {
 			() =>
 				bartok()
 					.use(cors({ methods: ["GET", "POST"] }))
-					.any("/rpc", ok)
+					.all("/rpc", ok)
 					.post("/items", ok),
 		],
 		[
@@ -1043,7 +1043,7 @@ describe("a path that answers OPTIONS itself", () => {
 				bartok()
 					.use(cors())
 					.use(corsOptions({ methods: ["GET", "POST"] }))
-					.any("/rpc", ok)
+					.all("/rpc", ok)
 					.options("/items", ok),
 		],
 	])(
@@ -1067,7 +1067,7 @@ describe("a path that answers OPTIONS itself", () => {
 	test("with a route for every method that turns it off is left alone", async () => {
 		const handler = bartok()
 			.use(cors())
-			.any("/proxy", corsOptions(false), () => text("proxied"))
+			.all("/proxy", corsOptions(false), () => text("proxied"))
 			.createHandler();
 		expect(await preflight(handler, "/proxy", APP, "GET")).toEqual({
 			status: 200,

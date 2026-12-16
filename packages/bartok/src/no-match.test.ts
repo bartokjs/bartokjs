@@ -76,7 +76,7 @@ describe("a route that declines", () => {
 	test("leaves it to a route for every method", async () => {
 		const handler = bartok()
 			.get("/a", () => NO_MATCH)
-			.any("/a", (ctx) => text(`any ${ctx.request.method}`))
+			.all("/a", (ctx) => text(`any ${ctx.request.method}`))
 			.createHandler();
 		expect(await call(handler, "GET", "/a")).toBe("200 any GET");
 	});
@@ -341,8 +341,8 @@ describe("rejectDuplicateRoutes", () => {
 
 	test("the names of the parameters do not count", () => {
 		const app = bartok()
-			.any("/users/{id}", () => text("first"))
-			.any("/users/{name}", () => text("second"));
+			.all("/users/{id}", () => text("first"))
+			.all("/users/{name}", () => text("second"));
 		expect(() => app.createHandler({ rejectDuplicateRoutes: true })).toThrow(
 			new TypeError(
 				"Route (every method) /users/{name} is already registered as /users/{id}",
@@ -363,7 +363,7 @@ describe("rejectDuplicateRoutes", () => {
 			.get("/a", () => text("get"))
 			.head("/a", () => text(""))
 			.post("/a", () => text("post"))
-			.any("/a", () => text("any"))
+			.all("/a", () => text("any"))
 			.get("/{b}", () => text("b"));
 		expect(() =>
 			app.createHandler({ rejectDuplicateRoutes: true }),

@@ -12,7 +12,7 @@ const made = new Map<string, Mount>();
 
 const app = bartok()
 	.get("/seen", () => json(reported.splice(0)))
-	.any("/api{+rest}", (ctx) => {
+	.all("/api{+rest}", (ctx) => {
 		const target = ctx.request.headers.get("x-target")!;
 		let to = made.get(target);
 		if (!to) made.set(target, (to = proxy(target)));

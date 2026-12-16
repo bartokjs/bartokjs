@@ -180,7 +180,7 @@ export function mount<Ctx extends BaseContext = BaseContext>(
 	// The types of a route are worked out from a context that is known,
 	// which the one of a function with a type parameter is not: what this
 	// is for a context that is known is `Mount`, written out.
-	const app = (bartok as any)().any("{+rest}", handler);
+	const app = (bartok as any)().all("{+rest}", handler);
 
 	return Object.assign(app, { handler, answers: () => handler });
 }

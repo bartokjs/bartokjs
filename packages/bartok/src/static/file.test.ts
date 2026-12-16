@@ -25,7 +25,7 @@ writeFileSync(at("page.html"), "<p>Hi</p>");
 writeFileSync(at("data"), new Uint8Array([0, 1, 2, 3]));
 
 const app = bartok()
-	.any("/letters", (ctx) => file(ctx.request, at("letters.txt")))
+	.all("/letters", (ctx) => file(ctx.request, at("letters.txt")))
 	.get("/empty", (ctx) => file(ctx.request, at("empty.txt")))
 	.get("/page", (ctx) => file(ctx.request, at("page.html")))
 	.get("/data", (ctx) => file(ctx.request, at("data")))

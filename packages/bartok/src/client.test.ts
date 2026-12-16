@@ -187,7 +187,7 @@ const api = bartok()
 	.get("/broken", (): never => {
 		throw new Error("Broken on purpose");
 	})
-	.any("/any", (ctx) => json({ method: ctx.request.method }))
+	.all("/any", (ctx) => json({ method: ctx.request.method }))
 	.head("/export", () => empty({ headers: { "x-rows": "1" } }))
 	.options("/hello", () => empty({ headers: { allow: "GET, HEAD, OPTIONS" } }))
 	.route("PURGE", "/articles/{slug}", (ctx) =>

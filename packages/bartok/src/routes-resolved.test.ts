@@ -41,7 +41,7 @@ describe("the routes that onRoutesResolved is given", () => {
 			.onRoutesResolved(({ routes }) => void seen.push(list(routes)))
 			.get("/a", ok)
 			.post("/b/{id}", ok)
-			.any("/c", ok);
+			.all("/c", ok);
 		expect(seen).toEqual([]);
 		app.createHandler();
 		expect(seen).toEqual([["GET /a", "POST /b/{id}", "* /c"]]);
@@ -692,7 +692,7 @@ describe("a route that a hook looks for at a request", () => {
 			.post("/files/upload", ok)
 			.get("/items/special", ok)
 			.delete("/items/{id}", ok)
-			.any("/every", ok)
+			.all("/every", ok)
 			.createHandler();
 
 		const find = (method: string, path: string) =>

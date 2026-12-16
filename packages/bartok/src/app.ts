@@ -734,10 +734,10 @@ export class App<
 		E
 	>;
 	/**
-	 * Adds a route for every method: `any("/proxy{+rest}", handler)`. The
+	 * Adds a route for every method: `all("/proxy{+rest}", handler)`. The
 	 * same as `route("", ...)`.
 	 */
-	declare any: RouteMethod<
+	declare all: RouteMethod<
 		"",
 		Requires,
 		Provides,
@@ -1595,7 +1595,7 @@ export class App<
 			["delete", "DELETE"],
 			["head", "HEAD"],
 			["options", "OPTIONS"],
-			["any", ""],
+			["all", ""],
 		] as const) {
 			(this.prototype as any)[name] = function (
 				this: App<any, any, any, any>,

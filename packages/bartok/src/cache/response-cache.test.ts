@@ -75,7 +75,7 @@ function counting(
 
 	const app = bartok()
 		.use(cache({ storage: store, ttl: 60, ...options }))
-		.any("{+rest}", (ctx) => answer(++asked, ctx) as BartokResponse);
+		.all("{+rest}", (ctx) => answer(++asked, ctx) as BartokResponse);
 
 	return { store, ...serving(app), asked: () => asked };
 }
