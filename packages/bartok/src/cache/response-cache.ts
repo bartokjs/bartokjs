@@ -33,27 +33,30 @@ export interface CacheOptions<Ctx extends BaseContext = BaseContext> {
 	ttl: number;
 	/**
 	 * For how many more seconds a response that is no longer fresh is still
-	 * given, while one request has a new one made: the first that finds it
-	 * so, which waits for its own.
+	 * given. The first request that finds it so has a new one made, behind
+	 * its answer: see `background`.
 	 * @default 0
 	 */
 	swr?: number;
 	/**
 	 * Has a response made again a little before it stops being fresh, by a
 	 * draw at each request: see `computeCached`. The request that draws it
-	 * is the one that has the new one made, and waits for it.
+	 * is the one that has the new one made, behind its answer: see
+	 * `background`.
 	 */
 	xfetchBeta?: number;
 	/**
-	 * Whether nobody waits for a response that is made again: the request
-	 * that has it made (the first that finds one no longer fresh within
-	 * `swr`, or that draws the lot of `xfetchBeta`) is answered with the
-	 * one that is kept, as everybody else is, and the new one is made
-	 * behind that answer, by the same request.
+	 * Whether a response is made again behind an answer, so that nobody
+	 * waits for it: the request that has it made (the first that finds one
+	 * no longer fresh within `swr`, or that draws the lot of `xfetchBeta`)
+	 * is answered with the one that is kept, as everybody else is, and what
+	 * the rest of the chain then makes for it is kept and sent to nobody.
 	 *
-	 * The cache is a middleware then, which costs every request that goes
-	 * through it a little more.
-	 * @default false
+	 * With `false` that request waits for the new one and is answered with
+	 * it. The cache is a hook then, and not a middleware, which costs a
+	 * request that goes through it a little less. It is a hook too where
+	 * there is neither `swr` nor `xfetchBeta`, and so nothing to make again.
+	 * @default true
 	 */
 	background?: boolean;
 	/**
@@ -155,7 +158,6 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 		key: keyOf,
 		coalesce = true,
 		maxSize = 1024 * 1024,
-		background = false,
 	} = options;
 	const ttl = options.ttl * 1000;
 	const swr = (options.swr ?? 0) * 1000;
@@ -166,6 +168,10 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 			`A response is fresh for a number of seconds above zero, and given for a number of seconds after that: not for ${options.ttl} and ${options.swr}`,
 		);
 	}
+
+	// Whether a response is made again behind an answer: only where one is
+	// ever made again while another can be given.
+	const background = (options.background ?? true) && (swr > 0 || !!xfetchBeta);
 
 	// The responses that are being made, by what they will be kept under.
 	// Each resolves with what was kept, or with nothing.
@@ -300,8 +306,9 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 				// Or does not wait either, and has it made behind its answer.
 				if (background) {
 					return {
-						kept: answer(entry, !fresh, now, ctx),
-						hooks: make(ctx, store, key, started, true),
+						give: () => answer(entry, !fresh, now, ctx),
+						drop: () => discard(entry.value.body),
+						hooks: make(ctx, store, key, started),
 					};
 				}
 
@@ -329,14 +336,11 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 	}
 
 	// The hooks of a request whose response is made, and kept if it can be.
-	// `behind` is for one that nobody is sent: its body is read here, and
-	// `onResponse` does not see it.
 	function make(
 		ctx: Ctx,
 		store: CacheStore<Entry>,
 		key: string,
 		started: number,
-		behind = false,
 	): Made {
 		const { request } = ctx;
 
@@ -357,7 +361,10 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 		}
 
 		return {
-			afterSerialization(response) {
+			// `behind` is for a response that nobody is sent: its body is read
+			// here, and `onResponse` does not see it. The run does not say
+			// it: only the middleware knows of such a one.
+			afterSerialization(response, behind = false) {
 				const finish = settle;
 				settle = undefined;
 
@@ -515,7 +522,7 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 		// What did not wait for anything is there already: it is the answer,
 		// and newer than what was kept.
 		if (!isThenable(rest)) {
-			if ("hooks" in found) discardAnswer(found.kept);
+			if ("hooks" in found) found.drop();
 			return hooks.afterSerialization(rest);
 		}
 
@@ -535,7 +542,7 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 		const { request } = ctx;
 		request.waitUntil(
 			rest
-				.then((response) => hooks.afterSerialization(response))
+				.then((response) => hooks.afterSerialization(response, true))
 				.then(undefined, (error: unknown) => {
 					hooks.onCleanup();
 					// A route that declined has nothing to keep, and the client
@@ -544,7 +551,7 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 				}),
 		);
 
-		return found.kept;
+		return found.give();
 	}
 
 	return compose<Ctx>().use((ctx, next) => {
@@ -562,20 +569,11 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 // A response that was kept, for the request that has a new one made
 // behind it, with the hooks that keep that one.
 interface Behind {
-	kept: Awaitable<SerializedResponse>;
+	/** The answer of what is kept. */
+	give(): Awaitable<SerializedResponse>;
+	/** Lets what is kept know that it will not be given after all. */
+	drop(): void;
 	hooks: Made;
-}
-
-// Lets the body of an answer that will not be given know so.
-function discardAnswer(answer: Awaitable<SerializedResponse>): void {
-	if (isThenable(answer)) {
-		void answer.then(
-			(response) => discard(response.body as CachedResponse["body"]),
-			() => {},
-		);
-	} else {
-		discard(answer.body as CachedResponse["body"]);
-	}
 }
 
 // The bytes of a body that nobody else reads, or nothing for one that is
@@ -630,6 +628,7 @@ type Answer = SerializedResponse | Made | void;
 interface Made extends WrapHooks<TypedResponse, SerializedResponse> {
 	afterSerialization(
 		response: SerializedResponse,
+		behind?: boolean,
 	): Awaitable<SerializedResponse>;
 	onCleanup(): void;
 }

@@ -1,18 +1,20 @@
-// The tests of the cache again, with `background` for every cache that
-// they make: the cache is a middleware then and not a hook, and is to do
-// everything else as the hook does. The tests of what differs know of it
-// by the mark that is left here.
+// The tests of the cache again, with every cache a middleware. A cache is
+// one where a response can be made again behind an answer (`swr`,
+// `xfetchBeta`), and a hook where none can; most of the tests make one of
+// the second kind. The middleware is to do everything as the hook does,
+// but for the answer to the request that has a response made again.
+//
+// It is had by an `xfetchBeta` that is as good as none: the smallest
+// number there is, by which no lot is ever drawn, and which adds nothing
+// to the time that a response is kept for.
 import { vi } from "vitest";
-
-(globalThis as { bartokCacheInBackground?: boolean }).bartokCacheInBackground =
-	true;
 
 vi.mock("./response-cache.ts", async (importOriginal) => {
 	const original = await importOriginal<typeof import("./response-cache.ts")>();
 	return {
 		...original,
 		cache: (options: Parameters<typeof original.cache>[0]) =>
-			original.cache({ background: true, ...options }),
+			original.cache({ xfetchBeta: Number.MIN_VALUE, ...options }),
 	};
 });
 

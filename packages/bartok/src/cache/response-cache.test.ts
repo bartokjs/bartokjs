@@ -32,12 +32,6 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-// Whether every cache here is made with `background`: these tests are run
-// a second time so, by `response-cache-background.test.ts`.
-const everywhere =
-	(globalThis as { bartokCacheInBackground?: boolean })
-		.bartokCacheInBackground === true;
-
 const bytes = (text: string) => new TextEncoder().encode(text);
 
 // The time stands still, on a whole second: a `Date` header has no more.
@@ -507,40 +501,40 @@ describe("a response that is no longer fresh", () => {
 		return { ...made, open: () => gates.shift()!() };
 	}
 
-	test.skipIf(everywhere)(
-		"is given within `swr` to all but one request, which has a new one made and waits for it",
-		async () => {
-			fakeDate();
-			const { send, settled, asked, open } = slow({ swr: 60 });
+	test("with `background: false`, is given within `swr` to all but one request, which has a new one made and waits for it", async () => {
+		fakeDate();
+		const { send, settled, asked, open } = slow({
+			swr: 60,
+			background: false,
+		});
 
-			await send("/a");
-			await settled();
-			vi.advanceTimersByTime(15_000);
+		await send("/a");
+		await settled();
+		vi.advanceTimersByTime(15_000);
 
-			const paying = send("/a");
-			await sleep(5);
-			expect(asked()).toBe(2);
+		const paying = send("/a");
+		await sleep(5);
+		expect(asked()).toBe(2);
 
-			// The others have the old one, and no route is asked for them.
-			for (let i = 0; i < 3; i++) {
-				const stale = await send("/a");
-				expect(await stale.text()).toBe("answer 1");
-				expect(stale.headers.get("age")).toBe("15");
-			}
-			const head = await send("/a", { method: "HEAD" });
-			expect(head.headers.get("age")).toBe("15");
-			expect(asked()).toBe(2);
+		// The others have the old one, and no route is asked for them.
+		for (let i = 0; i < 3; i++) {
+			const stale = await send("/a");
+			expect(await stale.text()).toBe("answer 1");
+			expect(stale.headers.get("age")).toBe("15");
+		}
+		const head = await send("/a", { method: "HEAD" });
+		expect(head.headers.get("age")).toBe("15");
+		expect(asked()).toBe(2);
 
-			open();
-			expect(await (await paying).text()).toBe("answer 2");
-			await settled();
+		open();
+		expect(await (await paying).text()).toBe("answer 2");
+		await settled();
 
-			const fresh = await send("/a");
-			expect(await fresh.text()).toBe("answer 2");
-			expect(fresh.headers.get("age")).toBe("0");
-			expect(asked()).toBe(2);
-		},
-	);
+		const fresh = await send("/a");
+		expect(await fresh.text()).toBe("answer 2");
+		expect(fresh.headers.get("age")).toBe("0");
+		expect(asked()).toBe(2);
+	});
 
 	test("is kept for the two times together, and is not given after them", async () => {
 		fakeDate();
@@ -604,20 +598,17 @@ describe("a response that is no longer fresh", () => {
 	});
 });
 
-describe("a response that is made again behind the answer (`background`)", () => {
+describe("a response that is made again behind the answer", () => {
 	// A route that answers when it is told to, after its first answer.
 	function slow(
 		options: Partial<CacheOptions>,
 		answer: (n: number) => unknown = (n) => text(`answer ${n}`),
 	) {
 		const gates: (() => void)[] = [];
-		const made = counting(
-			{ ttl: 10, swr: 60, background: true, ...options },
-			async (n) => {
-				if (n > 1) await new Promise<void>((resolve) => gates.push(resolve));
-				return answer(n);
-			},
-		);
+		const made = counting({ ttl: 10, swr: 60, ...options }, async (n) => {
+			if (n > 1) await new Promise<void>((resolve) => gates.push(resolve));
+			return answer(n);
+		});
 
 		return { ...made, open: () => gates.shift()!() };
 	}
@@ -801,11 +792,7 @@ describe("a response that is made again behind the answer (`background`)", () =>
 
 	test("a route that does not wait answers with the new one: nothing is behind it", async () => {
 		fakeDate();
-		const { send, settled, asked } = counting({
-			ttl: 10,
-			swr: 60,
-			background: true,
-		});
+		const { send, settled, asked } = counting({ ttl: 10, swr: 60 });
 		await send("/a");
 		await settled();
 		vi.advanceTimersByTime(15_000);
@@ -814,6 +801,51 @@ describe("a response that is made again behind the answer (`background`)", () =>
 		expect(await response.text()).toBe("answer 2");
 		expect(response.headers.get("age")).toBe(null);
 		expect(asked()).toBe(2);
+	});
+
+	test("and such a one is sent as any that is made: its body to the client, and `onResponse` sees it", async () => {
+		fakeDate();
+		const seen: CacheInfo[] = [];
+		const { send, settled, asked } = counting(
+			{ ttl: 10, swr: 60, onResponse: (_, info) => void seen.push(info) },
+			(n) =>
+				new BartokResponse(
+					(async function* () {
+						yield bytes("made ");
+						await sleep(1);
+						yield bytes(String(n));
+					})(),
+				),
+		);
+		await (await send("/a")).text();
+		await settled();
+		vi.advanceTimersByTime(15_000);
+		seen.length = 0;
+
+		// The body is the client's to read, and is kept while it is read.
+		expect(await (await send("/a")).text()).toBe("made 2");
+		expect(seen).toEqual([{ hit: false, stale: false }]);
+		await settled();
+
+		expect(await (await send("/a")).text()).toBe("made 2");
+		expect(asked()).toBe(2);
+	});
+
+	test("with `xfetchBeta` and `background: false`, the request that draws the lot waits for its own", async () => {
+		const made = slow({ swr: 0, xfetchBeta: 1, background: false });
+		fakeDate();
+		vi.spyOn(Math, "random").mockReturnValue(0.99);
+		await made.send("/a");
+		await made.settled();
+		const kept = made.store.getItem("/a") as CacheEntry<CachedResponse>;
+		kept.delta = 100;
+		vi.advanceTimersByTime(9_950);
+
+		vi.spyOn(Math, "random").mockReturnValue(1e-10);
+		const drawn = made.send("/a");
+		await sleep(5);
+		made.open();
+		expect(await (await drawn).text()).toBe("answer 2");
 	});
 
 	test("with `xfetchBeta`, the request that draws the lot is answered with the one that is kept", async () => {
@@ -848,7 +880,6 @@ describe("a response that is made again behind the answer (`background`)", () =>
 					storage: memoryCacheStore(),
 					ttl: 10,
 					swr: 60,
-					background: true,
 				}),
 			)
 			.get("/a", async () => {
@@ -1139,50 +1170,45 @@ describe("a store", () => {
 });
 
 describe("`onResponse`", () => {
-	test.skipIf(everywhere)(
-		"sees every response with whether it was kept, and what it does is for the one request",
-		async () => {
-			fakeDate();
-			const seen: CacheInfo[] = [];
-			const { send, settled, store } = counting({
-				ttl: 10,
-				swr: 60,
-				onResponse(response, info, ctx) {
-					seen.push(info);
-					response.headers.set(
-						"cache-status",
-						`bartok; ${info.hit ? "hit" : "fwd=miss"}; path=${ctx.request.path}`,
-					);
-				},
-			});
+	test("sees every response with whether it was kept, and what it does is for the one request", async () => {
+		fakeDate();
+		const seen: CacheInfo[] = [];
+		const { send, settled, store } = counting({
+			ttl: 10,
+			swr: 60,
+			onResponse(response, info, ctx) {
+				seen.push(info);
+				response.headers.set(
+					"cache-status",
+					`bartok; ${info.hit ? "hit" : "fwd=miss"}; path=${ctx.request.path}`,
+				);
+			},
+		});
 
-			const miss = await send("/a");
-			expect(miss.headers.get("cache-status")).toBe(
-				"bartok; fwd=miss; path=/a",
-			);
-			await settled();
+		const miss = await send("/a");
+		expect(miss.headers.get("cache-status")).toBe("bartok; fwd=miss; path=/a");
+		await settled();
 
-			const hit = await send("/a");
-			expect(hit.headers.get("cache-status")).toBe("bartok; hit; path=/a");
+		const hit = await send("/a");
+		expect(hit.headers.get("cache-status")).toBe("bartok; hit; path=/a");
 
-			vi.advanceTimersByTime(15_000);
-			await send("/a", { method: "HEAD" });
-			await send("/a");
+		vi.advanceTimersByTime(15_000);
+		await send("/a", { method: "HEAD" });
+		await send("/a");
 
-			expect(seen).toEqual([
-				{ hit: false, stale: false },
-				{ hit: true, stale: false },
-				{ hit: true, stale: true },
-				// The one that has the new one made.
-				{ hit: false, stale: false },
-			]);
+		expect(seen).toEqual([
+			{ hit: false, stale: false },
+			{ hit: true, stale: false },
+			{ hit: true, stale: true },
+			// The one that has the new one made.
+			{ hit: false, stale: false },
+		]);
 
-			const kept = store.getItem("/a") as CacheEntry<CachedResponse>;
-			expect(kept.value.headers.map(([name]) => name)).not.toContain(
-				"cache-status",
-			);
-		},
-	);
+		const kept = store.getItem("/a") as CacheEntry<CachedResponse>;
+		expect(kept.value.headers.map(([name]) => name)).not.toContain(
+			"cache-status",
+		);
+	});
 
 	test("may return another response, and may take its time", async () => {
 		const { send, settled } = counting({

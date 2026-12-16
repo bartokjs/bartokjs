@@ -201,7 +201,7 @@ const checks: Record<string, Check> = {
 		}
 	},
 
-	"with `background`, a response that is no longer fresh is given at once and made again behind the answer":
+	"a response that is no longer fresh is given at once and made again behind the answer":
 		async (serve, runtime: Runtime) => {
 			let asked = 0;
 			// What the handler behind the answer is told of its client.
@@ -214,7 +214,6 @@ const checks: Record<string, Check> = {
 						storage: memoryCacheStore(),
 						ttl: 0.2,
 						swr: 60,
-						background: true,
 					}),
 				)
 				.get("/made", async (ctx) => {
