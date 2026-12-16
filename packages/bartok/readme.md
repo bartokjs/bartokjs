@@ -244,7 +244,7 @@ const orders = bartok()
 - **The key is defined as by `derive`.** One that is there is defined again, with its new type from there on, and the hooks before the middleware keep what they had. There is no such form for `refine`.
 - **It runs where a hook in its place would.** So for the requests of the routes that come after it, and for a request that no route takes only where an `onNoRoute` comes after it. This is not the middleware of Express or Hono, which sees every request.
 - **A route that declines.** `next()` rejects with `DECLINED` (an export), so that a transaction is rolled back. The request goes on to another route when the middleware has ended, whatever it returns or throws, and the middleware runs again for that route, as every hook of the chain does.
-- **Wait for `next()`.** Return what it gave, or wait for it and return another response. A middleware that returns nothing is a type error; one that answers while what `next()` started is still running compiles, and leaves it running, since nothing can stop a function that runs. The hooks that were added before the middleware see what it answered and are done. The handler and the hooks after the middleware go on for a response that nobody is sent: an `afterSerialization` there that commits a transaction commits it. The cleanups of the run wait until that has ended, so that nothing is given back while it is in use, and for a handler that never ends they never run. Only something like a timeout has a reason to do this, and it owes the handler a signal to stop by.
+- **Wait for `next()`.** Return what it gave, or wait for it and return another response. A middleware that returns nothing is a type error; one that answers while what `next()` started is still running compiles, and leaves it running, since nothing can stop a function that runs. The hooks that were added before the middleware see what it answered and are done. The handler and the hooks after the middleware go on for a response that nobody is sent: an `afterSerialization` there that commits a transaction commits it. The cleanups of the run wait until that has ended, so that nothing is given back while it is in use, and for a handler that never ends they never run. Only something like [a timeout](#a-timeout) has a reason to do this, and it owes the handler a signal to stop by.
 
 ## Apps, plugins and chains
 
@@ -1145,6 +1145,34 @@ const app = bartok().use(securityHeaders).get("/", home).onNoRoute();
 - **Take out what does not fit.** `Strict-Transport-Security` is not for a site that some still reach over HTTP, and `includeSubDomains` not for a domain with such a site under it. `Cross-Origin-Resource-Policy: same-origin` is not for images or scripts that other sites are to use.
 - **A page that needs to be isolated** from other origins (for `SharedArrayBuffer`, or exact timers) also says `cross-origin-embedder-policy: require-corp`. This pair is what `secureContext` of Hattip's CORS plugin set.
 - **A `Content-Security-Policy`** is written for the app that it is for, so it is not here. One with a nonce needs a value for each request, from a `derive` before the page is made.
+
+## A timeout
+
+`timeout(ms)` answers a request that takes too long: when the time is up, the client gets a 503, and the handler is told.
+
+```ts
+import { bartok, cors, json, meta } from "@bartokjs/bartok";
+import { timeLimit, timeout } from "@bartokjs/bartok/timeout";
+
+const app = bartok()
+  .use(cors())
+  .use(timeout(5_000))
+  .get("/report", async (ctx) =>
+    json(await db.report({ signal: ctx.timeout.signal })),
+  )
+  // An upload has longer, and a route may have no limit at all.
+  .post("/files", meta(timeLimit, 60_000), upload)
+  .get("/export", meta(timeLimit, Infinity), exportAll);
+```
+
+- **What is timed** is what comes after it: the hooks on the way in, the handler and the way back, until there is a response. A body that is streamed is not timed, so a stream, server-sent events and a WebSocket are not cut. A body that a parser reads is, so a route for uploads says a longer time.
+- **Nothing stops a handler that is running.** It is a [middleware](#middleware) that does not wait: the client is answered, and the handler and the hooks after the timeout run on, for a response that nobody is sent and whose body is closed. The cleanups of the request wait until that has ended.
+- **`ctx.timeout` tells the handler.** `signal` is a signal that aborts when the time is up, with a `TimeoutError` as that of `AbortSignal.timeout()`: give it to what can be stopped, a `fetch()` or a query. It is made when it is first read, so a request that does not read it pays nothing for it. `expired` says the same without a signal, for a loop that looks between its steps, and `ms` is the time that the request has.
+- **Where to put it**: after what every response needs (the headers of CORS, the security headers, the log), which is before it in the chain and so sees the 503; and before everything that can be slow, which only then is timed.
+- **A transaction** goes after the timeout, with the signal given to its queries. Then waiting for a connection counts, and a handler that is late throws where it next asks the database, so the transaction is rolled back. Without the signal the handler ends as if nothing had happened, and what it did is committed after the client was told otherwise.
+- **The answer** is the failure `timeout`: an entry of that name in the [error map](#errors) says what it looks like, and is given `{ ms }`. Without one it is an empty 503. It is among the responses of the routes in the types, so the typed client knows of it.
+- **The time of one route** is in its meta: `meta(timeLimit, ms)`, with `Infinity` for none. `timeout(Infinity)` is for where only such routes are to have one.
+- **The time counts from where what follows first waits** for something: what runs before that could not be interrupted anyway, and a request that never waits gets no timer. A request that goes on to another route (`NO_MATCH`, a rewrite) has the time again for that route.
 
 ## A cache
 

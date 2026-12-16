@@ -94,6 +94,8 @@ export interface BuiltinErrors {
 		403,
 		{ site: string | null; origin: string | null; own: string | null }
 	>;
+	/** The request took longer than it has (`timeout()`): `ms` is its time. */
+	timeout: ErrorResponse<"timeout", 503, { ms: number }>;
 }
 
 /**

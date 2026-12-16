@@ -53,7 +53,8 @@
     "./server-base": "./dist/server-base.js",
     "./session": "./dist/session.js",
     "./sse": "./dist/sse.js",
-    "./static": "./dist/static.js"
+    "./static": "./dist/static.js",
+    "./timeout": "./dist/timeout.js"
   },
   "publishConfig": {
     "access": "public"

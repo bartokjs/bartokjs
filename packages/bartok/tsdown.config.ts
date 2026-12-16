@@ -27,6 +27,7 @@ export default defineConfig([
 			session: "./src/session/index.ts",
 			sse: "./src/sse/index.ts",
 			static: "./src/static/index.ts",
+			timeout: "./src/timeout/index.ts",
 		},
 		fixedExtension: false,
 		format: ["esm"],
