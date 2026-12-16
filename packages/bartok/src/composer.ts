@@ -323,8 +323,20 @@ export type Builder<K extends Kind, Requires, Provides, Produced> = (K & {
  * that defines a key (`useDerive`), and takes the value.
  */
 export type MiddlewareNext<Serialized, Value = never> = [Value] extends [never]
-	? () => Awaitable<Serialized>
-	: (value: Value) => Awaitable<Serialized>;
+	? () => Awaitable<Given<Serialized>>
+	: (value: Value) => Awaitable<Given<Serialized>>;
+
+declare const GIVEN: unique symbol;
+
+/**
+ * What the `next` of a middleware gives: the response as it will be sent.
+ * The mark is in the type alone. It keeps a response of the middleware's
+ * own apart: a typed response is a serialized one by its shape, so one that
+ * is returned beside what `next` gave (`fail(…)` in one place, the
+ * response in another) would be taken for the same by TypeScript, and
+ * would be lost from the responses of the routes.
+ */
+export type Given<Serialized> = Serialized & { readonly [GIVEN]?: true };
 
 /**
  * What becomes of the typed responses that one step adds to a chain, given
@@ -752,7 +764,7 @@ export class Composer<
 	use<R extends Awaitable<Typed | Serialized>>(
 		middleware: (
 			ctx: Context<Requires, Provides>,
-			next: () => Awaitable<Serialized>,
+			next: () => Awaitable<Given<Serialized>>,
 			current: () => Context<Requires, Provides>,
 		) => R,
 	): Builder<
@@ -843,7 +855,7 @@ export class Composer<
 		key: K,
 		middleware: (
 			ctx: Context<Requires, Provides>,
-			next: (value: V) => Awaitable<Serialized>,
+			next: (value: V) => Awaitable<Given<Serialized>>,
 			current: () => Context<Requires, Provides>,
 		) => R,
 	): Builder<

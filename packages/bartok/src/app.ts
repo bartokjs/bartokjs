@@ -13,6 +13,7 @@ import {
 	type ComposerKind,
 	type CreateHandlerOptions,
 	type Define,
+	type Given,
 	type Handler,
 	type Hook,
 	type Kind,
@@ -771,7 +772,7 @@ export class App<
 	override use<R extends Awaitable<Typed | Serialized>>(
 		middleware: (
 			ctx: Context<Requires, Provides>,
-			next: () => Awaitable<Serialized>,
+			next: () => Awaitable<Given<Serialized>>,
 			current: () => Context<Requires, Provides>,
 		) => R,
 	): App<

@@ -476,7 +476,7 @@ describe("for a timeout", () => {
 				(late) => log.push(`late ${late.status}`),
 				() => log.push("late: declined"),
 			);
-			return fail(ctx, "timeout", 503);
+			return fail(ctx, "tooSlow", 503);
 		});
 
 	const app = bartok()
@@ -764,6 +764,58 @@ describe("the responses of a middleware", () => {
 		expectTypeOf<
 			Extract<Produced, { status: 200 }>["typedBody"]
 		>().toEqualTypeOf<string>();
+	});
+});
+
+describe("a failure beside what next() gave", () => {
+	// A typed response is a serialized one by its shape, so TypeScript
+	// would fold the two into one where a function returns both.
+	const guard = (): boolean => true;
+	type Status<H> = ProducedBy<H> extends { status: infer S } ? S : never;
+
+	it("is kept in the types of a middleware that returns in two places", () => {
+		const first = compose()
+			.use((ctx, next) => {
+				if (guard()) return fail(ctx, "forbidden", 403);
+				return next();
+			})
+			.createHandler(() => text("ok"));
+		void first;
+		expectTypeOf<Status<typeof first>>().toEqualTypeOf<200 | 403>();
+
+		const after = compose()
+			.use(async (ctx, next) => {
+				const response = await next();
+				if (guard()) return fail(ctx, "conflict", 409);
+				return response;
+			})
+			.createHandler(() => text("ok"));
+		void after;
+		expectTypeOf<Status<typeof after>>().toEqualTypeOf<200 | 409>();
+
+		const chained = compose()
+			.useDerive("n", (ctx, next: Next<number>) => {
+				const rest = next(1);
+				if (guard()) return rest;
+				return Promise.resolve(rest).then((response) =>
+					guard() ? response : fail(ctx, "late", 503),
+				);
+			})
+			.createHandler(() => text("ok"));
+		void chained;
+		expectTypeOf<Status<typeof chained>>().toEqualTypeOf<200 | 503>();
+	});
+
+	it("leaves what next() gave a response like any other", async () => {
+		const app = bartok()
+			.use(async (_ctx, next) => {
+				const response = await next();
+				expectTypeOf(response.status).toEqualTypeOf<number>();
+				response.headers.set("x-seen", "1");
+				return response;
+			})
+			.get("/", () => text("ok"));
+		expect((await client(app).get("/")).headers.get("x-seen")).toBe("1");
 	});
 });
 
