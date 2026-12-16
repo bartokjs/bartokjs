@@ -32,6 +32,7 @@ export default defineConfig([
 			sse: "./src/sse/index.ts",
 			static: "./src/static/index.ts",
 			timeout: "./src/timeout/index.ts",
+			tracing: "./src/tracing/index.ts",
 		},
 		fixedExtension: false,
 		format: ["esm"],

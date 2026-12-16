@@ -58,7 +58,8 @@
     "./session": "./dist/session.js",
     "./sse": "./dist/sse.js",
     "./static": "./dist/static.js",
-    "./timeout": "./dist/timeout.js"
+    "./timeout": "./dist/timeout.js",
+    "./tracing": "./dist/tracing.js"
   },
   "publishConfig": {
     "access": "public"
