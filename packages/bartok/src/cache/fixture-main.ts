@@ -201,6 +201,81 @@ const checks: Record<string, Check> = {
 		}
 	},
 
+	"with `background`, a response that is no longer fresh is given at once and made again behind the answer":
+		async (serve, runtime: Runtime) => {
+			let asked = 0;
+			// What the handler behind the answer is told of its client.
+			const told: string[] = [];
+			const reported: string[] = [];
+
+			const app = bartok()
+				.use(
+					cache({
+						storage: memoryCacheStore(),
+						ttl: 0.2,
+						swr: 60,
+						background: true,
+					}),
+				)
+				.get("/made", async (ctx) => {
+					const n = ++asked;
+					const signal = ctx.request.abortSignal;
+					await sleep(150);
+					if (n > 1) {
+						told.push(
+							`aborted: ${ctx.request.aborted}, signal: ${signal?.aborted}`,
+						);
+					}
+
+					return new BartokResponse(
+						(async function* () {
+							yield bytes("made ");
+							await sleep(5);
+							yield bytes(String(n));
+						})(),
+						{ headers: { "content-type": "text/plain" } },
+					);
+				});
+
+			const server = serve(app.createHandler(), {
+				...QUIET,
+				onUnhandledError: (error) => void reported.push(String(error)),
+			});
+			await server.ready;
+			const origin = originOf(server);
+
+			try {
+				assert.equal(await (await fetch(origin + "/made")).text(), "made 1");
+				await sleep(300);
+
+				const before = Date.now();
+				const old = await fetch(origin + "/made");
+				assert.equal(await old.text(), "made 1");
+				// Not the 150 ms that the route takes.
+				assert.ok(Date.now() - before < 100, `${Date.now() - before} ms`);
+				assert.equal(asked, 2);
+
+				// A server that closes waits for what is made behind an answer.
+				await sleep(250);
+				assert.equal(await (await fetch(origin + "/made")).text(), "made 2");
+				assert.equal(asked, 2);
+
+				// The client of the request has its answer, and the handler is
+				// not told that it left. But for Deno, whose signal is aborted
+				// when a response has been sent (unless it runs with
+				// `--unstable-no-legacy-abort`): a handler there that stops by
+				// the signal makes nothing behind an answer.
+				assert.deepEqual(told, [
+					runtime === "deno"
+						? "aborted: true, signal: true"
+						: "aborted: false, signal: false",
+				]);
+				assert.deepEqual(reported, []);
+			} finally {
+				await server.close({ force: true });
+			}
+		},
+
 	"the cache of the platform keeps them where there is one, and where there is none that is reported and the routes answer":
 		async (serve, runtime: Runtime) => {
 			const has =

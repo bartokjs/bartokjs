@@ -1,4 +1,4 @@
-import type { Awaitable, WrapHooks } from "../composer.ts";
+import { DECLINED, type Awaitable, type WrapHooks } from "../composer.ts";
 import { compose } from "../http.ts";
 import type { BartokRequest, BaseContext } from "../request.ts";
 import {
@@ -44,6 +44,18 @@ export interface CacheOptions<Ctx extends BaseContext = BaseContext> {
 	 * is the one that has the new one made, and waits for it.
 	 */
 	xfetchBeta?: number;
+	/**
+	 * Whether nobody waits for a response that is made again: the request
+	 * that has it made (the first that finds one no longer fresh within
+	 * `swr`, or that draws the lot of `xfetchBeta`) is answered with the
+	 * one that is kept, as everybody else is, and the new one is made
+	 * behind that answer, by the same request.
+	 *
+	 * The cache is a middleware then, which costs every request that goes
+	 * through it a little more.
+	 * @default false
+	 */
+	background?: boolean;
 	/**
 	 * What a response is kept under.
 	 * @default The path and the query string of the request.
@@ -143,6 +155,7 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 		key: keyOf,
 		coalesce = true,
 		maxSize = 1024 * 1024,
+		background = false,
 	} = options;
 	const ttl = options.ttl * 1000;
 	const swr = (options.swr ?? 0) * 1000;
@@ -261,7 +274,7 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 		key: string,
 		entry: Entry | null | undefined,
 		started: number,
-	): Awaitable<Answer> {
+	): Awaitable<Answer | Behind> {
 		// Whether nothing that can be given is there: only then is there
 		// something to wait for.
 		let cold = true;
@@ -283,6 +296,14 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 				const pays =
 					!head && !inflight.has(key) && (!fresh || isDrawn(entry, now));
 				if (!pays) return answer(entry, !fresh, now, ctx);
+
+				// Or does not wait either, and has it made behind its answer.
+				if (background) {
+					return {
+						kept: answer(entry, !fresh, now, ctx),
+						hooks: make(ctx, store, key, started, true),
+					};
+				}
 
 				cold = false;
 			}
@@ -308,12 +329,15 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 	}
 
 	// The hooks of a request whose response is made, and kept if it can be.
+	// `behind` is for one that nobody is sent: its body is read here, and
+	// `onResponse` does not see it.
 	function make(
 		ctx: Ctx,
 		store: CacheStore<Entry>,
 		key: string,
 		started: number,
-	): WrapHooks<TypedResponse, SerializedResponse> {
+		behind = false,
+	): Made {
 		const { request } = ctx;
 
 		// Not for one that has waited in vain and finds another at it: it
@@ -367,11 +391,14 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 						// As the response is now: what is done to it later is
 						// for this request.
 						const value = kept(response, null);
-						const recorded = record(body, maxSize);
+						const recorded = behind ? undefined : record(body, maxSize);
 						recording = true;
 
 						request.waitUntil(
-							within(recorded.recorded).then((bytes) => {
+							(recorded
+								? within(recorded.recorded)
+								: whole(body, maxSize, request)
+							).then((bytes) => {
 								if (!bytes) {
 									finish?.(undefined);
 									return;
@@ -388,13 +415,18 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 							}),
 						);
 
-						response = withBody(response, recorded.body);
+						if (recorded) response = withBody(response, recorded.body);
 					}
 				}
 
-				if (!recording) finish?.(entry);
+				if (!recording) {
+					finish?.(entry);
+					if (behind) discard(response.body);
+				}
 
-				return onResponse ? after(response, false, false, ctx) : response;
+				return onResponse && !behind
+					? after(response, false, false, ctx)
+					: response;
 			},
 
 			// For a run that ended without a response: a route that declined,
@@ -410,7 +442,7 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 		ctx: Ctx,
 		head: boolean,
 		store: CacheStore<Entry>,
-	): Awaitable<Answer> {
+	): Awaitable<Answer | Behind> {
 		const { request } = ctx;
 		const started = Date.now();
 
@@ -439,24 +471,168 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 		);
 	}
 
-	return compose<Ctx>().wrap((ctx) => {
+	function find(ctx: Ctx, head: boolean): Awaitable<Answer | Behind> {
+		if (typeof storage !== "function") return lookup(ctx, head, storage);
+
+		const store = storage(ctx);
+		return isThenable(store)
+			? store.then((store) => lookup(ctx, head, store))
+			: lookup(ctx, head, store);
+	}
+
+	if (!background) {
+		return compose<Ctx>().wrap((ctx) => {
+			const method = ctx.request.method;
+			if (method !== "GET" && method !== "HEAD") return;
+
+			// Nothing is made behind an answer here.
+			return find(
+				ctx as unknown as Ctx,
+				method === "HEAD",
+			) as Awaitable<Answer>;
+		});
+	}
+
+	// What the hook above does, as a function around what follows: only
+	// such a one can answer and let the rest run on.
+	function around(
+		ctx: Ctx,
+		found: Answer | Behind,
+		next: () => Awaitable<SerializedResponse>,
+	): Awaitable<SerializedResponse> {
+		if (found === undefined) return next();
+		if ("status" in found) return found;
+
+		const hooks = "hooks" in found ? found.hooks : found;
+		let rest: Awaitable<SerializedResponse>;
+		try {
+			rest = next();
+		} catch (error) {
+			hooks.onCleanup();
+			throw error;
+		}
+
+		// What did not wait for anything is there already: it is the answer,
+		// and newer than what was kept.
+		if (!isThenable(rest)) {
+			if ("hooks" in found) discardAnswer(found.kept);
+			return hooks.afterSerialization(rest);
+		}
+
+		if (!("hooks" in found)) {
+			return rest.then(
+				(response) => hooks.afterSerialization(response),
+				(error: unknown) => {
+					// A route that declined, among others.
+					hooks.onCleanup();
+					throw error;
+				},
+			);
+		}
+
+		// Behind the answer. The server is kept from closing until it is
+		// done, and what goes wrong has nobody to go to but the report.
+		const { request } = ctx;
+		request.waitUntil(
+			rest
+				.then((response) => hooks.afterSerialization(response))
+				.then(undefined, (error: unknown) => {
+					hooks.onCleanup();
+					// A route that declined has nothing to keep, and the client
+					// has its answer.
+					if (error !== DECLINED) request.reportError(error);
+				}),
+		);
+
+		return found.kept;
+	}
+
+	return compose<Ctx>().use((ctx, next) => {
 		const method = ctx.request.method;
-		if (method !== "GET" && method !== "HEAD") return;
+		if (method !== "GET" && method !== "HEAD") return next();
 
 		const own = ctx as unknown as Ctx;
-		const head = method === "HEAD";
-		if (typeof storage !== "function") return lookup(own, head, storage);
-
-		const store = storage(own);
-		return isThenable(store)
-			? store.then((store) => lookup(own, head, store))
-			: lookup(own, head, store);
+		const found = find(own, method === "HEAD");
+		return isThenable(found)
+			? found.then((found) => around(own, found, next))
+			: around(own, found, next);
 	});
 }
 
+// A response that was kept, for the request that has a new one made
+// behind it, with the hooks that keep that one.
+interface Behind {
+	kept: Awaitable<SerializedResponse>;
+	hooks: Made;
+}
+
+// Lets the body of an answer that will not be given know so.
+function discardAnswer(answer: Awaitable<SerializedResponse>): void {
+	if (isThenable(answer)) {
+		void answer.then(
+			(response) => discard(response.body as CachedResponse["body"]),
+			() => {},
+		);
+	} else {
+		discard(answer.body as CachedResponse["body"]);
+	}
+}
+
+// The bytes of a body that nobody else reads, or nothing for one that is
+// larger than the limit, takes too long, or fails, which is reported.
+async function whole(
+	body: AsyncIterable<Uint8Array>,
+	limit: number,
+	request: BartokRequest,
+): Promise<Uint8Array | undefined> {
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	let late = false;
+
+	const timer = setTimeout(() => {
+		late = true;
+		discard(body);
+	}, RECORDING_LIMIT);
+	// A process is not kept running for it.
+	(timer as { unref?: () => void }).unref?.();
+
+	try {
+		// Leaving the loop tells the body that it will not be read on.
+		for await (const chunk of body) {
+			size += chunk.byteLength;
+			if (size > limit || late) return undefined;
+			chunks.push(chunk);
+		}
+	} catch (error) {
+		if (!late) request.reportError(error);
+		return undefined;
+	} finally {
+		clearTimeout(timer);
+	}
+
+	if (late) return undefined;
+
+	const bytes = new Uint8Array(size);
+	let at = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, at);
+		at += chunk.byteLength;
+	}
+
+	return bytes;
+}
+
 // What the hook answers a request with.
-type Answer =
-	SerializedResponse | WrapHooks<TypedResponse, SerializedResponse> | void;
+type Answer = SerializedResponse | Made | void;
+
+// The hooks of a request whose response is made: hooks of a `wrap`, of
+// which the middleware calls the same two.
+interface Made extends WrapHooks<TypedResponse, SerializedResponse> {
+	afterSerialization(
+		response: SerializedResponse,
+	): Awaitable<SerializedResponse>;
+	onCleanup(): void;
+}
 
 const isThenable = <T>(value: Awaitable<T>): value is Promise<T> =>
 	typeof (value as { then?: unknown } | null | undefined)?.then === "function";
