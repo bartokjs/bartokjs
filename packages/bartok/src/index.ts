@@ -11,6 +11,7 @@ export type {
 
 export {
 	Composer,
+	DECLINED,
 	defineComposer,
 	defineMeta,
 	MetaKey,
@@ -25,7 +26,7 @@ export type {
 	CreateHandlerOptions,
 	Handler,
 	Kind,
-	Next,
+	MiddlewareNext,
 	NoMatch,
 	Reroute,
 	ResolvedRoute,
@@ -177,4 +178,4 @@ export type {
 	TypedResponse,
 	TypedResponseOptions,
 } from "./response.ts";
-export type { Chain, HttpKind } from "./http.ts";
+export type { Chain, HttpKind, Next } from "./http.ts";

@@ -311,11 +311,38 @@ export interface Kind {
 }
 
 /** The builder of kind `K` with these type arguments. */
-export type Next<K extends Kind, Requires, Provides, Produced> = (K & {
+export type Builder<K extends Kind, Requires, Provides, Produced> = (K & {
 	requires: Requires;
 	provides: Provides;
 	produced: Produced;
 })["type"];
+
+/**
+ * The `next` of a middleware (`use` with a function): it runs what follows
+ * and gives the response as it will be sent. With keys to add to the
+ * context, it takes them.
+ */
+export type MiddlewareNext<Serialized, Add extends object = {}> = [
+	keyof Add,
+] extends [never]
+	? () => Awaitable<Serialized>
+	: (add: Add) => Awaitable<Serialized>;
+
+// What `use` returns for a middleware: `Then`, where the keys that the
+// middleware adds are new ones. Where they are not, a type whose only
+// property says so, so that the error at the next call carries its name. It
+// is in the type that is returned and not in the parameter's, where it
+// would stand between one chain's type and another's. A context of `any`
+// has every key and is let through: that is the chain of any type, which
+// every chain has to be assignable to.
+export type NewKeys<Ctx, Add, Then> = string extends keyof Ctx
+	? Then
+	: [keyof Ctx & keyof Add] extends [never]
+		? Then
+		: {
+				"The context already has a key that the middleware adds": keyof Ctx &
+					keyof Add;
+			};
 
 /**
  * What becomes of the typed responses that one step adds to a chain, given
@@ -431,7 +458,7 @@ export class Composer<
 	/** Runs before the handler. Returning a response skips the rest. */
 	beforeHandler<R extends Awaitable<Typed | Serialized | Reroute | void>>(
 		fn: (ctx: Context<Requires, Provides>) => R,
-	): Next<
+	): Builder<
 		Self,
 		Requires,
 		Provides,
@@ -446,7 +473,7 @@ export class Composer<
 	decorate<K extends string, V>(
 		key: K,
 		value: V,
-	): Next<Self, Requires, Define<Provides, K, V>, Produced> {
+	): Builder<Self, Requires, Define<Provides, K, V>, Produced> {
 		this.#hooks.push({ type: DECORATE, fn: undefined, key, value });
 		return this as any;
 	}
@@ -518,7 +545,7 @@ export class Composer<
 	derive<K extends string, V>(
 		key: K,
 		resolver: (ctx: Context<Requires, Provides>) => V,
-	): Next<
+	): Builder<
 		Self,
 		Requires,
 		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized | Reroute>>,
@@ -541,7 +568,7 @@ export class Composer<
 	>(
 		key: K,
 		refiner: (ctx: Context<Requires, Provides>) => V,
-	): Next<
+	): Builder<
 		Self,
 		Requires,
 		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized | Reroute>>,
@@ -557,7 +584,7 @@ export class Composer<
 	 */
 	afterHandler<R extends Awaitable<Typed | Serialized | void>>(
 		fn: (response: Typed, ctx: Context<Requires, Provides>) => R,
-	): Next<
+	): Builder<
 		Self,
 		Requires,
 		Provides,
@@ -575,7 +602,7 @@ export class Composer<
 	 */
 	onError<R extends Awaitable<Typed | Serialized | void>>(
 		fn: (error: unknown, ctx: Context<Requires, Provides>) => R,
-	): Next<
+	): Builder<
 		Self,
 		Requires,
 		Provides,
@@ -633,7 +660,7 @@ export class Composer<
 		>,
 	>(
 		fn: (ctx: Context<Requires, Provides>) => R,
-	): Next<
+	): Builder<
 		Self,
 		Requires,
 		Provides,
@@ -662,7 +689,7 @@ export class Composer<
 	>(
 		key: K,
 		resolver: (ctx: Context<Requires, Provides>) => R,
-	): Next<
+	): Builder<
 		Self,
 		Requires,
 		Define<Provides, K, WrapValue<Awaited<R>, Typed, Serialized>>,
@@ -697,7 +724,7 @@ export class Composer<
 	>(
 		key: K,
 		refiner: (ctx: Context<Requires, Provides>) => R,
-	): Next<
+	): Builder<
 		Self,
 		Requires,
 		Define<Provides, K, WrapValue<Awaited<R>, Typed, Serialized>>,
@@ -718,6 +745,59 @@ export class Composer<
 	}
 
 	/**
+	 * A middleware: a function around what follows, for what has to be done
+	 * inside a function of somebody else (a transaction, a span, a store of
+	 * `AsyncLocalStorage`). Where a hook will do, a hook costs less.
+	 *
+	 * `next()` runs what follows: the later hooks on the way in, the
+	 * handler, every `afterHandler` and `onError` of the chain,
+	 * serialization, and the `afterSerialization` hooks after this place.
+	 * It gives the response as it will be sent, and a promise only where
+	 * something in there gave one. What the function returns goes on to the
+	 * `afterSerialization` hooks before this place: what `next()` gave, or
+	 * a response of its own. Without a call to `next()`, what it returns is
+	 * the answer, as it is for `beforeHandler`.
+	 *
+	 * `next` takes the keys that the middleware adds to the context, where
+	 * its type names them:
+	 *
+	 * ```ts
+	 * app.use((ctx, next: Next<{ tx: Tx }>) =>
+	 * 	db.transaction((tx) => next({ tx })),
+	 * );
+	 * ```
+	 *
+	 * They are new keys: for one that the context already has, what is
+	 * returned is no chain, which is a type error at the next call. To define
+	 * a key again, use `derive` or `refine` after it.
+	 *
+	 * Where the route declines (`NO_MATCH`, `rewrite()`), `next()` rejects
+	 * with `DECLINED`, and the request goes on to another route when the
+	 * function has ended, whatever it returns or throws. `current()` gives
+	 * the context as it is where the run has got to, with what later hooks
+	 * added.
+	 */
+	use<
+		Add extends object = {},
+		R extends Awaitable<Typed | Serialized> = Awaitable<Serialized>,
+	>(
+		middleware: (
+			ctx: Context<Requires, Provides>,
+			next: MiddlewareNext<Serialized, Add>,
+			current: () => Context<Requires, Provides>,
+		) => R,
+	): NewKeys<
+		Context<Requires, Provides>,
+		Add,
+		Builder<
+			Self,
+			Requires,
+			[keyof Add] extends [never] ? Provides : Provides & Add,
+			| Produced
+			| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
+		>
+	>;
+	/**
 	 * Appends another chain's hooks as they are now. Changing `other`
 	 * afterwards does not affect this chain.
 	 *
@@ -736,12 +816,26 @@ export class Composer<
 			Composer<R, P, Typed, Serialized, OtherProduced, any> &
 			RequirementsMet<Context<Requires, Provides>, R> &
 			WithoutRoutes<Other>,
-	): Next<
+	): Builder<
 		Self,
 		Requires,
 		Omit<Provides, keyof P> & P,
 		Produced | Resolved<Self, Context<Requires, Provides>, OtherProduced>
-	> {
+	>;
+	use(
+		other:
+			| Composer<any, any, Typed, Serialized, any, any>
+			| ((...args: any[]) => unknown),
+	): any {
+		if (typeof other === "function") {
+			this.#hooks.push({
+				type: MIDDLEWARE,
+				fn: other,
+				key: "",
+				value: undefined,
+			});
+			return this;
+		}
 		// A class built on the composer takes its own kind before it comes
 		// here, so this is a chain without routes that was given one with.
 		if ("route" in other) {
@@ -757,7 +851,7 @@ export class Composer<
 	}
 
 	/** Returns an independent copy of this chain. */
-	fork(): Next<Self, Requires, Provides, Produced> {
+	fork(): Builder<Self, Requires, Provides, Produced> {
 		const copy = new Composer<Requires, Provides, Typed, Serialized, Produced>(
 			this.#protocol,
 		);
@@ -885,6 +979,18 @@ export const ON_ROUTES_RESOLVED = 9;
 const WRAP = 10;
 const WRAP_DERIVE = 11;
 const WRAP_REFINE = 12;
+// Above `WRAP`, so it has a slot of its own: the first of a chain keeps
+// there what a run knows of them all.
+const MIDDLEWARE = 13;
+
+/**
+ * What `next()` of a middleware rejects with when the route declined. The
+ * request goes on to another route once the middleware has ended, whatever
+ * it does with this.
+ */
+export const DECLINED: Error = new Error(
+	"The route declined: the request goes on to another route",
+);
 
 const NO_VALUE = "wrapDerive and wrapRefine must return a value or a response";
 const NOWHERE = " was returned where there are no routes to go on to";
@@ -913,6 +1019,9 @@ export interface Plan {
 	// shape after it is created.
 	template: Record<string, unknown>;
 	wrapCount: number;
+	// The slot of the first middleware, where a run keeps what it knows of
+	// them all, or -1.
+	middlewareSlot: number;
 	// Whether a hook of the chain is a cleanup. The hooks that a `wrap`
 	// returns are not known before they run.
 	cleanups: boolean;
@@ -964,6 +1073,7 @@ export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 	const entries: Entry[] = [];
 	let depth = 0;
 	let wrapCount = 0;
+	let middlewareSlot = -1;
 	let cleanups = false;
 	// Whether any hook was given the current context since it was created.
 	// Such a hook may still hold it, in a closure or for its return path, so
@@ -976,6 +1086,12 @@ export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 
 		let copy = false;
 		let index = hook.type >= WRAP ? wrapCount++ : 0;
+		// The end of a run looks for what a middleware left behind only
+		// where it looks for cleanups.
+		if (hook.type === MIDDLEWARE) {
+			if (middlewareSlot < 0) middlewareSlot = index;
+			cleanups = true;
+		}
 
 		switch (hook.type) {
 			case DECORATE:
@@ -1023,10 +1139,21 @@ export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 	// or from another context.
 	if (meta) (template as { [META_OF]?: unknown })[META_OF] = meta;
 
-	return { entries, template, wrapCount, cleanups };
+	return { entries, template, wrapCount, cleanups, middlewareSlot };
 }
 
 const NO_WRAPS: undefined[] = [];
+
+// What a run knows of its middleware.
+interface MiddlewareState {
+	// How many of them have not ended.
+	pending: number;
+	// A decline that waits for them to end, and the entry that declined.
+	rerouted: Rerouted | undefined;
+	at: number;
+	// What one of them did not wait for, and is still running.
+	late: PromiseLike<unknown> | undefined;
+}
 
 /** What an error goes to that nobody asked for. */
 export const printError = (error: unknown): void => {
@@ -1091,6 +1218,19 @@ export function run<Typed, Serialized>(
 					),
 					i,
 				);
+			}
+			// The middleware around this place ends first. And what was
+			// left behind by one goes nowhere.
+			if (plan.middlewareSlot >= 0) {
+				const mw = wraps[plan.middlewareSlot] as MiddlewareState | undefined;
+				if (mw !== undefined && (mw.pending !== 0 || mw.late !== undefined)) {
+					reached = i;
+					if (mw.late === undefined) {
+						mw.rerouted = value;
+						mw.at = i;
+					}
+					return Promise.reject(DECLINED) as any;
+				}
 			}
 			// Their cleanups are the exception, and what goes on waits for
 			// them: the next route runs the same hooks of the chain again.
@@ -1283,6 +1423,24 @@ export function run<Typed, Serialized>(
 					wraps[entry.index] = r;
 					break;
 				}
+				// The last case, and values alone: a closure that is made
+				// here is paid for by every request (measured).
+				case MIDDLEWARE:
+					return runMiddleware(
+						entry.fn!,
+						i,
+						wraps,
+						plan.middlewareSlot,
+						activeCtx,
+						ctxs,
+						protocol,
+						ctx,
+						goForward,
+						stop,
+						fail,
+						runSerialized,
+						report,
+					);
 			}
 			i++;
 		}
@@ -1540,6 +1698,9 @@ export function run<Typed, Serialized>(
 				}
 				if (r !== undefined) serialized = r;
 			} else if (entry.type >= WRAP) {
+				// The round is back at a middleware: this is what its
+				// `next()` gives.
+				if (entry.type === MIDDLEWARE) return serialized;
 				const hooks = wraps[entry.index];
 				if (hooks?.onCleanup) cleanups = true;
 				if (hooks?.afterSerialization) {
@@ -1572,6 +1733,24 @@ export function run<Typed, Serialized>(
 			i--;
 		}
 
+		// What a middleware left behind is still running: the response
+		// does not wait for it, and the cleanups do.
+		if (cleanups && plan.middlewareSlot >= 0) {
+			const late = (wraps[plan.middlewareSlot] as MiddlewareState | undefined)
+				?.late;
+			if (late !== undefined) {
+				return cleanUpLater(
+					late,
+					entries,
+					ctxs,
+					wraps,
+					report,
+					() => reached - 1,
+					serialized,
+				);
+			}
+		}
+
 		return cleanups
 			? cleanUp(
 					entries,
@@ -1586,6 +1765,156 @@ export function run<Typed, Serialized>(
 	};
 
 	return goForward(0);
+}
+
+// The cleanups of a run whose middleware did not wait.
+function cleanUpLater<Serialized>(
+	late: PromiseLike<unknown>,
+	entries: Entry[],
+	ctxs: any[],
+	wraps: any[],
+	report: (e: unknown) => void,
+	last: () => number,
+	serialized: Serialized,
+): Serialized {
+	const end = (): void => {
+		void cleanUp(entries, ctxs, wraps, report, last(), undefined, undefined);
+	};
+	late.then(end, end);
+	return serialized;
+}
+
+// A middleware that was reached. Not in `goForward`, and not a closure of
+// `run`: either is paid for by every request, also by the ones without a
+// middleware (measured: 8 ns and 12 ns of 175).
+function runMiddleware<Typed, Serialized>(
+	fn: (...args: any[]) => any,
+	i: number,
+	wraps: unknown[],
+	slot: number,
+	ctxNow: unknown,
+	ctxs: unknown[],
+	protocol: ResponseProtocol<Typed, Serialized>,
+	ctx: unknown,
+	goForward: (i: number) => Awaitable<Serialized>,
+	stop: (value: any, i: number) => Awaitable<Serialized>,
+	fail: (e: unknown, i: number) => Awaitable<Serialized>,
+	runSerialized: (i: number, serialized: Serialized) => Awaitable<Serialized>,
+	report: (e: unknown) => void,
+): Awaitable<Serialized> {
+	// The context that the run has got to: the last one that was made. A
+	// key that is defined again makes another.
+	const current = (): unknown => ctxs[ctxs.length - 1];
+	// What the run knows of its middleware, in the slot of the first.
+	const mw = (wraps[slot] ??= {
+		pending: 0,
+		rerouted: undefined,
+		at: 0,
+		late: undefined,
+	}) as MiddlewareState;
+	let called = false;
+	let settled = false;
+	let inner: PromiseLike<Serialized> | undefined;
+	let gave: Serialized | undefined;
+
+	const next = (add?: object): Awaitable<Serialized> => {
+		if (called) {
+			throw new TypeError("next() of a middleware was called twice");
+		}
+		called = true;
+		// New keys, by the types: so the context stays the one that it is,
+		// as it does for a `derive` of a new key. Which keys they are is not
+		// known when the chain is built, so no copy could be planned.
+		if (add !== undefined) Object.assign(ctxNow as object, add);
+		const r = goForward(i + 1);
+		if (typeof (r as Thenable)?.then === "function") {
+			inner = r as PromiseLike<Serialized>;
+			inner.then(
+				(v) => {
+					settled = true;
+					gave = v;
+				},
+				() => {
+					settled = true;
+				},
+			);
+		} else {
+			settled = true;
+			gave = r as Serialized;
+		}
+		return r;
+	};
+
+	// The decline that waited: on, to the function further out, or to
+	// the next route when this was the outermost.
+	const reroute = (): Awaitable<Serialized> => {
+		if (mw.pending !== 0) return Promise.reject(DECLINED) as any;
+		// `stop` has what a decline needs, and nothing holds it back now.
+		const value = mw.rerouted!;
+		mw.rerouted = undefined;
+		return stop(value, mw.at);
+	};
+
+	const returned = (
+		v: Typed | Serialized | undefined,
+	): Awaitable<Serialized> => {
+		mw.pending--;
+		if (mw.rerouted !== undefined) return reroute();
+		if (!called) {
+			return v === undefined
+				? fail(
+						new TypeError("A middleware must call next() or return a response"),
+						i,
+					)
+				: stop(v, i);
+		}
+		if (!settled) mw.late = inner;
+		if (v === undefined) {
+			return threwLate(new TypeError("A middleware must return a response"));
+		}
+		if (v !== gave && protocol.isTyped(v)) {
+			let s: Awaitable<Serialized>;
+			try {
+				s = protocol.serialize(v, ctx);
+			} catch (e) {
+				return threwLate(e);
+			}
+			if (typeof (s as Thenable)?.then === "function") {
+				return Promise.resolve(s).then(
+					(w) => runSerialized(i - 1, w),
+					(e) => threwLate(e),
+				);
+			}
+			return runSerialized(i - 1, s as Serialized);
+		}
+		return runSerialized(i - 1, v as Serialized);
+	};
+
+	// As an `afterSerialization` hook that throws.
+	const threwLate = (e: unknown): Awaitable<Serialized> => {
+		report(e);
+		return runSerialized(i - 1, protocol.createErrorResponse(e));
+	};
+
+	const threw = (e: unknown): Awaitable<Serialized> => {
+		mw.pending--;
+		if (mw.rerouted !== undefined) return reroute();
+		if (!called) return fail(e, i);
+		if (!settled) mw.late = inner;
+		return threwLate(e);
+	};
+
+	mw.pending++;
+	let r: Awaitable<Typed | Serialized>;
+	try {
+		r = fn(ctxNow, next, current);
+	} catch (e) {
+		return threw(e);
+	}
+	if (typeof (r as Thenable)?.then === "function") {
+		return Promise.resolve(r as any).then(returned, threw);
+	}
+	return returned(r as Typed | Serialized);
 }
 
 // The end of a run: the cleanups of the entries up to `i`, and then what

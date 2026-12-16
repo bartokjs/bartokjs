@@ -183,6 +183,63 @@ const app = bartok()
 
 Without `loggedIn` before it, `ctx.user.id` does not compile: the user may be `null` there. A guard for something that is not in the context yet does the same with `derive`: it puts what it has checked in the context (the session, the role, the tenant), and the routes read it from there and from nowhere else.
 
+### Middleware
+
+A middleware is a function around everything that comes after it: `use` with a function. It is for what has to happen inside a function that somebody else calls, which no hook can do: a store of `AsyncLocalStorage`, a span, a transaction of a library that takes a function.
+
+```ts
+import { AsyncLocalStorage } from "node:async_hooks";
+import { bartok, json, type BaseContext } from "@bartokjs/bartok";
+
+const store = new AsyncLocalStorage<() => BaseContext>();
+
+/** The context of the request that is being answered, from anywhere. */
+export const requestContext = () => store.getStore()?.();
+
+const app = bartok()
+  .use((ctx, next, current) => store.run(current, next))
+  .get("/", () => json({ path: requestContext()?.request.path }));
+```
+
+It is given the context, `next`, which runs what follows, and `current`, which gives the context as it is where the request has got to, with what later hooks added. What a middleware adds to the context itself it gives to `next`, and the type of `next` names it:
+
+```ts
+import {
+  compose,
+  type Next,
+  type SerializedResponse,
+} from "@bartokjs/bartok";
+
+const ROLL_BACK = new Error("Roll back");
+
+const transaction = compose().use(async (ctx, next: Next<{ tx: Tx }>) => {
+  let response: SerializedResponse | undefined;
+  try {
+    return await db.transaction(async (tx) => {
+      response = await next({ tx });
+      // The library rolls back for what is thrown, and an answer is not.
+      if (response.status >= 400) throw ROLL_BACK;
+      return response;
+    });
+  } catch (error) {
+    if (error === ROLL_BACK) return response!;
+    throw error;
+  }
+});
+
+const orders = bartok()
+  .use(transaction)
+  .post("/orders", async (ctx) => json(await ctx.tx.insert(…)));
+```
+
+- **A hook where a hook will do.** A middleware costs more than a hook does: functions that are made for each request, and a promise where it waits. A library that gives `begin` and `commit` needs none; see "Cleanup". An app without a middleware pays nothing for there being such a thing.
+- **`next()` runs what follows**: the later hooks on the way in, the handler, every `afterHandler` and `onError` of the chain, serialization, and the `afterSerialization` hooks that were added after the middleware. It gives the response as it will be sent. What was thrown and not answered is a 500 by then, so `next()` does not reject for it: look at the status. It gives a promise only where something in there gave one, and can be called once.
+- **What it returns** goes on to the `afterSerialization` hooks that were added before it: what `next()` gave, or another response. Without a call to `next()`, what it returns is the answer, as from `beforeHandler`. The types of its own responses are added to the responses of the routes behind it.
+- **The keys are new ones.** A key that the context already has is a type error, which shows at the next call of the chain. To define a key again, use `derive` or `refine` after the middleware.
+- **It runs where a hook in its place would.** So for the requests of the routes that come after it, and for a request that no route takes only where an `onNoRoute` comes after it. This is not the middleware of Express or Hono, which sees every request.
+- **A route that declines.** `next()` rejects with `DECLINED` (an export), so that a transaction is rolled back. The request goes on to another route when the middleware has ended, whatever it returns or throws, and the middleware runs again for that route, as every hook of the chain does.
+- **A middleware that does not wait** for what `next()` started (one that answers when a time is up) leaves it running. What that makes in the end is sent to nobody, and the cleanups of the run wait for it.
+
 ## Apps, plugins and chains
 
 There are three ways to start a chain. They have the same hooks, and differ in whether they have routes and in what `use` makes of them.
@@ -218,6 +275,7 @@ const app = bartok()
 
 - **What a chain needs is in its type**, as the type argument of the function that starts it, and `use` checks it: using `notes` in an app without a `db` in its context is a type error at the `use`. Without the argument a chain needs the request and nothing else (`BaseContext`).
 - **A prefix.** `use("/notes", other)` puts the routes of an app or a plugin under a path.
+- **A function** given to `use` is a middleware; see "Middleware".
 - **A chain from `compose` uses chains from `compose` alone.** An app or a plugin in it is a type error, and throws: its routes would have nowhere to go. Start with `plugin()` for a chain that uses one.
 - **A group.** `useGroup((group) => group.use(loggedIn).get(…))`, also with a prefix, is for routes with hooks of their own that are written in place: the hooks that the group adds stay in the group.
 - **What is used is taken as it is then.** A chain that is changed after it was used is not changed where it was used. `fork()` gives a copy to go on from.

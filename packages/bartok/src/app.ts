@@ -16,6 +16,8 @@ import {
 	type Handler,
 	type Hook,
 	type Kind,
+	type MiddlewareNext,
+	type NewKeys,
 	type Reroute,
 	type Rewrite,
 	type Plan,
@@ -762,7 +764,36 @@ export class App<
 	 * literal text in whole segments, without a slash at its end. It is for
 	 * routes, so what is used has to be an app or a plugin; hooks have no
 	 * paths, and a plugin's hooks go on in this chain as they do without one.
+	 *
+	 * A function is a middleware, around what follows: see `use` of a chain.
+	 * It runs where a hook at its place would, so for the requests that a
+	 * route after it takes, and for what no route takes only where an
+	 * `onNoRoute` comes after it.
 	 */
+	override use<
+		Add extends object = {},
+		R extends Awaitable<Typed | Serialized> = Awaitable<Serialized>,
+	>(
+		middleware: (
+			ctx: Context<Requires, Provides>,
+			next: MiddlewareNext<Serialized, Add>,
+			current: () => Context<Requires, Provides>,
+		) => R,
+	): NewKeys<
+		Context<Requires, Provides>,
+		Add,
+		App<
+			Requires,
+			[keyof Add] extends [never] ? Provides : Provides & Add,
+			Typed,
+			Serialized,
+			| Produced
+			| Resolved<E, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>,
+			Routes,
+			IsPlugin,
+			E
+		>
+	>;
 	override use<R extends object, P extends object, OP extends Typed, OR>(
 		other: App<R, P, Typed, Serialized, OP, OR, false, any> &
 			RequirementsMet<Context<Requires, Provides>, R>,
@@ -845,9 +876,15 @@ export class App<
 		E
 	>;
 	override use(
-		prefixOrOther: string | Composer<any, any, Typed, Serialized, any, any>,
+		prefixOrOther:
+			| string
+			| Composer<any, any, Typed, Serialized, any, any>
+			| ((...args: any[]) => unknown),
 		maybeOther?: Composer<any, any, Typed, Serialized, any, any>,
 	): any {
+		if (typeof prefixOrOther === "function") {
+			return super.use(prefixOrOther as any);
+		}
 		const prefixed = typeof prefixOrOther === "string";
 		const other = (prefixed ? maybeOther : prefixOrOther)!;
 		let prefix = "/";
@@ -855,7 +892,7 @@ export class App<
 			prefix = checkPrefix(prefixOrOther);
 			if (!(other instanceof App)) {
 				throw new TypeError(
-					`Only an app or a plugin can be used under the prefix "${prefixOrOther}": a chain from compose has no routes`,
+					`Only an app or a plugin can be used under the prefix "${prefixOrOther}": a chain from compose and a middleware have no routes`,
 				);
 			}
 		}

@@ -4,6 +4,7 @@ import {
 	type Composer,
 	type Kind,
 	type MetaKey,
+	type MiddlewareNext,
 } from "./composer.ts";
 import {
 	type ErrorHandlers,
@@ -91,6 +92,21 @@ export type Chain<
 	SerializedResponse,
 	Produced,
 	HttpKind
+>;
+
+/**
+ * The `next` of a middleware for HTTP, for where its type is written: to
+ * name the keys that the middleware adds to the context.
+ *
+ * ```ts
+ * app.use((ctx, next: Next<{ tx: Tx }>) =>
+ * 	db.transaction((tx) => next({ tx })),
+ * );
+ * ```
+ */
+export type Next<Add extends object = {}> = MiddlewareNext<
+	SerializedResponse,
+	Add
 >;
 
 /**
