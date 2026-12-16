@@ -16,6 +16,7 @@ export default defineConfig([
 			"disk-storage": "./src/disk-storage/index.ts",
 			fastly: "./src/adapter-fastly/index.ts",
 			fetch: "./src/adapter-fetch/index.ts",
+			log: "./src/log/index.ts",
 			multipart: "./src/multipart/index.ts",
 			proxy: "./src/proxy/index.ts",
 			"request-id": "./src/request-id/index.ts",

@@ -479,6 +479,9 @@ importers:
       morgan:
         specifier: ^1.12.1
         version: 1.12.1(supports-color@10.2.2)
+      pino:
+        specifier: ^10.4.0
+        version: 10.4.0
       serve-static:
         specifier: ^2.2.1
         version: 2.2.1(supports-color@10.2.2)

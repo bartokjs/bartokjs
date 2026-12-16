@@ -40,6 +40,7 @@
     "./disk-storage": "./dist/disk-storage.js",
     "./fastly": "./dist/fastly.js",
     "./fetch": "./dist/fetch.js",
+    "./log": "./dist/log.js",
     "./multipart": "./dist/multipart.js",
     "./proxy": "./dist/proxy.js",
     "./request-id": "./dist/request-id.js",
