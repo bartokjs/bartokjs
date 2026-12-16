@@ -222,6 +222,40 @@ describe("what the function may do", () => {
 		expect(second).toBeInstanceOf(TypeError);
 	});
 
+	it("has to return: one that does not is a type error", () => {
+		bartok().use(
+			// @ts-expect-error: nothing is returned
+			(_ctx, next) => {
+				void next();
+			},
+		);
+		bartok().use(
+			// @ts-expect-error: nor here, where it waits
+			async (_ctx, next) => {
+				await next();
+			},
+		);
+		bartok().use(
+			// @ts-expect-error: nor on every path
+			(ctx, next) => {
+				if (ctx.request.method === "GET") return next();
+				return undefined;
+			},
+		);
+		bartok().useDerive(
+			"n",
+			// @ts-expect-error: the same for one that defines a key
+			(_ctx, next: Next<number>) => {
+				void next(1);
+			},
+		);
+		// What the types cannot tell: this one returns, and did not wait.
+		bartok().use((_ctx, next) => {
+			void (() => next());
+			return text("early");
+		});
+	});
+
 	it("cannot call next() after it has ended: nothing would clean up", async () => {
 		const log: string[] = [];
 		let late: unknown;
