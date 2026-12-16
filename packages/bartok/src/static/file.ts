@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
+import { httpDate, unchanged } from "../etag/conditional.ts";
 import type { HeadersInit } from "../headers.ts";
 import type { BartokRequest } from "../request.ts";
 import {
@@ -112,15 +113,7 @@ function respond(
 	let end = size - 1;
 
 	if (reading) {
-		// A tag says more than a date, so the date is only asked where the
-		// request has no tag.
-		const tags = asked.get("if-none-match");
-		if (tags !== null) {
-			if (hasTag(tags, etag)) status = 304;
-		} else if (modified !== undefined) {
-			const since = httpDate(asked.get("if-modified-since"));
-			if (modified <= since) status = 304;
-		}
+		if (unchanged(asked, etag, modified)) status = 304;
 
 		const range = status === 200 ? asked.get("range") : null;
 		if (range !== null && sameAsBefore(asked.get("if-range"), etag, modified)) {
@@ -198,33 +191,6 @@ class FileStream implements FileBody {
 			);
 		}
 	}
-}
-
-// Whether a list of entity tags, as `If-None-Match` has it, has a tag.
-// Weak or not makes no difference for this. A `*` is every tag, and also
-// that of a file that has none: it asks whether there is a file at all.
-function hasTag(list: string, etag: string | undefined): boolean {
-	const wanted = etag?.startsWith("W/") ? etag.slice(2) : etag;
-	for (const item of list.split(",")) {
-		const tag = item.trim();
-		if (tag === "*") return true;
-		if (wanted === undefined) continue;
-		if (tag === wanted || tag === `W/${wanted}`) return true;
-	}
-	return false;
-}
-
-// The time that a date of HTTP says, or `NaN` for what is none. A header
-// that is no date is to be ignored, and `Date.parse` takes a good deal for
-// a date: `2030` is one for it, and with that a request would be told that
-// its copy is good until then. The one form that is taken is the one that
-// `Last-Modified` is sent in, which is what a client sends back; the two
-// older forms of HTTP are ignored, and get the whole file.
-const HTTP_DATE =
-	/^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
-
-function httpDate(value: string | null): number {
-	return value !== null && HTTP_DATE.test(value) ? Date.parse(value) : NaN;
 }
 
 // Whether the file is still what the request has a part of, as `If-Range`

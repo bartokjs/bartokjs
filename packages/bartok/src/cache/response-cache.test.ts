@@ -21,6 +21,7 @@ import {
 	text,
 	type SerializedResponse,
 } from "../response.ts";
+import { weakTag } from "../etag/tag.ts";
 import { file } from "../static/file.ts";
 import { memoryCacheStore, type MemoryCacheStore } from "./memory-store.ts";
 import { redisCacheStore } from "./redis-store.ts";
@@ -446,6 +447,7 @@ describe("a body that is a stream", () => {
 		expect(kept.value.headers.map(([name]) => name)).toEqual([
 			"content-type",
 			"date",
+			"etag",
 		]);
 	});
 
@@ -905,6 +907,352 @@ describe("a response that is made again behind the answer", () => {
 		await sleep(5);
 
 		expect(order).toEqual(["answered", "made", "given back"]);
+	});
+});
+
+describe("a request that has what is kept already", () => {
+	test("gets a 304 without a body, by the tag that the response was kept with", async () => {
+		fakeDate();
+		const { send, settled, asked, store } = counting({}, (n) =>
+			json(
+				{ n },
+				{ headers: { "cache-control": "max-age=0", "x-made": "once" } },
+			),
+		);
+
+		// The response that is made has the tag too.
+		const first = await send("/a");
+		const tag = first.headers.get("etag")!;
+		expect(tag).toBe(weakTag('{"n":1}'));
+		expect(await first.json()).toEqual({ n: 1 });
+		await settled();
+		expect(
+			(store.getItem("/a") as CacheEntry<CachedResponse>).value.headers,
+		).toContainEqual(["etag", tag]);
+
+		vi.advanceTimersByTime(12_500);
+		const same = await send("/a", { headers: { "if-none-match": tag } });
+		expect(same.status).toBe(304);
+		expect(await same.text()).toBe("");
+		expect(same.headers.get("etag")).toBe(tag);
+		expect(same.headers.get("age")).toBe("12");
+		expect(same.headers.get("cache-control")).toBe("max-age=0");
+		expect(same.headers.get("x-made")).toBe("once");
+		expect(same.headers.get("date")).not.toBeNull();
+		expect(same.headers.get("content-type")).toBeNull();
+		expect(same.headers.get("content-length")).toBeNull();
+
+		// Another tag, or none, gets the whole of it, and so does the next.
+		const other = await send("/a", { headers: { "if-none-match": '"other"' } });
+		expect(other.status).toBe(200);
+		expect(await other.json()).toEqual({ n: 1 });
+		expect(other.headers.get("content-type")).toBe("application/json");
+		expect(await (await send("/a")).json()).toEqual({ n: 1 });
+
+		const head = await send("/a", {
+			method: "HEAD",
+			headers: { "if-none-match": `"other", ${tag}` },
+		});
+		expect(head.status).toBe(304);
+		expect(asked()).toBe(1);
+	});
+
+	test("also the request for which the response is made, and the response is kept all the same", async () => {
+		const { send, settled, asked } = counting({}, () => text("hello"));
+
+		const first = await send("/a", {
+			headers: { "if-none-match": weakTag("hello") },
+		});
+		expect(first.status).toBe(304);
+		expect(await first.text()).toBe("");
+		expect(first.headers.get("etag")).toBe(weakTag("hello"));
+		await settled();
+
+		const second = await send("/a");
+		expect(second.status).toBe(200);
+		expect(await second.text()).toBe("hello");
+		expect(asked()).toBe(1);
+	});
+
+	test("the tag of a route is kept as it is, and compared", async () => {
+		const { send, settled, asked } = counting({}, () =>
+			text("hello", { headers: { etag: '"version-7"' } }),
+		);
+
+		expect((await send("/a")).headers.get("etag")).toBe('"version-7"');
+		await settled();
+
+		const same = await send("/a", {
+			headers: { "if-none-match": 'W/"version-7"' },
+		});
+		expect(same.status).toBe(304);
+		expect(same.headers.get("etag")).toBe('"version-7"');
+		expect(
+			(await send("/a", { headers: { "if-none-match": weakTag("hello") } }))
+				.status,
+		).toBe(200);
+		expect(asked()).toBe(1);
+	});
+
+	test("by its `Last-Modified`, for a request that has no tag", async () => {
+		const { send, settled, asked } = counting({ etag: () => '"made"' }, () =>
+			text("hello", {
+				headers: { "last-modified": "Wed, 09 Dec 2026 12:00:00 GMT" },
+			}),
+		);
+		await send("/a");
+		await settled();
+
+		const same = await send("/a", {
+			headers: { "if-modified-since": "Wed, 09 Dec 2026 12:00:00 GMT" },
+		});
+		expect(same.status).toBe(304);
+		expect(same.headers.get("last-modified")).toBe(
+			"Wed, 09 Dec 2026 12:00:00 GMT",
+		);
+
+		const earlier = await send("/a", {
+			headers: { "if-modified-since": "Wed, 09 Dec 2026 11:59:59 GMT" },
+		});
+		expect(earlier.status).toBe(200);
+
+		// A tag says more: the date is not asked.
+		const other = await send("/a", {
+			headers: {
+				"if-none-match": '"other"',
+				"if-modified-since": "Wed, 09 Dec 2026 12:00:00 GMT",
+			},
+		});
+		expect(other.status).toBe(200);
+		expect(asked()).toBe(1);
+	});
+
+	test("a body that is a stream has its tag once it is kept: the first response has none", async () => {
+		const { send, settled, asked } = counting(
+			{},
+			() =>
+				new BartokResponse(
+					(async function* () {
+						yield bytes("Hello, ");
+						await sleep(1);
+						yield bytes("stream");
+					})(),
+				),
+		);
+
+		const first = await send("/a", { headers: { "if-none-match": "*" } });
+		expect(first.status).toBe(200);
+		expect(first.headers.get("etag")).toBeNull();
+		expect(await first.text()).toBe("Hello, stream");
+		await settled();
+
+		const second = await send("/a");
+		expect(second.headers.get("etag")).toBe(weakTag("Hello, stream"));
+		expect(await second.text()).toBe("Hello, stream");
+
+		const third = await send("/a", {
+			headers: { "if-none-match": weakTag("Hello, stream") },
+		});
+		expect(third.status).toBe(304);
+		expect(asked()).toBe(1);
+	});
+
+	test("a stream with the tag of its route is read by the cache when its request gets a 304", async () => {
+		let read = 0;
+		const { send, settled, asked } = counting(
+			{},
+			() =>
+				new BartokResponse(
+					(async function* () {
+						read++;
+						yield bytes("Hello, ");
+						await sleep(1);
+						yield bytes("stream");
+					})(),
+					{ headers: { etag: '"1"', "content-type": "text/plain" } },
+				),
+		);
+
+		const first = await send("/a", { headers: { "if-none-match": '"1"' } });
+		expect(first.status).toBe(304);
+		expect(await first.text()).toBe("");
+		expect(first.headers.get("content-type")).toBeNull();
+		await settled();
+		expect(read).toBe(1);
+
+		const second = await send("/a");
+		expect(second.status).toBe(200);
+		expect(second.headers.get("content-type")).toBe("text/plain");
+		expect(await second.text()).toBe("Hello, stream");
+		expect(asked()).toBe(1);
+	});
+
+	test("a response of the Fetch API is kept with a tag as well", async () => {
+		const { send, settled } = counting({}, () => new Response("hello"));
+
+		await (await send("/a")).text();
+		await settled();
+
+		const second = await send("/a");
+		expect(second.headers.get("etag")).toBe(weakTag("hello"));
+		expect(
+			(await send("/a", { headers: { "if-none-match": weakTag("hello") } }))
+				.status,
+		).toBe(304);
+	});
+
+	test("only a 200 has a tag made, and is compared", async () => {
+		const { send, settled, store } = counting({ shouldCache: () => true }, () =>
+			text("no such thing", { status: 404, headers: { etag: '"1"' } }),
+		);
+
+		const first = await send("/a");
+		expect(first.status).toBe(404);
+		await settled();
+		expect(store.count).toBe(1);
+
+		const second = await send("/a", { headers: { "if-none-match": '"1"' } });
+		expect(second.status).toBe(404);
+		expect(await second.text()).toBe("no such thing");
+
+		const plain = counting({ shouldCache: () => true }, () =>
+			text("gone", { status: 410 }),
+		);
+		expect((await plain.send("/a")).headers.get("etag")).toBeNull();
+	});
+
+	test("with `etag: false` nothing has a tag made, and no request is asked what it has", async () => {
+		const plain = counting({ etag: false }, () => text("hello"));
+		expect((await plain.send("/a")).headers.get("etag")).toBeNull();
+		await plain.settled();
+		const again = await plain.send("/a", {
+			headers: { "if-none-match": weakTag("hello") },
+		});
+		expect(again.status).toBe(200);
+		expect(again.headers.get("etag")).toBeNull();
+
+		const tagged = counting({ etag: false }, () =>
+			text("hello", { headers: { etag: '"1"' } }),
+		);
+		await tagged.send("/a");
+		await tagged.settled();
+		const same = await tagged.send("/a", {
+			headers: { "if-none-match": '"1"' },
+		});
+		expect(same.status).toBe(200);
+		expect(await same.text()).toBe("hello");
+	});
+
+	test("a function makes the tag in place of `weakTag`", async () => {
+		const { send, settled } = counting(
+			{ etag: (body) => `"${typeof body}-${body.length}"` },
+			() => text("hello"),
+		);
+
+		expect((await send("/a")).headers.get("etag")).toBe('"string-5"');
+		await settled();
+		expect(
+			(await send("/a", { headers: { "if-none-match": '"string-5"' } })).status,
+		).toBe(304);
+	});
+
+	test("`onResponse` sees the 304", async () => {
+		const seen: [number, CacheInfo][] = [];
+		const { send, settled } = counting(
+			{
+				onResponse(response, info) {
+					seen.push([response.status, info]);
+					response.headers.set("x-seen", String(response.status));
+				},
+			},
+			() => text("hello"),
+		);
+
+		await send("/a");
+		await settled();
+		const same = await send("/a", {
+			headers: { "if-none-match": weakTag("hello") },
+		});
+		expect(same.status).toBe(304);
+		expect(same.headers.get("x-seen")).toBe("304");
+		expect(seen).toEqual([
+			[200, { hit: false, stale: false }],
+			[304, { hit: true, stale: false }],
+		]);
+
+		// What one request was given does not change what the next gets.
+		const whole = await send("/a");
+		expect(whole.status).toBe(200);
+		expect(whole.headers.get("content-type")).toMatch(/^text\/plain/);
+		expect(await whole.text()).toBe("hello");
+	});
+
+	test("a store that gives another object each time is answered from as well", async () => {
+		const kept = new Map<string, string>();
+		const storage: CacheStore<CacheEntry<CachedResponse>> = {
+			getItem: (key) => {
+				const value = kept.get(key);
+				return value === undefined
+					? undefined
+					: (JSON.parse(value) as CacheEntry<CachedResponse>);
+			},
+			setItem: (key, value) => void kept.set(key, JSON.stringify(value)),
+		};
+		const { send, settled, asked } = counting(
+			{ storage: storage as never },
+			() => text("hello"),
+		);
+
+		await send("/a");
+		await settled();
+		for (let i = 0; i < 2; i++) {
+			const same = await send("/a", {
+				headers: { "if-none-match": weakTag("hello") },
+			});
+			expect(same.status).toBe(304);
+		}
+		expect(await (await send("/a")).text()).toBe("hello");
+		expect(asked()).toBe(1);
+	});
+
+	test("within `swr` too, and what is made again behind the answer has its tag", async () => {
+		fakeDate();
+		const bodies = ["one", "one", "two"];
+		const { send, settled, asked } = counting({ ttl: 10, swr: 60 }, (n) =>
+			text(bodies[n - 1]!),
+		);
+
+		await send("/a");
+		await settled();
+
+		// No longer fresh: the old one is still what the request has, and a
+		// new one is made, which is the same.
+		vi.advanceTimersByTime(15_000);
+		const stale = await send("/a", {
+			headers: { "if-none-match": weakTag("one") },
+		});
+		expect(stale.status).toBe(304);
+		await settled();
+		expect(asked()).toBe(2);
+
+		// So the next request has that one already, too.
+		const fresh = await send("/a", {
+			headers: { "if-none-match": weakTag("one") },
+		});
+		expect(fresh.status).toBe(304);
+		expect(fresh.headers.get("age")).toBe("0");
+
+		// Until what is made is something else.
+		vi.advanceTimersByTime(15_000);
+		await send("/a");
+		await settled();
+		expect(asked()).toBe(3);
+		const changed = await send("/a", {
+			headers: { "if-none-match": weakTag("one") },
+		});
+		expect(changed.status).toBe(200);
+		expect(changed.headers.get("etag")).toBe(weakTag("two"));
+		expect(await changed.text()).toBe("two");
 	});
 });
 
@@ -1397,6 +1745,32 @@ describe("on a server of Node", () => {
 
 		const head = await fetch(`${origin}/a`, { method: "HEAD" });
 		expect(head.headers.get("content-length")).toBe("11");
+	});
+
+	test("a 304 goes out without a body and without its length", async () => {
+		const { origin, settled } = await listening(
+			() =>
+				new BartokResponse("Hello, Node", {
+					headers: { "cache-control": "no-cache" },
+				}),
+		);
+
+		const first = await fetch(`${origin}/a`);
+		const tag = first.headers.get("etag")!;
+		expect(tag).toBe(weakTag("Hello, Node"));
+		await first.text();
+		await settled();
+
+		// `fetch` keeps no copies here, so the 304 is what it gives.
+		const same = await fetch(`${origin}/a`, {
+			headers: { "if-none-match": tag },
+		});
+		expect(same.status).toBe(304);
+		expect(same.headers.get("etag")).toBe(tag);
+		expect(same.headers.get("cache-control")).toBe("no-cache");
+		expect(same.headers.get("content-length")).toBeNull();
+		expect(same.headers.get("content-type")).toBeNull();
+		expect(await same.text()).toBe("");
 	});
 
 	test("a stream whose client leaves is not kept, and its source is told", async () => {

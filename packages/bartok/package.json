@@ -38,6 +38,7 @@
     "./cloudflare": "./dist/cloudflare.js",
     "./deno": "./dist/deno.js",
     "./disk-storage": "./dist/disk-storage.js",
+    "./etag": "./dist/etag.js",
     "./fastly": "./dist/fastly.js",
     "./fetch": "./dist/fetch.js",
     "./log": "./dist/log.js",

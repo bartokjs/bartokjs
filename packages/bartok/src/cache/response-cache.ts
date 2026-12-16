@@ -1,4 +1,11 @@
 import { DECLINED, type Awaitable, type WrapHooks } from "../composer.ts";
+import {
+	headersOfNotModified,
+	httpDate,
+	notModified,
+	unchanged,
+} from "../etag/conditional.ts";
+import { weakTag } from "../etag/tag.ts";
 import { compose } from "../http.ts";
 import type { BartokRequest, BaseContext } from "../request.ts";
 import {
@@ -90,10 +97,25 @@ export interface CacheOptions<Ctx extends BaseContext = BaseContext> {
 	 */
 	coalesce?: boolean;
 	/**
+	 * Whether a request that has what is kept already is answered with a
+	 * 304, which has no body: a response with the status 200 is kept with
+	 * an `ETag` made of its body (`weakTag`), unless it has one, and what
+	 * a request says of its copy (`If-None-Match`, or `If-Modified-Since`
+	 * for a response that has a `Last-Modified`) is held against that.
+	 *
+	 * A function makes the tag in place of `weakTag`: what it returns is
+	 * the header, with its quotes. With `false` nothing is given a tag and
+	 * no request is asked what it has, also not for a tag that a route
+	 * set.
+	 * @default true
+	 */
+	etag?: boolean | ((body: string | Uint8Array) => string);
+	/**
 	 * Sees every response that goes through the cache, with whether it was
 	 * kept: for a header that says so, a count. It may change the response
 	 * or return another. What it does is for this one request: a response
-	 * is kept as it was before.
+	 * is kept as it was before. A 304 that is given in the place of a
+	 * response (`etag`) is what it sees then.
 	 */
 	onResponse?: (
 		response: SerializedResponse,
@@ -144,6 +166,10 @@ const XFETCH_PADDING_FACTOR = 5;
  * A store that fails does not fail a request: one that cannot be read is
  * taken to have nothing, and both that and a failed write are reported.
  *
+ * A request that has what is kept already gets a 304 in its place: see
+ * `etag`. Only for what is kept: `etag()` does it for the responses of
+ * routes that have no cache.
+ *
  * To take a response out before its time, ask the store:
  * `storage.removeItem(key)`.
  */
@@ -162,6 +188,12 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 	const ttl = options.ttl * 1000;
 	const swr = (options.swr ?? 0) * 1000;
 	const varied = (options.vary ?? []).map((name) => name.toLowerCase());
+	const tagOf =
+		options.etag === false
+			? undefined
+			: typeof options.etag === "function"
+				? options.etag
+				: weakTag;
 
 	if (!(ttl > 0) || !(swr >= 0)) {
 		throw new TypeError(
@@ -251,13 +283,30 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 		ctx: Ctx,
 	): Awaitable<SerializedResponse> {
 		const { value } = entry;
-		const response = new BartokResponse(value.body, {
-			status: value.status,
-			statusText: value.statusText,
-			headers: value.headers,
-		});
+		const note = noted(value);
+		let response: BartokResponse;
 
-		const made = madeAt(value);
+		// The request is asked what it has only where there is something
+		// to hold it against.
+		if (
+			tagOf &&
+			note.compared &&
+			unchanged(ctx.request.headers, note.tag, note.modified)
+		) {
+			discard(value.body);
+			response = new BartokResponse(null, {
+				status: 304,
+				headers: (note.lean ??= headersOfNotModified(value.headers)),
+			});
+		} else {
+			response = new BartokResponse(value.body, {
+				status: value.status,
+				statusText: value.statusText,
+				headers: value.headers,
+			});
+		}
+
+		const made = note.made;
 		if (!Number.isNaN(made)) {
 			response.headers.set(
 				"age",
@@ -387,18 +436,37 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 									: body.byteLength;
 
 						if (size <= maxSize) {
+							// The tag is for this response too, and for its request
+							// to be held against: not for one that nobody is sent.
+							let same = false;
+							if (tagOf && response.status === 200) {
+								if (body !== null && !response.headers.has("etag")) {
+									response.headers.set("etag", tagOf(body));
+								}
+								same = !behind && isUnchanged(response, request);
+							}
+
 							entry = {
 								value: kept(response, body),
 								expiry: Date.now() + ttl,
 								delta: Date.now() - started,
 							};
 							request.waitUntil(put(store, key, entry, request));
+
+							if (same) response = notModified(response);
 						}
 					} else if (!(FILE in body)) {
 						// As the response is now: what is done to it later is
 						// for this request.
 						const value = kept(response, null);
-						const recorded = behind ? undefined : record(body, maxSize);
+						// A request that has what its route says this is gets
+						// a 304, and then nobody reads the body but the cache.
+						const same =
+							!!tagOf &&
+							!behind &&
+							response.status === 200 &&
+							isUnchanged(response, request);
+						const recorded = behind || same ? undefined : record(body, maxSize);
 						recording = true;
 
 						request.waitUntil(
@@ -412,6 +480,16 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 								}
 
 								value.body = bytes;
+								// The headers have gone to the client by now: the tag
+								// is for those who are answered with what is kept.
+								if (
+									tagOf &&
+									value.status === 200 &&
+									!value.headers.some((header) => header[0] === "etag")
+								) {
+									value.headers.push(["etag", tagOf(bytes)]);
+								}
+
 								const entry: Entry = {
 									value,
 									expiry: Date.now() + ttl,
@@ -423,6 +501,7 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 						);
 
 						if (recorded) response = withBody(response, recorded.body);
+						else if (same) response = notModified(response);
 					}
 				}
 
@@ -661,25 +740,70 @@ function kept(
 	};
 }
 
-// When a response that is kept was made, by its `Date`, or `NaN`. A store
-// in memory gives the same object each time, and the header is read once
-// for it: reading it for each answer was most of what an answer cost.
-const dates = new WeakMap<CachedResponse, number>();
+// What the headers of a response that is kept say, for an answer. A store
+// in memory gives the same object each time, and the headers are read once
+// for it: reading them for each answer was most of what an answer cost.
+interface Note {
+	/** When the response was made, by its `Date`, or `NaN`. */
+	made: number;
+	tag: string | undefined;
+	/** Its `Last-Modified`, in milliseconds. */
+	modified: number | undefined;
+	/** Whether a request can be asked whether it has this already. */
+	compared: boolean;
+	/** The headers of the 304 that stands for it, once one was given. */
+	lean: [string, string][] | undefined;
+}
 
-function madeAt(value: CachedResponse): number {
-	let made = dates.get(value);
-	if (made === undefined) {
-		made = NaN;
+const notes = new WeakMap<CachedResponse, Note>();
+
+function noted(value: CachedResponse): Note {
+	let note = notes.get(value);
+	if (note === undefined) {
+		let made = NaN;
+		let tag: string | undefined;
+		let modified: number | undefined;
 		for (const [name, text] of value.headers) {
 			if (name === "date") {
 				made = Date.parse(text);
-				break;
+			} else if (name === "etag") {
+				tag = text;
+			} else if (name === "last-modified") {
+				const time = httpDate(text);
+				if (!Number.isNaN(time)) modified = time;
 			}
 		}
-		dates.set(value, made);
+
+		note = {
+			made,
+			tag,
+			modified,
+			compared:
+				value.status === 200 && (tag !== undefined || modified !== undefined),
+			lean: undefined,
+		};
+		notes.set(value, note);
 	}
 
-	return made;
+	return note;
+}
+
+// Whether a request has a response already, by what the response says of
+// itself. A response that says nothing is one that no request is asked
+// about.
+function isUnchanged(
+	response: SerializedResponse,
+	request: BartokRequest,
+): boolean {
+	const headers = response.headers;
+	const tag = headers.get("etag") ?? undefined;
+	const time = httpDate(headers.get("last-modified"));
+	const modified = Number.isNaN(time) ? undefined : time;
+
+	return (
+		(tag !== undefined || modified !== undefined) &&
+		unchanged(request.headers, tag, modified)
+	);
 }
 
 // The response with another body. One of the Fetch API is made again: its

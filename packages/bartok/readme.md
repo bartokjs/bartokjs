@@ -1494,8 +1494,16 @@ const app = bartok()
 - **`vary`** names the headers of a request that a response depends on, such as `["accept-language"]`. Their values become part of the key, as they came, and a response whose `Vary` names one of them can be kept. `cors()` after the cache adds `Vary: Origin` to what the cache sees: put it before, or name `origin`.
 - **A body that is a stream is kept while it is sent.** The client reads it, and what it reads is put aside, up to `maxSize`. Nothing is read for the sake of the cache, and nothing is kept when the client leaves before the end. The next answer has the body whole.
 - **Requests at the same time for what is not kept** wait for the one that is making it and are answered with what it made, or make it themselves when that one had nothing to keep. This is within one process. `coalesce: false` turns it off.
+- **A request that has what is kept already gets a 304**, which has no body. A response with the status 200 is kept with an `ETag` made of its body, unless its route set one, and a request that names the tag (`If-None-Match`) is answered with a 304 in the place of the response: with the headers that the response had, but for those that are about a body. Where a response has a `Last-Modified`, a request without a tag is asked by its `If-Modified-Since`.
+  - The tag is made once, when the response is kept, and is on the response that is made as well: about 3 µs for a body of 10 kB. It is a weak one, of a hash that is no cryptographic one ([`weakTag()`](#an-entity-tag)); `etag: (body) => …` makes it of another.
+  - It is made of the body alone. So a response that is made again and comes out the same has the tag that it had, and a client that has it goes on getting a 304.
+  - The first response of a body that is a stream has no tag: its headers have gone before its end is known. What is kept has one.
+  - `onResponse` sees the 304.
+  - It costs an answer from the cache one read of a header of the request, which is nothing to speak of on Node and on Deno. **On Bun the first read of any header of a request costs 0.7 to 1.9 µs**, the more the more headers there are, since Bun makes them then: under load a cached route answered 9% fewer requests where nothing else had read a header, and no fewer where something had (the cookie of a session, `cors()`, the cache's own `vary`).
+  - **`etag: false`** turns all of it off: nothing has a tag made, and no request is asked what it has, also not for a tag that a route set.
 - **An answer from the cache** has the headers that the response had, and an `Age` in seconds. `onResponse(response, { hit, stale }, ctx)` sees every response that went through the cache, for a header that says which it was, or a count; what it does to a response is for that request and is not kept.
 - **`storage.removeItem(key)`** takes a response out before its time, as the route for `DELETE` does above.
+- **Measure before you cache.** An answer from the store in memory costs about 350 ns on Node, and a route that returns a small JSON of what it has at hand about 110: a cache in front of that one makes it slower. A store that is somewhere else costs every request a trip there. A cache pays where making the response costs more than asking the store for it.
 - **A store that fails does not fail a request.** One that cannot be read is taken to have nothing, a write that fails leaves the store without the response, and both are reported as unhandled errors.
 - **`storage`** may be a function of the context that gives the store, for one that comes with the request, as a binding of a worker does. What the function needs of the context is said as the type parameter: `cache<BaseContext & { env: Env }>({ storage: (ctx) => kvCacheStore(ctx.env.CACHE), ttl: 60 })`, after `bindings<Env>()`.
 
@@ -1536,6 +1544,51 @@ app.get("/stats", async (ctx) => {
 - **`inflightMap`** is a `Map` that is kept between the calls, at the top of a module, by which calls for the same key at the same time share one `compute`.
 - **The type** of the value is that of `compute`. It is a claim about what the store gives back, which is not checked.
 - **A store in memory gives the value itself**, not a copy: who changes it changes what the next one gets.
+
+## An entity tag
+
+`etag()` gives the responses of the routes after it an `ETag`, and answers a request that has what it asks for already with a 304, which has no body. `cache()` does this by itself for what it keeps: this is for the routes that have no cache.
+
+```ts
+import { bartok, json } from "@bartokjs/bartok";
+import { etag } from "@bartokjs/bartok/etag";
+
+const app = bartok()
+  .use(etag())
+  .get("/books/{id}", (ctx) => json(db.book(ctx.params.id)));
+```
+
+- **A response with the status 200 to a `GET` or a `HEAD`** is given a tag made of its body, unless it has one. Then the tag is looked for in the `If-None-Match` of the request, weak or not, and where the request has no tag, the `Last-Modified` of the response is held against its `If-Modified-Since`. Nothing else is touched.
+- **The 304** has the headers of the response but for those that are about a body (`content-type`, `content-length`, `content-encoding`, `content-language`, `content-range`, `transfer-encoding`): its tag, its `cache-control`, its cookies.
+- **It saves what is sent, not what is done.** The handler has run and the body is made by the time there is something to compare. A handler that knows a version of what it gives before it makes it saves the work too, by asking itself:
+
+  ```ts
+  app.get("/books/{id}", async (ctx) => {
+    const tag = `"${await db.versionOf(ctx.params.id)}"`;
+    if (ctx.request.headers.get("if-none-match") === tag) {
+      return empty({ status: 304, headers: { etag: tag } });
+    }
+
+    return json(await db.book(ctx.params.id), { headers: { etag: tag } });
+  });
+  ```
+
+  With `etag()` before it, the tag of such a route is left as it is and compared for the requests that name it in another way: as a weak one, or among others.
+
+- **A tag costs a hash of the body, for every response**: about half a microsecond for 1 kB and 3 µs for 10 kB. With the headers that the response then has, a route that returns 1 kB of text takes about 800 ns in place of 110, on Node.
+- **`weakTag(body)`** makes the tag, of a string or of bytes: `W/"5-2b2444a0db91def7"` for `"hello"`, which is the length of the body and 64 bits of MurmurHash3. It is weak because a body may be sent in more than one way, compressed or not, and only a weak tag may stay the same for those. It is no cryptographic hash and need not be one: a tag tells two versions of what one URL gives apart, and two of them have the same one by chance once in 2^64 times. Someone who writes both versions can make them collide, and gains that a client keeps the older of the two. Where that matters, make the tag of a hash that holds against it, here and for `cache()`:
+
+  ```ts
+  import { createHash } from "node:crypto";
+
+  etag({
+    tag: (body) => `"${createHash("sha256").update(body).digest("base64url")}"`,
+  });
+  ```
+
+- **`tag: false`** makes no tags, and compares those that the routes set.
+- **A body that is a stream is left alone**: it would have to be held back whole before its first byte could go. `collect: 65536` does that for the streams of up to so many bytes, and one that turns out larger is sent on from where it was, without a tag. Never a stream of events, a file (`file()` and `serveStatic()` answer for theirs), or a connection that is taken over. A tag that a route set for a stream is compared all the same.
+- **With a cache**, `etag()` belongs before it, for the routes that the cache does not keep. After the cache it would make a 304 where the cache looks for a response to keep, and a 304 is never kept.
 
 ## Files
 

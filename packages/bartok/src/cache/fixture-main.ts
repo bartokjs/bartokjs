@@ -109,6 +109,24 @@ async function keepsAll(
 			assert.equal(server.asked[kind], 1, kind);
 		}
 
+		// A request that has what is kept gets a 304, whatever the body was
+		// made of.
+		for (const kind of kinds) {
+			const whole = await server.get(`/${kind}`);
+			const tag = whole.headers.get("etag") ?? "";
+			await whole.text();
+			assert.match(tag, /^W\/"[0-9a-f]+-[0-9a-f]{16}"$/, kind);
+
+			const same = await server.get(`/${kind}`, {
+				headers: { "if-none-match": tag },
+			});
+			assert.equal(same.status, 304, kind);
+			assert.equal(await same.text(), "", kind);
+			assert.equal(same.headers.get("etag"), tag, kind);
+			assert.equal(same.headers.get("content-type"), null, kind);
+			assert.equal(server.asked[kind], 1, kind);
+		}
+
 		const typed = await server.get("/json");
 		assert.equal(typed.headers.get("content-type"), "application/json");
 		assert.deepEqual(await typed.json(), { n: 1, text: "héllo" });

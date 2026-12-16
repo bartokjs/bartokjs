@@ -73,6 +73,32 @@ describe("the cache of the platform in workerd", () => {
 		},
 	);
 
+	test.each(["text", "json", "generator", "stream"])(
+		"a request that has what is kept of %s gets a 304",
+		async (kind) => {
+			// Kept by the test above. Asked for as it is: Miniflare's worker
+			// in front compresses what a client takes compressed.
+			const whole = await get(`/default/${kind}`, {
+				headers: { "accept-encoding": "identity" },
+			});
+			const tag = whole.headers.get("etag")!;
+			await whole.text();
+			// The tag of the route, or one that was made of the body.
+			expect(tag).toMatch(kind === "text" ? /^"1"$/ : /^W\/"[0-9a-f]+-/);
+
+			const same = await get(`/default/${kind}`, {
+				headers: { "accept-encoding": "identity", "if-none-match": tag },
+			});
+			expect(same.status).toBe(304);
+			expect(await same.text()).toBe("");
+			expect(same.headers.get("etag")).toBe(tag);
+
+			const { asked, reported } = await seen();
+			expect(asked[`/default/${kind}`]).toBe(1);
+			expect(reported).toEqual([]);
+		},
+	);
+
 	test("the headers of a response are those that it had: what it said to a browser, and nothing of the platform's", async () => {
 		// Kept by the test above. Asked for as it is: Miniflare's worker in
 		// front compresses what a client takes compressed.

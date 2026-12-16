@@ -14,6 +14,7 @@ export default defineConfig([
 			cloudflare: "./src/adapter-cloudflare/index.ts",
 			deno: "./src/adapter-deno/index.ts",
 			"disk-storage": "./src/disk-storage/index.ts",
+			etag: "./src/etag/index.ts",
 			fastly: "./src/adapter-fastly/index.ts",
 			fetch: "./src/adapter-fetch/index.ts",
 			log: "./src/log/index.ts",
