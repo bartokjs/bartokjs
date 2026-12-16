@@ -24,6 +24,7 @@
     "helmet": "^9.0.0",
     "hono": "^4.13.23",
     "http-proxy-middleware": "^4.2.2",
+    "jose": "^6.2.19",
     "morgan": "^1.12.1",
     "pino": "^10.4.0",
     "serve-static": "^2.2.1",
