@@ -1035,7 +1035,9 @@ export class App<
 	 * Without it, such a request gets an empty response with that status,
 	 * and no hook runs for it. With it, the handler runs inside the hooks
 	 * that the chain has at this point, as a route added here would. A
-	 * handler that returns nothing leaves the request to the empty response.
+	 * handler that returns nothing leaves the request to the empty response,
+	 * and so does `onNoRoute()` without a handler, which is for the hooks
+	 * alone.
 	 *
 	 * It answers where its app answers: an app that is used under a prefix
 	 * answers for the paths under that prefix, and where several could, the
@@ -1043,12 +1045,12 @@ export class App<
 	 * when the handler is made.
 	 */
 	onNoRoute<H extends Awaitable<Typed | Serialized | Rewrite | void>>(
-		handler: (miss: NoRoute, ctx: Context<Requires, Provides>) => H,
+		handler?: (miss: NoRoute, ctx: Context<Requires, Provides>) => H,
 	): this {
 		this.#noRoutes.push({
 			prefix: "/",
 			hooks: hooksOf(this).slice(),
-			handler,
+			handler: handler ?? (() => undefined),
 		});
 		return this;
 	}

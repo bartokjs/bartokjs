@@ -388,6 +388,22 @@ describe("onNoRoute", () => {
 		}
 	});
 
+	test("without a handler it is for the hooks alone", async () => {
+		const handler = routes()
+			.afterSerialization((response) => {
+				response.headers.set("x-app", "1");
+			})
+			.onNoRoute()
+			.createHandler();
+		expect(await call(handler, "GET", "/x")).toBe("404 [x-app: 1]");
+		expect(await call(handler, "GET", "/b")).toBe(
+			"405 [allow: POST, PUT] [x-app: 1]",
+		);
+		expect(await call(handler, "GET", "/c/%FF")).toBe("400 [x-app: 1]");
+		// Two for one place are reported, with a handler or without.
+		expect(() => routes().onNoRoute().onNoRoute().createHandler()).toThrow();
+	});
+
 	test("a handler that gives an object with a then is waited for", async () => {
 		// What a library may give in place of a promise.
 		const later = <T>(value: T): Promise<T> =>

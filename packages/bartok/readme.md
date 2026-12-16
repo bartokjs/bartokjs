@@ -147,7 +147,7 @@ const app = bartok()
   .get("/notes", listNotes);
 ```
 
-`miss` is `{ status: 404 }`, `{ status: 405, allow }` with the methods that the path has, or `{ status: 400 }`. An app that is used under a prefix can have one of its own, for the paths under that prefix.
+`miss` is `{ status: 404 }`, `{ status: 405, allow }` with the methods that the path has, or `{ status: 400 }`. Without a handler, `onNoRoute()` is for the hooks alone: every such request gets the plain answer, inside the hooks before it. An app that is used under a prefix can have one of its own, for the paths under that prefix.
 
 ### Guards
 
@@ -1014,7 +1014,7 @@ const app = bartok()
   .post("/notes", corsOptions({ maxAge: 600 }), addNote)
   .get("/feed", corsOptions({ origin: "*", credentials: false }), feed)
   .get("/internal", corsOptions(false), internal)
-  .onNoRoute(() => undefined);
+  .onNoRoute();
 ```
 
 - **Preflights are answered for each path, with what its routes allow.** When the handler is made, a route for `OPTIONS` is added for every path that has routes after `cors()`. It answers a preflight with the options of the route that the request which it asks about would go to, and names that method and the others of that route's path whose options are the same: a browser keeps the answer for every method that it names, so a method that is shared with other origins, or with other headers, is not among them. So a preflight for `POST /notes` above allows `POST` and may be kept for 600 seconds, and one for `GET` allows `GET, HEAD`. A preflight for a path without routes gets a 404, and one for a method that the path does not have is not allowed. Where two patterns have the same path (`POST /files/upload` and `GET /files{+rest}`), a preflight for `GET /files/upload` is answered by the options of the second, as the request is.
@@ -1073,10 +1073,7 @@ const securityHeaders = compose().afterSerialization((response) => {
   );
 });
 
-const app = bartok()
-  .use(securityHeaders)
-  .get("/", home)
-  .onNoRoute(() => undefined);
+const app = bartok().use(securityHeaders).get("/", home).onNoRoute();
 ```
 
 - **`afterSerialization` sees every response of the routes after it**: a typed one, a `Response`, a redirect, and the 500 for what a handler threw.

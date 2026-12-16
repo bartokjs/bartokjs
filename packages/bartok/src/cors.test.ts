@@ -284,7 +284,7 @@ describe("a request that is not a preflight", () => {
 
 		const handler = bartok()
 			.use(cors())
-			.onNoRoute(() => undefined)
+			.onNoRoute()
 			.get("/a", ok)
 			.createHandler();
 		const response = await call(handler, "GET", "/nowhere", APP);

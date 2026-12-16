@@ -60,7 +60,7 @@ const app = bartok()
 			.afterHandler((response) => {
 				response.headers.set("x-hook", "ran");
 			})
-			.onNoRoute(() => {}),
+			.onNoRoute(),
 	)
 	.use(
 		"/replaced",
