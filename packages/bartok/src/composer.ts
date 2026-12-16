@@ -318,31 +318,13 @@ export type Builder<K extends Kind, Requires, Provides, Produced> = (K & {
 })["type"];
 
 /**
- * The `next` of a middleware (`use` with a function): it runs what follows
- * and gives the response as it will be sent. With keys to add to the
- * context, it takes them.
+ * The `next` of a middleware: it runs what follows and gives the response
+ * as it will be sent. With a type argument it is the `next` of a middleware
+ * that defines a key (`useDerive`), and takes the value.
  */
-export type MiddlewareNext<Serialized, Add extends object = {}> = [
-	keyof Add,
-] extends [never]
+export type MiddlewareNext<Serialized, Value = never> = [Value] extends [never]
 	? () => Awaitable<Serialized>
-	: (add: Add) => Awaitable<Serialized>;
-
-// What `use` returns for a middleware: `Then`, where the keys that the
-// middleware adds are new ones. Where they are not, a type whose only
-// property says so, so that the error at the next call carries its name. It
-// is in the type that is returned and not in the parameter's, where it
-// would stand between one chain's type and another's. A context of `any`
-// has every key and is let through: that is the chain of any type, which
-// every chain has to be assignable to.
-export type NewKeys<Ctx, Add, Then> = string extends keyof Ctx
-	? Then
-	: [keyof Ctx & keyof Add] extends [never]
-		? Then
-		: {
-				"The context already has a key that the middleware adds": keyof Ctx &
-					keyof Add;
-			};
+	: (value: Value) => Awaitable<Serialized>;
 
 /**
  * What becomes of the typed responses that one step adds to a chain, given
@@ -758,18 +740,8 @@ export class Composer<
 	 * a response of its own. Without a call to `next()`, what it returns is
 	 * the answer, as it is for `beforeHandler`.
 	 *
-	 * `next` takes the keys that the middleware adds to the context, where
-	 * its type names them:
-	 *
-	 * ```ts
-	 * app.use((ctx, next: Next<{ tx: Tx }>) =>
-	 * 	db.transaction((tx) => next({ tx })),
-	 * );
-	 * ```
-	 *
-	 * They are new keys: for one that the context already has, what is
-	 * returned is no chain, which is a type error at the next call. To define
-	 * a key again, use `derive` or `refine` after it.
+	 * A middleware that has a value for the context is given to
+	 * `useDerive`.
 	 *
 	 * Where the route declines (`NO_MATCH`, `rewrite()`), `next()` rejects
 	 * with `DECLINED`, and the request goes on to another route when the
@@ -777,25 +749,18 @@ export class Composer<
 	 * the context as it is where the run has got to, with what later hooks
 	 * added.
 	 */
-	use<
-		Add extends object = {},
-		R extends Awaitable<Typed | Serialized> = Awaitable<Serialized>,
-	>(
+	use<R extends Awaitable<Typed | Serialized>>(
 		middleware: (
 			ctx: Context<Requires, Provides>,
-			next: MiddlewareNext<Serialized, Add>,
+			next: () => Awaitable<Serialized>,
 			current: () => Context<Requires, Provides>,
 		) => R,
-	): NewKeys<
-		Context<Requires, Provides>,
-		Add,
-		Builder<
-			Self,
-			Requires,
-			[keyof Add] extends [never] ? Provides : Provides & Add,
-			| Produced
-			| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
-		>
+	): Builder<
+		Self,
+		Requires,
+		Provides,
+		| Produced
+		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
 	>;
 	/**
 	 * Appends another chain's hooks as they are now. Changing `other`
@@ -847,6 +812,69 @@ export class Composer<
 		for (const hook of other.#hooks) {
 			this.#hooks.push(hook.type === ON_ROUTES_RESOLVED ? { ...hook } : hook);
 		}
+		return this as any;
+	}
+
+	/**
+	 * A `derive` by a middleware (see `use`), for a value that there is
+	 * only inside a function of somebody else: the middleware gives it to
+	 * `next`, and what follows has it under the key.
+	 *
+	 * ```ts
+	 * app.useDerive("tx", (ctx, next: Next<Tx>) =>
+	 * 	db.transaction((tx) => next(tx)),
+	 * );
+	 * ```
+	 *
+	 * The type of the value is said on `next`, or as type arguments
+	 * (`useDerive<"tx", Tx>(…)`): it is not found from the call. Everything
+	 * else is as for a middleware of `use`.
+	 *
+	 * It is a middleware and a `derive` after it, which is given what `next`
+	 * was. So the value is taken as what a `derive` returns: a key that is
+	 * there is defined again, a promise is waited for, and a response is the
+	 * answer.
+	 */
+	useDerive<
+		K extends string,
+		V = never,
+		R extends Awaitable<Typed | Serialized> = Awaitable<Serialized>,
+	>(
+		key: K,
+		middleware: (
+			ctx: Context<Requires, Provides>,
+			next: (value: V) => Awaitable<Serialized>,
+			current: () => Context<Requires, Provides>,
+		) => R,
+	): Builder<
+		Self,
+		Requires,
+		Define<Provides, K, Exclude<Awaited<V>, Typed | Serialized | Reroute>>,
+		| Produced
+		| Resolved<
+				Self,
+				Context<Requires, Provides>,
+				Extract<Awaited<R> | Awaited<V>, Typed>
+		  >
+	> {
+		// In the runner's way in, a middleware that defines a key would be
+		// paid for by every request (measured: some 3 ns of 172). As two
+		// hooks it costs nobody else anything, and the plan of the contexts
+		// knows the key as it knows any.
+		const handed: Handed = { value: undefined };
+		this.#hooks.push(
+			{ type: MIDDLEWARE, fn: middleware, key: "", value: handed },
+			{
+				type: DERIVE,
+				fn: () => {
+					const value = handed.value;
+					handed.value = undefined;
+					return value;
+				},
+				key,
+				value: undefined,
+			},
+		);
 		return this as any;
 	}
 
@@ -1144,6 +1172,14 @@ export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 
 const NO_WRAPS: undefined[] = [];
 
+// What a middleware that defines a key (`useDerive`) gave its `next`, on
+// its way to the `derive` that comes after it and takes it in the same
+// turn: nothing can come between the two, so one of these serves every
+// request.
+interface Handed {
+	value: unknown;
+}
+
 // What a run knows of its middleware.
 interface MiddlewareState {
 	// How many of them have not ended.
@@ -1428,6 +1464,7 @@ export function run<Typed, Serialized>(
 				case MIDDLEWARE:
 					return runMiddleware(
 						entry.fn!,
+						entry.value as Handed | undefined,
 						i,
 						wraps,
 						plan.middlewareSlot,
@@ -1789,6 +1826,8 @@ function cleanUpLater<Serialized>(
 // middleware (measured: 8 ns and 12 ns of 175).
 function runMiddleware<Typed, Serialized>(
 	fn: (...args: any[]) => any,
+	// Where one that defines a key (`useDerive`) leaves the value.
+	handed: Handed | undefined,
 	i: number,
 	wraps: unknown[],
 	slot: number,
@@ -1817,15 +1856,13 @@ function runMiddleware<Typed, Serialized>(
 	let inner: PromiseLike<Serialized> | undefined;
 	let gave: Serialized | undefined;
 
-	const next = (add?: object): Awaitable<Serialized> => {
+	const next = (value?: unknown): Awaitable<Serialized> => {
 		if (called) {
 			throw new TypeError("next() of a middleware was called twice");
 		}
 		called = true;
-		// New keys, by the types: so the context stays the one that it is,
-		// as it does for a `derive` of a new key. Which keys they are is not
-		// known when the chain is built, so no copy could be planned.
-		if (add !== undefined) Object.assign(ctxNow as object, add);
+		// For the `derive` that is the next entry, which takes it at once.
+		if (handed !== undefined) handed.value = value;
 		const r = goForward(i + 1);
 		if (typeof (r as Thenable)?.then === "function") {
 			inner = r as PromiseLike<Serialized>;

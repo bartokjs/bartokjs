@@ -201,7 +201,9 @@ const app = bartok()
   .get("/", () => json({ path: requestContext()?.request.path }));
 ```
 
-It is given the context, `next`, which runs what follows, and `current`, which gives the context as it is where the request has got to, with what later hooks added. What a middleware adds to the context itself it gives to `next`, and the type of `next` names it:
+It is given the context, `next`, which runs what follows, and `current`, which gives the context as it is where the request has got to, with what later hooks added.
+
+A middleware that has something for the context is given to `useDerive`, with the key. It is `use` and `derive` in one: a `derive` returns its value, and here the value exists only inside the function of somebody else, so the middleware gives it to `next`, and what follows has it under the key.
 
 ```ts
 import {
@@ -212,20 +214,23 @@ import {
 
 const ROLL_BACK = new Error("Roll back");
 
-const transaction = compose().use(async (ctx, next: Next<{ tx: Tx }>) => {
-  let response: SerializedResponse | undefined;
-  try {
-    return await db.transaction(async (tx) => {
-      response = await next({ tx });
-      // The library rolls back for what is thrown, and an answer is not.
-      if (response.status >= 400) throw ROLL_BACK;
-      return response;
-    });
-  } catch (error) {
-    if (error === ROLL_BACK) return response!;
-    throw error;
-  }
-});
+const transaction = compose().useDerive(
+  "tx",
+  async (ctx, next: Next<Tx>) => {
+    let response: SerializedResponse | undefined;
+    try {
+      return await db.transaction(async (tx) => {
+        response = await next(tx);
+        // The library rolls back for what is thrown, and an answer is not.
+        if (response.status >= 400) throw ROLL_BACK;
+        return response;
+      });
+    } catch (error) {
+      if (error === ROLL_BACK) return response!;
+      throw error;
+    }
+  },
+);
 
 const orders = bartok()
   .use(transaction)
@@ -235,7 +240,8 @@ const orders = bartok()
 - **A hook where a hook will do.** A middleware costs more than a hook does: functions that are made for each request, and a promise where it waits. A library that gives `begin` and `commit` needs none; see "Cleanup". An app without a middleware pays nothing for there being such a thing.
 - **`next()` runs what follows**: the later hooks on the way in, the handler, every `afterHandler` and `onError` of the chain, serialization, and the `afterSerialization` hooks that were added after the middleware. It gives the response as it will be sent. What was thrown and not answered is a 500 by then, so `next()` does not reject for it: look at the status. It gives a promise only where something in there gave one, and can be called once.
 - **What it returns** goes on to the `afterSerialization` hooks that were added before it: what `next()` gave, or another response. Without a call to `next()`, what it returns is the answer, as from `beforeHandler`. The types of its own responses are added to the responses of the routes behind it.
-- **The keys are new ones.** A key that the context already has is a type error, which shows at the next call of the chain. To define a key again, use `derive` or `refine` after the middleware.
+- **The type of the value has to be said**, on `next` (`Next<Tx>`) or as type arguments (`useDerive<"tx", Tx>(…)`): TypeScript does not find it from the call inside the function. Without it, `next(tx)` does not compile. The `next` of `use` takes nothing.
+- **The key is defined as by `derive`.** One that is there is defined again, with its new type from there on, and the hooks before the middleware keep what they had. There is no such form for `refine`.
 - **It runs where a hook in its place would.** So for the requests of the routes that come after it, and for a request that no route takes only where an `onNoRoute` comes after it. This is not the middleware of Express or Hono, which sees every request.
 - **A route that declines.** `next()` rejects with `DECLINED` (an export), so that a transaction is rolled back. The request goes on to another route when the middleware has ended, whatever it returns or throws, and the middleware runs again for that route, as every hook of the chain does.
 - **A middleware that does not wait** for what `next()` started (one that answers when a time is up) leaves it running. What that makes in the end is sent to nobody, and the cleanups of the run wait for it.

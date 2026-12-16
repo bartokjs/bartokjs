@@ -346,18 +346,21 @@ describe("for a transaction of a library that takes a function", () => {
 		}
 	}
 
-	const transaction = compose().use(async (_ctx, next: Next<{ tx: Tx }>) => {
-		try {
-			return await db.transaction(async (tx) => {
-				const response = await next({ tx });
-				if (response.status >= 400) throw new Rollback(response);
-				return response;
-			});
-		} catch (e) {
-			if (e instanceof Rollback) return e.response;
-			throw e;
-		}
-	});
+	const transaction = compose().useDerive(
+		"tx",
+		async (_ctx, next: Next<Tx>) => {
+			try {
+				return await db.transaction(async (tx) => {
+					const response = await next(tx);
+					if (response.status >= 400) throw new Rollback(response);
+					return response;
+				});
+			} catch (e) {
+				if (e instanceof Rollback) return e.response;
+				throw e;
+			}
+		},
+	);
 
 	const app = bartok()
 		.use(transaction)
@@ -496,20 +499,19 @@ describe("for a timeout", () => {
 	});
 });
 
-describe("the keys that next() adds", () => {
-	it("are in the context of what follows, and of nothing else's types", async () => {
+describe("useDerive: a key that a middleware defines", () => {
+	it("is in the context of what follows, and of nothing before it", async () => {
 		const seen: unknown[] = [];
 		const app = bartok()
 			.beforeHandler((ctx) => {
 				expectTypeOf(ctx).not.toHaveProperty("n");
 			})
-			.use((ctx, next: Next<{ n: number; s?: string }>) => {
+			.useDerive("n", (ctx, next: Next<number>) => {
 				expectTypeOf(ctx).not.toHaveProperty("n");
-				return next({ n: 1 });
+				return next(1);
 			})
 			.derive("twice", (ctx) => {
 				expectTypeOf(ctx.n).toEqualTypeOf<number>();
-				expectTypeOf(ctx.s).toEqualTypeOf<string | undefined>();
 				return ctx.n * 2;
 			})
 			.afterHandler((_response, ctx) => void seen.push(ctx.n))
@@ -521,20 +523,87 @@ describe("the keys that next() adds", () => {
 		expect(seen).toEqual([1, 1, 1]);
 	});
 
-	it("stay where a later hook defines another key again", async () => {
+	it("is in the context from the start, as every key of the chain is", () => {
+		const keys: string[][] = [];
 		const app = bartok()
-			.derive("user", () => "nobody")
-			.use((_ctx, next: Next<{ n: number }>) => next({ n: 1 }))
-			// Defined again: the context is copied here.
-			.derive("user", () => "somebody")
-			.get("/", (ctx) => text(`${ctx.n} ${ctx.user}`));
-		expect((await client(app).get("/")).body).toBe("1 somebody");
+			.beforeHandler((ctx) => void keys.push(Object.keys(ctx)))
+			.useDerive("n", (_ctx, next: Next<number>) => next(1))
+			.get("/", (ctx) => {
+				keys.push(Object.keys(ctx));
+				return text("ok");
+			});
+		void createFetchHandler(app.createHandler())(new Request("http://x/"));
+		expect(keys[0]).toContain("n");
+		expect(keys[1]).toEqual(keys[0]);
 	});
 
-	it("are each request's own", async () => {
+	it("defines a key again as derive does: who had the context keeps the old value", async () => {
+		const seen: string[] = [];
+		const app = bartok()
+			.derive("user", () => "nobody")
+			.afterHandler((_response, ctx) => {
+				expectTypeOf(ctx.user).toEqualTypeOf<string>();
+				seen.push(`afterHandler before: ${ctx.user}`);
+			})
+			.afterSerialization(
+				(_response, ctx) =>
+					void seen.push(`afterSerialization before: ${ctx.user}`),
+			)
+			.onCleanup((ctx) => void seen.push(`cleanup before: ${ctx.user}`))
+			.useDerive("user", (ctx, next: Next<{ id: number }>) => {
+				seen.push(`middleware: ${ctx.user}`);
+				return next({ id: 1 });
+			})
+			.afterHandler((_response, ctx) => {
+				expectTypeOf(ctx.user).toEqualTypeOf<{ id: number }>();
+				seen.push(`afterHandler after: ${ctx.user.id}`);
+			})
+			.onCleanup((ctx) => void seen.push(`cleanup after: ${ctx.user.id}`))
+			.get("/", (ctx) => text(String(ctx.user.id)))
+			.get("/throws", () => {
+				throw new Error("boom");
+			});
+
+		const { get } = client(app);
+		expect((await get("/")).body).toBe("1");
+		expect(seen).toEqual([
+			"middleware: nobody",
+			"afterHandler after: 1",
+			"afterHandler before: nobody",
+			"afterSerialization before: nobody",
+			"cleanup after: 1",
+			"cleanup before: nobody",
+		]);
+
+		seen.length = 0;
+		expect((await get("/throws")).status).toBe(500);
+		expect(seen).toEqual([
+			"middleware: nobody",
+			"afterSerialization before: nobody",
+			"cleanup after: 1",
+			"cleanup before: nobody",
+		]);
+	});
+
+	it("leaves the contexts in their places when it answers without next()", async () => {
+		const seen: string[] = [];
+		const app = bartok()
+			.derive("user", () => "nobody")
+			.afterHandler((_response, ctx) => void seen.push(ctx.user))
+			.onCleanup((ctx) => void seen.push(`cleanup: ${ctx.user}`))
+			.useDerive("user", (): ReturnType<typeof text> =>
+				text("no", { status: 403 }),
+			)
+			.onCleanup(() => void seen.push("not reached"))
+			.get("/", () => text("ok"));
+		expect((await client(app).get("/")).status).toBe(403);
+		expect(seen).toEqual(["nobody", "cleanup: nobody"]);
+	});
+
+	it("is each request's own", async () => {
 		let n = 0;
 		const app = bartok()
-			.use((_ctx, next: Next<{ n: number }>) => next({ n: ++n }))
+			.useDerive("n", (_ctx, next: Next<number>) => next(++n))
 			.get("/", async (ctx) => {
 				await sleep(5);
 				return text(String(ctx.n));
@@ -544,51 +613,72 @@ describe("the keys that next() adds", () => {
 		expect(answers.map((a) => a.body)).toEqual(["1", "2", "3"]);
 	});
 
-	it("leave a run synchronous that is", () => {
+	it("leaves a run synchronous that is", () => {
 		const app = bartok()
-			.use((_ctx, next: Next<{ n: number }>) => next({ n: 1 }))
+			.derive("n", () => 0)
+			.beforeHandler(() => {})
+			.useDerive("n", (_ctx, next: Next<number>) => next(1))
 			.get("/", (ctx) => text(String(ctx.n)));
 		const handle = createFetchHandler(app.createHandler());
 		expect(handle(new Request("http://x/"))).not.toBeInstanceOf(Promise);
 	});
 
-	it("are named in the type of next, or there are none", () => {
-		bartok().use((_ctx, next) => {
-			expectTypeOf(next).parameters.toEqualTypeOf<[]>();
-			// @ts-expect-error: the type of next names no keys
-			void (() => next({ n: 1 }));
-			return next();
-		});
-		bartok().use((_ctx, next: Next<{ n: number }>) => {
-			// @ts-expect-error: the keys are not given
-			void (() => next());
-			// @ts-expect-error: nor is this one
-			void (() => next({ m: 1 }));
-			return next({ n: 1 });
-		});
+	it("nests with other middleware, each with its own key", async () => {
+		const app = bartok()
+			.useDerive("a", (_ctx, next: Next<string>) => next("a"))
+			.use((_ctx, next) => next())
+			.useDerive("b", async (ctx, next: Next<string>) => next(ctx.a + "b"))
+			.useDerive("a", (ctx, next: Next<string>) => next(ctx.a + ctx.b))
+			.get("/", (ctx) => text(`${ctx.a} ${ctx.b}`));
+		expect((await client(app).get("/")).body).toBe("aab ab");
 	});
 
-	it("are new keys: one that the context has is a type error", () => {
-		const app = bartok().derive("user", () => "nobody");
-		// What comes back is no app, and says why: the error is at the next
-		// call.
-		const user = app
-			.fork()
-			.use((_ctx, next: Next<{ user: number }>) => next({ user: 1 }));
-		expectTypeOf(user).toEqualTypeOf<{
-			"The context already has a key that the middleware adds": "user";
-		}>();
-		// The host's keys too.
-		const request = compose().use((_ctx, next: Next<{ request: 1 }>) =>
-			next({ request: 1 }),
-		);
-		expectTypeOf(request).toEqualTypeOf<{
-			"The context already has a key that the middleware adds": "request";
-		}>();
-		const other = app
-			.fork()
-			.use((_ctx, next: Next<{ other: number }>) => next({ other: 1 }));
-		expectTypeOf(other).toHaveProperty("get");
+	it("takes the value as what a derive returns: a promise is waited for", async () => {
+		const app = bartok()
+			.useDerive("n", (_ctx, next: Next<Promise<number>>) =>
+				next(Promise.resolve(1)),
+			)
+			.get("/", (ctx) => {
+				expectTypeOf(ctx.n).toEqualTypeOf<number>();
+				return text(String(ctx.n));
+			});
+		expect((await client(app).get("/")).body).toBe("1");
+	});
+
+	it("has the type of its value said, on next or as type arguments", () => {
+		bartok().useDerive("n", (_ctx, next) => {
+			// @ts-expect-error: the type of the value was not said
+			void (() => next(1));
+			// @ts-expect-error: and without a value there is no key
+			return next();
+		});
+		bartok()
+			.useDerive("n", (_ctx, next: Next<number>) => {
+				// @ts-expect-error: the value is not given
+				void (() => next());
+				// @ts-expect-error: nor is this a number
+				void (() => next("1"));
+				return next(1);
+			})
+			.get("/", (ctx) => {
+				expectTypeOf(ctx.n).toEqualTypeOf<number>();
+				return text("ok");
+			});
+		bartok()
+			.useDerive<"n", number>("n", (_ctx, next) => next(1))
+			.get("/", (ctx) => {
+				expectTypeOf(ctx.n).toEqualTypeOf<number>();
+				return text("ok");
+			});
+	});
+
+	it("is not what use() does: its next takes nothing", () => {
+		bartok().use((_ctx, next) => {
+			expectTypeOf(next).parameters.toEqualTypeOf<[]>();
+			// @ts-expect-error: a value is for useDerive
+			void (() => next(1));
+			return next();
+		});
 	});
 });
 
@@ -662,9 +752,9 @@ describe("where a middleware runs", () => {
 	it("comes with a plugin, to the routes after the plugin too", async () => {
 		log.length = 0;
 		const logging = plugin()
-			.use((_ctx, next: Next<{ n: number }>) => {
+			.useDerive("n", (_ctx, next: Next<number>) => {
 				log.push("in");
-				return next({ n: 1 });
+				return next(1);
 			})
 			.get("/inside", (ctx) => text(String(ctx.n)));
 		const app = bartok()

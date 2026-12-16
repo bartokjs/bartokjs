@@ -95,19 +95,17 @@ export type Chain<
 >;
 
 /**
- * The `next` of a middleware for HTTP, for where its type is written: to
- * name the keys that the middleware adds to the context.
+ * The `next` of a middleware for HTTP, for where its type is written. With
+ * a type argument it is the `next` of `useDerive`, which takes the value of
+ * the key:
  *
  * ```ts
- * app.use((ctx, next: Next<{ tx: Tx }>) =>
- * 	db.transaction((tx) => next({ tx })),
+ * app.useDerive("tx", (ctx, next: Next<Tx>) =>
+ * 	db.transaction((tx) => next(tx)),
  * );
  * ```
  */
-export type Next<Add extends object = {}> = MiddlewareNext<
-	SerializedResponse,
-	Add
->;
+export type Next<Value = never> = MiddlewareNext<SerializedResponse, Value>;
 
 /**
  * Says what body the routes after it take, for the typed client, where no

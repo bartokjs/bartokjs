@@ -16,8 +16,6 @@ import {
 	type Handler,
 	type Hook,
 	type Kind,
-	type MiddlewareNext,
-	type NewKeys,
 	type Reroute,
 	type Rewrite,
 	type Plan,
@@ -770,29 +768,22 @@ export class App<
 	 * route after it takes, and for what no route takes only where an
 	 * `onNoRoute` comes after it.
 	 */
-	override use<
-		Add extends object = {},
-		R extends Awaitable<Typed | Serialized> = Awaitable<Serialized>,
-	>(
+	override use<R extends Awaitable<Typed | Serialized>>(
 		middleware: (
 			ctx: Context<Requires, Provides>,
-			next: MiddlewareNext<Serialized, Add>,
+			next: () => Awaitable<Serialized>,
 			current: () => Context<Requires, Provides>,
 		) => R,
-	): NewKeys<
-		Context<Requires, Provides>,
-		Add,
-		App<
-			Requires,
-			[keyof Add] extends [never] ? Provides : Provides & Add,
-			Typed,
-			Serialized,
-			| Produced
-			| Resolved<E, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>,
-			Routes,
-			IsPlugin,
-			E
-		>
+	): App<
+		Requires,
+		Provides,
+		Typed,
+		Serialized,
+		| Produced
+		| Resolved<E, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>,
+		Routes,
+		IsPlugin,
+		E
 	>;
 	override use<R extends object, P extends object, OP extends Typed, OR>(
 		other: App<R, P, Typed, Serialized, OP, OR, false, any> &
