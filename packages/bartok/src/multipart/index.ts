@@ -34,6 +34,10 @@ export { safeFileName } from "./safe-file-name.ts";
 
 export type { FileStorage, StoreInfo } from "./file-storage.ts";
 
+export { memoryStorage } from "./memory-storage.ts";
+
+export type { MemoryStorage } from "./memory-storage.ts";
+
 export { StoredFile } from "./stored-file.ts";
 
 export type { StoredFileInit } from "./stored-file.ts";

@@ -179,7 +179,11 @@ const checks: Record<string, Check> = {
 		const under = await diskUnderTest();
 		const app = bartok().post(
 			"/articles",
-			parseFormData({ storage: under.storage, maxFileSize: 100_000 }),
+			parseFormData({
+				files: ["first", "second"],
+				storage: under.storage,
+				maxFileSize: 100_000,
+			}),
 			() => json(null),
 		);
 		const server = serve(app, QUIET);

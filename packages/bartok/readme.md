@@ -712,6 +712,7 @@ What a hook would have found is given in the same way: `decorate("user", someone
 - **What a response does not wait for**, the work of `request.waitUntil()`, is given to the `waitUntil` option of the function, for the test to wait for: `createFetchHandler(handler, { waitUntil: (promise) => pending.push(promise) })`, and `await Promise.all(pending)` before looking at what the work did.
 - **The [cleanups](#cleanup) have run** when the function gives the response. A body that is streamed is read after that, by the test.
 - **Cookies are the test's to hand on**: nothing keeps them from one request to the next. What a response sets is in `response.headers.getSetCookie()`, and the next request says it in its `cookie` header. `UnsafeMemorySessionStore` is a store for the [sessions](#sessions) of a test.
+- **Uploads go to a storage in memory**, `memoryStorage()`, given in the place of the real one: after a request, `uploads.kept` has what the handler kept, and `uploads.temporary` is empty again ([A storage](#a-storage)).
 - **Time is the test runner's to move.** `timeout()` uses the timers of the runtime, so with the fake timers of a test runner a request is late without anybody waiting.
 - **The request** is what [a function of the Fetch API](#a-function-of-the-fetch-api) makes of a `Request`: its host is that of the URL, and it has no address of a client.
 - **A server** is for what only a server shows: the address of the client, the limits of a runtime, HTTP/2, a client that goes away. `port: 0` has the system choose a free port, and `await using` closes the server at the end of the test:
@@ -1884,7 +1885,7 @@ app.get("/covers/{key}", async ({ params }) => {
 });
 ```
 
-**A file in a field that is not listed is skipped, unread.** It is not in the form, it is not stored, and it does not count as a file. Without `files` a file is taken in any field, and a client can have one stored for every request by sending it in a field that nobody looks at. It is removed afterwards, but it was written first.
+**A file in a field that is not listed is skipped, unread.** It is not in the form, it is not stored, and it does not count as a file. **A `storage` is not taken without `files`**, and `parseFormData` throws a `TypeError` when it is made: a client could otherwise have a file stored for every request by sending it in a field that nobody looks at, and it would be removed afterwards, but written first. A form whose fields with files are not known beforehand has [an upload handler](#an-upload-handler).
 
 **A stored file is temporary until it is kept.** When the request is done, however it ends, every `StoredFile` of the form is removed unless `keep()` was called on it. So nothing is left behind when a schema refuses the form, when the handler throws, or when a file came in a field that nobody looks at, which a schema drops without a word. A file that is not kept cannot be read after the handler has returned, not by a response that streams it either. The response does not wait for the removals: they are given to `request.waitUntil()`.
 
@@ -1903,7 +1904,15 @@ A storage is an object with four functions, and `parseFormData` uses the first a
 - **`store(content, { name, type })`** stores what an `AsyncIterable` of bytes gives, as a temporary file, and gives the `StoredFile`. When the content fails halfway, what was stored of it is removed, and what the content threw is thrown.
 - **`get(key)`** gives a file that was kept, with the name and the type that it was stored with, or nothing. A key that the storage did not make names nothing, so a key can come from a URL as it is. A temporary file is not given.
 - **`remove(key)`** removes a file that was kept. `file.remove()` does the same for a file at hand, kept or not.
-- **`sweep(olderThan)`** removes the temporary files that are older than so many milliseconds, an hour unless told, and gives their number. These are what a program left when it died between storing a file and the end of the request. **Nothing calls it for you.**
+- **`sweep(olderThan)`** removes the temporary files that are older than so many milliseconds, an hour unless told, and gives their number. These are what a program left when it died between storing a file and the end of the request. **Nothing calls it for you**, and nothing here keeps a schedule. A program that stays has a timer of its own (below). Where none stays, the platform has a schedule, which calls a function (`scheduled()` of a worker) or asks a route, behind [a token](#tokens):
+
+  ```ts
+  app.post("/tasks/sweep", withToken, async () =>
+    json({ removed: await uploads.sweep() }),
+  );
+  ```
+
+  A sweep that was cut short has removed what it got to, and the next one goes on from there.
 
 **`diskStorage({ directory })`**, from `@bartokjs/bartok/disk-storage`, stores files in a directory, on Node, Bun and Deno.
 
@@ -1943,6 +1952,8 @@ s3Storage({
 - **`credentials` can be a function**, which is asked for each request: for those of a role, which change. A `sessionToken` is sent when there is one.
 - **A request that the service answers with a status from 500 up, or that does not reach it, is made again**, twice unless `retries` says otherwise. What it refuses is thrown as an `S3Error`, with the `status` and the `code` that the service gave, such as `NoSuchKey`.
 - **The bucket is in the path of the URL**, and not in the name of the host: `https://s3.eu-central-1.amazonaws.com/my-app/…`. `endpoint` says another service than AWS.
+
+**`memoryStorage()`**, from `@bartokjs/bartok/multipart`, holds the files in memory, whole: it is for [the tests](#testing) of what takes uploads, and what it holds is there to look at, as the maps `temporary` and `kept`, by key.
 
 #### An upload handler
 

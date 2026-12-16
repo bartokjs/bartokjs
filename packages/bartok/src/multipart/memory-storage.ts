@@ -1,5 +1,5 @@
-// A storage in memory, for the tests: what a storage is to do, in the
-// fewest lines, with what it holds in the open.
+// A storage in memory: what a storage is to do, in the fewest lines, with
+// what it holds in the open.
 import type { FileStorage } from "./file-storage.ts";
 import { StoredFile } from "./stored-file.ts";
 
@@ -10,11 +10,26 @@ interface Entry {
 	storedAt: number;
 }
 
+/** A {@link FileStorage} in memory, with what it holds in the open. */
 export interface MemoryStorage extends FileStorage {
+	/** The files that were stored and not kept yet, by their keys. */
 	readonly temporary: Map<string, Entry>;
+	/** The files that were kept, by their keys. */
 	readonly kept: Map<string, Entry>;
 }
 
+/**
+ * A storage in memory, **for the tests** of what takes uploads: it holds
+ * every file whole, and nothing of it outlasts the program.
+ *
+ * ```ts
+ * const uploads = memoryStorage();
+ * const app = bartok().decorate("uploads", uploads).use(articles);
+ * // ... a request with a form
+ * expect(uploads.kept.size).toBe(1);
+ * expect(uploads.temporary.size).toBe(0);
+ * ```
+ */
 export function memoryStorage(): MemoryStorage {
 	const temporary = new Map<string, Entry>();
 	const kept = new Map<string, Entry>();

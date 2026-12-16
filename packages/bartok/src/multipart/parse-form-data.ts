@@ -72,13 +72,17 @@ export interface FormDataOptions {
 	 * unread: it is not in the form, not stored and not counted as a file.
 	 * Without it a file is taken in any field, which lets a client have a
 	 * file stored for every request by sending it in a field that nobody
-	 * looks at.
+	 * looks at: so a `storage` is not taken without it.
 	 */
 	files?: readonly string[];
 	/**
 	 * Where the files go, each as it comes: the form has a `StoredFile` for
 	 * each, which is temporary until `keep()` is called on it. Without it,
 	 * and without `upload`, a file is read into memory, as a plain `File`.
+	 *
+	 * **It is given with `files`**, and a `TypeError` is thrown without:
+	 * what is stored is what was asked for by name. A form whose fields with
+	 * files are not known beforehand has an `upload` handler.
 	 */
 	storage?: FileStorage;
 	/**
@@ -112,6 +116,24 @@ const DEFAULT_MAX_FILES = 16;
 const DEFAULT_MAX_FIELD_SIZE = 64 * 1024;
 const DEFAULT_MAX_FIELDS_SIZE = 1024 * 1024;
 const DEFAULT_MAX_PARTS = 1024;
+
+// The options that cannot be meant. The plugin asks when it is made, so
+// that a program finds out when it starts and not at its first form.
+function refuseOptions({ storage, upload, files }: FormDataOptions): void {
+	if (!storage) return;
+
+	if (upload) {
+		throw new TypeError(
+			"A form was given both `storage` and `upload`. An upload handler stores a file itself: `storage.store(file.stream, { name: file.filename })`",
+		);
+	}
+
+	if (!files) {
+		throw new TypeError(
+			'A form was given `storage` without `files`. Name the fields that may have a file, as in `files: ["cover"]`: a file in another field is skipped, and not stored. For a form whose fields with files are not known beforehand, give `upload` in place of `storage`',
+		);
+	}
+}
 
 /** A limit of {@link FormDataOptions} that a form is over. */
 export class FormDataLimitError extends RangeError {
@@ -193,11 +215,7 @@ export async function collectFormData(
 		maxParts = DEFAULT_MAX_PARTS,
 	} = options;
 
-	if (upload && storage) {
-		throw new TypeError(
-			"A form was given both `storage` and `upload`. An upload handler stores a file itself: `storage.store(file.stream, { name: file.filename })`",
-		);
-	}
+	refuseOptions(options);
 
 	const form = createFormData();
 
@@ -718,6 +736,7 @@ export function parseFormData(
 	const options: ParseFormDataOptions =
 		"~standard" in given ? { schema: given } : given;
 	const { schema } = options;
+	refuseOptions(options);
 	// Without a storage or an upload handler no file is stored, and nothing
 	// is to be cleaned up.
 	const stores = Boolean(options.storage || options.upload);

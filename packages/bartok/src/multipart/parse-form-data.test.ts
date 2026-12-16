@@ -1238,6 +1238,7 @@ describe("with a storage", () => {
 		};
 
 		const { form, cleanup } = await collectFormData(await requestWith(sent()), {
+			files: ["cover", "notes"],
 			storage: counting,
 		});
 
@@ -1273,6 +1274,7 @@ describe("with a storage", () => {
 		expect(
 			await limitOf(
 				collectFormData(await requestWith(form), {
+					files: ["small", "large"],
 					storage,
 					maxFileSize: 100,
 				}),
@@ -1295,7 +1297,10 @@ describe("with a storage", () => {
 		};
 
 		await expect(
-			collectFormData(await requestWith(sent()), { storage: failing }),
+			collectFormData(await requestWith(sent()), {
+				files: ["cover", "notes"],
+				storage: failing,
+			}),
 		).rejects.toBe(full);
 
 		await settled();
@@ -1306,6 +1311,7 @@ describe("with a storage", () => {
 		const storage = memoryStorage();
 
 		const collected = await collectFormData(emptyInput("cover"), {
+			files: ["cover"],
 			storage,
 		});
 
@@ -1316,25 +1322,52 @@ describe("with a storage", () => {
 	});
 
 	test("it is given in place of an upload handler, and not with one", async () => {
+		const both = {
+			files: ["cover"],
+			storage: memoryStorage(),
+			upload: () => undefined,
+		};
 		await expect(
-			collectFormData(await requestWith(sent()), {
-				storage: memoryStorage(),
-				upload: () => undefined,
-			}),
-		).rejects.toThrow(TypeError);
+			collectFormData(await requestWith(sent()), both),
+		).rejects.toThrow(/both `storage` and `upload`/);
+		// The plugin says so when it is made.
+		expect(() => parseFormData(both)).toThrow(TypeError);
+	});
+
+	test("it is given with the fields that may have files, and not without", async () => {
+		const storage = memoryStorage();
+		await expect(
+			collectFormData(await requestWith(sent()), { storage }),
+		).rejects.toThrow(/`storage` without `files`/);
+		expect(() => parseFormData({ storage })).toThrow(TypeError);
+		expect(storage.temporary.size).toBe(0);
+
+		// No field is a list too, and an upload handler needs none.
+		const none = await collectFormData(await requestWith(sent()), {
+			files: [],
+			storage,
+		});
+		expect(none.form.has("cover")).toBe(false);
+		expect(storage.temporary.size).toBe(0);
+		expect(() => parseFormData({ upload: () => undefined })).not.toThrow();
 	});
 
 	test("the plugin removes what the handler did not keep", async () => {
 		const storage = memoryStorage();
 		let coverKey = "";
 		const handler = bartok()
-			.route("", "/", parseFormData({ storage }), async ({ body }) => {
-				expect(storage.temporary.size).toBe(2);
-				const cover = StoredFile.from(body.get("cover"));
-				await cover.keep();
-				coverKey = cover.key;
-				return json(null);
-			})
+			.route(
+				"",
+				"/",
+				parseFormData({ files: ["cover", "notes"], storage }),
+				async ({ body }) => {
+					expect(storage.temporary.size).toBe(2);
+					const cover = StoredFile.from(body.get("cover"));
+					await cover.keep();
+					coverKey = cover.key;
+					return json(null);
+				},
+			)
 			.createHandler();
 
 		const response = await handler(ctxOf(await requestWith(sent())));
@@ -1349,8 +1382,11 @@ describe("with a storage", () => {
 	test("the plugin answers 413 for a file over the limit, with nothing left", async () => {
 		const storage = memoryStorage();
 		const handler = bartok()
-			.route("", "/", parseFormData({ storage, maxFileSize: 10 }), () =>
-				json(null),
+			.route(
+				"",
+				"/",
+				parseFormData({ files: ["cover", "notes"], storage, maxFileSize: 10 }),
+				() => json(null),
 			)
 			.createHandler();
 
