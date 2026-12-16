@@ -63,17 +63,20 @@ export interface RateLimitStore {
  * @param previous What the window before this one counted.
  * @param current What this one has counted.
  * @param elapsed How much of this window is over, from 0 to 1.
+ * @param decided Whether there was room, for a store that decided it
+ * where it counts, by the same rule: the two must not differ by a hair.
  */
 export function slidingWindow(
 	previous: number,
 	current: number,
 	elapsed: number,
 	{ limit, window, cost }: RateLimitHit,
+	decided?: boolean,
 ): RateLimitAnswer {
 	const used = previous * (1 - elapsed) + current;
 	const needed = cost === 0 ? 1 : cost;
 	// What is a hair over by the arithmetic of fractions is not over.
-	const allowed = used + needed <= limit + 1e-9;
+	const allowed = decided ?? used + needed <= limit + 1e-9;
 	const left = window * (1 - elapsed);
 
 	let retryAfter = 0;
@@ -83,7 +86,10 @@ export function slidingWindow(
 			retryAfter = Infinity;
 		} else if (current <= room) {
 			// Enough of the window before will be forgotten in this one.
-			retryAfter = window * (1 - elapsed - (room - current) / previous);
+			retryAfter = Math.max(
+				0,
+				window * (1 - elapsed - (room - current) / previous),
+			);
 		} else {
 			// Not before this window is the one before, and enough of it
 			// forgotten in turn.

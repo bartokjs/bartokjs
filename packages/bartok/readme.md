@@ -1413,13 +1413,15 @@ const app = bartok()
 - **Where to put it**: after `cors()` and [the log](#a-log), so that a 429 has their headers and its line. Before authentication when it counts by address, so that guessing passwords is counted; after it when the key is the user. Before [a cache](#a-cache) it counts every request, and after it only those that the cache did not answer.
 - **`storage`** may be a function of the context that gives the store, for one that comes with the request.
 
-The store:
+The stores:
 
-| Store                    | Where it counts               |                                                                                                                                                                              |
-| ------------------------ | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `memoryRateLimitStore()` | In the memory of the process. | No more than `maxKeys` clients (100,000): beyond that the oldest are forgotten, and can start again. It answers without a promise, so a request that does not wait stays so. |
+| Store                         | Where it counts               |                                                                                                                                                                                                                                                                        |
+| ----------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memoryRateLimitStore()`      | In the memory of the process. | No more than `maxKeys` clients (100,000): beyond that the oldest are forgotten, and can start again. It answers without a promise, so a request that does not wait stays so.                                                                                           |
+| `redisRateLimitStore(client)` | In Redis or Valkey.           | Every server that asks the same database counts together. The client is ioredis, iovalkey, or node-redis from version 4. It is asked once for each request, with a script, and the windows are by the clock of the database. Keys have `rate:` before them (`prefix`). |
 
 - **A store in memory is the limit of one process.** Behind a balancer every server lets the whole limit through, and so does every isolate of a worker. A limit that is to hold for all of them needs a store that they share.
+- **The store in Redis was run against Redis 7.4** by its tests, with a client of their own. The libraries were not there: how each of them is asked to run a script is by their documentation.
 - **A store of your own** is an object with `hit(key, { limit, window, cost })`, which counts and answers in one step: `{ allowed, remaining, retryAfter, reset }`, the last two in seconds. It may have `reset(key)`. A cost of `0` counts nothing and says whether one more would pass. How it counts is its own business; `slidingWindow()` is the arithmetic of the store in memory, for one that keeps the counts of two windows somewhere else. What it has to be able to do is to add to a count in one step for everybody who asks: a store that is the same everywhere only after a while lets more through than the limit, without a word.
 
 ### By hand
