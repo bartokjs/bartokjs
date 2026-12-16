@@ -221,6 +221,35 @@ describe("what the function may do", () => {
 		expect((await client(app).get("/")).body).toBe("ok");
 		expect(second).toBeInstanceOf(TypeError);
 	});
+
+	it("cannot call next() after it has ended: nothing would clean up", async () => {
+		const log: string[] = [];
+		let late: unknown;
+		const app = bartok()
+			.use((_ctx, next) => {
+				setTimeout(() => {
+					try {
+						void next();
+					} catch (e) {
+						late = e;
+					}
+				}, 5);
+				return text("early");
+			})
+			.wrap(() => {
+				log.push("taken");
+				return {};
+			})
+			.get("/", () => {
+				log.push("handler");
+				return text("ok");
+			});
+		expect((await client(app).get("/")).body).toBe("early");
+		await sleep(20);
+		expect(late).toBeInstanceOf(TypeError);
+		expect((late as Error).message).toMatch(/after the middleware had ended/);
+		expect(log).toEqual([]);
+	});
 });
 
 describe("a route that declines", () => {

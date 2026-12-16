@@ -1852,6 +1852,8 @@ function runMiddleware<Typed, Serialized>(
 		late: undefined,
 	}) as MiddlewareState;
 	let called = false;
+	// The function has returned or thrown.
+	let ended = false;
 	let settled = false;
 	let inner: PromiseLike<Serialized> | undefined;
 	let gave: Serialized | undefined;
@@ -1859,6 +1861,13 @@ function runMiddleware<Typed, Serialized>(
 	const next = (value?: unknown): Awaitable<Serialized> => {
 		if (called) {
 			throw new TypeError("next() of a middleware was called twice");
+		}
+		// The run was answered without what follows, and its cleanups are
+		// done: what started now would be cleaned up by nobody.
+		if (ended) {
+			throw new TypeError(
+				"next() of a middleware was called after the middleware had ended",
+			);
 		}
 		called = true;
 		// For the `derive` that is the next entry, which takes it at once.
@@ -1895,6 +1904,7 @@ function runMiddleware<Typed, Serialized>(
 	const returned = (
 		v: Typed | Serialized | undefined,
 	): Awaitable<Serialized> => {
+		ended = true;
 		mw.pending--;
 		if (mw.rerouted !== undefined) return reroute();
 		if (!called) {
@@ -1934,6 +1944,7 @@ function runMiddleware<Typed, Serialized>(
 	};
 
 	const threw = (e: unknown): Awaitable<Serialized> => {
+		ended = true;
 		mw.pending--;
 		if (mw.rerouted !== undefined) return reroute();
 		if (!called) return fail(e, i);
