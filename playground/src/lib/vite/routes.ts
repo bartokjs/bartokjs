@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join, posix } from "node:path";
+import { dirname, isAbsolute, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RouteMatcher } from "@bartokjs/bartok";
 import { generate } from "@bartokjs/bartok/compiler";
@@ -23,11 +23,33 @@ export interface Route {
 	page: string;
 	/** The modules of the page's layouts, the outermost first. */
 	layouts?: readonly string[];
+	/**
+	 * The name of what renders the page. It can be left out when the
+	 * plugins give one renderer between them.
+	 */
+	renderer?: string;
 }
 
-/** A page with the name of the plugin that gave it. */
-export interface ResolvedRoute extends Route {
+/**
+ * A UI library that renders pages, as a plugin gives it: two modules that
+ * each export `renderer`, a `ServerRenderer` and a `BrowserRenderer`.
+ */
+export interface Renderer {
+	/** What a page names it by. */
+	name: string;
+	/**
+	 * The module for the server: the absolute path of a file, or what a
+	 * package is imported by.
+	 */
+	server: string;
+	/** The module for the browser, said in the same way. */
+	browser: string;
+}
+
+/** A page with its renderer and the name of the plugin that gave it. */
+export interface ResolvedRoute extends Omit<Route, "renderer"> {
 	layouts: readonly string[];
+	renderer: Renderer;
 	plugin: string;
 }
 
@@ -46,6 +68,8 @@ export interface RakkasApi {
 	watch?(changed: () => void, server: ViteDevServer): void;
 	/** Called with every plugin's pages, each time they were collected. */
 	routesResolved?(routes: readonly ResolvedRoute[]): void | Promise<void>;
+	/** A renderer for pages, the plugin's own or anybody's. */
+	renderer?: Renderer;
 }
 
 export interface RoutesOptions {
@@ -81,6 +105,8 @@ export interface RoutesOptions {
 }
 
 interface Resolved {
+	/** Vite's root, as a path with forward slashes. */
+	root: string;
 	file: string;
 	clientFile: string;
 	dir: string;
@@ -123,6 +149,10 @@ const HINTS: Record<string, string> = {
  *   whether the server has to be asked for the page, and what finds the
  *   page of a path.
  *
+ * What renders a page is given by a plugin too (`api.rakkas.renderer`),
+ * and both files import it: the server's for each page, the browser's
+ * once.
+ *
  * It also takes the exports of the server out of the pages and the layouts
  * where they are built for the browser, names the build
  * (`import.meta.env.RAKKAS_BUILD_ID`), and brings the plugin that answers
@@ -131,6 +161,8 @@ const HINTS: Record<string, string> = {
  */
 export function routes(options: RoutesOptions = {}): Plugin[] {
 	const resolved: Resolved = {
+		// Known when Vite's config is.
+		root: "",
 		file: options.file ?? "src/routes.gen.ts",
 		clientFile: options.clientFile ?? "src/routes.client.gen.ts",
 		dir: options.dir ?? "src/routes",
@@ -155,12 +187,26 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	}
 
 	async function update(): Promise<void> {
+		const renderers = new Map<string, Renderer>();
+		for (const { name, api } of apis) {
+			const given = api.renderer;
+			if (!given) continue;
+			if (renderers.has(given.name)) {
+				throw new Error(
+					`${name} gives a renderer named "${given.name}", and so does another plugin`,
+				);
+			}
+
+			renderers.set(given.name, given);
+		}
+
 		const collected: ResolvedRoute[] = [];
 		for (const { name, api } of apis) {
 			for (const route of (await api.routes?.(config)) ?? []) {
 				collected.push({
 					...route,
 					layouts: route.layouts ?? [],
+					renderer: rendererOf(route, renderers),
 					plugin: name,
 				});
 			}
@@ -212,6 +258,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 
 		async configResolved(resolvedConfig) {
 			config = resolvedConfig;
+			resolved.root = normalizePath(config.root);
 			apis = [];
 			for (const plugin of config.plugins) {
 				const api = (plugin.api as { rakkas?: RakkasApi } | undefined)?.rakkas;
@@ -262,6 +309,41 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			applyToEnvironment: (environment) => environment.name === "client",
 		},
 	];
+}
+
+// What renders a page: the one it names, or the only one there is.
+function rendererOf(
+	route: Route,
+	renderers: ReadonlyMap<string, Renderer>,
+): Renderer {
+	const names = [...renderers.keys()].map((name) => `"${name}"`).join(", ");
+
+	if (route.renderer !== undefined) {
+		const named = renderers.get(route.renderer);
+		if (named) return named;
+		throw new Error(
+			`${route.page}: there is no renderer named "${route.renderer}"` +
+				(names ? `. There is: ${names}` : ""),
+		);
+	}
+
+	if (renderers.size === 1) return renderers.values().next().value!;
+	throw new Error(
+		renderers.size === 0
+			? `${route.page}: nothing renders the page. A plugin for a UI library gives a renderer (\`api.rakkas.renderer\`)`
+			: `${route.page}: there is more than one renderer (${names}), so a page has to name its own`,
+	);
+}
+
+// What a written file imports a renderer's module by: a file by its path
+// from the written file, and a package as it is.
+function rendererSpecifier(module: string, root: string, from: string): string {
+	if (!isAbsolute(module)) return module;
+	const path = posix.relative(
+		posix.dirname(posix.join(root, from)),
+		normalizePath(module),
+	);
+	return path.startsWith(".") ? path : "./" + path;
 }
 
 // One for a process and for what it starts: Vite may read its config once
@@ -383,6 +465,33 @@ export function generateRoutes(
 	const layouts = new Map<string, Layout>();
 	const imports: string[] = [];
 	const chains: string[] = [];
+
+	// A renderer is a page's own. A layout is rendered by its pages', so
+	// its pages have to agree.
+	const renderers = new Map<string, string>();
+	const rendererOfLayout = new Map<string, string>();
+	const rendererImports: string[] = [];
+	for (const route of sorted) {
+		const { name, server } = route.renderer;
+		if (!renderers.has(name)) {
+			const local = `r${renderers.size}`;
+			renderers.set(name, local);
+			rendererImports.push(
+				`import { renderer as ${local} } from ${JSON.stringify(rendererSpecifier(server, options.root, options.file))};`,
+			);
+		}
+
+		for (const module of route.layouts) {
+			const other = rendererOfLayout.get(module);
+			if (other !== undefined && other !== name) {
+				throw new Error(
+					`${module} is a layout of pages that "${other}" renders and of pages that "${name}" renders: a layout is rendered by one`,
+				);
+			}
+
+			rendererOfLayout.set(module, name);
+		}
+	}
 
 	// What imports what a module needs in a document: the entry of the
 	// browser, and each level. Imported when a page is asked for, and not
@@ -545,6 +654,7 @@ export function generateRoutes(
 			`\t\tpage({`,
 			`\t\t\tpattern: ${JSON.stringify(route.pattern)},`,
 			`\t\t\tid: ${index},`,
+			`\t\t\trenderer: ${renderers.get(route.renderer.name)!},`,
 			...(route.layouts.length > 0
 				? [
 						`\t\t\tlayouts: [${route.layouts.map((module) => layouts.get(module)!.name).join(", ")}],`,
@@ -628,6 +738,7 @@ export function generateRoutes(
 					`} from ${JSON.stringify(options.runtime)};`,
 				]
 			: []),
+		...rendererImports,
 		body,
 	].join("\n");
 }
@@ -650,6 +761,19 @@ export function generateClientRoutes(
 		const path = posix.relative(here, module);
 		return JSON.stringify(path.startsWith(".") ? path : "./" + path);
 	};
+
+	// One renderer for all the pages, for now: pages of another would be
+	// another app in the browser, with an entry of its own, and going from
+	// one to the other a page loaded in full. That is not built.
+	const renderers = new Map(
+		routes.map((route) => [route.renderer.name, route.renderer]),
+	);
+	if (renderers.size > 1) {
+		throw new Error(
+			`Pages of more than one renderer (${[...renderers.keys()].join(", ")}): the browser's side of that is not built yet`,
+		);
+	}
+	const [renderer] = renderers.values();
 
 	const layouts = new Map<string, string>();
 	const importers: string[] = [];
@@ -687,6 +811,11 @@ export function generateClientRoutes(
 		`// @ts-nocheck The finder below is generated JavaScript.`,
 		`import { matcher } from ${JSON.stringify(options.clientRuntime)};`,
 		...(importers.length > 0 ? [``, ...importers] : []),
+		``,
+		`/** What renders the pages. */`,
+		renderer
+			? `export { renderer } from ${JSON.stringify(rendererSpecifier(renderer.browser, options.root, options.clientFile))};`
+			: `export const renderer = undefined;`,
 		``,
 		`/**`,
 		` * The pages, for the browser. A page is at the place that the server`,

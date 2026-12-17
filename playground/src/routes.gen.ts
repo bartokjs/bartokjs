@@ -9,6 +9,7 @@ import {
 	type DataOf,
 	type Within,
 } from "./lib/index.ts";
+import { renderer as r0 } from "./lib/preact/server.ts";
 import * as l0 from "./routes/layout.tsx";
 import * as l1 from "./routes/members/layout.tsx";
 import type * as p0 from "./routes/(home).page.tsx";
@@ -69,6 +70,7 @@ export const pages = plugin()
 		page({
 			pattern: "/",
 			id: 0,
+			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/(home).page.tsx"),
 			assets: [entry, al0, ap0],
@@ -79,6 +81,7 @@ export const pages = plugin()
 		page({
 			pattern: "/members",
 			id: 1,
+			renderer: r0,
 			layouts: [l0, l1],
 			page: () => import("./routes/members/(members).page.tsx"),
 			chain: cl1,
@@ -89,6 +92,7 @@ export const pages = plugin()
 		page({
 			pattern: "/todo",
 			id: 2,
+			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/todo/(todo).page.tsx"),
 			assets: [entry, al0, ap2],
@@ -98,6 +102,7 @@ export const pages = plugin()
 		page({
 			pattern: "{+notFound}",
 			id: 3,
+			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/[...notFound].page.tsx"),
 			assets: [entry, al0, ap3],

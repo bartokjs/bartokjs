@@ -6,6 +6,11 @@ import type { RakkasApi, Route } from "./routes.ts";
 export interface FsRoutesOptions {
 	/** The folder of the pages, from Vite's root. */
 	dir?: string;
+	/**
+	 * The name of what renders these pages, where more than one renderer
+	 * is there to choose from.
+	 */
+	renderer?: string;
 }
 
 const PAGE = /(?:^|\/)[^/]+\.page\.[cm]?[jt]sx?$/;
@@ -35,7 +40,11 @@ export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
 				throw error;
 			});
 
-			return routesOf(found.map(normalizePath), dir);
+			const routes = routesOf(found.map(normalizePath), dir);
+			const { renderer } = options;
+			return renderer === undefined
+				? routes
+				: routes.map((route) => ({ ...route, renderer }));
 		},
 
 		watch(changed, server) {

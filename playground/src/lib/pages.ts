@@ -11,7 +11,6 @@ import {
 	type Rewrite,
 } from "@bartokjs/bartok";
 import { stringify } from "devalue";
-import type { ComponentType } from "preact";
 import { renderAssets, type Assets, type RenderedAssets } from "./assets.ts";
 import { renderDocument } from "./document.ts";
 import {
@@ -31,16 +30,21 @@ import {
 	type PagePayload,
 	type RedirectPayload,
 } from "./payload.ts";
-import { tree, type BoundaryProps } from "./tree.ts";
+import { plan, type BoundaryProps } from "./plan.ts";
+import type { ServerRenderer } from "./renderer.ts";
 
 export { dataPath, type BoundaryProps };
 
-/** A module with a layout. Everything in it is optional. */
-export interface LayoutModule {
+/**
+ * A module with a layout. Everything in it is optional.
+ *
+ * `Component` is what the page's renderer takes for a component.
+ */
+export interface LayoutModule<Component = unknown> {
 	/** The component. Without one the level is there for its data alone. */
-	readonly default?: ComponentType<any>;
+	readonly default?: Component;
 	/** Shown in the place of a level that failed, this one or one inside. */
-	readonly Boundary?: ComponentType<BoundaryProps>;
+	readonly Boundary?: Component;
 	/** What the level reads from below, with what it is when nobody says. */
 	readonly common?: object;
 	/** Hooks for the pages under the layout: a chain. */
@@ -52,18 +56,24 @@ export interface LayoutModule {
 }
 
 /** A module with a page: its default export is the page's component. */
-export interface PageModule {
-	readonly default: ComponentType<any>;
-	readonly Boundary?: ComponentType<BoundaryProps>;
+export interface PageModule<Component = unknown> {
+	readonly default: Component;
+	readonly Boundary?: Component;
 	/** A fixed value for the common part, for a page without a load. */
 	readonly common?: object;
 	readonly serverHooks?: unknown;
 	readonly serverLoad?: (ctx: any) => unknown;
 }
 
-export interface PageOptions {
+export interface PageOptions<Component = unknown> {
 	/** The pattern of the page's route, in Bartok's notation. */
 	pattern: string;
+	/**
+	 * What renders the page: a UI library on the server. It is the page's
+	 * own, so pages of one app may have different ones, as long as a
+	 * layout's pages all have the same.
+	 */
+	renderer: ServerRenderer<Component>;
 	/**
 	 * What the page is called in what the browser is told (the `route` of
 	 * the payload), which is how the browser knows which page was rendered.
@@ -71,13 +81,15 @@ export interface PageOptions {
 	 */
 	id?: string | number;
 	/** The modules of the page's layouts, the outermost first. */
-	layouts?: readonly LayoutModule[];
+	layouts?: readonly LayoutModule<NoInfer<Component>>[];
 	/**
 	 * The page's module, or a function that imports it. A page with
 	 * `serverHooks` is given as a module: a hook has to be there when the
 	 * route is made.
 	 */
-	page: PageModule | (() => Promise<PageModule>);
+	page:
+		| PageModule<NoInfer<Component>>
+		| (() => Promise<PageModule<NoInfer<Component>>>);
 	/**
 	 * The hooks and the before-loads of the levels, in the order of the
 	 * levels: `serverHooks` are used, and a before-load is a `derive` or a
@@ -229,7 +241,9 @@ export type CtxOf<C> = C extends {
  * something thrown puts a `Boundary` in the place of that level, with the
  * layouts outside it around it.
  */
-export function page(options: PageOptions): ReturnType<typeof plugin> {
+export function page<Component>(
+	options: PageOptions<Component>,
+): ReturnType<typeof plugin> {
 	const { pattern } = options;
 
 	const front = (mode: Mode) =>
@@ -471,11 +485,19 @@ async function respond(
 
 	if (mode === "data") return answer(body, status, pairs);
 
-	const element = tree(layouts, pageModule, payload);
-	return html(renderDocument(element, body, await assets!), {
-		status,
-		headers: pairs,
-	});
+	const { renderer } = options;
+	const root = await renderer.render(
+		plan(layouts, pageModule, payload, renderer.Boundary),
+	);
+	const document = renderDocument(root, body, await assets!);
+	if (typeof document === "string") {
+		return html(document, { status, headers: pairs });
+	}
+
+	// What the renderer sends bit by bit is sent on as it comes.
+	const response = new BartokResponse(document, { status, headers: pairs });
+	response.contentType = "text/html;charset=UTF-8";
+	return response;
 }
 
 // What the loads that nobody reads threw is still said.

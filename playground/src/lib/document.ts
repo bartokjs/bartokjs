@@ -1,26 +1,51 @@
-import type { VNode } from "preact";
-import renderToString from "preact-render-to-string";
 import type { RenderedAssets } from "./assets.ts";
+import type { Rendered } from "./renderer.ts";
 
 /**
  * The document of a page: what was rendered, the data it was rendered
  * with, as a block that does not run, and what the page's levels need
  * (styles and modules to fetch early in the head, scripts at the end).
  *
- * There is no head to speak of beside that: a fixed title.
+ * What was rendered may be a stream. Then the document is one too: what
+ * comes before the root is sent first, and the rest when the stream ends.
+ *
+ * There is no head to speak of beside the assets: a fixed title.
  *
  * @param data What `stringify` of devalue gave, which has no `<` in it.
  */
 export function renderDocument(
-	element: VNode,
+	root: Rendered,
 	data: string,
 	assets: RenderedAssets,
-): string {
-	return (
+): Rendered {
+	const before =
 		`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">` +
 		`<title>Rakkas App</title>${assets.head}</head><body>` +
-		`<div id="root">${renderToString(element)}</div>` +
+		`<div id="root">`;
+	const after =
+		`</div>` +
 		`<script id="rakkas-data" type="application/json">${data}</script>` +
-		`${assets.scripts}</body></html>`
-	);
+		`${assets.scripts}</body></html>`;
+
+	if (typeof root === "string") return before + root + after;
+
+	const encoder = new TextEncoder();
+	const reader = root.getReader();
+	return new ReadableStream<Uint8Array>({
+		start(controller) {
+			controller.enqueue(encoder.encode(before));
+		},
+		async pull(controller) {
+			const { done, value } = await reader.read();
+			if (done) {
+				controller.enqueue(encoder.encode(after));
+				controller.close();
+			} else {
+				controller.enqueue(value);
+			}
+		},
+		cancel(reason) {
+			return reader.cancel(reason);
+		},
+	});
 }

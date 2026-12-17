@@ -10,16 +10,27 @@ import {
 	first,
 	further,
 	page,
-	type LayoutModule,
-	type PageModule,
-	type PageOptions,
+	type LayoutModule as AnyLayoutModule,
+	type PageModule as AnyPageModule,
+	type PageOptions as AnyPageOptions,
 } from "./pages.ts";
+import type { Component } from "./preact/nest.ts";
+import { renderer } from "./preact/server.ts";
+import type { ServerRenderer } from "./renderer.ts";
+
+// The pages of these tests are Preact's. Each is given the renderer where
+// the app is made.
+type LayoutModule = AnyLayoutModule<Component>;
+type PageModule = AnyPageModule<Component>;
+type PageOptions = Omit<AnyPageOptions<Component>, "renderer">;
 
 // An app of the pages, asked without a server. What was reported is kept.
 function app(...pages: PageOptions[]) {
 	const reported: unknown[] = [];
 	let routes: any = bartok();
-	for (const options of pages) routes = routes.use(page(options));
+	for (const options of pages) {
+		routes = routes.use(page({ renderer, ...options }));
+	}
 	const handle = createFetchHandler(
 		routes.createHandler({
 			onUnhandledError: (error: unknown) => void reported.push(error),
@@ -734,5 +745,131 @@ describe("what a page needs in its document", () => {
 			expect(document).not.toContain(`/entry.js`);
 			expect(reported).toEqual([new Error("no assets")]);
 		}
+	});
+});
+
+describe("a renderer", () => {
+	// Not a UI library: its components are names, which it writes out.
+	const written = (parts: readonly { component: string; props: object }[]) =>
+		parts
+			.map((part) => `[${part.component} ${JSON.stringify(part.props)}]`)
+			.join("");
+
+	const named = (renderer: ServerRenderer<string>) => {
+		const reported: unknown[] = [];
+		const handle = createFetchHandler(
+			bartok()
+				.use(
+					page({
+						pattern: "/named",
+						renderer,
+						layouts: [
+							{ default: "Root", serverLoad: () => ({ year: 2026 }) },
+							{
+								default: "Inner",
+								serverLoad: (ctx: any) =>
+									ctx.request.headers.get("x-refuse") ? refused(403) : {},
+							},
+						],
+						page: { default: "Page", serverLoad: () => ({ name: "n" }) },
+					}),
+				)
+				.createHandler({
+					onUnhandledError: (error: unknown) => void reported.push(error),
+				}),
+		);
+
+		return {
+			reported,
+			ask: (headers?: Record<string, string>) =>
+				handle(new Request("http://localhost/named", { headers })),
+		};
+	};
+
+	test("is given the page as parts from the outside in, and its own boundary where the app has none", async () => {
+		const { ask } = named({ Boundary: "Plain", render: written });
+
+		expect(await (await ask()).text()).toContain(
+			`<div id="root">[Root {"year":2026}][Inner {"year":2026}]` +
+				`[Page {"year":2026,"name":"n"}]</div>`,
+		);
+
+		const refusal = await ask({ "x-refuse": "1" });
+		expect(refusal.status).toBe(403);
+		expect(await refusal.text()).toContain(
+			`<div id="root">[Root {"year":2026}][Plain {"status":403}]</div>`,
+		);
+	});
+
+	test("may take its time", async () => {
+		const { ask } = named({
+			Boundary: "Plain",
+			render: (parts) => Promise.resolve(written(parts)),
+		});
+
+		expect(await (await ask()).text()).toContain(`<div id="root">[Root {`);
+	});
+
+	test("may give a stream, and then the document is one: what is before the root first, and the rest when the stream ends", async () => {
+		const encoder = new TextEncoder();
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => (release = resolve));
+
+		const { ask } = named({
+			Boundary: "Plain",
+			render: (parts) =>
+				new ReadableStream<Uint8Array>({
+					async start(controller) {
+						controller.enqueue(encoder.encode("<p>first</p>"));
+						await held;
+						controller.enqueue(encoder.encode(written(parts.slice(-1))));
+						controller.close();
+					},
+				}),
+		});
+
+		const response = await ask({ "x-refuse": "1" });
+		expect(response.status).toBe(403);
+		expect(response.headers.get("content-type")).toBe(
+			"text/html;charset=UTF-8",
+		);
+
+		const reader = response
+			.body!.pipeThrough(new TextDecoderStream())
+			.getReader();
+		let text = "";
+		while (!text.includes("<p>first</p>")) {
+			text += (await reader.read()).value ?? "";
+		}
+
+		// The rest of the page is not there yet, and the head is.
+		expect(text).toContain(`<title>Rakkas App</title></head><body>`);
+		expect(text).not.toContain("rakkas-data");
+
+		release();
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			text += value;
+		}
+
+		expect(text).toContain(
+			`<div id="root"><p>first</p>[Plain {"status":403}]</div>` +
+				`<script id="rakkas-data" type="application/json">`,
+		);
+		expect(text.endsWith("</body></html>")).toBe(true);
+		expect(embedded(text).failure).toEqual({ level: 1, status: 403 });
+	});
+
+	test("that throws is Bartok's 500", async () => {
+		const { ask, reported } = named({
+			Boundary: "Plain",
+			render: () => {
+				throw new Error("no render");
+			},
+		});
+
+		expect((await ask()).status).toBe(500);
+		expect(reported).toEqual([new Error("no render")]);
 	});
 });

@@ -15,7 +15,8 @@ import {
 	type Shown,
 } from "./client.ts";
 import type { PagePayload } from "./payload.ts";
-import { tree, type Rendered } from "./tree.ts";
+import { plan, type Level } from "./plan.ts";
+import { Boundary, nest, type Component } from "./preact/nest.ts";
 import { find, routes } from "./vite/fixture/routes.client.gen.ts";
 import { pages } from "./vite/fixture/routes.gen.ts";
 
@@ -55,12 +56,16 @@ function client(
 	return { client: made, reloaded, asked };
 }
 
+// What the browser's side makes of a page, as the binding to Preact does.
 const rendered = (shown: Shown) =>
 	renderToString(
-		tree(
-			shown.layouts as readonly Rendered[],
-			shown.page as Rendered,
-			shown.payload,
+		nest(
+			plan(
+				shown.layouts as readonly Level<Component>[],
+				shown.page as Level<Component>,
+				shown.payload,
+				Boundary,
+			),
 		),
 	);
 

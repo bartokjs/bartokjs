@@ -24,6 +24,13 @@ export {
 	type PageOptions,
 	type Within,
 } from "./pages.ts";
+export type { Level, Part } from "./plan.ts";
+export type {
+	BrowserRenderer,
+	Rendered,
+	ServerRenderer,
+	Source,
+} from "./renderer.ts";
 export {
 	assetsFromManifest,
 	type Assets,

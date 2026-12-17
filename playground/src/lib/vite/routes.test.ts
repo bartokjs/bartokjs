@@ -27,7 +27,21 @@ import {
 	type Route,
 } from "./routes.ts";
 
+// A renderer as a plugin gives it: files, by their whole paths.
+const PREACT = {
+	name: "preact",
+	server: "/app/src/lib/preact/server.ts",
+	browser: "/app/src/lib/preact/browser.ts",
+};
+
+// A plugin that gives one, for a Vite of the tests.
+const renderer = (given = PREACT): Plugin => ({
+	name: `test-renderer-${given.name}`,
+	api: { rakkas: { renderer: given } },
+});
+
 const OPTIONS = {
+	root: "/app",
 	file: "src/routes.gen.ts",
 	clientFile: "src/routes.client.gen.ts",
 	dir: "src/routes",
@@ -164,6 +178,7 @@ describe("the file of the routes", () => {
 			pages.map((route) => ({
 				...route,
 				layouts: route.layouts ?? [],
+				renderer: PREACT,
 				plugin: "test",
 			})),
 			(module) => new Set(exports[module]),
@@ -185,12 +200,14 @@ describe("the file of the routes", () => {
 					pattern: "/",
 					page: "src/routes/(home).page.tsx",
 					layouts: ["src/routes/layout.tsx"],
+					renderer: PREACT,
 					plugin: "test",
 				},
 				{
 					pattern: "/a",
 					page: "src/routes/a/a.page.tsx",
 					layouts: ["src/routes/layout.tsx", "src/routes/a/layout.tsx"],
+					renderer: PREACT,
 					plugin: "test",
 				},
 			],
@@ -217,6 +234,7 @@ describe("the file of the routes", () => {
 					pattern: "/",
 					page: "src/routes/(home).page.tsx",
 					layouts: [],
+					renderer: PREACT,
 					plugin: "test",
 				},
 			],
@@ -224,6 +242,80 @@ describe("the file of the routes", () => {
 			OPTIONS,
 		);
 		expect(without).not.toContain("assets");
+	});
+
+	describe("what renders a page", () => {
+		const REACT = {
+			name: "react",
+			server: "@test/react/server",
+			browser: "@test/react/browser",
+		};
+		const route = (name: string, renderer: typeof PREACT, layout?: string) => ({
+			pattern: "/" + name,
+			page: `src/routes/${name}.page.tsx`,
+			layouts: layout ? [layout] : [],
+			renderer,
+			plugin: "test",
+		});
+		const exports = () => new Set(["default"]);
+
+		it("is imported by the server's file and named on each page: a file from where the written one is, a package as it is", () => {
+			const code = generateRoutes(
+				[route("a", PREACT), route("b", REACT), route("c", PREACT)],
+				exports,
+				{ ...OPTIONS, file: "src/gen/routes.gen.ts" },
+			);
+
+			expect(code).toContain(
+				[
+					`import { renderer as r0 } from "../lib/preact/server.ts";`,
+					`import { renderer as r1 } from "@test/react/server";`,
+				].join("\n"),
+			);
+			expect(code).toMatch(/pattern: "\/a",\n\t+id: 0,\n\t+renderer: r0,/);
+			expect(code).toMatch(/pattern: "\/b",\n\t+id: 1,\n\t+renderer: r1,/);
+			expect(code).toMatch(/pattern: "\/c",\n\t+id: 2,\n\t+renderer: r0,/);
+		});
+
+		it("is exported by the browser's file", () => {
+			expect(
+				generateClientRoutes([route("a", PREACT)], exports, OPTIONS),
+			).toContain(`export { renderer } from "./lib/preact/browser.ts";`);
+			expect(
+				generateClientRoutes([route("a", REACT)], exports, OPTIONS),
+			).toContain(`export { renderer } from "@test/react/browser";`);
+			// Nothing to render.
+			expect(generateClientRoutes([], exports, OPTIONS)).toContain(
+				`export const renderer = undefined;`,
+			);
+		});
+
+		it("is the same for the pages of a layout", () => {
+			expect(() =>
+				generateRoutes(
+					[
+						route("a", PREACT, "src/routes/layout.tsx"),
+						route("b", REACT, "src/routes/layout.tsx"),
+					],
+					exports,
+					OPTIONS,
+				),
+			).toThrow(
+				`src/routes/layout.tsx is a layout of pages that "preact" renders and of pages that "react" renders: a layout is rendered by one`,
+			);
+		});
+
+		it("is one for all the pages in the browser, for now", () => {
+			expect(() =>
+				generateClientRoutes(
+					[route("a", PREACT), route("b", REACT)],
+					exports,
+					OPTIONS,
+				),
+			).toThrow(
+				"Pages of more than one renderer (preact, react): the browser's side of that is not built yet",
+			);
+		});
 	});
 
 	it("gives a page without anything of the server no data route", () => {
@@ -243,6 +335,7 @@ describe("the file of the routes", () => {
 				`\t\tpage({`,
 				`\t\t\tpattern: "/",`,
 				`\t\t\tid: 0,`,
+				`\t\t\trenderer: r0,`,
 				`\t\t\tpage: () => import("./routes/(home).page.tsx"),`,
 				`\t\t\tdata: false,`,
 				`\t\t}),`,
@@ -253,6 +346,7 @@ describe("the file of the routes", () => {
 				`\t\tpage({`,
 				`\t\t\tpattern: "/a",`,
 				`\t\t\tid: 1,`,
+				`\t\t\trenderer: r0,`,
 				`\t\t\tpage: () => import("./routes/a.page.tsx"),`,
 				`\t\t}),`,
 			].join("\n"),
@@ -371,6 +465,7 @@ describe("the file of the routes", () => {
 describe("the fixture's routes", () => {
 	const DIR = "src/lib/vite/fixture/routes";
 	const FIXTURE = {
+		root: "/app",
 		file: "src/lib/vite/fixture/routes.gen.ts",
 		clientFile: "src/lib/vite/fixture/routes.client.gen.ts",
 		dir: DIR,
@@ -387,6 +482,7 @@ describe("the fixture's routes", () => {
 			routesOf(files, DIR).map((route) => ({
 				...route,
 				layouts: route.layouts ?? [],
+				renderer: PREACT,
 				plugin: "test",
 			})),
 			(module) => exportsOf(readFileSync(module, "utf8"), module),
@@ -400,6 +496,7 @@ describe("the fixture's routes", () => {
 			routesOf(files, DIR).map((route) => ({
 				...route,
 				layouts: route.layouts ?? [],
+				renderer: PREACT,
 				plugin: "test",
 			})),
 			(module) => exportsOf(readFileSync(module, "utf8"), module),
@@ -550,7 +647,7 @@ describe("in Vite", () => {
 				root,
 				configFile: false,
 				logLevel: "silent",
-				plugins: [extra, fsRoutes(), routes()],
+				plugins: [renderer(), extra, fsRoutes(), routes()],
 			},
 			"build",
 		);
@@ -573,6 +670,55 @@ describe("in Vite", () => {
 		]);
 	});
 
+	it("gives each page the renderer that it names, or the only one there is", async () => {
+		const REACT = {
+			name: "react",
+			server: "@test/react/server",
+			browser: "@test/react/browser",
+		};
+		const build = (plugins: (Plugin | Plugin[])[]) =>
+			resolveConfig(
+				{ root, configFile: false, logLevel: "silent", plugins },
+				"build",
+			);
+
+		await expect(build([fsRoutes(), routes()])).rejects.toThrow(
+			/^src\/routes\/\S+: nothing renders the page\. A plugin for a UI library gives a renderer/,
+		);
+		await expect(
+			build([renderer(), renderer(REACT), fsRoutes(), routes()]),
+		).rejects.toThrow(
+			/there is more than one renderer \("preact", "react"\), so a page has to name its own/,
+		);
+		await expect(
+			build([renderer(), fsRoutes({ renderer: "solid" }), routes()]),
+		).rejects.toThrow(
+			/there is no renderer named "solid"\. There is: "preact"/,
+		);
+		await expect(
+			build([renderer(), renderer(), fsRoutes(), routes()]),
+		).rejects.toThrow(/gives a renderer named "preact", and so does another/);
+
+		// A file is imported from where the written file is.
+		const inRoot = { ...PREACT, server: join(root, "lib/preact.server.ts") };
+		await build([renderer(inRoot), fsRoutes(), routes()]);
+		expect(await generated()).toContain(
+			`import { renderer as r0 } from "../lib/preact.server.ts";`,
+		);
+
+		await build([
+			renderer(),
+			renderer(REACT),
+			fsRoutes({ renderer: "react" }),
+			routes(),
+		]);
+		const code = await generated();
+		expect(code).toContain(
+			`import { renderer as r0 } from "@test/react/server";`,
+		);
+		expect(code).not.toContain("preact");
+	});
+
 	it("writes it again when a page comes, changes or goes, in development", async () => {
 		const server = await createServer({
 			root,
@@ -581,7 +727,7 @@ describe("in Vite", () => {
 			appType: "custom",
 			server: { middlewareMode: true, ws: false },
 			optimizeDeps: { noDiscovery: true },
-			plugins: [fsRoutes(), routes()],
+			plugins: [renderer(), fsRoutes(), routes()],
 		});
 
 		try {
@@ -629,7 +775,7 @@ describe("in Vite", () => {
 				root,
 				configFile: false as const,
 				logLevel: "silent" as const,
-				plugins: [fsRoutes(), routes()],
+				plugins: [renderer(), fsRoutes(), routes()],
 			};
 
 			await expect(resolveConfig(inline, "build")).rejects.toThrow(
@@ -637,7 +783,7 @@ describe("in Vite", () => {
 			);
 
 			await resolveConfig(
-				{ ...inline, plugins: [fsRoutes(), routes()] },
+				{ ...inline, plugins: [renderer(), fsRoutes(), routes()] },
 				"serve",
 			);
 			// The file of before is kept.

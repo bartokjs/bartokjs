@@ -7,6 +7,9 @@ import { matcher } from "./lib/client.ts";
 const l0 = () => import("./routes/layout.tsx");
 const l1 = () => import("./routes/members/layout.tsx");
 
+/** What renders the pages. */
+export { renderer } from "./lib/preact/browser.ts";
+
 /**
  * The pages, for the browser. A page is at the place that the server
  * names it by.
