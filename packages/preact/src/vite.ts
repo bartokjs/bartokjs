@@ -15,8 +15,8 @@ export function preactRenderer(options?: PreactPluginOptions): Plugin[] {
 	const api: PagesApi = {
 		renderer: {
 			name: "preact",
-			server: "@bartokjs/pages-preact/server",
-			browser: "@bartokjs/pages-preact/browser",
+			server: "@bartokjs/preact/server",
+			browser: "@bartokjs/preact/browser",
 		},
 	};
 
@@ -25,7 +25,7 @@ export function preactRenderer(options?: PreactPluginOptions): Plugin[] {
 		{
 			name: "bartok-pages:preact",
 			api: { bartokPages: api },
-			config: () => ({ ssr: { noExternal: ["@bartokjs/pages-preact"] } }),
+			config: () => ({ ssr: { noExternal: ["@bartokjs/preact"] } }),
 		},
 	];
 }

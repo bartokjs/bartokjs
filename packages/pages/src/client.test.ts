@@ -4,8 +4,8 @@
 // with what the server did render.
 import { bartok } from "@bartokjs/bartok";
 import { createFetchHandler } from "@bartokjs/bartok/fetch";
-import type { Component } from "@bartokjs/pages-preact";
-import { renderer } from "@bartokjs/pages-preact/server";
+import type { Component } from "@bartokjs/preact";
+import { renderer } from "@bartokjs/preact/server";
 import { parse } from "devalue";
 import { h } from "preact";
 import { describe, expect, test } from "vitest";

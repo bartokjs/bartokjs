@@ -11,7 +11,7 @@ import {
 	type DataOf,
 	type Within,
 } from "../../index.ts";
-import { renderer as r0 } from "@bartokjs/pages-preact/server";
+import { renderer as r0 } from "@bartokjs/preact/server";
 import * as l0 from "./routes/layout.ts";
 import * as l1 from "./routes/admin/layout.ts";
 import * as l2 from "./routes/admin/[org]/layout.ts";

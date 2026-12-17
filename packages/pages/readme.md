@@ -1,6 +1,6 @@
 # Bartok Pages
 
-Pages for a [Bartok](../bartok) app: pages with layouts, rendered on the server and hydrated in the browser, with their data from the server, their styles and scripts in the document, a head that their components say, and gone between in the browser without loading a document. It knows no UI library: a renderer is a package of its own, and [Preact's](../pages-preact) is the first.
+Pages for a [Bartok](../bartok) app: pages with layouts, rendered on the server and hydrated in the browser, with their data from the server, their styles and scripts in the document, a head that their components say, and gone between in the browser without loading a document. It knows no UI library: a renderer is a package of its own, and [Preact's](../preact) is the first.
 
 It is a preliminary version, not published, and what it is tried in is the [playground](../../playground).
 
@@ -10,7 +10,7 @@ An app is built with Vite. Its config has the plugins of this package and of a r
 
 ```ts
 import { fsRoutes, routes } from "@bartokjs/pages/vite";
-import { preactRenderer } from "@bartokjs/pages-preact/vite";
+import { preactRenderer } from "@bartokjs/preact/vite";
 
 export default defineConfig({
   plugins: [preactRenderer(), fsRoutes(), routes()],

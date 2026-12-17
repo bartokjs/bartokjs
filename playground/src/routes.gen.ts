@@ -10,7 +10,7 @@ import {
 	type DataOf,
 	type Within,
 } from "@bartokjs/pages";
-import { renderer as r0 } from "@bartokjs/pages-preact/server";
+import { renderer as r0 } from "@bartokjs/preact/server";
 import * as l0 from "./routes/layout.tsx";
 import * as l1 from "./routes/members/layout.tsx";
 import type * as p0 from "./routes/(home).page.tsx";

@@ -1,5 +1,5 @@
 {
-  "name": "@bartokjs/pages-preact",
+  "name": "@bartokjs/preact",
   "private": true,
   "version": "0.0.0",
   "description": "Preact as the renderer of Bartok Pages",
@@ -14,7 +14,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/bartokjs/bartok.git",
-    "directory": "packages/pages-preact"
+    "directory": "packages/preact"
   },
   "homepage": "https://github.com/bartokjs/bartok#readme",
   "bugs": "https://github.com/bartokjs/bartok/issues",

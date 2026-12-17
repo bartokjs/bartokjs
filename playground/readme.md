@@ -1,6 +1,6 @@
 # Playground
 
-A place to try ideas for rendering pages on Bartok: the app that [Bartok Pages](../packages/pages) and its renderer for [Preact](../packages/pages-preact) are tried in. It is not a package and not the project's website. What is tried is in those two packages, which were this app's `src/lib/` before they had a name; their readmes say what is in them and what a page or a layout may export.
+A place to try ideas for rendering pages on Bartok: the app that [Bartok Pages](../packages/pages) and its renderer for [Preact](../packages/preact) are tried in. It is not a package and not the project's website. What is tried is in those two packages, which were this app's `src/lib/` before they had a name; their readmes say what is in them and what a page or a layout may export.
 
 It is a Vite app run through [vavite](https://github.com/cyco130/vavite) and rendered with [Preact](https://preactjs.com). The packages are linked from the workspace. Of the two for pages the app has the source and not what was built, so a change in one shows at once (`resolve.alias` in `vite.config.ts`, `paths` in `tsconfig.json`); their plugins for Vite are what was built, since the config is read before that.
 

@@ -337,7 +337,7 @@ importers:
         specifier: ^5.1.1
         version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
 
-  packages/pages-preact:
+  packages/preact:
     dependencies:
       '@preact/preset-vite':
         specifier: ^2.10.6
@@ -452,9 +452,9 @@ importers:
       '@bartokjs/pages':
         specifier: workspace:*
         version: link:../packages/pages
-      '@bartokjs/pages-preact':
+      '@bartokjs/preact':
         specifier: workspace:*
-        version: link:../packages/pages-preact
+        version: link:../packages/preact
       preact:
         specifier: ^11.2.0
         version: 11.2.0(preact-render-to-string@6.8.3)

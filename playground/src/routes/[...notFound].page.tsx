@@ -1,5 +1,5 @@
 import { loaded } from "@bartokjs/pages";
-import { useHead } from "@bartokjs/pages-preact";
+import { useHead } from "@bartokjs/preact";
 
 export function serverLoad() {
 	return loaded({}, { status: 404, common: { section: "Not found" } });

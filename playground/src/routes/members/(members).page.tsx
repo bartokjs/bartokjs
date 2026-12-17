@@ -1,5 +1,5 @@
 import { loaded } from "@bartokjs/pages";
-import { useHead } from "@bartokjs/pages-preact";
+import { useHead } from "@bartokjs/preact";
 import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["members/(members).page"];

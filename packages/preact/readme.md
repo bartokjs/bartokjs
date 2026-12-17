@@ -4,15 +4,15 @@
 
 ```ts
 // vite.config.ts
-import { preactRenderer } from "@bartokjs/pages-preact/vite";
+import { preactRenderer } from "@bartokjs/preact/vite";
 
 // A page or a component
-import { Link, useHead, useLocation } from "@bartokjs/pages-preact";
+import { Link, useHead, useLocation } from "@bartokjs/preact";
 ```
 
-- `@bartokjs/pages-preact`: `Link`, `useLocation()`, `useNavigate()`, `useNavigationBlocker(condition)`, `useHead(props)` and `<Head>`.
-- `@bartokjs/pages-preact/server` and `/browser`: the two halves of the renderer, each exporting `renderer`. The written routes import them; an app does not.
-- `@bartokjs/pages-preact/vite`: `preactRenderer(options)`, which brings Preact's own plugins for Vite and gives the two modules under the name `"preact"`.
+- `@bartokjs/preact`: `Link`, `useLocation()`, `useNavigate()`, `useNavigationBlocker(condition)`, `useHead(props)` and `<Head>`.
+- `@bartokjs/preact/server` and `/browser`: the two halves of the renderer, each exporting `renderer`. The written routes import them; an app does not.
+- `@bartokjs/preact/vite`: `preactRenderer(options)`, which brings Preact's own plugins for Vite and gives the two modules under the name `"preact"`.
 
 In `src/`: `nest.ts` (the parts as one element), `server.ts` and `browser.ts` (the two halves, each exporting `renderer`), `context.ts` and `link.tsx` (what a page imports, through `index.ts`: `Link`, `useLocation()`, `useNavigate()`, `useNavigationBlocker(condition)`, `useHead(props)` and `<Head>`), and `vite.ts`: `preactRenderer()`, which brings Preact's plugins for Vite and gives the two modules under the name `"preact"`.
 

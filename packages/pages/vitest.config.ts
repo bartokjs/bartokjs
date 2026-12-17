@@ -6,10 +6,10 @@ const sources: [name: string, file: string][] = [
 	["@bartokjs/pages/renderer", "./src/entry-renderer.ts"],
 	["@bartokjs/pages/vite", "./src/vite/index.ts"],
 	["@bartokjs/pages", "./src/index.ts"],
-	["@bartokjs/pages-preact/server", "../pages-preact/src/server.ts"],
-	["@bartokjs/pages-preact/browser", "../pages-preact/src/browser.ts"],
-	["@bartokjs/pages-preact/vite", "../pages-preact/src/vite.ts"],
-	["@bartokjs/pages-preact", "../pages-preact/src/index.ts"],
+	["@bartokjs/preact/server", "../preact/src/server.ts"],
+	["@bartokjs/preact/browser", "../preact/src/browser.ts"],
+	["@bartokjs/preact/vite", "../preact/src/vite.ts"],
+	["@bartokjs/preact", "../preact/src/index.ts"],
 ];
 
 export default defineConfig({

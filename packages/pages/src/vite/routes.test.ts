@@ -467,8 +467,8 @@ describe("the fixture's routes", () => {
 	// As an app has it: the renderer is a package.
 	const PACKAGE = {
 		name: "preact",
-		server: "@bartokjs/pages-preact/server",
-		browser: "@bartokjs/pages-preact/browser",
+		server: "@bartokjs/preact/server",
+		browser: "@bartokjs/preact/browser",
 	};
 	const FIXTURE = {
 		root: "/app",

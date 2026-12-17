@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { fsRoutes, routes } from "@bartokjs/pages/vite";
-import { preactRenderer } from "@bartokjs/pages-preact/vite";
+import { preactRenderer } from "@bartokjs/preact/vite";
 import { vavite } from "vavite";
 import { defineConfig } from "vite";
 
@@ -13,9 +13,9 @@ const sources: [name: string, file: string][] = [
 	["@bartokjs/pages/client", "pages/src/entry-client.ts"],
 	["@bartokjs/pages/renderer", "pages/src/entry-renderer.ts"],
 	["@bartokjs/pages", "pages/src/index.ts"],
-	["@bartokjs/pages-preact/server", "pages-preact/src/server.ts"],
-	["@bartokjs/pages-preact/browser", "pages-preact/src/browser.ts"],
-	["@bartokjs/pages-preact", "pages-preact/src/index.ts"],
+	["@bartokjs/preact/server", "preact/src/server.ts"],
+	["@bartokjs/preact/browser", "preact/src/browser.ts"],
+	["@bartokjs/preact", "preact/src/index.ts"],
 ];
 
 export default defineConfig({

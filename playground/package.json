@@ -16,7 +16,7 @@
   "dependencies": {
     "@bartokjs/bartok": "workspace:*",
     "@bartokjs/pages": "workspace:*",
-    "@bartokjs/pages-preact": "workspace:*",
+    "@bartokjs/preact": "workspace:*",
     "preact": "^11.2.0"
   },
   "devDependencies": {

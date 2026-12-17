@@ -8,7 +8,7 @@ const l0 = () => import("./routes/layout.tsx");
 const l1 = () => import("./routes/members/layout.tsx");
 
 /** What renders the pages. */
-export { renderer } from "@bartokjs/pages-preact/browser";
+export { renderer } from "@bartokjs/preact/browser";
 
 /**
  * The pages, for the browser. A page is at the place that the server

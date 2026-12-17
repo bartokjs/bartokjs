@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { members } from "../../auth.ts";
 import type { BoundaryProps, NamedFailure } from "@bartokjs/pages";
-import { Head } from "@bartokjs/pages-preact";
+import { Head } from "@bartokjs/preact";
 import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["members/layout"];

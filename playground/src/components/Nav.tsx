@@ -1,4 +1,4 @@
-import { Link } from "@bartokjs/pages-preact";
+import { Link } from "@bartokjs/preact";
 
 export function Nav() {
 	return (
