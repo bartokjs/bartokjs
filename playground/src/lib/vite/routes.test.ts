@@ -1,0 +1,570 @@
+// The routes that are written from pages: the names of files, what a module
+// exports, the file itself, and the two plugins in Vite.
+import { readFileSync } from "node:fs";
+import {
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	realpath,
+	rm,
+	writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { bartok } from "@bartokjs/bartok";
+import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import { parse } from "devalue";
+import { createServer, resolveConfig, type Plugin } from "vite";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fsRoutes, patternOf, routesOf } from "./fs-routes.ts";
+import {
+	exportsOf,
+	generateRoutes,
+	routes,
+	type ResolvedRoute,
+	type Route,
+} from "./routes.ts";
+
+const OPTIONS = {
+	file: "src/routes.gen.ts",
+	dir: "src/routes",
+	runtime: "./lib/index.ts",
+};
+
+describe("the pattern of a page's file", () => {
+	it.each([
+		["(home).page.tsx", "/"],
+		["about.page.tsx", "/about"],
+		["todo/(todo).page.tsx", "/todo"],
+		["(marketing)/pricing.page.tsx", "/pricing"],
+		["users/[id].page.tsx", "/users/{id}"],
+		["users/[id]/posts/[post].page.ts", "/users/{id}/posts/{post}"],
+		["files/v[major].[minor].page.jsx", "/files/v{major}.{minor}"],
+		["[...notFound].page.tsx", "{+notFound}"],
+		["docs/[...path].page.mts", "/docs{+path}"],
+		["index.page.tsx", "/index"],
+	])("%s is %s", (file, pattern) => {
+		expect(patternOf(file)).toBe(pattern);
+	});
+
+	it("refuses a rest that is not the page's name, or not the whole of it", () => {
+		expect(() => patternOf("[...rest]/more.page.tsx")).toThrow(
+			/can only be the name of the page/,
+		);
+		expect(() => patternOf("files/x[...rest].page.tsx")).toThrow(
+			/is a whole name/,
+		);
+	});
+
+	it("refuses a brace", () => {
+		expect(() => patternOf("a{b}.page.tsx")).toThrow(/brace/);
+	});
+});
+
+describe("the pages among files", () => {
+	it("finds pages, each with the layouts of its folder and of those outside", () => {
+		const found = routesOf(
+			[
+				"layout.tsx",
+				"(home).page.tsx",
+				"admin/b.layout.tsx",
+				"admin/a.layout.tsx",
+				"admin/users/[id].page.tsx",
+				"admin/users/layout.ts",
+				"admin/users/helper.ts",
+				"adminx/other.page.tsx",
+				"notes.md",
+				"mylayout.tsx",
+			],
+			"src/routes",
+		);
+
+		expect(found).toEqual([
+			{
+				pattern: "/",
+				page: "src/routes/(home).page.tsx",
+				layouts: ["src/routes/layout.tsx"],
+			},
+			{
+				pattern: "/admin/users/{id}",
+				page: "src/routes/admin/users/[id].page.tsx",
+				layouts: [
+					"src/routes/layout.tsx",
+					"src/routes/admin/a.layout.tsx",
+					"src/routes/admin/b.layout.tsx",
+					"src/routes/admin/users/layout.ts",
+				],
+			},
+			{
+				pattern: "/adminx/other",
+				page: "src/routes/adminx/other.page.tsx",
+				layouts: ["src/routes/layout.tsx"],
+			},
+		]);
+	});
+});
+
+describe("what a module exports", () => {
+	it("gives the names of values, and leaves types out", () => {
+		const names = exportsOf(
+			[
+				`import type { A } from "./a.ts";`,
+				`export type { A };`,
+				`export interface Props { a: A }`,
+				`export type Other = string;`,
+				`export const common = { title: "x" }, more = 1;`,
+				`export function serverLoad() {}`,
+				`export class Thing {}`,
+				`const hooks = 1;`,
+				`export { hooks as serverHooks, type Props as P };`,
+				`export { Boundary } from "./boundary.tsx";`,
+				`export default function Page(props: Props) { return <p>{props.a}</p>; }`,
+			].join("\n"),
+			"x.page.tsx",
+		);
+
+		expect([...names].sort()).toEqual([
+			"Boundary",
+			"Thing",
+			"common",
+			"default",
+			"more",
+			"serverHooks",
+			"serverLoad",
+		]);
+	});
+
+	it("refuses what cannot be known by name", () => {
+		expect(() => exportsOf(`export * from "./a.ts";`, "x.page.ts")).toThrow(
+			/x\.page\.ts: `export \*`/,
+		);
+		expect(() =>
+			exportsOf(`export const { serverLoad } = make();`, "x.page.ts"),
+		).toThrow(/taken apart/);
+	});
+
+	it("says where the syntax is wrong", () => {
+		expect(() => exportsOf(`export const = ;`, "x.page.ts")).toThrow(
+			/^x\.page\.ts: /,
+		);
+	});
+});
+
+describe("the file of the routes", () => {
+	const generate = (
+		pages: Route[],
+		exports: Record<string, string[]>,
+	): string =>
+		generateRoutes(
+			pages.map((route) => ({
+				...route,
+				layouts: route.layouts ?? [],
+				plugin: "test",
+			})),
+			(module) => new Set(exports[module]),
+			OPTIONS,
+		);
+
+	it("is a plugin without routes when there are no pages", () => {
+		const code = generate([], {});
+		expect(code).toContain(`export const pages = plugin();`);
+		expect(code).toContain(`export interface Levels {\n}`);
+		// Nothing of the library is used, so nothing of it is imported.
+		expect(code).not.toContain(`./lib/index.ts`);
+	});
+
+	it("gives a page without anything of the server no data route", () => {
+		const code = generate(
+			[
+				{ pattern: "/", page: "src/routes/(home).page.tsx" },
+				{ pattern: "/a", page: "src/routes/a.page.tsx" },
+			],
+			{
+				"src/routes/(home).page.tsx": ["default"],
+				"src/routes/a.page.tsx": ["default", "serverLoad"],
+			},
+		);
+
+		expect(code).toContain(
+			[
+				`\t\tpage({`,
+				`\t\t\tpattern: "/",`,
+				`\t\t\tpage: () => import("./routes/(home).page.tsx"),`,
+				`\t\t\tdata: false,`,
+				`\t\t}),`,
+			].join("\n"),
+		);
+		expect(code).toContain(
+			[
+				`\t\tpage({`,
+				`\t\t\tpattern: "/a",`,
+				`\t\t\tpage: () => import("./routes/a.page.tsx"),`,
+				`\t\t}),`,
+			].join("\n"),
+		);
+		expect(code).toContain(
+			[
+				`\t"a.page": {`,
+				`\t\tctx: CtxOf<typeof base> & { params: PathParams<"/a"> };`,
+				`\t\tprops: DataOf<typeof p1.serverLoad>;`,
+				`\t};`,
+			].join("\n"),
+		);
+	});
+
+	it("names a module outside the folder of pages by its whole path", () => {
+		const code = generate([{ pattern: "/x", page: "plugins/x.page.tsx" }], {
+			"plugins/x.page.tsx": ["default"],
+		});
+		expect(code).toContain(`\t"plugins/x.page": {`);
+		expect(code).toContain(`import("../plugins/x.page.tsx")`);
+	});
+
+	it("types a layout's parameters by what its pages' paths share", () => {
+		const code = generate(
+			[
+				{
+					pattern: "/orgs/{org}/a",
+					page: "src/routes/orgs/[org]/a.page.tsx",
+					layouts: ["src/routes/orgs/[org]/layout.tsx"],
+				},
+				{
+					pattern: "/orgs/{org}/files{+path}",
+					page: "src/routes/orgs/[org]/files/[...path].page.tsx",
+					layouts: ["src/routes/orgs/[org]/layout.tsx"],
+				},
+			],
+			{
+				"src/routes/orgs/[org]/layout.tsx": ["serverBeforeLoad"],
+				"src/routes/orgs/[org]/a.page.tsx": ["default"],
+				"src/routes/orgs/[org]/files/[...path].page.tsx": ["default"],
+			},
+		);
+
+		expect(code).toContain(
+			`const cl0 = chain<Within<"/orgs/{org}">>().derive("locals", first(0, l0.serverBeforeLoad));`,
+		);
+		expect(code).toContain(
+			`\t\tbefore: CtxOf<typeof base> & { params: PathParams<"/orgs/{org}"> };`,
+		);
+	});
+
+	it("refuses an export that a page or a layout does not have", () => {
+		expect(() =>
+			generate([{ pattern: "/", page: "src/routes/a.page.tsx" }], {
+				"src/routes/a.page.tsx": ["default", "loader"],
+			}),
+		).toThrow(
+			"src/routes/a.page.tsx: a page cannot export `loader`. Did you mean `serverLoad`?",
+		);
+
+		// A before-load is a layout's.
+		expect(() =>
+			generate([{ pattern: "/", page: "src/routes/a.page.tsx" }], {
+				"src/routes/a.page.tsx": ["default", "serverBeforeLoad"],
+			}),
+		).toThrow(/a page cannot export `serverBeforeLoad` What it can export/);
+
+		expect(() =>
+			generate(
+				[
+					{
+						pattern: "/",
+						page: "src/routes/a.page.tsx",
+						layouts: ["src/routes/layout.tsx"],
+					},
+				],
+				{
+					"src/routes/a.page.tsx": ["default"],
+					"src/routes/layout.tsx": ["default", "beforeLoad"],
+				},
+			),
+		).toThrow(
+			"src/routes/layout.tsx: a layout cannot export `beforeLoad`. Did you mean `serverBeforeLoad`?",
+		);
+	});
+
+	it("refuses a page without a component", () => {
+		expect(() =>
+			generate([{ pattern: "/", page: "src/routes/a.page.tsx" }], {
+				"src/routes/a.page.tsx": ["serverLoad"],
+			}),
+		).toThrow(/a page has its component as its default export/);
+	});
+
+	it("refuses a layout that is under different layouts", () => {
+		expect(() =>
+			generate(
+				[
+					{ pattern: "/a", page: "a.page.tsx", layouts: ["x.tsx", "y.tsx"] },
+					{ pattern: "/b", page: "b.page.tsx", layouts: ["y.tsx"] },
+				],
+				{
+					"a.page.tsx": ["default"],
+					"b.page.tsx": ["default"],
+					"x.tsx": ["default"],
+					"y.tsx": ["default"],
+				},
+			),
+		).toThrow(/y\.tsx is a layout under no layout for b\.page\.tsx/);
+	});
+});
+
+// Pages with hooks and before-loads at several levels, in `fixture/`. The
+// file that is written for them is there too, so the type checker reads it
+// with the pages, which take their types from it.
+describe("the fixture's routes", () => {
+	const DIR = "src/lib/vite/fixture/routes";
+	const FILE = "src/lib/vite/fixture/routes.gen.ts";
+
+	it("are what the generator writes", async () => {
+		const files = await readdir(DIR, { recursive: true });
+		const code = generateRoutes(
+			routesOf(files, DIR).map((route) => ({
+				...route,
+				layouts: route.layouts ?? [],
+				plugin: "test",
+			})),
+			(module) => exportsOf(readFileSync(module, "utf8"), module),
+			{ file: FILE, dir: DIR, runtime: "../../index.ts" },
+		);
+
+		// Written again with `vitest -u`.
+		await expect(code).toMatchFileSnapshot("./fixture/routes.gen.ts");
+	});
+
+	const asking = async () => {
+		const { pages } = await import("./fixture/routes.gen.ts");
+		const handle = createFetchHandler(bartok().use(pages).createHandler());
+		return (path: string, headers?: Record<string, string>) =>
+			handle(new Request("http://localhost" + path, { headers }));
+	};
+
+	it("render a page inside its layouts", async () => {
+		const ask = await asking();
+
+		const home = await ask("/");
+		expect(home.status).toBe(200);
+		expect(await home.text()).toContain(
+			`<div id="root" data-title="Fixture"><main>home</main></div>`,
+		);
+
+		// The before-load of the folder, then the hooks and the before-load
+		// of the folder inside it, which reads what the first one gave.
+		const org = await ask("/admin/acme", { "x-user": "ada" });
+		expect(org.status).toBe(200);
+		expect(await org.text()).toContain(
+			`<div id="root" data-title="Org acme"><section id="org">ACME<main>ACME of ada in eu, 0</main></section></div>`,
+		);
+	});
+
+	it("run a page's own hooks after those of its layouts", async () => {
+		const ask = await asking();
+		const member = await ask("/admin/acme/members/7", { "x-user": "ada" });
+		expect(await member.text()).toContain(
+			`<main>acme/7 stamped by ada at fixture</main>`,
+		);
+	});
+
+	it("stop at a before-load that refuses or redirects", async () => {
+		const ask = await asking();
+
+		const denied = await ask("/admin/acme");
+		expect(denied.status).toBe(401);
+		expect(await denied.text()).toContain(
+			`<div id="root" data-title="Fixture"><main id="denied">401 at fixture</main></div>`,
+		);
+
+		const gone = await ask("/admin/gone", { "x-user": "ada" });
+		expect(gone.status).toBe(302);
+		expect(gone.headers.get("location")).toBe("/");
+	});
+
+	it("give the data of a page by itself", async () => {
+		const ask = await asking();
+
+		const data = await ask("/_app/data/admin/acme/data.json", {
+			"x-user": "ada",
+		});
+		expect(data.status).toBe(200);
+		expect(parse(await data.text())).toEqual({
+			data: [
+				{},
+				{},
+				{ orgName: "ACME" },
+				{ owner: "ada", region: "eu", since: new Date(0) },
+			],
+			common: { title: "Org acme" },
+		});
+
+		// A page with nothing of the server has a data route when a layout
+		// has hooks, which may answer for it.
+		expect((await ask("/_app/data/data.json")).status).toBe(200);
+	});
+
+	it("leave the rest of the paths to the last page", async () => {
+		const ask = await asking();
+		const missing = await ask("/nothing/here");
+		expect(missing.status).toBe(404);
+		expect(await missing.text()).toContain(
+			`<main>nothing at /nothing/here of fixture</main>`,
+		);
+	});
+});
+
+describe("in Vite", () => {
+	let root: string;
+
+	const FILES: Record<string, string> = {
+		"src/routes/layout.tsx": `export default function Layout() {}\n`,
+		"src/routes/(home).page.tsx": `export default function Home() {}\n`,
+		"src/routes/users/[id].page.tsx": [
+			`export function serverLoad() {}`,
+			`export default function User() {}`,
+		].join("\n"),
+		"src/extra/about.tsx": `export default function About() {}\n`,
+	};
+
+	const generated = () => readFile(join(root, "src/routes.gen.ts"), "utf8");
+
+	// Waits for the file to be what is expected of it.
+	async function eventually(check: (code: string) => boolean) {
+		const until = Date.now() + 10_000;
+		for (;;) {
+			const code = await generated();
+			if (check(code)) return code;
+			if (Date.now() > until) {
+				throw new Error("The file did not change in time:\n" + code);
+			}
+
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+	}
+
+	beforeAll(async () => {
+		// The folder as Vite will name it, where the temporary one is a link.
+		root = await realpath(await mkdtemp(join(tmpdir(), "playground-routes-")));
+		for (const [name, content] of Object.entries(FILES)) {
+			await mkdir(dirname(join(root, name)), { recursive: true });
+			await writeFile(join(root, name), content);
+		}
+	});
+
+	afterAll(async () => {
+		await rm(root, { recursive: true, force: true });
+	});
+
+	it("writes the file from every plugin's pages, and tells each of them all", async () => {
+		const heard: ResolvedRoute[][] = [];
+		const extra: Plugin = {
+			name: "extra-pages",
+			api: {
+				rakkas: {
+					routes: () => [{ pattern: "/about", page: "src/extra/about.tsx" }],
+					routesResolved: (all: ResolvedRoute[]) => void heard.push(all),
+				},
+			},
+		};
+
+		await resolveConfig(
+			{
+				root,
+				configFile: false,
+				logLevel: "silent",
+				plugins: [extra, fsRoutes(), routes()],
+			},
+			"build",
+		);
+
+		const code = await generated();
+		expect(code).toContain(`import * as l0 from "./routes/layout.tsx";`);
+		expect(code).toContain(`page: () => import("./extra/about.tsx"),`);
+		expect(code).toContain(`pattern: "/users/{id}",`);
+		expect(code).toContain(`\t"users/[id].page": {`);
+		// From outside the folder of pages.
+		expect(code).toContain(`\t"src/extra/about": {`);
+
+		expect(heard).toHaveLength(1);
+		expect(
+			heard[0]!.map((route) => [route.plugin, route.pattern, route.layouts]),
+		).toEqual([
+			["extra-pages", "/about", []],
+			["rakkas:fs-routes", "/", ["src/routes/layout.tsx"]],
+			["rakkas:fs-routes", "/users/{id}", ["src/routes/layout.tsx"]],
+		]);
+	});
+
+	it("writes it again when a page comes, changes or goes, in development", async () => {
+		const server = await createServer({
+			root,
+			configFile: false,
+			logLevel: "silent",
+			appType: "custom",
+			server: { middlewareMode: true, ws: false },
+			optimizeDeps: { noDiscovery: true },
+			plugins: [fsRoutes(), routes()],
+		});
+
+		try {
+			expect(await generated()).not.toContain("/about");
+			// The watcher has to have seen the folder before a file comes.
+			await new Promise<void>((resolve) => {
+				server.watcher.on("ready", resolve);
+				setTimeout(resolve, 1000);
+			});
+
+			const page = join(root, "src/routes/new.page.tsx");
+			await writeFile(page, `export default function New() {}\n`);
+			await eventually((code) => code.includes(`pattern: "/new",`));
+			// Without anything of the server.
+			expect(await generated()).toMatch(
+				/new\.page\.tsx"\),\n\t\t\tdata: false/,
+			);
+
+			await writeFile(
+				page,
+				`export function serverLoad() {}\nexport default function New() {}\n`,
+			);
+			await eventually(
+				(code) => !/new\.page\.tsx"\),\n\t\t\tdata: false/.test(code),
+			);
+
+			await rm(page);
+			await eventually((code) => !code.includes("/new"));
+		} finally {
+			await server.close();
+		}
+	});
+
+	it("fails a build for an export that is not known, and starts development all the same", async () => {
+		const page = join(root, "src/routes/wrong.page.tsx");
+		await writeFile(
+			page,
+			`export function loader() {}\nexport default function Wrong() {}\n`,
+		);
+
+		try {
+			const before = await generated();
+			const inline = {
+				root,
+				configFile: false as const,
+				logLevel: "silent" as const,
+				plugins: [fsRoutes(), routes()],
+			};
+
+			await expect(resolveConfig(inline, "build")).rejects.toThrow(
+				"src/routes/wrong.page.tsx: a page cannot export `loader`. Did you mean `serverLoad`?",
+			);
+
+			await resolveConfig(
+				{ ...inline, plugins: [fsRoutes(), routes()] },
+				"serve",
+			);
+			// The file of before is kept.
+			expect(await generated()).toBe(before);
+		} finally {
+			await rm(page);
+		}
+	});
+});

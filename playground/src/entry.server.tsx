@@ -1,23 +1,18 @@
 import { bartok } from "@bartokjs/bartok";
 import { createNodeListener, serve } from "@bartokjs/bartok/node";
-import { page } from "./lib/page.tsx";
+import viteDevServer from "vavite:vite-dev-server";
+import { transformDocument } from "./lib/index.ts";
+import { pages } from "./routes.gen.ts";
 
-// TODO: Static server
+if (viteDevServer) {
+	// Vite's own client goes into every page, and nothing else does.
+	const server = viteDevServer;
+	transformDocument((path, html) => server.transformIndexHtml(path, html));
+}
 
-// if (import.meta.env.COMMAND === "build") {
-// 	// Serve client assets in production
-// 	app.use(express.static("dist/client"));
-// }
-
-const app = bartok()
-	.use(page("/", () => import("./routes/(home).page.tsx")))
-	.use(
-		page(
-			"/todo",
-			() => import("./routes/todo/(todo).page.tsx"),
-			() => import("./routes/todo/(todo).data.ts"),
-		),
-	);
+// The pages are the files of `src/routes`, written into `routes.gen.ts` by
+// the plugins of `vite.config.ts`.
+const app = bartok().use(pages);
 
 const handler = app.createHandler();
 

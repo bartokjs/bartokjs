@@ -1,6 +1,8 @@
 import preact from "@preact/preset-vite";
 import { vavite } from "vavite";
 import { defineConfig } from "vite";
+import { fsRoutes } from "./src/lib/vite/fs-routes.ts";
+import { routes } from "./src/lib/vite/routes.ts";
 
 export default defineConfig({
 	appType: "custom",
@@ -23,5 +25,6 @@ export default defineConfig({
 		},
 	},
 
-	plugins: [preact(), vavite()],
+	// The pages of `src/routes`, written into `src/routes.gen.ts`.
+	plugins: [preact(), vavite(), fsRoutes(), routes()],
 });

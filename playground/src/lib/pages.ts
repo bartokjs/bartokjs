@@ -4,7 +4,9 @@ import {
 	empty,
 	html,
 	plugin,
+	type BaseContext,
 	type NoMatch,
+	type PathParams,
 	type Rewrite,
 } from "@bartokjs/bartok";
 import { stringify } from "devalue";
@@ -163,6 +165,14 @@ function stopOrGiven(given: unknown): object {
 
 	return (given ?? {}) as object;
 }
+
+/**
+ * What a chain of a level needs to begin with: the context of a request,
+ * with the parameters of the level's path.
+ */
+export type Within<Pattern extends string> = BaseContext & {
+	params: PathParams<Pattern>;
+};
 
 /**
  * The context that the handler of a chain is given: what a level's load,

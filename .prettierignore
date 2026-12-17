@@ -2,3 +2,5 @@
 **/node_modules
 **/dist
 pnpm-lock.yaml
+# Written by a plugin, as it writes it.
+**/*.gen.ts

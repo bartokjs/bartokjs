@@ -1,9 +1,16 @@
 import { useState } from "preact/hooks";
 import { Todo } from "./Todo.tsx";
 import css from "./page.module.css";
-import type { TodoItem } from "../../crud";
+import { readAllTodos } from "../../crud.ts";
+import type { Levels } from "../../routes.gen.ts";
 
-export default function TodoPage(props: { todos: TodoItem[] }) {
+type Level = Levels["todo/(todo).page"];
+
+export function serverLoad() {
+	return { todos: readAllTodos() };
+}
+
+export default function TodoPage(props: Level["props"]) {
 	const { todos } = props;
 
 	// eslint-disable-next-line no-console

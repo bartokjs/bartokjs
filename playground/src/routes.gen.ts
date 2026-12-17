@@ -1,0 +1,91 @@
+// Written by the plugin for the routes, from the pages and the layouts.
+// Do not edit: it is written again when they change.
+/* eslint-disable */
+import { chain, plugin, type PathParams } from "@bartokjs/bartok";
+import {
+	first,
+	page,
+	type CtxOf,
+	type DataOf,
+	type Within,
+} from "./lib/index.ts";
+import * as l0 from "./routes/layout.tsx";
+import * as l1 from "./routes/members/layout.tsx";
+import type * as p0 from "./routes/(home).page.tsx";
+import type * as p1 from "./routes/members/(members).page.tsx";
+import type * as p2 from "./routes/todo/(todo).page.tsx";
+import type * as p3 from "./routes/[...notFound].page.tsx";
+
+// The hooks and the before-loads of each level, after those of the
+// levels outside it.
+const base = chain();
+const cl1 = chain<Within<"/members">>().derive(
+	"locals",
+	first(1, l1.serverBeforeLoad),
+);
+
+/**
+ * What each page and layout is given: the context of its before-load
+ * and of its load, and the props of its component.
+ */
+export interface Levels {
+	layout: {
+		before: CtxOf<typeof base> & { params: PathParams<"/"> };
+		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
+		props: typeof l0.common;
+	};
+	"members/layout": {
+		before: CtxOf<typeof base> & { params: PathParams<"/members"> };
+		ctx: CtxOf<typeof cl1> & { params: PathParams<"/members"> };
+		props: Levels["layout"]["props"] & DataOf<typeof l1.serverLoad>;
+	};
+	"(home).page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
+		props: Levels["layout"]["props"];
+	};
+	"members/(members).page": {
+		ctx: CtxOf<typeof cl1> & { params: PathParams<"/members"> };
+		props: Levels["members/layout"]["props"] & DataOf<typeof p1.serverLoad>;
+	};
+	"todo/(todo).page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"/todo"> };
+		props: Levels["layout"]["props"] & DataOf<typeof p2.serverLoad>;
+	};
+	"[...notFound].page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
+		props: Levels["layout"]["props"] & DataOf<typeof p3.serverLoad>;
+	};
+}
+
+/** The routes of the pages, for the server. */
+export const pages = plugin()
+	.use(
+		page({
+			pattern: "/",
+			layouts: [l0],
+			page: () => import("./routes/(home).page.tsx"),
+			data: false,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/members",
+			layouts: [l0, l1],
+			page: () => import("./routes/members/(members).page.tsx"),
+			chain: cl1,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/todo",
+			layouts: [l0],
+			page: () => import("./routes/todo/(todo).page.tsx"),
+		}),
+	)
+	.use(
+		page({
+			pattern: "{+notFound}",
+			layouts: [l0],
+			page: () => import("./routes/[...notFound].page.tsx"),
+		}),
+	);

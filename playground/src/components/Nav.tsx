@@ -6,10 +6,13 @@ export function Nav() {
 					<a href="/">Home</a>
 				</li>
 				<li>
-					<a href="/foo">Foo</a>
+					<a href="/todo">Todo</a>
 				</li>
 				<li>
-					<a href="/bar">Bar</a>
+					<a href="/members">Members</a>
+				</li>
+				<li>
+					<a href="/nowhere">Nowhere</a>
 				</li>
 			</ul>
 		</nav>

@@ -1,0 +1,131 @@
+import { readdir } from "node:fs/promises";
+import { join, posix } from "node:path";
+import { normalizePath, type Plugin } from "vite";
+import type { RakkasApi, Route } from "./routes.ts";
+
+export interface FsRoutesOptions {
+	/** The folder of the pages, from Vite's root. */
+	dir?: string;
+}
+
+const PAGE = /(?:^|\/)[^/]+\.page\.[cm]?[jt]sx?$/;
+// With a name before it or without one.
+const LAYOUT = /(?:^|\/)(?:[^/]+\.)?layout\.[cm]?[jt]sx?$/;
+
+/**
+ * Pages from the names of files: `*.page.*` is a page, at the path that its
+ * folders and its name make, and `*.layout.*` or `layout.*` is a layout of
+ * the pages in its folder and in the folders inside that.
+ *
+ * - `[id]` is a parameter, and `[...rest]`, as the last part, the rest of
+ *   the path.
+ * - A folder or a name in parentheses is not in the path: `(home).page.tsx`
+ *   is the page of its folder.
+ * - The layouts of a folder are used in the order of their names.
+ */
+export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
+	const dir = options.dir ?? "src/routes";
+
+	const api: RakkasApi = {
+		async routes(config) {
+			const found = await readdir(join(config.root, dir), {
+				recursive: true,
+			}).catch((error: NodeJS.ErrnoException) => {
+				if (error.code === "ENOENT") return [];
+				throw error;
+			});
+
+			return routesOf(found.map(normalizePath), dir);
+		},
+
+		watch(changed, server) {
+			const inside = normalizePath(join(server.config.root, dir)) + "/";
+			// A change of a file counts too: what it exports decides what is
+			// written for it.
+			server.watcher.on("all", (event, file) => {
+				if (event !== "add" && event !== "unlink" && event !== "change") {
+					return;
+				}
+
+				const path = normalizePath(file);
+				if (!path.startsWith(inside)) return;
+				if (PAGE.test(path) || LAYOUT.test(path)) changed();
+			});
+		},
+	};
+
+	return { name: "rakkas:fs-routes", api: { rakkas: api } };
+}
+
+/**
+ * The pages among the files of a folder.
+ *
+ * @param files Their paths from the folder, with forward slashes.
+ * @param dir The folder, from Vite's root.
+ */
+export function routesOf(files: readonly string[], dir: string): Route[] {
+	const layouts = files.filter((file) => LAYOUT.test(file));
+	const depth = (file: string) => file.split("/").length;
+	// The outermost first, and by name in a folder.
+	layouts.sort((a, b) => depth(a) - depth(b) || (a < b ? -1 : a > b ? 1 : 0));
+
+	return files
+		.filter((file) => PAGE.test(file))
+		.sort()
+		.map((file) => {
+			const folder = posix.dirname(file);
+			return {
+				pattern: patternOf(file),
+				page: posix.join(dir, file),
+				layouts: layouts
+					.filter((layout) => {
+						const outer = posix.dirname(layout);
+						return (
+							outer === "." ||
+							outer === folder ||
+							folder.startsWith(outer + "/")
+						);
+					})
+					.map((layout) => posix.join(dir, layout)),
+			};
+		});
+}
+
+/** The pattern of a page's route, from its path in the folder of pages. */
+export function patternOf(file: string): string {
+	const segments = file.replace(/\.page\.[^./]+$/, "").split("/");
+	let pattern = "";
+
+	segments.forEach((segment, index) => {
+		if (segment.startsWith("(") && segment.endsWith(")")) return;
+
+		if (/[{}]/.test(segment)) {
+			throw new Error(
+				`${file}: a brace cannot be in the name of a page or of its folders`,
+			);
+		}
+
+		const rest = /^\[\.\.\.([^\]]+)\]$/.exec(segment);
+		if (rest) {
+			if (index !== segments.length - 1) {
+				throw new Error(
+					`${file}: \`${segment}\` is the rest of a path, and can only be the name of the page`,
+				);
+			}
+
+			// The rest has its slash in it.
+			pattern += `{+${rest[1]}}`;
+			return;
+		}
+
+		if (segment.includes("[...")) {
+			throw new Error(
+				`${file}: the rest of a path is a whole name, as in \`[...rest].page.tsx\``,
+			);
+		}
+
+		pattern += "/" + segment.replace(/\[([^\]]+)\]/g, "{$1}");
+	});
+
+	return pattern || "/";
+}

@@ -1,0 +1,528 @@
+import { readFileSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, posix } from "node:path";
+import {
+	parseSync,
+	type Plugin,
+	type ResolvedConfig,
+	type ViteDevServer,
+} from "vite";
+
+/** A page, as a plugin gives it. */
+export interface Route {
+	/** The pattern of the page's route, in Bartok's notation. */
+	pattern: string;
+	/** The page's module: its path from Vite's root, with forward slashes. */
+	page: string;
+	/** The modules of the page's layouts, the outermost first. */
+	layouts?: readonly string[];
+}
+
+/** A page with the name of the plugin that gave it. */
+export interface ResolvedRoute extends Route {
+	layouts: readonly string[];
+	plugin: string;
+}
+
+/**
+ * What a plugin for Vite has as `api.rakkas` to take part: to give pages,
+ * and to hear of all of them.
+ */
+export interface RakkasApi {
+	/** The plugin's pages. Asked at the start, and again after `changed()`. */
+	routes?(config: ResolvedConfig): readonly Route[] | Promise<readonly Route[]>;
+	/**
+	 * Called once, in development alone: call `changed` whenever the
+	 * plugin's pages may be others than they were, or what their modules
+	 * export. Every plugin is then asked again, a moment later.
+	 */
+	watch?(changed: () => void, server: ViteDevServer): void;
+	/** Called with every plugin's pages, each time they were collected. */
+	routesResolved?(routes: readonly ResolvedRoute[]): void | Promise<void>;
+}
+
+export interface RoutesOptions {
+	/** The file that is written, from Vite's root. */
+	file?: string;
+	/**
+	 * The folder of the pages. A module in it is named in `Levels` by its
+	 * path from there, without its extension.
+	 */
+	dir?: string;
+	/** What the written file imports the library from. */
+	runtime?: string;
+}
+
+interface Resolved {
+	file: string;
+	dir: string;
+	runtime: string;
+}
+
+const PAGE_EXPORTS = [
+	"default",
+	"Boundary",
+	"common",
+	"serverHooks",
+	"serverLoad",
+];
+const LAYOUT_EXPORTS = [...PAGE_EXPORTS, "serverBeforeLoad"];
+
+// What somebody may write out of habit, and what was meant.
+const HINTS: Record<string, string> = {
+	load: "serverLoad",
+	loader: "serverLoad",
+	beforeLoad: "serverBeforeLoad",
+	hooks: "serverHooks",
+	ErrorBoundary: "Boundary",
+};
+
+/**
+ * Collects the pages that the plugins give and writes the routes of the
+ * server from them, into a file that TypeScript reads as well: the types of
+ * what a page and a layout are given come from it.
+ */
+export function routes(options: RoutesOptions = {}): Plugin {
+	const resolved: Resolved = {
+		file: options.file ?? "src/routes.gen.ts",
+		dir: options.dir ?? "src/routes",
+		runtime: options.runtime ?? "./lib/index.ts",
+	};
+
+	let config: ResolvedConfig;
+	let apis: { name: string; api: RakkasApi }[] = [];
+	let timer: ReturnType<typeof setTimeout> | undefined;
+
+	async function update(): Promise<void> {
+		const collected: ResolvedRoute[] = [];
+		for (const { name, api } of apis) {
+			for (const route of (await api.routes?.(config)) ?? []) {
+				collected.push({
+					...route,
+					layouts: route.layouts ?? [],
+					plugin: name,
+				});
+			}
+		}
+
+		const code = generateRoutes(
+			collected,
+			(module) =>
+				exportsOf(readFileSync(join(config.root, module), "utf8"), module),
+			resolved,
+		);
+
+		const file = join(config.root, resolved.file);
+		const current = await readFile(file, "utf8").catch(() => undefined);
+		if (current !== code) {
+			await mkdir(dirname(file), { recursive: true });
+			await writeFile(file, code);
+		}
+
+		for (const { api } of apis) await api.routesResolved?.(collected);
+	}
+
+	return {
+		name: "rakkas:routes",
+
+		async configResolved(resolvedConfig) {
+			config = resolvedConfig;
+			apis = [];
+			for (const plugin of config.plugins) {
+				const api = (plugin.api as { rakkas?: RakkasApi } | undefined)?.rakkas;
+				if (api) apis.push({ name: plugin.name, api });
+			}
+
+			try {
+				await update();
+			} catch (error) {
+				// A server that is being worked on starts all the same, with the
+				// routes of before.
+				if (config.command === "build") throw error;
+				config.logger.error(String(error));
+			}
+		},
+
+		configureServer(server) {
+			const changed = () => {
+				clearTimeout(timer);
+				timer = setTimeout(() => {
+					update().catch((error: unknown) => {
+						config.logger.error(String(error), { timestamp: true });
+					});
+				}, 100);
+			};
+
+			for (const { api } of apis) api.watch?.(changed, server);
+		},
+	};
+}
+
+/** The names that a module exports as values. Types are left out. */
+export function exportsOf(code: string, file: string): Set<string> {
+	const parsed = parseSync(file, code, { sourceType: "module" });
+	if (parsed.errors.length > 0) {
+		throw new SyntaxError(`${file}: ${parsed.errors[0]!.message}`);
+	}
+
+	const names = new Set<string>();
+	for (const node of parsed.program.body as any[]) {
+		if (node.type === "ExportDefaultDeclaration") {
+			names.add("default");
+		} else if (node.type === "ExportAllDeclaration") {
+			if (node.exportKind === "type") continue;
+			throw new Error(
+				`${file}: \`export *\` is not for a page or a layout, whose exports have to be known by name`,
+			);
+		} else if (node.type === "ExportNamedDeclaration") {
+			if (node.exportKind === "type") continue;
+
+			const declaration = node.declaration;
+			if (declaration?.type === "VariableDeclaration") {
+				for (const declarator of declaration.declarations) {
+					if (declarator.id.type !== "Identifier") {
+						throw new Error(
+							`${file}: an export of a page or a layout is not taken apart: give each a name of its own`,
+						);
+					}
+
+					names.add(declarator.id.name);
+				}
+			} else if (
+				declaration?.type === "FunctionDeclaration" ||
+				declaration?.type === "ClassDeclaration"
+			) {
+				names.add(declaration.id.name);
+			}
+
+			for (const specifier of node.specifiers ?? []) {
+				if (specifier.exportKind === "type") continue;
+				const exported = specifier.exported;
+				names.add(
+					exported.type === "Identifier" ? exported.name : exported.value,
+				);
+			}
+		}
+	}
+
+	return names;
+}
+
+/**
+ * The file of the routes: the chain of each layout, the type of what each
+ * page and layout is given, and a plugin with the routes of every page.
+ *
+ * @param exportsOfModule The names that a module exports. A name that a
+ * page or a layout does not have is refused here.
+ */
+export function generateRoutes(
+	routes: readonly ResolvedRoute[],
+	exportsOfModule: (module: string) => ReadonlySet<string>,
+	options: Resolved,
+): string {
+	const here = posix.dirname(options.file);
+	const specifier = (module: string) => {
+		const path = posix.relative(here, module);
+		return JSON.stringify(path.startsWith(".") ? path : "./" + path);
+	};
+	const key = (module: string) => {
+		const inDir = module.startsWith(options.dir + "/")
+			? module.slice(options.dir.length + 1)
+			: module;
+		return JSON.stringify(inDir.replace(/\.[^./]+$/, ""));
+	};
+
+	const known = (module: string, allowed: string[], what: string) => {
+		const names = exportsOfModule(module);
+		for (const name of names) {
+			if (allowed.includes(name)) continue;
+			const hint = HINTS[name];
+			throw new Error(
+				`${module}: a ${what} cannot export \`${name}\`` +
+					(hint && allowed.includes(hint)
+						? `. Did you mean \`${hint}\`?`
+						: "") +
+					` What it can export: ${allowed.join(", ")}, and types`,
+			);
+		}
+
+		return names;
+	};
+
+	interface Layout {
+		module: string;
+		name: string;
+		exports: ReadonlySet<string>;
+		parent: Layout | undefined;
+		depth: number;
+		// The chain as the layout's before-load is given it, and as its load is.
+		before: string;
+		chain: string;
+		locals: boolean;
+		// Whether this level or one outside it has something of the server.
+		server: boolean;
+		// The patterns of the pages under it.
+		patterns: string[];
+	}
+
+	const sorted = [...routes].sort(
+		(a, b) => compare(a.pattern, b.pattern) || compare(a.page, b.page),
+	);
+
+	const layouts = new Map<string, Layout>();
+	const imports: string[] = [];
+	const chains: string[] = [];
+
+	for (const route of sorted) {
+		let parent: Layout | undefined;
+		for (const module of route.layouts) {
+			let layout = layouts.get(module);
+			if (layout) {
+				if (layout.parent !== parent) {
+					throw new Error(
+						`${module} is a layout under ${parent?.module ?? "no layout"} for ${route.page} and under ${layout.parent?.module ?? "no layout"} for another page: a layout has the same layouts outside it wherever it is used`,
+					);
+				}
+			} else {
+				const exports = known(module, LAYOUT_EXPORTS, "layout");
+				const name = `l${layouts.size}`;
+				const depth = parent ? parent.depth + 1 : 0;
+				const outside = parent?.chain ?? "base";
+
+				imports.push(`import * as ${name} from ${specifier(module)};`);
+
+				layout = {
+					module,
+					name,
+					exports,
+					parent,
+					depth,
+					before: exports.has("serverHooks") ? `h${name}` : outside,
+					chain: exports.has("serverBeforeLoad")
+						? `c${name}`
+						: exports.has("serverHooks")
+							? `h${name}`
+							: outside,
+					locals: (parent?.locals ?? false) || exports.has("serverBeforeLoad"),
+					server:
+						(parent?.server ?? false) ||
+						exports.has("serverHooks") ||
+						exports.has("serverBeforeLoad") ||
+						exports.has("serverLoad"),
+					patterns: [],
+				};
+				layouts.set(module, layout);
+			}
+
+			layout.patterns.push(route.pattern);
+			parent = layout;
+		}
+	}
+
+	// A chain of a level begins as a new one that needs the parameters of
+	// the level's path, and takes the hooks of the chain outside it. A call
+	// on a chain changes that chain, and the chain outside is also what the
+	// other levels under it begin with.
+	const start = (pattern: string, outside: string) =>
+		`chain<Within<${JSON.stringify(pattern)}>>()` +
+		(outside === "base" ? "" : `.use(${outside})`);
+
+	// After every page is known: a layout's parameters are those of the
+	// part of the path that its pages share.
+	for (const layout of layouts.values()) {
+		const { name, depth, exports, parent } = layout;
+		const outside = parent?.chain ?? "base";
+		const prefix = prefixOf(layout.patterns);
+
+		if (exports.has("serverHooks")) {
+			chains.push(
+				`const h${name} = ${start(prefix, outside)}${
+					depth > 0 ? `.beforeHandler(entering(${depth}))` : ""
+				}.use(${name}.serverHooks);`,
+			);
+		}
+
+		if (exports.has("serverBeforeLoad")) {
+			const locals = parent?.locals ?? false;
+			chains.push(
+				`const c${name} = ${
+					exports.has("serverHooks") ? `h${name}` : start(prefix, outside)
+				}.${locals ? "refine" : "derive"}("locals", ${
+					locals ? "further" : "first"
+				}(${depth}, ${name}.serverBeforeLoad));`,
+			);
+		}
+	}
+
+	const levels: string[] = [];
+	const propsOf = (
+		parent: Layout | undefined,
+		name: string,
+		exports: ReadonlySet<string>,
+	) => {
+		const parts = [
+			parent ? `Levels[${key(parent.module)}]["props"]` : undefined,
+			exports.has("serverLoad")
+				? `DataOf<typeof ${name}.serverLoad>`
+				: undefined,
+			exports.has("common") ? `typeof ${name}.common` : undefined,
+		].filter((part) => part !== undefined);
+		return parts.length > 0 ? parts.join(" & ") : "{}";
+	};
+
+	for (const layout of layouts.values()) {
+		const params = `{ params: PathParams<${JSON.stringify(prefixOf(layout.patterns))}> }`;
+		levels.push(
+			`\t${key(layout.module)}: {`,
+			`\t\tbefore: CtxOf<typeof ${layout.before}> & ${params};`,
+			`\t\tctx: CtxOf<typeof ${layout.chain}> & ${params};`,
+			`\t\tprops: ${propsOf(layout.parent, layout.name, layout.exports)};`,
+			`\t};`,
+		);
+	}
+
+	const pages: string[] = [];
+	sorted.forEach((route, index) => {
+		const exports = known(route.page, PAGE_EXPORTS, "page");
+		if (!exports.has("default")) {
+			throw new Error(
+				`${route.page}: a page has its component as its default export`,
+			);
+		}
+
+		const name = `p${index}`;
+		const parent = layouts.get(route.layouts[route.layouts.length - 1] ?? "");
+		const outside = parent?.chain ?? "base";
+		let chain = outside;
+
+		// A page with hooks is imported with the routes: a hook has to be
+		// there when its route is made.
+		const eager = exports.has("serverHooks");
+		imports.push(
+			`import ${eager ? "" : "type "}* as ${name} from ${specifier(route.page)};`,
+		);
+
+		if (eager) {
+			chain = `h${name}`;
+			chains.push(
+				`const ${chain} = ${start(route.pattern, outside)}${
+					parent ? `.beforeHandler(entering(${parent.depth + 1}))` : ""
+				}.use(${name}.serverHooks);`,
+			);
+		}
+
+		levels.push(
+			`\t${key(route.page)}: {`,
+			`\t\tctx: CtxOf<typeof ${chain}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
+			`\t\tprops: ${propsOf(parent, name, exports)};`,
+			`\t};`,
+		);
+
+		const server =
+			(parent?.server ?? false) || eager || exports.has("serverLoad");
+
+		pages.push(
+			`\t.use(`,
+			`\t\tpage({`,
+			`\t\t\tpattern: ${JSON.stringify(route.pattern)},`,
+			...(route.layouts.length > 0
+				? [
+						`\t\t\tlayouts: [${route.layouts.map((module) => layouts.get(module)!.name).join(", ")}],`,
+					]
+				: []),
+			`\t\t\tpage: ${eager ? name : `() => import(${specifier(route.page)})`},`,
+			...(chain === "base" ? [] : [`\t\t\tchain: ${chain},`]),
+			...(server ? [] : [`\t\t\tdata: false,`]),
+			`\t\t}),`,
+			`\t)`,
+		);
+	});
+
+	const body = [
+		...imports,
+		``,
+		`// The hooks and the before-loads of each level, after those of the`,
+		`// levels outside it.`,
+		`const base = chain();`,
+		...chains,
+		``,
+		`/**`,
+		` * What each page and layout is given: the context of its before-load`,
+		` * and of its load, and the props of its component.`,
+		` */`,
+		`export interface Levels {`,
+		...levels,
+		`}`,
+		``,
+		`/** The routes of the pages, for the server. */`,
+		`export const pages = plugin()${pages.length > 0 ? "\n" + pages.join("\n") : ""};`,
+		``,
+	].join("\n");
+
+	// Only what the file uses is imported, for a project that refuses an
+	// import that is not used.
+	// A function is looked for as it is called, and a type as it is given
+	// its arguments: the comments and the paths have the same words.
+	const used = (names: string[]) =>
+		names.filter((name) =>
+			name.startsWith("type ")
+				? body.includes(name.slice(5) + "<")
+				: body.includes(name + "("),
+		);
+	const fromBartok = ["chain", "plugin", ...used(["type PathParams"])];
+	const fromRuntime = used([
+		"entering",
+		"first",
+		"further",
+		"page",
+		"type CtxOf",
+		"type DataOf",
+		"type Within",
+	]);
+
+	return [
+		`// Written by the plugin for the routes, from the pages and the layouts.`,
+		`// Do not edit: it is written again when they change.`,
+		`/* eslint-disable */`,
+		`import { ${fromBartok.join(", ")} } from "@bartokjs/bartok";`,
+		...(fromRuntime.length > 0
+			? [
+					`import {`,
+					...fromRuntime.map((name) => `\t${name},`),
+					`} from ${JSON.stringify(options.runtime)};`,
+				]
+			: []),
+		body,
+	].join("\n");
+}
+
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+// The segments that every pattern begins with: what a layout knows of the
+// path, whichever page under it is asked for.
+function prefixOf(patterns: readonly string[]): string {
+	let common: string[] | undefined;
+	for (const pattern of patterns) {
+		if (!pattern.startsWith("/")) return "/";
+		const segments = pattern.slice(1).split("/");
+		if (!common) {
+			common = segments;
+			continue;
+		}
+
+		let length = 0;
+		while (
+			length < common.length &&
+			length < segments.length &&
+			common[length] === segments[length]
+		) {
+			length++;
+		}
+
+		common = common.slice(0, length);
+	}
+
+	// A rest is the page's: another page under the layout may have none.
+	const kept = (common ?? []).filter((segment) => !segment.includes("{+"));
+	return "/" + kept.join("/");
+}
