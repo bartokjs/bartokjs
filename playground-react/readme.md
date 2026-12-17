@@ -10,7 +10,7 @@ pnpm --filter @bartokjs/playground-react start     # the built server, on port 3
 ```
 
 - `src/routes/(home).page.tsx`: data from the server, and a counter to see that the page was hydrated.
-- `src/routes/slow/(slow).page.tsx`: a part inside a `<Suspense>` that takes a second. The rest of the document is in the browser at once, with a fallback; the part says a title of its own, which only the browser's head has. To a crawler the page is sent whole, a second later, with that title in the document: `src/entry.server.tsx` gives `pages()` a `stream` that says no to a user agent that looks like one (`curl -A Googlebot localhost:3001/slow`).
+- `src/routes/slow/(slow).page.tsx`: a part inside a `<Suspense>` that takes a second. The rest of the document is in the browser at once, with a fallback; the part says a title of its own, which only the browser's head has. To a crawler the page is sent whole, a second later, with that title in the document: a hook in `src/entry.server.tsx` puts `renderOptions` into the context, with `stream: false` for a user agent that looks like one (`curl -A Googlebot localhost:3001/slow`).
 - `src/routes/held/(held).page.tsx`: a page that waits half a second with no `<Suspense>` around it. The server sends the document when it is there, and in the browser the page before it stays until then.
 - `src/routes/[...notFound].page.tsx`: a 404.
 

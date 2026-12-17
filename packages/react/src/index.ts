@@ -17,6 +17,7 @@ export type {
 	MetaElement,
 	NoscriptElement,
 	RemovedElement,
+	RenderOptions,
 	ScriptElement,
 	StyleElement,
 } from "@bartokjs/pages/renderer";

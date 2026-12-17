@@ -7,6 +7,7 @@ import {
 	json,
 	NO_MATCH,
 	rewrite,
+	type BaseContext,
 } from "bartokjs";
 import { createFetchHandler } from "bartokjs/fetch";
 import { parse } from "devalue";
@@ -29,12 +30,11 @@ import {
 	type LayoutModule as AnyLayoutModule,
 	type PageModule as AnyPageModule,
 	type PageOptions as AnyPageOptions,
-	type PagesOptions,
 } from "./pages.ts";
 import type { NamedFailure } from "./payload.ts";
 import { Head, useHead, type Component } from "@bartokjs/preact";
 import { renderer } from "@bartokjs/preact/server";
-import type { ServerRenderer } from "./renderer.ts";
+import type { RenderOptions, ServerRenderer } from "./renderer.ts";
 
 // The pages of these tests are Preact's. Each is given the renderer where
 // the app is made.
@@ -1188,10 +1188,15 @@ describe("a renderer", () => {
 			.map((part) => `[${part.component} ${JSON.stringify(part.props)}]`)
 			.join("");
 
-	const named = (renderer: ServerRenderer<string>, options?: PagesOptions) => {
+	// A page with a renderer, in an app that may have hooks before it, with
+	// a chain for its levels' hooks.
+	const named = (
+		renderer: ServerRenderer<string>,
+		given: { app?: any; chain?: unknown } = {},
+	) => {
 		const reported: unknown[] = [];
 		const handle = createFetchHandler(
-			bartok()
+			(given.app ?? bartok())
 				.use(
 					page({
 						pattern: "/named",
@@ -1205,7 +1210,7 @@ describe("a renderer", () => {
 							},
 						],
 						page: { default: "Page", serverLoad: () => ({ name: "n" }) },
-						options,
+						chain: given.chain,
 					}),
 				)
 				.createHandler({
@@ -1361,28 +1366,47 @@ describe("a renderer", () => {
 		expect((reason as DOMException).name).toBe("AbortError");
 	});
 
-	test("is told that the page may be a stream, unless the app says that it may not: of every page, or of a request", async () => {
-		const told: boolean[] = [];
+	test("is given what the context has as `renderOptions` when the page is rendered: what a hook of the app said, or of a level", async () => {
+		const told: unknown[] = [];
 		const renderer: ServerRenderer<string> = {
 			Boundary: "Plain",
 			render: (parts, reach, options) => {
-				told.push(options.stream);
+				told.push(options);
 				return written(parts);
 			},
 		};
 
+		// Nobody said anything.
 		await named(renderer).ask();
-		await named(renderer, {}).ask();
-		await named(renderer, { stream: false }).ask();
-		expect(told).toEqual([true, true, false]);
+		// The app, of every request.
+		await named(renderer, {
+			app: bartok().decorate("renderOptions", { stream: false }),
+		}).ask();
+		expect(told).toEqual([{}, { stream: false }]);
 
-		// With the context that the loads were given.
+		// The app of a request, and a level after it, which has the last
+		// word. A renderer may read more than the pages know of.
 		const { ask } = named(renderer, {
-			stream: (ctx) => !ctx.request.headers.get("user-agent")?.includes("bot"),
+			app: bartok().derive("renderOptions", (ctx) => ({
+				stream: !ctx.request.headers.get("user-agent")?.includes("bot"),
+				nonce: "n1",
+			})),
+			chain: chain<BaseContext & { renderOptions: RenderOptions }>().refine(
+				"renderOptions",
+				(ctx) =>
+					ctx.request.headers.get("x-whole")
+						? { ...ctx.renderOptions, stream: false }
+						: ctx.renderOptions,
+			),
 		});
 		await ask({ "user-agent": "a browser" });
 		await ask({ "user-agent": "a bot" });
-		expect(told.slice(3)).toEqual([true, false]);
+		await ask({ "user-agent": "a browser", "x-whole": "1" });
+		expect(told.slice(2)).toEqual([
+			{ stream: true, nonce: "n1" },
+			{ stream: false, nonce: "n1" },
+			{ stream: false, nonce: "n1" },
+		]);
 	});
 
 	test("that gives a stream for a page that may not be one has it read to its end: the page is whole, with what all of it said of the head", async () => {
@@ -1403,11 +1427,10 @@ describe("a renderer", () => {
 					});
 				},
 			},
-			{ stream: false },
+			{ app: bartok().decorate("renderOptions", { stream: false }) },
 		);
 
-		const response = await ask();
-		const text = await response.text();
+		const text = await (await ask()).text();
 		expect(text).toContain(`<title>Late</title>`);
 		expect(text).toContain(`<div id="root"><p>first</p><p>last</p></div>`);
 	});

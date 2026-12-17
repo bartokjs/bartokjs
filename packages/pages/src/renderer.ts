@@ -23,15 +23,24 @@ export interface Reach {
 /** What a renderer makes of a page on the server: all of it, or a stream. */
 export type Rendered = string | ReadableStream<Uint8Array>;
 
-/** What a renderer is told of the request that it renders for. */
+/**
+ * How a page is to be rendered for a request: what the context has as
+ * `renderOptions` when the page is rendered, which a hook of the app or of
+ * one of the page's levels put there. The page's renderer is given it as
+ * it is, so a renderer may read more from it than is said here.
+ */
 export interface RenderOptions {
 	/**
-	 * Whether the page may be sent bit by bit. Where it may not, a renderer
-	 * that would give a stream waits for all of the page and renders it as
-	 * for a reader that runs no scripts. A stream that it gives all the same
-	 * is read to its end before anything is sent.
+	 * `false` for a page that may not be sent bit by bit: it is sent whole,
+	 * when all of it has been rendered, and its head has what all of it
+	 * said. What a reader that runs no scripts should have, a crawler for
+	 * one.
+	 *
+	 * A renderer that would give a stream waits for all of the page then,
+	 * and renders it as for such a reader. A stream that it gives all the
+	 * same is read to its end before anything is sent.
 	 */
-	readonly stream: boolean;
+	readonly stream?: boolean | undefined;
 }
 
 /** A UI library on the server. */

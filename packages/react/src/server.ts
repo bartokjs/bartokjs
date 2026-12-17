@@ -11,9 +11,9 @@ export const renderer: ServerRenderer<Component> = {
 	// fails the page if it throws. What is inside one is sent when it is
 	// there.
 	render: (parts, reach, { stream }) =>
-		stream
-			? renderToReadableStream(within(reach, nest(parts)), { onError })
-			: whole(within(reach, nest(parts))),
+		stream === false
+			? whole(within(reach, nest(parts)))
+			: renderToReadableStream(within(reach, nest(parts)), { onError }),
 };
 
 // What went wrong after the stream was given: React sends what the browser

@@ -17,7 +17,8 @@ import { Head, useHead, useLocation } from "./context.ts";
 import type { Component } from "./nest.ts";
 import { renderer } from "./server.ts";
 
-const STREAM = { stream: true };
+// Nothing said of how: a stream.
+const STREAM = {};
 const WHOLE = { stream: false };
 
 const reach = (): Reach & { head: ReturnType<typeof stillHead> } => ({

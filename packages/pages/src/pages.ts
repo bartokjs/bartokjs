@@ -37,7 +37,7 @@ import {
 } from "./payload.ts";
 import { stillNavigation } from "./navigation.ts";
 import { plan, type BoundaryProps } from "./plan.ts";
-import type { ServerRenderer } from "./renderer.ts";
+import type { RenderOptions, ServerRenderer } from "./renderer.ts";
 
 export { dataPath, type BoundaryProps };
 
@@ -69,22 +69,6 @@ export interface PageModule<Component = unknown> {
 	readonly common?: object;
 	readonly serverHooks?: unknown;
 	readonly serverLoad?: (ctx: any) => unknown;
-}
-
-/**
- * What an app says of all its pages: what `pages()` of the written routes
- * takes.
- */
-export interface PagesOptions {
-	/**
-	 * Whether a page may be sent bit by bit, where its renderer does that:
-	 * `false` for no page ever, or a function that says so for a request,
-	 * given the context that the page's loads were given. A page that may
-	 * not is sent whole, when all of it has been rendered, and its head has
-	 * what all of it said: what a reader that runs no scripts should have,
-	 * a crawler for one. Unless it is given, every page may.
-	 */
-	stream?: boolean | ((ctx: BaseContext) => boolean) | undefined;
 }
 
 export interface PageOptions<Component = unknown> {
@@ -129,8 +113,6 @@ export interface PageOptions<Component = unknown> {
 	 * (no hooks, no before-load and no load at any level) needs none.
 	 */
 	data?: boolean;
-	/** What the app says of all its pages. */
-	options?: PagesOptions | undefined;
 }
 
 type Mode = "page" | "data";
@@ -279,6 +261,11 @@ export type CtxOf<C> = C extends {
  * and a rewrite are Bartok's, a redirect is a redirect, and a refusal or
  * something thrown puts a `Boundary` in the place of that level, with the
  * layouts outside it around it.
+ *
+ * The page's renderer is given what the context has as `renderOptions`
+ * (`RenderOptions`) when the page is rendered: a hook of the app or of a
+ * level puts it there, as it puts anything else (`decorate`, `derive`,
+ * `refine`).
  */
 export function page<Component>(
 	options: PageOptions<Component>,
@@ -614,16 +601,16 @@ async function respond(
 
 	const { renderer } = options;
 	const head = stillHead();
-	const may = options.options?.stream ?? true;
-	const stream = typeof may === "function" ? may(ctx) : may;
+	// What a hook said of how the page is rendered, if one did.
+	const how: RenderOptions = ctx.renderOptions ?? NO_OPTIONS;
 	let root = await renderer.render(
 		plan(layouts, pageModule, payload, renderer.Boundary),
 		{ navigation: stillNavigation(hrefOf(ctx)), head },
-		{ stream },
+		how,
 	);
 	// A stream all the same: read to its end, so that the page is whole
 	// and its head has all that was said.
-	if (!stream && typeof root !== "string") {
+	if (how.stream === false && typeof root !== "string") {
 		root = await new Response(root).text();
 	}
 
@@ -643,6 +630,8 @@ async function respond(
 	response.contentType = "text/html;charset=UTF-8";
 	return response;
 }
+
+const NO_OPTIONS: RenderOptions = {};
 
 // The URL that the browser asked for: the path as it came, before a
 // rewrite, since that is where the browser is.

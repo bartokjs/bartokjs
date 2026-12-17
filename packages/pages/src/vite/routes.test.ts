@@ -188,14 +188,10 @@ describe("the file of the routes", () => {
 
 	it("is a plugin without routes when there are no pages", () => {
 		const code = generate([], {});
-		expect(code).toContain(
-			`export const pages = (_options?: PagesOptions) => plugin();`,
-		);
+		expect(code).toContain(`export const pages = plugin();`);
 		expect(code).toContain(`export interface Levels {\n}`);
-		// Of the library, the type of what it takes alone.
-		expect(code).toContain(
-			`import {\n\ttype PagesOptions,\n} from "./lib/index.ts";`,
-		);
+		// Nothing of the library is used, so nothing of it is imported.
+		expect(code).not.toContain(`./lib/index.ts`);
 	});
 
 	it("has each page import what its levels and the entry of the browser need in a document", () => {
@@ -229,8 +225,8 @@ describe("the file of the routes", () => {
 				`const ap1 = () => import("./routes/a/a.page.tsx?assets");`,
 			].join("\n"),
 		);
-		expect(code).toContain(`\t\t\t\tassets: [entry, al0, ap0],\n`);
-		expect(code).toContain(`\t\t\t\tassets: [entry, al0, al1, ap1],\n`);
+		expect(code).toContain(`\t\t\tassets: [entry, al0, ap0],\n`);
+		expect(code).toContain(`\t\t\tassets: [entry, al0, al1, ap1],\n`);
 
 		// And nothing of it without an entry: pages of the server alone.
 		const without = generateRoutes(
@@ -355,25 +351,23 @@ describe("the file of the routes", () => {
 
 		expect(code).toContain(
 			[
-				`\t\t\tpage({`,
-				`\t\t\t\tpattern: "/",`,
-				`\t\t\t\tid: 0,`,
-				`\t\t\t\trenderer: r0,`,
-				`\t\t\t\tpage: () => import("./routes/(home).page.tsx"),`,
-				`\t\t\t\tdata: false,`,
-				`\t\t\t\toptions,`,
-				`\t\t\t}),`,
+				`\t\tpage({`,
+				`\t\t\tpattern: "/",`,
+				`\t\t\tid: 0,`,
+				`\t\t\trenderer: r0,`,
+				`\t\t\tpage: () => import("./routes/(home).page.tsx"),`,
+				`\t\t\tdata: false,`,
+				`\t\t}),`,
 			].join("\n"),
 		);
 		expect(code).toContain(
 			[
-				`\t\t\tpage({`,
-				`\t\t\t\tpattern: "/a",`,
-				`\t\t\t\tid: 1,`,
-				`\t\t\t\trenderer: r0,`,
-				`\t\t\t\tpage: () => import("./routes/a.page.tsx"),`,
-				`\t\t\t\toptions,`,
-				`\t\t\t}),`,
+				`\t\tpage({`,
+				`\t\t\tpattern: "/a",`,
+				`\t\t\tid: 1,`,
+				`\t\t\trenderer: r0,`,
+				`\t\t\tpage: () => import("./routes/a.page.tsx"),`,
+				`\t\t}),`,
 			].join("\n"),
 		);
 		expect(code).toContain(
@@ -538,19 +532,10 @@ describe("the fixture's routes", () => {
 
 	const asking = async () => {
 		const { pages } = await import("./fixture/routes.gen.ts");
-		const handle = createFetchHandler(bartok().use(pages()).createHandler());
+		const handle = createFetchHandler(bartok().use(pages).createHandler());
 		return (path: string, headers?: Record<string, string>) =>
 			handle(new Request("http://localhost" + path, { headers }));
 	};
-
-	it("are a plugin when they are called, with what the app says of its pages, and not before", async () => {
-		const { pages } = await import("./fixture/routes.gen.ts");
-
-		bartok().use(pages({ stream: false }));
-		bartok().use(pages({ stream: (ctx) => ctx.request.method === "GET" }));
-		// @ts-expect-error A function that gives a plugin is not one.
-		bartok().use(pages);
-	});
 
 	it("render a page inside its layouts", async () => {
 		const ask = await asking();
@@ -783,7 +768,7 @@ describe("in Vite", () => {
 			await eventually((code) => code.includes(`pattern: "/new",`));
 			// Without anything of the server.
 			expect(await generated()).toMatch(
-				/new\.page\.tsx"\),\n\t\t\t\tassets: .*\n\t\t\t\tdata: false/,
+				/new\.page\.tsx"\),\n\t\t\tassets: .*\n\t\t\tdata: false/,
 			);
 
 			await writeFile(
@@ -792,9 +777,7 @@ describe("in Vite", () => {
 			);
 			await eventually(
 				(code) =>
-					!/new\.page\.tsx"\),\n\t\t\t\tassets: .*\n\t\t\t\tdata: false/.test(
-						code,
-					),
+					!/new\.page\.tsx"\),\n\t\t\tassets: .*\n\t\t\tdata: false/.test(code),
 			);
 
 			await rm(page);
