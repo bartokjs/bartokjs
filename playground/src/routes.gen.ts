@@ -3,6 +3,7 @@
 /* eslint-disable */
 import { chain, plugin, type PathParams } from "@bartokjs/bartok";
 import {
+	entering,
 	first,
 	page,
 	type CtxOf,
@@ -20,7 +21,8 @@ import type * as p3 from "./routes/[...notFound].page.tsx";
 // The hooks and the before-loads of each level, after those of the
 // levels outside it.
 const base = chain();
-const cl1 = chain<Within<"/members">>().derive("locals", first(1, l1.serverBeforeLoad));
+const hl1 = chain<Within<"/members">>().beforeHandler(entering(1)).use(l1.serverHooks);
+const cl1 = hl1.derive("locals", first(1, l1.serverBeforeLoad));
 
 // What the entry of the browser and each level need in a document.
 const entry = () => import("./entry.client.tsx?assets");
@@ -42,7 +44,7 @@ export interface Levels {
 		props: typeof l0.common;
 	};
 	"members/layout": {
-		before: CtxOf<typeof base> & { params: PathParams<"/members"> };
+		before: CtxOf<typeof hl1> & { params: PathParams<"/members"> };
 		ctx: CtxOf<typeof cl1> & { params: PathParams<"/members"> };
 		props: Levels["layout"]["props"] & DataOf<typeof l1.serverLoad>;
 	};

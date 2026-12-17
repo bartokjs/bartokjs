@@ -1,14 +1,16 @@
 import type { ComponentChildren } from "preact";
-import { refused, type BoundaryProps } from "../../lib/index.ts";
+import { members } from "../../auth.ts";
+import type { BoundaryProps, NamedFailure } from "../../lib/index.ts";
 import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["members/layout"];
 
-// There is no login here: a name in the query string is the member.
+// A plugin of Bartok, as any route would use it. What it answers a request
+// with that it cannot name a user for is this level's failure.
+export const serverHooks = members;
+
 export function serverBeforeLoad(ctx: Level["before"]) {
-	const name = new URLSearchParams(ctx.request.queryString).get("as");
-	if (!name) return refused(401);
-	return { member: { name } };
+	return { member: { name: ctx.user.name } };
 }
 
 export function serverLoad(ctx: Level["ctx"]) {
@@ -26,8 +28,10 @@ export default function MembersLayout(
 	);
 }
 
-export function Boundary({ status }: BoundaryProps) {
-	if (status !== 401) return <main>Something went wrong.</main>;
+export function Boundary({ data }: BoundaryProps) {
+	if ((data as NamedFailure | undefined)?.name !== "unauthenticated") {
+		return <main>Something went wrong.</main>;
+	}
 
 	return (
 		<main>

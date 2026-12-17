@@ -1,19 +1,36 @@
-import { bartok, chain, NO_MATCH, rewrite } from "@bartokjs/bartok";
+import {
+	bartok,
+	chain,
+	empty,
+	errorMap,
+	fail,
+	json,
+	NO_MATCH,
+	rewrite,
+} from "@bartokjs/bartok";
 import { createFetchHandler } from "@bartokjs/bartok/fetch";
 import { parse } from "devalue";
 import { h } from "preact";
-import { describe, expect, test } from "vitest";
-import { loaded, redirect, refused } from "./outcome.ts";
+import { describe, expect, expectTypeOf, test } from "vitest";
+import {
+	loaded,
+	redirect,
+	refused,
+	type DataOf,
+	type GivenBy,
+} from "./outcome.ts";
 import {
 	dataPath,
 	entering,
 	first,
 	further,
 	page,
+	type CtxOf,
 	type LayoutModule as AnyLayoutModule,
 	type PageModule as AnyPageModule,
 	type PageOptions as AnyPageOptions,
 } from "./pages.ts";
+import type { NamedFailure } from "./payload.ts";
 import type { Component } from "./preact/nest.ts";
 import { renderer } from "./preact/server.ts";
 import type { ServerRenderer } from "./renderer.ts";
@@ -434,6 +451,359 @@ describe("a hook of a level that throws", () => {
 		expect(document).toContain('<p id="guarded-boundary">guarded 500</p>');
 		expect(document).not.toContain('<section id="guarded">');
 		expect(reported).toEqual([new Error("hook")]);
+	});
+});
+
+describe("a hook of a level that answers", () => {
+	const hooks = () =>
+		chain().beforeHandler((ctx) => {
+			const how = ctx.request.headers.get("x-answer");
+			if (how === "fail") {
+				return fail(
+					ctx,
+					"unauthenticated",
+					401,
+					{ realm: "members" },
+					{ "www-authenticate": "Bearer" },
+				);
+			}
+			if (how === "empty") return empty({ status: 429 });
+			if (how === "response") return new Response("No.", { status: 403 });
+			if (how === "redirect") {
+				return empty({
+					status: 303,
+					headers: { location: "/login", "set-cookie": "from=guarded" },
+				});
+			}
+		});
+
+	const guarded = (serverHooks: unknown): LayoutModule => ({
+		default: (props) => h("section", { id: "guarded" }, props.children),
+		Boundary: ({ status, data }) => {
+			const { name, details } = data as NamedFailure;
+			return h(
+				"p",
+				{ id: "guarded-boundary" },
+				`guarded ${status} ${name} ${(details as { realm: string }).realm}`,
+			);
+		},
+		serverHooks,
+	});
+
+	const route = (serverHooks: any, before: any = c0): PageOptions => ({
+		pattern: "/guarded",
+		layouts: [root, guarded(serverHooks)],
+		page: { default: () => h("main", null, "In") },
+		chain: before.fork().beforeHandler(entering(1)).use(serverHooks),
+	});
+
+	const failure = {
+		level: 1,
+		status: 401,
+		data: { name: "unauthenticated", details: { realm: "members" } },
+	};
+
+	test("an error with a name is that level's failure, and the boundary is told the name", async () => {
+		const { ask, reported } = app(route(hooks()));
+		expect(await (await ask("/guarded")).text()).toContain(
+			'<section id="guarded"><main>In</main></section>',
+		);
+
+		const response = await ask("/guarded", { "x-answer": "fail" });
+		expect(response.status).toBe(401);
+		expect(response.headers.get("www-authenticate")).toBe("Bearer");
+		expect(response.headers.get("content-type")).toBe(
+			"text/html;charset=UTF-8",
+		);
+		const document = await response.text();
+		expect(document).toContain("<header>year 2026</header>");
+		expect(document).toContain(
+			'<p id="guarded-boundary">guarded 401 unauthenticated members</p>',
+		);
+		expect(document).not.toContain('<section id="guarded">');
+		expect(embedded(document).failure).toEqual(failure);
+		expect(reported).toEqual([]);
+	});
+
+	test("and so it is in the data", async () => {
+		const { ask } = app(route(hooks()));
+
+		const response = await ask(dataPath("/guarded"), { "x-answer": "fail" });
+		expect(response.status).toBe(401);
+		expect(response.headers.get("www-authenticate")).toBe("Bearer");
+		expect(response.headers.get("content-type")).toBe("application/json");
+		const payload = parse(await response.text());
+		expect(payload.failure).toEqual(failure);
+		expect(payload.data).toEqual([{ year: 2026 }]);
+	});
+
+	test("the outermost level's is the whole page's", async () => {
+		const { ask } = app({
+			pattern: "/guarded",
+			layouts: [{ ...root, serverHooks: undefined }],
+			page: { default: () => h("main", null, "In") },
+			chain: hooks(),
+		});
+
+		const response = await ask("/guarded", { "x-answer": "fail" });
+		expect(response.status).toBe(401);
+		const document = await response.text();
+		expect(document).not.toContain("data-title");
+		expect(embedded(document)).toMatchObject({
+			data: [],
+			failure: { ...failure, level: 0 },
+		});
+	});
+
+	test("a redirect is left alone for a page, and said in the data", async () => {
+		const { ask } = app(route(hooks()));
+
+		const page = await ask("/guarded", { "x-answer": "redirect" });
+		expect(page.status).toBe(303);
+		expect(page.headers.get("location")).toBe("/login");
+		expect(page.headers.get("set-cookie")).toBe("from=guarded");
+		expect(await page.text()).toBe("");
+
+		const data = await ask(dataPath("/guarded"), { "x-answer": "redirect" });
+		expect(data.status).toBe(200);
+		expect(data.headers.get("location")).toBeNull();
+		expect(data.headers.get("set-cookie")).toBe("from=guarded");
+		expect(parse(await data.text())).toEqual({
+			rakkas: "dev",
+			redirect: "/login",
+			status: 303,
+		});
+	});
+
+	test("an error map says what a name is answered with: a redirect", async () => {
+		const mapped = chain()
+			.use(
+				errorMap({
+					unauthenticated: (details: { realm: string }) =>
+						empty({
+							status: 302,
+							headers: { location: `/login?realm=${details.realm}` },
+						}),
+				}),
+			)
+			.use(hooks());
+		const { ask } = app(route(mapped));
+
+		const page = await ask("/guarded", { "x-answer": "fail" });
+		expect(page.status).toBe(302);
+		expect(page.headers.get("location")).toBe("/login?realm=members");
+
+		const data = await ask(dataPath("/guarded"), { "x-answer": "fail" });
+		expect(data.status).toBe(200);
+		expect(parse(await data.text())).toEqual({
+			rakkas: "dev",
+			redirect: "/login?realm=members",
+			status: 302,
+		});
+	});
+
+	test("anything else is the hook's own answer, for a page and for the data", async () => {
+		const mapped = chain()
+			.use(
+				errorMap({
+					unauthenticated: () => json({ message: "Who?" }, { status: 401 }),
+				}),
+			)
+			.use(hooks());
+		const plain = app(route(hooks()));
+		const withMap = app(route(mapped));
+
+		for (const path of ["/guarded", dataPath("/guarded")]) {
+			const emptied = await plain.ask(path, { "x-answer": "empty" });
+			expect(emptied.status).toBe(429);
+			expect(await emptied.text()).toBe("");
+
+			const raw = await plain.ask(path, { "x-answer": "response" });
+			expect(raw.status).toBe(403);
+			expect(await raw.text()).toBe("No.");
+
+			const answered = await withMap.ask(path, { "x-answer": "fail" });
+			expect(answered.status).toBe(401);
+			expect(await answered.json()).toEqual({ message: "Who?" });
+		}
+
+		expect(plain.reported).toEqual([]);
+	});
+
+	test("what a hook makes of the page's own answer is left as it is", async () => {
+		const after = chain().afterHandler((_response, ctx) =>
+			fail(ctx, "teapot", 418),
+		);
+		const { ask } = app(route(after));
+
+		const response = await ask("/guarded");
+		expect(response.status).toBe(418);
+		expect(await response.text()).toBe("");
+	});
+
+	test("details that cannot be written are a mistake of the program", async () => {
+		const unwritable = chain().beforeHandler((ctx) =>
+			fail(ctx, "odd", 400, { how: () => 1 }),
+		);
+		const { ask, reported } = app(route(unwritable));
+
+		const response = await ask("/guarded");
+		expect(response.status).toBe(500);
+		expect(await response.text()).not.toContain("guarded-boundary");
+		expect(reported).toHaveLength(1);
+	});
+});
+
+describe("a before-load or a load that returns a response", () => {
+	const Boundary: Component = ({ status, data }: any) =>
+		h("p", { id: "boundary" }, `${status} ${(data as NamedFailure).name}`);
+
+	const answers = (ctx: any, where: string) => {
+		const how = ctx.request.headers.get(`x-${where}`);
+		if (how === "fail") {
+			return fail(ctx, "gone", 410, where, { "x-from": where });
+		}
+		if (how === "redirect") {
+			return empty({ status: 307, headers: { location: `/${where}` } });
+		}
+		if (how === "json") return json({ where });
+		if (how === "response") return new Response(where, { status: 403 });
+	};
+
+	const outer: LayoutModule = {
+		default: (props) => h("div", { id: "outer" }, props.children),
+		serverBeforeLoad: (ctx) => answers(ctx, "first") ?? { a: 1 },
+	};
+	const inner: LayoutModule = {
+		default: (props) => h("section", { id: "inner" }, props.children),
+		Boundary,
+		serverBeforeLoad: (ctx) => answers(ctx, "further") ?? { b: ctx.locals.a },
+		serverLoad: (ctx) => answers(ctx, "load") ?? { c: ctx.locals.b },
+	};
+
+	const route: PageOptions = {
+		pattern: "/inside",
+		layouts: [outer, inner],
+		page: {
+			default: (props) => h("main", null, `c is ${props.c}`),
+			Boundary,
+			serverLoad: (ctx) => answers(ctx, "page"),
+		},
+		chain: chain()
+			.derive("locals", first(0, outer.serverBeforeLoad!))
+			.refine("locals", further(1, inner.serverBeforeLoad!)),
+	};
+
+	test("an error with a name is a failure of its level", async () => {
+		const { ask, reported } = app(route);
+		expect(await (await ask("/inside")).text()).toContain(
+			"<main>c is 1</main>",
+		);
+
+		for (const [where, level] of [
+			["first", 0],
+			["further", 1],
+			["load", 1],
+			["page", 2],
+		] as const) {
+			const expected = {
+				level,
+				status: 410,
+				data: { name: "gone", details: where },
+			};
+
+			const page = await ask("/inside", { [`x-${where}`]: "fail" });
+			expect(page.status).toBe(410);
+			expect(page.headers.get("x-from")).toBe(where);
+			const document = await page.text();
+			expect(embedded(document).failure).toEqual(expected);
+			if (level > 0) {
+				expect(document).toContain('<p id="boundary">410 gone</p>');
+			}
+			expect(document.includes('<section id="inner">')).toBe(level === 2);
+
+			const data = await ask(dataPath("/inside"), { [`x-${where}`]: "fail" });
+			expect(data.status).toBe(410);
+			expect(data.headers.get("x-from")).toBe(where);
+			expect(parse(await data.text()).failure).toEqual(expected);
+		}
+
+		expect(reported).toEqual([]);
+	});
+
+	test("a redirect is one for a page, and said in the data", async () => {
+		const { ask } = app(route);
+
+		for (const where of ["first", "further", "load", "page"]) {
+			const page = await ask("/inside", { [`x-${where}`]: "redirect" });
+			expect(page.status).toBe(307);
+			expect(page.headers.get("location")).toBe(`/${where}`);
+
+			const data = await ask(dataPath("/inside"), {
+				[`x-${where}`]: "redirect",
+			});
+			expect(data.status).toBe(200);
+			expect(parse(await data.text())).toEqual({
+				rakkas: "dev",
+				redirect: `/${where}`,
+				status: 307,
+			});
+		}
+	});
+
+	test("anything else is the answer, for a page and for the data", async () => {
+		const { ask } = app(route);
+
+		for (const where of ["first", "further", "load", "page"]) {
+			for (const path of ["/inside", dataPath("/inside")]) {
+				const typed = await ask(path, { [`x-${where}`]: "json" });
+				expect(typed.status).toBe(200);
+				expect(await typed.json()).toEqual({ where });
+
+				const raw = await ask(path, { [`x-${where}`]: "response" });
+				expect(raw.status).toBe(403);
+				expect(await raw.text()).toBe(where);
+			}
+		}
+	});
+});
+
+describe("in the types, a response", () => {
+	const before = (ctx: { n: number }) =>
+		ctx.n ? fail(ctx, "gone", 410) : { a: 1 };
+	const load = async (ctx: { n: number }) =>
+		await Promise.resolve(
+			ctx.n === 1
+				? empty({ status: 302 })
+				: ctx.n === 2
+					? new Response()
+					: { b: "" },
+		);
+
+	// Each takes the value, so that the value is used.
+	const given = <F>(before: F) => (void before, expectTypeOf<GivenBy<F>>());
+	const data = <F>(load: F) => (void load, expectTypeOf<DataOf<F>>());
+	const locals = <C>(made: C) => (
+		void made,
+		expectTypeOf<CtxOf<C> extends { locals: infer L } ? L : never>()
+	);
+
+	test("is not what a before-load gives, or a load", () => {
+		given(before).toEqualTypeOf<{ a: number }>();
+		data(load).toEqualTypeOf<{ b: string }>();
+	});
+
+	test("is the chain's, where a before-load returns it", () => {
+		const outer = chain<{ n: number }>().derive("locals", first(0, before));
+		locals(outer).toEqualTypeOf<{ a: number }>();
+
+		const inner = outer.refine(
+			"locals",
+			further(1, (ctx: { locals: { a: number } }) =>
+				ctx.locals.a ? fail(ctx, "gone", 410) : { b: "" },
+			),
+		);
+		locals(inner).toEqualTypeOf<{ a: number } & { b: string }>();
 	});
 });
 

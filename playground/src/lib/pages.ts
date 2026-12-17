@@ -2,8 +2,10 @@ import {
 	BartokResponse,
 	chain,
 	empty,
+	ErrorResponse,
 	html,
 	plugin,
+	responseProtocol,
 	rewrite,
 	type BaseContext,
 	type NoMatch,
@@ -18,6 +20,7 @@ import {
 	LoadedOutcome,
 	RedirectOutcome,
 	RefusedOutcome,
+	type Answer,
 	type GivenBy,
 	type LoadedOptions,
 } from "./outcome.ts";
@@ -27,6 +30,7 @@ import {
 	DATA_SUFFIX,
 	dataPath,
 	type Failure,
+	type NamedFailure,
 	type PagePayload,
 	type RedirectPayload,
 } from "./payload.ts";
@@ -118,7 +122,8 @@ type Mode = "page" | "data";
 interface Run {
 	// Which of the page's two routes the request came to.
 	mode: Mode;
-	// The level whose hooks or before-load are running, or `HANDLER`.
+	// The level whose hooks or before-load are running, or `HANDLER` once
+	// the page answers for itself.
 	level: number;
 	// The context as the last one to mark was given it.
 	ctx: any;
@@ -162,6 +167,11 @@ class Stop {
 }
 
 type BeforeLoad = (ctx: any) => unknown;
+// The responses among what a before-load returns: it is the chain that
+// they are returned into, as from any hook.
+type AnswerOf<F> = F extends (...args: any[]) => infer R
+	? Extract<Awaited<R>, Answer>
+	: never;
 type LocalsOf<Ctx> = Ctx extends { locals: infer Locals } ? Locals : {};
 // The context that a before-load takes. One that takes none is given any.
 type CtxIn<F> = F extends (ctx: infer Ctx) => unknown ? Ctx : never;
@@ -174,14 +184,13 @@ type CtxIn<F> = F extends (ctx: infer Ctx) => unknown ? Ctx : never;
 export function first<F extends BeforeLoad>(
 	level: number,
 	fn: F,
-): (ctx: CtxIn<F>) => Promise<GivenBy<F> | NoMatch | Rewrite> {
+): (ctx: CtxIn<F>) => Promise<GivenBy<F> | AnswerOf<F> | NoMatch | Rewrite> {
 	return async (ctx) => {
 		mark(ctx, level);
 		const given = stopOrGiven(await fn(ctx));
+		if (isReroute(given)) return rerouted(given, ctx);
 		// A copy: the before-loads further in assign into it.
-		return (
-			isReroute(given) ? rerouted(given, ctx) : { ...given }
-		) as GivenBy<F>;
+		return (isAnswer(given) ? given : { ...given }) as GivenBy<F>;
 	};
 }
 
@@ -195,14 +204,24 @@ export function further<F extends BeforeLoad>(
 	fn: F,
 ): (
 	ctx: CtxIn<F>,
-) => Promise<(LocalsOf<CtxIn<F>> & GivenBy<F>) | NoMatch | Rewrite> {
+) => Promise<
+	(LocalsOf<CtxIn<F>> & GivenBy<F>) | AnswerOf<F> | NoMatch | Rewrite
+> {
 	return async (ctx) => {
 		mark(ctx, level);
 		const given = stopOrGiven(await fn(ctx));
+		if (isReroute(given)) return rerouted(given, ctx);
 		return (
-			isReroute(given) ? rerouted(given, ctx) : Object.assign(ctx.locals, given)
+			isAnswer(given) ? given : Object.assign(ctx.locals, given)
 		) as LocalsOf<CtxIn<F>> & GivenBy<F>;
 	};
+}
+
+// What Bartok takes for a response, from a hook or from a handler.
+function isAnswer(value: unknown): value is Answer {
+	return (
+		responseProtocol.isTyped(value) || responseProtocol.isSerialized(value)
+	);
 }
 
 function stopOrGiven(given: unknown): object {
@@ -247,9 +266,12 @@ export function page<Component>(
 ): ReturnType<typeof plugin> {
 	const { pattern } = options;
 
+	// The `onError` is before the `afterHandler`, so the second is not asked
+	// about what the first answers.
 	const front = (mode: Mode) =>
 		chain()
 			.onError((error, ctx) => failed(options, mode, error, ctx))
+			.afterHandler((response, ctx) => returned(options, mode, response, ctx))
 			.beforeHandler((ctx) => {
 				runs.set(ctx.request, { mode, level: 0, ctx });
 			});
@@ -349,6 +371,69 @@ function failed(
 	});
 }
 
+// What the `afterHandler` of a page's route does with a response that is
+// not the page's: a hook of a level returned it, or a before-load.
+//
+// An error with a name is a failure of that level, as if its before-load
+// had refused, and the level's boundary is told the name. A redirect is a
+// redirect. Anything else is the answer of who gave it, and so are these
+// two where an error map answers the name with something else.
+function returned(
+	options: PageOptions,
+	mode: Mode,
+	response: unknown,
+	ctx: any,
+): any {
+	const run = runs.get(ctx.request);
+	if (!run || run.level === HANDLER) return;
+	// A typed response of somebody else's making is theirs.
+	if (!(response instanceof BartokResponse)) return;
+
+	const failure = named(response, run.level);
+	if (failure) {
+		// The page answers from here on, so what it throws is not a level's.
+		run.level = HANDLER;
+		return respond(options, mode, run.ctx, failure, response.peekHeaders());
+	}
+
+	if (mode === "data") return redirectOf(response);
+}
+
+// The failure that an error with a name is, at a level.
+function named(response: unknown, level: number): Failure | undefined {
+	if (!(response instanceof ErrorResponse)) return;
+
+	const data: NamedFailure = {
+		name: response.error as string,
+		details: response.details,
+	};
+	return { level, status: response.status, data };
+}
+
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
+// A response that redirects, as the data route says it: its client would
+// follow the response itself to a page. The other headers are kept, a
+// cookie among them.
+function redirectOf(response: BartokResponse): BartokResponse | undefined {
+	if (!REDIRECTS.has(response.status)) return;
+
+	const headers = response.peekHeaders();
+	const to = headers?.get("location");
+	if (!to) return;
+
+	const payload: RedirectPayload = {
+		rakkas: BUILD_ID,
+		redirect: to,
+		status: response.status,
+	};
+	return answer(
+		stringify(payload),
+		200,
+		[...headers!].filter(([name]) => name !== "location"),
+	);
+}
+
 function redirected(mode: Mode, outcome: RedirectOutcome): any {
 	if (mode === "data") {
 		const payload: RedirectPayload = {
@@ -375,15 +460,18 @@ function answer(
 // Runs the loads and answers.
 //
 // `stopped` is given when a level's hooks or before-load failed: then the
-// levels outside it are all that is loaded and shown.
+// levels outside it are all that is loaded and shown. It may have headers
+// of its own, which the answer has too.
 async function respond(
 	options: PageOptions,
 	mode: Mode,
 	ctx: any,
 	stopped: Failure | undefined,
+	stoppedWith?: Iterable<[string, string]>,
 ): Promise<any> {
 	const layouts = options.layouts ?? [];
 	let failure = stopped;
+	let failedWith = stoppedWith;
 
 	let pageModule =
 		typeof options.page === "function" ? undefined : options.page;
@@ -454,6 +542,23 @@ async function respond(
 				break;
 			}
 
+			// A load that returns a response: as from a hook.
+			if (isAnswer(value)) {
+				failure = named(value, read);
+				if (failure) {
+					failedWith = (value as BartokResponse).peekHeaders();
+					break;
+				}
+
+				reportTheRest(loads, read + 1, ctx);
+				return (
+					(mode === "data" &&
+						value instanceof BartokResponse &&
+						redirectOf(value)) ||
+					value
+				);
+			}
+
 			if (value instanceof LoadedOutcome) {
 				props = value.props;
 				extras = value.options;
@@ -465,12 +570,14 @@ async function respond(
 		data.push(props);
 		Object.assign(common, levels[read]!.common, extras?.common);
 		if (extras?.status !== undefined) status = extras.status;
-		if (extras?.headers) fold(headers, extras.headers);
+		if (extras?.headers) fold(headers, Object.entries(extras.headers));
 	}
 
 	reportTheRest(loads, read + 1, ctx);
 
 	if (failure) status = failure.status;
+	// The last, so what failed has the last word on a header.
+	if (failedWith) fold(headers, failedWith);
 	const payload: PagePayload = {
 		rakkas: BUILD_ID,
 		route: options.id ?? options.pattern,
@@ -531,13 +638,13 @@ function reportTheRest(
 
 function fold(
 	headers: Map<string, string[]>,
-	given: Readonly<Record<string, string>>,
+	given: Iterable<[string, string]>,
 ): void {
-	for (const name in given) {
+	for (const [name, value] of given) {
 		const key = name.toLowerCase();
 		const values = headers.get(key);
-		if (values && LIST_HEADERS.has(key)) values.push(given[name]!);
-		else headers.set(key, [given[name]!]);
+		if (values && LIST_HEADERS.has(key)) values.push(value);
+		else headers.set(key, [value]);
 	}
 }
 

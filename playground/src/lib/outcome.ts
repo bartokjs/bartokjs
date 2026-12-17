@@ -1,10 +1,23 @@
-import { NO_MATCH, type NoMatch, type Rewrite } from "@bartokjs/bartok";
+import {
+	NO_MATCH,
+	type NoMatch,
+	type Rewrite,
+	type SerializedResponse,
+	type TypedResponse,
+} from "@bartokjs/bartok";
 
 /**
  * What a load or a before-load can return in place of what it was asked
  * for: Bartok's own `NO_MATCH` and `rewrite(path)`, a redirect, a refusal.
  */
 export type Outcome = NoMatch | Rewrite | Redirect | Refused;
+
+/**
+ * A response, which a load or a before-load can return as a hook can: an
+ * error with a name (`fail()`) is a failure of the level, with the name for
+ * its boundary, a redirect is a redirect, and anything else is the answer.
+ */
+export type Answer = TypedResponse | SerializedResponse;
 
 /** What `loaded()` takes beside the props. */
 export interface LoadedOptions<Common extends object = {}> {
@@ -119,7 +132,7 @@ type Returned<F> = F extends (...args: any[]) => infer R ? Awaited<R> : never;
 /** The props that a load gives, from the type of the function. */
 export type DataOf<F> = [Returned<F>] extends [never]
 	? {}
-	: PropsOf<Exclude<Returned<F>, Outcome>>;
+	: PropsOf<Exclude<Returned<F>, Outcome | Answer>>;
 
 type PropsOf<T> =
 	T extends Loaded<infer Props, any>
@@ -130,7 +143,7 @@ type PropsOf<T> =
 
 /** What a load gives for the common part, from the type of the function. */
 export type CommonOf<F> =
-	Exclude<Returned<F>, Outcome> extends infer T
+	Exclude<Returned<F>, Outcome | Answer> extends infer T
 		? T extends Loaded<any, infer Common>
 			? Common
 			: {}
@@ -139,4 +152,4 @@ export type CommonOf<F> =
 /** What a before-load gives to the levels inside, from its type. */
 export type GivenBy<F> = [Returned<F>] extends [never]
 	? {}
-	: Exclude<Returned<F>, Outcome | undefined | void>;
+	: Exclude<Returned<F>, Outcome | Answer | undefined | void>;

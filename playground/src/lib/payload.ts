@@ -19,6 +19,16 @@ export interface Failure {
 	data: unknown;
 }
 
+/**
+ * The `data` of a failure that was an error with a name: something of the
+ * level returned `fail(ctx, name, status, details)`. The browser is given
+ * both, so the details are what a visitor may see.
+ */
+export interface NamedFailure {
+	name: string;
+	details: unknown;
+}
+
 /** The data of a page, for every level that was loaded. */
 export interface PagePayload {
 	/**
