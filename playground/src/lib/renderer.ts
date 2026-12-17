@@ -2,8 +2,23 @@
 // for the server and one for the browser. Everything else (the routes, the
 // loads, the payload, the document, the client) is the same whichever
 // library renders.
+import type { Head } from "./head.ts";
 import type { Navigation } from "./navigation.ts";
 import type { Part } from "./plan.ts";
+
+/**
+ * What the components of a page reach through the renderer's own hooks and
+ * links, and not through their props.
+ */
+export interface Reach {
+	/**
+	 * Where the page is, and the way to another. On the server it says
+	 * where the page is, and goes nowhere.
+	 */
+	readonly navigation: Navigation;
+	/** Where what the components say of the document's head goes. */
+	readonly head: Head;
+}
 
 /** What a renderer makes of a page on the server: all of it, or a stream. */
 export type Rendered = string | ReadableStream<Uint8Array>;
@@ -16,13 +31,14 @@ export interface ServerRenderer<Component = unknown> {
 	 * Renders the parts, each inside the one before it: what goes into the
 	 * root element of the document.
 	 *
-	 * @param navigation What the components reach through the renderer's
-	 * own hooks and links. On the server it says where the page is, and
-	 * goes nowhere.
+	 * The head of the document is what the components have said of it when
+	 * this gives what it rendered. So a renderer that gives a stream gives
+	 * it when what should be in the head has been rendered: what is said
+	 * later is in the browser's head alone.
 	 */
 	render(
 		parts: readonly Part<Component>[],
-		navigation: Navigation,
+		reach: Reach,
 	): Rendered | Promise<Rendered>;
 }
 
@@ -48,13 +64,6 @@ export interface BrowserRenderer<Component = unknown> {
 	 * Takes over what the server rendered into the element, and renders
 	 * what the source shows from then on. How it follows the source is its
 	 * own business: an element rendered again, or a store that is set.
-	 *
-	 * @param navigation What the components reach through the renderer's
-	 * own hooks and links.
 	 */
-	mount(
-		element: Element,
-		source: Source<Component>,
-		navigation: Navigation,
-	): void;
+	mount(element: Element, source: Source<Component>, reach: Reach): void;
 }

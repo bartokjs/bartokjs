@@ -11,6 +11,13 @@ import {
 	type Shown,
 } from "./client.ts";
 import {
+	createHead,
+	HEAD_END_NAME,
+	keyOf,
+	type HeadHost,
+	type Tag,
+} from "./head.ts";
+import {
 	createNavigation,
 	type BrowserNavigation,
 	type Host,
@@ -51,6 +58,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	await client.adopt(payload, location.href);
 
 	const navigation = createNavigation({ client, host: browserHost() });
+	const head = createHead(browserHeadHost());
 
 	// Made once for each page that is shown, and not for each one who asks.
 	// Which page a list of parts is of is kept, for when the renderer says
@@ -78,14 +86,126 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 					listener();
 				}),
 			committed(done) {
+				// The head first: a page is not there before its title is.
+				head.flush();
+				if (import.meta.env.DEV) warnWithoutTitle();
+
 				const shown = pages.get(done);
 				if (shown) navigation.committed(shown);
 			},
 		},
-		navigation,
+		{ navigation, head },
 	);
 
 	return navigation;
+}
+
+let warned = false;
+
+// A page without a title is shown by its address, in a tab and in what a
+// search finds. Said once, where it is being written.
+function warnWithoutTitle(): void {
+	if (warned || document.title !== "") return;
+	warned = true;
+	console.warn(
+		`The page at ${location.pathname} has no title. A layout or the page ` +
+			`can give one with useHead({ title }).`,
+	);
+}
+
+// What the head's tags may be
+const HEAD_TAGS = new Set([
+	"title",
+	"meta",
+	"link",
+	"style",
+	"script",
+	"noscript",
+]);
+
+/** A document's head, as the head needs it. */
+export function browserHeadHost(): HeadHost<Element> {
+	const { head } = document;
+	const mark = () => head.querySelector(`meta[name="${HEAD_END_NAME}"]`);
+
+	const setAll = (
+		element: Element,
+		set: Readonly<Record<string, string>>,
+		remove: readonly string[],
+	) => {
+		for (const name of remove) element.removeAttribute(name);
+		for (const name in set) element.setAttribute(name, set[name]!);
+	};
+
+	return {
+		read() {
+			const end = mark();
+			const found: { tag: Tag; element: Element }[] = [];
+			// Without the mark nothing is known to be the head's.
+			if (!end) return found;
+
+			for (const element of head.children) {
+				if (element === end) break;
+				const name = element.localName;
+				if (!HEAD_TAGS.has(name)) continue;
+
+				const attributes: Record<string, string> = {};
+				for (const { name, value } of element.attributes) {
+					attributes[name] = value;
+				}
+				found.push({
+					element,
+					tag: {
+						name,
+						key: keyOf(name, attributes),
+						attributes,
+						text:
+							name === "meta" || name === "link"
+								? undefined
+								: (element.textContent ?? ""),
+					},
+				});
+			}
+
+			return found;
+		},
+
+		create(tag) {
+			const element = document.createElement(tag.name);
+			setAll(element, tag.attributes, []);
+			if (tag.text !== undefined) element.textContent = tag.text;
+			return element;
+		},
+
+		update(element, from, to) {
+			setAll(
+				element,
+				to.attributes,
+				Object.keys(from.attributes).filter((name) => !(name in to.attributes)),
+			);
+			if (to.text !== undefined && to.text !== from.text) {
+				element.textContent = to.text;
+			}
+		},
+
+		place(element, before) {
+			const next = before ?? mark();
+			if (next) next.before(element);
+			else head.append(element);
+		},
+
+		remove: (element) => element.remove(),
+
+		attributes(of, set, remove) {
+			setAll(
+				of === "html" ? document.documentElement : document.body,
+				set,
+				remove,
+			);
+		},
+
+		schedule: (run) => queueMicrotask(run),
+	};
 }
 
 /** A document's window, as the navigation needs it. */

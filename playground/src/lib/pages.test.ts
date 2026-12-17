@@ -31,6 +31,7 @@ import {
 	type PageOptions as AnyPageOptions,
 } from "./pages.ts";
 import type { NamedFailure } from "./payload.ts";
+import { Head, useHead } from "./preact/context.ts";
 import type { Component } from "./preact/nest.ts";
 import { renderer } from "./preact/server.ts";
 import type { ServerRenderer } from "./renderer.ts";
@@ -159,7 +160,11 @@ describe("a page with its layouts", () => {
 		);
 
 		const document = await response.text();
-		expect(document).toContain("<title>Rakkas App</title>");
+		expect(document).toContain(
+			`<!DOCTYPE html><html><head><meta charset="utf-8">` +
+				`<meta name="viewport" content="width=device-width, initial-scale=1">` +
+				`<meta name="rakkas-head-end" content=""></head><body>`,
+		);
 		expect(document).toContain("<header>year 2026</header>");
 		expect(document).toContain("<p>as ada/admin</p>");
 		expect(document).toContain("<main>user 7 for ada/admin in 2026</main>");
@@ -1065,7 +1070,8 @@ describe("what a page needs in its document", () => {
 		const document = await (await ask("/styled")).text();
 		expect(imported).toBe(1);
 		expect(document).toContain(
-			`<style type="text/css" data-vite-dev-id="/src/page.css">main { color: red }</style>` +
+			`<meta name="rakkas-head-end" content="">` +
+				`<style type="text/css" data-vite-dev-id="/src/page.css">main { color: red }</style>` +
 				`<link rel="stylesheet" href="/entry.css">` +
 				`<link rel="stylesheet" href="/page.css">` +
 				`<link rel="modulepreload" href="/page.js">` +
@@ -1080,7 +1086,9 @@ describe("what a page needs in its document", () => {
 	test("a page without any is a document all the same", async () => {
 		const { ask } = app(plain);
 		const document = await (await ask("/plain")).text();
-		expect(document).toContain(`<title>Rakkas App</title></head>`);
+		expect(document).toContain(
+			`<meta name="rakkas-head-end" content=""></head>`,
+		);
 		expect(document).toContain(`<main>plain</main>`);
 		expect(document).not.toContain(`<script type="module"`);
 	});
@@ -1115,6 +1123,61 @@ describe("what a page needs in its document", () => {
 			expect(document).not.toContain(`/entry.js`);
 			expect(reported).toEqual([new Error("no assets")]);
 		}
+	});
+});
+
+describe("the head of a page", () => {
+	const titled: LayoutModule = {
+		default: function Titled(props) {
+			useHead({
+				title: "App",
+				description: "An app",
+				htmlAttributes: { lang: "en" },
+			});
+			return h("div", null, props.children);
+		},
+	};
+	const section: LayoutModule = {
+		default: (props) => h("section", null, props.children),
+		Boundary: ({ status }) =>
+			h("p", null, h(Head, { title: `Refused ${status}` }), "No."),
+		serverLoad: (ctx) => {
+			if (ctx.request.headers.get("x-refuse")) return refused(403);
+		},
+	};
+	const route: PageOptions = {
+		pattern: "/titled",
+		layouts: [titled, section],
+		page: {
+			default: function Page() {
+				useHead({ title: "Page", bodyAttributes: { class: "page" } });
+				return h("main", null, "In");
+			},
+		},
+	};
+
+	test("is what its components say, the inner over the outer", async () => {
+		const { ask } = app(route);
+		const document = await (await ask("/titled")).text();
+
+		expect(document).toContain(
+			`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">` +
+				`<meta name="viewport" content="width=device-width, initial-scale=1">` +
+				`<title>Page</title><meta name="description" content="An app">` +
+				`<meta name="rakkas-head-end" content=""></head>` +
+				`<body class="page"><div id="root">`,
+		);
+		// Nothing of it is in what the browser is told.
+		expect(JSON.stringify(embedded(document))).not.toContain("An app");
+	});
+
+	test("a boundary says its own in the place of the level's", async () => {
+		const { ask } = app(route);
+		const document = await (await ask("/titled", { "x-refuse": "1" })).text();
+
+		expect(document).toContain(`<title>Refused 403</title>`);
+		expect(document).toContain(`<p>No.</p>`);
+		expect(document).toContain(`<body><div id="root">`);
 	});
 });
 
@@ -1187,7 +1250,7 @@ describe("a renderer", () => {
 						pattern: "/new",
 						renderer: {
 							Boundary: "Plain",
-							render: (_parts, navigation) => {
+							render: (_parts, { navigation }) => {
 								seen.push(JSON.stringify(navigation.location()));
 								return "";
 							},
@@ -1223,15 +1286,19 @@ describe("a renderer", () => {
 
 		const { ask } = named({
 			Boundary: "Plain",
-			render: (parts) =>
-				new ReadableStream<Uint8Array>({
+			render(parts, { head }) {
+				// What is said before the stream is given is in the head.
+				head.entry().set({ title: "Early" });
+				return new ReadableStream<Uint8Array>({
 					async start(controller) {
 						controller.enqueue(encoder.encode("<p>first</p>"));
 						await held;
+						head.entry().set({ title: "Late" });
 						controller.enqueue(encoder.encode(written(parts.slice(-1))));
 						controller.close();
 					},
-				}),
+				});
+			},
 		});
 
 		const response = await ask({ "x-refuse": "1" });
@@ -1249,7 +1316,10 @@ describe("a renderer", () => {
 		}
 
 		// The rest of the page is not there yet, and the head is.
-		expect(text).toContain(`<title>Rakkas App</title></head><body>`);
+		expect(text).toContain(
+			`<title>Early</title><meta name="rakkas-head-end" content="">` +
+				`</head><body>`,
+		);
 		expect(text).not.toContain("rakkas-data");
 
 		release();

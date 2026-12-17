@@ -1,10 +1,16 @@
 import { loaded } from "../lib/index.ts";
+import { useHead } from "../lib/preact/index.ts";
 
 export function serverLoad() {
 	return loaded({}, { status: 404, common: { section: "Not found" } });
 }
 
 export default function NotFoundPage() {
+	useHead({
+		title: "Not found | Rakkas demo",
+		elements: [{ name: "robots", content: "noindex" }],
+	});
+
 	return (
 		<main>
 			<h1>Not found</h1>

@@ -1,4 +1,5 @@
 import type { RenderedAssets } from "./assets.ts";
+import type { RenderedHead } from "./head.ts";
 import type { Rendered } from "./renderer.ts";
 
 /**
@@ -9,7 +10,8 @@ import type { Rendered } from "./renderer.ts";
  * What was rendered may be a stream. Then the document is one too: what
  * comes before the root is sent first, and the rest when the stream ends.
  *
- * There is no head to speak of beside the assets: a fixed title.
+ * The head has what the page's components said of it, and after that
+ * what the assets need.
  *
  * @param data What `stringify` of devalue gave, which has no `<` in it.
  */
@@ -17,11 +19,11 @@ export function renderDocument(
 	root: Rendered,
 	data: string,
 	assets: RenderedAssets,
+	head: RenderedHead,
 ): Rendered {
 	const before =
-		`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">` +
-		`<title>Rakkas App</title>${assets.head}</head><body>` +
-		`<div id="root">`;
+		`<!DOCTYPE html><html${head.html}><head>${head.tags}${assets.head}` +
+		`</head><body${head.body}><div id="root">`;
 	const after =
 		`</div>` +
 		`<script id="rakkas-data" type="application/json">${data}</script>` +

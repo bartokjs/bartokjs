@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { members } from "../../auth.ts";
 import type { BoundaryProps, NamedFailure } from "../../lib/index.ts";
+import { Head } from "../../lib/preact/index.ts";
 import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["members/layout"];
@@ -35,6 +36,7 @@ export function Boundary({ data }: BoundaryProps) {
 
 	return (
 		<main>
+			<Head title="Access denied | Rakkas demo" />
 			<h1>Access denied</h1>
 			<p>
 				Please log in: <a href="/members?as=ada">as Ada</a>.

@@ -15,6 +15,7 @@ import {
 import { stringify } from "devalue";
 import { renderAssets, type Assets, type RenderedAssets } from "./assets.ts";
 import { renderDocument } from "./document.ts";
+import { mergeHead, renderHead, stillHead } from "./head.ts";
 import {
 	isReroute,
 	LoadedOutcome,
@@ -594,11 +595,18 @@ async function respond(
 	if (mode === "data") return answer(body, status, pairs);
 
 	const { renderer } = options;
+	const head = stillHead();
 	const root = await renderer.render(
 		plan(layouts, pageModule, payload, renderer.Boundary),
-		stillNavigation(hrefOf(ctx)),
+		{ navigation: stillNavigation(hrefOf(ctx)), head },
 	);
-	const document = renderDocument(root, body, await assets!);
+	const document = renderDocument(
+		root,
+		body,
+		await assets!,
+		// What was said of the head by now: of a stream, up to here.
+		renderHead(mergeHead(head.calls())),
+	);
 	if (typeof document === "string") {
 		return html(document, { status, headers: pairs });
 	}
