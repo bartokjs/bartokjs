@@ -1,29 +1,35 @@
 import { bartok } from "@bartokjs/bartok";
 import { createNodeListener, serve } from "@bartokjs/bartok/node";
-import viteDevServer from "vavite:vite-dev-server";
-import { clientEntry, transformDocument } from "./lib/index.ts";
+import { serveStatic } from "@bartokjs/bartok/static";
 import { pages } from "./routes.gen.ts";
 
-if (viteDevServer) {
-	// Vite's own client goes into every page, and the entry of the app's.
-	// Built, a page has no script yet: nothing reads the manifest of the
-	// client's build.
-	const server = viteDevServer;
-	transformDocument((path, html) => server.transformIndexHtml(path, html));
-	clientEntry("/src/entry.client.tsx");
-}
+const built = import.meta.env.COMMAND === "build";
 
 // The pages are the files of `src/routes`, written into `routes.gen.ts` by
-// the plugins of `vite.config.ts`.
-const app = bartok().use(pages);
-
-const handler = app.createHandler();
+// the plugins of `vite.config.ts`. Built, the server sends the files of the
+// client's build itself, before the pages. In development Vite's dev server
+// does.
+const handler = built
+	? bartok()
+			.use(
+				serveStatic(new URL("../client", import.meta.url), {
+					prescan: true,
+					// What Vite builds has its content in its name.
+					headers: (file) =>
+						file.path.includes("/assets/")
+							? { "cache-control": "public, max-age=31536000, immutable" }
+							: undefined,
+				}),
+			)
+			.use(pages)
+			.createHandler()
+	: bartok().use(pages).createHandler();
 
 // What vavite puts into Vite's dev server.
 export default createNodeListener(handler);
 
 // Built, it listens by itself.
-if (import.meta.env.COMMAND === "build") {
+if (built) {
 	serve(handler, { port: 3000 });
 }
 

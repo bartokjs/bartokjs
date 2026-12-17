@@ -637,3 +637,102 @@ describe("a page whose pattern ends in a rest", () => {
 		expect((await ask("/_app/data/files/a/b")).status).toBe(404);
 	});
 });
+
+describe("what a page needs in its document", () => {
+	const plain: PageOptions = {
+		pattern: "/plain",
+		page: { default: () => h("main", null, "plain") },
+		data: false,
+	};
+
+	test("is imported when a page is asked for, and written around what was rendered", async () => {
+		let imported = 0;
+		const { ask, reported } = app({
+			pattern: "/styled",
+			page: {
+				default: () => h("main", null, "styled"),
+				serverLoad: () => ({}),
+			},
+			assets: [
+				() => {
+					imported++;
+					return Promise.resolve({
+						default: { scripts: ["/entry.js"], css: ["/entry.css"] },
+					});
+				},
+				() =>
+					Promise.resolve({
+						default: {
+							preloads: ["/page.js"],
+							css: ["/entry.css", "/page.css"],
+							styles: [
+								{
+									id: "/src/page.css",
+									css: () =>
+										Promise.resolve({ default: "main { color: red }" }),
+								},
+							],
+						},
+					}),
+			],
+		});
+
+		// Not for the data of the page.
+		expect((await ask(dataPath("/styled"))).status).toBe(200);
+		expect(imported).toBe(0);
+
+		const document = await (await ask("/styled")).text();
+		expect(imported).toBe(1);
+		expect(document).toContain(
+			`<style type="text/css" data-vite-dev-id="/src/page.css">main { color: red }</style>` +
+				`<link rel="stylesheet" href="/entry.css">` +
+				`<link rel="stylesheet" href="/page.css">` +
+				`<link rel="modulepreload" href="/page.js">` +
+				`</head>`,
+		);
+		expect(document).toContain(
+			`</script><script type="module" src="/entry.js"></script></body>`,
+		);
+		expect(reported).toEqual([]);
+	});
+
+	test("a page without any is a document all the same", async () => {
+		const { ask } = app(plain);
+		const document = await (await ask("/plain")).text();
+		expect(document).toContain(`<title>Rakkas App</title></head>`);
+		expect(document).toContain(`<main>plain</main>`);
+		expect(document).not.toContain(`<script type="module"`);
+	});
+
+	test("when they cannot be imported the page is sent without them, and it is reported", async () => {
+		for (const broken of [
+			() => Promise.reject(new Error("no assets")),
+			() =>
+				Promise.resolve({
+					default: {
+						styles: [
+							{
+								id: "a.css",
+								css: () => Promise.reject(new Error("no assets")),
+							},
+						],
+					},
+				}),
+		]) {
+			const { ask, reported } = app({
+				...plain,
+				assets: [
+					() => Promise.resolve({ default: { scripts: ["/entry.js"] } }),
+					broken,
+				],
+			});
+
+			const response = await ask("/plain");
+			expect(response.status).toBe(200);
+			const document = await response.text();
+			expect(document).toContain(`<main>plain</main>`);
+			expect(document).not.toContain(`/entry.js`);
+			expect(reported).toEqual([new Error("no assets")]);
+		}
+	});
+});

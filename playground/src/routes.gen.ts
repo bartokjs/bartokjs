@@ -21,6 +21,15 @@ import type * as p3 from "./routes/[...notFound].page.tsx";
 const base = chain();
 const cl1 = chain<Within<"/members">>().derive("locals", first(1, l1.serverBeforeLoad));
 
+// What the entry of the browser and each level need in a document.
+const entry = () => import("./entry.client.tsx?assets");
+const al0 = () => import("./routes/layout.tsx?assets");
+const al1 = () => import("./routes/members/layout.tsx?assets");
+const ap0 = () => import("./routes/(home).page.tsx?assets");
+const ap1 = () => import("./routes/members/(members).page.tsx?assets");
+const ap2 = () => import("./routes/todo/(todo).page.tsx?assets");
+const ap3 = () => import("./routes/[...notFound].page.tsx?assets");
+
 /**
  * What each page and layout is given: the context of its before-load
  * and of its load, and the props of its component.
@@ -62,6 +71,7 @@ export const pages = plugin()
 			id: 0,
 			layouts: [l0],
 			page: () => import("./routes/(home).page.tsx"),
+			assets: [entry, al0, ap0],
 			data: false,
 		}),
 	)
@@ -72,6 +82,7 @@ export const pages = plugin()
 			layouts: [l0, l1],
 			page: () => import("./routes/members/(members).page.tsx"),
 			chain: cl1,
+			assets: [entry, al0, al1, ap1],
 		}),
 	)
 	.use(
@@ -80,6 +91,7 @@ export const pages = plugin()
 			id: 2,
 			layouts: [l0],
 			page: () => import("./routes/todo/(todo).page.tsx"),
+			assets: [entry, al0, ap2],
 		}),
 	)
 	.use(
@@ -88,5 +100,6 @@ export const pages = plugin()
 			id: 3,
 			layouts: [l0],
 			page: () => import("./routes/[...notFound].page.tsx"),
+			assets: [entry, al0, ap3],
 		}),
 	);

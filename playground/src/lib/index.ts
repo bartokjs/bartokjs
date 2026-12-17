@@ -24,4 +24,9 @@ export {
 	type PageOptions,
 	type Within,
 } from "./pages.ts";
-export { clientEntry, transformDocument } from "./document.ts";
+export {
+	assetsFromManifest,
+	type Assets,
+	type DevStyle,
+	type ManifestChunk,
+} from "./assets.ts";

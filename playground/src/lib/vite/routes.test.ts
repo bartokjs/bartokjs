@@ -33,6 +33,7 @@ const OPTIONS = {
 	dir: "src/routes",
 	runtime: "./lib/index.ts",
 	clientRuntime: "./lib/client.ts",
+	clientEntry: false as const,
 };
 
 describe("the pattern of a page's file", () => {
@@ -175,6 +176,54 @@ describe("the file of the routes", () => {
 		expect(code).toContain(`export interface Levels {\n}`);
 		// Nothing of the library is used, so nothing of it is imported.
 		expect(code).not.toContain(`./lib/index.ts`);
+	});
+
+	it("has each page import what its levels and the entry of the browser need in a document", () => {
+		const code = generateRoutes(
+			[
+				{
+					pattern: "/",
+					page: "src/routes/(home).page.tsx",
+					layouts: ["src/routes/layout.tsx"],
+					plugin: "test",
+				},
+				{
+					pattern: "/a",
+					page: "src/routes/a/a.page.tsx",
+					layouts: ["src/routes/layout.tsx", "src/routes/a/layout.tsx"],
+					plugin: "test",
+				},
+			],
+			() => new Set(["default"]),
+			{ ...OPTIONS, clientEntry: "src/entry.client.tsx" },
+		);
+
+		expect(code).toContain(
+			[
+				`const entry = () => import("./entry.client.tsx?assets");`,
+				`const al0 = () => import("./routes/layout.tsx?assets");`,
+				`const al1 = () => import("./routes/a/layout.tsx?assets");`,
+				`const ap0 = () => import("./routes/(home).page.tsx?assets");`,
+				`const ap1 = () => import("./routes/a/a.page.tsx?assets");`,
+			].join("\n"),
+		);
+		expect(code).toContain(`\t\t\tassets: [entry, al0, ap0],\n`);
+		expect(code).toContain(`\t\t\tassets: [entry, al0, al1, ap1],\n`);
+
+		// And nothing of it without an entry: pages of the server alone.
+		const without = generateRoutes(
+			[
+				{
+					pattern: "/",
+					page: "src/routes/(home).page.tsx",
+					layouts: [],
+					plugin: "test",
+				},
+			],
+			() => new Set(["default"]),
+			OPTIONS,
+		);
+		expect(without).not.toContain("assets");
 	});
 
 	it("gives a page without anything of the server no data route", () => {
@@ -327,6 +376,9 @@ describe("the fixture's routes", () => {
 		dir: DIR,
 		runtime: "../../index.ts",
 		clientRuntime: "../../client.ts",
+		// Without what a page needs in its document: those are imports that
+		// the plugin answers, and no Vite with the plugin runs here.
+		clientEntry: false as const,
 	};
 
 	it("are what the generator writes", async () => {
@@ -545,7 +597,7 @@ describe("in Vite", () => {
 			await eventually((code) => code.includes(`pattern: "/new",`));
 			// Without anything of the server.
 			expect(await generated()).toMatch(
-				/new\.page\.tsx"\),\n\t\t\tdata: false/,
+				/new\.page\.tsx"\),\n\t\t\tassets: .*\n\t\t\tdata: false/,
 			);
 
 			await writeFile(
@@ -553,7 +605,8 @@ describe("in Vite", () => {
 				`export function serverLoad() {}\nexport default function New() {}\n`,
 			);
 			await eventually(
-				(code) => !/new\.page\.tsx"\),\n\t\t\tdata: false/.test(code),
+				(code) =>
+					!/new\.page\.tsx"\),\n\t\t\tassets: .*\n\t\t\tdata: false/.test(code),
 			);
 
 			await rm(page);

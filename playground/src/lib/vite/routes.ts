@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
+import { fileURLToPath } from "node:url";
 import { RouteMatcher } from "@bartokjs/bartok";
 import { generate } from "@bartokjs/bartok/compiler";
 import {
@@ -11,6 +12,7 @@ import {
 	type ResolvedConfig,
 	type ViteDevServer,
 } from "vite";
+import { assets } from "./assets.ts";
 import { removeExports } from "./remove-exports.ts";
 
 /** A page, as a plugin gives it. */
@@ -61,6 +63,13 @@ export interface RoutesOptions {
 	/** What the browser's file imports the library from. */
 	clientRuntime?: string;
 	/**
+	 * The module that the browser runs, from Vite's root. Every page has a
+	 * script for it. `false` for pages that are the server's alone: then
+	 * nothing is written for what a page needs in its document, no style
+	 * either.
+	 */
+	clientEntry?: string | false;
+	/**
 	 * A name for the build, which a server and a client must share to
 	 * understand each other: a client of another build loads its pages in
 	 * full. Unless this is given it is the environment variable
@@ -77,6 +86,7 @@ interface Resolved {
 	dir: string;
 	runtime: string;
 	clientRuntime: string;
+	clientEntry: string | false;
 }
 
 const PAGE_EXPORTS = [
@@ -114,8 +124,10 @@ const HINTS: Record<string, string> = {
  *   page of a path.
  *
  * It also takes the exports of the server out of the pages and the layouts
- * where they are built for the browser, and names the build
- * (`import.meta.env.RAKKAS_BUILD_ID`).
+ * where they are built for the browser, names the build
+ * (`import.meta.env.RAKKAS_BUILD_ID`), and brings the plugin that answers
+ * the imports of what a module needs in a document (`?assets`), which the
+ * server's file has for the entry of the browser and for every level.
  */
 export function routes(options: RoutesOptions = {}): Plugin[] {
 	const resolved: Resolved = {
@@ -124,6 +136,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		dir: options.dir ?? "src/routes",
 		runtime: options.runtime ?? "./lib/index.ts",
 		clientRuntime: options.clientRuntime ?? "./lib/client.ts",
+		clientEntry: options.clientEntry ?? "src/entry.client.tsx",
 	};
 
 	let config: ResolvedConfig;
@@ -231,6 +244,15 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 
 	return [
 		collector,
+		...(resolved.clientEntry === false
+			? []
+			: [
+					assets({
+						clientEntry: resolved.clientEntry,
+						// The library's own, beside this plugin.
+						runtime: fileURLToPath(new URL("../assets.ts", import.meta.url)),
+					}),
+				]),
 		{
 			...removeExports({
 				include: (file) => modules.has(file),
@@ -346,6 +368,8 @@ export function generateRoutes(
 		exports: ReadonlySet<string>;
 		parent: Layout | undefined;
 		depth: number;
+		// What imports the layout's assets, when a page is given any.
+		assets: string;
 		// The chain as the layout's before-load is given it, and as its load is.
 		before: string;
 		chain: string;
@@ -359,6 +383,17 @@ export function generateRoutes(
 	const layouts = new Map<string, Layout>();
 	const imports: string[] = [];
 	const chains: string[] = [];
+
+	// What imports what a module needs in a document: the entry of the
+	// browser, and each level. Imported when a page is asked for, and not
+	// before.
+	const withAssets = options.clientEntry !== false;
+	const assets: string[] = [];
+	const importer = (name: string, module: string) =>
+		`const ${name} = () => import(${JSON.stringify(JSON.parse(specifier(module)) + "?assets")});`;
+	if (options.clientEntry !== false) {
+		assets.push(importer("entry", options.clientEntry));
+	}
 
 	for (const route of sorted) {
 		let parent: Layout | undefined;
@@ -377,10 +412,12 @@ export function generateRoutes(
 				const outside = parent?.chain ?? "base";
 
 				imports.push(`import * as ${name} from ${specifier(module)};`);
+				if (withAssets) assets.push(importer(`a${name}`, module));
 
 				layout = {
 					module,
 					name,
+					assets: `a${name}`,
 					exports,
 					parent,
 					depth,
@@ -483,6 +520,7 @@ export function generateRoutes(
 		imports.push(
 			`import ${eager ? "" : "type "}* as ${name} from ${specifier(route.page)};`,
 		);
+		if (withAssets) assets.push(importer(`a${name}`, route.page));
 
 		if (eager) {
 			chain = `h${name}`;
@@ -514,6 +552,15 @@ export function generateRoutes(
 				: []),
 			`\t\t\tpage: ${eager ? name : `() => import(${specifier(route.page)})`},`,
 			...(chain === "base" ? [] : [`\t\t\tchain: ${chain},`]),
+			...(withAssets
+				? [
+						`\t\t\tassets: [${[
+							"entry",
+							...route.layouts.map((module) => layouts.get(module)!.assets),
+							`a${name}`,
+						].join(", ")}],`,
+					]
+				: []),
 			...(server ? [] : [`\t\t\tdata: false,`]),
 			`\t\t}),`,
 			`\t)`,
@@ -527,6 +574,13 @@ export function generateRoutes(
 		`// levels outside it.`,
 		`const base = chain();`,
 		...chains,
+		...(assets.length > 0
+			? [
+					``,
+					`// What the entry of the browser and each level need in a document.`,
+					...assets,
+				]
+			: []),
 		``,
 		`/**`,
 		` * What each page and layout is given: the context of its before-load`,

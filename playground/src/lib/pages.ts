@@ -12,6 +12,7 @@ import {
 } from "@bartokjs/bartok";
 import { stringify } from "devalue";
 import type { ComponentType } from "preact";
+import { renderAssets, type Assets, type RenderedAssets } from "./assets.ts";
 import { renderDocument } from "./document.ts";
 import {
 	isReroute,
@@ -83,6 +84,12 @@ export interface PageOptions {
 	 * `refine` of `locals` (see `first` and `further`).
 	 */
 	chain?: unknown;
+	/**
+	 * What imports what each level needs in the document, and the entry of
+	 * the browser: `() => import("./layout.tsx?assets")`. Without any, a
+	 * page is what was rendered and its data, with no script and no style.
+	 */
+	assets?: readonly (() => Promise<{ readonly default: Assets }>)[];
 	/**
 	 * Whether the page has a data route. A page with nothing of the server
 	 * (no hooks, no before-load and no load at any level) needs none.
@@ -387,6 +394,19 @@ async function respond(
 		level.serverLoad ? settle(level.serverLoad, ctx) : undefined,
 	);
 
+	// With the loads, for a document. A page is still a page without them.
+	const assets =
+		mode === "page"
+			? Promise.all(
+					(options.assets ?? []).map(async (load) => (await load()).default),
+				)
+					.then(renderAssets)
+					.catch((error: unknown): RenderedAssets => {
+						ctx.request.reportError(error);
+						return { head: "", scripts: "" };
+					})
+			: undefined;
+
 	const data: object[] = [];
 	const common: object = {};
 	const headers = new Map<string, string[]>();
@@ -452,7 +472,7 @@ async function respond(
 	if (mode === "data") return answer(body, status, pairs);
 
 	const element = tree(layouts, pageModule, payload);
-	return html(await renderDocument(ctx.request.path, element, body), {
+	return html(renderDocument(element, body, await assets!), {
 		status,
 		headers: pairs,
 	});
