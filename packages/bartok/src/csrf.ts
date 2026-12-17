@@ -1,6 +1,6 @@
 import type { Awaitable } from "./composer.ts";
 import { fail } from "./errors.ts";
-import { compose } from "./http.ts";
+import { chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
 
 /** Whose requests `csrf()` lets through besides the site's own. */
@@ -88,7 +88,7 @@ export function csrf(options: CsrfOptions = {}) {
 		trusted = (origin) => listed.has(origin);
 	}
 
-	return compose<BaseContext>().beforeHandler((ctx) => {
+	return chain<BaseContext>().beforeHandler((ctx) => {
 		const request = ctx.request;
 		const method = request.method;
 		if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;

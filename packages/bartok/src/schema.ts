@@ -1,6 +1,6 @@
 import { defineMeta } from "./composer.ts";
 import { fail, type BuiltinErrors } from "./errors.ts";
-import { compose, type Chain } from "./http.ts";
+import { chain, type Chain } from "./http.ts";
 import { queryOf } from "./query.ts";
 import type { BaseContext } from "./request.ts";
 import type { ChecksBody, TakesQuery } from "./takes.ts";
@@ -155,31 +155,31 @@ export function schema<
 > {
 	// The checks are written as plain derives. Their types are those of the
 	// signature above, which a chain built in a loop could not have.
-	let chain: any = compose();
+	let built: any = chain();
 
 	if (slots.params) {
 		const validator = slots.params;
-		chain = chain.derive("params", (ctx: any) =>
+		built = built.derive("params", (ctx: any) =>
 			check(ctx, "params", validator, ctx.params),
 		);
 	}
 
 	if (slots.query) {
 		const validator = slots.query;
-		chain = chain.derive("query", (ctx: BaseContext) =>
+		built = built.derive("query", (ctx: BaseContext) =>
 			check(ctx, "query", validator, queryOf(ctx)),
 		);
 	}
 
 	if (slots.body) {
 		const validator = slots.body;
-		chain = chain.derive("body", (ctx: any) =>
+		built = built.derive("body", (ctx: any) =>
 			check(ctx, "body", validator, ctx.body),
 		);
 	}
 
 	// A slot that is not given leaves what another schema() has said.
-	return chain.meta(routeSchemas, (current: RouteSchemas) => {
+	return built.meta(routeSchemas, (current: RouteSchemas) => {
 		const next = { ...current };
 		if (slots.body) next.body = slots.body;
 		if (slots.query) next.query = slots.query;

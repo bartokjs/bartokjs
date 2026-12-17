@@ -42,7 +42,7 @@ export interface HttpKind extends Kind {
  * Starts a chain of hooks for HTTP:
  *
  * ```ts
- * const handler = compose()
+ * const handler = chain()
  * 	.derive("user", (ctx) => findUser(ctx.request))
  * 	.createHandler((ctx) => json({ name: ctx.user.name }));
  * ```
@@ -50,7 +50,7 @@ export interface HttpKind extends Kind {
  * A chain has no routes. It can be finished with a handler, used by an app
  * or a plugin for its hooks, or given to one route.
  */
-export const compose = defineComposer<
+export const chain = defineComposer<
 	TypedResponse,
 	SerializedResponse,
 	HttpKind,
@@ -65,7 +65,7 @@ export const compose = defineComposer<
  * app.post("/files", meta(bodyLimit, 50_000_000), () => …);
  * ```
  *
- * It is `compose().meta(key, value)`, and takes what that takes: a value,
+ * It is `chain().meta(key, value)`, and takes what that takes: a value,
  * or a function that is given what the entry is at that point and returns
  * what it is to be. See `defineMeta`.
  */
@@ -73,13 +73,13 @@ export function meta<T, D extends T | undefined>(
 	key: MetaKey<T, D>,
 	value: NoInfer<T> | ((current: NoInfer<T> | D) => NoInfer<T>),
 ) {
-	return compose().meta(key, value);
+	return chain().meta(key, value);
 }
 
 /**
  * A chain of hooks for HTTP, by what it adds to the context, what it needs
  * to find there, and what it can answer with. This is the type to give a
- * function that returns a chain from `compose`.
+ * function that returns a chain.
  */
 export type Chain<
 	Provides = {},
@@ -127,7 +127,7 @@ export type Next<Value = never> = MiddlewareNext<SerializedResponse, Value>;
 export function takes<Body, Type extends string = "application/json">(): Chain<
 	TakesBody<Record<Type, Body>> & ChecksBody<never>
 > {
-	return compose() as any;
+	return chain() as any;
 }
 
 /** How an app finds the method and the path, and answers when no route can. */
@@ -176,7 +176,7 @@ export const bartok = starters.app;
  * Starts a plugin: like an app, but when an app uses it, its hooks go on
  * applying to what follows, as if its calls were written in that place.
  *
- * For hooks alone, `compose` is enough.
+ * For hooks alone, a chain is enough.
  */
 export const plugin = starters.plugin;
 
@@ -211,9 +211,9 @@ export function errorMap<const Map extends ErrorHandlers<Map>>(
 ): Chain<ErrorKeys<Map>> {
 	// One context key for each name, so that giving a name again replaces
 	// that entry alone, by the rule for keys that are defined twice.
-	let chain: any = compose();
+	let built: any = chain();
 	for (const name of Object.keys(map)) {
-		chain = chain.decorate(`error:${name}`, (map as any)[name]);
+		built = built.decorate(`error:${name}`, (map as any)[name]);
 	}
-	return chain;
+	return built;
 }

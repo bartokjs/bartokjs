@@ -1,5 +1,5 @@
 import { encode, type CookieAttributes as EsCookieAttributes } from "es-cookie";
-import { compose } from "./http.ts";
+import { chain } from "./http.ts";
 import type { BartokRequest } from "./request.ts";
 
 /** Attributes that control how a cookie is stored and transmitted. */
@@ -453,7 +453,7 @@ export function cookie(defaultAttributes?: CookieAttributes) {
 	validateSameSiteSecure(defaultAttributes ?? {});
 	validateScope(defaultAttributes ?? {});
 
-	return compose()
+	return chain()
 		.derive("cookie", (ctx) => new Cookie(ctx.request, defaultAttributes))
 		.afterSerialization((response, ctx) => {
 			const serialized = ctx.cookie.serialize();

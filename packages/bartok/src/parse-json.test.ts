@@ -7,7 +7,7 @@ import { ErrorResponse } from "./errors.ts";
 import { parseJson } from "./parse-json.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { json } from "./response.ts";
-import { bartok, compose, errorMap } from "./http.ts";
+import { bartok, chain, errorMap } from "./http.ts";
 import { schema, type StandardSchema } from "./schema.ts";
 
 interface Fake {
@@ -455,7 +455,7 @@ describe("a second parser for the same request", () => {
 			.post("/a", schema({ body: doubling() }), (ctx) =>
 				json(ctx.body.doubled),
 			);
-		compose().use(parseJson(doubling()));
+		chain().use(parseJson(doubling()));
 
 		// One for many routes, and another on one of them.
 		bartok()

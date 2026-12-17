@@ -4,7 +4,7 @@ import type { ProducedBy } from "../composer.ts";
 import {
 	bartok,
 	BartokResponse,
-	compose,
+	chain,
 	errorMap,
 	json,
 	meta,
@@ -246,7 +246,7 @@ describe("what is timed", () => {
 				await sleep(60);
 				return 1;
 			})
-			.get("/before", compose().use(timeout(20)), () => text("ok"))
+			.get("/before", chain().use(timeout(20)), () => text("ok"))
 			.use(timeout(20))
 			.derive("after", async () => {
 				await sleep(60);
@@ -343,7 +343,7 @@ describe("the time of a route", () => {
 
 describe("the types", () => {
 	it("add the failure to the responses of the routes, as the error map makes it", () => {
-		const plain = compose()
+		const plain = chain()
 			.use(timeout(1000))
 			.createHandler(() => text("ok"));
 		void plain;
@@ -352,7 +352,7 @@ describe("the types", () => {
 			Extract<Plain, { status: 503 }>["error"]
 		>().toEqualTypeOf<"timeout">();
 
-		const mapped = compose()
+		const mapped = chain()
 			.use(
 				errorMap({
 					timeout: ({ ms }) => {

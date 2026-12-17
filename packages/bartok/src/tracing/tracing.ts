@@ -1,5 +1,5 @@
 import type { ResolvedRoute } from "../composer.ts";
-import { compose } from "../http.ts";
+import { chain } from "../http.ts";
 import type { BaseContext, RequestHeaders } from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
 
@@ -145,7 +145,7 @@ export function tracing<Ctx extends BaseContext = BaseContext>(
 	const always = options.span === "new";
 	const more = options.attributes;
 
-	return compose<BaseContext & { route?: ResolvedRoute }>().use((ctx, next) => {
+	return chain<BaseContext & { route?: ResolvedRoute }>().use((ctx, next) => {
 		const { request } = ctx;
 		const known = METHODS.has(request.method);
 		const pattern = ctx.route?.pattern;

@@ -1,4 +1,4 @@
-import { compose } from "@bartokjs/bartok";
+import { chain } from "@bartokjs/bartok";
 import type { UserRow } from "./conduit.ts";
 import type { ConduitContext } from "./context.ts";
 import { forbidden, notFound } from "./errors.ts";
@@ -14,7 +14,7 @@ import { forbidden, notFound } from "./errors.ts";
  * as `ctx.article`, or answers 404. For a route with `{slug}` in its
  * pattern.
  */
-export const loadArticle = compose<
+export const loadArticle = chain<
 	ConduitContext & { params: { slug: string } }
 >().derive(
 	"article",
@@ -26,7 +26,7 @@ export const loadArticle = compose<
  * The same, and lets only the author of the article through: anybody else
  * gets a 403. Comes after `requireAuth`.
  */
-export const loadOwnArticle = compose<
+export const loadOwnArticle = chain<
 	ConduitContext & { params: { slug: string }; user: UserRow }
 >()
 	.use(loadArticle)
@@ -39,7 +39,7 @@ export const loadOwnArticle = compose<
  * as `ctx.profile`, or answers 404. For a route with `{username}` in its
  * pattern.
  */
-export const loadProfile = compose<
+export const loadProfile = chain<
 	ConduitContext & { params: { username: string } }
 >().derive(
 	"profile",

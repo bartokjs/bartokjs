@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import type { RoutesOf } from "./app.ts";
 import { createClient, type ClientOptions } from "./client.ts";
 import { NO_MATCH, type Handler, type NoMatch } from "./composer.ts";
-import { bartok, compose } from "./http.ts";
+import { bartok, chain } from "./http.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { readText } from "./readers.ts";
 import { json, text, type SerializedResponse } from "./response.ts";
@@ -154,19 +154,19 @@ describe("who can decline", () => {
 		text(`second ${ctx.request.path}`);
 
 	test.each([
-		["beforeHandler", compose().beforeHandler(() => NO_MATCH)],
+		["beforeHandler", chain().beforeHandler(() => NO_MATCH)],
 		[
 			"beforeHandler, as a promise",
-			compose().beforeHandler(async () => NO_MATCH),
+			chain().beforeHandler(async () => NO_MATCH),
 		],
-		["derive", compose().derive("user", () => NO_MATCH)],
-		["derive, as a promise", compose().derive("user", async () => NO_MATCH)],
-		["wrap", compose().wrap(() => NO_MATCH)],
-		["wrap, as a promise", compose().wrap(async () => NO_MATCH)],
-		["wrapDerive", compose().wrapDerive("user", () => NO_MATCH)],
+		["derive", chain().derive("user", () => NO_MATCH)],
+		["derive, as a promise", chain().derive("user", async () => NO_MATCH)],
+		["wrap", chain().wrap(() => NO_MATCH)],
+		["wrap, as a promise", chain().wrap(async () => NO_MATCH)],
+		["wrapDerive", chain().wrapDerive("user", () => NO_MATCH)],
 		[
 			"wrapDerive, as a promise",
-			compose().wrapDerive("user", async () => NO_MATCH),
+			chain().wrapDerive("user", async () => NO_MATCH),
 		],
 	])("%s, as a hook of one route", async (_, hooks) => {
 		const reached = vi.fn();
@@ -186,7 +186,7 @@ describe("who can decline", () => {
 			.decorate("user", "x" as string | undefined)
 			.get(
 				"/a",
-				compose<BaseContext & { user: string | undefined }>().refine(
+				chain<BaseContext & { user: string | undefined }>().refine(
 					"user",
 					() => NO_MATCH,
 				),
@@ -194,7 +194,7 @@ describe("who can decline", () => {
 			)
 			.get(
 				"/a",
-				compose<BaseContext & { user: string | undefined }>().wrapRefine(
+				chain<BaseContext & { user: string | undefined }>().wrapRefine(
 					"user",
 					async () => NO_MATCH,
 				),
@@ -239,7 +239,7 @@ describe("who can decline", () => {
 
 	test("a chain without routes cannot: it is an error", async () => {
 		const onUnhandledError = vi.fn();
-		const handler = compose().createHandler(
+		const handler = chain().createHandler(
 			// @ts-expect-error -- a handler of a chain cannot decline
 			() => NO_MATCH,
 			{ onUnhandledError },
@@ -259,7 +259,7 @@ describe("what a route that declined leaves behind", () => {
 		const handler = bartok()
 			.get(
 				"/a",
-				compose()
+				chain()
 					.wrap(() => ({
 						afterHandler: () => void seen.push("wrap afterHandler"),
 						afterSerialization: () => void seen.push("wrap afterSerialization"),
@@ -272,7 +272,7 @@ describe("what a route that declined leaves behind", () => {
 			)
 			.get(
 				"/a",
-				compose().afterHandler(() => void seen.push("second afterHandler")),
+				chain().afterHandler(() => void seen.push("second afterHandler")),
 				() => text("second"),
 			)
 			.createHandler();
@@ -285,7 +285,7 @@ describe("what a route that declined leaves behind", () => {
 		const handler = bartok()
 			.get(
 				"/users/{id}",
-				compose().derive("user", () => "from the first"),
+				chain().derive("user", () => "from the first"),
 				() => NO_MATCH,
 			)
 			.get("/users/{name}", (ctx) =>
@@ -316,7 +316,7 @@ describe("what a route that declined leaves behind", () => {
 			.get("/a", () => NO_MATCH)
 			.get(
 				"/a",
-				compose().onError(() => text("caught", { status: 500 })),
+				chain().onError(() => text("caught", { status: 500 })),
 				() => {
 					throw new Error("broken");
 				},

@@ -12,7 +12,7 @@ import {
 import { createNodeListener } from "./adapter-node/node-listener.ts";
 import type { RoutesOf } from "./app.ts";
 import { createClient, type RouteTable } from "./client.ts";
-import { bartok, compose, takes } from "./http.ts";
+import { bartok, chain, takes } from "./http.ts";
 import { mount, type Mount } from "./mount.ts";
 import { parseJson } from "./parse-json.ts";
 import type { BaseContext } from "./request.ts";
@@ -442,7 +442,7 @@ describe("the routes of a mounted handler, said one by one", () => {
 	const hono = mount(seen);
 
 	beforeAll(async () => {
-		const marked = compose().afterSerialization((response) => {
+		const marked = chain().afterSerialization((response) => {
 			response.headers.set("x-marked", "yes");
 		});
 
@@ -643,7 +643,7 @@ describe("a Fetch response whose headers cannot be changed", () => {
 				response.headers.set("x-outer", "1");
 			})
 			.use(
-				compose().wrap(() => ({
+				chain().wrap(() => ({
 					afterSerialization(response) {
 						response.headers.append("x-wrap", "2");
 					},

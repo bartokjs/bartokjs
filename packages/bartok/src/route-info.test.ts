@@ -5,7 +5,7 @@ import {
 	type Handler,
 	type ResolvedRoute,
 } from "./composer.ts";
-import { bartok, compose } from "./http.ts";
+import { bartok, chain } from "./http.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { json, text, type SerializedResponse } from "./response.ts";
 
@@ -101,7 +101,7 @@ describe("ctx.route", () => {
 		const seen: unknown[] = [];
 		// With the request, as a type whose keys are all optional is not taken
 		// to be met by a context that has none of them.
-		const tracing = compose<
+		const tracing = chain<
 			BaseContext & { route?: ResolvedRoute }
 		>().beforeHandler((ctx) => void seen.push(ctx.route?.pattern));
 		const handler = bartok()
@@ -167,7 +167,7 @@ describe("ctx.route", () => {
 			})
 			.get(
 				"/a",
-				compose<{ route: ResolvedRoute }>().derive(
+				chain<{ route: ResolvedRoute }>().derive(
 					"name",
 					(ctx) => ctx.route.pattern,
 				),

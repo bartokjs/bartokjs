@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { NO_MATCH, rewrite, type Handler } from "../composer.ts";
-import { bartok, compose } from "../http.ts";
+import { bartok, chain } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 import { empty, json, text, type SerializedResponse } from "../response.ts";
 import { createNodeMiddleware } from "./node-listener.ts";
@@ -357,7 +357,7 @@ describe("the middleware for Express and Connect", () => {
 	test("a chain that is no app hands nothing on", async () => {
 		const calls: unknown[] = [];
 		const lone = createNodeMiddleware(
-			compose().createHandler(() => empty({ status: 404 })),
+			chain().createHandler(() => empty({ status: 404 })),
 		);
 		const other = createServer((req, res) =>
 			lone(req, res, () => calls.push(1)),

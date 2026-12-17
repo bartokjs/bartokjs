@@ -119,7 +119,7 @@ export {
 } from "./response.ts";
 export {
 	bartok,
-	compose,
+	chain,
 	errorMap,
 	meta,
 	plugin,

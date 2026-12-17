@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { connect as connectTls } from "node:tls";
 import type { Duplex } from "node:stream";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { compose } from "../http.ts";
+import { chain } from "../http.ts";
 import type { BartokRequest } from "../request.ts";
 import {
 	BartokResponse,
@@ -65,7 +65,7 @@ const calls: string[] = [];
 const errors: unknown[] = [];
 let release = () => {};
 
-const handler = compose()
+const handler = chain()
 	.afterSerialization((response) => {
 		response.headers.set("x-hook", "ran");
 	})
@@ -434,7 +434,7 @@ describe.skipIf(!hasTls)("serve() on Node with TLS", () => {
 test("the request has the connection only when it came by the upgrade event", async () => {
 	let seen: BartokRequest | undefined;
 	let from: string | null = null;
-	const peek = compose().createHandler(({ request }) => {
+	const peek = chain().createHandler(({ request }) => {
 		seen = request;
 		from = request.remoteAddress;
 		return text("ok");

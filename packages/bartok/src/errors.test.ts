@@ -8,7 +8,7 @@ import {
 	type ErrorHandler,
 	type ErrorKeys,
 } from "./errors.ts";
-import { bartok, compose, errorMap, plugin } from "./http.ts";
+import { bartok, chain, errorMap, plugin } from "./http.ts";
 import { parseJson } from "./parse-json.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import {
@@ -292,15 +292,15 @@ describe("where an error map applies", () => {
 		expectTypeOf<BodyOf<typeof app, "/c", 422>>().toEqualTypeOf<null>();
 	});
 
-	test("in a chain from compose, and in the handler it is finished with", async () => {
-		const chain = compose()
+	test("in a chain, and in the handler it is finished with", async () => {
+		const built = chain()
 			.decorate("body", 3 as unknown)
 			.use(shout)
 			.use(even);
-		const handler = chain.createHandler(() => text("ok"));
+		const handler = built.createHandler(() => text("ok"));
 		expect(await call(handler, "POST", "/")).toBe("422 NO");
 
-		const app = bartok().post("/a", chain, () => text("ok"));
+		const app = bartok().post("/a", built, () => text("ok"));
 		void app;
 		expectTypeOf<BodyOf<typeof app, "/a", 422>>().toEqualTypeOf<string>();
 	});
@@ -466,10 +466,10 @@ describe("fail", () => {
 		type NeedsArticles = BaseContext &
 			ErrorKeys<{ articleNotFound: ErrorHandler<{ slug: string }> }>;
 
-		compose<NeedsArticles>().createHandler((ctx) =>
+		chain<NeedsArticles>().createHandler((ctx) =>
 			fail(ctx, "articleNotFound", 404, { slug: "a" }),
 		);
-		compose<NeedsArticles>().createHandler((ctx) =>
+		chain<NeedsArticles>().createHandler((ctx) =>
 			// @ts-expect-error: the entry takes a slug
 			fail(ctx, "articleNotFound", 404, { id: 1 }),
 		);

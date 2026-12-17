@@ -4,7 +4,7 @@ import { createFetchHandler } from "./adapter-fetch/index.ts";
 import type { ProducedBy } from "./composer.ts";
 import {
 	bartok,
-	compose,
+	chain,
 	DECLINED,
 	fail,
 	json,
@@ -333,7 +333,7 @@ describe("for async local storage", () => {
 	const store = new AsyncLocalStorage<() => any>();
 	const getRequestContext = () => store.getStore()?.();
 
-	const requestContext = compose().use((_ctx, next, current) =>
+	const requestContext = chain().use((_ctx, next, current) =>
 		store.run(current, next),
 	);
 
@@ -409,21 +409,18 @@ describe("for a transaction of a library that takes a function", () => {
 		}
 	}
 
-	const transaction = compose().useDerive(
-		"tx",
-		async (_ctx, next: Next<Tx>) => {
-			try {
-				return await db.transaction(async (tx) => {
-					const response = await next(tx);
-					if (response.status >= 400) throw new Rollback(response);
-					return response;
-				});
-			} catch (e) {
-				if (e instanceof Rollback) return e.response;
-				throw e;
-			}
-		},
-	);
+	const transaction = chain().useDerive("tx", async (_ctx, next: Next<Tx>) => {
+		try {
+			return await db.transaction(async (tx) => {
+				const response = await next(tx);
+				if (response.status >= 400) throw new Rollback(response);
+				return response;
+			});
+		} catch (e) {
+			if (e instanceof Rollback) return e.response;
+			throw e;
+		}
+	});
 
 	const app = bartok()
 		.use(transaction)
@@ -462,7 +459,7 @@ describe("for a timeout", () => {
 	const log: string[] = [];
 
 	const timeout = (ms: number) =>
-		compose().use(async (ctx, next) => {
+		chain().use(async (ctx, next) => {
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			const rest = Promise.resolve(next());
 			const expired = new Promise<"expired">((resolve) => {
@@ -747,7 +744,7 @@ describe("useDerive: a key that a middleware defines", () => {
 
 describe("the responses of a middleware", () => {
 	it("are among the responses of the routes after it", () => {
-		const handler = compose()
+		const handler = chain()
 			.use(async (_ctx, next) => {
 				const response = await next();
 				if (response.status === 200) return response;
@@ -774,7 +771,7 @@ describe("a failure beside what next() gave", () => {
 	type Status<H> = ProducedBy<H> extends { status: infer S } ? S : never;
 
 	it("is kept in the types of a middleware that returns in two places", () => {
-		const first = compose()
+		const first = chain()
 			.use((ctx, next) => {
 				if (guard()) return fail(ctx, "forbidden", 403);
 				return next();
@@ -783,7 +780,7 @@ describe("a failure beside what next() gave", () => {
 		void first;
 		expectTypeOf<Status<typeof first>>().toEqualTypeOf<200 | 403>();
 
-		const after = compose()
+		const after = chain()
 			.use(async (ctx, next) => {
 				const response = await next();
 				if (guard()) return fail(ctx, "conflict", 409);
@@ -793,7 +790,7 @@ describe("a failure beside what next() gave", () => {
 		void after;
 		expectTypeOf<Status<typeof after>>().toEqualTypeOf<200 | 409>();
 
-		const chained = compose()
+		const chained = chain()
 			.useDerive("n", (ctx, next: Next<number>) => {
 				const rest = next(1);
 				if (guard()) return rest;
@@ -855,7 +852,7 @@ describe("where a middleware runs", () => {
 	it("is for one route among the hooks of that route", async () => {
 		log.length = 0;
 		const app = bartok()
-			.get("/", compose().use(logged), () => text("ok"))
+			.get("/", chain().use(logged), () => text("ok"))
 			.get("/other", () => text("other"));
 		const { get } = client(app);
 		await get("/other");

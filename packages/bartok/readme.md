@@ -103,9 +103,9 @@ On the way back, the last one added first:
 `wrap`, `wrapDerive` and `wrapRefine` are for a hook with both halves: the function runs on the way in, and returns the hooks of the way back, which share its variables.
 
 ```ts
-import { compose } from "@bartokjs/bartok";
+import { chain } from "@bartokjs/bartok";
 
-const requestLog = compose().wrap((ctx) => {
+const requestLog = chain().wrap((ctx) => {
   const started = performance.now();
   return {
     afterSerialization(response) {
@@ -154,7 +154,7 @@ const app = bartok()
 A hook that only refuses leaves nothing in the types:
 
 ```ts
-const membersOnly = compose<{ user: User | null }>().beforeHandler((ctx) => {
+const membersOnly = chain<{ user: User | null }>().beforeHandler((ctx) => {
   if (!ctx.user) return fail(ctx, "unauthorized", 401);
 });
 ```
@@ -164,10 +164,10 @@ Whether a route is behind it depends on where the route is written, and on wheth
 So have a guard prove something, and have the routes use what it proves:
 
 ```ts
-import { compose, fail } from "@bartokjs/bartok";
+import { chain, fail } from "@bartokjs/bartok";
 
 /** Lets only a user through. After it, `ctx.user` is a user. */
-const loggedIn = compose<{ user: User | null }>().refine(
+const loggedIn = chain<{ user: User | null }>().refine(
   "user",
   (ctx) => ctx.user ?? fail(ctx, "unauthorized", 401),
 );
@@ -207,14 +207,14 @@ A middleware that has something for the context is given to `useDerive`, with th
 
 ```ts
 import {
-  compose,
+  chain,
   type Next,
   type SerializedResponse,
 } from "@bartokjs/bartok";
 
 const ROLL_BACK = new Error("Roll back");
 
-const transaction = compose().useDerive(
+const transaction = chain().useDerive(
   "tx",
   async (ctx, next: Next<Tx>) => {
     let response: SerializedResponse | undefined;
@@ -246,21 +246,21 @@ const orders = bartok()
 - **A route that declines.** `next()` rejects with `DECLINED` (an export), so that a transaction is rolled back. The request goes on to another route when the middleware has ended, whatever it returns or throws, and the middleware runs again for that route, as every hook of the chain does.
 - **Wait for `next()`.** Return what it gave, or wait for it and return another response. A middleware that returns nothing is a type error; one that answers while what `next()` started is still running compiles, and leaves it running, since nothing can stop a function that runs. The hooks that were added before the middleware see what it answered and are done. The handler and the hooks after the middleware go on for a response that nobody is sent: an `afterSerialization` there that commits a transaction commits it. The cleanups of the run wait until that has ended, so that nothing is given back while it is in use, and for a handler that never ends they never run. Few things have a reason to do this. [A timeout](#a-timeout) is one, and owes the handler a signal to stop by. [A cache](#a-cache) is another: within `swr` it answers with what it kept, and keeps what the handler makes behind that.
 
-## Apps, plugins and chains
+## Chains, plugins and apps
 
-There are three ways to start a chain. They have the same hooks, and differ in whether they have routes and in what `use` makes of them.
+Hooks are added to a chain, to a plugin or to an app. The three have the same hooks, and differ in whether they have routes and in what `use` makes of them.
 
-|             | What it has       | What `use` does with it                                                                         |
-| ----------- | ----------------- | ----------------------------------------------------------------------------------------------- |
-| `compose()` | Hooks.            | Its hooks go on applying in the chain that uses it.                                             |
-| `plugin()`  | Hooks and routes. | As if its calls were written in that place: its routes are added, and its hooks go on applying. |
-| `bartok()`  | Hooks and routes. | Its routes are added. Its hooks stay with its own routes.                                       |
+|            | What it has       | What `use` does with it                                                                         |
+| ---------- | ----------------- | ----------------------------------------------------------------------------------------------- |
+| `chain()`  | Hooks.            | Its hooks go on applying in the chain that uses it.                                             |
+| `plugin()` | Hooks and routes. | As if its calls were written in that place: its routes are added, and its hooks go on applying. |
+| `bartok()` | Hooks and routes. | Its routes are added. Its hooks stay with its own routes.                                       |
 
 ```ts
-import { bartok, compose, json, type BaseContext } from "@bartokjs/bartok";
+import { bartok, chain, json, type BaseContext } from "@bartokjs/bartok";
 
 // Hooks for whoever uses it.
-const session = compose<BaseContext & { db: Db }>().derive("user", (ctx) =>
+const session = chain<BaseContext & { db: Db }>().derive("user", (ctx) =>
   ctx.db.users.byRequest(ctx.request),
 );
 
@@ -282,10 +282,11 @@ const app = bartok()
 - **What a chain needs is in its type**, as the type argument of the function that starts it, and `use` checks it: using `notes` in an app without a `db` in its context is a type error at the `use`. Without the argument a chain needs the request and nothing else (`BaseContext`).
 - **A prefix.** `use("/notes", other)` puts the routes of an app or a plugin under a path.
 - **A function** given to `use` is a middleware; see "Middleware".
-- **A chain from `compose` uses chains from `compose` alone.** An app or a plugin in it is a type error, and throws: its routes would have nowhere to go. Start with `plugin()` for a chain that uses one.
+- **"Plugin" is also the loose word,** here and probably wherever these are talked about: what is made to be used by an app is called a plugin, whether it has routes or not. `cors()` gives a chain, and is a plugin in that sense. Where the difference matters, the text says which one it is. An app that another app uses is a subapp.
+- **A chain uses chains alone.** An app or a plugin in it is a type error, and throws: its routes would have nowhere to go. Start with `plugin()` for a chain that uses one.
 - **A group.** `useGroup((group) => group.use(loggedIn).get(…))`, also with a prefix, is for routes with hooks of their own that are written in place: the hooks that the group adds stay in the group.
 - **What is used is taken as it is then.** A chain that is changed after it was used is not changed where it was used. `fork()` gives a copy to go on from.
-- **A handler.** `app.createHandler(options?)` makes the function that an adapter or `serve()` runs; `serve(app)` calls it for you. A chain from `compose` is finished with `createHandler((ctx) => response)`, for where the routes are somewhere else, such as in the names of files.
+- **A handler.** `app.createHandler(options?)` makes the function that an adapter or `serve()` runs; `serve(app)` calls it for you. A chain is finished with `createHandler((ctx) => response)`, for where the routes are somewhere else, such as in the names of files.
 
 ## The request
 
@@ -393,7 +394,7 @@ A handler without a schema has `ctx.request.queryString`, and `parseQuery()` or 
 **A parser that goes by the schema** is a plugin. The schemas of a route are in its meta (`routeSchemas`), so a [route hook](#route-hooks) can make a parser for each route of what its schema says, once, when the handler is made:
 
 ```ts
-const bySchema = compose().onRoutesResolved(({ routes, use }) => {
+const bySchema = chain().onRoutesResolved(({ routes, use }) => {
   for (const route of routes) {
     const query = routeSchemas.get(route).query;
     if (!query) continue;
@@ -689,7 +690,7 @@ test("a note is found", async () => {
 });
 ```
 
-**A fake takes the place of the real thing in the context.** An app that says what it needs ([Apps, plugins and chains](#apps-plugins-and-chains)) is used in its test by an app that gives it that, as the program's entry does with the real one:
+**A fake takes the place of the real thing in the context.** An app that says what it needs ([Chains, plugins and apps](#chains-plugins-and-apps)) is used in its test by an app that gives it that, as the program's entry does with the real one:
 
 ```ts
 // notes.ts
@@ -706,7 +707,7 @@ const app = bartok().decorate("db", fakeDb()).use("/notes", notes);
 const handle = createFetchHandler(app.createHandler());
 ```
 
-What a hook would have found is given in the same way: `decorate("user", someone)` in place of the session, for routes that need a `user`. A plugin and a chain from `compose` are tested by an app that uses them, with a route that answers with what they made.
+What a hook would have found is given in the same way: `decorate("user", someone)` in place of the session, for routes that need a `user`. A plugin and a chain are tested by an app that uses them, with a route that answers with what they made.
 
 - **What was thrown** is a 500 for a test as for a client, and the error is printed with `console.error`. `app.createHandler({ onUnhandledError: (error) => thrown.push(error) })` gives it to the test in its place, which can then say that there was none.
 - **What a response does not wait for**, the work of `request.waitUntil()`, is given to the `waitUntil` option of the function, for the test to wait for: `createFetchHandler(handler, { waitUntil: (promise) => pending.push(promise) })`, and `await Promise.all(pending)` before looking at what the work did.
@@ -877,7 +878,7 @@ const app = bartok()
 
 The hook is given 1,000,000 for `/notes` and 50,000,000 for `/files`.
 
-- **Setting.** `meta(entry, value)` is a chain that sets an entry and does nothing else, to give to one route or to `use`. `.meta(entry, value)` is the same as a call on an app, a plugin or a chain from `compose`. Either way it applies to the routes that come after it, as hooks do: a group keeps it to itself, a plugin passes it on.
+- **Setting.** `meta(entry, value)` is a chain that sets an entry and does nothing else, to give to one route or to `use`. `.meta(entry, value)` is the same as a call on an app, a plugin or a chain. Either way it applies to the routes that come after it, as hooks do: a group keeps it to itself, a plugin passes it on.
 - **Reading.** `entry.get(ctx)`, anywhere there is a context. It gives the value for the route of that context, or the default where nothing has set one. Without a default it gives `undefined` there, and the type says so.
 - **The last one counts.** A function in place of a value is given what the entry is at that point and returns what it is to be, which is how a route changes one field of an object. An entry whose value is itself a function is therefore set with a function that returns it.
 - **The entry is the object, not its name.** Two entries with the same name are two entries, and the name is only for messages and tools. Whoever defines an entry decides who can read and set it, by exporting it or not.
@@ -892,7 +893,7 @@ A plugin with a helper for single routes looks like this:
 const cacheOptions = defineMeta<CacheOptions>("cache");
 
 export const cache = (defaults: CacheOptions) =>
-  compose()
+  chain()
     .meta(cacheOptions, defaults)
     // Not `afterHandler`: a file or a stream never reaches one.
     .afterSerialization((response, ctx) => {
@@ -964,7 +965,7 @@ The hook is given one object with `routes`, `add`, `use`, `find` and `prefix`.
 - **Using a chain for one route.** `use(route, chain)`, while the hook runs, for a route that the hook was given. It is as if the chain had been used where the hook was, for that route only: its hooks run after the ones before that place and before the ones after it. Only that route pays for it, and the type of the route does not change. This is how a request is given what the hook has worked out for its route; see below.
 - **Asking where a request goes.** `find(method, path)` gives the route that a request with that method and path goes to first, or `undefined`. It is for what the hook leaves behind, a handler that it adds or a chain that it uses, to ask while a request is answered; while the hook runs it throws, since the routes are not all there yet. It looks at every route of the handler, not only the ones that the hook was given, and a `HEAD` finds the `GET` route of a path without a route for `HEAD`. `cors()` asks it for the route that a preflight is about.
 - **Order.** The hook that was added last runs first, and each runs once. A hook is not shown the routes that it adds; the hooks that were added before it are.
-- **When.** Each time `createHandler` is called, and the app stays as it was. The hook cannot wait for anything, and an error from it is thrown by `createHandler`. A hook with no routes after it runs as well, and is given none: it may add some, and a plugin that was used after the routes that it is for can say so. Only in a chain from `compose` that is made a handler by itself, without an app, a route hook does not run.
+- **When.** Each time `createHandler` is called, and the app stays as it was. The hook cannot wait for anything, and an error from it is thrown by `createHandler`. A hook with no routes after it runs as well, and is given none: it may add some, and a plugin that was used after the routes that it is for can say so. Only in a chain that is made a handler by itself, without an app, a route hook does not run.
 
 ### Something worked out for a route
 
@@ -973,7 +974,7 @@ The hook is given one object with `routes`, `add`, `use`, `find` and `prefix`.
 ```ts
 const spanName = defineMeta<string>("spanName");
 
-const tracing = compose()
+const tracing = chain()
   .onRoutesResolved(({ routes, use }) => {
     for (const route of routes) {
       use(route, meta(spanName, `${route.method} ${route.pattern}`));
@@ -1011,18 +1012,12 @@ const app = bartok().use(
 - **Every hook of the route has it**, also one that was added to the app before the route. A handler has it in its type. A hook of the app does not: it also runs for `onNoRoute`, where there is no route. A chain that wants it says so, as it does for anything else it needs:
 
 ```ts
-import {
-  compose,
-  type BaseContext,
-  type ResolvedRoute,
-} from "@bartokjs/bartok";
+import { chain, type BaseContext, type ResolvedRoute } from "@bartokjs/bartok";
 
-const metrics = compose<BaseContext & { route?: ResolvedRoute }>().wrap(
-  (ctx) => {
-    const timer = startTimer(ctx.route?.pattern ?? "no route");
-    return { onCleanup: () => timer.stop() };
-  },
-);
+const metrics = chain<BaseContext & { route?: ResolvedRoute }>().wrap((ctx) => {
+  const timer = startTimer(ctx.route?.pattern ?? "no route");
+  return { onCleanup: () => timer.stop() };
+});
 ```
 
 `route` is a key of the context like `params`: a hook that defines a key of that name replaces it.
@@ -1103,10 +1098,10 @@ A store of your own is an object with `load(id, ctx)`, `save(id, data, maxAge, c
 A client that is no browser says who it is with a token in a header. There is no helper for it: a [guard](#guards) checks the token and puts the client in the context.
 
 ```ts
-import { bartok, compose, fail, json } from "@bartokjs/bartok";
+import { bartok, chain, fail, json } from "@bartokjs/bartok";
 
 /** After it, `ctx.client` is the client of the token. */
-const withToken = compose().derive("client", async (ctx) => {
+const withToken = chain().derive("client", async (ctx) => {
   const said = ctx.request.headers.get("authorization") ?? "";
   const token = /^Bearer +([^ ]+)$/i.exec(said)?.[1];
   const client = token && (await db.clientByTokenHash(await sha256(token)));
@@ -1147,7 +1142,7 @@ const api = bartok()
     new URL("https://issuer.example/.well-known/jwks.json"),
   );
 
-  const withJwt = compose().derive("claims", async (ctx) => {
+  const withJwt = chain().derive("claims", async (ctx) => {
     const said = ctx.request.headers.get("authorization") ?? "";
     const token = /^Bearer +([^ ]+)$/i.exec(said)?.[1];
     if (token) {
@@ -1273,9 +1268,9 @@ const app = bartok()
 There is no plugin for the headers that tell a browser what a page may not do: they are constants, and which of them fit is the app's to say. A chain with one hook sets them:
 
 ```ts
-import { bartok, compose } from "@bartokjs/bartok";
+import { bartok, chain } from "@bartokjs/bartok";
 
-const securityHeaders = compose().afterSerialization((response) => {
+const securityHeaders = chain().afterSerialization((response) => {
   const headers = response.headers;
   // The type that is said is the type: nothing is guessed from the content.
   headers.set("x-content-type-options", "nosniff");

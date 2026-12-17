@@ -1,4 +1,4 @@
-import { compose, fail } from "@bartokjs/bartok";
+import { chain, fail } from "@bartokjs/bartok";
 import { createSigner, createVerifier } from "fast-jwt";
 import type { UserRow } from "./conduit.ts";
 import type { ConduitContext } from "./context.ts";
@@ -56,10 +56,10 @@ function userOf(ctx: ConduitContext): UserRow | null | Promise<UserRow | null> {
 }
 
 /** Who is asking, if they say: `ctx.user` is a user or `null`. */
-export const optionalAuth = compose<ConduitContext>().derive("user", userOf);
+export const optionalAuth = chain<ConduitContext>().derive("user", userOf);
 
 /** Lets only a user through: `ctx.user` is a user. */
-export const requireAuth = compose<ConduitContext>().derive(
+export const requireAuth = chain<ConduitContext>().derive(
 	"user",
 	async (ctx) => (await userOf(ctx)) ?? fail(ctx, "unauthenticated", 401),
 );

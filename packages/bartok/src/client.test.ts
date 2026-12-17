@@ -21,7 +21,7 @@ import {
 	type QueryOf,
 	type RouteTable,
 } from "./client.ts";
-import { bartok, compose } from "./http.ts";
+import { bartok, chain } from "./http.ts";
 import { parseJson } from "./parse-json.ts";
 import { queryParser } from "./query.ts";
 import { readBytes, readText } from "./readers.ts";
@@ -257,10 +257,7 @@ describe("what a route takes, in its type", () => {
 		const app = bartok().post(
 			"/",
 			parseJson(NewArticle),
-			compose<{ body: Article }>().derive(
-				"body",
-				(ctx) => ctx.body.tags.length,
-			),
+			chain<{ body: Article }>().derive("body", (ctx) => ctx.body.tags.length),
 			(ctx) => {
 				expectTypeOf(ctx.body).toEqualTypeOf<number>();
 				return empty();

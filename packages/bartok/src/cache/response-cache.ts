@@ -6,7 +6,7 @@ import {
 	unchanged,
 } from "../etag/conditional.ts";
 import { weakTag } from "../etag/tag.ts";
-import { compose } from "../http.ts";
+import { chain } from "../http.ts";
 import type { BartokRequest, BaseContext } from "../request.ts";
 import {
 	BartokResponse,
@@ -567,7 +567,7 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 	}
 
 	if (!background) {
-		return compose<Ctx>().wrap((ctx) => {
+		return chain<Ctx>().wrap((ctx) => {
 			const method = ctx.request.method;
 			if (method !== "GET" && method !== "HEAD") return;
 
@@ -633,7 +633,7 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 		return found.give();
 	}
 
-	return compose<Ctx>().use((ctx, next) => {
+	return chain<Ctx>().use((ctx, next) => {
 		const method = ctx.request.method;
 		if (method !== "GET" && method !== "HEAD") return next();
 

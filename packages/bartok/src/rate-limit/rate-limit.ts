@@ -4,7 +4,7 @@ import {
 	type WrapValueHooks,
 } from "../composer.ts";
 import { fail } from "../errors.ts";
-import { compose, meta } from "../http.ts";
+import { chain, meta } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 import type { SerializedResponse, TypedResponse } from "../response.ts";
 import { checkAboveZero, stateOf, type RateLimitState } from "./limiter.ts";
@@ -280,7 +280,7 @@ export function rateLimit<Ctx extends BaseContext = BaseContext>(
 			: settle(ctx, answer, limit, name);
 	}
 
-	return compose<Ctx>()
+	return chain<Ctx>()
 		.wrapDerive("rateLimit", (ctx): Awaitable<Hooks> => {
 			const own = ctx as unknown as Ctx;
 			const option = options.get(own);

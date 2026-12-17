@@ -26,7 +26,7 @@ import {
 	type ClientRequestInit,
 } from "./client.ts";
 import { encoded, parseEncoded } from "./encoded.ts";
-import { bartok, compose, errorMap, takes } from "./http.ts";
+import { bartok, chain, errorMap, takes } from "./http.ts";
 import { memoryStorage } from "./multipart/memory-storage.ts";
 import { parseFormData } from "./multipart/parse-form-data.ts";
 import { parseJson } from "./parse-json.ts";
@@ -1005,14 +1005,14 @@ describe("a client and the bodies of an app", () => {
 
 describe("parseBody", () => {
 	test("takes parsers as they are made, and nothing else", () => {
-		expect(() => parseBody(compose().derive("body", () => 1) as never)).toThrow(
+		expect(() => parseBody(chain().derive("body", () => 1) as never)).toThrow(
 			/takes body parsers/,
 		);
 		expect(() =>
 			parseBody(parseJson().derive("more", () => 1) as never),
 		).toThrow(/with nothing added/);
 		expect(() =>
-			parseBody(parseJson(), compose().decorate("a", 1) as never),
+			parseBody(parseJson(), chain().decorate("a", 1) as never),
 		).toThrow(/takes body parsers/);
 	});
 
@@ -1020,7 +1020,7 @@ describe("parseBody", () => {
 		const types: Record<string, unknown>[] = [];
 		const handler = bartok()
 			.use(
-				compose().onRoutesResolved(({ routes }) => {
+				chain().onRoutesResolved(({ routes }) => {
 					for (const route of routes) {
 						types.push(routeSchemas.get(route).bodyTypes ?? {});
 					}

@@ -4,7 +4,7 @@
 // limit that counts by client, and a JWT that is verified with jose.
 import {
 	bartok,
-	compose,
+	chain,
 	errorMap,
 	fail,
 	json,
@@ -50,7 +50,7 @@ const db = {
 };
 
 /** After it, `ctx.client` is the client of the token. */
-const withToken = compose().derive("client", async (ctx) => {
+const withToken = chain().derive("client", async (ctx) => {
 	const said = ctx.request.headers.get("authorization") ?? "";
 	const token = /^Bearer +([^ ]+)$/i.exec(said)?.[1];
 	const client = token && (await db.clientByTokenHash(await sha256(token)));
@@ -148,7 +148,7 @@ describe("a bearer token", () => {
 });
 
 describe("a key in a header of its own", () => {
-	const withKey = compose().derive("client", async (ctx) => {
+	const withKey = chain().derive("client", async (ctx) => {
 		const key = ctx.request.headers.get("x-api-key");
 		const client = key && (await db.clientByTokenHash(await sha256(key)));
 
@@ -171,7 +171,7 @@ describe("a key in a header of its own", () => {
 });
 
 describe("what a token may do", () => {
-	const canWrite = compose<{ client: Client }>().beforeHandler((ctx) => {
+	const canWrite = chain<{ client: Client }>().beforeHandler((ctx) => {
 		if (!ctx.client.scopes.includes("notes:write")) {
 			return fail(ctx, "forbidden", 403);
 		}
@@ -233,7 +233,7 @@ describe("a JWT, verified with jose", async () => {
 	// Where the readme has the keys of an issuer, fetched from it.
 	const keys = createLocalJWKSet({ keys: [await exportJWK(publicKey)] });
 
-	const withJwt = compose().derive("claims", async (ctx) => {
+	const withJwt = chain().derive("claims", async (ctx) => {
 		const said = ctx.request.headers.get("authorization") ?? "";
 		const token = /^Bearer +([^ ]+)$/i.exec(said)?.[1];
 		if (token) {

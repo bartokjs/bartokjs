@@ -1,5 +1,5 @@
 import { hooksOf, type Composer } from "./composer.ts";
-import { compose, type Chain } from "./http.ts";
+import { chain, type Chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
 import { responseProtocol } from "./response.ts";
 import {
@@ -46,12 +46,12 @@ export function bodyParser(
 	reader: BodyReader,
 ): Chain<any, any, any> {
 	readers.set(read, reader);
-	const chain = compose().meta(routeSchemas, (current) =>
+	const built = chain().meta(routeSchemas, (current) =>
 		withTypes(current, [reader]),
 	);
 	return reader.wraps
-		? chain.wrapDerive("body", read as () => { value: unknown })
-		: chain.derive("body", read);
+		? built.wrapDerive("body", read as () => { value: unknown })
+		: built.derive("body", read);
 }
 
 function withTypes(
@@ -189,7 +189,7 @@ export function parseBody<
 		return first;
 	};
 
-	const chain = compose().meta(routeSchemas, (current) =>
+	const built = chain().meta(routeSchemas, (current) =>
 		withTypes(
 			current,
 			found.map(({ reader }) => reader),
@@ -200,13 +200,13 @@ export function parseBody<
 	// hook that wraps can say.
 	return (
 		found.some(({ reader }) => reader.wraps)
-			? chain.wrapDerive("body", (ctx) => {
+			? built.wrapDerive("body", (ctx) => {
 					const { read, reader } = pick(ctx);
 					const result = read(ctx, accepted);
 					return (reader.wraps ? result : wrapped(result)) as {
 						value: unknown;
 					};
 				})
-			: chain.derive("body", (ctx) => pick(ctx).read(ctx, accepted))
+			: built.derive("body", (ctx) => pick(ctx).read(ctx, accepted))
 	) as Chain<any, any, any>;
 }

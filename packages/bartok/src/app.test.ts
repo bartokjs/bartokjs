@@ -17,7 +17,7 @@ import {
 	type SerializedResponse,
 	type TypedResponse,
 } from "./response.ts";
-import { bartok, compose, plugin } from "./http.ts";
+import { bartok, chain, plugin } from "./http.ts";
 import { compileRouteMatcher } from "./route-compiler.ts";
 
 // A context for a request that has a method, a path and headers only.
@@ -284,7 +284,7 @@ describe("a request that no route can answer", () => {
 	test("an app's createHandler takes no handler", () => {
 		const app = bartok().get("/a", () => text("a"));
 		expect(() =>
-			// @ts-expect-error: that is for a chain from compose
+			// @ts-expect-error: that is for a chain
 			app.createHandler(() => text("nothing here", { status: 404 })),
 		).toThrow(/takes no handler/);
 	});
@@ -761,8 +761,8 @@ describe("using a plugin", () => {
 		expect(await call(handler, "GET", "/whoami")).toBe("200 nobody [x-app: 1]");
 	});
 
-	test("a chain from compose gives its hooks", async () => {
-		const isBot = compose().derive("isBot", (ctx) =>
+	test("a chain gives its hooks", async () => {
+		const isBot = chain().derive("isBot", (ctx) =>
 			ctx.request.headers.has("x-bot"),
 		);
 		const handler = bartok()
@@ -949,10 +949,10 @@ describe("under a prefix", () => {
 	});
 
 	test("a chain without routes cannot be used under one", () => {
-		const chain = compose().decorate("a", 1);
+		const built = chain().decorate("a", 1);
 		expect(() =>
 			// @ts-expect-error: a prefix is for routes, and a chain has none
-			bartok().use("/api", chain),
+			bartok().use("/api", built),
 		).toThrow(/Only an app or a plugin can be used under the prefix "\/api"/);
 	});
 
@@ -967,14 +967,14 @@ describe("under a prefix", () => {
 });
 
 describe("plugins for one route", () => {
-	const user = compose().derive(
+	const user = chain().derive(
 		"user",
 		(ctx) => ctx.request.headers.get("x-user") ?? "nobody",
 	);
-	const loggedIn = compose<{ user: string }>().beforeHandler((ctx) =>
+	const loggedIn = chain<{ user: string }>().beforeHandler((ctx) =>
 		ctx.user === "nobody" ? text("log in", { status: 401 }) : undefined,
 	);
-	const shout = compose<{ user: string }>().derive("user", (ctx) => ({
+	const shout = chain<{ user: string }>().derive("user", (ctx) => ({
 		name: ctx.user.toUpperCase(),
 	}));
 
@@ -1012,8 +1012,8 @@ describe("plugins for one route", () => {
 			.beforeHandler(() => void order.push("chain"))
 			.get(
 				"/a",
-				compose().beforeHandler(() => void order.push("first")),
-				compose().beforeHandler(() => void order.push("second")),
+				chain().beforeHandler(() => void order.push("first")),
+				chain().beforeHandler(() => void order.push("second")),
 				() => {
 					order.push("handler");
 					return text("a");
@@ -1025,12 +1025,10 @@ describe("plugins for one route", () => {
 	});
 
 	test("can use the parameters of the pattern", async () => {
-		const numericId = compose<{ params: { id: string } }>().derive(
-			"id",
-			(ctx) =>
-				/^\d+$/.test(ctx.params.id)
-					? Number(ctx.params.id)
-					: text("not a number", { status: 400 }),
+		const numericId = chain<{ params: { id: string } }>().derive("id", (ctx) =>
+			/^\d+$/.test(ctx.params.id)
+				? Number(ctx.params.id)
+				: text("not a number", { status: 400 }),
 		);
 		const handler = bartok()
 			.get("/items/{id}", numericId, (ctx) => {
@@ -1068,7 +1066,7 @@ describe("plugins for one route", () => {
 			.get("/me", loggedIn, () => text("me"));
 		bartok().get(
 			"/items",
-			compose<{ params: { id: string } }>(),
+			chain<{ params: { id: string } }>(),
 			// @ts-expect-error: the pattern has no `id`
 			() => text("x"),
 		);
@@ -1100,7 +1098,7 @@ describe("fork", () => {
 
 // The app that the user demoed for the earlier design, in Bartok's terms.
 describe("bots and humans", () => {
-	const isBot = compose().derive("isBot", (ctx) =>
+	const isBot = chain().derive("isBot", (ctx) =>
 		/bot/i.test(ctx.request.headers.get("user-agent") ?? ""),
 	);
 
@@ -1275,28 +1273,28 @@ describe("types", () => {
 			});
 	});
 
-	test("a chain from compose has no routes", () => {
+	test("a chain has no routes", () => {
 		// @ts-expect-error: hooks only
-		void compose().get;
+		void chain().get;
 	});
 
-	test("a chain from compose uses neither an app nor a plugin", () => {
+	test("a chain uses neither an app nor a plugin", () => {
 		const lost = /cannot use an app or a plugin: its routes would be lost/;
 		const app = bartok().get("/a", () => text("a"));
 		const routes = plugin().get("/b", () => text("b"));
 		const hooks = plugin().derive("n", () => 1);
 		// @ts-expect-error: an app has routes of its own
-		expect(() => compose().use(app)).toThrow(lost);
+		expect(() => chain().use(app)).toThrow(lost);
 		// @ts-expect-error: and so has a plugin
-		expect(() => compose().use(routes)).toThrow(lost);
+		expect(() => chain().use(routes)).toThrow(lost);
 		// @ts-expect-error: one without routes is still one that could have
-		expect(() => compose().use(hooks)).toThrow(lost);
+		expect(() => chain().use(hooks)).toThrow(lost);
 
-		// What a plugin without routes does, a chain from compose does too,
+		// What a plugin without routes does, a chain does too,
 		// and both go into an app.
-		const chain = compose().use(compose().derive("n", () => 1));
+		const built = chain().use(chain().derive("n", () => 1));
 		bartok()
-			.use(chain)
+			.use(built)
 			.use(hooks)
 			.get("/", (ctx) => {
 				expectTypeOf(ctx.n).toEqualTypeOf<number>();

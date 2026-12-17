@@ -1,4 +1,4 @@
-import { compose } from "../http.ts";
+import { chain } from "../http.ts";
 import type { RequestHeaders } from "../request.ts";
 import {
 	BartokResponse,
@@ -66,7 +66,7 @@ export function etag(options: EtagOptions = {}) {
 				: weakTag;
 	const collect = options.collect ?? 0;
 
-	return compose().afterSerialization((response, ctx) => {
+	return chain().afterSerialization((response, ctx) => {
 		const { request } = ctx;
 		const method = request.method;
 		if ((method !== "GET" && method !== "HEAD") || response.status !== 200) {

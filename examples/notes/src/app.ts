@@ -1,10 +1,10 @@
-import { bartok, compose, json, type BaseContext } from "@bartokjs/bartok";
+import { bartok, chain, json, type BaseContext } from "@bartokjs/bartok";
 import { createDb } from "./db.ts";
 import { apiErrors } from "./errors.ts";
 import { notes } from "./notes.ts";
 
 /** Writes a line for every request, with how long it took. */
-const requestLog = compose().wrap((ctx) => {
+const requestLog = chain().wrap((ctx) => {
 	const started = performance.now();
 	return {
 		afterSerialization(response) {

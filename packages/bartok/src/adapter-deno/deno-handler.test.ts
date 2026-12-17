@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { describeFetchAdapter } from "../adapter-fetch/suite.ts";
-import { compose } from "../http.ts";
+import { chain } from "../http.ts";
 import { text } from "../response.ts";
 import { createDenoHandler, type DenoServeInfo } from "./deno-handler.ts";
 
@@ -28,8 +28,8 @@ describe("the signal of a request", () => {
 		return seen;
 	}
 
-	const quiet = compose().createHandler(() => text("x"));
-	const asking = compose().createHandler(({ request }) =>
+	const quiet = chain().createHandler(() => text("x"));
+	const asking = chain().createHandler(({ request }) =>
 		text(String(request.aborted)),
 	);
 

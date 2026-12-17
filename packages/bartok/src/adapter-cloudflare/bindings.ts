@@ -1,4 +1,4 @@
-import { compose, type Chain } from "../http.ts";
+import { chain, type Chain } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 // For the adapter's entry among the adapters.
 import type {} from "./cloudflare-handler.ts";
@@ -21,7 +21,7 @@ import type {} from "./cloudflare-handler.ts";
  * `createCloudflareHandler()`, which has no bindings.
  */
 export function bindings<Env>(): Chain<{ env: Env }, BaseContext> {
-	return compose<BaseContext>().derive("env", (ctx) => {
+	return chain<BaseContext>().derive("env", (ctx) => {
 		const adapter = ctx.request.adapter;
 		if (adapter.name !== "cloudflare") {
 			throw new Error(

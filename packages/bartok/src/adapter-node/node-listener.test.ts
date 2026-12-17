@@ -17,7 +17,7 @@ import {
 	type FileBody,
 	type ResponseBody,
 } from "../response.ts";
-import { compose } from "../http.ts";
+import { chain } from "../http.ts";
 import { createNodeListener } from "./node-listener.ts";
 
 // Whether the stream of "/stream-watched" was read.
@@ -32,7 +32,7 @@ function failing(body: AsyncIterable<Uint8Array>): BartokResponse {
 	return response;
 }
 
-const handler = compose().createHandler(
+const handler = chain().createHandler(
 	({ request }) => {
 		switch (request.path) {
 			case "/":
@@ -170,7 +170,7 @@ describe.each([
 	[
 		"with a plain call",
 		// No `baseKeys`: the listener says which keys it passes in.
-		compose().createHandler((ctx) => handler(ctx)),
+		chain().createHandler((ctx) => handler(ctx)),
 	],
 ])("createNodeListener %s", (_name, h) => {
 	const errors: unknown[] = [];
@@ -496,7 +496,7 @@ describe("createNodeListener with lazyAbort", () => {
 			(resolve) => (say = resolve),
 		);
 
-		const slow = compose().createHandler(async ({ request }) => {
+		const slow = chain().createHandler(async ({ request }) => {
 			started();
 			await sleep(100);
 			request.waitUntil(
@@ -562,7 +562,7 @@ describe("a client that is gone", () => {
 	let port: number;
 
 	beforeAll(async () => {
-		const waiting = compose().createHandler(async ({ request }) => {
+		const waiting = chain().createHandler(async ({ request }) => {
 			if (request.path === "/slow") {
 				started();
 				await go;
@@ -836,7 +836,7 @@ describe("a Fetch Response", () => {
 	};
 
 	beforeAll(async () => {
-		const answering = compose().createHandler(({ request }) => {
+		const answering = chain().createHandler(({ request }) => {
 			switch (request.path) {
 				case "/string":
 					return new Response("made of a string", {
@@ -1112,12 +1112,12 @@ describe("a Fetch Response", () => {
 test("a response of Bartok that is returned for a second request is a bare 500, and reported", async () => {
 	const errors: unknown[] = [];
 	const shared = text("Hello");
-	const inner = compose().createHandler(() => shared);
+	const inner = chain().createHandler(() => shared);
 	const server = createServer(
 		createNodeListener(
 			// Through a handler that calls another: a response may go through
 			// more than one of them on its way out.
-			compose().createHandler((ctx) => inner(ctx)),
+			chain().createHandler((ctx) => inner(ctx)),
 			{ onUnhandledError: (error) => errors.push(error) },
 		),
 	);
@@ -1156,7 +1156,7 @@ describe("an error goes to one `onUnhandledError`", () => {
 					`${name} ${ctx.request.path}: ${(error as Error).message}`,
 				);
 			};
-		const inner = compose().createHandler(
+		const inner = chain().createHandler(
 			({ request }) => {
 				if (request.path === "/throws") throw new Error("thrown");
 				if (request.path === "/stream") {
@@ -1299,7 +1299,7 @@ describe("a web stream as the body", () => {
 	let port: number;
 
 	beforeAll(async () => {
-		const answering = compose().createHandler(({ request }) => {
+		const answering = chain().createHandler(({ request }) => {
 			const [, kind, name] = request.path.split("/");
 			const body = bodies[name!]!();
 			if (kind === "fetch") {

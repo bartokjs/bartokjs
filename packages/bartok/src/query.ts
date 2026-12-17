@@ -1,5 +1,5 @@
 import { defineMeta } from "./composer.ts";
-import { compose } from "./http.ts";
+import { chain } from "./http.ts";
 
 /** What `parseQuery` makes of a query string. */
 export type Query = Record<string, string | string[]>;
@@ -74,7 +74,7 @@ const parserOfRoute = defineMeta<QueryParser>("queryParser", parseQuery);
  * where there is none. What it throws is an error like that of any hook.
  */
 export function queryParser(parse: QueryParser) {
-	return compose().meta(parserOfRoute, () => parse);
+	return chain().meta(parserOfRoute, () => parse);
 }
 
 /**

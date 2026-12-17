@@ -4,7 +4,7 @@ import {
 	type Awaitable,
 	type ResolvedRoute,
 } from "./composer.ts";
-import { compose } from "./http.ts";
+import { chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
 import { empty } from "./response.ts";
 
@@ -191,7 +191,7 @@ export function cors(options: CorsOptions = {}) {
 	prepare(options);
 
 	return (
-		compose()
+		chain()
 			.meta(policyOf, () => prepare(options))
 			.onRoutesResolved(({ routes, add, use, find }) => {
 				// By pattern, as a route has it, and by pattern without the
@@ -286,7 +286,7 @@ export function cors(options: CorsOptions = {}) {
 						// The path's own route answers what is not a preflight.
 						use(
 							path.options,
-							compose().beforeHandler(
+							chain().beforeHandler(
 								preflight(paths, path, find, allow, () => undefined),
 							),
 						);
@@ -342,7 +342,7 @@ export function cors(options: CorsOptions = {}) {
  * app, for the routes that come after it.
  */
 export function corsOptions(options: CorsOptions | false) {
-	return compose().meta(policyOf, (current) =>
+	return chain().meta(policyOf, (current) =>
 		options === false
 			? false
 			: prepare({ ...(current ? current.options : undefined), ...options }),

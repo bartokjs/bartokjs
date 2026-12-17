@@ -589,7 +589,7 @@ export class App<
 	 * for `HEAD`: the handler runs as for a `GET`, with `ctx.request.method`
 	 * saying `HEAD`, and the response goes out without its body.
 	 *
-	 * Chains of hooks (from `compose`) can stand between the pattern and the
+	 * Chains of hooks can stand between the pattern and the
 	 * handler. They apply to this route only, in the order given, after the
 	 * hooks of the chain: `post("/users", parseJson(), auth, handler)`.
 	 */
@@ -755,7 +755,7 @@ export class App<
 	 *
 	 * - An app gives its routes. Its hooks stay with them.
 	 * - A plugin gives its routes, and its hooks go on in this chain.
-	 * - A chain without routes (from `compose`) gives its hooks.
+	 * - A chain without routes gives its hooks.
 	 *
 	 * With a prefix, the routes that come in are put under it:
 	 * `use("/api", users)` makes the route `/users/{id}` of `users` the route
@@ -884,7 +884,7 @@ export class App<
 			prefix = checkPrefix(prefixOrOther);
 			if (!(other instanceof App)) {
 				throw new TypeError(
-					`Only an app or a plugin can be used under the prefix "${prefixOrOther}": a chain from compose and a middleware have no routes`,
+					`Only an app or a plugin can be used under the prefix "${prefixOrOther}": a chain and a middleware have no routes`,
 				);
 			}
 		}
@@ -1119,8 +1119,8 @@ export class App<
 	 * A request that no route can answer gets an empty 404, 405 or 400, and
 	 * no hook runs for it, unless `onNoRoute` says what to answer.
 	 *
-	 * An app has no handler of its own to give here, as a chain from
-	 * `compose` has: its routes are its handlers.
+	 * An app has no handler of its own to give here, as a chain has: its
+	 * routes are its handlers.
 	 */
 	override createHandler(
 		options?: AppHandlerOptions<Requires>,

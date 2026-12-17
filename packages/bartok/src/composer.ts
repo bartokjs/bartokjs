@@ -283,7 +283,7 @@ export type RequirementsMet<Ctx, R> = Ctx extends R
 // the error message carries its name.
 export type WithoutRoutes<Other> = Other extends { route: unknown }
 	? {
-			"A chain from compose cannot use an app or a plugin, whose routes would be lost": never;
+			"A chain cannot use an app or a plugin, whose routes would be lost": never;
 		}
 	: unknown;
 
@@ -817,7 +817,7 @@ export class Composer<
 		// here, so this is a chain without routes that was given one with.
 		if ("route" in other) {
 			throw new TypeError(
-				"A chain from compose cannot use an app or a plugin: its routes would be lost. Use it in an app or in a plugin",
+				"A chain cannot use an app or a plugin: its routes would be lost. Use it in an app or in a plugin",
 			);
 		}
 		// A route hook is in a new place here, with routes of its own.
@@ -977,8 +977,8 @@ export function handlerHook(handler: (ctx: any) => unknown): Hook {
  * Binds a response protocol, returning the function that starts a chain:
  *
  * ```ts
- * const compose = defineComposer(protocol);
- * const chain = compose<{ request: Request }>().derive(...);
+ * const chain = defineComposer(protocol);
+ * const withUser = chain<{ request: Request }>().derive(...);
  * ```
  *
  * `Base` is what a chain needs when it is started without saying so.

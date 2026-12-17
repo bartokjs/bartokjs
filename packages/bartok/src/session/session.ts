@@ -1,6 +1,6 @@
 import type { Awaitable } from "../composer.ts";
 import type { Cookie, CookieAttributes } from "../cookie.ts";
-import { compose } from "../http.ts";
+import { chain } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 
 /** What a route after {@link session} has as `ctx.session`. */
@@ -222,7 +222,7 @@ export function session<Data>(options: SessionOptions<Data>) {
 		ctx.cookie.delete(cookieName, cookieAttributes);
 	}
 
-	return compose<Ctx>()
+	return chain<Ctx>()
 		.derive("session", (ctx): Awaitable<Session<Data>> => {
 			const id = ctx.cookie.get(cookieName) ?? undefined;
 			if (id === undefined) return make(ctx, undefined, null);

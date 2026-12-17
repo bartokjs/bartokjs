@@ -45,7 +45,7 @@ const protocol: ResponseProtocol<Typed, Serialized> = {
 	createErrorResponse: () => new Serialized("Internal Server Error", 500),
 };
 
-const compose = defineComposer(protocol);
+const chain = defineComposer(protocol);
 
 function text<Status extends number = 200>(
 	body: string,
@@ -87,7 +87,7 @@ function producedBy<H>(handler: H) {
 describe("type inference", () => {
 	test("derive adds a property to the context", () => {
 		check(() => {
-			compose<Base>()
+			chain<Base>()
 				.derive("bar", async () => 42)
 				.createHandler((ctx) => {
 					expectTypeOf(ctx.bar).toEqualTypeOf<number>();
@@ -99,7 +99,7 @@ describe("type inference", () => {
 
 	test("decorate adds a property to the context", () => {
 		check(() => {
-			compose<Base>()
+			chain<Base>()
 				.decorate("config", { x: 1 })
 				.createHandler((ctx) => {
 					expectTypeOf(ctx.config).toEqualTypeOf<{ x: number }>();
@@ -110,7 +110,7 @@ describe("type inference", () => {
 
 	test("a response returned from derive is not part of the value type", () => {
 		check(() => {
-			compose<Base>()
+			chain<Base>()
 				.derive("user", (ctx) =>
 					ctx.method === "GET" ? "alice" : text("no", 401),
 				)
@@ -123,9 +123,9 @@ describe("type inference", () => {
 
 	test("use() merges what the other chain provides", () => {
 		check(() => {
-			compose<Base>()
+			chain<Base>()
 				.derive("bar", async () => 42)
-				.use(compose().derive("foo", async () => "x"))
+				.use(chain().derive("foo", async () => "x"))
 				.createHandler((ctx) => {
 					expectTypeOf(ctx.foo).toEqualTypeOf<string>();
 					expectTypeOf(ctx.bar).toEqualTypeOf<number>();
@@ -137,15 +137,14 @@ describe("type inference", () => {
 	test("a chain with an unmet requirement is rejected by use()", () => {
 		check(() => {
 			type CookieJar = { get(name: string): string | undefined };
-			const session = compose<{ cookies: CookieJar }>().derive(
-				"session",
-				(ctx) => ctx.cookies.get("sid"),
+			const session = chain<{ cookies: CookieJar }>().derive("session", (ctx) =>
+				ctx.cookies.get("sid"),
 			);
 
 			// @ts-expect-error: the host's context has no `cookies`
-			compose<Base>().use(session);
+			chain<Base>().use(session);
 
-			compose<Base>()
+			chain<Base>()
 				.derive("cookies", () => ({ get: () => "" }) as CookieJar)
 				.use(session)
 				.createHandler((ctx) => {
@@ -158,7 +157,7 @@ describe("type inference", () => {
 
 	test("a redefined key takes its new type from that point on", () => {
 		check(() => {
-			compose<Base>()
+			chain<Base>()
 				.decorate("a", 1)
 				.beforeHandler((ctx) => {
 					expectTypeOf(ctx.a).toEqualTypeOf<number>();
@@ -173,7 +172,7 @@ describe("type inference", () => {
 
 	test("a key of the host's context can be redefined", () => {
 		check(() => {
-			compose<Base>()
+			chain<Base>()
 				.derive("method", () => 1)
 				.createHandler((ctx) => {
 					expectTypeOf(ctx.method).toEqualTypeOf<number>();
@@ -184,9 +183,9 @@ describe("type inference", () => {
 
 	test("use() lets the other chain redefine a key", () => {
 		check(() => {
-			compose<Base>()
+			chain<Base>()
 				.derive("bar", () => 42)
-				.use(compose().derive("bar", () => "text"))
+				.use(chain().derive("bar", () => "text"))
 				.createHandler((ctx) => {
 					expectTypeOf(ctx.bar).toEqualTypeOf<string>();
 					throw "type test only";
@@ -196,12 +195,12 @@ describe("type inference", () => {
 
 	test("refine narrows and rejects an unrelated type", () => {
 		check(() => {
-			const chain = compose<Base>().derive(
+			const built = chain<Base>().derive(
 				"user",
 				() => "alice" as string | null,
 			);
 
-			chain
+			built
 				.refine("user", (ctx) => ctx.user ?? text("no", 401))
 				.createHandler((ctx) => {
 					expectTypeOf(ctx.user).toEqualTypeOf<string>();
@@ -209,10 +208,10 @@ describe("type inference", () => {
 				});
 
 			// @ts-expect-error: number is not assignable to string | null
-			chain.refine("user", () => 42);
+			built.refine("user", () => 42);
 
 			// @ts-expect-error: there is no such key to refine
-			chain.refine("nope", () => 42);
+			built.refine("nope", () => 42);
 		});
 	});
 });
@@ -261,7 +260,7 @@ describe("what has a then is waited for", () => {
 		}) as unknown as Promise<T>;
 
 	test("derive waits for it, and the types say what it resolves to", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("users", () => builder)
 			.derive("rows", () => new Query())
 			.derive("count", () => Promise.resolve(1))
@@ -287,7 +286,7 @@ describe("what has a then is waited for", () => {
 	});
 
 	test("refine waits for it", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("users", ["x"])
 			.refine("users", () => new Query())
 			.createHandler((ctx) => raw(ctx.users.join()));
@@ -297,7 +296,7 @@ describe("what has a then is waited for", () => {
 
 	test("a response behind it is one that the chain can return", async () => {
 		const no: PromiseLike<Typed<401>> = Promise.resolve(text("no", 401));
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("user", () => no)
 			.createHandler(() => text("ok"));
 
@@ -307,7 +306,7 @@ describe("what has a then is waited for", () => {
 
 	// An object with a `then` cannot be a value of the context as it is.
 	test("a builder that is to stay one is given inside another object", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("query", () => ({ builder }))
 			.createHandler(async (ctx) => {
 				expectTypeOf(ctx.query).toEqualTypeOf<{ builder: Builder }>();
@@ -324,7 +323,7 @@ describe("what has a then is waited for", () => {
 			seen.push(word);
 		};
 
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.beforeHandler(() => later(note("before")))
 			.wrap(() => later({ afterHandler: () => later(note("wrap after")) }))
 			.wrapDerive("one", () => later({ value: 1 }))
@@ -344,7 +343,7 @@ describe("what has a then is waited for", () => {
 			},
 		} as unknown as Promise<string[]>;
 
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.onError((error) => text((error as Error).message, 500))
 			.derive("rows", () => failing)
 			.createHandler(() => text("ok"));
@@ -362,7 +361,7 @@ describe("what has a then is waited for", () => {
 		) => Promise<T>;
 		expect(elsewhere(1) instanceof Promise).toBe(false);
 
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("word", () => elsewhere("other"))
 			.beforeHandler(() => elsewhere(undefined))
 			.createHandler((ctx) => elsewhere(raw(ctx.word)));
@@ -378,13 +377,13 @@ describe("what has a then is waited for", () => {
 
 		check(() => {
 			// @ts-expect-error: only a `then`
-			compose<Base>().beforeHandler(() => other);
+			chain<Base>().beforeHandler(() => other);
 			// @ts-expect-error: only a `then`
-			compose<Base>().afterHandler(() => other);
+			chain<Base>().afterHandler(() => other);
 			// @ts-expect-error: only a `then`
-			compose<Base>().onError(() => other);
+			chain<Base>().onError(() => other);
 			// @ts-expect-error: only a `then`
-			compose<Base>().wrap(() => other);
+			chain<Base>().wrap(() => other);
 		});
 	});
 });
@@ -392,7 +391,7 @@ describe("what has a then is waited for", () => {
 describe("response types", () => {
 	test("every typed response the chain can return is collected", () => {
 		check(() => {
-			const handler = compose<Base>()
+			const handler = chain<Base>()
 				.beforeHandler((ctx) => {
 					if (ctx.method === "DELETE") return text("no", 405);
 				})
@@ -419,7 +418,7 @@ describe("response types", () => {
 
 	test("an async hook contributes what it resolves to", () => {
 		check(() => {
-			const handler = compose<Base>()
+			const handler = chain<Base>()
 				.beforeHandler(async (ctx) => {
 					if (ctx.method === "DELETE") return text("no", 405);
 				})
@@ -431,7 +430,7 @@ describe("response types", () => {
 
 	test("a hook may answer directly in one branch and with a promise in another", () => {
 		check(() => {
-			const handler = compose<Base>()
+			const handler = chain<Base>()
 				.beforeHandler((ctx) => {
 					if (ctx.method === "DELETE") return text("no", 405);
 					if (ctx.method === "PUT") return Promise.resolve(text("no", 409));
@@ -460,7 +459,7 @@ describe("response types", () => {
 
 	test("a serialized response contributes nothing", () => {
 		check(() => {
-			const handler = compose<Base>()
+			const handler = chain<Base>()
 				.beforeHandler(() => raw("cached"))
 				.onError(() => raw("bad gateway", 502))
 				.createHandler(() => raw("redirect", 302));
@@ -471,7 +470,7 @@ describe("response types", () => {
 
 	test("a wrap contributes its short-circuit and its hooks' responses", () => {
 		check(() => {
-			const handler = compose<Base>()
+			const handler = chain<Base>()
 				.wrap((ctx) => {
 					if (ctx.method === "DELETE") return text("early", 429);
 					return {
@@ -492,10 +491,10 @@ describe("response types", () => {
 
 	test("use() adds what the other chain can return", () => {
 		check(() => {
-			const guard = compose().beforeHandler(() => {
+			const guard = chain().beforeHandler(() => {
 				if (Math.random() > 0.5) return text("denied", 403);
 			});
-			const handler = compose<Base>()
+			const handler = chain<Base>()
 				.use(guard)
 				.createHandler(() => text("ok"));
 
@@ -505,7 +504,7 @@ describe("response types", () => {
 
 	test("afterHandler takes any typed response", () => {
 		check(() => {
-			compose<Base>().afterHandler((response) => {
+			chain<Base>().afterHandler((response) => {
 				expectTypeOf(response).toEqualTypeOf<Typed>();
 			});
 		});
@@ -513,7 +512,7 @@ describe("response types", () => {
 
 	test("fork keeps the response types", () => {
 		check(() => {
-			const handler = compose<Base>()
+			const handler = chain<Base>()
 				.beforeHandler(() => {
 					if (Math.random() > 0.5) return text("denied", 403);
 				})
@@ -527,7 +526,7 @@ describe("response types", () => {
 
 describe("request phase", () => {
 	test("the handler runs and its response is serialized", async () => {
-		const handler = compose<Base>().createHandler(() => text("hello"));
+		const handler = chain<Base>().createHandler(() => text("hello"));
 		const res = await handler(base);
 		expect(res).toBeInstanceOf(Serialized);
 		expect(res.status).toBe(200);
@@ -535,28 +534,28 @@ describe("request phase", () => {
 	});
 
 	test("derive adds a property the handler can read", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("greeting", () => "hi")
 			.createHandler((ctx) => text(ctx.greeting));
 		expect((await handler(base)).body).toBe("hi");
 	});
 
 	test("decorate attaches a static value", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("config", { x: 42 })
 			.createHandler((ctx) => text(`x=${ctx.config.x}`));
 		expect((await handler(base)).body).toBe("x=42");
 	});
 
 	test("an async derive resolves before the handler runs", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("user", async () => "alice")
 			.createHandler((ctx) => text(`hello ${ctx.user}`));
 		expect((await handler(base)).body).toBe("hello alice");
 	});
 
 	test("the host's keys are visible to hooks and the handler", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("upper", (ctx) => ctx.method.toUpperCase())
 			.createHandler((ctx) => text(`${ctx.method}/${ctx.upper}`));
 		expect((await handler({ method: "post" })).body).toBe("post/POST");
@@ -564,7 +563,7 @@ describe("request phase", () => {
 
 	test("beforeHandler can short-circuit", async () => {
 		let handlerCalled = false;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.beforeHandler(() => text("intercepted"))
 			.createHandler(() => {
 				handlerCalled = true;
@@ -575,7 +574,7 @@ describe("request phase", () => {
 	});
 
 	test("beforeHandler returning nothing falls through", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.beforeHandler(() => undefined)
 			.createHandler(() => text("ok"));
 		expect((await handler(base)).body).toBe("ok");
@@ -583,7 +582,7 @@ describe("request phase", () => {
 
 	test("derive can short-circuit by returning a response", async () => {
 		let handlerCalled = false;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("user", () => text("denied", 401))
 			.createHandler(() => {
 				handlerCalled = true;
@@ -595,7 +594,7 @@ describe("request phase", () => {
 	});
 
 	test("refine replaces the value in place", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("user", () => "alice" as string | null)
 			.refine("user", (ctx) => ctx.user ?? text("no", 401))
 			.createHandler((ctx) => text(ctx.user.toUpperCase()));
@@ -604,7 +603,7 @@ describe("request phase", () => {
 
 	test("a handler that returns nothing is an error", async () => {
 		const { errors, options } = collector();
-		const handler = compose<Base>().createHandler(
+		const handler = chain<Base>().createHandler(
 			(() => undefined) as any,
 			options,
 		);
@@ -615,7 +614,7 @@ describe("request phase", () => {
 	});
 
 	test("a synchronous chain returns a value, not a promise", () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("foo", () => 1)
 			.afterHandler(() => {})
 			.afterSerialization(() => {})
@@ -627,7 +626,7 @@ describe("request phase", () => {
 
 	test("the object the host passes in is not changed", async () => {
 		const host = { method: "GET" };
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("extra", () => 1)
 			.derive("method", () => "changed")
 			.createHandler((ctx) => text(ctx.method));
@@ -636,9 +635,9 @@ describe("request phase", () => {
 	});
 
 	test("a chain with more keys than V8's fast-property limit works", async () => {
-		let chain: any = compose<Base>();
-		for (let i = 0; i < 40; i++) chain = chain.derive(`k${i}`, () => i);
-		const handler = chain.createHandler((ctx: any) =>
+		let built: any = chain<Base>();
+		for (let i = 0; i < 40; i++) built = built.derive(`k${i}`, () => i);
+		const handler = built.createHandler((ctx: any) =>
 			text(String(ctx.k0 + ctx.k39)),
 		);
 		expect((await handler(base)).body).toBe("39");
@@ -647,14 +646,14 @@ describe("request phase", () => {
 
 describe("typed response phase", () => {
 	test("afterHandler can replace the response", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterHandler(() => text("replaced"))
 			.createHandler(() => text("original"));
 		expect((await handler(base)).body).toBe("replaced");
 	});
 
 	test("afterHandler receives the response and the context", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("suffix", "!")
 			.afterHandler((response, ctx) => text(response.body + ctx.suffix))
 			.createHandler(() => text("hi"));
@@ -663,7 +662,7 @@ describe("typed response phase", () => {
 
 	test("afterHandler hooks run innermost first", async () => {
 		const log: string[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterHandler(() => {
 				log.push("outer");
 			})
@@ -676,7 +675,7 @@ describe("typed response phase", () => {
 	});
 
 	test("afterHandler runs for a response from a short-circuit", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterHandler((response) => text(response.body + "+after"))
 			.beforeHandler(() => text("early"))
 			.createHandler(() => text("never"));
@@ -685,7 +684,7 @@ describe("typed response phase", () => {
 
 	test("hooks registered after a short-circuit do not run", async () => {
 		const log: string[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.beforeHandler(() => text("early"))
 			.afterHandler(() => {
 				log.push("afterHandler");
@@ -700,7 +699,7 @@ describe("typed response phase", () => {
 
 	test("onError catches a handler error and recovers", async () => {
 		const { errors, options } = collector();
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.onError((error) => text(`recovered: ${(error as Error).message}`))
 			.createHandler(() => {
 				throw new Error("boom");
@@ -710,7 +709,7 @@ describe("typed response phase", () => {
 	});
 
 	test("onError catches an async handler error", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.onError(() => text("recovered"))
 			.createHandler(async () => {
 				throw new Error("boom");
@@ -720,7 +719,7 @@ describe("typed response phase", () => {
 
 	test("onError returning nothing leaves the error for the next one", async () => {
 		const log: string[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.onError(() => {
 				log.push("outer");
 				return text("outer recovered");
@@ -738,7 +737,7 @@ describe("typed response phase", () => {
 	test("onError does not see errors from hooks registered before it", async () => {
 		const { errors, options } = collector();
 		let called = false;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.beforeHandler(() => {
 				throw new Error("early");
 			})
@@ -755,7 +754,7 @@ describe("typed response phase", () => {
 	test("afterHandler is skipped while there is an error", async () => {
 		const { options } = collector();
 		let called = false;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterHandler(() => {
 				called = true;
 			})
@@ -767,7 +766,7 @@ describe("typed response phase", () => {
 	});
 
 	test("afterHandler runs on a response that onError recovered", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterHandler((response) => text(response.body + "+after"))
 			.onError(() => text("recovered"))
 			.createHandler(() => {
@@ -777,7 +776,7 @@ describe("typed response phase", () => {
 	});
 
 	test("an error thrown by afterHandler reaches an outer onError", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.onError(() => text("caught"))
 			.afterHandler(() => {
 				throw new Error("oops");
@@ -788,7 +787,7 @@ describe("typed response phase", () => {
 
 	test("an error thrown by onError replaces the error", async () => {
 		const { errors, options } = collector();
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.onError(() => {
 				throw new Error("second");
 			})
@@ -803,7 +802,7 @@ describe("typed response phase", () => {
 describe("wrap", () => {
 	test("shares state across phases through the closure", async () => {
 		const log: string[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.wrap((ctx) => {
 				const id = "abc123";
 				log.push(`pre:${id}:${ctx.method}`);
@@ -824,7 +823,7 @@ describe("wrap", () => {
 
 	test("can short-circuit by returning a response", async () => {
 		let handlerCalled = false;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.wrap(() => text("from-wrap"))
 			.createHandler(() => {
 				handlerCalled = true;
@@ -835,7 +834,7 @@ describe("wrap", () => {
 	});
 
 	test("its onError recovers from a handler error", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.wrap(() => ({ onError: () => text("wrap-caught") }))
 			.createHandler(() => {
 				throw new Error("boom");
@@ -844,7 +843,7 @@ describe("wrap", () => {
 	});
 
 	test("an async wrap works", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.wrap(async () => ({
 				afterHandler: (response: Typed) => text(response.body + "+wrap"),
 			}))
@@ -853,7 +852,7 @@ describe("wrap", () => {
 	});
 
 	test("returning nothing registers no hooks", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.wrap(() => {})
 			.createHandler(() => text("ok"));
 		expect((await handler(base)).body).toBe("ok");
@@ -861,7 +860,7 @@ describe("wrap", () => {
 
 	test("hooks from one request do not leak into the next", async () => {
 		let first = true;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.wrap(() => {
 				if (!first) return;
 				first = false;
@@ -876,7 +875,7 @@ describe("wrap", () => {
 describe("wrapDerive and wrapRefine", () => {
 	test("wrapDerive defines a key and returns hooks", async () => {
 		const log: string[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.wrapDerive("timer", (ctx) => {
 				const started = `started:${ctx.method}`;
 				return {
@@ -901,7 +900,7 @@ describe("wrapDerive and wrapRefine", () => {
 	});
 
 	test("an async wrapDerive works", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.wrapDerive("user", async () => ({
 				value: "alice",
 				afterHandler: (response: Typed) => text(response.body + "+wrap"),
@@ -912,7 +911,7 @@ describe("wrapDerive and wrapRefine", () => {
 
 	test("can short-circuit by returning a response", async () => {
 		let hookCalled = false;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.wrapDerive("user", (ctx) => {
 				if (ctx.method === "GET") return text("denied", 401);
 				return {
@@ -933,7 +932,7 @@ describe("wrapDerive and wrapRefine", () => {
 	});
 
 	test("its onError recovers from a handler error", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.wrapDerive("user", () => ({
 				value: "alice",
 				onError: () => text("wrap-caught", 500),
@@ -947,7 +946,7 @@ describe("wrapDerive and wrapRefine", () => {
 
 	test("a redefining wrapDerive keeps the old value in its closure", async () => {
 		const seen: unknown[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("user", "alice")
 			.afterHandler((_response, ctx) => {
 				seen.push(`outer:${ctx.user}`);
@@ -972,7 +971,7 @@ describe("wrapDerive and wrapRefine", () => {
 
 	test("without a redefinition wrapDerive does not copy", async () => {
 		const ctxs: unknown[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.beforeHandler((ctx) => {
 				ctxs.push(ctx);
 			})
@@ -988,7 +987,7 @@ describe("wrapDerive and wrapRefine", () => {
 	test("wrapRefine narrows a key and never copies", async () => {
 		const ctxs: unknown[] = [];
 		const log: string[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("user", (): string | undefined => "alice")
 			.beforeHandler((ctx) => {
 				ctxs.push(ctx);
@@ -1016,19 +1015,19 @@ describe("wrapDerive and wrapRefine", () => {
 
 	test("wrapRefine cannot give a key an unrelated type", () => {
 		check(() => {
-			const chain = compose<Base>().decorate("user", "alice");
+			const built = chain<Base>().decorate("user", "alice");
 
 			// @ts-expect-error: a number is not assignable to the key's type
-			chain.wrapRefine("user", () => ({ value: 42 }));
+			built.wrapRefine("user", () => ({ value: 42 }));
 
 			// @ts-expect-error: the key does not exist
-			chain.wrapRefine("nobody", () => ({ value: "alice" }));
+			built.wrapRefine("nobody", () => ({ value: "alice" }));
 		});
 	});
 
 	test("returning nothing is an error", async () => {
 		const { errors, options } = collector();
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			// @ts-expect-error: a value or a response is required
 			.wrapDerive("user", () => {})
 			.createHandler(() => text("never"), options);
@@ -1038,7 +1037,7 @@ describe("wrapDerive and wrapRefine", () => {
 
 	test("hooks from one request do not leak into the next", async () => {
 		let first = true;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.wrapDerive("user", () => {
 				if (!first) return { value: "bob" };
 				first = false;
@@ -1052,7 +1051,7 @@ describe("wrapDerive and wrapRefine", () => {
 
 describe("serialized response phase", () => {
 	test("afterSerialization can change the serialized response", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterSerialization((response) => {
 				response.headers["x-test"] = "yes";
 			})
@@ -1061,7 +1060,7 @@ describe("serialized response phase", () => {
 	});
 
 	test("afterSerialization can replace the serialized response", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterSerialization(() => raw("replaced", 201))
 			.createHandler(() => text("ok"));
 		const res = await handler(base);
@@ -1071,7 +1070,7 @@ describe("serialized response phase", () => {
 
 	test("afterSerialization runs on the error response too", async () => {
 		const { options } = collector();
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterSerialization((response) => {
 				response.headers["x-seen"] = "true";
 			})
@@ -1085,7 +1084,7 @@ describe("serialized response phase", () => {
 
 	test("hooks and wrap hooks interleave, innermost first", async () => {
 		const log: string[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterSerialization(() => {
 				log.push("A");
 			})
@@ -1103,7 +1102,7 @@ describe("serialized response phase", () => {
 	});
 
 	test("an async afterSerialization works", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterSerialization(async (response) => {
 				response.headers["x-outer"] = response.headers["x-inner"] ?? "none";
 			})
@@ -1117,7 +1116,7 @@ describe("serialized response phase", () => {
 	test("a throw in the serialize step becomes the error response", async () => {
 		const { errors, options } = collector();
 		let onErrorCalled = false;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterSerialization((response) => {
 				response.headers["x-cors"] = "yes";
 			})
@@ -1137,7 +1136,7 @@ describe("serialized response phase", () => {
 	test("a throw in afterSerialization becomes the error response, which still passes through the outer hooks", async () => {
 		const { errors, options } = collector();
 		let onErrorCalled = false;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.onError(() => {
 				onErrorCalled = true;
 			})
@@ -1157,7 +1156,7 @@ describe("serialized response phase", () => {
 
 	test("a rejection in an async afterSerialization is handled the same way", async () => {
 		const { errors, options } = collector();
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterSerialization((response) => {
 				response.headers["x-cors"] = "yes";
 			})
@@ -1173,7 +1172,7 @@ describe("serialized response phase", () => {
 
 	test("a hook that survives its own failure keeps the response", async () => {
 		const { errors, options } = collector();
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterSerialization(() => {
 				try {
 					throw new Error("cache down");
@@ -1190,7 +1189,7 @@ describe("serialized response phase", () => {
 describe("bypassing serialization", () => {
 	test("a serialized response from the handler skips serialize and the outer afterHandler hooks", async () => {
 		let afterHandlerCalled = false;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterSerialization((response) => {
 				response.headers["x-seen"] = "true";
 			})
@@ -1208,7 +1207,7 @@ describe("bypassing serialization", () => {
 
 	test("a serialized response from beforeHandler does the same", async () => {
 		const log: string[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterSerialization(() => {
 				log.push("outer afterSerialization");
 			})
@@ -1226,7 +1225,7 @@ describe("bypassing serialization", () => {
 
 	test("a serialized response from afterHandler skips the outer afterHandler hooks", async () => {
 		const log: string[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterSerialization(() => {
 				log.push("afterSerialization");
 			})
@@ -1242,7 +1241,7 @@ describe("bypassing serialization", () => {
 	test("a serialized response from onError recovers and skips the outer afterHandler hooks", async () => {
 		const { errors, options } = collector();
 		const log: string[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterSerialization(() => {
 				log.push("afterSerialization");
 			})
@@ -1260,7 +1259,7 @@ describe("bypassing serialization", () => {
 
 	test("a serialized response from a wrap hook does the same", async () => {
 		let afterHandlerCalled = false;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterHandler(() => {
 				afterHandlerCalled = true;
 			})
@@ -1274,7 +1273,7 @@ describe("bypassing serialization", () => {
 describe("redefining a key", () => {
 	test("earlier return-path hooks keep the value they had", async () => {
 		const seen: Record<string, unknown> = {};
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("user", "alice")
 			.afterSerialization((_response, ctx) => {
 				seen.afterSerialization = ctx.user;
@@ -1306,7 +1305,7 @@ describe("redefining a key", () => {
 
 	test("an earlier onError keeps the value it had", async () => {
 		let seen: unknown;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("user", "alice")
 			.onError((_error, ctx) => {
 				seen = ctx.user;
@@ -1322,7 +1321,7 @@ describe("redefining a key", () => {
 
 	test("an earlier wrap keeps the value it had in its closure", async () => {
 		let seen: unknown;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("user", "alice")
 			.wrap((ctx) => ({
 				afterSerialization() {
@@ -1337,7 +1336,7 @@ describe("redefining a key", () => {
 
 	test("an async derive isolates the same way", async () => {
 		const seen: unknown[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("user", "alice")
 			.afterHandler((_response, ctx) => {
 				seen.push(ctx.user);
@@ -1353,7 +1352,7 @@ describe("redefining a key", () => {
 
 	test("several redefinitions each keep their own value", async () => {
 		const seen: unknown[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("v", 1)
 			.afterSerialization((_response, ctx) => {
 				seen.push(ctx.v);
@@ -1372,7 +1371,7 @@ describe("redefining a key", () => {
 	});
 
 	test("keys added after a redefinition are visible further in", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("user", "alice")
 			.afterHandler(() => {})
 			.decorate("user", 42)
@@ -1382,7 +1381,7 @@ describe("redefining a key", () => {
 	});
 
 	test("a closure created by an earlier derive keeps the value it had", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("session", { userId: 1 })
 			.derive("getUser", (ctx) => () => `user#${ctx.session.userId}`)
 			.derive("session", () => "an-opaque-token")
@@ -1392,7 +1391,7 @@ describe("redefining a key", () => {
 
 	test("a context kept by an earlier beforeHandler keeps the value it had", async () => {
 		let kept: { user: string } | undefined;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("user", "alice")
 			.beforeHandler((ctx) => {
 				kept = ctx;
@@ -1405,7 +1404,7 @@ describe("redefining a key", () => {
 
 	test("a redefining derive is given the old value and starts a new context", async () => {
 		const seen: unknown[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("n", 1)
 			.beforeHandler((ctx) => {
 				seen.push(ctx);
@@ -1426,7 +1425,7 @@ describe("redefining a key", () => {
 
 	test("the context is not copied when no hook has received it", async () => {
 		const contexts: unknown[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("user", "alice")
 			.decorate("user", 42)
 			.createHandler(
@@ -1444,7 +1443,7 @@ describe("redefining a key", () => {
 
 	test("the context is copied once per redefinition, not per later key", async () => {
 		const contexts: unknown[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.decorate("user", "alice")
 			.beforeHandler(() => {})
 			.decorate("user", 42)
@@ -1463,7 +1462,7 @@ describe("redefining a key", () => {
 
 	test("refine never copies the context", async () => {
 		const contexts: unknown[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("user", () => "alice" as string | null)
 			.afterHandler((_response, ctx) => {
 				contexts.push(ctx);
@@ -1479,7 +1478,7 @@ describe("redefining a key", () => {
 
 	test("the handler for unhandled errors keeps the host's own keys", async () => {
 		let seen: unknown;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("method", () => 42)
 			.createHandler(
 				() => {
@@ -1499,7 +1498,7 @@ describe("redefining a key", () => {
 describe("unhandled errors", () => {
 	test("an error nothing handled is reported once, with the context", async () => {
 		const reports: [unknown, Base][] = [];
-		const handler = compose<Base>().createHandler(
+		const handler = chain<Base>().createHandler(
 			() => {
 				throw new Error("boom");
 			},
@@ -1517,7 +1516,7 @@ describe("unhandled errors", () => {
 	});
 
 	test("a reporter that throws does not break the response", async () => {
-		const handler = compose<Base>().createHandler(
+		const handler = chain<Base>().createHandler(
 			() => {
 				throw new Error("boom");
 			},
@@ -1538,7 +1537,7 @@ describe("the `onUnhandledError` that a run is given", () => {
 
 	test("is what the run reports to when the handler has none of its own", async () => {
 		const reports: [unknown, Base][] = [];
-		const handler = compose<Base>().createHandler(throwing, {
+		const handler = chain<Base>().createHandler(throwing, {
 			baseKeys: ["method"],
 		});
 		expect(handler.onUnhandledError).toBeUndefined();
@@ -1560,7 +1559,7 @@ describe("the `onUnhandledError` that a run is given", () => {
 		const onUnhandledError = (error: unknown) => {
 			own.push(error);
 		};
-		const handler = compose<Base>().createHandler(throwing, {
+		const handler = chain<Base>().createHandler(throwing, {
 			baseKeys: ["method"],
 			onUnhandledError,
 		});
@@ -1578,42 +1577,42 @@ describe("the `onUnhandledError` that a run is given", () => {
 
 describe("use and fork", () => {
 	test("the other chain's hooks apply", async () => {
-		const greet = compose().derive("greeting", () => "hola");
-		const handler = compose<Base>()
+		const greet = chain().derive("greeting", () => "hola");
+		const handler = chain<Base>()
 			.use(greet)
 			.createHandler((ctx) => text(ctx.greeting));
 		expect((await handler(base)).body).toBe("hola");
 	});
 
 	test("the other chain's return-path hooks see what it derived", async () => {
-		const stash = compose()
+		const stash = chain()
 			.derive("token", () => "abc")
 			.afterSerialization((response: Serialized, ctx) => {
 				response.headers["x-token"] = ctx.token;
 			});
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.use(stash)
 			.createHandler(() => text("ok"));
 		expect((await handler(base)).headers["x-token"]).toBe("abc");
 	});
 
 	test("use() takes a snapshot of the other chain", async () => {
-		const other = compose().decorate("a", 1);
-		const chain = compose<Base>().use(other);
+		const other = chain().decorate("a", 1);
+		const built = chain<Base>().use(other);
 		other.beforeHandler(() => text("added later"));
-		const handler = chain.createHandler((ctx) => text(String(ctx.a)));
+		const handler = built.createHandler((ctx) => text(String(ctx.a)));
 		expect((await handler(base)).body).toBe("1");
 	});
 
 	test("a chain used twice isolates a key it redefines", async () => {
 		const seen: unknown[] = [];
 		const counter = (value: number) =>
-			compose()
+			chain()
 				.decorate("n", value)
 				.afterHandler((_response: Typed, ctx) => {
 					seen.push(ctx.n);
 				});
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.use(counter(1))
 			.use(counter(2))
 			.createHandler((ctx) => text(String(ctx.n)));
@@ -1622,7 +1621,7 @@ describe("use and fork", () => {
 	});
 
 	test("a fork and its original do not affect each other", async () => {
-		const original = compose<Base>().decorate("a", 1);
+		const original = chain<Base>().decorate("a", 1);
 		const fork = original.fork().decorate("b", 2);
 		original.beforeHandler(() => text("original only"));
 
@@ -1637,7 +1636,7 @@ describe("use and fork", () => {
 describe("filling the context in place", () => {
 	test("createContext and run avoid copying the host's object", async () => {
 		const contexts: unknown[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("upper", (ctx) => ctx.method.toUpperCase())
 			.createHandler(
 				(ctx) => {
@@ -1655,7 +1654,7 @@ describe("filling the context in place", () => {
 	});
 
 	test("each context is independent", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("upper", (ctx) => ctx.method.toUpperCase())
 			.createHandler((ctx) => text(ctx.upper), { baseKeys: ["method"] });
 
@@ -1668,13 +1667,13 @@ describe("filling the context in place", () => {
 	});
 
 	test("createContext needs the handler to know the host's keys", () => {
-		const handler = compose<Base>().createHandler(() => text("ok"));
+		const handler = chain<Base>().createHandler(() => text("ok"));
 		expect(() => handler.createContext()).toThrow("baseKeys");
 		expect(() => handler.createContext()).toThrow("prepare()");
 	});
 
 	test("a host says its keys with prepare", async () => {
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.derive("upper", (ctx) => ctx.method.toUpperCase())
 			.createHandler((ctx) => text(ctx.upper));
 
@@ -1688,7 +1687,7 @@ describe("filling the context in place", () => {
 	});
 
 	test("prepare does nothing when the handler knows its keys already", async () => {
-		const withOption = compose<Base & { extra?: number }>().createHandler(
+		const withOption = chain<Base & { extra?: number }>().createHandler(
 			(ctx) => text(Object.keys(ctx).join()),
 			{ baseKeys: ["method", "extra"] },
 		);
@@ -1698,7 +1697,7 @@ describe("filling the context in place", () => {
 		);
 
 		// Also when it learnt them from a first request.
-		const lazy = compose<Base & { extra?: number }>().createHandler((ctx) =>
+		const lazy = chain<Base & { extra?: number }>().createHandler((ctx) =>
 			text(Object.keys(ctx).join()),
 		);
 		await lazy({ method: "get", extra: 1 });
@@ -1708,7 +1707,7 @@ describe("filling the context in place", () => {
 
 	test("a redefined host key is isolated when baseKeys is given", async () => {
 		let seen: unknown;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterHandler((_response, ctx) => {
 				seen = ctx.method;
 			})
@@ -1751,7 +1750,7 @@ describe("a typed response that serializes into itself", () => {
 		}
 	}
 
-	const compose = defineComposer<Json<unknown>, Raw>({
+	const chain = defineComposer<Json<unknown>, Raw>({
 		isTyped: (value) => value instanceof Json,
 		isSerialized: (value) => value instanceof Raw,
 		serialize: (response) => response.serialize(),
@@ -1768,7 +1767,7 @@ describe("a typed response that serializes into itself", () => {
 	test("the handler's response is serialized in place", async () => {
 		const response = json({ a: 1 });
 		let seen: unknown;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterHandler((typed) => {
 				seen = typed.data;
 			})
@@ -1781,7 +1780,7 @@ describe("a typed response that serializes into itself", () => {
 
 	test("a response that is only serialized still bypasses", async () => {
 		let afterHandlerCalled = false;
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterHandler(() => {
 				afterHandlerCalled = true;
 			})
@@ -1793,7 +1792,7 @@ describe("a typed response that serializes into itself", () => {
 
 	test("a typed response from derive and from afterHandler stays typed", async () => {
 		const log: string[] = [];
-		const handler = compose<Base>()
+		const handler = chain<Base>()
 			.afterHandler((typed) => {
 				log.push(`outer:${JSON.stringify(typed.data)}`);
 			})
@@ -1808,7 +1807,7 @@ describe("a typed response that serializes into itself", () => {
 
 	test("typed responses are collected and serialized-only ones are not", () => {
 		check(() => {
-			const handler = compose<Base>()
+			const handler = chain<Base>()
 				.beforeHandler((ctx) => {
 					if (ctx.method === "DELETE") return new Raw("no", 405);
 				})

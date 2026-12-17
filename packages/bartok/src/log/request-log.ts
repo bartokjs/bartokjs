@@ -1,5 +1,5 @@
 import { DECLINED, defineMeta } from "../composer.ts";
-import { compose, meta, type Next } from "../http.ts";
+import { chain, meta, type Next } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 import {
 	consoleLogger,
@@ -77,7 +77,7 @@ export function requestLog(given: RequestLogOptions = {}) {
 	const base = given.logger ?? consoleLogger(given);
 	const more = given.fields;
 
-	return compose<BaseContext>().useDerive(
+	return chain<BaseContext>().useDerive(
 		"log",
 		(ctx, next: Next<Logger>, current) => {
 			const id = (ctx as { requestId?: unknown }).requestId;

@@ -5,7 +5,7 @@ import {
 	type Handler,
 	type ResolvedRoute,
 } from "./composer.ts";
-import { bartok, compose, plugin } from "./http.ts";
+import { bartok, chain, plugin } from "./http.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { compileRouteMatcher } from "./route-compiler.ts";
 import { text, type SerializedResponse } from "./response.ts";
@@ -103,7 +103,7 @@ describe("the routes that onRoutesResolved is given", () => {
 
 	test("in a chain that is given to one route, that route", () => {
 		const seen: string[][] = [];
-		const marked = compose().onRoutesResolved(
+		const marked = chain().onRoutesResolved(
 			({ routes }) => void seen.push(list(routes)),
 		);
 		bartok()
@@ -133,10 +133,10 @@ describe("the routes that onRoutesResolved is given", () => {
 
 	test("a chain that uses a chain with a hook has its own in each place too", () => {
 		const seen: string[][] = [];
-		const lister = compose().onRoutesResolved(
+		const lister = chain().onRoutesResolved(
 			({ routes }) => void seen.push(list(routes)),
 		);
-		const outer = compose().use(lister);
+		const outer = chain().use(lister);
 		bartok()
 			.use("/one", bartok().use(outer).get("/a", ok))
 			.use("/two", bartok().use(outer).get("/b", ok))
@@ -146,7 +146,7 @@ describe("the routes that onRoutesResolved is given", () => {
 
 	test("a hook of a chain that is made a handler by itself does not run", () => {
 		let ran = 0;
-		compose()
+		chain()
 			.onRoutesResolved(() => void ran++)
 			.createHandler(ok);
 		expect(ran).toBe(0);
@@ -193,7 +193,7 @@ describe("a hook without routes after it", () => {
 	test("runs once for each place: in an app that is used, in a group, from a plugin", () => {
 		const seen: string[] = [];
 		const late = (name: string) =>
-			compose().onRoutesResolved(({ routes, prefix }) => {
+			chain().onRoutesResolved(({ routes, prefix }) => {
 				seen.push(`${name} ${prefix} ${list(routes).join()}`);
 			});
 		const inner = bartok().get("/a", ok).use(late("inner"));
@@ -293,7 +293,7 @@ describe("the meta of a route", () => {
 				}
 			})
 			.get("/a", ok)
-			.get("/b", compose().meta(label, "b").meta(limit, 30), ok)
+			.get("/b", chain().meta(label, "b").meta(limit, 30), ok)
 			.meta(label, "later")
 			.get("/c", ok)
 			.createHandler();
@@ -309,10 +309,10 @@ describe("the meta of a route", () => {
 		bartok()
 			.get(
 				"/a",
-				compose().onRoutesResolved(
+				chain().onRoutesResolved(
 					({ routes }) => void seen.push(label.get(routes[0]!)),
 				),
-				compose().meta(label, "after the hook"),
+				chain().meta(label, "after the hook"),
 				ok,
 			)
 			.createHandler();
@@ -427,10 +427,10 @@ describe("a route that a hook adds", () => {
 				add(
 					"GET",
 					"/a/{id}",
-					compose<{ params: { id: string } }>().derive("upper", (ctx) =>
+					chain<{ params: { id: string } }>().derive("upper", (ctx) =>
 						ctx.params.id.toUpperCase(),
 					),
-					compose().afterHandler(() => void seen.push("after")),
+					chain().afterHandler(() => void seen.push("after")),
 					(ctx) => text(`${ctx.from} ${ctx.upper}`),
 				);
 			})
@@ -450,7 +450,7 @@ describe("a route that a hook adds", () => {
 				}
 			})
 			.onRoutesResolved(({ add }) => {
-				add("GET", "/made", compose().meta(label, "made"), ok);
+				add("GET", "/made", chain().meta(label, "made"), ok);
 			})
 			.get("/a", ok)
 			.createHandler();
@@ -464,7 +464,7 @@ describe("a route that a hook adds", () => {
 				add(
 					"GET",
 					"/made",
-					compose().onRoutesResolved(() => void ran++),
+					chain().onRoutesResolved(() => void ran++),
 					ok,
 				);
 			})
@@ -517,7 +517,7 @@ describe("a chain that a hook uses for one route", () => {
 						for (const route of routes) {
 							use(
 								route,
-								compose().meta(
+								chain().meta(
 									info,
 									`${route.method} ${route.pattern} under ${prefix}`,
 								),
@@ -545,11 +545,11 @@ describe("a chain that a hook uses for one route", () => {
 			.onRoutesResolved(({ routes, use }) => {
 				use(
 					routes[0]!,
-					compose().beforeHandler(() => void ran.push("first")),
+					chain().beforeHandler(() => void ran.push("first")),
 				);
 				use(
 					routes[0]!,
-					compose()
+					chain()
 						.beforeHandler(() => void ran.push("second"))
 						.beforeHandler(() => void ran.push("third")),
 				);
@@ -571,7 +571,7 @@ describe("a chain that a hook uses for one route", () => {
 			.onRoutesResolved(({ routes, use }) => {
 				use(
 					routes[0]!,
-					compose().beforeHandler((ctx) =>
+					chain().beforeHandler((ctx) =>
 						ctx.request.headers.has("x-early") ? text("early") : undefined,
 					),
 				);
@@ -596,12 +596,12 @@ describe("a chain that a hook uses for one route", () => {
 				for (const route of routes) seen.push(info.get(route));
 			})
 			.onRoutesResolved(({ routes, use }) => {
-				for (const route of routes) use(route, compose().meta(info, "hook"));
+				for (const route of routes) use(route, chain().meta(info, "hook"));
 			})
 			.get("/a", ok)
 			.get(
 				"/b",
-				compose().meta(info, (current) => `${current} and route`),
+				chain().meta(info, (current) => `${current} and route`),
 				ok,
 			)
 			.createHandler();
@@ -611,7 +611,7 @@ describe("a chain that a hook uses for one route", () => {
 	test("leaves the app as it was", async () => {
 		const app = bartok()
 			.onRoutesResolved(({ routes, use }) => {
-				use(routes[0]!, compose().meta(info, "used"));
+				use(routes[0]!, chain().meta(info, "used"));
 			})
 			.get("/a", (ctx) => text(String(info.get(ctx))));
 		expect(await call(app.createHandler(), "GET", "/a")).toBe("used");
@@ -629,8 +629,8 @@ describe("a chain that a hook uses for one route", () => {
 			})
 			.get("/a", ok)
 			.onRoutesResolved(({ routes, use }) => {
-				late = () => use(routes[0]!, compose());
-				use(foreign!, compose());
+				late = () => use(routes[0]!, chain());
+				use(foreign!, chain());
 			})
 			.get("/b", ok);
 		expect(() => app.createHandler()).toThrow("that the hook was given");
@@ -652,7 +652,7 @@ describe("a chain that a hook uses for one route", () => {
 			.onRoutesResolved(({ routes, use }) => {
 				use(
 					routes[0]!,
-					compose().onRoutesResolved(() => void ran++),
+					chain().onRoutesResolved(() => void ran++),
 				);
 			})
 			.get("/a", ok);
@@ -666,10 +666,10 @@ describe("a chain that a hook uses for one route", () => {
 		bartok()
 			.decorate("user", "a")
 			.onRoutesResolved(({ routes, use }) => {
-				use(routes[0]!, compose<{ user: string }>());
-				use(routes[0]!, compose<{ params: Record<string, string> }>());
+				use(routes[0]!, chain<{ user: string }>());
+				use(routes[0]!, chain<{ params: Record<string, string> }>());
 				// @ts-expect-error -- the place does not have it
-				use(routes[0]!, compose<{ missing: number }>());
+				use(routes[0]!, chain<{ missing: number }>());
 			});
 	});
 });
@@ -677,7 +677,7 @@ describe("a chain that a hook uses for one route", () => {
 describe("a route that a hook looks for at a request", () => {
 	// A plugin whose routes say which route a request would go to.
 	const asking = () =>
-		compose().onRoutesResolved(({ add, find }) => {
+		chain().onRoutesResolved(({ add, find }) => {
 			add("GET", "/find/{method}{+path}", (ctx) => {
 				const route = find(ctx.params.method, ctx.params.path);
 				return text(route ? `${route.method || "*"} ${route.pattern}` : "none");
@@ -727,7 +727,7 @@ describe("a route that a hook looks for at a request", () => {
 					return text("asked");
 				});
 			})
-			.get("/a", compose().meta(label, "the route"), (ctx) => {
+			.get("/a", chain().meta(label, "the route"), (ctx) => {
 				had = ctx.route;
 				return text("a");
 			})
@@ -817,8 +817,8 @@ describe("types", () => {
 			add(
 				"GET",
 				"/c",
-				compose().decorate("user", 1),
-				compose<{ user: number }>().derive("twice", (ctx) => ctx.user * 2),
+				chain().decorate("user", 1),
+				chain<{ user: number }>().derive("twice", (ctx) => ctx.user * 2),
 				(ctx) => {
 					expectTypeOf(ctx.user).toEqualTypeOf<number>();
 					expectTypeOf(ctx.twice).toEqualTypeOf<number>();
@@ -828,7 +828,7 @@ describe("types", () => {
 			add(
 				"GET",
 				"/d",
-				compose<{ missing: number }>(),
+				chain<{ missing: number }>(),
 				// @ts-expect-error -- the chain requires what is not there
 				() => NO_MATCH,
 			);

@@ -1,4 +1,4 @@
-import { compose } from "../http.ts";
+import { chain } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 
 /** Where `requestId()` has the ID of a request from. */
@@ -67,7 +67,7 @@ export function requestId(options: RequestIdOptions = {}) {
 				: from.map((name) => name.toLowerCase());
 	const ask = typeof from === "function" ? from : undefined;
 
-	const chain = compose<BaseContext>().derive("requestId", (ctx): string => {
+	const built = chain<BaseContext>().derive("requestId", (ctx): string => {
 		if (names !== undefined) {
 			const headers = ctx.request.headers;
 			for (const name of names) {
@@ -84,10 +84,10 @@ export function requestId(options: RequestIdOptions = {}) {
 		return generate ? generate(ctx) : crypto.randomUUID();
 	});
 
-	if (!header) return chain;
+	if (!header) return built;
 
 	const name = header === true ? "x-request-id" : header.toLowerCase();
-	return chain.afterSerialization((response, ctx) => {
+	return built.afterSerialization((response, ctx) => {
 		response.headers.set(name, ctx.requestId);
 	});
 }

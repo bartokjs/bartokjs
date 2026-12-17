@@ -1,8 +1,8 @@
-import { compose, fail, type BaseContext } from "@bartokjs/bartok";
+import { chain, fail, type BaseContext } from "@bartokjs/bartok";
 import type { Db, User } from "./db.ts";
 
 /** Who is asking, if they say: `ctx.user` is a user or `null`. */
-export const session = compose<BaseContext & { db: Db }>().derive(
+export const session = chain<BaseContext & { db: Db }>().derive(
 	"user",
 	(ctx): User | null => {
 		const header = ctx.request.headers.get("authorization");
@@ -13,7 +13,7 @@ export const session = compose<BaseContext & { db: Db }>().derive(
 );
 
 /** Lets only a user through. After it, `ctx.user` is a user. */
-export const loggedIn = compose<{ user: User | null }>().refine(
+export const loggedIn = chain<{ user: User | null }>().refine(
 	"user",
 	(ctx) => ctx.user ?? fail(ctx, "unauthorized", 401),
 );

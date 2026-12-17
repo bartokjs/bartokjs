@@ -13,7 +13,7 @@ import {
 import { createFetchHandler } from "../adapter-fetch/fetch-handler.ts";
 import { createNodeListener } from "../adapter-node/node-listener.ts";
 import { NO_MATCH, type Handler } from "../composer.ts";
-import { bartok, compose } from "../http.ts";
+import { bartok, chain } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 import {
 	BartokResponse,
@@ -1626,8 +1626,8 @@ describe("where the cache is in the chain", () => {
 
 	test("it adds no response to those of the routes after it, and may be given to one route", async () => {
 		const storage = memoryCacheStore();
-		const chain = cache({ storage, ttl: 60 });
-		expectTypeOf(chain).toEqualTypeOf(compose<BaseContext>());
+		const built = cache({ storage, ttl: 60 });
+		expectTypeOf(built).toEqualTypeOf(chain<BaseContext>());
 
 		let asked = 0;
 		const app = bartok()

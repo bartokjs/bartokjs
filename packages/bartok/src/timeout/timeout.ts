@@ -1,6 +1,6 @@
 import { defineMeta } from "../composer.ts";
 import { fail, type ErrorResponse } from "../errors.ts";
-import { compose, type Next } from "../http.ts";
+import { chain, type Next } from "../http.ts";
 import type { ResponseBody, SerializedResponse } from "../response.ts";
 
 /** What a request has of its timeout, as `ctx.timeout`. */
@@ -114,7 +114,7 @@ export function timeout(ms: number) {
 		);
 	}
 
-	return compose().useDerive("timeout", (ctx, next: Next<RequestTimeout>) => {
+	return chain().useDerive("timeout", (ctx, next: Next<RequestTimeout>) => {
 		const set = timeLimit.get(ctx);
 		const limit = new Limit(set === undefined ? ms : set);
 		const rest = next(limit);

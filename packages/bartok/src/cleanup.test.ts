@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { NO_MATCH, rewrite, type Handler } from "./composer.ts";
-import { bartok, compose } from "./http.ts";
+import { bartok, chain } from "./http.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { text, type SerializedResponse } from "./response.ts";
 
@@ -64,7 +64,7 @@ describe("onCleanup", () => {
 			})
 			.get(
 				"/handled",
-				compose().onError(() => text("caught", { status: 500 })),
+				chain().onError(() => text("caught", { status: 500 })),
 				() => {
 					throw new Error("broken");
 				},
@@ -139,7 +139,7 @@ describe("onCleanup", () => {
 
 	test("works for a chain without routes", async () => {
 		const cleanup = vi.fn();
-		const handler = compose()
+		const handler = chain()
 			.onCleanup(cleanup)
 			.createHandler(() => text("a"));
 		const response = await handler(request("/"));
@@ -204,7 +204,7 @@ describe("a run that ends without a response", () => {
 	function leased() {
 		const log: string[] = [];
 		let held = 0;
-		const chain = bartok().wrap(() => {
+		const app = bartok().wrap(() => {
 			if (held !== 0) log.push("taken while held");
 			held++;
 			log.push("take");
@@ -216,12 +216,12 @@ describe("a run that ends without a response", () => {
 				},
 			};
 		});
-		return { log, chain };
+		return { log, app };
 	}
 
 	test("NO_MATCH: the cleanup runs, before the next route starts", async () => {
-		const { log, chain } = leased();
-		const handler = chain
+		const { log, app } = leased();
+		const handler = app
 			.get("/a", () => {
 				log.push("first");
 				return NO_MATCH;
@@ -245,8 +245,8 @@ describe("a run that ends without a response", () => {
 	});
 
 	test("a rewrite: the same", async () => {
-		const { log, chain } = leased();
-		const handler = chain
+		const { log, app } = leased();
+		const handler = app
 			.get("/a", () => rewrite("/b"))
 			.get("/b", () => text("b"))
 			.createHandler();
@@ -262,8 +262,8 @@ describe("a run that ends without a response", () => {
 	});
 
 	test("a decline with nothing to go on to", async () => {
-		const { log, chain } = leased();
-		const handler = chain.get("/a", () => NO_MATCH).createHandler();
+		const { log, app } = leased();
+		const handler = app.get("/a", () => NO_MATCH).createHandler();
 		expect(await call(handler, "/a")).toBe("404");
 		expect(log).toEqual(["take", "give back"]);
 	});
@@ -314,7 +314,7 @@ describe("a run that ends without a response", () => {
 		const handler = bartok()
 			.get(
 				"/a",
-				compose().onCleanup(() => {
+				chain().onCleanup(() => {
 					throw new Error("cleanup");
 				}),
 				() => NO_MATCH,

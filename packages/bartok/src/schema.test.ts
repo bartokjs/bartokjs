@@ -4,7 +4,7 @@ import { ErrorResponse } from "./errors.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import type { SerializedResponse } from "./response.ts";
 import { json } from "./response.ts";
-import { bartok, compose } from "./http.ts";
+import { bartok, chain } from "./http.ts";
 import { parseQuery, queryParser, type Query } from "./query.ts";
 import {
 	routeSchemas,
@@ -358,7 +358,7 @@ describe("the parser of a query", () => {
 		);
 
 		let made = 0;
-		const knowing = compose().onRoutesResolved(({ routes, use }) => {
+		const knowing = chain().onRoutesResolved(({ routes, use }) => {
 			for (const route of routes) {
 				const arrays = (
 					routeSchemas.get(route).query as { arrays?: string[] } | undefined
@@ -437,7 +437,7 @@ describe("schema types", () => {
 		);
 		bartok().post(
 			"/",
-			compose().decorate("body", 1 as unknown),
+			chain().decorate("body", 1 as unknown),
 			schema({ body: numberObject() }),
 			() => json(1),
 		);

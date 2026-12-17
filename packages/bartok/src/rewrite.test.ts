@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import type { RoutesOf } from "./app.ts";
 import { NO_MATCH, rewrite, type Handler, type Rewrite } from "./composer.ts";
-import { bartok, compose } from "./http.ts";
+import { bartok, chain } from "./http.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { parseRewriteTarget } from "./request-target.ts";
 import { json, text, type SerializedResponse } from "./response.ts";
@@ -130,10 +130,10 @@ describe("a rewrite", () => {
 
 describe("who can rewrite", () => {
 	test.each([
-		["beforeHandler", compose().beforeHandler(() => rewrite("/to"))],
-		["derive", compose().derive("user", async () => rewrite("/to"))],
-		["wrap", compose().wrap(() => rewrite("/to"))],
-		["wrapDerive", compose().wrapDerive("user", () => rewrite("/to"))],
+		["beforeHandler", chain().beforeHandler(() => rewrite("/to"))],
+		["derive", chain().derive("user", async () => rewrite("/to"))],
+		["wrap", chain().wrap(() => rewrite("/to"))],
+		["wrapDerive", chain().wrapDerive("user", () => rewrite("/to"))],
 	])("%s", async (_, hooks) => {
 		const reached = vi.fn();
 		const handler = bartok()
@@ -191,7 +191,7 @@ describe("who can rewrite", () => {
 
 	test("a chain without routes cannot: it is an error", async () => {
 		const onUnhandledError = vi.fn();
-		const handler = compose().createHandler(
+		const handler = chain().createHandler(
 			// @ts-expect-error -- a handler of a chain has nowhere to send it
 			() => rewrite("/a"),
 			{ onUnhandledError },
@@ -210,7 +210,7 @@ describe("what a rewrite leaves behind", () => {
 		const handler = bartok()
 			.get(
 				"/a",
-				compose()
+				chain()
 					.afterHandler(() => void ran.push("afterHandler"))
 					.afterSerialization(() => void ran.push("afterSerialization"))
 					.onError(() => void ran.push("onError")),
@@ -218,7 +218,7 @@ describe("what a rewrite leaves behind", () => {
 			)
 			.get(
 				"/b",
-				compose().afterHandler(() => void ran.push("b afterHandler")),
+				chain().afterHandler(() => void ran.push("b afterHandler")),
 				() => text("b"),
 			)
 			.createHandler();
@@ -230,7 +230,7 @@ describe("what a rewrite leaves behind", () => {
 		const handler = bartok()
 			.get(
 				"/a/{id}",
-				compose().derive("user", () => "from a"),
+				chain().derive("user", () => "from a"),
 				() => rewrite("/b"),
 			)
 			.get("/b", (ctx) => json(Object.keys(ctx).sort()))

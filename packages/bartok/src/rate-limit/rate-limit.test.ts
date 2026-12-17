@@ -11,7 +11,7 @@ import { createFetchHandler } from "../adapter-fetch/index.ts";
 import type { ProducedBy } from "../composer.ts";
 import {
 	bartok,
-	compose,
+	chain,
 	errorMap,
 	json,
 	text,
@@ -544,7 +544,7 @@ describe("what it is given", () => {
 describe("the types", () => {
 	it("add the failure to the responses of the routes, as the error map makes it", () => {
 		const storage = memoryRateLimitStore();
-		const plain = compose()
+		const plain = chain()
 			.use(rateLimit({ storage, limit: 1, window: 60 }))
 			.createHandler(() => text("ok"));
 		void plain;
@@ -553,7 +553,7 @@ describe("the types", () => {
 			Extract<Plain, { status: 429 }>["error"]
 		>().toEqualTypeOf<"tooManyRequests">();
 
-		const mapped = compose()
+		const mapped = chain()
 			.use(
 				errorMap({
 					tooManyRequests: () => json({ slow: true }, { status: 429 }),
