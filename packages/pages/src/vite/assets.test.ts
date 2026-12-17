@@ -233,7 +233,8 @@ describe("built", () => {
 
 	it("builds the server and the client, and leaves the client's manifest where the server imports it", async () => {
 		const written = await import(
-			pathToFileURL(join(root, "dist/server/rakkas-client-manifest.js")).href
+			pathToFileURL(join(root, "dist/server/bartok-pages-client-manifest.js"))
+				.href
 		);
 		expect(written.default).toEqual(manifest);
 	});

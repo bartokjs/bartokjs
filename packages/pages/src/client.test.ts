@@ -76,7 +76,7 @@ async function served(path: string, headers: Record<string, string> = {}) {
 	const response = await handle(new Request(ORIGIN + path, { headers }));
 	const document = await response.text();
 	const root =
-		/<div id="root">(.*)<\/div><script id="rakkas-data" type="application\/json">(.*?)<\/script>/s.exec(
+		/<div id="root">(.*)<\/div><script id="bartok-pages-data" type="application\/json">(.*?)<\/script>/s.exec(
 			document,
 		);
 	return {
@@ -201,8 +201,8 @@ describe("what the client does not do itself is loaded in full", () => {
 			fetch: () =>
 				Promise.resolve(
 					new Response(
-						// As devalue writes `{ rakkas, redirect, status }`.
-						'[{"rakkas":1,"redirect":2,"status":3},"dev","https://example.com/login",302]',
+						// As devalue writes `{ pages, redirect, status }`.
+						'[{"pages":1,"redirect":2,"status":3},"dev","https://example.com/login",302]',
 					),
 				),
 		});
@@ -216,7 +216,7 @@ describe("what the client does not do itself is loaded in full", () => {
 			fetch: () => {
 				count++;
 				return Promise.resolve(
-					new Response('[{"rakkas":1,"redirect":2,"status":3},"dev","/",302]'),
+					new Response('[{"pages":1,"redirect":2,"status":3},"dev","/",302]'),
 				);
 			},
 		});
@@ -278,7 +278,7 @@ describe("a page that needs nothing of the server", () => {
 		const shown = await client.load("/static/x");
 		expect(asked).toEqual([]);
 		expect(shown!.payload).toEqual({
-			rakkas: "dev",
+			pages: "dev",
 			route: 0,
 			params: { name: "x" },
 			data: [{}, {}],

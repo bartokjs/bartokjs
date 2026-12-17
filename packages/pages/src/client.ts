@@ -206,7 +206,7 @@ export function createClient(options: ClientOptions): Client {
 			// The status is not read: a host of files says 200 for everything
 			// that it has, and a failure has its status in the body.
 			const value: unknown = parse(await response.text());
-			return isPayload(value) && value.rakkas === buildId ? value : undefined;
+			return isPayload(value) && value.pages === buildId ? value : undefined;
 		} catch {
 			return undefined;
 		}

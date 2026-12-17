@@ -1,7 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { normalizePath, type Plugin } from "vite";
-import type { RakkasApi, Route } from "./routes.ts";
+import type { PagesApi, Route } from "./routes.ts";
 
 export interface FsRoutesOptions {
 	/** The folder of the pages, from Vite's root. */
@@ -31,7 +31,7 @@ const LAYOUT = /(?:^|\/)(?:[^/]+\.)?layout\.[cm]?[jt]sx?$/;
 export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
 	const dir = options.dir ?? "src/routes";
 
-	const api: RakkasApi = {
+	const api: PagesApi = {
 		async routes(config) {
 			const found = await readdir(join(config.root, dir), {
 				recursive: true,
@@ -63,7 +63,7 @@ export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
 		},
 	};
 
-	return { name: "rakkas:fs-routes", api: { rakkas: api } };
+	return { name: "bartok-pages:fs-routes", api: { bartokPages: api } };
 }
 
 /**

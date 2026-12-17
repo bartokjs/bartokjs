@@ -133,11 +133,11 @@ function app(start = "/a", storage?: Map<string, string>) {
 			}
 
 			const body = url.includes("moved")
-				? stringify({ rakkas: "test", redirect: "/b", status: 302 })
+				? stringify({ pages: "test", redirect: "/b", status: 302 })
 				: url.includes("broken")
 					? "<html>"
 					: stringify({
-							rakkas: "test",
+							pages: "test",
 							route: 2,
 							params: {},
 							data: [{ from: url }],
@@ -182,13 +182,17 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 describe("at the start", () => {
 	test("the entry of the document is given a name, and the base is the address", () => {
 		const { entries, bases, navigation, storage } = app();
-		expect(entries).toEqual([{ state: { rakkas: "e0" }, url: ORIGIN + "/a" }]);
+		expect(entries).toEqual([
+			{ state: { bartokPages: "e0" }, url: ORIGIN + "/a" },
+		]);
 		expect(bases).toEqual([ORIGIN + "/a"]);
 		expect(navigation.location()).toEqual({
 			current: ORIGIN + "/a",
 			pending: undefined,
 		});
-		expect(JSON.parse(storage.get("rakkas:nav:e0")!)).toEqual({ index: 0 });
+		expect(JSON.parse(storage.get("bartok-pages:nav:e0")!)).toEqual({
+			index: 0,
+		});
 	});
 
 	test("a document that is new is left where the browser put it", () => {
@@ -214,7 +218,7 @@ describe("at the start", () => {
 		const navigation = createNavigation({ client, host: again.host });
 
 		// The entry keeps its name.
-		expect(again.entries[0]!.state).toEqual({ rakkas: "e0" });
+		expect(again.entries[0]!.state).toEqual({ bartokPages: "e0" });
 		expect(again.scrolls).toEqual([]);
 		navigation.committed({} as never);
 		expect(again.scrolls).toEqual([
@@ -420,7 +424,7 @@ describe("a fragment", () => {
 
 		rest.position = { x: 0, y: 10 };
 		rest.fragment("/data/x#part");
-		expect(entries.at(-1)!.state).toEqual({ rakkas: "e1" });
+		expect(entries.at(-1)!.state).toEqual({ bartokPages: "e1" });
 		expect(navigation.location().current).toBe(ORIGIN + "/data/x#part");
 
 		rest.go(-1);

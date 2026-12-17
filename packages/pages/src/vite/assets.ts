@@ -23,9 +23,9 @@ export interface AssetsOptions {
 
 const QUERY = "?assets";
 // A module of the plugin's own, which no other plugin is to touch.
-const PREFIX = "\0rakkas:assets:";
-const MANIFEST = "virtual:rakkas:client-manifest";
-const MANIFEST_FILE = "rakkas-client-manifest.js";
+const PREFIX = "\0bartok-pages:assets:";
+const MANIFEST = "virtual:bartok-pages:client-manifest";
+const MANIFEST_FILE = "bartok-pages-client-manifest.js";
 
 /**
  * Answers the imports that end in `?assets`: what a module needs in a
@@ -46,7 +46,7 @@ export function assets(options: AssetsOptions): Plugin {
 	let config: ResolvedConfig;
 
 	return {
-		name: "rakkas:assets",
+		name: "bartok-pages:assets",
 
 		configResolved(resolved) {
 			config = resolved;

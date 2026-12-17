@@ -9,7 +9,7 @@
  * program that uses the library without the plugin) it is `"dev"`.
  */
 export const BUILD_ID: string =
-	(import.meta.env?.RAKKAS_BUILD_ID as string | undefined) ?? "dev";
+	(import.meta.env?.BARTOK_PAGES_BUILD_ID as string | undefined) ?? "dev";
 
 /** A level that has no data, and what is shown in its place. */
 export interface Failure {
@@ -36,7 +36,7 @@ export interface PagePayload {
 	 * of a data route is told from anything else that may come in its place:
 	 * a header cannot say it, since a static host sets none.
 	 */
-	rakkas: string;
+	pages: string;
 	/**
 	 * The page that was rendered. It is not always the one that the path
 	 * matches first: a level may have declined or rewritten.
@@ -53,7 +53,7 @@ export interface PagePayload {
 
 /** A redirect, in the place of the data of a page. */
 export interface RedirectPayload {
-	rakkas: string;
+	pages: string;
 	redirect: string;
 	status: number;
 }
@@ -65,7 +65,7 @@ export function isPayload(value: unknown): value is Payload {
 	return (
 		typeof value === "object" &&
 		value !== null &&
-		typeof (value as { rakkas?: unknown }).rakkas === "string"
+		typeof (value as { pages?: unknown }).pages === "string"
 	);
 }
 
@@ -113,7 +113,7 @@ export function payloadWithoutData(
 	levels: readonly { readonly common?: object }[],
 ): PagePayload {
 	return {
-		rakkas: BUILD_ID,
+		pages: BUILD_ID,
 		route,
 		params,
 		data: levels.map(() => ({})),

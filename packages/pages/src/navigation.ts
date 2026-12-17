@@ -76,7 +76,7 @@ export interface Scroll {
 	y: number;
 	/**
 	 * The elements that scroll by themselves and say so
-	 * (`data-rakkas-scroll-id`), by the name they give.
+	 * (`data-bartok-pages-scroll-id`), by the name they give.
 	 */
 	elements?: Record<string, [x: number, y: number]>;
 }
@@ -133,7 +133,7 @@ export interface BrowserNavigation extends Navigation {
 
 // What the navigation keeps in an entry of the history.
 interface EntryState {
-	rakkas: string;
+	bartokPages: string;
 }
 
 // What it keeps of an entry beside that, where it outlives the document.
@@ -155,7 +155,7 @@ interface Pending {
 	shown?: Shown;
 }
 
-const KEY = "rakkas:nav:";
+const KEY = "bartok-pages:nav:";
 
 const withoutFragment = (url: string) => {
 	const at = url.indexOf("#");
@@ -209,7 +209,9 @@ export function createNavigation(
 	// The name of the entry that the address is at, if it is one of ours.
 	function idOfState(): string | undefined {
 		const state = host.state() as Partial<EntryState> | null | undefined;
-		return typeof state?.rakkas === "string" ? state.rakkas : undefined;
+		return typeof state?.bartokPages === "string"
+			? state.bartokPages
+			: undefined;
 	}
 
 	// What holds navigations back, in the order that they came.
@@ -241,7 +243,7 @@ export function createNavigation(
 		} else {
 			const id = makeId();
 			write(id, { index: 0 });
-			host.replace({ rakkas: id } satisfies EntryState, host.url());
+			host.replace({ bartokPages: id } satisfies EntryState, host.url());
 			rendered = { id, url: host.url() };
 		}
 
@@ -368,7 +370,7 @@ export function createNavigation(
 			// that nobody followed for it.
 			id = makeId();
 			write(id, { index: (read(rendered.id)?.index ?? 0) + 1 });
-			host.replace({ rakkas: id } satisfies EntryState, host.url());
+			host.replace({ bartokPages: id } satisfies EntryState, host.url());
 		}
 
 		if (id === rendered.id) {
@@ -449,7 +451,7 @@ export function createNavigation(
 			...(group === undefined ? {} : { group }),
 		});
 
-		const state: EntryState = { rakkas: id };
+		const state: EntryState = { bartokPages: id };
 		if (replace) host.replace(state, url.href);
 		else host.push(state, url.href);
 

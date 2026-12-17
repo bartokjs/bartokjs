@@ -2,7 +2,7 @@
 export {
 	routes,
 	SERVER_EXPORTS,
-	type RakkasApi,
+	type PagesApi,
 	type Renderer,
 	type ResolvedRoute,
 	type Route,

@@ -37,7 +37,7 @@ const PREACT = {
 // A plugin that gives one, for a Vite of the tests.
 const renderer = (given = PREACT): Plugin => ({
 	name: `test-renderer-${given.name}`,
-	api: { rakkas: { renderer: given } },
+	api: { bartokPages: { renderer: given } },
 });
 
 const OPTIONS = {
@@ -566,7 +566,7 @@ describe("the fixture's routes", () => {
 		});
 		expect(data.status).toBe(200);
 		expect(parse(await data.text())).toEqual({
-			rakkas: "dev",
+			pages: "dev",
 			// The page's place in both files of routes.
 			route: 1,
 			params: { org: "acme" },
@@ -641,7 +641,7 @@ describe("in Vite", () => {
 		const extra: Plugin = {
 			name: "extra-pages",
 			api: {
-				rakkas: {
+				bartokPages: {
 					routes: () => [{ pattern: "/about", page: "src/extra/about.tsx" }],
 					routesResolved: (all: ResolvedRoute[]) => void heard.push(all),
 				},
@@ -671,8 +671,8 @@ describe("in Vite", () => {
 			heard[0]!.map((route) => [route.plugin, route.pattern, route.layouts]),
 		).toEqual([
 			["extra-pages", "/about", []],
-			["rakkas:fs-routes", "/", ["src/routes/layout.tsx"]],
-			["rakkas:fs-routes", "/users/{id}", ["src/routes/layout.tsx"]],
+			["bartok-pages:fs-routes", "/", ["src/routes/layout.tsx"]],
+			["bartok-pages:fs-routes", "/users/{id}", ["src/routes/layout.tsx"]],
 		]);
 	});
 

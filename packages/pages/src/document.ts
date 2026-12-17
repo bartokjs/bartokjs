@@ -26,7 +26,7 @@ export function renderDocument(
 		`</head><body${head.body}><div id="root">`;
 	const after =
 		`</div>` +
-		`<script id="rakkas-data" type="application/json">${data}</script>` +
+		`<script id="bartok-pages-data" type="application/json">${data}</script>` +
 		`${assets.scripts}</body></html>`;
 
 	if (typeof root === "string") return before + root + after;

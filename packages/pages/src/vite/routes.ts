@@ -53,10 +53,10 @@ export interface ResolvedRoute extends Omit<Route, "renderer"> {
 }
 
 /**
- * What a plugin for Vite has as `api.rakkas` to take part: to give pages,
+ * What a plugin for Vite has as `api.bartokPages` to take part: to give pages,
  * and to hear of all of them.
  */
-export interface RakkasApi {
+export interface PagesApi {
 	/** The plugin's pages. Asked at the start, and again after `changed()`. */
 	routes?(config: ResolvedConfig): readonly Route[] | Promise<readonly Route[]>;
 	/**
@@ -96,7 +96,7 @@ export interface RoutesOptions {
 	 * A name for the build, which a server and a client must share to
 	 * understand each other: a client of another build loads its pages in
 	 * full. Unless this is given it is the environment variable
-	 * `RAKKAS_BUILD_ID`, and one is made up when that is not set either.
+	 * `BARTOK_PAGES_BUILD_ID`, and one is made up when that is not set either.
 	 * A server and a client that are built apart need to be given one. In
 	 * development it is always `"dev"`.
 	 */
@@ -148,13 +148,13 @@ const HINTS: Record<string, string> = {
  *   whether the server has to be asked for the page, and what finds the
  *   page of a path.
  *
- * What renders a page is given by a plugin too (`api.rakkas.renderer`),
+ * What renders a page is given by a plugin too (`api.bartokPages.renderer`),
  * and both files import it: the server's for each page, the browser's
  * once.
  *
  * It also takes the exports of the server out of the pages and the layouts
  * where they are built for the browser, names the build
- * (`import.meta.env.RAKKAS_BUILD_ID`), and brings the plugin that answers
+ * (`import.meta.env.BARTOK_PAGES_BUILD_ID`), and brings the plugin that answers
  * the imports of what a module needs in a document (`?assets`), which the
  * server's file has for the entry of the browser and for every level.
  */
@@ -171,7 +171,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	};
 
 	let config: ResolvedConfig;
-	let apis: { name: string; api: RakkasApi }[] = [];
+	let apis: { name: string; api: PagesApi }[] = [];
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	// The files of the pages and the layouts, as Vite names them.
 	let modules = new Set<string>();
@@ -243,7 +243,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	}
 
 	const collector: Plugin = {
-		name: "rakkas:routes",
+		name: "bartok-pages:routes",
 
 		config(_config, env) {
 			return {
@@ -251,7 +251,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 				// Node to import: the build is named in it, below.
 				ssr: { noExternal: ["@bartokjs/pages"] },
 				define: {
-					"import.meta.env.RAKKAS_BUILD_ID": JSON.stringify(
+					"import.meta.env.BARTOK_PAGES_BUILD_ID": JSON.stringify(
 						env.command === "build" ? (options.buildId ?? madeUpId()) : "dev",
 					),
 				},
@@ -263,7 +263,8 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			resolved.root = normalizePath(config.root);
 			apis = [];
 			for (const plugin of config.plugins) {
-				const api = (plugin.api as { rakkas?: RakkasApi } | undefined)?.rakkas;
+				const api = (plugin.api as { bartokPages?: PagesApi } | undefined)
+					?.bartokPages;
 				if (api) apis.push({ name: plugin.name, api });
 			}
 
@@ -306,7 +307,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 				include: (file) => modules.has(file),
 				remove: SERVER_EXPORTS,
 			}),
-			name: "rakkas:server-exports",
+			name: "bartok-pages:server-exports",
 			applyToEnvironment: (environment) => environment.name === "client",
 		},
 	];
@@ -331,7 +332,7 @@ function rendererOf(
 	if (renderers.size === 1) return renderers.values().next().value!;
 	throw new Error(
 		renderers.size === 0
-			? `${route.page}: nothing renders the page. A plugin for a UI library gives a renderer (\`api.rakkas.renderer\`)`
+			? `${route.page}: nothing renders the page. A plugin for a UI library gives a renderer (\`api.bartokPages.renderer\`)`
 			: `${route.page}: there is more than one renderer (${names}), so a page has to name its own`,
 	);
 }
@@ -351,7 +352,7 @@ function rendererSpecifier(module: string, root: string, from: string): string {
 // for each environment that it builds, and the server and the client have
 // to be given the same.
 function madeUpId(): string {
-	return (process.env.RAKKAS_BUILD_ID ??= randomUUID().slice(0, 8));
+	return (process.env.BARTOK_PAGES_BUILD_ID ??= randomUUID().slice(0, 8));
 }
 
 /** The names that a module exports as values. Types are left out. */

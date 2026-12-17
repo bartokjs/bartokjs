@@ -53,7 +53,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		reload: (url) => location.assign(url),
 	});
 
-	const block = document.getElementById("rakkas-data")!;
+	const block = document.getElementById("bartok-pages-data")!;
 	const payload = parse(block.textContent) as PagePayload;
 	await client.adopt(payload, location.href);
 
@@ -215,7 +215,7 @@ export function browserHost(): Host {
 	history.scrollRestoration = "manual";
 
 	const scrollers = () =>
-		document.querySelectorAll<HTMLElement>("[data-rakkas-scroll-id]");
+		document.querySelectorAll<HTMLElement>("[data-bartok-pages-scroll-id]");
 
 	return {
 		url: () => location.href,
@@ -256,7 +256,7 @@ export function browserHost(): Host {
 		scroll() {
 			const elements: NonNullable<Scroll["elements"]> = {};
 			for (const element of scrollers()) {
-				elements[element.dataset.rakkasScrollId!] = [
+				elements[element.dataset.bartokPagesScrollId!] = [
 					element.scrollLeft,
 					element.scrollTop,
 				];
@@ -281,9 +281,9 @@ export function browserHost(): Host {
 			else scrollTo(scroll?.x ?? 0, scroll?.y ?? 0);
 
 			for (const element of scrollers()) {
-				const [x, y] = scroll?.elements?.[element.dataset.rakkasScrollId!] ?? [
-					0, 0,
-				];
+				const [x, y] = scroll?.elements?.[
+					element.dataset.bartokPagesScrollId!
+				] ?? [0, 0];
 				element.scrollTo(x, y);
 			}
 		},

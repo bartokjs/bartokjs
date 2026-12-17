@@ -10,7 +10,7 @@ import {
 	type Tag,
 } from "./head.ts";
 
-const END = `<meta name="rakkas-head-end" content="">`;
+const END = `<meta name="bartok-pages-head-end" content="">`;
 const DEFAULTS =
 	`<meta charset="utf-8">` +
 	`<meta name="viewport" content="width=device-width, initial-scale=1">`;

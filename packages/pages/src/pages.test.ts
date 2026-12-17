@@ -64,7 +64,7 @@ function app(...pages: PageOptions[]) {
 // What the block of data in a page has.
 function embedded(document: string): any {
 	const block =
-		/<script id="rakkas-data" type="application\/json">(.*?)<\/script>/s.exec(
+		/<script id="bartok-pages-data" type="application\/json">(.*?)<\/script>/s.exec(
 			document,
 		);
 	return parse(block![1]!);
@@ -162,7 +162,7 @@ describe("a page with its layouts", () => {
 		expect(document).toContain(
 			`<!DOCTYPE html><html><head><meta charset="utf-8">` +
 				`<meta name="viewport" content="width=device-width, initial-scale=1">` +
-				`<meta name="rakkas-head-end" content=""></head><body>`,
+				`<meta name="bartok-pages-head-end" content=""></head><body>`,
 		);
 		expect(document).toContain("<header>year 2026</header>");
 		expect(document).toContain("<p>as ada/admin</p>");
@@ -181,7 +181,7 @@ describe("a page with its layouts", () => {
 		const envelope = {
 			// The build, the page that was rendered (its pattern, when it is
 			// given no other name) and the parameters of its path.
-			rakkas: "dev",
+			pages: "dev",
 			route: "/admin/users/{id}",
 			params: { id: "7" },
 			data: [
@@ -218,7 +218,7 @@ describe("a page with its layouts", () => {
 		const document = await (await ask("/about")).text();
 		expect(document).toContain("<main>About</main>");
 		expect(embedded(document)).toEqual({
-			rakkas: "dev",
+			pages: "dev",
 			route: "/about",
 			params: {},
 			data: [{}],
@@ -255,7 +255,7 @@ describe("a page with its layouts", () => {
 		expect(dataPath("/")).toBe("/_app/data/data.json");
 		const response = await ask("/_app/data/data.json");
 		expect(parse(await response.text())).toEqual({
-			rakkas: "dev",
+			pages: "dev",
 			route: "/",
 			params: {},
 			data: [{ a: 1 }],
@@ -276,7 +276,7 @@ describe("a before-load that does not go on", () => {
 		const data = await ask(dataPath("/admin/users/7"), headers);
 		expect(data.status).toBe(200);
 		expect(parse(await data.text())).toEqual({
-			rakkas: "dev",
+			pages: "dev",
 			redirect: "/login",
 			status: 302,
 		});
@@ -298,7 +298,7 @@ describe("a before-load that does not go on", () => {
 		const data = await ask(dataPath("/admin/users/7"));
 		expect(data.status).toBe(401);
 		expect(parse(await data.text())).toEqual({
-			rakkas: "dev",
+			pages: "dev",
 			route: "/admin/users/{id}",
 			params: { id: "7" },
 			data: [{ year: 2026 }],
@@ -390,7 +390,7 @@ describe("a before-load that does not go on", () => {
 
 		expect(await (await ask("/old/7")).text()).toContain("<main>New 7</main>");
 		expect(parse(await (await ask(dataPath("/old/7"))).text())).toEqual({
-			rakkas: "dev",
+			pages: "dev",
 			route: 1,
 			params: { id: "7" },
 			data: [{ id: "7" }],
@@ -573,7 +573,7 @@ describe("a hook of a level that answers", () => {
 		expect(data.headers.get("location")).toBeNull();
 		expect(data.headers.get("set-cookie")).toBe("from=guarded");
 		expect(parse(await data.text())).toEqual({
-			rakkas: "dev",
+			pages: "dev",
 			redirect: "/login",
 			status: 303,
 		});
@@ -600,7 +600,7 @@ describe("a hook of a level that answers", () => {
 		const data = await ask(dataPath("/guarded"), { "x-answer": "fail" });
 		expect(data.status).toBe(200);
 		expect(parse(await data.text())).toEqual({
-			rakkas: "dev",
+			pages: "dev",
 			redirect: "/login?realm=members",
 			status: 302,
 		});
@@ -748,7 +748,7 @@ describe("a before-load or a load that returns a response", () => {
 			});
 			expect(data.status).toBe(200);
 			expect(parse(await data.text())).toEqual({
-				rakkas: "dev",
+				pages: "dev",
 				redirect: `/${where}`,
 				status: 307,
 			});
@@ -828,7 +828,7 @@ describe("a load that does not give data", () => {
 		const data = await ask(dataPath("/admin/users/9"), { "x-user": "ada" });
 		expect(data.status).toBe(500);
 		expect(parse(await data.text())).toEqual({
-			rakkas: "dev",
+			pages: "dev",
 			route: "/admin/users/{id}",
 			params: { id: "9" },
 			data: [{ year: 2026 }, { userName: "ada/admin" }],
@@ -1069,7 +1069,7 @@ describe("what a page needs in its document", () => {
 		const document = await (await ask("/styled")).text();
 		expect(imported).toBe(1);
 		expect(document).toContain(
-			`<meta name="rakkas-head-end" content="">` +
+			`<meta name="bartok-pages-head-end" content="">` +
 				`<style type="text/css" data-vite-dev-id="/src/page.css">main { color: red }</style>` +
 				`<link rel="stylesheet" href="/entry.css">` +
 				`<link rel="stylesheet" href="/page.css">` +
@@ -1086,7 +1086,7 @@ describe("what a page needs in its document", () => {
 		const { ask } = app(plain);
 		const document = await (await ask("/plain")).text();
 		expect(document).toContain(
-			`<meta name="rakkas-head-end" content=""></head>`,
+			`<meta name="bartok-pages-head-end" content=""></head>`,
 		);
 		expect(document).toContain(`<main>plain</main>`);
 		expect(document).not.toContain(`<script type="module"`);
@@ -1163,7 +1163,7 @@ describe("the head of a page", () => {
 			`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">` +
 				`<meta name="viewport" content="width=device-width, initial-scale=1">` +
 				`<title>Page</title><meta name="description" content="An app">` +
-				`<meta name="rakkas-head-end" content=""></head>` +
+				`<meta name="bartok-pages-head-end" content=""></head>` +
 				`<body class="page"><div id="root">`,
 		);
 		// Nothing of it is in what the browser is told.
@@ -1316,10 +1316,10 @@ describe("a renderer", () => {
 
 		// The rest of the page is not there yet, and the head is.
 		expect(text).toContain(
-			`<title>Early</title><meta name="rakkas-head-end" content="">` +
+			`<title>Early</title><meta name="bartok-pages-head-end" content="">` +
 				`</head><body>`,
 		);
-		expect(text).not.toContain("rakkas-data");
+		expect(text).not.toContain("bartok-pages-data");
 
 		release();
 		for (;;) {
@@ -1330,7 +1330,7 @@ describe("a renderer", () => {
 
 		expect(text).toContain(
 			`<div id="root"><p>first</p>[Plain {"status":403}]</div>` +
-				`<script id="rakkas-data" type="application/json">`,
+				`<script id="bartok-pages-data" type="application/json">`,
 		);
 		expect(text.endsWith("</body></html>")).toBe(true);
 		expect(embedded(text).failure).toEqual({ level: 1, status: 403 });

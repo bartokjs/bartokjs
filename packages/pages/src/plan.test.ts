@@ -9,7 +9,7 @@ const admin: Level<string> = { default: "Admin", Boundary: "AdminBoundary" };
 const page: Level<string> = { default: "Page" };
 
 const payload = (failure?: PagePayload["failure"]): PagePayload => ({
-	rakkas: "test",
+	pages: "test",
 	route: 0,
 	params: {},
 	data: [{ a: 1 }, { b: 2 }, { c: 3 }, { d: 4 }],

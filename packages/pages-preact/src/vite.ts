@@ -1,6 +1,6 @@
 import preact, { type PreactPluginOptions } from "@preact/preset-vite";
 import type { Plugin } from "vite";
-import type { RakkasApi } from "@bartokjs/pages/vite";
+import type { PagesApi } from "@bartokjs/pages/vite";
 
 /**
  * Preact as a renderer of pages: Preact's own plugins for Vite, and the
@@ -12,7 +12,7 @@ import type { RakkasApi } from "@bartokjs/pages/vite";
  * are given.
  */
 export function preactRenderer(options?: PreactPluginOptions): Plugin[] {
-	const api: RakkasApi = {
+	const api: PagesApi = {
 		renderer: {
 			name: "preact",
 			server: "@bartokjs/pages-preact/server",
@@ -23,8 +23,8 @@ export function preactRenderer(options?: PreactPluginOptions): Plugin[] {
 	return [
 		...preact(options),
 		{
-			name: "rakkas:preact",
-			api: { rakkas: api },
+			name: "bartok-pages:preact",
+			api: { bartokPages: api },
 			config: () => ({ ssr: { noExternal: ["@bartokjs/pages-preact"] } }),
 		},
 	];

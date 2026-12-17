@@ -424,7 +424,7 @@ function redirectOf(response: BartokResponse): BartokResponse | undefined {
 	if (!to) return;
 
 	const payload: RedirectPayload = {
-		rakkas: BUILD_ID,
+		pages: BUILD_ID,
 		redirect: to,
 		status: response.status,
 	};
@@ -438,7 +438,7 @@ function redirectOf(response: BartokResponse): BartokResponse | undefined {
 function redirected(mode: Mode, outcome: RedirectOutcome): any {
 	if (mode === "data") {
 		const payload: RedirectPayload = {
-			rakkas: BUILD_ID,
+			pages: BUILD_ID,
 			redirect: outcome.to,
 			status: outcome.status,
 		};
@@ -580,7 +580,7 @@ async function respond(
 	// The last, so what failed has the last word on a header.
 	if (failedWith) fold(headers, failedWith);
 	const payload: PagePayload = {
-		rakkas: BUILD_ID,
+		pages: BUILD_ID,
 		route: options.id ?? options.pattern,
 		// A copy without a prototype would not be written.
 		params: { ...ctx.params },

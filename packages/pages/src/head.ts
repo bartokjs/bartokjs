@@ -352,7 +352,7 @@ function rank(tag: Tag, asyncModule: boolean): number {
 }
 
 /** The mark after the head's own tags, for the browser to find them by. */
-export const HEAD_END_NAME = "rakkas-head-end";
+export const HEAD_END_NAME = "bartok-pages-head-end";
 
 /** A head as it is written into a document. */
 export interface RenderedHead {
