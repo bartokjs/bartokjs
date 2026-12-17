@@ -71,6 +71,7 @@ export const pages = plugin()
 	.use(
 		page({
 			pattern: "/",
+			id: 0,
 			layouts: [l0],
 			page: () => import("./routes/(home).page.ts"),
 			chain: hl0,
@@ -79,6 +80,7 @@ export const pages = plugin()
 	.use(
 		page({
 			pattern: "/admin/{org}",
+			id: 1,
 			layouts: [l0, l1, l2],
 			page: () => import("./routes/admin/[org]/(org).page.ts"),
 			chain: cl2,
@@ -87,6 +89,7 @@ export const pages = plugin()
 	.use(
 		page({
 			pattern: "/admin/{org}/members/{id}",
+			id: 2,
 			layouts: [l0, l1, l2],
 			page: p2,
 			chain: hp2,
@@ -95,6 +98,7 @@ export const pages = plugin()
 	.use(
 		page({
 			pattern: "{+rest}",
+			id: 3,
 			layouts: [l0],
 			page: () => import("./routes/[...rest].page.ts"),
 			chain: hl0,

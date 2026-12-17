@@ -24,4 +24,4 @@ export {
 	type PageOptions,
 	type Within,
 } from "./pages.ts";
-export { transformDocument } from "./document.ts";
+export { clientEntry, transformDocument } from "./document.ts";

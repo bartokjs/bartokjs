@@ -4,13 +4,14 @@ import {
 	empty,
 	html,
 	plugin,
+	rewrite,
 	type BaseContext,
 	type NoMatch,
 	type PathParams,
 	type Rewrite,
 } from "@bartokjs/bartok";
 import { stringify } from "devalue";
-import { h, type ComponentType, type VNode } from "preact";
+import type { ComponentType } from "preact";
 import { renderDocument } from "./document.ts";
 import {
 	isReroute,
@@ -20,12 +21,18 @@ import {
 	type GivenBy,
 	type LoadedOptions,
 } from "./outcome.ts";
+import {
+	BUILD_ID,
+	DATA_PREFIX,
+	DATA_SUFFIX,
+	dataPath,
+	type Failure,
+	type PagePayload,
+	type RedirectPayload,
+} from "./payload.ts";
+import { tree, type BoundaryProps } from "./tree.ts";
 
-/** What a `Boundary` is given: the status, and the data of a refusal. */
-export interface BoundaryProps {
-	status: number;
-	data: unknown;
-}
+export { dataPath, type BoundaryProps };
 
 /** A module with a layout. Everything in it is optional. */
 export interface LayoutModule {
@@ -56,6 +63,12 @@ export interface PageModule {
 export interface PageOptions {
 	/** The pattern of the page's route, in Bartok's notation. */
 	pattern: string;
+	/**
+	 * What the page is called in what the browser is told (the `route` of
+	 * the payload), which is how the browser knows which page was rendered.
+	 * The pattern, unless something else is given.
+	 */
+	id?: string | number;
 	/** The modules of the page's layouts, the outermost first. */
 	layouts?: readonly LayoutModule[];
 	/**
@@ -83,6 +96,8 @@ type Mode = "page" | "data";
 // under a layout, so what it finds out is kept by the request, for the
 // page's own hooks to read.
 interface Run {
+	// Which of the page's two routes the request came to.
+	mode: Mode;
 	// The level whose hooks or before-load are running, or `HANDLER`.
 	level: number;
 	// The context as the last one to mark was given it.
@@ -98,8 +113,18 @@ function mark(ctx: any, level: number): void {
 		run.level = level;
 		run.ctx = ctx;
 	} else {
-		runs.set(ctx.request, { level, ctx });
+		// A chain that is used without `page()`: as a page's route.
+		runs.set(ctx.request, { mode: "page", level, ctx });
 	}
+}
+
+// A rewrite is to the path of a page. Where it is the data of a page that
+// was asked for, the data of that other page is what answers.
+function rerouted(value: NoMatch | Rewrite, ctx: any): NoMatch | Rewrite {
+	const { path } = value as unknown as { path: string | undefined };
+	return path !== undefined && runs.get(ctx.request)?.mode === "data"
+		? rewrite(dataPath(path))
+		: value;
 }
 
 /**
@@ -134,7 +159,9 @@ export function first<F extends BeforeLoad>(
 		mark(ctx, level);
 		const given = stopOrGiven(await fn(ctx));
 		// A copy: the before-loads further in assign into it.
-		return (isReroute(given) ? given : { ...given }) as GivenBy<F>;
+		return (
+			isReroute(given) ? rerouted(given, ctx) : { ...given }
+		) as GivenBy<F>;
 	};
 }
 
@@ -153,7 +180,7 @@ export function further<F extends BeforeLoad>(
 		mark(ctx, level);
 		const given = stopOrGiven(await fn(ctx));
 		return (
-			isReroute(given) ? given : Object.assign(ctx.locals, given)
+			isReroute(given) ? rerouted(given, ctx) : Object.assign(ctx.locals, given)
 		) as LocalsOf<CtxIn<F>> & GivenBy<F>;
 	};
 }
@@ -202,7 +229,7 @@ export function page(options: PageOptions): ReturnType<typeof plugin> {
 		chain()
 			.onError((error, ctx) => failed(options, mode, error, ctx))
 			.beforeHandler((ctx) => {
-				runs.set(ctx.request, { level: 0, ctx });
+				runs.set(ctx.request, { mode, level: 0, ctx });
 			});
 
 	const handler = (mode: Mode) => (ctx: any) => {
@@ -221,7 +248,9 @@ export function page(options: PageOptions): ReturnType<typeof plugin> {
 	const rest = REST.exec(pattern)?.[1];
 	if (rest === undefined) {
 		return routes.get(
-			pattern === "/" ? PREFIX + SUFFIX : PREFIX + pattern + SUFFIX,
+			pattern === "/"
+				? DATA_PREFIX + DATA_SUFFIX
+				: DATA_PREFIX + pattern + DATA_SUFFIX,
 			front("data"),
 			...between,
 			handler("data"),
@@ -232,36 +261,19 @@ export function page(options: PageOptions): ReturnType<typeof plugin> {
 	// as a part of the rest. It is taken off before a hook of the levels
 	// reads the parameter.
 	return routes.get(
-		PREFIX + pattern,
+		DATA_PREFIX + pattern,
 		front("data").beforeHandler((ctx: any) => {
 			const value: string = ctx.params[rest];
-			if (!value.endsWith(SUFFIX)) return empty({ status: 404 });
-			ctx.params[rest] = value.slice(0, -SUFFIX.length);
+			if (!value.endsWith(DATA_SUFFIX)) return empty({ status: 404 });
+			ctx.params[rest] = value.slice(0, -DATA_SUFFIX.length);
 		}),
 		...between,
 		handler("data"),
 	);
 }
 
-const PREFIX = "/_app/data";
-const SUFFIX = "/data.json";
-
 // The name of the `{+rest}` that a pattern ends in
 const REST = /\{\+([^}]+)\}$/;
-
-/**
- * Where the data of a page is, from the page's path in a URL (not from its
- * pattern): `/foo` has it at `/_app/data/foo/data.json`, and `/` at
- * `/_app/data/data.json`. A name of its own and `.json` at its end, so that
- * it can also be a file next to the data of `/foo/bar`.
- *
- * Slashes at the end of the path are dropped.
- */
-export function dataPath(pathname: string): string {
-	let end = pathname.length;
-	while (end > 0 && pathname[end - 1] === "/") end--;
-	return PREFIX + pathname.slice(0, end) + SUFFIX;
-}
 
 /**
  * The headers of which a page has what every level gave, and not what the
@@ -272,13 +284,6 @@ export const LIST_HEADERS: Set<string> = new Set([
 	"vary",
 	"link",
 ]);
-
-interface Failure {
-	// The level in whose place a boundary is shown.
-	level: number;
-	status: number;
-	data: unknown;
-}
 
 type Settled = { value: unknown } | { error: unknown };
 
@@ -324,11 +329,12 @@ function failed(
 
 function redirected(mode: Mode, outcome: RedirectOutcome): any {
 	if (mode === "data") {
-		return answer(
-			stringify({ redirect: outcome.to, status: outcome.status }),
-			200,
-			[],
-		);
+		const payload: RedirectPayload = {
+			rakkas: BUILD_ID,
+			redirect: outcome.to,
+			status: outcome.status,
+		};
+		return answer(stringify(payload), 200, []);
 	}
 
 	return empty({ status: outcome.status, headers: { location: outcome.to } });
@@ -403,7 +409,9 @@ async function respond(
 			const { value } = settled;
 			if (isReroute(value) || value instanceof RedirectOutcome) {
 				reportTheRest(loads, read + 1, ctx);
-				return isReroute(value) ? value : redirected(mode, value);
+				return isReroute(value)
+					? rerouted(value, ctx)
+					: redirected(mode, value);
 			}
 
 			if (value instanceof RefusedOutcome) {
@@ -428,43 +436,22 @@ async function respond(
 	reportTheRest(loads, read + 1, ctx);
 
 	if (failure) status = failure.status;
-	const body = stringify(
-		failure ? { data, common, failure } : { data, common },
-	);
+	const payload: PagePayload = {
+		rakkas: BUILD_ID,
+		route: options.id ?? options.pattern,
+		// A copy without a prototype would not be written.
+		params: { ...ctx.params },
+		data,
+		common,
+	};
+	if (failure) payload.failure = failure;
+
+	const body = stringify(payload);
 	const pairs = pairsOf(headers);
 
 	if (mode === "data") return answer(body, status, pairs);
 
-	// The props of a level: the common part, and the data of the level and
-	// of the levels outside it.
-	const propsAt = (level: number) =>
-		Object.assign({}, common, ...data.slice(0, level + 1)) as object;
-
-	let element: VNode<any>;
-	if (failure) {
-		let Boundary: ComponentType<BoundaryProps> = DefaultBoundary;
-		for (let level = failure.level; level >= 0; level--) {
-			const found = (level < layouts.length ? layouts[level] : pageModule)
-				?.Boundary;
-			if (found) {
-				Boundary = found;
-				break;
-			}
-		}
-
-		element = h(Boundary, { status, data: failure.data });
-	} else {
-		element = h(pageModule!.default, propsAt(layouts.length));
-	}
-
-	const shown = failure
-		? Math.min(failure.level, layouts.length)
-		: layouts.length;
-	for (let level = shown - 1; level >= 0; level--) {
-		const Layout = layouts[level]!.default;
-		if (Layout) element = h(Layout, propsAt(level), element);
-	}
-
+	const element = tree(layouts, pageModule, payload);
 	return html(await renderDocument(ctx.request.path, element, body), {
 		status,
 		headers: pairs,
@@ -508,13 +495,4 @@ function pairsOf(headers: Map<string, string[]>): [string, string][] {
 	}
 
 	return pairs;
-}
-
-function DefaultBoundary({ status }: BoundaryProps) {
-	return h(
-		"main",
-		null,
-		h("h1", null, String(status)),
-		h("p", null, status === 404 ? "Not found." : "Something went wrong."),
-	);
 }

@@ -1,0 +1,112 @@
+// What the server tells the browser of a page, and what both make of it.
+// Nothing here knows of a renderer, of Bartok or of the DOM.
+
+/**
+ * Which build this is. A server and a client of different builds do not
+ * understand each other, and the client then loads the page in full.
+ *
+ * The plugin for the routes defines it. Where it is not defined (a test, a
+ * program that uses the library without the plugin) it is `"dev"`.
+ */
+export const BUILD_ID: string =
+	(import.meta.env?.RAKKAS_BUILD_ID as string | undefined) ?? "dev";
+
+/** A level that has no data, and what is shown in its place. */
+export interface Failure {
+	/** The level in whose place a boundary is shown. */
+	level: number;
+	status: number;
+	data: unknown;
+}
+
+/** The data of a page, for every level that was loaded. */
+export interface PagePayload {
+	/**
+	 * The build that answered. That the key is there is also how the answer
+	 * of a data route is told from anything else that may come in its place:
+	 * a header cannot say it, since a static host sets none.
+	 */
+	rakkas: string;
+	/**
+	 * The page that was rendered. It is not always the one that the path
+	 * matches first: a level may have declined or rewritten.
+	 */
+	route: string | number;
+	/** The parameters of that page's path. */
+	params: Readonly<Record<string, string>>;
+	/** The data of each level, from the outermost. */
+	data: object[];
+	/** The common part, as the levels left it. */
+	common: object;
+	failure?: Failure;
+}
+
+/** A redirect, in the place of the data of a page. */
+export interface RedirectPayload {
+	rakkas: string;
+	redirect: string;
+	status: number;
+}
+
+export type Payload = PagePayload | RedirectPayload;
+
+/** Whether a value is what a data route answers with. */
+export function isPayload(value: unknown): value is Payload {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		typeof (value as { rakkas?: unknown }).rakkas === "string"
+	);
+}
+
+/** What the path of a data route begins and ends with. */
+export const DATA_PREFIX = "/_app/data";
+export const DATA_SUFFIX = "/data.json";
+
+/**
+ * Where the data of a page is, from the page's path in a URL (not from its
+ * pattern): `/foo` has it at `/_app/data/foo/data.json`, and `/` at
+ * `/_app/data/data.json`. A name of its own and `.json` at its end, so that
+ * it can also be a file next to the data of `/foo/bar`.
+ *
+ * Slashes at the end of the path are dropped.
+ */
+export function dataPath(pathname: string): string {
+	let end = pathname.length;
+	while (end > 0 && pathname[end - 1] === "/") end--;
+	return DATA_PREFIX + pathname.slice(0, end) + DATA_SUFFIX;
+}
+
+/**
+ * The props of a level: the common part, and the data of the level and of
+ * the levels outside it.
+ */
+export function propsAt(payload: PagePayload, level: number): object {
+	return Object.assign(
+		{},
+		payload.common,
+		...payload.data.slice(0, level + 1),
+	) as object;
+}
+
+/**
+ * The payload of a page that nothing of the server gives data to: every
+ * level has none, and the common part is what the levels say it is when
+ * nobody sets it.
+ *
+ * @param levels The modules of the layouts, from the outermost, and the
+ * page's.
+ */
+export function payloadWithoutData(
+	route: string | number,
+	params: Readonly<Record<string, string>>,
+	levels: readonly { readonly common?: object }[],
+): PagePayload {
+	return {
+		rakkas: BUILD_ID,
+		route,
+		params,
+		data: levels.map(() => ({})),
+		common: Object.assign({}, ...levels.map((level) => level.common)) as object,
+	};
+}

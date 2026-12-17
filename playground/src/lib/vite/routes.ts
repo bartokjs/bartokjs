@@ -1,12 +1,17 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
+import { RouteMatcher } from "@bartokjs/bartok";
+import { generate } from "@bartokjs/bartok/compiler";
 import {
+	normalizePath,
 	parseSync,
 	type Plugin,
 	type ResolvedConfig,
 	type ViteDevServer,
 } from "vite";
+import { removeExports } from "./remove-exports.ts";
 
 /** A page, as a plugin gives it. */
 export interface Route {
@@ -42,21 +47,36 @@ export interface RakkasApi {
 }
 
 export interface RoutesOptions {
-	/** The file that is written, from Vite's root. */
+	/** The file that is written for the server, from Vite's root. */
 	file?: string;
+	/** The file that is written for the browser, from Vite's root. */
+	clientFile?: string;
 	/**
 	 * The folder of the pages. A module in it is named in `Levels` by its
 	 * path from there, without its extension.
 	 */
 	dir?: string;
-	/** What the written file imports the library from. */
+	/** What the server's file imports the library from. */
 	runtime?: string;
+	/** What the browser's file imports the library from. */
+	clientRuntime?: string;
+	/**
+	 * A name for the build, which a server and a client must share to
+	 * understand each other: a client of another build loads its pages in
+	 * full. Unless this is given it is the environment variable
+	 * `RAKKAS_BUILD_ID`, and one is made up when that is not set either.
+	 * A server and a client that are built apart need to be given one. In
+	 * development it is always `"dev"`.
+	 */
+	buildId?: string;
 }
 
 interface Resolved {
 	file: string;
+	clientFile: string;
 	dir: string;
 	runtime: string;
+	clientRuntime: string;
 }
 
 const PAGE_EXPORTS = [
@@ -68,6 +88,13 @@ const PAGE_EXPORTS = [
 ];
 const LAYOUT_EXPORTS = [...PAGE_EXPORTS, "serverBeforeLoad"];
 
+/** The exports that are the server's alone: the browser's build has none. */
+export const SERVER_EXPORTS: readonly string[] = [
+	"serverHooks",
+	"serverBeforeLoad",
+	"serverLoad",
+];
+
 // What somebody may write out of habit, and what was meant.
 const HINTS: Record<string, string> = {
 	load: "serverLoad",
@@ -78,20 +105,41 @@ const HINTS: Record<string, string> = {
 };
 
 /**
- * Collects the pages that the plugins give and writes the routes of the
- * server from them, into a file that TypeScript reads as well: the types of
- * what a page and a layout are given come from it.
+ * Collects the pages that the plugins give and writes two files from them.
+ *
+ * - The routes of the server, in a file that TypeScript reads as well: the
+ *   types of what a page and a layout are given come from it.
+ * - The routes of the browser: what imports each page and its layouts,
+ *   whether the server has to be asked for the page, and what finds the
+ *   page of a path.
+ *
+ * It also takes the exports of the server out of the pages and the layouts
+ * where they are built for the browser, and names the build
+ * (`import.meta.env.RAKKAS_BUILD_ID`).
  */
-export function routes(options: RoutesOptions = {}): Plugin {
+export function routes(options: RoutesOptions = {}): Plugin[] {
 	const resolved: Resolved = {
 		file: options.file ?? "src/routes.gen.ts",
+		clientFile: options.clientFile ?? "src/routes.client.gen.ts",
 		dir: options.dir ?? "src/routes",
 		runtime: options.runtime ?? "./lib/index.ts",
+		clientRuntime: options.clientRuntime ?? "./lib/client.ts",
 	};
 
 	let config: ResolvedConfig;
 	let apis: { name: string; api: RakkasApi }[] = [];
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	// The files of the pages and the layouts, as Vite names them.
+	let modules = new Set<string>();
+
+	async function write(name: string, code: string): Promise<void> {
+		const file = join(config.root, name);
+		const current = await readFile(file, "utf8").catch(() => undefined);
+		if (current !== code) {
+			await mkdir(dirname(file), { recursive: true });
+			await writeFile(file, code);
+		}
+	}
 
 	async function update(): Promise<void> {
 		const collected: ResolvedRoute[] = [];
@@ -105,25 +153,49 @@ export function routes(options: RoutesOptions = {}): Plugin {
 			}
 		}
 
-		const code = generateRoutes(
-			collected,
-			(module) =>
-				exportsOf(readFileSync(join(config.root, module), "utf8"), module),
-			resolved,
-		);
+		// Each module is read once, for both files.
+		const read = new Map<string, ReadonlySet<string>>();
+		const exportsOfModule = (module: string) => {
+			let names = read.get(module);
+			if (!names) {
+				names = exportsOf(
+					readFileSync(join(config.root, module), "utf8"),
+					module,
+				);
+				read.set(module, names);
+			}
 
-		const file = join(config.root, resolved.file);
-		const current = await readFile(file, "utf8").catch(() => undefined);
-		if (current !== code) {
-			await mkdir(dirname(file), { recursive: true });
-			await writeFile(file, code);
-		}
+			return names;
+		};
+
+		// Both are made before either is written: a page that is refused
+		// leaves the two files of before.
+		const server = generateRoutes(collected, exportsOfModule, resolved);
+		const client = generateClientRoutes(collected, exportsOfModule, resolved);
+		await write(resolved.file, server);
+		await write(resolved.clientFile, client);
+
+		modules = new Set(
+			collected
+				.flatMap((route) => [...route.layouts, route.page])
+				.map((module) => normalizePath(join(config.root, module))),
+		);
 
 		for (const { api } of apis) await api.routesResolved?.(collected);
 	}
 
-	return {
+	const collector: Plugin = {
 		name: "rakkas:routes",
+
+		config(_config, env) {
+			return {
+				define: {
+					"import.meta.env.RAKKAS_BUILD_ID": JSON.stringify(
+						env.command === "build" ? (options.buildId ?? madeUpId()) : "dev",
+					),
+				},
+			};
+		},
 
 		async configResolved(resolvedConfig) {
 			config = resolvedConfig;
@@ -156,6 +228,25 @@ export function routes(options: RoutesOptions = {}): Plugin {
 			for (const { api } of apis) api.watch?.(changed, server);
 		},
 	};
+
+	return [
+		collector,
+		{
+			...removeExports({
+				include: (file) => modules.has(file),
+				remove: SERVER_EXPORTS,
+			}),
+			name: "rakkas:server-exports",
+			applyToEnvironment: (environment) => environment.name === "client",
+		},
+	];
+}
+
+// One for a process and for what it starts: Vite may read its config once
+// for each environment that it builds, and the server and the client have
+// to be given the same.
+function madeUpId(): string {
+	return (process.env.RAKKAS_BUILD_ID ??= randomUUID().slice(0, 8));
 }
 
 /** The names that a module exports as values. Types are left out. */
@@ -259,15 +350,11 @@ export function generateRoutes(
 		before: string;
 		chain: string;
 		locals: boolean;
-		// Whether this level or one outside it has something of the server.
-		server: boolean;
 		// The patterns of the pages under it.
 		patterns: string[];
 	}
 
-	const sorted = [...routes].sort(
-		(a, b) => compare(a.pattern, b.pattern) || compare(a.page, b.page),
-	);
+	const sorted = inOrder(routes);
 
 	const layouts = new Map<string, Layout>();
 	const imports: string[] = [];
@@ -304,11 +391,6 @@ export function generateRoutes(
 							? `h${name}`
 							: outside,
 					locals: (parent?.locals ?? false) || exports.has("serverBeforeLoad"),
-					server:
-						(parent?.server ?? false) ||
-						exports.has("serverHooks") ||
-						exports.has("serverBeforeLoad") ||
-						exports.has("serverLoad"),
 					patterns: [],
 				};
 				layouts.set(module, layout);
@@ -418,13 +500,13 @@ export function generateRoutes(
 			`\t};`,
 		);
 
-		const server =
-			(parent?.server ?? false) || eager || exports.has("serverLoad");
+		const server = needsData(route, exportsOfModule);
 
 		pages.push(
 			`\t.use(`,
 			`\t\tpage({`,
 			`\t\t\tpattern: ${JSON.stringify(route.pattern)},`,
+			`\t\t\tid: ${index},`,
 			...(route.layouts.length > 0
 				? [
 						`\t\t\tlayouts: [${route.layouts.map((module) => layouts.get(module)!.name).join(", ")}],`,
@@ -496,7 +578,96 @@ export function generateRoutes(
 	].join("\n");
 }
 
+/**
+ * The file of the routes for the browser: what imports each page and its
+ * layouts, whether the server has to be asked for the page, and what finds
+ * the page of a path.
+ *
+ * A page is at the place in `routes` that the server's file gives it as its
+ * `id`, which is how the two speak of a page.
+ */
+export function generateClientRoutes(
+	routes: readonly ResolvedRoute[],
+	exportsOfModule: (module: string) => ReadonlySet<string>,
+	options: Resolved,
+): string {
+	const here = posix.dirname(options.clientFile);
+	const specifier = (module: string) => {
+		const path = posix.relative(here, module);
+		return JSON.stringify(path.startsWith(".") ? path : "./" + path);
+	};
+
+	const layouts = new Map<string, string>();
+	const importers: string[] = [];
+	const pages: string[] = [];
+	// Bartok's own matcher, with the place of each page as what it finds.
+	const matcher = new RouteMatcher<number>();
+
+	inOrder(routes).forEach((route, index) => {
+		for (const module of route.layouts) {
+			if (layouts.has(module)) continue;
+			const name = `l${layouts.size}`;
+			layouts.set(module, name);
+			importers.push(`const ${name} = () => import(${specifier(module)});`);
+		}
+
+		matcher.add("GET", route.pattern, index);
+		pages.push(
+			`\t{`,
+			`\t\tlayouts: [${route.layouts.map((module) => layouts.get(module)!).join(", ")}],`,
+			`\t\tpage: () => import(${specifier(route.page)}),`,
+			`\t\tdata: ${needsData(route, exportsOfModule)},`,
+			`\t},`,
+		);
+	});
+
+	// The code that Bartok's route compiler makes for the patterns. It is
+	// what the server matches with, written out: nothing is made from a
+	// string in the browser.
+	const { source, constants } = generate(matcher);
+
+	return [
+		`// Written by the plugin for the routes, from the pages and the layouts.`,
+		`// Do not edit: it is written again when they change.`,
+		`/* eslint-disable */`,
+		`// @ts-nocheck The finder below is generated JavaScript.`,
+		`import { matcher } from ${JSON.stringify(options.clientRuntime)};`,
+		...(importers.length > 0 ? [``, ...importers] : []),
+		``,
+		`/**`,
+		` * The pages, for the browser. A page is at the place that the server`,
+		` * names it by.`,
+		` */`,
+		`export const routes = [${pages.length > 0 ? "\n" + pages.join("\n") + "\n" : ""}];`,
+		``,
+		`/** Finds the page of a path, as the server's routes do. */`,
+		`export const find = matcher(`,
+		`\tfunction (NOT_FOUND, BAD, decode, allow, constants) {${source}},`,
+		`\t${JSON.stringify(constants)},`,
+		`);`,
+		``,
+	].join("\n");
+}
+
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+// The order of the pages in both files, which the place of a page in the
+// browser's file and its `id` in the server's stand on.
+const inOrder = (routes: readonly ResolvedRoute[]) =>
+	[...routes].sort(
+		(a, b) => compare(a.pattern, b.pattern) || compare(a.page, b.page),
+	);
+
+// Whether a page needs the server before it is shown: a level of it has
+// hooks, a before-load or a load. Then it has a data route, and the browser
+// asks it.
+const needsData = (
+	route: ResolvedRoute,
+	exportsOfModule: (module: string) => ReadonlySet<string>,
+) =>
+	[...route.layouts, route.page].some((module) =>
+		SERVER_EXPORTS.some((name) => exportsOfModule(module).has(name)),
+	);
 
 // The segments that every pattern begins with: what a layout knows of the
 // path, whichever page under it is asked for.

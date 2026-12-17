@@ -59,6 +59,7 @@ export const pages = plugin()
 	.use(
 		page({
 			pattern: "/",
+			id: 0,
 			layouts: [l0],
 			page: () => import("./routes/(home).page.tsx"),
 			data: false,
@@ -67,6 +68,7 @@ export const pages = plugin()
 	.use(
 		page({
 			pattern: "/members",
+			id: 1,
 			layouts: [l0, l1],
 			page: () => import("./routes/members/(members).page.tsx"),
 			chain: cl1,
@@ -75,6 +77,7 @@ export const pages = plugin()
 	.use(
 		page({
 			pattern: "/todo",
+			id: 2,
 			layouts: [l0],
 			page: () => import("./routes/todo/(todo).page.tsx"),
 		}),
@@ -82,6 +85,7 @@ export const pages = plugin()
 	.use(
 		page({
 			pattern: "{+notFound}",
+			id: 3,
 			layouts: [l0],
 			page: () => import("./routes/[...notFound].page.tsx"),
 		}),

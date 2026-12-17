@@ -15,10 +15,11 @@ export type ExportSelection =
 
 export type RemoveExportsOptions = ExportSelection & {
 	/**
-	 * The modules whose exports are removed. There is no default: nobody
-	 * means every module.
+	 * The modules whose exports are removed: a pattern, or a function that
+	 * is asked for each file. There is no default: nobody means every
+	 * module.
 	 */
-	include: FilterPattern;
+	include: FilterPattern | ((file: string) => boolean);
 	/** The modules that are left alone among those. */
 	exclude?: FilterPattern;
 };
@@ -39,7 +40,11 @@ export type RemoveExportsOptions = ExportSelection & {
  * See {@link removeExportsFrom} for what is removed.
  */
 export function removeExports(options: RemoveExportsOptions): Plugin {
-	const filter = createFilter(options.include, options.exclude);
+	const { include } = options;
+	const filter =
+		typeof include === "function"
+			? include
+			: createFilter(include, options.exclude);
 	const selection: ExportSelection =
 		options.remove === undefined
 			? { keep: options.keep }

@@ -20,6 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fsRoutes, patternOf, routesOf } from "./fs-routes.ts";
 import {
 	exportsOf,
+	generateClientRoutes,
 	generateRoutes,
 	routes,
 	type ResolvedRoute,
@@ -28,8 +29,10 @@ import {
 
 const OPTIONS = {
 	file: "src/routes.gen.ts",
+	clientFile: "src/routes.client.gen.ts",
 	dir: "src/routes",
 	runtime: "./lib/index.ts",
+	clientRuntime: "./lib/client.ts",
 };
 
 describe("the pattern of a page's file", () => {
@@ -190,6 +193,7 @@ describe("the file of the routes", () => {
 			[
 				`\t\tpage({`,
 				`\t\t\tpattern: "/",`,
+				`\t\t\tid: 0,`,
 				`\t\t\tpage: () => import("./routes/(home).page.tsx"),`,
 				`\t\t\tdata: false,`,
 				`\t\t}),`,
@@ -199,6 +203,7 @@ describe("the file of the routes", () => {
 			[
 				`\t\tpage({`,
 				`\t\t\tpattern: "/a",`,
+				`\t\t\tid: 1,`,
 				`\t\t\tpage: () => import("./routes/a.page.tsx"),`,
 				`\t\t}),`,
 			].join("\n"),
@@ -316,7 +321,13 @@ describe("the file of the routes", () => {
 // with the pages, which take their types from it.
 describe("the fixture's routes", () => {
 	const DIR = "src/lib/vite/fixture/routes";
-	const FILE = "src/lib/vite/fixture/routes.gen.ts";
+	const FIXTURE = {
+		file: "src/lib/vite/fixture/routes.gen.ts",
+		clientFile: "src/lib/vite/fixture/routes.client.gen.ts",
+		dir: DIR,
+		runtime: "../../index.ts",
+		clientRuntime: "../../client.ts",
+	};
 
 	it("are what the generator writes", async () => {
 		const files = await readdir(DIR, { recursive: true });
@@ -327,11 +338,22 @@ describe("the fixture's routes", () => {
 				plugin: "test",
 			})),
 			(module) => exportsOf(readFileSync(module, "utf8"), module),
-			{ file: FILE, dir: DIR, runtime: "../../index.ts" },
+			FIXTURE,
 		);
 
 		// Written again with `vitest -u`.
 		await expect(code).toMatchFileSnapshot("./fixture/routes.gen.ts");
+
+		const client = generateClientRoutes(
+			routesOf(files, DIR).map((route) => ({
+				...route,
+				layouts: route.layouts ?? [],
+				plugin: "test",
+			})),
+			(module) => exportsOf(readFileSync(module, "utf8"), module),
+			FIXTURE,
+		);
+		await expect(client).toMatchFileSnapshot("./fixture/routes.client.gen.ts");
 	});
 
 	const asking = async () => {
@@ -389,6 +411,10 @@ describe("the fixture's routes", () => {
 		});
 		expect(data.status).toBe(200);
 		expect(parse(await data.text())).toEqual({
+			rakkas: "dev",
+			// The page's place in both files of routes.
+			route: 1,
+			params: { org: "acme" },
 			data: [
 				{},
 				{},

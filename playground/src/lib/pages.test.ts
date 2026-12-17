@@ -147,6 +147,11 @@ describe("a page with its layouts", () => {
 	test("the data is in the page, and is what the data route answers with", async () => {
 		const { ask } = app(userRoute);
 		const envelope = {
+			// The build, the page that was rendered (its pattern, when it is
+			// given no other name) and the parameters of its path.
+			rakkas: "dev",
+			route: "/admin/users/{id}",
+			params: { id: "7" },
 			data: [
 				{ year: 2026 },
 				{ userName: "ada/admin" },
@@ -181,6 +186,9 @@ describe("a page with its layouts", () => {
 		const document = await (await ask("/about")).text();
 		expect(document).toContain("<main>About</main>");
 		expect(embedded(document)).toEqual({
+			rakkas: "dev",
+			route: "/about",
+			params: {},
 			data: [{}],
 			common: { title: "About" },
 		});
@@ -215,6 +223,9 @@ describe("a page with its layouts", () => {
 		expect(dataPath("/")).toBe("/_app/data/data.json");
 		const response = await ask("/_app/data/data.json");
 		expect(parse(await response.text())).toEqual({
+			rakkas: "dev",
+			route: "/",
+			params: {},
 			data: [{ a: 1 }],
 			common: {},
 		});
@@ -233,6 +244,7 @@ describe("a before-load that does not go on", () => {
 		const data = await ask(dataPath("/admin/users/7"), headers);
 		expect(data.status).toBe(200);
 		expect(parse(await data.text())).toEqual({
+			rakkas: "dev",
 			redirect: "/login",
 			status: 302,
 		});
@@ -254,6 +266,9 @@ describe("a before-load that does not go on", () => {
 		const data = await ask(dataPath("/admin/users/7"));
 		expect(data.status).toBe(401);
 		expect(parse(await data.text())).toEqual({
+			rakkas: "dev",
+			route: "/admin/users/{id}",
+			params: { id: "7" },
 			data: [{ year: 2026 }],
 			common: { title: "My app", sidebar: true },
 			failure: { level: 1, status: 401, data: { reason: "login" } },
@@ -303,6 +318,52 @@ describe("a before-load that does not go on", () => {
 		const declined = await ask("/old");
 		expect(declined.status).toBe(404);
 		expect(await declined.text()).toContain("<main>Nothing here</main>");
+
+		// Asked for its data, the page that answers gives its own, and says
+		// which page it is: the browser asked for another.
+		const data = await ask(dataPath("/old"), { "x-rewrite": "1" });
+		expect(data.status).toBe(200);
+		expect(parse(await data.text())).toMatchObject({
+			route: "/new",
+			data: [{}],
+		});
+
+		const declinedData = await ask(dataPath("/old"));
+		expect(declinedData.status).toBe(404);
+		expect(parse(await declinedData.text())).toMatchObject({
+			route: "{+rest}",
+			params: { rest: "/old" },
+		});
+	});
+
+	test("a load that rewrites gives the other page's data to a data request", async () => {
+		const { ask } = app(
+			{
+				pattern: "/old/{id}",
+				id: 0,
+				page: {
+					default: () => h("main", null, "Old"),
+					serverLoad: (ctx) => rewrite(`/new/${ctx.params.id}`),
+				},
+			},
+			{
+				pattern: "/new/{id}",
+				id: 1,
+				page: {
+					default: (props) => h("main", null, `New ${props.id}`),
+					serverLoad: (ctx) => ({ id: ctx.params.id }),
+				},
+			},
+		);
+
+		expect(await (await ask("/old/7")).text()).toContain("<main>New 7</main>");
+		expect(parse(await (await ask(dataPath("/old/7"))).text())).toEqual({
+			rakkas: "dev",
+			route: 1,
+			params: { id: "7" },
+			data: [{ id: "7" }],
+			common: {},
+		});
 	});
 
 	test("what the first one returns is not changed by the ones further in", async () => {
@@ -382,6 +443,9 @@ describe("a load that does not give data", () => {
 		const data = await ask(dataPath("/admin/users/9"), { "x-user": "ada" });
 		expect(data.status).toBe(500);
 		expect(parse(await data.text())).toEqual({
+			rakkas: "dev",
+			route: "/admin/users/{id}",
+			params: { id: "9" },
 			data: [{ year: 2026 }, { userName: "ada/admin" }],
 			common: { title: "My app", sidebar: true },
 			failure: { level: 2, status: 500, data: undefined },

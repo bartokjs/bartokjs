@@ -1,4 +1,4 @@
-import { chain } from "@bartokjs/bartok";
+import { chain, NO_MATCH, rewrite } from "@bartokjs/bartok";
 import { h, type ComponentChildren } from "preact";
 import { redirect } from "../../../../../index.ts";
 import type { Levels } from "../../../routes.gen.ts";
@@ -11,6 +11,10 @@ export const serverHooks = chain().derive("region", () => "eu");
 // the before-load outside, and the parameter of its folder.
 export function serverBeforeLoad(ctx: Level["before"]) {
 	if (ctx.params.org === "gone") return redirect("/");
+	// The page of another path answers in this one's place, and then the
+	// page that has the rest of the paths.
+	if (ctx.params.org === "moved") return rewrite("/");
+	if (ctx.params.org === "none") return NO_MATCH;
 
 	return {
 		org: {

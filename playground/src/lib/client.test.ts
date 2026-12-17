@@ -1,0 +1,337 @@
+// The client against the server: the routes that were written for the
+// fixture's pages, for the browser and for the server, with the server's
+// handler in the place of `fetch`. What the client would render is compared
+// with what the server did render.
+import { bartok } from "@bartokjs/bartok";
+import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import { parse } from "devalue";
+import { h } from "preact";
+import renderToString from "preact-render-to-string";
+import { describe, expect, test } from "vitest";
+import {
+	createClient,
+	type ClientOptions,
+	type ClientRoute,
+	type Shown,
+} from "./client.ts";
+import type { PagePayload } from "./payload.ts";
+import { tree, type Rendered } from "./tree.ts";
+import { find, routes } from "./vite/fixture/routes.client.gen.ts";
+import { pages } from "./vite/fixture/routes.gen.ts";
+
+const ORIGIN = "http://localhost";
+const handle = createFetchHandler(bartok().use(pages).createHandler());
+
+// A client whose requests go to the server's handler, with the headers of
+// a browser that is somebody (or nobody).
+function client(
+	headers: Record<string, string> = {},
+	overrides: Partial<ClientOptions> = {},
+) {
+	const reloaded: string[] = [];
+	const asked: string[] = [];
+	const made = createClient({
+		routes,
+		find,
+		origin: ORIGIN,
+		reload: (url) => void reloaded.push(url),
+		fetch: (url, init) => {
+			asked.push(url);
+			return Promise.resolve(
+				handle(
+					new Request(ORIGIN + url, {
+						headers: {
+							...(init.headers as Record<string, string>),
+							...headers,
+						},
+						signal: init.signal,
+					}),
+				),
+			);
+		},
+		...overrides,
+	});
+
+	return { client: made, reloaded, asked };
+}
+
+const rendered = (shown: Shown) =>
+	renderToString(
+		tree(
+			shown.layouts as readonly Rendered[],
+			shown.page as Rendered,
+			shown.payload,
+		),
+	);
+
+// What the server rendered for a path: the document, and what is in its
+// root.
+async function served(path: string, headers: Record<string, string> = {}) {
+	const response = await handle(new Request(ORIGIN + path, { headers }));
+	const document = await response.text();
+	const root =
+		/<div id="root">(.*)<\/div><script id="rakkas-data" type="application\/json">(.*?)<\/script>/s.exec(
+			document,
+		);
+	return {
+		status: response.status,
+		root: root![1]!,
+		payload: parse(root![2]!) as PagePayload,
+	};
+}
+
+const ADA = { "x-user": "ada" };
+
+describe("a page that needs the server", () => {
+	test.each([
+		["/", "/_app/data/data.json"],
+		["/admin/acme", "/_app/data/admin/acme/data.json"],
+		["/admin/acme/members/7", "/_app/data/admin/acme/members/7/data.json"],
+		["/nothing/here", "/_app/data/nothing/here/data.json"],
+		["/admin/acme/?tab=1", "/_app/data/admin/acme/data.json?tab=1"],
+	])("%s is put together as the server renders it", async (path, data) => {
+		const { client: made, asked, reloaded } = client(ADA);
+
+		const shown = await made.load(path);
+		expect(asked).toEqual([data]);
+		expect(shown!.url).toBe(ORIGIN + path);
+		expect(rendered(shown!)).toBe((await served(path, ADA)).root);
+		expect(reloaded).toEqual([]);
+		// Put together, and not shown: that is for whoever navigates.
+		expect(made.current()).toBeUndefined();
+	});
+
+	test("a refusal is rendered as the server renders it, with the boundary", async () => {
+		const { client: made, reloaded } = client();
+
+		const shown = await made.load("/admin/acme");
+		expect(shown!.payload.failure).toEqual({
+			level: 1,
+			status: 401,
+			data: { site: "fixture" },
+		});
+		const page = await served("/admin/acme");
+		expect(page.status).toBe(401);
+		expect(rendered(shown!)).toBe(page.root);
+		expect(rendered(shown!)).toContain(
+			'<main id="denied">401 at fixture</main>',
+		);
+		expect(reloaded).toEqual([]);
+	});
+
+	test("a redirect is followed, and the page is at the URL that it led to", async () => {
+		const { client: made, asked } = client(ADA);
+
+		const shown = await made.load("/admin/gone");
+		expect(asked).toEqual([
+			"/_app/data/admin/gone/data.json",
+			"/_app/data/data.json",
+		]);
+		expect(shown!.url).toBe(ORIGIN + "/");
+		expect(rendered(shown!)).toBe((await served("/", ADA)).root);
+	});
+
+	test("the page that the server rewrote to is shown at the URL that was asked for", async () => {
+		const { client: made, asked } = client(ADA);
+
+		const shown = await made.load("/admin/moved");
+		// One request: the server gave the other page's data.
+		expect(asked).toEqual(["/_app/data/admin/moved/data.json"]);
+		expect(shown!.url).toBe(ORIGIN + "/admin/moved");
+		expect(shown!.payload.route).toBe(0);
+		expect(rendered(shown!)).toContain("<main>home</main>");
+		expect(rendered(shown!)).toBe((await served("/admin/moved", ADA)).root);
+	});
+
+	test("the page that answered for one that declined is shown", async () => {
+		const { client: made } = client(ADA);
+
+		const shown = await made.load("/admin/none");
+		expect(shown!.payload).toMatchObject({
+			route: 3,
+			params: { rest: "/admin/none" },
+		});
+		const page = await served("/admin/none", ADA);
+		expect(page.status).toBe(404);
+		expect(rendered(shown!)).toBe(page.root);
+	});
+});
+
+describe("what the client does not do itself is loaded in full", () => {
+	test("the data of another build", async () => {
+		const { client: made, reloaded } = client(ADA, { buildId: "another" });
+		expect(await made.load("/admin/acme")).toBeUndefined();
+		expect(reloaded).toEqual([ORIGIN + "/admin/acme"]);
+	});
+
+	test.each([
+		["a page of HTML", () => new Response("<!DOCTYPE html><p>Log in</p>")],
+		["JSON of somebody else", () => Response.json({ error: "no" })],
+		["a list", () => Response.json([1, 2, 3])],
+		["nothing", () => new Response(null, { status: 401 })],
+	])("%s in the place of the data", async (_name, answer) => {
+		const { client: made, reloaded } = client(ADA, {
+			fetch: () => Promise.resolve(answer()),
+		});
+		expect(await made.load("/admin/acme?x=1")).toBeUndefined();
+		expect(reloaded).toEqual([ORIGIN + "/admin/acme?x=1"]);
+	});
+
+	test("a request that fails", async () => {
+		const { client: made, reloaded } = client(ADA, {
+			fetch: () => Promise.reject(new TypeError("offline")),
+		});
+		expect(await made.load("/")).toBeUndefined();
+		expect(reloaded).toEqual([ORIGIN + "/"]);
+	});
+
+	test("a URL of another origin, also where a redirect leads to one", async () => {
+		const { client: made, reloaded, asked } = client(ADA);
+		expect(await made.load("https://example.com/x")).toBeUndefined();
+		expect(asked).toEqual([]);
+		expect(reloaded).toEqual(["https://example.com/x"]);
+
+		const redirecting = client(ADA, {
+			fetch: () =>
+				Promise.resolve(
+					new Response(
+						// As devalue writes `{ rakkas, redirect, status }`.
+						'[{"rakkas":1,"redirect":2,"status":3},"dev","https://example.com/login",302]',
+					),
+				),
+		});
+		expect(await redirecting.client.load("/")).toBeUndefined();
+		expect(redirecting.reloaded).toEqual(["https://example.com/login"]);
+	});
+
+	test("a server that redirects in a circle", async () => {
+		let count = 0;
+		const { client: made, reloaded } = client(ADA, {
+			fetch: () => {
+				count++;
+				return Promise.resolve(
+					new Response('[{"rakkas":1,"redirect":2,"status":3},"dev","/",302]'),
+				);
+			},
+		});
+		expect(await made.load("/")).toBeUndefined();
+		expect(count).toBe(11);
+		expect(reloaded).toEqual([ORIGIN + "/"]);
+	});
+});
+
+test("a load that was overtaken gives nothing, and nothing is loaded in full", async () => {
+	const controller = new AbortController();
+	const { client: made, reloaded } = client(ADA, {
+		fetch: (_url, init) =>
+			new Promise((_resolve, reject) => {
+				init.signal!.addEventListener("abort", () =>
+					reject(init.signal!.reason as Error),
+				);
+			}),
+	});
+
+	const loading = made.load("/admin/acme", controller.signal);
+	controller.abort();
+	expect(await loading).toBeUndefined();
+	expect(reloaded).toEqual([]);
+});
+
+describe("a page that needs nothing of the server", () => {
+	const Page = () => h("main", null, "static");
+	const made = (page: ClientRoute["page"]) => {
+		const asked: string[] = [];
+		const reloaded: string[] = [];
+		const client = createClient({
+			routes: [
+				{
+					layouts: [() => Promise.resolve({ common: { title: "T", a: 1 } })],
+					page,
+					data: false,
+				},
+			],
+			find: (_method, path) =>
+				path.startsWith("/static/")
+					? { found: true, data: 0, params: { name: path.slice(8) } }
+					: { found: false },
+			origin: ORIGIN,
+			reload: (url) => void reloaded.push(url),
+			fetch: (url) => {
+				asked.push(url);
+				return Promise.reject(new Error("not to be asked"));
+			},
+		});
+		return { client, asked, reloaded };
+	};
+
+	test("is put together without a request, with what its levels say of the common part", async () => {
+		const { client, asked } = made(() =>
+			Promise.resolve({ default: Page, common: { title: "Page" } }),
+		);
+
+		const shown = await client.load("/static/x");
+		expect(asked).toEqual([]);
+		expect(shown!.payload).toEqual({
+			rakkas: "dev",
+			route: 0,
+			params: { name: "x" },
+			data: [{}, {}],
+			common: { title: "Page", a: 1 },
+		});
+	});
+
+	test("a path that no page has, and a module that cannot be imported, are loaded in full", async () => {
+		const missing = made(() => Promise.resolve({ default: Page }));
+		expect(await missing.client.load("/api/things")).toBeUndefined();
+		expect(missing.reloaded).toEqual([ORIGIN + "/api/things"]);
+
+		const gone = made(() => Promise.reject(new Error("404")));
+		expect(await gone.client.load("/static/x")).toBeUndefined();
+		expect(gone.reloaded).toEqual([ORIGIN + "/static/x"]);
+	});
+});
+
+describe("the page that the server rendered", () => {
+	test("is taken from its payload, whatever the path's first page is", async () => {
+		const { client: made, asked } = client(ADA);
+		const shows: Shown[] = [];
+		const end = made.subscribe((shown) => void shows.push(shown));
+
+		// The server rewrote: the path's first page is another one.
+		const page = await served("/admin/moved", ADA);
+		const shown = await made.adopt(page.payload, ORIGIN + "/admin/moved");
+
+		expect(asked).toEqual([]);
+		expect(rendered(shown)).toBe(page.root);
+		expect(made.current()).toBe(shown);
+		expect(shows).toEqual([shown]);
+
+		end();
+		made.show(shown);
+		expect(shows).toHaveLength(1);
+	});
+
+	test("with a boundary, when a level refused", async () => {
+		const { client: made } = client();
+		const page = await served("/admin/acme");
+		const shown = await made.adopt(page.payload, ORIGIN + "/admin/acme");
+		expect(rendered(shown)).toBe(page.root);
+	});
+});
+
+test("the written finder finds what the server's routes do", () => {
+	expect(find("GET", "/")).toEqual({ found: true, data: 0, params: {} });
+	expect(find("GET", "/admin/a%20b/")).toEqual({
+		found: true,
+		data: 1,
+		params: { org: "a b" },
+	});
+	expect(find("GET", "/admin/acme/members/7")).toMatchObject({
+		data: 2,
+		params: { org: "acme", id: "7" },
+	});
+	expect(find("GET", "/admin")).toMatchObject({
+		data: 3,
+		params: { rest: "/admin" },
+	});
+});
