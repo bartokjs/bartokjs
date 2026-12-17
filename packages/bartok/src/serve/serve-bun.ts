@@ -95,7 +95,7 @@ export interface BunOwnServerOptions {
 
 /**
  * The options of `serve()` that Bun alone has: the third argument of the
- * `serve()` of `@bartokjs/bartok/bun`.
+ * `serve()` of `bartokjs/bun`.
  *
  * It is what `Bun.serve` takes (`development`, `id`, `http3`, …), by Bun's
  * own types where the program has them (`@types/bun`), and anything where

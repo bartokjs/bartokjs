@@ -5,17 +5,17 @@ export default defineConfig({
 	resolve: {
 		alias: [
 			{
-				find: /^@bartokjs\/bartok$/,
+				find: /^bartokjs$/,
 				replacement: new URL("../bartok/src/index.ts", import.meta.url)
 					.pathname,
 			},
 			{
-				find: /^@bartokjs\/bartok\/adapter$/,
+				find: /^bartokjs\/adapter$/,
 				replacement: new URL("../bartok/src/adapter.ts", import.meta.url)
 					.pathname,
 			},
 			{
-				find: /^@bartokjs\/bartok\/server-base$/,
+				find: /^bartokjs\/server-base$/,
 				replacement: new URL(
 					"../bartok/src/serve/server-base.ts",
 					import.meta.url,

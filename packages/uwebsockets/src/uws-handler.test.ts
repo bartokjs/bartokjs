@@ -6,7 +6,7 @@ import {
 	json,
 	text,
 	type BaseContext,
-} from "@bartokjs/bartok";
+} from "bartokjs";
 import uWS from "uWebSockets.js";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {

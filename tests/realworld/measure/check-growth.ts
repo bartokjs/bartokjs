@@ -118,7 +118,7 @@ const bartok: Framework = {
 	app(n) {
 		const answer = (i: number, extra: string) =>
 			`ctx.user.admin ? json({ r${i}: ctx.params.id, n: ${i}, user: ctx.user, at: new Date(), list: ${ITEM(i)}${extra} }) : ctx.user.id > 5 ? json(${FORBIDDEN(i)}, { status: 403 }) : json(${INVALID}, { status: 400 })`;
-		return `import { bartok, json, parseJson, type BaseContext } from "@bartokjs/bartok";
+		return `import { bartok, json, parseJson, type BaseContext } from "bartokjs";
 import { z } from "zod";
 
 type Context = BaseContext & { user: ${USER} };
@@ -148,7 +148,7 @@ export const app = bartok<Context>()${groups(n, (g) => `\n\t.use("/g${g}", group
 				title: `with a client, ${title}`,
 				code: (
 					n: number,
-				) => `import { createClient${named ? ", type RouteTable" : ""} } from "@bartokjs/bartok/client";
+				) => `import { createClient${named ? ", type RouteTable" : ""} } from "bartokjs/client";
 import type { app } from "./app.ts";
 
 ${named ? "interface Api extends RouteTable<typeof app> {}\nconst client = createClient<Api>();" : "const client = createClient<typeof app>();"}

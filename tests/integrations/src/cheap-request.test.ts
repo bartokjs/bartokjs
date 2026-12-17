@@ -1,11 +1,6 @@
 import { describe, expect, test } from "vitest";
-import {
-	bartok,
-	mount,
-	type BartokRequest,
-	type BaseContext,
-} from "@bartokjs/bartok";
-import type {} from "@bartokjs/bartok/node";
+import { bartok, mount, type BartokRequest, type BaseContext } from "bartokjs";
+import type {} from "bartokjs/node";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { Hono } from "hono";

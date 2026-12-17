@@ -70,7 +70,7 @@ export interface TracingOptions<Ctx extends BaseContext = BaseContext> {
 	span?: "auto" | "new";
 	/**
 	 * The tracer that makes the spans.
-	 * @default `api.trace.getTracer("@bartokjs/bartok")`
+	 * @default `api.trace.getTracer("bartokjs")`
 	 */
 	tracer?: TracingTracer;
 	/**
@@ -141,7 +141,7 @@ export function tracing<Ctx extends BaseContext = BaseContext>(
 	options: TracingOptions<Ctx> = {},
 ) {
 	const { trace, context, propagation } = api;
-	const tracer = options.tracer ?? trace.getTracer("@bartokjs/bartok");
+	const tracer = options.tracer ?? trace.getTracer("bartokjs");
 	const always = options.span === "new";
 	const more = options.attributes;
 

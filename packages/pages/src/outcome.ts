@@ -4,7 +4,7 @@ import {
 	type Rewrite,
 	type SerializedResponse,
 	type TypedResponse,
-} from "@bartokjs/bartok";
+} from "bartokjs";
 
 /**
  * What a load or a before-load can return in place of what it was asked

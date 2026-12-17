@@ -7,9 +7,9 @@ import { registerHooks } from "node:module";
 
 const core = new URL("../../bartok/src/", import.meta.url);
 const sources = new Map([
-	["@bartokjs/bartok", new URL("index.ts", core).href],
-	["@bartokjs/bartok/adapter", new URL("adapter.ts", core).href],
-	["@bartokjs/bartok/server-base", new URL("serve/server-base.ts", core).href],
+	["bartokjs", new URL("index.ts", core).href],
+	["bartokjs/adapter", new URL("adapter.ts", core).href],
+	["bartokjs/server-base", new URL("serve/server-base.ts", core).href],
 ]);
 
 registerHooks({

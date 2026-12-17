@@ -1,4 +1,4 @@
-import { serve } from "@bartokjs/bartok/serve";
+import { serve } from "bartokjs/serve";
 import { app } from "./app.ts";
 
 // On the `PORT` of the environment, or on 3000. Open /graphql in a browser

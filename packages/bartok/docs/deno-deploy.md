@@ -6,7 +6,7 @@ An app of Deno Deploy is a program that calls `Deno.serve`, so the adapter for D
 
 ```ts
 // src/main.ts
-import { createDenoHandler } from "@bartokjs/bartok/deno";
+import { createDenoHandler } from "bartokjs/deno";
 import { app } from "./app.ts";
 
 Deno.serve(createDenoHandler(app.createHandler(), { scheme: "https" }));
@@ -29,8 +29,8 @@ The first command makes the app, once. The tool may write a `deno.json` with the
 An app has a disk, with what was deployed with it. `serveStatic()` serves a folder beside the program:
 
 ```ts
-import { bartok } from "@bartokjs/bartok";
-import { serveStatic } from "@bartokjs/bartok/static";
+import { bartok } from "bartokjs";
+import { serveStatic } from "bartokjs/static";
 import { app } from "./app.ts";
 
 const appWithFiles = bartok()

@@ -1,4 +1,4 @@
-import { bartok, json, parseJson } from "@bartokjs/bartok";
+import { bartok, json, parseJson } from "bartokjs";
 import { requireAuth, signToken } from "./auth.ts";
 import type { ConduitContext } from "./context.ts";
 import { errors } from "./errors.ts";

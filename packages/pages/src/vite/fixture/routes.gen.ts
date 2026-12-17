@@ -1,7 +1,7 @@
 // Written by the plugin for the routes, from the pages and the layouts.
 // Do not edit: it is written again when they change.
 /* eslint-disable */
-import { chain, plugin, type PathParams } from "@bartokjs/bartok";
+import { chain, plugin, type PathParams } from "bartokjs";
 import {
 	entering,
 	first,

@@ -12,8 +12,8 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { bartok } from "@bartokjs/bartok";
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import { bartok } from "bartokjs";
+import { createFetchHandler } from "bartokjs/fetch";
 import { parse } from "devalue";
 import { createServer, resolveConfig, type Plugin } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

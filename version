@@ -19,7 +19,9 @@ pnpm -r --filter='./packages/*' exec -- sh -c '
 ' sh "$@"
 
 printf '%b\n' "${WHITE}Updating dependency versions in examples${NC}"
-pnpm -r --filter='./examples/*' update --workspace --save-workspace-protocol=false "@$PROJECT_NAME/*"
+# The main package has the project's name without a scope, and the rest
+# are in the scope.
+pnpm -r --filter='./examples/*' update --workspace --save-workspace-protocol=false "$PROJECT_NAME" "@$PROJECT_NAME/*"
 sed -i.bak 's/workspace://g' ./examples/*/package.json
 rm ./examples/*/package.json.bak
 # Reinstall to update lockfile

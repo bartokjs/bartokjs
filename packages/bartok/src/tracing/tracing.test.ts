@@ -142,7 +142,7 @@ describe("a request without a span", () => {
 			await ask("/books/7?secret=1", { headers: { "user-agent": "a test" } }),
 		).toBe(200);
 
-		expect(tracers).toEqual(["@bartokjs/bartok"]);
+		expect(tracers).toEqual(["bartokjs"]);
 		expect(spans).toHaveLength(1);
 		const span = spans[0]!;
 		expect(span.name).toBe("GET /books/{id}");

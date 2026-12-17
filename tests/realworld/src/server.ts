@@ -1,4 +1,4 @@
-import { bartok } from "@bartokjs/bartok";
+import { bartok } from "bartokjs";
 import { api } from "./app.ts";
 import type { ConduitStore } from "./conduit.ts";
 

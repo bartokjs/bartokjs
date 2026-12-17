@@ -8,7 +8,7 @@ const index = new URL("../../bartok/src/index.ts", import.meta.url).href;
 
 registerHooks({
 	resolve(specifier, context, nextResolve) {
-		return specifier === "@bartokjs/bartok"
+		return specifier === "bartokjs"
 			? { url: index, shortCircuit: true }
 			: nextResolve(specifier, context);
 	},

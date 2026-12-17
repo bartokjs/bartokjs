@@ -1,4 +1,4 @@
-import { chain, fail } from "@bartokjs/bartok";
+import { chain, fail } from "bartokjs";
 
 /**
  * Who is asking, for the routes that need to know. It knows nothing of

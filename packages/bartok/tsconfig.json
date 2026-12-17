@@ -24,7 +24,7 @@
 
 		// For the adapters, which add their entries to `Adapters` by the
 		// package's name.
-		"paths": { "@bartokjs/bartok": ["./src/index.ts"] }
+		"paths": { "bartokjs": ["./src/index.ts"] }
 	},
 	"exclude": ["node_modules", "dist"]
 }

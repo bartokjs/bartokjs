@@ -30,46 +30,30 @@
 		// what it runs is what was built: for the checker that is to be the
 		// same types, or a response of the one would be none of the other.
 		"paths": {
-			"@bartokjs/bartok": ["../../packages/bartok/src/index.ts"],
-			"@bartokjs/bartok/adapter": ["../../packages/bartok/src/adapter.ts"],
+			"bartokjs": ["../../packages/bartok/src/index.ts"],
+			"bartokjs/adapter": ["../../packages/bartok/src/adapter.ts"],
 			"@bartokjs/ws": ["../../packages/ws/src/index.ts"],
-			"@bartokjs/bartok/aws-lambda": [
+			"bartokjs/aws-lambda": [
 				"../../packages/bartok/src/adapter-aws-lambda/index.ts"
 			],
-			"@bartokjs/bartok/bun": [
-				"../../packages/bartok/src/adapter-bun/index.ts"
-			],
-			"@bartokjs/bartok/cache": ["../../packages/bartok/src/cache/index.ts"],
-			"@bartokjs/bartok/client": ["../../packages/bartok/src/client-entry.ts"],
-			"@bartokjs/bartok/cloudflare": [
+			"bartokjs/bun": ["../../packages/bartok/src/adapter-bun/index.ts"],
+			"bartokjs/cache": ["../../packages/bartok/src/cache/index.ts"],
+			"bartokjs/client": ["../../packages/bartok/src/client-entry.ts"],
+			"bartokjs/cloudflare": [
 				"../../packages/bartok/src/adapter-cloudflare/index.ts"
 			],
-			"@bartokjs/bartok/deno": [
-				"../../packages/bartok/src/adapter-deno/index.ts"
-			],
-			"@bartokjs/bartok/fastly": [
-				"../../packages/bartok/src/adapter-fastly/index.ts"
-			],
-			"@bartokjs/bartok/fetch": [
-				"../../packages/bartok/src/adapter-fetch/index.ts"
-			],
-			"@bartokjs/bartok/multipart": [
-				"../../packages/bartok/src/multipart/index.ts"
-			],
-			"@bartokjs/bartok/node": [
-				"../../packages/bartok/src/adapter-node/index.ts"
-			],
-			"@bartokjs/bartok/serve": [
-				"../../packages/bartok/src/serve/serve-stub.ts"
-			],
-			"@bartokjs/bartok/server-base": [
+			"bartokjs/deno": ["../../packages/bartok/src/adapter-deno/index.ts"],
+			"bartokjs/fastly": ["../../packages/bartok/src/adapter-fastly/index.ts"],
+			"bartokjs/fetch": ["../../packages/bartok/src/adapter-fetch/index.ts"],
+			"bartokjs/multipart": ["../../packages/bartok/src/multipart/index.ts"],
+			"bartokjs/node": ["../../packages/bartok/src/adapter-node/index.ts"],
+			"bartokjs/serve": ["../../packages/bartok/src/serve/serve-stub.ts"],
+			"bartokjs/server-base": [
 				"../../packages/bartok/src/serve/server-base.ts"
 			],
-			"@bartokjs/bartok/session": [
-				"../../packages/bartok/src/session/index.ts"
-			],
-			"@bartokjs/bartok/sse": ["../../packages/bartok/src/sse/index.ts"],
-			"@bartokjs/bartok/static": ["../../packages/bartok/src/static/index.ts"],
+			"bartokjs/session": ["../../packages/bartok/src/session/index.ts"],
+			"bartokjs/sse": ["../../packages/bartok/src/sse/index.ts"],
+			"bartokjs/static": ["../../packages/bartok/src/static/index.ts"],
 			"@bartokjs/uwebsockets": ["../../packages/uwebsockets/src/index.ts"]
 		}
 	},

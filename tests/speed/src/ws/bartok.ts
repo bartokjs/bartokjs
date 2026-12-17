@@ -1,8 +1,8 @@
 // Bartok with `@bartokjs/ws`, on the server of the runtime that this runs
 // on: Node (where the connections are those of the `ws` library), Bun or
 // Deno.
-import { bartok, text } from "@bartokjs/bartok";
-import { serve } from "@bartokjs/bartok/serve";
+import { bartok, text } from "bartokjs";
+import { serve } from "bartokjs/serve";
 import { room } from "./bartok-common.ts";
 import { webSocket } from "@bartokjs/ws";
 

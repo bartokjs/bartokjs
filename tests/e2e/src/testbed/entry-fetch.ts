@@ -3,7 +3,7 @@
 // Netlify says the address of the client there, and has a `waitUntil`,
 // which is the request's then. The files of `public` are the platform's to
 // serve there, before the function is asked.
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import { createFetchHandler } from "bartokjs/fetch";
 import { app, report } from "./app.ts";
 
 interface Context {

@@ -7,7 +7,7 @@
     "test": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@bartokjs/bartok": "^0.0.0",
+    "bartokjs": "^0.0.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {

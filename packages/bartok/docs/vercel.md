@@ -6,7 +6,7 @@ A function of Vercel can be an object with a `fetch` that takes a `Request` and 
 
 ```ts
 // api/index.ts
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import { createFetchHandler } from "bartokjs/fetch";
 import { ipAddress, waitUntil } from "@vercel/functions";
 import { app } from "../src/app.ts";
 

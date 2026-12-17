@@ -11,7 +11,7 @@ import {
 	type NoMatch,
 	type PathParams,
 	type Rewrite,
-} from "@bartokjs/bartok";
+} from "bartokjs";
 import { stringify } from "devalue";
 import { renderAssets, type Assets, type RenderedAssets } from "./assets.ts";
 import { renderDocument } from "./document.ts";

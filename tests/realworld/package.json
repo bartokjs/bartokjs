@@ -13,7 +13,6 @@
     "on-bun": "bun --bun vitest run --pool=threads"
   },
   "dependencies": {
-    "@bartokjs/bartok": "workspace:*",
     "@bartokjs/uwebsockets": "workspace:*",
     "@elysia/jwt": "^1.4.2",
     "@elysia/node": "^1.4.7",
@@ -21,6 +20,7 @@
     "@fastify/type-provider-typebox": "^6.3.0",
     "@hono/node-server": "^2.1.11",
     "@hono/zod-validator": "^0.9.1",
+    "bartokjs": "workspace:*",
     "elysia": "^1.4.28",
     "fast-jwt": "^6.3.7",
     "fastify": "^5.12.8",

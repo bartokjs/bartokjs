@@ -6,7 +6,7 @@ import {
 	parseJson,
 	schema,
 	type BaseContext,
-} from "@bartokjs/bartok";
+} from "bartokjs";
 import { z } from "zod";
 import { loggedIn, session } from "./auth.ts";
 import type { Db } from "./db.ts";

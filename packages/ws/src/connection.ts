@@ -1,4 +1,4 @@
-import type { BartokRequest } from "@bartokjs/bartok";
+import type { BartokRequest } from "bartokjs";
 
 /** What is sent and what arrives: a text, or bytes. */
 export type WebSocketData = string | Uint8Array;

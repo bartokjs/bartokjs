@@ -26,9 +26,9 @@
 		// and tested here is checked and tested against the source beside it.
 		// The build takes the built package (tsconfig.build.json).
 		"paths": {
-			"@bartokjs/bartok": ["../bartok/src/index.ts"],
-			"@bartokjs/bartok/adapter": ["../bartok/src/adapter.ts"],
-			"@bartokjs/bartok/server-base": ["../bartok/src/serve/server-base.ts"]
+			"bartokjs": ["../bartok/src/index.ts"],
+			"bartokjs/adapter": ["../bartok/src/adapter.ts"],
+			"bartokjs/server-base": ["../bartok/src/serve/server-base.ts"]
 		}
 	},
 	"exclude": ["node_modules", "dist"]

@@ -1,5 +1,5 @@
 {
 	"imports": {
-		"@bartokjs/bartok": "../../bartok/src/index.ts"
+		"bartokjs": "../../bartok/src/index.ts"
 	}
 }

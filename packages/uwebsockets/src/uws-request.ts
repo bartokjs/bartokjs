@@ -1,13 +1,9 @@
-import type {
-	Awaitable,
-	BartokRequest,
-	RequestHeaders,
-} from "@bartokjs/bartok";
+import type { Awaitable, BartokRequest, RequestHeaders } from "bartokjs";
 import {
 	isValidHost,
 	parseRewriteTarget,
 	type RequestOwner,
-} from "@bartokjs/bartok/adapter";
+} from "bartokjs/adapter";
 import type {
 	HttpRequest,
 	HttpResponse,
@@ -91,7 +87,7 @@ export interface Owner extends RequestOwner {
 	inFlight?: InFlight;
 }
 
-declare module "@bartokjs/bartok" {
+declare module "bartokjs" {
 	interface Adapters {
 		uwebsockets: UWebSocketsAdapter;
 	}

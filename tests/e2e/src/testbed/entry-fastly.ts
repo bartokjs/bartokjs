@@ -1,8 +1,5 @@
 // A service of Fastly Compute.
-import {
-	createFastlyListener,
-	type FastlyFetchEvent,
-} from "@bartokjs/bartok/fastly";
+import { createFastlyListener, type FastlyFetchEvent } from "bartokjs/fastly";
 import { app, report } from "./app.ts";
 
 declare function addEventListener(

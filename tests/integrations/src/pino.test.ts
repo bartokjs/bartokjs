@@ -1,12 +1,8 @@
 // The log of requests through pino: its logger is given as it is.
-import { bartok, json, text } from "@bartokjs/bartok";
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
-import {
-	logUnhandledError,
-	requestLog,
-	type Logger,
-} from "@bartokjs/bartok/log";
-import { requestId } from "@bartokjs/bartok/request-id";
+import { bartok, json, text } from "bartokjs";
+import { createFetchHandler } from "bartokjs/fetch";
+import { logUnhandledError, requestLog, type Logger } from "bartokjs/log";
+import { requestId } from "bartokjs/request-id";
 import { pino } from "pino";
 import { expect, expectTypeOf, test } from "vitest";
 

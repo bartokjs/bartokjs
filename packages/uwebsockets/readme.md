@@ -7,7 +7,7 @@ Runs a [Bartok](https://github.com/bartokjs/bartok) app on [uWebSockets.js](http
 uWebSockets.js is not on npm. It is installed from GitHub, by the tag of a version:
 
 ```sh
-npm install @bartokjs/bartok @bartokjs/uwebsockets "uWebSockets.js@github:uNetworking/uWebSockets.js#v20.72.0"
+npm install bartokjs @bartokjs/uwebsockets "uWebSockets.js@github:uNetworking/uWebSockets.js#v20.72.0"
 ```
 
 It has to be version 20.62.0 or later, and one that has a binary for the version of Node that runs it. It runs on Node alone.
@@ -15,7 +15,7 @@ It has to be version 20.62.0 or later, and one that has a binary for the version
 ## Use
 
 ```ts
-import { bartok, text } from "@bartokjs/bartok";
+import { bartok, text } from "bartokjs";
 import { serve } from "@bartokjs/uwebsockets";
 
 const app = bartok().get("/", () => text("Hello"));
@@ -23,7 +23,7 @@ const app = bartok().get("/", () => text("Hello"));
 serve(app, { port: 3000 });
 ```
 
-`serve()` is the `serve()` of Bartok (`@bartokjs/bartok/serve`) on a server of uWebSockets.js: the same options, the same server with its `ready`, its `close()` and its `closingSignal`, the same lines logged, and the same closing at SIGINT and SIGTERM. The readme of Bartok has all of that ("A server"). What is different here:
+`serve()` is the `serve()` of Bartok (`bartokjs/serve`) on a server of uWebSockets.js: the same options, the same server with its `ready`, its `close()` and its `closingSignal`, the same lines logged, and the same closing at SIGINT and SIGTERM. The readme of Bartok has all of that ("A server"). What is different here:
 
 - **`tls` is what `SSLApp()` of the library takes**: the names of files (`key_file_name`, `cert_file_name`, `ca_file_name`, `passphrase` and the rest), and not what is in them. The library reads them itself, and says nothing of what is wrong with them: `serve()` throws when it refuses them.
 - **No `http2` and no `ipv6Only`**: the library has neither. Without a `hostname` it listens for IPv6 and IPv4.

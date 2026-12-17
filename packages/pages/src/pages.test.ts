@@ -7,8 +7,8 @@ import {
 	json,
 	NO_MATCH,
 	rewrite,
-} from "@bartokjs/bartok";
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
+} from "bartokjs";
+import { createFetchHandler } from "bartokjs/fetch";
 import { parse } from "devalue";
 import { h } from "preact";
 import { describe, expect, expectTypeOf, test } from "vitest";

@@ -6,8 +6,8 @@
 // belongs to the request that made it, and nothing else may speak to it.
 // And in a Durable Object (what is asked under `/room`), where all the
 // connections are in one place, and a hub can send to all of them.
-import { bartok, json, text, type BartokRequest } from "@bartokjs/bartok";
-import { createCloudflareHandler } from "@bartokjs/bartok/cloudflare";
+import { bartok, json, text, type BartokRequest } from "bartokjs";
+import { createCloudflareHandler } from "bartokjs/cloudflare";
 import { webSocket, WebSocketHub } from "@bartokjs/ws";
 
 const closed: [string, number, string][] = [];

@@ -1,4 +1,4 @@
-import { errorMap, json } from "@bartokjs/bartok";
+import { errorMap, json } from "bartokjs";
 
 /**
  * What every error of the API looks like, in one place. The first four are

@@ -1,5 +1,5 @@
 // Bartok with `@bartokjs/ws` on uWebSockets.js, which runs on Node alone.
-import { bartok, text } from "@bartokjs/bartok";
+import { bartok, text } from "bartokjs";
 import {
 	createUWebSocketsBehavior,
 	createUWebSocketsHandler,

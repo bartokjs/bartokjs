@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix } from "node:path";
-import { RouteMatcher } from "@bartokjs/bartok";
-import { generate } from "@bartokjs/bartok/compiler";
+import { RouteMatcher } from "bartokjs";
+import { generate } from "bartokjs/compiler";
 import {
 	normalizePath,
 	parseSync,
@@ -739,7 +739,7 @@ export function generateRoutes(
 		`// Written by the plugin for the routes, from the pages and the layouts.`,
 		`// Do not edit: it is written again when they change.`,
 		`/* eslint-disable */`,
-		`import { ${fromBartok.join(", ")} } from "@bartokjs/bartok";`,
+		`import { ${fromBartok.join(", ")} } from "bartokjs";`,
 		...(fromRuntime.length > 0
 			? [
 					`import {`,

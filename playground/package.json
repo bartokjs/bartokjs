@@ -14,9 +14,9 @@
     "test:lint": "eslint . --max-warnings 0"
   },
   "dependencies": {
-    "@bartokjs/bartok": "workspace:*",
     "@bartokjs/pages": "workspace:*",
     "@bartokjs/preact": "workspace:*",
+    "bartokjs": "workspace:*",
     "preact": "^11.2.0"
   },
   "devDependencies": {

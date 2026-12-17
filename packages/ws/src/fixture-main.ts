@@ -3,12 +3,7 @@
 // the same runtime. The tests start a fixture and read what it prints.
 import assert from "node:assert/strict";
 import { connect, type Socket } from "node:net";
-import {
-	bartok,
-	text,
-	type Awaitable,
-	type BartokRequest,
-} from "@bartokjs/bartok";
+import { bartok, text, type Awaitable, type BartokRequest } from "bartokjs";
 import {
 	originOf,
 	QUIET,

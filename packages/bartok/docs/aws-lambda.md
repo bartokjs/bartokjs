@@ -14,7 +14,7 @@ There are three ways to run an app on Lambda.
 
 ```ts
 // src/lambda.ts
-import { createLambdaHandler } from "@bartokjs/bartok/aws-lambda";
+import { createLambdaHandler } from "bartokjs/aws-lambda";
 import { app } from "./app.ts";
 
 export const handler = createLambdaHandler(app.createHandler());
@@ -59,7 +59,7 @@ sam deploy --stack-name my-app --resolve-s3 --capabilities CAPABILITY_IAM
 
 ```ts
 // src/lambda.ts
-import { createStreamingLambdaHandler } from "@bartokjs/bartok/aws-lambda";
+import { createStreamingLambdaHandler } from "bartokjs/aws-lambda";
 import { app } from "./app.ts";
 
 export const handler = createStreamingLambdaHandler(app.createHandler());
@@ -73,7 +73,7 @@ Lambda also runs a function that is a plain HTTP server, which AWS calls a [Web 
 
 ```ts
 // src/server.ts
-import { serve } from "@bartokjs/bartok/node";
+import { serve } from "bartokjs/node";
 import { app } from "./app.ts";
 
 const endpoint = process.env.AWS_LAMBDA_HTTP_ENDPOINT!;
@@ -92,8 +92,8 @@ AWS bills the two kinds differently: a function for the time of each request, a 
 A function has a disk, with what was deployed with it. Copy the folder beside `index.mjs` and serve it from there:
 
 ```ts
-import { bartok } from "@bartokjs/bartok";
-import { serveStatic } from "@bartokjs/bartok/static";
+import { bartok } from "bartokjs";
+import { serveStatic } from "bartokjs/static";
 import { app } from "./app.ts";
 
 const appWithFiles = bartok()

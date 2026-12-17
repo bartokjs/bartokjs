@@ -1,7 +1,7 @@
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { afterAll } from "vitest";
-import { serve, type Servable, type Server } from "@bartokjs/bartok/serve";
+import { serve, type Servable, type Server } from "bartokjs/serve";
 
 const servers: Server[] = [];
 

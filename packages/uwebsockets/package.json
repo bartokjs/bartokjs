@@ -40,7 +40,7 @@
     "test:package": "publint"
   },
   "devDependencies": {
-    "@bartokjs/bartok": "workspace:*",
+    "bartokjs": "workspace:*",
     "@cyco130/eslint-config": "^9.0.4",
     "@types/node": "^22.20.5",
     "eslint": "^10.15.0",
@@ -54,7 +54,7 @@
     "node": "22 || 24 || 26"
   },
   "peerDependencies": {
-    "@bartokjs/bartok": "workspace:^",
+    "bartokjs": "workspace:^",
     "uWebSockets.js": ">=20.62.0"
   }
 }

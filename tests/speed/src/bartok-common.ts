@@ -1,4 +1,4 @@
-import { bartok, json, parseJson, text } from "@bartokjs/bartok";
+import { bartok, json, parseJson, text } from "bartokjs";
 
 // The three routes on Bartok, twice.
 

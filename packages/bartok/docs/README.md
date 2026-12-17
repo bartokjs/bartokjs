@@ -2,16 +2,16 @@
 
 An app knows nothing of where it runs. What differs from one platform to the next is a file of a few lines, the entry, which gives the app's handler to an adapter, and what the platform's own tool wants around it. There is a page for each:
 
-| Where                                                                                   | The entry uses                              | Page                                           |
-| --------------------------------------------------------------------------------------- | ------------------------------------------- | ---------------------------------------------- |
-| A server on Node, Bun or Deno: a machine, a container, a hosting platform that runs one | `serve()`                                   | [server.md](server.md)                         |
-| The same behind nginx, Caddy, a load balancer or a platform's router                    | `origin`, `proxy`                           | [behind-a-proxy.md](behind-a-proxy.md)         |
-| Cloudflare Workers                                                                      | `@bartokjs/bartok/cloudflare`               | [cloudflare-workers.md](cloudflare-workers.md) |
-| AWS Lambda                                                                              | `@bartokjs/bartok/aws-lambda`, or `serve()` | [aws-lambda.md](aws-lambda.md)                 |
-| Netlify: Functions and Edge Functions                                                   | `@bartokjs/bartok/fetch`                    | [netlify.md](netlify.md)                       |
-| Vercel                                                                                  | `@bartokjs/bartok/fetch`                    | [vercel.md](vercel.md)                         |
-| Deno Deploy                                                                             | `@bartokjs/bartok/deno`                     | [deno-deploy.md](deno-deploy.md)               |
-| Fastly Compute                                                                          | `@bartokjs/bartok/fastly`                   | [fastly-compute.md](fastly-compute.md)         |
+| Where                                                                                   | The entry uses                      | Page                                           |
+| --------------------------------------------------------------------------------------- | ----------------------------------- | ---------------------------------------------- |
+| A server on Node, Bun or Deno: a machine, a container, a hosting platform that runs one | `serve()`                           | [server.md](server.md)                         |
+| The same behind nginx, Caddy, a load balancer or a platform's router                    | `origin`, `proxy`                   | [behind-a-proxy.md](behind-a-proxy.md)         |
+| Cloudflare Workers                                                                      | `bartokjs/cloudflare`               | [cloudflare-workers.md](cloudflare-workers.md) |
+| AWS Lambda                                                                              | `bartokjs/aws-lambda`, or `serve()` | [aws-lambda.md](aws-lambda.md)                 |
+| Netlify: Functions and Edge Functions                                                   | `bartokjs/fetch`                    | [netlify.md](netlify.md)                       |
+| Vercel                                                                                  | `bartokjs/fetch`                    | [vercel.md](vercel.md)                         |
+| Deno Deploy                                                                             | `bartokjs/deno`                     | [deno-deploy.md](deno-deploy.md)               |
+| Fastly Compute                                                                          | `bartokjs/fastly`                   | [fastly-compute.md](fastly-compute.md)         |
 
 Not a platform, and in the readme: [inside Express or Connect](../readme.md#express-and-connect), [a function of the Fetch API](../readme.md#a-function-of-the-fetch-api) for a runtime that is not here, and [an adapter of your own](../readme.md#an-adapter-of-your-own). uWebSockets.js has a package of its own, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets).
 
@@ -23,7 +23,7 @@ Every page starts from the same two files: the app, and beside it the entry for 
 
 ```ts
 // src/app.ts
-import { bartok, json } from "@bartokjs/bartok";
+import { bartok, json } from "bartokjs";
 
 export const app = bartok().get("/", () => json({ hello: "world" }));
 ```

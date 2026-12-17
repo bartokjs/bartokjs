@@ -26,7 +26,7 @@ export interface BartokRequest {
 	 * Code that uses it runs on that platform alone. The type knows the
 	 * adapters whose modules the program imports, so for an adapter that is
 	 * only named here, import its types (`import type {} from
-	 * "@bartokjs/bartok/node"`).
+	 * "bartokjs/node"`).
 	 */
 	readonly adapter: Adapter;
 

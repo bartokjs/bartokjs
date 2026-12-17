@@ -1,4 +1,4 @@
-import { chain, NO_MATCH, rewrite } from "@bartokjs/bartok";
+import { chain, NO_MATCH, rewrite } from "bartokjs";
 import { h, type ComponentChildren } from "preact";
 import { redirect } from "../../../../../index.ts";
 import type { Levels } from "../../../routes.gen.ts";

@@ -5,7 +5,7 @@ export default defineConfig({
 	resolve: {
 		alias: [
 			{
-				find: /^@bartokjs\/bartok$/,
+				find: /^bartokjs$/,
 				replacement: new URL("../bartok/src/index.ts", import.meta.url)
 					.pathname,
 			},

@@ -3,7 +3,7 @@
 // Deno tells a handler nothing of the scheme, so it is said here. An app
 // has a disk, which has what was deployed with it: `public` goes beside
 // this file.
-import { createDenoHandler } from "@bartokjs/bartok/deno";
+import { createDenoHandler } from "bartokjs/deno";
 import { report } from "./app.ts";
 import { appWithFiles } from "./with-files.ts";
 

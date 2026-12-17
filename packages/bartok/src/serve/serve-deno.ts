@@ -66,7 +66,7 @@ export interface DenoOwnServerOptions {
 
 /**
  * The options of `serve()` that Deno alone has: the third argument of the
- * `serve()` of `@bartokjs/bartok/deno`.
+ * `serve()` of `bartokjs/deno`.
  *
  * Beside the one of Bartok's own, it is what `Deno.serve` takes
  * (`tcpBacklog`, `keyFormat`, …), by Deno's own types where the program

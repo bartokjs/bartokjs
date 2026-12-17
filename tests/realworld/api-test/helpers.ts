@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import { serve as serveOnBun } from "@bartokjs/bartok/bun";
-import { serve as serveOnNode } from "@bartokjs/bartok/node";
+import { serve as serveOnBun } from "bartokjs/bun";
+import { serve as serveOnNode } from "bartokjs/node";
 import { serve } from "@hono/node-server";
 import { expect } from "vitest";
 import { createConduitApp as createElysiaApp } from "../elysia/app.ts";

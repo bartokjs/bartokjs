@@ -1,4 +1,4 @@
-import { bartok } from "@bartokjs/bartok";
+import { bartok } from "bartokjs";
 import { describe, expect, test } from "vitest";
 import { createFetchHandler } from "../../bartok/src/adapter-fetch/fetch-handler.ts";
 import { webSocket, WebSocketHub } from "./index.ts";

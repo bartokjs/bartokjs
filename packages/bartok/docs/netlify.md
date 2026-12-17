@@ -10,7 +10,7 @@ A site of static files, with the app behind it for every path that is not one of
 
 ```ts
 // netlify/functions/app.ts
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import { createFetchHandler } from "bartokjs/fetch";
 import { app } from "../../src/app.ts";
 
 interface Context {
@@ -51,7 +51,7 @@ An edge function runs in front of the site, on Deno, for every path that its `co
 
 ```ts
 // netlify/edge-functions/app.ts
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import { createFetchHandler } from "bartokjs/fetch";
 import { app } from "../../src/app.ts";
 
 interface Context {

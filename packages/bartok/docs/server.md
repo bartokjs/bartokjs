@@ -4,7 +4,7 @@
 
 ```ts
 // src/server.ts
-import { serve } from "@bartokjs/bartok/serve";
+import { serve } from "bartokjs/serve";
 import { app } from "./app.ts";
 
 serve(app);
@@ -16,7 +16,7 @@ bun src/server.ts
 deno run -A src/server.ts
 ```
 
-The same file runs on all three: `@bartokjs/bartok/serve` chooses the server of the runtime that runs it. Node runs TypeScript by itself from 22.18, as long as the file has only types to take out. Everything that `serve()` takes and returns is in [A server](../readme.md#a-server) in the readme; this page is about what surrounds it.
+The same file runs on all three: `bartokjs/serve` chooses the server of the runtime that runs it. Node runs TypeScript by itself from 22.18, as long as the file has only types to take out. Everything that `serve()` takes and returns is in [A server](../readme.md#a-server) in the readme; this page is about what surrounds it.
 
 ## The environment
 
@@ -53,6 +53,6 @@ CMD ["node", "src/server.ts"]
 
 ## On each runtime
 
-- **Node.** `http2: true` for HTTP/2, with `tls` for what a browser speaks. What `node:http` takes for its server (`keepAliveTimeout`, `maxHeaderSize`) is the third argument of `serve` of `@bartokjs/bartok/node`. To start the server yourself, `createNodeListener` of `@bartokjs/bartok/node` is a listener for `node:http`, `node:https` and `node:http2`.
-- **Bun.** `maxRequestBodySize` and `idleTimeout` are Bun's own: `serve` of `@bartokjs/bartok/bun` takes them in its third argument, with the rest of what `Bun.serve` takes. Bun has no HTTP/2 server.
+- **Node.** `http2: true` for HTTP/2, with `tls` for what a browser speaks. What `node:http` takes for its server (`keepAliveTimeout`, `maxHeaderSize`) is the third argument of `serve` of `bartokjs/node`. To start the server yourself, `createNodeListener` of `bartokjs/node` is a listener for `node:http`, `node:https` and `node:http2`.
+- **Bun.** `maxRequestBodySize` and `idleTimeout` are Bun's own: `serve` of `bartokjs/bun` takes them in its third argument, with the rest of what `Bun.serve` takes. Bun has no HTTP/2 server.
 - **Deno.** `-A` gives the program every permission; what a server needs of them is the network, the environment, and the files that it serves. Deno takes HTTP/2 with `tls` by itself. Two things are different there and in the readme: a server that is closing [cannot close the connections of requests that it waits for](../readme.md#a-server), and [the signal of a request](../readme.md#adapters) is read only when asked for.

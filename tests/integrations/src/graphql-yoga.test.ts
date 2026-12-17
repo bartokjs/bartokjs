@@ -2,7 +2,7 @@
 // app: queries and mutations, what a hook made as the context of a
 // resolver, its GraphiQL page, and a subscription as server-sent events.
 import { describe, expect, test } from "vitest";
-import { bartok, mount, text, type BaseContext } from "@bartokjs/bartok";
+import { bartok, mount, text, type BaseContext } from "bartokjs";
 import { createSchema, createYoga } from "graphql-yoga";
 import { listen } from "./helpers.ts";
 

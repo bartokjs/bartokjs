@@ -4,7 +4,7 @@
 
 ```ts
 // src/worker.ts
-import { createCloudflareHandler } from "@bartokjs/bartok/cloudflare";
+import { createCloudflareHandler } from "bartokjs/cloudflare";
 import { app } from "./app.ts";
 
 export default {
@@ -37,8 +37,8 @@ npx wrangler deploy
 What the configuration gives a worker (a KV namespace, a D1 database, a secret) is on the context of every route after `bindings()`:
 
 ```ts
-import { bartok, json } from "@bartokjs/bartok";
-import { bindings } from "@bartokjs/bartok/cloudflare";
+import { bartok, json } from "bartokjs";
+import { bindings } from "bartokjs/cloudflare";
 
 interface Env {
   NOTES: KVNamespace;

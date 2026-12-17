@@ -9,9 +9,9 @@ const handler = createConduitHandler(new Conduit(), "a secret");
 
 const { serve } =
 	"deno" in process.versions
-		? await import("@bartokjs/bartok/deno")
+		? await import("bartokjs/deno")
 		: "bun" in process.versions
-			? await import("@bartokjs/bartok/bun")
-			: await import("@bartokjs/bartok/node");
+			? await import("bartokjs/bun")
+			: await import("bartokjs/node");
 await serve(handler, { port, silent: true, gracefulShutdown: false }).ready;
 console.log("ready");

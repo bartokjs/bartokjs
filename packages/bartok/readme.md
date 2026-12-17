@@ -5,8 +5,8 @@
 Bartok is an HTTP framework for Node, Bun and Deno. An app is a chain of hooks and routes, and the type of the chain carries what the chain knows: what each hook has put in the context, the parameters of each pattern, and every response that a route can answer with, down to its status. So a handler sees the context that the hooks before it made and nothing else, and a client that is made from the type of the app sees the responses that each route has. Nothing is written down a second time, and no global type is changed.
 
 ```ts
-import { bartok, json, parseJson, text } from "@bartokjs/bartok";
-import { serve } from "@bartokjs/bartok/serve";
+import { bartok, json, parseJson, text } from "bartokjs";
+import { serve } from "bartokjs/serve";
 import { z } from "zod";
 
 const NewNote = z.object({ title: z.string().min(1) });
@@ -30,19 +30,19 @@ What it is after:
 ## Install
 
 ```sh
-npm install @bartokjs/bartok
+npm install bartokjs
 ```
 
 It runs on Node 22, 24 and 26, on Bun and on Deno. It is ESM only.
 
-The package has several entries, so that a program has only what it uses: the framework is `@bartokjs/bartok`, and beside it are `/serve` (a server), `/client` (the typed client), `/static` (files), `/multipart` (forms), `/sse` (server-sent events), `/compiler` (a faster way to match routes, for where code may be made from strings), and `/node`, `/bun` and `/deno` (the adapters).
+The package has several entries, so that a program has only what it uses: the framework is `bartokjs`, and beside it are `/serve` (a server), `/client` (the typed client), `/static` (files), `/multipart` (forms), `/sse` (server-sent events), `/compiler` (a faster way to match routes, for where code may be made from strings), and `/node`, `/bun` and `/deno` (the adapters).
 
 ## Routes
 
 A route is a method, a pattern and a handler. The handler is given the context and returns a response, or a promise of one.
 
 ```ts
-import { bartok, text } from "@bartokjs/bartok";
+import { bartok, text } from "bartokjs";
 
 const app = bartok()
   .get("/users/me", () => text("You"))
@@ -68,7 +68,7 @@ A pattern that cannot be read is an error where the route is written, not when a
 A hook is a function that runs for the requests of the routes that come after it in the chain. This is where everything that is not a route goes: who is asking, a connection to a database, a check, a header for every response, a log.
 
 ```ts
-import { bartok, json, text } from "@bartokjs/bartok";
+import { bartok, json, text } from "bartokjs";
 
 const app = bartok()
   .decorate("db", createDb())
@@ -103,7 +103,7 @@ On the way back, the last one added first:
 `wrap`, `wrapDerive` and `wrapRefine` are for a hook with both halves: the function runs on the way in, and returns the hooks of the way back, which share its variables.
 
 ```ts
-import { chain } from "@bartokjs/bartok";
+import { chain } from "bartokjs";
 
 const requestLog = chain().wrap((ctx) => {
   const started = performance.now();
@@ -164,7 +164,7 @@ Whether a route is behind it depends on where the route is written, and on wheth
 So have a guard prove something, and have the routes use what it proves:
 
 ```ts
-import { chain, fail } from "@bartokjs/bartok";
+import { chain, fail } from "bartokjs";
 
 /** Lets only a user through. After it, `ctx.user` is a user. */
 const loggedIn = chain<{ user: User | null }>().refine(
@@ -189,7 +189,7 @@ A middleware is a function around everything that comes after it: `use` with a f
 
 ```ts
 import { AsyncLocalStorage } from "node:async_hooks";
-import { bartok, json, type BaseContext } from "@bartokjs/bartok";
+import { bartok, json, type BaseContext } from "bartokjs";
 
 const store = new AsyncLocalStorage<() => BaseContext>();
 
@@ -210,7 +210,7 @@ import {
   chain,
   type Next,
   type SerializedResponse,
-} from "@bartokjs/bartok";
+} from "bartokjs";
 
 const ROLL_BACK = new Error("Roll back");
 
@@ -257,7 +257,7 @@ Hooks are added to a chain, to a plugin or to an app. The three have the same ho
 | `bartok()` | Hooks and routes. | Its routes are added. Its hooks stay with its own routes.                                       |
 
 ```ts
-import { bartok, chain, json, type BaseContext } from "@bartokjs/bartok";
+import { bartok, chain, json, type BaseContext } from "bartokjs";
 
 // Hooks for whoever uses it.
 const session = chain<BaseContext & { db: Db }>().derive("user", (ctx) =>
@@ -329,7 +329,7 @@ A typed response is serialized after the `afterHandler` hooks, and then the `aft
 With a schema, `ctx.body` is what the schema gives, with its type. Any library that follows [Standard Schema](https://standardschema.dev) will do: Zod, Valibot, ArkType.
 
 ```ts
-import { bartok, json, parseJson, schema } from "@bartokjs/bartok";
+import { bartok, json, parseJson, schema } from "bartokjs";
 import { z } from "zod";
 
 const NewNote = z.object({
@@ -426,7 +426,7 @@ A route's type says what it takes, **by content type**, for the [typed client](#
 `parseText()` puts the body in the context as a string, and `parseBytes()` as a `Uint8Array`. Both take a body of 1 MiB at most (`maxSize`) and check its content type: `text/plain` for a text and `application/octet-stream` for bytes, unless `contentTypes` names others.
 
 ```ts
-import { bartok, empty, json, parseBytes, parseText } from "@bartokjs/bartok";
+import { bartok, empty, json, parseBytes, parseText } from "bartokjs";
 
 const app = bartok()
   .put(
@@ -458,8 +458,8 @@ const app = bartok()
 A request's body can be read once, so a route has one parser. `parseBody()` is one parser made of several: it reads the body with the one that takes its content type.
 
 ```ts
-import { bartok, json, parseBody, parseJson } from "@bartokjs/bartok";
-import { parseFormData } from "@bartokjs/bartok/multipart";
+import { bartok, json, parseBody, parseJson } from "bartokjs";
+import { parseFormData } from "bartokjs/multipart";
 
 app.post(
   "/articles",
@@ -482,7 +482,7 @@ app.post(
 A codec is another notation for what JSON is the usual one for: MessagePack, CBOR, one that keeps a `Date` a `Date`. It is one object, in a file that the server and the client both import:
 
 ```ts
-import { defineCodec } from "@bartokjs/bartok/client";
+import { defineCodec } from "bartokjs/client";
 import { decode, encode } from "@msgpack/msgpack";
 
 export const msgpack = defineCodec({
@@ -493,7 +493,7 @@ export const msgpack = defineCodec({
 ```
 
 ```ts
-import { encoded, parseEncoded } from "@bartokjs/bartok";
+import { encoded, parseEncoded } from "bartokjs";
 
 app.post("/events", parseEncoded(msgpack, NewEvent), (ctx) =>
   encoded(msgpack, record(ctx.body), { status: 201 }),
@@ -521,7 +521,7 @@ app.get("/notes/{id}", (ctx) => {
 An **error map** says in one place what each name is answered with. It applies to what comes after it, like a hook:
 
 ```ts
-import { errorMap, json } from "@bartokjs/bartok";
+import { errorMap, json } from "bartokjs";
 
 const apiErrors = errorMap({
   // Raised by Bartok's own parsers.
@@ -550,7 +550,7 @@ What is **thrown** is a mistake of the program. The `onError` hooks before the p
 `createClient` makes a client from the type of an app. It imports nothing of the server, only the type:
 
 ```ts
-import { createClient } from "@bartokjs/bartok/client";
+import { createClient } from "bartokjs/client";
 import type { app } from "./server.ts";
 
 const client = createClient<typeof app>({
@@ -590,7 +590,7 @@ import {
   jsonCodec,
   readText,
   type ClientOptions,
-} from "@bartokjs/bartok/client";
+} from "bartokjs/client";
 import { msgpack } from "./codecs.ts";
 
 const options = {
@@ -636,7 +636,7 @@ import {
   eventStreamReader,
   type ClientOptions,
   type EventStream,
-} from "@bartokjs/bartok/client";
+} from "bartokjs/client";
 
 const options = {
   readers: { "text/event-stream": eventStreamReader({ reconnect: true }) },
@@ -660,7 +660,7 @@ for await (const event of body as EventStream) {
 An app is tested without a server. `createFetchHandler` makes of it a function that takes a `Request` and answers with a `Response`, and nothing listens anywhere:
 
 ```ts
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import { createFetchHandler } from "bartokjs/fetch";
 import { expect, test } from "vitest";
 import { app } from "./app.ts";
 
@@ -676,7 +676,7 @@ test("a note is found", async () => {
 [The typed client](#the-typed-client) asks the same function. Then the test knows what a route takes and answers, and one that asks for what the route no longer has does not compile:
 
 ```ts
-import { createClient } from "@bartokjs/bartok/client";
+import { createClient } from "bartokjs/client";
 
 const client = createClient<typeof app>({
   baseUrl: "http://localhost",
@@ -719,7 +719,7 @@ What a hook would have found is given in the same way: `decorate("user", someone
 - **A server** is for what only a server shows: the address of the client, the limits of a runtime, HTTP/2, a client that goes away. `port: 0` has the system choose a free port, and `await using` closes the server at the end of the test:
 
   ```ts
-  import { serve } from "@bartokjs/bartok/serve";
+  import { serve } from "bartokjs/serve";
 
   test("the address of the client", async () => {
     await using server = serve(app, {
@@ -755,7 +755,7 @@ The types ask for a `Promise` where a hook answers with a response or with nothi
 A hook or a handler can return `NO_MATCH` where it could return a response. The request then goes to the next route that matches it, as if this one were not there.
 
 ```ts
-import { bartok, NO_MATCH, text } from "@bartokjs/bartok";
+import { bartok, NO_MATCH, text } from "bartokjs";
 
 const app = bartok()
   .derive("user", (ctx) => findUser(ctx.request))
@@ -783,7 +783,7 @@ const handler = app.createHandler({ rejectDuplicateRoutes: true });
 A hook or a handler can return `rewrite(path)` to have the route of another path answer. The client is not told, which is what makes it different from a redirect.
 
 ```ts
-import { bartok, rewrite, text } from "@bartokjs/bartok";
+import { bartok, rewrite, text } from "bartokjs";
 
 const app = bartok()
   .get("/", () => rewrite("/index.html"))
@@ -810,7 +810,7 @@ A hook of the chain runs for a request that a route takes, or `onNoRoute`. So it
 A hook that takes something on the way in (a transaction, a lock, a connection) has to give it back however the request ends. `afterSerialization` is not the place: it does not run for a route that declines or rewrites. `onCleanup` always runs.
 
 ```ts
-import { bartok } from "@bartokjs/bartok";
+import { bartok } from "bartokjs";
 
 const app = bartok().wrapDerive("tx", async () => {
   const tx = await db.begin();
@@ -866,7 +866,7 @@ Meta is what a route says about itself when the app is put together. A hook read
 An entry is defined once, with the type of its value and, if it has one, a default:
 
 ```ts
-import { bartok, defineMeta, meta, text } from "@bartokjs/bartok";
+import { bartok, defineMeta, meta, text } from "bartokjs";
 
 const bodyLimit = defineMeta("bodyLimit", 1_000_000);
 
@@ -921,7 +921,7 @@ const app = bartok()
 `onRoutesResolved` runs once, when the handler of an app is made, and is given the routes. It is for what can be settled before the first request: a check that every route says what it has to say, a description of the app, routes that follow from other routes.
 
 ```ts
-import { bartok, defineMeta, text } from "@bartokjs/bartok";
+import { bartok, defineMeta, text } from "bartokjs";
 
 const access = defineMeta<"public" | "members">("access");
 
@@ -1012,7 +1012,7 @@ const app = bartok().use(
 - **Every hook of the route has it**, also one that was added to the app before the route. A handler has it in its type. A hook of the app does not: it also runs for `onNoRoute`, where there is no route. A chain that wants it says so, as it does for anything else it needs:
 
 ```ts
-import { chain, type BaseContext, type ResolvedRoute } from "@bartokjs/bartok";
+import { chain, type BaseContext, type ResolvedRoute } from "bartokjs";
 
 const metrics = chain<BaseContext & { route?: ResolvedRoute }>().wrap((ctx) => {
   const timer = startTimer(ctx.route?.pattern ?? "no route");
@@ -1027,7 +1027,7 @@ const metrics = chain<BaseContext & { route?: ResolvedRoute }>().wrap((ctx) => {
 `cookie()` gives the routes after it `ctx.cookie`, a jar for the request. What is set or deleted on it is sent as `Set-Cookie` headers of the response.
 
 ```ts
-import { bartok, cookie, text } from "@bartokjs/bartok";
+import { bartok, cookie, text } from "bartokjs";
 
 const app = bartok()
   .use(cookie())
@@ -1050,8 +1050,8 @@ const app = bartok()
 `session()` gives the routes after it `ctx.session`: data that is kept between the requests of one client, in a store, and found again by a cookie. It needs `cookie()` before it.
 
 ```ts
-import { bartok, cookie, text } from "@bartokjs/bartok";
-import { session, SignedCookieStore } from "@bartokjs/bartok/session";
+import { bartok, cookie, text } from "bartokjs";
+import { session, SignedCookieStore } from "bartokjs/session";
 
 const keys = await SignedCookieStore.generateKeysFromSecrets([
   process.env.SESSION_SECRET!,
@@ -1098,7 +1098,7 @@ A store of your own is an object with `load(id, ctx)`, `save(id, data, maxAge, c
 A client that is no browser says who it is with a token in a header. There is no helper for it: a [guard](#guards) checks the token and puts the client in the context.
 
 ```ts
-import { bartok, chain, fail, json } from "@bartokjs/bartok";
+import { bartok, chain, fail, json } from "bartokjs";
 
 /** After it, `ctx.client` is the client of the token. */
 const withToken = chain().derive("client", async (ctx) => {
@@ -1172,7 +1172,7 @@ const api = bartok()
 `negotiate()` answers with the form of something that the client asks for in its `Accept` header.
 
 ```ts
-import { html, json, negotiate } from "@bartokjs/bartok";
+import { html, json, negotiate } from "bartokjs";
 
 app.get("/notes/{id}", (ctx) => {
   const note = find(ctx.params.id);
@@ -1193,7 +1193,7 @@ app.get("/notes/{id}", (ctx) => {
 Under it is `accept()`, which chooses and does nothing else, and `acceptLanguage()`, the same for languages by `Accept-Language`. Each takes the header and what is offered, and gives what is offered for the one that the client wants most. What is offered can be anything.
 
 ```ts
-import { acceptLanguage, text, vary } from "@bartokjs/bartok";
+import { acceptLanguage, text, vary } from "bartokjs";
 
 app.get("/hello", (ctx) => {
   const greeting = acceptLanguage(ctx.request.headers.get("accept-language"), {
@@ -1219,7 +1219,7 @@ Under them is `parseHeaderList(header)`, which takes a header that is a list apa
 `cors()` lets scripts of other origins use the routes that come after it. What it says for all routes, `corsOptions()` changes for one.
 
 ```ts
-import { bartok, cors, corsOptions, text } from "@bartokjs/bartok";
+import { bartok, cors, corsOptions, text } from "bartokjs";
 
 const app = bartok()
   .use(cors({ origin: "https://app.example.com", credentials: true }))
@@ -1244,8 +1244,8 @@ const app = bartok()
 `csrf()` refuses a request that a page of another site made a browser send: a form there that posts here, or a script that fetches, with what the visitor's browser keeps for this site.
 
 ```ts
-import { bartok, csrf } from "@bartokjs/bartok";
-import { parseFormData } from "@bartokjs/bartok/multipart";
+import { bartok, csrf } from "bartokjs";
+import { parseFormData } from "bartokjs/multipart";
 
 const app = bartok()
   .use(csrf())
@@ -1268,7 +1268,7 @@ const app = bartok()
 There is no plugin for the headers that tell a browser what a page may not do: they are constants, and which of them fit is the app's to say. A chain with one hook sets them:
 
 ```ts
-import { bartok, chain } from "@bartokjs/bartok";
+import { bartok, chain } from "bartokjs";
 
 const securityHeaders = chain().afterSerialization((response) => {
   const headers = response.headers;
@@ -1301,8 +1301,8 @@ const app = bartok().use(securityHeaders).get("/", home).onNoRoute();
 `requestId()` gives every request an ID, as `ctx.requestId`: one that the request came with, from a proxy or a platform, or one that is made up. It is for telling the lines of one request apart in a log, and for handing on to what the request asks in turn.
 
 ```ts
-import { bartok, text } from "@bartokjs/bartok";
-import { requestId } from "@bartokjs/bartok/request-id";
+import { bartok, text } from "bartokjs";
+import { requestId } from "bartokjs/request-id";
 
 const app = bartok()
   .use(requestId({ from: "cf-ray" }))
@@ -1334,9 +1334,9 @@ const app = bartok()
 `requestLog()` writes a line for every request, and gives the handlers a logger, `ctx.log`.
 
 ```ts
-import { bartok, json } from "@bartokjs/bartok";
-import { requestLog } from "@bartokjs/bartok/log";
-import { requestId } from "@bartokjs/bartok/request-id";
+import { bartok, json } from "bartokjs";
+import { requestLog } from "bartokjs/log";
+import { requestId } from "bartokjs/request-id";
 
 const app = bartok()
   .use(requestId())
@@ -1367,7 +1367,7 @@ const app = bartok()
 - **Another logger** is given as `logger`: anything with those five methods, which a logger of pino is as it is.
 
   ```ts
-  import { logUnhandledError, requestLog } from "@bartokjs/bartok/log";
+  import { logUnhandledError, requestLog } from "bartokjs/log";
   import { pino } from "pino";
 
   const logger = pino();
@@ -1399,8 +1399,8 @@ const app = bartok()
 
 ```ts
 import * as api from "@opentelemetry/api";
-import { bartok, json } from "@bartokjs/bartok";
-import { tracing } from "@bartokjs/bartok/tracing";
+import { bartok, json } from "bartokjs";
+import { tracing } from "bartokjs/tracing";
 
 const app = bartok()
   .use(tracing(api))
@@ -1469,8 +1469,8 @@ It was run with the API 1.10, `sdk-trace-base` and `core` 2.12 and `context-asyn
 `timeout(ms)` answers a request that takes too long: when the time is up, the client gets a 503, and the handler is told.
 
 ```ts
-import { bartok, cors, json, meta } from "@bartokjs/bartok";
-import { timeLimit, timeout } from "@bartokjs/bartok/timeout";
+import { bartok, cors, json, meta } from "bartokjs";
+import { timeLimit, timeout } from "bartokjs/timeout";
 
 const app = bartok()
   .use(cors())
@@ -1497,12 +1497,12 @@ const app = bartok()
 `rateLimit()` lets a client ask the routes after it only so often, and answers what is over with a 429. `rateLimiter()` is the same count for what is not one request, to ask in a handler.
 
 ```ts
-import { bartok } from "@bartokjs/bartok";
+import { bartok } from "bartokjs";
 import {
   memoryRateLimitStore,
   rateLimit,
   rateLimitOptions,
-} from "@bartokjs/bartok/rate-limit";
+} from "bartokjs/rate-limit";
 
 const storage = memoryRateLimitStore();
 
@@ -1568,7 +1568,7 @@ The stores:
 ### By hand
 
 ```ts
-import { rateLimiter } from "@bartokjs/bartok/rate-limit";
+import { rateLimiter } from "bartokjs/rate-limit";
 
 const failedLogins = rateLimiter({
   storage,
@@ -1603,8 +1603,8 @@ app.post("/login", parseJson(Login), async (ctx) => {
 `cache()` keeps the responses of the routes after it and answers with what it kept. `computeCached()` does the same for a value that a route works out.
 
 ```ts
-import { bartok, empty, json } from "@bartokjs/bartok";
-import { cache, memoryCacheStore } from "@bartokjs/bartok/cache";
+import { bartok, empty, json } from "bartokjs";
+import { cache, memoryCacheStore } from "bartokjs/cache";
 
 const storage = memoryCacheStore();
 
@@ -1664,7 +1664,7 @@ The stores:
 ### A value
 
 ```ts
-import { computeCached } from "@bartokjs/bartok/cache";
+import { computeCached } from "bartokjs/cache";
 
 app.get("/stats", async (ctx) => {
   const stats = await computeCached({
@@ -1691,8 +1691,8 @@ app.get("/stats", async (ctx) => {
 `etag()` gives the responses of the routes after it an `ETag`, and answers a request that has what it asks for already with a 304, which has no body. `cache()` does this by itself for what it keeps: this is for the routes that have no cache.
 
 ```ts
-import { bartok, json } from "@bartokjs/bartok";
-import { etag } from "@bartokjs/bartok/etag";
+import { bartok, json } from "bartokjs";
+import { etag } from "bartokjs/etag";
 
 const app = bartok()
   .use(etag())
@@ -1736,8 +1736,8 @@ const app = bartok()
 `file()` makes the response that sends one file. It is in an entry of its own, since it needs a file system:
 
 ```ts
-import { bartok } from "@bartokjs/bartok";
-import { file } from "@bartokjs/bartok/static";
+import { bartok } from "bartokjs";
+import { file } from "bartokjs/static";
 
 const app = bartok().get("/robots.txt", (ctx) =>
   file(ctx.request, "public/robots.txt"),
@@ -1757,8 +1757,8 @@ The kinds of body a response can have stay what they were: nothing, a string, by
 `serveStatic()` is an app that sends the files of a directory. Use it where the files are to be found:
 
 ```ts
-import { bartok, text } from "@bartokjs/bartok";
-import { serveStatic } from "@bartokjs/bartok/static";
+import { bartok, text } from "bartokjs";
+import { serveStatic } from "bartokjs/static";
 
 const app = bartok()
   .use(
@@ -1786,7 +1786,7 @@ const app = bartok()
 
 ```ts
 import { writeFileSync } from "node:fs";
-import { scanStatic } from "@bartokjs/bartok/static";
+import { scanStatic } from "bartokjs/static";
 
 writeFileSync("dist/static.json", JSON.stringify(scanStatic("dist/client")));
 ```
@@ -1827,7 +1827,7 @@ const app = bartok().use(
 `parseFormData()` reads the form that a request has as its body, and puts it in the context as `body`: a `FormData`, which is what a library that validates forms takes. It reads `multipart/form-data`, with or without files, and `application/x-www-form-urlencoded`.
 
 ```ts
-import { parseFormData } from "@bartokjs/bartok/multipart";
+import { parseFormData } from "bartokjs/multipart";
 
 app.post("/articles", parseFormData(), ({ body }) => {
   const title = body.get("title"); // a string
@@ -1853,8 +1853,8 @@ A file has the `type` that its part said, in lower case, or `text/plain` when th
 Without more, a file is read into memory. `storage` says where the files go instead, each as it comes, and `files` says which fields may have one.
 
 ```ts
-import { parseFormData, StoredFile } from "@bartokjs/bartok/multipart";
-import { diskStorage } from "@bartokjs/bartok/disk-storage";
+import { parseFormData, StoredFile } from "bartokjs/multipart";
+import { diskStorage } from "bartokjs/disk-storage";
 
 const uploads = diskStorage({ directory: "./uploads" });
 
@@ -1909,17 +1909,17 @@ A storage is an object with four functions, and `parseFormData` uses the first a
 
   A sweep that was cut short has removed what it got to, and the next one goes on from there.
 
-**`diskStorage({ directory })`**, from `@bartokjs/bartok/disk-storage`, stores files in a directory, on Node, Bun and Deno.
+**`diskStorage({ directory })`**, from `bartokjs/disk-storage`, stores files in a directory, on Node, Bun and Deno.
 
 - A file is written to `.tmp` in the directory (`temporaryDirectory` says another place, on the same file system), under its key, a UUID. `keep()` moves it into the directory, where it is a file with the key as its name and the content as it came. Its name and its type are in `<key>.json` beside it, which is written when the file is kept: a file that is not kept costs one file, and no more.
 - The directories are made when the first file is stored. They are the storage's own, and several programs can share them.
 - Call `sweep()` when the program starts, and from time to time: `setInterval(() => void uploads.sweep(), 60 * 60 * 1000).unref()`. A file that is still written to is as young as its last chunk, so an upload that takes longer than the age is not taken away while it comes.
 - Nothing is synced to the disk before `keep()` returns, as nothing is by most programs that take uploads. After a power cut a key may name a file that is not whole.
 
-**`s3Storage({ bucket, region, credentials })`**, from `@bartokjs/bartok/s3-storage`, stores files in a bucket of S3, or of a service that speaks its protocol, such as Cloudflare R2 or MinIO. It has no SDK behind it: it signs its requests itself, with the Web Crypto API, and sends them with `fetch`, so it runs wherever those are.
+**`s3Storage({ bucket, region, credentials })`**, from `bartokjs/s3-storage`, stores files in a bucket of S3, or of a service that speaks its protocol, such as Cloudflare R2 or MinIO. It has no SDK behind it: it signs its requests itself, with the Web Crypto API, and sends them with `fetch`, so it runs wherever those are.
 
 ```ts
-import { s3Storage } from "@bartokjs/bartok/s3-storage";
+import { s3Storage } from "bartokjs/s3-storage";
 
 const uploads = s3Storage({
   bucket: "my-app",
@@ -1948,7 +1948,7 @@ s3Storage({
 - **A request that the service answers with a status from 500 up, or that does not reach it, is made again**, twice unless `retries` says otherwise. What it refuses is thrown as an `S3Error`, with the `status` and the `code` that the service gave, such as `NoSuchKey`.
 - **The bucket is in the path of the URL**, and not in the name of the host: `https://s3.eu-central-1.amazonaws.com/my-app/…`. `endpoint` says another service than AWS.
 
-**`memoryStorage()`**, from `@bartokjs/bartok/multipart`, holds the files in memory, whole: it is for [the tests](#testing) of what takes uploads, and what it holds is there to look at, as the maps `temporary` and `kept`, by key.
+**`memoryStorage()`**, from `bartokjs/multipart`, holds the files in memory, whole: it is for [the tests](#testing) of what takes uploads, and what it holds is there to look at, as the maps `temporary` and `kept`, by key.
 
 #### An upload handler
 
@@ -1983,7 +1983,7 @@ The name that a client gives a file is whatever the client says: a path, a name 
 `readFormData(request)` reads a `multipart/form-data` body as it comes: it gives the fields and the files of a form one by one, in the order that the client sent them, and keeps nothing of them in memory.
 
 ```ts
-import { readFormData } from "@bartokjs/bartok/multipart";
+import { readFormData } from "bartokjs/multipart";
 import { writeFile } from "node:fs/promises";
 
 app.post("/projects/upload", async ({ request }) => {
@@ -2019,7 +2019,7 @@ Under it is `readMultipart(stream, boundary)`, which reads any multipart body an
 A source sends events to any number of clients. Its `handler` is the handler of a route:
 
 ```ts
-import { ServerSentEventsSource } from "@bartokjs/bartok/sse";
+import { ServerSentEventsSource } from "bartokjs/sse";
 
 const events = new ServerSentEventsSource({
   open(peer) {
@@ -2061,7 +2061,7 @@ A stream starts when the response is being sent, not when it is made: `open` is 
 For a stream that belongs to one request there is `serverSentEvents(request, { onOpen, onClose, onShutdown, ... })`, which returns the response:
 
 ```ts
-import { serverSentEvents } from "@bartokjs/bartok/sse";
+import { serverSentEvents } from "bartokjs/sse";
 
 app.get("/clock", ({ request }) => {
   let timer: ReturnType<typeof setInterval>;
@@ -2122,7 +2122,7 @@ app.get("/echo", ({ request }) =>
 );
 ```
 
-`serve()` needs nothing for it. A program that starts its own server gives it what the platform wants: on Node a listener for the server's `upgrade` event (`createNodeUpgradeListener(handler)` of `@bartokjs/bartok/node`), on Bun the functions for its WebSockets (`websocket: bunWebSocket` of `@bartokjs/bartok/bun`). The readme of the package has both. On Bun the limits of WebSockets are the server's, and `serve()` takes them as its option `webSocket`.
+`serve()` needs nothing for it. A program that starts its own server gives it what the platform wants: on Node a listener for the server's `upgrade` event (`createNodeUpgradeListener(handler)` of `bartokjs/node`), on Bun the functions for its WebSockets (`websocket: bunWebSocket` of `bartokjs/bun`). The readme of the package has both. On Bun the limits of WebSockets are the server's, and `serve()` takes them as its option `webSocket`.
 
 What the core has of this is one thing. A response whose body is marked with `UPGRADE` is not sent: the adapter calls the function of the mark in the place where it would send, with the request and the response as every hook left it, and the function does with the connection what it will. A request that asks for an upgrade is a request like any other until then, so the hooks, the guards and the routes are what they are for everything else.
 
@@ -2131,7 +2131,7 @@ What the core has of this is one thing. A response whose body is marked with `UP
 Much of what a server needs comes as a function that takes a `Request` and answers with a `Response`: an authentication library, tRPC, GraphQL Yoga, an app that was written with another framework. `mount()` makes an app of such a function, to use where its requests are to go.
 
 ```ts
-import { bartok, json, mount } from "@bartokjs/bartok";
+import { bartok, json, mount } from "bartokjs";
 import { auth } from "./auth.ts"; // Better Auth
 
 const app = bartok()
@@ -2160,7 +2160,7 @@ const app = bartok()
 An app cannot know the routes of such a handler: to the route hooks, to CORS and to the typed client a mount is one route that takes everything. Where the routes are known, they can be said. What `mount()` returns has the handler for a route of an ordinary app:
 
 ```ts
-import { bartok, mount, takes, type JsonResponse } from "@bartokjs/bartok";
+import { bartok, mount, takes, type JsonResponse } from "bartokjs";
 
 const users = mount(honoApp.fetch);
 
@@ -2183,7 +2183,7 @@ const app = bartok().use("/api", api);
 There is no GraphQL plugin, and none is needed: the server of [GraphQL Yoga](https://the-guild.dev/graphql/yoga-server) is a function of the Fetch API.
 
 ```ts
-import { bartok, mount, type BaseContext } from "@bartokjs/bartok";
+import { bartok, mount, type BaseContext } from "bartokjs";
 import { createYoga } from "graphql-yoga";
 
 const yoga = createYoga<{ user: User | null }>({
@@ -2213,8 +2213,8 @@ The same in a whole program: [examples/graphql](https://github.com/bartokjs/bart
 On Node, most of what a mount costs is the `Request`. For a library that does real work for each request, such as Better Auth, that is a few percent, and nothing to act on. For a small app that is mounted as it is and asked very often it can be a third more requests a second. `toRequest` is for that case: it makes the `Request` that the handler is given, in place of `request.toWebRequest(path)`.
 
 ```ts
-import { bartok, mount } from "@bartokjs/bartok";
-import type {} from "@bartokjs/bartok/node";
+import { bartok, mount } from "bartokjs";
+import type {} from "bartokjs/node";
 import { NodeRequest } from "srvx/node";
 
 const app = bartok().use(
@@ -2240,8 +2240,8 @@ This one is the request of [srvx](https://srvx.h3.dev) for Node: an object that 
 `proxy()` gives an app that hands its requests to another server and answers with what that server answers: for a service that the app stands in front of, and for an old server whose routes are moved over one at a time.
 
 ```ts
-import { bartok, text } from "@bartokjs/bartok";
-import { proxy } from "@bartokjs/bartok/proxy";
+import { bartok, text } from "bartokjs";
+import { proxy } from "bartokjs/proxy";
 
 const app = bartok()
   .get("/", () => text("Hello"))
@@ -2266,7 +2266,7 @@ Run by the tests on Node, Bun and Deno, and in workerd; against a server with TL
 `serve()` starts a server for an app, on the runtime that the program runs on: Node, Bun or Deno.
 
 ```ts
-import { serve } from "@bartokjs/bartok/serve";
+import { serve } from "bartokjs/serve";
 
 const server = serve(app, { port: 3000 });
 await server.ready;
@@ -2285,10 +2285,10 @@ The server is returned at once and listens when `ready` resolves, which rejects 
 
 It logs where it listens, a countdown while it closes, and that it closed. `onListening`, `onClosing` and `onClosed` take the place of each line, and `silent: true` of all three. What `onClosing` throws is reported as an unhandled error, and the server closes.
 
-**What one runtime alone has.** `serve` of `@bartokjs/bartok/serve` takes the options that mean the same on Node, Bun and Deno, and chooses the server by the conditions `node`, `bun` and `deno` of the package. `serve` of `@bartokjs/bartok/node`, `/bun` and `/deno` is the same function for one runtime, and takes a third argument: what that runtime alone has. So a program that tunes a runtime says in its import which one it is for.
+**What one runtime alone has.** `serve` of `bartokjs/serve` takes the options that mean the same on Node, Bun and Deno, and chooses the server by the conditions `node`, `bun` and `deno` of the package. `serve` of `bartokjs/node`, `/bun` and `/deno` is the same function for one runtime, and takes a third argument: what that runtime alone has. So a program that tunes a runtime says in its import which one it is for.
 
 ```ts
-import { serve } from "@bartokjs/bartok/node";
+import { serve } from "bartokjs/node";
 
 const server = serve(
   app,
@@ -2344,15 +2344,15 @@ An app's handler knows nothing of the platform. An adapter, each in an entry of 
 ```ts
 // Node
 import { createServer } from "node:http";
-import { createNodeListener } from "@bartokjs/bartok/node";
+import { createNodeListener } from "bartokjs/node";
 createServer(createNodeListener(app.createHandler())).listen(3000);
 
 // Bun
-import { createBunHandler } from "@bartokjs/bartok/bun";
+import { createBunHandler } from "bartokjs/bun";
 Bun.serve({ port: 3000, fetch: createBunHandler(app.createHandler()) });
 
 // Deno
-import { createDenoHandler } from "@bartokjs/bartok/deno";
+import { createDenoHandler } from "bartokjs/deno";
 Deno.serve({ port: 3000 }, createDenoHandler(app.createHandler()));
 ```
 
@@ -2383,7 +2383,7 @@ On Deno:
 
 ```ts
 import express from "express";
-import { createNodeMiddleware } from "@bartokjs/bartok/node";
+import { createNodeMiddleware } from "bartokjs/node";
 
 const server = express();
 server.use(createNodeMiddleware(app.createHandler()));
@@ -2408,7 +2408,7 @@ The other way round: a server of Bartok's own takes the middleware that was writ
 ```ts
 import compression from "compression";
 import express from "express";
-import { serve } from "@bartokjs/bartok/node";
+import { serve } from "bartokjs/node";
 
 // An app of Express that is moved over, a route at a time.
 const old = express();
@@ -2428,7 +2428,7 @@ serve(
 );
 ```
 
-A list by itself is the one before the app: `middleware: [compression()]`. It is one of [Node's options](#a-server) of `serve()` of `@bartokjs/bartok/node`, its third argument, and an option of `createNodeListener`. It is of Node alone: the app stays what runs anywhere, and the server says what stands around it.
+A list by itself is the one before the app: `middleware: [compression()]`. It is one of [Node's options](#a-server) of `serve()` of `bartokjs/node`, its third argument, and an option of `createNodeListener`. It is of Node alone: the app stays what runs anywhere, and the server says what stands around it.
 
 - **Before the app**, each is called in turn with Node's request and response and a `next`. One that answers ends the request there, and the app is not asked. One that wraps the response sees everything that the app writes.
 - **After the app** come the requests that no route takes, where the app would answer with its plain 404, 405 or 400. That answer is sent when they all pass the request on too, which an app of Express does with what it has no route for. What a route answers is sent, whatever its status, as with `createNodeMiddleware`.
@@ -2501,7 +2501,7 @@ serve(
 ### Cloudflare Workers
 
 ```ts
-import { createCloudflareHandler } from "@bartokjs/bartok/cloudflare";
+import { createCloudflareHandler } from "bartokjs/cloudflare";
 
 export default {
   fetch: createCloudflareHandler(app.createHandler()),
@@ -2534,8 +2534,8 @@ The static files of a worker are Cloudflare's to serve: a folder that the config
 ```
 
 ```ts
-import { bartok, json } from "@bartokjs/bartok";
-import { bindings, createCloudflareHandler } from "@bartokjs/bartok/cloudflare";
+import { bartok, json } from "bartokjs";
+import { bindings, createCloudflareHandler } from "bartokjs/cloudflare";
 
 interface Env {
   ASSETS: Fetcher;
@@ -2580,7 +2580,7 @@ export default {
 ### Fastly Compute
 
 ```ts
-import { createFastlyListener } from "@bartokjs/bartok/fastly";
+import { createFastlyListener } from "bartokjs/fastly";
 
 addEventListener("fetch", createFastlyListener(app.createHandler()));
 ```
@@ -2597,7 +2597,7 @@ addEventListener("fetch", createFastlyListener(app.createHandler()));
 For a function that is invoked by a function URL or by an HTTP API of API Gateway, which send events of payload format 2.0:
 
 ```ts
-import { createLambdaHandler } from "@bartokjs/bartok/aws-lambda";
+import { createLambdaHandler } from "bartokjs/aws-lambda";
 
 export const handler = createLambdaHandler(app.createHandler());
 ```
@@ -2605,7 +2605,7 @@ export const handler = createLambdaHandler(app.createHandler());
 And for a function whose response is streamed, behind a function URL with the invoke mode `RESPONSE_STREAM`:
 
 ```ts
-import { createStreamingLambdaHandler } from "@bartokjs/bartok/aws-lambda";
+import { createStreamingLambdaHandler } from "bartokjs/aws-lambda";
 
 export const handler = createStreamingLambdaHandler(app.createHandler());
 ```
@@ -2629,8 +2629,8 @@ export const handler = createStreamingLambdaHandler(app.createHandler());
 `createFetchHandler` makes of a handler a function that takes a `Request` and answers with a `Response`. It is for where such a function is what is asked for: a runtime that has no adapter of its own, a route of another framework that hands its requests on, and tests, which need no server this way ([Testing](#testing)).
 
 ```ts
-import { createClient } from "@bartokjs/bartok/client";
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import { createClient } from "bartokjs/client";
+import { createFetchHandler } from "bartokjs/fetch";
 
 const handle = createFetchHandler(app.createHandler());
 
@@ -2659,7 +2659,7 @@ hono.all("/api/*", (c) => handle(c.req.raw));
 
 An adapter is three things: a request (a class that implements `BartokRequest`), a call of the handler (`handler.createContext()`, the request put on it, `handler.run(ctx)`), and a writer of what comes back, which is a `BartokResponse` or a Fetch `Response`. The adapters of this package and `@bartokjs/uwebsockets` are the examples.
 
-`@bartokjs/bartok/adapter` has what they are written with, beside what the main entry exports:
+`bartokjs/adapter` has what they are written with, beside what the main entry exports:
 
 - `parseRequestTarget(target)` gives the path of a request in canonical form and its query string, or `undefined` for a target that is to be answered with a 400. `stripAbsoluteForm(target, host)` makes a target that is a whole URL into one that it takes. `parseRewriteTarget(path)` is for the request's `rewrite()`.
 - `isValidHost(rawHost)` says whether a `Host` header can be made into a URL, for `toURL()` and `toWebRequest()`.
@@ -2668,7 +2668,7 @@ An adapter is three things: a request (a class that implements `BartokRequest`),
 
 A response of Bartok is written without making its headers: `response.peekHeaders()` gives them when the response has any, with `flat` as their names and values in turn, and `response.contentType` is the type of one that has none. A response is for one request: an adapter refuses one whose `used` is set, and sets it. An adapter that has somewhere else to send what no route takes looks at `noRoute`, which is set on the plain 404, 405 or 400 that an app answers by itself and on nothing else. One that has somebody else to give an error to looks at `unhandled`, which is set on the plain 500 for an error that nothing handled, with the error as `thrown`. A body that has `UPGRADE` is not written: its function is called with the request and the response, and takes the connection over (see [WebSockets](#websockets)). Who makes such a body makes it for the adapters that it knows: `@bartokjs/ws` answers with a 501 behind any other.
 
-**A `serve()` of your own**, on a server that is none of the runtimes', is made of `@bartokjs/bartok/server-base`: `AbstractServer` has everything that the `serve()` of this package does but the server itself, which are the states, the order of closing, `waitUntil()`, the lines that are logged and the signals. A class that extends it starts its server, tells what happens to it (`onNativeListening`, `onNativeError`, `onNativeClose`) and says how to close it (`closeNative`, `forceCloseConnections`). `portOf` and `forwardingOf` read `PORT`, `ORIGIN` and `TRUST_PROXY` as the others do. It uses `node:process`. `@bartokjs/uwebsockets` is the example.
+**A `serve()` of your own**, on a server that is none of the runtimes', is made of `bartokjs/server-base`: `AbstractServer` has everything that the `serve()` of this package does but the server itself, which are the states, the order of closing, `waitUntil()`, the lines that are logged and the signals. A class that extends it starts its server, tells what happens to it (`onNativeListening`, `onNativeError`, `onNativeClose`) and says how to close it (`closeNative`, `forceCloseConnections`). `portOf` and `forwardingOf` read `PORT`, `ORIGIN` and `TRUST_PROXY` as the others do. It uses `node:process`. `@bartokjs/uwebsockets` is the example.
 
 ## License and credits
 

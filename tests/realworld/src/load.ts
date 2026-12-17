@@ -1,4 +1,4 @@
-import { chain } from "@bartokjs/bartok";
+import { chain } from "bartokjs";
 import type { UserRow } from "./conduit.ts";
 import type { ConduitContext } from "./context.ts";
 import { forbidden, notFound } from "./errors.ts";

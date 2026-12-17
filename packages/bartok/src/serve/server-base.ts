@@ -1,7 +1,7 @@
-// `@bartokjs/bartok/server-base`: what the `serve()` of each runtime is made
+// `bartokjs/server-base`: what the `serve()` of each runtime is made
 // of, for a `serve()` on another server, as `@bartokjs/uwebsockets` has.
 //
-// An entry of its own, and not a part of `@bartokjs/bartok/adapter`: it
+// An entry of its own, and not a part of `bartokjs/adapter`: it
 // uses `node:process`, which an adapter has no need of.
 export {
 	AbstractServer,

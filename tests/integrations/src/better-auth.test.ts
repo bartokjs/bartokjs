@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { bartok, json, mount } from "@bartokjs/bartok";
+import { bartok, json, mount } from "bartokjs";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { cookiesOf, listen } from "./helpers.ts";

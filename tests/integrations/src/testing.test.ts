@@ -2,19 +2,12 @@
 // without a server, with a `Request` or with the typed client, an app that
 // needs something of the context is given a fake of it, and what a response
 // does not wait for is waited for.
-import {
-	bartok,
-	cookie,
-	fail,
-	json,
-	text,
-	type BaseContext,
-} from "@bartokjs/bartok";
-import { createClient } from "@bartokjs/bartok/client";
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
-import { serve } from "@bartokjs/bartok/serve";
-import { session, UnsafeMemorySessionStore } from "@bartokjs/bartok/session";
-import { timeout } from "@bartokjs/bartok/timeout";
+import { bartok, cookie, fail, json, text, type BaseContext } from "bartokjs";
+import { createClient } from "bartokjs/client";
+import { createFetchHandler } from "bartokjs/fetch";
+import { serve } from "bartokjs/serve";
+import { session, UnsafeMemorySessionStore } from "bartokjs/session";
+import { timeout } from "bartokjs/timeout";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 
 interface Note {

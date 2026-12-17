@@ -39,7 +39,7 @@ export type AbstractServerOptions = Omit<ServerOptions, "tls"> & {
  * to close it.
  *
  * For a `serve()` on another server it is exported, as
- * `@bartokjs/bartok/server-base`.
+ * `bartokjs/server-base`.
  */
 export abstract class AbstractServer<
 	Options extends AbstractServerOptions = ServerOptions,

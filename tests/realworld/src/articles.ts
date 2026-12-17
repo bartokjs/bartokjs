@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { bartok, empty, json, parseJson, schema } from "@bartokjs/bartok";
+import { bartok, empty, json, parseJson, schema } from "bartokjs";
 import { optionalAuth, requireAuth } from "./auth.ts";
 import type { ConduitStore } from "./conduit.ts";
 import type { ConduitContext } from "./context.ts";

@@ -1,4 +1,4 @@
-import { chain, fail } from "@bartokjs/bartok";
+import { chain, fail } from "bartokjs";
 import { createSigner, createVerifier } from "fast-jwt";
 import type { UserRow } from "./conduit.ts";
 import type { ConduitContext } from "./context.ts";

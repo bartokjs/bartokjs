@@ -5,8 +5,8 @@ import {
 	takes,
 	type BaseContext,
 	type JsonResponse,
-} from "@bartokjs/bartok";
-import { createClient } from "@bartokjs/bartok/client";
+} from "bartokjs";
+import { createClient } from "bartokjs/client";
 import { Hono } from "hono";
 import { setCookie } from "hono/cookie";
 import { streamText } from "hono/streaming";

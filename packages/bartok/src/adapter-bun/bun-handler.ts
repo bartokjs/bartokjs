@@ -26,7 +26,7 @@ import type { SerializedResponse } from "../response.ts";
  * its place, with one line:
  *
  * ```ts
- * declare module "@bartokjs/bartok/bun" {
+ * declare module "bartokjs/bun" {
  * 	interface BunServer extends Bun.Server<unknown> {}
  * }
  * ```
@@ -100,7 +100,7 @@ export interface BunAdapter {
 }
 
 // By the package's name: see the note in the Node adapter.
-declare module "@bartokjs/bartok" {
+declare module "bartokjs" {
 	interface Adapters {
 		bun: BunAdapter;
 	}

@@ -6,11 +6,11 @@
 //   ADAPTER=uws             uWebSockets.js, which runs on Node alone
 //   PORT                    where to listen (3000)
 //   TARGETS, COUNT          write this many Vegeta targets to this file
-import { bartok, text } from "@bartokjs/bartok";
-import { serve as serveOnBun } from "@bartokjs/bartok/bun";
-import { compileRouteMatcher } from "@bartokjs/bartok/compiler";
-import { serve as serveOnDeno } from "@bartokjs/bartok/deno";
-import { serve as serveOnNode } from "@bartokjs/bartok/node";
+import { bartok, text } from "bartokjs";
+import { serve as serveOnBun } from "bartokjs/bun";
+import { compileRouteMatcher } from "bartokjs/compiler";
+import { serve as serveOnDeno } from "bartokjs/deno";
+import { serve as serveOnNode } from "bartokjs/node";
 import { api } from "../src/app.ts";
 import { Conduit } from "../src/conduit.ts";
 import "./memory-report.ts";

@@ -190,7 +190,7 @@ importers:
 
   examples/_template:
     dependencies:
-      '@bartokjs/bartok':
+      bartokjs:
         specifier: ^0.0.0
         version: link:../../packages/bartok
     devDependencies:
@@ -200,7 +200,7 @@ importers:
 
   examples/graphql:
     dependencies:
-      '@bartokjs/bartok':
+      bartokjs:
         specifier: ^0.0.0
         version: link:../../packages/bartok
       graphql:
@@ -219,7 +219,7 @@ importers:
 
   examples/notes:
     dependencies:
-      '@bartokjs/bartok':
+      bartokjs:
         specifier: ^0.0.0
         version: link:../../packages/bartok
       zod:
@@ -303,15 +303,15 @@ importers:
         specifier: ^0.30.21
         version: 0.30.21
     devDependencies:
-      '@bartokjs/bartok':
-        specifier: workspace:*
-        version: link:../bartok
       '@cyco130/eslint-config':
         specifier: ^9.0.4
         version: 9.0.4(@typescript-eslint/utils@8.73.0(eslint@10.15.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(eslint@10.15.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
+      bartokjs:
+        specifier: workspace:*
+        version: link:../bartok
       eslint:
         specifier: ^10.15.0
         version: 10.15.0(supports-color@10.2.2)
@@ -428,15 +428,15 @@ importers:
 
   packages/uwebsockets:
     devDependencies:
-      '@bartokjs/bartok':
-        specifier: workspace:*
-        version: link:../bartok
       '@cyco130/eslint-config':
         specifier: ^9.0.4
         version: 9.0.4(@typescript-eslint/utils@8.73.0(eslint@10.15.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(eslint@10.15.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
+      bartokjs:
+        specifier: workspace:*
+        version: link:../bartok
       eslint:
         specifier: ^10.15.0
         version: 10.15.0(supports-color@10.2.2)
@@ -462,9 +462,6 @@ importers:
         specifier: ^8.23.2
         version: 8.23.2
     devDependencies:
-      '@bartokjs/bartok':
-        specifier: workspace:*
-        version: link:../bartok
       '@cyco130/eslint-config':
         specifier: ^9.0.4
         version: 9.0.4(@typescript-eslint/utils@8.73.0(eslint@10.15.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(eslint@10.15.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
@@ -474,6 +471,9 @@ importers:
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
+      bartokjs:
+        specifier: workspace:*
+        version: link:../bartok
       eslint:
         specifier: ^10.15.0
         version: 10.15.0(supports-color@10.2.2)
@@ -492,15 +492,15 @@ importers:
 
   playground:
     dependencies:
-      '@bartokjs/bartok':
-        specifier: workspace:*
-        version: link:../packages/bartok
       '@bartokjs/pages':
         specifier: workspace:*
         version: link:../packages/pages
       '@bartokjs/preact':
         specifier: workspace:*
         version: link:../packages/preact
+      bartokjs:
+        specifier: workspace:*
+        version: link:../packages/bartok
       preact:
         specifier: ^11.2.0
         version: 11.2.0(preact-render-to-string@6.8.3)
@@ -529,15 +529,15 @@ importers:
 
   playground-react:
     dependencies:
-      '@bartokjs/bartok':
-        specifier: workspace:*
-        version: link:../packages/bartok
       '@bartokjs/pages':
         specifier: workspace:*
         version: link:../packages/pages
       '@bartokjs/react':
         specifier: workspace:*
         version: link:../packages/react
+      bartokjs:
+        specifier: workspace:*
+        version: link:../packages/bartok
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -572,15 +572,15 @@ importers:
 
   tests/e2e:
     dependencies:
-      '@bartokjs/bartok':
-        specifier: workspace:*
-        version: link:../../packages/bartok
       '@bartokjs/uwebsockets':
         specifier: workspace:*
         version: link:../../packages/uwebsockets
       '@bartokjs/ws':
         specifier: workspace:*
         version: link:../../packages/ws
+      bartokjs:
+        specifier: workspace:*
+        version: link:../../packages/bartok
       uWebSockets.js:
         specifier: github:uNetworking/uWebSockets.js#v20.72.0
         version: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712
@@ -621,9 +621,6 @@ importers:
 
   tests/integrations:
     dependencies:
-      '@bartokjs/bartok':
-        specifier: workspace:*
-        version: link:../../packages/bartok
       '@opentelemetry/api':
         specifier: ^1.10.0
         version: 1.10.0
@@ -636,6 +633,9 @@ importers:
       '@opentelemetry/sdk-trace-base':
         specifier: ^2.12.0
         version: 2.12.1(@opentelemetry/api@1.10.0)
+      bartokjs:
+        specifier: workspace:*
+        version: link:../../packages/bartok
       better-auth:
         specifier: ^1.7.29
         version: 1.7.29(@opentelemetry/api@1.10.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.1(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)))
@@ -715,9 +715,6 @@ importers:
 
   tests/realworld:
     dependencies:
-      '@bartokjs/bartok':
-        specifier: workspace:*
-        version: link:../../packages/bartok
       '@bartokjs/uwebsockets':
         specifier: workspace:*
         version: link:../../packages/uwebsockets
@@ -739,6 +736,9 @@ importers:
       '@hono/zod-validator':
         specifier: ^0.9.1
         version: 0.9.1(hono@4.13.21)(zod@4.6.7)
+      bartokjs:
+        specifier: workspace:*
+        version: link:../../packages/bartok
       elysia:
         specifier: ^1.4.28
         version: 1.4.32(@sinclair/typebox@0.34.52)(exact-mirror@0.2.9(@sinclair/typebox@0.34.52))(file-type@22.3.0(supports-color@10.2.2))(openapi-types@12.1.3)(typescript@6.0.3)
@@ -791,15 +791,15 @@ importers:
 
   tests/speed:
     dependencies:
-      '@bartokjs/bartok':
-        specifier: workspace:*
-        version: link:../../packages/bartok
       '@bartokjs/uwebsockets':
         specifier: workspace:*
         version: link:../../packages/uwebsockets
       '@bartokjs/ws':
         specifier: workspace:*
         version: link:../../packages/ws
+      bartokjs:
+        specifier: workspace:*
+        version: link:../../packages/bartok
     devDependencies:
       '@cyco130/eslint-config':
         specifier: ^9.0.4

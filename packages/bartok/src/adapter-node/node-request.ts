@@ -60,7 +60,7 @@ export const upgrades: WeakMap<NodeOutgoing, NodeUpgrade> = new WeakMap();
 // By the package's name, not by a relative path: this is what the built
 // declarations need, where the files are no longer what they are here. The
 // tsconfig maps the name to the source.
-declare module "@bartokjs/bartok" {
+declare module "bartokjs" {
 	interface Adapters {
 		"node-http": NodeAdapter;
 	}

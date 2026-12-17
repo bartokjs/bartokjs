@@ -39,7 +39,7 @@ import type {
 
 /**
  * The options of `serve()` that Node alone has: the third argument of the
- * `serve()` of `@bartokjs/bartok/node`.
+ * `serve()` of `bartokjs/node`.
  *
  * Beside the three of Bartok's own, it is what Node takes: the options of
  * `createServer()` of `node:http` (`keepAliveTimeout`, `requestTimeout`,

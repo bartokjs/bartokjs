@@ -15,14 +15,14 @@ import { createGunzip } from "node:zlib";
 import compression from "compression";
 import connect, { type NextHandleFunction } from "connect";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { bartok, BartokResponse, json, text } from "@bartokjs/bartok";
+import { bartok, BartokResponse, json, text } from "bartokjs";
 import {
 	createNodeMiddleware,
 	serve,
 	type Server as BartokServer,
-} from "@bartokjs/bartok/node";
-import { serverSentEvents } from "@bartokjs/bartok/sse";
-import { file } from "@bartokjs/bartok/static";
+} from "bartokjs/node";
+import { serverSentEvents } from "bartokjs/sse";
+import { file } from "bartokjs/static";
 
 // See express.test.ts.
 const onNode = !("bun" in process.versions) && !("deno" in process.versions);

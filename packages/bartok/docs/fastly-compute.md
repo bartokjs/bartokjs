@@ -4,7 +4,7 @@
 
 ```ts
 // src/service.ts
-import { createFastlyListener } from "@bartokjs/bartok/fastly";
+import { createFastlyListener } from "bartokjs/fastly";
 import { app } from "./app.ts";
 
 addEventListener("fetch", createFastlyListener(app.createHandler()));

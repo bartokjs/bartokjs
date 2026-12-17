@@ -12,13 +12,13 @@ import {
 	type SerializedResponse,
 	type Upgrade,
 	type UpgradeBody,
-} from "@bartokjs/bartok";
+} from "bartokjs";
 import {
 	behindProxy,
 	createForwarding,
 	parseRequestTarget,
 	printError,
-} from "@bartokjs/bartok/adapter";
+} from "bartokjs/adapter";
 import type {
 	HttpRequest,
 	HttpResponse,

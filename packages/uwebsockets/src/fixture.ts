@@ -1,7 +1,7 @@
 // A server for the tests of the adapter, which run it with Node and talk
 // to it over a socket. It serves the app that the core tests its own
 // adapters with. It prints its port and stops when its input ends.
-import { json, text } from "@bartokjs/bartok";
+import { json, text } from "bartokjs";
 import uWS from "uWebSockets.js";
 import {
 	app,

@@ -1,4 +1,4 @@
-import { empty, errorMap, json, type SchemaIssue } from "@bartokjs/bartok";
+import { empty, errorMap, json, type SchemaIssue } from "bartokjs";
 import type { ApiErrors } from "./types.ts";
 
 /**

@@ -1,4 +1,4 @@
-import { chain, fail, type BaseContext } from "@bartokjs/bartok";
+import { chain, fail, type BaseContext } from "bartokjs";
 import type { Db, User } from "./db.ts";
 
 /** Who is asking, if they say: `ctx.user` is a user or `null`. */

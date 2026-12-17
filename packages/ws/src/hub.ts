@@ -11,7 +11,7 @@ import {
 	type SerializedResponse,
 	type TypedResponse,
 	type UpgradeBody,
-} from "@bartokjs/bartok";
+} from "bartokjs";
 import {
 	sizeOf,
 	type Connection,

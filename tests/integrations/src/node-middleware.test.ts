@@ -15,13 +15,13 @@ import { createProxyMiddleware } from "http-proxy-middleware";
 import morgan from "morgan";
 import serveStatic from "serve-static";
 import { afterAll, describe, expect, test } from "vitest";
-import { bartok, BartokResponse, json, text } from "@bartokjs/bartok";
+import { bartok, BartokResponse, json, text } from "bartokjs";
 import {
 	serve,
 	type NodeServerOptions,
 	type Server,
 	type ServerOptions,
-} from "@bartokjs/bartok/node";
+} from "bartokjs/node";
 
 // See express.test.ts.
 const onNode = !("bun" in process.versions) && !("deno" in process.versions);

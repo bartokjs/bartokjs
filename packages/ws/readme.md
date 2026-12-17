@@ -1,11 +1,11 @@
 # @bartokjs/ws
 
-WebSockets for a [Bartok](https://github.com/bartokjs/bartok) app, with one API on Node, Bun, Deno, Cloudflare Workers and uWebSockets.js. It is shaped like the server-sent events of the core (`@bartokjs/bartok/sse`): a function for one connection, and a hub for many.
+WebSockets for a [Bartok](https://github.com/bartokjs/bartok) app, with one API on Node, Bun, Deno, Cloudflare Workers and uWebSockets.js. It is shaped like the server-sent events of the core (`bartokjs/sse`): a function for one connection, and a hub for many.
 
 ## Install
 
 ```sh
-npm install @bartokjs/bartok @bartokjs/ws
+npm install bartokjs @bartokjs/ws
 ```
 
 On Node the connections are made by the [`ws`](https://github.com/websockets/ws) library, which is a dependency of this package and is loaded when the first client connects. Bun, Deno and Cloudflare Workers have WebSockets of their own, and `ws` is never loaded there.
@@ -15,8 +15,8 @@ On Node the connections are made by the [`ws`](https://github.com/websockets/ws)
 A WebSocket is the answer of a route, as anything else is:
 
 ```ts
-import { bartok } from "@bartokjs/bartok";
-import { serve } from "@bartokjs/bartok/serve";
+import { bartok } from "bartokjs";
+import { serve } from "bartokjs/serve";
 import { webSocket } from "@bartokjs/ws";
 
 const app = bartok().get("/echo", ({ request }) =>
@@ -107,10 +107,7 @@ Of a hub, and of `webSocket()`:
 
 ```ts
 import { createServer } from "node:http";
-import {
-  createNodeListener,
-  createNodeUpgradeListener,
-} from "@bartokjs/bartok/node";
+import { createNodeListener, createNodeUpgradeListener } from "bartokjs/node";
 
 const handler = app.createHandler();
 const server = createServer(
@@ -128,7 +125,7 @@ The adapter for Node makes WebSockets on Bun and on Deno too, for a program that
 **Bun with a server of the program's own:**
 
 ```ts
-import { bunWebSocket, createBunHandler } from "@bartokjs/bartok/bun";
+import { bunWebSocket, createBunHandler } from "bartokjs/bun";
 
 Bun.serve({
   fetch: createBunHandler(app.createHandler()),
@@ -139,7 +136,7 @@ Bun.serve({
 **On Cloudflare Workers a connection belongs to the request that made it.** Its own functions (`open`, `message`, `close`) may speak to it, and nothing else may: a `broadcast()` that reaches the peer of another request is refused by the platform, which is reported as an error, and the hub gives that peer up. And two requests need not even be in the same instance of the worker. What Cloudflare has for many clients that speak to each other is a Durable Object, where all of them are in one place. The handler runs in one as it does in the worker, and a hub needs nothing else:
 
 ```ts
-import { createCloudflareHandler } from "@bartokjs/bartok/cloudflare";
+import { createCloudflareHandler } from "bartokjs/cloudflare";
 
 const handle = createCloudflareHandler(app.createHandler());
 
@@ -173,7 +170,7 @@ The class is bound in the configuration of the worker (here as `ROOM`), as Cloud
 
 What differs between them:
 
-- **The limit of a message** is Node's to keep (a larger message is not read). Bun has one limit for the whole server (its own unless told, in `websocket` among Bun's options of `serve()` of `@bartokjs/bartok/bun`, its third argument) and uWebSockets.js one for a behavior (16 KiB unless told), and a message has passed it when `maxMessageBytes` is looked at: so that can only be a lower one there. On Deno and Cloudflare Workers the message has arrived before it is counted.
+- **The limit of a message** is Node's to keep (a larger message is not read). Bun has one limit for the whole server (its own unless told, in `websocket` among Bun's options of `serve()` of `bartokjs/bun`, its third argument) and uWebSockets.js one for a behavior (16 KiB unless told), and a message has passed it when `maxMessageBytes` is looked at: so that can only be a lower one there. On Deno and Cloudflare Workers the message has arrived before it is counted.
 - **A ping** cannot be sent by a program on Deno and Cloudflare Workers, so `pingInterval` does nothing there.
 - **A client that is too far behind** is cut off on Node, Bun and uWebSockets.js. The last two have a limit of their own for it as well, and drop a message that goes over it: the connection is then closed here. So `maxBufferBytesPerClient` can only be a lower limit than theirs, which is 16 MiB on Bun (`backpressureLimit`, in the option `webSocket` of `serve()`) and 64 KiB on uWebSockets.js (`maxBackpressure` of the behavior) unless told: on uWebSockets.js the default of 1 MiB is not reached without it. Deno has no way to close without the other side: the peer is closed for the program at once, and the connection goes when the client or Deno ends it. Cloudflare Workers do not say how much waits for a client, so nobody is cut off there. On Deno a message counts as waiting from the moment that it is sent, before Deno has tried to send it: so a client is judged there by what waited when the messages of one go began.
 - **On Node, a client that leaves while the handler still runs** is not seen to leave until the connection is made: the request is not aborted for it, and its peer opens and closes.

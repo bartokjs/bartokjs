@@ -17,10 +17,10 @@ import {
 	json,
 	text,
 	type BaseContext,
-} from "@bartokjs/bartok";
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
-import { requestLog, type Logger } from "@bartokjs/bartok/log";
-import { tracing, type TracingApi } from "@bartokjs/bartok/tracing";
+} from "bartokjs";
+import { createFetchHandler } from "bartokjs/fetch";
+import { requestLog, type Logger } from "bartokjs/log";
+import { tracing, type TracingApi } from "bartokjs/tracing";
 import { beforeEach, describe, expect, expectTypeOf, it } from "vitest";
 import { listen } from "./helpers.ts";
 
@@ -112,7 +112,7 @@ describe("the span of a request", () => {
 			"url.scheme": "http",
 			"user_agent.original": "a test",
 		});
-		expect(span.instrumentationScope.name).toBe("@bartokjs/bartok");
+		expect(span.instrumentationScope.name).toBe("bartokjs");
 	});
 
 	it("is the active one for what the request starts, each request for its own", async () => {

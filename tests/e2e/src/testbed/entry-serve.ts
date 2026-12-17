@@ -1,6 +1,6 @@
 // Node, Bun and Deno, each by `serve()` of the entry that chooses among
 // them by the condition of the package that the runtime gives.
-import { serve } from "@bartokjs/bartok/serve";
+import { serve } from "bartokjs/serve";
 import { report } from "./app.ts";
 import { PORT, untilInputEnds } from "./listen.ts";
 import { appWithFiles } from "./with-files.ts";

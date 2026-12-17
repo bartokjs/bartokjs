@@ -24,7 +24,7 @@ import type { SerializedResponse } from "../response.ts";
  * runs on Deno can have Deno's type in its place, with one line:
  *
  * ```ts
- * declare module "@bartokjs/bartok/deno" {
+ * declare module "bartokjs/deno" {
  * 	interface DenoServeInfo extends Deno.ServeHandlerInfo {}
  * }
  * ```
@@ -50,7 +50,7 @@ export interface DenoAdapter {
 }
 
 // By the package's name: see the note in the Node adapter.
-declare module "@bartokjs/bartok" {
+declare module "bartokjs" {
 	interface Adapters {
 		deno: DenoAdapter;
 	}

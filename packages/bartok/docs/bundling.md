@@ -32,7 +32,7 @@ What changes with the platform is what the bundle may leave as an import:
 - **`platform: "node"`** leaves the modules of Node (`node:fs` and the others) as imports, which is right where Node runs the file.
 - **`platform: "neutral"`** assumes nothing. A bundler then also stops reading the `module` and `main` fields of a `package.json`, by which older packages say where they start, so those are named again: without them an import of such a package is left in the file as it is, and fails where the file runs.
 - **`external: [/^node:/]`** leaves the modules of Node as imports where the runtime has them under those names without being Node, as Deno does.
-- **Bartok needs nothing of Node** in a worker or a service: no compatibility flag, no polyfill. The entries that read a disk (`@bartokjs/bartok/static`, `/disk-storage`, `/node`) are not for a platform without one, and nothing else imports them.
+- **Bartok needs nothing of Node** in a worker or a service: no compatibility flag, no polyfill. The entries that read a disk (`bartokjs/static`, `/disk-storage`, `/node`) are not for a platform without one, and nothing else imports them.
 - **A bundler leaves out what an app does not use.** A handler with two routes is about 26 KB, minified, and 9 KB compressed.
 
 Files that the app reads when it runs (a folder for `serveStatic()`, say) are not part of the bundle: copy them beside it, where the platform has a disk, or give them to the platform to serve, where it has none. Each page says which.

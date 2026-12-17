@@ -1,4 +1,4 @@
-import type { BaseContext } from "@bartokjs/bartok";
+import type { BaseContext } from "bartokjs";
 import type { ConduitStore } from "./conduit.ts";
 
 /** What the API needs from the app that uses it. */

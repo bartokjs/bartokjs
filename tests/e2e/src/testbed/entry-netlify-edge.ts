@@ -3,7 +3,7 @@
 // returning nothing, and so the files of `public` are the platform's to
 // serve. A method that a path does not have is handed on as well, so the
 // 405 is not the app's there.
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import { createFetchHandler } from "bartokjs/fetch";
 import { app, report } from "./app.ts";
 
 interface Context {

@@ -200,9 +200,9 @@ export interface ServerAddress {
 }
 
 /**
- * What a `serve()` is. That of `@bartokjs/bartok/serve` takes the options
+ * What a `serve()` is. That of `bartokjs/serve` takes the options
  * that every runtime has, and no more. The `serve()` of one runtime
- * (`@bartokjs/bartok/node`, `/bun`, `/deno`) takes a third argument, with
+ * (`bartokjs/node`, `/bun`, `/deno`) takes a third argument, with
  * the options of that runtime alone: `ServeFn<Platform>` is such a one.
  */
 export type ServeFn<Platform extends object = never> = (

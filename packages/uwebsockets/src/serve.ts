@@ -5,7 +5,7 @@ import {
 	type Servable,
 	type Server,
 	type ServerOptions,
-} from "@bartokjs/bartok/server-base";
+} from "bartokjs/server-base";
 import uWS, {
 	type AppOptions,
 	type ListenOptions,
@@ -62,7 +62,7 @@ export interface UWebSocketsServer extends Server {
 
 /**
  * Starts a server of uWebSockets.js for an app or a handler, as `serve()`
- * of `@bartokjs/bartok/serve` does on the server of the runtime:
+ * of `bartokjs/serve` does on the server of the runtime:
  *
  * ```ts
  * import { serve } from "@bartokjs/uwebsockets";
@@ -89,7 +89,7 @@ export function serve(
 	const others = options as ServerOptions;
 	if (others.http2) {
 		throw new Error(
-			"uWebSockets.js has no HTTP/2 server: remove the http2 option, or use serve() of @bartokjs/bartok/serve",
+			"uWebSockets.js has no HTTP/2 server: remove the http2 option, or use serve() of bartokjs/serve",
 		);
 	}
 	if (others.ipv6Only !== undefined) {

@@ -1,4 +1,4 @@
-import { bartok, chain, json, type BaseContext } from "@bartokjs/bartok";
+import { bartok, chain, json, type BaseContext } from "bartokjs";
 import { createDb } from "./db.ts";
 import { apiErrors } from "./errors.ts";
 import { notes } from "./notes.ts";

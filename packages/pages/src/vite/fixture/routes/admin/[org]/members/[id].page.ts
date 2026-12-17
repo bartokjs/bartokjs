@@ -1,4 +1,4 @@
-import { chain } from "@bartokjs/bartok";
+import { chain } from "bartokjs";
 import { h } from "preact";
 import type { Levels } from "../../../../routes.gen.ts";
 

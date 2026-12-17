@@ -9,10 +9,10 @@ import {
 	fail,
 	json,
 	type BaseContext,
-} from "@bartokjs/bartok";
-import { createClient } from "@bartokjs/bartok/client";
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
-import { memoryRateLimitStore, rateLimit } from "@bartokjs/bartok/rate-limit";
+} from "bartokjs";
+import { createClient } from "bartokjs/client";
+import { createFetchHandler } from "bartokjs/fetch";
+import { memoryRateLimitStore, rateLimit } from "bartokjs/rate-limit";
 import {
 	createLocalJWKSet,
 	exportJWK,

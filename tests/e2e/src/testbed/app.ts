@@ -15,16 +15,16 @@ import {
 	parseJson,
 	parseQuery,
 	text,
-} from "@bartokjs/bartok";
-import { cache, memoryCacheStore } from "@bartokjs/bartok/cache";
-import { parseFormData, readFormData } from "@bartokjs/bartok/multipart";
+} from "bartokjs";
+import { cache, memoryCacheStore } from "bartokjs/cache";
+import { parseFormData, readFormData } from "bartokjs/multipart";
 import {
 	EncryptedCookieStore,
 	session,
 	SignedCookieStore,
 	type SessionStore,
-} from "@bartokjs/bartok/session";
-import { serverSentEvents } from "@bartokjs/bartok/sse";
+} from "bartokjs/session";
+import { serverSentEvents } from "bartokjs/sse";
 import { webSocket } from "@bartokjs/ws";
 
 const MEBIBYTE = 1024 * 1024;

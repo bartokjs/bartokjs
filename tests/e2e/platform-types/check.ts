@@ -1,11 +1,11 @@
 // Checked with the types of Node, Bun and Deno together (`tsconfig.json`
 // beside this file), by `pnpm run test:typecheck-platforms`, against the
 // types that were built. Nothing here runs.
-import { bartok } from "@bartokjs/bartok";
-import { serve as serveOnBun } from "@bartokjs/bartok/bun";
-import { serve as serveOnDeno } from "@bartokjs/bartok/deno";
-import { serve as serveOnNode } from "@bartokjs/bartok/node";
-import { serve } from "@bartokjs/bartok/serve";
+import { bartok } from "bartokjs";
+import { serve as serveOnBun } from "bartokjs/bun";
+import { serve as serveOnDeno } from "bartokjs/deno";
+import { serve as serveOnNode } from "bartokjs/node";
+import { serve } from "bartokjs/serve";
 
 const app = bartok();
 

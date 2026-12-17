@@ -1,9 +1,9 @@
 // An app as a function of the Fetch API: inside another framework, behind
 // the typed client without a server, and mounted in another app.
 import { describe, expect, expectTypeOf, test } from "vitest";
-import { bartok, json, mount, parseJson, text } from "@bartokjs/bartok";
-import { createClient } from "@bartokjs/bartok/client";
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import { bartok, json, mount, parseJson, text } from "bartokjs";
+import { createClient } from "bartokjs/client";
+import { createFetchHandler } from "bartokjs/fetch";
 import { Hono } from "hono";
 import { mount as honoMount } from "hono/mount";
 

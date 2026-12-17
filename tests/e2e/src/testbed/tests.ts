@@ -4,7 +4,7 @@
 //
 // Most of them were the tests of Hattip's testbed.
 import { isIP } from "node:net";
-import { createClient } from "@bartokjs/bartok/client";
+import { createClient } from "bartokjs/client";
 import { describe, expect, test } from "vitest";
 import type { app } from "./app.ts";
 import type { Target } from "./launch.ts";

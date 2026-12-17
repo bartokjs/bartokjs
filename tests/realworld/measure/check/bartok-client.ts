@@ -1,6 +1,6 @@
 // The app on Bartok with a client that calls three of its routes: what
 // `check-time.ts` gives the checker to see what the client's types cost.
-import { createClient } from "@bartokjs/bartok/client";
+import { createClient } from "bartokjs/client";
 import type { api } from "../../src/app.ts";
 
 const client = createClient<typeof api>({ baseUrl: "http://localhost/api" });

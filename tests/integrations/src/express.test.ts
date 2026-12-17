@@ -3,12 +3,8 @@ import type { AddressInfo } from "node:net";
 import connect from "connect";
 import express from "express";
 import { afterAll, describe, expect, test } from "vitest";
-import { bartok, json, parseJson, text } from "@bartokjs/bartok";
-import {
-	createNodeMiddleware,
-	errorMiddleware,
-	serve,
-} from "@bartokjs/bartok/node";
+import { bartok, json, parseJson, text } from "bartokjs";
+import { createNodeMiddleware, errorMiddleware, serve } from "bartokjs/node";
 
 // The middleware is for Node's own servers, which Express and Connect are
 // made for: on another runtime this would say how well that acts as Node.

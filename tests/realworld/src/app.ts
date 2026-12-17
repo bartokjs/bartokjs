@@ -1,4 +1,4 @@
-import { bartok, json } from "@bartokjs/bartok";
+import { bartok, json } from "bartokjs";
 import { articles } from "./articles.ts";
 import { comments } from "./comments.ts";
 import { UniqueViolation } from "./conduit.ts";

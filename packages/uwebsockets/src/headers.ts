@@ -1,4 +1,4 @@
-import type { RequestHeaders } from "@bartokjs/bartok";
+import type { RequestHeaders } from "bartokjs";
 
 /**
  * The value of a header in a list of names and values in turn, with the

@@ -2,8 +2,8 @@
 // (`fixture-serve.ts`).
 import assert from "node:assert/strict";
 import { connect } from "node:net";
-import { bartok, text } from "@bartokjs/bartok";
-import type { ServeFn } from "@bartokjs/bartok/server-base";
+import { bartok, text } from "bartokjs";
+import type { ServeFn } from "bartokjs/server-base";
 import {
 	gate,
 	originOf,

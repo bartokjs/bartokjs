@@ -1,4 +1,4 @@
-import { bartok, json, mount, type BaseContext } from "@bartokjs/bartok";
+import { bartok, json, mount, type BaseContext } from "bartokjs";
 import { createYoga } from "graphql-yoga";
 import { schema, type GraphQLContext, type Note } from "./schema.ts";
 

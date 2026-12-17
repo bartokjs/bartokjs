@@ -9,7 +9,7 @@ import {
 	UPGRADE,
 	BartokResponse,
 	type UpgradeBody,
-} from "@bartokjs/bartok";
+} from "bartokjs";
 import {
 	App,
 	us_listen_socket_close,

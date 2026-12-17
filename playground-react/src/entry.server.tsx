@@ -1,6 +1,6 @@
-import { bartok } from "@bartokjs/bartok";
-import { createNodeListener, serve } from "@bartokjs/bartok/node";
-import { serveStatic } from "@bartokjs/bartok/static";
+import { bartok } from "bartokjs";
+import { createNodeListener, serve } from "bartokjs/node";
+import { serveStatic } from "bartokjs/static";
 import { pages } from "./routes.gen.ts";
 
 const built = import.meta.env.COMMAND === "build";

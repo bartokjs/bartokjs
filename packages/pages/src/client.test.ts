@@ -2,8 +2,8 @@
 // fixture's pages, for the browser and for the server, with the server's
 // handler in the place of `fetch`. What the client would render is compared
 // with what the server did render.
-import { bartok } from "@bartokjs/bartok";
-import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import { bartok } from "bartokjs";
+import { createFetchHandler } from "bartokjs/fetch";
 import type { Component } from "@bartokjs/preact";
 import { renderer } from "@bartokjs/preact/server";
 import { parse } from "devalue";

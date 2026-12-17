@@ -39,7 +39,7 @@ export interface FastlyAdapter {
 }
 
 // By the package's name: see the note in the Node adapter.
-declare module "@bartokjs/bartok" {
+declare module "bartokjs" {
 	interface Adapters {
 		fastly: FastlyAdapter;
 	}
