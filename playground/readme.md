@@ -11,7 +11,7 @@ pnpm --filter @bartokjs/playground build     # the client and the server into di
 pnpm --filter @bartokjs/playground start     # the built server, on port 3000
 ```
 
-- `src/entry.server.tsx`: the server, which is `bartok().use(pages)`. In development vavite runs it inside Vite's dev server; built, it listens by itself and sends the files of the client's build (`dist/client`) too, with `serveStatic()`.
+- `src/entry.server.tsx`: the server, which is `bartok().use(pages())`. In development vavite runs it inside Vite's dev server; built, it listens by itself and sends the files of the client's build (`dist/client`) too, with `serveStatic()`.
 - `src/entry.client.tsx`: what the browser runs: `start({ routes, find, renderer })` with the written routes of the browser. Every page has a script for it.
 - `src/routes/`: the app's pages and layouts. The members' layout has a plugin of Bartok that knows nothing of pages as its `serverHooks` (`src/auth.ts`).
 - `src/routes.gen.ts` and `src/routes.client.gen.ts`: the routes, written by the plugin. Not formatted (`.prettierignore`) and not linted.

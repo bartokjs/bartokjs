@@ -659,30 +659,31 @@ export function generateRoutes(
 		const server = needsData(route, exportsOfModule);
 
 		pages.push(
-			`\t.use(`,
-			`\t\tpage({`,
-			`\t\t\tpattern: ${JSON.stringify(route.pattern)},`,
-			`\t\t\tid: ${index},`,
-			`\t\t\trenderer: ${renderers.get(route.renderer.name)!},`,
+			`\t\t.use(`,
+			`\t\t\tpage({`,
+			`\t\t\t\tpattern: ${JSON.stringify(route.pattern)},`,
+			`\t\t\t\tid: ${index},`,
+			`\t\t\t\trenderer: ${renderers.get(route.renderer.name)!},`,
 			...(route.layouts.length > 0
 				? [
-						`\t\t\tlayouts: [${route.layouts.map((module) => layouts.get(module)!.name).join(", ")}],`,
+						`\t\t\t\tlayouts: [${route.layouts.map((module) => layouts.get(module)!.name).join(", ")}],`,
 					]
 				: []),
-			`\t\t\tpage: ${eager ? name : `() => import(${specifier(route.page)})`},`,
-			...(chain === "base" ? [] : [`\t\t\tchain: ${chain},`]),
+			`\t\t\t\tpage: ${eager ? name : `() => import(${specifier(route.page)})`},`,
+			...(chain === "base" ? [] : [`\t\t\t\tchain: ${chain},`]),
 			...(withAssets
 				? [
-						`\t\t\tassets: [${[
+						`\t\t\t\tassets: [${[
 							"entry",
 							...route.layouts.map((module) => layouts.get(module)!.assets),
 							`a${name}`,
 						].join(", ")}],`,
 					]
 				: []),
-			...(server ? [] : [`\t\t\tdata: false,`]),
-			`\t\t}),`,
-			`\t)`,
+			...(server ? [] : [`\t\t\t\tdata: false,`]),
+			`\t\t\t\toptions,`,
+			`\t\t\t}),`,
+			`\t\t)`,
 		);
 	});
 
@@ -709,8 +710,17 @@ export function generateRoutes(
 		...levels,
 		`}`,
 		``,
-		`/** The routes of the pages, for the server. */`,
-		`export const pages = plugin()${pages.length > 0 ? "\n" + pages.join("\n") : ""};`,
+		`/**`,
+		` * The routes of the pages, for the server: \`bartok().use(pages())\`,`,
+		` * with what the app says of all its pages.`,
+		` */`,
+		...(pages.length > 0
+			? [
+					`export const pages = (options?: PagesOptions) =>`,
+					`\tplugin()`,
+					pages.join("\n") + ";",
+				]
+			: [`export const pages = (_options?: PagesOptions) => plugin();`]),
 		``,
 	].join("\n");
 
@@ -732,8 +742,7 @@ export function generateRoutes(
 		"page",
 		"type CtxOf",
 		"type DataOf",
-		"type Within",
-	]);
+	]).concat("type PagesOptions", used(["type Within"]));
 
 	return [
 		`// Written by the plugin for the routes, from the pages and the layouts.`,

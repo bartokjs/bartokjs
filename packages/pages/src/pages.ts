@@ -71,6 +71,22 @@ export interface PageModule<Component = unknown> {
 	readonly serverLoad?: (ctx: any) => unknown;
 }
 
+/**
+ * What an app says of all its pages: what `pages()` of the written routes
+ * takes.
+ */
+export interface PagesOptions {
+	/**
+	 * Whether a page may be sent bit by bit, where its renderer does that:
+	 * `false` for no page ever, or a function that says so for a request,
+	 * given the context that the page's loads were given. A page that may
+	 * not is sent whole, when all of it has been rendered, and its head has
+	 * what all of it said: what a reader that runs no scripts should have,
+	 * a crawler for one. Unless it is given, every page may.
+	 */
+	stream?: boolean | ((ctx: BaseContext) => boolean) | undefined;
+}
+
 export interface PageOptions<Component = unknown> {
 	/** The pattern of the page's route, in Bartok's notation. */
 	pattern: string;
@@ -113,6 +129,8 @@ export interface PageOptions<Component = unknown> {
 	 * (no hooks, no before-load and no load at any level) needs none.
 	 */
 	data?: boolean;
+	/** What the app says of all its pages. */
+	options?: PagesOptions | undefined;
 }
 
 type Mode = "page" | "data";
@@ -596,10 +614,19 @@ async function respond(
 
 	const { renderer } = options;
 	const head = stillHead();
-	const root = await renderer.render(
+	const may = options.options?.stream ?? true;
+	const stream = typeof may === "function" ? may(ctx) : may;
+	let root = await renderer.render(
 		plan(layouts, pageModule, payload, renderer.Boundary),
 		{ navigation: stillNavigation(hrefOf(ctx)), head },
+		{ stream },
 	);
+	// A stream all the same: read to its end, so that the page is whole
+	// and its head has all that was said.
+	if (!stream && typeof root !== "string") {
+		root = await new Response(root).text();
+	}
+
 	const document = renderDocument(
 		root,
 		body,

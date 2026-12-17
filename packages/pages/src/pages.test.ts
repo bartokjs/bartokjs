@@ -29,6 +29,7 @@ import {
 	type LayoutModule as AnyLayoutModule,
 	type PageModule as AnyPageModule,
 	type PageOptions as AnyPageOptions,
+	type PagesOptions,
 } from "./pages.ts";
 import type { NamedFailure } from "./payload.ts";
 import { Head, useHead, type Component } from "@bartokjs/preact";
@@ -1187,7 +1188,7 @@ describe("a renderer", () => {
 			.map((part) => `[${part.component} ${JSON.stringify(part.props)}]`)
 			.join("");
 
-	const named = (renderer: ServerRenderer<string>) => {
+	const named = (renderer: ServerRenderer<string>, options?: PagesOptions) => {
 		const reported: unknown[] = [];
 		const handle = createFetchHandler(
 			bartok()
@@ -1204,6 +1205,7 @@ describe("a renderer", () => {
 							},
 						],
 						page: { default: "Page", serverLoad: () => ({ name: "n" }) },
+						options,
 					}),
 				)
 				.createHandler({
@@ -1357,6 +1359,57 @@ describe("a renderer", () => {
 
 		expect(reason).toBeInstanceOf(DOMException);
 		expect((reason as DOMException).name).toBe("AbortError");
+	});
+
+	test("is told that the page may be a stream, unless the app says that it may not: of every page, or of a request", async () => {
+		const told: boolean[] = [];
+		const renderer: ServerRenderer<string> = {
+			Boundary: "Plain",
+			render: (parts, reach, options) => {
+				told.push(options.stream);
+				return written(parts);
+			},
+		};
+
+		await named(renderer).ask();
+		await named(renderer, {}).ask();
+		await named(renderer, { stream: false }).ask();
+		expect(told).toEqual([true, true, false]);
+
+		// With the context that the loads were given.
+		const { ask } = named(renderer, {
+			stream: (ctx) => !ctx.request.headers.get("user-agent")?.includes("bot"),
+		});
+		await ask({ "user-agent": "a browser" });
+		await ask({ "user-agent": "a bot" });
+		expect(told.slice(3)).toEqual([true, false]);
+	});
+
+	test("that gives a stream for a page that may not be one has it read to its end: the page is whole, with what all of it said of the head", async () => {
+		const encoder = new TextEncoder();
+		const { ask } = named(
+			{
+				Boundary: "Plain",
+				render(parts, { head }) {
+					head.entry().set({ title: "Early" });
+					return new ReadableStream<Uint8Array>({
+						async start(controller) {
+							controller.enqueue(encoder.encode("<p>first</p>"));
+							await new Promise((resolve) => setTimeout(resolve, 5));
+							head.entry().set({ title: "Late" });
+							controller.enqueue(encoder.encode("<p>last</p>"));
+							controller.close();
+						},
+					});
+				},
+			},
+			{ stream: false },
+		);
+
+		const response = await ask();
+		const text = await response.text();
+		expect(text).toContain(`<title>Late</title>`);
+		expect(text).toContain(`<div id="root"><p>first</p><p>last</p></div>`);
 	});
 
 	test("that throws is Bartok's 500", async () => {

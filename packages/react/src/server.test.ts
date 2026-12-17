@@ -17,6 +17,9 @@ import { Head, useHead, useLocation } from "./context.ts";
 import type { Component } from "./nest.ts";
 import { renderer } from "./server.ts";
 
+const STREAM = { stream: true };
+const WHOLE = { stream: false };
+
 const reach = (): Reach & { head: ReturnType<typeof stillHead> } => ({
 	navigation: stillNavigation("http://app.test/here"),
 	head: stillHead(),
@@ -54,6 +57,7 @@ describe("React on the server", () => {
 		const rendered = await renderer.render(
 			[part(Layout), part(Page, { name: "Page" })],
 			given,
+			STREAM,
 		);
 
 		expect(rendered).toBeInstanceOf(ReadableStream);
@@ -80,7 +84,7 @@ describe("React on the server", () => {
 		const given = reach();
 		let done = false;
 		const rendering = Promise.resolve(
-			renderer.render([part(Layout), part(Page)], given),
+			renderer.render([part(Layout), part(Page)], given, STREAM),
 		).then((rendered) => ((done = true), rendered));
 
 		await new Promise((resolve) => setTimeout(resolve, 10));
@@ -122,7 +126,11 @@ describe("React on the server", () => {
 		// Inside the layout's element: React holds a `<Suspense>` back that
 		// has no element around it, and sends no fallback for it.
 		const given = reach();
-		const rendered = await renderer.render([part(Layout), part(Page)], given);
+		const rendered = await renderer.render(
+			[part(Layout), part(Page)],
+			given,
+			STREAM,
+		);
 		// The document's head is written now.
 		expect(given.head.calls()).toEqual([
 			{ title: "App", description: "An app" },
@@ -153,7 +161,7 @@ describe("React on the server", () => {
 		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			await expect(
-				Promise.resolve(renderer.render([part(Page)], reach())),
+				Promise.resolve(renderer.render([part(Page)], reach(), STREAM)),
 			).rejects.toThrow("No page");
 		} finally {
 			logged.mockRestore();
@@ -182,7 +190,11 @@ describe("React on the server", () => {
 		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			// As the document does when its reader leaves.
-			const left = await renderer.render([part(Layout), part(page)], reach());
+			const left = await renderer.render(
+				[part(Layout), part(page)],
+				reach(),
+				STREAM,
+			);
 			const reader = (left as ReadableStream<Uint8Array>).getReader();
 			await reader.read();
 			await reader.cancel(
@@ -192,7 +204,7 @@ describe("React on the server", () => {
 
 			// The page is sent all the same: the browser is to try that part.
 			const sent = await text(
-				await renderer.render([part(Layout), part(broken)], reach()),
+				await renderer.render([part(Layout), part(broken)], reach(), STREAM),
 			);
 			expect(sent).toContain("<p>Wait</p>");
 			expect(logged).toHaveBeenCalledTimes(1);
@@ -202,10 +214,81 @@ describe("React on the server", () => {
 		}
 	});
 
+	test("gives a page that may not be a stream when all of it is there, with no fallback, no script, and all that was said of the head", async () => {
+		const data = later<string>();
+
+		function Slow() {
+			const value = use(data.promise);
+			return createElement(
+				"p",
+				null,
+				createElement(Head, { title: "Late" }),
+				value,
+			);
+		}
+
+		function Page() {
+			useHead({ title: "Early" });
+			return createElement(
+				Suspense,
+				{ fallback: createElement("p", null, "Wait") },
+				createElement(Slow),
+			);
+		}
+
+		const given = reach();
+		let done = false;
+		const rendering = Promise.resolve(
+			renderer.render([part(Layout), part(Page)], given, WHOLE),
+		).then((rendered) => ((done = true), rendered));
+
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		expect(done).toBe(false);
+
+		data.resolve("Sent with the rest");
+		const sent = await text(await rendering);
+		expect(sent).toContain("<p>Sent with the rest</p>");
+		expect(sent).not.toContain("Wait");
+		expect(sent).not.toContain("<script");
+		expect(sent).not.toContain("<template");
+		expect(given.head.calls()).toEqual([
+			{ title: "App", description: "An app" },
+			{ title: "Early" },
+			{ title: "Late" },
+		]);
+	});
+
+	test("fails a page that may not be a stream when something inside a `<Suspense>` goes wrong, and leaves saying so to who is told", async () => {
+		function Broken(): ReactElement {
+			throw new Error("No part");
+		}
+
+		function Page() {
+			return createElement(
+				Suspense,
+				{ fallback: createElement("p", null, "Wait") },
+				createElement(Broken),
+			);
+		}
+
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			await expect(
+				Promise.resolve(
+					renderer.render([part(Layout), part(Page)], reach(), WHOLE),
+				),
+			).rejects.toThrow("No part");
+			expect(logged).not.toHaveBeenCalled();
+		} finally {
+			logged.mockRestore();
+		}
+	});
+
 	test("has a plain boundary", async () => {
 		const rendered = await renderer.render(
 			[part(renderer.Boundary, { status: 404 })],
 			reach(),
+			STREAM,
 		);
 		expect(await text(rendered)).toBe(
 			`<main><h1>404</h1><p>Not found.</p></main>`,

@@ -23,7 +23,7 @@ import { find, routes } from "./vite/fixture/routes.client.gen.ts";
 import { pages } from "./vite/fixture/routes.gen.ts";
 
 const ORIGIN = "http://localhost";
-const handle = createFetchHandler(bartok().use(pages).createHandler());
+const handle = createFetchHandler(bartok().use(pages()).createHandler());
 
 // A client whose requests go to the server's handler, with the headers of
 // a browser that is somebody (or nobody).
@@ -68,6 +68,7 @@ const rendered = (shown: Shown) =>
 			renderer.Boundary,
 		),
 		{ navigation: stillNavigation(shown.url), head: stillHead() },
+		{ stream: true },
 	) as string;
 
 // What the server rendered for a path: the document, and what is in its

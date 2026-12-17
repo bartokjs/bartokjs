@@ -6,6 +6,7 @@ export type {
 	BrowserRenderer,
 	Reach,
 	Rendered,
+	RenderOptions,
 	ServerRenderer,
 	Source,
 } from "./renderer.ts";

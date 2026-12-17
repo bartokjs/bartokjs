@@ -23,6 +23,17 @@ export interface Reach {
 /** What a renderer makes of a page on the server: all of it, or a stream. */
 export type Rendered = string | ReadableStream<Uint8Array>;
 
+/** What a renderer is told of the request that it renders for. */
+export interface RenderOptions {
+	/**
+	 * Whether the page may be sent bit by bit. Where it may not, a renderer
+	 * that would give a stream waits for all of the page and renders it as
+	 * for a reader that runs no scripts. A stream that it gives all the same
+	 * is read to its end before anything is sent.
+	 */
+	readonly stream: boolean;
+}
+
 /** A UI library on the server. */
 export interface ServerRenderer<Component = unknown> {
 	/** What is shown for a level that failed, where the app has no boundary. */
@@ -42,6 +53,7 @@ export interface ServerRenderer<Component = unknown> {
 	render(
 		parts: readonly Part<Component>[],
 		reach: Reach,
+		options: RenderOptions,
 	): Rendered | Promise<Rendered>;
 }
 

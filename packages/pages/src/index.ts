@@ -22,6 +22,7 @@ export {
 	type LayoutModule,
 	type PageModule,
 	type PageOptions,
+	type PagesOptions,
 	type Within,
 } from "./pages.ts";
 export type { NamedFailure } from "./payload.ts";
@@ -29,6 +30,7 @@ export type { Level, Part } from "./plan.ts";
 export type {
 	BrowserRenderer,
 	Rendered,
+	RenderOptions,
 	ServerRenderer,
 	Source,
 } from "./renderer.ts";

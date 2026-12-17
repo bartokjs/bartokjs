@@ -8,6 +8,7 @@ import {
 	page,
 	type CtxOf,
 	type DataOf,
+	type PagesOptions,
 	type Within,
 } from "@bartokjs/pages";
 import { renderer as r0 } from "@bartokjs/preact/server";
@@ -66,47 +67,55 @@ export interface Levels {
 	};
 }
 
-/** The routes of the pages, for the server. */
-export const pages = plugin()
-	.use(
-		page({
-			pattern: "/",
-			id: 0,
-			renderer: r0,
-			layouts: [l0],
-			page: () => import("./routes/(home).page.tsx"),
-			assets: [entry, al0, ap0],
-			data: false,
-		}),
-	)
-	.use(
-		page({
-			pattern: "/members",
-			id: 1,
-			renderer: r0,
-			layouts: [l0, l1],
-			page: () => import("./routes/members/(members).page.tsx"),
-			chain: cl1,
-			assets: [entry, al0, al1, ap1],
-		}),
-	)
-	.use(
-		page({
-			pattern: "/todo",
-			id: 2,
-			renderer: r0,
-			layouts: [l0],
-			page: () => import("./routes/todo/(todo).page.tsx"),
-			assets: [entry, al0, ap2],
-		}),
-	)
-	.use(
-		page({
-			pattern: "{+notFound}",
-			id: 3,
-			renderer: r0,
-			layouts: [l0],
-			page: () => import("./routes/[...notFound].page.tsx"),
-			assets: [entry, al0, ap3],
-		}),
-	);
+/**
+ * The routes of the pages, for the server: `bartok().use(pages())`,
+ * with what the app says of all its pages.
+ */
+export const pages = (options?: PagesOptions) =>
+	plugin()
+		.use(
+			page({
+				pattern: "/",
+				id: 0,
+				renderer: r0,
+				layouts: [l0],
+				page: () => import("./routes/(home).page.tsx"),
+				assets: [entry, al0, ap0],
+				data: false,
+				options,
+			}),
+		)
+		.use(
+			page({
+				pattern: "/members",
+				id: 1,
+				renderer: r0,
+				layouts: [l0, l1],
+				page: () => import("./routes/members/(members).page.tsx"),
+				chain: cl1,
+				assets: [entry, al0, al1, ap1],
+				options,
+			}),
+		)
+		.use(
+			page({
+				pattern: "/todo",
+				id: 2,
+				renderer: r0,
+				layouts: [l0],
+				page: () => import("./routes/todo/(todo).page.tsx"),
+				assets: [entry, al0, ap2],
+				options,
+			}),
+		)
+		.use(
+			page({
+				pattern: "{+notFound}",
+				id: 3,
+				renderer: r0,
+				layouts: [l0],
+				page: () => import("./routes/[...notFound].page.tsx"),
+				assets: [entry, al0, ap3],
+				options,
+			}),
+		);

@@ -10,8 +10,10 @@ export const renderer: ServerRenderer<Component> = {
 	// rendered: that is what the document's head is made of, and what
 	// fails the page if it throws. What is inside one is sent when it is
 	// there.
-	render: (parts, reach) =>
-		renderToReadableStream(within(reach, nest(parts)), { onError }),
+	render: (parts, reach, { stream }) =>
+		stream
+			? renderToReadableStream(within(reach, nest(parts)), { onError })
+			: whole(within(reach, nest(parts))),
 };
 
 // What went wrong after the stream was given: React sends what the browser
@@ -21,4 +23,29 @@ export const renderer: ServerRenderer<Component> = {
 function onError(error: unknown): void {
 	if (error instanceof DOMException && error.name === "AbortError") return;
 	console.error(error);
+}
+
+// For a page that may not be sent bit by bit: given when all of it has
+// been rendered, so that nothing in it is a fallback and no script moves
+// anything into its place.
+//
+// Its reader may run no scripts, so there is nobody to try again what went
+// wrong inside a `<Suspense>`: that fails the page, as what is outside one
+// does. Who is told of the failure says it, not this.
+async function whole(
+	page: Parameters<typeof renderToReadableStream>[0],
+): Promise<ReadableStream<Uint8Array>> {
+	let failed: { error: unknown } | undefined;
+	const rendered = await renderToReadableStream(page, {
+		onError(error) {
+			failed ??= { error };
+		},
+	});
+	await rendered.allReady;
+	if (failed) {
+		void rendered.cancel();
+		throw failed.error;
+	}
+
+	return rendered;
 }

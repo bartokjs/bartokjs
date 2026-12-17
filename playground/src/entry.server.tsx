@@ -21,9 +21,9 @@ const handler = built
 							: undefined,
 				}),
 			)
-			.use(pages)
+			.use(pages())
 			.createHandler()
-	: bartok().use(pages).createHandler();
+	: bartok().use(pages()).createHandler();
 
 // What vavite puts into Vite's dev server.
 export default createNodeListener(handler);
