@@ -2,13 +2,13 @@
 // Do not edit: it is written again when they change.
 /* eslint-disable */
 // @ts-nocheck The finder below is generated JavaScript.
-import { matcher } from "./lib/client.ts";
+import { matcher } from "@bartokjs/pages/client";
 
 const l0 = () => import("./routes/layout.tsx");
 const l1 = () => import("./routes/members/layout.tsx");
 
 /** What renders the pages. */
-export { renderer } from "./lib/preact/browser.ts";
+export { renderer } from "@bartokjs/pages-preact/browser";
 
 /**
  * The pages, for the browser. A page is at the place that the server

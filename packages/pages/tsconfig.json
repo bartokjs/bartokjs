@@ -1,0 +1,45 @@
+{
+	"compilerOptions": {
+		"noEmit": true,
+
+		"checkJs": true,
+		"forceConsistentCasingInFileNames": true,
+		"skipLibCheck": true,
+
+		"strict": true,
+		"noImplicitOverride": true,
+		"noUncheckedIndexedAccess": true,
+
+		"module": "nodenext",
+		"esModuleInterop": true,
+		"verbatimModuleSyntax": true,
+		"isolatedModules": true,
+		"moduleDetection": "force",
+		"resolveJsonModule": true,
+		"allowImportingTsExtensions": true,
+
+		"target": "es2022",
+		// A part of it runs in a browser, and all of it in Vite.
+		"lib": ["es2022", "dom", "dom.iterable"],
+		"types": ["node", "vite/client"],
+
+		"jsx": "react-jsx",
+		"jsxImportSource": "preact",
+
+		// The tests render with Preact, and the written routes of their fixture
+		// name both packages as an app does. Each is what is written here and
+		// beside it, not what was last built (the build has none of these:
+		// tsconfig.build.json).
+		"paths": {
+			"@bartokjs/pages": ["./src/index.ts"],
+			"@bartokjs/pages/client": ["./src/entry-client.ts"],
+			"@bartokjs/pages/renderer": ["./src/entry-renderer.ts"],
+			"@bartokjs/pages/vite": ["./src/vite/index.ts"],
+			"@bartokjs/pages-preact": ["../pages-preact/src/index.ts"],
+			"@bartokjs/pages-preact/server": ["../pages-preact/src/server.ts"],
+			"@bartokjs/pages-preact/browser": ["../pages-preact/src/browser.ts"],
+			"@bartokjs/pages-preact/vite": ["../pages-preact/src/vite.ts"]
+		}
+	},
+	"exclude": ["node_modules", "dist"]
+}

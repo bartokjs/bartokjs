@@ -4,9 +4,10 @@
 // with what the server did render.
 import { bartok } from "@bartokjs/bartok";
 import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import type { Component } from "@bartokjs/pages-preact";
+import { renderer } from "@bartokjs/pages-preact/server";
 import { parse } from "devalue";
 import { h } from "preact";
-import renderToString from "preact-render-to-string";
 import { describe, expect, test } from "vitest";
 import {
 	createClient,
@@ -14,9 +15,10 @@ import {
 	type ClientRoute,
 	type Shown,
 } from "./client.ts";
+import { stillHead } from "./head.ts";
+import { stillNavigation } from "./navigation.ts";
 import type { PagePayload } from "./payload.ts";
 import { plan, type Level } from "./plan.ts";
-import { Boundary, nest, type Component } from "./preact/nest.ts";
 import { find, routes } from "./vite/fixture/routes.client.gen.ts";
 import { pages } from "./vite/fixture/routes.gen.ts";
 
@@ -56,18 +58,17 @@ function client(
 	return { client: made, reloaded, asked };
 }
 
-// What the browser's side makes of a page, as the binding to Preact does.
+// What the browser's side makes of a page, as Preact's renderer does.
 const rendered = (shown: Shown) =>
-	renderToString(
-		nest(
-			plan(
-				shown.layouts as readonly Level<Component>[],
-				shown.page as Level<Component>,
-				shown.payload,
-				Boundary,
-			),
+	renderer.render(
+		plan(
+			shown.layouts as readonly Level<Component>[],
+			shown.page as Level<Component>,
+			shown.payload,
+			renderer.Boundary,
 		),
-	);
+		{ navigation: stillNavigation(shown.url), head: stillHead() },
+	) as string;
 
 // What the server rendered for a path: the document, and what is in its
 // root.

@@ -1,0 +1,70 @@
+{
+  "name": "@bartokjs/pages-preact",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Preact as the renderer of Bartok Pages",
+  "keywords": [
+    "bartok",
+    "pages",
+    "preact",
+    "ssr",
+    "vite"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bartokjs/bartok.git",
+    "directory": "packages/pages-preact"
+  },
+  "homepage": "https://github.com/bartokjs/bartok#readme",
+  "bugs": "https://github.com/bartokjs/bartok/issues",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./dist/index.js",
+    "./server": "./dist/server.js",
+    "./browser": "./dist/browser.js",
+    "./vite": "./dist/vite.js"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown --clean",
+    "dev": "tsdown --watch",
+    "prepack": "pnpm build",
+    "test": "pnpm run /^test:/",
+    "test:unit": "vitest run",
+    "test:typecheck": "tsc -p tsconfig.json",
+    "test:lint": "eslint . --max-warnings 0",
+    "test:package": "publint"
+  },
+  "dependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "preact-render-to-string": "^6.8.3"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.0.0",
+    "@bartokjs/pages": "workspace:*",
+    "@cyco130/eslint-config": "^9.0.4",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.15.0",
+    "preact": "^11.2.0",
+    "publint": "^0.3.25",
+    "tsdown": "0.23.7",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.16",
+    "vitest": "^5.1.1"
+  },
+  "engines": {
+    "node": "22 || 24 || 26"
+  },
+  "peerDependencies": {
+    "@bartokjs/pages": "workspace:^",
+    "preact": "^11.0.0",
+    "vite": "^8.0.0"
+  }
+}

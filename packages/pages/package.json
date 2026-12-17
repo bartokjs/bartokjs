@@ -1,0 +1,75 @@
+{
+  "name": "@bartokjs/pages",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Pages for a Bartok app: layouts, data from the server, a head, and navigation without loading a document, with the UI library of your choice",
+  "keywords": [
+    "bartok",
+    "pages",
+    "layouts",
+    "ssr",
+    "vite",
+    "framework"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bartokjs/bartok.git",
+    "directory": "packages/pages"
+  },
+  "homepage": "https://github.com/bartokjs/bartok#readme",
+  "bugs": "https://github.com/bartokjs/bartok/issues",
+  "files": [
+    "dist",
+    "env.d.ts"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./dist/index.js",
+    "./client": "./dist/client.js",
+    "./renderer": "./dist/renderer.js",
+    "./vite": "./dist/vite.js",
+    "./env": {
+      "types": "./env.d.ts"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown --clean",
+    "dev": "tsdown --watch",
+    "prepack": "pnpm build",
+    "test": "pnpm run /^test:/",
+    "test:unit": "vitest run",
+    "test:typecheck": "tsc -p tsconfig.json",
+    "test:lint": "eslint . --max-warnings 0",
+    "test:package": "publint"
+  },
+  "dependencies": {
+    "devalue": "^6.0.4",
+    "eslint-scope": "^9.1.2",
+    "magic-string": "^0.30.21"
+  },
+  "devDependencies": {
+    "@bartokjs/bartok": "workspace:*",
+    "@cyco130/eslint-config": "^9.0.4",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.15.0",
+    "preact": "^11.2.0",
+    "preact-render-to-string": "^6.8.3",
+    "publint": "^0.3.25",
+    "tsdown": "0.23.7",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.16",
+    "vitest": "^5.1.1"
+  },
+  "engines": {
+    "node": "22 || 24 || 26"
+  },
+  "peerDependencies": {
+    "@bartokjs/bartok": "workspace:^",
+    "vite": "^8.0.0"
+  }
+}

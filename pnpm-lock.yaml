@@ -291,6 +291,95 @@ importers:
         specifier: ^5.1.1
         version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
 
+  packages/pages:
+    dependencies:
+      devalue:
+        specifier: ^6.0.4
+        version: 6.0.4
+      eslint-scope:
+        specifier: ^9.1.2
+        version: 9.1.2
+      magic-string:
+        specifier: ^0.30.21
+        version: 0.30.21
+    devDependencies:
+      '@bartokjs/bartok':
+        specifier: workspace:*
+        version: link:../bartok
+      '@cyco130/eslint-config':
+        specifier: ^9.0.4
+        version: 9.0.4(@typescript-eslint/utils@8.73.0(eslint@10.15.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(eslint@10.15.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      eslint:
+        specifier: ^10.15.0
+        version: 10.15.0(supports-color@10.2.2)
+      preact:
+        specifier: ^11.2.0
+        version: 11.2.0(preact-render-to-string@6.8.3)
+      preact-render-to-string:
+        specifier: ^6.8.3
+        version: 6.8.3(preact@11.2.0)
+      publint:
+        specifier: ^0.3.25
+        version: 0.3.25
+      tsdown:
+        specifier: 0.23.7
+        version: 0.23.7(publint@0.3.25)(typescript@6.0.3)
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vite:
+        specifier: ^8.0.16
+        version: 8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
+
+  packages/pages-preact:
+    dependencies:
+      '@preact/preset-vite':
+        specifier: ^2.10.6
+        version: 2.10.6(@babel/core@7.29.13(supports-color@10.2.2))(preact@11.2.0)(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
+      preact-render-to-string:
+        specifier: ^6.8.3
+        version: 6.8.3(preact@11.2.0)
+    devDependencies:
+      '@babel/core':
+        specifier: ^7.0.0
+        version: 7.29.13(supports-color@10.2.2)
+      '@bartokjs/pages':
+        specifier: workspace:*
+        version: link:../pages
+      '@cyco130/eslint-config':
+        specifier: ^9.0.4
+        version: 9.0.4(@typescript-eslint/utils@8.73.0(eslint@10.15.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(eslint@10.15.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      eslint:
+        specifier: ^10.15.0
+        version: 10.15.0(supports-color@10.2.2)
+      preact:
+        specifier: ^11.2.0
+        version: 11.2.0(preact-render-to-string@6.8.3)
+      publint:
+        specifier: ^0.3.25
+        version: 0.3.25
+      tsdown:
+        specifier: 0.23.7
+        version: 0.23.7(publint@0.3.25)(typescript@6.0.3)
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vite:
+        specifier: ^8.0.16
+        version: 8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
+
   packages/uwebsockets:
     devDependencies:
       '@bartokjs/bartok':
@@ -360,15 +449,15 @@ importers:
       '@bartokjs/bartok':
         specifier: workspace:*
         version: link:../packages/bartok
-      devalue:
-        specifier: ^6.0.4
-        version: 6.0.4
+      '@bartokjs/pages':
+        specifier: workspace:*
+        version: link:../packages/pages
+      '@bartokjs/pages-preact':
+        specifier: workspace:*
+        version: link:../packages/pages-preact
       preact:
         specifier: ^11.2.0
         version: 11.2.0(preact-render-to-string@6.8.3)
-      preact-render-to-string:
-        specifier: ^6.8.3
-        version: 6.8.3(preact@11.2.0)
     devDependencies:
       '@babel/core':
         specifier: ^7.0.0
@@ -376,21 +465,12 @@ importers:
       '@cyco130/eslint-config':
         specifier: ^9.0.4
         version: 9.0.4(@typescript-eslint/utils@8.73.0(eslint@10.15.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(eslint@10.15.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
-      '@preact/preset-vite':
-        specifier: ^2.10.6
-        version: 2.10.6(@babel/core@7.29.13(supports-color@10.2.2))(preact@11.2.0)(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
       eslint:
         specifier: ^10.15.0
         version: 10.15.0(supports-color@10.2.2)
-      eslint-scope:
-        specifier: ^9.1.2
-        version: 9.1.2
-      magic-string:
-        specifier: ^0.30.21
-        version: 0.30.21
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -400,9 +480,6 @@ importers:
       vite:
         specifier: ^8.0.16
         version: 8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)
-      vitest:
-        specifier: ^5.1.1
-        version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
 
   tests/e2e:
     dependencies:

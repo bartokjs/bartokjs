@@ -31,9 +31,8 @@ import {
 	type PageOptions as AnyPageOptions,
 } from "./pages.ts";
 import type { NamedFailure } from "./payload.ts";
-import { Head, useHead } from "./preact/context.ts";
-import type { Component } from "./preact/nest.ts";
-import { renderer } from "./preact/server.ts";
+import { Head, useHead, type Component } from "@bartokjs/pages-preact";
+import { renderer } from "@bartokjs/pages-preact/server";
 import type { ServerRenderer } from "./renderer.ts";
 
 // The pages of these tests are Preact's. Each is given the renderer where

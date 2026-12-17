@@ -2,9 +2,13 @@
 // that both halves of the renderer put around a page.
 import { createContext, h, type VNode } from "preact";
 import { useContext, useEffect, useLayoutEffect, useState } from "preact/hooks";
-import type { Head as HeadOfPage, HeadProps } from "../head.ts";
-import type { Navigation, NavigateOptions } from "../navigation.ts";
-import type { Reach } from "../renderer.ts";
+import type {
+	Head as HeadOfPage,
+	HeadProps,
+	NavigateOptions,
+	Navigation,
+	Reach,
+} from "@bartokjs/pages/renderer";
 
 const NavigationContext = createContext<Navigation | undefined>(undefined);
 const HeadContext = createContext<HeadOfPage | undefined>(undefined);

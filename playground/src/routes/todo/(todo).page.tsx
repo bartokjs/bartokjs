@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import { Todo } from "./Todo.tsx";
 import css from "./page.module.css";
 import { readAllTodos } from "../../crud.ts";
-import { useHead, useNavigationBlocker } from "../../lib/preact/index.ts";
+import { useHead, useNavigationBlocker } from "@bartokjs/pages-preact";
 import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["todo/(todo).page"];

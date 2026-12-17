@@ -4,8 +4,12 @@ import type {
 	VNode,
 } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { follow, watchLink, type PrefetchWhen } from "../link.ts";
-import type { NavigateOptions } from "../navigation.ts";
+import {
+	follow,
+	watchLink,
+	type NavigateOptions,
+	type PrefetchWhen,
+} from "@bartokjs/pages/renderer";
 import { useLocation, useNavigation } from "./context.ts";
 
 export interface LinkProps

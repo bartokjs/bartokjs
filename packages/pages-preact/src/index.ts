@@ -9,6 +9,7 @@ export {
 	type UseLocationResult,
 } from "./context.ts";
 export { Link, type LinkProps } from "./link.tsx";
+export type { Component } from "./nest.ts";
 export type {
 	HeadElement,
 	HeadProps,
@@ -18,4 +19,4 @@ export type {
 	RemovedElement,
 	ScriptElement,
 	StyleElement,
-} from "../head.ts";
+} from "@bartokjs/pages/renderer";

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix } from "node:path";
-import { fileURLToPath } from "node:url";
 import { RouteMatcher } from "@bartokjs/bartok";
 import { generate } from "@bartokjs/bartok/compiler";
 import {
@@ -166,8 +165,8 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		file: options.file ?? "src/routes.gen.ts",
 		clientFile: options.clientFile ?? "src/routes.client.gen.ts",
 		dir: options.dir ?? "src/routes",
-		runtime: options.runtime ?? "./lib/index.ts",
-		clientRuntime: options.clientRuntime ?? "./lib/client.ts",
+		runtime: options.runtime ?? "@bartokjs/pages",
+		clientRuntime: options.clientRuntime ?? "@bartokjs/pages/client",
 		clientEntry: options.clientEntry ?? "src/entry.client.tsx",
 	};
 
@@ -248,6 +247,9 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 
 		config(_config, env) {
 			return {
+				// A part of what Vite builds for the server, and not left for
+				// Node to import: the build is named in it, below.
+				ssr: { noExternal: ["@bartokjs/pages"] },
 				define: {
 					"import.meta.env.RAKKAS_BUILD_ID": JSON.stringify(
 						env.command === "build" ? (options.buildId ?? madeUpId()) : "dev",
@@ -296,8 +298,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			: [
 					assets({
 						clientEntry: resolved.clientEntry,
-						// The library's own, beside this plugin.
-						runtime: fileURLToPath(new URL("../assets.ts", import.meta.url)),
+						runtime: resolved.runtime,
 					}),
 				]),
 		{

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { Nav } from "../components/Nav.tsx";
-import { useHead } from "../lib/preact/index.ts";
+import { useHead } from "@bartokjs/pages-preact";
 import type { Levels } from "../routes.gen.ts";
 
 // What this layout reads from the pages under it, and what it is when a

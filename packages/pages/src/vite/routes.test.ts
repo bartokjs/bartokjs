@@ -463,11 +463,17 @@ describe("the file of the routes", () => {
 // file that is written for them is there too, so the type checker reads it
 // with the pages, which take their types from it.
 describe("the fixture's routes", () => {
-	const DIR = "src/lib/vite/fixture/routes";
+	const DIR = "src/vite/fixture/routes";
+	// As an app has it: the renderer is a package.
+	const PACKAGE = {
+		name: "preact",
+		server: "@bartokjs/pages-preact/server",
+		browser: "@bartokjs/pages-preact/browser",
+	};
 	const FIXTURE = {
 		root: "/app",
-		file: "src/lib/vite/fixture/routes.gen.ts",
-		clientFile: "src/lib/vite/fixture/routes.client.gen.ts",
+		file: "src/vite/fixture/routes.gen.ts",
+		clientFile: "src/vite/fixture/routes.client.gen.ts",
 		dir: DIR,
 		runtime: "../../index.ts",
 		clientRuntime: "../../client.ts",
@@ -482,7 +488,7 @@ describe("the fixture's routes", () => {
 			routesOf(files, DIR).map((route) => ({
 				...route,
 				layouts: route.layouts ?? [],
-				renderer: PREACT,
+				renderer: PACKAGE,
 				plugin: "test",
 			})),
 			(module) => exportsOf(readFileSync(module, "utf8"), module),
@@ -496,7 +502,7 @@ describe("the fixture's routes", () => {
 			routesOf(files, DIR).map((route) => ({
 				...route,
 				layouts: route.layouts ?? [],
-				renderer: PREACT,
+				renderer: PACKAGE,
 				plugin: "test",
 			})),
 			(module) => exportsOf(readFileSync(module, "utf8"), module),

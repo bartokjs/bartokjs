@@ -1,0 +1,40 @@
+{
+	"compilerOptions": {
+		"noEmit": true,
+
+		"checkJs": true,
+		"forceConsistentCasingInFileNames": true,
+		"skipLibCheck": true,
+
+		"strict": true,
+		"noImplicitOverride": true,
+		"noUncheckedIndexedAccess": true,
+
+		"module": "nodenext",
+		"esModuleInterop": true,
+		"verbatimModuleSyntax": true,
+		"isolatedModules": true,
+		"moduleDetection": "force",
+		"resolveJsonModule": true,
+		"allowImportingTsExtensions": true,
+
+		"target": "es2022",
+		// A part of it runs in a browser, and all of it in Vite.
+		"lib": ["es2022", "dom", "dom.iterable"],
+		"types": ["node", "vite/client"],
+
+		"jsx": "react-jsx",
+		"jsxImportSource": "preact",
+
+		// The core as it is written, not as it was last built: what is checked
+		// and tested here is checked and tested against the source beside it.
+		// The build takes the built package (tsconfig.build.json).
+		"paths": {
+			"@bartokjs/pages": ["../pages/src/index.ts"],
+			"@bartokjs/pages/client": ["../pages/src/entry-client.ts"],
+			"@bartokjs/pages/renderer": ["../pages/src/entry-renderer.ts"],
+			"@bartokjs/pages/vite": ["../pages/src/vite/index.ts"]
+		}
+	},
+	"exclude": ["node_modules", "dist"]
+}

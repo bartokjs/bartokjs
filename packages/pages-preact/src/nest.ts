@@ -1,7 +1,7 @@
 // What the server and the browser share of Preact: the parts of a page as
 // one element, and the plain boundary.
 import { h, type ComponentType, type VNode } from "preact";
-import type { BoundaryProps, Part } from "../plan.ts";
+import type { BoundaryProps, Part } from "@bartokjs/pages/renderer";
 
 /** A component of Preact, whatever its props. */
 export type Component = ComponentType<any>;

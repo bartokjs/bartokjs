@@ -1,7 +1,7 @@
 // Preact in the browser.
 import { h, hydrate } from "preact";
 import { useEffect, useLayoutEffect, useState } from "preact/hooks";
-import type { BrowserRenderer, Reach, Source } from "../renderer.ts";
+import type { BrowserRenderer, Reach, Source } from "@bartokjs/pages/renderer";
 import { within } from "./context.ts";
 import { Boundary, nest, type Component } from "./nest.ts";
 
