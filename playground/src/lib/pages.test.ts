@@ -1,0 +1,575 @@
+import { bartok, chain, NO_MATCH, rewrite } from "@bartokjs/bartok";
+import { createFetchHandler } from "@bartokjs/bartok/fetch";
+import { parse } from "devalue";
+import { h } from "preact";
+import { describe, expect, test } from "vitest";
+import { loaded, redirect, refused } from "./outcome.ts";
+import {
+	dataPath,
+	entering,
+	first,
+	further,
+	page,
+	type LayoutModule,
+	type PageModule,
+	type PageOptions,
+} from "./pages.ts";
+
+// An app of the pages, asked without a server. What was reported is kept.
+function app(...pages: PageOptions[]) {
+	const reported: unknown[] = [];
+	let routes: any = bartok();
+	for (const options of pages) routes = routes.use(page(options));
+	const handle = createFetchHandler(
+		routes.createHandler({
+			onUnhandledError: (error: unknown) => void reported.push(error),
+		}),
+	);
+
+	return {
+		reported,
+		ask: (path: string, headers?: Record<string, string>) =>
+			handle(new Request("http://localhost" + path, { headers })),
+	};
+}
+
+// What the block of data in a page has.
+function embedded(document: string): any {
+	const block =
+		/<script id="rakkas-data" type="application\/json">(.*?)<\/script>/s.exec(
+			document,
+		);
+	return parse(block![1]!);
+}
+
+const rootHooks: any = chain().derive("session", (ctx) => ({
+	name: ctx.request.headers.get("x-user"),
+}));
+
+const root: LayoutModule = {
+	default: (props) =>
+		h(
+			"div",
+			{
+				id: "root",
+				"data-title": props.title,
+				"data-keys": Object.keys(props).sort().join(","),
+			},
+			h("header", null, `year ${props.year}`),
+			props.children,
+		),
+	common: { title: "My app", sidebar: true },
+	serverHooks: rootHooks,
+	serverBeforeLoad: (ctx) => ({
+		user: ctx.session.name ? { name: ctx.session.name as string } : null,
+	}),
+	serverLoad: () => ({ year: 2026 }),
+};
+
+const admin: LayoutModule = {
+	default: (props) =>
+		h(
+			"section",
+			{ id: "admin" },
+			h("p", null, `as ${props.userName}`),
+			props.children,
+		),
+	Boundary: ({ status, data }) =>
+		h(
+			"p",
+			{ id: "admin-boundary" },
+			`admin ${status} ${(data as { reason?: string } | undefined)?.reason}`,
+		),
+	serverBeforeLoad: (ctx) => {
+		if (ctx.request.headers.get("x-go")) return redirect("/login");
+		if (!ctx.locals.user) return refused(401, { reason: "login" });
+		if (ctx.locals.user.name === "mallory") throw new Error("before-load");
+		return { role: "admin" };
+	},
+	serverLoad: (ctx) => ({
+		userName: `${ctx.locals.user.name}/${ctx.locals.role}`,
+	}),
+};
+
+const userPage: PageModule = {
+	default: (props) =>
+		h(
+			"main",
+			null,
+			`${props.person.name} for ${props.userName} in ${props.year}`,
+		),
+	serverLoad: (ctx) => {
+		if (ctx.params.id === "0") return NO_MATCH;
+		if (ctx.params.id === "9") throw new Error("load");
+		return loaded(
+			{ person: { name: `user ${ctx.params.id}`, born: new Date(0) } },
+			{ common: { title: `User ${ctx.params.id}` } },
+		);
+	},
+};
+
+// The chains, as the generator writes them. A call on a chain changes the
+// chain, so a level goes on from a copy of the one outside it.
+const h0: any = chain().use(rootHooks);
+const c0: any = h0.fork().derive("locals", first(0, root.serverBeforeLoad!));
+const c1: any = c0.fork().refine("locals", further(1, admin.serverBeforeLoad!));
+
+const userRoute: PageOptions = {
+	pattern: "/admin/users/{id}",
+	layouts: [root, admin],
+	page: () => Promise.resolve(userPage),
+	chain: c1,
+};
+
+describe("a page with its layouts", () => {
+	test("is rendered inside them, with the data of each level and of those outside it", async () => {
+		const { ask, reported } = app(userRoute);
+		const response = await ask("/admin/users/7", { "x-user": "ada" });
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toBe(
+			"text/html;charset=UTF-8",
+		);
+
+		const document = await response.text();
+		expect(document).toContain("<title>Rakkas App</title>");
+		expect(document).toContain("<header>year 2026</header>");
+		expect(document).toContain("<p>as ada/admin</p>");
+		expect(document).toContain("<main>user 7 for ada/admin in 2026</main>");
+		// The common part: the page's, over what the layout said.
+		expect(document).toContain('data-title="User 7"');
+		// The root has its own data and the common part, and nothing of the
+		// levels inside.
+		expect(document).toContain('data-keys="children,sidebar,title,year"');
+		expect(document).not.toContain("<script src");
+		expect(reported).toEqual([]);
+	});
+
+	test("the data is in the page, and is what the data route answers with", async () => {
+		const { ask } = app(userRoute);
+		const envelope = {
+			data: [
+				{ year: 2026 },
+				{ userName: "ada/admin" },
+				{ person: { name: "user 7", born: new Date(0) } },
+			],
+			common: { title: "User 7", sidebar: true },
+		};
+
+		const document = await (
+			await ask("/admin/users/7", { "x-user": "ada" })
+		).text();
+		expect(embedded(document)).toEqual(envelope);
+
+		const response = await ask(dataPath("/admin/users/7"), { "x-user": "ada" });
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toBe("application/json");
+		const got = parse(await response.text());
+		expect(got).toEqual(envelope);
+		expect(got.data[2].person.born).toBeInstanceOf(Date);
+	});
+
+	test("a page without layouts or anything of the server has one route", async () => {
+		const { ask } = app({
+			pattern: "/about",
+			page: {
+				default: () => h("main", null, "About"),
+				common: { title: "About" },
+			},
+			data: false,
+		});
+
+		const document = await (await ask("/about")).text();
+		expect(document).toContain("<main>About</main>");
+		expect(embedded(document)).toEqual({
+			data: [{}],
+			common: { title: "About" },
+		});
+		expect((await ask(dataPath("/about"))).status).toBe(404);
+	});
+
+	test("a layout without a component is there for its data", async () => {
+		const { ask } = app({
+			pattern: "/plain",
+			layouts: [
+				{ serverLoad: () => ({ from: "layout" }), common: { title: "T" } },
+			],
+			page: {
+				default: (props) => h("main", null, `${props.from} ${props.title}`),
+			},
+		});
+
+		expect(await (await ask("/plain")).text()).toContain(
+			"<main>layout T</main>",
+		);
+	});
+
+	test("the path of the home page's data", async () => {
+		const { ask } = app({
+			pattern: "/",
+			page: {
+				default: () => h("main", null, "Home"),
+				serverLoad: () => ({ a: 1 }),
+			},
+		});
+
+		expect(dataPath("/")).toBe("/_app/data/data.json");
+		const response = await ask("/_app/data/data.json");
+		expect(parse(await response.text())).toEqual({
+			data: [{ a: 1 }],
+			common: {},
+		});
+	});
+});
+
+describe("a before-load that does not go on", () => {
+	test("a redirect is a redirect for the page, and is said in the body of the data", async () => {
+		const { ask } = app(userRoute);
+		const headers = { "x-user": "ada", "x-go": "1" };
+
+		const response = await ask("/admin/users/7", headers);
+		expect(response.status).toBe(302);
+		expect(response.headers.get("location")).toBe("/login");
+
+		const data = await ask(dataPath("/admin/users/7"), headers);
+		expect(data.status).toBe(200);
+		expect(parse(await data.text())).toEqual({
+			redirect: "/login",
+			status: 302,
+		});
+	});
+
+	test("a refusal shows the level's boundary in its place, inside the layouts outside it", async () => {
+		const { ask, reported } = app(userRoute);
+
+		const response = await ask("/admin/users/7");
+		expect(response.status).toBe(401);
+		const document = await response.text();
+		expect(document).toContain("<header>year 2026</header>");
+		expect(document).toContain('<p id="admin-boundary">admin 401 login</p>');
+		expect(document).not.toContain('<section id="admin">');
+		expect(document).not.toContain("<main>");
+		// Nothing was set from below, so the common part is as declared.
+		expect(document).toContain('data-title="My app"');
+
+		const data = await ask(dataPath("/admin/users/7"));
+		expect(data.status).toBe(401);
+		expect(parse(await data.text())).toEqual({
+			data: [{ year: 2026 }],
+			common: { title: "My app", sidebar: true },
+			failure: { level: 1, status: 401, data: { reason: "login" } },
+		});
+		expect(reported).toEqual([]);
+	});
+
+	test("what it throws is a 500 in the same place, and is reported", async () => {
+		const { ask, reported } = app(userRoute);
+
+		const response = await ask("/admin/users/7", { "x-user": "mallory" });
+		expect(response.status).toBe(500);
+		const document = await response.text();
+		expect(document).toContain("<header>year 2026</header>");
+		expect(document).toContain(
+			'<p id="admin-boundary">admin 500 undefined</p>',
+		);
+		expect(document).not.toContain("before-load");
+		expect(reported).toEqual([new Error("before-load")]);
+	});
+
+	test("it can decline and rewrite, as a hook of Bartok can", async () => {
+		const { ask } = app(
+			{
+				pattern: "/old",
+				page: { default: () => h("main", null, "Old") },
+				chain: chain().derive(
+					"locals",
+					first(0, (ctx) =>
+						ctx.request.headers.get("x-rewrite") ? rewrite("/new") : NO_MATCH,
+					),
+				),
+			},
+			{ pattern: "/new", page: { default: () => h("main", null, "New") } },
+			{
+				pattern: "{+rest}",
+				page: {
+					default: () => h("main", null, "Nothing here"),
+					serverLoad: () => loaded({}, { status: 404 }),
+				},
+			},
+		);
+
+		const rewritten = await ask("/old", { "x-rewrite": "1" });
+		expect(await rewritten.text()).toContain("<main>New</main>");
+
+		const declined = await ask("/old");
+		expect(declined.status).toBe(404);
+		expect(await declined.text()).toContain("<main>Nothing here</main>");
+	});
+
+	test("what the first one returns is not changed by the ones further in", async () => {
+		const shared = { a: 1 };
+		const { ask } = app({
+			pattern: "/",
+			page: {
+				default: (props) =>
+					h("main", null, Object.entries(props.seen).join(" ")),
+			},
+			layouts: [{ serverLoad: (ctx) => ({ seen: ctx.locals }) }],
+			chain: chain()
+				.derive(
+					"locals",
+					first(0, () => shared),
+				)
+				.refine(
+					"locals",
+					further(1, (ctx: { locals: { a: number } }) => ({
+						b: ctx.locals.a + 1,
+					})),
+				),
+		});
+
+		expect(await (await ask("/")).text()).toContain("<main>a,1 b,2</main>");
+		expect(shared).toEqual({ a: 1 });
+	});
+});
+
+describe("a hook of a level that throws", () => {
+	const guarded: LayoutModule = {
+		default: (props) => h("section", { id: "guarded" }, props.children),
+		Boundary: ({ status }) =>
+			h("p", { id: "guarded-boundary" }, `guarded ${status}`),
+		serverHooks: chain().beforeHandler((ctx) => {
+			if (ctx.request.headers.get("x-break")) throw new Error("hook");
+		}),
+	};
+
+	const route: PageOptions = {
+		pattern: "/guarded",
+		layouts: [root, guarded],
+		page: { default: () => h("main", null, "In") },
+		chain: c0.fork().beforeHandler(entering(1)).use(guarded.serverHooks),
+	};
+
+	test("is that level's failure", async () => {
+		const { ask, reported } = app(route);
+		expect(await (await ask("/guarded")).text()).toContain(
+			'<section id="guarded"><main>In</main></section>',
+		);
+
+		const response = await ask("/guarded", { "x-break": "1" });
+		expect(response.status).toBe(500);
+		const document = await response.text();
+		expect(document).toContain("<header>year 2026</header>");
+		expect(document).toContain('<p id="guarded-boundary">guarded 500</p>');
+		expect(document).not.toContain('<section id="guarded">');
+		expect(reported).toEqual([new Error("hook")]);
+	});
+});
+
+describe("a load that does not give data", () => {
+	test("what it throws puts the nearest boundary in its place, with the layouts around it", async () => {
+		const { ask, reported } = app(userRoute);
+
+		const response = await ask("/admin/users/9", { "x-user": "ada" });
+		expect(response.status).toBe(500);
+		const document = await response.text();
+		// The page has no boundary, so it is the admin layout's, in the
+		// page's place: the layout itself is shown.
+		expect(document).toContain(
+			'<section id="admin"><p>as ada/admin</p><p id="admin-boundary">admin 500 undefined</p></section>',
+		);
+		expect(reported).toEqual([new Error("load")]);
+
+		const data = await ask(dataPath("/admin/users/9"), { "x-user": "ada" });
+		expect(data.status).toBe(500);
+		expect(parse(await data.text())).toEqual({
+			data: [{ year: 2026 }, { userName: "ada/admin" }],
+			common: { title: "My app", sidebar: true },
+			failure: { level: 2, status: 500, data: undefined },
+		});
+	});
+
+	test("the outermost one decides, and the ones inside it are not waited for", async () => {
+		const { ask, reported } = app({
+			pattern: "/",
+			layouts: [
+				{
+					default: (props) => h("div", { id: "outer" }, props.children),
+					serverLoad: () => refused(403, "no"),
+					Boundary: ({ status, data }) =>
+						h("p", null, `outer ${status} ${String(data)}`),
+				},
+				{
+					default: (props) => h("div", { id: "inner" }, props.children),
+					serverLoad: () => redirect("/elsewhere"),
+				},
+			],
+			page: {
+				default: () => h("main", null, "Page"),
+				// Never ends.
+				serverLoad: () => new Promise(() => {}),
+			},
+		});
+
+		const response = await ask("/");
+		expect(response.status).toBe(403);
+		const document = await response.text();
+		expect(document).toContain("<p>outer 403 no</p>");
+		expect(document).not.toContain('id="outer"');
+		expect(reported).toEqual([]);
+	});
+
+	test("without a boundary of the app's, there is a plain one", async () => {
+		const { ask } = app({
+			pattern: "/",
+			page: {
+				default: () => h("main", null, "Page"),
+				serverLoad: () => refused(404),
+			},
+		});
+
+		const response = await ask("/");
+		expect(response.status).toBe(404);
+		expect(await response.text()).toContain("<h1>404</h1><p>Not found.</p>");
+	});
+
+	test("what a load inside the failed one threw is reported and not shown", async () => {
+		const { ask, reported } = app({
+			pattern: "/",
+			layouts: [{ serverLoad: () => refused(403) }],
+			page: {
+				default: () => h("main", null, "Page"),
+				serverLoad: () => {
+					throw new Error("inner");
+				},
+			},
+		});
+
+		expect((await ask("/")).status).toBe(403);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(reported).toEqual([new Error("inner")]);
+	});
+
+	test("a redirect and a decline of a load", async () => {
+		const { ask } = app(
+			{
+				pattern: "/moved",
+				page: {
+					default: () => h("main", null, "Moved"),
+					serverLoad: () => redirect("/there", { status: 308 }),
+				},
+			},
+			userRoute,
+		);
+
+		const response = await ask("/moved");
+		expect(response.status).toBe(308);
+		expect(response.headers.get("location")).toBe("/there");
+
+		// The page declines for this one, and no other route has the path.
+		expect((await ask("/admin/users/0", { "x-user": "ada" })).status).toBe(404);
+	});
+
+	test("a page whose module cannot be imported", async () => {
+		const { ask, reported } = app({
+			pattern: "/broken",
+			layouts: [root],
+			page: () => Promise.reject(new Error("import")),
+			chain: c0,
+		});
+
+		const response = await ask("/broken");
+		expect(response.status).toBe(500);
+		const document = await response.text();
+		expect(document).toContain("<header>year 2026</header>");
+		expect(document).toContain("<h1>500</h1>");
+		expect(reported).toEqual([new Error("import")]);
+	});
+
+	test("props that cannot be sent are Bartok's 500", async () => {
+		const { ask, reported } = app({
+			pattern: "/",
+			page: {
+				default: () => h("main", null, "Page"),
+				serverLoad: () => ({ fn: () => 1 }),
+			},
+		});
+
+		expect((await ask("/")).status).toBe(500);
+		expect(String(reported[0])).toContain("Cannot stringify a function");
+	});
+});
+
+describe("the status and the headers", () => {
+	test("the inner level wins, and the headers that are lists have every level's", async () => {
+		const { ask } = app({
+			pattern: "/",
+			layouts: [
+				{
+					serverLoad: () =>
+						loaded(
+							{},
+							{
+								status: 202,
+								headers: {
+									"X-Level": "layout",
+									"X-Layout": "yes",
+									Vary: "Cookie",
+									"Set-Cookie": "a=1",
+								},
+							},
+						),
+				},
+			],
+			page: {
+				default: () => h("main", null, "Page"),
+				serverLoad: () =>
+					loaded(
+						{},
+						{
+							status: 203,
+							headers: {
+								"x-level": "page",
+								vary: "Accept-Language",
+								"set-cookie": "b=2",
+							},
+						},
+					),
+			},
+		});
+
+		const response = await ask("/");
+		expect(response.status).toBe(203);
+		expect(response.headers.get("x-level")).toBe("page");
+		expect(response.headers.get("x-layout")).toBe("yes");
+		expect(response.headers.get("vary")).toBe("Cookie, Accept-Language");
+		expect(response.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+	});
+});
+
+describe("a page whose pattern ends in a rest", () => {
+	const files: PageOptions = {
+		pattern: "/files{+path}",
+		page: {
+			default: (props) => h("main", null, `${props.before} ${props.path}`),
+			serverLoad: (ctx) => ({ path: ctx.params.path, before: ctx.locals.path }),
+		},
+		chain: chain().derive(
+			"locals",
+			first(0, (ctx) => ({ path: ctx.params.path })),
+		),
+	};
+
+	test("has its data at the same kind of path, and its levels see the parameter without the suffix", async () => {
+		const { ask } = app(files);
+		expect(await (await ask("/files/a/b")).text()).toContain(
+			"<main>/a/b /a/b</main>",
+		);
+
+		const response = await ask(dataPath("/files/a/b"));
+		expect(parse(await response.text()).data).toEqual([
+			{ path: "/a/b", before: "/a/b" },
+		]);
+
+		expect((await ask("/_app/data/files/a/b")).status).toBe(404);
+	});
+});
