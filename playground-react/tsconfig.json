@@ -1,0 +1,39 @@
+{
+	"compilerOptions": {
+		"noEmit": true,
+
+		"checkJs": true,
+		"forceConsistentCasingInFileNames": true,
+		"skipLibCheck": true,
+
+		"strict": true,
+		"noImplicitOverride": true,
+		"noUncheckedIndexedAccess": true,
+
+		"module": "preserve",
+		"esModuleInterop": true,
+		"verbatimModuleSyntax": true,
+		"isolatedModules": true,
+		"moduleDetection": "force",
+		"resolveJsonModule": true,
+		"allowImportingTsExtensions": true,
+		"customConditions": ["import"],
+
+		"target": "es2022",
+		"lib": ["es2022", "dom", "dom.iterable"],
+		"types": ["node", "vite/client", "vavite/types", "@bartokjs/pages/env"],
+
+		"jsx": "react-jsx",
+
+		// The two packages as they are written, as in vite.config.ts.
+		"paths": {
+			"@bartokjs/pages": ["../packages/pages/src/index.ts"],
+			"@bartokjs/pages/client": ["../packages/pages/src/entry-client.ts"],
+			"@bartokjs/pages/renderer": ["../packages/pages/src/entry-renderer.ts"],
+			"@bartokjs/react": ["../packages/react/src/index.ts"],
+			"@bartokjs/react/server": ["../packages/react/src/server.ts"],
+			"@bartokjs/react/browser": ["../packages/react/src/browser.ts"]
+		}
+	},
+	"exclude": ["node_modules", "dist"]
+}

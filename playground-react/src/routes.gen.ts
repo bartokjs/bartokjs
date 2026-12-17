@@ -1,0 +1,100 @@
+// Written by the plugin for the routes, from the pages and the layouts.
+// Do not edit: it is written again when they change.
+/* eslint-disable */
+import { chain, plugin, type PathParams } from "@bartokjs/bartok";
+import {
+	page,
+	type CtxOf,
+	type DataOf,
+} from "@bartokjs/pages";
+import { renderer as r0 } from "@bartokjs/react/server";
+import * as l0 from "./routes/layout.tsx";
+import type * as p0 from "./routes/(home).page.tsx";
+import type * as p1 from "./routes/held/(held).page.tsx";
+import type * as p2 from "./routes/slow/(slow).page.tsx";
+import type * as p3 from "./routes/[...notFound].page.tsx";
+
+// The hooks and the before-loads of each level, after those of the
+// levels outside it.
+const base = chain();
+
+// What the entry of the browser and each level need in a document.
+const entry = () => import("./entry.client.tsx?assets");
+const al0 = () => import("./routes/layout.tsx?assets");
+const ap0 = () => import("./routes/(home).page.tsx?assets");
+const ap1 = () => import("./routes/held/(held).page.tsx?assets");
+const ap2 = () => import("./routes/slow/(slow).page.tsx?assets");
+const ap3 = () => import("./routes/[...notFound].page.tsx?assets");
+
+/**
+ * What each page and layout is given: the context of its before-load
+ * and of its load, and the props of its component.
+ */
+export interface Levels {
+	"layout": {
+		before: CtxOf<typeof base> & { params: PathParams<"/"> };
+		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
+		props: typeof l0.common;
+	};
+	"(home).page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
+		props: Levels["layout"]["props"] & DataOf<typeof p0.serverLoad>;
+	};
+	"held/(held).page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"/held"> };
+		props: Levels["layout"]["props"];
+	};
+	"slow/(slow).page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"/slow"> };
+		props: Levels["layout"]["props"];
+	};
+	"[...notFound].page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
+		props: Levels["layout"]["props"] & DataOf<typeof p3.serverLoad>;
+	};
+}
+
+/** The routes of the pages, for the server. */
+export const pages = plugin()
+	.use(
+		page({
+			pattern: "/",
+			id: 0,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/(home).page.tsx"),
+			assets: [entry, al0, ap0],
+		}),
+	)
+	.use(
+		page({
+			pattern: "/held",
+			id: 1,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/held/(held).page.tsx"),
+			assets: [entry, al0, ap1],
+			data: false,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/slow",
+			id: 2,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/slow/(slow).page.tsx"),
+			assets: [entry, al0, ap2],
+			data: false,
+		}),
+	)
+	.use(
+		page({
+			pattern: "{+notFound}",
+			id: 3,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/[...notFound].page.tsx"),
+			assets: [entry, al0, ap3],
+		}),
+	);

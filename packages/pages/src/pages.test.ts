@@ -1336,6 +1336,29 @@ describe("a renderer", () => {
 		expect(embedded(text).failure).toEqual({ level: 1, status: 403 });
 	});
 
+	test("has its stream cancelled when the reader of the page leaves, with a reason that says so", async () => {
+		let reason: unknown;
+		const { ask } = named({
+			Boundary: "Plain",
+			render: () =>
+				new ReadableStream<Uint8Array>({
+					start(controller) {
+						controller.enqueue(new TextEncoder().encode("<p>first</p>"));
+					},
+					cancel(given) {
+						reason = given;
+					},
+				}),
+		});
+
+		const reader = (await ask()).body!.getReader();
+		await reader.read();
+		await reader.cancel("gone");
+
+		expect(reason).toBeInstanceOf(DOMException);
+		expect((reason as DOMException).name).toBe("AbortError");
+	});
+
 	test("that throws is Bartok's 500", async () => {
 		const { ask, reported } = named({
 			Boundary: "Plain",

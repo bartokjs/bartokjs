@@ -1,0 +1,17 @@
+# Playground for React
+
+The app that the renderer of [Bartok Pages](../packages/pages) for [React](../packages/react) is tried in, as the [playground](../playground) is for Preact's. It is small on purpose: what it has is what React does differently.
+
+```sh
+pnpm build                                         # the app imports the built packages
+pnpm --filter @bartokjs/playground-react dev       # the Vite dev server, with the app in it
+pnpm --filter @bartokjs/playground-react build     # the client and the server into dist/
+pnpm --filter @bartokjs/playground-react start     # the built server, on port 3001
+```
+
+- `src/routes/(home).page.tsx`: data from the server, and a counter to see that the page was hydrated.
+- `src/routes/slow/(slow).page.tsx`: a part inside a `<Suspense>` that takes a second. The rest of the document is in the browser at once, with a fallback; the part says a title of its own, which only the browser's head has.
+- `src/routes/held/(held).page.tsx`: a page that waits half a second with no `<Suspense>` around it. The server sends the document when it is there, and in the browser the page before it stays until then.
+- `src/routes/[...notFound].page.tsx`: a 404.
+
+Like the playground, it has the two packages for pages as they are written (`resolve.alias` in `vite.config.ts`, `paths` in `tsconfig.json`) and their plugins for Vite as they were built, and its two written files are committed (`src/routes.gen.ts`, `src/routes.client.gen.ts`). `start` sets `NODE_ENV=production`, in the way of a POSIX shell: without it Node would give the server the React for development.

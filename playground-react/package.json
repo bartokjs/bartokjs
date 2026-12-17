@@ -1,0 +1,36 @@
+{
+  "name": "@bartokjs/playground-react",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A playground for pages rendered on Bartok with React",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite serve",
+    "build": "vite build --app",
+    "start": "NODE_ENV=production node dist/server/entry.server.js",
+    "test": "pnpm run /^test:/",
+    "test:typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:lint": "eslint . --max-warnings 0"
+  },
+  "dependencies": {
+    "@bartokjs/bartok": "workspace:*",
+    "@bartokjs/pages": "workspace:*",
+    "@bartokjs/react": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cyco130/eslint-config": "^9.0.4",
+    "@types/node": "^22.20.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.15.0",
+    "typescript": "^6.0.3",
+    "vavite": "7.0.1",
+    "vite": "^8.0.16"
+  },
+  "engines": {
+    "node": "22 || 24 || 26"
+  }
+}

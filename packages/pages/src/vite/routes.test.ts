@@ -23,6 +23,7 @@ import {
 	generateClientRoutes,
 	generateRoutes,
 	routes,
+	type Renderer,
 	type ResolvedRoute,
 	type Route,
 } from "./routes.ts";
@@ -250,7 +251,7 @@ describe("the file of the routes", () => {
 			server: "@test/react/server",
 			browser: "@test/react/browser",
 		};
-		const route = (name: string, renderer: typeof PREACT, layout?: string) => ({
+		const route = (name: string, renderer: Renderer, layout?: string) => ({
 			pattern: "/" + name,
 			page: `src/routes/${name}.page.tsx`,
 			layouts: layout ? [layout] : [],
@@ -288,6 +289,24 @@ describe("the file of the routes", () => {
 			expect(generateClientRoutes([], exports, OPTIONS)).toContain(
 				`export const renderer = undefined;`,
 			);
+		});
+
+		it("has its preamble as the first thing that the browser's file imports", () => {
+			const lines = (renderer: Renderer) =>
+				generateClientRoutes([route("a", renderer)], exports, OPTIONS)
+					.split("\n")
+					.filter((line) => line.startsWith("import "));
+
+			expect(lines({ ...REACT, preamble: "@test/react/preamble" })[0]).toBe(
+				`import "@test/react/preamble";`,
+			);
+			expect(
+				lines({ ...PREACT, preamble: "/app/src/lib/preact/first.ts" })[0],
+			).toBe(`import "./lib/preact/first.ts";`);
+			// And none for one that has none.
+			expect(lines(REACT)).toEqual([
+				`import { matcher } from "./lib/client.ts";`,
+			]);
 		});
 
 		it("is the same for the pages of a layout", () => {

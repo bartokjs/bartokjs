@@ -43,6 +43,13 @@ export interface Renderer {
 	server: string;
 	/** The module for the browser, said in the same way. */
 	browser: string;
+	/**
+	 * A module that the browser is to run before any page or layout, said
+	 * in the same way: what a library's tools need to be there first, as
+	 * React's fast refresh does. It is imported for what it does, and
+	 * exports nothing.
+	 */
+	preamble?: string;
 }
 
 /** A page with its renderer and the name of the plugin that gave it. */
@@ -811,6 +818,13 @@ export function generateClientRoutes(
 		`// Do not edit: it is written again when they change.`,
 		`/* eslint-disable */`,
 		`// @ts-nocheck The finder below is generated JavaScript.`,
+		// First, since what a module imports is run in the order that it
+		// is written in.
+		...(renderer?.preamble === undefined
+			? []
+			: [
+					`import ${JSON.stringify(rendererSpecifier(renderer.preamble, options.root, options.clientFile))};`,
+				]),
 		`import { matcher } from ${JSON.stringify(options.clientRuntime)};`,
 		...(importers.length > 0 ? [``, ...importers] : []),
 		``,

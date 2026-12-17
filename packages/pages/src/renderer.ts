@@ -35,6 +35,9 @@ export interface ServerRenderer<Component = unknown> {
 	 * this gives what it rendered. So a renderer that gives a stream gives
 	 * it when what should be in the head has been rendered: what is said
 	 * later is in the browser's head alone.
+	 *
+	 * When the reader of the page leaves before the stream has ended, it is
+	 * cancelled with a `DOMException` that is named `AbortError`.
 	 */
 	render(
 		parts: readonly Part<Component>[],

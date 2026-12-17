@@ -9,6 +9,8 @@ import type { Rendered } from "./renderer.ts";
  *
  * What was rendered may be a stream. Then the document is one too: what
  * comes before the root is sent first, and the rest when the stream ends.
+ * When its reader leaves, the renderer's stream is cancelled with an
+ * `AbortError`.
  *
  * The head has what the page's components said of it, and after that
  * what the assets need.
@@ -46,8 +48,13 @@ export function renderDocument(
 				controller.enqueue(value);
 			}
 		},
-		cancel(reason) {
-			return reader.cancel(reason);
+		cancel() {
+			// With a reason of its own, whatever the adapter gave: it is how
+			// a renderer tells a reader that left from something that went
+			// wrong.
+			return reader.cancel(
+				new DOMException("The reader of the page left", "AbortError"),
+			);
 		},
 	});
 }
