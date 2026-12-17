@@ -46,6 +46,16 @@ export interface Navigation {
 	 * its data too, which the next navigation there uses.
 	 */
 	prefetch(to: string | URL, data?: boolean): void;
+	/**
+	 * Holds every navigation to another page back, until what this returns
+	 * is called: for a page with something on it that would be lost. When
+	 * one is held, `held` is called with what lets it go on after all.
+	 * Letting one go ends the blocking. While it lasts, the browser asks
+	 * before the document is left too.
+	 *
+	 * Another place on the same page (a fragment) is not held.
+	 */
+	block(held: (leave: () => void) => void): () => void;
 }
 
 /** A navigation that goes nowhere: what the server renders a page with. */
@@ -56,6 +66,7 @@ export function stillNavigation(url: string): Navigation {
 		subscribe: () => () => {},
 		navigate: () => Promise.resolve(false),
 		prefetch: () => {},
+		block: () => () => {},
 	};
 }
 
@@ -78,6 +89,10 @@ export interface Host {
 	state(): unknown;
 	push(state: unknown, url: string): void;
 	replace(state: unknown, url: string): void;
+	/** Goes as many entries forward, or back. The listener of `onPop` hears. */
+	go(delta: number): void;
+	/** Whether the browser asks before the document is left. */
+	confirmLeave(on: boolean): void;
 	/** Calls the listener after the user went to another entry. */
 	onPop(listener: () => void): void;
 	/** Calls the listener when the document is about to be left. */
@@ -197,6 +212,15 @@ export function createNavigation(
 		return typeof state?.rakkas === "string" ? state.rakkas : undefined;
 	}
 
+	// What holds navigations back, in the order that they came.
+	const blockers = new Set<(leave: () => void) => void>();
+	// The entry that the address is at, which is not the one that is shown
+	// while a page is on its way.
+	let addressId: string;
+	// A step in the history that was taken here, to undo one of the
+	// user's: what it pops is not theirs.
+	let undoing = false;
+
 	// The entry that is shown.
 	let rendered: { id: string; url: string };
 	// A document that was loaded again is scrolled to where it was, once
@@ -221,6 +245,7 @@ export function createNavigation(
 			rendered = { id, url: host.url() };
 		}
 
+		addressId = rendered.id;
 		host.base(rendered.url);
 	}
 
@@ -305,6 +330,22 @@ export function createNavigation(
 		return done;
 	}
 
+	function release(blocker: (leave: () => void) => void): void {
+		if (blockers.delete(blocker)) host.confirmLeave(blockers.size > 0);
+	}
+
+	// Whether something holds a navigation back. If so it is told, with
+	// what takes the navigation up again once it lets go.
+	function heldBack(again: () => void): boolean {
+		const [blocker] = blockers;
+		if (!blocker) return false;
+		blocker(() => {
+			release(blocker);
+			again();
+		});
+		return true;
+	}
+
 	// The address is at another entry, and the page that is shown is that
 	// entry's already: nothing is asked for.
 	function arrive(id: string): void {
@@ -316,6 +357,11 @@ export function createNavigation(
 	}
 
 	host.onPop(() => {
+		if (undoing) {
+			undoing = false;
+			return;
+		}
+
 		let id = idOfState();
 		if (id === undefined) {
 			// An entry that the browser made by itself: a link to a fragment
@@ -327,20 +373,94 @@ export function createNavigation(
 
 		if (id === rendered.id) {
 			// Back where the page that is shown is, before another one came.
+			addressId = id;
 			drop();
 			changed();
 			return;
 		}
 
-		keepScroll(rendered.id);
 		const url = host.url();
-		if (withoutFragment(url) === withoutFragment(rendered.url)) arrive(id);
+		const samePage = withoutFragment(url) === withoutFragment(rendered.url);
+
+		if (!samePage && blockers.size > 0) {
+			// The browser has gone already. It is sent back as far as it came,
+			// and the same way again if the page is left after all.
+			const delta = (read(addressId)?.index ?? 0) - (read(id)?.index ?? 0);
+			if (delta !== 0 && heldBack(() => host.go(-delta))) {
+				undoing = true;
+				host.go(delta);
+				return;
+			}
+		}
+
+		addressId = id;
+		keepScroll(rendered.id);
+		if (samePage) arrive(id);
 		else void begin(id, url);
 	});
 
 	host.onLeave(() => {
 		keepScroll(rendered.id);
 	});
+
+	function navigate(
+		to: string | URL,
+		navigateOptions: NavigateOptions = {},
+	): Promise<boolean> {
+		const url = new URL(to, rendered.url);
+
+		// A fragment of the page that is shown: there is nothing to ask for,
+		// and nothing of the page is lost.
+		const samePage =
+			!pending &&
+			url.hash !== "" &&
+			withoutFragment(url.href) === withoutFragment(rendered.url);
+
+		// Before anything else: what is loaded in full leaves the page too.
+		if (!samePage && heldBack(() => void navigate(to, navigateOptions))) {
+			return Promise.resolve(false);
+		}
+
+		if (url.origin !== origin || !client.has(url)) {
+			host.load(url.href, false);
+			return Promise.resolve(false);
+		}
+
+		const at = host.url();
+		// A link to where the address is already asks for the page again,
+		// as a browser does, and makes no second entry.
+		const replace = navigateOptions.replace === true || url.href === at;
+		const from = idOfState() ?? rendered.id;
+		const fromEntry = read(from) ?? { index: 0 };
+
+		let group: string | undefined;
+		if (navigateOptions.scroll === false) {
+			const shownEntry = read(rendered.id) ?? { index: 0 };
+			group = shownEntry.group ?? makeId();
+			// Kept by `keepScroll` below.
+			entries.set(rendered.id, { ...shownEntry, group });
+		}
+
+		keepScroll(rendered.id);
+
+		const id = makeId();
+		write(id, {
+			index: fromEntry.index + (replace ? 0 : 1),
+			...(group === undefined ? {} : { group }),
+		});
+
+		const state: EntryState = { rakkas: id };
+		if (replace) host.replace(state, url.href);
+		else host.push(state, url.href);
+
+		addressId = id;
+		if (samePage) {
+			arrive(id);
+			return Promise.resolve(true);
+		}
+
+		return begin(id, url.href);
+	}
 
 	return {
 		location: () => location,
@@ -350,55 +470,19 @@ export function createNavigation(
 			return () => void listeners.delete(listener);
 		},
 
-		navigate(to, navigateOptions = {}) {
-			const url = new URL(to, rendered.url);
-			if (url.origin !== origin || !client.has(url)) {
-				host.load(url.href, false);
-				return Promise.resolve(false);
-			}
-
-			const at = host.url();
-			// A link to where the address is already asks for the page again,
-			// as a browser does, and makes no second entry.
-			const replace = navigateOptions.replace === true || url.href === at;
-			const from = idOfState() ?? rendered.id;
-			const fromEntry = read(from) ?? { index: 0 };
-
-			let group: string | undefined;
-			if (navigateOptions.scroll === false) {
-				const shownEntry = read(rendered.id) ?? { index: 0 };
-				group = shownEntry.group ?? makeId();
-				// Kept by `keepScroll` below.
-				entries.set(rendered.id, { ...shownEntry, group });
-			}
-
-			keepScroll(rendered.id);
-
-			const id = makeId();
-			write(id, {
-				index: fromEntry.index + (replace ? 0 : 1),
-				...(group === undefined ? {} : { group }),
-			});
-
-			const state: EntryState = { rakkas: id };
-			if (replace) host.replace(state, url.href);
-			else host.push(state, url.href);
-
-			// A fragment of the page that is shown: there is nothing to ask for.
-			if (
-				!pending &&
-				url.hash !== "" &&
-				withoutFragment(url.href) === withoutFragment(rendered.url)
-			) {
-				arrive(id);
-				return Promise.resolve(true);
-			}
-
-			return begin(id, url.href);
-		},
+		navigate,
 
 		prefetch(to, data) {
 			client.prefetch(new URL(to, rendered.url), data);
+		},
+
+		block(held) {
+			// One of its own for each call, so that the same function can
+			// block twice.
+			const blocker = (leave: () => void) => held(leave);
+			blockers.add(blocker);
+			host.confirmLeave(true);
+			return () => release(blocker);
 		},
 
 		committed(shown) {

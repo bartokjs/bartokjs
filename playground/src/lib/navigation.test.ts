@@ -24,6 +24,7 @@ function browser(start = "/a", storage = new Map<string, string>()) {
 	const loads: [url: string, replace: boolean][] = [];
 	const bases: string[] = [];
 	const scrolls: [scroll: Scroll | undefined, fragment: string][] = [];
+	const confirms: boolean[] = [];
 	// Where the page is scrolled to, which a test sets, and how often the
 	// focus was moved.
 	const seen: { position: Scroll; focused: number } = {
@@ -41,6 +42,13 @@ function browser(start = "/a", storage = new Map<string, string>()) {
 		replace(state, url) {
 			entries[at] = { state, url };
 		},
+		// As a browser does it: a moment later.
+		go: (delta) =>
+			void queueMicrotask(() => {
+				at += delta;
+				for (const listener of pops) listener();
+			}),
+		confirmLeave: (on) => void confirms.push(on),
 		onPop: (listener) => void pops.push(listener),
 		onLeave: (listener) => void leaves.push(listener),
 		load: (url, replace) => void loads.push([url, replace]),
@@ -60,6 +68,7 @@ function browser(start = "/a", storage = new Map<string, string>()) {
 		loads,
 		bases,
 		scrolls,
+		confirms,
 		host,
 		// What the user does with the buttons of the browser.
 		go(delta: number) {
@@ -75,6 +84,7 @@ function browser(start = "/a", storage = new Map<string, string>()) {
 		leave() {
 			for (const listener of leaves) listener();
 		},
+		at: () => at,
 	});
 }
 
@@ -500,6 +510,116 @@ describe("asking early", () => {
 	});
 });
 
+describe("a page that holds navigations back", () => {
+	test("is told when one comes, and nothing happens until it lets go", async () => {
+		const { navigation, entries, confirms, hydrated } = app();
+		hydrated();
+
+		const held: (() => void)[] = [];
+		navigation.block((leave) => held.push(leave));
+		// The browser asks too, for what it does itself.
+		expect(confirms).toEqual([true]);
+
+		expect(await navigation.navigate("/b")).toBe(false);
+		expect(held).toHaveLength(1);
+		expect(entries).toHaveLength(1);
+		expect(navigation.location().pending).toBeUndefined();
+
+		// Staying is doing nothing. The next one is held again.
+		expect(await navigation.navigate("/b")).toBe(false);
+		expect(held).toHaveLength(2);
+
+		held[1]!();
+		await settled();
+		expect(navigation.location().current).toBe(ORIGIN + "/b");
+		// Letting go was the end of it.
+		expect(confirms).toEqual([true, false]);
+		expect(await navigation.navigate("/a")).toBe(true);
+		expect(held).toHaveLength(2);
+	});
+
+	test("until it no longer wants to", async () => {
+		const { navigation, confirms, hydrated } = app();
+		hydrated();
+
+		let held = 0;
+		const end = navigation.block(() => held++);
+		end();
+		end();
+		expect(confirms).toEqual([true, false]);
+		expect(await navigation.navigate("/b")).toBe(true);
+		expect(held).toBe(0);
+	});
+
+	test("also what is loaded in full, and each of several is asked", async () => {
+		const { navigation, loads, confirms, hydrated } = app();
+		hydrated();
+
+		const asked: string[] = [];
+		let leave!: () => void;
+		const ask = (name: string) => (go: () => void) => {
+			asked.push(name);
+			leave = go;
+		};
+		navigation.block(ask("first"));
+		navigation.block(ask("second"));
+
+		expect(await navigation.navigate("https://elsewhere.test/")).toBe(false);
+		expect(loads).toEqual([]);
+		leave();
+		expect(asked).toEqual(["first", "second"]);
+		expect(loads).toEqual([]);
+		leave();
+		expect(loads).toEqual([["https://elsewhere.test/", false]]);
+		expect(confirms).toEqual([true, true, true, false]);
+	});
+
+	test("back and forward: the address is put back where it was, and goes the same way again when the page is left after all", async () => {
+		const rest = app();
+		const { navigation, shown, hydrated } = rest;
+		hydrated();
+		await navigation.navigate("/b");
+		await navigation.navigate("/data/x");
+		expect(rest.at()).toBe(2);
+
+		let leave: (() => void) | undefined;
+		navigation.block((go) => (leave = go));
+
+		rest.go(-2);
+		expect(leave).toBeDefined();
+		// The browser is there already, and is sent back.
+		expect(rest.at()).toBe(0);
+		await settled();
+		expect(rest.at()).toBe(2);
+		expect(navigation.location()).toEqual({
+			current: ORIGIN + "/data/x",
+			pending: undefined,
+		});
+		expect(shown).toHaveLength(2);
+
+		leave!();
+		await settled();
+		expect(rest.at()).toBe(0);
+		expect(navigation.location().current).toBe(ORIGIN + "/a");
+	});
+
+	test("another place on the same page is not held", async () => {
+		const rest = app("/data/x");
+		const { navigation, hydrated } = rest;
+		hydrated();
+
+		let held = 0;
+		navigation.block(() => held++);
+
+		expect(await navigation.navigate("#part")).toBe(true);
+		rest.go(-1);
+		expect(navigation.location().current).toBe(ORIGIN + "/data/x");
+		rest.fragment("/data/x#other");
+		expect(navigation.location().current).toBe(ORIGIN + "/data/x#other");
+		expect(held).toBe(0);
+	});
+});
+
 describe("on the server", () => {
 	test("the navigation says where the page is, and goes nowhere", async () => {
 		const still = stillNavigation(ORIGIN + "/a?x=1");
@@ -509,6 +629,7 @@ describe("on the server", () => {
 		});
 		expect(await still.navigate("/b")).toBe(false);
 		still.prefetch("/b", true);
+		still.block(() => {})();
 		still.subscribe(() => {})();
 	});
 });

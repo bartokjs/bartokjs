@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import { Todo } from "./Todo.tsx";
 import css from "./page.module.css";
 import { readAllTodos } from "../../crud.ts";
+import { useNavigationBlocker } from "../../lib/preact/index.ts";
 import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["todo/(todo).page"];
@@ -17,6 +18,9 @@ export default function TodoPage(props: Level["props"]) {
 	console.log("Rendering with", props);
 
 	const [text, setText] = useState("");
+
+	// What was typed and not added would be lost with the page.
+	const blocker = useNavigationBlocker(text !== "");
 
 	// const { mutate: create } = useServerSideMutation(
 	// 	async () => {
@@ -57,6 +61,18 @@ export default function TodoPage(props: Level["props"]) {
 					Add
 				</button>
 			</p>
+
+			{blocker.isBlocking && (
+				<p role="alertdialog" className={css.p}>
+					Leave without adding “{text}”?{" "}
+					<button type="button" onClick={blocker.leave}>
+						Leave
+					</button>{" "}
+					<button type="button" onClick={blocker.stay}>
+						Stay
+					</button>
+				</p>
+			)}
 		</main>
 	);
 }

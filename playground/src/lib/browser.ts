@@ -102,6 +102,11 @@ export function browserHost(): Host {
 		state: () => history.state as unknown,
 		push: (state, url) => history.pushState(state, "", url),
 		replace: (state, url) => history.replaceState(state, "", url),
+		go: (delta) => history.go(delta),
+		confirmLeave(on) {
+			if (on) addEventListener("beforeunload", askBeforeLeaving);
+			else removeEventListener("beforeunload", askBeforeLeaving);
+		},
 		onPop: (listener) => addEventListener("popstate", listener),
 		onLeave: (listener) => addEventListener("pagehide", listener),
 
@@ -191,4 +196,12 @@ export function browserHost(): Host {
 			else body.setAttribute("tabindex", before);
 		},
 	};
+}
+
+// The browser asks in its own words. An older one wants the event's value
+// set as well.
+function askBeforeLeaving(event: BeforeUnloadEvent): void {
+	event.preventDefault();
+	// eslint-disable-next-line @typescript-eslint/no-deprecated -- The older browsers' way.
+	event.returnValue = true;
 }

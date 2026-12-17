@@ -64,3 +64,46 @@ export function useNavigate(): (
 ) => Promise<boolean> {
 	return useNavigation().navigate;
 }
+
+/** What `useNavigationBlocker` gives. */
+export type NavigationBlocker =
+	| { isBlocking: false; leave?: undefined; stay?: undefined }
+	| {
+			/** A navigation is held back, and waits for one of the two. */
+			isBlocking: true;
+			/** Lets it go on. The blocking is over then. */
+			leave(): void;
+			/** Stays on the page. */
+			stay(): void;
+	  };
+
+/**
+ * Holds navigations to another page back while the condition is true, for
+ * a page with something on it that would be lost. When one is held, the
+ * component is rendered again with `isBlocking`, to ask its reader, and
+ * `leave` or `stay` is what the answer calls.
+ *
+ * While the condition is true the browser asks before the document is
+ * left as well, in its own words.
+ */
+export function useNavigationBlocker(condition: boolean): NavigationBlocker {
+	const navigation = useNavigation();
+	const [held, setHeld] = useState<{ leave: () => void } | undefined>();
+
+	useEffect(() => {
+		if (!condition) return;
+		return navigation.block((leave) => setHeld({ leave }));
+	}, [navigation, condition]);
+
+	if (!held) return { isBlocking: false };
+	return {
+		isBlocking: true,
+		leave() {
+			setHeld(undefined);
+			held.leave();
+		},
+		stay() {
+			setHeld(undefined);
+		},
+	};
+}
