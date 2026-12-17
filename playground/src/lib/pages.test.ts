@@ -801,6 +801,42 @@ describe("a renderer", () => {
 		);
 	});
 
+	test("is told where the page is: the URL that was asked for, before a rewrite", async () => {
+		const seen: string[] = [];
+		const handle = createFetchHandler(
+			bartok()
+				.use(
+					page({
+						pattern: "/old",
+						renderer: { Boundary: "Plain", render: () => "" },
+						page: { default: "Old", serverLoad: () => rewrite("/new") },
+					}),
+				)
+				.use(
+					page({
+						pattern: "/new",
+						renderer: {
+							Boundary: "Plain",
+							render: (_parts, navigation) => {
+								seen.push(JSON.stringify(navigation.location()));
+								return "";
+							},
+						},
+						page: { default: "New" },
+						data: false,
+					}),
+				)
+				.createHandler(),
+		);
+
+		await handle(new Request("http://app.test/old?x=1"));
+		await handle(new Request("http://app.test/new"));
+		expect(seen).toEqual([
+			`{"current":"http://app.test/old?x=1"}`,
+			`{"current":"http://app.test/new"}`,
+		]);
+	});
+
 	test("may take its time", async () => {
 		const { ask } = named({
 			Boundary: "Plain",

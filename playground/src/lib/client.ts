@@ -111,6 +111,13 @@ export interface ClientOptions {
 	fetch?: (url: string, init: RequestInit) => Promise<Response>;
 	/** The build of the client. Its own, unless another is given. */
 	buildId?: string;
+	/** The time in milliseconds. `Date.now`, unless another is given. */
+	now?: () => number;
+}
+
+/** A URL that the client cannot make a page of: it is to be loaded in full. */
+export interface Leave {
+	leave: string;
 }
 
 export interface Client {
@@ -134,17 +141,48 @@ export interface Client {
 	 * which is what happens for whatever this cannot do itself.
 	 */
 	load(url: string | URL, signal?: AbortSignal): Promise<Shown | undefined>;
+	/**
+	 * As `load`, but what cannot be done here is said and not done: the
+	 * answer is the page, or the URL to load in full, or `undefined` when
+	 * the signal was aborted. What `prefetch` kept for the URL is used, once.
+	 */
+	prepare(
+		url: string | URL,
+		signal?: AbortSignal,
+	): Promise<Shown | Leave | undefined>;
+	/** Whether a page of the app has the URL, as far as the browser knows. */
+	has(url: string | URL): boolean;
+	/**
+	 * Imports the modules of a URL's page before it is asked for. With
+	 * `data` its data is asked for as well, and kept for the next `prepare`
+	 * of that URL, for a short time. One URL's data is kept: asking for
+	 * another's lets go of it. Nothing is loaded in full by this.
+	 */
+	prefetch(url: string | URL, data?: boolean): void;
 }
 
 // A server that redirects in a circle is the browser's to complain about.
 const MAX_REDIRECTS = 10;
 
+// How long data that was asked for early is good for: the time between
+// pointing at a link and clicking it, generously.
+const KEPT_FOR = 10_000;
+
 export function createClient(options: ClientOptions): Client {
 	const { routes, find, origin, reload } = options;
 	const ask = options.fetch ?? ((url, init) => fetch(url, init));
 	const buildId = options.buildId ?? BUILD_ID;
+	const now = options.now ?? Date.now;
 
 	let shown: Shown | undefined;
+	// What was asked for early, with its data.
+	let kept:
+		| {
+				href: string;
+				until: number;
+				result: Promise<Shown | Leave | undefined>;
+		  }
+		| undefined;
 	const listeners = new Set<(shown: Shown) => void>();
 
 	const modulesOf = (route: ClientRoute) =>
@@ -174,16 +212,41 @@ export function createClient(options: ClientOptions): Client {
 		}
 	}
 
-	async function load(
+	const resolve = (to: string | URL) => new URL(to, shown?.url ?? origin);
+
+	const routeOf = (url: URL) => {
+		if (url.origin !== origin) return undefined;
+		const found = find("GET", url.pathname);
+		return found.found ? routes[found.data] : undefined;
+	};
+
+	async function prepare(
 		to: string | URL,
 		signal?: AbortSignal,
-	): Promise<Shown | undefined> {
-		let url = new URL(to, shown?.url ?? origin);
+	): Promise<Shown | Leave | undefined> {
+		const url = resolve(to);
 
-		const leave = () => {
-			reload(url.href);
-			return undefined;
-		};
+		if (kept?.href === url.href) {
+			const early = kept;
+			kept = undefined;
+			if (early.until > now()) {
+				const result = await early.result;
+				if (signal?.aborted) return undefined;
+				// Anything but a page is asked for again: the answer may be
+				// another by now, and it is this request that decides.
+				if (result && !("leave" in result)) return result;
+			}
+		}
+
+		return fresh(url, signal);
+	}
+
+	async function fresh(
+		from: URL,
+		signal: AbortSignal | undefined,
+	): Promise<Shown | Leave | undefined> {
+		let url = from;
+		const leave = (): Leave => ({ leave: url.href });
 
 		for (let hops = 0; hops <= MAX_REDIRECTS; hops++) {
 			if (url.origin !== origin) return leave();
@@ -252,7 +315,37 @@ export function createClient(options: ClientOptions): Client {
 	return {
 		current: () => shown,
 		show,
-		load,
+		prepare,
+		has: (url) => routeOf(resolve(url)) !== undefined,
+
+		async load(to, signal) {
+			const result = await prepare(to, signal);
+			if (result && "leave" in result) {
+				reload(result.leave);
+				return undefined;
+			}
+
+			return result;
+		},
+
+		prefetch(to, data = false) {
+			const url = resolve(to);
+			const route = routeOf(url);
+			if (!route) return;
+
+			if (!data || !route.data) {
+				modulesOf(route).catch(() => {});
+				return;
+			}
+
+			// Already on its way, or just here.
+			if (kept?.href === url.href && kept.until > now()) return;
+			kept = {
+				href: url.href,
+				until: now() + KEPT_FOR,
+				result: fresh(url, undefined),
+			};
+		},
 
 		subscribe(listener) {
 			listeners.add(listener);

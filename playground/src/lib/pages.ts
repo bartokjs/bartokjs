@@ -30,6 +30,7 @@ import {
 	type PagePayload,
 	type RedirectPayload,
 } from "./payload.ts";
+import { stillNavigation } from "./navigation.ts";
 import { plan, type BoundaryProps } from "./plan.ts";
 import type { ServerRenderer } from "./renderer.ts";
 
@@ -488,6 +489,7 @@ async function respond(
 	const { renderer } = options;
 	const root = await renderer.render(
 		plan(layouts, pageModule, payload, renderer.Boundary),
+		stillNavigation(hrefOf(ctx)),
 	);
 	const document = renderDocument(root, body, await assets!);
 	if (typeof document === "string") {
@@ -498,6 +500,20 @@ async function respond(
 	const response = new BartokResponse(document, { status, headers: pairs });
 	response.contentType = "text/html;charset=UTF-8";
 	return response;
+}
+
+// The URL that the browser asked for: the path as it came, before a
+// rewrite, since that is where the browser is.
+function hrefOf(ctx: any): string {
+	const { request } = ctx;
+	const url: URL | null = request.toURL();
+	if (url) {
+		url.pathname = request.originalPath;
+		return url.href;
+	}
+
+	// A host that is none. The page is still somewhere.
+	return `${request.scheme}://localhost${request.originalPath}${request.queryString}`;
 }
 
 // What the loads that nobody reads threw is still said.

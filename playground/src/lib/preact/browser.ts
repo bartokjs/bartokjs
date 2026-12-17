@@ -1,19 +1,22 @@
 // Preact in the browser.
 import { h, hydrate } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useState } from "preact/hooks";
+import type { Navigation } from "../navigation.ts";
 import type { BrowserRenderer, Source } from "../renderer.ts";
+import { withNavigation } from "./context.ts";
 import { Boundary, nest, type Component } from "./nest.ts";
 
 export const renderer: BrowserRenderer<Component> = {
 	Boundary,
-	mount(element, source) {
-		hydrate(h(Root, { source }), element);
+	mount(element, source, navigation) {
+		hydrate(h(Root, { source, navigation }), element);
 	},
 };
 
 // Hydrated once. When the source shows something else, this renders it:
 // nothing is mounted a second time.
-function Root({ source }: { source: Source<Component> }) {
+function Root(props: { source: Source<Component>; navigation: Navigation }) {
+	const { source, navigation } = props;
 	const [parts, setParts] = useState(source.current());
 
 	useEffect(() => {
@@ -23,5 +26,11 @@ function Root({ source }: { source: Source<Component> }) {
 		return source.subscribe(update);
 	}, [source]);
 
-	return nest(parts);
+	// Before the browser paints: the page is scrolled to where it belongs
+	// in the same frame that it appears in.
+	useLayoutEffect(() => {
+		source.committed(parts);
+	}, [source, parts]);
+
+	return withNavigation(navigation, nest(parts));
 }

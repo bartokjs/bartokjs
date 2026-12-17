@@ -1,18 +1,20 @@
+import { Link } from "../lib/preact/index.ts";
+
 export function Nav() {
 	return (
 		<nav>
 			<ul>
 				<li>
-					<a href="/">Home</a>
+					<Link href="/">Home</Link>
 				</li>
 				<li>
-					<a href="/todo">Todo</a>
+					<Link href="/todo">Todo</Link>
 				</li>
 				<li>
-					<a href="/members">Members</a>
+					<Link href="/members">Members</Link>
 				</li>
 				<li>
-					<a href="/nowhere">Nowhere</a>
+					<Link href="/nowhere">Nowhere</Link>
 				</li>
 			</ul>
 		</nav>
