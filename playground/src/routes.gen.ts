@@ -19,17 +19,14 @@ import type * as p3 from "./routes/[...notFound].page.tsx";
 // The hooks and the before-loads of each level, after those of the
 // levels outside it.
 const base = chain();
-const cl1 = chain<Within<"/members">>().derive(
-	"locals",
-	first(1, l1.serverBeforeLoad),
-);
+const cl1 = chain<Within<"/members">>().derive("locals", first(1, l1.serverBeforeLoad));
 
 /**
  * What each page and layout is given: the context of its before-load
  * and of its load, and the props of its component.
  */
 export interface Levels {
-	layout: {
+	"layout": {
 		before: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: typeof l0.common;

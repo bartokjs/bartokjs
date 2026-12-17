@@ -3,5 +3,8 @@ export default {
 		() => "tsc -p tsconfig.json --noEmit",
 		"eslint --max-warnings 0",
 	],
-	"*": "prettier --ignore-unknown --write",
+	// The list of what is not formatted is the root's: Prettier would look
+	// for one in this folder, where it is run. The written routes
+	// (`*.gen.ts`) are in it.
+	"*": "prettier --ignore-unknown --write --ignore-path ../.prettierignore",
 };

@@ -23,25 +23,17 @@ import type * as p3 from "./routes/[...rest].page.ts";
 // levels outside it.
 const base = chain();
 const hl0 = chain<Within<"/">>().use(l0.serverHooks);
-const cl1 = chain<Within<"/admin/{org}">>()
-	.use(hl0)
-	.derive("locals", first(1, l1.serverBeforeLoad));
-const hl2 = chain<Within<"/admin/{org}">>()
-	.use(cl1)
-	.beforeHandler(entering(2))
-	.use(l2.serverHooks);
+const cl1 = chain<Within<"/admin/{org}">>().use(hl0).derive("locals", first(1, l1.serverBeforeLoad));
+const hl2 = chain<Within<"/admin/{org}">>().use(cl1).beforeHandler(entering(2)).use(l2.serverHooks);
 const cl2 = hl2.refine("locals", further(2, l2.serverBeforeLoad));
-const hp2 = chain<Within<"/admin/{org}/members/{id}">>()
-	.use(cl2)
-	.beforeHandler(entering(3))
-	.use(p2.serverHooks);
+const hp2 = chain<Within<"/admin/{org}/members/{id}">>().use(cl2).beforeHandler(entering(3)).use(p2.serverHooks);
 
 /**
  * What each page and layout is given: the context of its before-load
  * and of its load, and the props of its component.
  */
 export interface Levels {
-	layout: {
+	"layout": {
 		before: CtxOf<typeof hl0> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof hl0> & { params: PathParams<"/"> };
 		props: typeof l0.common;
@@ -65,9 +57,7 @@ export interface Levels {
 		props: Levels["admin/[org]/layout"]["props"] & DataOf<typeof p1.serverLoad>;
 	};
 	"admin/[org]/members/[id].page": {
-		ctx: CtxOf<typeof hp2> & {
-			params: PathParams<"/admin/{org}/members/{id}">;
-		};
+		ctx: CtxOf<typeof hp2> & { params: PathParams<"/admin/{org}/members/{id}"> };
 		props: Levels["admin/[org]/layout"]["props"] & DataOf<typeof p2.serverLoad>;
 	};
 	"[...rest].page": {
