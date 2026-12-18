@@ -59,6 +59,8 @@ export interface LayoutModule<Component = unknown> {
 	readonly common?: object;
 	/** Hooks for the pages under the layout: a chain. */
 	readonly serverHooks?: unknown;
+	/** How the pages under the layout are rendered: see `RenderOptionsOf`. */
+	readonly renderOptions?: RenderOptionsOf;
 	/** Runs before the loads, after those of the levels outside. */
 	readonly serverBeforeLoad?: (ctx: any) => unknown;
 	/** Gives the level's data. The loads of a page's levels run together. */
@@ -74,8 +76,23 @@ export interface PageModule<Component = unknown> {
 	/** A fixed value for the common part, for a page without a load. */
 	readonly common?: object;
 	readonly serverHooks?: unknown;
+	readonly renderOptions?: RenderOptionsOf;
 	readonly serverLoad?: (ctx: any) => unknown;
 }
+
+/**
+ * The `renderOptions` that a page or a layout exports: how the page is to
+ * be rendered, or a function that says it from the context of the request
+ * (a crawler is sent the page whole). The server's alone, and asked only
+ * when a document is rendered. What the levels say is one object, the
+ * inner level's over the outer's, key by key, which the page's renderer
+ * is given: so it may have what a renderer reads and the pages do not
+ * know of.
+ */
+export type RenderOptionsOf<
+	Ctx = any,
+	Options extends RenderOptions = RenderOptions,
+> = Options | ((ctx: Ctx) => Options);
 
 export interface PageOptions<Component = unknown> {
 	/** The pattern of the page's route, in Bartok's notation. */
@@ -268,10 +285,8 @@ export type CtxOf<C> = C extends {
  * something thrown puts a `Boundary` in the place of that level, with the
  * layouts outside it around it.
  *
- * The page's renderer is given what the context has as `renderOptions`
- * (`RenderOptions`) when the page is rendered: a hook of the app or of a
- * level puts it there, as it puts anything else (`decorate`, `derive`,
- * `refine`).
+ * The page's renderer is given what the levels that are shown say of how
+ * the page is rendered (`renderOptions`), the inner over the outer.
  */
 export function page<Component>(
 	options: PageOptions<Component>,
@@ -612,8 +627,16 @@ async function respond(
 	const head = renderHead(
 		mergeHead(headOf(layouts, pageModule, payload, href)),
 	);
-	// What a hook said of how the page is rendered, if one did.
-	const how: RenderOptions = ctx.renderOptions ?? NO_OPTIONS;
+	// How the page is rendered: what the levels that are shown say, the
+	// inner over the outer. A level that failed says nothing, as of the
+	// head: its context may not be whole.
+	let how: RenderOptions = NO_OPTIONS;
+	for (const level of failure ? levels.slice(0, failure.level) : levels) {
+		const given = level.renderOptions;
+		if (given !== undefined) {
+			how = { ...how, ...(typeof given === "function" ? given(ctx) : given) };
+		}
+	}
 	// The scripts of the page are the document's to write, unless the
 	// renderer takes them, to have them run while its stream comes.
 	let needs = await assets!;

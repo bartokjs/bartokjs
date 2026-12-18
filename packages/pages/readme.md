@@ -19,22 +19,21 @@ export default defineConfig({
 
 `routes()` writes two files from the pages of `src/routes`, which are committed: `src/routes.gen.ts`, which the server's entry uses (`bartok().use(pages)`), and `src/routes.client.gen.ts`, which the browser's entry gives to `start()` of `@bartokjs/pages/client`. The app's `tsconfig.json` has `"@bartokjs/pages/env"` among its `types`, for the imports that the server's file has.
 
-How a page is rendered for a request is said in the context, as `renderOptions`, by a hook as any other: of the app before the pages, or of a layout or a page (`serverHooks`), with `decorate`, `derive` or `refine`. The page's renderer is given what is there when the page is rendered. The pages themselves know `stream`: `false` for a page that may not be sent bit by bit. It is sent whole then, when all of it has been rendered, with a head that has what all of it said, which is what a reader that runs no scripts should have:
+How a page is rendered for a request is what its levels export as `renderOptions`: an object, or a function that says it from the context of the request. What the levels say is one object, the inner level's over the outer's, key by key, and the page's renderer is given it. The pages themselves know `stream`: `false` for a page that may not be sent bit by bit. It is sent whole then, when all of it has been rendered, which is what a reader that runs no scripts should have:
 
 ```ts
+// src/routes/layout.tsx
 import { isbot } from "isbot";
 import type { RenderOptions } from "@bartokjs/pages";
 
-bartok()
-  .derive("renderOptions", (ctx): RenderOptions => ({
-    stream: !isbot(ctx.request.headers.get("user-agent")),
-  }))
-  .use(pages);
+export function renderOptions(ctx: Levels["layout"]["ctx"]): RenderOptions {
+  return { stream: !isbot(ctx.request.headers.get("user-agent")) };
+}
 ```
 
-A layout with hooks has its pages ask the server on every navigation, so what is true of every page is better said in the app, as here.
+It is the server's alone (the browser's module has none of it), and it is asked only when a document is rendered: unlike a hook of a layout, it does not have the pages under it ask the server on every navigation. A hook that makes something for the rendering (a nonce) puts it into the context under a name of its own, for the function to read.
 
-What the app puts into the context before the pages (a session, the `renderOptions` above) is there for every level when it runs. For it to be in their types, the app has it in a chain of a module of its own, and `routes()` is told of the chain:
+What the app puts into the context before the pages (a session) is there for every level when it runs. For it to be in their types, the app has it in a chain of a module of its own, and `routes()` is told of the chain:
 
 ```ts
 // src/shared.ts
@@ -71,6 +70,7 @@ A file of `src/routes` is a page (`*.page.*`) or a layout (`layout.*`). It may e
   - Anything else is the hook's own answer (a 429, a `Response`), for a page and for its data; the browser, which asked for data and got none, loads the page in full and is given the same.
   - An error map (`errorMap()`) in the hooks says what a name is answered with in place of the failure: a redirect to a login page, say, which is then a redirect as above.
   - A before-load and a load may return a response too, and it means the same.
+- `renderOptions`: how the pages of the level are rendered, as above. A level whose hooks, before-load or load failed says none, and neither do those inside it.
 - `common`: what the level takes from the common part that any level's load may set (`loaded(props, { common })`), with what it is when none does. It is no component, and a refresh of components need not mind it: in development an edit of it is shown without loading the document, and an edit of the component beside it keeps the state (see `hot.ts` below). The same holds for `head` and `boundaryHead`.
 - `Boundary`: what is rendered when the level, or one further in without its own, refuses or fails.
 - `head`: what the level says of the document's head: an object (`{ title, description, canonical, "og:title", htmlAttributes, bodyAttributes, htmlClassNames, bodyClassNames, elements }`), or a function that gives one from the props of the level's component and from where the page is, `(props, { url, params }) => ({ title: props.name })`. It is no component and calls no hooks: the server and the browser both call it, with the same data, before anything is rendered. `Levels["…"]["head"]` is its type for a level, with the level's props and the parameters of its path; `HeadOf` is the type without them. The inner level's is over the outer's, tag by tag.

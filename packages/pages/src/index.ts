@@ -23,6 +23,7 @@ export {
 	type LayoutModule,
 	type PageModule,
 	type PageOptions,
+	type RenderOptionsOf,
 	type Within,
 } from "./pages.ts";
 export type {

@@ -23,7 +23,7 @@ export const routes = [
 	{
 		layouts: [l0],
 		page: () => import("./routes/broken/(broken).page.tsx"),
-		data: true,
+		data: false,
 	},
 	{
 		layouts: [l0],

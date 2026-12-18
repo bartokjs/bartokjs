@@ -144,6 +144,7 @@ const PAGE_EXPORTS = [
 	"common",
 	"serverHooks",
 	"serverLoad",
+	"renderOptions",
 ];
 const LAYOUT_EXPORTS = [...PAGE_EXPORTS, "serverBeforeLoad"];
 
@@ -152,7 +153,12 @@ export const SERVER_EXPORTS: readonly string[] = [
 	"serverHooks",
 	"serverBeforeLoad",
 	"serverLoad",
+	"renderOptions",
 ];
+
+// Those of them that the server has to be asked for before the browser
+// shows the page. How a page is rendered says nothing of its data.
+const DATA_EXPORTS = ["serverHooks", "serverBeforeLoad", "serverLoad"];
 
 // What somebody may write out of habit, and what was meant.
 const HINTS: Record<string, string> = {
@@ -161,6 +167,7 @@ const HINTS: Record<string, string> = {
 	beforeLoad: "serverBeforeLoad",
 	hooks: "serverHooks",
 	ErrorBoundary: "Boundary",
+	renderOption: "renderOptions",
 	Head: "head",
 	meta: "head",
 	metadata: "head",
@@ -933,7 +940,7 @@ const needsData = (
 	exportsOfModule: (module: string) => ReadonlySet<string>,
 ) =>
 	[...route.layouts, route.page].some((module) =>
-		SERVER_EXPORTS.some((name) => exportsOfModule(module).has(name)),
+		DATA_EXPORTS.some((name) => exportsOfModule(module).has(name)),
 	);
 
 // The segments that every pattern begins with: what a layout knows of the

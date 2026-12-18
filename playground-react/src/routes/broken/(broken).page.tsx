@@ -1,14 +1,11 @@
 import { Suspense } from "react";
-import { chain } from "bartokjs";
 import type { HeadOf } from "@bartokjs/pages";
 import type { RenderOptions } from "@bartokjs/react";
 
 // Sent whole, the page fails of what goes wrong in a part of it: a crawler
-// is not given a fallback to keep. What the app said of the rest stays.
-export const serverHooks = chain<{ renderOptions: RenderOptions }>().refine(
-	"renderOptions",
-	(ctx): RenderOptions => ({ ...ctx.renderOptions, failOnSuspenseError: true }),
-);
+// is not given a fallback to keep. What the root layout said of the rest
+// stays.
+export const renderOptions: RenderOptions = { failOnSuspenseError: true };
 
 export const head: HeadOf = { title: "Broken | Pages with React" };
 
@@ -27,7 +24,7 @@ function OnlyInTheBrowser() {
  * part would be, and React in the browser renders the part itself.
  *
  * A page that is sent whole, to a crawler, would be the same. This one
- * says otherwise in its hook: it is an error of the server then.
+ * says otherwise in its `renderOptions`: it is an error of the server then.
  */
 export default function BrokenPage() {
 	return (

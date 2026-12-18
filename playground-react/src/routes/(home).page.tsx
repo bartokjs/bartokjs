@@ -5,7 +5,7 @@ export function serverLoad(ctx: Levels["(home).page"]["ctx"]) {
 	return {
 		runtime: `Node ${process.versions.node}`,
 		// What the app's own hook said, before the pages.
-		whole: ctx.renderOptions.stream === false,
+		whole: ctx.crawler,
 	};
 }
 

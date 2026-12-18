@@ -8,8 +8,8 @@ import { within } from "./context.ts";
 import { Boundary, nest, type Component } from "./nest.ts";
 
 /**
- * How a page is to be rendered for a request: what a hook puts into the
- * context as `renderOptions`. What the pages know of it, and what this
+ * How a page is to be rendered for a request: what a page or a layout
+ * exports as `renderOptions`. What the pages know of it, and what this
  * renderer reads besides.
  */
 export interface RenderOptions extends PagesRenderOptions {

@@ -3,18 +3,16 @@
 /* eslint-disable */
 import { chain, plugin, type PathParams } from "bartokjs";
 import {
-	entering,
 	page,
 	type CtxOf,
 	type DataOf,
 	type HeadOf,
-	type Within,
 } from "@bartokjs/pages";
 import { renderer as r0 } from "@bartokjs/react/server";
 import type { shared as outside } from "./shared.ts";
 import * as l0 from "./routes/layout.tsx";
 import type * as p0 from "./routes/(home).page.tsx";
-import * as p1 from "./routes/broken/(broken).page.tsx";
+import type * as p1 from "./routes/broken/(broken).page.tsx";
 import type * as p2 from "./routes/held/(held).page.tsx";
 import type * as p3 from "./routes/slow/(slow).page.tsx";
 import type * as p4 from "./routes/[...notFound].page.tsx";
@@ -24,7 +22,6 @@ import type * as p4 from "./routes/[...notFound].page.tsx";
 // before the pages, which they require: the chain that it uses there.
 type Outside = CtxOf<typeof outside>;
 const base = chain<Outside>();
-const hp1 = chain<Within<"/broken"> & Outside>().beforeHandler(entering(1)).use(p1.serverHooks);
 
 // What the entry of the browser and each level need in a document.
 const entry = () => import("./entry.client.tsx?assets");
@@ -53,7 +50,7 @@ export interface Levels {
 		head: HeadOf<Levels["(home).page"]["props"], PathParams<"/">>;
 	};
 	"broken/(broken).page": {
-		ctx: CtxOf<typeof hp1> & { params: PathParams<"/broken"> };
+		ctx: CtxOf<typeof base> & { params: PathParams<"/broken"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["broken/(broken).page"]["props"], PathParams<"/broken">>;
 	};
@@ -92,9 +89,9 @@ export const pages = plugin<Outside>()
 			id: 1,
 			renderer: r0,
 			layouts: [l0],
-			page: p1,
-			chain: hp1,
+			page: () => import("./routes/broken/(broken).page.tsx"),
 			assets: [entry, al0, ap1],
+			data: false,
 		}),
 	)
 	.use(

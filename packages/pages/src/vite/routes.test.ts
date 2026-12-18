@@ -378,7 +378,8 @@ describe("the file of the routes", () => {
 				{ pattern: "/a", page: "src/routes/a.page.tsx" },
 			],
 			{
-				"src/routes/(home).page.tsx": ["default"],
+				// How a page is rendered is the server's, and is not data.
+				"src/routes/(home).page.tsx": ["default", "renderOptions"],
 				"src/routes/a.page.tsx": ["default", "serverLoad"],
 			},
 		);
@@ -672,6 +673,7 @@ describe("in Vite", () => {
 		"src/routes/(home).page.tsx": `export default function Home() {}\n`,
 		"src/routes/users/[id].page.tsx": [
 			`export function serverLoad() {}`,
+			`export const renderOptions = { stream: false };`,
 			`export default function User() {}`,
 		].join("\n"),
 		"src/extra/about.tsx": `export default function About() {}\n`,
@@ -833,6 +835,32 @@ describe("in Vite", () => {
 
 			await rm(page);
 			await eventually((code) => !code.includes("/new"));
+		} finally {
+			await server.close();
+		}
+	});
+
+	it("leaves what is the server's alone out of a level's module for the browser", async () => {
+		const server = await createServer({
+			root,
+			configFile: false,
+			logLevel: "silent",
+			appType: "custom",
+			server: { middlewareMode: true, ws: false },
+			optimizeDeps: { noDiscovery: true },
+			plugins: [renderer(), fsRoutes(), routes()],
+		});
+
+		try {
+			const page = "/src/routes/users/[id].page.tsx";
+			const browser = await server.environments.client.transformRequest(page);
+			expect(browser?.code).toContain("User");
+			expect(browser?.code).not.toContain("serverLoad");
+			expect(browser?.code).not.toContain("renderOptions");
+
+			const ssr = await server.environments.ssr.transformRequest(page);
+			expect(ssr?.code).toContain("serverLoad");
+			expect(ssr?.code).toContain("renderOptions");
 		} finally {
 			await server.close();
 		}

@@ -21,10 +21,10 @@ export interface Reach {
 export type Rendered = string | ReadableStream<Uint8Array>;
 
 /**
- * How a page is to be rendered for a request: what the context has as
- * `renderOptions` when the page is rendered, which a hook of the app or of
- * one of the page's levels put there. The page's renderer is given it as
- * it is, so a renderer may read more from it than is said here.
+ * How a page is to be rendered for a request: what the page's levels say
+ * as `renderOptions`, the inner over the outer. The page's renderer is
+ * given it as it is, so a renderer may read more from it than is said
+ * here.
  */
 export interface RenderOptions {
 	/**

@@ -30,6 +30,7 @@ import {
 	type LayoutModule as AnyLayoutModule,
 	type PageModule as AnyPageModule,
 	type PageOptions as AnyPageOptions,
+	type RenderOptionsOf,
 } from "./pages.ts";
 import type { NamedFailure } from "./payload.ts";
 import type { Component } from "@bartokjs/preact";
@@ -1199,12 +1200,24 @@ describe("a renderer", () => {
 			.map((part) => `[${part.component} ${JSON.stringify(part.props)}]`)
 			.join("");
 
+	// What a renderer may read beside what the pages know of.
+	interface MoreOptions extends RenderOptions {
+		nonce?: string;
+		failOnSuspenseError?: boolean;
+	}
+
 	// A page with a renderer, in an app that may have hooks before it, with
-	// a chain for its levels' hooks.
+	// a chain for its levels' hooks, and with what its levels say of how it
+	// is rendered: the root layout, the inner one and the page.
 	const named = (
 		renderer: ServerRenderer<string>,
-		given: { app?: any; chain?: unknown } = {},
+		given: {
+			app?: any;
+			chain?: unknown;
+			options?: (RenderOptionsOf<any, MoreOptions> | undefined)[];
+		} = {},
 	) => {
+		const [root, inner, own] = given.options ?? [];
 		const reported: unknown[] = [];
 		const handle = createFetchHandler(
 			(given.app ?? bartok())
@@ -1213,14 +1226,23 @@ describe("a renderer", () => {
 						pattern: "/named",
 						renderer,
 						layouts: [
-							{ default: "Root", serverLoad: () => ({ year: 2026 }) },
+							{
+								default: "Root",
+								serverLoad: () => ({ year: 2026 }),
+								...(root && { renderOptions: root }),
+							},
 							{
 								default: "Inner",
 								serverLoad: (ctx: any) =>
 									ctx.request.headers.get("x-refuse") ? refused(403) : {},
+								...(inner && { renderOptions: inner }),
 							},
 						],
-						page: { default: "Page", serverLoad: () => ({ name: "n" }) },
+						page: {
+							default: "Page",
+							serverLoad: () => ({ name: "n" }),
+							...(own && { renderOptions: own }),
+						},
 						chain: given.chain,
 					}),
 				)
@@ -1376,7 +1398,7 @@ describe("a renderer", () => {
 		expect((reason as DOMException).name).toBe("AbortError");
 	});
 
-	test("is given what the context has as `renderOptions` when the page is rendered: what a hook of the app said, or of a level", async () => {
+	test("is given what the page's levels say as `renderOptions`, the inner over the outer, each as it is or from the context of the request", async () => {
 		const told: unknown[] = [];
 		const renderer: ServerRenderer<string> = {
 			Boundary: "Plain",
@@ -1388,35 +1410,37 @@ describe("a renderer", () => {
 
 		// Nobody said anything.
 		await named(renderer).ask();
-		// The app, of every request.
-		await named(renderer, {
-			app: bartok().decorate("renderOptions", { stream: false }),
-		}).ask();
+		// A layout, of every request.
+		await named(renderer, { options: [{ stream: false }] }).ask();
 		expect(told).toEqual([{}, { stream: false }]);
 
-		// The app of a request, and a level after it, which has the last
-		// word. A renderer may read more than the pages know of.
+		// A layout of a request, from what a hook of the app put into the
+		// context, and levels inside it, which have the last word key by
+		// key. A renderer may read more than the pages know of.
 		const { ask } = named(renderer, {
-			app: bartok().derive("renderOptions", (ctx) => ({
-				stream: !ctx.request.headers.get("user-agent")?.includes("bot"),
-				nonce: "n1",
-			})),
-			chain: chain<BaseContext & { renderOptions: RenderOptions }>().refine(
-				"renderOptions",
-				(ctx) =>
-					ctx.request.headers.get("x-whole")
-						? { ...ctx.renderOptions, stream: false }
-						: ctx.renderOptions,
+			app: bartok().derive(
+				"bot",
+				(ctx) => !!ctx.request.headers.get("user-agent")?.includes("bot"),
 			),
+			options: [
+				(ctx: { bot: boolean }) => ({ stream: !ctx.bot, nonce: "n1" }),
+				(ctx: BaseContext) =>
+					ctx.request.headers.get("x-whole") ? { stream: false } : {},
+				{ nonce: "n2", failOnSuspenseError: true },
+			],
 		});
 		await ask({ "user-agent": "a browser" });
 		await ask({ "user-agent": "a bot" });
 		await ask({ "user-agent": "a browser", "x-whole": "1" });
 		expect(told.slice(2)).toEqual([
-			{ stream: true, nonce: "n1" },
-			{ stream: false, nonce: "n1" },
-			{ stream: false, nonce: "n1" },
+			{ stream: true, nonce: "n2", failOnSuspenseError: true },
+			{ stream: false, nonce: "n2", failOnSuspenseError: true },
+			{ stream: false, nonce: "n2", failOnSuspenseError: true },
 		]);
+
+		// A level that failed says nothing, and neither do those inside it.
+		await ask({ "user-agent": "a browser", "x-refuse": "1" });
+		expect(told[5]).toEqual({ stream: true, nonce: "n1" });
 	});
 
 	test("that gives a stream for a page that may not be one has it read to its end: the page is whole", async () => {
@@ -1435,7 +1459,7 @@ describe("a renderer", () => {
 					});
 				},
 			},
-			{ app: bartok().decorate("renderOptions", { stream: false }) },
+			{ options: [{ stream: false }] },
 		);
 
 		const text = await (await ask()).text();
