@@ -26,7 +26,7 @@ export const renderer: BrowserRenderer<Component> = {
 if (import.meta.env.DEV) {
 	// React's fast refresh gives a module up, and the document is loaded
 	// again, when the module exports something that is no component and is
-	// not what it was. A page or a layout has such exports (`common`),
+	// not what it was. A page or a layout has such exports (`head`),
 	// which the pages bring to the screen themselves. Vite's plugin for
 	// React asks this which exports it is to leave alone.
 	(

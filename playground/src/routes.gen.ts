@@ -8,6 +8,7 @@ import {
 	page,
 	type CtxOf,
 	type DataOf,
+	type HeadOf,
 	type Within,
 } from "@bartokjs/pages";
 import { renderer as r0 } from "@bartokjs/preact/server-suspense";
@@ -37,38 +38,46 @@ const ap4 = () => import("./routes/[...notFound].page.tsx?assets");
 
 /**
  * What each page and layout is given: the context of its before-load
- * and of its load, and the props of its component.
+ * and of its load, the props of its component, and what its `head`
+ * is.
  */
 export interface Levels {
 	"layout": {
 		before: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: typeof l0.common;
+		head: HeadOf<Levels["layout"]["props"], PathParams<"/">>;
 	};
 	"members/layout": {
 		before: CtxOf<typeof hl1> & { params: PathParams<"/members"> };
 		ctx: CtxOf<typeof cl1> & { params: PathParams<"/members"> };
 		props: Levels["layout"]["props"] & DataOf<typeof l1.serverLoad>;
+		head: HeadOf<Levels["members/layout"]["props"], PathParams<"/members">>;
 	};
 	"(home).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: Levels["layout"]["props"];
+		head: HeadOf<Levels["(home).page"]["props"], PathParams<"/">>;
 	};
 	"lazy/(lazy).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/lazy"> };
 		props: Levels["layout"]["props"];
+		head: HeadOf<Levels["lazy/(lazy).page"]["props"], PathParams<"/lazy">>;
 	};
 	"members/(members).page": {
 		ctx: CtxOf<typeof cl1> & { params: PathParams<"/members"> };
 		props: Levels["members/layout"]["props"] & DataOf<typeof p2.serverLoad>;
+		head: HeadOf<Levels["members/(members).page"]["props"], PathParams<"/members">>;
 	};
 	"todo/(todo).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/todo"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p3.serverLoad>;
+		head: HeadOf<Levels["todo/(todo).page"]["props"], PathParams<"/todo">>;
 	};
 	"[...notFound].page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p4.serverLoad>;
+		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
 	};
 }
 

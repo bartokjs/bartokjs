@@ -15,6 +15,8 @@ import {
 export interface LevelModule {
 	readonly default?: unknown;
 	readonly Boundary?: unknown;
+	readonly head?: unknown;
+	readonly boundaryHead?: unknown;
 	readonly common?: object;
 }
 

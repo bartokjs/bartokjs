@@ -15,7 +15,7 @@ import {
 import { stringify } from "devalue";
 import { renderAssets, type Assets, type RenderedAssets } from "./assets.ts";
 import { renderDocument } from "./document.ts";
-import { mergeHead, renderHead, stillHead } from "./head.ts";
+import { mergeHead, renderHead, type HeadOf } from "./head.ts";
 import {
 	isReroute,
 	LoadedOutcome,
@@ -36,10 +36,10 @@ import {
 	type RedirectPayload,
 } from "./payload.ts";
 import { stillNavigation } from "./navigation.ts";
-import { plan, type BoundaryProps } from "./plan.ts";
+import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
 import type { RenderOptions, ServerRenderer } from "./renderer.ts";
 
-export { dataPath, type BoundaryProps };
+export { dataPath, type BoundaryHead, type BoundaryProps };
 
 /**
  * A module with a layout. Everything in it is optional.
@@ -51,6 +51,10 @@ export interface LayoutModule<Component = unknown> {
 	readonly default?: Component;
 	/** Shown in the place of a level that failed, this one or one inside. */
 	readonly Boundary?: Component;
+	/** What the level says of the document's head. */
+	readonly head?: HeadOf<any, any>;
+	/** The same, while the level's `Boundary` is shown. */
+	readonly boundaryHead?: BoundaryHead;
 	/** What the level reads from below, with what it is when nobody says. */
 	readonly common?: object;
 	/** Hooks for the pages under the layout: a chain. */
@@ -65,6 +69,8 @@ export interface LayoutModule<Component = unknown> {
 export interface PageModule<Component = unknown> {
 	readonly default: Component;
 	readonly Boundary?: Component;
+	readonly head?: HeadOf<any, any>;
+	readonly boundaryHead?: BoundaryHead;
 	/** A fixed value for the common part, for a page without a load. */
 	readonly common?: object;
 	readonly serverHooks?: unknown;
@@ -600,7 +606,12 @@ async function respond(
 	if (mode === "data") return answer(body, status, pairs);
 
 	const { renderer } = options;
-	const head = stillHead();
+	const href = hrefOf(ctx);
+	// What the levels say of the head, which is known before anything is
+	// rendered: it is made of the data alone.
+	const head = renderHead(
+		mergeHead(headOf(layouts, pageModule, payload, href)),
+	);
 	// What a hook said of how the page is rendered, if one did.
 	const how: RenderOptions = ctx.renderOptions ?? NO_OPTIONS;
 	// The scripts of the page are the document's to write, unless the
@@ -609,7 +620,7 @@ async function respond(
 	let taken = false;
 	let root = await renderer.render(
 		plan(layouts, pageModule, payload, renderer.Boundary),
-		{ navigation: stillNavigation(hrefOf(ctx)), head },
+		{ navigation: stillNavigation(href) },
 		how,
 		{
 			take() {
@@ -620,8 +631,7 @@ async function respond(
 			},
 		},
 	);
-	// A stream all the same: read to its end, so that the page is whole
-	// and its head has all that was said.
+	// A stream all the same: read to its end, so that the page is whole.
 	if (how.stream === false && typeof root !== "string") {
 		root = await new Response(root).text();
 	}
@@ -630,8 +640,7 @@ async function respond(
 		root,
 		body,
 		needs,
-		// What was said of the head by now: of a stream, up to here.
-		renderHead(mergeHead(head.calls())),
+		head,
 		// Scripts that the renderer has may run before the document ends.
 		taken || typeof root !== "string",
 	);

@@ -7,6 +7,7 @@ import {
 	page,
 	type CtxOf,
 	type DataOf,
+	type HeadOf,
 	type Within,
 } from "@bartokjs/pages";
 import { renderer as r0 } from "@bartokjs/react/server";
@@ -36,33 +37,40 @@ const ap4 = () => import("./routes/[...notFound].page.tsx?assets");
 
 /**
  * What each page and layout is given: the context of its before-load
- * and of its load, and the props of its component.
+ * and of its load, the props of its component, and what its `head`
+ * is.
  */
 export interface Levels {
 	"layout": {
 		before: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: typeof l0.common;
+		head: HeadOf<Levels["layout"]["props"], PathParams<"/">>;
 	};
 	"(home).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p0.serverLoad>;
+		head: HeadOf<Levels["(home).page"]["props"], PathParams<"/">>;
 	};
 	"broken/(broken).page": {
 		ctx: CtxOf<typeof hp1> & { params: PathParams<"/broken"> };
 		props: Levels["layout"]["props"];
+		head: HeadOf<Levels["broken/(broken).page"]["props"], PathParams<"/broken">>;
 	};
 	"held/(held).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/held"> };
 		props: Levels["layout"]["props"];
+		head: HeadOf<Levels["held/(held).page"]["props"], PathParams<"/held">>;
 	};
 	"slow/(slow).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/slow"> };
 		props: Levels["layout"]["props"];
+		head: HeadOf<Levels["slow/(slow).page"]["props"], PathParams<"/slow">>;
 	};
 	"[...notFound].page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p4.serverLoad>;
+		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
 	};
 }
 

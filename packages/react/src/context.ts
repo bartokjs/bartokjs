@@ -1,81 +1,24 @@
-// How a component of React reaches the navigation and the head: contexts
-// that both halves of the renderer put around a page.
+// How a component of React reaches the navigation: a context that both
+// halves of the renderer put around a page.
 import {
 	createContext,
 	createElement,
 	useContext,
 	useEffect,
-	useId,
-	useLayoutEffect,
 	useState,
 	type ReactElement,
 } from "react";
 import type {
-	Head as HeadOfPage,
-	HeadEntry,
-	HeadProps,
 	NavigateOptions,
 	Navigation,
 	Reach,
 } from "@bartokjs/pages/renderer";
 
 const NavigationContext = createContext<Navigation | undefined>(undefined);
-const HeadContext = createContext<HeadOfPage | undefined>(undefined);
 
 /** An element with what a page's components reach around it. */
 export function within(reach: Reach, children: ReactElement): ReactElement {
-	return createElement(
-		HeadContext.Provider,
-		{ value: reach.head },
-		withNavigation(reach.navigation, children),
-	);
-}
-
-// The calls of one rendering on the server, by the place of each in the
-// tree. React renders a component again from its start when it had to
-// wait for something, and that is the same call, not one more.
-const rendered = new WeakMap<HeadOfPage, Map<string, HeadEntry>>();
-
-function entryOf(head: HeadOfPage, id: string): HeadEntry {
-	let entries = rendered.get(head);
-	if (!entries) rendered.set(head, (entries = new Map()));
-	let entry = entries.get(id);
-	if (!entry) entries.set(id, (entry = head.entry()));
-	return entry;
-}
-
-/**
- * Says what the document's head should have while the component is there:
- * a title, a description, other tags. A call of a component further in is
- * over that of one further out, by the key of each tag.
- */
-export function useHead(props: HeadProps): void {
-	const head = useContext(HeadContext);
-	if (!head) throw new Error("There is no head here: not inside a page");
-
-	// The same on the server and in the browser, as every hook is. Only
-	// the server has a use for it.
-	const id = useId();
-	// Its place among the calls is that of its first rendering, which goes
-	// from the outside in. In the browser a rendering that React throws
-	// away leaves a place that nothing is ever said at.
-	const [entry] = useState(() =>
-		head.still ? entryOf(head, id) : head.entry(),
-	);
-	// On the server no effect runs.
-	if (head.still) entry.set(props);
-
-	// Before the browser paints, and before the page is said to be there.
-	useLayoutEffect(() => {
-		entry.set(props);
-	});
-	useLayoutEffect(() => () => entry.remove(), [entry]);
-}
-
-/** `useHead` as a component, which renders nothing. */
-export function Head(props: HeadProps): null {
-	useHead(props);
-	return null;
+	return withNavigation(reach.navigation, children);
 }
 
 /** An element with the navigation around it. */

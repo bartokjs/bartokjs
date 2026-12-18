@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { PagePayload } from "./payload.ts";
-import { plan, type Level } from "./plan.ts";
+import { headOf, plan, type Level } from "./plan.ts";
 
 // Components are whatever a renderer takes: here, names.
 const root: Level<string> = { default: "Root", Boundary: "RootBoundary" };
@@ -75,5 +75,105 @@ describe("a page as parts", () => {
 			{ component: "Root", props: { a: 1 } },
 			{ component: "Plain", props: { status: 404, data: undefined } },
 		]);
+	});
+});
+
+describe("what the levels of a page say of the head", () => {
+	// The browser's has a fragment, which no level is given.
+	const URL_OF_PAGE = "https://app.test/admin/7?tab=a#part";
+	const outer: Level = { head: { title: "App", description: "An app" } };
+	// A level without a component says its own all the same.
+	const data: Level = {
+		head: (props, { params }) => ({ canonical: `/${params.id}`, props }),
+	};
+	const admin: Level = {
+		Boundary: "AdminBoundary",
+		head: { title: "Admin" },
+		boundaryHead: (props, { url }) => ({ title: "No", props, at: url.search }),
+	};
+	const page: Level = {
+		default: "Page",
+		Boundary: "PageBoundary",
+		head: (props, { url }) => ({
+			title: url.pathname,
+			canonical: url.href,
+			props,
+		}),
+		boundaryHead: { title: "The page failed" },
+	};
+	const given = (failure?: PagePayload["failure"]): PagePayload => ({
+		...payload(failure),
+		params: { id: "7" },
+		common: { shared: true },
+	});
+
+	test("the head of each level from the outside in, a function with the props of the level's component and where the page is", () => {
+		expect(headOf([outer, data, admin], page, given(), URL_OF_PAGE)).toEqual([
+			{ title: "App", description: "An app" },
+			{ canonical: "/7", props: { shared: true, a: 1, b: 2 } },
+			{ title: "Admin" },
+			{
+				title: "/admin/7",
+				canonical: "https://app.test/admin/7?tab=a",
+				props: { shared: true, a: 1, b: 2, c: 3, d: 4 },
+			},
+		]);
+	});
+
+	test("where a level failed, those outside it and then what goes with the boundary that is shown", () => {
+		// The page failed: its own boundary.
+		expect(
+			headOf(
+				[outer, admin],
+				page,
+				given({ level: 2, status: 500, data: undefined }),
+				URL_OF_PAGE,
+			),
+		).toEqual([
+			{ title: "App", description: "An app" },
+			{ title: "Admin" },
+			{ title: "The page failed" },
+		]);
+
+		// A level without a boundary failed: the nearest one outward, of a
+		// layout that is shown itself, and has said its own.
+		expect(
+			headOf(
+				[outer, admin, data],
+				page,
+				given({ level: 2, status: 403, data: "no" }),
+				URL_OF_PAGE,
+			),
+		).toEqual([
+			{ title: "App", description: "An app" },
+			{ title: "Admin" },
+			{ title: "No", props: { status: 403, data: "no" }, at: "?tab=a" },
+		]);
+
+		// That layout failed: its boundary is in its place, and so is what
+		// goes with it.
+		expect(
+			headOf(
+				[outer, admin, data],
+				page,
+				given({ level: 1, status: 401, data: undefined }),
+				URL_OF_PAGE,
+			),
+		).toEqual([
+			{ title: "App", description: "An app" },
+			{ title: "No", props: { status: 401, data: undefined }, at: "?tab=a" },
+		]);
+	});
+
+	test("the renderer's boundary has none, and a function that says nothing says nothing", () => {
+		expect(
+			headOf(
+				[outer, { head: () => undefined as never }],
+				undefined,
+				given({ level: 1, status: 500, data: undefined }),
+				URL_OF_PAGE,
+			),
+		).toEqual([{ title: "App", description: "An app" }]);
+		expect(headOf([], { default: "Page" }, given(), URL_OF_PAGE)).toEqual([]);
 	});
 });

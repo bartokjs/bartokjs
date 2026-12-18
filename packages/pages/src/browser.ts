@@ -18,7 +18,13 @@ import {
 	type HeadHost,
 	type Tag,
 } from "./head.ts";
-import { hot, HOT_EXPORTS, HOT_MODULE, sameExport } from "./hot.ts";
+import {
+	hot,
+	HOT_DATA_EXPORTS,
+	HOT_EXPORTS,
+	HOT_MODULE,
+	sameExport,
+} from "./hot.ts";
 import {
 	createNavigation,
 	type BrowserNavigation,
@@ -26,7 +32,7 @@ import {
 	type Scroll,
 } from "./navigation.ts";
 import type { PagePayload } from "./payload.ts";
-import { plan, type Level, type Part } from "./plan.ts";
+import { headOf, plan, type Level, type Part } from "./plan.ts";
 import type { BrowserRenderer } from "./renderer.ts";
 
 export interface StartOptions {
@@ -54,18 +60,17 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	const edited = new Map<unknown, Record<string, unknown>>();
 	const which = (module: LevelModule) =>
 		(module as Record<string, unknown>)[HOT_MODULE];
+	// The components stay those of the module that was imported: the UI
+	// library's refresh knows them, and renders what they are now.
+	const latest = (module: LevelModule): LevelModule => {
+		const over = edited.get(which(module));
+		return over ? { ...module, ...over } : module;
+	};
 	const client = createClient({
 		...rest,
 		origin: location.origin,
 		reload: (url) => location.assign(url),
-		...(import.meta.env.DEV && {
-			// The components stay those of the module that was imported: the
-			// UI library's refresh knows them, and renders what they are now.
-			latest(module) {
-				const over = edited.get(which(module));
-				return over ? { ...module, ...over } : module;
-			},
-		}),
+		...(import.meta.env.DEV && { latest }),
 	});
 
 	const block = document.getElementById("bartok-pages-data")!;
@@ -74,8 +79,28 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 
 	const navigation = createNavigation({ client, host: browserHost() });
 	const head = createHead(browserHeadHost());
-	// Whether no page has been shown yet but the one that the server wrote.
-	let first = true;
+	// What the page's levels say of the head, from the data that the page
+	// is rendered with. For the page that the server wrote it is what the
+	// server made of the same, so nothing in the document changes.
+	const showHead = (shown: Shown) => {
+		try {
+			// In development a level may have been edited since.
+			const now = import.meta.env.DEV
+				? latest
+				: (module: LevelModule) => module;
+			head.show(
+				headOf(
+					shown.layouts.map(now) as readonly Level[],
+					now(shown.page) as Level,
+					shown.payload,
+					shown.url,
+				),
+			);
+		} catch (error) {
+			// A page is still a page with the head of the one before it.
+			console.error(error);
+		}
+	};
 
 	// Made once for each page that is shown, and not for each one who asks.
 	// Which page a list of parts is of is kept, for when the renderer says
@@ -103,25 +128,24 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 					listener();
 				}),
 			committed(done) {
-				// What the server wrote was for the page that it wrote.
-				if (first) first = false;
-				else head.settle();
+				const shown = pages.get(done);
 				// The head first: a page is not there before its title is.
-				head.flush();
+				if (shown) showHead(shown);
 				if (import.meta.env.DEV) warnWithoutTitle();
 
-				const shown = pages.get(done);
 				if (shown) navigation.committed(shown);
 			},
 		},
-		{ navigation, head },
+		{ navigation },
 	);
 
 	if (import.meta.env.DEV) {
 		// A level was edited. Its components are the business of the UI
-		// library's refresh. What else the pages read of it is shown by
-		// putting the page together again, with its data where it has any:
-		// the server's module was edited too.
+		// library's refresh. What else the pages read of it they show
+		// themselves: the head is said again, and where what the data is
+		// made with is no longer the same, the page is put together again,
+		// with its data where it has any (the server's module was edited
+		// too).
 		hot().changed = (next) => {
 			const shown = client.current();
 			const was =
@@ -131,7 +155,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 				);
 			const same =
 				was !== undefined &&
-				HOT_EXPORTS.every((name) =>
+				HOT_DATA_EXPORTS.every((name) =>
 					sameExport((was as Record<string, unknown>)[name], next[name]),
 				);
 
@@ -139,7 +163,9 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 				which(next),
 				Object.fromEntries(HOT_EXPORTS.map((name) => [name, next[name]])),
 			);
-			if (!was || same) return;
+			if (!was) return;
+			showHead(shown);
+			if (same) return;
 
 			void client.prepare(shown.url).then((again) => {
 				if (again && !("leave" in again) && client.current() === shown) {
@@ -161,7 +187,7 @@ function warnWithoutTitle(): void {
 	warned = true;
 	console.warn(
 		`The page at ${location.pathname} has no title. A layout or the page ` +
-			`can give one with useHead({ title }).`,
+			`can give one: export const head = { title: "..." }.`,
 	);
 }
 
@@ -256,7 +282,12 @@ export function browserHeadHost(): HeadHost<Element> {
 			);
 		},
 
-		schedule: (run) => queueMicrotask(run),
+		classNames(of, add, remove) {
+			const { classList } =
+				of === "html" ? document.documentElement : document.body;
+			classList.remove(...remove);
+			classList.add(...add);
+		},
 	};
 }
 

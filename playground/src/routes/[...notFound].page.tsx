@@ -1,16 +1,15 @@
-import { loaded } from "@bartokjs/pages";
-import { useHead } from "@bartokjs/preact";
+import { loaded, type HeadOf } from "@bartokjs/pages";
 
 export function serverLoad() {
 	return loaded({}, { status: 404, common: { section: "Not found" } });
 }
 
-export default function NotFoundPage() {
-	useHead({
-		title: "Not found | Rakkas demo",
-		elements: [{ name: "robots", content: "noindex" }],
-	});
+export const head: HeadOf = {
+	title: "Not found | Rakkas demo",
+	elements: [{ name: "robots", content: "noindex" }],
+};
 
+export default function NotFoundPage() {
 	return (
 		<main>
 			<h1>Not found</h1>

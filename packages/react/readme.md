@@ -7,10 +7,10 @@
 import { reactRenderer } from "@bartokjs/react/vite";
 
 // A page or a component
-import { Link, useHead, useLocation } from "@bartokjs/react";
+import { Link, useLocation } from "@bartokjs/react";
 ```
 
-- `@bartokjs/react`: `Link`, `useLocation()`, `useNavigate()`, `useNavigationBlocker(condition)`, `useHead(props)` and `<Head>`.
+- `@bartokjs/react`: `Link`, `useLocation()`, `useNavigate()` and `useNavigationBlocker(condition)`. The head of a page is not here: a page or a layout exports it (`head`, see the pages' readme).
 - `@bartokjs/react/server` and `/browser`: the two halves of the renderer, each exporting `renderer`. The written routes import them; an app does not.
 - `@bartokjs/react/vite`: `reactRenderer(options)`, which brings React's own plugin for Vite and gives the two modules under the name `"react"`.
 
@@ -18,12 +18,12 @@ import { Link, useHead, useLocation } from "@bartokjs/react";
 
 A page is sent as a stream (`renderToReadableStream`).
 
-- What is outside every `<Suspense>` is waited for: the document is sent when it is there, with its status and its head, and a page that throws there is an error of the server.
-- What is inside a `<Suspense>` is sent when it is there, after its fallback. What it says of the head (`useHead`) is not in the document, which was sent by then: the browser's head has it once the page is hydrated. What throws there is logged on the server, and the browser renders that part itself.
+- What is outside every `<Suspense>` is waited for: the document is sent when it is there, with its status, and a page that throws there is an error of the server.
+- What is inside a `<Suspense>` is sent when it is there, after its fallback. The document's head is whole before that: it is made of the page's data, and of nothing that is rendered. What throws there is logged on the server, and the browser renders that part itself.
 - The browser takes over what is outside every `<Suspense>` as soon as that is there, without waiting for the rest: a button there works while a part of the page is still on its way, and keeps what it has when the part comes. (`bootstrapModules`: React writes the script of the browser's entry after the first part.)
 - In the browser a navigation is a transition: a page that waits outside every `<Suspense>` leaves the page before it on the screen until it is there, and a link to it says `data-pending` meanwhile.
 
-A page that may not be a stream (`renderOptions` in the context with `stream: false`, which a hook puts there, for a crawler) is sent when all of it is there (`allReady`): nothing in it waits, no script moves a part into its place, and the document's head has what the parts inside a `<Suspense>` said too. What throws inside a `<Suspense>` is as it is in a stream: logged on the server, and sent as the fallback in that place, for the browser to render the part itself. A reader that runs no scripts has the fallback there. With `failOnSuspenseError: true` beside `stream: false` it fails the page, as an error of the server, so that nobody keeps a fallback: `RenderOptions` of this package has it, besides what the pages know.
+A page that may not be a stream (`renderOptions` in the context with `stream: false`, which a hook puts there, for a crawler) is sent when all of it is there (`allReady`): nothing in it waits, and no script moves a part into its place. What throws inside a `<Suspense>` is as it is in a stream: logged on the server, and sent as the fallback in that place, for the browser to render the part itself. A reader that runs no scripts has the fallback there. With `failOnSuspenseError: true` beside `stream: false` it fails the page, as an error of the server, so that nobody keeps a fallback: `RenderOptions` of this package has it, besides what the pages know.
 
 React sends no fallback for a `<Suspense>` that has no element around it, and holds the page until its content is there. A layout with an element of its own is enough.
 
@@ -41,7 +41,7 @@ A server that has React in its bundle (a worker, which has no `process`) is buil
 
 ## What is in `src/`
 
-`nest.ts` (the parts as one element), `server.ts` and `browser.ts` (the two halves, each exporting `renderer`), `context.ts` and `link.tsx` (what a page imports, through `index.ts`), and `vite.ts`: `reactRenderer()`, which also names React's preamble for fast refresh (`@vitejs/plugin-react/preamble`) as what the browser's written routes import first. In development `browser.ts` also tells React's fast refresh (through `window.__getReactRefreshIgnoredExports`, which Vite's plugin for React asks) not to give a page or a layout up for its exports that are no components (`common`): the pages bring an edit of those to the screen themselves.
+`nest.ts` (the parts as one element), `server.ts` and `browser.ts` (the two halves, each exporting `renderer`), `context.ts` and `link.tsx` (what a page imports, through `index.ts`), and `vite.ts`: `reactRenderer()`, which also names React's preamble for fast refresh (`@vitejs/plugin-react/preamble`) as what the browser's written routes import first. In development `browser.ts` also tells React's fast refresh (through `window.__getReactRefreshIgnoredExports`, which Vite's plugin for React asks) not to give a page or a layout up for its exports that are no components (`common`, `head`, `boundaryHead`): the pages bring an edit of those to the screen themselves.
 
 It is checked and tested against the core's source beside it, not its build: `paths` in `tsconfig.json` (the build uses `tsconfig.build.json`, without them) and aliases in `vitest.config.ts`. React, React DOM and the core are peers, of which an app has one each. It takes React 19: `use()`, and `ref` as a prop of `Link`.
 

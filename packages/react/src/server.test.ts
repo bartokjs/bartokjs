@@ -1,6 +1,5 @@
-// React on the server: a stream, and what the head has of it.
+// React on the server: a stream, or a page that is whole.
 import {
-	stillHead,
 	stillNavigation,
 	type Part,
 	type Reach,
@@ -14,7 +13,7 @@ import {
 	type ReactNode,
 } from "react";
 import { describe, expect, test, vi } from "vitest";
-import { Head, useHead, useLocation } from "./context.ts";
+import { useLocation } from "./context.ts";
 import type { Component } from "./nest.ts";
 import { renderer, type RenderOptions } from "./server.ts";
 
@@ -33,9 +32,8 @@ function scriptsOf(modules: string[] = []): Scripts & { taken: boolean } {
 	};
 }
 
-const reach = (): Reach & { head: ReturnType<typeof stillHead> } => ({
+const reach = (): Reach => ({
 	navigation: stillNavigation("http://app.test/here"),
-	head: stillHead(),
 });
 
 const part = (component: Component, props: object = {}): Part<Component> => ({
@@ -54,7 +52,6 @@ function later<T>() {
 }
 
 function Layout(props: { children?: ReactNode }): ReactElement {
-	useHead({ title: "App", description: "An app" });
 	return createElement("div", { id: "layout" }, props.children);
 }
 
@@ -62,14 +59,12 @@ describe("React on the server", () => {
 	test("gives the parts as a stream, each inside the one before it, with what they reach", async () => {
 		function Page(props: { name: string }) {
 			const { current } = useLocation();
-			useHead({ title: `${props.name} | App` });
 			return createElement("p", null, `${props.name} at ${current.pathname}`);
 		}
 
-		const given = reach();
 		const rendered = await renderer.render(
 			[part(Layout), part(Page, { name: "Page" })],
-			given,
+			reach(),
 			STREAM,
 			scriptsOf(),
 		);
@@ -78,27 +73,18 @@ describe("React on the server", () => {
 		expect(await text(rendered)).toBe(
 			`<div id="layout"><p>Page at /here</p></div>`,
 		);
-		// From the outside in.
-		expect(given.head.calls()).toEqual([
-			{ title: "App", description: "An app" },
-			{ title: "Page | App" },
-		]);
 	});
 
-	test("waits for what is outside a `<Suspense>`, and a call of the head that was rendered twice for it is one call", async () => {
+	test("waits for what is outside a `<Suspense>`", async () => {
 		const data = later<string>();
-		let renderings = 0;
 
 		function Page() {
-			renderings++;
-			useHead({ elements: [{ tagName: "script", src: "/counted.js" }] });
 			return createElement("p", null, use(data.promise));
 		}
 
-		const given = reach();
 		let done = false;
 		const rendering = Promise.resolve(
-			renderer.render([part(Layout), part(Page)], given, STREAM, scriptsOf()),
+			renderer.render([part(Layout), part(Page)], reach(), STREAM, scriptsOf()),
 		).then((rendered) => ((done = true), rendered));
 
 		await new Promise((resolve) => setTimeout(resolve, 10));
@@ -108,28 +94,16 @@ describe("React on the server", () => {
 		expect(await text(await rendering)).toBe(
 			`<div id="layout"><p>Here</p></div>`,
 		);
-		expect(renderings).toBeGreaterThan(1);
-		expect(given.head.calls()).toEqual([
-			{ title: "App", description: "An app" },
-			{ elements: [{ tagName: "script", src: "/counted.js" }] },
-		]);
 	});
 
-	test("sends what is inside a `<Suspense>` when it is there, and the head has what was said before that", async () => {
+	test("sends what is inside a `<Suspense>` when it is there", async () => {
 		const data = later<string>();
 
 		function Slow() {
-			const value = use(data.promise);
-			return createElement(
-				"p",
-				null,
-				createElement(Head, { title: "Late" }),
-				value,
-			);
+			return createElement("p", null, use(data.promise));
 		}
 
 		function Page() {
-			useHead({ title: "Early" });
 			return createElement(
 				Suspense,
 				{ fallback: createElement("p", null, "Wait") },
@@ -139,18 +113,12 @@ describe("React on the server", () => {
 
 		// Inside the layout's element: React holds a `<Suspense>` back that
 		// has no element around it, and sends no fallback for it.
-		const given = reach();
 		const rendered = await renderer.render(
 			[part(Layout), part(Page)],
-			given,
+			reach(),
 			STREAM,
 			scriptsOf(),
 		);
-		// The document's head is written now.
-		expect(given.head.calls()).toEqual([
-			{ title: "App", description: "An app" },
-			{ title: "Early" },
-		]);
 
 		const reader = (rendered as ReadableStream<Uint8Array>).getReader();
 		const decoder = new TextDecoder();
@@ -237,21 +205,14 @@ describe("React on the server", () => {
 		}
 	});
 
-	test("gives a page that may not be a stream when all of it is there, with no fallback, no script, and all that was said of the head", async () => {
+	test("gives a page that may not be a stream when all of it is there, with no fallback and no script", async () => {
 		const data = later<string>();
 
 		function Slow() {
-			const value = use(data.promise);
-			return createElement(
-				"p",
-				null,
-				createElement(Head, { title: "Late" }),
-				value,
-			);
+			return createElement("p", null, use(data.promise));
 		}
 
 		function Page() {
-			useHead({ title: "Early" });
 			return createElement(
 				Suspense,
 				{ fallback: createElement("p", null, "Wait") },
@@ -259,10 +220,9 @@ describe("React on the server", () => {
 			);
 		}
 
-		const given = reach();
 		let done = false;
 		const rendering = Promise.resolve(
-			renderer.render([part(Layout), part(Page)], given, WHOLE, scriptsOf()),
+			renderer.render([part(Layout), part(Page)], reach(), WHOLE, scriptsOf()),
 		).then((rendered) => ((done = true), rendered));
 
 		await new Promise((resolve) => setTimeout(resolve, 10));
@@ -274,11 +234,6 @@ describe("React on the server", () => {
 		expect(sent).not.toContain("Wait");
 		expect(sent).not.toContain("<script");
 		expect(sent).not.toContain("<template");
-		expect(given.head.calls()).toEqual([
-			{ title: "App", description: "An app" },
-			{ title: "Early" },
-			{ title: "Late" },
-		]);
 	});
 
 	test("sends a page that may not be a stream with the fallback of a `<Suspense>` in which something went wrong, for the browser to render that part, and says so once", async () => {

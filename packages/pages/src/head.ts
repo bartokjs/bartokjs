@@ -1,7 +1,7 @@
-// The head of a page: what its components say should be in it, made into
-// one list of tags. The rules are here (which tag takes the place of which,
-// the order, how a tag is written), and nothing here knows a UI library or
-// the DOM: a renderer has the hook that gives the calls, and the browser's
+// The head of a page: what its levels say should be in it (the `head` that
+// a page or a layout exports), made into one list of tags. The rules are
+// here (which tag takes the place of which, the order, how a tag is
+// written), and nothing here knows a UI library or the DOM: the browser's
 // document is behind a `HeadHost`.
 
 /** The value of an attribute. `true` is the attribute alone. */
@@ -10,8 +10,22 @@ export type AttributeValue = string | number | boolean | null | undefined;
 /**
  * Attributes of `<html>` or of `<body>`. A later call's value is over an
  * earlier one's, and `false` or `null` takes the attribute away.
+ *
+ * `class` is not among them: its names are said by themselves
+ * (`htmlClassNames`, `bodyClassNames`), since the class of these two is
+ * seldom the head's alone.
  */
-export type Attributes = Readonly<Record<string, AttributeValue>>;
+export type Attributes = Readonly<Record<string, AttributeValue>> & {
+	readonly class?: never;
+};
+
+/**
+ * Names in the class of `<html>` or of `<body>`. The names of all calls
+ * are there together, and `false` or `null` takes away a name that an
+ * earlier call gave. A name that something else put there is not the
+ * head's, and stays.
+ */
+export type ClassNames = Readonly<Record<string, boolean | null | undefined>>;
 
 /**
  * A `<meta>`. One with a `name` takes the place of an earlier one of that
@@ -67,7 +81,7 @@ export type HeadElement =
 	| RemovedElement;
 
 /**
- * What a component says of the head. Each of the named ones is a tag with a
+ * What a level says of the head. Each of the named ones is a tag with a
  * key of that name, and `null` takes away what an earlier call gave.
  *
  * There is no `<base>`: the navigation has it.
@@ -90,9 +104,28 @@ export interface HeadProps {
 	"twitter:image"?: string | null;
 	htmlAttributes?: Attributes;
 	bodyAttributes?: Attributes;
+	htmlClassNames?: ClassNames;
+	bodyClassNames?: ClassNames;
 	/** Any other tags. */
 	elements?: readonly HeadElement[];
 }
+
+/** Where the page is: what a level's `head` is given beside the props. */
+export interface HeadInfo<Params = Readonly<Record<string, string>>> {
+	/** The URL of the page, without a fragment. */
+	readonly url: URL;
+	/** The parameters of the page's path. */
+	readonly params: Params;
+}
+
+/**
+ * The `head` that a page or a layout exports: what the head has, or a
+ * function that says it from the props of the level's component. It is no
+ * component and calls no hooks: the server and the browser both call it,
+ * before anything is rendered.
+ */
+export type HeadOf<Props = any, Params = Readonly<Record<string, string>>> =
+	HeadProps | ((props: Props, info: HeadInfo<Params>) => HeadProps);
 
 /** A tag of the head, as it is written and as it is in a document. */
 export interface Tag {
@@ -111,6 +144,9 @@ export interface Tag {
 export interface MergedHead {
 	html: Record<string, string>;
 	body: Record<string, string>;
+	/** The names in the class of each, in the order they were first said. */
+	htmlClassNames: string[];
+	bodyClassNames: string[];
 	/** In the order they are written in. */
 	tags: Tag[];
 }
@@ -153,7 +189,7 @@ const NOT_ATTRIBUTES = new Set([
 	"remove",
 ]);
 
-/** What is in a head that no component has said anything of. */
+/** What is in a head that no level has said anything of. */
 export const DEFAULT_HEAD: HeadProps = {
 	viewport: "width=device-width, initial-scale=1",
 	elements: [{ charset: "utf-8" }],
@@ -164,12 +200,14 @@ export const DEFAULT_HEAD: HeadProps = {
  *
  * A tag with a key takes the place of the tag of that key, where the
  * earlier one was. Tags without a key are all there, and those that are
- * written the same are one, where the first was: two components that ask
- * for one stylesheet, or a component that a renderer rendered twice.
+ * written the same are one, where the first was: two levels that ask for
+ * one stylesheet.
  */
 export function mergeHead(calls: Iterable<HeadProps>): MergedHead {
 	const html: Record<string, string> = {};
 	const body: Record<string, string> = {};
+	const htmlNames = new Map<string, boolean>();
+	const bodyNames = new Map<string, boolean>();
 	// By key, or by a number for a tag that has none. A map keeps the place
 	// of a key that is set again.
 	const tags = new Map<string | number, Tag>();
@@ -195,6 +233,8 @@ export function mergeHead(calls: Iterable<HeadProps>): MergedHead {
 
 		assign(html, props.htmlAttributes);
 		assign(body, props.bodyAttributes);
+		addNames(htmlNames, props.htmlClassNames);
+		addNames(bodyNames, props.bodyClassNames);
 
 		for (const element of props.elements ?? []) {
 			if ((element as RemovedElement).remove === true) {
@@ -219,7 +259,30 @@ export function mergeHead(calls: Iterable<HeadProps>): MergedHead {
 	// The sort keeps the order of those of one rank.
 	all.sort((a, b) => ranks.get(a)! - ranks.get(b)!);
 
-	return { html, body, tags: all };
+	const said = (names: Map<string, boolean>) =>
+		[...names].filter(([, there]) => there).map(([name]) => name);
+
+	return {
+		html,
+		body,
+		htmlClassNames: said(htmlNames),
+		bodyClassNames: said(bodyNames),
+		tags: all,
+	};
+}
+
+function addNames(
+	target: Map<string, boolean>,
+	given: ClassNames | undefined,
+): void {
+	for (const names in given) {
+		const value = given[names];
+		if (value === undefined) continue;
+		// A key with a space in it is as many names.
+		for (const name of names.split(/\s+/)) {
+			if (name !== "") target.set(name, value === true);
+		}
+	}
 }
 
 function assign(
@@ -230,6 +293,8 @@ function assign(
 		const value = given[name];
 		if (value === undefined) continue;
 		const key = name.toLowerCase();
+		// Its names are said by themselves, whatever the types were told.
+		if (key === "class") continue;
 		if (value === null || value === false) delete target[key];
 		else target[key] = value === true ? "" : String(value);
 	}
@@ -382,9 +447,12 @@ export function renderHead(head: MergedHead): RenderedHead {
 	for (const tag of head.tags) tags += writeTag(tag);
 	tags += `<meta name="${HEAD_END_NAME}" content="">`;
 
+	const names = (all: readonly string[]) =>
+		all.length > 0 ? ` class="${escape(all.join(" "))}"` : "";
+
 	return {
-		html: writeAttributes(head.html),
-		body: writeAttributes(head.body),
+		html: names(head.htmlClassNames) + writeAttributes(head.html),
+		body: names(head.bodyClassNames) + writeAttributes(head.body),
 		tags,
 	};
 }
@@ -425,55 +493,6 @@ export function sameTag(a: Tag, b: Tag): boolean {
 	return names.every((name) => a.attributes[name] === b.attributes[name]);
 }
 
-/** A call of a component, which may change and go. */
-export interface HeadEntry {
-	/** What the call says now. */
-	set(props: HeadProps): void;
-	/** The component is gone. */
-	remove(): void;
-}
-
-/** Where the calls go: what a renderer's hook is given. */
-export interface Head {
-	/**
-	 * Whether the head is that of one rendering, as on the server: then a
-	 * call is made while rendering, and is never changed.
-	 */
-	readonly still: boolean;
-	/**
-	 * A place for a call, after those that were asked for before it. It
-	 * counts from when it is first set.
-	 */
-	entry(): HeadEntry;
-}
-
-/** A head that is collected and then written. */
-export interface StillHead extends Head {
-	/** What was said so far, in the order of the entries. */
-	calls(): HeadProps[];
-}
-
-/** The head of one rendering on the server. */
-export function stillHead(): StillHead {
-	const said: (HeadProps | undefined)[] = [];
-
-	return {
-		still: true,
-		entry() {
-			const index = said.push(undefined) - 1;
-			return {
-				set(props) {
-					said[index] = props;
-				},
-				remove() {
-					said[index] = undefined;
-				},
-			};
-		},
-		calls: () => said.filter((props) => props !== undefined),
-	};
-}
-
 /**
  * A document's head, as the head needs it. `Element` is whatever the host
  * has for an element.
@@ -497,85 +516,57 @@ export interface HeadHost<Element = unknown> {
 		set: Readonly<Record<string, string>>,
 		remove: readonly string[],
 	): void;
-	/** Calls back soon, before the browser paints. */
-	schedule(run: () => void): void;
+	/**
+	 * Adds names to the class of `<html>` or of `<body>`, and takes some
+	 * away. The other names that are there stay.
+	 */
+	classNames(
+		of: "html" | "body",
+		add: readonly string[],
+		remove: readonly string[],
+	): void;
 }
 
-/** The head of a document that stays, and changes with its components. */
-export interface LiveHead extends Head {
-	/** Brings the document up to what was said, now. */
-	flush(): void;
-	/**
-	 * The page that the server wrote is gone: nothing of what it wrote is
-	 * kept any longer against what the components say.
-	 */
-	settle(): void;
+/** The head of a document that stays, and changes with its pages. */
+export interface LiveHead {
+	/** Makes the document's head what the calls come to, now. */
+	show(calls: Iterable<HeadProps>): void;
 }
 
 /**
- * The head of a document in the browser. A change of a call is in the
- * document soon after, or at once with `flush()`.
+ * The head of a document in the browser.
  *
  * It changes what it knows to be its own: the elements that the server
- * wrote which are tags that the components say (by key, or by being the
- * same), and what it adds itself. Anything else in the head is somebody
- * else's and is left where it is.
+ * wrote which are tags that the calls say (by key, or by being the same),
+ * and what it adds itself. Anything else in the head is somebody else's
+ * and is left where it is. So are the attributes of `<html>` and of
+ * `<body>` that no call has named, and the names in their classes that no
+ * call has said.
  *
- * A page may be taken over before all of it is there: a part that waits
- * has said its tags on the server and not yet here. So what the server
- * wrote is not judged by the first calls alone. A tag of the server that
- * no call says stays, and is taken when a call says it later. And one
- * with a key that the first calls say otherwise stays as the server wrote
- * it, until the calls say something else of that key than they first did,
- * or until `settle()`.
+ * The first calls are those of the page that the server wrote, made from
+ * the same data: what they say is there already, and nothing is changed.
  */
 export function createHead<Element>(host: HeadHost<Element>): LiveHead {
-	const said = new Map<number, HeadProps>();
-	let entries = 0;
 	// What is before the mark, in the order it is in: the head's own, and
 	// what the server wrote that no call has said.
 	type Known = { tag: Tag; element: Element; own: boolean };
 	let known: Known[] | undefined;
-	// By key: what the calls first said where the server wrote otherwise,
-	// and what the server wrote.
-	let held = new Map<string, { said: Tag; server: Tag }>();
 	let attributes = { html: {}, body: {} } as Pick<MergedHead, "html" | "body">;
-	let waiting = false;
-
-	const changed = () => {
-		if (waiting) return;
-		waiting = true;
-		host.schedule(flush);
+	let names: Record<"html" | "body", readonly string[]> = {
+		html: [],
+		body: [],
 	};
 
-	function flush() {
-		if (!waiting) return;
-		waiting = false;
-
-		const next = mergeHead(
-			[...said].sort((a, b) => a[0] - b[0]).map(([, props]) => props),
-		);
-
-		let tags = next.tags;
-		if (held.size > 0) {
-			// The server's, for as long as the calls say what they first did.
-			const still: typeof held = new Map();
-			tags = tags.map((tag) => {
-				const hold = tag.key === undefined ? undefined : held.get(tag.key);
-				if (!hold || !sameTag(hold.said, tag)) return tag;
-				still.set(tag.key!, hold);
-				return hold.server;
-			});
-			held = still;
-		}
+	function show(calls: Iterable<HeadProps>) {
+		const next = mergeHead(calls);
+		const { tags } = next;
 
 		// The first time, what is there is what the server wrote.
-		const adopting = known === undefined;
 		const before = (known ??= host
 			.read()
 			.map((read) => ({ ...read, own: false })));
 		const taken = new Set<number>();
-		const from = tags.map((tag, at) => {
+		const from = tags.map((tag) => {
 			let found = -1;
 			if (tag.key !== undefined) {
 				found = before.findIndex(
@@ -584,13 +575,6 @@ export function createHead<Element>(host: HeadHost<Element>): LiveHead {
 						was.tag.key === tag.key &&
 						was.tag.name === tag.name,
 				);
-
-				const server = before[found]?.tag;
-				if (adopting && server && !sameTag(server, tag)) {
-					if (tags === next.tags) tags = [...tags];
-					held.set(tag.key, { said: tag, server });
-					tags[at] = server;
-				}
 			}
 			if (found < 0) {
 				found = before.findIndex(
@@ -662,27 +646,15 @@ export function createHead<Element>(host: HeadHost<Element>): LiveHead {
 			}
 		}
 		attributes = next;
+
+		const now = { html: next.htmlClassNames, body: next.bodyClassNames };
+		for (const of of ["html", "body"] as const) {
+			const gone = names[of].filter((name) => !now[of].includes(name));
+			const add = now[of].filter((name) => !names[of].includes(name));
+			if (gone.length > 0 || add.length > 0) host.classNames(of, add, gone);
+		}
+		names = now;
 	}
 
-	return {
-		still: false,
-		entry() {
-			const order = entries++;
-			return {
-				set(props) {
-					said.set(order, props);
-					changed();
-				},
-				remove() {
-					if (said.delete(order)) changed();
-				},
-			};
-		},
-		flush,
-		settle() {
-			if (held.size === 0) return;
-			held.clear();
-			changed();
-		},
-	};
+	return { show };
 }

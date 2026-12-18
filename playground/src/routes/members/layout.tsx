@@ -1,7 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { members } from "../../auth.ts";
-import type { BoundaryProps, NamedFailure } from "@bartokjs/pages";
-import { Head } from "@bartokjs/preact";
+import type {
+	BoundaryHead,
+	BoundaryProps,
+	NamedFailure,
+} from "@bartokjs/pages";
 import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["members/layout"];
@@ -29,6 +32,12 @@ export default function MembersLayout(
 	);
 }
 
+// The head of the page while the boundary is shown.
+export const boundaryHead: BoundaryHead = ({ data }) =>
+	(data as NamedFailure | undefined)?.name === "unauthenticated"
+		? { title: "Access denied | Rakkas demo" }
+		: { title: "Something went wrong | Rakkas demo" };
+
 export function Boundary({ data }: BoundaryProps) {
 	if ((data as NamedFailure | undefined)?.name !== "unauthenticated") {
 		return <main>Something went wrong.</main>;
@@ -36,7 +45,6 @@ export function Boundary({ data }: BoundaryProps) {
 
 	return (
 		<main>
-			<Head title="Access denied | Rakkas demo" />
 			<h1>Access denied</h1>
 			<p>
 				Please log in: <a href="/members?as=ada">as Ada</a>.

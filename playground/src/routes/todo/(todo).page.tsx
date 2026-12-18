@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import { Todo } from "./Todo.tsx";
 import css from "./page.module.css";
 import { readAllTodos } from "../../crud.ts";
-import { useHead, useNavigationBlocker } from "@bartokjs/preact";
+import { useNavigationBlocker } from "@bartokjs/preact";
 import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["todo/(todo).page"];
@@ -11,9 +11,13 @@ export function serverLoad() {
 	return { todos: readAllTodos() };
 }
 
+// From the data of the page, as its component is.
+export const head: Level["head"] = ({ todos }) => ({
+	title: `Todo (${todos.length}) | Rakkas demo`,
+});
+
 export default function TodoPage(props: Level["props"]) {
 	const { todos } = props;
-	useHead({ title: `Todo (${todos.length}) | Rakkas demo` });
 
 	// eslint-disable-next-line no-console
 	console.log("Rendering with", props);

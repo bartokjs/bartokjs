@@ -1,5 +1,7 @@
 import { use } from "react";
-import { useHead } from "@bartokjs/react";
+import type { HeadOf } from "@bartokjs/pages";
+
+export const head: HeadOf = { title: "Held | Pages with React" };
 
 // What the page waits for, kept outside it: React renders a component
 // that had to wait from its start again, with no state of its own. It is
@@ -23,8 +25,6 @@ function wait(): Promise<string> {
  * it stays until then.
  */
 export default function HeldPage() {
-	useHead({ title: "Held | Pages with React" });
-
 	return (
 		<main>
 			<h1>Held</h1>

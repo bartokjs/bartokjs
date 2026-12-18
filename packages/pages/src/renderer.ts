@@ -2,7 +2,6 @@
 // for the server and one for the browser. Everything else (the routes, the
 // loads, the payload, the document, the client) is the same whichever
 // library renders.
-import type { Head } from "./head.ts";
 import type { Navigation } from "./navigation.ts";
 import type { Part } from "./plan.ts";
 
@@ -16,8 +15,6 @@ export interface Reach {
 	 * where the page is, and goes nowhere.
 	 */
 	readonly navigation: Navigation;
-	/** Where what the components say of the document's head goes. */
-	readonly head: Head;
 }
 
 /** What a renderer makes of a page on the server: all of it, or a stream. */
@@ -32,9 +29,8 @@ export type Rendered = string | ReadableStream<Uint8Array>;
 export interface RenderOptions {
 	/**
 	 * `false` for a page that may not be sent bit by bit: it is sent whole,
-	 * when all of it has been rendered, and its head has what all of it
-	 * said. What a reader that runs no scripts should have, a crawler for
-	 * one.
+	 * when all of it has been rendered. What a reader that runs no scripts
+	 * should have, a crawler for one.
 	 *
 	 * A renderer that would give a stream waits for all of the page then,
 	 * and renders it as for such a reader. A stream that it gives all the
@@ -70,10 +66,9 @@ export interface ServerRenderer<Component = unknown> {
 	 * Renders the parts, each inside the one before it: what goes into the
 	 * root element of the document.
 	 *
-	 * The head of the document is what the components have said of it when
-	 * this gives what it rendered. So a renderer that gives a stream gives
-	 * it when what should be in the head has been rendered: what is said
-	 * later is in the browser's head alone.
+	 * What throws before this gives what it rendered fails the page, and
+	 * the page's status is sent then. So a renderer that gives a stream
+	 * gives it when what may fail the page has been rendered.
 	 *
 	 * When the reader of the page leaves before the stream has ended, it is
 	 * cancelled with a `DOMException` that is named `AbortError`.

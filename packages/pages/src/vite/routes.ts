@@ -139,6 +139,8 @@ interface Resolved {
 const PAGE_EXPORTS = [
 	"default",
 	"Boundary",
+	"head",
+	"boundaryHead",
 	"common",
 	"serverHooks",
 	"serverLoad",
@@ -159,6 +161,9 @@ const HINTS: Record<string, string> = {
 	beforeLoad: "serverBeforeLoad",
 	hooks: "serverHooks",
 	ErrorBoundary: "Boundary",
+	Head: "head",
+	meta: "head",
+	metadata: "head",
 };
 
 /**
@@ -663,6 +668,7 @@ export function generateRoutes(
 			`\t\tbefore: CtxOf<typeof ${layout.before}> & ${params};`,
 			`\t\tctx: CtxOf<typeof ${layout.chain}> & ${params};`,
 			`\t\tprops: ${propsOf(layout.parent, layout.name, layout.exports)};`,
+			`\t\thead: HeadOf<Levels[${key(layout.module)}]["props"], PathParams<${JSON.stringify(prefixOf(layout.patterns))}>>;`,
 			`\t};`,
 		);
 	}
@@ -702,6 +708,7 @@ export function generateRoutes(
 			`\t${key(route.page)}: {`,
 			`\t\tctx: CtxOf<typeof ${chain}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
 			`\t\tprops: ${propsOf(parent, name, exports)};`,
+			`\t\thead: HeadOf<Levels[${key(route.page)}]["props"], PathParams<${JSON.stringify(route.pattern)}>>;`,
 			`\t};`,
 		);
 
@@ -762,7 +769,8 @@ export function generateRoutes(
 		``,
 		`/**`,
 		` * What each page and layout is given: the context of its before-load`,
-		` * and of its load, and the props of its component.`,
+		` * and of its load, the props of its component, and what its \`head\``,
+		` * is.`,
 		` */`,
 		`export interface Levels {`,
 		...levels,
@@ -791,6 +799,7 @@ export function generateRoutes(
 		"page",
 		"type CtxOf",
 		"type DataOf",
+		"type HeadOf",
 		"type Within",
 	]);
 

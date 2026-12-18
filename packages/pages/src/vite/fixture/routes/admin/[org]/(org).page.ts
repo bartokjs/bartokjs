@@ -15,6 +15,11 @@ export function serverLoad(ctx: Level["ctx"]) {
 	);
 }
 
+// A function: from the props of the component, and the parameters.
+export const head: Level["head"] = (props, { params }) => ({
+	title: `${props.title} (${params.org}, ${props.region})`,
+});
+
 export default function OrgPage(props: Level["props"]) {
 	return h(
 		"main",

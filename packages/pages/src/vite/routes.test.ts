@@ -409,6 +409,7 @@ describe("the file of the routes", () => {
 				`\t"a.page": {`,
 				`\t\tctx: CtxOf<typeof base> & { params: PathParams<"/a"> };`,
 				`\t\tprops: DataOf<typeof p1.serverLoad>;`,
+				`\t\thead: HeadOf<Levels["a.page"]["props"], PathParams<"/a">>;`,
 				`\t};`,
 			].join("\n"),
 		);

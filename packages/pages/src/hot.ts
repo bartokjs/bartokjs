@@ -11,10 +11,21 @@
 
 /**
  * The exports of a level that the pages read in the browser and that are
- * no components. An edit of one of them is shown by putting the page
- * together again.
+ * no components. The pages bring an edit of one of them to the screen
+ * themselves.
  */
-export const HOT_EXPORTS: readonly string[] = ["common"];
+export const HOT_EXPORTS: readonly string[] = [
+	"common",
+	"head",
+	"boundaryHead",
+];
+
+/**
+ * Those of them that the page's data is made with, on the server too: an
+ * edit of one is shown by putting the page together again, with its data.
+ * The others are read again as they are.
+ */
+export const HOT_DATA_EXPORTS: readonly string[] = ["common"];
 
 /** The export that the plugin adds to a level: which module it is. */
 export const HOT_MODULE = "__bartokPagesModule";

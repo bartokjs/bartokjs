@@ -1,5 +1,4 @@
 import { loaded } from "@bartokjs/pages";
-import { useHead } from "@bartokjs/preact";
 import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["members/(members).page"];
@@ -11,9 +10,9 @@ export function serverLoad(ctx: Level["ctx"]) {
 	);
 }
 
-export default function MembersPage(props: Level["props"]) {
-	useHead({ title: "Members | Rakkas demo" });
+export const head: Level["head"] = { title: "Members | Rakkas demo" };
 
+export default function MembersPage(props: Level["props"]) {
 	return (
 		<main>
 			<h1>Members</h1>

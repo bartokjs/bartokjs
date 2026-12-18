@@ -32,7 +32,7 @@ import {
 	type PageOptions as AnyPageOptions,
 } from "./pages.ts";
 import type { NamedFailure } from "./payload.ts";
-import { Head, useHead, type Component } from "@bartokjs/preact";
+import type { Component } from "@bartokjs/preact";
 import { renderer } from "@bartokjs/preact/server";
 import type { RenderOptions, ServerRenderer } from "./renderer.ts";
 
@@ -1128,55 +1128,66 @@ describe("what a page needs in its document", () => {
 
 describe("the head of a page", () => {
 	const titled: LayoutModule = {
-		default: function Titled(props) {
-			useHead({
-				title: "App",
-				description: "An app",
-				htmlAttributes: { lang: "en" },
-			});
-			return h("div", null, props.children);
+		default: (props) => h("div", null, props.children),
+		head: {
+			title: "App",
+			description: "An app",
+			htmlAttributes: { lang: "en" },
+			htmlClassNames: { app: true, wide: true },
 		},
 	};
 	const section: LayoutModule = {
 		default: (props) => h("section", null, props.children),
-		Boundary: ({ status }) =>
-			h("p", null, h(Head, { title: `Refused ${status}` }), "No."),
+		Boundary: () => h("p", null, "No."),
+		// Not said where the level's boundary is shown.
+		head: { title: "Section" },
+		boundaryHead: ({ status }, { url }) => ({
+			title: `Refused ${status} at ${url.pathname}`,
+		}),
 		serverLoad: (ctx) => {
 			if (ctx.request.headers.get("x-refuse")) return refused(403);
+			return { section: "s" };
 		},
 	};
 	const route: PageOptions = {
-		pattern: "/titled",
+		pattern: "/titled/{id}",
 		layouts: [titled, section],
 		page: {
-			default: function Page() {
-				useHead({ title: "Page", bodyAttributes: { class: "page" } });
-				return h("main", null, "In");
-			},
+			default: () => h("main", null, "In"),
+			serverLoad: () => ({ name: "Ada" }),
+			head: (props: { section: string; name: string }, { url, params }) => ({
+				title: `${props.name} of ${props.section}, ${params.id}`,
+				canonical: url.href,
+				htmlClassNames: { wide: false },
+				bodyClassNames: { page: true },
+			}),
 		},
 	};
 
-	test("is what its components say, the inner over the outer", async () => {
+	test("is what its levels say, the inner over the outer, each from its props and from where the page is", async () => {
 		const { ask } = app(route);
-		const document = await (await ask("/titled")).text();
+		const document = await (await ask("/titled/7?a=1")).text();
 
 		expect(document).toContain(
-			`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">` +
+			`<!DOCTYPE html><html class="app" lang="en"><head><meta charset="utf-8">` +
 				`<meta name="viewport" content="width=device-width, initial-scale=1">` +
-				`<title>Page</title><meta name="description" content="An app">` +
+				`<title>Ada of s, 7</title><meta name="description" content="An app">` +
+				`<link rel="canonical" href="http://localhost/titled/7?a=1">` +
 				`<meta name="bartok-pages-head-end" content=""></head>` +
 				`<body class="page"><div id="root">`,
 		);
-		// Nothing of it is in what the browser is told.
+		// Nothing of it is in what the browser is told: it says it again,
+		// from the same data.
 		expect(JSON.stringify(embedded(document))).not.toContain("An app");
 	});
 
-	test("a boundary says its own in the place of the level's", async () => {
+	test("a boundary's is said in the place of the level's, and of those inside it", async () => {
 		const { ask } = app(route);
-		const document = await (await ask("/titled", { "x-refuse": "1" })).text();
+		const document = await (await ask("/titled/7", { "x-refuse": "1" })).text();
 
-		expect(document).toContain(`<title>Refused 403</title>`);
+		expect(document).toContain(`<title>Refused 403 at /titled/7</title>`);
 		expect(document).toContain(`<p>No.</p>`);
+		expect(document).toContain(`<html class="app wide" lang="en">`);
 		expect(document).toContain(`<body><div id="root">`);
 	});
 });
@@ -1292,14 +1303,11 @@ describe("a renderer", () => {
 
 		const { ask } = named({
 			Boundary: "Plain",
-			render(parts, { head }) {
-				// What is said before the stream is given is in the head.
-				head.entry().set({ title: "Early" });
+			render(parts) {
 				return new ReadableStream<Uint8Array>({
 					async start(controller) {
 						controller.enqueue(encoder.encode("<p>first</p>"));
 						await held;
-						head.entry().set({ title: "Late" });
 						controller.enqueue(encoder.encode(written(parts.slice(-1))));
 						controller.close();
 					},
@@ -1324,7 +1332,7 @@ describe("a renderer", () => {
 		// The rest of the page is not there yet. The head is, and the data,
 		// before the root: for what takes the page over while it comes.
 		expect(text).toContain(
-			`<title>Early</title><meta name="bartok-pages-head-end" content="">` +
+			`<meta name="bartok-pages-head-end" content="">` +
 				`</head><body><script id="bartok-pages-data" type="application/json">`,
 		);
 		expect(text).toContain(`</script><div id="root"><p>first</p>`);
@@ -1411,18 +1419,16 @@ describe("a renderer", () => {
 		]);
 	});
 
-	test("that gives a stream for a page that may not be one has it read to its end: the page is whole, with what all of it said of the head", async () => {
+	test("that gives a stream for a page that may not be one has it read to its end: the page is whole", async () => {
 		const encoder = new TextEncoder();
 		const { ask } = named(
 			{
 				Boundary: "Plain",
-				render(parts, { head }) {
-					head.entry().set({ title: "Early" });
+				render() {
 					return new ReadableStream<Uint8Array>({
 						async start(controller) {
 							controller.enqueue(encoder.encode("<p>first</p>"));
 							await new Promise((resolve) => setTimeout(resolve, 5));
-							head.entry().set({ title: "Late" });
 							controller.enqueue(encoder.encode("<p>last</p>"));
 							controller.close();
 						},
@@ -1433,7 +1439,6 @@ describe("a renderer", () => {
 		);
 
 		const text = await (await ask()).text();
-		expect(text).toContain(`<title>Late</title>`);
 		expect(text).toContain(`<div id="root"><p>first</p><p>last</p></div>`);
 	});
 

@@ -4,7 +4,6 @@ import {
 	keyOf,
 	mergeHead,
 	renderHead,
-	stillHead,
 	type HeadHost,
 	type HeadProps,
 	type Tag,
@@ -196,20 +195,54 @@ describe("the calls, made one head", () => {
 	test("the attributes of the document and of its body", () => {
 		const head = mergeHead([
 			{
-				htmlAttributes: { lang: "en", class: "light", "data-x": 1 },
-				bodyAttributes: { class: "a", hidden: true },
+				htmlAttributes: { lang: "en", "data-theme": "light", "data-x": 1 },
+				bodyAttributes: { "data-a": "a", hidden: true },
 			},
 			{
-				htmlAttributes: { LANG: "tr", class: undefined, "data-x": null },
+				htmlAttributes: { LANG: "tr", "data-theme": undefined, "data-x": null },
 				bodyAttributes: { hidden: false, id: 'a"b' },
 			},
 		]);
 
-		expect(head.html).toEqual({ lang: "tr", class: "light" });
+		expect(head.html).toEqual({ lang: "tr", "data-theme": "light" });
 		expect(renderHead(head)).toMatchObject({
-			html: ` lang="tr" class="light"`,
-			body: ` class="a" id="a&quot;b"`,
+			html: ` lang="tr" data-theme="light"`,
+			body: ` data-a="a" id="a&quot;b"`,
 		});
+	});
+
+	test("the names in the class of the two are those of all calls, and `false` takes one away", () => {
+		const head = mergeHead([
+			{
+				htmlClassNames: { app: true, wide: true, never: false },
+				bodyClassNames: { "a  b": true, c: undefined },
+				htmlAttributes: { lang: "en" },
+			},
+			{
+				htmlClassNames: { wide: false, page: true, app: undefined },
+				bodyClassNames: { b: null, 'd"': true },
+			},
+			// Said again, it is where it first was.
+			{ htmlClassNames: { wide: true } },
+		]);
+
+		expect(head.htmlClassNames).toEqual(["app", "wide", "page"]);
+		expect(head.bodyClassNames).toEqual(["a", 'd"']);
+		expect(renderHead(head)).toMatchObject({
+			html: ` class="app wide page" lang="en"`,
+			body: ` class="a d&quot;"`,
+		});
+	});
+
+	test("`class` is not an attribute of the two that the head has", () => {
+		const head = mergeHead([
+			{
+				htmlAttributes: { class: "light", lang: "en" } as never,
+				bodyAttributes: { CLASS: "a" } as never,
+			},
+		]);
+
+		expect(renderHead(head)).toMatchObject({ html: ` lang="en"`, body: "" });
 	});
 
 	test("what is no tag of a head is left out", () => {
@@ -365,30 +398,18 @@ describe("a tag as it is written", () => {
 			attributes: {},
 			text: `<link rel="stylesheet" href="/no.css"><style>a{}</style>`,
 		});
-		expect(renderHead({ html: {}, body: {}, tags: tags.slice(2) }).tags).toBe(
+		expect(
+			renderHead({
+				html: {},
+				body: {},
+				htmlClassNames: [],
+				bodyClassNames: [],
+				tags: tags.slice(2),
+			}).tags,
+		).toBe(
 			`<noscript><link rel="stylesheet" href="/no.css"><style>a{}</style></noscript>` +
 				END,
 		);
-	});
-});
-
-describe("the head of one rendering", () => {
-	test("has the calls in the order their places were asked for", () => {
-		const head = stillHead();
-		expect(head.still).toBe(true);
-
-		const outer = head.entry();
-		const inner = head.entry();
-		const unused = head.entry();
-		inner.set({ title: "Inner" });
-		outer.set({ title: "Outer", description: "Outer" });
-		void unused;
-
-		expect(head.calls()).toEqual([
-			{ title: "Outer", description: "Outer" },
-			{ title: "Inner" },
-		]);
-		expect(written(...head.calls())).toContain("<title>Inner</title>");
 	});
 });
 
@@ -413,10 +434,14 @@ function fakeHost(server: HeadProps[], foreign: number[] = []) {
 	}
 
 	const done: string[] = [];
-	const scheduled: (() => void)[] = [];
 	const attributes = { html: {}, body: {} } as Record<
 		"html" | "body",
 		Record<string, string>
+	>;
+	// A name that somebody else put there.
+	const classNames = { html: ["dark"], body: [] } as Record<
+		"html" | "body",
+		string[]
 	>;
 	const label = (element: FakeElement) =>
 		element.tag.text ??
@@ -457,14 +482,20 @@ function fakeHost(server: HeadProps[], foreign: number[] = []) {
 			for (const name of remove) delete attributes[of][name];
 			Object.assign(attributes[of], set);
 		},
-		schedule: (run) => void scheduled.push(run),
+		classNames(of, add, remove) {
+			done.push(`${of} +${add.join(",")} -${remove.join(",")}`);
+			classNames[of] = [
+				...classNames[of].filter((name) => !remove.includes(name)),
+				...add.filter((name) => !classNames[of].includes(name)),
+			];
+		},
 	};
 
 	return {
 		host,
 		done,
-		scheduled,
 		attributes,
+		classNames,
 		// What is in the head, each by what tells it from the others.
 		now: () => elements.map(label),
 		// What was done since this was last asked.
@@ -486,18 +517,11 @@ describe("the head of a document", () => {
 		{ title: "Home" },
 	];
 
-	test("takes what the server wrote when the components say the same, and changes nothing", () => {
-		const { host, did, scheduled, now } = fakeHost(server);
+	test("takes what the server wrote when the calls say the same, and changes nothing", () => {
+		const { host, did, now } = fakeHost(server);
 		const head = createHead(host);
-		expect(head.still).toBe(false);
 
-		head.entry().set(server[0]!);
-		head.entry().set(server[1]!);
-		// Once, however many calls there were.
-		expect(scheduled).toHaveLength(1);
-		expect(did()).toEqual([]);
-
-		scheduled[0]!();
+		head.show(server);
 		expect(did()).toEqual([`html {"lang":"en"} -`]);
 		expect(now()).toEqual([
 			"meta",
@@ -509,35 +533,31 @@ describe("the head of a document", () => {
 		]);
 
 		// Nothing has changed since.
-		head.flush();
+		head.show(server);
 		expect(did()).toEqual([]);
 	});
 
-	test("a call that changes or goes is in the document at the next turn, or at once", () => {
-		const { host, did, scheduled, now, attributes } = fakeHost(server);
+	test("the calls of another page are in the document at once", () => {
+		const { host, did, now, attributes } = fakeHost(server);
 		const head = createHead(host);
-		const layout = head.entry();
-		const page = head.entry();
-		layout.set(server[0]!);
-		page.set(server[1]!);
-		head.flush();
+		head.show(server);
 		did();
 
 		// Another page: the title of a key is the element that was there.
-		page.remove();
-		const next = head.entry();
-		next.set({
-			title: "Todo",
-			description: null,
-			htmlAttributes: { class: "todo" },
-			elements: [{ name: "robots", content: "noindex" }],
-		});
-		head.flush();
+		head.show([
+			server[0]!,
+			{
+				title: "Todo",
+				description: null,
+				htmlAttributes: { "data-page": "todo" },
+				elements: [{ name: "robots", content: "noindex" }],
+			},
+		]);
 		expect(did()).toEqual([
 			"remove An app",
 			"create noindex",
 			"update Home to Todo",
-			`html {"class":"todo"} -`,
+			`html {"data-page":"todo"} -`,
 		]);
 		expect(now()).toEqual([
 			"meta",
@@ -548,20 +568,14 @@ describe("the head of a document", () => {
 			"noindex",
 		]);
 
-		// The one that was scheduled finds nothing to do.
-		for (const run of scheduled.splice(0)) run();
-		expect(did()).toEqual([]);
-
 		// Back: what the page gave is gone with it, the stylesheet has
 		// stayed where it is all along.
-		next.remove();
-		expect(scheduled).toHaveLength(1);
-		scheduled[0]!();
+		head.show([server[0]!]);
 		expect(did()).toEqual([
 			"remove noindex",
 			"create An app",
 			"update Todo to App",
-			`html {} -class`,
+			`html {} -data-page`,
 		]);
 		expect(attributes.html).toEqual({ lang: "en" });
 		expect(now()).toEqual([
@@ -577,20 +591,19 @@ describe("the head of a document", () => {
 	test("a tag with a key that is given is known again by being the same", () => {
 		const { host, did } = fakeHost(server);
 		const head = createHead(host);
-		const layout = head.entry();
-		layout.set(server[0]!);
-		head.flush();
-		// The title was the page's on the server, and stays.
+		head.show(server);
 		expect(did()).toEqual([`html {"lang":"en"} -`]);
 
-		layout.set({
-			...server[0]!,
-			elements: [
-				{ tagName: "link", rel: "icon", href: "/icon.svg", key: "icon" },
-				{ tagName: "link", rel: "stylesheet", href: "/theme.css" },
-			],
-		});
-		head.flush();
+		head.show([
+			{
+				...server[0]!,
+				elements: [
+					{ tagName: "link", rel: "icon", href: "/icon.svg", key: "icon" },
+					{ tagName: "link", rel: "stylesheet", href: "/theme.css" },
+				],
+			},
+			server[1]!,
+		]);
 		expect(did()).toEqual(["update /icon.png to /icon.svg"]);
 	});
 
@@ -598,20 +611,18 @@ describe("the head of a document", () => {
 		// One before all, one among them.
 		const { host, did, now } = fakeHost(server, [0, 3]);
 		const head = createHead(host);
-		const layout = head.entry();
-		layout.set({ title: "Other", elements: [{ name: "a", content: "new" }] });
-		head.flush();
+		head.show([{ title: "Other", elements: [{ name: "a", content: "new" }] }]);
 
-		// What the server wrote and the components do not say is not known
-		// to be the head's either: it stays. So does its title, which they
-		// say otherwise.
-		expect(did()).toEqual(["create new"]);
+		// What the server wrote and the calls do not say is not known to be
+		// the head's either: it stays. Its title is the title, and is
+		// changed.
+		expect(did()).toEqual(["create new", "update Home to Other"]);
 		expect(now()).toEqual([
 			"x{}",
 			"meta",
 			"width=device-width, initial-scale=1",
 			"x{}",
-			"Home",
+			"Other",
 			"/theme.css",
 			"An app",
 			"/icon.png",
@@ -619,9 +630,8 @@ describe("the head of a document", () => {
 		]);
 
 		// From then on the head's own are those it took or made.
-		layout.remove();
-		head.flush();
-		expect(did()).toEqual(["remove Home", "remove new"]);
+		head.show([]);
+		expect(did()).toEqual(["remove Other", "remove new"]);
 		expect(now()).toEqual([
 			"x{}",
 			"meta",
@@ -633,115 +643,20 @@ describe("the head of a document", () => {
 		]);
 	});
 
-	describe("of a page that is taken over before a part of it is there", () => {
-		// What the part said on the server, and has not said in the browser.
-		const part: HeadProps = {
-			title: "Part",
-			description: "Of a part",
-			elements: [{ tagName: "link", rel: "help", href: "/help" }],
-		};
-		const whole = [
-			"meta",
-			"width=device-width, initial-scale=1",
-			"Part",
-			"/theme.css",
-			"Of a part",
-			"/icon.png",
-			"/help",
-		];
-
-		function takenOver() {
-			const fake = fakeHost([...server, part]);
-			const head = createHead(fake.host);
-			const layout = head.entry();
-			const page = head.entry();
-			const late = head.entry();
-			layout.set(server[0]!);
-			page.set(server[1]!);
-			head.flush();
-			expect(fake.did()).toEqual([`html {"lang":"en"} -`]);
-			expect(fake.now()).toEqual(whole);
-
-			return { ...fake, head, layout, page, late };
-		}
-
-		test("what the server wrote for the part stays, and is the part's when it says it", () => {
-			const { head, late, did, now } = takenOver();
-
-			late.set(part);
-			head.flush();
-			expect(did()).toEqual([]);
-			expect(now()).toEqual(whole);
-
-			// The head's own from then on.
-			late.remove();
-			head.flush();
-			expect(did()).toEqual([
-				"remove /help",
-				"update Of a part to An app",
-				"update Part to Home",
-			]);
-		});
-
-		test("a tag that the server wrote otherwise is changed when the calls say something else than they first did", () => {
-			const { head, page, late, did } = takenOver();
-
-			// Something else of the head: the title and the description stay.
-			page.set({ ...server[1]!, elements: [{ name: "a", content: "new" }] });
-			head.flush();
-			expect(did()).toEqual(["create new"]);
-
-			page.set({ title: "Home, again" });
-			head.flush();
-			expect(did()).toEqual(["remove new", "update Part to Home, again"]);
-
-			// It is not the server's again when they say the first again.
-			page.set(server[1]!);
-			head.flush();
-			expect(did()).toEqual(["update Home, again to Home"]);
-
-			late.set(part);
-			head.flush();
-			expect(did()).toEqual(["update Home to Part"]);
-		});
-
-		test("nothing is kept against the calls once the page is gone", () => {
-			const { head, page, did, now, scheduled } = takenOver();
-
-			// Another page, of the same layout, before the part came.
-			const turns = scheduled.length;
-			head.settle();
-			expect(scheduled).toHaveLength(turns + 1);
-			page.remove();
-			head.flush();
-			expect(did()).toEqual([
-				"update Of a part to An app",
-				"update Part to App",
-			]);
-			// What only the part said is nobody's.
-			expect(now()).toContain("/help");
-
-			head.settle();
-			head.flush();
-			expect(did()).toEqual([]);
-		});
-	});
-
 	test("a new tag goes where it belongs among those that stay, and none of them moves", () => {
 		const { host, did, now } = fakeHost(server);
 		const head = createHead(host);
-		const layout = head.entry();
-		layout.set(server[0]!);
-		head.entry().set(server[1]!);
-		head.flush();
+		head.show(server);
 		did();
 
-		head.entry().set({
-			elements: [
-				{ tagName: "link", rel: "preconnect", href: "https://cdn.test" },
-			],
-		});
-		head.flush();
+		head.show([
+			...server,
+			{
+				elements: [
+					{ tagName: "link", rel: "preconnect", href: "https://cdn.test" },
+				],
+			},
+		]);
 		expect(did()).toEqual(["create https://cdn.test"]);
 		expect(now().slice(2, 5)).toEqual([
 			"Home",
@@ -755,40 +670,40 @@ describe("the head of a document", () => {
 			({ tagName: "link", rel: "stylesheet", href, key }) as const;
 		const { host, did, now } = fakeHost([]);
 		const head = createHead(host);
-		const first = head.entry();
-		const second = head.entry();
-		first.set({ elements: [style("/a.css", "a"), style("/b.css", "b")] });
-		second.set({});
-		head.flush();
+		head.show([{ elements: [style("/a.css", "a"), style("/b.css", "b")] }]);
 		expect(did()).toEqual(["create /b.css", "create /a.css"]);
 		expect(now().slice(2)).toEqual(["/a.css", "/b.css"]);
 
-		first.set({ elements: [style("/b.css", "b"), style("/a.css", "a")] });
-		head.flush();
+		head.show([{ elements: [style("/b.css", "b"), style("/a.css", "a")] }]);
 		expect(now().slice(2)).toEqual(["/b.css", "/a.css"]);
 		expect(did().filter((what) => !what.startsWith("move"))).toEqual([]);
 	});
 
-	test("a place counts from when it is first set, in the order it was asked for", () => {
-		const { host, now } = fakeHost([]);
+	test("the names it gave are the names it takes away, and another's stay", () => {
+		const { host, did, classNames } = fakeHost([]);
 		const head = createHead(host);
-		const outer = head.entry();
-		const inner = head.entry();
 
-		// As effects run: the inner component's first.
-		inner.set({ title: "Inner" });
-		outer.set({ title: "Outer" });
-		head.flush();
-		expect(now()).toContain("Inner");
+		// The server wrote them: adding them again changes nothing there.
+		head.show([{ htmlClassNames: { app: true, wide: true } }]);
+		expect(did()).toEqual(["html +app,wide -"]);
+		expect(classNames.html).toEqual(["dark", "app", "wide"]);
 
-		// Set again and again, it is where it was.
-		outer.set({ title: "Outer again" });
-		head.flush();
-		expect(now()).toContain("Inner");
+		head.show([
+			{ htmlClassNames: { app: true, wide: true } },
+			{ htmlClassNames: { wide: false }, bodyClassNames: { page: true } },
+		]);
+		expect(did()).toEqual(["html + -wide", "body +page -"]);
+		expect(classNames.html).toEqual(["dark", "app"]);
 
-		inner.remove();
-		inner.remove();
-		head.flush();
-		expect(now()).toContain("Outer again");
+		// The same again is nothing to do.
+		head.show([
+			{ htmlClassNames: { app: true }, bodyClassNames: { page: true } },
+		]);
+		expect(did()).toEqual([]);
+
+		// A name that is not the head's is not taken away by saying so.
+		head.show([{ htmlClassNames: { dark: false } }]);
+		expect(did()).toEqual(["html + -app", "body + -page"]);
+		expect(classNames.html).toEqual(["dark"]);
 	});
 });

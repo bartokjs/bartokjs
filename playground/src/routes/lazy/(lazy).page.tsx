@@ -1,4 +1,4 @@
-import { useHead } from "@bartokjs/preact";
+import type { HeadOf } from "@bartokjs/pages";
 import { lazy, Suspense, use } from "preact/compat";
 import { Counter } from "../../components/Counter.tsx";
 
@@ -13,16 +13,14 @@ const answer = new Promise<number>((resolve) => {
 	setTimeout(() => resolve(42), 300);
 });
 
-function Answer() {
-	// Before the head: what is said before a component waits is said again
-	// when it is rendered after that.
-	const value = use(answer);
-	useHead({
-		title: "Lazy | Rakkas demo",
-		elements: [{ tagName: "link", rel: "help", href: "/lazy/help" }],
-	});
+// The page's, and not a part's: it is known before anything waits.
+export const head: HeadOf = {
+	title: "Lazy | Rakkas demo",
+	elements: [{ tagName: "link", rel: "help", href: "/lazy/help" }],
+};
 
-	return <p id="answer">The answer is {value}.</p>;
+function Answer() {
+	return <p id="answer">The answer is {use(answer)}.</p>;
 }
 
 export default function LazyPage() {

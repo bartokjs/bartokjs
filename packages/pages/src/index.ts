@@ -17,6 +17,7 @@ export {
 	further,
 	LIST_HEADERS,
 	page,
+	type BoundaryHead,
 	type BoundaryProps,
 	type CtxOf,
 	type LayoutModule,
@@ -24,6 +25,21 @@ export {
 	type PageOptions,
 	type Within,
 } from "./pages.ts";
+export type {
+	Attributes,
+	AttributeValue,
+	ClassNames,
+	HeadElement,
+	HeadInfo,
+	HeadOf,
+	HeadProps,
+	LinkElement,
+	MetaElement,
+	NoscriptElement,
+	RemovedElement,
+	ScriptElement,
+	StyleElement,
+} from "./head.ts";
 export type { NamedFailure } from "./payload.ts";
 export type { Level, Part } from "./plan.ts";
 export type {

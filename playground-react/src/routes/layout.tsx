@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { useHead } from "@bartokjs/react";
 import { Nav } from "../components/Nav.tsx";
 import type { Levels } from "../routes.gen.ts";
 import "./layout.css";
@@ -8,16 +7,16 @@ import "./layout.css";
 // page does not say.
 export const common = { section: "Pages with React" };
 
+// What every page has in its head unless it says otherwise.
+export const head: Levels["layout"]["head"] = {
+	title: "Pages with React",
+	description: "A playground for pages on Bartok, rendered with React",
+	htmlAttributes: { lang: "en" },
+};
+
 export default function RootLayout(
 	props: Levels["layout"]["props"] & { children: ReactNode },
 ) {
-	// What every page has unless it says otherwise.
-	useHead({
-		title: "Pages with React",
-		description: "A playground for pages on Bartok, rendered with React",
-		htmlAttributes: { lang: "en" },
-	});
-
 	return (
 		<div>
 			<aside>

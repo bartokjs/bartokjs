@@ -18,22 +18,6 @@ export {
 	type NavigateOptions,
 	type Navigation,
 } from "./navigation.ts";
-export {
-	stillHead,
-	type Attributes,
-	type AttributeValue,
-	type Head,
-	type HeadElement,
-	type HeadEntry,
-	type HeadProps,
-	type LinkElement,
-	type MetaElement,
-	type NoscriptElement,
-	type RemovedElement,
-	type ScriptElement,
-	type StillHead,
-	type StyleElement,
-} from "./head.ts";
 export { hotExportsOf } from "./hot.ts";
 export {
 	follow,

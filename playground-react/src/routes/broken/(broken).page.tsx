@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { chain } from "bartokjs";
-import { useHead, type RenderOptions } from "@bartokjs/react";
+import type { HeadOf } from "@bartokjs/pages";
+import type { RenderOptions } from "@bartokjs/react";
 
 // Sent whole, the page fails of what goes wrong in a part of it: a crawler
 // is not given a fallback to keep. What the app said of the rest stays.
@@ -8,6 +9,8 @@ export const serverHooks = chain<{ renderOptions: RenderOptions }>().refine(
 	"renderOptions",
 	(ctx): RenderOptions => ({ ...ctx.renderOptions, failOnSuspenseError: true }),
 );
+
+export const head: HeadOf = { title: "Broken | Pages with React" };
 
 // Throws where there is no document: on the server, and not in the browser.
 function OnlyInTheBrowser() {
@@ -27,8 +30,6 @@ function OnlyInTheBrowser() {
  * says otherwise in its hook: it is an error of the server then.
  */
 export default function BrokenPage() {
-	useHead({ title: "Broken | Pages with React" });
-
 	return (
 		<main>
 			<h1>Broken</h1>

@@ -32,9 +32,8 @@ export interface RenderOptions extends PagesRenderOptions {
 export const renderer: ServerRenderer<Component> = {
 	Boundary,
 	// A stream, given when everything outside a `<Suspense>` has been
-	// rendered: that is what the document's head is made of, and what
-	// fails the page if it throws. What is inside one is sent when it is
-	// there.
+	// rendered: that is what fails the page if it throws. What is inside
+	// one is sent when it is there.
 	//
 	// The page's scripts are React's to write then, after what is outside
 	// every `<Suspense>`: that much is taken over in the browser while the

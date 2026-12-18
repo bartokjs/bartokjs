@@ -6,6 +6,11 @@ export const serverHooks = chain().derive("site", () => "fixture");
 
 export const common = { title: "Fixture" };
 
+export const head: Levels["layout"]["head"] = {
+	htmlAttributes: { lang: "en" },
+	htmlClassNames: { fixture: true },
+};
+
 export default function Root(
 	props: Levels["layout"]["props"] & { children: ComponentChildren },
 ) {

@@ -1,6 +1,5 @@
 // Preact on the server: the page as a string, at once or after what waits.
 import {
-	stillHead,
 	stillNavigation,
 	type Part,
 	type Reach,
@@ -9,8 +8,7 @@ import {
 import { h, type ComponentChildren, type VNode } from "preact";
 import { lazy, Suspense, use } from "preact/compat";
 import { describe, expect, test } from "vitest";
-import { mergeHead, renderHead } from "../../pages/src/head.ts";
-import { useHead, useLocation } from "./context.ts";
+import { useLocation } from "./context.ts";
 import type { Component } from "./nest.ts";
 import { renderer as waiting } from "./server-suspense.ts";
 import { renderer } from "./server.ts";
@@ -18,9 +16,8 @@ import { preactRenderer } from "./vite.ts";
 
 const NO_SCRIPTS: Scripts = { take: () => [] };
 
-const reach = (): Reach & { head: ReturnType<typeof stillHead> } => ({
+const reach = (): Reach => ({
 	navigation: stillNavigation("http://app.test/here"),
-	head: stillHead(),
 });
 
 const part = (component: Component, props: object = {}): Part<Component> => ({
@@ -36,13 +33,11 @@ function later<T>() {
 }
 
 function Layout(props: { children?: ComponentChildren }): VNode<any> {
-	useHead({ title: "App", description: "An app" });
 	return h("div", { id: "layout" }, props.children);
 }
 
 function Page(props: { name: string }): VNode<any> {
 	const { current } = useLocation();
-	useHead({ title: `${props.name} | App` });
 	return h("p", null, `${props.name} at ${current.pathname}`);
 }
 
@@ -53,15 +48,10 @@ function withParts(value: Promise<string>) {
 	);
 
 	function Value(): VNode<any> {
-		useHead({
-			title: "Waited",
-			elements: [{ tagName: "link", rel: "preload", href: "/v", as: "fetch" }],
-		});
 		return h("i", null, use(value));
 	}
 
 	function After(): VNode<any> {
-		useHead({ description: "After" });
 		return h("u", null, "After");
 	}
 
@@ -78,19 +68,14 @@ function withParts(value: Promise<string>) {
 
 describe("Preact on the server", () => {
 	test("gives the parts as a string, each inside the one before it, with what they reach", () => {
-		const given = reach();
 		const rendered = renderer.render(
 			[part(Layout), part(Page, { name: "Page" })],
-			given,
+			reach(),
 			{},
 			NO_SCRIPTS,
 		);
 
 		expect(rendered).toBe(`<div id="layout"><p>Page at /here</p></div>`);
-		expect(given.head.calls()).toEqual([
-			{ title: "App", description: "An app" },
-			{ title: "Page | App" },
-		]);
 	});
 
 	test("a part that waits is an error that says what to set", () => {
@@ -114,27 +99,21 @@ describe("Preact on the server", () => {
 
 describe("Preact on the server, for parts that wait", () => {
 	test("a page with nothing that waits is the same string", async () => {
-		const given = reach();
 		const rendered = await waiting.render(
 			[part(Layout), part(Page, { name: "Page" })],
-			given,
+			reach(),
 			{},
 			NO_SCRIPTS,
 		);
 
 		expect(rendered).toBe(`<div id="layout"><p>Page at /here</p></div>`);
-		expect(given.head.calls()).toEqual([
-			{ title: "App", description: "An app" },
-			{ title: "Page | App" },
-		]);
 	});
 
 	test("waits for every part, and marks each for the browser", async () => {
 		const value = later<string>();
-		const given = reach();
 		const rendered = waiting.render(
 			[part(Layout), part(withParts(value.promise))],
-			given,
+			reach(),
 			{},
 			NO_SCRIPTS,
 		);
@@ -151,27 +130,6 @@ describe("Preact on the server, for parts that wait", () => {
 				`<!--$s--><i>Value</i><!--/$s-->` +
 				`<u>After</u>` +
 				`</main></div>`,
-		);
-	});
-
-	test("the head has what a part that waited said, once", async () => {
-		const given = reach();
-		await waiting.render(
-			[part(Layout), part(withParts(Promise.resolve("Value")))],
-			given,
-			{},
-			NO_SCRIPTS,
-		);
-
-		// The component that waited was rendered twice, and so said it twice.
-		expect(given.head.calls()).toHaveLength(4);
-		expect(renderHead(mergeHead(given.head.calls())).tags).toBe(
-			`<meta charset="utf-8">` +
-				`<meta name="viewport" content="width=device-width, initial-scale=1">` +
-				`<title>Waited</title>` +
-				`<link rel="preload" href="/v" as="fetch">` +
-				`<meta name="description" content="After">` +
-				`<meta name="bartok-pages-head-end" content="">`,
 		);
 	});
 
