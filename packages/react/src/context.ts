@@ -5,13 +5,14 @@ import {
 	createElement,
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useState,
 	type SyntheticEvent,
 	type ReactElement,
 } from "react";
 import {
 	actionOf,
-	currentOf,
+	locationOf,
 	type FormIssue,
 	type Forms,
 	type NavigateOptions,
@@ -75,7 +76,10 @@ export interface UseLocationResult {
 	 * first render, also while the page before it is still on the screen.
 	 */
 	current: URL;
-	/** The URL of the page that is on its way, when one is. */
+	/**
+	 * The URL of the page that is on its way, when one is. To that page's
+	 * own components nothing is on its way.
+	 */
 	pending: URL | undefined;
 }
 
@@ -95,10 +99,10 @@ export function useLocation(): UseLocationResult {
 		return navigation.subscribe(update);
 	}, [navigation]);
 
+	const { current, pending } = locationOf(location, page);
 	return {
-		current: new URL(currentOf(location, page)),
-		pending:
-			location.pending === undefined ? undefined : new URL(location.pending),
+		current: new URL(current),
+		pending: pending === undefined ? undefined : new URL(pending),
 	};
 }
 
@@ -225,7 +229,11 @@ export function useNavigationBlocker(condition: boolean): NavigationBlocker {
 	const navigation = useNavigation();
 	const [held, setHeld] = useState<{ leave: () => void } | undefined>();
 
-	useEffect(() => {
+	// Before the browser paints, and not some time after: what is on the
+	// screen to be lost is guarded from the moment that it is there. An
+	// effect may run a frame later, and a reader (or a test) that goes back
+	// at once would be gone.
+	useLayoutEffect(() => {
 		if (!condition) return;
 		return navigation.block((leave) => setHeld({ leave }));
 	}, [navigation, condition]);

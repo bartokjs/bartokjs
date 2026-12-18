@@ -23,10 +23,16 @@ export interface LevelModule {
 
 /** A page, as the written routes of the browser have it. */
 export interface ClientRoute {
-	/** What imports the modules of the page's layouts, the outermost first. */
-	readonly layouts: readonly (() => Promise<LevelModule>)[];
+	/**
+	 * What imports the modules of the page's layouts, the outermost first.
+	 * Each gives a `LevelModule`. The type does not say so: a module may
+	 * have nothing of what is read here (a layout that is hooks and a
+	 * before-load alone has nothing for the browser at all), and would not
+	 * be taken for one.
+	 */
+	readonly layouts: readonly (() => Promise<object>)[];
 	/** What imports the page's module. */
-	readonly page: () => Promise<LevelModule>;
+	readonly page: () => Promise<object>;
 	/**
 	 * Whether the server has to be asked before the page is shown: a level
 	 * has hooks, a before-load or a load.

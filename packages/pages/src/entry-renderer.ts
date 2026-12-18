@@ -13,7 +13,7 @@ export type {
 } from "./renderer.ts";
 export type { BoundaryProps, Level, Part } from "./plan.ts";
 export {
-	currentOf,
+	locationOf,
 	stillNavigation,
 	type Locations,
 	type NavigateOptions,

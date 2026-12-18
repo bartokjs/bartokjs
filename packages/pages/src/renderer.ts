@@ -98,7 +98,7 @@ export interface Source<Component = unknown> {
 	subscribe(listener: () => void): () => void;
 	/**
 	 * The URL of the page that parts which `current()` gave are of. For the
-	 * renderer's hooks, with `currentOf()`: a component is at the URL of
+	 * renderer's hooks, with `locationOf()`: a component is at the URL of
 	 * its own page from its first render, which is before the navigation
 	 * says that the page is shown.
 	 */

@@ -163,25 +163,40 @@ const withoutFragment = (url: string) => {
 };
 
 /**
- * The URL that a component of a page is at, for a renderer's hooks: the
- * page's own. The navigation's `current` is the page on the screen, which
+ * Where a component of a page is, for a renderer's hooks: at its own
+ * page's URL. The navigation's `current` is the page on the screen, which
  * a page that is rendered for the first time is not yet, and which a page
- * that is on its way out is no more.
+ * that is on its way out is no more. And the page that is on its way is
+ * not on its way to itself: where the navigation's `pending` is the
+ * component's own page, nothing is pending there. So what a page shows of
+ * the location is the same in its first render and after it.
  *
- * Where the two are one page the navigation's is given: it has the
- * fragment as it is now, which changes without a page being shown.
+ * Where the page is the one on the screen the navigation's location is
+ * given as it is: it has the fragment as it is now, which changes without
+ * a page being shown.
  *
  * @param page The URL of the page that the component is a part of, as the
  * source of the parts says it (`Source.url`), if it is known.
  */
-export function currentOf(
+export function locationOf(
 	location: Locations,
 	page: string | undefined,
-): string {
-	return page === undefined ||
+): Locations {
+	if (
+		page === undefined ||
 		withoutFragment(page) === withoutFragment(location.current)
-		? location.current
-		: page;
+	) {
+		return location;
+	}
+
+	return {
+		current: page,
+		pending:
+			location.pending !== undefined &&
+			withoutFragment(location.pending) === withoutFragment(page)
+				? undefined
+				: location.pending,
+	};
 }
 
 const fragmentOf = (url: string) => {
@@ -335,10 +350,12 @@ export function createNavigation(
 					return;
 				}
 
-				// A redirect: the entry is of the page that it led to.
+				// A redirect: the entry is of the page that it led to, and that
+				// is the page on its way.
 				if (result.url !== mine.url) {
 					mine.url = result.url;
 					host.replace(host.state(), result.url);
+					changed();
 				}
 
 				mine.shown = result;

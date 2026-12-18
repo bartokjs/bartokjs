@@ -6,7 +6,7 @@ import { describe, expect, test } from "vitest";
 import { createClient, type ClientRoute, type Find } from "./client.ts";
 import {
 	createNavigation,
-	currentOf,
+	locationOf,
 	stillNavigation,
 	type Host,
 	type Scroll,
@@ -629,21 +629,36 @@ describe("where a component of a page is", () => {
 	const shown = { current: ORIGIN + "/a?x=1#part", pending: ORIGIN + "/b" };
 
 	test("at its own page's URL, which the navigation does not show yet or no more", () => {
-		expect(currentOf(shown, ORIGIN + "/b")).toBe(ORIGIN + "/b");
+		// A page that is leaving, or one that another has overtaken: what is
+		// on its way is still on its way.
+		expect(locationOf(shown, ORIGIN + "/c")).toEqual({
+			current: ORIGIN + "/c",
+			pending: ORIGIN + "/b",
+		});
 		// The query is the page's too.
-		expect(currentOf(shown, ORIGIN + "/a?x=2")).toBe(ORIGIN + "/a?x=2");
-		expect(currentOf(shown, ORIGIN + "/b#there")).toBe(ORIGIN + "/b#there");
-	});
-
-	test("at the navigation's where that is its page: the fragment is as it is now", () => {
-		expect(currentOf(shown, ORIGIN + "/a?x=1")).toBe(ORIGIN + "/a?x=1#part");
-		expect(currentOf(shown, ORIGIN + "/a?x=1#old")).toBe(
-			ORIGIN + "/a?x=1#part",
+		expect(locationOf(shown, ORIGIN + "/a?x=2").current).toBe(
+			ORIGIN + "/a?x=2",
 		);
 	});
 
+	test("the page that is on its way is not on its way to itself", () => {
+		expect(locationOf(shown, ORIGIN + "/b")).toEqual({
+			current: ORIGIN + "/b",
+			pending: undefined,
+		});
+		expect(locationOf(shown, ORIGIN + "/b#there")).toEqual({
+			current: ORIGIN + "/b#there",
+			pending: undefined,
+		});
+	});
+
+	test("at the navigation's where that is its page: the fragment is as it is now", () => {
+		expect(locationOf(shown, ORIGIN + "/a?x=1")).toBe(shown);
+		expect(locationOf(shown, ORIGIN + "/a?x=1#old")).toBe(shown);
+	});
+
 	test("at the navigation's where no page is said: on the server", () => {
-		expect(currentOf(shown, undefined)).toBe(ORIGIN + "/a?x=1#part");
+		expect(locationOf(shown, undefined)).toBe(shown);
 	});
 });
 
