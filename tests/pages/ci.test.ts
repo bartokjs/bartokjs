@@ -728,6 +728,56 @@ function suite(renderer: string, dev: boolean) {
 			});
 		});
 
+		// The store is the one of the readme of `bartokjs`: nothing of the
+		// pages. What is seen here is that a page's load is inside it, for
+		// a document and for the data that a navigation asks for.
+		describe("the request's context, from a function that is not given it", () => {
+			test("in a load, for a document", async () => {
+				const { html } = await read("/request-context");
+				expect(html).toContain("Asked with GET /request-context");
+			});
+
+			test("in a load, for a navigation in the browser", async () => {
+				await open("/request-context/elsewhere");
+				await mark();
+				await page.locator("main a").click();
+				await sees("Asked with GET /request-context");
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+		});
+
+		describe("a page that a plugin gives, and no file of the routes", () => {
+			test("renders custom pages", async () => {
+				const { status, html } = await read("/custom");
+				expect(status).toBe(200);
+				expect(html).not.toContain("This is a shared header.");
+
+				await open("/custom");
+				expect(await page.evaluate(() => document.body.textContent)).toContain(
+					"Custom Layout OuterCustom Layout InnerCustom Page",
+				);
+
+				await page.locator("button").click();
+				await sees("Clicked: 1");
+				expect(errors).toEqual([]);
+			});
+
+			test("headers work on custom routes", async () => {
+				const response = await get("/custom");
+				expect(response.headers.get("x-custom-header")).toBe("custom");
+			});
+
+			test.runIf(dev)("the load is stripped from the client", async () => {
+				const module = await get("/src/custom-routes/custom-page.tsx").then(
+					(response) => response.text(),
+				);
+				expect(module).toContain("Custom Page");
+				expect(module).not.toContain("serverLoad");
+				expect(module).not.toContain("X-Custom-Header");
+			});
+		});
+
 		describe("a form", () => {
 			test("a server form works", async () => {
 				await open("/form");
