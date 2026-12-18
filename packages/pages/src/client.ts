@@ -113,6 +113,12 @@ export interface ClientOptions {
 	buildId?: string;
 	/** The time in milliseconds. `Date.now`, unless another is given. */
 	now?: () => number;
+	/**
+	 * For development: the module that took the place of one that was
+	 * imported, or the module itself. An import gives the one that was
+	 * imported first however often it is asked.
+	 */
+	latest?: (module: LevelModule) => LevelModule;
 }
 
 /** A URL that the client cannot make a page of: it is to be loaded in full. */
@@ -185,11 +191,19 @@ export function createClient(options: ClientOptions): Client {
 		| undefined;
 	const listeners = new Set<(shown: Shown) => void>();
 
+	const { latest } = options;
 	const modulesOf = (route: ClientRoute) =>
 		Promise.all([
 			Promise.all(route.layouts.map((layout) => layout())),
 			route.page(),
-		]);
+		]).then(
+			latest
+				? ([layouts, page]): [LevelModule[], LevelModule] => [
+						layouts.map(latest),
+						latest(page),
+					]
+				: undefined,
+		);
 
 	// The answer of the data route, or `undefined` for anything else that
 	// came in its place: a page of HTML, the answer of a hook or of a host,

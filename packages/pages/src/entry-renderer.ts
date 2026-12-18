@@ -34,6 +34,7 @@ export {
 	type StillHead,
 	type StyleElement,
 } from "./head.ts";
+export { hotExportsOf } from "./hot.ts";
 export {
 	follow,
 	followed,

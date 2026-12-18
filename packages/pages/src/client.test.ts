@@ -291,6 +291,53 @@ describe("a page that needs nothing of the server", () => {
 		});
 	});
 
+	test("each module is what the client is told it is by now, in development", async () => {
+		const layout = { common: { title: "T", a: 1 } };
+		const page = { default: Page, common: { title: "Page" } };
+		const seen: unknown[] = [];
+		const client = createClient({
+			routes: [
+				{
+					layouts: [() => Promise.resolve(layout)],
+					page: () => Promise.resolve(page),
+					data: false,
+				},
+			],
+			find: () => ({ found: true, data: 0, params: {} }),
+			origin: ORIGIN,
+			reload: () => {},
+			latest(module) {
+				seen.push(module);
+				return module === layout
+					? { ...module, common: { title: "Edited" } }
+					: module;
+			},
+		});
+
+		const shown = await client.load("/static/x");
+		expect(seen).toEqual([layout, page]);
+		expect(shown!.layouts).toEqual([{ common: { title: "Edited" } }]);
+		expect(shown!.page).toBe(page);
+		expect(shown!.payload.common).toEqual({ title: "Page" });
+
+		// The page's own is over the layout's, as ever.
+		const { payload } = (await createClient({
+			routes: [
+				{
+					layouts: [() => Promise.resolve(layout)],
+					page: () => Promise.resolve({ default: Page }),
+					data: false,
+				},
+			],
+			find: () => ({ found: true, data: 0, params: {} }),
+			origin: ORIGIN,
+			reload: () => {},
+			latest: (module) =>
+				module === layout ? { common: { title: "Edited" } } : module,
+		}).load("/static/x"))!;
+		expect(payload.common).toEqual({ title: "Edited" });
+	});
+
 	test("a path that no page has, and a module that cannot be imported, are loaded in full", async () => {
 		const missing = made(() => Promise.resolve({ default: Page }));
 		expect(await missing.client.load("/api/things")).toBeUndefined();

@@ -11,6 +11,7 @@ import {
 	type ResolvedConfig,
 	type ViteDevServer,
 } from "vite";
+import { hotCode } from "../hot.ts";
 import { assets } from "./assets.ts";
 import { removeExports } from "./remove-exports.ts";
 
@@ -339,6 +340,22 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			}),
 			name: "bartok-pages:server-exports",
 			applyToEnvironment: (environment) => environment.name === "client",
+		},
+		{
+			// In development, what brings an edited export of a level that is
+			// no component to the page that is shown: see `../hot.ts`.
+			name: "bartok-pages:hot",
+			apply: "serve",
+			enforce: "post",
+			applyToEnvironment: (environment) => environment.name === "client",
+			transform(code, id) {
+				if (!modules.has(id)) return;
+				return {
+					code: code + hotCode(posix.relative(resolved.root, id), id),
+					// Nothing before it has moved.
+					map: null,
+				};
+			},
 		},
 	];
 }

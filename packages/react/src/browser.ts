@@ -7,7 +7,12 @@ import {
 	useState,
 } from "react";
 import { hydrateRoot } from "react-dom/client";
-import type { BrowserRenderer, Reach, Source } from "@bartokjs/pages/renderer";
+import {
+	hotExportsOf,
+	type BrowserRenderer,
+	type Reach,
+	type Source,
+} from "@bartokjs/pages/renderer";
 import { within } from "./context.ts";
 import { Boundary, nest, type Component } from "./nest.ts";
 
@@ -17,6 +22,21 @@ export const renderer: BrowserRenderer<Component> = {
 		hydrateRoot(element, createElement(Root, { source, reach }));
 	},
 };
+
+if (import.meta.env.DEV) {
+	// React's fast refresh gives a module up, and the document is loaded
+	// again, when the module exports something that is no component and is
+	// not what it was. A page or a layout has such exports (`common`),
+	// which the pages bring to the screen themselves. Vite's plugin for
+	// React asks this which exports it is to leave alone.
+	(
+		window as {
+			__getReactRefreshIgnoredExports?: (module: {
+				id: string;
+			}) => readonly string[];
+		}
+	).__getReactRefreshIgnoredExports = ({ id }) => hotExportsOf(id);
+}
 
 // Hydrated once. When the source shows something else, this renders it:
 // nothing is mounted a second time.

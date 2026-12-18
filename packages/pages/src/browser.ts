@@ -8,6 +8,7 @@ import {
 	createClient,
 	type ClientRoute,
 	type Find,
+	type LevelModule,
 	type Shown,
 } from "./client.ts";
 import {
@@ -17,6 +18,7 @@ import {
 	type HeadHost,
 	type Tag,
 } from "./head.ts";
+import { hot, HOT_EXPORTS, HOT_MODULE, sameExport } from "./hot.ts";
 import {
 	createNavigation,
 	type BrowserNavigation,
@@ -47,10 +49,23 @@ export interface StartOptions {
  */
 export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	const { renderer, ...rest } = options;
+	// In development: what an edited level has for the exports that are no
+	// components, each by which module it is.
+	const edited = new Map<unknown, Record<string, unknown>>();
+	const which = (module: LevelModule) =>
+		(module as Record<string, unknown>)[HOT_MODULE];
 	const client = createClient({
 		...rest,
 		origin: location.origin,
 		reload: (url) => location.assign(url),
+		...(import.meta.env.DEV && {
+			// The components stay those of the module that was imported: the
+			// UI library's refresh knows them, and renders what they are now.
+			latest(module) {
+				const over = edited.get(which(module));
+				return over ? { ...module, ...over } : module;
+			},
+		}),
 	});
 
 	const block = document.getElementById("bartok-pages-data")!;
@@ -101,6 +116,38 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		},
 		{ navigation, head },
 	);
+
+	if (import.meta.env.DEV) {
+		// A level was edited. Its components are the business of the UI
+		// library's refresh. What else the pages read of it is shown by
+		// putting the page together again, with its data where it has any:
+		// the server's module was edited too.
+		hot().changed = (next) => {
+			const shown = client.current();
+			const was =
+				shown &&
+				[...shown.layouts, shown.page].find(
+					(level) => which(level) === which(next),
+				);
+			const same =
+				was !== undefined &&
+				HOT_EXPORTS.every((name) =>
+					sameExport((was as Record<string, unknown>)[name], next[name]),
+				);
+
+			edited.set(
+				which(next),
+				Object.fromEntries(HOT_EXPORTS.map((name) => [name, next[name]])),
+			);
+			if (!was || same) return;
+
+			void client.prepare(shown.url).then((again) => {
+				if (again && !("leave" in again) && client.current() === shown) {
+					client.show(again);
+				}
+			});
+		};
+	}
 
 	return navigation;
 }

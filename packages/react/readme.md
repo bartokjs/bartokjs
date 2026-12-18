@@ -41,7 +41,7 @@ A server that has React in its bundle (a worker, which has no `process`) is buil
 
 ## What is in `src/`
 
-`nest.ts` (the parts as one element), `server.ts` and `browser.ts` (the two halves, each exporting `renderer`), `context.ts` and `link.tsx` (what a page imports, through `index.ts`), and `vite.ts`: `reactRenderer()`, which also names React's preamble for fast refresh (`@vitejs/plugin-react/preamble`) as what the browser's written routes import first.
+`nest.ts` (the parts as one element), `server.ts` and `browser.ts` (the two halves, each exporting `renderer`), `context.ts` and `link.tsx` (what a page imports, through `index.ts`), and `vite.ts`: `reactRenderer()`, which also names React's preamble for fast refresh (`@vitejs/plugin-react/preamble`) as what the browser's written routes import first. In development `browser.ts` also tells React's fast refresh (through `window.__getReactRefreshIgnoredExports`, which Vite's plugin for React asks) not to give a page or a layout up for its exports that are no components (`common`): the pages bring an edit of those to the screen themselves.
 
 It is checked and tested against the core's source beside it, not its build: `paths` in `tsconfig.json` (the build uses `tsconfig.build.json`, without them) and aliases in `vitest.config.ts`. React, React DOM and the core are peers, of which an app has one each. It takes React 19: `use()`, and `ref` as a prop of `Link`.
 

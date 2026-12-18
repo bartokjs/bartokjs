@@ -837,6 +837,45 @@ describe("in Vite", () => {
 		}
 	});
 
+	it("has a level say which module it is and give its next self, for the browser in development alone", async () => {
+		const server = await createServer({
+			root,
+			configFile: false,
+			logLevel: "silent",
+			appType: "custom",
+			server: { middlewareMode: true, ws: false },
+			optimizeDeps: { noDiscovery: true },
+			plugins: [renderer(), fsRoutes(), routes()],
+		});
+
+		try {
+			const layout = await server.environments.client.transformRequest(
+				"/src/routes/layout.tsx",
+			);
+			expect(layout?.code).toContain(
+				`export const __bartokPagesModule = "src/routes/layout.tsx";`,
+			);
+			// By what Vite calls it, as a refresh of components is told.
+			expect(layout?.code).toContain(
+				`hot.levels.add(${JSON.stringify(join(root, "src/routes/layout.tsx").replaceAll("\\", "/"))});`,
+			);
+			expect(layout?.code).toMatch(/import\.meta\.hot\.accept\(\(next\) =>/);
+
+			// Not what is no level, and not the server's.
+			const other = await server.environments.client.transformRequest(
+				"/src/extra/about.tsx",
+			);
+			expect(other?.code).toContain("About");
+			expect(other?.code).not.toContain("__bartokPages");
+			const ssr = await server.environments.ssr.transformRequest(
+				"/src/routes/layout.tsx",
+			);
+			expect(ssr?.code).not.toContain("__bartokPages");
+		} finally {
+			await server.close();
+		}
+	});
+
 	it("fails a build for an export that is not known, and starts development all the same", async () => {
 		const page = join(root, "src/routes/wrong.page.tsx");
 		await writeFile(
