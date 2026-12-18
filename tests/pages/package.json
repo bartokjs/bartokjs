@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@cyco130/eslint-config": "^9.0.4",
+    "@fastly/js-compute": "^4.4.2",
     "@types/node": "^22.20.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
@@ -33,6 +34,7 @@
     "typescript": "^6.0.3",
     "vavite": "7.0.1",
     "vite": "^8.0.16",
+    "vite-plugin-fastly": "0.2.0",
     "vitest": "^5.1.1"
   },
   "engines": {

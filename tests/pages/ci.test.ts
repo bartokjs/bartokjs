@@ -7,10 +7,12 @@
 // own server, and as a Cloudflare Worker in workerd (`workerd`). In
 // development Vite is run by Node (`dev`), with the app inside its server,
 // and by Bun (`dev-bun`) and by Deno (`dev-deno`), where the app listens by
-// itself with the runtime's own server and Vite hands on to it.
+// itself with the runtime's own server and Vite hands on to it. And as a
+// service of Fastly Compute (`dev-fastly`), in Fastly's local server, which
+// `vite-plugin-fastly` starts and Vite hands on to.
 //
 // `TEST_RENDERERS` and `TEST_MODES` name what to run, with commas: all of
-// `react,preact` and the seven modes unless they say otherwise.
+// `react,preact` and the eight modes unless they say otherwise.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createServer } from "node:net";
@@ -34,6 +36,7 @@ const ALL_MODES = [
 	"dev",
 	"dev-bun",
 	"dev-deno",
+	"dev-fastly",
 	"built",
 	"bun",
 	"deno",
@@ -46,6 +49,7 @@ const TITLES: Record<Mode, string> = {
 	dev: "in development",
 	"dev-bun": "in development, on Bun",
 	"dev-deno": "in development, on Deno",
+	"dev-fastly": "in development, on Fastly Compute",
 	built: "built",
 	bun: "built, on Bun",
 	deno: "built, on Deno",
@@ -53,8 +57,8 @@ const TITLES: Record<Mode, string> = {
 };
 
 // Whether a runtime other than the one of the tests can be started.
-const has = (command: string) =>
-	spawnSync(command, ["--version"], { stdio: "ignore" }).status === 0;
+const has = (command: string, version = "--version") =>
+	spawnSync(command, [version], { stdio: "ignore" }).status === 0;
 const missing = new Set(
 	(["bun", "deno"] as const).filter(
 		(runtime) =>
@@ -64,6 +68,15 @@ const missing = new Set(
 );
 for (const runtime of missing) {
 	console.warn(`Skipping the tests of the pages on ${runtime}: not found.`);
+}
+// Fastly's local server is started by the plugin for Vite, through the
+// Fastly CLI.
+const noFastly = MODES.includes("dev-fastly") && !has("fastly", "version");
+if (noFastly) {
+	console.warn(
+		"Skipping the tests of the pages on Fastly Compute: " +
+			"the Fastly CLI was not found.",
+	);
 }
 
 // The browser is one that Playwright downloads, which installing the
@@ -156,7 +169,11 @@ function suite(renderer: string, mode: Mode) {
 	// Where the build is: a worker has a folder of its own.
 	const dist =
 		mode === "workerd" ? `dist/${renderer}-workerd` : `dist/${renderer}`;
-	const skipped = !browser || (runtime !== undefined && missing.has(runtime));
+	const fastly = mode === "dev-fastly";
+	const skipped =
+		!browser ||
+		(runtime !== undefined && missing.has(runtime)) ||
+		(fastly && noFastly);
 	describe.skipIf(skipped)(title, () => {
 		let host: string;
 		let server: ChildProcess | undefined;
@@ -182,8 +199,20 @@ function suite(renderer: string, mode: Mode) {
 				// own there, on a second port (`APP_PORT`, see `src/server.ts`):
 				// inside Vite's server it would be asked as Node asks.
 				const own = { ...env, APP_PORT: String(await freePort()) };
-				started =
-					runtime === "bun"
+				started = fastly
+					? // The app in Fastly's local server, which the plugin starts
+						// on a port of its own. It builds what runs the app there
+						// with the compiler of `@fastly/js-compute`, by its name.
+						run(args, {
+							...env,
+							TARGET: "fastly",
+							FASTLY_PORT: String(await freePort()),
+							PATH:
+								path.join(ROOT, "node_modules/.bin") +
+								path.delimiter +
+								(process.env.PATH ?? ""),
+						})
+					: runtime === "bun"
 						? run(["--bun", ...args], own, "bun")
 						: runtime === "deno"
 							? run(["run", "-A", ...args], own, "deno")
@@ -290,7 +319,11 @@ function suite(renderer: string, mode: Mode) {
 		test("is asked through the adapter of what runs it", async () => {
 			const adapter = await get("/adapter").then((response) => response.text());
 			expect(adapter).toBe(
-				mode === "workerd" ? "cloudflare" : (runtime ?? "node-http"),
+				mode === "workerd"
+					? "cloudflare"
+					: fastly
+						? "fastly"
+						: (runtime ?? "node-http"),
 			);
 		});
 
@@ -544,7 +577,8 @@ function suite(renderer: string, mode: Mode) {
 						.evaluate((element) => (element as HTMLAnchorElement).href),
 				).toBe(host + "/relative");
 
-				for (;;) {
+				// On Fastly Compute the load goes on by itself (`src/hold.ts`).
+				while (!fastly) {
 					const released = await get("/release").then((r) => r.text());
 					if (released !== "0") break;
 					await sleep(50);
@@ -826,21 +860,25 @@ function suite(renderer: string, mode: Mode) {
 		// The store is the one of the readme of `bartokjs`: nothing of the
 		// pages. What is seen here is that a page's load is inside it, for
 		// a document and for the data that a navigation asks for.
-		describe("the request's context, from a function that is not given it", () => {
-			test("in a load, for a document", async () => {
-				const { html } = await read("/request-context");
-				expect(html).toContain("Asked with GET /request-context");
-			});
+		// Fastly Compute has no `AsyncLocalStorage` to keep it in.
+		describe.skipIf(fastly)(
+			"the request's context, from a function that is not given it",
+			() => {
+				test("in a load, for a document", async () => {
+					const { html } = await read("/request-context");
+					expect(html).toContain("Asked with GET /request-context");
+				});
 
-			test("in a load, for a navigation in the browser", async () => {
-				await open("/request-context/elsewhere");
-				await mark();
-				await page.locator("main a").click();
-				await sees("Asked with GET /request-context");
-				expect(await marked()).toBe(true);
-				expect(errors).toEqual([]);
-			});
-		});
+				test("in a load, for a navigation in the browser", async () => {
+					await open("/request-context/elsewhere");
+					await mark();
+					await page.locator("main a").click();
+					await sees("Asked with GET /request-context");
+					expect(await marked()).toBe(true);
+					expect(errors).toEqual([]);
+				});
+			},
+		);
 
 		describe("a page that a plugin gives, and no file of the routes", () => {
 			test("renders custom pages", async () => {

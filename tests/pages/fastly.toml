@@ -1,0 +1,8 @@
+# The app as a service of Fastly Compute, for `TARGET=fastly`: what the
+# Fastly CLI reads when the plugin for Vite starts its local server.
+authors = []
+description = "Bartok Pages, the app of the browser tests"
+language = "javascript"
+manifest_version = 3
+name = "bartokjs-tests-pages"
+service_id = ""

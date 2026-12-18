@@ -2,6 +2,7 @@ import { fsRoutes, routes } from "@bartokjs/pages/vite";
 import { preactRenderer } from "@bartokjs/preact/vite";
 import { reactRenderer } from "@bartokjs/react/vite";
 import { vavite } from "vavite";
+import { fastly } from "vite-plugin-fastly";
 import { defineConfig, type Plugin } from "vite";
 
 // One app for both renderers. It is written for React; for Preact `react`
@@ -25,7 +26,23 @@ const worker = process.env.TARGET === "workerd";
 const appPort = process.env.APP_PORT;
 const runtime =
 	"Bun" in globalThis ? "bun" : "Deno" in globalThis ? "deno" : "node";
-const dist = worker ? `dist/${renderer}-workerd` : `dist/${renderer}`;
+
+// `TARGET=fastly` is the app as a service of Fastly Compute, through
+// `vite-plugin-fastly`: in development the app runs in Fastly's local
+// server, which the plugin starts (on `FASTLY_PORT`), and Vite hands on to
+// it. The plugin sees to the bundle (everything in it, the packages as they
+// are for Fastly).
+//
+// Development alone: a build stops, since the plugin compiles the service
+// when the server's files are written, and those import the manifest of the
+// browser's files, which the pages write after both.
+const compute = process.env.TARGET === "fastly";
+
+const dist = worker
+	? `dist/${renderer}-workerd`
+	: compute
+		? `dist/${renderer}-fastly`
+		: `dist/${renderer}`;
 
 // A page that no file of `src/routes` is: given by a plugin of the app's
 // own, with its layouts, as the file routes give theirs.
@@ -52,10 +69,21 @@ export default defineConfig({
 	// What Vite keeps of the dependencies is not the same for the two.
 	cacheDir: `node_modules/.vite-${renderer}`,
 	resolve: {
-		alias:
-			renderer === "preact"
+		alias: [
+			...(renderer === "preact"
 				? [{ find: /^@bartokjs\/react$/, replacement: "@bartokjs/preact" }]
-				: [],
+				: []),
+			// Fastly Compute has no `AsyncLocalStorage`.
+			...(compute
+				? [
+						{
+							find: /^node:async_hooks$/,
+							replacement: new URL("src/no-async-hooks.ts", import.meta.url)
+								.pathname,
+						},
+					]
+				: []),
+		],
 	},
 	environments: {
 		client: {
@@ -79,7 +107,41 @@ export default defineConfig({
 						},
 					},
 				}),
+				...(compute && {
+					rolldownOptions: {
+						input: {
+							[`entry.fastly.${renderer}`]: `/src/entry.fastly.${renderer}.ts`,
+						},
+					},
+				}),
 			},
+			// Fastly's local server has 128 MB for a request, and in
+			// development what the app imports is made ready as it is asked
+			// for, which Vite does for the packages of `node_modules` in one
+			// file each. Three things keep that under the limit with React:
+			//
+			// - The packages of this repository are links, which Vite takes
+			//   for the app's own source: so it is told of them.
+			// - `process.env` is replaced while that is done, which Vite
+			//   leaves alone for a server. Without it React is there with
+			//   both of its builds.
+			// - The files are made small. The plugin asks for that too, in
+			//   options that Vite 8 no longer reads.
+			...(compute && {
+				keepProcessEnv: false,
+				optimizeDeps: {
+					include: [
+						"bartokjs",
+						"bartokjs/fastly",
+						"bartokjs/multipart",
+						"@bartokjs/pages",
+						"@bartokjs/pages > devalue",
+						`@bartokjs/${renderer}`,
+						`@bartokjs/${renderer}/server`,
+					],
+					rolldownOptions: { output: { minify: true } },
+				},
+			}),
 			// React asks `process` which build of it to be, and a worker has
 			// none. A server is told when it is started (`NODE_ENV`).
 			...(worker && {
@@ -87,27 +149,34 @@ export default defineConfig({
 			}),
 		},
 	},
-	ssr: worker
-		? {
-				noExternal: true,
-				resolve: { conditions: ["workerd", "worker", "module"] },
-			}
-		: {
-				// As an app outside this repository has it: left for the
-				// runtime to import, which chooses the `serve()` that is its
-				// own. Here Vite would put it into the bundle, as it does
-				// with every package that is a link.
-				external: ["bartokjs"],
-				// In development it is Vite that finds what is left outside,
-				// as Node would unless it is told: so it is told which
-				// runtime runs it, for that runtime's `serve()`.
-				...(runtime !== "node" && {
-					resolve: { externalConditions: [runtime, "node"] },
-				}),
-			},
+	ssr: compute
+		? {}
+		: worker
+			? {
+					noExternal: true,
+					resolve: { conditions: ["workerd", "worker", "module"] },
+				}
+			: {
+					// As an app outside this repository has it: left for the
+					// runtime to import, which chooses the `serve()` that is its
+					// own. Here Vite would put it into the bundle, as it does
+					// with every package that is a link.
+					external: ["bartokjs"],
+					// In development it is Vite that finds what is left outside,
+					// as Node would unless it is told: so it is told which
+					// runtime runs it, for that runtime's `serve()`.
+					...(runtime !== "node" && {
+						resolve: { externalConditions: [runtime, "node"] },
+					}),
+				},
 	plugins: [
 		renderer === "preact" ? preactRenderer() : reactRenderer(),
+		compute &&
+			fastly({
+				fastlyDevServerAddress: `127.0.0.1:${process.env.FASTLY_PORT ?? 7676}`,
+			}),
 		!worker &&
+			!compute &&
 			vavite({
 				entries: [
 					appPort === undefined
