@@ -23,6 +23,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.0",
     "@cyco130/eslint-config": "^9.0.4",
     "@fastly/js-compute": "^4.4.2",
     "@types/node": "^22.20.5",
@@ -35,7 +36,8 @@
     "vavite": "7.0.1",
     "vite": "^8.0.16",
     "vite-plugin-fastly": "0.2.0",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.1",
+    "wrangler": "^4.176.0"
   },
   "engines": {
     "node": "22 || 24 || 26"

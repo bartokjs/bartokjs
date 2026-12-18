@@ -1,6 +1,7 @@
 **/.git
 **/node_modules
 **/dist
+**/.cloudflare
 pnpm-lock.yaml
 # Written by a plugin, as it writes it.
 **/*.gen.ts

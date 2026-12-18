@@ -9,10 +9,12 @@
 // and by Bun (`dev-bun`) and by Deno (`dev-deno`), where the app listens by
 // itself with the runtime's own server and Vite hands on to it. And as a
 // service of Fastly Compute (`dev-fastly`), in Fastly's local server, which
-// `vite-plugin-fastly` starts and Vite hands on to.
+// `vite-plugin-fastly` starts and Vite hands on to. And with Cloudflare's
+// plugin for Vite, which runs the worker in workerd, in development
+// (`dev-cloudflare`) and what it built itself (`cloudflare`).
 //
 // `TEST_RENDERERS` and `TEST_MODES` name what to run, with commas: all of
-// `react,preact` and the eight modes unless they say otherwise.
+// `react,preact` and the ten modes unless they say otherwise.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createServer } from "node:net";
@@ -37,10 +39,12 @@ const ALL_MODES = [
 	"dev-bun",
 	"dev-deno",
 	"dev-fastly",
+	"dev-cloudflare",
 	"built",
 	"bun",
 	"deno",
 	"workerd",
+	"cloudflare",
 ] as const;
 type Mode = (typeof ALL_MODES)[number];
 const MODES = listed(process.env.TEST_MODES, [...ALL_MODES]) as Mode[];
@@ -50,10 +54,12 @@ const TITLES: Record<Mode, string> = {
 	"dev-bun": "in development, on Bun",
 	"dev-deno": "in development, on Deno",
 	"dev-fastly": "in development, on Fastly Compute",
+	"dev-cloudflare": "in development, in workerd",
 	built: "built",
 	bun: "built, on Bun",
 	deno: "built, on Deno",
 	workerd: "built, in workerd",
+	cloudflare: "built and run by Cloudflare's plugin",
 };
 
 // Whether a runtime other than the one of the tests can be started.
@@ -169,6 +175,12 @@ function suite(renderer: string, mode: Mode) {
 	// Where the build is: a worker has a folder of its own.
 	const dist =
 		mode === "workerd" ? `dist/${renderer}-workerd` : `dist/${renderer}`;
+	// Where the browser's files are. Cloudflare's plugin has a place of its
+	// own for what it builds, one for the folder.
+	const clientFiles =
+		mode === "cloudflare"
+			? ".cloudflare/output/v1/workers/default/assets"
+			: `${dist}/client`;
 	const fastly = mode === "dev-fastly";
 	const skipped =
 		!browser ||
@@ -212,11 +224,37 @@ function suite(renderer: string, mode: Mode) {
 								path.delimiter +
 								(process.env.PATH ?? ""),
 						})
-					: runtime === "bun"
-						? run(["--bun", ...args], own, "bun")
-						: runtime === "deno"
-							? run(["run", "-A", ...args], own, "deno")
-							: run(args, env);
+					: mode === "dev-cloudflare"
+						? // The app as a worker in workerd, which Cloudflare's
+							// plugin for Vite starts and asks.
+							run(args, {
+								...env,
+								TARGET: "cloudflare",
+								WRANGLER_SEND_METRICS: "false",
+							})
+						: runtime === "bun"
+							? run(["--bun", ...args], own, "bun")
+							: runtime === "deno"
+								? run(["run", "-A", ...args], own, "deno")
+								: run(args, env);
+			} else if (mode === "cloudflare") {
+				// Built here and not once for all: what the plugin builds has
+				// one place, whichever renderer it is for. `vite preview` runs
+				// it in workerd, with the browser's files as its assets.
+				const env = {
+					RENDERER: renderer,
+					NODE_ENV: "production",
+					TARGET: "cloudflare",
+					WRANGLER_SEND_METRICS: "false",
+				};
+				const building = run([VITE, "build", "--app"], env);
+				if ((await building.exited) !== 0) {
+					throw new Error("The build failed:\n" + building.output.join(""));
+				}
+				started = run(
+					[VITE, "preview", "--port", String(port), "--strictPort"],
+					env,
+				);
 			} else if (mode === "workerd") {
 				await build(renderer, true);
 				started = run(["workerd.ts"], {
@@ -319,7 +357,7 @@ function suite(renderer: string, mode: Mode) {
 		test("is asked through the adapter of what runs it", async () => {
 			const adapter = await get("/adapter").then((response) => response.text());
 			expect(adapter).toBe(
-				mode === "workerd"
+				mode === "workerd" || mode.endsWith("cloudflare")
 					? "cloudflare"
 					: fastly
 						? "fastly"
@@ -400,7 +438,7 @@ function suite(renderer: string, mode: Mode) {
 					expect(module).not.toContain("serverLoad");
 					expect(module).not.toContain("secret");
 				} else {
-					const folder = path.join(ROOT, `${dist}/client/assets`);
+					const folder = path.join(ROOT, clientFiles, "assets");
 					const files = fs.readdirSync(folder);
 					expect(files.length).toBeGreaterThan(10);
 					for (const file of files) {

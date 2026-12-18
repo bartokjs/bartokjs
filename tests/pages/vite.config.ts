@@ -2,6 +2,7 @@ import { fsRoutes, routes } from "@bartokjs/pages/vite";
 import { preactRenderer } from "@bartokjs/preact/vite";
 import { reactRenderer } from "@bartokjs/react/vite";
 import { vavite } from "vavite";
+import { cloudflare } from "@cloudflare/vite-plugin";
 import { fastly } from "vite-plugin-fastly";
 import { defineConfig, type Plugin } from "vite";
 
@@ -38,6 +39,22 @@ const runtime =
 // browser's files, which the pages write after both.
 const compute = process.env.TARGET === "fastly";
 
+// `TARGET=cloudflare` is the app as a Cloudflare Worker through Cloudflare's
+// own plugin for Vite, which runs the worker's entry in workerd, in
+// development too. (`TARGET=workerd` is the same worker built without it.)
+// What it builds is in `.cloudflare/output`, whatever is said below of
+// where the build goes, and `vite preview` runs it from there.
+const cf = process.env.TARGET === "cloudflare";
+
+// What a platform that makes the dependencies of the server ready (Fastly,
+// Cloudflare's plugin) finds only once the app runs, since it is not in the
+// app's source: what Preact's preset and the transform of JSX add, and what
+// the pages look at of the browser's entry.
+const late =
+	renderer === "preact"
+		? ["preact/debug", "preact/devtools", "preact/jsx-dev-runtime"]
+		: ["react-dom/client"];
+
 const dist = worker
 	? `dist/${renderer}-workerd`
 	: compute
@@ -66,8 +83,9 @@ const customRoutes: Plugin = {
 
 export default defineConfig({
 	appType: "custom",
-	// What Vite keeps of the dependencies is not the same for the two.
-	cacheDir: `node_modules/.vite-${renderer}`,
+	// What Vite keeps of the dependencies is not the same for the two, nor
+	// for a platform that has them made ready in its own way.
+	cacheDir: `node_modules/.vite-${renderer}${compute ? "-fastly" : cf ? "-cloudflare" : ""}`,
 	resolve: {
 		alias: [
 			...(renderer === "preact"
@@ -138,10 +156,20 @@ export default defineConfig({
 						"@bartokjs/pages > devalue",
 						`@bartokjs/${renderer}`,
 						`@bartokjs/${renderer}/server`,
+						// And what is found late (below): a request that comes
+						// while those are made ready fails.
+						...late,
 					],
 					rolldownOptions: { output: { minify: true } },
 				},
 			}),
+			// With Cloudflare's plugin the worker's dependencies are made ready
+			// before it starts, those that Vite finds in the app's source.
+			// One that it finds later has the worker loaded again, and when
+			// that comes while it starts, two copies of a module can meet:
+			// `bartokjs` twice, and an app that does not know the other's
+			// plugin, which stops Vite. So they are named.
+			...(cf && { optimizeDeps: { include: late } }),
 			// React asks `process` which build of it to be, and a worker has
 			// none. A server is told when it is started (`NODE_ENV`).
 			...(worker && {
@@ -149,34 +177,53 @@ export default defineConfig({
 			}),
 		},
 	},
-	ssr: compute
-		? {}
-		: worker
-			? {
-					noExternal: true,
-					resolve: { conditions: ["workerd", "worker", "module"] },
-				}
-			: {
-					// As an app outside this repository has it: left for the
-					// runtime to import, which chooses the `serve()` that is its
-					// own. Here Vite would put it into the bundle, as it does
-					// with every package that is a link.
-					external: ["bartokjs"],
-					// In development it is Vite that finds what is left outside,
-					// as Node would unless it is told: so it is told which
-					// runtime runs it, for that runtime's `serve()`.
-					...(runtime !== "node" && {
-						resolve: { externalConditions: [runtime, "node"] },
-					}),
-				},
+	ssr:
+		compute || cf
+			? {}
+			: worker
+				? {
+						noExternal: true,
+						resolve: { conditions: ["workerd", "worker", "module"] },
+					}
+				: {
+						// As an app outside this repository has it: left for the
+						// runtime to import, which chooses the `serve()` that is its
+						// own. Here Vite would put it into the bundle, as it does
+						// with every package that is a link.
+						external: ["bartokjs"],
+						// In development it is Vite that finds what is left outside,
+						// as Node would unless it is told: so it is told which
+						// runtime runs it, for that runtime's `serve()`.
+						...(runtime !== "node" && {
+							resolve: { externalConditions: [runtime, "node"] },
+						}),
+					},
 	plugins: [
 		renderer === "preact" ? preactRenderer() : reactRenderer(),
 		compute &&
 			fastly({
 				fastlyDevServerAddress: `127.0.0.1:${process.env.FASTLY_PORT ?? 7676}`,
 			}),
+		cf &&
+			cloudflare({
+				// No file of configuration: the worker is said here.
+				config: (loaded) => ({
+					...loaded,
+					worker: {
+						...loaded.worker,
+						entrypoint: `src/entry.worker.${renderer}.ts`,
+						compatibilityFlags: ["nodejs_compat"],
+					},
+				}),
+				// Nothing of an account, nothing kept, nothing written.
+				remoteBindings: false,
+				persistState: false,
+				inspectorPort: false,
+				types: { generate: false },
+			}),
 		!worker &&
 			!compute &&
+			!cf &&
 			vavite({
 				entries: [
 					appPort === undefined
