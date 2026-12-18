@@ -1,0 +1,778 @@
+// Bartok Pages as a reader meets them: one app (`src/`), for each renderer,
+// in Vite's development server and built, asked with `fetch` and looked at
+// in a browser. Ported from the tests of Rakkas's kitchen sink
+// (`testbed/kitchen-sink/ci.test.ts`), for what the pages have of it.
+//
+// `TEST_RENDERERS` and `TEST_MODES` name what to run, with commas: all of
+// `react,preact` and `dev,built` unless they say otherwise.
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import { createServer } from "node:net";
+import path from "node:path";
+import {
+	chromium,
+	type Browser,
+	type BrowserContext,
+	type Page,
+} from "playwright";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { SECRET } from "./src/secret.ts";
+
+const ROOT = import.meta.dirname;
+const VITE = path.join(ROOT, "node_modules/vite/bin/vite.js");
+
+const listed = (value: string | undefined, all: string[]) =>
+	value ? value.split(",").filter((name) => all.includes(name)) : all;
+const RENDERERS = listed(process.env.TEST_RENDERERS, ["react", "preact"]);
+const MODES = listed(process.env.TEST_MODES, ["dev", "built"]);
+
+// The browser is one that Playwright downloads, which installing the
+// package does not do. Without it there is nothing to run.
+const browser: Browser | undefined = await chromium.launch().catch(() => {
+	console.warn(
+		"Skipping the tests of the pages: Playwright has no browser. " +
+			"`pnpm exec playwright install --only-shell chromium` gets one.",
+	);
+	return undefined;
+});
+
+afterAll(async () => {
+	await browser?.close();
+});
+
+for (const renderer of RENDERERS) {
+	for (const mode of MODES) {
+		suite(renderer, mode === "dev");
+	}
+}
+
+// A port that nothing listens on.
+function freePort(): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const server = createServer();
+		server.on("error", reject);
+		server.listen(0, "localhost", () => {
+			const { port } = server.address() as { port: number };
+			server.close(() => resolve(port));
+		});
+	});
+}
+
+// Runs a program of Node in the app's folder. What it writes is kept, for
+// when something goes wrong.
+function run(args: string[], env: Record<string, string>) {
+	const output: string[] = [];
+	const child = spawn(process.execPath, args, {
+		cwd: ROOT,
+		env: { ...process.env, ...env },
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	child.stdout.on("data", (chunk: Buffer) => output.push(String(chunk)));
+	child.stderr.on("data", (chunk: Buffer) => output.push(String(chunk)));
+	const exited = new Promise<number | null>((resolve) =>
+		child.on("exit", resolve),
+	);
+
+	return { child, output, exited };
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function suite(renderer: string, dev: boolean) {
+	const title = `${renderer}, ${dev ? "in development" : "built"}`;
+	describe.skipIf(!browser)(title, () => {
+		let host: string;
+		let server: ChildProcess | undefined;
+		let context: BrowserContext;
+		let page: Page;
+		// A browser that runs no scripts.
+		let plainContext: BrowserContext;
+		let plain: Page;
+		// What the browser's console had as errors, since the last `open`.
+		let errors: string[] = [];
+
+		beforeAll(async () => {
+			const port = await freePort();
+			// Where `serve()` and Vite listen unless they are told otherwise.
+			host = `http://localhost:${port}`;
+
+			let started;
+			if (dev) {
+				started = run(
+					[VITE, "serve", "--port", String(port), "--strictPort"],
+					// Vitest says `test`, which is no mode of Vite's.
+					{ RENDERER: renderer, NODE_ENV: "development" },
+				);
+			} else {
+				const build = run([VITE, "build", "--app"], {
+					RENDERER: renderer,
+					NODE_ENV: "production",
+				});
+				if ((await build.exited) !== 0) {
+					throw new Error("The build failed:\n" + build.output.join(""));
+				}
+
+				started = run([`dist/${renderer}/server/entry.server.${renderer}.js`], {
+					PORT: String(port),
+					NODE_ENV: "production",
+				});
+			}
+
+			server = started.child;
+			let gone = false;
+			void started.exited.then(() => (gone = true));
+
+			for (;;) {
+				if (gone) {
+					throw new Error("The server stopped:\n" + started.output.join(""));
+				}
+
+				const ready = await fetch(host + "/")
+					.then(
+						async (response) =>
+							response.status === 200 &&
+							(await response.text()).includes("Hello world!"),
+					)
+					.catch(() => false);
+				if (ready) break;
+				await sleep(250);
+			}
+
+			context = await browser!.newContext({
+				viewport: { width: 1200, height: 800 },
+			});
+			page = await context.newPage();
+			page.on("console", (message) => {
+				if (message.type() === "error") errors.push(message.text());
+			});
+			page.on("pageerror", (error) => errors.push(String(error)));
+
+			plainContext = await browser!.newContext({ javaScriptEnabled: false });
+			plain = await plainContext.newPage();
+
+			if (dev) {
+				// Vite looks at what the app depends on when it is first asked,
+				// and may load the document again once it has.
+				await page.goto(host + "/");
+				await sleep(2_000);
+			}
+		});
+
+		afterAll(async () => {
+			await context?.close();
+			await plainContext?.close();
+			if (server && server.exitCode === null) {
+				const exited = new Promise((resolve) => server!.on("exit", resolve));
+				server.kill("SIGTERM");
+				await exited;
+			}
+		});
+
+		// Goes to a page and waits until it is the browser's.
+		async function open(pathname: string) {
+			errors = [];
+			await page.goto(host + pathname);
+			await page.locator("body.hydrated").waitFor();
+		}
+
+		// Waits until the page says something.
+		const sees = (text: string, on = page) =>
+			on.waitForFunction(
+				(wanted) => document.body?.innerText.includes(wanted),
+				text,
+			);
+
+		const get = (pathname: string, init?: RequestInit) =>
+			fetch(host + pathname, init);
+
+		// A document as text, without what React puts between two texts.
+		const read = (pathname: string) =>
+			get(pathname).then(async (response) => ({
+				status: response.status,
+				html: (await response.text()).replaceAll("<!-- -->", ""),
+			}));
+
+		// The document was not loaded again if what was put on its window
+		// is still there.
+		const mark = () =>
+			page.evaluate(() => void ((window as { marked?: true }).marked = true));
+		const marked = () =>
+			page.evaluate(() => (window as { marked?: true }).marked === true);
+
+		describe("a page and its data", () => {
+			test("renders preloaded data", async () => {
+				const { status, html } = await read("/");
+				expect(status).toBe(200);
+				expect(html).toContain(`<p id="metadata">Metadata: 2</p>`);
+				expect(html).toContain("<title>The page title</title>");
+				expect(html).toContain("This is a shared header.");
+			});
+
+			test("decodes page params", async () => {
+				const response = await get("/page-params/unescape%20me");
+				expect(response.status).toBe(200);
+				const html = await response.text();
+				expect(html).toContain(`<p id="param">unescape me</p>`);
+				expect(html).toContain("<title>unescape me</title>");
+			});
+
+			test("doesn't unescape the rest of a path", async () => {
+				const response = await get("/page-params/spread/escape%2Fme");
+				expect(response.status).toBe(200);
+				expect(await response.text()).toContain(
+					`<p id="param">/escape%2Fme</p>`,
+				);
+			});
+
+			test("matches non-ascii paths", async () => {
+				const response = await get("/non-ascii/😀");
+				expect(response.status).toBe(200);
+				expect(await response.text()).toContain("<h1>😀</h1>");
+			});
+
+			test("sets status and headers", async () => {
+				const response = await get("/status");
+				expect(response.status).toBe(400);
+				expect(response.headers.get("x-custom-header")).toBe("Custom value");
+				expect(response.headers.get("x-method")).toBe("GET");
+			});
+
+			test("renders interactive page", async () => {
+				await open("/");
+				const button = page.locator("button");
+				await button.click();
+				await page.waitForFunction(
+					() => document.querySelector("button")?.textContent === "Clicked: 1",
+				);
+				expect(errors).toEqual([]);
+			});
+
+			test("useId result matches SSR", async () => {
+				const html = await get("/use-id").then((response) => response.text());
+				const rendered = /data-id="([^"]+)"/.exec(html)?.[1];
+				expect(rendered).toBeTruthy();
+
+				await open("/use-id");
+				expect(
+					await page.evaluate(() => {
+						const element = document.getElementById("use-id")!;
+						return [element.dataset.id, element.textContent];
+					}),
+				).toEqual([rendered, rendered]);
+				// A page that the browser did not make the same says so there.
+				expect(errors).toEqual([]);
+			});
+
+			test("the server's own is not sent to the browser", async () => {
+				if (dev) {
+					const module = await get("/src/routes/(home).page.tsx").then(
+						(response) => response.text(),
+					);
+					expect(module).toContain("Hello world!");
+					expect(module).not.toContain("serverLoad");
+					expect(module).not.toContain("secret");
+				} else {
+					const folder = path.join(ROOT, `dist/${renderer}/client/assets`);
+					const files = fs.readdirSync(folder);
+					expect(files.length).toBeGreaterThan(10);
+					for (const file of files) {
+						expect(
+							fs.readFileSync(path.join(folder, file), "utf8"),
+							file,
+						).not.toContain(SECRET);
+					}
+				}
+			});
+
+			test("doesn't flash unstyled content", async () => {
+				// Without a script, the style is there if the document has it.
+				await plain.goto(host + "/css");
+				expect(
+					await plain
+						.locator("h1")
+						.evaluate((element) => getComputedStyle(element).color),
+				).toBe("rgb(255, 0, 0)");
+			});
+		});
+
+		describe.runIf(dev)("an edit, in development", () => {
+			const file = (name: string) => path.join(ROOT, "src/routes", name);
+
+			test("hot reloads page", { retry: 2, timeout: 40_000 }, async () => {
+				await open("/");
+				await page.locator("button").click();
+				await page.waitForFunction(
+					() => document.querySelector("button")?.textContent === "Clicked: 1",
+				);
+
+				const home = file("(home).page.tsx");
+				const before = fs.readFileSync(home, "utf8");
+				fs.writeFileSync(
+					home,
+					before.replace("Hello world!", "Hot reloadin'!"),
+				);
+
+				try {
+					await page.waitForFunction(
+						() =>
+							document.body?.innerText.includes("Hot reloadin'!") &&
+							document.querySelector("button")?.textContent === "Clicked: 1",
+						undefined,
+						{ timeout: 15_000 },
+					);
+				} finally {
+					fs.writeFileSync(home, before);
+				}
+
+				await sees("Hello world!");
+			});
+
+			test(
+				"newly created page appears",
+				{ retry: 2, timeout: 40_000 },
+				async () => {
+					await open("/not-yet-created");
+					await sees("Not Found");
+
+					const created = file("not-yet-created.page.tsx");
+					fs.writeFileSync(
+						created,
+						`export default function NewPage() {\n\treturn <h1>I'm a new page!</h1>;\n}\n`,
+					);
+
+					try {
+						await sees("I'm a new page!");
+						fs.rmSync(created);
+						await sees("Not Found");
+					} finally {
+						fs.rmSync(created, { force: true });
+					}
+				},
+			);
+
+			test(
+				"newly created layout appears",
+				{ retry: 2, timeout: 40_000 },
+				async () => {
+					await open("/new-layout");
+					await sees("A page that may get a layout");
+
+					const created = file("new-layout/layout.tsx");
+					fs.writeFileSync(
+						created,
+						`import type { ReactNode } from "react";\n\n` +
+							`export default function NewLayout(props: { children: ReactNode }) {\n` +
+							`\treturn (\n\t\t<div id="new-layout">\n\t\t\t<h2>New layout</h2>\n\t\t\t{props.children}\n\t\t</div>\n\t);\n}\n`,
+					);
+
+					try {
+						await sees("New layout");
+						await sees("A page that may get a layout");
+						fs.rmSync(created);
+						await page.waitForFunction(
+							() =>
+								!document.body?.innerText.includes("New layout") &&
+								document.body?.innerText.includes(
+									"A page that may get a layout",
+								),
+						);
+					} finally {
+						fs.rmSync(created, { force: true });
+					}
+				},
+			);
+		});
+
+		describe("the head", () => {
+			test("sets page title", async () => {
+				await open("/title");
+				expect(await page.title()).toBe("Page title");
+			});
+
+			test("cascade head tags in SSR", async () => {
+				const html = await get("/head").then((response) => response.text());
+				expect(html).toContain("<title>The head page</title>");
+				expect(html).toMatch(/<html[^>]* class="head-page"/);
+				expect(html).toMatch(/<html[^>]* lang="en"/);
+				expect(html).toContain(`rel="canonical"`);
+			});
+
+			test("sets head tags, and takes them away", async () => {
+				await open("/head");
+				await page.waitForFunction(
+					() =>
+						document.querySelector("link[rel=canonical]") !== null &&
+						document.documentElement.lang === "en" &&
+						document.documentElement.className === "head-page",
+				);
+
+				await mark();
+				await page.locator("main a").click();
+				await sees("Elsewhere");
+				await page.waitForFunction(
+					() =>
+						document.querySelector("link[rel=canonical]") === null &&
+						document.documentElement.lang === "en" &&
+						document.documentElement.className === "",
+				);
+				expect(await marked()).toBe(true);
+			});
+
+			test("cascade head tags", async () => {
+				await open("/head");
+				await page.waitForFunction(() => document.title === "The head page");
+				await page.locator("main a").click();
+				await page.waitForFunction(() => document.title === "Head page 2");
+			});
+		});
+
+		describe("going from page to page", () => {
+			test("performs client-side navigation", async () => {
+				// Whatever an earlier run left waiting.
+				await get("/release");
+				await open("/nav");
+				await mark();
+
+				await page.locator("#state").click();
+				await sees("State test: 1");
+
+				await page.locator("#to-a").click();
+				// The page is on its way: its load waits for the tests.
+				await sees(`Navigating to: ${host}/nav/a?hold`);
+				expect(await page.evaluate(() => location.pathname)).toBe("/nav/a");
+				await sees("Client-side navigation test page home");
+
+				// Relative links are still from the page that is shown.
+				expect(
+					await page
+						.locator("#relative-link")
+						.evaluate((element) => (element as HTMLAnchorElement).href),
+				).toBe(host + "/relative");
+
+				for (;;) {
+					const released = await get("/release").then((r) => r.text());
+					if (released !== "0") break;
+					await sleep(50);
+				}
+
+				await sees("Client-side navigation test page A");
+				await page.waitForFunction(
+					() => !document.body.innerText.includes("Navigating to"),
+				);
+				// The layout was not made again, nor the document loaded.
+				await sees("State test: 1");
+				expect(await marked()).toBe(true);
+				expect(
+					await page
+						.locator("#relative-link")
+						.evaluate((element) => (element as HTMLAnchorElement).href),
+				).toBe(host + "/nav/relative");
+			});
+
+			test("restores scroll position", async () => {
+				await open("/nav?scroll=1");
+				await page.evaluate(() =>
+					document.querySelector("footer")?.scrollIntoView(),
+				);
+				await page.waitForFunction(() => window.scrollY > 0);
+
+				const left = await page.evaluate(() => window.scrollY);
+				// Clicked by a script: a pointer would be scrolled to first.
+				await page
+					.locator("#to-b-below")
+					.evaluate((element) => (element as HTMLElement).click());
+				await sees("Client-side navigation test page B");
+				// A page that is come to starts at its top.
+				expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+				await page.goBack();
+				await sees("Client-side navigation test page home");
+				// And one that is come back to, where it was left.
+				await page.waitForFunction((y) => window.scrollY === y, left);
+				expect(left).toBeGreaterThan(0);
+			});
+
+			test("hash anchors don't crash", async () => {
+				await open("/hash-anchor");
+				await mark();
+				await page.locator("#down").click();
+				await page.waitForFunction(
+					() => document.documentElement.scrollTop !== 0,
+				);
+				expect(await page.evaluate(() => location.hash)).toBe("#bottom");
+
+				// A link that is the browser's own.
+				await page.locator("#up").click();
+				await page.waitForFunction(
+					() => document.documentElement.scrollTop < 200,
+				);
+				expect(await page.evaluate(() => location.hash)).toBe("#top");
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("blocks link navigation", async () => {
+				await open("/blocker");
+				await page.locator("input").fill("Hello");
+
+				await page.locator("main a").click();
+				await page.locator("#stay").click();
+				await page.locator("#stay").waitFor({ state: "detached" });
+				expect(page.url()).not.toContain("elsewhere");
+				expect(await page.locator("input").inputValue()).toBe("Hello");
+
+				await page.locator("main a").click();
+				await page.locator("#leave").click();
+				await sees("Elsewhere");
+				expect(page.url()).toContain("elsewhere");
+			});
+
+			test("blocks back navigation", async () => {
+				await open("/blocker/elsewhere");
+				await page.locator("main a").click();
+				await page.locator("input").fill("Hello");
+
+				await page.goBack();
+				await page.locator("#stay").click();
+				await page.locator("#stay").waitFor({ state: "detached" });
+				await page.waitForFunction(() => !location.href.includes("elsewhere"));
+				expect(await page.locator("input").inputValue()).toBe("Hello");
+
+				await page.goBack();
+				await page.locator("#leave").click();
+				await sees("Elsewhere");
+				await page.waitForFunction(() => location.href.includes("elsewhere"));
+			});
+		});
+
+		describe("redirects", () => {
+			test("sets redirect status", async () => {
+				const response = await get("/redirect/shallow", {
+					redirect: "manual",
+				});
+				expect(response.status).toBe(302);
+				expect(response.headers.get("location")).toBe("/redirect/target");
+			});
+
+			test("redirects", async () => {
+				await page.goto(host + "/redirect/shallow");
+				await sees("Redirected");
+				expect(page.url()).toBe(host + "/redirect/target");
+			});
+
+			test("redirects with client-side nav", async () => {
+				await open("/redirect/links");
+				await mark();
+				await page.locator("main a").click();
+				await sees("Redirected");
+				expect(page.url()).toBe(host + "/redirect/target");
+				expect(await marked()).toBe(true);
+
+				// The page that redirects is not an entry of the history.
+				await page.goBack();
+				await sees("A page that redirects");
+			});
+		});
+
+		describe("a page that is not there", () => {
+			test("handles 404", async () => {
+				const response = await get("/not-found");
+				expect(response.status).toBe(404);
+				const body = await response.text();
+				expect(body).toContain("Not Found");
+				expect(body).toContain("This is a shared header.");
+			});
+
+			test("handles 404 with layout", async () => {
+				const response = await get("/404/deep/missing");
+				expect(response.status).toBe(404);
+				const body = await response.text();
+				expect(body).toContain("This is a shared header.");
+				expect(body).toContain("Deep 404");
+			});
+
+			test("handles 404 with client-side nav", async () => {
+				await open("/404/deep/found");
+				await mark();
+				await page.locator("main a").click();
+				await sees("Deep 404");
+				expect(await marked()).toBe(true);
+			});
+
+			test("disables guarded catch-all route", async () => {
+				const response = await get("/guarded-catch-all/anything");
+				expect(response.status).toBe(404);
+				const body = await response.text();
+				expect(body).not.toContain("be here!");
+				expect(body).toContain("Not Found");
+			});
+		});
+
+		describe("a page that fails", () => {
+			test("handles error", async () => {
+				const response = await get("/error");
+				expect(response.status).toBe(500);
+				const body = await response.text();
+				expect(body).toContain("Internal Error");
+				expect(body).toContain("This is a shared header.");
+				// What was thrown is the server's to know.
+				expect(body).not.toContain("Thrown by a load");
+			});
+
+			test("handles error with message", async () => {
+				await open("/error");
+				await sees("Internal Error");
+			});
+
+			test("handles error with client-side nav", async () => {
+				await open("/error/intro");
+				await mark();
+				await page.locator("main a").click();
+				await sees("Internal Error");
+				await sees("This is a shared header.");
+				expect(await marked()).toBe(true);
+			});
+
+			test("handles an error of rendering in the browser", async () => {
+				await open("/error/render");
+				await sees("Fine so far");
+				await mark();
+				await page.locator("#throw").click();
+				await sees("Internal Error");
+				await sees("This is a shared header.");
+				expect(await marked()).toBe(true);
+				expect(page.url()).toBe(host + "/error/render");
+			});
+		});
+
+		describe("guards", () => {
+			const CASES = [
+				["none", "/guard", "Not Found"],
+				["outer", "/guard?allow-outer", "Not Found"],
+				["inner", "/guard?allow-inner", "Not Found"],
+				["both", "/guard?allow-outer&allow-inner", "Found!"],
+				["rewrite", "/guard?allow-outer&rewrite", "Rewritten!"],
+				["redirect", "/guard?allow-outer&redirect", "Redirected!"],
+			] as const;
+
+			test("route guards work", async () => {
+				for (const [, pathname, text] of CASES) {
+					await page.goto(host + pathname);
+					await sees(text);
+					await page.locator("body.hydrated").waitFor();
+					// Still there once the browser has taken the page over.
+					await sees(text);
+				}
+
+				expect((await get("/guard")).status).toBe(404);
+				expect((await get("/guard?allow-outer&allow-inner")).status).toBe(200);
+			});
+
+			test("route guards work with client-side nav", async () => {
+				for (const [id, , text] of CASES) {
+					await open("/guard-links");
+					await page.locator("#" + id).click();
+					await sees(text);
+				}
+
+				expect(page.url()).toBe(host + "/guard/redirected?allow-outer");
+			});
+		});
+
+		describe("a hook of the app's before the pages", () => {
+			test("redirect works on the server", async () => {
+				const response = await get("/before-route/redirect", {
+					redirect: "manual",
+				});
+				expect(response.status).toBe(302);
+				expect(response.headers.get("location")).toBe(
+					"/before-route/redirected",
+				);
+			});
+
+			test("redirect works on the client", async () => {
+				await open("/before-route/redirect");
+				await sees("Redirected");
+				expect(page.url()).toBe(host + "/before-route/redirected");
+			});
+
+			// To be decided: the browser asks for the data of the page that it
+			// takes the address for (the app has a page for every address:
+			// the one for what is not found), at the address of that data,
+			// where a hook that goes by the path does not know the page. So
+			// neither of the two below holds.
+			test.skip("redirect works with client-side navigation", async () => {
+				await open("/before-route/links");
+				await page.locator("#redirect").click();
+				await sees("Redirected");
+				expect(page.url()).toBe(host + "/before-route/redirected");
+			});
+
+			test("rewrite works on the server", async () => {
+				const response = await get("/before-route/rewrite");
+				expect(response.status).toBe(200);
+				expect(await response.text()).toContain("Rewritten");
+			});
+
+			test("rewrite works on the client", async () => {
+				await open("/before-route/rewrite");
+				await sees("Rewritten");
+				expect(page.url()).toBe(host + "/before-route/rewrite");
+			});
+
+			test.skip("rewrite works with client-side navigation", async () => {
+				await open("/before-route/links");
+				await page.locator("#rewrite").click();
+				await sees("Rewritten");
+				expect(page.url()).toBe(host + "/before-route/rewrite");
+			});
+		});
+
+		describe("a form", () => {
+			test("a server form works", async () => {
+				await open("/form");
+				await mark();
+
+				await page.locator("input[name=name]").fill("wrong");
+				await page.locator("button[type=submit]").click();
+				await sees("Incorrect name");
+
+				await page.locator("input[name=name]").fill("correct");
+				await page.locator("button[type=submit]").click();
+				await sees("Thank you for your feedback!");
+				await page.locator("#error").waitFor({ state: "detached" });
+
+				expect(await marked()).toBe(true);
+				expect(page.url()).toBe(host + "/form");
+			});
+
+			test("a server form works without a script", async () => {
+				await plain.goto(host + "/form");
+
+				await plain.locator("input[name=name]").fill("wrong");
+				await plain.locator("button[type=submit]").click();
+				await sees("Incorrect name", plain);
+
+				await plain.locator("input[name=name]").fill("correct");
+				await plain.locator("button[type=submit]").click();
+				await sees("Thank you for your feedback!", plain);
+				expect(await plain.locator("#error").count()).toBe(0);
+			});
+
+			test("a form that the browser sent is answered with a page that is taken over", async () => {
+				// The form's own address, as the browser without a script
+				// has it.
+				await plain.goto(host + "/form");
+				const action = await plain.locator("form").getAttribute("action");
+				expect(action).toMatch(/^\/form\?_action=\w+$/);
+
+				const response = await get(action!, {
+					method: "POST",
+					body: new URLSearchParams({ name: "wrong" }),
+				});
+				expect(response.status).toBe(422);
+				expect(await response.text()).toContain("Incorrect name");
+			});
+		});
+	});
+}

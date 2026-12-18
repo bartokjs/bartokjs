@@ -1,0 +1,201 @@
+// Written by the plugin for the routes, from the pages and the layouts.
+// Do not edit: it is written again when they change.
+/* eslint-disable */
+// @ts-nocheck The finder below is generated JavaScript.
+import { matcher } from "@bartokjs/pages/client";
+
+const l0 = () => import("./routes/layout.tsx");
+const l1 = () => import("./routes/guard/layout.tsx");
+const l2 = () => import("./routes/head/layout.tsx");
+const l3 = () => import("./routes/nav/layout.tsx");
+
+/** What renders the pages. */
+export { renderer } from "@bartokjs/preact/browser";
+
+/**
+ * The pages, for the browser. A page is at the place that the server
+ * names it by.
+ */
+export const routes = [
+	{
+		layouts: [l0],
+		page: () => import("./routes/(home).page.tsx"),
+		data: true,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/404/deep/found.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/404/deep/[...notFound].page.tsx"),
+		data: true,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/before-route/links.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/before-route/redirected.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/before-route/rewritten.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/blocker/(blocker).page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/blocker/elsewhere.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/css/(css).page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/error/(error).page.tsx"),
+		data: true,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/error/intro.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/error/render.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/form/(form).page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0, l1],
+		page: () => import("./routes/guard/(guard).page.tsx"),
+		data: true,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/guard-links.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0, l1],
+		page: () => import("./routes/guard/redirected.page.tsx"),
+		data: true,
+	},
+	{
+		layouts: [l0, l1],
+		page: () => import("./routes/guard/rewritten.page.tsx"),
+		data: true,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/guarded-catch-all/[...path].page.tsx"),
+		data: true,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/hash-anchor/(hash-anchor).page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0, l2],
+		page: () => import("./routes/head/(head).page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0, l2],
+		page: () => import("./routes/head/elsewhere.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0, l3],
+		page: () => import("./routes/nav/(nav).page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0, l3],
+		page: () => import("./routes/nav/a.page.tsx"),
+		data: true,
+	},
+	{
+		layouts: [l0, l3],
+		page: () => import("./routes/nav/b.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/new-layout/(new-layout).page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/non-ascii/😀.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/page-params/spread/[...rest].page.tsx"),
+		data: true,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/page-params/[param].page.tsx"),
+		data: true,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/redirect/links.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/redirect/shallow.page.tsx"),
+		data: true,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/redirect/target.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/status/(status).page.tsx"),
+		data: true,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/title.page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/use-id/(use-id).page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
+		page: () => import("./routes/[...notFound].page.tsx"),
+		data: true,
+	},
+];
+
+/** Finds the page of a path, as the server's routes do. */
+export const find = matcher(
+	function (NOT_FOUND, BAD, decode, allow, constants) {const[c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18,c19,c20,c21,c22,c23,c24,c25,c26,c27,c28,c29,c30,c31,c32,c33,c34,c35,c36,c37,c38,c39,c40,c41,c42,c43,c44,c45,c46,c47,c48,c49,c50,c51,c52,c53,c54,c55,c56,c57,c58,c59,c60,c61,c62,c63,c64,c65,c66,c67,c68,c69]=constants;let a;function n0(method,path,length,end){switch(path.charCodeAt(2)){case 101:if(path.charCodeAt(3)===102&&path.charCodeAt(4)===111&&path.charCodeAt(5)===114&&path.charCodeAt(6)===101&&path.charCodeAt(7)===45&&path.charCodeAt(8)===114&&path.charCodeAt(9)===111&&path.charCodeAt(10)===117&&path.charCodeAt(11)===116&&path.charCodeAt(12)===101&&path.charCodeAt(13)===47&&14<=end){switch(path.charCodeAt(14)){case 108:if(path.charCodeAt(15)===105&&path.charCodeAt(16)===110&&path.charCodeAt(17)===107&&path.charCodeAt(18)===115){if(end===19){if(method==="GET"){return c6;}if(method==="HEAD"){return c6;}a=allow(a,c7);}}break;case 114:if(path.charCodeAt(15)===101){switch(path.charCodeAt(16)){case 100:if(path.charCodeAt(17)===105&&path.charCodeAt(18)===114&&path.charCodeAt(19)===101&&path.charCodeAt(20)===99&&path.charCodeAt(21)===116&&path.charCodeAt(22)===101&&path.charCodeAt(23)===100){if(end===24){if(method==="GET"){return c8;}if(method==="HEAD"){return c8;}a=allow(a,c9);}}break;case 119:if(path.charCodeAt(17)===114&&path.charCodeAt(18)===105&&path.charCodeAt(19)===116&&path.charCodeAt(20)===116&&path.charCodeAt(21)===101&&path.charCodeAt(22)===110){if(end===23){if(method==="GET"){return c10;}if(method==="HEAD"){return c10;}a=allow(a,c11);}}break;}}break;}}break;case 108:if(path.charCodeAt(3)===111&&path.charCodeAt(4)===99&&path.charCodeAt(5)===107&&path.charCodeAt(6)===101&&path.charCodeAt(7)===114){if(end===8){if(method==="GET"){return c12;}if(method==="HEAD"){return c12;}a=allow(a,c13);}if(path.charCodeAt(8)===47&&path.charCodeAt(9)===101&&path.charCodeAt(10)===108&&path.charCodeAt(11)===115&&path.charCodeAt(12)===101&&path.charCodeAt(13)===119&&path.charCodeAt(14)===104&&path.charCodeAt(15)===101&&path.charCodeAt(16)===114&&path.charCodeAt(17)===101){if(end===18){if(method==="GET"){return c14;}if(method==="HEAD"){return c14;}a=allow(a,c15);}}}break;}}function n1(method,path,length,end){if(end===1){if(method==="GET"){return c0;}if(method==="HEAD"){return c0;}a=allow(a,c1);}switch(path.charCodeAt(1)){case 52:if(path.charCodeAt(2)===48&&path.charCodeAt(3)===52&&path.charCodeAt(4)===47&&path.charCodeAt(5)===100&&path.charCodeAt(6)===101&&path.charCodeAt(7)===101&&path.charCodeAt(8)===112){if(path.charCodeAt(9)===47&&path.charCodeAt(10)===102&&path.charCodeAt(11)===111&&path.charCodeAt(12)===117&&path.charCodeAt(13)===110&&path.charCodeAt(14)===100){if(end===15){if(method==="GET"){return c2;}if(method==="HEAD"){return c2;}a=allow(a,c3);}}if(9===length||path.charCodeAt(9)===47){if(method==="GET"){return{found:true,data:c4,params:{"notFound":path.slice(9),}};}if(method==="HEAD"){return{found:true,data:c4,params:{"notFound":path.slice(9),}};}a=allow(a,c5);}}break;case 98:{const r=n0(method,path,length,end);if(r!==undefined)return r;}break;case 99:if(path.charCodeAt(2)===115&&path.charCodeAt(3)===115){if(end===4){if(method==="GET"){return c16;}if(method==="HEAD"){return c16;}a=allow(a,c17);}}break;case 101:if(path.charCodeAt(2)===114&&path.charCodeAt(3)===114&&path.charCodeAt(4)===111&&path.charCodeAt(5)===114){if(end===6){if(method==="GET"){return c18;}if(method==="HEAD"){return c18;}a=allow(a,c19);}if(path.charCodeAt(6)===47&&7<=end){switch(path.charCodeAt(7)){case 105:if(path.charCodeAt(8)===110&&path.charCodeAt(9)===116&&path.charCodeAt(10)===114&&path.charCodeAt(11)===111){if(end===12){if(method==="GET"){return c20;}if(method==="HEAD"){return c20;}a=allow(a,c21);}}break;case 114:if(path.charCodeAt(8)===101&&path.charCodeAt(9)===110&&path.charCodeAt(10)===100&&path.charCodeAt(11)===101&&path.charCodeAt(12)===114){if(end===13){if(method==="GET"){return c22;}if(method==="HEAD"){return c22;}a=allow(a,c23);}}break;}}}break;case 102:if(path.charCodeAt(2)===111&&path.charCodeAt(3)===114&&path.charCodeAt(4)===109){if(end===5){if(method==="GET"){return c24;}if(method==="HEAD"){return c24;}a=allow(a,c25);}}break;case 103:if(path.charCodeAt(2)===117&&path.charCodeAt(3)===97&&path.charCodeAt(4)===114&&path.charCodeAt(5)===100){if(end===6){if(method==="GET"){return c26;}if(method==="HEAD"){return c26;}a=allow(a,c27);}switch(path.charCodeAt(6)){case 45:if(path.charCodeAt(7)===108&&path.charCodeAt(8)===105&&path.charCodeAt(9)===110&&path.charCodeAt(10)===107&&path.charCodeAt(11)===115){if(end===12){if(method==="GET"){return c28;}if(method==="HEAD"){return c28;}a=allow(a,c29);}}break;case 47:if(path.charCodeAt(7)===114&&path.charCodeAt(8)===101){switch(path.charCodeAt(9)){case 100:if(path.charCodeAt(10)===105&&path.charCodeAt(11)===114&&path.charCodeAt(12)===101&&path.charCodeAt(13)===99&&path.charCodeAt(14)===116&&path.charCodeAt(15)===101&&path.charCodeAt(16)===100){if(end===17){if(method==="GET"){return c30;}if(method==="HEAD"){return c30;}a=allow(a,c31);}}break;case 119:if(path.charCodeAt(10)===114&&path.charCodeAt(11)===105&&path.charCodeAt(12)===116&&path.charCodeAt(13)===116&&path.charCodeAt(14)===101&&path.charCodeAt(15)===110){if(end===16){if(method==="GET"){return c32;}if(method==="HEAD"){return c32;}a=allow(a,c33);}}break;}}break;case 101:if(path.charCodeAt(7)===100&&path.charCodeAt(8)===45&&path.charCodeAt(9)===99&&path.charCodeAt(10)===97&&path.charCodeAt(11)===116&&path.charCodeAt(12)===99&&path.charCodeAt(13)===104&&path.charCodeAt(14)===45&&path.charCodeAt(15)===97&&path.charCodeAt(16)===108&&path.charCodeAt(17)===108){if(18===length||path.charCodeAt(18)===47){if(method==="GET"){return{found:true,data:c34,params:{"path":path.slice(18),}};}if(method==="HEAD"){return{found:true,data:c34,params:{"path":path.slice(18),}};}a=allow(a,c35);}}break;}}break;case 104:{switch(path.charCodeAt(2)){case 97:if(path.charCodeAt(3)===115&&path.charCodeAt(4)===104&&path.charCodeAt(5)===45&&path.charCodeAt(6)===97&&path.charCodeAt(7)===110&&path.charCodeAt(8)===99&&path.charCodeAt(9)===104&&path.charCodeAt(10)===111&&path.charCodeAt(11)===114){if(end===12){if(method==="GET"){return c36;}if(method==="HEAD"){return c36;}a=allow(a,c37);}}break;case 101:if(path.charCodeAt(3)===97&&path.charCodeAt(4)===100){if(end===5){if(method==="GET"){return c38;}if(method==="HEAD"){return c38;}a=allow(a,c39);}if(path.charCodeAt(5)===47&&path.charCodeAt(6)===101&&path.charCodeAt(7)===108&&path.charCodeAt(8)===115&&path.charCodeAt(9)===101&&path.charCodeAt(10)===119&&path.charCodeAt(11)===104&&path.charCodeAt(12)===101&&path.charCodeAt(13)===114&&path.charCodeAt(14)===101){if(end===15){if(method==="GET"){return c40;}if(method==="HEAD"){return c40;}a=allow(a,c41);}}}break;}}break;case 110:{switch(path.charCodeAt(2)){case 97:if(path.charCodeAt(3)===118){if(end===4){if(method==="GET"){return c42;}if(method==="HEAD"){return c42;}a=allow(a,c43);}if(path.charCodeAt(4)===47&&5<=end){switch(path.charCodeAt(5)){case 97:{if(end===6){if(method==="GET"){return c44;}if(method==="HEAD"){return c44;}a=allow(a,c45);}}break;case 98:{if(end===6){if(method==="GET"){return c46;}if(method==="HEAD"){return c46;}a=allow(a,c47);}}break;}}}break;case 101:if(path.charCodeAt(3)===119&&path.charCodeAt(4)===45&&path.charCodeAt(5)===108&&path.charCodeAt(6)===97&&path.charCodeAt(7)===121&&path.charCodeAt(8)===111&&path.charCodeAt(9)===117&&path.charCodeAt(10)===116){if(end===11){if(method==="GET"){return c48;}if(method==="HEAD"){return c48;}a=allow(a,c49);}}break;case 111:if(path.charCodeAt(3)===110&&path.charCodeAt(4)===45&&path.charCodeAt(5)===97&&path.charCodeAt(6)===115&&path.charCodeAt(7)===99&&path.charCodeAt(8)===105&&path.charCodeAt(9)===105&&path.charCodeAt(10)===47&&path.charCodeAt(11)===37&&path.charCodeAt(12)===70&&path.charCodeAt(13)===48&&path.charCodeAt(14)===37&&path.charCodeAt(15)===57&&path.charCodeAt(16)===70&&path.charCodeAt(17)===37&&path.charCodeAt(18)===57&&path.charCodeAt(19)===56&&path.charCodeAt(20)===37&&path.charCodeAt(21)===56&&path.charCodeAt(22)===48){if(end===23){if(method==="GET"){return c50;}if(method==="HEAD"){return c50;}a=allow(a,c51);}}break;}}break;case 112:if(path.charCodeAt(2)===97&&path.charCodeAt(3)===103&&path.charCodeAt(4)===101&&path.charCodeAt(5)===45&&path.charCodeAt(6)===112&&path.charCodeAt(7)===97&&path.charCodeAt(8)===114&&path.charCodeAt(9)===97&&path.charCodeAt(10)===109&&path.charCodeAt(11)===115&&path.charCodeAt(12)===47&&13<=end){if(path.charCodeAt(13)===115&&path.charCodeAt(14)===112&&path.charCodeAt(15)===114&&path.charCodeAt(16)===101&&path.charCodeAt(17)===97&&path.charCodeAt(18)===100){if(19===length||path.charCodeAt(19)===47){if(method==="GET"){return{found:true,data:c52,params:{"rest":path.slice(19),}};}if(method==="HEAD"){return{found:true,data:c52,params:{"rest":path.slice(19),}};}a=allow(a,c53);}}{let e0=path.indexOf("/",13);if(e0===-1)e0=end;if(e0>13){{if(end===e0){if(method==="GET"){let p0=path.slice(13,e0);if(p0.indexOf("%")!==-1&&(p0=decode(p0))===undefined)return BAD;return{found:true,data:c54,params:{"param":p0,}};}if(method==="HEAD"){let p0=path.slice(13,e0);if(p0.indexOf("%")!==-1&&(p0=decode(p0))===undefined)return BAD;return{found:true,data:c54,params:{"param":p0,}};}a=allow(a,c55);}}}}}break;case 114:if(path.charCodeAt(2)===101&&path.charCodeAt(3)===100&&path.charCodeAt(4)===105&&path.charCodeAt(5)===114&&path.charCodeAt(6)===101&&path.charCodeAt(7)===99&&path.charCodeAt(8)===116&&path.charCodeAt(9)===47&&10<=end){switch(path.charCodeAt(10)){case 108:if(path.charCodeAt(11)===105&&path.charCodeAt(12)===110&&path.charCodeAt(13)===107&&path.charCodeAt(14)===115){if(end===15){if(method==="GET"){return c56;}if(method==="HEAD"){return c56;}a=allow(a,c57);}}break;case 115:if(path.charCodeAt(11)===104&&path.charCodeAt(12)===97&&path.charCodeAt(13)===108&&path.charCodeAt(14)===108&&path.charCodeAt(15)===111&&path.charCodeAt(16)===119){if(end===17){if(method==="GET"){return c58;}if(method==="HEAD"){return c58;}a=allow(a,c59);}}break;case 116:if(path.charCodeAt(11)===97&&path.charCodeAt(12)===114&&path.charCodeAt(13)===103&&path.charCodeAt(14)===101&&path.charCodeAt(15)===116){if(end===16){if(method==="GET"){return c60;}if(method==="HEAD"){return c60;}a=allow(a,c61);}}break;}}break;case 115:if(path.charCodeAt(2)===116&&path.charCodeAt(3)===97&&path.charCodeAt(4)===116&&path.charCodeAt(5)===117&&path.charCodeAt(6)===115){if(end===7){if(method==="GET"){return c62;}if(method==="HEAD"){return c62;}a=allow(a,c63);}}break;case 116:if(path.charCodeAt(2)===105&&path.charCodeAt(3)===116&&path.charCodeAt(4)===108&&path.charCodeAt(5)===101){if(end===6){if(method==="GET"){return c64;}if(method==="HEAD"){return c64;}a=allow(a,c65);}}break;case 117:if(path.charCodeAt(2)===115&&path.charCodeAt(3)===101&&path.charCodeAt(4)===45&&path.charCodeAt(5)===105&&path.charCodeAt(6)===100){if(end===7){if(method==="GET"){return c66;}if(method==="HEAD"){return c66;}a=allow(a,c67);}}break;}}return function find(method,path){const length=path.length;let end=length;while(end>1&&path.charCodeAt(end-1)===47)end--;a=undefined;if(path.charCodeAt(0)===47&&1<=end){const r=n1(method,path,length,end);if(r!==undefined)return r;}if(0===length||path.charCodeAt(0)===47){if(method==="GET"){return{found:true,data:c68,params:{"notFound":path.slice(0),}};}if(method==="HEAD"){return{found:true,data:c68,params:{"notFound":path.slice(0),}};}a=allow(a,c69);}return a===undefined?NOT_FOUND:{found:false,status:405,allow:a.slice()};}},
+	[{"found":true,"data":0,"params":{}},["GET","HEAD"],{"found":true,"data":1,"params":{}},["GET","HEAD"],2,["GET","HEAD"],{"found":true,"data":3,"params":{}},["GET","HEAD"],{"found":true,"data":4,"params":{}},["GET","HEAD"],{"found":true,"data":5,"params":{}},["GET","HEAD"],{"found":true,"data":6,"params":{}},["GET","HEAD"],{"found":true,"data":7,"params":{}},["GET","HEAD"],{"found":true,"data":8,"params":{}},["GET","HEAD"],{"found":true,"data":9,"params":{}},["GET","HEAD"],{"found":true,"data":10,"params":{}},["GET","HEAD"],{"found":true,"data":11,"params":{}},["GET","HEAD"],{"found":true,"data":12,"params":{}},["GET","HEAD"],{"found":true,"data":13,"params":{}},["GET","HEAD"],{"found":true,"data":14,"params":{}},["GET","HEAD"],{"found":true,"data":15,"params":{}},["GET","HEAD"],{"found":true,"data":16,"params":{}},["GET","HEAD"],17,["GET","HEAD"],{"found":true,"data":18,"params":{}},["GET","HEAD"],{"found":true,"data":19,"params":{}},["GET","HEAD"],{"found":true,"data":20,"params":{}},["GET","HEAD"],{"found":true,"data":21,"params":{}},["GET","HEAD"],{"found":true,"data":22,"params":{}},["GET","HEAD"],{"found":true,"data":23,"params":{}},["GET","HEAD"],{"found":true,"data":24,"params":{}},["GET","HEAD"],{"found":true,"data":25,"params":{}},["GET","HEAD"],26,["GET","HEAD"],27,["GET","HEAD"],{"found":true,"data":28,"params":{}},["GET","HEAD"],{"found":true,"data":29,"params":{}},["GET","HEAD"],{"found":true,"data":30,"params":{}},["GET","HEAD"],{"found":true,"data":31,"params":{}},["GET","HEAD"],{"found":true,"data":32,"params":{}},["GET","HEAD"],{"found":true,"data":33,"params":{}},["GET","HEAD"],34,["GET","HEAD"]],
+);

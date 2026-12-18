@@ -1,0 +1,32 @@
+{
+	"compilerOptions": {
+		"noEmit": true,
+
+		"checkJs": true,
+		"forceConsistentCasingInFileNames": true,
+		"skipLibCheck": true,
+
+		"strict": true,
+		"noImplicitOverride": true,
+		"noUncheckedIndexedAccess": true,
+
+		"module": "preserve",
+		"esModuleInterop": true,
+		"verbatimModuleSyntax": true,
+		"isolatedModules": true,
+		"moduleDetection": "force",
+		"resolveJsonModule": true,
+		"allowImportingTsExtensions": true,
+		"customConditions": ["import"],
+
+		"target": "es2022",
+		"lib": ["es2022", "dom", "dom.iterable"],
+		"types": ["node", "vite/client", "vavite/types", "@bartokjs/pages/env"],
+
+		// The app is written for React and checked as such. Built for Preact,
+		// `react` is `preact/compat` and `@bartokjs/react` is
+		// `@bartokjs/preact` (vite.config.ts).
+		"jsx": "react-jsx"
+	},
+	"exclude": ["node_modules", "dist"]
+}

@@ -1,0 +1,24 @@
+import { Link } from "@bartokjs/react";
+
+const LINKS = [
+	["none", "/guard"],
+	["outer", "/guard?allow-outer"],
+	["inner", "/guard?allow-inner"],
+	["both", "/guard?allow-outer&allow-inner"],
+	["rewrite", "/guard?allow-outer&rewrite"],
+	["redirect", "/guard?allow-outer&redirect"],
+] as const;
+
+export default function GuardLinksPage() {
+	return (
+		<main>
+			{LINKS.map(([id, href]) => (
+				<p key={id}>
+					<Link id={id} href={href}>
+						{href}
+					</Link>
+				</p>
+			))}
+		</main>
+	);
+}
