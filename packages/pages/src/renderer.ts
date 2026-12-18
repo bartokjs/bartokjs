@@ -43,6 +43,25 @@ export interface RenderOptions {
 	readonly stream?: boolean | undefined;
 }
 
+/**
+ * The modules that the page runs in the browser, which take over what was
+ * rendered: the entry of the browser, as a rule.
+ */
+export interface Scripts {
+	/**
+	 * Gives the modules' URLs, and has them be the renderer's to run: the
+	 * document has no tag for them after this. For a renderer that gives a
+	 * stream and can have them run when the first part of it is in the
+	 * browser, and not when the last is, so that what is there is taken
+	 * over while the rest is on its way. They must not run before that
+	 * first part is all there.
+	 *
+	 * Unless it is called, the document has a tag for each after what was
+	 * rendered, and they run when all of the page has come.
+	 */
+	take(): readonly string[];
+}
+
 /** A UI library on the server. */
 export interface ServerRenderer<Component = unknown> {
 	/** What is shown for a level that failed, where the app has no boundary. */
@@ -58,11 +77,15 @@ export interface ServerRenderer<Component = unknown> {
 	 *
 	 * When the reader of the page leaves before the stream has ended, it is
 	 * cancelled with a `DOMException` that is named `AbortError`.
+	 *
+	 * The data of the page is in the document before a stream, so what
+	 * runs while the stream comes has it.
 	 */
 	render(
 		parts: readonly Part<Component>[],
 		reach: Reach,
 		options: RenderOptions,
+		scripts: Scripts,
 	): Rendered | Promise<Rendered>;
 }
 

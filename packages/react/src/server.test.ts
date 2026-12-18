@@ -4,6 +4,7 @@ import {
 	stillNavigation,
 	type Part,
 	type Reach,
+	type Scripts,
 } from "@bartokjs/pages/renderer";
 import {
 	createElement,
@@ -20,6 +21,17 @@ import { renderer, type RenderOptions } from "./server.ts";
 // Nothing said of how: a stream.
 const STREAM = {};
 const WHOLE = { stream: false };
+
+// The page's scripts, and whether the renderer took them.
+function scriptsOf(modules: string[] = []): Scripts & { taken: boolean } {
+	return {
+		taken: false,
+		take() {
+			this.taken = true;
+			return modules;
+		},
+	};
+}
 
 const reach = (): Reach & { head: ReturnType<typeof stillHead> } => ({
 	navigation: stillNavigation("http://app.test/here"),
@@ -59,6 +71,7 @@ describe("React on the server", () => {
 			[part(Layout), part(Page, { name: "Page" })],
 			given,
 			STREAM,
+			scriptsOf(),
 		);
 
 		expect(rendered).toBeInstanceOf(ReadableStream);
@@ -85,7 +98,7 @@ describe("React on the server", () => {
 		const given = reach();
 		let done = false;
 		const rendering = Promise.resolve(
-			renderer.render([part(Layout), part(Page)], given, STREAM),
+			renderer.render([part(Layout), part(Page)], given, STREAM, scriptsOf()),
 		).then((rendered) => ((done = true), rendered));
 
 		await new Promise((resolve) => setTimeout(resolve, 10));
@@ -131,6 +144,7 @@ describe("React on the server", () => {
 			[part(Layout), part(Page)],
 			given,
 			STREAM,
+			scriptsOf(),
 		);
 		// The document's head is written now.
 		expect(given.head.calls()).toEqual([
@@ -162,7 +176,9 @@ describe("React on the server", () => {
 		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			await expect(
-				Promise.resolve(renderer.render([part(Page)], reach(), STREAM)),
+				Promise.resolve(
+					renderer.render([part(Page)], reach(), STREAM, scriptsOf()),
+				),
 			).rejects.toThrow("No page");
 		} finally {
 			logged.mockRestore();
@@ -195,6 +211,7 @@ describe("React on the server", () => {
 				[part(Layout), part(page)],
 				reach(),
 				STREAM,
+				scriptsOf(),
 			);
 			const reader = (left as ReadableStream<Uint8Array>).getReader();
 			await reader.read();
@@ -205,7 +222,12 @@ describe("React on the server", () => {
 
 			// The page is sent all the same: the browser is to try that part.
 			const sent = await text(
-				await renderer.render([part(Layout), part(broken)], reach(), STREAM),
+				await renderer.render(
+					[part(Layout), part(broken)],
+					reach(),
+					STREAM,
+					scriptsOf(),
+				),
 			);
 			expect(sent).toContain("<p>Wait</p>");
 			expect(logged).toHaveBeenCalledTimes(1);
@@ -240,7 +262,7 @@ describe("React on the server", () => {
 		const given = reach();
 		let done = false;
 		const rendering = Promise.resolve(
-			renderer.render([part(Layout), part(Page)], given, WHOLE),
+			renderer.render([part(Layout), part(Page)], given, WHOLE, scriptsOf()),
 		).then((rendered) => ((done = true), rendered));
 
 		await new Promise((resolve) => setTimeout(resolve, 10));
@@ -280,7 +302,12 @@ describe("React on the server", () => {
 		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			const sent = await text(
-				await renderer.render([part(Layout), part(Page)], reach(), WHOLE),
+				await renderer.render(
+					[part(Layout), part(Page)],
+					reach(),
+					WHOLE,
+					scriptsOf(),
+				),
 			);
 			expect(sent).toContain("<h1>Whole</h1>");
 			expect(sent).toContain("<p>Wait</p>");
@@ -311,19 +338,29 @@ describe("React on the server", () => {
 		try {
 			await expect(
 				Promise.resolve(
-					renderer.render([part(Layout), part(Page)], reach(), {
-						stream: false,
-						failOnSuspenseError: true,
-					} as RenderOptions),
+					renderer.render(
+						[part(Layout), part(Page)],
+						reach(),
+						{
+							stream: false,
+							failOnSuspenseError: true,
+						} as RenderOptions,
+						scriptsOf(),
+					),
 				),
 			).rejects.toThrow("No part");
 			expect(logged).not.toHaveBeenCalled();
 
 			// A stream has been begun by then: it is sent all the same.
 			const sent = await text(
-				await renderer.render([part(Layout), part(Page)], reach(), {
-					failOnSuspenseError: true,
-				} as RenderOptions),
+				await renderer.render(
+					[part(Layout), part(Page)],
+					reach(),
+					{
+						failOnSuspenseError: true,
+					} as RenderOptions,
+					scriptsOf(),
+				),
 			);
 			expect(sent).toContain("<p>Wait</p>");
 			expect(logged).toHaveBeenCalledTimes(1);
@@ -332,11 +369,55 @@ describe("React on the server", () => {
 		}
 	});
 
+	test("takes the page's scripts and has them run after what is outside every `<Suspense>`, before what is inside one has come; a page that may not be a stream leaves them to the document", async () => {
+		const data = later<string>();
+		function Slow() {
+			return createElement("p", null, use(data.promise));
+		}
+		function Page() {
+			return createElement(
+				Suspense,
+				{ fallback: createElement("p", null, "Wait") },
+				createElement(Slow),
+			);
+		}
+
+		const scripts = scriptsOf(["/assets/entry.js"]);
+		const rendered = await renderer.render(
+			[part(Layout), part(Page)],
+			reach(),
+			STREAM,
+			scripts,
+		);
+		expect(scripts.taken).toBe(true);
+
+		const reader = (rendered as ReadableStream<Uint8Array>).getReader();
+		const decoder = new TextDecoder();
+		const first = decoder.decode((await reader.read()).value);
+		// After the fallback, so not before the first part is all there.
+		expect(first).toMatch(
+			/<p>Wait<\/p>.*<script type="module" src="\/assets\/entry\.js"[^>]* async=""><\/script>/s,
+		);
+		data.resolve("Late");
+		await reader.cancel(
+			new DOMException("The reader of the page left", "AbortError"),
+		);
+
+		const left = scriptsOf(["/assets/entry.js"]);
+		data.resolve("Late");
+		const whole = await text(
+			await renderer.render([part(Layout), part(Page)], reach(), WHOLE, left),
+		);
+		expect(left.taken).toBe(false);
+		expect(whole).not.toContain("entry.js");
+	});
+
 	test("has a plain boundary", async () => {
 		const rendered = await renderer.render(
 			[part(renderer.Boundary, { status: 404 })],
 			reach(),
 			STREAM,
+			scriptsOf(),
 		);
 		expect(await text(rendered)).toBe(
 			`<main><h1>404</h1><p>Not found.</p></main>`,

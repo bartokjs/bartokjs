@@ -1,5 +1,6 @@
 import { Suspense, use, useState } from "react";
 import { Head, useHead } from "@bartokjs/react";
+import { Counter } from "../../components/Counter.tsx";
 
 const SLOW = "This part was sent later.";
 
@@ -19,7 +20,8 @@ function Slow(props: { text: Promise<string> }) {
 
 /**
  * A page of which a part is sent later: the rest is in the browser at
- * once, with a fallback where the part will be.
+ * once, with a fallback where the part will be, and is taken over there
+ * without waiting for the part. The counter counts meanwhile.
  */
 export default function SlowPage() {
 	useHead({ title: "Slow | Pages with React" });
@@ -31,6 +33,9 @@ export default function SlowPage() {
 		<main>
 			<h1>Slow</h1>
 			<p>This part was sent at once.</p>
+			<p>
+				<Counter />
+			</p>
 			<Suspense fallback={<p id="fallback">Waiting…</p>}>
 				<Slow text={text} />
 			</Suspense>

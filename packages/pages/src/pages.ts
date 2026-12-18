@@ -512,7 +512,7 @@ async function respond(
 					.then(renderAssets)
 					.catch((error: unknown): RenderedAssets => {
 						ctx.request.reportError(error);
-						return { head: "", scripts: "" };
+						return { head: "", scripts: "", modules: [] };
 					})
 			: undefined;
 
@@ -603,10 +603,22 @@ async function respond(
 	const head = stillHead();
 	// What a hook said of how the page is rendered, if one did.
 	const how: RenderOptions = ctx.renderOptions ?? NO_OPTIONS;
+	// The scripts of the page are the document's to write, unless the
+	// renderer takes them, to have them run while its stream comes.
+	let needs = await assets!;
+	let taken = false;
 	let root = await renderer.render(
 		plan(layouts, pageModule, payload, renderer.Boundary),
 		{ navigation: stillNavigation(hrefOf(ctx)), head },
 		how,
+		{
+			take() {
+				const { modules } = needs;
+				needs = { ...needs, scripts: "", modules: [] };
+				taken = true;
+				return modules;
+			},
+		},
 	);
 	// A stream all the same: read to its end, so that the page is whole
 	// and its head has all that was said.
@@ -617,9 +629,11 @@ async function respond(
 	const document = renderDocument(
 		root,
 		body,
-		await assets!,
+		needs,
 		// What was said of the head by now: of a stream, up to here.
 		renderHead(mergeHead(head.calls())),
+		// Scripts that the renderer has may run before the document ends.
+		taken || typeof root !== "string",
 	);
 	if (typeof document === "string") {
 		return html(document, { status, headers: pairs });

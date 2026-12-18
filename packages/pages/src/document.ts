@@ -9,27 +9,35 @@ import type { Rendered } from "./renderer.ts";
  *
  * What was rendered may be a stream. Then the document is one too: what
  * comes before the root is sent first, and the rest when the stream ends.
- * When its reader leaves, the renderer's stream is cancelled with an
- * `AbortError`.
+ * The data is before the root then, and not after it: what takes the page
+ * over while it is still coming reads it. When the reader of the document
+ * leaves, the renderer's stream is cancelled with an `AbortError`.
  *
  * The head has what the page's components said of it, and after that
  * what the assets need.
  *
  * @param data What `stringify` of devalue gave, which has no `<` in it.
+ * @param early Whether the data is before the root: for a stream, and
+ * where something in the root may run before the document has ended.
  */
 export function renderDocument(
 	root: Rendered,
 	data: string,
 	assets: RenderedAssets,
 	head: RenderedHead,
+	early: boolean = typeof root !== "string",
 ): Rendered {
-	const before =
+	const top =
 		`<!DOCTYPE html><html${head.html}><head>${head.tags}${assets.head}` +
-		`</head><body${head.body}><div id="root">`;
-	const after =
-		`</div>` +
-		`<script id="bartok-pages-data" type="application/json">${data}</script>` +
-		`${assets.scripts}</body></html>`;
+		`</head><body${head.body}>`;
+	const block = `<script id="bartok-pages-data" type="application/json">${data}</script>`;
+	const bottom = `${assets.scripts}</body></html>`;
+
+	const before = early
+		? `${top}${block}<div id="root">`
+		: `${top}<div id="root">`;
+	// All there at once: what is to be seen comes first.
+	const after = early ? `</div>${bottom}` : `</div>${block}${bottom}`;
 
 	if (typeof root === "string") return before + root + after;
 

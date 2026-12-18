@@ -1321,12 +1321,14 @@ describe("a renderer", () => {
 			text += (await reader.read()).value ?? "";
 		}
 
-		// The rest of the page is not there yet, and the head is.
+		// The rest of the page is not there yet. The head is, and the data,
+		// before the root: for what takes the page over while it comes.
 		expect(text).toContain(
 			`<title>Early</title><meta name="bartok-pages-head-end" content="">` +
-				`</head><body>`,
+				`</head><body><script id="bartok-pages-data" type="application/json">`,
 		);
-		expect(text).not.toContain("bartok-pages-data");
+		expect(text).toContain(`</script><div id="root"><p>first</p>`);
+		expect(text).not.toContain("</body>");
 
 		release();
 		for (;;) {
@@ -1335,11 +1337,11 @@ describe("a renderer", () => {
 			text += value;
 		}
 
-		expect(text).toContain(
-			`<div id="root"><p>first</p>[Plain {"status":403}]</div>` +
-				`<script id="bartok-pages-data" type="application/json">`,
-		);
-		expect(text.endsWith("</body></html>")).toBe(true);
+		expect(
+			text.endsWith(
+				`<div id="root"><p>first</p>[Plain {"status":403}]</div></body></html>`,
+			),
+		).toBe(true);
 		expect(embedded(text).failure).toEqual({ level: 1, status: 403 });
 	});
 
@@ -1433,6 +1435,55 @@ describe("a renderer", () => {
 		const text = await (await ask()).text();
 		expect(text).toContain(`<title>Late</title>`);
 		expect(text).toContain(`<div id="root"><p>first</p><p>last</p></div>`);
+	});
+
+	test("may take the page's scripts, to have them run while its stream comes: the document has no tag for them then, and has the data before the root", async () => {
+		const scripted = (renderer: ServerRenderer<string>) =>
+			createFetchHandler(
+				bartok()
+					.use(
+						page({
+							pattern: "/scripted",
+							renderer,
+							page: { default: "Page" },
+							assets: [
+								() =>
+									Promise.resolve({
+										default: { scripts: ["/entry.js"], css: ["/entry.css"] },
+									}),
+							],
+						}),
+					)
+					.createHandler(),
+			)(new Request("http://localhost/scripted"));
+
+		const tag = `<script type="module" src="/entry.js"></script>`;
+		const data = `<script id="bartok-pages-data" type="application/json">`;
+
+		// Left alone: after the root, and after the data.
+		const left = await (
+			await scripted({ Boundary: "Plain", render: () => "<p>page</p>" })
+		).text();
+		expect(left).toContain(`<div id="root"><p>page</p></div>${data}`);
+		expect(left.endsWith(`${tag}</body></html>`)).toBe(true);
+
+		// Taken: the renderer's to write, where it will.
+		let given: readonly string[] | undefined;
+		const taken = await (
+			await scripted({
+				Boundary: "Plain",
+				render(parts, reach, options, scripts) {
+					given = scripts.take();
+					return `<p>page</p><script type="module" src="${given[0]}" async></script>`;
+				},
+			})
+		).text();
+		expect(given).toEqual(["/entry.js"]);
+		expect(taken).not.toContain(tag);
+		expect(taken.indexOf(data)).toBeLessThan(taken.indexOf(`<div id="root">`));
+		expect(taken.endsWith(`async></script></div></body></html>`)).toBe(true);
+		// What the page needs besides is the document's still.
+		expect(taken).toContain(`<link rel="stylesheet" href="/entry.css">`);
 	});
 
 	test("that throws is Bartok's 500", async () => {

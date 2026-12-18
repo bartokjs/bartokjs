@@ -7,6 +7,7 @@ export type {
 	Reach,
 	Rendered,
 	RenderOptions,
+	Scripts,
 	ServerRenderer,
 	Source,
 } from "./renderer.ts";

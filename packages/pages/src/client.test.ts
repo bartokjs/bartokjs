@@ -72,6 +72,7 @@ const rendered = (shown: Shown) =>
 		),
 		{ navigation: stillNavigation(shown.url), head: stillHead() },
 		{},
+		{ take: () => [] },
 	) as string;
 
 // What the server rendered for a path: the document, and what is in its

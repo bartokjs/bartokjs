@@ -76,10 +76,15 @@ export function assetsFromManifest(
 		: { preloads: [own, ...files], css: [...css] };
 }
 
-/** What `renderAssets` gives: for the head, and for the end of the body. */
+/**
+ * What `renderAssets` gives: for the head, and for the end of the body.
+ * `modules` are the modules that `scripts` has the tags of, for who would
+ * have them run in another way.
+ */
 export interface RenderedAssets {
 	head: string;
 	scripts: string;
+	modules: readonly string[];
 }
 
 /**
@@ -129,7 +134,7 @@ export async function renderAssets(
 		tail += `<script type="module" src="${escapeAttribute(src)}"></script>`;
 	}
 
-	return { head, scripts: tail };
+	return { head, scripts: tail, modules: [...scripts] };
 }
 
 function escapeAttribute(value: string): string {

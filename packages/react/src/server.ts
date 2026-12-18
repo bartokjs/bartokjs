@@ -35,10 +35,17 @@ export const renderer: ServerRenderer<Component> = {
 	// rendered: that is what the document's head is made of, and what
 	// fails the page if it throws. What is inside one is sent when it is
 	// there.
-	render: (parts, reach, options: RenderOptions) =>
+	//
+	// The page's scripts are React's to write then, after what is outside
+	// every `<Suspense>`: that much is taken over in the browser while the
+	// rest is on its way.
+	render: (parts, reach, options: RenderOptions, scripts) =>
 		options.stream === false
 			? whole(within(reach, nest(parts)), options.failOnSuspenseError === true)
-			: renderToReadableStream(within(reach, nest(parts)), { onError }),
+			: renderToReadableStream(within(reach, nest(parts)), {
+					onError,
+					bootstrapModules: [...scripts.take()],
+				}),
 };
 
 // What went wrong after the stream was given: React sends what the browser

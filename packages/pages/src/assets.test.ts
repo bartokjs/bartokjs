@@ -140,7 +140,8 @@ describe("the tags of what the levels of a page need", () => {
 	});
 
 	test("nothing gives nothing", async () => {
-		expect(await renderAssets([])).toEqual({ head: "", scripts: "" });
-		expect(await renderAssets([{}])).toEqual({ head: "", scripts: "" });
+		const nothing = { head: "", scripts: "", modules: [] };
+		expect(await renderAssets([])).toEqual(nothing);
+		expect(await renderAssets([{}])).toEqual(nothing);
 	});
 });

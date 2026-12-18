@@ -30,6 +30,7 @@ export type {
 	BrowserRenderer,
 	Rendered,
 	RenderOptions,
+	Scripts,
 	ServerRenderer,
 	Source,
 } from "./renderer.ts";
