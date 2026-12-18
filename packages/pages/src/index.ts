@@ -17,6 +17,7 @@ export {
 	further,
 	LIST_HEADERS,
 	page,
+	pagePathOf,
 	type BoundaryHead,
 	type BoundaryProps,
 	type CtxOf,

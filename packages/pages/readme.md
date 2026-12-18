@@ -46,6 +46,8 @@ bartok().use(shared).use("/api", api).use(pages);
 routes({ context: { module: "src/shared.ts", export: "shared" } });
 ```
 
+A hook there that goes by the path of the request (a redirect of old addresses, a guard of everything under `/admin`) is asked twice for a page: for the page, and at another path for its data, when the browser goes there by a link (`/_app/data/admin/users/data.json`). `pagePathOf(ctx.request)` is the page's path for both. A guard is better off as a hook of the layout whose pages it guards (`serverHooks`): that runs for those pages and for their data without asking where it is. What such a hook of the app answers a request for data with is no data, so the browser loads the page in full, and is answered the same way again.
+
 The written routes import the type of that chain, every level begins with it (`Levels["layout"]["ctx"].session`), and `pages` requires it: an app that uses the pages without the chain before them does not compile. A string names a module whose default export is the chain. The module must not import the written routes. What the pages alone need can be a hook of the root layout (`serverHooks`) in its place, which needs none of this.
 
 What the package has for whom:

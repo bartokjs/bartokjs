@@ -30,6 +30,7 @@ import {
 	DATA_PREFIX,
 	DATA_SUFFIX,
 	dataPath,
+	pagePathOf,
 	type Failure,
 	type NamedFailure,
 	type PagePayload,
@@ -41,7 +42,13 @@ import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
 import type { RenderOptions, ServerRenderer } from "./renderer.ts";
 import { submit, type FormTable } from "./server-form.ts";
 
-export { dataPath, type BoundaryHead, type BoundaryProps, type FormTable };
+export {
+	dataPath,
+	pagePathOf,
+	type BoundaryHead,
+	type BoundaryProps,
+	type FormTable,
+};
 
 /**
  * A module with a layout. Everything in it is optional.

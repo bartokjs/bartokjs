@@ -696,12 +696,12 @@ function suite(renderer: string, dev: boolean) {
 				expect(page.url()).toBe(host + "/before-route/redirected");
 			});
 
-			// To be decided: the browser asks for the data of the page that it
-			// takes the address for (the app has a page for every address:
-			// the one for what is not found), at the address of that data,
-			// where a hook that goes by the path does not know the page. So
-			// neither of the two below holds.
-			test.skip("redirect works with client-side navigation", async () => {
+			// The browser asks for the data of the page that it takes the
+			// address for (the app has a page for every address: the one for
+			// what is not found), at the path of that data. The hook asks
+			// which page that is (`pagePathOf`), and what it answers is no
+			// data, so the document is loaded.
+			test("redirect works with client-side navigation", async () => {
 				await open("/before-route/links");
 				await page.locator("#redirect").click();
 				await sees("Redirected");
@@ -720,7 +720,7 @@ function suite(renderer: string, dev: boolean) {
 				expect(page.url()).toBe(host + "/before-route/rewrite");
 			});
 
-			test.skip("rewrite works with client-side navigation", async () => {
+			test("rewrite works with client-side navigation", async () => {
 				await open("/before-route/links");
 				await page.locator("#rewrite").click();
 				await sees("Rewritten");

@@ -22,6 +22,7 @@ import {
 } from "./outcome.ts";
 import {
 	dataPath,
+	pagePathOf,
 	entering,
 	first,
 	further,
@@ -255,6 +256,13 @@ describe("a page with its layouts", () => {
 		});
 
 		expect(dataPath("/")).toBe("/_app/data/data.json");
+		// And back: the page that a request is for, whichever of the two
+		// was asked for.
+		for (const path of ["/", "/admin/users/7", "/a.json", "/_app/data"]) {
+			expect(pagePathOf({ path })).toBe(path);
+			expect(pagePathOf({ path: dataPath(path) })).toBe(path);
+		}
+
 		const response = await ask("/_app/data/data.json");
 		expect(parse(await response.text())).toEqual({
 			pages: "dev",

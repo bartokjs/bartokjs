@@ -14,9 +14,9 @@ Without the browser the tests are skipped, with a line that says so. `TEST_RENDE
 - `src/routes/`: the pages. They are written for React. Built for Preact, `react` is `preact/compat` (Preact's preset for Vite does that) and `@bartokjs/react` is `@bartokjs/preact` (an alias in `vite.config.ts`), so both renderers are given the same pages, and the checker reads them as React's.
 - `src/routes.react.gen.ts`, `src/routes.preact.gen.ts` and the two `*.client.gen.ts`: the written routes, which name their renderer, so each renderer has its own (`RENDERER` chooses, in `vite.config.ts`). They are committed, as an app's are. The tests of development write pages and take them away again, and the files with them.
 - `src/entry.server.*.ts`, `src/entry.client.*.ts`: an entry for each renderer, which import its written routes. The server itself is `src/server.ts`.
-- `src/shared.ts`: what the app has before its pages: a hook that redirects one path and rewrites another.
+- `src/shared.ts`: what the app has before its pages: a hook that redirects one path and rewrites another, and asks which page a request is for (`pagePathOf`), since the browser asks for a page's data at another path.
 - `src/hold.ts`: a load that waits until the tests ask `/release`, so that a page on its way can be looked at.
 
-What was not ported, and why, is in the decision record of the port. Two tests are skipped until something is decided: a hook of the app's before the pages that goes by the path does not see the path of a page when the browser asks for the page's data.
+What was not ported, and why, is in the decision record of the port.
 
 `pnpm dev` and `pnpm build` in this folder run the app for React; `RENDERER=preact` before either for Preact.

@@ -96,6 +96,28 @@ export function dataPath(pathname: string): string {
 }
 
 /**
+ * The path of the page that a request is for: the request's own, or, where
+ * the browser asks for a page's data on its way to the page, the page's.
+ * For a hook that goes by the path, in a layout's chain or in the app's
+ * before the pages: the data of `/admin/users` is asked for at another
+ * path than the page's, and what guards one should guard the other.
+ *
+ * A hook of a layout guards both without asking: it runs for the pages
+ * under the layout, and for their data.
+ *
+ * @param request The request, of which the path is read as it is now
+ * (after a rewrite).
+ */
+export function pagePathOf(request: { readonly path: string }): string {
+	const { path } = request;
+	if (!path.startsWith(DATA_PREFIX + "/") || !path.endsWith(DATA_SUFFIX)) {
+		return path;
+	}
+
+	return path.slice(DATA_PREFIX.length, -DATA_SUFFIX.length) || "/";
+}
+
+/**
  * The props of a level: the common part, and the data of the level and of
  * the levels outside it.
  */
