@@ -55,9 +55,9 @@ const app = bartok()
 
 - **Methods.** `get`, `post`, `put`, `patch` and `delete`; `all` for a route that is for every method; `route(method, pattern, handler)` for any other method, written in capitals as a request has it. A `HEAD` is answered by the `GET` route of its path, without the body.
 - **`{name}`** is a parameter inside one part of the path: it never crosses a slash. A part can have text around a parameter and more than one of them, with text between two (`/pages/{name}.txt`, `/map/{from}-to-{to}`). Its value is decoded.
-- **`{+name}`** is the rest of the path, at the end of a pattern. Its value is empty or starts with a slash, and is as it came, still encoded.
+- **`{+name}`** is the rest of the path. Its value is empty or starts with a slash, and is as it came, still encoded. Nothing but text can follow it in a pattern, and the path then has to end with that text: `/files{+path}.json`, `/docs{+page}/edit`.
 - **`ctx.params`** has the parameters of the pattern, and its type has their names.
-- **The most exact pattern answers**, not the first one written: `/users/me` before `/users/{id}` before `{+rest}`. Slashes at the end of a path are not looked at.
+- **The most exact pattern answers**, not the first one written: `/users/me` before `/users/{id}` before `{+rest}`. Of two that take the rest, the one with more of the path before it, and then the one with more text after it. Slashes at the end of a path are not looked at.
 - **Chains for one route** go between the pattern and the handler, any number of them: `post("/notes", parseJson(NewNote), loggedIn, handler)`. They are hooks for that route alone.
 - **When no route answers**, the response is an empty 404, an empty 405 with an `allow` header where the path has routes for other methods, or an empty 400 for a parameter that cannot be decoded. `onNoRoute` says what to answer in their place; see below.
 

@@ -7,9 +7,10 @@ import { canonicalizeEncoding } from "./request-target.ts";
  *
  * - `{name}` matches one or more characters inside one segment. A segment may
  *   have several, with literal text between them: `/map/{lat}-{lng}`.
- * - `{+name}` matches the rest of the path, slashes included, and is only
- *   allowed at the end: `/files{+rest}`. Its value is empty or starts with a
- *   slash.
+ * - `{+name}` matches the rest of the path, slashes included:
+ *   `/files{+rest}`. Its value is empty or starts with a slash. Nothing but
+ *   literal text can follow it, which the path then has to end with:
+ *   `/files{+path}.json`, `/docs{+page}/edit`.
  *
  * Every parameter is a string. A pattern that is not known exactly (a plain
  * `string`) gives a record of strings.
@@ -40,8 +41,13 @@ export interface ParsedPattern {
 	parts: readonly (string | DynamicPart)[];
 	/** The names of the parameters, in order. A `{+name}` is the last one. */
 	names: readonly string[];
-	/** Whether the pattern ends in a `{+name}` token. */
+	/** Whether the pattern has a `{+name}` token, after everything in `parts`. */
 	rest: boolean;
+	/**
+	 * The literal text after the `{+name}`, which a path has to end with.
+	 * Empty where the pattern ends in the token, and without one.
+	 */
+	suffix: string;
 }
 
 /**
@@ -73,6 +79,7 @@ export function parsePattern(pattern: string): ParsedPattern {
 	const names: string[] = [];
 	// Set inside `token`, which the compiler does not follow.
 	let rest = false as boolean;
+	let suffix = "";
 	// The pattern again, with `{}` for every token: for checks on segments.
 	let shape = "";
 
@@ -118,14 +125,19 @@ export function parsePattern(pattern: string): ParsedPattern {
 
 		if (plus) {
 			rest = true;
-			if (close !== pattern.length - 1) {
-				fail(`{+${name}} is only allowed at the end`);
+			if (pattern.indexOf("{", close) !== -1) {
+				fail(`only literal text can follow {+${name}}`);
 			}
 			if (pattern.charCodeAt(open - 1) === 47 /* / */) {
 				// Without every slash before it, not the last one alone.
 				const before = pattern.slice(0, open).replace(/\/+$/, "");
-				fail(`{+${name}} stands for the slash too; write ${before}{+${name}}`);
+				const after = pattern.slice(close + 1);
+				fail(
+					`{+${name}} stands for the slash too; write ${before}{+${name}}${after}`,
+				);
 			}
+			// What it takes is whole segments, or nothing.
+			shape += "/{}";
 		} else {
 			shape += "{}";
 		}
@@ -144,7 +156,10 @@ export function parsePattern(pattern: string): ParsedPattern {
 		if (open === length) break;
 
 		i = token(open);
-		if (rest) break;
+		if (rest) {
+			suffix = literal(i, length);
+			break;
+		}
 
 		// The rest of the segment that this token is in.
 		const inner: string[] = [];
@@ -173,16 +188,12 @@ export function parsePattern(pattern: string): ParsedPattern {
 		}
 	}
 
-	if (shape === "") {
-		if (!rest) fail("a pattern starts with /");
-	} else {
-		if (shape.charCodeAt(0) !== 47 /* / */) fail("a pattern starts with /");
-		if (shape.includes("//")) fail("an empty segment");
-		if (shape.length > 1 && shape.endsWith("/")) {
-			fail("a pattern does not end with a slash");
-		}
-		if (DOT_SEGMENT.test(shape)) fail("a . or .. segment");
+	if (shape.charCodeAt(0) !== 47 /* / */) fail("a pattern starts with /");
+	if (shape.includes("//")) fail("an empty segment");
+	if (shape.length > 1 && shape.endsWith("/")) {
+		fail("a pattern does not end with a slash");
 	}
+	if (DOT_SEGMENT.test(shape)) fail("a . or .. segment");
 
-	return { parts, names, rest };
+	return { parts, names, rest, suffix };
 }

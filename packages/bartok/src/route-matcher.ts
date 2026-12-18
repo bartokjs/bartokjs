@@ -64,6 +64,15 @@ export interface Entry<T> {
 export type Bucket<T> = Map<string, Entry<T>>;
 
 /**
+ * The routes that end at one place in the tree with a `{+name}` and the same
+ * literal text after it.
+ */
+export interface Suffixed<T> {
+	suffix: string;
+	bucket: Bucket<T>;
+}
+
+/**
  * The routes are kept in a radix tree. A node stands for some text of the
  * path: literal text (`prefix`), or, for a dynamic node, everything from the
  * first token of a segment to the end of that segment.
@@ -81,6 +90,11 @@ export class Node<T> {
 	bucket: Bucket<T> | undefined = undefined;
 	// Routes that end here with a `{+name}`.
 	rest: Bucket<T> | undefined = undefined;
+	// Routes that end here with a `{+name}` and literal text after it, by
+	// that text, the longest first. Where there are any, `rest` is there
+	// too, with nothing in it if need be: the lookup asks for `rest` alone
+	// where it decides whether it may have to come back to a node.
+	suffixed: Suffixed<T>[] | undefined = undefined;
 	// Only for a dynamic node: the literal text between its tokens and after
 	// the last one.
 	inner: readonly string[];
@@ -123,6 +137,12 @@ export let rootOf: <T>(matcher: RouteMatcher<T>) => Node<T>;
  *   `{+name}`. Among segments with parameters, the one with more literal text
  *   is tried first. The order in which routes were added plays no part,
  *   except between two segments with the same amount of literal text.
+ * - Among routes with a `{+name}`, the one with more of the path before the
+ *   token wins, and then the one with more text after it: `/a/b{+rest}`
+ *   before `/a{+rest}/c.json` before `/a{+rest}.json` before `/a{+rest}`.
+ * - Text after a `{+name}` is what the path ends with, and it does not start
+ *   inside a percent-escape. A parameter in the segment before the token has
+ *   taken that segment whole: `/u/{id}{+rest}.json` is not `/u/7.json`.
  * - The path decides first, then the method. If the best route for a path
  *   has no handler for the method, the next best route is tried. So a miss is
  *   a 405 only when routes match the path and none of them has the method.
@@ -131,7 +151,8 @@ export let rootOf: <T>(matcher: RouteMatcher<T>) => Node<T>;
  *   literal text is never found inside a percent-escape: with
  *   `/convert/{from}2{to}`, the `2` of `/convert/new%20york2boston` is
  *   the one after `york`.
- * - Slashes at the end of the path are ignored, except by a `{+name}`.
+ * - Slashes at the end of the path are ignored, except by a `{+name}` that
+ *   the pattern ends in.
  * - The result for a route without parameters is one object, the same for
  *   every lookup, and it is frozen.
  *
@@ -188,9 +209,27 @@ export class RouteMatcher<T> {
 			node = next;
 		}
 
-		const bucket = parsed.rest
-			? (node.rest ??= new Map())
-			: (node.bucket ??= new Map());
+		let bucket: Bucket<T>;
+		if (!parsed.rest) {
+			bucket = node.bucket ??= new Map();
+		} else {
+			bucket = node.rest ??= new Map();
+			const suffix = parsed.suffix;
+			if (suffix !== "") {
+				const suffixed = (node.suffixed ??= []);
+				let same = suffixed.find((other) => other.suffix === suffix);
+				if (!same) {
+					same = { suffix, bucket: new Map() };
+					// Before the first one with less text.
+					let at = suffixed.length;
+					while (at > 0 && suffixed[at - 1]!.suffix.length < suffix.length) {
+						at--;
+					}
+					suffixed.splice(at, 0, same);
+				}
+				bucket = same.bucket;
+			}
+		}
 		const entry: Entry<T> = {
 			data,
 			names: parsed.names,
@@ -369,18 +408,62 @@ function walk<T>(
 		break;
 	}
 
-	// A `{+name}` takes what is left, if that is nothing or starts a segment.
+	// A `{+name}` takes what is left: see `walkRest`, which is apart from
+	// this function for the length of this one.
 	const rest = node.rest;
-	if (
-		rest !== undefined &&
-		(pos === path.length || path.charCodeAt(pos) === 47) /* / */
-	) {
+	return rest === undefined
+		? undefined
+		: walkRest(node, rest, path, pos, end, method);
+}
+
+// Tries the routes with a `{+name}` that end at `node`: what is left of the
+// path is theirs, if that is nothing or starts a segment.
+//
+// It is apart from `walk` for the length of that one. An engine puts a
+// function into the one that calls it only up to a length (460 bytecodes in
+// V8, and `walk` had 456 with the first half of this in it). Beyond it every
+// lookup was slower by a tenth, the ones that never come here too.
+function walkRest<T>(
+	node: Node<T>,
+	rest: Bucket<T>,
+	path: string,
+	pos: number,
+	end: number,
+	method: string,
+): Entry<T> | undefined {
+	// First the ones with text after the token, the longest text first. The
+	// path has to end with the text, and not from inside a percent-escape.
+	const suffixed = node.suffixed;
+	if (suffixed !== undefined) {
+		for (let i = 0; i < suffixed.length; i++) {
+			const { suffix, bucket } = suffixed[i]!;
+			const valueEnd = end - suffix.length;
+			if (
+				valueEnd < pos ||
+				(valueEnd !== pos && path.charCodeAt(pos) !== 47) /* / */ ||
+				!path.startsWith(suffix, valueEnd) ||
+				path.charCodeAt(valueEnd - 1) === 37 /* % */ ||
+				path.charCodeAt(valueEnd - 2) === 37
+			) {
+				continue;
+			}
+			const entry = bucket.get(method) ?? bucket.get("");
+			if (entry !== undefined) {
+				values[valueCount++] = path.slice(pos, valueEnd);
+				return entry;
+			}
+			disallow(bucket);
+		}
+	}
+
+	if (pos === path.length || path.charCodeAt(pos) === 47 /* / */) {
 		const entry = rest.get(method) ?? rest.get("");
 		if (entry !== undefined) {
 			values[valueCount++] = path.slice(pos);
 			return entry;
 		}
-		disallow(rest);
+		// It has nothing where every route here has text after its token.
+		if (rest.size !== 0) disallow(rest);
 	}
 
 	return undefined;
@@ -608,12 +691,30 @@ function findNext<T>(
 		}
 
 		// A `{+name}` takes what is left, if that is nothing or starts a
-		// segment.
+		// segment. First the ones with text after the token, which the path
+		// has to end with.
+		for (const { suffix, bucket } of node.suffixed ?? []) {
+			const valueEnd = end - suffix.length;
+			if (
+				valueEnd < pos ||
+				(valueEnd !== pos && path.charCodeAt(pos) !== 47) /* / */ ||
+				!path.startsWith(suffix, valueEnd) ||
+				inEscape(valueEnd)
+			) {
+				continue;
+			}
+			const entry = pick(bucket);
+			if (entry !== undefined) {
+				found.push(path.slice(pos, valueEnd));
+				return entry;
+			}
+		}
+		const bucket = node.rest;
 		if (
-			node.rest !== undefined &&
+			bucket !== undefined &&
 			(pos === path.length || path.charCodeAt(pos) === 47) /* / */
 		) {
-			const entry = pick(node.rest);
+			const entry = pick(bucket);
 			if (entry !== undefined) {
 				found.push(path.slice(pos));
 				return entry;

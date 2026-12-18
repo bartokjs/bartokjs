@@ -145,20 +145,22 @@ export function generate<T>(
 		return code;
 	}
 
-	// The routes that end at one place, and what is returned for each.
-	function bucketCode(bucket: Bucket<T>, restFrom: string | undefined): string {
+	// The routes that end at one place, and what is returned for each. `rest`
+	// is where the value of a `{+name}` is in the path: what it is cut out
+	// with.
+	function bucketCode(bucket: Bucket<T>, rest: string | undefined): string {
 		let code = "";
 		for (const [method, entry] of bucket) {
 			if (method === "") continue;
-			code += `if(method===${JSON.stringify(method)}){${found(entry, restFrom)}}`;
+			code += `if(method===${JSON.stringify(method)}){${found(entry, rest)}}`;
 		}
 		const any = bucket.get("");
-		if (any !== undefined) return code + found(any, restFrom);
+		if (any !== undefined) return code + found(any, rest);
 		// The path is right and the method is not: remember what it has.
 		return code + `a=allow(a,${constant([...bucket.keys()])});`;
 	}
 
-	function found(entry: Entry<T>, restFrom: string | undefined): string {
+	function found(entry: Entry<T>, rest: string | undefined): string {
 		if (entry.result !== undefined) return `return ${constant(entry.result)};`;
 
 		const names = entry.names;
@@ -173,8 +175,8 @@ export function generate<T>(
 				`if(p${i}.indexOf("%")!==-1&&(p${i}=decode(p${i}))===undefined)return BAD;`;
 			properties += `${JSON.stringify(names[i])}:p${i},`;
 		}
-		if (restFrom !== undefined) {
-			properties += `${JSON.stringify(names[captures.length])}:path.slice(${restFrom}),`;
+		if (rest !== undefined) {
+			properties += `${JSON.stringify(names[captures.length])}:path.slice(${rest}),`;
 		}
 		return `${values}return{found:true,data:${constant(entry.data)},params:{${properties}}};`;
 	}
@@ -247,8 +249,36 @@ export function generate<T>(
 			pieces.push(fixed("}}"));
 		}
 
-		// The rest of the path, if that is nothing or starts a segment.
-		if (node.rest !== undefined) {
+		// The rest of the path, if that is nothing or starts a segment. First
+		// the routes with text after the token, which the path has to end
+		// with, the longest text first.
+		for (const { suffix, bucket } of node.suffixed ?? []) {
+			const valueEnd = position("end", -suffix.length);
+			const conditions = [
+				`${valueEnd}>=${pos}`,
+				`(${valueEnd}===${pos}||path.charCodeAt(${pos})===47)`,
+			];
+			for (let i = 0; i < suffix.length; i++) {
+				conditions.push(
+					`path.charCodeAt(${position("end", i - suffix.length)})===${suffix.charCodeAt(i)}`,
+				);
+			}
+			// And not from inside a percent-escape.
+			if (startsWithHexDigit(suffix)) {
+				conditions.push(
+					`path.charCodeAt(${position("end", -suffix.length - 1)})!==37`,
+					`path.charCodeAt(${position("end", -suffix.length - 2)})!==37`,
+				);
+			}
+			pieces.push(
+				fixed(
+					`if(${conditions.join("&&")}){${bucketCode(bucket, `${pos},${valueEnd}`)}}`,
+				),
+			);
+		}
+		// The matcher has an empty one where every route here has text after
+		// its token.
+		if (node.rest !== undefined && node.rest.size > 0) {
 			pieces.push(
 				fixed(
 					`if(${pos}===length||path.charCodeAt(${pos})===47){${bucketCode(node.rest, pos)}}`,

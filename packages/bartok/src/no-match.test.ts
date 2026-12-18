@@ -522,6 +522,37 @@ describe("findNext", () => {
 		]);
 	});
 
+	test("among routes that take the rest: the longest text after it first", () => {
+		const m = matcher(
+			"GET /docs{+page}",
+			"GET /docs{+page}.json",
+			"GET /docs{+page}/data.json",
+			"GET /docs/{id}",
+			"POST /docs{+page}/data.json",
+		);
+		m.add("GET", "/docs{+other}/data.json", "second");
+		expect(all(m, "GET", "/docs/a/data.json")).toEqual([
+			"GET /docs{+page}/data.json page=/a",
+			"second other=/a",
+			"GET /docs{+page}.json page=/a/data",
+			"GET /docs{+page} page=/a/data.json",
+			// The route for another method is still there.
+			"405 POST",
+		]);
+		expect(all(m, "GET", "/docs/data.json")).toEqual([
+			"GET /docs/{id} id=data.json",
+			"GET /docs{+page}/data.json page=",
+			"second other=",
+			"GET /docs{+page}.json page=/data",
+			"GET /docs{+page} page=/data.json",
+			"405 POST",
+		]);
+		expect(all(m, "POST", "/docs/a/data.json")).toEqual([
+			"POST /docs{+page}/data.json page=/a",
+			"405 GET,HEAD",
+		]);
+	});
+
 	test("a method whose routes are all left out is not in a 405", () => {
 		const m = matcher("GET /a", "POST /a", "PUT /a");
 		expect(all(m, "GET", "/a")).toEqual(["GET /a", "405 POST,PUT"]);
@@ -577,6 +608,10 @@ describe("findNext", () => {
 			"GET /convert/{from}2{to}",
 			"GET /img/{name}A",
 			"GET /img/{anything}",
+			"GET /files{+path}.json",
+			"PUT /files{+path}/meta",
+			"GET /hex{+r}0",
+			"GET {+rest}/data.json",
 		];
 		const m = matcher(...routes);
 		const paths = [
@@ -618,6 +653,18 @@ describe("findNext", () => {
 			"/img/xA",
 			"/img/x%2A",
 			"/img/x%2AA",
+			"/files.json",
+			"/files/a/b.json",
+			"/files/a/b.json/",
+			"/files/a/meta",
+			"/files/meta",
+			"/filesx.json",
+			"/hex/a0",
+			"/hex/a%20",
+			"/hex/%200",
+			"/data.json",
+			"/x/y/data.json",
+			"/api/articles/data.json",
 		];
 		const none = new Set<string>();
 		for (const method of ["GET", "HEAD", "POST", "DELETE", "PATCH"]) {

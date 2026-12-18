@@ -183,6 +183,7 @@ const api = bartok()
 		(ctx) => json(ctx.query),
 	)
 	.get("/files{+rest}", (ctx) => json({ rest: ctx.params.rest }))
+	.get("/files{+rest}/meta.json", (ctx) => json({ meta: ctx.params.rest }))
 	.get("/map/{lat}-{lng}", (ctx) => json(ctx.params))
 	.get("/broken", (): never => {
 		throw new Error("Broken on purpose");
@@ -826,6 +827,18 @@ describe("a client", () => {
 
 		expect(result.body).toEqual({ rest: "/a/b%20c.txt" });
 		expect(none.body).toEqual({ rest: "" });
+	});
+
+	test("the rest of a path with text after it", async () => {
+		const result = await client.get("/files{+rest}/meta.json", {
+			params: { rest: "/a/b%20c.txt" },
+		});
+		const none = await client.get("/files{+rest}/meta.json", {
+			params: { rest: "" },
+		});
+
+		expect(result.body).toEqual({ meta: "/a/b%20c.txt" });
+		expect(none.body).toEqual({ meta: "" });
 	});
 
 	test("several parameters in one segment", async () => {

@@ -247,6 +247,119 @@ describe.each(variants)("%s", (_, create) => {
 		});
 	});
 
+	describe("text after the rest of the path", () => {
+		const m = matcher(
+			"GET /files{+path}.json",
+			"GET /files{+path}",
+			"GET /docs{+page}/edit",
+			"GET /docs/new/edit",
+			"GET /docs/{id}",
+			"GET /u/{id}{+rest}.json",
+			"GET /u/{id}{+rest}/raw",
+			"GET {+rest}/data.json",
+		);
+
+		test.each([
+			["/files/a.json", "GET /files{+path}.json path=/a"],
+			["/files/a/b.json", "GET /files{+path}.json path=/a/b"],
+			// Nothing, as a `{+name}` at the end takes nothing.
+			["/files.json", "GET /files{+path}.json path="],
+			["/files/.json", "GET /files{+path}.json path=/"],
+			["/files//a.json", "GET /files{+path}.json path=//a"],
+			// Slashes at the end are no part of the text.
+			["/files/a.json/", "GET /files{+path}.json path=/a"],
+			["/files/a.json//", "GET /files{+path}.json path=/a"],
+			// It is given as it is.
+			["/files/a%2Fb/c%20d.json", "GET /files{+path}.json path=/a%2Fb/c%20d"],
+			["/files/a.txt", "GET /files{+path} path=/a.txt"],
+			["/files/a.jsonx", "GET /files{+path} path=/a.jsonx"],
+			["/files", "GET /files{+path} path="],
+			// What is taken starts a segment.
+			["/filesx.json", "404"],
+			["/docs/a/b/edit", "GET /docs{+page}/edit page=/a/b"],
+			["/docs/edit/edit", "GET /docs{+page}/edit page=/edit"],
+			// Literal text first, then a parameter.
+			["/docs/new/edit", "GET /docs/new/edit"],
+			["/docs/7", "GET /docs/{id} id=7"],
+			["/docs/edit", "GET /docs/{id} id=edit"],
+			["/docs/a/b", "404"],
+			["/docs/a/bedit", "404"],
+			["/docsedit", "404"],
+			["/docs", "404"],
+			// A parameter before it has taken its segment whole.
+			["/u/7/a.json", "GET /u/{id}{+rest}.json id=7 rest=/a"],
+			["/u/7.json", "404"],
+			["/u/7/raw", "GET /u/{id}{+rest}/raw id=7 rest="],
+			["/u/7/a/b/raw", "GET /u/{id}{+rest}/raw id=7 rest=/a/b"],
+			["/u/a%2Fb/c%2Fd/raw", "GET /u/{id}{+rest}/raw id=a/b rest=/c%2Fd"],
+			["/u/%FF/raw", "400"],
+			["/u/7", "404"],
+			["/data.json", "GET {+rest}/data.json rest="],
+			["/x/y/data.json", "GET {+rest}/data.json rest=/x/y"],
+			["/x/data.jso", "404"],
+		])("%s", (path, expected) => {
+			expect(find(m, "GET", path)).toBe(expected);
+		});
+
+		test("the longest text is tried first, and the one without any last", () => {
+			const several = matcher(
+				"GET /a{+r}",
+				"GET /a{+r}.json",
+				"GET /a{+r}/c.json",
+				"GET /a{+r}/b/c.json",
+				"GET /a/b{+r}",
+			);
+			expect(find(several, "GET", "/a/x/b/c.json")).toBe(
+				"GET /a{+r}/b/c.json r=/x",
+			);
+			expect(find(several, "GET", "/a/x/c.json")).toBe(
+				"GET /a{+r}/c.json r=/x",
+			);
+			expect(find(several, "GET", "/a/c.json")).toBe("GET /a{+r}/c.json r=");
+			expect(find(several, "GET", "/a/x.json")).toBe("GET /a{+r}.json r=/x");
+			expect(find(several, "GET", "/a/x.js")).toBe("GET /a{+r} r=/x.js");
+			// More of the path before the token wins over text after it.
+			expect(find(several, "GET", "/a/b/c.json")).toBe(
+				"GET /a/b{+r} r=/c.json",
+			);
+		});
+
+		test("the text does not start inside a percent-escape", () => {
+			const hex = matcher("GET /x{+r}0", "GET /y{+r}A", "GET /z{+r}%20");
+			expect(find(hex, "GET", "/x/a0")).toBe("GET /x{+r}0 r=/a");
+			expect(find(hex, "GET", "/x/a%20")).toBe("404");
+			expect(find(hex, "GET", "/x/a%00")).toBe("404");
+			expect(find(hex, "GET", "/x/%200")).toBe("GET /x{+r}0 r=/%20");
+			expect(find(hex, "GET", "/y/a%2A")).toBe("404");
+			expect(find(hex, "GET", "/y/a%AA")).toBe("404");
+			expect(find(hex, "GET", "/y/aA")).toBe("GET /y{+r}A r=/a");
+			expect(find(hex, "GET", "/z/a%20")).toBe("GET /z{+r}%20 r=/a");
+			expect(find(hex, "GET", "/z/a%2520")).toBe("404");
+		});
+
+		test("the methods of a 405 are those of the routes that the path ends as", () => {
+			const methods = matcher(
+				"POST /a{+r}.json",
+				"PUT /a{+r}.xml",
+				"DELETE /a{+r}",
+				"GET /b{+r}.json",
+			);
+			expect(find(methods, "GET", "/a/x.json")).toBe("405 POST,DELETE");
+			expect(find(methods, "GET", "/a/x.xml")).toBe("405 PUT,DELETE");
+			expect(find(methods, "GET", "/a/x")).toBe("405 DELETE");
+			expect(find(methods, "POST", "/b/x.json")).toBe("405 GET,HEAD");
+			expect(find(methods, "HEAD", "/b/x.json")).toBe("GET /b{+r}.json r=/x");
+			expect(find(methods, "POST", "/b/x")).toBe("404");
+		});
+
+		test("the same pattern in other names is the same route", () => {
+			const twice = matcher("GET /a{+r}.json", "GET /a{+r}.xml");
+			twice.add("GET", "/a{+other}.json", "second");
+			expect(find(twice, "GET", "/a/x.json")).toBe("GET /a{+r}.json r=/x");
+			expect(find(twice, "GET", "/a/x.xml")).toBe("GET /a{+r}.xml r=/x");
+		});
+	});
+
 	describe("precedence", () => {
 		test("literal text, then parameters with more literal text, then the rest", () => {
 			const m = matcher(
@@ -544,7 +657,12 @@ describe.each(variants)("%s", (_, create) => {
 					source += escape(part.suffix) + "(?=/|$)";
 				}
 			}
-			source += parsed.rest ? "((?:/.*)?)$" : "/*$";
+			// What a `{+name}` takes is whole: no half of an escape.
+			source += !parsed.rest
+				? "/*$"
+				: parsed.suffix === ""
+					? "((?:/.*)?)$"
+					: `((?:/(?:%[0-9A-F]{2}|[^%])*)?)${escape(parsed.suffix)}/*$`;
 			return new RegExp(source);
 		}
 
@@ -588,7 +706,12 @@ describe.each(variants)("%s", (_, create) => {
 					pattern += pick(["-", ".", "a", "2", "A"]) + `{p${names++}}`;
 				if (random(3) === 0) pattern += pick(["-", ".x", "b", "2", "A"]);
 			}
-			if (random(4) === 0) pattern += "{+rest}";
+			if (random(4) === 0) {
+				pattern += "{+rest}";
+				if (random(2) === 0) {
+					pattern += pick([".x", "/a", "/a.b", "b", "2", "A", "/x%2A"]);
+				}
+			}
 			return pattern;
 		}
 		function randomPath(): string {

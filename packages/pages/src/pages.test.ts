@@ -1018,7 +1018,7 @@ describe("a page whose pattern ends in a rest", () => {
 		),
 	};
 
-	test("has its data at the same kind of path, and its levels see the parameter without the suffix", async () => {
+	test("has its data at the same kind of path, and its levels see the same parameter there", async () => {
 		const { ask } = app(files);
 		expect(await (await ask("/files/a/b")).text()).toContain(
 			"<main>/a/b /a/b</main>",
@@ -1029,7 +1029,13 @@ describe("a page whose pattern ends in a rest", () => {
 			{ path: "/a/b", before: "/a/b" },
 		]);
 
+		// No route is at the path without its end, nor at the end alone.
 		expect((await ask("/_app/data/files/a/b")).status).toBe(404);
+		expect((await ask("/_app/data/filesx/data.json")).status).toBe(404);
+
+		// Nothing left is a path of the page too.
+		const none = await ask(dataPath("/files"));
+		expect(parse(await none.text()).data).toEqual([{ path: "", before: "" }]);
 	});
 });
 

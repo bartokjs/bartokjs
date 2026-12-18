@@ -112,8 +112,22 @@ describe("parsePattern", () => {
 			["id", "rest"],
 			true,
 		],
-	])("%s", (pattern, parts, names, rest) => {
-		expect(parsePattern(pattern)).toEqual({ parts, names, rest });
+		// Literal text after the rest.
+		["/files{+path}.json", ["/files"], ["path"], true, ".json"],
+		["/docs{+page}/edit", ["/docs"], ["page"], true, "/edit"],
+		["{+rest}/data.json", [], ["rest"], true, "/data.json"],
+		["{+rest}.json", [], ["rest"], true, ".json"],
+		["/a{+rest}/b/c..", ["/a"], ["rest"], true, "/b/c.."],
+		[
+			"/users/{id}{+rest}/raw",
+			["/users/", { inner: [], suffix: "" }],
+			["id", "rest"],
+			true,
+			"/raw",
+		],
+		["/a{+rest}/café", ["/a"], ["rest"], true, "/caf%C3%A9"],
+	])("%s", (pattern, parts, names, rest, suffix = "") => {
+		expect(parsePattern(pattern)).toEqual({ parts, names, rest, suffix });
 	});
 
 	test("literal text is brought to the canonical form of a request path", () => {
@@ -161,9 +175,17 @@ describe("parsePattern", () => {
 		["/{a{b}}", "not a valid parameter name"],
 		["/{id}/x/{id}", "used twice"],
 		["/{rest}{+rest}", "used twice"],
-		["/api{+rest}/more", "only allowed at the end"],
-		["/api{+rest}x", "only allowed at the end"],
+		["/api{+rest}/{id}", "only literal text can follow {+rest}"],
+		["/api{+rest}{id}", "only literal text can follow {+rest}"],
+		["/api{+a}/x{+b}", "only literal text can follow {+a}"],
+		["/api{+rest}/", "does not end with a slash"],
+		["/api{+rest}//x", "an empty segment"],
+		["/api{+rest}/../x", "a . or .. segment"],
+		["/api{+rest}/.", "a . or .. segment"],
+		["/api{+rest}x}", "a } without a { before it"],
+		["/api{+rest}?x", "cannot have a query string"],
 		["/api/{+rest}", "write /api{+rest}"],
+		["/api/{+rest}.json", "write /api{+rest}.json"],
 		["/{+rest}", "write {+rest}"],
 		["/api{+}", "not a valid parameter name"],
 		// Not "write {+}", which is refused too.
@@ -183,6 +205,7 @@ describe("parsePattern", () => {
 		"/api/{+rest}",
 		"/api///{+rest}",
 		"/{a}/{+b}",
+		"/api/{+rest}/data.json",
 	])("what the error for %s says to write is a pattern", (pattern) => {
 		let message = "";
 		try {

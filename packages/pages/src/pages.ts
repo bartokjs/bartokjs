@@ -371,33 +371,26 @@ export function page<Component>(
 	// data would be all the same.
 	if (options.data === false && !forms) return routes;
 
-	const rest = REST.exec(pattern)?.[1];
+	// A pattern that ends in a `{+rest}` goes on after it as any other does:
+	// the parameter is what is between.
 	const dataPattern =
-		rest !== undefined
-			? DATA_PREFIX + pattern
-			: pattern === "/"
-				? DATA_PREFIX + DATA_SUFFIX
-				: DATA_PREFIX + pattern + DATA_SUFFIX;
-	// A pattern cannot go on after `{+rest}`, so the route takes the suffix
-	// as a part of the rest. It is taken off before a hook of the levels
-	// reads the parameter.
-	const dataFront = () =>
-		rest === undefined
-			? front("data")
-			: front("data").beforeHandler((ctx: any) => {
-					const value: string = ctx.params[rest];
-					if (!value.endsWith(DATA_SUFFIX)) return empty({ status: 404 });
-					ctx.params[rest] = value.slice(0, -DATA_SUFFIX.length);
-				});
+		pattern === "/"
+			? DATA_PREFIX + DATA_SUFFIX
+			: DATA_PREFIX + pattern + DATA_SUFFIX;
 
 	if (options.data !== false) {
-		routes = routes.get(dataPattern, dataFront(), ...between, handler("data"));
+		routes = routes.get(
+			dataPattern,
+			front("data"),
+			...between,
+			handler("data"),
+		);
 	}
 
 	if (forms) {
 		routes = routes.post(
 			dataPattern,
-			dataFront(),
+			front("data"),
 			...between,
 			forms.read,
 			submitted("data"),
@@ -406,9 +399,6 @@ export function page<Component>(
 
 	return routes;
 }
-
-// The name of the `{+rest}` that a pattern ends in
-const REST = /\{\+([^}]+)\}$/;
 
 /**
  * The headers of which a page has what every level gave, and not what the
