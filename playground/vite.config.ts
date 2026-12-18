@@ -14,6 +14,7 @@ const sources: [name: string, file: string][] = [
 	["@bartokjs/pages/renderer", "pages/src/entry-renderer.ts"],
 	["@bartokjs/pages", "pages/src/index.ts"],
 	["@bartokjs/preact/server", "preact/src/server.ts"],
+	["@bartokjs/preact/server-suspense", "preact/src/server-suspense.ts"],
 	["@bartokjs/preact/browser", "preact/src/browser.ts"],
 	["@bartokjs/preact", "preact/src/index.ts"],
 ];
@@ -48,6 +49,8 @@ export default defineConfig({
 	},
 
 	// The pages of `src/routes`, written into `src/routes.gen.ts` and
-	// `src/routes.client.gen.ts`, and rendered with Preact.
-	plugins: [preactRenderer(), vavite(), fsRoutes(), routes()],
+	// `src/routes.client.gen.ts`, and rendered with Preact. One of them has
+	// parts that wait (`src/routes/lazy`), which the server is told to wait
+	// for.
+	plugins: [preactRenderer({ suspense: true }), vavite(), fsRoutes(), routes()],
 });

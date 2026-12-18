@@ -26,6 +26,7 @@
   "exports": {
     ".": "./dist/index.js",
     "./server": "./dist/server.js",
+    "./server-suspense": "./dist/server-suspense.js",
     "./browser": "./dist/browser.js",
     "./vite": "./dist/vite.js"
   },

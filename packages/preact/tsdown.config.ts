@@ -7,6 +7,8 @@ export default defineConfig([
 			index: "./src/index.ts",
 			// The two halves of the renderer, which the written routes import
 			server: "./src/server.ts",
+			// The server's half for pages with parts that wait
+			"server-suspense": "./src/server-suspense.ts",
 			browser: "./src/browser.ts",
 			// The plugin for Vite
 			vite: "./src/vite.ts",

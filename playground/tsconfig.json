@@ -33,6 +33,9 @@
 			"@bartokjs/pages/renderer": ["../packages/pages/src/entry-renderer.ts"],
 			"@bartokjs/preact": ["../packages/preact/src/index.ts"],
 			"@bartokjs/preact/server": ["../packages/preact/src/server.ts"],
+			"@bartokjs/preact/server-suspense": [
+				"../packages/preact/src/server-suspense.ts"
+			],
 			"@bartokjs/preact/browser": ["../packages/preact/src/browser.ts"]
 		}
 	},

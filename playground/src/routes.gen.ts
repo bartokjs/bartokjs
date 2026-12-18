@@ -10,13 +10,14 @@ import {
 	type DataOf,
 	type Within,
 } from "@bartokjs/pages";
-import { renderer as r0 } from "@bartokjs/preact/server";
+import { renderer as r0 } from "@bartokjs/preact/server-suspense";
 import * as l0 from "./routes/layout.tsx";
 import * as l1 from "./routes/members/layout.tsx";
 import type * as p0 from "./routes/(home).page.tsx";
-import type * as p1 from "./routes/members/(members).page.tsx";
-import type * as p2 from "./routes/todo/(todo).page.tsx";
-import type * as p3 from "./routes/[...notFound].page.tsx";
+import type * as p1 from "./routes/lazy/(lazy).page.tsx";
+import type * as p2 from "./routes/members/(members).page.tsx";
+import type * as p3 from "./routes/todo/(todo).page.tsx";
+import type * as p4 from "./routes/[...notFound].page.tsx";
 
 // The hooks and the before-loads of each level, after those of the
 // levels outside it.
@@ -29,9 +30,10 @@ const entry = () => import("./entry.client.tsx?assets");
 const al0 = () => import("./routes/layout.tsx?assets");
 const al1 = () => import("./routes/members/layout.tsx?assets");
 const ap0 = () => import("./routes/(home).page.tsx?assets");
-const ap1 = () => import("./routes/members/(members).page.tsx?assets");
-const ap2 = () => import("./routes/todo/(todo).page.tsx?assets");
-const ap3 = () => import("./routes/[...notFound].page.tsx?assets");
+const ap1 = () => import("./routes/lazy/(lazy).page.tsx?assets");
+const ap2 = () => import("./routes/members/(members).page.tsx?assets");
+const ap3 = () => import("./routes/todo/(todo).page.tsx?assets");
+const ap4 = () => import("./routes/[...notFound].page.tsx?assets");
 
 /**
  * What each page and layout is given: the context of its before-load
@@ -52,17 +54,21 @@ export interface Levels {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: Levels["layout"]["props"];
 	};
+	"lazy/(lazy).page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"/lazy"> };
+		props: Levels["layout"]["props"];
+	};
 	"members/(members).page": {
 		ctx: CtxOf<typeof cl1> & { params: PathParams<"/members"> };
-		props: Levels["members/layout"]["props"] & DataOf<typeof p1.serverLoad>;
+		props: Levels["members/layout"]["props"] & DataOf<typeof p2.serverLoad>;
 	};
 	"todo/(todo).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/todo"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p2.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p3.serverLoad>;
 	};
 	"[...notFound].page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p3.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p4.serverLoad>;
 	};
 }
 
@@ -81,32 +87,43 @@ export const pages = plugin()
 	)
 	.use(
 		page({
-			pattern: "/members",
+			pattern: "/lazy",
 			id: 1,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/lazy/(lazy).page.tsx"),
+			assets: [entry, al0, ap1],
+			data: false,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/members",
+			id: 2,
 			renderer: r0,
 			layouts: [l0, l1],
 			page: () => import("./routes/members/(members).page.tsx"),
 			chain: cl1,
-			assets: [entry, al0, al1, ap1],
+			assets: [entry, al0, al1, ap2],
 		}),
 	)
 	.use(
 		page({
 			pattern: "/todo",
-			id: 2,
+			id: 3,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/todo/(todo).page.tsx"),
-			assets: [entry, al0, ap2],
+			assets: [entry, al0, ap3],
 		}),
 	)
 	.use(
 		page({
 			pattern: "{+notFound}",
-			id: 3,
+			id: 4,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/[...notFound].page.tsx"),
-			assets: [entry, al0, ap3],
+			assets: [entry, al0, ap4],
 		}),
 	);

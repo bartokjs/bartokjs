@@ -12,11 +12,27 @@ import { Link, useHead, useLocation } from "@bartokjs/preact";
 
 - `@bartokjs/preact`: `Link`, `useLocation()`, `useNavigate()`, `useNavigationBlocker(condition)`, `useHead(props)` and `<Head>`.
 - `@bartokjs/preact/server` and `/browser`: the two halves of the renderer, each exporting `renderer`. The written routes import them; an app does not.
-- `@bartokjs/preact/vite`: `preactRenderer(options)`, which brings Preact's own plugins for Vite and gives the two modules under the name `"preact"`.
+- `@bartokjs/preact/server-suspense`: the server's half for pages with parts that wait, which the written routes import in the place of `/server` when the plugin is told so.
+- `@bartokjs/preact/vite`: `preactRenderer(options)`, which brings Preact's own plugins for Vite and gives the two modules under the name `"preact"`. Its options are those of Preact's plugin, and `suspense`.
 
-In `src/`: `nest.ts` (the parts as one element), `server.ts` and `browser.ts` (the two halves, each exporting `renderer`), `context.ts` and `link.tsx` (what a page imports, through `index.ts`: `Link`, `useLocation()`, `useNavigate()`, `useNavigationBlocker(condition)`, `useHead(props)` and `<Head>`), and `vite.ts`: `preactRenderer()`, which brings Preact's plugins for Vite and gives the two modules under the name `"preact"`.
+## Parts that wait
 
-It is checked and tested against the core's source beside it, not its build: `paths` in `tsconfig.json` (the build uses `tsconfig.build.json`, without them) and aliases in `vitest.config.ts`. Preact and the core are peers, of which an app has one each; `Suspense` is still of `preact/compat` alone, and nothing here uses it.
+Preact by itself has nothing that waits, and a page is rendered at once, as a string. An app that uses the `Suspense`, `lazy` or `use` of `preact/compat` says so:
+
+```ts
+// vite.config.ts
+plugins: [preactRenderer({ suspense: true }), /* ... */],
+```
+
+The server then waits for every part (`renderToStringAsync`) and sends the page when all of it is there, with Preact's marks around each part that waited. When the browser takes the page over it keeps what the server wrote of a part until it has the part too, so no fallback is shown then; one is when the page is gone to without loading a document. Nothing is streamed. Without the option a part that waits on the server is an error, which names the option.
+
+- Each part needs a `<Suspense>` around it. The server does not mind one without (Preact waits for it all the same), but the browser does: Preact says `Missing Suspense` there in development, and the page is not taken over.
+- A component that waits is rendered again from its start, and what it said before waiting is said twice. For the head this means: call `use()` before `useHead()`. On the server a second call does no harm (a tag with a key is one anyway, and tags that are written the same are one). In the browser Preact runs the layout effects of the rendering that it gave up and never ends them, so a head that was said before waiting stays when the component is gone.
+- A promise that is made while rendering is made again each time: keep it outside the component, or in one above the `<Suspense>`.
+
+In `src/`: `nest.ts` (the parts as one element), `server.ts` and `browser.ts` (the two halves, each exporting `renderer`), `server-suspense.ts` (the server's half that waits), `context.ts` and `link.tsx` (what a page imports, through `index.ts`: `Link`, `useLocation()`, `useNavigate()`, `useNavigationBlocker(condition)`, `useHead(props)` and `<Head>`), and `vite.ts`: `preactRenderer()`, which brings Preact's plugins for Vite and gives the two modules under the name `"preact"`.
+
+It is checked and tested against the core's source beside it, not its build: `paths` in `tsconfig.json` (the build uses `tsconfig.build.json`, without them) and aliases in `vitest.config.ts`. Preact and the core are peers, of which an app has one each; `Suspense` is still of `preact/compat` alone, and nothing here imports it but the tests.
 
 ## License and credits
 
