@@ -7,8 +7,14 @@ const MAX_EXTENSION_BYTES = 32;
 // Characters that are not seen: controls, lone surrogates, the separators of
 // lines, the byte order mark, and the marks that turn the direction of text,
 // with which `photo<RLO>gpj.exe` is shown as `photoexe.jpg`.
+//
+// The controls and the surrogates are written out, and not as `\p{Cc}` and
+// `\p{Cs}`: the engine of Fastly Compute has no such classes. Its compiler
+// writes them out in a service that it builds, but where a module is run as
+// it is (in development, by a module runner) the whole of it is refused.
 const UNSEEN =
-	/[\p{Cc}\p{Cs}\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/gu;
+	// eslint-disable-next-line no-control-regex
+	/[\u0000-\u001f\u007f-\u009f\ud800-\udfff\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/gu;
 // What Windows does not take in a name. The slashes are gone by then.
 const RESERVED = /[<>:"|?*]/g;
 // The names of devices on Windows, which are those with any extension too.

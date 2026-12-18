@@ -98,6 +98,10 @@ const MAX_PARTS = 10_000;
 // file system, which is 765 when each is encoded.
 const MAX_NAME_BYTES = 1024;
 const MAX_TYPE_BYTES = 255;
+// A half of a pair by itself, which cannot be encoded. Written as a range
+// and not as `\p{Cs}`: the engine of Fastly Compute has no such class (see
+// `multipart/safe-file-name.ts`).
+const LONE_SURROGATE = /[\ud800-\udfff]/gu;
 
 /**
  * A storage of files in a bucket of S3, or of a service that speaks its
@@ -590,7 +594,7 @@ function metadataOf(info: StoreInfo): {
 
 	// A name is cut to what the metadata has room for, which no name of a
 	// file on a disk is over.
-	let name = info.name.replace(/\p{Cs}/gu, "�");
+	let name = info.name.replace(LONE_SURROGATE, "�");
 	let encoded = encodeURIComponent(name);
 	if (encoded.length > MAX_NAME_BYTES) {
 		let size = 0;
@@ -607,7 +611,7 @@ function metadataOf(info: StoreInfo): {
 
 	const type = info.type ?? "";
 	if (type) {
-		const encodedType = encodeURIComponent(type.replace(/\p{Cs}/gu, "�"));
+		const encodedType = encodeURIComponent(type.replace(LONE_SURROGATE, "�"));
 		if (encodedType.length <= MAX_TYPE_BYTES) {
 			headers["x-amz-meta-type"] = encodedType;
 			// Also as the type of the object, for what serves the bucket
