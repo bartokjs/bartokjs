@@ -4,10 +4,13 @@
 // (`testbed/kitchen-sink/ci.test.ts`), for what the pages have of it.
 //
 // Built, the app runs on Node (`built`), on Bun and on Deno, each with its
-// own server, and as a Cloudflare Worker in workerd (`workerd`).
+// own server, and as a Cloudflare Worker in workerd (`workerd`). In
+// development Vite is run by Node (`dev`), with the app inside its server,
+// and by Bun (`dev-bun`) and by Deno (`dev-deno`), where the app listens by
+// itself with the runtime's own server and Vite hands on to it.
 //
 // `TEST_RENDERERS` and `TEST_MODES` name what to run, with commas: all of
-// `react,preact` and `dev,built,bun,deno,workerd` unless they say otherwise.
+// `react,preact` and the seven modes unless they say otherwise.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createServer } from "node:net";
@@ -27,12 +30,22 @@ const VITE = path.join(ROOT, "node_modules/vite/bin/vite.js");
 const listed = (value: string | undefined, all: string[]) =>
 	value ? value.split(",").filter((name) => all.includes(name)) : all;
 const RENDERERS = listed(process.env.TEST_RENDERERS, ["react", "preact"]);
-const ALL_MODES = ["dev", "built", "bun", "deno", "workerd"] as const;
+const ALL_MODES = [
+	"dev",
+	"dev-bun",
+	"dev-deno",
+	"built",
+	"bun",
+	"deno",
+	"workerd",
+] as const;
 type Mode = (typeof ALL_MODES)[number];
 const MODES = listed(process.env.TEST_MODES, [...ALL_MODES]) as Mode[];
 
 const TITLES: Record<Mode, string> = {
 	dev: "in development",
+	"dev-bun": "in development, on Bun",
+	"dev-deno": "in development, on Deno",
 	built: "built",
 	bun: "built, on Bun",
 	deno: "built, on Deno",
@@ -44,7 +57,9 @@ const has = (command: string) =>
 	spawnSync(command, ["--version"], { stdio: "ignore" }).status === 0;
 const missing = new Set(
 	(["bun", "deno"] as const).filter(
-		(runtime) => MODES.includes(runtime) && !has(runtime),
+		(runtime) =>
+			(MODES.includes(runtime) || MODES.includes(`dev-${runtime}`)) &&
+			!has(runtime),
 	),
 );
 for (const runtime of missing) {
@@ -130,12 +145,18 @@ function run(
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function suite(renderer: string, mode: Mode) {
-	const dev = mode === "dev";
+	const dev = mode.startsWith("dev");
+	// The runtime that is not Node, where it is another.
+	const runtime = mode.endsWith("bun")
+		? "bun"
+		: mode.endsWith("deno")
+			? "deno"
+			: undefined;
 	const title = `${renderer}, ${TITLES[mode]}`;
 	// Where the build is: a worker has a folder of its own.
 	const dist =
 		mode === "workerd" ? `dist/${renderer}-workerd` : `dist/${renderer}`;
-	const skipped = !browser || missing.has(mode as "bun" | "deno");
+	const skipped = !browser || (runtime !== undefined && missing.has(runtime));
 	describe.skipIf(skipped)(title, () => {
 		let host: string;
 		let server: ChildProcess | undefined;
@@ -154,11 +175,19 @@ function suite(renderer: string, mode: Mode) {
 
 			let started;
 			if (dev) {
-				started = run(
-					[VITE, "serve", "--port", String(port), "--strictPort"],
-					// Vitest says `test`, which is no mode of Vite's.
-					{ RENDERER: renderer, NODE_ENV: "development" },
-				);
+				const args = [VITE, "serve", "--port", String(port), "--strictPort"];
+				// Vitest says `test`, which is no mode of Vite's.
+				const env = { RENDERER: renderer, NODE_ENV: "development" };
+				// Vite itself on the runtime, and the app with a server of its
+				// own there, on a second port (`APP_PORT`, see `src/server.ts`):
+				// inside Vite's server it would be asked as Node asks.
+				const own = { ...env, APP_PORT: String(await freePort()) };
+				started =
+					runtime === "bun"
+						? run(["--bun", ...args], own, "bun")
+						: runtime === "deno"
+							? run(["run", "-A", ...args], own, "deno")
+							: run(args, env);
 			} else if (mode === "workerd") {
 				await build(renderer, true);
 				started = run(["workerd.ts"], {
@@ -170,9 +199,9 @@ function suite(renderer: string, mode: Mode) {
 				const entry = `${dist}/server/entry.server.${renderer}.js`;
 				const env = { PORT: String(port), NODE_ENV: "production" };
 				started =
-					mode === "bun"
+					runtime === "bun"
 						? run([entry], env, "bun")
-						: mode === "deno"
+						: runtime === "deno"
 							? run(["run", "-A", entry], env, "deno")
 							: run([entry], env);
 			}
@@ -257,6 +286,13 @@ function suite(renderer: string, mode: Mode) {
 			page.evaluate(() => void ((window as { marked?: true }).marked = true));
 		const marked = () =>
 			page.evaluate(() => (window as { marked?: true }).marked === true);
+
+		test("is asked through the adapter of what runs it", async () => {
+			const adapter = await get("/adapter").then((response) => response.text());
+			expect(adapter).toBe(
+				mode === "workerd" ? "cloudflare" : (runtime ?? "node-http"),
+			);
+		});
 
 		describe("a page and its data", () => {
 			test("renders preloaded data", async () => {

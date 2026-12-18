@@ -12,6 +12,8 @@ export function app(pages: typeof reactPages) {
 		bartok()
 			// For the tests: lets the loads that wait go on (`hold.ts`).
 			.get("/release", () => text(String(release())))
+			// And says what the request came through.
+			.get("/adapter", (ctx) => text(ctx.request.adapter.name))
 			.use(shared)
 			.use(pages)
 	);

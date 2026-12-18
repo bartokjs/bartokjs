@@ -17,6 +17,14 @@ const renderer = process.env.RENDERER === "preact" ? "preact" : "react";
 // `node_modules`), each package as it is for a worker, and a folder of its
 // own for what is built.
 const worker = process.env.TARGET === "workerd";
+
+// `APP_PORT` has the app listen there by itself in development, with Vite
+// handing on to it what it does not answer (vavite's "runnable-server"),
+// in place of the app being a listener inside Vite's own server. So the
+// app is asked through the server of the runtime that runs Vite.
+const appPort = process.env.APP_PORT;
+const runtime =
+	"Bun" in globalThis ? "bun" : "Deno" in globalThis ? "deno" : "node";
 const dist = worker ? `dist/${renderer}-workerd` : `dist/${renderer}`;
 
 // A page that no file of `src/routes` is: given by a plugin of the app's
@@ -90,11 +98,27 @@ export default defineConfig({
 				// own. Here Vite would put it into the bundle, as it does
 				// with every package that is a link.
 				external: ["bartokjs"],
+				// In development it is Vite that finds what is left outside,
+				// as Node would unless it is told: so it is told which
+				// runtime runs it, for that runtime's `serve()`.
+				...(runtime !== "node" && {
+					resolve: { externalConditions: [runtime, "node"] },
+				}),
 			},
 	plugins: [
 		renderer === "preact" ? preactRenderer() : reactRenderer(),
 		!worker &&
-			vavite({ entries: [{ entry: `/src/entry.server.${renderer}.ts` }] }),
+			vavite({
+				entries: [
+					appPort === undefined
+						? { entry: `/src/entry.server.${renderer}.ts` }
+						: {
+								entry: `/src/entry.server.${renderer}.ts`,
+								type: "runnable-server",
+								proxyOptions: { target: `http://localhost:${appPort}` },
+							},
+				],
+			}),
 		fsRoutes(),
 		customRoutes,
 		routes({
