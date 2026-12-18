@@ -580,8 +580,8 @@ describe("the head of a document", () => {
 		const layout = head.entry();
 		layout.set(server[0]!);
 		head.flush();
-		// The title was the page's on the server.
-		expect(did()).toEqual(["update Home to App", `html {"lang":"en"} -`]);
+		// The title was the page's on the server, and stays.
+		expect(did()).toEqual([`html {"lang":"en"} -`]);
 
 		layout.set({
 			...server[0]!,
@@ -603,14 +603,15 @@ describe("the head of a document", () => {
 		head.flush();
 
 		// What the server wrote and the components do not say is not known
-		// to be the head's either: it stays.
-		expect(did()).toEqual(["create new", "update Home to Other"]);
+		// to be the head's either: it stays. So does its title, which they
+		// say otherwise.
+		expect(did()).toEqual(["create new"]);
 		expect(now()).toEqual([
 			"x{}",
 			"meta",
 			"width=device-width, initial-scale=1",
 			"x{}",
-			"Other",
+			"Home",
 			"/theme.css",
 			"An app",
 			"/icon.png",
@@ -620,7 +621,7 @@ describe("the head of a document", () => {
 		// From then on the head's own are those it took or made.
 		layout.remove();
 		head.flush();
-		expect(did()).toEqual(["remove Other", "remove new"]);
+		expect(did()).toEqual(["remove Home", "remove new"]);
 		expect(now()).toEqual([
 			"x{}",
 			"meta",
@@ -630,6 +631,100 @@ describe("the head of a document", () => {
 			"An app",
 			"/icon.png",
 		]);
+	});
+
+	describe("of a page that is taken over before a part of it is there", () => {
+		// What the part said on the server, and has not said in the browser.
+		const part: HeadProps = {
+			title: "Part",
+			description: "Of a part",
+			elements: [{ tagName: "link", rel: "help", href: "/help" }],
+		};
+		const whole = [
+			"meta",
+			"width=device-width, initial-scale=1",
+			"Part",
+			"/theme.css",
+			"Of a part",
+			"/icon.png",
+			"/help",
+		];
+
+		function takenOver() {
+			const fake = fakeHost([...server, part]);
+			const head = createHead(fake.host);
+			const layout = head.entry();
+			const page = head.entry();
+			const late = head.entry();
+			layout.set(server[0]!);
+			page.set(server[1]!);
+			head.flush();
+			expect(fake.did()).toEqual([`html {"lang":"en"} -`]);
+			expect(fake.now()).toEqual(whole);
+
+			return { ...fake, head, layout, page, late };
+		}
+
+		test("what the server wrote for the part stays, and is the part's when it says it", () => {
+			const { head, late, did, now } = takenOver();
+
+			late.set(part);
+			head.flush();
+			expect(did()).toEqual([]);
+			expect(now()).toEqual(whole);
+
+			// The head's own from then on.
+			late.remove();
+			head.flush();
+			expect(did()).toEqual([
+				"remove /help",
+				"update Of a part to An app",
+				"update Part to Home",
+			]);
+		});
+
+		test("a tag that the server wrote otherwise is changed when the calls say something else than they first did", () => {
+			const { head, page, late, did } = takenOver();
+
+			// Something else of the head: the title and the description stay.
+			page.set({ ...server[1]!, elements: [{ name: "a", content: "new" }] });
+			head.flush();
+			expect(did()).toEqual(["create new"]);
+
+			page.set({ title: "Home, again" });
+			head.flush();
+			expect(did()).toEqual(["remove new", "update Part to Home, again"]);
+
+			// It is not the server's again when they say the first again.
+			page.set(server[1]!);
+			head.flush();
+			expect(did()).toEqual(["update Home, again to Home"]);
+
+			late.set(part);
+			head.flush();
+			expect(did()).toEqual(["update Home to Part"]);
+		});
+
+		test("nothing is kept against the calls once the page is gone", () => {
+			const { head, page, did, now, scheduled } = takenOver();
+
+			// Another page, of the same layout, before the part came.
+			const turns = scheduled.length;
+			head.settle();
+			expect(scheduled).toHaveLength(turns + 1);
+			page.remove();
+			head.flush();
+			expect(did()).toEqual([
+				"update Of a part to An app",
+				"update Part to App",
+			]);
+			// What only the part said is nobody's.
+			expect(now()).toContain("/help");
+
+			head.settle();
+			head.flush();
+			expect(did()).toEqual([]);
+		});
 	});
 
 	test("a new tag goes where it belongs among those that stay, and none of them moves", () => {

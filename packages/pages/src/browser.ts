@@ -59,6 +59,8 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 
 	const navigation = createNavigation({ client, host: browserHost() });
 	const head = createHead(browserHeadHost());
+	// Whether no page has been shown yet but the one that the server wrote.
+	let first = true;
 
 	// Made once for each page that is shown, and not for each one who asks.
 	// Which page a list of parts is of is kept, for when the renderer says
@@ -86,6 +88,9 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 					listener();
 				}),
 			committed(done) {
+				// What the server wrote was for the page that it wrote.
+				if (first) first = false;
+				else head.settle();
 				// The head first: a page is not there before its title is.
 				head.flush();
 				if (import.meta.env.DEV) warnWithoutTitle();

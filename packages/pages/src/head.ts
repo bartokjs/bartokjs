@@ -505,6 +505,11 @@ export interface HeadHost<Element = unknown> {
 export interface LiveHead extends Head {
 	/** Brings the document up to what was said, now. */
 	flush(): void;
+	/**
+	 * The page that the server wrote is gone: nothing of what it wrote is
+	 * kept any longer against what the components say.
+	 */
+	settle(): void;
 }
 
 /**
@@ -512,14 +517,28 @@ export interface LiveHead extends Head {
  * document soon after, or at once with `flush()`.
  *
  * It changes what it knows to be its own: the elements that the server
- * wrote which are the tags that the components first say (by key, or by
- * being the same), and what it adds itself. Anything else in the head is
- * somebody else's and is left where it is.
+ * wrote which are tags that the components say (by key, or by being the
+ * same), and what it adds itself. Anything else in the head is somebody
+ * else's and is left where it is.
+ *
+ * A page may be taken over before all of it is there: a part that waits
+ * has said its tags on the server and not yet here. So what the server
+ * wrote is not judged by the first calls alone. A tag of the server that
+ * no call says stays, and is taken when a call says it later. And one
+ * with a key that the first calls say otherwise stays as the server wrote
+ * it, until the calls say something else of that key than they first did,
+ * or until `settle()`.
  */
 export function createHead<Element>(host: HeadHost<Element>): LiveHead {
 	const said = new Map<number, HeadProps>();
 	let entries = 0;
-	let shown: { tag: Tag; element: Element }[] | undefined;
+	// What is before the mark, in the order it is in: the head's own, and
+	// what the server wrote that no call has said.
+	type Known = { tag: Tag; element: Element; own: boolean };
+	let known: Known[] | undefined;
+	// By key: what the calls first said where the server wrote otherwise,
+	// and what the server wrote.
+	let held = new Map<string, { said: Tag; server: Tag }>();
 	let attributes = { html: {}, body: {} } as Pick<MergedHead, "html" | "body">;
 	let waiting = false;
 
@@ -537,12 +556,26 @@ export function createHead<Element>(host: HeadHost<Element>): LiveHead {
 			[...said].sort((a, b) => a[0] - b[0]).map(([, props]) => props),
 		);
 
-		// The first time, what is there is what the server wrote, and of
-		// that only what is recognized is taken.
-		const adopting = shown === undefined;
-		const before = shown ?? host.read();
+		let tags = next.tags;
+		if (held.size > 0) {
+			// The server's, for as long as the calls say what they first did.
+			const still: typeof held = new Map();
+			tags = tags.map((tag) => {
+				const hold = tag.key === undefined ? undefined : held.get(tag.key);
+				if (!hold || !sameTag(hold.said, tag)) return tag;
+				still.set(tag.key!, hold);
+				return hold.server;
+			});
+			held = still;
+		}
+
+		// The first time, what is there is what the server wrote.
+		const adopting = known === undefined;
+		const before = (known ??= host
+			.read()
+			.map((read) => ({ ...read, own: false })));
 		const taken = new Set<number>();
-		const from = next.tags.map((tag) => {
+		const from = tags.map((tag, at) => {
 			let found = -1;
 			if (tag.key !== undefined) {
 				found = before.findIndex(
@@ -551,6 +584,13 @@ export function createHead<Element>(host: HeadHost<Element>): LiveHead {
 						was.tag.key === tag.key &&
 						was.tag.name === tag.name,
 				);
+
+				const server = before[found]?.tag;
+				if (adopting && server && !sameTag(server, tag)) {
+					if (tags === next.tags) tags = [...tags];
+					held.set(tag.key, { said: tag, server });
+					tags[at] = server;
+				}
 			}
 			if (found < 0) {
 				found = before.findIndex(
@@ -561,12 +601,6 @@ export function createHead<Element>(host: HeadHost<Element>): LiveHead {
 			if (found >= 0) taken.add(found);
 			return found;
 		});
-
-		if (!adopting) {
-			before.forEach((was, index) => {
-				if (!taken.has(index)) host.remove(was.element);
-			});
-		}
 
 		// Whether those that stay are in the order they are to be in. They
 		// nearly always are, and then none of them is moved: a stylesheet
@@ -579,25 +613,40 @@ export function createHead<Element>(host: HeadHost<Element>): LiveHead {
 			return true;
 		});
 
-		const now: { tag: Tag; element: Element }[] = new Array(next.tags.length);
-		let follower: Element | undefined;
-		for (let i = next.tags.length - 1; i >= 0; i--) {
-			const tag = next.tags[i]!;
-			const was = from[i]! < 0 ? undefined : before[from[i]!]!;
-			let element: Element;
-			if (was) {
-				element = was.element;
-				if (!sameTag(was.tag, tag)) host.update(element, was.tag, tag);
-				if (!inOrder) host.place(element, follower);
+		// The head's own that no call says any longer go. What it never
+		// took stays.
+		const all = (known = before.filter((was, index) => {
+			if (taken.has(index) || !was.own) return true;
+			host.remove(was.element);
+			return false;
+		}));
+
+		// Before another of the head's, or before the mark.
+		const place = (entry: Known, follower: Known | undefined) => {
+			host.place(entry.element, follower?.element);
+			const at = all.indexOf(entry);
+			if (at >= 0) all.splice(at, 1);
+			all.splice(follower ? all.indexOf(follower) : all.length, 0, entry);
+		};
+
+		let follower: Known | undefined;
+		for (let i = tags.length - 1; i >= 0; i--) {
+			const tag = tags[i]!;
+			let entry = from[i]! < 0 ? undefined : before[from[i]!]!;
+			if (entry) {
+				if (!sameTag(entry.tag, tag)) {
+					host.update(entry.element, entry.tag, tag);
+				}
+				entry.tag = tag;
+				entry.own = true;
+				if (!inOrder) place(entry, follower);
 			} else {
-				element = host.create(tag);
-				host.place(element, follower);
+				entry = { tag, element: host.create(tag), own: true };
+				place(entry, follower);
 			}
 
-			now[i] = { tag, element };
-			follower = element;
+			follower = entry;
 		}
-		shown = now;
 
 		for (const of of ["html", "body"] as const) {
 			const gone = Object.keys(attributes[of]).filter(
@@ -630,5 +679,10 @@ export function createHead<Element>(host: HeadHost<Element>): LiveHead {
 			};
 		},
 		flush,
+		settle() {
+			if (held.size === 0) return;
+			held.clear();
+			changed();
+		},
 	};
 }
