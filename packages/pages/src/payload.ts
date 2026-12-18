@@ -18,6 +18,11 @@ export interface Failure {
 	level: number;
 	status: number;
 	data: unknown;
+	/**
+	 * In the browser alone: what a part of the page threw while it was
+	 * rendered there. The server sends none.
+	 */
+	error?: unknown;
 }
 
 /**

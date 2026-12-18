@@ -1,15 +1,18 @@
 // React in the browser.
 import {
+	Component as ReactComponent,
 	createElement,
 	startTransition,
 	useEffect,
 	useLayoutEffect,
 	useState,
+	type ReactNode,
 } from "react";
 import { hydrateRoot } from "react-dom/client";
 import {
 	hotExportsOf,
 	type BrowserRenderer,
+	type Part,
 	type Reach,
 	type Source,
 } from "@bartokjs/pages/renderer";
@@ -59,5 +62,60 @@ function Root(props: { source: Source<Component>; reach: Reach }) {
 		source.committed(parts);
 	}, [source, parts]);
 
-	return within(reach, nest(parts));
+	// What a part threw. The source shows other parts when it is told, and
+	// those are rendered at once, before the browser paints: not as a
+	// transition, behind which the place of the part would be empty.
+	const failed = (index: number, error: unknown) => {
+		source.failed(parts, index, error);
+		setParts(source.current());
+	};
+
+	return within(
+		reach,
+		nest(parts, (element, index) =>
+			createElement(Catch, { parts, index, failed }, element),
+		),
+	);
+}
+
+interface CatchProps {
+	parts: readonly Part<Component>[];
+	index: number;
+	failed: (index: number, error: unknown) => void;
+	children?: ReactNode;
+}
+
+interface CatchState {
+	parts: readonly Part<Component>[];
+	thrown: boolean;
+}
+
+// Around each part: what the part throws while it is rendered, or what
+// something inside it does that no boundary of the app's own catches, is
+// the source's to hear of, which then shows other parts. Until those are
+// here nothing is in the part's place, and with them this is as it was
+// before anything was thrown.
+class Catch extends ReactComponent<CatchProps, CatchState> {
+	override state: CatchState = { parts: this.props.parts, thrown: false };
+
+	static getDerivedStateFromProps(
+		props: CatchProps,
+		state: CatchState,
+	): Partial<CatchState> | null {
+		return props.parts === state.parts
+			? null
+			: { parts: props.parts, thrown: false };
+	}
+
+	static getDerivedStateFromError(): Partial<CatchState> {
+		return { thrown: true };
+	}
+
+	override componentDidCatch(error: unknown): void {
+		this.props.failed(this.props.index, error);
+	}
+
+	override render(): ReactNode {
+		return this.state.thrown ? null : this.props.children;
+	}
 }

@@ -102,6 +102,20 @@ export interface Source<Component = unknown> {
 	 * where it belongs.
 	 */
 	committed(parts: readonly Part<Component>[]): void;
+	/**
+	 * To be called by the renderer when a part that `current()` gave threw
+	 * while it was rendered, or something inside the part did, with which
+	 * part of the list it was. The source then shows the boundary that
+	 * stands for the part, and tells its listeners, before this returns.
+	 *
+	 * So a renderer catches what each part throws by itself: what is thrown
+	 * inside a part is that part's, and not the one's outside it.
+	 */
+	failed(
+		parts: readonly Part<Component>[],
+		index: number,
+		error: unknown,
+	): void;
 }
 
 /** A UI library in the browser. */

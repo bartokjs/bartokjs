@@ -35,6 +35,11 @@ interface Hot {
 	levels: Set<string>;
 	/** Called with a level's module that took the place of the one before. */
 	changed?: (next: Readonly<Record<string, unknown>>) => void;
+	/**
+	 * Called when Vite has brought edited modules to the document, whichever
+	 * they are: once for every level that is loaded.
+	 */
+	updated?: () => void;
 }
 
 const GLOBAL = "__bartokPagesHot";
@@ -92,6 +97,7 @@ export function hotCode(module: string, id: string): string {
 		`	import.meta.hot.accept((next) => {\n` +
 		`		if (next) hot.changed?.(next);\n` +
 		`	});\n` +
+		`	import.meta.hot.on("vite:afterUpdate", () => hot.updated?.());\n` +
 		`}\n`
 	);
 }

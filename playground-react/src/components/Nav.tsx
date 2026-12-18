@@ -20,6 +20,9 @@ export function Nav() {
 					<Link href="/broken">Broken</Link>
 				</li>
 				<li>
+					<Link href="/crash">Crash</Link>
+				</li>
+				<li>
 					<Link href="/nowhere">Nowhere</Link>
 				</li>
 			</ul>

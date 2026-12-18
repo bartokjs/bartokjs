@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { PagePayload } from "./payload.ts";
-import { headOf, plan, type Level } from "./plan.ts";
+import { headOf, plan, thrownAt, type Level } from "./plan.ts";
 
 // Components are whatever a renderer takes: here, names.
 const root: Level<string> = { default: "Root", Boundary: "RootBoundary" };
@@ -75,6 +75,105 @@ describe("a page as parts", () => {
 			{ component: "Root", props: { a: 1 } },
 			{ component: "Plain", props: { status: 404, data: undefined } },
 		]);
+	});
+});
+
+describe("a part that threw while it was rendered", () => {
+	const error = new Error("thrown");
+	// The parts of a page after the part at an index threw.
+	const after = (
+		layouts: Level<string>[],
+		of: Level<string> | undefined,
+		index: number,
+		before = payload(),
+	) => {
+		const failure = thrownAt(layouts, of, before, index, error);
+		return failure && plan(layouts, of, { ...before, failure }, "Plain");
+	};
+	const boundary = (component: string) => ({
+		component,
+		props: { status: 500, data: undefined, error },
+	});
+
+	test("its level failed: the page's part is the page, and a layout's is the layout", () => {
+		expect(thrownAt([root, admin], page, payload(), 2, error)).toEqual({
+			level: 2,
+			status: 500,
+			data: undefined,
+			error,
+		});
+		expect(after([root, admin], page, 2)).toEqual([
+			{ component: "Root", props: { a: 1 } },
+			{ component: "Admin", props: { a: 1, b: 2 } },
+			boundary("AdminBoundary"),
+		]);
+		expect(after([root, admin], page, 1)).toEqual([
+			{ component: "Root", props: { a: 1 } },
+			boundary("AdminBoundary"),
+		]);
+		expect(after([root, admin], page, 0)).toEqual([boundary("RootBoundary")]);
+	});
+
+	test("a layout without a component is no part, so the parts after it are of the levels after it", () => {
+		expect(
+			thrownAt([root, data, admin], page, payload(), 1, error)?.level,
+		).toBe(2);
+		expect(
+			thrownAt([root, data, admin], page, payload(), 2, error)?.level,
+		).toBe(3);
+	});
+
+	test("a boundary that threw: the next one outward, in the place of the level outside its own", () => {
+		// The page's load failed, and the boundary of `admin` stands for it.
+		const failed = payload({ level: 2, status: 404, data: undefined });
+		expect(plan([root, admin], page, failed, "Plain")[2]!.component).toBe(
+			"AdminBoundary",
+		);
+		expect(after([root, admin], page, 2, failed)).toEqual([
+			boundary("RootBoundary"),
+		]);
+
+		// A layout before it throws as it does on any page.
+		expect(after([root, admin], page, 1, failed)).toEqual([
+			{ component: "Root", props: { a: 1 } },
+			boundary("AdminBoundary"),
+		]);
+	});
+
+	test("outside the outermost boundary is the plain one alone, and nothing outside that", () => {
+		const first = thrownAt([root], page, payload(), 0, error)!;
+		const second = thrownAt([root], page, payload(first), 0, error)!;
+		expect(second.level).toBe(-1);
+		expect(plan([root], page, payload(second), "Plain")).toEqual([
+			boundary("Plain"),
+		]);
+		expect(headOf([root], page, payload(second), "http://app.test/")).toEqual(
+			[],
+		);
+
+		expect(thrownAt([root], page, payload(second), 0, error)).toBeUndefined();
+		// No boundary of the app's at all: the plain one stood for the page.
+		const plain = thrownAt([{ default: "Root" }], page, payload(), 1, error)!;
+		expect(
+			thrownAt([{ default: "Root" }], page, payload(plain), 1, error),
+		).toBeUndefined();
+	});
+
+	test("the boundary's head is given what was thrown as the boundary is", () => {
+		const said: unknown[] = [];
+		const level: Level<string> = {
+			...page,
+			Boundary: "PageBoundary",
+			boundaryHead: (props) => {
+				said.push(props);
+				return { title: "Broken" };
+			},
+		};
+		const failure = thrownAt([root], level, payload(), 1, error)!;
+		expect(headOf([root], level, payload(failure), "http://app.test/")).toEqual(
+			[{ title: "Broken" }],
+		);
+		expect(said).toEqual([{ status: 500, data: undefined, error }]);
 	});
 });
 

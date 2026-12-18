@@ -14,10 +14,11 @@ import type { shared as outside } from "./shared.ts";
 import * as l0 from "./routes/layout.tsx";
 import type * as p0 from "./routes/(home).page.tsx";
 import type * as p1 from "./routes/broken/(broken).page.tsx";
-import type * as p2 from "./routes/guestbook/(guestbook).page.tsx";
-import type * as p3 from "./routes/held/(held).page.tsx";
-import type * as p4 from "./routes/slow/(slow).page.tsx";
-import type * as p5 from "./routes/[...notFound].page.tsx";
+import type * as p2 from "./routes/crash/(crash).page.tsx";
+import type * as p3 from "./routes/guestbook/(guestbook).page.tsx";
+import type * as p4 from "./routes/held/(held).page.tsx";
+import type * as p5 from "./routes/slow/(slow).page.tsx";
+import type * as p6 from "./routes/[...notFound].page.tsx";
 
 // The hooks and the before-loads of each level, after those of the
 // levels outside it. Outside all of them is what the app has
@@ -30,10 +31,11 @@ const entry = () => import("./entry.client.tsx?assets");
 const al0 = () => import("./routes/layout.tsx?assets");
 const ap0 = () => import("./routes/(home).page.tsx?assets");
 const ap1 = () => import("./routes/broken/(broken).page.tsx?assets");
-const ap2 = () => import("./routes/guestbook/(guestbook).page.tsx?assets");
-const ap3 = () => import("./routes/held/(held).page.tsx?assets");
-const ap4 = () => import("./routes/slow/(slow).page.tsx?assets");
-const ap5 = () => import("./routes/[...notFound].page.tsx?assets");
+const ap2 = () => import("./routes/crash/(crash).page.tsx?assets");
+const ap3 = () => import("./routes/guestbook/(guestbook).page.tsx?assets");
+const ap4 = () => import("./routes/held/(held).page.tsx?assets");
+const ap5 = () => import("./routes/slow/(slow).page.tsx?assets");
+const ap6 = () => import("./routes/[...notFound].page.tsx?assets");
 
 /**
  * What each page and layout is given: the context of its before-load
@@ -57,9 +59,14 @@ export interface Levels {
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["broken/(broken).page"]["props"], PathParams<"/broken">>;
 	};
+	"crash/(crash).page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"/crash"> };
+		props: Levels["layout"]["props"] & DataOf<typeof p2.serverLoad>;
+		head: HeadOf<Levels["crash/(crash).page"]["props"], PathParams<"/crash">>;
+	};
 	"guestbook/(guestbook).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/guestbook"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p2.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p3.serverLoad>;
 		head: HeadOf<Levels["guestbook/(guestbook).page"]["props"], PathParams<"/guestbook">>;
 	};
 	"held/(held).page": {
@@ -74,7 +81,7 @@ export interface Levels {
 	};
 	"[...notFound].page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p5.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p6.serverLoad>;
 		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
 	};
 }
@@ -119,34 +126,33 @@ export const pages = plugin<Outside>()
 	)
 	.use(
 		page({
-			pattern: "/guestbook",
+			pattern: "/crash",
 			id: 2,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/guestbook/(guestbook).page.tsx"),
+			page: () => import("./routes/crash/(crash).page.tsx"),
 			assets: [entry, al0, ap2],
+			forms: f0,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/guestbook",
+			id: 3,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/guestbook/(guestbook).page.tsx"),
+			assets: [entry, al0, ap3],
 			forms: f1,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/held",
-			id: 3,
-			renderer: r0,
-			layouts: [l0],
-			page: () => import("./routes/held/(held).page.tsx"),
-			assets: [entry, al0, ap3],
-			data: false,
-			forms: f0,
-		}),
-	)
-	.use(
-		page({
-			pattern: "/slow",
 			id: 4,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/slow/(slow).page.tsx"),
+			page: () => import("./routes/held/(held).page.tsx"),
 			assets: [entry, al0, ap4],
 			data: false,
 			forms: f0,
@@ -154,12 +160,24 @@ export const pages = plugin<Outside>()
 	)
 	.use(
 		page({
-			pattern: "{+notFound}",
+			pattern: "/slow",
 			id: 5,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/[...notFound].page.tsx"),
+			page: () => import("./routes/slow/(slow).page.tsx"),
 			assets: [entry, al0, ap5],
+			data: false,
+			forms: f0,
+		}),
+	)
+	.use(
+		page({
+			pattern: "{+notFound}",
+			id: 6,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/[...notFound].page.tsx"),
+			assets: [entry, al0, ap6],
 			forms: f0,
 		}),
 	);

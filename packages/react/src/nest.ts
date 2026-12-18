@@ -6,8 +6,16 @@ import type { BoundaryProps, Part } from "@bartokjs/pages/renderer";
 /** A component of React, whatever its props. */
 export type Component = ComponentType<any>;
 
-/** The parts as an element: each is the child of the one before it. */
-export function nest(parts: readonly Part<Component>[]): ReactElement {
+/**
+ * The parts as an element: each is the child of the one before it.
+ *
+ * @param around Given each part's element with what is inside it, and
+ * which part it is: what it returns is there in the element's place.
+ */
+export function nest(
+	parts: readonly Part<Component>[],
+	around?: (element: ReactElement, index: number) => ReactElement,
+): ReactElement {
 	let element: ReactElement | undefined;
 	for (let index = parts.length - 1; index >= 0; index--) {
 		const { component, props } = parts[index]!;
@@ -15,6 +23,7 @@ export function nest(parts: readonly Part<Component>[]): ReactElement {
 			element === undefined
 				? createElement(component, props)
 				: createElement(component, props, element);
+		if (around) element = around(element, index);
 	}
 
 	return element!;

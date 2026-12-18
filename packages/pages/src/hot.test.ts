@@ -17,6 +17,7 @@ describe("an edited level, in development", () => {
 		const code = hotCode("src/routes/layout.tsx", "/app/src/routes/layout.tsx");
 		// As a module of the browser has it from Vite.
 		const accepted: ((next: unknown) => void)[] = [];
+		const heard: Record<string, () => void> = {};
 		const run = new Function(
 			"meta",
 			code
@@ -27,6 +28,9 @@ describe("an edited level, in development", () => {
 			module: undefined as string | undefined,
 			hot: {
 				accept: (callback: (next: unknown) => void) => accepted.push(callback),
+				on: (event: string, callback: () => void) => {
+					heard[event] = callback;
+				},
 			},
 		};
 		run(meta);
@@ -41,6 +45,13 @@ describe("an edited level, in development", () => {
 		accepted[0]!(undefined);
 		accepted[0]!({ common: { a: 1 } });
 		expect(given).toEqual([{ common: { a: 1 } }]);
+
+		// Whatever was edited, who listens is told that it is in the document.
+		heard["vite:afterUpdate"]!();
+		let updates = 0;
+		hot().updated = () => void updates++;
+		heard["vite:afterUpdate"]!();
+		expect(updates).toBe(1);
 
 		// Without Vite's development server it is the export alone.
 		run({});

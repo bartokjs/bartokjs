@@ -33,7 +33,7 @@ import {
 } from "./navigation.ts";
 import { withoutAction, type FormResult, type Forms } from "./form.ts";
 import type { PagePayload } from "./payload.ts";
-import { headOf, plan, type Level, type Part } from "./plan.ts";
+import { headOf, plan, thrownAt, type Level, type Part } from "./plan.ts";
 import type { BrowserRenderer } from "./renderer.ts";
 
 export interface StartOptions {
@@ -157,42 +157,87 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 
 	// Made once for each page that is shown, and not for each one who asks.
 	// Which page a list of parts is of is kept, for when the renderer says
-	// that it is on the screen.
-	const pages = new WeakMap<readonly Part[], Shown>();
-	const partsOf = (shown: Shown) => {
+	// that it is on the screen: the page that the client shows, and the
+	// page as the parts show it, which has a failure of the browser's own
+	// where a part threw while it was rendered.
+	const pages = new WeakMap<readonly Part[], { shown: Shown; as: Shown }>();
+	const partsOf = (shown: Shown, as = shown) => {
 		const made = plan(
-			shown.layouts as readonly Level[],
-			shown.page as Level,
-			shown.payload,
+			as.layouts as readonly Level[],
+			as.page as Level,
+			as.payload,
 			renderer.Boundary,
 		);
-		pages.set(made, shown);
+		pages.set(made, { shown, as });
 		return made;
 	};
 
 	let parts = partsOf(client.current()!);
+	// Whether a boundary is shown for what a part threw here.
+	let thrown = false;
+	const partsListeners = new Set<() => void>();
+	client.subscribe((shown) => {
+		parts = partsOf(shown);
+		thrown = false;
+		for (const listener of partsListeners) listener();
+	});
+
 	renderer.mount(
 		document.getElementById("root")!,
 		{
 			current: () => parts,
-			subscribe: (listener) =>
-				client.subscribe((shown) => {
-					parts = partsOf(shown);
-					listener();
-				}),
+			subscribe(listener) {
+				partsListeners.add(listener);
+				return () => void partsListeners.delete(listener);
+			},
 			committed(done) {
-				const shown = pages.get(done);
+				const page = pages.get(done);
 				// The head first: a page is not there before its title is.
-				if (shown) showHead(shown);
+				if (page) showHead(page.as);
 				if (import.meta.env.DEV) warnWithoutTitle();
 
-				if (shown) navigation.committed(shown);
+				if (page) navigation.committed(page.shown);
+			},
+			failed(list, index, error) {
+				// Nobody else is told of it: the renderer caught it.
+				report(error);
+
+				const page = pages.get(list);
+				// Something else is shown by now.
+				if (list !== parts || !page) return;
+				const { layouts, page: module, payload } = page.as;
+				const failure = thrownAt(
+					layouts as readonly Level[],
+					module as Level,
+					payload,
+					index,
+					error,
+				);
+				if (!failure) return;
+
+				// The same page still, to the client and to the navigation:
+				// it is shown again as it was meant when the client shows
+				// it again, or another.
+				parts = partsOf(page.shown, {
+					...page.as,
+					payload: { ...payload, failure },
+				});
+				thrown = true;
+				for (const listener of partsListeners) listener();
 			},
 		},
 		{ navigation, forms },
 	);
 
 	if (import.meta.env.DEV) {
+		// A module was edited while a boundary stands for what a part threw
+		// here, which the edit may have been made for. The document is
+		// loaded again: the UI library's refresh would render the boundary
+		// again, and what threw is not among the parts any more.
+		hot().updated = () => {
+			if (thrown) location.reload();
+		};
+
 		// A level was edited. Its components are the business of the UI
 		// library's refresh. What else the pages read of it they show
 		// themselves: the head is said again, and where what the data is
@@ -229,6 +274,14 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	}
 
 	return navigation;
+}
+
+// Says an error as the browser says one that nothing caught: in the
+// console, and to whoever listens for the window's `error`, as what
+// collects an app's errors does.
+function report(error: unknown): void {
+	if (typeof reportError === "function") reportError(error);
+	else console.error(error);
 }
 
 let warned = false;

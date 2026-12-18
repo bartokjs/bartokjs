@@ -4,12 +4,17 @@
 // parts inside each other. What the levels say of the document's head is
 // collected here too, by the same rule.
 import type { HeadInfo, HeadOf, HeadProps } from "./head.ts";
-import { propsAt, type PagePayload } from "./payload.ts";
+import { propsAt, type Failure, type PagePayload } from "./payload.ts";
 
 /** What a `Boundary` is given: the status, and the data of a refusal. */
 export interface BoundaryProps {
 	status: number;
 	data: unknown;
+	/**
+	 * What was thrown, where the boundary stands for something that threw
+	 * while it was rendered in the browser. The status is 500 then.
+	 */
+	error?: unknown;
 }
 
 /**
@@ -77,6 +82,7 @@ export function plan<Component>(
 			status: failure.status,
 			data: failure.data,
 		};
+		if ("error" in failure) props.error = failure.error;
 		parts.push({ component, props });
 	} else {
 		parts.push({
@@ -86,6 +92,52 @@ export function plan<Component>(
 	}
 
 	return parts;
+}
+
+/**
+ * The failure that a part is which threw while it was rendered: the level
+ * of the part failed, with the status 500, as a level whose load threw
+ * does on the server.
+ *
+ * Where the part is a boundary itself, the level outside the boundary's
+ * own failed: the next boundary outward is shown, in that level's place.
+ * Outside the outermost level there is the plain boundary and no layout.
+ * When that one threw there is nothing left to show, and no failure.
+ *
+ * @param index Which of the parts that `plan()` gives for the same page.
+ */
+export function thrownAt(
+	layouts: readonly Level[],
+	page: Level | undefined,
+	payload: PagePayload,
+	index: number,
+	error: unknown,
+): Failure | undefined {
+	const { failure } = payload;
+	const thrown = (level: number): Failure => ({
+		level,
+		status: 500,
+		data: undefined,
+		error,
+	});
+	const shown = failure
+		? Math.min(failure.level, layouts.length)
+		: layouts.length;
+
+	let part = 0;
+	for (let level = 0; level < shown; level++) {
+		if (layouts[level]!.default === undefined) continue;
+		if (part++ === index) return thrown(level);
+	}
+
+	if (!failure) return thrown(layouts.length);
+
+	for (let level = failure.level; level >= 0; level--) {
+		const found = level < layouts.length ? layouts[level] : page;
+		if (found?.Boundary !== undefined) return thrown(level - 1);
+	}
+
+	return undefined;
 }
 
 /**
@@ -134,6 +186,7 @@ export function headOf(
 					status: failure.status,
 					data: failure.data,
 				};
+				if ("error" in failure) props.error = failure.error;
 				say(found.boundaryHead, props);
 				break;
 			}
