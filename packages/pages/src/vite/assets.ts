@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join, posix, relative } from "node:path";
+import { dirname, posix, relative, resolve } from "node:path";
 import {
 	isCSSRequest,
 	normalizePath,
@@ -131,9 +131,11 @@ export function assets(options: AssetsOptions): Plugin {
 			if (!ssr.isBuilt) await builder.build(ssr);
 			if (!client.isBuilt) await builder.build(client);
 
+			// A folder of the build is from the root, or a whole path (as
+			// those are that Cloudflare's plugin sets).
 			const { manifest, outDir } = client.config.build;
 			const written = await readFile(
-				join(
+				resolve(
 					config.root,
 					outDir,
 					typeof manifest === "string" ? manifest : ".vite/manifest.json",
@@ -141,7 +143,11 @@ export function assets(options: AssetsOptions): Plugin {
 				"utf8",
 			);
 
-			const target = join(config.root, ssr.config.build.outDir, MANIFEST_FILE);
+			const target = resolve(
+				config.root,
+				ssr.config.build.outDir,
+				MANIFEST_FILE,
+			);
 			await mkdir(dirname(target), { recursive: true });
 			await writeFile(target, `export default ${written};\n`);
 		},

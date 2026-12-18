@@ -214,7 +214,9 @@ describe("built", () => {
 				},
 				ssr: {
 					build: {
-						outDir: "dist/server",
+						// A whole path, as a plugin for a platform may set it:
+						// the client's is from the root.
+						outDir: join(root, "dist/server"),
 						rollupOptions: { input: "src/server.ts" },
 					},
 				},
