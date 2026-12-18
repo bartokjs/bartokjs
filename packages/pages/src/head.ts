@@ -163,7 +163,9 @@ export const DEFAULT_HEAD: HeadProps = {
  * Makes one head of the calls, the later over the earlier.
  *
  * A tag with a key takes the place of the tag of that key, where the
- * earlier one was. Tags without a key are all there.
+ * earlier one was. Tags without a key are all there, and those that are
+ * written the same are one, where the first was: two components that ask
+ * for one stylesheet, or a component that a renderer rendered twice.
  */
 export function mergeHead(calls: Iterable<HeadProps>): MergedHead {
 	const html: Record<string, string> = {};
@@ -171,11 +173,17 @@ export function mergeHead(calls: Iterable<HeadProps>): MergedHead {
 	// By key, or by a number for a tag that has none. A map keeps the place
 	// of a key that is set again.
 	const tags = new Map<string | number, Tag>();
-	let unkeyed = 0;
+	const unkeyed: Tag[] = [];
 
 	const add = (raw: Raw) => {
 		const tag = tagOf(raw);
-		if (tag) tags.set(tag.key ?? unkeyed++, tag);
+		if (!tag) return;
+		if (tag.key !== undefined) {
+			tags.set(tag.key, tag);
+		} else if (!unkeyed.some((other) => sameTag(other, tag))) {
+			tags.set(unkeyed.length, tag);
+			unkeyed.push(tag);
+		}
 	};
 
 	const each = (props: HeadProps) => {

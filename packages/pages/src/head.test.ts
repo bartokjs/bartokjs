@@ -116,6 +116,38 @@ describe("the calls, made one head", () => {
 		);
 	});
 
+	test("tags without a key that are written the same are one, where the first was", () => {
+		const sheet = {
+			tagName: "link",
+			rel: "stylesheet",
+			href: "/a.css",
+		} as const;
+		const script = { tagName: "script", textContent: "a()" } as const;
+
+		expect(
+			written(
+				{ elements: [sheet, script, { tagName: "script", src: "/b.js" }] },
+				{
+					elements: [
+						{ tagName: "script", textContent: "b()" },
+						// The same attributes, in another order
+						{ tagName: "link", href: "/a.css", rel: "stylesheet" },
+						script,
+						{ ...sheet, media: "print" },
+					],
+				},
+			),
+		).toBe(
+			// Scripts are before stylesheets, whatever the calls' order.
+			DEFAULTS +
+				`<script>a()</script>` +
+				`<script src="/b.js"></script>` +
+				`<script>b()</script>` +
+				`<link rel="stylesheet" href="/a.css">` +
+				`<link rel="stylesheet" href="/a.css" media="print">`,
+		);
+	});
+
 	test("a later tag of a key is the whole tag, not the earlier one with changes", () => {
 		expect(
 			written(
