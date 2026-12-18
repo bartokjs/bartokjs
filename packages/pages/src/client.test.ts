@@ -21,9 +21,12 @@ import type { PagePayload } from "./payload.ts";
 import { plan, type Level } from "./plan.ts";
 import { find, routes } from "./vite/fixture/routes.client.gen.ts";
 import { pages } from "./vite/fixture/routes.gen.ts";
+import { shared } from "./vite/fixture/shared.ts";
 
 const ORIGIN = "http://localhost";
-const handle = createFetchHandler(bartok().use(pages).createHandler());
+const handle = createFetchHandler(
+	bartok().use(shared).use(pages).createHandler(),
+);
 
 // A client whose requests go to the server's handler, with the headers of
 // a browser that is somebody (or nobody).

@@ -45,6 +45,12 @@ export function checks(
 	text(orgPage.ctx.stamp);
 
 	text(rest.ctx.params.rest, rest.ctx.site);
+
+	// What the app has before the pages is there at every level, before
+	// the level's own hooks too.
+	text(admin.before.tenant, org.ctx.tenant, member.ctx.tenant, rest.ctx.tenant);
+	// @ts-expect-error The app said nothing of this.
+	text(rest.ctx.session);
 	// @ts-expect-error No before-load is outside this page.
 	text(rest.ctx.locals);
 }

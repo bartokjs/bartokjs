@@ -194,6 +194,40 @@ describe("the file of the routes", () => {
 		expect(code).not.toContain(`./lib/index.ts`);
 	});
 
+	it("begins every level with what the app has before the pages, where it is told of a chain, and requires it", () => {
+		const code = generateRoutes(
+			[
+				{
+					pattern: "/",
+					page: "src/routes/(home).page.tsx",
+					layouts: ["src/routes/layout.tsx"],
+					renderer: PREACT,
+					plugin: "test",
+				},
+			],
+			(module) =>
+				new Set(
+					module.endsWith("layout.tsx")
+						? ["default", "serverHooks"]
+						: ["default"],
+				),
+			{ ...OPTIONS, context: { module: "src/hooks.ts", export: "default" } },
+		);
+
+		// The type alone: the chain is the app's to use.
+		expect(code).toContain(
+			`import type { default as outside } from "./hooks.ts";`,
+		);
+		expect(code).toContain(
+			[
+				`type Outside = CtxOf<typeof outside>;`,
+				`const base = chain<Outside>();`,
+				`const hl0 = chain<Within<"/"> & Outside>().use(l0.serverHooks);`,
+			].join("\n"),
+		);
+		expect(code).toContain(`export const pages = plugin<Outside>()`);
+	});
+
 	it("has each page import what its levels and the entry of the browser need in a document", () => {
 		const code = generateRoutes(
 			[
@@ -499,6 +533,8 @@ describe("the fixture's routes", () => {
 		// Without what a page needs in its document: those are imports that
 		// the plugin answers, and no Vite with the plugin runs here.
 		clientEntry: false as const,
+		// What the fixture's app has before its pages.
+		context: { module: "src/vite/fixture/shared.ts", export: "shared" },
 	};
 
 	it("are what the generator writes", async () => {
@@ -532,10 +568,24 @@ describe("the fixture's routes", () => {
 
 	const asking = async () => {
 		const { pages } = await import("./fixture/routes.gen.ts");
-		const handle = createFetchHandler(bartok().use(pages).createHandler());
+		const { shared } = await import("./fixture/shared.ts");
+		const handle = createFetchHandler(
+			bartok().use(shared).use(pages).createHandler(),
+		);
 		return (path: string, headers?: Record<string, string>) =>
 			handle(new Request("http://localhost" + path, { headers }));
 	};
+
+	it("have what the app has before them in the context of every level, and require it of the app", async () => {
+		const ask = await asking();
+		const rest = await ask("/nowhere", { "x-tenant": "acme" });
+		expect(rest.status).toBe(404);
+		expect(rest.headers.get("x-for-tenant")).toBe("acme");
+
+		const { pages } = await import("./fixture/routes.gen.ts");
+		// @ts-expect-error The app has nothing of what the pages require.
+		bartok().use(pages);
+	});
 
 	it("render a page inside its layouts", async () => {
 		const ask = await asking();

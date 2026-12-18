@@ -15,7 +15,7 @@ import {
 import { describe, expect, test, vi } from "vitest";
 import { Head, useHead, useLocation } from "./context.ts";
 import type { Component } from "./nest.ts";
-import { renderer } from "./server.ts";
+import { renderer, type RenderOptions } from "./server.ts";
 
 // Nothing said of how: a stream.
 const STREAM = {};
@@ -289,6 +289,44 @@ describe("React on the server", () => {
 			expect(sent).not.toContain("<script");
 			expect(logged).toHaveBeenCalledTimes(1);
 			expect(logged.mock.calls[0]![0]).toEqual(new Error("No part"));
+		} finally {
+			logged.mockRestore();
+		}
+	});
+
+	test("fails a page that may not be a stream when something inside a `<Suspense>` goes wrong, where it is told to, and leaves saying so to who is told of the failure", async () => {
+		function Broken(): ReactElement {
+			throw new Error("No part");
+		}
+
+		function Page() {
+			return createElement(
+				Suspense,
+				{ fallback: createElement("p", null, "Wait") },
+				createElement(Broken),
+			);
+		}
+
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			await expect(
+				Promise.resolve(
+					renderer.render([part(Layout), part(Page)], reach(), {
+						stream: false,
+						failOnSuspenseError: true,
+					} as RenderOptions),
+				),
+			).rejects.toThrow("No part");
+			expect(logged).not.toHaveBeenCalled();
+
+			// A stream has been begun by then: it is sent all the same.
+			const sent = await text(
+				await renderer.render([part(Layout), part(Page)], reach(), {
+					failOnSuspenseError: true,
+				} as RenderOptions),
+			);
+			expect(sent).toContain("<p>Wait</p>");
+			expect(logged).toHaveBeenCalledTimes(1);
 		} finally {
 			logged.mockRestore();
 		}

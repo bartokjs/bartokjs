@@ -34,6 +34,21 @@ bartok()
 
 A layout with hooks has its pages ask the server on every navigation, so what is true of every page is better said in the app, as here.
 
+What the app puts into the context before the pages (a session, the `renderOptions` above) is there for every level when it runs. For it to be in their types, the app has it in a chain of a module of its own, and `routes()` is told of the chain:
+
+```ts
+// src/shared.ts
+export const shared = chain<BaseContext>().use(cookies()).use(session());
+
+// src/entry.server.ts: once, for the pages and for everything else after it
+bartok().use(shared).use("/api", api).use(pages);
+
+// vite.config.ts
+routes({ context: { module: "src/shared.ts", export: "shared" } });
+```
+
+The written routes import the type of that chain, every level begins with it (`Levels["layout"]["ctx"].session`), and `pages` requires it: an app that uses the pages without the chain before them does not compile. A string names a module whose default export is the chain. The module must not import the written routes. What the pages alone need can be a hook of the root layout (`serverHooks`) in its place, which needs none of this.
+
 What the package has for whom:
 
 - `@bartokjs/pages`: for the pages and layouts (`loaded()`, `redirect()`, `refused()`, the types), and for the written routes.

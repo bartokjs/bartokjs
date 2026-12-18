@@ -10,6 +10,7 @@ export {
 } from "./context.ts";
 export { Link, type LinkProps } from "./link.tsx";
 export type { Component } from "./nest.ts";
+export type { RenderOptions } from "./server.ts";
 export type {
 	HeadElement,
 	HeadProps,
@@ -17,7 +18,6 @@ export type {
 	MetaElement,
 	NoscriptElement,
 	RemovedElement,
-	RenderOptions,
 	ScriptElement,
 	StyleElement,
 } from "@bartokjs/pages/renderer";

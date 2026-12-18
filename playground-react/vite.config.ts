@@ -49,5 +49,12 @@ export default defineConfig({
 
 	// The pages of `src/routes`, written into `src/routes.gen.ts` and
 	// `src/routes.client.gen.ts`, and rendered with React.
-	plugins: [reactRenderer(), vavite(), fsRoutes(), routes()],
+	// What the server's entry uses before the pages is in the types of every
+	// page and layout: `context` names the chain.
+	plugins: [
+		reactRenderer(),
+		vavite(),
+		fsRoutes(),
+		routes({ context: { module: "src/shared.ts", export: "shared" } }),
+	],
 });

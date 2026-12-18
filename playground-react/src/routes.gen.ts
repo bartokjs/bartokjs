@@ -3,21 +3,27 @@
 /* eslint-disable */
 import { chain, plugin, type PathParams } from "bartokjs";
 import {
+	entering,
 	page,
 	type CtxOf,
 	type DataOf,
+	type Within,
 } from "@bartokjs/pages";
 import { renderer as r0 } from "@bartokjs/react/server";
+import type { shared as outside } from "./shared.ts";
 import * as l0 from "./routes/layout.tsx";
 import type * as p0 from "./routes/(home).page.tsx";
-import type * as p1 from "./routes/broken/(broken).page.tsx";
+import * as p1 from "./routes/broken/(broken).page.tsx";
 import type * as p2 from "./routes/held/(held).page.tsx";
 import type * as p3 from "./routes/slow/(slow).page.tsx";
 import type * as p4 from "./routes/[...notFound].page.tsx";
 
 // The hooks and the before-loads of each level, after those of the
-// levels outside it.
-const base = chain();
+// levels outside it. Outside all of them is what the app has
+// before the pages, which they require: the chain that it uses there.
+type Outside = CtxOf<typeof outside>;
+const base = chain<Outside>();
+const hp1 = chain<Within<"/broken"> & Outside>().beforeHandler(entering(1)).use(p1.serverHooks);
 
 // What the entry of the browser and each level need in a document.
 const entry = () => import("./entry.client.tsx?assets");
@@ -43,7 +49,7 @@ export interface Levels {
 		props: Levels["layout"]["props"] & DataOf<typeof p0.serverLoad>;
 	};
 	"broken/(broken).page": {
-		ctx: CtxOf<typeof base> & { params: PathParams<"/broken"> };
+		ctx: CtxOf<typeof hp1> & { params: PathParams<"/broken"> };
 		props: Levels["layout"]["props"];
 	};
 	"held/(held).page": {
@@ -61,7 +67,7 @@ export interface Levels {
 }
 
 /** The routes of the pages, for the server. */
-export const pages = plugin()
+export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "/",
@@ -78,9 +84,9 @@ export const pages = plugin()
 			id: 1,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/broken/(broken).page.tsx"),
+			page: p1,
+			chain: hp1,
 			assets: [entry, al0, ap1],
-			data: false,
 		}),
 	)
 	.use(

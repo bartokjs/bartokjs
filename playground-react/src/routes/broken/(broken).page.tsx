@@ -1,5 +1,13 @@
 import { Suspense } from "react";
-import { useHead } from "@bartokjs/react";
+import { chain } from "bartokjs";
+import { useHead, type RenderOptions } from "@bartokjs/react";
+
+// Sent whole, the page fails of what goes wrong in a part of it: a crawler
+// is not given a fallback to keep. What the app said of the rest stays.
+export const serverHooks = chain<{ renderOptions: RenderOptions }>().refine(
+	"renderOptions",
+	(ctx): RenderOptions => ({ ...ctx.renderOptions, failOnSuspenseError: true }),
+);
 
 // Throws where there is no document: on the server, and not in the browser.
 function OnlyInTheBrowser() {
@@ -13,9 +21,10 @@ function OnlyInTheBrowser() {
 /**
  * A page of which a part goes wrong on the server. The server says so
  * (its log has the error) and sends the page with the fallback where the
- * part would be, and React in the browser renders the part itself. A page
- * that is sent whole, to a crawler, is the same: one that runs no scripts
- * has the fallback there.
+ * part would be, and React in the browser renders the part itself.
+ *
+ * A page that is sent whole, to a crawler, would be the same. This one
+ * says otherwise in its hook: it is an error of the server then.
  */
 export default function BrokenPage() {
 	useHead({ title: "Broken | Pages with React" });

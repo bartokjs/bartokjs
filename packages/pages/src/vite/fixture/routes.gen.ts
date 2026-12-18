@@ -12,6 +12,7 @@ import {
 	type Within,
 } from "../../index.ts";
 import { renderer as r0 } from "@bartokjs/preact/server";
+import type { shared as outside } from "./shared.ts";
 import * as l0 from "./routes/layout.ts";
 import * as l1 from "./routes/admin/layout.ts";
 import * as l2 from "./routes/admin/[org]/layout.ts";
@@ -21,13 +22,15 @@ import * as p2 from "./routes/admin/[org]/members/[id].page.ts";
 import type * as p3 from "./routes/[...rest].page.ts";
 
 // The hooks and the before-loads of each level, after those of the
-// levels outside it.
-const base = chain();
-const hl0 = chain<Within<"/">>().use(l0.serverHooks);
-const cl1 = chain<Within<"/admin/{org}">>().use(hl0).derive("locals", first(1, l1.serverBeforeLoad));
-const hl2 = chain<Within<"/admin/{org}">>().use(cl1).beforeHandler(entering(2)).use(l2.serverHooks);
+// levels outside it. Outside all of them is what the app has
+// before the pages, which they require: the chain that it uses there.
+type Outside = CtxOf<typeof outside>;
+const base = chain<Outside>();
+const hl0 = chain<Within<"/"> & Outside>().use(l0.serverHooks);
+const cl1 = chain<Within<"/admin/{org}"> & Outside>().use(hl0).derive("locals", first(1, l1.serverBeforeLoad));
+const hl2 = chain<Within<"/admin/{org}"> & Outside>().use(cl1).beforeHandler(entering(2)).use(l2.serverHooks);
 const cl2 = hl2.refine("locals", further(2, l2.serverBeforeLoad));
-const hp2 = chain<Within<"/admin/{org}/members/{id}">>().use(cl2).beforeHandler(entering(3)).use(p2.serverHooks);
+const hp2 = chain<Within<"/admin/{org}/members/{id}"> & Outside>().use(cl2).beforeHandler(entering(3)).use(p2.serverHooks);
 
 /**
  * What each page and layout is given: the context of its before-load
@@ -68,7 +71,7 @@ export interface Levels {
 }
 
 /** The routes of the pages, for the server. */
-export const pages = plugin()
+export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "/",

@@ -100,6 +100,19 @@ export interface RoutesOptions {
 	 */
 	clientEntry?: string | false;
 	/**
+	 * A chain that the app uses before the pages (`bartok().use(shared)
+	 * .use(pages)`), as the module that exports it, from Vite's root: its
+	 * default export, or the export that is named. Every level of every
+	 * page has what that chain puts into the context, in its types, and the
+	 * written `pages` requires it: an app that uses the pages without it
+	 * before them does not compile.
+	 *
+	 * Only the type of the chain is imported, and the module must not
+	 * import the written routes. Without this, a level knows nothing of
+	 * what the app's own hooks gave.
+	 */
+	context?: string | { module: string; export?: string };
+	/**
 	 * A name for the build, which a server and a client must share to
 	 * understand each other: a client of another build loads its pages in
 	 * full. Unless this is given it is the environment variable
@@ -119,6 +132,7 @@ interface Resolved {
 	runtime: string;
 	clientRuntime: string;
 	clientEntry: string | false;
+	context?: { module: string; export: string } | undefined;
 }
 
 const PAGE_EXPORTS = [
@@ -175,6 +189,15 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		runtime: options.runtime ?? "@bartokjs/pages",
 		clientRuntime: options.clientRuntime ?? "@bartokjs/pages/client",
 		clientEntry: options.clientEntry ?? "src/entry.client.tsx",
+		context:
+			options.context === undefined
+				? undefined
+				: typeof options.context === "string"
+					? { module: options.context, export: "default" }
+					: {
+							module: options.context.module,
+							export: options.context.export ?? "default",
+						},
 	};
 
 	let config: ResolvedConfig;
@@ -475,6 +498,15 @@ export function generateRoutes(
 	const imports: string[] = [];
 	const chains: string[] = [];
 
+	// What the app has before the pages, if it said: the type of a chain,
+	// which every level begins with and the plugin requires.
+	const { context } = options;
+	if (context) {
+		imports.push(
+			`import type { ${context.export} as outside } from ${specifier(context.module)};`,
+		);
+	}
+
 	// A renderer is a page's own. A layout is rendered by its pages', so
 	// its pages have to agree.
 	const renderers = new Map<string, string>();
@@ -561,7 +593,7 @@ export function generateRoutes(
 	// on a chain changes that chain, and the chain outside is also what the
 	// other levels under it begin with.
 	const start = (pattern: string, outside: string) =>
-		`chain<Within<${JSON.stringify(pattern)}>>()` +
+		`chain<Within<${JSON.stringify(pattern)}>${context ? " & Outside" : ""}>()` +
 		(outside === "base" ? "" : `.use(${outside})`);
 
 	// After every page is known: a layout's parameters are those of the
@@ -690,8 +722,18 @@ export function generateRoutes(
 		...imports,
 		``,
 		`// The hooks and the before-loads of each level, after those of the`,
-		`// levels outside it.`,
-		`const base = chain();`,
+		`// levels outside it.${context ? " Outside all of them is what the app has" : ""}`,
+		...(context
+			? [
+					`// before the pages, which they require: the chain that it uses there.`,
+				]
+			: []),
+		...(context
+			? [
+					`type Outside = CtxOf<typeof outside>;`,
+					`const base = chain<Outside>();`,
+				]
+			: [`const base = chain();`]),
 		...chains,
 		...(assets.length > 0
 			? [
@@ -710,7 +752,7 @@ export function generateRoutes(
 		`}`,
 		``,
 		`/** The routes of the pages, for the server. */`,
-		`export const pages = plugin()${pages.length > 0 ? "\n" + pages.join("\n") : ""};`,
+		`export const pages = plugin${context ? "<Outside>" : ""}()${pages.length > 0 ? "\n" + pages.join("\n") : ""};`,
 		``,
 	].join("\n");
 

@@ -1,8 +1,33 @@
 // React on the server.
 import { renderToReadableStream } from "react-dom/server";
-import type { ServerRenderer } from "@bartokjs/pages/renderer";
+import type {
+	RenderOptions as PagesRenderOptions,
+	ServerRenderer,
+} from "@bartokjs/pages/renderer";
 import { within } from "./context.ts";
 import { Boundary, nest, type Component } from "./nest.ts";
+
+/**
+ * How a page is to be rendered for a request: what a hook puts into the
+ * context as `renderOptions`. What the pages know of it, and what this
+ * renderer reads besides.
+ */
+export interface RenderOptions extends PagesRenderOptions {
+	/**
+	 * For a page that may not be a stream (`stream: false`): `true` has
+	 * what throws inside a `<Suspense>` fail the page, as what throws
+	 * outside one does. An error of the server, so nobody is sent the
+	 * fallback in the place of that part.
+	 *
+	 * Without it such a page is as a stream is: the fallback is sent there,
+	 * the server logs what went wrong, and React in the browser renders the
+	 * part itself. A reader that runs no scripts has the fallback.
+	 *
+	 * A page that is a stream has been begun when its parts are rendered,
+	 * so this says nothing of one.
+	 */
+	readonly failOnSuspenseError?: boolean | undefined;
+}
 
 export const renderer: ServerRenderer<Component> = {
 	Boundary,
@@ -10,9 +35,9 @@ export const renderer: ServerRenderer<Component> = {
 	// rendered: that is what the document's head is made of, and what
 	// fails the page if it throws. What is inside one is sent when it is
 	// there.
-	render: (parts, reach, { stream }) =>
-		stream === false
-			? whole(within(reach, nest(parts)))
+	render: (parts, reach, options: RenderOptions) =>
+		options.stream === false
+			? whole(within(reach, nest(parts)), options.failOnSuspenseError === true)
 			: renderToReadableStream(within(reach, nest(parts)), { onError }),
 };
 
@@ -31,12 +56,25 @@ function onError(error: unknown): void {
 //
 // What goes wrong inside a `<Suspense>` is as it is in a stream: the
 // fallback is sent in that place, for the browser to render the part
-// itself, and the server hears of it here. A reader that runs no scripts
-// has the fallback there, and the rest of the page.
+// itself, and the server hears of it here. Unless the page is to fail of
+// it: then the first of them is thrown, for who is told of the failure to
+// say, and the others are said here.
 async function whole(
 	page: Parameters<typeof renderToReadableStream>[0],
+	fail: boolean,
 ): Promise<ReadableStream<Uint8Array>> {
-	const rendered = await renderToReadableStream(page, { onError });
+	let failed: { error: unknown } | undefined;
+	const rendered = await renderToReadableStream(page, {
+		onError(error) {
+			if (fail && !failed) failed = { error };
+			else onError(error);
+		},
+	});
 	await rendered.allReady;
+	if (failed) {
+		void rendered.cancel();
+		throw failed.error;
+	}
+
 	return rendered;
 }
