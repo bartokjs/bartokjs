@@ -259,27 +259,36 @@ describe("React on the server", () => {
 		]);
 	});
 
-	test("fails a page that may not be a stream when something inside a `<Suspense>` goes wrong, and leaves saying so to who is told", async () => {
+	test("sends a page that may not be a stream with the fallback of a `<Suspense>` in which something went wrong, for the browser to render that part, and says so once", async () => {
 		function Broken(): ReactElement {
 			throw new Error("No part");
 		}
 
 		function Page() {
 			return createElement(
-				Suspense,
-				{ fallback: createElement("p", null, "Wait") },
-				createElement(Broken),
+				"main",
+				null,
+				createElement("h1", null, "Whole"),
+				createElement(
+					Suspense,
+					{ fallback: createElement("p", null, "Wait") },
+					createElement(Broken),
+				),
 			);
 		}
 
 		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
-			await expect(
-				Promise.resolve(
-					renderer.render([part(Layout), part(Page)], reach(), WHOLE),
-				),
-			).rejects.toThrow("No part");
-			expect(logged).not.toHaveBeenCalled();
+			const sent = await text(
+				await renderer.render([part(Layout), part(Page)], reach(), WHOLE),
+			);
+			expect(sent).toContain("<h1>Whole</h1>");
+			expect(sent).toContain("<p>Wait</p>");
+			// What tells React in the browser to render the part itself.
+			expect(sent).toContain("<!--$!-->");
+			expect(sent).not.toContain("<script");
+			expect(logged).toHaveBeenCalledTimes(1);
+			expect(logged.mock.calls[0]![0]).toEqual(new Error("No part"));
 		} finally {
 			logged.mockRestore();
 		}

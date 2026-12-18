@@ -26,26 +26,17 @@ function onError(error: unknown): void {
 }
 
 // For a page that may not be sent bit by bit: given when all of it has
-// been rendered, so that nothing in it is a fallback and no script moves
-// anything into its place.
+// been rendered, so that nothing in it waits and no script moves anything
+// into its place.
 //
-// Its reader may run no scripts, so there is nobody to try again what went
-// wrong inside a `<Suspense>`: that fails the page, as what is outside one
-// does. Who is told of the failure says it, not this.
+// What goes wrong inside a `<Suspense>` is as it is in a stream: the
+// fallback is sent in that place, for the browser to render the part
+// itself, and the server hears of it here. A reader that runs no scripts
+// has the fallback there, and the rest of the page.
 async function whole(
 	page: Parameters<typeof renderToReadableStream>[0],
 ): Promise<ReadableStream<Uint8Array>> {
-	let failed: { error: unknown } | undefined;
-	const rendered = await renderToReadableStream(page, {
-		onError(error) {
-			failed ??= { error };
-		},
-	});
+	const rendered = await renderToReadableStream(page, { onError });
 	await rendered.allReady;
-	if (failed) {
-		void rendered.cancel();
-		throw failed.error;
-	}
-
 	return rendered;
 }

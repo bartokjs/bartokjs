@@ -22,11 +22,21 @@ A page is sent as a stream (`renderToReadableStream`).
 - What is inside a `<Suspense>` is sent when it is there, after its fallback. What it says of the head (`useHead`) is not in the document, which was sent by then: the browser's head has it once the page is hydrated. What throws there is logged on the server, and the browser renders that part itself.
 - In the browser a navigation is a transition: a page that waits outside every `<Suspense>` leaves the page before it on the screen until it is there, and a link to it says `data-pending` meanwhile.
 
-A page that may not be a stream (`renderOptions` in the context with `stream: false`, which a hook puts there, for a crawler) is sent when all of it is there (`allReady`): nothing in it is a fallback, no script moves a part into its place, and the document's head has what the parts inside a `<Suspense>` said too. What throws inside a `<Suspense>` is an error of the server there, as what throws outside one is: such a reader may run no scripts, so nobody would render that part.
+A page that may not be a stream (`renderOptions` in the context with `stream: false`, which a hook puts there, for a crawler) is sent when all of it is there (`allReady`): nothing in it waits, no script moves a part into its place, and the document's head has what the parts inside a `<Suspense>` said too. What throws inside a `<Suspense>` is as it is in a stream: logged on the server, and sent as the fallback in that place, for the browser to render the part itself. A reader that runs no scripts has the fallback there.
 
 React sends no fallback for a `<Suspense>` that has no element around it, and holds the page until its content is there. A layout with an element of its own is enough.
 
-Built, the server has whichever React `NODE_ENV` names when it starts: without `NODE_ENV=production` it is the one for development.
+Built, the server has whichever React `NODE_ENV` names when it starts: without `NODE_ENV=production` it is the one for development, which is slower and says more. So the command that starts the server says it, with `cross-env` where the command is to run in the shells of Windows too:
+
+```json
+{
+  "scripts": {
+    "start": "cross-env NODE_ENV=production node dist/server/entry.server.js"
+  }
+}
+```
+
+A server that has React in its bundle (a worker, which has no `process`) is built with it said: `define: { "process.env.NODE_ENV": '"production"' }` for the server's environment in Vite's configuration, unless the platform's plugin for Vite does that.
 
 ## What is in `src/`
 

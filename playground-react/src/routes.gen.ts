@@ -10,9 +10,10 @@ import {
 import { renderer as r0 } from "@bartokjs/react/server";
 import * as l0 from "./routes/layout.tsx";
 import type * as p0 from "./routes/(home).page.tsx";
-import type * as p1 from "./routes/held/(held).page.tsx";
-import type * as p2 from "./routes/slow/(slow).page.tsx";
-import type * as p3 from "./routes/[...notFound].page.tsx";
+import type * as p1 from "./routes/broken/(broken).page.tsx";
+import type * as p2 from "./routes/held/(held).page.tsx";
+import type * as p3 from "./routes/slow/(slow).page.tsx";
+import type * as p4 from "./routes/[...notFound].page.tsx";
 
 // The hooks and the before-loads of each level, after those of the
 // levels outside it.
@@ -22,9 +23,10 @@ const base = chain();
 const entry = () => import("./entry.client.tsx?assets");
 const al0 = () => import("./routes/layout.tsx?assets");
 const ap0 = () => import("./routes/(home).page.tsx?assets");
-const ap1 = () => import("./routes/held/(held).page.tsx?assets");
-const ap2 = () => import("./routes/slow/(slow).page.tsx?assets");
-const ap3 = () => import("./routes/[...notFound].page.tsx?assets");
+const ap1 = () => import("./routes/broken/(broken).page.tsx?assets");
+const ap2 = () => import("./routes/held/(held).page.tsx?assets");
+const ap3 = () => import("./routes/slow/(slow).page.tsx?assets");
+const ap4 = () => import("./routes/[...notFound].page.tsx?assets");
 
 /**
  * What each page and layout is given: the context of its before-load
@@ -40,6 +42,10 @@ export interface Levels {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p0.serverLoad>;
 	};
+	"broken/(broken).page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"/broken"> };
+		props: Levels["layout"]["props"];
+	};
 	"held/(held).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/held"> };
 		props: Levels["layout"]["props"];
@@ -50,7 +56,7 @@ export interface Levels {
 	};
 	"[...notFound].page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p3.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p4.serverLoad>;
 	};
 }
 
@@ -68,33 +74,44 @@ export const pages = plugin()
 	)
 	.use(
 		page({
-			pattern: "/held",
+			pattern: "/broken",
 			id: 1,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/held/(held).page.tsx"),
+			page: () => import("./routes/broken/(broken).page.tsx"),
 			assets: [entry, al0, ap1],
 			data: false,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/slow",
+			pattern: "/held",
 			id: 2,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/slow/(slow).page.tsx"),
+			page: () => import("./routes/held/(held).page.tsx"),
 			assets: [entry, al0, ap2],
 			data: false,
 		}),
 	)
 	.use(
 		page({
-			pattern: "{+notFound}",
+			pattern: "/slow",
 			id: 3,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/[...notFound].page.tsx"),
+			page: () => import("./routes/slow/(slow).page.tsx"),
 			assets: [entry, al0, ap3],
+			data: false,
+		}),
+	)
+	.use(
+		page({
+			pattern: "{+notFound}",
+			id: 4,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/[...notFound].page.tsx"),
+			assets: [entry, al0, ap4],
 		}),
 	);

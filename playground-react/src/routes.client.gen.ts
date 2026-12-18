@@ -22,6 +22,11 @@ export const routes = [
 	},
 	{
 		layouts: [l0],
+		page: () => import("./routes/broken/(broken).page.tsx"),
+		data: false,
+	},
+	{
+		layouts: [l0],
 		page: () => import("./routes/held/(held).page.tsx"),
 		data: false,
 	},
@@ -39,6 +44,6 @@ export const routes = [
 
 /** Finds the page of a path, as the server's routes do. */
 export const find = matcher(
-	function (NOT_FOUND, BAD, decode, allow, constants) {const[c0,c1,c2,c3,c4,c5,c6,c7]=constants;let a;return function find(method,path){const length=path.length;let end=length;while(end>1&&path.charCodeAt(end-1)===47)end--;a=undefined;if(path.charCodeAt(0)===47&&1<=end){if(end===1){if(method==="GET"){return c0;}if(method==="HEAD"){return c0;}a=allow(a,c1);}switch(path.charCodeAt(1)){case 104:if(path.charCodeAt(2)===101&&path.charCodeAt(3)===108&&path.charCodeAt(4)===100){if(end===5){if(method==="GET"){return c2;}if(method==="HEAD"){return c2;}a=allow(a,c3);}}break;case 115:if(path.charCodeAt(2)===108&&path.charCodeAt(3)===111&&path.charCodeAt(4)===119){if(end===5){if(method==="GET"){return c4;}if(method==="HEAD"){return c4;}a=allow(a,c5);}}break;}}if(0===length||path.charCodeAt(0)===47){if(method==="GET"){return{found:true,data:c6,params:{"notFound":path.slice(0),}};}if(method==="HEAD"){return{found:true,data:c6,params:{"notFound":path.slice(0),}};}a=allow(a,c7);}return a===undefined?NOT_FOUND:{found:false,status:405,allow:a.slice()};}},
-	[{"found":true,"data":0,"params":{}},["GET","HEAD"],{"found":true,"data":1,"params":{}},["GET","HEAD"],{"found":true,"data":2,"params":{}},["GET","HEAD"],3,["GET","HEAD"]],
+	function (NOT_FOUND, BAD, decode, allow, constants) {const[c0,c1,c2,c3,c4,c5,c6,c7,c8,c9]=constants;let a;return function find(method,path){const length=path.length;let end=length;while(end>1&&path.charCodeAt(end-1)===47)end--;a=undefined;if(path.charCodeAt(0)===47&&1<=end){if(end===1){if(method==="GET"){return c0;}if(method==="HEAD"){return c0;}a=allow(a,c1);}switch(path.charCodeAt(1)){case 98:if(path.charCodeAt(2)===114&&path.charCodeAt(3)===111&&path.charCodeAt(4)===107&&path.charCodeAt(5)===101&&path.charCodeAt(6)===110){if(end===7){if(method==="GET"){return c2;}if(method==="HEAD"){return c2;}a=allow(a,c3);}}break;case 104:if(path.charCodeAt(2)===101&&path.charCodeAt(3)===108&&path.charCodeAt(4)===100){if(end===5){if(method==="GET"){return c4;}if(method==="HEAD"){return c4;}a=allow(a,c5);}}break;case 115:if(path.charCodeAt(2)===108&&path.charCodeAt(3)===111&&path.charCodeAt(4)===119){if(end===5){if(method==="GET"){return c6;}if(method==="HEAD"){return c6;}a=allow(a,c7);}}break;}}if(0===length||path.charCodeAt(0)===47){if(method==="GET"){return{found:true,data:c8,params:{"notFound":path.slice(0),}};}if(method==="HEAD"){return{found:true,data:c8,params:{"notFound":path.slice(0),}};}a=allow(a,c9);}return a===undefined?NOT_FOUND:{found:false,status:405,allow:a.slice()};}},
+	[{"found":true,"data":0,"params":{}},["GET","HEAD"],{"found":true,"data":1,"params":{}},["GET","HEAD"],{"found":true,"data":2,"params":{}},["GET","HEAD"],{"found":true,"data":3,"params":{}},["GET","HEAD"],4,["GET","HEAD"]],
 );

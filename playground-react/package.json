@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite serve",
     "build": "vite build --app",
-    "start": "NODE_ENV=production node dist/server/entry.server.js",
+    "start": "cross-env NODE_ENV=production node dist/server/entry.server.js",
     "test": "pnpm run /^test:/",
     "test:typecheck": "tsc -p tsconfig.json --noEmit",
     "test:lint": "eslint . --max-warnings 0"
@@ -17,6 +17,7 @@
     "@bartokjs/pages": "workspace:*",
     "@bartokjs/react": "workspace:*",
     "bartokjs": "workspace:*",
+    "cross-env": "^10.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

@@ -14,6 +14,9 @@ export function Nav() {
 					<Link href="/held">Held</Link>
 				</li>
 				<li>
+					<Link href="/broken">Broken</Link>
+				</li>
+				<li>
 					<Link href="/nowhere">Nowhere</Link>
 				</li>
 			</ul>
