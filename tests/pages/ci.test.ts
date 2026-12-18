@@ -3,9 +3,12 @@
 // in a browser. Ported from the tests of Rakkas's kitchen sink
 // (`testbed/kitchen-sink/ci.test.ts`), for what the pages have of it.
 //
+// Built, the app runs on Node (`built`), on Bun and on Deno, each with its
+// own server, and as a Cloudflare Worker in workerd (`workerd`).
+//
 // `TEST_RENDERERS` and `TEST_MODES` name what to run, with commas: all of
-// `react,preact` and `dev,built` unless they say otherwise.
-import { spawn, type ChildProcess } from "node:child_process";
+// `react,preact` and `dev,built,bun,deno,workerd` unless they say otherwise.
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
@@ -24,7 +27,29 @@ const VITE = path.join(ROOT, "node_modules/vite/bin/vite.js");
 const listed = (value: string | undefined, all: string[]) =>
 	value ? value.split(",").filter((name) => all.includes(name)) : all;
 const RENDERERS = listed(process.env.TEST_RENDERERS, ["react", "preact"]);
-const MODES = listed(process.env.TEST_MODES, ["dev", "built"]);
+const ALL_MODES = ["dev", "built", "bun", "deno", "workerd"] as const;
+type Mode = (typeof ALL_MODES)[number];
+const MODES = listed(process.env.TEST_MODES, [...ALL_MODES]) as Mode[];
+
+const TITLES: Record<Mode, string> = {
+	dev: "in development",
+	built: "built",
+	bun: "built, on Bun",
+	deno: "built, on Deno",
+	workerd: "built, in workerd",
+};
+
+// Whether a runtime other than the one of the tests can be started.
+const has = (command: string) =>
+	spawnSync(command, ["--version"], { stdio: "ignore" }).status === 0;
+const missing = new Set(
+	(["bun", "deno"] as const).filter(
+		(runtime) => MODES.includes(runtime) && !has(runtime),
+	),
+);
+for (const runtime of missing) {
+	console.warn(`Skipping the tests of the pages on ${runtime}: not found.`);
+}
 
 // The browser is one that Playwright downloads, which installing the
 // package does not do. Without it there is nothing to run.
@@ -42,8 +67,30 @@ afterAll(async () => {
 
 for (const renderer of RENDERERS) {
 	for (const mode of MODES) {
-		suite(renderer, mode === "dev");
+		suite(renderer, mode);
 	}
+}
+
+// Builds the app for a renderer, once for all that run what was built: a
+// server for Node, Bun and Deno, or a worker.
+const builds = new Map<string, Promise<void>>();
+function build(renderer: string, worker: boolean): Promise<void> {
+	const key = `${renderer} ${String(worker)}`;
+	let done = builds.get(key);
+	if (!done) {
+		const building = run([VITE, "build", "--app"], {
+			RENDERER: renderer,
+			NODE_ENV: "production",
+			...(worker && { TARGET: "workerd" }),
+		});
+		done = building.exited.then((code) => {
+			if (code !== 0) {
+				throw new Error("The build failed:\n" + building.output.join(""));
+			}
+		});
+		builds.set(key, done);
+	}
+	return done;
 }
 
 // A port that nothing listens on.
@@ -58,11 +105,15 @@ function freePort(): Promise<number> {
 	});
 }
 
-// Runs a program of Node in the app's folder. What it writes is kept, for
-// when something goes wrong.
-function run(args: string[], env: Record<string, string>) {
+// Runs a program in the app's folder, with Node unless another runtime is
+// named. What it writes is kept, for when something goes wrong.
+function run(
+	args: string[],
+	env: Record<string, string>,
+	command = process.execPath,
+) {
 	const output: string[] = [];
-	const child = spawn(process.execPath, args, {
+	const child = spawn(command, args, {
 		cwd: ROOT,
 		env: { ...process.env, ...env },
 		stdio: ["ignore", "pipe", "pipe"],
@@ -78,9 +129,14 @@ function run(args: string[], env: Record<string, string>) {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function suite(renderer: string, dev: boolean) {
-	const title = `${renderer}, ${dev ? "in development" : "built"}`;
-	describe.skipIf(!browser)(title, () => {
+function suite(renderer: string, mode: Mode) {
+	const dev = mode === "dev";
+	const title = `${renderer}, ${TITLES[mode]}`;
+	// Where the build is: a worker has a folder of its own.
+	const dist =
+		mode === "workerd" ? `dist/${renderer}-workerd` : `dist/${renderer}`;
+	const skipped = !browser || missing.has(mode as "bun" | "deno");
+	describe.skipIf(skipped)(title, () => {
 		let host: string;
 		let server: ChildProcess | undefined;
 		let context: BrowserContext;
@@ -103,19 +159,22 @@ function suite(renderer: string, dev: boolean) {
 					// Vitest says `test`, which is no mode of Vite's.
 					{ RENDERER: renderer, NODE_ENV: "development" },
 				);
-			} else {
-				const build = run([VITE, "build", "--app"], {
+			} else if (mode === "workerd") {
+				await build(renderer, true);
+				started = run(["workerd.ts"], {
 					RENDERER: renderer,
-					NODE_ENV: "production",
-				});
-				if ((await build.exited) !== 0) {
-					throw new Error("The build failed:\n" + build.output.join(""));
-				}
-
-				started = run([`dist/${renderer}/server/entry.server.${renderer}.js`], {
 					PORT: String(port),
-					NODE_ENV: "production",
 				});
+			} else {
+				await build(renderer, false);
+				const entry = `${dist}/server/entry.server.${renderer}.js`;
+				const env = { PORT: String(port), NODE_ENV: "production" };
+				started =
+					mode === "bun"
+						? run([entry], env, "bun")
+						: mode === "deno"
+							? run(["run", "-A", entry], env, "deno")
+							: run([entry], env);
 			}
 
 			server = started.child;
@@ -272,7 +331,7 @@ function suite(renderer: string, dev: boolean) {
 					expect(module).not.toContain("serverLoad");
 					expect(module).not.toContain("secret");
 				} else {
-					const folder = path.join(ROOT, `dist/${renderer}/client/assets`);
+					const folder = path.join(ROOT, `${dist}/client/assets`);
 					const files = fs.readdirSync(folder);
 					expect(files.length).toBeGreaterThan(10);
 					for (const file of files) {

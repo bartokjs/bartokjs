@@ -28,6 +28,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "eslint": "^10.15.0",
+    "miniflare": "^4.20260730.0",
     "playwright": "^1.66.0",
     "typescript": "^6.0.3",
     "vavite": "7.0.1",

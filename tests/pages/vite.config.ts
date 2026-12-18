@@ -12,6 +12,13 @@ import { defineConfig, type Plugin } from "vite";
 // and an entry for the server and one for the browser that import them.
 const renderer = process.env.RENDERER === "preact" ? "preact" : "react";
 
+// `TARGET=workerd` builds a Cloudflare Worker in the place of a server: an
+// entry of its own, everything in its bundle (a worker has no
+// `node_modules`), each package as it is for a worker, and a folder of its
+// own for what is built.
+const worker = process.env.TARGET === "workerd";
+const dist = worker ? `dist/${renderer}-workerd` : `dist/${renderer}`;
+
 // A page that no file of `src/routes` is: given by a plugin of the app's
 // own, with its layouts, as the file routes give theirs.
 const customRoutes: Plugin = {
@@ -46,7 +53,7 @@ export default defineConfig({
 		client: {
 			build: {
 				manifest: true,
-				outDir: `dist/${renderer}/client`,
+				outDir: `${dist}/client`,
 				rolldownOptions: {
 					input: {
 						"entry.client": `/src/entry.client.${renderer}.ts`,
@@ -56,13 +63,38 @@ export default defineConfig({
 		},
 		ssr: {
 			build: {
-				outDir: `dist/${renderer}/server`,
+				outDir: `${dist}/server`,
+				...(worker && {
+					rolldownOptions: {
+						input: {
+							[`entry.worker.${renderer}`]: `/src/entry.worker.${renderer}.ts`,
+						},
+					},
+				}),
 			},
+			// React asks `process` which build of it to be, and a worker has
+			// none. A server is told when it is started (`NODE_ENV`).
+			...(worker && {
+				define: { "process.env.NODE_ENV": JSON.stringify("production") },
+			}),
 		},
 	},
+	ssr: worker
+		? {
+				noExternal: true,
+				resolve: { conditions: ["workerd", "worker", "module"] },
+			}
+		: {
+				// As an app outside this repository has it: left for the
+				// runtime to import, which chooses the `serve()` that is its
+				// own. Here Vite would put it into the bundle, as it does
+				// with every package that is a link.
+				external: ["bartokjs"],
+			},
 	plugins: [
 		renderer === "preact" ? preactRenderer() : reactRenderer(),
-		vavite({ entries: [{ entry: `/src/entry.server.${renderer}.ts` }] }),
+		!worker &&
+			vavite({ entries: [{ entry: `/src/entry.server.${renderer}.ts` }] }),
 		fsRoutes(),
 		customRoutes,
 		routes({
