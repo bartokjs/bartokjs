@@ -1,5 +1,6 @@
 // React on the server: a stream, or a page that is whole.
 import {
+	stillForms,
 	stillNavigation,
 	type Part,
 	type Reach,
@@ -34,6 +35,7 @@ function scriptsOf(modules: string[] = []): Scripts & { taken: boolean } {
 
 const reach = (): Reach => ({
 	navigation: stillNavigation("http://app.test/here"),
+	forms: stillForms(undefined),
 });
 
 const part = (component: Component, props: object = {}): Part<Component> => ({

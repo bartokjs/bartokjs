@@ -2,17 +2,25 @@
 // halves of the renderer put around a page.
 import { createContext, h, type VNode } from "preact";
 import { useContext, useEffect, useState } from "preact/hooks";
-import type {
-	NavigateOptions,
-	Navigation,
-	Reach,
+import {
+	actionOf,
+	type FormIssue,
+	type Forms,
+	type NavigateOptions,
+	type Navigation,
+	type Reach,
+	type ServerForm,
 } from "@bartokjs/pages/renderer";
 
 const NavigationContext = createContext<Navigation | undefined>(undefined);
+const FormsContext = createContext<Forms | undefined>(undefined);
 
 /** An element with what a page's components reach around it. */
 export function within(reach: Reach, children: VNode<any>): VNode<any> {
-	return withNavigation(reach.navigation, children);
+	return withNavigation(
+		reach.navigation,
+		h(FormsContext.Provider, { value: reach.forms }, children),
+	);
 }
 
 /** An element with the navigation around it. */
@@ -72,6 +80,93 @@ export function useNavigate(): (
 	options?: NavigateOptions,
 ) => Promise<boolean> {
 	return useNavigation().navigate;
+}
+
+/** What `useForm` gives. */
+export interface UseFormResult<Data, Refusal> {
+	/**
+	 * What the form is given: `<form {...form.props}>`. With them the form
+	 * is sent to the server form, by the browser itself where no script
+	 * runs, and without loading a document where one does.
+	 */
+	props: {
+		method: "post";
+		action: string;
+		onSubmit(event: Event): void;
+	};
+	/** Whether the form is on its way. */
+	pending: boolean;
+	/** What the function returned, after a form that it took. */
+	data: Data | undefined;
+	/**
+	 * A form that was not taken: the status, and what the function refused
+	 * with (`data`) or what the server form's schema found wrong (`issues`).
+	 * A status of 0 is a form that the server did not answer.
+	 */
+	error:
+		| {
+				status: number;
+				data: Refusal | undefined;
+				issues?: readonly FormIssue[];
+		  }
+		| undefined;
+}
+
+/**
+ * What a `<form>` needs to be sent to a server form (`serverForm()`), and
+ * what became of the one that was sent. The component is rendered again
+ * when that changes.
+ *
+ * What became of a form is known until another page is shown, and to the
+ * forms of that server form alone.
+ */
+export function useForm<Data, Refusal>(
+	form: ServerForm<Data, Refusal>,
+): UseFormResult<Data, Refusal> {
+	const forms = useContext(FormsContext);
+	if (!forms) {
+		throw new Error("There are no forms here: not inside a page");
+	}
+
+	const { current } = useLocation();
+	const [, setTick] = useState(0);
+	useEffect(() => {
+		const update = () => setTick((tick) => tick + 1);
+		// What changed between the render and this.
+		update();
+		return forms.subscribe(update);
+	}, [forms]);
+
+	const { id } = form;
+	const result = forms.result();
+	const mine = result?.id === id ? result : undefined;
+
+	return {
+		props: {
+			method: "post",
+			action: actionOf(current, id),
+			onSubmit(event) {
+				event.preventDefault();
+				const element = event.currentTarget as HTMLFormElement;
+				const { submitter } = event as SubmitEvent;
+				void forms.submit(
+					id,
+					// The button that sent the form is a part of it.
+					new FormData(element, submitter),
+				);
+			},
+		},
+		pending: forms.pending(id),
+		data: mine?.ok ? (mine.data as Data) : undefined,
+		error:
+			mine && !mine.ok
+				? {
+						status: mine.status,
+						data: mine.data as Refusal | undefined,
+						...(mine.issues && { issues: mine.issues }),
+					}
+				: undefined,
+	};
 }
 
 /** What `useNavigationBlocker` gives. */

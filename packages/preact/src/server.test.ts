@@ -1,5 +1,6 @@
 // Preact on the server: the page as a string, at once or after what waits.
 import {
+	stillForms,
 	stillNavigation,
 	type Part,
 	type Reach,
@@ -18,6 +19,7 @@ const NO_SCRIPTS: Scripts = { take: () => [] };
 
 const reach = (): Reach => ({
 	navigation: stillNavigation("http://app.test/here"),
+	forms: stillForms(undefined),
 });
 
 const part = (component: Component, props: object = {}): Part<Component> => ({

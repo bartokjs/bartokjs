@@ -1,0 +1,586 @@
+import { bartok, chain, fail, type StandardSchema } from "bartokjs";
+import { createFetchHandler } from "bartokjs/fetch";
+import { parse } from "devalue";
+import { h } from "preact";
+import { describe, expect, expectTypeOf, test } from "vitest";
+import { useForm, type Component } from "@bartokjs/preact";
+import { renderer } from "@bartokjs/preact/server";
+import { createClient, type Shown } from "./client.ts";
+import type { FormResult, ServerForm } from "./form.ts";
+import { redirect, refused } from "./outcome.ts";
+import {
+	first,
+	page,
+	type LayoutModule as AnyLayoutModule,
+	type PageModule as AnyPageModule,
+	type PageOptions as AnyPageOptions,
+} from "./pages.ts";
+import { forms, FORMS_EXPORT, serverForm } from "./server-form.ts";
+
+type LayoutModule = AnyLayoutModule<Component>;
+type PageModule = AnyPageModule<Component>;
+type PageOptions = Omit<AnyPageOptions<Component>, "renderer">;
+
+// An app of the pages, asked without a server. What was reported is kept.
+function app(...pages: PageOptions[]) {
+	const reported: unknown[] = [];
+	let routes: any = bartok();
+	for (const options of pages) {
+		routes = routes.use(page({ renderer, ...options }));
+	}
+	const handle = createFetchHandler(
+		routes.createHandler({
+			onUnhandledError: (error: unknown) => void reported.push(error),
+		}),
+	);
+
+	return {
+		reported,
+		get: (path: string) => handle(new Request("http://localhost" + path)),
+		post: (path: string, body: BodyInit) =>
+			handle(new Request("http://localhost" + path, { method: "POST", body })),
+	};
+}
+
+// What the plugin does to a module with server forms: names them, and
+// exports them by their names.
+function named<Forms extends Record<string, ServerForm<any, any>>>(
+	given: Forms,
+) {
+	for (const [id, form] of Object.entries(given)) form.id = id;
+	const module = { [FORMS_EXPORT]: given };
+	return forms(
+		Object.fromEntries(
+			Object.keys(given).map((id) => [id, () => Promise.resolve(module)]),
+		),
+	);
+}
+
+function embedded(document: string): any {
+	const block =
+		/<script id="bartok-pages-data" type="application\/json">(.*?)<\/script>/s.exec(
+			document,
+		);
+	return parse(block![1]!);
+}
+
+const fields = (values: Record<string, string>) => new URLSearchParams(values);
+
+// A guestbook: a load that lists what a server form adds.
+function guestbook() {
+	const entries: string[] = [];
+	const calls: string[] = [];
+
+	const add = serverForm(async (_ctx: object, form: FormData) => {
+		const text = String(form.get("text") ?? "");
+		calls.push(text);
+		if (text === "") return refused(422, { text: "Say something" });
+		if (text === "boom") throw new Error("boom");
+		if (text === "away") return redirect("/thanks", { status: 303 });
+		entries.push(text);
+		return { count: entries.length };
+	});
+
+	const module: PageModule = {
+		serverLoad: () => ({ entries: [...entries] }),
+		default: function Guestbook({ entries }: { entries: string[] }) {
+			const form = useForm(add);
+			return h(
+				"form",
+				form.props,
+				h(
+					"ul",
+					null,
+					entries.map((entry) => h("li", null, entry)),
+				),
+				form.data && h("p", { id: "said" }, `count ${form.data.count}`),
+				form.error &&
+					h(
+						"p",
+						{ id: "refused" },
+						`${form.error.status} ${form.error.data?.text}`,
+					),
+			);
+		},
+	};
+
+	return { entries, calls, add, module };
+}
+
+describe("a form that is sent without a script", () => {
+	test("runs the server form, and the page answers with what it left", async () => {
+		const book = guestbook();
+		const { post } = app({
+			pattern: "/guestbook",
+			page: book.module,
+			forms: named({ add: book.add }),
+		});
+
+		const response = await post(
+			"/guestbook?_action=add",
+			fields({ text: "hello" }),
+		);
+		expect(response.status).toBe(200);
+		const document = await response.text();
+		// The load ran after the function.
+		expect(document).toContain("<li>hello</li>");
+		expect(document).toContain('<p id="said">count 1</p>');
+		// The form posts to where the page is.
+		expect(document).toContain(
+			'<form method="post" action="/guestbook?_action=add">',
+		);
+		expect(embedded(document).form).toEqual({
+			id: "add",
+			ok: true,
+			status: 200,
+			data: { count: 1 },
+		} satisfies FormResult);
+	});
+
+	test("takes a form with parts", async () => {
+		const book = guestbook();
+		const { post } = app({
+			pattern: "/guestbook",
+			page: book.module,
+			forms: named({ add: book.add }),
+		});
+
+		const body = new FormData();
+		body.set("text", "in parts");
+		const response = await post("/guestbook?_action=add", body);
+		expect(await response.text()).toContain("<li>in parts</li>");
+	});
+
+	test("keeps the rest of the page's query in the form's address", async () => {
+		const book = guestbook();
+		const { get } = app({
+			pattern: "/guestbook",
+			page: book.module,
+			forms: named({ add: book.add }),
+		});
+
+		const document = await (await get("/guestbook?page=2&_action=old")).text();
+		expect(document).toContain('action="/guestbook?page=2&amp;_action=add"');
+		// A GET runs nothing, whatever it names.
+		expect(book.calls).toEqual([]);
+		expect(embedded(document).form).toBeUndefined();
+	});
+
+	test("a form that is refused gives the page its status, and the form what it was refused with", async () => {
+		const book = guestbook();
+		const { post } = app({
+			pattern: "/guestbook",
+			page: book.module,
+			forms: named({ add: book.add }),
+		});
+
+		const response = await post("/guestbook?_action=add", fields({ text: "" }));
+		expect(response.status).toBe(422);
+		const document = await response.text();
+		expect(document).toContain('<p id="refused">422 Say something</p>');
+		expect(embedded(document).form).toEqual({
+			id: "add",
+			ok: false,
+			status: 422,
+			data: { text: "Say something" },
+		});
+	});
+
+	test("a redirect is a redirect", async () => {
+		const book = guestbook();
+		const { post } = app({
+			pattern: "/guestbook",
+			page: book.module,
+			forms: named({ add: book.add }),
+		});
+
+		const response = await post(
+			"/guestbook?_action=add",
+			fields({ text: "away" }),
+		);
+		expect(response.status).toBe(303);
+		expect(response.headers.get("location")).toBe("/thanks");
+	});
+
+	test("what the function throws is reported, and the page is told", async () => {
+		const book = guestbook();
+		const { post, reported } = app({
+			pattern: "/guestbook",
+			page: book.module,
+			forms: named({ add: book.add }),
+		});
+
+		const response = await post(
+			"/guestbook?_action=add",
+			fields({ text: "boom" }),
+		);
+		expect(response.status).toBe(500);
+		expect(embedded(await response.text()).form).toEqual({
+			id: "add",
+			ok: false,
+			status: 500,
+		});
+		expect(reported).toHaveLength(1);
+	});
+
+	test("a form for nothing is not found", async () => {
+		const book = guestbook();
+		const { post } = app({
+			pattern: "/guestbook",
+			page: book.module,
+			forms: named({ add: book.add }),
+		});
+
+		for (const path of [
+			"/guestbook",
+			"/guestbook?_action=other",
+			"/guestbook?_action=constructor",
+		]) {
+			const response = await post(path, fields({ text: "hello" }));
+			expect([path, response.status]).toEqual([path, 404]);
+		}
+
+		expect(book.calls).toEqual([]);
+	});
+
+	test("a page without server forms takes no form", async () => {
+		const book = guestbook();
+		const { post } = app({ pattern: "/guestbook", page: book.module });
+
+		const response = await post(
+			"/guestbook?_action=add",
+			fields({ text: "hello" }),
+		);
+		expect(response.status).toBe(405);
+	});
+});
+
+describe("a form that a script sends", () => {
+	test("is answered with the page's data and what became of the form", async () => {
+		const book = guestbook();
+		const { post } = app({
+			pattern: "/guestbook",
+			page: book.module,
+			forms: named({ add: book.add }),
+		});
+
+		const response = await post(
+			"/_app/data/guestbook/data.json?_action=add",
+			fields({ text: "hello" }),
+		);
+		expect(response.status).toBe(200);
+		const payload = parse(await response.text());
+		expect(payload.data).toEqual([{ entries: ["hello"] }]);
+		expect(payload.form).toEqual({
+			id: "add",
+			ok: true,
+			status: 200,
+			data: { count: 1 },
+		});
+	});
+
+	test("is told of a redirect in the answer", async () => {
+		const book = guestbook();
+		const { post } = app({
+			pattern: "/guestbook",
+			page: book.module,
+			forms: named({ add: book.add }),
+		});
+
+		const response = await post(
+			"/_app/data/guestbook/data.json?_action=add",
+			fields({ text: "away" }),
+		);
+		expect(response.status).toBe(200);
+		expect(parse(await response.text())).toMatchObject({
+			redirect: "/thanks",
+			status: 303,
+		});
+	});
+
+	test("has somewhere to send it for a page without data of the server", async () => {
+		const said: string[] = [];
+		const say = serverForm((_ctx: object, form: FormData) => {
+			said.push(String(form.get("text")));
+		});
+		const { post, get } = app({
+			pattern: "/plain",
+			page: { default: () => h("p", null, "plain") },
+			data: false,
+			forms: named({ say }),
+		});
+
+		const response = await post(
+			"/_app/data/plain/data.json?_action=say",
+			fields({ text: "hello" }),
+		);
+		expect(parse(await response.text()).form).toEqual({
+			id: "say",
+			ok: true,
+			status: 200,
+		});
+		expect(said).toEqual(["hello"]);
+		// Its data is still not asked for.
+		expect((await get("/_app/data/plain/data.json")).status).toBe(405);
+	});
+
+	test("for a page whose pattern ends in a rest", async () => {
+		const seen: string[] = [];
+		const note = serverForm((ctx: { params: { rest: string } }) => {
+			seen.push(ctx.params.rest);
+		});
+		const { post } = app({
+			pattern: "/docs{+rest}",
+			page: { default: () => h("p", null, "docs") },
+			forms: named({ note }),
+		});
+
+		await post("/_app/data/docs/a/b/data.json?_action=note", fields({}));
+		await post("/docs/a/b?_action=note", fields({}));
+		expect(seen).toEqual(["/a/b", "/a/b"]);
+	});
+});
+
+describe("a server form with a schema", () => {
+	// A schema that takes a form: a title that is there.
+	const NewPost: StandardSchema<FormData, { title: string }> = {
+		"~standard": {
+			version: 1,
+			vendor: "test",
+			validate(value) {
+				const title = (value as FormData).get("title");
+				return typeof title === "string" && title !== ""
+					? { value: { title } }
+					: { issues: [{ message: "A title is needed", path: ["title"] }] };
+			},
+		},
+	};
+
+	function posts() {
+		const titles: string[] = [];
+		const create = serverForm(NewPost, (_ctx: object, input) => {
+			expectTypeOf(input).toEqualTypeOf<{ title: string }>();
+			titles.push(input.title);
+			return { title: input.title };
+		});
+		expectTypeOf(create).toEqualTypeOf<ServerForm<{ title: string }, never>>();
+
+		const options: PageOptions = {
+			pattern: "/posts",
+			page: {
+				default: function Posts() {
+					const form = useForm(create);
+					return h(
+						"form",
+						form.props,
+						form.error?.issues?.map((issue) =>
+							h("p", null, `${issue.path?.join(".")}: ${issue.message}`),
+						),
+					);
+				},
+			},
+			forms: named({ create }),
+		};
+		return { titles, options };
+	}
+
+	test("is given what the schema made of the form", async () => {
+		const { titles, options } = posts();
+		const { post } = app(options);
+
+		const response = await post(
+			"/posts?_action=create",
+			fields({ title: "One" }),
+		);
+		expect(response.status).toBe(200);
+		expect(titles).toEqual(["One"]);
+	});
+
+	test("is not run for a form that the schema finds something wrong with", async () => {
+		const { titles, options } = posts();
+		const { post } = app(options);
+
+		const response = await post("/posts?_action=create", fields({}));
+		expect(response.status).toBe(422);
+		const document = await response.text();
+		expect(document).toContain("<p>title: A title is needed</p>");
+		expect(embedded(document).form).toEqual({
+			id: "create",
+			ok: false,
+			status: 422,
+			issues: [{ message: "A title is needed", path: ["title"] }],
+		});
+		expect(titles).toEqual([]);
+	});
+});
+
+describe("what guards a page guards its forms", () => {
+	const signedIn: any = chain().beforeHandler((ctx) =>
+		ctx.request.headers.get("x-user") ? undefined : fail(ctx, "signedOut", 401),
+	);
+
+	function guarded(layout: LayoutModule) {
+		const calls: string[] = [];
+		const remove = serverForm(() => {
+			calls.push("remove");
+		});
+		const made = app({
+			pattern: "/admin",
+			layouts: [layout],
+			chain: layout.serverHooks
+				? signedIn
+				: chain().derive("locals", first(0, layout.serverBeforeLoad!)),
+			page: { default: () => h("p", null, "admin") },
+			forms: named({ remove }),
+		});
+		return { calls, ...made };
+	}
+
+	const Boundary: Component = (props: { status: number }) =>
+		h("p", { id: "boundary" }, `refused ${props.status}`);
+
+	test("a hook of a layout that refuses the page", async () => {
+		const { calls, post } = guarded({ serverHooks: signedIn, Boundary });
+
+		const response = await post("/admin?_action=remove", fields({}));
+		expect(response.status).toBe(401);
+		expect(await response.text()).toContain('<p id="boundary">refused 401</p>');
+		expect(calls).toEqual([]);
+
+		const asked = await post(
+			"/_app/data/admin/data.json?_action=remove",
+			fields({}),
+		);
+		expect(parse(await asked.text()).failure).toMatchObject({ status: 401 });
+		expect(calls).toEqual([]);
+	});
+
+	test("a before-load that refuses the page", async () => {
+		const { calls, post } = guarded({
+			serverBeforeLoad: () => refused(403),
+			Boundary,
+		});
+
+		const response = await post("/admin?_action=remove", fields({}));
+		expect(response.status).toBe(403);
+		expect(calls).toEqual([]);
+	});
+});
+
+describe("the browser's client sends a form", () => {
+	const ORIGIN = "http://localhost";
+
+	// The guestbook and a page beside it, and a client whose requests go
+	// to the server's handler.
+	async function browser() {
+		const book = guestbook();
+		const other: PageModule = { default: () => h("p", null, "other") };
+		const { get, post } = app(
+			{
+				pattern: "/guestbook",
+				id: 0,
+				page: book.module,
+				forms: named({ add: book.add }),
+			},
+			{ pattern: "/other", id: 1, page: other, data: false },
+		);
+
+		const asked: string[] = [];
+		const client = createClient({
+			routes: [
+				{ layouts: [], page: () => Promise.resolve(book.module), data: true },
+				{ layouts: [], page: () => Promise.resolve(other), data: false },
+			],
+			find: (_method, path) =>
+				path === "/guestbook"
+					? { found: true, data: 0, params: {} }
+					: path === "/other"
+						? { found: true, data: 1, params: {} }
+						: { found: false },
+			origin: ORIGIN,
+			reload: () => {},
+			fetch: (url, init) => {
+				asked.push(`${init.method ?? "GET"} ${url}`);
+				return Promise.resolve(
+					init.method === "POST" ? post(url, init.body as FormData) : get(url),
+				);
+			},
+		});
+
+		const first = (await client.load(ORIGIN + "/guestbook?page=2")) as Shown;
+		client.show(first);
+		asked.length = 0;
+		return { client, first, asked, book };
+	}
+
+	const body = (text: string) => {
+		const form = new FormData();
+		form.set("text", text);
+		return form;
+	};
+
+	test("to where the page's data is, and shows the page as it is after it", async () => {
+		const { client, first, asked } = await browser();
+
+		const sent = await client.submit("add", body("hello"));
+		expect(asked).toEqual([
+			"POST /_app/data/guestbook/data.json?page=2&_action=add",
+		]);
+		expect(sent).toMatchObject({
+			shown: {
+				url: first.url,
+				payload: {
+					data: [{ entries: ["hello"] }],
+					form: { id: "add", ok: true, status: 200, data: { count: 1 } },
+				},
+			},
+		});
+		expect(client.current()).toBe((sent as { shown: Shown }).shown);
+		expect(client.current()!.page).toBe(first.page);
+	});
+
+	test("a form that was refused is a page that is shown too", async () => {
+		const { client } = await browser();
+
+		await client.submit("add", body(""));
+		expect(client.current()!.payload.form).toEqual({
+			id: "add",
+			ok: false,
+			status: 422,
+			data: { text: "Say something" },
+		});
+	});
+
+	test("says where a redirect leads, and follows nothing", async () => {
+		const { client, first, asked } = await browser();
+
+		expect(await client.submit("add", body("away"))).toEqual({
+			redirect: ORIGIN + "/thanks",
+		});
+		expect(asked).toHaveLength(1);
+		expect(client.current()).toBe(first);
+	});
+
+	test("says so when nothing that it understands came back, and sends nothing again", async () => {
+		const { client, first, asked } = await browser();
+
+		expect(await client.submit("nothing", body("hello"))).toEqual({
+			failed: 404,
+		});
+		expect(asked).toHaveLength(1);
+		expect(client.current()).toBe(first);
+	});
+
+	test("does not show the page when another is shown by then", async () => {
+		const { client, book } = await browser();
+
+		const sending = client.submit("add", body("late"));
+		const other = (await client.load(ORIGIN + "/other")) as Shown;
+		client.show(other);
+
+		expect(await sending).toMatchObject({ shown: { url: expect.any(String) } });
+		expect(client.current()).toBe(other);
+		// It was taken all the same.
+		expect(book.entries).toEqual(["late"]);
+	});
+});

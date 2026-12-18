@@ -1,0 +1,389 @@
+// Server forms, for the plugin: where they are in a module, what they are
+// named, and what a module with them is for the server and for the browser.
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, posix } from "node:path";
+import MagicString, { type SourceMap } from "magic-string";
+import { parseSync } from "vite";
+
+/** The function that makes a server form, as the runtime exports it. */
+const FACTORY = "serverForm";
+
+/**
+ * The export that a module with server forms has on the server: each of
+ * them by its name. The runtime reads it (`FORMS_EXPORT` there).
+ */
+export const FORMS_EXPORT = "__bartokPagesForms";
+
+/**
+ * The export that a module with server forms has for a moment on its way
+ * to the browser: what made each of them, so that taking the export away
+ * takes away what only they used.
+ */
+export const GONE_EXPORT = "__bartokPagesGone";
+
+/** A server form in the code of a module. */
+export interface FoundForm {
+	/** The name of the variable. */
+	name: string;
+	/** Where the call that makes it begins and ends. */
+	start: number;
+	end: number;
+}
+
+/** A server form of the app. */
+export interface ScannedForm {
+	/** Its module: the path from Vite's root, with forward slashes. */
+	file: string;
+	/** The name of the variable. */
+	name: string;
+	id: string;
+}
+
+/**
+ * The name of a server form, in a request and in the written routes: made
+ * of the module's path and the variable's name, and saying neither.
+ */
+export function formId(file: string, name: string): string {
+	return createHash("sha256")
+		.update(file + "#" + name)
+		.digest("hex")
+		.slice(0, 10);
+}
+
+type Lang = "js" | "jsx" | "ts" | "tsx";
+
+// A value with what TypeScript wraps around it taken off.
+function bare(node: any): any {
+	let inner = node;
+	while (
+		inner &&
+		(inner.type === "TSAsExpression" ||
+			inner.type === "TSSatisfiesExpression" ||
+			inner.type === "TSNonNullExpression" ||
+			inner.type === "ParenthesizedExpression")
+	) {
+		inner = inner.expression;
+	}
+
+	return inner;
+}
+
+/**
+ * Finds the server forms of a module: each `const` at the top of it whose
+ * value is a call of `serverForm`, as imported from the runtime (under
+ * that name or another).
+ *
+ * @param runtime What the library is imported from.
+ * @throws {Error} For a call of `serverForm` that is anywhere else: the
+ * plugin could not name it, and the browser would be given its code.
+ * @throws {SyntaxError} For code that cannot be read.
+ */
+export function findServerForms(
+	code: string,
+	file: string,
+	runtime: string,
+	lang?: Lang,
+): FoundForm[] {
+	if (!code.includes(FACTORY)) return [];
+
+	const parsed = parseSync(file, code, {
+		lang,
+		sourceType: "module",
+		range: true,
+	});
+	if (parsed.errors.length > 0) {
+		throw new SyntaxError(`${file}: ${parsed.errors[0]!.message}`);
+	}
+
+	const body = parsed.program.body as any[];
+	const locals = new Set<string>();
+	for (const node of body) {
+		if (
+			node.type !== "ImportDeclaration" ||
+			node.importKind === "type" ||
+			node.source.value !== runtime
+		) {
+			continue;
+		}
+
+		for (const specifier of node.specifiers) {
+			if (
+				specifier.type === "ImportSpecifier" &&
+				specifier.importKind !== "type" &&
+				(specifier.imported.name ?? specifier.imported.value) === FACTORY
+			) {
+				locals.add(specifier.local.name);
+			}
+		}
+	}
+
+	if (locals.size === 0) return [];
+
+	const made = (node: any): any => {
+		const call = bare(node);
+		return call?.type === "CallExpression" &&
+			call.callee.type === "Identifier" &&
+			locals.has(call.callee.name)
+			? call
+			: undefined;
+	};
+
+	const found: FoundForm[] = [];
+	for (const node of body) {
+		const declaration =
+			node.type === "ExportNamedDeclaration" ? node.declaration : node;
+		if (declaration?.type !== "VariableDeclaration") continue;
+
+		for (const declarator of declaration.declarations) {
+			const call = made(declarator.init);
+			if (!call) continue;
+			if (declaration.kind !== "const" || declarator.id.type !== "Identifier") {
+				throw new Error(
+					`${file}: a server form is the value of a \`const\` with a name`,
+				);
+			}
+
+			found.push({
+				name: declarator.id.name,
+				start: declarator.init.start,
+				end: declarator.init.end,
+			});
+		}
+	}
+
+	// Every call has to be one of those. A name that a function inside
+	// uses for something of its own is not told apart: it is a call of
+	// that name all the same.
+	let calls = 0;
+	const walk = (node: unknown): void => {
+		if (Array.isArray(node)) {
+			for (const item of node) walk(item);
+		} else if (node && typeof node === "object") {
+			const typed = node as { type?: unknown; callee?: any };
+			if (
+				typed.type === "CallExpression" &&
+				typed.callee?.type === "Identifier" &&
+				locals.has(typed.callee.name)
+			) {
+				calls++;
+			}
+
+			for (const value of Object.values(node)) {
+				if (value && typeof value === "object") walk(value);
+			}
+		}
+	};
+	walk(body);
+
+	if (calls !== found.length) {
+		throw new Error(
+			`${file}: \`${FACTORY}()\` makes the value of a \`const\` at the top of a module, and is called nowhere else: the plugin names a server form by that, and leaves the name alone to the browser`,
+		);
+	}
+
+	return found;
+}
+
+export interface TransformResult {
+	code: string;
+	map: SourceMap;
+}
+
+/**
+ * A module with server forms, for the server: each form is given its name,
+ * and the module exports them by their names.
+ *
+ * @param fromRoot The module's path from Vite's root, of which the names
+ * are made.
+ */
+export function nameServerForms(
+	code: string,
+	file: string,
+	fromRoot: string,
+	runtime: string,
+	lang?: Lang,
+): TransformResult | undefined {
+	const found = findServerForms(code, file, runtime, lang);
+	if (found.length === 0) return;
+
+	const s = new MagicString(code);
+	const ids = found.map(({ name }) => [formId(fromRoot, name), name] as const);
+	s.append(
+		"\n" +
+			ids
+				.map(([id, name]) => `${name}.id = ${JSON.stringify(id)};\n`)
+				.join("") +
+			`export const ${FORMS_EXPORT} = { ${ids
+				.map(([id, name]) => `${JSON.stringify(id)}: ${name}`)
+				.join(", ")} };\n`,
+	);
+
+	return { code: s.toString(), map: s.generateMap({ hires: "boundary" }) };
+}
+
+/**
+ * A module with server forms, on its way to the browser: each form is its
+ * name alone, and what made them is in one export (`GONE_EXPORT`), which
+ * is to be removed with what only it used.
+ */
+export function stubServerForms(
+	code: string,
+	file: string,
+	fromRoot: string,
+	runtime: string,
+	lang?: Lang,
+): TransformResult | undefined {
+	const found = findServerForms(code, file, runtime, lang);
+	if (found.length === 0) return;
+
+	const s = new MagicString(code);
+	const gone: string[] = [];
+	for (const { name, start, end } of found) {
+		gone.push(code.slice(start, end));
+		s.overwrite(
+			start,
+			end,
+			`{ id: ${JSON.stringify(formId(fromRoot, name))} }`,
+		);
+	}
+
+	s.append(`\nexport const ${GONE_EXPORT} = () => [${gone.join(", ")}];\n`);
+
+	return { code: s.toString(), map: s.generateMap({ hires: "boundary" }) };
+}
+
+const SCRIPT = /\.[cm]?[jt]sx?$/;
+
+interface Seen {
+	mtimeMs: number;
+	size: number;
+	forms: readonly string[];
+}
+
+/** What finds the server forms of an app. */
+export interface ServerFormScanner {
+	/** The server forms of every module. */
+	scan(): ScannedForm[];
+	/**
+	 * Whether a module has other server forms than at the last scan, by
+	 * their names: a file that was edited, added or removed.
+	 *
+	 * @param file The module's path from Vite's root.
+	 */
+	stale(file: string): boolean;
+}
+
+/**
+ * Makes what finds the server forms of an app: of every module in a folder
+ * and in the folders inside it. A module is read again only when it is
+ * another than it was.
+ *
+ * @param root Vite's root.
+ * @param dir The folder, from the root.
+ */
+export function serverFormScanner(
+	root: string,
+	dir: string,
+	runtime: string,
+): ServerFormScanner {
+	const seen = new Map<string, Seen>();
+
+	const visit = (folder: string, into: ScannedForm[]): void => {
+		let entries;
+		try {
+			entries = readdirSync(join(root, folder), { withFileTypes: true });
+		} catch {
+			return;
+		}
+
+		entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+		for (const entry of entries) {
+			const { name } = entry;
+			if (name.startsWith(".") || name === "node_modules") continue;
+
+			const file = posix.join(folder, name);
+			if (entry.isDirectory()) {
+				visit(file, into);
+				continue;
+			}
+
+			if (!SCRIPT.test(name) || /\.d\.[cm]?ts$/.test(name)) continue;
+
+			const path = join(root, file);
+			let stat;
+			try {
+				stat = statSync(path);
+			} catch {
+				continue;
+			}
+
+			let known = seen.get(file);
+			if (
+				!known ||
+				known.mtimeMs !== stat.mtimeMs ||
+				known.size !== stat.size
+			) {
+				known = {
+					mtimeMs: stat.mtimeMs,
+					size: stat.size,
+					forms: findServerForms(readFileSync(path, "utf8"), file, runtime).map(
+						(form) => form.name,
+					),
+				};
+				seen.set(file, known);
+			}
+
+			for (const form of known.forms) {
+				into.push({ file, name: form, id: formId(file, form) });
+			}
+		}
+	};
+
+	const scan = () => {
+		const found: ScannedForm[] = [];
+		visit(dir, found);
+
+		const byId = new Map<string, ScannedForm>();
+		for (const form of found) {
+			const other = byId.get(form.id);
+			if (other) {
+				throw new Error(
+					`The server forms \`${other.name}\` of ${other.file} and \`${form.name}\` of ${form.file} would have the same name (${form.id}): one of the two has to be called something else`,
+				);
+			}
+
+			byId.set(form.id, form);
+		}
+
+		return found;
+	};
+
+	return {
+		scan,
+		stale(file) {
+			if (!SCRIPT.test(file) || !(file + "/").startsWith(dir + "/")) {
+				return false;
+			}
+
+			const before = seen.get(file)?.forms ?? [];
+			let now: string[];
+			try {
+				now = findServerForms(
+					readFileSync(join(root, file), "utf8"),
+					file,
+					runtime,
+				).map((form) => form.name);
+			} catch (error) {
+				// Gone, which is a change if it had any. A file that cannot be
+				// read as code is in the middle of being written.
+				if ((error as { code?: string }).code !== "ENOENT") return false;
+				now = [];
+			}
+
+			return (
+				now.length !== before.length || now.some((n, i) => n !== before[i])
+			);
+		},
+	};
+}

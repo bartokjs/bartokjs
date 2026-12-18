@@ -41,6 +41,8 @@ export type {
 	ScriptElement,
 	StyleElement,
 } from "./head.ts";
+export type { FormIssue, FormResult, ServerForm } from "./form.ts";
+export { forms, serverForm, type FormTable } from "./server-form.ts";
 export type { NamedFailure } from "./payload.ts";
 export type { Level, Part } from "./plan.ts";
 export type {

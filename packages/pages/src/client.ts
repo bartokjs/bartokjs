@@ -2,6 +2,7 @@
 // data. It knows of no renderer and reads nothing of the DOM: what it needs
 // of the browser is given to it, so it runs in a test as it is.
 import { parse } from "devalue";
+import { ACTION } from "./form.ts";
 import {
 	BUILD_ID,
 	dataPath,
@@ -128,6 +129,18 @@ export interface Leave {
 	leave: string;
 }
 
+/** What became of a form that was sent: see `Client.submit`. */
+export type Sent =
+	/** The page as it is after the form, which says what became of it. */
+	| { shown: Shown }
+	/** Where the server form redirected to. */
+	| { redirect: string }
+	/**
+	 * Nothing that the client understands came back: the status of what
+	 * did, or 0 when nothing did.
+	 */
+	| { failed: number };
+
 export interface Client {
 	/** What is shown. */
 	current(): Shown | undefined;
@@ -167,6 +180,17 @@ export interface Client {
 	 * another's lets go of it. Nothing is loaded in full by this.
 	 */
 	prefetch(url: string | URL, data?: boolean): void;
+	/**
+	 * Sends a form to a server form, at the page that is shown: a POST to
+	 * where the page's data is. The answer is the page's data as it is
+	 * after the form, with what became of the form, and the page is shown
+	 * with it, unless another page is shown by then. A redirect is said and
+	 * not followed.
+	 *
+	 * Nothing is loaded in full by this, and nothing is sent again: a form
+	 * that was sent twice may have been taken twice.
+	 */
+	submit(id: string, body: FormData): Promise<Sent>;
 }
 
 // A server that redirects in a circle is the browser's to complain about.
@@ -366,6 +390,51 @@ export function createClient(options: ClientOptions): Client {
 		subscribe(listener) {
 			listeners.add(listener);
 			return () => void listeners.delete(listener);
+		},
+		async submit(id, body) {
+			const from = shown;
+			if (!from) return { failed: 0 };
+
+			const url = new URL(from.url);
+			url.searchParams.delete(ACTION);
+			url.searchParams.set(ACTION, id);
+
+			let status = 0;
+			let got: Payload | undefined;
+			try {
+				const response = await ask(dataPath(url.pathname) + url.search, {
+					method: "POST",
+					body,
+					headers: { accept: "application/json" },
+				});
+				status = response.status;
+				const value: unknown = parse(await response.text());
+				if (isPayload(value) && value.pages === buildId) got = value;
+			} catch {
+				// Nothing came, or nothing that can be read.
+			}
+
+			if (!got) return { failed: status };
+			if ("redirect" in got) {
+				return { redirect: new URL(got.redirect, from.url).href };
+			}
+
+			let { layouts, page } = from;
+			if (got.route !== from.payload.route) {
+				// A level declined or rewrote, and another page answered.
+				const other =
+					typeof got.route === "number" ? routes[got.route] : undefined;
+				if (!other) return { failed: status };
+				try {
+					[layouts, page] = await modulesOf(other);
+				} catch {
+					return { failed: status };
+				}
+			}
+
+			const next: Shown = { url: from.url, layouts, page, payload: got };
+			if (shown === from) show(next);
+			return { shown: next };
 		},
 
 		async adopt(payload, url) {

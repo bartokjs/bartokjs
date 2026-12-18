@@ -1,5 +1,6 @@
 // What the server tells the browser of a page, and what both make of it.
 // Nothing here knows of a renderer, of Bartok or of the DOM.
+import type { FormResult } from "./form.ts";
 
 /**
  * Which build this is. A server and a client of different builds do not
@@ -49,6 +50,8 @@ export interface PagePayload {
 	/** The common part, as the levels left it. */
 	common: object;
 	failure?: Failure;
+	/** What became of a form that the request sent, if it sent one. */
+	form?: FormResult;
 }
 
 /** A redirect, in the place of the data of a page. */

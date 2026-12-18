@@ -15,6 +15,7 @@ import {
 	type ClientRoute,
 	type Shown,
 } from "./client.ts";
+import { stillForms } from "./form.ts";
 import { stillNavigation } from "./navigation.ts";
 import type { PagePayload } from "./payload.ts";
 import { plan, type Level } from "./plan.ts";
@@ -69,7 +70,10 @@ const rendered = (shown: Shown) =>
 			shown.payload,
 			renderer.Boundary,
 		),
-		{ navigation: stillNavigation(shown.url) },
+		{
+			navigation: stillNavigation(shown.url),
+			forms: stillForms(shown.payload.form),
+		},
 		{},
 		{ take: () => [] },
 	) as string;

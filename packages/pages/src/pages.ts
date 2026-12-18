@@ -35,11 +35,13 @@ import {
 	type PagePayload,
 	type RedirectPayload,
 } from "./payload.ts";
+import { stillForms, withoutAction, type FormResult } from "./form.ts";
 import { stillNavigation } from "./navigation.ts";
 import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
 import type { RenderOptions, ServerRenderer } from "./renderer.ts";
+import { submit, type FormTable } from "./server-form.ts";
 
-export { dataPath, type BoundaryHead, type BoundaryProps };
+export { dataPath, type BoundaryHead, type BoundaryProps, type FormTable };
 
 /**
  * A module with a layout. Everything in it is optional.
@@ -136,6 +138,13 @@ export interface PageOptions<Component = unknown> {
 	 * (no hooks, no before-load and no load at any level) needs none.
 	 */
 	data?: boolean;
+	/**
+	 * The server forms that a form of the page can be sent to (`forms()`).
+	 * With them the page has two more routes, for a POST: its own path for
+	 * a form without scripts, which is answered with the page, and the path
+	 * of its data for one that a script sends.
+	 */
+	forms?: FormTable;
 }
 
 type Mode = "page" | "data";
@@ -308,39 +317,87 @@ export function page<Component>(
 		return respond(options, mode, ctx, undefined);
 	};
 
+	// A form that was sent: its server form runs where the page's loads
+	// would, after everything that may refuse the page, and the page then
+	// answers with what the form left.
+	const { forms } = options;
+	const submitted = (mode: Mode) => async (ctx: any) => {
+		mark(ctx, HANDLER);
+		const done = await submit(
+			forms!,
+			ctx,
+			() => empty({ status: 404 }),
+			(error) => ctx.request.reportError(error),
+		);
+		if ("redirect" in done) return redirected(mode, done.redirect);
+		if ("answer" in done) {
+			const { answer: given } = done;
+			return (
+				(mode === "data" &&
+					given instanceof BartokResponse &&
+					redirectOf(given)) ||
+				given
+			);
+		}
+
+		return respond(options, mode, ctx, undefined, undefined, done.form);
+	};
+
 	// The routes are not in the type: nothing asks them through a typed
 	// client yet.
 	let routes: any = plugin();
 	const between = options.chain === undefined ? [] : [options.chain];
 	routes = routes.get(pattern, front("page"), ...between, handler("page"));
-
-	if (options.data === false) return routes;
-
-	const rest = REST.exec(pattern)?.[1];
-	if (rest === undefined) {
-		return routes.get(
-			pattern === "/"
-				? DATA_PREFIX + DATA_SUFFIX
-				: DATA_PREFIX + pattern + DATA_SUFFIX,
-			front("data"),
+	if (forms) {
+		// The form is read after the levels' hooks: one that is refused is
+		// not read.
+		routes = routes.post(
+			pattern,
+			front("page"),
 			...between,
-			handler("data"),
+			forms.read,
+			submitted("page"),
 		);
 	}
 
+	// A page without data of the server has its forms sent to where its
+	// data would be all the same.
+	if (options.data === false && !forms) return routes;
+
+	const rest = REST.exec(pattern)?.[1];
+	const dataPattern =
+		rest !== undefined
+			? DATA_PREFIX + pattern
+			: pattern === "/"
+				? DATA_PREFIX + DATA_SUFFIX
+				: DATA_PREFIX + pattern + DATA_SUFFIX;
 	// A pattern cannot go on after `{+rest}`, so the route takes the suffix
 	// as a part of the rest. It is taken off before a hook of the levels
 	// reads the parameter.
-	return routes.get(
-		DATA_PREFIX + pattern,
-		front("data").beforeHandler((ctx: any) => {
-			const value: string = ctx.params[rest];
-			if (!value.endsWith(DATA_SUFFIX)) return empty({ status: 404 });
-			ctx.params[rest] = value.slice(0, -DATA_SUFFIX.length);
-		}),
-		...between,
-		handler("data"),
-	);
+	const dataFront = () =>
+		rest === undefined
+			? front("data")
+			: front("data").beforeHandler((ctx: any) => {
+					const value: string = ctx.params[rest];
+					if (!value.endsWith(DATA_SUFFIX)) return empty({ status: 404 });
+					ctx.params[rest] = value.slice(0, -DATA_SUFFIX.length);
+				});
+
+	if (options.data !== false) {
+		routes = routes.get(dataPattern, dataFront(), ...between, handler("data"));
+	}
+
+	if (forms) {
+		routes = routes.post(
+			dataPattern,
+			dataFront(),
+			...between,
+			forms.read,
+			submitted("data"),
+		);
+	}
+
+	return routes;
 }
 
 // The name of the `{+rest}` that a pattern ends in
@@ -489,12 +546,16 @@ function answer(
 // `stopped` is given when a level's hooks or before-load failed: then the
 // levels outside it are all that is loaded and shown. It may have headers
 // of its own, which the answer has too.
+//
+// `form` is what became of a form that the request sent, which the page
+// is told. One that was refused gives the page its status.
 async function respond(
 	options: PageOptions,
 	mode: Mode,
 	ctx: any,
 	stopped: Failure | undefined,
 	stoppedWith?: Iterable<[string, string]>,
+	form?: FormResult,
 ): Promise<any> {
 	const layouts = options.layouts ?? [];
 	let failure = stopped;
@@ -540,7 +601,7 @@ async function respond(
 	const data: object[] = [];
 	const common: object = {};
 	const headers = new Map<string, string[]>();
-	let status = 200;
+	let status = form && !form.ok ? form.status : 200;
 
 	// Read from the outside in, up to the first level that has no data.
 	let read = 0;
@@ -614,6 +675,7 @@ async function respond(
 		common,
 	};
 	if (failure) payload.failure = failure;
+	if (form) payload.form = form;
 
 	const body = stringify(payload);
 	const pairs = pairsOf(headers);
@@ -621,7 +683,9 @@ async function respond(
 	if (mode === "data") return answer(body, status, pairs);
 
 	const { renderer } = options;
-	const href = hrefOf(ctx);
+	// A page that answers a form is where the form was sent from: the name
+	// of the server form is no part of the page's address.
+	const href = form ? withoutAction(hrefOf(ctx)) : hrefOf(ctx);
 	// What the levels say of the head, which is known before anything is
 	// rendered: it is made of the data alone.
 	const head = renderHead(
@@ -646,7 +710,7 @@ async function respond(
 	let taken = false;
 	let root = await renderer.render(
 		plan(layouts, pageModule, payload, renderer.Boundary),
-		{ navigation: stillNavigation(href) },
+		{ navigation: stillNavigation(href), forms: stillForms(form) },
 		how,
 		{
 			take() {

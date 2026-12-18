@@ -46,6 +46,7 @@ const OPTIONS = {
 	file: "src/routes.gen.ts",
 	clientFile: "src/routes.client.gen.ts",
 	dir: "src/routes",
+	source: "src",
 	runtime: "./lib/index.ts",
 	clientRuntime: "./lib/client.ts",
 	clientEntry: false as const,
@@ -530,6 +531,7 @@ describe("the fixture's routes", () => {
 		file: "src/vite/fixture/routes.gen.ts",
 		clientFile: "src/vite/fixture/routes.client.gen.ts",
 		dir: DIR,
+		source: "src/vite/fixture",
 		runtime: "../../index.ts",
 		clientRuntime: "../../client.ts",
 		// Without what a page needs in its document: those are imports that

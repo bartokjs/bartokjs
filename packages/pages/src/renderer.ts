@@ -2,6 +2,7 @@
 // for the server and one for the browser. Everything else (the routes, the
 // loads, the payload, the document, the client) is the same whichever
 // library renders.
+import type { Forms } from "./form.ts";
 import type { Navigation } from "./navigation.ts";
 import type { Part } from "./plan.ts";
 
@@ -15,6 +16,11 @@ export interface Reach {
 	 * where the page is, and goes nowhere.
 	 */
 	readonly navigation: Navigation;
+	/**
+	 * What became of a form that was sent, and the way to send one. On the
+	 * server it says what became of the request's own, and sends nothing.
+	 */
+	readonly forms: Forms;
 }
 
 /** What a renderer makes of a page on the server: all of it, or a stream. */

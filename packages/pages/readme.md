@@ -50,7 +50,7 @@ The written routes import the type of that chain, every level begins with it (`L
 
 What the package has for whom:
 
-- `@bartokjs/pages`: for the pages and layouts (`loaded()`, `redirect()`, `refused()`, the types), and for the written routes.
+- `@bartokjs/pages`: for the pages and layouts (`loaded()`, `redirect()`, `refused()`, `serverForm()`, the types), and for the written routes.
 - `@bartokjs/pages/client`: for the browser's entry.
 - `@bartokjs/pages/vite`: the plugins.
 - `@bartokjs/pages/renderer`: for a renderer, which is a UI library's side of all this.
@@ -76,6 +76,41 @@ A file of `src/routes` is a page (`*.page.*`) or a layout (`layout.*`). It may e
 - `head`: what the level says of the document's head: an object (`{ title, description, canonical, "og:title", htmlAttributes, bodyAttributes, htmlClassNames, bodyClassNames, elements }`), or a function that gives one from the props of the level's component and from where the page is, `(props, { url, params }) => ({ title: props.name })`. It is no component and calls no hooks: the server and the browser both call it, with the same data, before anything is rendered. `Levels["…"]["head"]` is its type for a level, with the level's props and the parameters of its path; `HeadOf` is the type without them. The inner level's is over the outer's, tag by tag.
 - `boundaryHead`: the same for the level's `Boundary`, while that is shown: its props are the boundary's (`{ status, data }`). The levels outside the one that failed say their `head` as ever; those from it inward say nothing. Its type is `BoundaryHead`.
 
+## Server forms
+
+A server form is a function of the server that a `<form>` is sent to. It works without a script in the browser, and where one runs it is sent without loading a document.
+
+```tsx
+import { redirect, serverForm } from "@bartokjs/pages";
+import { useForm } from "@bartokjs/react";
+
+const createProject = serverForm(NewProject, async (ctx, input) => {
+  const project = await projects.create(input);
+  return redirect(`/projects/${project.id}`);
+});
+
+export default function Projects() {
+  const form = useForm(createProject);
+  return (
+    <form {...form.props}>
+      <input name="name" />
+      <button disabled={form.pending}>Create</button>
+    </form>
+  );
+}
+```
+
+- **Where it is written.** As the value of a `const` at the top of a module, exported or not: a page, a layout, or a component's own file. The plugin finds it there. A call of `serverForm()` anywhere else (inside a component, wrapped in a function of your own) is an error of the build, since the plugin could not name it. A page or a layout does not export one: what a level exports is known by name.
+- **What the browser is given** is the form's name and nothing else: the function, the schema if nothing else uses it, and what only they imported are taken out of the browser's module, as a level's `serverLoad` is. The name is made of the module's path and the variable's name and says neither.
+- **What the function is given**: the context of the request, as a load of the page has it, and the form. That is a `FormData`, or with a schema (of [Standard Schema](https://standardschema.dev)) what the schema makes of it. The schema is given the `FormData` itself, so it is one that takes a form. A form that it finds something wrong with does not reach the function.
+- **What it returns** is the form's `data`. `redirect()` sends the browser on. `refused(status, data)` is a form that was not taken: the page has that status and the form has the data as its `error`. What it throws is reported, and is a form that failed with a 500.
+- **When it runs**: after the hooks and the before-loads of the page that the form is on, and before the page's loads. So the page that answers is made of what the function left. What the hooks made before it (`ctx.user`) is as it was before it, so a form that changes what a hook reads redirects.
+- **What guards it** is what guards the pages: a form can be sent from a page that is under the layouts above the server form's module, and the hooks of those layouts have run before it. A server form in a page's module is that page's alone. A module outside the folder of the pages counts as one of that folder itself, so its server forms are behind the root layout's hooks and can be sent from every page.
+- **How it is sent.** The form posts to the page's own address with the name in the query (`?_action=...`). Without a script the answer is the page, rendered again, or the redirect. With one, the same form goes to where the page's data is, and the answer is the page's data as it is after the form and what became of the form: one request for both. A document that answered a form has the name taken out of its address once the browser's script runs.
+- **`useForm(serverForm)`** of the renderer gives `props` for the `<form>`, `pending`, `data`, and `error` (`{ status, data, issues }`, the last being what the schema found). What became of a form is known until another page is shown.
+- **A form from another site** is the app's to refuse: `csrf()` of Bartok, before the pages.
+- **What is not there yet**: what was typed is not put back into a form that was refused; the limits of a form are Bartok's defaults (`parseFormData()`); and there are no functions that are called with values and not with a form.
+
 ## What is in `src/`
 
 - `pages.ts`: `page({ pattern, id, renderer, layouts, page, chain })`, a plugin with the route of a page and the route of its data, at `/_app/data<path>/data.json`. A request for either goes through the hooks and the before-loads of the page's levels (its layouts from the outside in, then the page), and then the loads of all levels run together. A page is rendered inside its layouts, each with its own data and that of the levels outside it. Where a level refuses or throws, the nearest `Boundary` from there outward is rendered in its place, inside the layouts that did load.
@@ -91,6 +126,8 @@ A file of `src/routes` is a page (`*.page.*`) or a layout (`layout.*`). It may e
 - `link.ts`: what a link does, without a renderer: `followed(event)` says whether a click is the app's (a plain one, on a link without `target`, `download` or `rel="external"`), `follow()` navigates for it, and `watchLink(element, when, run)` says when it is time to ask for a link's page early (`"eager"`, `"viewport"`, `"idle"`, `"hover"`, `"tap"`, `"never"`).
 - `browser.ts`: the client in a document. `start({ routes, find, renderer })` reads the payload, has the renderer take over the root element once, and gives it the parts of whatever the client shows after that, with the navigation. When the renderer says that a page is on the screen, the head is made what the page's levels say. `browserHost()` is the window as the navigation needs it, and `browserHeadHost()` the document's head as the head does. In development a page without a title is warned of once, in the console.
 - `hot.ts`: for development alone, how an edited export of a level that is no component (`common`, `head`, `boundaryHead`) gets to the page that is shown. A refresh of components (React's, Preact's) takes the edited module in the place of the old one and tells nobody who imported it, so the pages would go on reading the old export. `routes()` therefore adds a few lines to every level's module in Vite's development server, for the browser: the module says which one it is (an export, `__bartokPagesModule`) and gives its next self to the client, which keeps the components it has, takes the exports that are no components from the new module, says the head again, and if what the data is made with (`common`) changed puts the page together again (with its data, where the server gives any) and shows it, without loading the document. `hotExportsOf(id)` tells a renderer which exports of a module its refresh is to leave alone: React's gives a module up for an export that is no component, and is told with it.
+- `form.ts`: what a server form is to both sides, with no renderer and no Bartok: its name (`ServerForm`), what became of a form that was sent (`FormResult`, which is in the payload), what a renderer's hook reaches (`Forms`), and the address that a form posts to (`actionOf(url, id)`, the page's own with `_action` in its query).
+- `server-form.ts`: `serverForm(schema?, fn)`, and what `page()` runs for a POST: `forms(table)` is the server forms that a page's forms can be sent to (what imports each one's module, by its name) with what reads the form (`parseFormData()` of Bartok), and `submit()` finds the one that the request names, checks the form with its schema, runs it, and says what became of it. A page with `forms` has a route for a POST at its own path and one at the path of its data, behind the same hooks as the page's.
 - `index.ts`: what a page, a layout and the server's written routes import. `entry-client.ts` is what the browser's entry imports (`@bartokjs/pages/client`), and `entry-renderer.ts` what a renderer does (`@bartokjs/pages/renderer`).
 
 ### `src/vite/`: the plugins
@@ -103,6 +140,7 @@ A file of `src/routes` is a page (`*.page.*`) or a layout (`layout.*`). It may e
   - It also takes `serverHooks`, `serverBeforeLoad` and `serverLoad` out of the pages and the layouts in the client's build, with what only they used, and names the build: `import.meta.env.BARTOK_PAGES_BUILD_ID`, from the option `buildId` or the environment variable of that name, made up otherwise, and `"dev"` in development.
   - It brings `assets()` with it, and has the server's file import the assets of the browser's entry (the option `clientEntry`, `src/entry.client.tsx` unless said) and of every level. `clientEntry: false` is for pages of the server alone: no script and no style.
 - `assets.ts`: `assets({ clientEntry, runtime })` answers the imports that end in `?assets`. In development with the CSS that the module reaches through what it imports at its top (each module is transformed on the way, and the list is made again when one of them changes), each as `{ id, css }`: the id that Vite's client knows the module by, and an import of its text (`?inline`). A page has them as `<style data-vite-dev-id>`, which Vite's client takes over, so nothing flashes and nothing is there twice. The entry also has Vite's client and itself as scripts. In a build the answer is the module's part of the client's manifest: the plugin builds the server and then the client (`buildApp`), and writes the manifest beside the server's files (`bartok-pages-client-manifest.js`), where the server's import of it was pointed. What a module imports only when it wants to (`import()`) is left out in both.
+- `server-forms.ts`: server forms, for `routes()`. `findServerForms()` finds them in the code of a module (a `const` at its top whose value is a call of `serverForm`, as imported from the runtime), `formId(file, name)` names one, and a scanner finds those of every module under `source` (`src`, unless told otherwise) for the written routes, which give each page the ones that it is under the layouts of. Two plugins of `routes()` change a module that has any: for the server each is given its name and the module exports them by name (`__bartokPagesForms`); for the browser each is `{ id }`, and what made them is put into one export that `removeExports` then takes away, with what only they used.
 - `fs-routes.ts`: `fsRoutes({ dir, renderer })`, the pages of `src/routes` by the names of their files, given through `api.bartokPages` like any other plugin's. `*.page.*` is a page and `layout.*` or `*.layout.*` a layout of its folder and the folders inside; `[id]` is a parameter, `[...rest]` the rest of the path, and a name in parentheses is not in the path.
 - `fixture/`: pages with hooks and before-loads at several levels, and the two files that are written for them. The tests check that they are what the generator writes (`vitest -u` writes them again) and ask the server's routes for pages; the type checker reads the server's with the pages, and `types.ts` there says what each level has and has not. The client's tests (`src/client.test.ts`) run the client against those routes, and compare what it would render with what the server rendered.
 - `module-id.ts` (**used by nothing**: the written routes know each module's path already): `moduleId({ include, exclude })` gives a module the export `$moduleId`, on the server alone: its path from Vite's root, which is its key in the manifest of the client's build and, after a slash, its URL in development.

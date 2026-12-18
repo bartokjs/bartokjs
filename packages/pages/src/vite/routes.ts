@@ -14,6 +14,14 @@ import {
 import { hotCode } from "../hot.ts";
 import { assets } from "./assets.ts";
 import { removeExports } from "./remove-exports.ts";
+import {
+	GONE_EXPORT,
+	nameServerForms,
+	serverFormScanner,
+	stubServerForms,
+	type ScannedForm,
+	type ServerFormScanner,
+} from "./server-forms.ts";
 
 /** A page, as a plugin gives it. */
 export interface Route {
@@ -89,6 +97,12 @@ export interface RoutesOptions {
 	 * path from there, without its extension.
 	 */
 	dir?: string;
+	/**
+	 * The folder whose modules may have server forms (`serverForm()`), with
+	 * the folders inside it. The folder that the folder of the pages is in
+	 * (`src`), unless another is given.
+	 */
+	source?: string;
 	/** What the server's file imports the library from. */
 	runtime?: string;
 	/** What the browser's file imports the library from. */
@@ -130,6 +144,7 @@ interface Resolved {
 	file: string;
 	clientFile: string;
 	dir: string;
+	source: string;
 	runtime: string;
 	clientRuntime: string;
 	clientEntry: string | false;
@@ -199,6 +214,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		file: options.file ?? "src/routes.gen.ts",
 		clientFile: options.clientFile ?? "src/routes.client.gen.ts",
 		dir: options.dir ?? "src/routes",
+		source: options.source ?? posix.dirname(options.dir ?? "src/routes"),
 		runtime: options.runtime ?? "@bartokjs/pages",
 		clientRuntime: options.clientRuntime ?? "@bartokjs/pages/client",
 		clientEntry: options.clientEntry ?? "src/entry.client.tsx",
@@ -218,6 +234,10 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	// The files of the pages and the layouts, as Vite names them.
 	let modules = new Set<string>();
+	let scanner: ServerFormScanner;
+	// The modules whose server forms were made names for the browser, as
+	// Vite names them: what made the forms is taken out of these.
+	const stubbed = new Set<string>();
 
 	async function write(name: string, code: string): Promise<void> {
 		const file = join(config.root, name);
@@ -271,7 +291,12 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 
 		// Both are made before either is written: a page that is refused
 		// leaves the two files of before.
-		const server = generateRoutes(collected, exportsOfModule, resolved);
+		const server = generateRoutes(
+			collected,
+			exportsOfModule,
+			resolved,
+			scanner.scan(),
+		);
 		const client = generateClientRoutes(collected, exportsOfModule, resolved);
 		await write(resolved.file, server);
 		await write(resolved.clientFile, client);
@@ -304,6 +329,11 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		async configResolved(resolvedConfig) {
 			config = resolvedConfig;
 			resolved.root = normalizePath(config.root);
+			scanner = serverFormScanner(
+				resolved.root,
+				resolved.source,
+				resolved.runtime,
+			);
 			apis = [];
 			for (const plugin of config.plugins) {
 				const api = (plugin.api as { bartokPages?: PagesApi } | undefined)
@@ -332,7 +362,25 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			};
 
 			for (const { api } of apis) api.watch?.(changed, server);
+
+			// A module that has other server forms than it had: the written
+			// routes name each of them.
+			server.watcher.on("all", (_event, path) => {
+				const file = normalizePath(path);
+				if (!file.startsWith(resolved.root + "/")) return;
+				if (scanner.stale(file.slice(resolved.root.length + 1))) changed();
+			});
 		},
+	};
+
+	// A module without a query, or with those that only say which version
+	// of it is asked for.
+	const fileOf = (id: string): string | undefined => {
+		const mark = id.indexOf("?");
+		if (mark < 0) return id;
+		return /^\?(?:[vt]=[^&]*&?)*$/.test(id.slice(mark))
+			? id.slice(0, mark)
+			: undefined;
 	};
 
 	return [
@@ -351,6 +399,56 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 				remove: SERVER_EXPORTS,
 			}),
 			name: "bartok-pages:server-exports",
+			applyToEnvironment: (environment) => environment.name === "client",
+		},
+		{
+			// A module with server forms. For the server each form is given
+			// its name. For the browser each is its name alone, and what made
+			// them is put where the plugin after this one takes it away.
+			name: "bartok-pages:server-forms",
+			enforce: "post",
+			transform(code, id) {
+				const file = fileOf(id);
+				if (file === undefined || !file.startsWith(resolved.root + "/")) {
+					return;
+				}
+
+				const fromRoot = file.slice(resolved.root.length + 1);
+				if (this.environment.name !== "client") {
+					const named = nameServerForms(
+						code,
+						file,
+						fromRoot,
+						resolved.runtime,
+						"jsx",
+					);
+					// The written routes have the server forms of `source` alone.
+					if (named && !fromRoot.startsWith(resolved.source + "/")) {
+						this.warn(
+							`${fromRoot} has a server form and is not in ${resolved.source}, where server forms are looked for: no page can send a form to it. \`source\` of routes() says where they are.`,
+						);
+					}
+
+					return named;
+				}
+
+				const made = stubServerForms(
+					code,
+					file,
+					fromRoot,
+					resolved.runtime,
+					"jsx",
+				);
+				if (made) stubbed.add(file);
+				return made;
+			},
+		},
+		{
+			...removeExports({
+				include: (file) => stubbed.has(file),
+				remove: [GONE_EXPORT],
+			}),
+			name: "bartok-pages:server-forms-gone",
 			applyToEnvironment: (environment) => environment.name === "client",
 		},
 		{
@@ -475,6 +573,7 @@ export function generateRoutes(
 	routes: readonly ResolvedRoute[],
 	exportsOfModule: (module: string) => ReadonlySet<string>,
 	options: Resolved,
+	serverForms: readonly ScannedForm[] = [],
 ): string {
 	const here = posix.dirname(options.file);
 	const specifier = (module: string) => {
@@ -522,6 +621,54 @@ export function generateRoutes(
 	}
 
 	const sorted = inOrder(routes);
+
+	// The server forms that a form of each page can be sent to: those of
+	// the page's own module, and those of a module that the page is under
+	// the layouts of. A module outside the folder of the pages counts as
+	// one of that folder itself.
+	const everyLayout = new Set(sorted.flatMap((route) => route.layouts));
+	const everyPage = new Set(sorted.map((route) => route.page));
+	const above = (file: string) => {
+		const folder = file.startsWith(options.dir + "/")
+			? posix.dirname(file)
+			: options.dir;
+		return [...everyLayout].filter((layout) =>
+			(folder + "/").startsWith(posix.dirname(layout) + "/"),
+		);
+	};
+	const guards = new Map(
+		serverForms.map((form) => [form, above(form.file)] as const),
+	);
+	const formsOf = (route: ResolvedRoute) =>
+		serverForms.filter((form) =>
+			everyPage.has(form.file)
+				? form.file === route.page
+				: guards.get(form)!.every((layout) => route.layouts.includes(layout)),
+		);
+	// One table for the pages that have the same ones.
+	const tables = new Map<string, string>();
+	const formTables: string[] = [];
+	const tableOf = (route: ResolvedRoute): string | undefined => {
+		const own = formsOf(route);
+		if (own.length === 0) return undefined;
+
+		const key = own.map((form) => form.id).join();
+		let name = tables.get(key);
+		if (name === undefined) {
+			name = `f${tables.size}`;
+			tables.set(key, name);
+			formTables.push(
+				`const ${name} = forms({`,
+				...own.flatMap((form) => [
+					`\t// \`${form.name}\` of ${form.file}`,
+					`\t${JSON.stringify(form.id)}: () => import(${specifier(form.file)}),`,
+				]),
+				`});`,
+			);
+		}
+
+		return name;
+	};
 
 	const layouts = new Map<string, Layout>();
 	const imports: string[] = [];
@@ -720,6 +867,7 @@ export function generateRoutes(
 		);
 
 		const server = needsData(route, exportsOfModule);
+		const table = tableOf(route);
 
 		pages.push(
 			`\t.use(`,
@@ -744,6 +892,7 @@ export function generateRoutes(
 					]
 				: []),
 			...(server ? [] : [`\t\t\tdata: false,`]),
+			...(table === undefined ? [] : [`\t\t\tforms: ${table},`]),
 			`\t\t}),`,
 			`\t)`,
 		);
@@ -782,6 +931,14 @@ export function generateRoutes(
 		`export interface Levels {`,
 		...levels,
 		`}`,
+		...(formTables.length > 0
+			? [
+					``,
+					`// The server forms, for the pages that a form can be sent to them`,
+					`// from: those under the layouts above the module of a server form.`,
+					...formTables,
+				]
+			: []),
 		``,
 		`/** The routes of the pages, for the server. */`,
 		`export const pages = plugin${context ? "<Outside>" : ""}()${pages.length > 0 ? "\n" + pages.join("\n") : ""};`,
@@ -802,6 +959,7 @@ export function generateRoutes(
 	const fromRuntime = used([
 		"entering",
 		"first",
+		"forms",
 		"further",
 		"page",
 		"type CtxOf",

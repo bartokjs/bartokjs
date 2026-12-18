@@ -13,6 +13,7 @@ export {
 	type ClientRoute,
 	type Find,
 	type Leave,
+	type Sent,
 	type LevelModule,
 	type Shown,
 } from "./client.ts";

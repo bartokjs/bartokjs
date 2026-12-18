@@ -31,6 +31,7 @@ import {
 	type Host,
 	type Scroll,
 } from "./navigation.ts";
+import { withoutAction, type FormResult, type Forms } from "./form.ts";
 import type { PagePayload } from "./payload.ts";
 import { headOf, plan, type Level, type Part } from "./plan.ts";
 import type { BrowserRenderer } from "./renderer.ts";
@@ -75,9 +76,61 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 
 	const block = document.getElementById("bartok-pages-data")!;
 	const payload = parse(block.textContent) as PagePayload;
+	// A document that answered a form which the browser sent by itself has
+	// the name of the server form in its address. The page is where the
+	// form was sent from, and the address says so from here on: loading it
+	// again asks for the page, and sends nothing a second time.
+	if (payload.form) {
+		history.replaceState(history.state, "", withoutAction(location.href));
+	}
+
 	await client.adopt(payload, location.href);
 
 	const navigation = createNavigation({ client, host: browserHost() });
+
+	// The forms: which are on their way, and what became of the last one.
+	// That is in the payload of the page that is shown, unless the server
+	// did not answer it with one.
+	const formListeners = new Set<() => void>();
+	const sending = new Map<string, number>();
+	let unanswered: FormResult | undefined;
+	const tellForms = () => {
+		for (const listener of formListeners) listener();
+	};
+	client.subscribe(() => {
+		unanswered = undefined;
+		tellForms();
+	});
+	const forms: Forms = {
+		result: () => unanswered ?? client.current()?.payload.form,
+		pending: (id) => sending.has(id),
+		subscribe(listener) {
+			formListeners.add(listener);
+			return () => void formListeners.delete(listener);
+		},
+		async submit(id, body) {
+			sending.set(id, (sending.get(id) ?? 0) + 1);
+			unanswered = undefined;
+			tellForms();
+			try {
+				const sent = await client.submit(id, body);
+				if ("redirect" in sent) {
+					// In the place of this page when it is where the form was:
+					// the page after the form, and not one more of it.
+					await navigation.navigate(sent.redirect, {
+						replace: sent.redirect === navigation.location().current,
+					});
+				} else if ("failed" in sent) {
+					unanswered = { id, ok: false, status: sent.failed };
+				}
+			} finally {
+				const left = sending.get(id)! - 1;
+				if (left > 0) sending.set(id, left);
+				else sending.delete(id);
+				tellForms();
+			}
+		},
+	};
 	const head = createHead(browserHeadHost());
 	// What the page's levels say of the head, from the data that the page
 	// is rendered with. For the page that the server wrote it is what the
@@ -136,7 +189,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 				if (shown) navigation.committed(shown);
 			},
 		},
-		{ navigation },
+		{ navigation, forms },
 	);
 
 	if (import.meta.env.DEV) {
