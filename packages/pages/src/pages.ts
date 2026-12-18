@@ -83,8 +83,8 @@ export interface PageModule<Component = unknown> {
 /**
  * The `renderOptions` that a page or a layout exports: how the page is to
  * be rendered, or a function that says it from the context of the request
- * (a crawler is sent the page whole). The server's alone, and asked only
- * when a document is rendered. What the levels say is one object, the
+ * (a crawler is sent the page whole), which is waited for. The server's
+ * alone, and asked only when a document is rendered. What the levels say is one object, the
  * inner level's over the outer's, key by key, which the page's renderer
  * is given: so it may have what a renderer reads and the pages do not
  * know of.
@@ -92,7 +92,7 @@ export interface PageModule<Component = unknown> {
 export type RenderOptionsOf<
 	Ctx = any,
 	Options extends RenderOptions = RenderOptions,
-> = Options | ((ctx: Ctx) => Options);
+> = Options | ((ctx: Ctx) => Options | Promise<Options>);
 
 export interface PageOptions<Component = unknown> {
 	/** The pattern of the page's route, in Bartok's notation. */
@@ -634,7 +634,10 @@ async function respond(
 	for (const level of failure ? levels.slice(0, failure.level) : levels) {
 		const given = level.renderOptions;
 		if (given !== undefined) {
-			how = { ...how, ...(typeof given === "function" ? given(ctx) : given) };
+			how = {
+				...how,
+				...(typeof given === "function" ? await given(ctx) : given),
+			};
 		}
 	}
 	// The scripts of the page are the document's to write, unless the

@@ -1424,8 +1424,11 @@ describe("a renderer", () => {
 			),
 			options: [
 				(ctx: { bot: boolean }) => ({ stream: !ctx.bot, nonce: "n1" }),
-				(ctx: BaseContext) =>
-					ctx.request.headers.get("x-whole") ? { stream: false } : {},
+				// Waited for.
+				async (ctx: BaseContext) => {
+					await Promise.resolve();
+					return ctx.request.headers.get("x-whole") ? { stream: false } : {};
+				},
 				{ nonce: "n2", failOnSuspenseError: true },
 			],
 		});

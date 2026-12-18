@@ -19,7 +19,7 @@ export default defineConfig({
 
 `routes()` writes two files from the pages of `src/routes`, which are committed: `src/routes.gen.ts`, which the server's entry uses (`bartok().use(pages)`), and `src/routes.client.gen.ts`, which the browser's entry gives to `start()` of `@bartokjs/pages/client`. The app's `tsconfig.json` has `"@bartokjs/pages/env"` among its `types`, for the imports that the server's file has.
 
-How a page is rendered for a request is what its levels export as `renderOptions`: an object, or a function that says it from the context of the request. What the levels say is one object, the inner level's over the outer's, key by key, and the page's renderer is given it. The pages themselves know `stream`: `false` for a page that may not be sent bit by bit. It is sent whole then, when all of it has been rendered, which is what a reader that runs no scripts should have:
+How a page is rendered for a request is what its levels export as `renderOptions`: an object, or a function that says it from the context of the request, which may give a promise. What the levels say is one object, the inner level's over the outer's, key by key, and the page's renderer is given it. The pages themselves know `stream`: `false` for a page that may not be sent bit by bit. It is sent whole then, when all of it has been rendered, which is what a reader that runs no scripts should have:
 
 ```ts
 // src/routes/layout.tsx
