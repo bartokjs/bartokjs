@@ -28,7 +28,7 @@ export const routes = [
 	{
 		layouts: [l0],
 		page: () => import("./routes/crash/(crash).page.tsx"),
-		data: true,
+		data: false,
 	},
 	{
 		layouts: [l0],

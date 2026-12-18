@@ -75,6 +75,7 @@ function Root(props: { source: Source<Component>; reach: Reach }) {
 		nest(parts, (element, index) =>
 			createElement(Catch, { parts, index, failed }, element),
 		),
+		source.url(parts),
 	);
 }
 

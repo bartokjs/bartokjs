@@ -97,6 +97,13 @@ export interface Source<Component = unknown> {
 	/** Calls the listener after each change, until what it returns is called. */
 	subscribe(listener: () => void): () => void;
 	/**
+	 * The URL of the page that parts which `current()` gave are of. For the
+	 * renderer's hooks, with `currentOf()`: a component is at the URL of
+	 * its own page from its first render, which is before the navigation
+	 * says that the page is shown.
+	 */
+	url(parts: readonly Part<Component>[]): string;
+	/**
 	 * To be called by the renderer when parts that `current()` gave are on
 	 * the screen: a navigation is over then, and the page is scrolled to
 	 * where it belongs.

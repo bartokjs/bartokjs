@@ -1,12 +1,6 @@
 import { useState } from "react";
 import type { BoundaryHead, BoundaryProps, HeadOf } from "@bartokjs/pages";
-import { Link } from "@bartokjs/react";
-import type { Levels } from "../../routes.gen.ts";
-
-// Whether the page is to throw while the browser renders it.
-export function serverLoad(ctx: Levels["crash/(crash).page"]["ctx"]) {
-	return { now: ctx.request.queryString === "?now" };
-}
+import { Link, useLocation } from "@bartokjs/react";
 
 export const head: HeadOf = { title: "Crash | Pages with React" };
 
@@ -41,11 +35,12 @@ function Thrower(): never {
  * once, while the browser renders it, when its address says so. The server
  * renders it either way.
  */
-export default function CrashPage(
-	props: Levels["crash/(crash).page"]["props"],
-) {
+export default function CrashPage() {
 	const [thrown, setThrown] = useState(false);
-	const now = props.now && typeof document === "object";
+	// The page's own address, from its first render: also while the page
+	// before it is still on the screen.
+	const { current } = useLocation();
+	const now = current.searchParams.has("now") && typeof document === "object";
 
 	return (
 		<main>

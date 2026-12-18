@@ -6,6 +6,7 @@ import { describe, expect, test } from "vitest";
 import { createClient, type ClientRoute, type Find } from "./client.ts";
 import {
 	createNavigation,
+	currentOf,
 	stillNavigation,
 	type Host,
 	type Scroll,
@@ -621,6 +622,28 @@ describe("a page that holds navigations back", () => {
 		rest.fragment("/data/x#other");
 		expect(navigation.location().current).toBe(ORIGIN + "/data/x#other");
 		expect(held).toBe(0);
+	});
+});
+
+describe("where a component of a page is", () => {
+	const shown = { current: ORIGIN + "/a?x=1#part", pending: ORIGIN + "/b" };
+
+	test("at its own page's URL, which the navigation does not show yet or no more", () => {
+		expect(currentOf(shown, ORIGIN + "/b")).toBe(ORIGIN + "/b");
+		// The query is the page's too.
+		expect(currentOf(shown, ORIGIN + "/a?x=2")).toBe(ORIGIN + "/a?x=2");
+		expect(currentOf(shown, ORIGIN + "/b#there")).toBe(ORIGIN + "/b#there");
+	});
+
+	test("at the navigation's where that is its page: the fragment is as it is now", () => {
+		expect(currentOf(shown, ORIGIN + "/a?x=1")).toBe(ORIGIN + "/a?x=1#part");
+		expect(currentOf(shown, ORIGIN + "/a?x=1#old")).toBe(
+			ORIGIN + "/a?x=1#part",
+		);
+	});
+
+	test("at the navigation's where no page is said: on the server", () => {
+		expect(currentOf(shown, undefined)).toBe(ORIGIN + "/a?x=1#part");
 	});
 });
 

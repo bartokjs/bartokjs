@@ -11,6 +11,7 @@ import {
 } from "react";
 import {
 	actionOf,
+	currentOf,
 	type FormIssue,
 	type Forms,
 	type NavigateOptions,
@@ -21,12 +22,27 @@ import {
 
 const NavigationContext = createContext<Navigation | undefined>(undefined);
 const FormsContext = createContext<Forms | undefined>(undefined);
+// The URL of the page that the components are parts of, where it is not
+// the navigation's to say: in the browser.
+const PageContext = createContext<string | undefined>(undefined);
 
-/** An element with what a page's components reach around it. */
-export function within(reach: Reach, children: ReactElement): ReactElement {
+/**
+ * An element with what a page's components reach around it.
+ *
+ * @param page The URL of the page that the element is, in the browser.
+ */
+export function within(
+	reach: Reach,
+	children: ReactElement,
+	page?: string,
+): ReactElement {
 	return withNavigation(
 		reach.navigation,
-		createElement(FormsContext.Provider, { value: reach.forms }, children),
+		createElement(
+			FormsContext.Provider,
+			{ value: reach.forms },
+			createElement(PageContext.Provider, { value: page }, children),
+		),
 	);
 }
 
@@ -54,18 +70,22 @@ export function useNavigation(): Navigation {
 
 /** Where the app is, and where it is going. */
 export interface UseLocationResult {
-	/** The URL of the page that is shown. */
+	/**
+	 * The URL of the page that the component is on: its own page's from its
+	 * first render, also while the page before it is still on the screen.
+	 */
 	current: URL;
 	/** The URL of the page that is on its way, when one is. */
 	pending: URL | undefined;
 }
 
 /**
- * The URL of the page that is shown, and of the one that is on its way.
- * The component is rendered again when either changes.
+ * The URL of the page that the component is on, and of the one that is on
+ * its way. The component is rendered again when either changes.
  */
 export function useLocation(): UseLocationResult {
 	const navigation = useNavigation();
+	const page = useContext(PageContext);
 	const [location, setLocation] = useState(navigation.location());
 
 	useEffect(() => {
@@ -76,7 +96,7 @@ export function useLocation(): UseLocationResult {
 	}, [navigation]);
 
 	return {
-		current: new URL(location.current),
+		current: new URL(currentOf(location, page)),
 		pending:
 			location.pending === undefined ? undefined : new URL(location.pending),
 	};

@@ -9,7 +9,8 @@ import {
 import { h, type ComponentChildren, type VNode } from "preact";
 import { lazy, Suspense, use } from "preact/compat";
 import { describe, expect, test } from "vitest";
-import { useLocation } from "./context.ts";
+import { renderToString } from "preact-render-to-string";
+import { useLocation, within } from "./context.ts";
 import type { Component } from "./nest.ts";
 import { renderer as waiting } from "./server-suspense.ts";
 import { renderer } from "./server.ts";
@@ -96,6 +97,32 @@ describe("Preact on the server", () => {
 		expect(() => renderer.render([part(Bad)], reach(), {}, NO_SCRIPTS)).toThrow(
 			new Error("No page"),
 		);
+	});
+});
+
+describe("where a component is", () => {
+	test("at its own page's URL where one is said, and not at the navigation's, which is the page on the screen", () => {
+		function Where(): VNode<any> {
+			const { current } = useLocation();
+			return h("p", null, current.pathname + current.search + current.hash);
+		}
+		const at = (page?: string) =>
+			renderToString(
+				within(
+					{
+						navigation: stillNavigation("http://app.test/here?a=1#part"),
+						forms: stillForms(undefined),
+					},
+					h(Where, {}),
+					page,
+				),
+			);
+
+		// A page that is rendered before it is shown.
+		expect(at("http://app.test/next?b=2")).toBe("<p>/next?b=2</p>");
+		// The page that is shown: the fragment is the navigation's.
+		expect(at("http://app.test/here?a=1")).toBe("<p>/here?a=1#part</p>");
+		expect(at()).toBe("<p>/here?a=1#part</p>");
 	});
 });
 

@@ -10,7 +10,7 @@ import { reactRenderer } from "@bartokjs/react/vite";
 import { Link, useLocation } from "@bartokjs/react";
 ```
 
-- `@bartokjs/react`: `Link`, `useLocation()`, `useNavigate()`, `useNavigationBlocker(condition)`, and `useForm(serverForm)` for a form that is sent to a server form (see the pages' readme). The head of a page is not here: a page or a layout exports it (`head`, see the pages' readme).
+- `@bartokjs/react`: `Link`, `useLocation()` (`current` is the URL of the page that the component is on, from the page's first render, and `pending` that of the page on its way), `useNavigate()`, `useNavigationBlocker(condition)`, and `useForm(serverForm)` for a form that is sent to a server form (see the pages' readme). The head of a page is not here: a page or a layout exports it (`head`, see the pages' readme).
 - `@bartokjs/react/server` and `/browser`: the two halves of the renderer, each exporting `renderer`. The written routes import them; an app does not.
 - `@bartokjs/react/vite`: `reactRenderer(options)`, which brings React's own plugin for Vite and gives the two modules under the name `"react"`.
 

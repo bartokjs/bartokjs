@@ -14,7 +14,8 @@ import {
 	type ReactNode,
 } from "react";
 import { describe, expect, test, vi } from "vitest";
-import { useLocation } from "./context.ts";
+import { renderToString } from "react-dom/server";
+import { useLocation, within } from "./context.ts";
 import type { Component } from "./nest.ts";
 import { renderer, type RenderOptions } from "./server.ts";
 
@@ -56,6 +57,36 @@ function later<T>() {
 function Layout(props: { children?: ReactNode }): ReactElement {
 	return createElement("div", { id: "layout" }, props.children);
 }
+
+describe("where a component is", () => {
+	test("at its own page's URL where one is said, and not at the navigation's, which is the page on the screen", () => {
+		const Where = () => {
+			const { current } = useLocation();
+			return createElement(
+				"p",
+				null,
+				current.pathname + current.search + current.hash,
+			);
+		};
+		const at = (page?: string) =>
+			renderToString(
+				within(
+					{
+						navigation: stillNavigation("http://app.test/here?a=1#part"),
+						forms: stillForms(undefined),
+					},
+					createElement(Where),
+					page,
+				),
+			);
+
+		// A page that is rendered before it is shown.
+		expect(at("http://app.test/next?b=2")).toBe("<p>/next?b=2</p>");
+		// The page that is shown: the fragment is the navigation's.
+		expect(at("http://app.test/here?a=1")).toBe("<p>/here?a=1#part</p>");
+		expect(at()).toBe("<p>/here?a=1#part</p>");
+	});
+});
 
 describe("React on the server", () => {
 	test("gives the parts as a stream, each inside the one before it, with what they reach", async () => {

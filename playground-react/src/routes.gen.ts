@@ -61,7 +61,7 @@ export interface Levels {
 	};
 	"crash/(crash).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/crash"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p2.serverLoad>;
+		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["crash/(crash).page"]["props"], PathParams<"/crash">>;
 	};
 	"guestbook/(guestbook).page": {
@@ -132,6 +132,7 @@ export const pages = plugin<Outside>()
 			layouts: [l0],
 			page: () => import("./routes/crash/(crash).page.tsx"),
 			assets: [entry, al0, ap2],
+			data: false,
 			forms: f0,
 		}),
 	)

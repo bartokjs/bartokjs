@@ -162,6 +162,28 @@ const withoutFragment = (url: string) => {
 	return at < 0 ? url : url.slice(0, at);
 };
 
+/**
+ * The URL that a component of a page is at, for a renderer's hooks: the
+ * page's own. The navigation's `current` is the page on the screen, which
+ * a page that is rendered for the first time is not yet, and which a page
+ * that is on its way out is no more.
+ *
+ * Where the two are one page the navigation's is given: it has the
+ * fragment as it is now, which changes without a page being shown.
+ *
+ * @param page The URL of the page that the component is a part of, as the
+ * source of the parts says it (`Source.url`), if it is known.
+ */
+export function currentOf(
+	location: Locations,
+	page: string | undefined,
+): string {
+	return page === undefined ||
+		withoutFragment(page) === withoutFragment(location.current)
+		? location.current
+		: page;
+}
+
 const fragmentOf = (url: string) => {
 	const at = url.indexOf("#");
 	return at < 0 ? "" : url.slice(at);

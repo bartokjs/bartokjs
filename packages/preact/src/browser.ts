@@ -46,6 +46,7 @@ function Root(props: { source: Source<Component>; reach: Reach }) {
 		nest(parts, (element, index) =>
 			h(Catch, { source, parts, index }, element),
 		),
+		source.url(parts),
 	);
 }
 

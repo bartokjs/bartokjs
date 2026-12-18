@@ -190,6 +190,8 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 				partsListeners.add(listener);
 				return () => void partsListeners.delete(listener);
 			},
+			url: (list) =>
+				pages.get(list)?.shown.url ?? navigation.location().current,
 			committed(done) {
 				const page = pages.get(done);
 				// The head first: a page is not there before its title is.
