@@ -284,7 +284,7 @@ export function actionOfRequest(ctx: {
 
 // An issue as it can be written into a payload: a key that is a symbol
 // has no place there.
-function plainIssue(issue: {
+export function plainIssue(issue: {
 	readonly message: string;
 	readonly path?: readonly (PropertyKey | { readonly key: PropertyKey })[];
 }): FormIssue {

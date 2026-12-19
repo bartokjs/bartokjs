@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FORMS_EXPORT as RUNTIME_FORMS_EXPORT } from "../server-form.ts";
 import { removeExportsFrom } from "./remove-exports.ts";
-import { generateRoutes, type ResolvedRoute } from "./routes.ts";
+import { generateRoutes, placeOfCall, type ResolvedRoute } from "./routes.ts";
 import {
 	findServerForms,
 	formId,
@@ -105,6 +105,126 @@ describe("the server forms of a module", () => {
 				RUNTIME,
 			),
 		).toThrow(/a server form is the value of a `const` with a name/);
+	});
+});
+
+describe("the mutations of a module", () => {
+	const MODULE = [
+		`import { serverForm, serverMutation as mutation } from "@bartokjs/pages";`,
+		`import { db } from "../db.server.ts";`,
+		`import { Rename } from "../schemas.ts";`,
+		``,
+		`export const rename = mutation(Rename, (ctx, input) => db.rename(input));`,
+		`const add = serverForm(async () => {});`,
+		`const signOut = mutation(() => db.signOut());`,
+		``,
+		`export function Buttons() {`,
+		`	return [rename, add, signOut];`,
+		`}`,
+		``,
+	].join("\n");
+
+	it("are found beside its server forms, each as what it is", () => {
+		expect(findServerForms(MODULE, "buttons.js", RUNTIME)).toMatchObject([
+			{ name: "rename", kind: "mutation" },
+			{ name: "add", kind: "form" },
+			{ name: "signOut", kind: "mutation" },
+		]);
+	});
+
+	it("have other names than server forms that are called the same", () => {
+		expect(formId("src/a.ts", "save", "mutation")).toMatch(/^[0-9a-f]{10}$/);
+		expect(formId("src/a.ts", "save", "mutation")).not.toBe(
+			formId("src/a.ts", "save"),
+		);
+		expect(formId("src/a.ts", "save", "form")).toBe(formId("src/a.ts", "save"));
+	});
+
+	it("are refused anywhere but at the top of a module", () => {
+		expect(() =>
+			findServerForms(
+				[
+					`import { serverMutation } from "@bartokjs/pages";`,
+					`export function make() { return serverMutation(() => {}); }`,
+				].join("\n"),
+				"page.js",
+				RUNTIME,
+			),
+		).toThrow(/`serverMutation\(\)` makes the value of a `const`/);
+		expect(() =>
+			findServerForms(
+				[
+					`import { serverMutation } from "@bartokjs/pages";`,
+					`export let rename = serverMutation(() => {});`,
+				].join("\n"),
+				"page.js",
+				RUNTIME,
+			),
+		).toThrow(/a mutation is the value of a `const` with a name/);
+	});
+
+	it("are named for the server as server forms are", () => {
+		const { code } = nameServerForms(
+			MODULE,
+			"/app/src/buttons.js",
+			"src/buttons.js",
+			RUNTIME,
+		)!;
+		const rename = formId("src/buttons.js", "rename", "mutation");
+		const add = formId("src/buttons.js", "add");
+		const signOut = formId("src/buttons.js", "signOut", "mutation");
+		expect(code.slice(MODULE.length)).toBe(
+			[
+				``,
+				`rename.id = "${rename}";`,
+				`add.id = "${add}";`,
+				`signOut.id = "${signOut}";`,
+				`export const ${FORMS_EXPORT} = { "${rename}": rename, "${add}": add, "${signOut}": signOut };`,
+				``,
+			].join("\n"),
+		);
+	});
+
+	it("are what asks the server, in what the browser is given", () => {
+		const stubbed = stubServerForms(
+			MODULE,
+			"/app/src/buttons.js",
+			"src/buttons.js",
+			RUNTIME,
+			undefined,
+			{ runtime: "@bartokjs/pages/client", prefix: "/orgs/{org}" },
+		)!;
+		const { code } = removeExportsFrom(stubbed.code, "/app/src/buttons.js", {
+			remove: [GONE_EXPORT],
+		})!;
+
+		// Nothing of the server is left: the functions, the schema that only
+		// one of them used, and what they imported.
+		expect(code).toBe(
+			[
+				``,
+				`export const rename = __bartokPagesMutation("${formId("src/buttons.js", "rename", "mutation")}", "/orgs/{org}");`,
+				`const add = { id: "${formId("src/buttons.js", "add")}" };`,
+				`const signOut = __bartokPagesMutation("${formId("src/buttons.js", "signOut", "mutation")}", "/orgs/{org}");`,
+				``,
+				`export function Buttons() {`,
+				`	return [rename, add, signOut];`,
+				`}`,
+				``,
+				`import { mutation as __bartokPagesMutation } from "@bartokjs/pages/client";`,
+				``,
+			].join("\n"),
+		);
+	});
+
+	it("bring nothing into a module that has server forms alone", () => {
+		const { code } = stubServerForms(
+			PAGE,
+			"/app/src/page.js",
+			"src/page.js",
+			RUNTIME,
+		)!;
+		expect(code).not.toContain("__bartokPagesMutation");
 	});
 });
 
@@ -212,11 +332,13 @@ describe("the server forms of an app", () => {
 			{
 				file: "src/components/SignOut.tsx",
 				name: "signOut",
+				kind: "form",
 				id: formId("src/components/SignOut.tsx", "signOut"),
 			},
 			{
 				file: "src/routes/(home).page.tsx",
 				name: "subscribe",
+				kind: "form",
 				id: formId("src/routes/(home).page.tsx", "subscribe"),
 			},
 		]);
@@ -232,6 +354,14 @@ describe("the server forms of an app", () => {
 
 		await write("src/components/Plain.tsx", FORM("added"));
 		expect(scanner.stale("src/components/Plain.tsx")).toBe(true);
+		// A server form that is a mutation now is another, of the same name.
+		await write(
+			"src/components/Plain.tsx",
+			`import { serverMutation } from "@bartokjs/pages";\nconst added = serverMutation(() => {});\n`,
+		);
+		expect(scanner.stale("src/components/Plain.tsx")).toBe(true);
+		scanner.scan();
+		expect(scanner.stale("src/components/Plain.tsx")).toBe(false);
 		await write("src/components/Plain.tsx", `const half = serverForm(`);
 		expect(scanner.stale("src/components/Plain.tsx")).toBe(false);
 		await write("src/components/Plain.tsx", `export const a = 1;\n`);
@@ -270,6 +400,7 @@ describe("the written routes of an app with server forms", () => {
 	const form = (file: string, name: string) => ({
 		file,
 		name,
+		kind: "form" as const,
 		id: formId(file, name),
 	});
 
@@ -357,5 +488,173 @@ describe("the written routes of an app with server forms", () => {
 			OPTIONS,
 		);
 		expect(code).not.toContain("forms");
+		expect(code).not.toContain("mutations");
+		expect(code).toContain(`/** The routes of the pages, for the server. */`);
+	});
+
+	describe("and with mutations", () => {
+		const mutation = (file: string, name: string) => ({
+			file,
+			name,
+			kind: "mutation" as const,
+			id: formId(file, name, "mutation"),
+		});
+		const ROUTES = [
+			route("/", "src/routes/(home).page.tsx", ["src/routes/layout.tsx"]),
+			route("/orgs/{org}", "src/routes/orgs/[org]/(org).page.tsx", [
+				"src/routes/layout.tsx",
+				"src/routes/orgs/[org]/layout.tsx",
+			]),
+			route(
+				"/orgs/{org}/teams/{team}",
+				"src/routes/orgs/[org]/teams/[team].page.tsx",
+				["src/routes/layout.tsx", "src/routes/orgs/[org]/layout.tsx"],
+			),
+			route("/docs{+rest}", "src/routes/docs/[...rest].page.tsx", [
+				"src/routes/layout.tsx",
+			]),
+			route("/plain", "src/routes/bare/plain.page.tsx", []),
+		];
+		const EXPORTS: Record<string, string[]> = {
+			"src/routes/layout.tsx": ["default", "serverHooks"],
+			"src/routes/orgs/[org]/layout.tsx": ["default", "serverBeforeLoad"],
+			"src/routes/orgs/[org]/teams/[team].page.tsx": ["default", "serverHooks"],
+		};
+		const exportsOf = (module: string) =>
+			new Set(EXPORTS[module] ?? ["default"]);
+
+		it("say where each is: under the path of the layouts above it", () => {
+			const at = (file: string) => placeOfCall(file, ROUTES, "src/routes");
+
+			// Outside the folder of the pages: as one of that folder itself.
+			expect(at("src/components/SignOut.tsx")).toEqual({
+				layout: "src/routes/layout.tsx",
+				prefix: "/",
+			});
+			// The innermost layout above it, with the path that its pages
+			// share.
+			expect(at("src/routes/orgs/[org]/teams/Rename.tsx")).toEqual({
+				layout: "src/routes/orgs/[org]/layout.tsx",
+				prefix: "/orgs/{org}",
+			});
+			expect(at("src/routes/orgs/[org]/layout.tsx")).toEqual({
+				layout: "src/routes/orgs/[org]/layout.tsx",
+				prefix: "/orgs/{org}",
+			});
+			// A page's own: at the page's path, the rest of it too.
+			expect(at("src/routes/docs/[...rest].page.tsx")).toEqual({
+				page: "src/routes/docs/[...rest].page.tsx",
+				prefix: "/docs{+rest}",
+			});
+			// No layout above it, in an app where no page is without one...
+			expect(placeOfCall("src/a.ts", [ROUTES[4]!], "src/routes")).toEqual({
+				prefix: "/",
+			});
+		});
+
+		it("give each a route behind the chain of those layouts", () => {
+			const signOut = mutation("src/components/SignOut.tsx", "signOut");
+			const invite = mutation("src/routes/orgs/[org]/Invite.tsx", "invite");
+			const rename = mutation(
+				"src/routes/orgs/[org]/teams/Rename.tsx",
+				"rename",
+			);
+			const leave = mutation(
+				"src/routes/orgs/[org]/teams/[team].page.tsx",
+				"leave",
+			);
+			const edit = mutation("src/routes/docs/[...rest].page.tsx", "edit");
+			const send = form("src/components/Contact.tsx", "send");
+
+			const code = generateRoutes(ROUTES, exportsOf, OPTIONS, [
+				send,
+				signOut,
+				edit,
+				invite,
+				rename,
+				leave,
+			]);
+
+			expect(code).toContain(
+				[
+					// Behind the root layout, which has hooks.
+					`\t.use(`,
+					`\t\tmutations({`,
+					`\t\t\tprefix: "/",`,
+					`\t\t\tchain: hl0,`,
+					`\t\t\tload: {`,
+					`\t\t\t\t// \`signOut\` of src/components/SignOut.tsx`,
+					`\t\t\t\t"${signOut.id}": () => import("./components/SignOut.tsx"),`,
+					`\t\t\t},`,
+					`\t\t}),`,
+					`\t)`,
+					// A page's own, behind what the page is: here the root
+					// layout too, at the page's own path.
+					`\t.use(`,
+					`\t\tmutations({`,
+					`\t\t\tprefix: "/docs{+rest}",`,
+					`\t\t\tchain: hl0,`,
+					`\t\t\tload: {`,
+					`\t\t\t\t// \`edit\` of src/routes/docs/[...rest].page.tsx`,
+					`\t\t\t\t"${edit.id}": () => import("./routes/docs/[...rest].page.tsx"),`,
+					`\t\t\t},`,
+					`\t\t}),`,
+					`\t)`,
+					// Those of a folder and of a folder inside it without a
+					// layout of its own, together: after the before-load.
+					`\t.use(`,
+					`\t\tmutations({`,
+					`\t\t\tprefix: "/orgs/{org}",`,
+					`\t\t\tchain: cl1,`,
+					`\t\t\tload: {`,
+					`\t\t\t\t// \`invite\` of src/routes/orgs/[org]/Invite.tsx`,
+					`\t\t\t\t"${invite.id}": () => import("./routes/orgs/[org]/Invite.tsx"),`,
+					`\t\t\t\t// \`rename\` of src/routes/orgs/[org]/teams/Rename.tsx`,
+					`\t\t\t\t"${rename.id}": () => import("./routes/orgs/[org]/teams/Rename.tsx"),`,
+					`\t\t\t},`,
+					`\t\t}),`,
+					`\t)`,
+					// A page with hooks of its own: behind those as well.
+					`\t.use(`,
+					`\t\tmutations({`,
+					`\t\t\tprefix: "/orgs/{org}/teams/{team}",`,
+					`\t\t\tchain: hp3,`,
+					`\t\t\tload: {`,
+					`\t\t\t\t// \`leave\` of src/routes/orgs/[org]/teams/[team].page.tsx`,
+					`\t\t\t\t"${leave.id}": () => import("./routes/orgs/[org]/teams/[team].page.tsx"),`,
+					`\t\t\t},`,
+					`\t\t}),`,
+					`\t);`,
+				].join("\n"),
+			);
+			expect(code).toMatch(
+				/\tfurther,\n\tmutations,\n\tpage,|\tforms,\n\tmutations,\n\tpage,/,
+			);
+			expect(code).toContain(
+				` * The routes of the pages, for the server, and those of the functions`,
+			);
+			// A mutation is in no page's table of forms.
+			expect(code).toContain(`"${send.id}": () => import`);
+			expect(code).not.toMatch(new RegExp(`"${signOut.id}": \\d`));
+		});
+
+		it("give one behind no layout a route without a chain", () => {
+			const signOut = mutation("src/SignOut.tsx", "signOut");
+			const code = generateRoutes([ROUTES[4]!], exportsOf, OPTIONS, [signOut]);
+
+			expect(code).toContain(
+				[
+					`\t.use(`,
+					`\t\tmutations({`,
+					`\t\t\tprefix: "/",`,
+					`\t\t\tload: {`,
+					`\t\t\t\t// \`signOut\` of src/SignOut.tsx`,
+					`\t\t\t\t"${signOut.id}": () => import("./SignOut.tsx"),`,
+					`\t\t\t},`,
+					`\t\t}),`,
+					`\t);`,
+				].join("\n"),
+			);
+		});
 	});
 });

@@ -18,6 +18,7 @@ import { parse } from "devalue";
 import { createServer, resolveConfig, type Plugin } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fsRoutes, patternOf, routesOf } from "./fs-routes.ts";
+import { formId } from "./server-forms.ts";
 import {
 	exportsOf,
 	generateClientRoutes,
@@ -1108,6 +1109,114 @@ describe("in Vite", () => {
 			await server.close();
 			await rm(join(root, "src/routes/app"), { recursive: true });
 			await rm(join(root, "src/routes/stored.page.tsx"));
+		}
+	});
+
+	it("gives a mutation a route, and the browser what asks it at its path", async () => {
+		const files: Record<string, string> = {
+			"src/routes/orgs/[org]/layout.tsx": [
+				`export function serverBeforeLoad() { return { member: true }; }`,
+				`export default function Org() { return null; }`,
+			].join("\n"),
+			"src/routes/orgs/[org]/(org).page.tsx": [
+				`import { Rename } from "./Rename.tsx";`,
+				`export default function Page() { return Rename; }`,
+			].join("\n"),
+			"src/routes/orgs/[org]/Rename.tsx": [
+				`import { serverMutation } from "@bartokjs/pages";`,
+				`import { secret } from "only-on-the-server";`,
+				`const rename = serverMutation(() => "renamed with " + secret);`,
+				`export function Rename() { return rename; }`,
+			].join("\n"),
+		};
+		for (const [name, content] of Object.entries(files)) {
+			await mkdir(dirname(join(root, name)), { recursive: true });
+			await writeFile(join(root, name), content);
+		}
+
+		const server = await createServer({
+			root,
+			configFile: false,
+			logLevel: "silent",
+			appType: "custom",
+			server: { middlewareMode: true, ws: false },
+			optimizeDeps: { noDiscovery: true },
+			plugins: [
+				renderer(),
+				fsRoutes(),
+				routes(),
+				{
+					// This app is in a folder of its own, with nothing installed.
+					name: "stand-ins",
+					resolveId: (id) =>
+						id === "only-on-the-server" || id === "@bartokjs/pages/client"
+							? "\0" + id
+							: null,
+					load: (id) =>
+						id === "\0only-on-the-server"
+							? `export const secret = 1;`
+							: id === "\0@bartokjs/pages/client"
+								? `export const mutation = () => {};`
+								: null,
+				},
+			],
+		});
+
+		try {
+			const id = formId(
+				"src/routes/orgs/[org]/Rename.tsx",
+				"rename",
+				"mutation",
+			);
+			// Behind the folder's layout: after its before-load, under the
+			// path that its pages share.
+			expect(await generated()).toContain(
+				[
+					`\t.use(`,
+					`\t\tmutations({`,
+					`\t\t\tprefix: "/orgs/{org}",`,
+					`\t\t\tchain: cl1,`,
+					`\t\t\tload: {`,
+					`\t\t\t\t// \`rename\` of src/routes/orgs/[org]/Rename.tsx`,
+					`\t\t\t\t"${id}": () => import("./routes/orgs/[org]/Rename.tsx"),`,
+					`\t\t\t},`,
+					`\t\t}),`,
+					`\t);`,
+				].join("\n"),
+			);
+
+			const module = "/src/routes/orgs/[org]/Rename.tsx";
+			const ssr = await server.environments.ssr.transformRequest(module);
+			expect(ssr?.code).toContain(`"renamed with "`);
+			expect(ssr?.code).toContain(`rename.id = "${id}"`);
+
+			const browser = await server.environments.client.transformRequest(module);
+			expect(browser?.code).toContain(
+				`const rename = __bartokPagesMutation("${id}", "/orgs/{org}")`,
+			);
+			expect(browser?.code).toMatch(
+				/import \{ mutation as __bartokPagesMutation \} from "[^"]*@bartokjs\/pages\/client"/,
+			);
+			expect(browser?.code).not.toContain("renamed with");
+			expect(browser?.code).not.toContain("only-on-the-server");
+			expect(browser?.code).not.toContain("serverMutation");
+
+			// The folder's layout goes: the mutation is behind the root's,
+			// at another path, and the browser's copy of its module is made
+			// again with that.
+			await new Promise<void>((resolve) => {
+				server.watcher.on("ready", resolve);
+				setTimeout(resolve, 1000);
+			});
+			await rm(join(root, "src/routes/orgs/[org]/layout.tsx"));
+			await eventually((code) => code.includes(`\t\t\tprefix: "/",`));
+			const moved = await server.environments.client.transformRequest(module);
+			expect(moved?.code).toContain(
+				`const rename = __bartokPagesMutation("${id}", "/")`,
+			);
+		} finally {
+			await server.close();
+			await rm(join(root, "src/routes/orgs"), { recursive: true });
 		}
 	});
 

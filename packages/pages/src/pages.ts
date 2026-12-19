@@ -36,6 +36,7 @@ import {
 	type PagePayload,
 	type RedirectPayload,
 } from "./payload.ts";
+import { callPattern, type CallResult } from "./call.ts";
 import { stillForms, withoutAction, type FormResult } from "./form.ts";
 import { stillNavigation } from "./navigation.ts";
 import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
@@ -48,6 +49,7 @@ import {
 	submit,
 	type FormTable,
 } from "./server-form.ts";
+import { called } from "./server-mutation.ts";
 
 export {
 	dataPath,
@@ -209,8 +211,9 @@ type Mode = "page" | "data";
 // under a layout, so what it finds out is kept by the request, for the
 // page's own hooks to read.
 interface Run {
-	// Which of the page's two routes the request came to.
-	mode: Mode;
+	// Which of the page's two routes the request came to, or `"call"` for
+	// one that came to a function of the server.
+	mode: Mode | "call";
 	// The level whose hooks or before-load are running, or `HANDLER` once
 	// the page answers for itself.
 	level: number;
@@ -520,6 +523,119 @@ export function page<Component>(
 	return routes;
 }
 
+/** The mutations that are behind the same layouts, for `mutations()`. */
+export interface MutationsOptions {
+	/**
+	 * The path that the pages under those layouts have in common, as a
+	 * pattern. The mutations are routes under it, so that the layouts'
+	 * hooks have its parameters.
+	 */
+	prefix: string;
+	/** The hooks and the before-loads of those layouts: their chain. */
+	chain?: unknown;
+	/** What imports the module of each mutation, by its name. */
+	load: Readonly<Record<string, () => Promise<unknown>>>;
+}
+
+/**
+ * The routes of mutations (`serverMutation()`): one for each, which the
+ * browser posts to when the function is called there.
+ *
+ * A request goes through the hooks and the before-loads of the layouts
+ * above the mutation's module, as a request for one of their pages does,
+ * and what stops it there stops the call: the browser is told of a
+ * refusal and of a redirect in the answer's body, and rejects the call.
+ */
+export function mutations(
+	options: MutationsOptions,
+): ReturnType<typeof plugin> {
+	const between = options.chain === undefined ? [] : [options.chain];
+
+	let routes: any = plugin();
+	for (const [id, load] of Object.entries(options.load)) {
+		routes = routes.post(
+			callPattern(options.prefix, id),
+			chain()
+				.onError((error, ctx) => callFailed(error, ctx))
+				.afterHandler((response, ctx) => callReturned(response, ctx))
+				.beforeHandler(((ctx: any) => {
+					runs.set(ctx.request, { mode: "call", level: 0, ctx });
+				}) as (ctx: any) => any),
+			...between,
+			async (ctx: any) => {
+				mark(ctx, HANDLER);
+				const done = await called(
+					load,
+					id,
+					ctx,
+					() => empty({ status: 404 }),
+					(error) => ctx.request.reportError(error),
+				);
+				if ("result" in done) return callAnswer(done.result);
+				if ("redirect" in done) return redirected("call", done.redirect);
+
+				const { answer: given } = done;
+				return (given instanceof BartokResponse && redirectOf(given)) || given;
+			},
+		);
+	}
+
+	return routes;
+}
+
+// What became of a call, as the browser is told.
+function callAnswer(
+	result: CallResult,
+	headers?: Iterable<[string, string]>,
+): BartokResponse {
+	return answer(
+		stringify({ pages: BUILD_ID, ...result }),
+		result.ok ? 200 : result.status,
+		headers ? [...headers] : [],
+	);
+}
+
+// What the `onError` of a mutation's route does with what was thrown on
+// the way to the function: a before-load that stopped, or anything else
+// of a level, which is reported.
+function callFailed(error: unknown, ctx: any): any {
+	const run = runs.get(ctx.request);
+	// Thrown before anything of the levels ran, or while the call was
+	// answered: Bartok's to answer and to report.
+	if (!run || run.level === HANDLER) return;
+
+	if (error instanceof Stop) {
+		const { outcome } = error;
+		return outcome instanceof RedirectOutcome
+			? redirected("call", outcome)
+			: callAnswer({ ok: false, status: outcome.status, data: outcome.data });
+	}
+
+	ctx.request.reportError(error);
+	return callAnswer({ ok: false, status: 500 });
+}
+
+// What its `afterHandler` does with a response that is not the call's: a
+// hook of a level returned it, or a before-load. As for a page: an error
+// with a name is a call that was refused with it, and a redirect is said
+// in the body.
+function callReturned(response: unknown, ctx: any): any {
+	const run = runs.get(ctx.request);
+	if (!run || run.level === HANDLER) return;
+	if (!(response instanceof BartokResponse)) return;
+
+	const failure = named(response, run.level);
+	if (failure) {
+		run.level = HANDLER;
+		return callAnswer(
+			{ ok: false, status: failure.status, data: failure.data },
+			response.peekHeaders(),
+		);
+	}
+
+	return redirectOf(response);
+}
+
 /**
  * The headers of which a page has what every level gave, and not what the
  * innermost one did.
@@ -648,8 +764,8 @@ function redirectOf(response: BartokResponse): BartokResponse | undefined {
 	);
 }
 
-function redirected(mode: Mode, outcome: RedirectOutcome): any {
-	if (mode === "data") {
+function redirected(mode: Mode | "call", outcome: RedirectOutcome): any {
+	if (mode !== "page") {
 		const payload: RedirectPayload = {
 			pages: BUILD_ID,
 			redirect: outcome.to,

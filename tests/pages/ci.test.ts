@@ -1515,6 +1515,137 @@ function suite(renderer: string, mode: Mode) {
 			});
 		});
 
+		describe("a function of the server that the browser calls", () => {
+			const result = () => page.locator("#result").textContent();
+			// Clicks, and waits for what became of the call.
+			async function call(id: string) {
+				const before = await result();
+				await page.locator("#" + id).click();
+				await page.waitForFunction(
+					(old) => document.getElementById("result")?.textContent !== old,
+					before,
+				);
+				return result();
+			}
+
+			// What the browser asks of the server meanwhile, but for what a
+			// module in development brings.
+			async function asked(during: () => Promise<unknown>) {
+				const urls: string[] = [];
+				const listen = (request: { url(): string; method(): string }) => {
+					const { pathname } = new URL(request.url());
+					if (pathname.startsWith("/_app/")) {
+						urls.push(`${request.method()} ${pathname}`);
+					}
+				};
+				page.on("request", listen);
+				try {
+					await during();
+				} finally {
+					page.off("request", listen);
+				}
+
+				return urls;
+			}
+
+			test("gives what the function returned, and asks nothing else", async () => {
+				await open("/mutate");
+				await mark();
+
+				let said;
+				const requests = await asked(async () => {
+					said = await call("add");
+				});
+				// A date came back as one.
+				expect(said).toBe('gave "5 at 1970-01-01T00:00:00.000Z"');
+				// One request, to the function's own address: the page's data
+				// is not asked for again.
+				expect(requests).toEqual([
+					expect.stringMatching(/^POST \/_app\/fn\/[0-9a-f]{10}$/),
+				]);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("is rejected with what the schema found, or the function refused with", async () => {
+				await open("/mutate");
+
+				expect(await call("bad")).toBe(
+					'rejected 422 [{"message":"A number is needed","path":["b"]}]',
+				);
+				expect(await call("decline")).toBe('rejected 409 "Not today"');
+				expect(page.url()).toBe(host + "/mutate");
+			});
+
+			test("is guarded by the layouts above its module, whoever calls", async () => {
+				await open("/mutate");
+				// Behind the layout of a folder that this page is not in.
+				expect(await call("touch")).toBe('rejected 401 "Signed out"');
+
+				await page.evaluate(() => {
+					document.cookie = "session=in; path=/";
+				});
+				try {
+					expect(await call("touch")).toBe('gave "touched"');
+				} finally {
+					await page.evaluate(() => {
+						document.cookie = "session=; path=/; max-age=0";
+					});
+				}
+			});
+
+			test("has the parameters of the page that calls it, in its address", async () => {
+				await open("/mutate/acme%20%26%20co");
+
+				let said;
+				const requests = await asked(async () => {
+					said = await call("rename");
+				});
+				expect(said).toBe('gave {"org":"acme & co","name":"Ada"}');
+				expect(requests).toEqual([
+					expect.stringMatching(
+						/^POST \/_app\/fn\/mutate\/acme%20%26%20co\/[0-9a-f]{10}$/,
+					),
+				]);
+				expect(errors).toEqual([]);
+
+				// What the layout's before-load found is what the function has.
+				await open("/mutate/other");
+				expect(await call("rename")).toBe('rejected 403 "Owners only"');
+
+				// A page that is not under the folder has no organisation to
+				// call it with.
+				await open("/mutate");
+				expect(await call("elsewhere")).toContain("no `org` in its path");
+			});
+
+			test("sends the browser where the server redirects to, unless it is to stay", async () => {
+				await open("/mutate");
+				await mark();
+
+				expect(await call("leave-stay")).toBe(
+					`rejected 302 ${JSON.stringify(host + "/redirect/target")}`,
+				);
+				expect(page.url()).toBe(host + "/mutate");
+
+				await page.locator("#leave").click();
+				await page.waitForURL(host + "/redirect/target");
+				await sees("Redirected");
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("is asked with a POST, and is not there under another name", async () => {
+				expect(
+					(await get("/_app/fn/0123456789", { method: "POST" })).status,
+				).toBe(404);
+				expect(
+					(await get("/_app/fn/mutate/acme/0123456789", { method: "POST" }))
+						.status,
+				).toBe(404);
+			});
+		});
+
 		describe("guards", () => {
 			const CASES = [
 				["none", "/guard", "Not Found"],

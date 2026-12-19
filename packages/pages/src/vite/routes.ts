@@ -278,6 +278,11 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	// The modules whose server forms were made names for the browser, as
 	// Vite names them: what made the forms is taken out of these.
 	const stubbed = new Set<string>();
+	// The pages as they were collected last, and the path that the
+	// mutations of each module with any are under: what the browser's half
+	// of a mutation is written with.
+	let current: readonly ResolvedRoute[] = [];
+	let prefixes = new Map<string, string>();
 
 	async function write(name: string, code: string): Promise<void> {
 		const file = join(config.root, name);
@@ -332,11 +337,12 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 
 		// Both are made before either is written: a page that is refused
 		// leaves the two files of before.
+		const scanned = scanner.scan();
 		const server = generateRoutes(
 			collected,
 			exportsOfModule,
 			resolved,
-			scanner.scan(),
+			scanned,
 		);
 		const client = generateClientRoutes(collected, exportsOfModule, resolved);
 
@@ -344,6 +350,31 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		// change imports the levels again.
 		const absolute = (module: string) =>
 			normalizePath(join(config.root, module));
+
+		// A mutation's path is written into the browser's copy of its
+		// module. Where the pages changed so that it is another, the copy is
+		// made again.
+		const places = new Map<string, string>();
+		for (const { file, kind } of scanned) {
+			if (kind === "mutation" && !places.has(file)) {
+				places.set(file, placeOfCall(file, collected, resolved.dir).prefix);
+			}
+		}
+
+		if (devServer) {
+			const { moduleGraph } = devServer.environments.client;
+			for (const [file, prefix] of places) {
+				const was = prefixes.get(file);
+				if (was === undefined || was === prefix) continue;
+				for (const module of moduleGraph.getModulesByFile(absolute(file)) ??
+					[]) {
+					moduleGraph.invalidateModule(module);
+				}
+			}
+		}
+
+		current = collected;
+		prefixes = places;
 		const rendered = new Set(
 			collected
 				.filter((route) => route.mode !== "client")
@@ -486,9 +517,10 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			applyToEnvironment: (environment) => environment.name !== "client",
 		},
 		{
-			// A module with server forms. For the server each form is given
-			// its name. For the browser each is its name alone, and what made
-			// them is put where the plugin after this one takes it away.
+			// A module with server forms or mutations. For the server each
+			// is given its name. For the browser a form is its name alone and
+			// a mutation is what asks the server, and what made them is put
+			// where the plugin after this one takes it away.
 			name: "bartok-pages:server-forms",
 			enforce: "post",
 			transform(code, id) {
@@ -509,7 +541,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					// The written routes have the server forms of `source` alone.
 					if (named && !fromRoot.startsWith(resolved.source + "/")) {
 						this.warn(
-							`${fromRoot} has a server form and is not in ${resolved.source}, where server forms are looked for: no page can send a form to it. \`source\` of routes() says where they are.`,
+							`${fromRoot} has a server form or a mutation and is not in ${resolved.source}, where they are looked for: the written routes have none of it. \`source\` of routes() says where they are.`,
 						);
 					}
 
@@ -522,6 +554,10 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					fromRoot,
 					resolved.runtime,
 					"jsx",
+					{
+						runtime: resolved.clientRuntime,
+						prefix: placeOfCall(fromRoot, current, resolved.dir).prefix,
+					},
 				);
 				if (made) stubbed.add(file);
 				return made;
@@ -770,11 +806,12 @@ export function generateRoutes(
 			(folder + "/").startsWith(posix.dirname(layout) + "/"),
 		);
 	};
+	const sentForms = serverForms.filter((form) => form.kind === "form");
 	const guards = new Map(
-		serverForms.map((form) => [form, above(form.file)] as const),
+		sentForms.map((form) => [form, above(form.file)] as const),
 	);
 	const formsOf = (route: ResolvedRoute) =>
-		serverForms.filter((form) =>
+		sentForms.filter((form) =>
 			everyPage.has(form.file)
 				? form.file === route.page
 				: guards.get(form)!.every((layout) => route.layouts.includes(layout)),
@@ -1025,6 +1062,8 @@ export function generateRoutes(
 	}
 
 	const pages: string[] = [];
+	// The chain of each page, for the mutations of its own module.
+	const chainOfPage = new Map<string, string>();
 	sorted.forEach((route, index) => {
 		const exports = known(route.page, PAGE_EXPORTS, "page");
 		if (!exports.has("default")) {
@@ -1064,6 +1103,8 @@ export function generateRoutes(
 			`\t};`,
 		);
 
+		chainOfPage.set(route.page, chain);
+
 		const server = needsData(route, exportsOfModule);
 		const table = tableOf(route);
 
@@ -1101,6 +1142,45 @@ export function generateRoutes(
 			`\t)`,
 		);
 	});
+
+	// The mutations, each a route behind the layouts above its module: one
+	// list for those that are behind the same ones.
+	const behind = new Map<
+		string,
+		{ prefix: string; chain: string; made: ScannedForm[] }
+	>();
+	for (const made of serverForms) {
+		if (made.kind !== "mutation") continue;
+
+		const place = placeOfCall(made.file, sorted, options.dir);
+		const chain =
+			place.page !== undefined
+				? chainOfPage.get(place.page)!
+				: place.layout !== undefined
+					? layouts.get(place.layout)!.chain
+					: "base";
+		const key = chain + "|" + place.prefix;
+		const group = behind.get(key);
+		if (group) group.made.push(made);
+		else behind.set(key, { prefix: place.prefix, chain, made: [made] });
+	}
+
+	for (const { prefix, chain, made } of behind.values()) {
+		pages.push(
+			`\t.use(`,
+			`\t\tmutations({`,
+			`\t\t\tprefix: ${JSON.stringify(prefix)},`,
+			...(chain === "base" ? [] : [`\t\t\tchain: ${chain},`]),
+			`\t\t\tload: {`,
+			...made.flatMap((one) => [
+				`\t\t\t\t// \`${one.name}\` of ${one.file}`,
+				`\t\t\t\t${JSON.stringify(one.id)}: () => import(${specifier(one.file)}),`,
+			]),
+			`\t\t\t},`,
+			`\t\t}),`,
+			`\t)`,
+		);
+	}
 
 	const body = [
 		...imports,
@@ -1144,7 +1224,14 @@ export function generateRoutes(
 				]
 			: []),
 		``,
-		`/** The routes of the pages, for the server. */`,
+		...(behind.size > 0
+			? [
+					`/**`,
+					` * The routes of the pages, for the server, and those of the functions`,
+					` * that the browser calls, each behind the layouts above its module.`,
+					` */`,
+				]
+			: [`/** The routes of the pages, for the server. */`]),
 		`export const pages = plugin${context ? "<Outside>" : ""}()${pages.length > 0 ? "\n" + pages.join("\n") : ""};`,
 		``,
 	].join("\n");
@@ -1165,6 +1252,7 @@ export function generateRoutes(
 		"first",
 		"forms",
 		"further",
+		"mutations",
 		"page",
 		"type ClientBeforeLoadContext",
 		"type ClientLoadContext",
@@ -1291,6 +1379,53 @@ export function generateClientRoutes(
 		`);`,
 		``,
 	].join("\n");
+}
+
+/**
+ * Where a function of the server that the browser calls is: the page
+ * whose module it is in, or the innermost layout above its module, and
+ * the path that it is under, as a pattern. That is the page's own, or
+ * what the pages under the layout have in common.
+ *
+ * A module outside the folder of the pages counts as one of that folder
+ * itself.
+ *
+ * @param file The function's module, from Vite's root.
+ * @param dir The folder of the pages.
+ */
+export function placeOfCall(
+	file: string,
+	routes: readonly ResolvedRoute[],
+	dir: string,
+): { page?: string; layout?: string; prefix: string } {
+	const own = routes.find((route) => route.page === file);
+	if (own) return { page: file, prefix: own.pattern };
+
+	const folder = file.startsWith(dir + "/") ? posix.dirname(file) : dir;
+	let layout: string | undefined;
+	for (const route of routes) {
+		for (const module of route.layouts) {
+			const outer = posix.dirname(module);
+			if (
+				(folder + "/").startsWith(outer + "/") &&
+				(layout === undefined || outer.length > posix.dirname(layout).length)
+			) {
+				layout = module;
+			}
+		}
+	}
+
+	if (layout === undefined) return { prefix: "/" };
+
+	const innermost = layout;
+	return {
+		layout,
+		prefix: prefixOf(
+			routes
+				.filter((route) => route.layouts.includes(innermost))
+				.map((route) => route.pattern),
+		),
+	};
 }
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

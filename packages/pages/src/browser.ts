@@ -31,6 +31,7 @@ import {
 	type Host,
 	type Scroll,
 } from "./navigation.ts";
+import { setCaller } from "./call.ts";
 import { withoutAction, type FormResult, type Forms } from "./form.ts";
 import type { PagePayload } from "./payload.ts";
 import { headOf, plan, thrownAt, type Level, type Part } from "./plan.ts";
@@ -175,6 +176,16 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		host: browserRefetchHost(),
 		go: (url) =>
 			navigation.navigate(url, {
+				replace: url === navigation.location().current,
+			}),
+	});
+	// The functions of the server that the page calls are asked from
+	// where the page is.
+	setCaller({
+		params: () => client.current()?.payload.params ?? {},
+		url: () => navigation.location().current,
+		go: (url) =>
+			void navigation.navigate(url, {
 				replace: url === navigation.location().current,
 			}),
 	});
