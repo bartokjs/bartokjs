@@ -238,6 +238,51 @@ describe("the file of the routes", () => {
 		expect(code).toMatch(/type ClientLoadContext,/);
 	});
 
+	it("tells the browser to ask the server when a load of its own asks, where every level of the server has one", () => {
+		const pages = (exports: Record<string, string[]>) =>
+			generateClientRoutes(
+				[
+					{
+						pattern: "/inbox",
+						page: "src/routes/inbox.page.tsx",
+						layouts: ["src/routes/layout.tsx"],
+						renderer: PREACT,
+						plugin: "test",
+					},
+				],
+				(module) => new Set(exports[module]),
+				OPTIONS,
+			);
+
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default", "serverHooks", "clientLoad"],
+				"src/routes/inbox.page.tsx": ["default", "serverLoad", "clientLoad"],
+			}),
+		).toContain(`\t\tdata: "asked" as const,`);
+		// A level with nothing of the server needs none.
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default"],
+				"src/routes/inbox.page.tsx": ["default", "serverLoad", "clientLoad"],
+			}),
+		).toContain(`\t\tdata: "asked" as const,`);
+		// A layout that guards, and has no load of the browser: at once,
+		// for every page under it.
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default", "serverHooks"],
+				"src/routes/inbox.page.tsx": ["default", "serverLoad", "clientLoad"],
+			}),
+		).toContain(`\t\tdata: true,`);
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default"],
+				"src/routes/inbox.page.tsx": ["default", "clientLoad"],
+			}),
+		).toContain(`\t\tdata: false,`);
+	});
+
 	it("begins every level with what the app has before the pages, where it is told of a chain, and requires it", () => {
 		const code = generateRoutes(
 			[

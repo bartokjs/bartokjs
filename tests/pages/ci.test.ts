@@ -352,6 +352,23 @@ function suite(renderer: string, mode: Mode) {
 				html: (await response.text()).replaceAll("<!-- -->", ""),
 			}));
 
+		// The requests for a page's data that the browser makes.
+		async function dataRequests(during: () => Promise<unknown>) {
+			const asked: string[] = [];
+			const listen = (request: { url(): string }) => {
+				const { pathname } = new URL(request.url());
+				if (pathname.startsWith("/_app/data/")) asked.push(pathname);
+			};
+			page.on("request", listen);
+			try {
+				await during();
+			} finally {
+				page.off("request", listen);
+			}
+
+			return asked;
+		}
+
 		// The document was not loaded again if what was put on its window
 		// is still there.
 		const mark = () =>
@@ -994,23 +1011,6 @@ function suite(renderer: string, mode: Mode) {
 		});
 
 		describe("a page that the browser renders", () => {
-			// The requests for a page's data that the browser makes.
-			async function dataRequests(during: () => Promise<unknown>) {
-				const asked: string[] = [];
-				const listen = (request: { url(): string }) => {
-					const { pathname } = new URL(request.url());
-					if (pathname.startsWith("/_app/data/")) asked.push(pathname);
-				};
-				page.on("request", listen);
-				try {
-					await during();
-				} finally {
-					page.off("request", listen);
-				}
-
-				return asked;
-			}
-
 			const titled = (title: string) =>
 				page.waitForFunction((wanted) => document.title === wanted, title);
 
@@ -1318,6 +1318,36 @@ function suite(renderer: string, mode: Mode) {
 				} finally {
 					await store();
 				}
+			});
+
+			test("says whether the server is asked, where every level of the server has one", async () => {
+				// The server renders with its own, and the browser has its
+				// own once it has taken the page over, without a request.
+				expect((await read("/stored/cached")).html).toContain(
+					"From the server",
+				);
+				const first = await dataRequests(async () => {
+					await open("/stored/cached");
+					await sees("From the browser");
+				});
+				expect(first).toEqual([]);
+				expect(errors).toEqual([]);
+
+				// A navigation asks nothing either, until the load asks.
+				await open("/stored");
+				await mark();
+				const cached = await dataRequests(async () => {
+					await page.locator("#to-cached").click();
+					await sees("From the browser");
+				});
+				expect(cached).toEqual([]);
+
+				const fresh = await dataRequests(async () => {
+					await page.locator("#to-fresh").click();
+					await sees("From the server");
+				});
+				expect(fresh).toEqual(["/_app/data/stored/cached/data.json"]);
+				expect(await marked()).toBe(true);
 			});
 
 			test("is all the data of a page that the browser renders, from its first render", async () => {

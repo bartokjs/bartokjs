@@ -1210,7 +1210,13 @@ export function generateClientRoutes(
 			`\t{`,
 			`\t\tlayouts: [${route.layouts.map((module) => layouts.get(module)!).join(", ")}],`,
 			`\t\tpage: () => import(${specifier(route.page)}),`,
-			`\t\tdata: ${needsData(route, exportsOfModule)},`,
+			// A constant, where it is a word: the list is typed by what is
+			// written in it.
+			`\t\tdata: ${
+				asksData(route, exportsOfModule) === "asked"
+					? `"asked" as const`
+					: needsData(route, exportsOfModule)
+			},`,
 			`\t},`,
 		);
 	});
@@ -1274,6 +1280,22 @@ const needsData = (
 	[...route.layouts, route.page].some((module) =>
 		DATA_EXPORTS.some((name) => exportsOfModule(module).has(name)),
 	);
+
+// When the browser asks: at once, or, where every level that has something
+// of the server has a load of the browser too, when one of those asks.
+const asksData = (
+	route: ResolvedRoute,
+	exportsOfModule: (module: string) => ReadonlySet<string>,
+): boolean | "asked" =>
+	needsData(route, exportsOfModule) &&
+	([...route.layouts, route.page].every((module) => {
+		const names = exportsOfModule(module);
+		return (
+			names.has("clientLoad") || !DATA_EXPORTS.some((name) => names.has(name))
+		);
+	})
+		? "asked"
+		: true);
 
 // The segments that every pattern begins with: what a layout knows of the
 // path, whichever page under it is asked for.

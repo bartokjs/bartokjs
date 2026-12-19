@@ -44,10 +44,14 @@ export interface ClientLoadContext<
 	signal: AbortSignal;
 	/**
 	 * What the level's `serverLoad` gave: nothing in it for a level without
-	 * one. The server is asked once for all of a page's levels, whether a
-	 * `clientLoad` asks for this or not, so a load that does not wait for
-	 * it runs beside that request. For the page that the server rendered
-	 * it is what the document came with.
+	 * one. The server is asked once for all of a page's levels, and a load
+	 * that does not wait for this runs beside that request. For the page
+	 * that the server rendered it is what the document came with.
+	 *
+	 * Where every level of the page that has something of the server has a
+	 * `clientLoad`, the server is asked when the first of them calls this,
+	 * and not at all when none does: its hooks and before-loads do not run
+	 * for the page then.
 	 *
 	 * It does not settle with data when the server answers with something
 	 * else (a redirect, a level that refused): what the load made is not
@@ -70,9 +74,12 @@ export interface ClientRoute {
 	readonly page: () => Promise<object>;
 	/**
 	 * Whether the server has to be asked before the page is shown: a level
-	 * has hooks, a before-load or a load.
+	 * has hooks, a before-load or a load. `"asked"` where every such level
+	 * has a load of the browser too (`clientLoad`): then the server is
+	 * asked when one of those asks for its data (`serverData()`), and not
+	 * at all when none does.
 	 */
-	readonly data: boolean;
+	readonly data: boolean | "asked";
 }
 
 /** Finds the page of a path: its place among the routes, and its parameters. */
@@ -395,9 +402,16 @@ export function createClient(options: ClientOptions): Client {
 		});
 		// A load that did not ask is not told.
 		server.catch(() => {});
+		// Whether a load asks for the server's data: yes when the first
+		// does, and no when all are done and none did.
+		let need!: (asks: boolean) => void;
+		const needs = new Promise<boolean>((resolve) => {
+			need = resolve;
+		});
 		const drop = () => {
 			own.abort();
 			refuse(own.signal.reason);
+			need(false);
 		};
 		signal?.addEventListener("abort", drop, { once: true });
 
@@ -409,7 +423,10 @@ export function createClient(options: ClientOptions): Client {
 				params,
 				url: new URL(url),
 				signal: own.signal,
-				serverData: () => server.then((payload) => payload.data[index] ?? {}),
+				serverData() {
+					need(true);
+					return server.then((payload) => payload.data[index] ?? {});
+				},
 			};
 			return (async () =>
 				(load as (context: unknown) => unknown)(context))().then(
@@ -418,8 +435,11 @@ export function createClient(options: ClientOptions): Client {
 			);
 		});
 
+		void Promise.all(results).then(() => need(false));
+
 		return {
 			drop,
+			needs,
 			/**
 			 * The page's payload with the data that the loads gave, or the
 			 * same payload when they gave what it had. A redirect, when a
@@ -579,7 +599,17 @@ export function createClient(options: ClientOptions): Client {
 			);
 
 			let payload: PagePayload | undefined;
-			if (route.data) {
+			let asks = route.data === true;
+			if (route.data === "asked") {
+				// The loads of the browser say whether the server is asked.
+				// Without them (a module that is not what the routes were
+				// written for) it is.
+				const started = await loads;
+				asks = started ? await started.needs : true;
+				if (signal?.aborted) return undefined;
+			}
+
+			if (asks) {
 				const { status, payload: got } = await request(url, signal);
 				if (signal?.aborted) return undefined;
 				if (!got) {
@@ -666,7 +696,8 @@ export function createClient(options: ClientOptions): Client {
 		const started = loading(levels, url, from.payload.params, undefined);
 
 		let payload: PagePayload;
-		if (found.found && routes[found.data]?.data) {
+		const needed = found.found ? routes[found.data]?.data : false;
+		if (needed === "asked" && started ? await started.needs : needed) {
 			const { status, payload: got } = await request(url, undefined);
 			if (shown !== from) {
 				started?.drop();
@@ -734,9 +765,15 @@ export function createClient(options: ClientOptions): Client {
 
 			payload = got;
 		} else {
-			// Nothing of the server: what the page has is all that there is,
-			// but for what its own loads give.
+			// Nothing of the server, or nothing that a load of the browser
+			// asks it for: what the page has is all that there is, but for
+			// what its own loads give.
 			if (!started) return { ok: true };
+			if (shown !== from) {
+				started.drop();
+				return undefined;
+			}
+
 			payload = payloadWithoutData(
 				from.payload.route,
 				from.payload.params,

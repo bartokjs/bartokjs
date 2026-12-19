@@ -40,6 +40,9 @@ export default function ClientLoadPage(props: Level["props"]) {
 			<Link id="to-box" href="/stored?box=out">
 				Another box
 			</Link>
+			<Link id="to-cached" href="/stored/cached">
+				What the browser has
+			</Link>
 			<Link id="to-stored" href="/client/stored">
 				A page of the browser
 			</Link>

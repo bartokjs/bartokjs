@@ -832,7 +832,7 @@ describe("a level's load of the browser", () => {
 	// with what the test says, when the test says.
 	function made(
 		modules: { layout?: LevelModule; page: LevelModule },
-		options: { data?: boolean; answer?: () => unknown } = {},
+		options: { data?: boolean | "asked"; answer?: () => unknown } = {},
 	) {
 		const asked: string[] = [];
 		const reported: unknown[] = [];
@@ -947,6 +947,50 @@ describe("a level's load of the browser", () => {
 		const shown = (await client.load("/inbox"))!;
 		expect(shown.payload.data).toEqual([{}, { server: {}, stored: 1 }]);
 		expect(asked).toEqual([]);
+	});
+
+	test("says whether the server is asked, where every level of the server has one", async () => {
+		let ask = false;
+		const { client, asked } = made(
+			{
+				layout: { clientLoad: () => ({ theme: "dark" }) },
+				page: {
+					async clientLoad(context: ClientLoadContext) {
+						// What it has of its own, as a cache has it.
+						if (!ask) return { messages: 2, cached: true };
+						// Asked late: the server is asked then.
+						await new Promise((resolve) => setTimeout(resolve));
+						return context.serverData();
+					},
+				},
+			},
+			{ data: "asked" },
+		);
+
+		const cached = (await client.load("/inbox"))!;
+		expect(cached.payload.data).toEqual([
+			{ theme: "dark" },
+			{ messages: 2, cached: true },
+		]);
+		expect(cached.payload.route).toBe(0);
+		expect(asked).toEqual([]);
+
+		// Asked again, the same holds.
+		client.show(cached);
+		expect(await client.refetch()).toEqual({ ok: true });
+		expect(asked).toEqual([]);
+
+		ask = true;
+		expect(await client.refetch()).toEqual({ ok: true });
+		expect(client.current()!.payload.data).toEqual([
+			{ theme: "dark" },
+			{ messages: 3 },
+		]);
+		expect(asked).toEqual(["/_app/data/inbox/data.json"]);
+
+		const fresh = (await client.load("/inbox"))!;
+		expect(fresh.payload.data[1]).toEqual({ messages: 3 });
+		expect(asked).toHaveLength(2);
 	});
 
 	test("can redirect, refuse and throw, as a load of the server can", async () => {

@@ -104,13 +104,14 @@ export default function Inbox(props: Level["props"]) {
 
 - **What it returns is the level's data**, in the place of what `serverLoad` gave. A level without one is a level whose `clientLoad` returns `serverData()` as it is. It can return `redirect()` and `refused()` as a `serverLoad` can, and what it throws is a failure of the level with a 500, said as the browser says an error.
 - **What it is given** (`Levels["…"]["client"]`): `params`, `url`, a `signal` that is aborted when the page is not going to be shown after all, and `serverData()`, a promise of what the level's `serverLoad` gave (nothing in it for a level without one).
-- **The server is asked once** for all of a page's levels, as ever, and whether a `clientLoad` asks for its level's data or not: the hooks and the before-loads of the page, which may refuse it, run for every navigation. A `clientLoad` does not wait for that request unless it asks, so what it fetches by itself is on its way beside it, and the loads of a page's levels run together.
+- **The server is asked once** for all of a page's levels, as ever. A `clientLoad` does not wait for that request unless it asks, so what it fetches by itself is on its way beside it, and the loads of a page's levels run together.
+- **The server is not asked at all** where every level of the page that has something of the server (hooks, a before-load, a load) has a `clientLoad` too, and none of them calls `serverData()`: a load that has what it needs, in a cache of its own, shows the page without the server. The request is made when the first of them asks. Nothing of the server runs for a navigation that asks nothing, a hook that guards the page included: giving the layout with the guard a `clientLoad` is what says that this is meant. A level of the server without a `clientLoad` has the server asked at once, as before.
 - **On the server** the page is rendered with what `serverLoad` gave, and the browser takes it over with the same. `clientLoad` runs right after that, with `serverData()` answered from the document, and the page is rendered again with what it returned (not when that is the server's data as it was). So a level's props are one or the other, and their type says so: `Levels["…"]["props"]` is the server's data or the browser's, and a component reads what only the browser adds as something that may not be there.
 - **A page that the browser renders** (below) has it from its first render: there is nothing to take over.
 - **When the server answers with something else** (a redirect, a level that refused, another page) that is what happens, and what the `clientLoad`s made is not used.
 - **Asking again** (`useRefetch()`) and a form that is sent run it again, as they ask the server again.
 - **The server's build has none of it**, nor what only it imported, as the browser's has no `serverLoad`.
-- **What is not there**: `loaded()`'s options (`common`, a status, headers) are the server's and are not read from a `clientLoad`; a `clientLoad` cannot keep the server from being asked; there is no before-load of the browser; and `NO_MATCH` and `rewrite()` are the server's.
+- **What is not there**: `loaded()`'s options (`common`, a status, headers) are the server's and are not read from a `clientLoad`; there is no before-load of the browser; and `NO_MATCH` and `rewrite()` are the server's.
 
 ## Who renders a page
 
