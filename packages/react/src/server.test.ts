@@ -169,7 +169,7 @@ describe("React on the server", () => {
 		expect(rest).toContain("<p>Sent later</p>");
 	});
 
-	test("fails when what is outside a `<Suspense>` throws", async () => {
+	test("fails when what is outside a `<Suspense>` throws, and leaves saying so to who is told of the failure", async () => {
 		function Page(): ReactElement {
 			throw new Error("No page");
 		}
@@ -181,6 +181,13 @@ describe("React on the server", () => {
 					renderer.render([part(Page)], reach(), STREAM, scriptsOf()),
 				),
 			).rejects.toThrow("No page");
+			await expect(
+				Promise.resolve(
+					renderer.render([part(Page)], reach(), WHOLE, scriptsOf()),
+				),
+			).rejects.toThrow("No page");
+			// The pages say it, once, and render again with a boundary.
+			expect(logged).not.toHaveBeenCalled();
 		} finally {
 			logged.mockRestore();
 		}

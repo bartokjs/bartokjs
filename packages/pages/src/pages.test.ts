@@ -468,6 +468,262 @@ describe("a hook of a level that throws", () => {
 	});
 });
 
+describe("a component that throws while it is rendered", () => {
+	// Each level is told by its data whether to throw: `x-throw` names who.
+	const told = (ctx: any) => ({
+		throwing: (ctx.request.headers.get("x-throw") as string | null) ?? "",
+	});
+	const unless = (throwing: string, name: string) => {
+		if (throwing.split(",").includes(name)) throw new Error(name);
+	};
+
+	const outer: LayoutModule = {
+		default: (props) => {
+			unless(props.throwing, "outer");
+			return h("div", { id: "outer" }, props.children);
+		},
+		serverLoad: told,
+	};
+
+	const inner: LayoutModule = {
+		default: (props) => {
+			unless(props.throwing, "inner");
+			// After what is inside it, as a footer is.
+			return h(
+				"section",
+				{ id: "inner" },
+				props.children,
+				h(() => {
+					unless(props.throwing, "footer");
+					return h("footer", null);
+				}, null),
+			);
+		},
+		Boundary: ({ status, data, error }: any) =>
+			h(
+				"p",
+				{ id: "inner-boundary" },
+				`inner ${status} ${String(data)} ${String(error)}`,
+			),
+		boundaryHead: { title: "Inner failed" },
+		common: { title: "Inner", section: "inner" },
+		serverLoad: () => loaded({}, { headers: { "x-inner": "1" } }),
+	};
+
+	const own: PageModule = {
+		default: (props) => {
+			unless(props.throwing, "page");
+			return h("main", null, "In");
+		},
+		Boundary: (props: any) => {
+			// It has no data of its level: the header is asked through a
+			// thing of the test's.
+			unless(boundaryThrows.value, "page-boundary");
+			return h("p", { id: "page-boundary" }, `page ${props.status}`);
+		},
+		boundaryHead: { title: "Page failed" },
+		head: { title: "The page" },
+		serverLoad: () =>
+			loaded(
+				{ secret: "of the page" },
+				{
+					status: 201,
+					headers: { "cache-control": "public" },
+					common: { title: "Page" },
+				},
+			),
+	};
+	const boundaryThrows = { value: "" };
+
+	const route: PageOptions = {
+		pattern: "/deep",
+		layouts: [outer, inner],
+		page: own,
+	};
+
+	test("is nothing to a page that does not throw", async () => {
+		const { ask, reported } = app(route);
+		const response = await ask("/deep");
+		expect(response.status).toBe(201);
+		expect(response.headers.get("cache-control")).toBe("public");
+		expect(await response.text()).toContain(
+			'<div id="outer"><section id="inner"><main>In</main><footer></footer></section></div>',
+		);
+		expect(reported).toEqual([]);
+	});
+
+	test("in a page, fails the page: its boundary inside the layouts, and nothing of the page is sent", async () => {
+		const { ask, reported } = app(route);
+		const response = await ask("/deep", { "x-throw": "page" });
+		expect(response.status).toBe(500);
+		// What the page's load said for the page is not said for this.
+		expect(response.headers.get("cache-control")).toBeNull();
+		expect(response.headers.get("x-inner")).toBe("1");
+
+		const document = await response.text();
+		expect(document).toContain(
+			'<div id="outer"><section id="inner"><p id="page-boundary">page 500</p><footer></footer></section></div>',
+		);
+		expect(document).toContain("<title>Page failed</title>");
+		expect(document).not.toContain("of the page");
+
+		const payload = embedded(document);
+		expect(payload.failure).toEqual({
+			level: 2,
+			status: 500,
+			data: undefined,
+		});
+		expect(payload.data).toEqual([{ throwing: "page" }, {}]);
+		expect(payload.common).toEqual({ title: "Inner", section: "inner" });
+		// Said once, though it was thrown once only as well.
+		expect(reported).toEqual([new Error("page")]);
+	});
+
+	test("in a layout, fails the layout: found by trying from the inside out", async () => {
+		const { ask, reported } = app(route);
+		const response = await ask("/deep", { "x-throw": "inner" });
+		expect(response.status).toBe(500);
+		expect(response.headers.get("x-inner")).toBeNull();
+
+		const document = await response.text();
+		// The boundary is given no error: what was thrown stays on the
+		// server.
+		expect(document).toContain(
+			'<div id="outer"><p id="inner-boundary">inner 500 undefined undefined</p></div>',
+		);
+		expect(document).toContain("<title>Inner failed</title>");
+
+		const payload = embedded(document);
+		expect(payload.failure).toEqual({
+			level: 1,
+			status: 500,
+			data: undefined,
+		});
+		expect(payload.data).toEqual([{ throwing: "inner" }]);
+		expect(payload.common).toEqual({});
+		// It threw twice, once with the page and once with the page's
+		// boundary inside it, and is said once.
+		expect(reported).toEqual([new Error("inner")]);
+	});
+
+	test("in a layout after what is inside it has been rendered, fails the layout all the same", async () => {
+		const { ask } = app(route);
+		const document = await (await ask("/deep", { "x-throw": "footer" })).text();
+		expect(document).toContain(
+			'<div id="outer"><p id="inner-boundary">inner 500 undefined undefined</p></div>',
+		);
+	});
+
+	test("in a boundary, is passed to the next boundary outward", async () => {
+		const { ask, reported } = app(route);
+		boundaryThrows.value = "page-boundary";
+		try {
+			const response = await ask("/deep", { "x-throw": "page" });
+			expect(response.status).toBe(500);
+			expect(await response.text()).toContain(
+				'<div id="outer"><p id="inner-boundary">inner 500 undefined undefined</p></div>',
+			);
+			// The first: what the boundary threw is not said.
+			expect(reported).toEqual([new Error("page")]);
+		} finally {
+			boundaryThrows.value = "";
+		}
+	});
+
+	test("in the outermost layout, leaves the renderer's own boundary and no layout", async () => {
+		const { ask, reported } = app(route);
+		const response = await ask("/deep", { "x-throw": "outer" });
+		expect(response.status).toBe(500);
+		const document = await response.text();
+		expect(document).not.toContain('id="outer"');
+		expect(document).not.toContain("-boundary");
+		expect(embedded(document).failure).toEqual({
+			level: 0,
+			status: 500,
+			data: undefined,
+		});
+		expect(embedded(document).data).toEqual([]);
+		expect(reported).toEqual([new Error("outer")]);
+	});
+
+	test("is not asked for when a navigation asks for the page's data", async () => {
+		const { ask, reported } = app(route);
+		const response = await ask(dataPath("/deep"), { "x-throw": "page" });
+		expect(response.status).toBe(201);
+		expect(parse(await response.text()).failure).toBeUndefined();
+		expect(reported).toEqual([]);
+	});
+
+	test("after a level was refused, fails what was shown for it", async () => {
+		const { ask, reported } = app({
+			pattern: "/refused",
+			layouts: [
+				outer,
+				{
+					...inner,
+					serverLoad: () => refused(403, "no"),
+					Boundary: () => {
+						throw new Error("inner-boundary");
+					},
+				},
+			],
+			page: own,
+		});
+
+		const response = await ask("/refused");
+		// No longer a refusal: something of the server's went wrong.
+		expect(response.status).toBe(500);
+		const document = await response.text();
+		expect(document).not.toContain('id="outer"');
+		expect(embedded(document).failure).toEqual({
+			level: 0,
+			status: 500,
+			data: undefined,
+		});
+		expect(reported).toEqual([new Error("inner-boundary")]);
+	});
+
+	test("everywhere, is Bartok's to answer: the first and the last are said", async () => {
+		const tries: string[] = [];
+		const reported: unknown[] = [];
+		const handle = createFetchHandler(
+			bartok()
+				.use(
+					page({
+						pattern: "/nothing",
+						renderer: {
+							Boundary: "Plain",
+							render(parts: readonly { component: string }[]) {
+								const names = parts.map((part) => part.component).join(">");
+								tries.push(names);
+								throw new Error(names);
+							},
+						},
+						layouts: [{ default: "Root" }, { default: "Inner" }],
+						page: { default: "Page" },
+					}),
+				)
+				.createHandler({
+					onUnhandledError: (error: unknown) => void reported.push(error),
+				}),
+		);
+
+		const response = await handle(new Request("http://localhost/nothing"));
+		expect(response.status).toBe(500);
+		expect(tries).toEqual([
+			"Root>Inner>Page",
+			"Root>Inner>Plain",
+			"Root>Plain",
+			"Plain",
+			"Plain",
+		]);
+		expect(reported).toEqual([
+			new Error("Root>Inner>Page"),
+			new Error("Plain"),
+		]);
+	});
+});
+
 describe("a hook of a level that answers", () => {
 	const hooks = () =>
 		chain().beforeHandler((ctx) => {
@@ -1541,6 +1797,8 @@ describe("a renderer", () => {
 		});
 
 		expect((await ask()).status).toBe(500);
-		expect(reported).toEqual([new Error("no render")]);
+		// What it threw for the page, and what it threw for its own
+		// boundary by itself, after every level had been tried.
+		expect(reported).toEqual([new Error("no render"), new Error("no render")]);
 	});
 });

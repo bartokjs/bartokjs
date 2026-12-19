@@ -41,11 +41,44 @@ export const renderer: ServerRenderer<Component> = {
 	render: (parts, reach, options: RenderOptions, scripts) =>
 		options.stream === false
 			? whole(within(reach, nest(parts)), options.failOnSuspenseError === true)
-			: renderToReadableStream(within(reach, nest(parts)), {
+			: begin(
+					within(reach, nest(parts)),
+					{ bootstrapModules: [...scripts.take()] },
 					onError,
-					bootstrapModules: [...scripts.take()],
-				}),
+				),
 };
+
+// React's stream, given when what is outside every `<Suspense>` has been
+// rendered.
+//
+// What throws there fails the render, and React says it to `onError` first
+// all the same. It is not said here: who is told of the failure says it,
+// and the pages render again then, with a boundary in the place of what
+// failed, which may throw the same once more. So what React says is kept
+// until it is known whether the render failed, and with what.
+async function begin(
+	page: Parameters<typeof renderToReadableStream>[0],
+	options: { bootstrapModules?: string[] },
+	say: (error: unknown) => void,
+): Promise<Awaited<ReturnType<typeof renderToReadableStream>>> {
+	let kept: unknown[] | undefined = [];
+	try {
+		const stream = await renderToReadableStream(page, {
+			...options,
+			onError(error) {
+				if (kept) kept.push(error);
+				else say(error);
+			},
+		});
+		for (const error of kept) say(error);
+		kept = undefined;
+		return stream;
+	} catch (thrown) {
+		for (const error of kept!) if (error !== thrown) say(error);
+		kept = undefined;
+		throw thrown;
+	}
+}
 
 // What went wrong after the stream was given: React sends what the browser
 // needs to render that part itself, and this is where the server hears of
@@ -70,11 +103,9 @@ async function whole(
 	fail: boolean,
 ): Promise<ReadableStream<Uint8Array>> {
 	let failed: { error: unknown } | undefined;
-	const rendered = await renderToReadableStream(page, {
-		onError(error) {
-			if (fail && !failed) failed = { error };
-			else onError(error);
-		},
+	const rendered = await begin(page, {}, (error) => {
+		if (fail && !failed) failed = { error };
+		else onError(error);
 	});
 	await rendered.allReady;
 	if (failed) {

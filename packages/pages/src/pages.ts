@@ -596,9 +596,8 @@ async function respond(
 			: undefined;
 
 	const data: object[] = [];
-	const common: object = {};
-	const headers = new Map<string, string[]>();
-	let status = form && !form.ok ? form.status : 200;
+	// What each level's load gave beside its data.
+	const given: (LoadedOptions<object> | undefined)[] = [];
 
 	// Read from the outside in, up to the first level that has no data.
 	let read = 0;
@@ -653,92 +652,141 @@ async function respond(
 		}
 
 		data.push(props);
-		Object.assign(common, levels[read]!.common, extras?.common);
-		if (extras?.status !== undefined) status = extras.status;
-		if (extras?.headers) fold(headers, Object.entries(extras.headers));
+		given.push(extras);
 	}
 
 	reportTheRest(loads, read + 1, ctx);
-
-	if (failure) status = failure.status;
-	// The last, so what failed has the last word on a header.
-	if (failedWith) fold(headers, failedWith);
-	const payload: PagePayload = {
-		pages: BUILD_ID,
-		route: options.id ?? options.pattern,
-		// A copy without a prototype would not be written.
-		params: { ...ctx.params },
-		data,
-		common,
-	};
-	if (failure) payload.failure = failure;
-	if (form) payload.form = form;
-
-	const body = stringify(payload);
-	const pairs = pairsOf(headers);
-
-	if (mode === "data") return answer(body, status, pairs);
 
 	const { renderer } = options;
 	// A page that answers a form is where the form was sent from: the name
 	// of the server form is no part of the page's address.
 	const href = form ? withoutAction(hrefOf(ctx)) : hrefOf(ctx);
-	// What the levels say of the head, which is known before anything is
-	// rendered: it is made of the data alone.
-	const head = renderHead(
-		mergeHead(headOf(layouts, pageModule, payload, href)),
-	);
-	// How the page is rendered: what the levels that are shown say, the
-	// inner over the outer. A level that failed says nothing, as of the
-	// head: its context may not be whole.
-	let how: RenderOptions = NO_OPTIONS;
-	for (const level of failure ? levels.slice(0, failure.level) : levels) {
-		const given = level.renderOptions;
-		if (given !== undefined) {
-			how = {
-				...how,
-				...(typeof given === "function" ? await given(ctx) : given),
-			};
+	let threw = false;
+
+	// Once, unless what is rendered throws: then again with that as a
+	// failure, a level further out each time (below).
+	for (;;) {
+		// What the levels that are shown say with their data.
+		const common: object = {};
+		const headers = new Map<string, string[]>();
+		let status = form && !form.ok ? form.status : 200;
+		for (let level = 0; level < data.length; level++) {
+			const extras = given[level];
+			Object.assign(common, levels[level]!.common, extras?.common);
+			if (extras?.status !== undefined) status = extras.status;
+			if (extras?.headers) fold(headers, Object.entries(extras.headers));
 		}
-	}
-	// The scripts of the page are the document's to write, unless the
-	// renderer takes them, to have them run while its stream comes.
-	let needs = await assets!;
-	let taken = false;
-	let root = await renderer.render(
-		plan(layouts, pageModule, payload, renderer.Boundary),
-		{ navigation: stillNavigation(href), forms: stillForms(form) },
-		how,
-		{
-			take() {
-				const { modules } = needs;
-				needs = { ...needs, scripts: "", modules: [] };
-				taken = true;
-				return modules;
-			},
-		},
-	);
-	// A stream all the same: read to its end, so that the page is whole.
-	if (how.stream === false && typeof root !== "string") {
-		root = await new Response(root).text();
-	}
 
-	const document = renderDocument(
-		root,
-		body,
-		needs,
-		head,
-		// Scripts that the renderer has may run before the document ends.
-		taken || typeof root !== "string",
-	);
-	if (typeof document === "string") {
-		return html(document, { status, headers: pairs });
-	}
+		if (failure) status = failure.status;
+		// The last, so what failed has the last word on a header.
+		if (failedWith) fold(headers, failedWith);
+		const payload: PagePayload = {
+			pages: BUILD_ID,
+			route: options.id ?? options.pattern,
+			// A copy without a prototype would not be written.
+			params: { ...ctx.params },
+			data,
+			common,
+		};
+		if (failure) payload.failure = failure;
+		if (form) payload.form = form;
 
-	// What the renderer sends bit by bit is sent on as it comes.
-	const response = new BartokResponse(document, { status, headers: pairs });
-	response.contentType = "text/html;charset=UTF-8";
-	return response;
+		const body = stringify(payload);
+		const pairs = pairsOf(headers);
+
+		if (mode === "data") return answer(body, status, pairs);
+
+		// What the levels say of the head, which is known before anything is
+		// rendered: it is made of the data alone.
+		const head = renderHead(
+			mergeHead(headOf(layouts, pageModule, payload, href)),
+		);
+		// How the page is rendered: what the levels that are shown say, the
+		// inner over the outer. A level that failed says nothing, as of the
+		// head: its context may not be whole.
+		let how: RenderOptions = NO_OPTIONS;
+		for (const level of failure
+			? levels.slice(0, Math.max(failure.level, 0))
+			: levels) {
+			const said = level.renderOptions;
+			if (said !== undefined) {
+				how = {
+					...how,
+					...(typeof said === "function" ? await said(ctx) : said),
+				};
+			}
+		}
+		// The scripts of the page are the document's to write, unless the
+		// renderer takes them, to have them run while its stream comes.
+		let needs = await assets!;
+		let taken = false;
+		let root;
+		try {
+			root = await renderer.render(
+				plan(layouts, pageModule, payload, renderer.Boundary),
+				{ navigation: stillNavigation(href), forms: stillForms(form) },
+				how,
+				{
+					take() {
+						const { modules } = needs;
+						needs = { ...needs, scripts: "", modules: [] };
+						taken = true;
+						return modules;
+					},
+				},
+			);
+			// A stream all the same: read to its end, so that the page is
+			// whole.
+			if (how.stream === false && typeof root !== "string") {
+				root = await new Response(root).text();
+			}
+		} catch (error) {
+			// A component threw while it was rendered. On the server nobody
+			// says which, so the levels are tried from the inside out: the
+			// page failed, and if that throws as well, the layout around it,
+			// and so on. What is shown in the end is the boundary of the
+			// outermost level that throws, as in the browser, where the
+			// renderer says the level. A boundary that throws itself is
+			// passed in the same way.
+			//
+			// Each try renders everything again. A page that does not throw
+			// is rendered once and pays nothing.
+			const level: number = failure ? failure.level - 1 : layouts.length;
+			// The renderer's own boundary threw, with no layout around it:
+			// nothing is left to show. Bartok answers, and says this one.
+			if (level < -1) throw error;
+			// The first is said. Those after it are mostly the same again.
+			if (!threw) ctx.request.reportError(error);
+			threw = true;
+
+			failure = { level, status: 500, data: undefined };
+			// As for a level whose load threw: nothing of the levels inside
+			// is sent, and no header of what had failed before.
+			failedWith = undefined;
+			data.length = Math.min(data.length, Math.max(level, 0));
+			continue;
+		}
+
+		const document = renderDocument(
+			root,
+			body,
+			needs,
+			head,
+			// Scripts that the renderer has may run before the document ends.
+			taken || typeof root !== "string",
+		);
+		if (typeof document === "string") {
+			return html(document, { status, headers: pairs });
+		}
+
+		// What the renderer sends bit by bit is sent on as it comes.
+		const response = new BartokResponse(document, {
+			status,
+			headers: pairs,
+		});
+		response.contentType = "text/html;charset=UTF-8";
+		return response;
+	}
 }
 
 const NO_OPTIONS: RenderOptions = {};

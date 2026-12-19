@@ -215,7 +215,12 @@ function suite(renderer: string, mode: Mode) {
 					? // The app in Fastly's local server, which the plugin starts
 						// on a port of its own. It builds what runs the app there
 						// with the compiler of `@fastly/js-compute`, by its name.
-						run(args, {
+						//
+						// `--force`: there the packages of this repository are
+						// among what Vite makes ready once and keeps
+						// (`vite.config.ts`), and it does not see that one was
+						// built again.
+						run([...args, "--force"], {
 							...env,
 							TARGET: "fastly",
 							FASTLY_PORT: String(await freePort()),
@@ -798,6 +803,27 @@ function suite(renderer: string, mode: Mode) {
 				await sees("Internal Error");
 				await sees("This is a shared header.");
 				expect(await marked()).toBe(true);
+			});
+
+			test("handles an error of rendering on the server", async () => {
+				const response = await get("/error/server-render");
+				expect(response.status).toBe(500);
+				const body = await response.text();
+				expect(body).toContain("Internal Error");
+				expect(body).toContain("This is a shared header.");
+				// Neither what was thrown nor what the page had loaded.
+				expect(body).not.toContain("Thrown while rendering");
+				expect(body).not.toContain("What the load of the page");
+
+				// The browser takes over the boundary, and never renders the
+				// page: nothing is thrown there. What its console has is that
+				// the document came with a 500.
+				await open("/error/server-render");
+				await sees("Internal Error");
+				await sees("This is a shared header.");
+				expect(
+					errors.filter((text) => !text.includes("status of 500")),
+				).toEqual([]);
 			});
 
 			test("handles an error of rendering in the browser", async () => {

@@ -72,9 +72,12 @@ export interface ServerRenderer<Component = unknown> {
 	 * Renders the parts, each inside the one before it: what goes into the
 	 * root element of the document.
 	 *
-	 * What throws before this gives what it rendered fails the page, and
-	 * the page's status is sent then. So a renderer that gives a stream
-	 * gives it when what may fail the page has been rendered.
+	 * What throws before this gives what it rendered fails a level of the
+	 * page: the pages report it and call this again, with a boundary in
+	 * the place of the page, and then of each layout from the inside out,
+	 * until it gives something. So a renderer says nothing of that error
+	 * itself, and one that gives a stream gives it when what may fail the
+	 * page has been rendered: the page's status is sent then.
 	 *
 	 * When the reader of the page leaves before the stream has ended, it is
 	 * cancelled with a `DOMException` that is named `AbortError`.
