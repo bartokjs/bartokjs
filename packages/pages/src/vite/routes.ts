@@ -762,18 +762,37 @@ export function generateRoutes(
 		const own = formsOf(route);
 		if (own.length === 0) return undefined;
 
-		const key = own.map((form) => form.id).join();
+		// A server form runs behind the layouts above its module, which are
+		// the outermost ones of the page: so before the level after them. A
+		// page's own runs after every level, and has no number.
+		const levels = own.flatMap((form) =>
+			form.file === route.page
+				? []
+				: [
+						`${JSON.stringify(form.id)}: ${Math.max(
+							0,
+							...guards
+								.get(form)!
+								.map((layout) => route.layouts.indexOf(layout) + 1),
+						)}`,
+					],
+		);
+
+		const key = own.map((form) => form.id).join() + "|" + levels.join();
 		let name = tables.get(key);
 		if (name === undefined) {
 			name = `f${tables.size}`;
 			tables.set(key, name);
 			formTables.push(
-				`const ${name} = forms({`,
+				`const ${name} = forms(`,
+				`\t{`,
 				...own.flatMap((form) => [
-					`\t// \`${form.name}\` of ${form.file}`,
-					`\t${JSON.stringify(form.id)}: () => import(${specifier(form.file)}),`,
+					`\t\t// \`${form.name}\` of ${form.file}`,
+					`\t\t${JSON.stringify(form.id)}: () => import(${specifier(form.file)}),`,
 				]),
-				`});`,
+				`\t},`,
+				`\t{ ${levels.join(", ")} },`,
+				`);`,
 			);
 		}
 

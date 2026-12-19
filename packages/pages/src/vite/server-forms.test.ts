@@ -299,37 +299,49 @@ describe("the written routes of an app with server forms", () => {
 		// Outside the folder of the pages, and in a folder without a layout
 		// of its own: under the root layout, as every page is.
 		const everywhere = [
-			`\t// \`signOut\` of src/components/SignOut.tsx`,
-			`\t"${signOut.id}": () => import("./components/SignOut.tsx"),`,
+			`\t\t// \`signOut\` of src/components/SignOut.tsx`,
+			`\t\t"${signOut.id}": () => import("./components/SignOut.tsx"),`,
 		];
 		const lonely = [
-			`\t// \`comment\` of src/routes/blog/Comment.tsx`,
-			`\t"${lone.id}": () => import("./routes/blog/Comment.tsx"),`,
+			`\t\t// \`comment\` of src/routes/blog/Comment.tsx`,
+			`\t\t"${lone.id}": () => import("./routes/blog/Comment.tsx"),`,
 		];
 		const admin = [
-			`\t// \`invite\` of src/routes/admin/Invite.tsx`,
-			`\t"${invite.id}": () => import("./routes/admin/Invite.tsx"),`,
+			`\t\t// \`invite\` of src/routes/admin/Invite.tsx`,
+			`\t\t"${invite.id}": () => import("./routes/admin/Invite.tsx"),`,
 		];
+		// Each runs behind the layouts above its module: the root's alone
+		// (1), or the folder's too (2). A page's own has no number: it runs
+		// behind everything that the page is.
 		expect(code).toContain(
 			[
-				`const f0 = forms({`,
+				`const f0 = forms(`,
+				`\t{`,
 				...everywhere,
 				...lonely,
-				`});`,
+				`\t},`,
+				`\t{ "${signOut.id}": 1, "${lone.id}": 1 },`,
+				`);`,
 				// Teams comes before users: the order of the routes.
-				`const f1 = forms({`,
+				`const f1 = forms(`,
+				`\t{`,
 				...everywhere,
 				...admin,
 				...lonely,
-				`});`,
+				`\t},`,
+				`\t{ "${signOut.id}": 1, "${invite.id}": 2, "${lone.id}": 1 },`,
+				`);`,
 				// A page's own are that page's alone.
-				`const f2 = forms({`,
+				`const f2 = forms(`,
+				`\t{`,
 				...everywhere,
 				...admin,
-				`\t// \`remove\` of src/routes/admin/users.page.tsx`,
-				`\t"${remove.id}": () => import("./routes/admin/users.page.tsx"),`,
+				`\t\t// \`remove\` of src/routes/admin/users.page.tsx`,
+				`\t\t"${remove.id}": () => import("./routes/admin/users.page.tsx"),`,
 				...lonely,
-				`});`,
+				`\t},`,
+				`\t{ "${signOut.id}": 1, "${invite.id}": 2, "${lone.id}": 1 },`,
+				`);`,
 			].join("\n"),
 		);
 		expect(code).toMatch(/pattern: "\/",[^}]*forms: f0,/);

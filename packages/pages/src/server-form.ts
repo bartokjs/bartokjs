@@ -2,11 +2,17 @@
 import {
 	BartokResponse,
 	ErrorResponse,
+	fail,
+	type BaseContext,
 	type NoMatch,
 	type Rewrite,
 	type StandardSchema,
 } from "bartokjs";
-import { parseFormData } from "bartokjs/multipart";
+import {
+	collectFormData,
+	FormDataLimitError,
+	MultipartError,
+} from "bartokjs/multipart";
 import {
 	ACTION,
 	type FormIssue,
@@ -57,23 +63,27 @@ interface Made extends ServerForm<any, any> {
  * the name in what the browser is given. A component takes it with the
  * `useForm()` of its renderer, for what a `<form>` needs.
  *
- * The function is given the context of the request, as a load of the page
- * that the form is on has it, and the form: a `FormData`, or what the
- * schema made of it. A schema (of Standard Schema) is given the `FormData`
+ * The function is given the context of the request, as the layouts above
+ * the server form's module made it, and the form: a `FormData`, or what
+ * the schema made of it. A schema (of Standard Schema) is given the `FormData`
  * itself, so it is one that takes a form. A form that it finds something
  * wrong with does not reach the function, and the page is told what was
  * found (`issues`).
  *
- * The function runs after the hooks and the before-loads of the page and
- * before its loads, so the page that is shown afterwards is made of what
- * the function left. What it returns is the form's `data`. `redirect()`
+ * The function runs after the hooks and the before-loads of the layouts
+ * above its module, before those of the levels further in, and before the
+ * page's loads: so the page that is shown afterwards is made of what the
+ * function left. What it returns is the form's `data`. `redirect()`
  * sends the browser on, which is what follows a form that changed
  * something. `refused(status, data)` is a form that was not taken: the
  * page has that status, and the form the data as its `error`.
  *
  * A form can be sent from a page that is under the layouts above the
- * module of the server form: what guards those pages guards it. A module
- * outside the folder of the pages counts as one of that folder itself.
+ * module of the server form, and what guards it is those layouts, whichever
+ * of their pages it is sent from: a level further in, which may refuse the
+ * page, has not run when the function does. A server form in a page's own
+ * module is behind everything that the page is. A module outside the
+ * folder of the pages counts as one of that folder itself.
  */
 export function serverForm<Ctx, R>(
 	handler: (ctx: Ctx, form: FormData) => R,
@@ -103,19 +113,69 @@ export const FORMS_EXPORT = "__bartokPagesForms";
 export interface FormTable {
 	/** What imports the module of a server form, by the form's name. */
 	readonly load: Readonly<Record<string, () => Promise<unknown>>>;
-	/** What reads the form of a request: a chain of Bartok. */
-	readonly read: unknown;
+	/**
+	 * The level of the page before which a server form runs, by the form's
+	 * name: after the hooks and the before-loads of the levels outside that
+	 * one. A form that is not named runs after those of every level, the
+	 * page's own too.
+	 */
+	readonly levels: Readonly<Record<string, number>>;
 }
 
 /**
  * The server forms of a page, for `page()`: what imports the module of
  * each, by its name. The written routes give every page the ones that it
- * is under the layouts of.
+ * is under the layouts of, each with the number of those layouts as its
+ * level.
  */
 export function forms(
 	load: Readonly<Record<string, () => Promise<unknown>>>,
+	levels: Readonly<Record<string, number>> = {},
 ): FormTable {
-	return { load, read: parseFormData() };
+	return { load, levels };
+}
+
+/**
+ * The level before which the server form that a request names runs, or
+ * `Infinity` for one that runs after every level, as a name that the table
+ * does not have does (it is not found there).
+ */
+export function levelOf(table: FormTable, id: string | null): number {
+	// Not one of the object's own: a name like `constructor` is no form.
+	return id !== null && Object.hasOwn(table.levels, id)
+		? table.levels[id]!
+		: Infinity;
+}
+
+const ACCEPTED: readonly string[] = [
+	"multipart/form-data",
+	"application/x-www-form-urlencoded",
+];
+
+/**
+ * Reads the form that a request has as its body, as `parseFormData()` of
+ * Bartok does, with its limits: the form, or the error by name that the
+ * plugin answers with (a body that is no form, or too large a one).
+ */
+export async function readForm(ctx: BaseContext): Promise<unknown> {
+	try {
+		return (await collectFormData(ctx.request, {})).form;
+	} catch (error) {
+		if (error instanceof FormDataLimitError) {
+			return fail(ctx, "payloadTooLarge", 413, {
+				maxSize: error.max,
+				limit: error.limit,
+			});
+		}
+
+		if (error instanceof MultipartError) {
+			return error.code === "contentType"
+				? fail(ctx, "unsupportedMediaType", 415, { accepted: ACCEPTED })
+				: fail(ctx, "invalidFormData", 400, { reason: error.code });
+		}
+
+		throw error;
+	}
 }
 
 /** What became of a request for a server form. */
@@ -130,17 +190,20 @@ export type Submitted =
 
 /**
  * Runs the server form that a request names, with the form that the
- * request has (`ctx.body`, from the table's `read`).
+ * request has.
  *
+ * @param read Reads the form (`readForm()`). What it gives that is no
+ * `FormData` is the answer.
  * @param report Told what the function threw.
  */
 export async function submit(
 	table: FormTable,
-	ctx: { request: { queryString: string }; body: FormData },
+	ctx: { request: { queryString: string } },
+	read: () => Promise<unknown>,
 	notFound: () => unknown,
 	report: (error: unknown) => void,
 ): Promise<Submitted> {
-	const id = new URLSearchParams(ctx.request.queryString).get(ACTION);
+	const id = actionOfRequest(ctx);
 	const load = id === null ? undefined : table.load[id];
 	// Not one of the object's own: a name like `constructor` is no form.
 	if (id === null || !load || !Object.hasOwn(table.load, id)) {
@@ -159,8 +222,12 @@ export async function submit(
 	// The written routes are of another day than the module.
 	if (!made) return { answer: notFound() };
 
+	// A form for nothing is not read.
+	const body = await read();
+	if (body instanceof BartokResponse) return { answer: body };
+
 	try {
-		let input: unknown = ctx.body;
+		let input: unknown = body;
 		if (made.schema) {
 			const result = await made.schema["~standard"].validate(input);
 			if (result.issues) {
@@ -206,6 +273,13 @@ export async function submit(
 		report(error);
 		return { form: { id, ok: false, status: 500 } };
 	}
+}
+
+/** The name of the server form that a request is for, if it names one. */
+export function actionOfRequest(ctx: {
+	request: { queryString: string };
+}): string | null {
+	return new URLSearchParams(ctx.request.queryString).get(ACTION);
 }
 
 // An issue as it can be written into a payload: a key that is a symbol

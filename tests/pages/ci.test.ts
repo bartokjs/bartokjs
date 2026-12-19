@@ -1234,6 +1234,76 @@ function suite(renderer: string, mode: Mode) {
 			});
 		});
 
+		describe("a server form outside what guards a page", () => {
+			const stamp = () => page.locator("#stamp").textContent();
+			// The reader's session, as the layout of the folder reads it.
+			const session = (value?: string) =>
+				page.evaluate((said) => {
+					document.cookie =
+						said === undefined
+							? "session=; path=/; max-age=0"
+							: `session=${said}; path=/`;
+				}, value);
+
+			test("is run for a page that would be refused, which stays as it was", async () => {
+				await open("/");
+				await session("in");
+				try {
+					await open("/session");
+					await mark();
+					const first = await stamp();
+					await page.locator("#typed").fill("kept");
+
+					// The session ends. The page hears of it and stays.
+					await session();
+					await page.locator("#refetch").click();
+					await sees("Your session has ended");
+					expect(await stamp()).toBe(first);
+					expect(await page.locator("#typed").inputValue()).toBe("kept");
+
+					// The form goes to the page's own address, where the folder's
+					// layout refuses: its server form runs before that.
+					await page.locator("#sign-in button").click();
+					await page.waitForFunction(
+						(old) =>
+							document.getElementById("stamp")?.textContent !== old &&
+							!document.getElementById("sign-in"),
+						first,
+					);
+					expect(page.url()).toBe(host + "/session");
+					expect(await page.locator("#typed").inputValue()).toBe("kept");
+					expect(await marked()).toBe(true);
+					// The browser's own word on the answer that said so.
+					expect(errors).toEqual([expect.stringContaining("401")]);
+				} finally {
+					await session();
+				}
+			});
+
+			test("and without a script, with a redirect to the page", async () => {
+				const refusedOne = await get("/session");
+				expect(refusedOne.status).toBe(401);
+
+				const signedIn = await get("/session", {
+					headers: { cookie: "session=in" },
+				});
+				expect(signedIn.status).toBe(200);
+				const [, action] = /data-sign-in="([^"]+)"/.exec(
+					await signedIn.text(),
+				)!;
+				expect(action).toMatch(/^\/session\?_action=\w+$/);
+
+				const sent = await get(action!, {
+					method: "POST",
+					body: new URLSearchParams(),
+					redirect: "manual",
+				});
+				expect(sent.status).toBe(303);
+				expect(sent.headers.get("location")).toBe("/session");
+				expect(sent.headers.get("set-cookie")).toContain("session=in");
+			});
+		});
+
 		describe("guards", () => {
 			const CASES = [
 				["none", "/guard", "Not Found"],

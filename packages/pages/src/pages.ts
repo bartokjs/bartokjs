@@ -41,7 +41,13 @@ import { stillNavigation } from "./navigation.ts";
 import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
 import { stillRefetch } from "./refetch.ts";
 import type { RenderOptions, ServerRenderer } from "./renderer.ts";
-import { submit, type FormTable } from "./server-form.ts";
+import {
+	actionOfRequest,
+	levelOf,
+	readForm,
+	submit,
+	type FormTable,
+} from "./server-form.ts";
 
 export {
 	dataPath,
@@ -152,6 +158,10 @@ export interface PageOptions<Component = unknown> {
 	 * a form without scripts, which is answered with the page, and the path
 	 * of its data for one that a script sends. A `client` page has the
 	 * second alone: it has no form before its script runs.
+	 *
+	 * A server form runs where the table says: before a level of the page,
+	 * after the hooks and the before-loads of the levels outside it, or
+	 * after those of every level.
 	 */
 	forms?: FormTable;
 	/**
@@ -193,20 +203,67 @@ interface Run {
 	level: number;
 	// The context as the last one to mark was given it.
 	ctx: any;
+	// For a form that was sent: the server forms of the page, and the level
+	// before which the one that the request names runs, until it has run.
+	forms?: FormTable;
+	due?: number;
+	// What became of the form, where the page goes on after it.
+	form?: FormResult;
 }
 
 const HANDLER = -1;
 const runs = new WeakMap<object, Run>();
 
-function mark(ctx: any, level: number): void {
-	const run = runs.get(ctx.request);
+function mark(ctx: any, level: number): Run {
+	let run = runs.get(ctx.request);
 	if (run) {
 		run.level = level;
 		run.ctx = ctx;
 	} else {
 		// A chain that is used without `page()`: as a page's route.
-		runs.set(ctx.request, { mode: "page", level, ctx });
+		run = { mode: "page", level, ctx };
+		runs.set(ctx.request, run);
 	}
+
+	return run;
+}
+
+// Runs the server form that the request names, where it is to run: before
+// the level that is being entered, or after all of them.
+//
+// Gives nothing when the page goes on, which is then told what became of
+// the form. Anything else is the answer: where the function redirected to,
+// a response of its own, or an error by name for a form that could not be
+// read, which is a failure of the level that was reached, as from a hook.
+async function sendForm(run: Run, ctx: any): Promise<unknown> {
+	run.due = undefined;
+	const done = await submit(
+		run.forms!,
+		ctx,
+		() => readForm(ctx),
+		() => empty({ status: 404 }),
+		(error) => ctx.request.reportError(error),
+	);
+	if ("form" in done) {
+		run.form = done.form;
+		return;
+	}
+
+	const { mode } = run;
+	if ("redirect" in done) {
+		// The page's own answer from here on: no level's.
+		run.level = HANDLER;
+		return redirected(mode, done.redirect);
+	}
+
+	const { answer: given } = done;
+	if (given instanceof ErrorResponse) return given;
+
+	run.level = HANDLER;
+	return (
+		(mode === "data" && given instanceof BartokResponse && redirectOf(given)) ||
+		given
+	);
 }
 
 // A rewrite is to the path of a page. Where it is the data of a page that
@@ -222,9 +279,19 @@ function rerouted(value: NoMatch | Rewrite, ctx: any): NoMatch | Rewrite {
  * A hook (a `beforeHandler`) that says that the hooks of a level begin. It
  * goes before the `serverHooks` of every level but the outermost, so that
  * what one of them throws is known to be that level's.
+ *
+ * A form that was sent to a server form which is not behind that level runs
+ * here, before the level's hooks: the hook then waits for it, and answers
+ * in the page's place when the function redirected.
  */
-export function entering(level: number): (ctx: object) => void {
-	return (ctx) => mark(ctx, level);
+export function entering(level: number): (ctx: object) => void | Promise<void> {
+	return (ctx) => {
+		const run = mark(ctx, level);
+		// A form whose server form is not behind this level runs before it.
+		if (run.due !== undefined && run.due <= level) {
+			return sendForm(run, ctx) as Promise<void>;
+		}
+	};
 }
 
 // What a before-load stopped with, on its way to the `onError` of the page.
@@ -252,7 +319,12 @@ export function first<F extends BeforeLoad>(
 	fn: F,
 ): (ctx: CtxIn<F>) => Promise<GivenBy<F> | AnswerOf<F> | NoMatch | Rewrite> {
 	return async (ctx) => {
-		mark(ctx, level);
+		const run = mark(ctx, level);
+		if (run.due !== undefined && run.due <= level) {
+			const answered = await sendForm(run, ctx);
+			if (answered !== undefined) return answered as AnswerOf<F>;
+		}
+
 		const given = stopOrGiven(await fn(ctx));
 		if (isReroute(given)) return rerouted(given, ctx);
 		// A copy: the before-loads further in assign into it.
@@ -274,7 +346,12 @@ export function further<F extends BeforeLoad>(
 	(LocalsOf<CtxIn<F>> & GivenBy<F>) | AnswerOf<F> | NoMatch | Rewrite
 > {
 	return async (ctx) => {
-		mark(ctx, level);
+		const run = mark(ctx, level);
+		if (run.due !== undefined && run.due <= level) {
+			const answered = await sendForm(run, ctx);
+			if (answered !== undefined) return answered as AnswerOf<F>;
+		}
+
 		const given = stopOrGiven(await fn(ctx));
 		if (isReroute(given)) return rerouted(given, ctx);
 		return (
@@ -337,43 +414,50 @@ export function page<Component>(
 
 	// The `onError` is before the `afterHandler`, so the second is not asked
 	// about what the first answers.
-	const front = (mode: Mode) =>
+	const front = (
+		mode: Mode,
+		begin: (ctx: any) => unknown = (ctx) => {
+			runs.set(ctx.request, { mode, level: 0, ctx });
+		},
+	) =>
 		chain()
 			.onError((error, ctx) => failed(options, mode, error, ctx))
 			.afterHandler((response, ctx) => returned(options, mode, response, ctx))
-			.beforeHandler((ctx) => {
-				runs.set(ctx.request, { mode, level: 0, ctx });
-			});
+			.beforeHandler(begin as (ctx: any) => any);
 
 	const handler = (mode: Mode) => (ctx: any) => {
 		mark(ctx, HANDLER);
 		return respond(options, mode, ctx, undefined);
 	};
 
-	// A form that was sent: its server form runs where the page's loads
-	// would, after everything that may refuse the page, and the page then
-	// answers with what the form left.
+	// A form that was sent. Its server form runs behind the layouts above
+	// its own module: before the first level of the page that is not one of
+	// them (`entering()`, `first()` and `further()` see to that), or here,
+	// after everything that may refuse the page. The page then answers with
+	// what the form left.
 	const { forms } = options;
+	const sent = (mode: Mode) =>
+		front(mode, (ctx) => {
+			const run: Run = {
+				mode,
+				level: 0,
+				ctx,
+				forms: forms!,
+				due: levelOf(forms!, actionOfRequest(ctx)),
+			};
+			runs.set(ctx.request, run);
+			// Behind no layout at all: before the outermost level's hooks.
+			if (run.due === 0) return sendForm(run, ctx);
+		});
 	const submitted = (mode: Mode) => async (ctx: any) => {
-		mark(ctx, HANDLER);
-		const done = await submit(
-			forms!,
-			ctx,
-			() => empty({ status: 404 }),
-			(error) => ctx.request.reportError(error),
-		);
-		if ("redirect" in done) return redirected(mode, done.redirect);
-		if ("answer" in done) {
-			const { answer: given } = done;
-			return (
-				(mode === "data" &&
-					given instanceof BartokResponse &&
-					redirectOf(given)) ||
-				given
-			);
+		const run = runs.get(ctx.request)!;
+		if (run.due !== undefined) {
+			const answered = await sendForm(run, ctx);
+			if (answered !== undefined) return answered;
 		}
 
-		return respond(options, mode, ctx, undefined, undefined, done.form);
+		mark(ctx, HANDLER);
+		return respond(options, mode, ctx, undefined, undefined, run.form);
 	};
 
 	// The routes are not in the type: nothing asks them through a typed
@@ -386,15 +470,9 @@ export function page<Component>(
 			? routes.get(pattern, (ctx: any) => shell(options, ctx))
 			: routes.get(pattern, front("page"), ...between, handler("page"));
 	if (forms && !client) {
-		// The form is read after the levels' hooks: one that is refused is
-		// not read.
-		routes = routes.post(
-			pattern,
-			front("page"),
-			...between,
-			forms.read,
-			submitted("page"),
-		);
+		// The form is read when its server form is to run: one that is
+		// refused before that is not read.
+		routes = routes.post(pattern, sent("page"), ...between, submitted("page"));
 	}
 
 	// A page without data of the server has its forms sent to where its
@@ -420,9 +498,8 @@ export function page<Component>(
 	if (forms) {
 		routes = routes.post(
 			dataPattern,
-			front("data"),
+			sent("data"),
 			...between,
-			forms.read,
 			submitted("data"),
 		);
 	}
@@ -467,19 +544,25 @@ function failed(
 		const { outcome } = error;
 		if (outcome instanceof RedirectOutcome) return redirected(mode, outcome);
 
-		return respond(options, mode, run.ctx, {
-			level: run.level,
-			status: outcome.status,
-			data: outcome.data,
-		});
+		return respond(
+			options,
+			mode,
+			run.ctx,
+			{ level: run.level, status: outcome.status, data: outcome.data },
+			undefined,
+			run.form,
+		);
 	}
 
 	ctx.request.reportError(error);
-	return respond(options, mode, run.ctx, {
-		level: run.level,
-		status: 500,
-		data: undefined,
-	});
+	return respond(
+		options,
+		mode,
+		run.ctx,
+		{ level: run.level, status: 500, data: undefined },
+		undefined,
+		run.form,
+	);
 }
 
 // What the `afterHandler` of a page's route does with a response that is
@@ -504,7 +587,14 @@ function returned(
 	if (failure) {
 		// The page answers from here on, so what it throws is not a level's.
 		run.level = HANDLER;
-		return respond(options, mode, run.ctx, failure, response.peekHeaders());
+		return respond(
+			options,
+			mode,
+			run.ctx,
+			failure,
+			response.peekHeaders(),
+			run.form,
+		);
 	}
 
 	if (mode === "data") return redirectOf(response);

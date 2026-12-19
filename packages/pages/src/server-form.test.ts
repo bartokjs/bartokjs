@@ -9,7 +9,9 @@ import { createClient, type Shown } from "./client.ts";
 import type { FormResult, ServerForm } from "./form.ts";
 import { redirect, refused } from "./outcome.ts";
 import {
+	entering,
 	first,
+	further,
 	page,
 	type LayoutModule as AnyLayoutModule,
 	type PageModule as AnyPageModule,
@@ -46,6 +48,7 @@ function app(...pages: PageOptions[]) {
 // exports them by their names.
 function named<Forms extends Record<string, ServerForm<any, any>>>(
 	given: Forms,
+	levels?: Record<string, number>,
 ) {
 	for (const [id, form] of Object.entries(given)) form.id = id;
 	const module = { [FORMS_EXPORT]: given };
@@ -53,6 +56,7 @@ function named<Forms extends Record<string, ServerForm<any, any>>>(
 		Object.fromEntries(
 			Object.keys(given).map((id) => [id, () => Promise.resolve(module)]),
 		),
+		levels,
 	);
 }
 
@@ -492,6 +496,229 @@ describe("what guards a page guards its forms", () => {
 		const response = await post("/admin?_action=remove", fields({}));
 		expect(response.status).toBe(403);
 		expect(calls).toEqual([]);
+	});
+});
+
+describe("a server form is behind the layouts above its own module", () => {
+	const Boundary: Component = (props: { status: number }) =>
+		h("p", { id: "boundary" }, `refused ${props.status}`);
+
+	// A folder that only somebody who signed in sees, with a form to sign
+	// in that is outside it, and one to remove something that is a page's
+	// own.
+	function protectedFolder() {
+		const order: string[] = [];
+		const signIn = serverForm(
+			(ctx: { locals: Record<string, unknown> }, form: FormData) => {
+				order.push(`signIn ${Object.keys(ctx.locals).join()}`);
+				const name = String(form.get("name") ?? "");
+				if (name === "") return refused(422, { name: "Who?" });
+				if (name === "away") return redirect("/admin", { status: 303 });
+				return { welcome: name };
+			},
+		);
+		const remove = serverForm(() => void order.push("remove"));
+
+		const root: LayoutModule = {
+			serverBeforeLoad: () => {
+				order.push("root");
+				return { site: "here" };
+			},
+			Boundary,
+		};
+		const inner: LayoutModule = {
+			serverBeforeLoad: (ctx: any) => {
+				order.push("inner");
+				return ctx.request.headers.get("x-user")
+					? { user: "somebody" }
+					: refused(401);
+			},
+		};
+		const module: PageModule = {
+			serverLoad: () => (order.push("load"), {}),
+			default: function Admin() {
+				const form = useForm(signIn);
+				return h(
+					"p",
+					{ id: "admin" },
+					form.data ? `welcome ${form.data.welcome}` : "admin",
+				);
+			},
+		};
+
+		const reported: unknown[] = [];
+		const handle = createFetchHandler(
+			bartok()
+				.use(
+					page({
+						renderer,
+						pattern: "/admin",
+						layouts: [root, inner],
+						chain: chain()
+							.derive("locals", first(0, root.serverBeforeLoad!))
+							.refine("locals", further(1, inner.serverBeforeLoad!)),
+						page: module,
+						forms: named({ signIn, remove }, { signIn: 1 }),
+					}),
+				)
+				.createHandler({
+					onUnhandledError: (error: unknown) => void reported.push(error),
+				}),
+		);
+		const post = (
+			path: string,
+			body: BodyInit,
+			headers?: Record<string, string>,
+		) =>
+			handle(
+				new Request("http://localhost" + path, {
+					method: "POST",
+					body,
+					headers,
+				}),
+			);
+
+		return { order, post, reported };
+	}
+
+	test("it runs before a level further in, which would have refused the page", async () => {
+		const { order, post } = protectedFolder();
+
+		const response = await post(
+			"/admin?_action=signIn",
+			fields({ name: "away" }),
+		);
+		expect(response.status).toBe(303);
+		expect(response.headers.get("location")).toBe("/admin");
+		// With what the layouts above it made, and nothing after it.
+		expect(order).toEqual(["root", "signIn site"]);
+
+		order.length = 0;
+		const asked = await post(
+			"/_app/data/admin/data.json?_action=signIn",
+			fields({ name: "away" }),
+		);
+		expect(asked.status).toBe(200);
+		expect(order).toEqual(["root", "signIn site"]);
+	});
+
+	test("the page goes on after it, and may still be refused", async () => {
+		const { order, post } = protectedFolder();
+
+		const response = await post(
+			"/admin?_action=signIn",
+			fields({ name: "Ada" }),
+		);
+		expect(response.status).toBe(401);
+		const document = await response.text();
+		expect(document).toContain('<p id="boundary">refused 401</p>');
+		// The page is told what became of the form all the same.
+		expect(embedded(document)).toMatchObject({
+			failure: { level: 1, status: 401 },
+			form: { id: "signIn", ok: true, data: { welcome: "Ada" } },
+		});
+		expect(order).toEqual(["root", "signIn site", "inner"]);
+	});
+
+	test("the page is shown with what the form left, where nothing refuses it", async () => {
+		const { order, post } = protectedFolder();
+
+		const response = await post(
+			"/admin?_action=signIn",
+			fields({ name: "Ada" }),
+			{ "x-user": "ada" },
+		);
+		expect(response.status).toBe(200);
+		expect(await response.text()).toContain('<p id="admin">welcome Ada</p>');
+		expect(order).toEqual(["root", "signIn site", "inner", "load"]);
+
+		order.length = 0;
+		const asked = await post(
+			"/_app/data/admin/data.json?_action=signIn",
+			fields({ name: "" }),
+		);
+		expect(parse(await asked.text())).toMatchObject({
+			failure: { level: 1, status: 401 },
+			form: { id: "signIn", ok: false, status: 422, data: { name: "Who?" } },
+		});
+	});
+
+	test("a page's own server form is behind everything that the page is", async () => {
+		const { order, post } = protectedFolder();
+
+		const refusedOne = await post("/admin?_action=remove", fields({}));
+		expect(refusedOne.status).toBe(401);
+		expect(order).toEqual(["root", "inner"]);
+
+		order.length = 0;
+		const taken = await post("/admin?_action=remove", fields({}), {
+			"x-user": "ada",
+		});
+		expect(taken.status).toBe(200);
+		expect(order).toEqual(["root", "inner", "remove", "load"]);
+	});
+
+	test("a body that is no form is a failure of the level that was reached", async () => {
+		const { order, post, reported } = protectedFolder();
+
+		const response = await post("/admin?_action=signIn", "name=Ada", {
+			"content-type": "text/plain",
+		});
+		expect(response.status).toBe(415);
+		expect(embedded(await response.text()).failure).toMatchObject({
+			status: 415,
+			data: { name: "unsupportedMediaType" },
+		});
+		expect(order).toEqual(["root"]);
+		expect(reported).toEqual([]);
+
+		// And a form for nothing is not read at all.
+		const nothing = await post("/admin?_action=nothing", "name=Ada", {
+			"content-type": "text/plain",
+			"x-user": "ada",
+		});
+		expect(nothing.status).toBe(404);
+	});
+
+	test("one that is behind no layout runs before the hooks of the outermost", async () => {
+		const order: string[] = [];
+		const ping = serverForm(() => void order.push("ping"));
+		const hooks: any = chain().beforeHandler((ctx) => {
+			order.push("hooks");
+			return fail(ctx, "signedOut", 401);
+		});
+		const { post } = app({
+			pattern: "/admin",
+			layouts: [{ serverHooks: hooks, Boundary }],
+			chain: hooks,
+			page: { default: () => h("p", null, "admin") },
+			forms: named({ ping }, { ping: 0 }),
+		});
+
+		const response = await post("/admin?_action=ping", fields({}));
+		expect(response.status).toBe(401);
+		expect(order).toEqual(["ping", "hooks"]);
+	});
+
+	test("the hooks of a level wait for it", async () => {
+		const order: string[] = [];
+		const signIn = serverForm(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			order.push("signIn");
+			return redirect("/admin", { status: 303 });
+		});
+		const hooks: any = chain().beforeHandler(() => void order.push("hooks"));
+		const { post } = app({
+			pattern: "/admin",
+			layouts: [{}, { serverHooks: hooks }],
+			chain: chain().beforeHandler(entering(1)).use(hooks),
+			page: { default: () => h("p", null, "admin") },
+			forms: named({ signIn }, { signIn: 1 }),
+		});
+
+		const response = await post("/admin?_action=signIn", fields({}));
+		expect(response.status).toBe(303);
+		expect(order).toEqual(["signIn"]);
 	});
 });
 
