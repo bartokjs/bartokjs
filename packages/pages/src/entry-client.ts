@@ -6,7 +6,13 @@ export {
 	start,
 	type StartOptions,
 } from "./browser.ts";
-export { mutation, setCaller, ServerCallError, type Caller } from "./call.ts";
+export {
+	mutation,
+	query,
+	setCaller,
+	ServerCallError,
+	type Caller,
+} from "./call.ts";
 export {
 	createClient,
 	matcher,

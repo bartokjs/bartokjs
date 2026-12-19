@@ -1533,9 +1533,9 @@ function suite(renderer: string, mode: Mode) {
 			async function asked(during: () => Promise<unknown>) {
 				const urls: string[] = [];
 				const listen = (request: { url(): string; method(): string }) => {
-					const { pathname } = new URL(request.url());
+					const { pathname, search } = new URL(request.url());
 					if (pathname.startsWith("/_app/")) {
-						urls.push(`${request.method()} ${pathname}`);
+						urls.push(`${request.method()} ${pathname}${search}`);
 					}
 				};
 				page.on("request", listen);
@@ -1633,6 +1633,85 @@ function suite(renderer: string, mode: Mode) {
 				await sees("Redirected");
 				expect(await marked()).toBe(true);
 				expect(errors).toEqual([]);
+			});
+
+			test("that only reads is asked with a GET, at an address of what it is called with", async () => {
+				await open("/mutate");
+				await mark();
+
+				let said;
+				const requests = await asked(async () => {
+					said = await call("shout");
+				});
+				expect(said).toBe('gave "ADA & CO at 1970-01-01T00:00:00.000Z"');
+				// The path ends with a name for the value, and the value is in
+				// the query string.
+				expect(requests).toHaveLength(1);
+				const [, address] = /^GET (\S+)$/.exec(requests[0]!)!;
+				expect(address).toMatch(
+					/^\/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]{14}\.json\?i=[^&]+$/,
+				);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+
+				// Anything that can ask with a GET is given the same answer,
+				// whatever name the path ends with.
+				const again = await get(address!);
+				expect(again.status).toBe(200);
+				expect(again.headers.get("content-type")).toContain("application/json");
+				const renamed = await get(
+					address!.replace(/[0-9a-z]{14}\.json/, "other.json"),
+				);
+				expect(await renamed.text()).toBe(await again.text());
+
+				// Called with nothing: one address, always the same.
+				const one = await asked(async () => {
+					said = await call("motto");
+				});
+				expect(said).toBe('gave "Festina lente"');
+				expect(one).toEqual([
+					expect.stringMatching(
+						/^GET \/_app\/fn\/[0-9a-f]{10}\/0toijjq0j8d6g1\.json$/,
+					),
+				]);
+			});
+
+			test("that only reads posts what would make too long an address", async () => {
+				await open("/mutate");
+
+				let said;
+				const requests = await asked(async () => {
+					said = await call("shout-long");
+				});
+				expect(said).toBe("gave 600");
+				expect(requests).toEqual([
+					expect.stringMatching(
+						/^POST \/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]{14}\.json$/,
+					),
+				]);
+				expect(errors).toEqual([]);
+
+				expect(await call("shout-bad")).toBe(
+					'rejected 422 [{"message":"A text is needed","path":["text"]}]',
+				);
+			});
+
+			test("that only reads is behind its layouts too, with the page's parameters", async () => {
+				await open("/mutate/acme%20%26%20co");
+
+				let said;
+				const requests = await asked(async () => {
+					said = await call("role");
+				});
+				expect(said).toBe('gave {"org":"acme & co","role":"owner"}');
+				expect(requests).toEqual([
+					expect.stringMatching(
+						/^GET \/_app\/fn\/mutate\/acme%20%26%20co\/[0-9a-f]{10}\/0toijjq0j8d6g1\.json$/,
+					),
+				]);
+
+				await open("/mutate/other");
+				expect(await call("role")).toBe('gave {"org":"other","role":"guest"}');
 			});
 
 			test("is asked with a POST, and is not there under another name", async () => {

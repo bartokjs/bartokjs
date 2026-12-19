@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { add, decline, leave } from "../../mutations.ts";
+import { motto, shout } from "../../queries.ts";
 import { touch } from "../session/touch.ts";
 import { rename } from "./[org]/rename.ts";
 import { said } from "./said.ts";
@@ -25,6 +26,16 @@ export default function MutatePage() {
 			{button("leave", () => leave())}
 			{button("leave-stay", () => leave(undefined, { stay: true }))}
 			{button("elsewhere", () => rename({ name: "Ada" }))}
+			{button("shout", () =>
+				shout({ text: "ada & co" }).then(
+					({ said, at }) => `${said} at ${at.toISOString()}`,
+				),
+			)}
+			{button("shout-long", () =>
+				shout({ text: "é".repeat(600) }).then(({ length }) => length),
+			)}
+			{button("shout-bad", () => shout({ text: 1 as unknown as string }))}
+			{button("motto", () => motto())}
 			<p id="result">{result}</p>
 		</main>
 	);

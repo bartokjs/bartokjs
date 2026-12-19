@@ -217,6 +217,70 @@ describe("the mutations of a module", () => {
 		);
 	});
 
+	it("are queries too, each with what asks for its kind", () => {
+		const code = [
+			`import { serverMutation, serverQuery } from "@bartokjs/pages";`,
+			`import { db } from "../db.server.ts";`,
+			`export const search = serverQuery((ctx) => db.search());`,
+			`export const save = serverMutation((ctx) => db.save());`,
+			`export const count = serverQuery((ctx) => db.count());`,
+			``,
+		].join("\n");
+
+		expect(findServerForms(code, "data.js", RUNTIME)).toMatchObject([
+			{ name: "search", kind: "query" },
+			{ name: "save", kind: "mutation" },
+			{ name: "count", kind: "query" },
+		]);
+		expect(formId("src/a.ts", "save", "query")).not.toBe(
+			formId("src/a.ts", "save", "mutation"),
+		);
+
+		const stubbed = stubServerForms(
+			code,
+			"/app/src/data.js",
+			"src/data.js",
+			RUNTIME,
+			undefined,
+			{ runtime: "@bartokjs/pages/client", prefix: "/" },
+		)!;
+		const browser = removeExportsFrom(stubbed.code, "/app/src/data.js", {
+			remove: [GONE_EXPORT],
+		})!;
+		expect(browser.code).toBe(
+			[
+				`export const search = __bartokPagesQuery("${formId("src/data.js", "search", "query")}", "/");`,
+				`export const save = __bartokPagesMutation("${formId("src/data.js", "save", "mutation")}", "/");`,
+				`export const count = __bartokPagesQuery("${formId("src/data.js", "count", "query")}", "/");`,
+				``,
+				`import { mutation as __bartokPagesMutation, query as __bartokPagesQuery } from "@bartokjs/pages/client";`,
+				``,
+			].join("\n"),
+		);
+
+		// One kind brings only what asks for it.
+		const one = stubServerForms(
+			code.replace(/^export const save.*\n/m, ""),
+			"/app/src/data.js",
+			"src/data.js",
+			RUNTIME,
+		)!;
+		expect(one.code).toContain(
+			`import { query as __bartokPagesQuery } from "@bartokjs/pages/client";`,
+		);
+
+		expect(() =>
+			findServerForms(
+				[
+					`import { serverQuery } from "@bartokjs/pages";`,
+					`export default serverQuery(() => {});`,
+				].join("\n"),
+				"page.js",
+				RUNTIME,
+			),
+		).toThrow(/`serverQuery\(\)` makes the value of a `const`/);
+	});
+
 	it("bring nothing into a module that has server forms alone", () => {
 		const { code } = stubServerForms(
 			PAGE,
@@ -636,6 +700,62 @@ describe("the written routes of an app with server forms", () => {
 			// A mutation is in no page's table of forms.
 			expect(code).toContain(`"${send.id}": () => import`);
 			expect(code).not.toMatch(new RegExp(`"${signOut.id}": \\d`));
+		});
+
+		it("give a query a route of its own kind, behind the same", () => {
+			const query = (file: string, name: string) => ({
+				file,
+				name,
+				kind: "query" as const,
+				id: formId(file, name, "query"),
+			});
+			const search = query("src/routes/orgs/[org]/Search.tsx", "search");
+			const count = query("src/routes/orgs/[org]/Search.tsx", "count");
+			const invite = mutation("src/routes/orgs/[org]/Invite.tsx", "invite");
+
+			const code = generateRoutes(ROUTES, exportsOf, OPTIONS, [
+				invite,
+				count,
+				search,
+			]);
+			expect(code).toContain(
+				[
+					`\t.use(`,
+					`\t\tmutations({`,
+					`\t\t\tprefix: "/orgs/{org}",`,
+					`\t\t\tchain: cl1,`,
+					`\t\t\tload: {`,
+					`\t\t\t\t// \`invite\` of src/routes/orgs/[org]/Invite.tsx`,
+					`\t\t\t\t"${invite.id}": () => import("./routes/orgs/[org]/Invite.tsx"),`,
+					`\t\t\t},`,
+					`\t\t}),`,
+					`\t)`,
+					`\t.use(`,
+					`\t\tqueries({`,
+					`\t\t\tprefix: "/orgs/{org}",`,
+					`\t\t\tchain: cl1,`,
+					`\t\t\tload: {`,
+					`\t\t\t\t// \`count\` of src/routes/orgs/[org]/Search.tsx`,
+					`\t\t\t\t"${count.id}": () => import("./routes/orgs/[org]/Search.tsx"),`,
+					`\t\t\t\t// \`search\` of src/routes/orgs/[org]/Search.tsx`,
+					`\t\t\t\t"${search.id}": () => import("./routes/orgs/[org]/Search.tsx"),`,
+					`\t\t\t},`,
+					`\t\t}),`,
+					`\t);`,
+				].join("\n"),
+			);
+			expect(code).toMatch(/\tmutations,\n\tpage,\n\tqueries,\n/);
+		});
+
+		it("refuse a query in the module of a page whose path has a rest", () => {
+			const file = "src/routes/docs/[...rest].page.tsx";
+			expect(() =>
+				generateRoutes(ROUTES, exportsOf, OPTIONS, [
+					{ file, name: "search", kind: "query", id: "0123456789" },
+				]),
+			).toThrow(
+				/^src\/routes\/docs\/\[\.\.\.rest\]\.page\.tsx: `search` is a query in the module of a page whose path has a rest \(\/docs\{\+rest\}\)/,
+			);
 		});
 
 		it("give one behind no layout a route without a chain", () => {

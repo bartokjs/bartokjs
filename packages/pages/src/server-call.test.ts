@@ -2,17 +2,30 @@ import { bartok, chain, empty, fail, type StandardSchema } from "bartokjs";
 import { createFetchHandler } from "bartokjs/fetch";
 import { parse, stringify } from "devalue";
 import { describe, expect, expectTypeOf, test } from "vitest";
-import type { CallOptions, ServerMutation } from "./call.ts";
+import {
+	callKey,
+	type CallOptions,
+	type ServerMutation,
+	type ServerQuery,
+} from "./call.ts";
 import { redirect, refused } from "./outcome.ts";
-import { entering, first, mutations, type MutationsOptions } from "./pages.ts";
+import {
+	entering,
+	first,
+	mutations,
+	queries,
+	type CallsOptions,
+} from "./pages.ts";
 import { FORMS_EXPORT } from "./server-form.ts";
-import { serverMutation } from "./server-mutation.ts";
+import { serverMutation, serverQuery } from "./server-call.ts";
 
 // An app of mutations, asked without a server. What was reported is kept.
-function app(...groups: MutationsOptions[]) {
+function app(...groups: (CallsOptions & { queries?: true })[]) {
 	const reported: unknown[] = [];
 	let routes: any = bartok();
-	for (const options of groups) routes = routes.use(mutations(options));
+	for (const { queries: asked, ...options } of groups) {
+		routes = routes.use(asked ? queries(options) : mutations(options));
+	}
 	const handle = createFetchHandler(
 		routes.createHandler({
 			onUnhandledError: (error: unknown) => void reported.push(error),
@@ -39,7 +52,9 @@ function app(...groups: MutationsOptions[]) {
 
 // What the plugin does to a module with mutations: names them, and
 // exports them by their names.
-function named(given: Record<string, ServerMutation<any, any>>) {
+function named(
+	given: Record<string, ServerMutation<any, any> | ServerQuery<any, any>>,
+) {
 	for (const [id, made] of Object.entries(given)) {
 		(made as unknown as { id: string }).id = id;
 	}
@@ -256,18 +271,186 @@ describe("a mutation", () => {
 					Promise.resolve({
 						[FORMS_EXPORT]: { form: { id: "form", handler: () => ({}) } },
 					}),
+				// And neither is a query.
+				asked: () =>
+					Promise.resolve({
+						[FORMS_EXPORT]: { asked: serverQuery(() => ({})) },
+					}),
 			},
 		});
 
 		expect((await call("/_app/fn/r1")).status).toBe(200);
 		expect((await call("/_app/fn/gone")).status).toBe(404);
 		expect((await call("/_app/fn/form")).status).toBe(404);
+		expect((await call("/_app/fn/asked")).status).toBe(404);
 		expect((await call("/_app/fn/other")).status).toBe(404);
 	});
 
 	test("is not to be called on the server", () => {
 		const rename = serverMutation(Rename, () => ({}));
 		expect(() => rename({ name: "Ada" })).toThrow(/called on the server/);
+	});
+});
+
+describe("a query", () => {
+	// A schema that takes a text to look for.
+	const Search: StandardSchema<{ text: string }> = {
+		"~standard": {
+			version: 1,
+			vendor: "test",
+			validate(value) {
+				const text = (value as { text?: unknown } | undefined)?.text;
+				return typeof text === "string"
+					? { value: { text } }
+					: { issues: [{ message: "A text is needed", path: ["text"] }] };
+			},
+		},
+	};
+
+	function search() {
+		const asked: unknown[] = [];
+		const find = serverQuery(Search, (ctx: any, input) => {
+			asked.push([ctx.params.org, input.text]);
+			return input.text === "nothing"
+				? refused(404, "Nothing found")
+				: { found: [input.text], since: new Date(0) };
+		});
+		const now = serverQuery(() => "now");
+
+		return {
+			asked,
+			...app({
+				queries: true,
+				prefix: "/orgs/{org}",
+				chain: chain().derive(
+					"locals",
+					first(0, (ctx: any) =>
+						ctx.params.org === "closed" ? refused(403, "Closed") : {},
+					),
+				),
+				load: named({ f1: find, n1: now }),
+			}),
+		};
+	}
+
+	const at = (id: string, input?: unknown, org = "acme") => {
+		const text = input === undefined ? "" : stringify(input);
+		return (
+			`/_app/fn/orgs/${org}/${id}/${callKey(text)}.json` +
+			(text === "" ? "" : "?i=" + encodeURIComponent(text))
+		);
+	};
+
+	test("is asked with a GET, with what it is called with in the address", async () => {
+		const { send, asked } = search();
+
+		const response = await send(at("f1", { text: "ada" }), {});
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toBe("application/json");
+		expect(await said(response)).toEqual({
+			pages: "dev",
+			ok: true,
+			data: { found: ["ada"], since: new Date(0) },
+		});
+		expect(asked).toEqual([["acme", "ada"]]);
+
+		// Without a schema it takes nothing, and reads nothing.
+		const other = await send(at("n1") + "?i=%5Bnothing", {});
+		expect(await said(other)).toEqual({ pages: "dev", ok: true, data: "now" });
+	});
+
+	test("does not read the name that its path ends with", async () => {
+		const { send, asked } = search();
+		const text = stringify({ text: "ada" });
+
+		const response = await send(
+			"/_app/fn/orgs/acme/f1/anything.json?i=" + encodeURIComponent(text),
+			{},
+		);
+		expect(response.status).toBe(200);
+		expect(asked).toEqual([["acme", "ada"]]);
+
+		// It is a part of the path all the same.
+		expect((await send("/_app/fn/orgs/acme/f1", {})).status).toBe(404);
+		expect((await send("/_app/fn/orgs/acme/f1/x", {})).status).toBe(404);
+	});
+
+	test("takes what would make too long an address as a POST", async () => {
+		const { call, asked } = search();
+
+		const response = await call(at("f1", { text: "long" }).split("?")[0]!, {
+			text: "long",
+		});
+		expect(response.status).toBe(200);
+		expect((await said(response)).data.found).toEqual(["long"]);
+		expect(asked).toEqual([["acme", "long"]]);
+	});
+
+	test("says what the schema found, what it refused with, and what a layout did", async () => {
+		const { send, asked } = search();
+
+		const wrong = await send(at("f1", { text: 1 }), {});
+		expect(wrong.status).toBe(422);
+		expect((await said(wrong)).issues).toEqual([
+			{ message: "A text is needed", path: ["text"] },
+		]);
+		// Called with nothing: the schema is asked about that too.
+		expect((await send(at("f1"), {})).status).toBe(422);
+
+		const broken = await send(at("f1") + "?i=%7Bnothing", {});
+		expect(broken.status).toBe(400);
+		expect((await said(broken)).data.name).toBe("invalidBody");
+
+		const none = await send(at("f1", { text: "nothing" }), {});
+		expect(none.status).toBe(404);
+		expect(await said(none)).toEqual({
+			pages: "dev",
+			ok: false,
+			status: 404,
+			data: "Nothing found",
+		});
+
+		const closed = await send(at("f1", { text: "ada" }, "closed"), {});
+		expect(closed.status).toBe(403);
+		expect((await said(closed)).data).toBe("Closed");
+		expect(asked).toEqual([["acme", "nothing"]]);
+	});
+
+	test("is no mutation: a mutation of its name is not found at its path", async () => {
+		const rename = serverMutation(() => ({}));
+		const { send } = app({
+			queries: true,
+			prefix: "/",
+			load: named({ r1: rename }),
+		});
+
+		expect((await send(`/_app/fn/r1/${callKey("")}.json`, {})).status).toBe(
+			404,
+		);
+	});
+
+	test("is not to be called on the server", () => {
+		const find = serverQuery(Search, () => ({}));
+		expect(() => find({ text: "ada" })).toThrow(
+			/A query was called on the server/,
+		);
+	});
+
+	test("has the type of what it takes and gives", () => {
+		const find = serverQuery(Search, (_ctx: object, input) => {
+			expectTypeOf(input).toEqualTypeOf<{ text: string }>();
+			return input.text === "" ? refused(404) : [input.text];
+		});
+		expectTypeOf(find).toEqualTypeOf<ServerQuery<{ text: string }, string[]>>();
+		expectTypeOf(find).parameters.toEqualTypeOf<
+			[input: { text: string }, options?: CallOptions]
+		>();
+		expectTypeOf(find).returns.toEqualTypeOf<Promise<string[]>>();
+
+		const now = serverQuery(() => 1);
+		expectTypeOf(now).toEqualTypeOf<ServerQuery<undefined, number>>();
+		// No mutation is a query, to somebody who takes one of the two.
+		expectTypeOf(now).not.toEqualTypeOf<ServerMutation<undefined, number>>();
 	});
 });
 

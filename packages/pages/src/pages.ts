@@ -36,7 +36,7 @@ import {
 	type PagePayload,
 	type RedirectPayload,
 } from "./payload.ts";
-import { callPattern, type CallResult } from "./call.ts";
+import { callPattern, QUERY_SUFFIX, type CallResult } from "./call.ts";
 import { stillForms, withoutAction, type FormResult } from "./form.ts";
 import { stillNavigation } from "./navigation.ts";
 import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
@@ -49,7 +49,7 @@ import {
 	submit,
 	type FormTable,
 } from "./server-form.ts";
-import { called } from "./server-mutation.ts";
+import { called } from "./server-call.ts";
 
 export {
 	dataPath,
@@ -523,17 +523,20 @@ export function page<Component>(
 	return routes;
 }
 
-/** The mutations that are behind the same layouts, for `mutations()`. */
-export interface MutationsOptions {
+/**
+ * The mutations or the queries that are behind the same layouts, for
+ * `mutations()` and `queries()`.
+ */
+export interface CallsOptions {
 	/**
 	 * The path that the pages under those layouts have in common, as a
-	 * pattern. The mutations are routes under it, so that the layouts'
+	 * pattern. The functions are routes under it, so that the layouts'
 	 * hooks have its parameters.
 	 */
 	prefix: string;
 	/** The hooks and the before-loads of those layouts: their chain. */
 	chain?: unknown;
-	/** What imports the module of each mutation, by its name. */
+	/** What imports the module of each function, by its name. */
 	load: Readonly<Record<string, () => Promise<unknown>>>;
 }
 
@@ -546,38 +549,64 @@ export interface MutationsOptions {
  * and what stops it there stops the call: the browser is told of a
  * refusal and of a redirect in the answer's body, and rejects the call.
  */
-export function mutations(
-	options: MutationsOptions,
+export function mutations(options: CallsOptions): ReturnType<typeof plugin> {
+	return callRoutes(options, "mutation");
+}
+
+/**
+ * The routes of queries (`serverQuery()`), behind their layouts as those
+ * of mutations are. A query has two, at one path that ends with a name
+ * for what it is called with (which the server does not read): one for a
+ * GET, with that in the query string, and one for a POST, for what would
+ * make too long an address.
+ */
+export function queries(options: CallsOptions): ReturnType<typeof plugin> {
+	return callRoutes(options, "query");
+}
+
+function callRoutes(
+	options: CallsOptions,
+	kind: "mutation" | "query",
 ): ReturnType<typeof plugin> {
 	const between = options.chain === undefined ? [] : [options.chain];
+	// The `onError` is before the `afterHandler`, as for a page.
+	const front = () =>
+		chain()
+			.onError((error, ctx) => callFailed(error, ctx))
+			.afterHandler((response, ctx) => callReturned(response, ctx))
+			.beforeHandler(((ctx: any) => {
+				runs.set(ctx.request, { mode: "call", level: 0, ctx });
+			}) as (ctx: any) => any);
 
 	let routes: any = plugin();
 	for (const [id, load] of Object.entries(options.load)) {
-		routes = routes.post(
-			callPattern(options.prefix, id),
-			chain()
-				.onError((error, ctx) => callFailed(error, ctx))
-				.afterHandler((response, ctx) => callReturned(response, ctx))
-				.beforeHandler(((ctx: any) => {
-					runs.set(ctx.request, { mode: "call", level: 0, ctx });
-				}) as (ctx: any) => any),
-			...between,
-			async (ctx: any) => {
-				mark(ctx, HANDLER);
-				const done = await called(
-					load,
-					id,
-					ctx,
-					() => empty({ status: 404 }),
-					(error) => ctx.request.reportError(error),
-				);
-				if ("result" in done) return callAnswer(done.result);
-				if ("redirect" in done) return redirected("call", done.redirect);
+		const handler = async (ctx: any) => {
+			mark(ctx, HANDLER);
+			const done = await called(
+				load,
+				id,
+				kind,
+				ctx,
+				() => empty({ status: 404 }),
+				(error) => ctx.request.reportError(error),
+			);
+			if ("result" in done) return callAnswer(done.result);
+			if ("redirect" in done) return redirected("call", done.redirect);
 
-				const { answer: given } = done;
-				return (given instanceof BartokResponse && redirectOf(given)) || given;
-			},
-		);
+			const { answer: given } = done;
+			return (given instanceof BartokResponse && redirectOf(given)) || given;
+		};
+
+		const pattern = callPattern(options.prefix, id);
+		if (kind === "mutation") {
+			routes = routes.post(pattern, front(), ...between, handler);
+			continue;
+		}
+
+		const path = pattern + "/{key}" + QUERY_SUFFIX;
+		routes = routes
+			.get(path, front(), ...between, handler)
+			.post(path, front(), ...between, handler);
 	}
 
 	return routes;
@@ -595,7 +624,7 @@ function callAnswer(
 	);
 }
 
-// What the `onError` of a mutation's route does with what was thrown on
+// What the `onError` of such a route does with what was thrown on
 // the way to the function: a before-load that stopped, or anything else
 // of a level, which is reported.
 function callFailed(error: unknown, ctx: any): any {

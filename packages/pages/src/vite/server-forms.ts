@@ -1,6 +1,6 @@
-// Server forms and mutations, for the plugin: where they are in a module,
-// what they are named, and what a module with them is for the server and
-// for the browser.
+// Server forms, mutations and queries, for the plugin: where they are in
+// a module, what they are named, and what a module with them is for the
+// server and for the browser.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -8,23 +8,29 @@ import MagicString, { type SourceMap } from "magic-string";
 import { parseSync } from "vite";
 
 /** What a function of the server is: a form's, or one that is called. */
-export type Kind = "form" | "mutation";
+export type Kind = "form" | "mutation" | "query";
 
 /** The functions that make them, as the runtime exports them. */
 const FACTORIES: Readonly<Record<string, Kind>> = {
 	serverForm: "form",
 	serverMutation: "mutation",
+	serverQuery: "query",
 };
 const FACTORY: Readonly<Record<Kind, string>> = {
 	form: "serverForm",
 	mutation: "serverMutation",
+	query: "serverQuery",
 };
 
 /**
- * What the browser's half of a mutation is imported as, in a module that
- * has one.
+ * The browser's half of a mutation and of a query: what the client's
+ * entry exports it as, and what it is imported as in a module that has
+ * one.
  */
-const CALLER = "__bartokPagesMutation";
+const CALLERS = {
+	mutation: ["mutation", "__bartokPagesMutation"],
+	query: ["query", "__bartokPagesQuery"],
+} as const;
 
 /**
  * The export that a module with server forms or mutations has on the
@@ -112,9 +118,7 @@ export function findServerForms(
 	runtime: string,
 	lang?: Lang,
 ): FoundForm[] {
-	if (!code.includes(FACTORY.form) && !code.includes(FACTORY.mutation)) {
-		return [];
-	}
+	if (!Object.keys(FACTORIES).some((name) => code.includes(name))) return [];
 
 	const parsed = parseSync(file, code, {
 		lang,
@@ -229,6 +233,7 @@ export function findServerForms(
 const WHAT: Readonly<Record<Kind, string>> = {
 	form: "server form",
 	mutation: "mutation",
+	query: "query",
 };
 
 export interface TransformResult {
@@ -271,14 +276,14 @@ export function nameServerForms(
 }
 
 /**
- * A module with server forms or mutations, on its way to the browser: a
- * form is its name alone, a mutation is what asks the server for it, and
- * what made them is in one export (`GONE_EXPORT`), which is to be removed
- * with what only it used.
+ * A module with server forms, mutations or queries, on its way to the
+ * browser: a form is its name alone, a mutation or a query is what asks
+ * the server for it, and what made them is in one export (`GONE_EXPORT`),
+ * which is to be removed with what only it used.
  *
- * @param calls For the mutations: what the browser's half of one is
- * imported from, and the path that the module's are under, as a pattern
- * (`placeOfCall()` of the routes).
+ * @param calls For the mutations and the queries: what the browser's half
+ * of one is imported from, and the path that the module's are under, as a
+ * pattern (`placeOfCall()` of the routes).
  */
 export function stubServerForms(
 	code: string,
@@ -296,18 +301,18 @@ export function stubServerForms(
 
 	const s = new MagicString(code);
 	const gone: string[] = [];
-	let called = false;
+	const called = new Set<"mutation" | "query">();
 	for (const { name, kind, start, end } of found) {
 		gone.push(code.slice(start, end));
 		const id = JSON.stringify(formId(fromRoot, name, kind));
 		if (kind === "form") {
 			s.overwrite(start, end, `{ id: ${id} }`);
 		} else {
-			called = true;
+			called.add(kind);
 			s.overwrite(
 				start,
 				end,
-				`${CALLER}(${id}, ${JSON.stringify(calls.prefix)})`,
+				`${CALLERS[kind][1]}(${id}, ${JSON.stringify(calls.prefix)})`,
 			);
 		}
 	}
@@ -315,9 +320,12 @@ export function stubServerForms(
 	s.append(`\nexport const ${GONE_EXPORT} = () => [${gone.join(", ")}];\n`);
 	// At the end, where nothing moves for it: an import is one wherever it
 	// is written.
-	if (called) {
+	if (called.size > 0) {
 		s.append(
-			`import { mutation as ${CALLER} } from ${JSON.stringify(calls.runtime)};\n`,
+			`import { ${[...called]
+				.sort()
+				.map((kind) => CALLERS[kind].join(" as "))
+				.join(", ")} } from ${JSON.stringify(calls.runtime)};\n`,
 		);
 	}
 

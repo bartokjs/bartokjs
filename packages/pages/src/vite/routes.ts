@@ -279,8 +279,8 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	// Vite names them: what made the forms is taken out of these.
 	const stubbed = new Set<string>();
 	// The pages as they were collected last, and the path that the
-	// mutations of each module with any are under: what the browser's half
-	// of a mutation is written with.
+	// mutations and the queries of each module with any are under: what
+	// the browser's half of one is written with.
 	let current: readonly ResolvedRoute[] = [];
 	let prefixes = new Map<string, string>();
 
@@ -351,12 +351,12 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		const absolute = (module: string) =>
 			normalizePath(join(config.root, module));
 
-		// A mutation's path is written into the browser's copy of its
-		// module. Where the pages changed so that it is another, the copy is
-		// made again.
+		// The path of a mutation or a query is written into the browser's
+		// copy of its module. Where the pages changed so that it is another,
+		// the copy is made again.
 		const places = new Map<string, string>();
 		for (const { file, kind } of scanned) {
-			if (kind === "mutation" && !places.has(file)) {
+			if (kind !== "form" && !places.has(file)) {
 				places.set(file, placeOfCall(file, collected, resolved.dir).prefix);
 			}
 		}
@@ -517,10 +517,10 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			applyToEnvironment: (environment) => environment.name !== "client",
 		},
 		{
-			// A module with server forms or mutations. For the server each
-			// is given its name. For the browser a form is its name alone and
-			// a mutation is what asks the server, and what made them is put
-			// where the plugin after this one takes it away.
+			// A module with server forms, mutations or queries. For the server
+			// each is given its name. For the browser a form is its name alone
+			// and the others are what asks the server, and what made them is
+			// put where the plugin after this one takes it away.
 			name: "bartok-pages:server-forms",
 			enforce: "post",
 			transform(code, id) {
@@ -541,7 +541,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					// The written routes have the server forms of `source` alone.
 					if (named && !fromRoot.startsWith(resolved.source + "/")) {
 						this.warn(
-							`${fromRoot} has a server form or a mutation and is not in ${resolved.source}, where they are looked for: the written routes have none of it. \`source\` of routes() says where they are.`,
+							`${fromRoot} has a function of the server (a form, a mutation, a query) and is not in ${resolved.source}, where they are looked for: the written routes have none of it. \`source\` of routes() says where they are.`,
 						);
 					}
 
@@ -1143,32 +1143,49 @@ export function generateRoutes(
 		);
 	});
 
-	// The mutations, each a route behind the layouts above its module: one
-	// list for those that are behind the same ones.
+	// The mutations and the queries, each a route behind the layouts above
+	// its module: one list for those of a kind that are behind the same
+	// ones.
 	const behind = new Map<
 		string,
-		{ prefix: string; chain: string; made: ScannedForm[] }
+		{ kind: string; prefix: string; chain: string; made: ScannedForm[] }
 	>();
 	for (const made of serverForms) {
-		if (made.kind !== "mutation") continue;
+		if (made.kind === "form") continue;
 
 		const place = placeOfCall(made.file, sorted, options.dir);
+		// A query's path goes on after its name, with a name for what it is
+		// called with, and nothing of that kind can follow the rest of a
+		// path.
+		if (made.kind === "query" && place.prefix.includes("{+")) {
+			throw new Error(
+				`${made.file}: \`${made.name}\` is a query in the module of a page whose path has a rest (${place.prefix}), where a query cannot have its address. In a module of its own it is behind the page's layouts`,
+			);
+		}
+
 		const chain =
 			place.page !== undefined
 				? chainOfPage.get(place.page)!
 				: place.layout !== undefined
 					? layouts.get(place.layout)!.chain
 					: "base";
-		const key = chain + "|" + place.prefix;
+		const key = made.kind + "|" + chain + "|" + place.prefix;
 		const group = behind.get(key);
 		if (group) group.made.push(made);
-		else behind.set(key, { prefix: place.prefix, chain, made: [made] });
+		else {
+			behind.set(key, {
+				kind: made.kind === "query" ? "queries" : "mutations",
+				prefix: place.prefix,
+				chain,
+				made: [made],
+			});
+		}
 	}
 
-	for (const { prefix, chain, made } of behind.values()) {
+	for (const { kind, prefix, chain, made } of behind.values()) {
 		pages.push(
 			`\t.use(`,
-			`\t\tmutations({`,
+			`\t\t${kind}({`,
 			`\t\t\tprefix: ${JSON.stringify(prefix)},`,
 			...(chain === "base" ? [] : [`\t\t\tchain: ${chain},`]),
 			`\t\t\tload: {`,
@@ -1254,6 +1271,7 @@ export function generateRoutes(
 		"further",
 		"mutations",
 		"page",
+		"queries",
 		"type ClientBeforeLoadContext",
 		"type ClientLoadContext",
 		"type CtxOf",

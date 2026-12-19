@@ -1,5 +1,5 @@
-// Mutations: functions of the server that change something, and that the
-// browser calls with a value.
+// Mutations and queries: functions of the server that the browser calls
+// with a value, to change something or to read something.
 import {
 	BartokResponse,
 	ErrorResponse,
@@ -10,7 +10,12 @@ import {
 	type StandardSchema,
 } from "bartokjs";
 import { parse } from "devalue";
-import type { CallResult, ServerMutation } from "./call.ts";
+import {
+	CALL_INPUT,
+	type CallResult,
+	type ServerMutation,
+	type ServerQuery,
+} from "./call.ts";
 import {
 	isReroute,
 	RedirectOutcome,
@@ -22,15 +27,15 @@ import {
 import type { NamedFailure } from "./payload.ts";
 import { FORMS_EXPORT, plainIssue } from "./server-form.ts";
 
-// What a mutation's function may return in the place of what it gives.
+// What such a function may return in the place of what it gives.
 type NoData = Redirect | Refused<any> | Answer | NoMatch | Rewrite;
 
 type Returns<R> = Exclude<Awaited<R>, NoData>;
 
-// A mutation on the server: what the plugin's name is put on.
+// One of them on the server: what the plugin's name is put on.
 interface Made {
 	id: string;
-	readonly mutation: true;
+	readonly kind: "mutation" | "query";
 	readonly schema: StandardSchema<any, any> | undefined;
 	readonly handler: (ctx: any, input?: any) => unknown;
 }
@@ -81,17 +86,59 @@ export function serverMutation(
 	first: StandardSchema<any, any> | ((ctx: any, input?: any) => unknown),
 	second?: (ctx: any, input?: any) => unknown,
 ): ServerMutation<any, any> {
-	const made: Made = Object.assign(
+	return make("mutation", first, second) as unknown as ServerMutation<any, any>;
+}
+
+/**
+ * Makes a query: a function of the server that reads something, and that
+ * the browser calls with a value.
+ *
+ * ```ts
+ * const search = serverQuery(Search, (ctx: Ctx, input) =>
+ * 	projects.search(ctx.params.org, input.text),
+ * );
+ *
+ * // In the browser:
+ * const found = await search({ text });
+ * ```
+ *
+ * It is written, guarded and called as a mutation is (`serverMutation()`),
+ * and differs in how the server is asked: with a GET, at an address that
+ * is one for what it is called with, so that an answer can be kept by a
+ * cache, and be a file. So it changes nothing: it may be asked again, or
+ * not at all.
+ *
+ * On the server it is not to be called, and throws.
+ */
+export function serverQuery<Ctx, R>(
+	handler: (ctx: Ctx) => R,
+): ServerQuery<undefined, Returns<R>>;
+export function serverQuery<Ctx, Input, Output, R>(
+	schema: StandardSchema<Input, Output>,
+	handler: (ctx: Ctx, input: Output) => R,
+): ServerQuery<Input, Returns<R>>;
+export function serverQuery(
+	first: StandardSchema<any, any> | ((ctx: any, input?: any) => unknown),
+	second?: (ctx: any, input?: any) => unknown,
+): ServerQuery<any, any> {
+	return make("query", first, second) as unknown as ServerQuery<any, any>;
+}
+
+function make(
+	kind: Made["kind"],
+	first: StandardSchema<any, any> | ((ctx: any, input?: any) => unknown),
+	second: ((ctx: any, input?: any) => unknown) | undefined,
+): Made {
+	return Object.assign(
 		(): never => {
 			throw new Error(
-				"A mutation was called on the server. It is the browser's to call: what the server needs of it is a function of its own, which the mutation calls too.",
+				`A ${kind} was called on the server. It is the browser's to call: what the server needs of it is a function of its own, which the ${kind} calls too.`,
 			);
 		},
 		typeof first === "function"
-			? { id: "", mutation: true as const, schema: undefined, handler: first }
-			: { id: "", mutation: true as const, schema: first, handler: second! },
+			? { id: "", kind, schema: undefined, handler: first }
+			: { id: "", kind, schema: first, handler: second! },
 	);
-	return made as unknown as ServerMutation<any, any>;
 }
 
 /** What became of a call. */
@@ -106,15 +153,17 @@ export type Called =
 const MAX_SIZE = 1024 * 1024;
 
 /**
- * Runs a mutation with what a request has as its body.
+ * Runs a mutation or a query with what a request has for it: as its body,
+ * or, where a query is asked with a GET, in its query string.
  *
- * @param load Imports the mutation's module.
- * @param notFound The answer where the module has no such mutation.
+ * @param load Imports the function's module.
+ * @param notFound The answer where the module has no such function.
  * @param report Told what the function threw.
  */
 export async function called(
 	load: () => Promise<unknown>,
 	id: string,
+	kind: "mutation" | "query",
 	ctx: BaseContext,
 	notFound: () => unknown,
 	report: (error: unknown) => void,
@@ -129,7 +178,7 @@ export async function called(
 	}
 
 	// The written routes are of another day than the module.
-	if (made?.mutation !== true) return { answer: notFound() };
+	if (made?.kind !== kind) return { answer: notFound() };
 
 	try {
 		let input: unknown;
@@ -181,6 +230,20 @@ export async function called(
 // error by name for what cannot be read.
 async function given(ctx: BaseContext): Promise<unknown> {
 	const { request } = ctx;
+	if (request.method !== "POST") {
+		// A query that is asked with a GET has it in its address.
+		const sent = new URLSearchParams(request.queryString).get(CALL_INPUT);
+		if (sent === null || sent === "") return undefined;
+
+		try {
+			return parse(sent) as unknown;
+		} catch {
+			return fail(ctx, "invalidBody", 400, {
+				contentType: "application/json",
+			});
+		}
+	}
+
 	let text;
 	try {
 		text = await request.text(MAX_SIZE);

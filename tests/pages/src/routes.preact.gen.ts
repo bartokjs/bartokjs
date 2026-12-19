@@ -7,6 +7,7 @@ import {
 	forms,
 	mutations,
 	page,
+	queries,
 	type ClientBeforeLoadContext,
 	type ClientLoadContext,
 	type CtxOf,
@@ -1256,12 +1257,33 @@ export const pages = plugin<Outside>()
 		}),
 	)
 	.use(
+		queries({
+			prefix: "/",
+			load: {
+				// `shout` of src/queries.ts
+				"383bdc68a5": () => import("./queries.ts"),
+				// `motto` of src/queries.ts
+				"a27890898a": () => import("./queries.ts"),
+			},
+		}),
+	)
+	.use(
 		mutations({
 			prefix: "/mutate/{org}",
 			chain: cl6,
 			load: {
 				// `rename` of src/routes/mutate/[org]/rename.ts
 				"fc238f8dfd": () => import("./routes/mutate/[org]/rename.ts"),
+			},
+		}),
+	)
+	.use(
+		queries({
+			prefix: "/mutate/{org}",
+			chain: cl6,
+			load: {
+				// `role` of src/routes/mutate/[org]/role.ts
+				"d4a02e702f": () => import("./routes/mutate/[org]/role.ts"),
 			},
 		}),
 	)

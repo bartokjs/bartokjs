@@ -18,12 +18,13 @@ export {
 	LIST_HEADERS,
 	mutations,
 	page,
+	queries,
 	pagePathOf,
 	type BoundaryHead,
 	type BoundaryProps,
 	type CtxOf,
 	type LayoutModule,
-	type MutationsOptions,
+	type CallsOptions,
 	type PageModule,
 	type PageOptions,
 	type RenderOptionsOf,
@@ -47,11 +48,12 @@ export type {
 export type { ClientBeforeLoadContext, ClientLoadContext } from "./client.ts";
 export type { FormIssue, FormResult, ServerForm } from "./form.ts";
 export { forms, serverForm, type FormTable } from "./server-form.ts";
-export { serverMutation } from "./server-mutation.ts";
+export { serverMutation, serverQuery } from "./server-call.ts";
 export {
 	ServerCallError,
 	type CallOptions,
 	type ServerMutation,
+	type ServerQuery,
 } from "./call.ts";
 export type { NamedFailure } from "./payload.ts";
 export type { Level, Part } from "./plan.ts";
