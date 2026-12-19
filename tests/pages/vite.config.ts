@@ -155,7 +155,9 @@ export default defineConfig({
 						"@bartokjs/pages",
 						"@bartokjs/pages > devalue",
 						`@bartokjs/${renderer}`,
-						`@bartokjs/${renderer}/server`,
+						renderer === "preact"
+							? "@bartokjs/preact/server-suspense"
+							: "@bartokjs/react/server",
 						// And what is found late (below): a request that comes
 						// while those are made ready fails.
 						...late,
@@ -199,7 +201,11 @@ export default defineConfig({
 						}),
 					},
 	plugins: [
-		renderer === "preact" ? preactRenderer() : reactRenderer(),
+		// The app has pages with parts that wait (`src/routes/stream`), which
+		// Preact on the server has to be told.
+		renderer === "preact"
+			? preactRenderer({ suspense: true })
+			: reactRenderer(),
 		compute &&
 			fastly({
 				fastlyDevServerAddress: `127.0.0.1:${process.env.FASTLY_PORT ?? 7676}`,

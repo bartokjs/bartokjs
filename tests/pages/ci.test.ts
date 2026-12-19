@@ -359,6 +359,17 @@ function suite(renderer: string, mode: Mode) {
 		const marked = () =>
 			page.evaluate(() => (window as { marked?: true }).marked === true);
 
+		// Lets what waits for the tests go on, once something does: a load or
+		// a part of a page (`src/hold.ts`). On Fastly Compute it goes on by
+		// itself.
+		async function letGo() {
+			while (!fastly) {
+				const released = await get("/release").then((r) => r.text());
+				if (released !== "0") break;
+				await sleep(50);
+			}
+		}
+
 		test("is asked through the adapter of what runs it", async () => {
 			const adapter = await get("/adapter").then((response) => response.text());
 			expect(adapter).toBe(
@@ -620,12 +631,7 @@ function suite(renderer: string, mode: Mode) {
 						.evaluate((element) => (element as HTMLAnchorElement).href),
 				).toBe(host + "/relative");
 
-				// On Fastly Compute the load goes on by itself (`src/hold.ts`).
-				while (!fastly) {
-					const released = await get("/release").then((r) => r.text());
-					if (released !== "0") break;
-					await sleep(50);
-				}
+				await letGo();
 
 				await sees("Client-side navigation test page A");
 				await page.waitForFunction(
@@ -835,6 +841,155 @@ function suite(renderer: string, mode: Mode) {
 				await sees("This is a shared header.");
 				expect(await marked()).toBe(true);
 				expect(page.url()).toBe(host + "/error/render");
+			});
+		});
+
+		// React sends such a page bit by bit. Preact has no stream: the app
+		// tells its plugin that parts wait (`suspense: true`), and the
+		// document waits for them.
+		describe("a page of which a part waits", () => {
+			const streams = renderer === "react";
+			const SLOW = "This part was there later.";
+			const FALLBACK = "Waiting for the part.";
+			// As it is, so that nothing on the way keeps a part back to make
+			// it smaller.
+			const plainly = { headers: { "accept-encoding": "identity" } };
+
+			test.runIf(streams)(
+				"is sent bit by bit: what is there at once with a fallback, and the part when it is there",
+				async () => {
+					// Whatever an earlier run left waiting.
+					await get("/release");
+					const response = await get("/stream/slow", plainly);
+					expect(response.status).toBe(200);
+					const reader = response
+						.body!.pipeThrough(new TextDecoderStream())
+						.getReader();
+
+					let text = "";
+					while (!text.includes(FALLBACK)) {
+						const { done, value } = await reader.read();
+						if (done) break;
+						text += value;
+					}
+
+					// The head and the data came before anything of the page.
+					expect(text).toContain("<title>A part that waits</title>");
+					expect(text).toContain('id="bartok-pages-data"');
+					expect(text).toContain("This part was there at once.");
+					expect(text).toContain(FALLBACK);
+					expect(text).not.toContain(SLOW);
+
+					await letGo();
+					for (;;) {
+						const { done, value } = await reader.read();
+						if (done) break;
+						text += value;
+					}
+
+					expect(text).toContain(SLOW);
+					expect(text).toContain("</html>");
+				},
+			);
+
+			// Not in workerd as Miniflare runs it by itself: a browser asks for
+			// the page made smaller (gzip), and nothing of a stream that
+			// workerd makes smaller is sent before its end, so the browser has
+			// no page to take over until the part is there. (Seen with a
+			// browser against it; a test cannot have Chromium ask otherwise.)
+			// Behind Cloudflare's plugin the same worker sends it as it comes,
+			// and what Cloudflare itself does is to be seen on a deployment.
+			test.runIf(streams && mode !== "workerd")(
+				"is the browser's while the part is on its way",
+				async () => {
+					await get("/release");
+					errors = [];
+					// Not until it has loaded: that is when the part has come.
+					await page.goto(host + "/stream/slow", { waitUntil: "commit" });
+					await page.locator("body.hydrated").waitFor();
+					expect(await page.locator("#fallback").count()).toBe(1);
+					await page.locator("#count").click();
+					await sees("Clicked: 1");
+					expect(await page.locator("#slow").count()).toBe(0);
+
+					await letGo();
+					await sees(SLOW);
+					await page.locator("#fallback").waitFor({ state: "detached" });
+					// What the page had become stays.
+					await sees("Clicked: 1");
+					expect(errors).toEqual([]);
+				},
+			);
+
+			// Where it is told not to be a stream, and with Preact everywhere.
+			const WHOLE = streams
+				? ["/stream/whole"]
+				: ["/stream/whole", "/stream/slow"];
+
+			test.each(WHOLE)(
+				"is sent whole where it is no stream: %s",
+				async (pathname) => {
+					await get("/release");
+					const asked = get(pathname, plainly);
+					await letGo();
+					const response = await asked;
+					expect(response.status).toBe(200);
+					const text = await response.text();
+					expect(text).toContain("This part was there at once.");
+					expect(text).toContain(SLOW);
+					expect(text).not.toContain(FALLBACK);
+
+					// And is the browser's with the part in it.
+					errors = [];
+					const going = page.goto(host + pathname);
+					await letGo();
+					await going;
+					await page.locator("body.hydrated").waitFor();
+					await sees(SLOW);
+					await page.locator("#count").click();
+					await sees("Clicked: 1");
+					await sees(SLOW);
+					expect(errors).toEqual([]);
+				},
+			);
+
+			test("is rendered by the browser after a navigation there", async () => {
+				await open("/stream");
+				await mark();
+				await page.locator("#to-slow").click();
+				await sees("This part was there at once.");
+				await sees(SLOW);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("has a fallback for a part that throws on the server, which the browser renders; unless the page is sent whole, and failed", async () => {
+				const { status, html } = await read("/stream/broken");
+				if (streams) {
+					expect(status).toBe(200);
+					expect(html).toContain("This part is fine.");
+					expect(html).toContain("Not here yet.");
+					expect(html).not.toContain("rendered in the browser");
+
+					await open("/stream/broken");
+					await sees("This part was rendered in the browser.");
+					await sees("This part is fine.");
+				} else {
+					// Nothing was sent when the part threw: the page failed, and
+					// has its boundary.
+					expect(status).toBe(500);
+					expect(html).toContain("Internal Error");
+					expect(html).not.toContain("This part is fine.");
+				}
+			});
+
+			test("fails where it is sent whole and told to fail of a part that throws", async () => {
+				const { status, html } = await read("/stream/broken-whole");
+				expect(status).toBe(500);
+				expect(html).toContain("Internal Error");
+				expect(html).toContain("This is a shared header.");
+				expect(html).not.toContain("Not here yet.");
+				expect(html).not.toContain("This part is fine.");
 			});
 		});
 
