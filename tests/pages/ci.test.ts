@@ -1383,6 +1383,30 @@ function suite(renderer: string, mode: Mode) {
 				expect(page.url()).toBe(host + "/redirect/target");
 			});
 
+			test("has the server's data where that is here already, and can return it", async () => {
+				// For a document the server made it, and the browser makes
+				// nothing again.
+				const first = await dataRequests(async () => {
+					await open("/stored/same");
+					await sees("Made on the server");
+				});
+				expect(first).toEqual([]);
+				await sleep(200);
+				expect(await page.locator("#made").textContent()).toBe(
+					"Made on the server",
+				);
+				expect(errors).toEqual([]);
+
+				// For a navigation the browser does, and the server is not
+				// asked.
+				await open("/stored");
+				const next = await dataRequests(async () => {
+					await page.locator("#to-same").click();
+					await sees("Made in the browser");
+				});
+				expect(next).toEqual([]);
+			});
+
 			test("is all the data of a page that the browser renders, from its first render", async () => {
 				await open("/");
 				await store("a draft");

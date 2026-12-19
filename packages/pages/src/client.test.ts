@@ -8,7 +8,7 @@ import type { Component } from "@bartokjs/preact";
 import { renderer } from "@bartokjs/preact/server";
 import { parse, stringify } from "devalue";
 import { h } from "preact";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
 	createClient,
 	type ClientBeforeLoadContext,
@@ -1027,7 +1027,8 @@ describe("a level's load of the browser", () => {
 
 		state.hold = true;
 		const loading = client.load("/inbox");
-		await new Promise((resolve) => setTimeout(resolve, 5));
+		await vi.waitFor(() => expect(asked).toHaveLength(1));
+		await vi.waitFor(() => expect(order).toHaveLength(4));
 		// The loads did not wait for the server, which was asked after the
 		// before-load.
 		expect(order).toEqual(["before", "before is done", "layout", "page"]);
@@ -1244,6 +1245,54 @@ describe("a level's load of the browser", () => {
 		shows.length = 0;
 		await client.complete();
 		expect(shows).toEqual([]);
+	});
+
+	test("is given the server's data where that is here already, and can return it", async () => {
+		const served: unknown[] = [];
+		let made_ = 0;
+		const { client, asked } = made(
+			{
+				page: {
+					// What a load for both sides would be: the server's where
+					// there is any, and its own otherwise.
+					clientLoad(context: ClientLoadContext) {
+						served.push(context.served);
+						return context.served ?? { messages: 3, made: ++made_ };
+					},
+				},
+			},
+			{ data: "asked" },
+		);
+		const shows: boolean[] = [];
+		client.subscribe((_shown, again) => void shows.push(again));
+
+		// The page that the server rendered: nothing is made again, and
+		// nothing is shown again.
+		await client.adopt(SERVER, ORIGIN + "/inbox");
+		await client.complete();
+		expect(served).toEqual([{ messages: 3 }]);
+		expect(shows).toEqual([false]);
+		expect(client.current()!.payload).toBe(SERVER);
+
+		// A shell with the page's data.
+		await client.adopt(SERVER, ORIGIN + "/inbox", false);
+		expect(served.at(-1)).toEqual({ messages: 3 });
+
+		// After a form, whose answer has the page's data.
+		await client.submit("add", new FormData());
+		expect(served.at(-1)).toEqual({ messages: 3 });
+		expect(made_).toBe(0);
+
+		// Not for a navigation, nor when the data is asked for again.
+		asked.length = 0;
+		const loaded = (await client.load("/inbox"))!;
+		expect(served.at(-1)).toBeUndefined();
+		expect(loaded.payload.data[1]).toEqual({ messages: 3, made: 1 });
+		client.show(loaded);
+		await client.refetch();
+		expect(served.at(-1)).toBeUndefined();
+		expect(client.current()!.payload.data[1]).toEqual({ messages: 3, made: 2 });
+		expect(asked).toEqual([]);
 	});
 
 	test("says where it redirected to after the page was taken over", async () => {

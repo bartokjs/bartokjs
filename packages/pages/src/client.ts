@@ -50,6 +50,18 @@ export interface ClientLoadContext<
 	 */
 	locals: Locals;
 	/**
+	 * What the level's `serverLoad` gave, where that is here already and
+	 * nothing has to be asked for: for the page that the server rendered,
+	 * for a shell that came with the page's data, and after a form, whose
+	 * answer has the page's data. Nothing (`undefined`) for a navigation
+	 * and when the page's data is asked for again.
+	 *
+	 * So a load that would make what the server made returns this where
+	 * there is any: `served ?? fetchIt()`. It is an object with nothing in
+	 * it for a level whose `serverLoad` returned nothing, or that has none.
+	 */
+	served: ServerData | undefined;
+	/**
 	 * What the level's `serverLoad` gave: nothing in it for a level without
 	 * one. The server is asked once for all of a page's levels, and a load
 	 * that does not wait for this runs beside that request. For the page
@@ -422,6 +434,8 @@ export function createClient(options: ClientOptions): Client {
 		url: URL,
 		params: Readonly<Record<string, string>>,
 		signal: AbortSignal | undefined,
+		// The server's answer, where it is here before the loads begin.
+		here?: PagePayload,
 	) {
 		if (
 			signal?.aborted ||
@@ -526,6 +540,7 @@ export function createClient(options: ClientOptions): Client {
 						url: new URL(url),
 						signal: own.signal,
 						locals: began.locals[index]!,
+						served: here && (here.data[index] ?? {}),
 						serverData() {
 							need(true);
 							return server.then((payload) => payload.data[index] ?? {});
@@ -969,6 +984,7 @@ export function createClient(options: ClientOptions): Client {
 				new URL(url),
 				payload.params,
 				undefined,
+				payload,
 			)?.settle(payload);
 			if (settled && "redirect" in settled) {
 				const result = (await fresh(
@@ -1086,6 +1102,7 @@ export function createClient(options: ClientOptions): Client {
 					new URL(from.url),
 					got.params,
 					undefined,
+					got,
 				)?.settle(got);
 				if (settled && "redirect" in settled) {
 					return { redirect: new URL(settled.redirect, from.url).href };
@@ -1170,6 +1187,7 @@ export function createClient(options: ClientOptions): Client {
 				new URL(from.url),
 				from.payload.params,
 				undefined,
+				from.payload,
 			)?.settle(from.payload);
 			if (!settled || shown !== from) return undefined;
 			if ("redirect" in settled) {

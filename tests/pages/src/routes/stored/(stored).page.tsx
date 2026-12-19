@@ -47,6 +47,9 @@ export default function ClientLoadPage(props: Level["props"]) {
 			<Link id="to-leave" href="/stored/plain?leave">
 				Not this way
 			</Link>
+			<Link id="to-same" href="/stored/same">
+				The same on both sides
+			</Link>
 			<Link id="to-cached" href="/stored/cached">
 				What the browser has
 			</Link>
