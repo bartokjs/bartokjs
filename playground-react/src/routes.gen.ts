@@ -88,16 +88,22 @@ export interface Levels {
 
 // The server forms, for the pages that a form can be sent to them
 // from: those under the layouts above the module of a server form.
-const f0 = forms({
-	// `clear` of src/components/ClearGuestbook.tsx
-	"3bc8a2485a": () => import("./components/ClearGuestbook.tsx"),
-});
-const f1 = forms({
-	// `clear` of src/components/ClearGuestbook.tsx
-	"3bc8a2485a": () => import("./components/ClearGuestbook.tsx"),
-	// `sign` of src/routes/guestbook/(guestbook).page.tsx
-	"5ef5b3419b": () => import("./routes/guestbook/(guestbook).page.tsx"),
-});
+const f0 = forms(
+	{
+		// `clear` of src/components/ClearGuestbook.tsx
+		"3bc8a2485a": () => import("./components/ClearGuestbook.tsx"),
+	},
+	{ "3bc8a2485a": 1 },
+);
+const f1 = forms(
+	{
+		// `clear` of src/components/ClearGuestbook.tsx
+		"3bc8a2485a": () => import("./components/ClearGuestbook.tsx"),
+		// `sign` of src/routes/guestbook/(guestbook).page.tsx
+		"5ef5b3419b": () => import("./routes/guestbook/(guestbook).page.tsx"),
+	},
+	{ "3bc8a2485a": 1 },
+);
 
 /** The routes of the pages, for the server. */
 export const pages = plugin<Outside>()
