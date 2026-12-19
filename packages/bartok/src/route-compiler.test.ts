@@ -1,6 +1,29 @@
 import { describe, expect, test } from "vitest";
-import { compileRouteMatcher } from "./route-compiler.ts";
-import { RouteMatcher } from "./route-matcher.ts";
+import { bartok, text } from "./index.ts";
+import { createFetchHandler } from "./adapter-fetch/index.ts";
+import {
+	compileRouteMatcher,
+	writeRouteMatcher,
+	writtenRouteMatcher,
+} from "./route-compiler.ts";
+import { RouteMatcher, type FindResult } from "./route-matcher.ts";
+
+// What a written module exports, without the module: its one import is
+// given, and what it exports is returned. (A file that imported the
+// compiler by itself would have a second copy of it here.)
+function load(
+	module: string,
+): <T>(
+	matcher: RouteMatcher<T>,
+) => (method: string, path: string) => FindResult<T> {
+	const body = module
+		.replace(/^import \{ writtenRouteMatcher \} from .*;$/m, "")
+		.replace("export default ", "return ");
+	expect(body).not.toContain("import ");
+	return new Function("writtenRouteMatcher", body)(
+		writtenRouteMatcher,
+	) as ReturnType<typeof load>;
+}
 
 // What both variants have to do is tested in route-matcher.test.ts, which
 // runs every test on both. Here is what is special to the compiled one.
@@ -170,5 +193,161 @@ describe("against the plain variant", () => {
 		for (const status of [200, 400, 404, 405]) {
 			expect(statuses.get(status) ?? 0, String(status)).toBeGreaterThan(50);
 		}
+	});
+
+	test("the same result from a module that was written", () => {
+		let found = 0;
+		for (let round = 0; round < 100; round++) {
+			const matcher = new RouteMatcher<string>();
+			for (let n = 0; n < 14; n++) {
+				const method = pick(["GET", "GET", "POST", "PUT", ""]);
+				const pattern = randomPattern();
+				matcher.add(method, pattern, `${method} ${pattern}`);
+			}
+			const find = load(writeRouteMatcher(matcher))(matcher);
+			for (let n = 0; n < 60; n++) {
+				const method = pick(["GET", "POST", "PUT", "DELETE"]);
+				const path = randomPath();
+				const expected = matcher.find(method, path);
+				expect(find(method, path), `${method} ${path}`).toEqual(expected);
+				if (expected.found) found++;
+			}
+		}
+		expect(found).toBeGreaterThan(50);
+	});
+});
+
+describe("writeRouteMatcher", () => {
+	const some = () => {
+		const matcher = new RouteMatcher<number>();
+		matcher.add("GET", "/", 0);
+		matcher.add("GET", "/users/{id}", 1);
+		matcher.add("POST", "/users", 2);
+		matcher.add("GET", "/files{+rest}.json", 3);
+		return matcher;
+	};
+
+	test("writes a module that imports its other half and exports what a handler takes", () => {
+		const module = writeRouteMatcher(some());
+		const lines = module.split("\n");
+		expect(lines.slice(0, 4)).toEqual([
+			"// Written by `writeRouteMatcher()` of Bartok, from the routes of the app.",
+			"// Do not edit: it is written again when a route changes.",
+			"/* eslint-disable */",
+			"// @ts-nocheck The finder below is generated JavaScript.",
+		]);
+		expect(lines[4]).toBe(
+			'import { writtenRouteMatcher } from "bartokjs/compiler";',
+		);
+		expect(module).toContain("export default writtenRouteMatcher(");
+		expect(module.endsWith(");\n")).toBe(true);
+		// The same routes are the same text.
+		expect(writeRouteMatcher(some())).toBe(module);
+
+		expect(writeRouteMatcher(some(), { runtime: "../compiler.js" })).toContain(
+			'import { writtenRouteMatcher } from "../compiler.js";',
+		);
+	});
+
+	test("the module has none of the routes' data, which is the matcher's own", () => {
+		const data = { handler: () => "x" };
+		const matcher = new RouteMatcher<typeof data>();
+		matcher.add("GET", "/a", data);
+		matcher.add("GET", "/b/{id}", data);
+
+		const find = load(writeRouteMatcher(matcher))(matcher);
+		const a = find("GET", "/a");
+		const b = find("GET", "/b/1");
+		expect(a.found && a.data).toBe(data);
+		expect(b.found && b.data).toBe(data);
+		// The one result of a route without parameters, as the matcher has
+		// it.
+		expect(a).toBe(matcher.find("GET", "/a"));
+		expect(Object.isFrozen(a)).toBe(true);
+	});
+
+	test("what it wrote is not taken for other routes", () => {
+		const written = load(writeRouteMatcher(some()));
+		expect(written(some())("GET", "/users/7")).toEqual({
+			found: true,
+			data: 1,
+			params: { id: "7" },
+		});
+
+		const more = some();
+		more.add("GET", "/more", 4);
+		expect(() => written(more)).toThrow(
+			"The routes are not the ones that this matcher was written for",
+		);
+
+		// The same patterns, as other routes: which is which is a part of
+		// what was written.
+		const other = new RouteMatcher<number>();
+		other.add("GET", "/", 0);
+		other.add("GET", "/users/{id}", 2);
+		other.add("POST", "/users", 1);
+		other.add("GET", "/files{+rest}.json", 3);
+		expect(() => written(other)).toThrow("write it again");
+
+		// And another method.
+		const put = new RouteMatcher<number>();
+		put.add("GET", "/", 0);
+		put.add("GET", "/users/{id}", 1);
+		put.add("PUT", "/users", 2);
+		put.add("GET", "/files{+rest}.json", 3);
+		expect(() => written(put)).toThrow("write it again");
+	});
+
+	test("keeps how large a function may get", () => {
+		const matcher = new RouteMatcher<number>();
+		for (let i = 0; i < 12; i++) matcher.add("GET", `/section${i}/{id}`, i);
+
+		const whole = writeRouteMatcher(matcher);
+		const split = writeRouteMatcher(matcher, { functionSize: 300 });
+		expect(split).not.toBe(whole);
+		expect(split).toContain('{"functionSize":300}');
+		expect(split).toContain("function n0(");
+		expect(whole).not.toContain("function n0(");
+
+		const find = load(split)(matcher);
+		expect(find("GET", "/section11/x")).toEqual({
+			found: true,
+			data: 11,
+			params: { id: "x" },
+		});
+	});
+
+	test("writes the routes of an app, with those that a plugin adds when the handler is made", async () => {
+		const make = () =>
+			bartok()
+				.onRoutesResolved((routes) => {
+					routes.add("GET", "/added", () => text("added"));
+				})
+				.get("/", () => text("home"))
+				.get("/users/{id}", (ctx) => text(`user ${ctx.params.id}`));
+
+		const written = load(writeRouteMatcher(make()));
+		const handle = createFetchHandler(
+			make().createHandler({ compileMatcher: written }),
+		);
+		const ask = async (path: string, method = "GET") => {
+			const response = await handle(
+				new Request("http://localhost" + path, { method }),
+			);
+			return [response.status, await response.text()];
+		};
+
+		expect(await ask("/")).toEqual([200, "home"]);
+		expect(await ask("/users/7")).toEqual([200, "user 7"]);
+		expect(await ask("/added")).toEqual([200, "added"]);
+		expect((await ask("/nowhere"))[0]).toBe(404);
+		expect((await ask("/", "POST"))[0]).toBe(405);
+
+		// An app with one route more is told when its handler is made.
+		expect(() =>
+			make()
+				.get("/new", () => text("new"))
+				.createHandler({ compileMatcher: written }),
+		).toThrow("The routes are not the ones that this matcher was written for");
 	});
 });

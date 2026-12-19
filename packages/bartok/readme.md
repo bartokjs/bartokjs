@@ -35,7 +35,7 @@ npm install bartokjs
 
 It runs on Node 22, 24 and 26, on Bun from 1.5 on, and on Deno. It is ESM only.
 
-The package has several entries, so that a program has only what it uses: the framework is `bartokjs`, and beside it are `/serve` (a server), `/client` (the typed client), `/static` (files), `/multipart` (forms), `/sse` (server-sent events), `/compiler` (a faster way to match routes, for where code may be made from strings), and `/node`, `/bun` and `/deno` (the adapters).
+The package has several entries, so that a program has only what it uses: the framework is `bartokjs`, and beside it are `/serve` (a server), `/client` (the typed client), `/static` (files), `/multipart` (forms), `/sse` (server-sent events), `/compiler` (a faster way to match routes, made when the program starts or written when it is built), and `/node`, `/bun` and `/deno` (the adapters).
 
 ## Routes
 
@@ -62,6 +62,38 @@ const app = bartok()
 - **When no route answers**, the response is an empty 404, an empty 405 with an `allow` header where the path has routes for other methods, or an empty 400 for a parameter that cannot be decoded. `onNoRoute` says what to answer in their place; see below.
 
 A pattern that cannot be read is an error where the route is written, not when a request comes.
+
+### A faster matcher
+
+A route is found by walking a tree of the patterns, which works everywhere. `bartokjs/compiler` makes code of the routes that finds the same route about twice as fast: some 40 to 70 billionths of a second less for a request, so it is for an app that counts those.
+
+```ts
+import { compileRouteMatcher } from "bartokjs/compiler";
+
+const handler = app.createHandler({ compileMatcher: compileRouteMatcher });
+```
+
+That makes the code from a string when the program starts, which a Cloudflare Worker may not do (and a page with a strict Content-Security-Policy neither), and which is slow in a program that was compiled ahead of time, where such code is interpreted. There the same code is written into a file when the program is built:
+
+```ts
+// scripts/write-matcher.ts, run when the app is built
+import { writeFileSync } from "node:fs";
+import { writeRouteMatcher } from "bartokjs/compiler";
+import { app } from "../src/app.ts";
+
+writeFileSync("src/matcher.gen.ts", writeRouteMatcher(app));
+```
+
+```ts
+// The program
+import matcher from "./matcher.gen.ts";
+
+const handler = app.createHandler({ compileMatcher: matcher });
+```
+
+- **The file has the code and nothing of the app**: no handler and no data, which are the app's own when the handler is made. It is JavaScript, and TypeScript that is not checked, so it can be a `.js` or a `.ts`.
+- **It is written again whenever a route changes**, and when Bartok is updated. A file that was written for other routes is not used: making the handler throws, when the program starts and not at a request. It is told by a mark of the code that would be written now, so the code is generated once more then (a millisecond for some hundreds of routes) and compared.
+- **In development** the file would have to be written at every change of a route. Leave it out there (`compileMatcher: production ? matcher : undefined`): what is imported and not given to the handler checks nothing.
 
 ## Hooks
 
@@ -2558,7 +2590,7 @@ export default {
 - **The option `onNoRoute` hands on a request that no route takes**, to the static assets of the worker or to an origin behind it: `createCloudflareHandler(app.createHandler(), { onNoRoute: (request, env: Env) => env.ASSETS.fetch(request) })`. It is given what the worker was given and, last, the plain answer that it is asked in place of, and returns a `Response`, since a worker has to answer. What a route answers is sent, whatever its status. See [static assets](#static-assets) below.
 - **The address of the client** is the header `cf-connecting-ip`, and `null` where there is none. The scheme is that of the URL, which Cloudflare makes.
 - **A `HEAD`** has the `content-length` of the body that a `GET` would get, for a string or bytes. The runtime does not say it by itself.
-- **Not there:** a file from a disk (`file()`, `serveStatic()`), since a worker has none and its static files are the platform's to serve, which is what [static assets](#static-assets) below is about; a `closingSignal`; and the compiled matcher of routes, since a worker cannot make code of strings, which is why the default matcher does not.
+- **Not there:** a file from a disk (`file()`, `serveStatic()`), since a worker has none and its static files are the platform's to serve, which is what [static assets](#static-assets) below is about; a `closingSignal`; and `compileRouteMatcher`, since a worker cannot make code of strings, which is why the default matcher does not. The same matcher written when the worker is built (`writeRouteMatcher()`, see [A faster matcher](#a-faster-matcher)) is a module like any other, and runs there.
 - **Tested in workerd**, the runtime of Workers, through Miniflare. What stands in front of a worker that is deployed, Cloudflare's edge, was not there: what it does with a request line that is no URL, and whether a client that goes away is told to the worker, is not known from these tests.
 
 #### Static assets

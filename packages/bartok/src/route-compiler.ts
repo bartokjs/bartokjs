@@ -1,12 +1,13 @@
 import {
 	BAD_PARAMETER,
+	NO_PARAMS,
 	NOT_FOUND,
 	rootOf,
+	RouteMatcher,
 	type Bucket,
 	type Entry,
 	type FindResult,
 	type Node,
-	type RouteMatcher,
 } from "./route-matcher.ts";
 
 /** What {@link compileRouteMatcher} can be told. */
@@ -49,6 +50,176 @@ export function compileRouteMatcher<T>(
 		method: string,
 		path: string,
 	) => FindResult<T>;
+}
+
+/** What {@link writeRouteMatcher} can be told. */
+export interface WriteOptions extends CompileOptions {
+	/**
+	 * What the written module imports its other half from
+	 * ({@link writtenRouteMatcher}). `"bartokjs/compiler"`, unless said.
+	 */
+	runtime?: string;
+}
+
+// What has a handler made of it, with the routes that it has by then: an
+// app.
+interface HasRoutes {
+	createHandler(options: {
+		compileMatcher: <T>(
+			matcher: RouteMatcher<T>,
+		) => (method: string, path: string) => FindResult<T>;
+	}): unknown;
+}
+
+/**
+ * Writes the routes of an app as a module: the code that
+ * {@link compileRouteMatcher} would generate when the program starts, as
+ * the text of a file, to be written when the program is built.
+ *
+ * ```ts
+ * // When the app is built:
+ * writeFileSync("src/matcher.gen.ts", writeRouteMatcher(app));
+ *
+ * // In the program:
+ * import matcher from "./matcher.gen.ts";
+ * const handler = app.createHandler({ compileMatcher: matcher });
+ * ```
+ *
+ * It is for where code may not be made from a string when the program runs
+ * (Cloudflare Workers, a strict Content-Security-Policy), and where such
+ * code runs slowly (a program that was compiled ahead of time, whose code
+ * from strings is interpreted). Elsewhere `compileRouteMatcher` gives the
+ * same function with nothing to write.
+ *
+ * What the module exports is given the matcher when the handler is made,
+ * and throws if the routes are no longer the ones that it was written for:
+ * it is written again whenever a route changes.
+ *
+ * @param app The app, with all of its routes, or a matcher.
+ * @returns The text of the module. It is JavaScript, and TypeScript that is
+ * not checked, so the file can be either.
+ */
+export function writeRouteMatcher(
+	app: HasRoutes | RouteMatcher<any>,
+	options: WriteOptions = {},
+): string {
+	let matcher: RouteMatcher<unknown> | undefined;
+	if (app instanceof RouteMatcher) {
+		matcher = app;
+	} else {
+		// The matcher is what a handler is made with, so one is made: with
+		// every route that a plugin's hook adds at that time.
+		app.createHandler({
+			compileMatcher: (made) => {
+				matcher = made;
+				return (method, path) => made.find(method, path);
+			},
+		});
+	}
+
+	if (!matcher) {
+		throw new TypeError(
+			"The routes cannot be written: making a handler of this gave no matcher",
+		);
+	}
+
+	const { functionSize, runtime = "bartokjs/compiler" } = options;
+	const { source, constants } = generate(matcher, { functionSize });
+	const told =
+		functionSize === undefined
+			? ""
+			: `,\n\t${JSON.stringify({ functionSize })}`;
+	return (
+		"// Written by `writeRouteMatcher()` of Bartok, from the routes of the app.\n" +
+		"// Do not edit: it is written again when a route changes.\n" +
+		"/* eslint-disable */\n" +
+		"// @ts-nocheck The finder below is generated JavaScript.\n" +
+		`import { writtenRouteMatcher } from ${JSON.stringify(runtime)};\n\n` +
+		"export default writtenRouteMatcher(\n" +
+		`\tfunction (NOT_FOUND, BAD, decode, allow, constants) {${source}},\n` +
+		`\t${JSON.stringify(markOf(source, constants))}${told},\n` +
+		");\n"
+	);
+}
+
+/**
+ * The other half of a module that {@link writeRouteMatcher} wrote: makes
+ * what `compileMatcher` of an app's handler takes, from the code in the
+ * module. Nothing is made from a string.
+ *
+ * The module has the code and none of the routes' data: that is the
+ * matcher's own, which this is given when the handler is made. The routes
+ * are checked then against the ones that the module was written for, by
+ * generating the code again and comparing a mark of it, which takes as
+ * long as `compileRouteMatcher` takes to generate, once.
+ *
+ * @throws {Error} When the handler is made, if the routes are not the ones
+ * that the module was written for, or if this version of Bartok would
+ * write them otherwise.
+ */
+export function writtenRouteMatcher(
+	make: (
+		notFound: object,
+		badParameter: object,
+		decode: (value: string) => string | undefined,
+		allow: (known: string[] | undefined, methods: string[]) => string[],
+		constants: readonly unknown[],
+	) => unknown,
+	mark: string,
+	options: CompileOptions = {},
+): <T>(
+	matcher: RouteMatcher<T>,
+) => (method: string, path: string) => FindResult<T> {
+	return <T>(matcher: RouteMatcher<T>) => {
+		const { source, constants } = generate(matcher, options);
+		if (markOf(source, constants) !== mark) {
+			throw new Error(
+				"The routes are not the ones that this matcher was written for: write it again (`writeRouteMatcher()`), as whenever a route changes or Bartok is updated",
+			);
+		}
+
+		return make(NOT_FOUND, BAD_PARAMETER, decode, allow, constants) as (
+			method: string,
+			path: string,
+		) => FindResult<T>;
+	};
+}
+
+// A mark of generated code and of the values that it refers to: two
+// numbers of 32 bits (FNV-1a, from two starts) and the length. It tells one
+// set of routes from another that somebody forgot to write again, and is
+// no proof against a text that was made to match.
+//
+// Of the values it has what JSON keeps: the routes of an app are numbers
+// there (which route is which), and the methods of a 405 are lists of
+// strings. Data that JSON does not keep is in the mark by its place alone.
+function markOf(source: string, constants: readonly unknown[]): string {
+	let values: string;
+	try {
+		values = JSON.stringify(
+			constants.map((value) =>
+				// The one result of a route without parameters: its data.
+				typeof value === "object" &&
+				value !== null &&
+				(value as { params?: unknown }).params === NO_PARAMS
+					? (value as { data: unknown }).data
+					: value,
+			),
+		);
+	} catch {
+		values = String(constants.length);
+	}
+
+	const text = source + values;
+	let a = 0x811c9dc5;
+	let b = 0x01000193;
+	for (let i = 0; i < text.length; i++) {
+		const code = text.charCodeAt(i);
+		a = Math.imul(a ^ code, 0x01000193);
+		b = Math.imul(b ^ code, 0x811c9dc5);
+	}
+
+	return `${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}-${text.length.toString(36)}`;
 }
 
 // A piece of generated code. Only `body` can be moved into a function of its

@@ -415,8 +415,10 @@ export interface AppHandlerOptions<
 > extends CreateHandlerOptions<Requires> {
 	/**
 	 * Turns the matcher into a faster function. Pass `compileRouteMatcher`
-	 * where code may be generated from strings; without it the routes are
-	 * matched by walking a tree, which works everywhere.
+	 * where code may be generated from strings, or what a module exports
+	 * that `writeRouteMatcher` wrote when the program was built, where it
+	 * may not. Without it the routes are matched by walking a tree, which
+	 * works everywhere.
 	 */
 	compileMatcher?: <T>(
 		matcher: RouteMatcher<T>,

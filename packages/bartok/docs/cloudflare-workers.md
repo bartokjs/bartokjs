@@ -71,7 +71,7 @@ As this stands, a request for a file that is there never reaches the worker: no 
 
 ## What is different
 
-The whole list is under [Cloudflare Workers](../readme.md#cloudflare-workers) in the readme. In short: no file from a disk, no `closingSignal`, and the default matcher of routes alone, since a worker cannot make code of strings. `request.waitUntil()` is the worker's own, and does not hold the response back.
+The whole list is under [Cloudflare Workers](../readme.md#cloudflare-workers) in the readme. In short: no file from a disk, no `closingSignal`, and no `compileRouteMatcher`, since a worker cannot make code of strings: the default matcher of routes needs none, and the faster one can be written into a file when the worker is built (`writeRouteMatcher()`, [A faster matcher](../readme.md#a-faster-matcher)). `request.waitUntil()` is the worker's own, and does not hold the response back.
 
 ## To be seen on a deployment
 

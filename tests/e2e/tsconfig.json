@@ -39,6 +39,7 @@
 			"bartokjs/bun": ["../../packages/bartok/src/adapter-bun/index.ts"],
 			"bartokjs/cache": ["../../packages/bartok/src/cache/index.ts"],
 			"bartokjs/client": ["../../packages/bartok/src/client-entry.ts"],
+			"bartokjs/compiler": ["../../packages/bartok/src/route-compiler.ts"],
 			"bartokjs/cloudflare": [
 				"../../packages/bartok/src/adapter-cloudflare/index.ts"
 			],
