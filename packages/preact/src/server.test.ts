@@ -2,6 +2,7 @@
 import {
 	stillForms,
 	stillNavigation,
+	stillRefetch,
 	type Part,
 	type Reach,
 	type Scripts,
@@ -21,6 +22,7 @@ const NO_SCRIPTS: Scripts = { take: () => [] };
 const reach = (): Reach => ({
 	navigation: stillNavigation("http://app.test/here"),
 	forms: stillForms(undefined),
+	refetch: stillRefetch(),
 });
 
 const part = (component: Component, props: object = {}): Part<Component> => ({
@@ -112,6 +114,7 @@ describe("where a component is", () => {
 					{
 						navigation: stillNavigation("http://app.test/here?a=1#part"),
 						forms: stillForms(undefined),
+						refetch: stillRefetch(),
 					},
 					h(Where, {}),
 					page,

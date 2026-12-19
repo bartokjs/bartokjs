@@ -10,11 +10,15 @@ import {
 	type NavigateOptions,
 	type Navigation,
 	type Reach,
+	type Refetch,
+	type RefetchError,
+	type RefetchOptions,
 	type ServerForm,
 } from "@bartokjs/pages/renderer";
 
 const NavigationContext = createContext<Navigation | undefined>(undefined);
 const FormsContext = createContext<Forms | undefined>(undefined);
+const RefetchContext = createContext<Refetch | undefined>(undefined);
 // The URL of the page that the components are parts of, where it is not
 // the navigation's to say: in the browser.
 const PageContext = createContext<string | undefined>(undefined);
@@ -34,7 +38,11 @@ export function within(
 		h(
 			FormsContext.Provider,
 			{ value: reach.forms },
-			h(PageContext.Provider, { value: page }, children),
+			h(
+				RefetchContext.Provider,
+				{ value: reach.refetch },
+				h(PageContext.Provider, { value: page }, children),
+			),
 		),
 	);
 }
@@ -189,6 +197,63 @@ export function useForm<Data, Refusal>(
 						...(mine.issues && { issues: mine.issues }),
 					}
 				: undefined,
+	};
+}
+
+/** What `useRefetch` gives. */
+export interface UseRefetchResult {
+	/**
+	 * Asks for the page's data again, all of its levels', and shows the
+	 * page with it. Resolves to what came where that was not data (the
+	 * `error` below), and to nothing otherwise.
+	 */
+	refetch(): Promise<RefetchError | undefined>;
+	/** Whether the data is being asked for. */
+	refetching: boolean;
+	/**
+	 * What came the last time, where it was not data: the status (0 when
+	 * nothing came), what a level refused with, and where the server
+	 * redirected to. The page is as it was, and what to do is the
+	 * component's: a session that ended can be a dialog over the page.
+	 */
+	error: RefetchError | undefined;
+}
+
+/**
+ * The page's data, asked for again: by the function that this gives, and
+ * by itself when the options say so (every so often, when the document is
+ * looked at again, when the network is back). The component is rendered
+ * again when the state changes.
+ *
+ * It is the page's and not the component's: every component that asks is
+ * given the same state, and one request is on its way at a time. Only
+ * data takes the place of data: after anything else the page is as it
+ * was, and `error` says what came.
+ */
+export function useRefetch(options: RefetchOptions = {}): UseRefetchResult {
+	const refetch = useContext(RefetchContext);
+	if (!refetch) {
+		throw new Error("There is nothing to refetch here: not inside a page");
+	}
+
+	const [state, setState] = useState(refetch.state());
+	useEffect(() => {
+		const update = () => setState(refetch.state());
+		// What changed between the render and this.
+		update();
+		return refetch.subscribe(update);
+	}, [refetch]);
+
+	const { interval, onFocus, onReconnect, minAge } = options;
+	useEffect(() => {
+		if (interval === undefined && !onFocus && !onReconnect) return;
+		return refetch.watch({ interval, onFocus, onReconnect, minAge });
+	}, [refetch, interval, onFocus, onReconnect, minAge]);
+
+	return {
+		refetch: refetch.refetch,
+		refetching: state.refetching,
+		error: state.error,
 	};
 }
 

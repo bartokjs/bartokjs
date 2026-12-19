@@ -34,6 +34,7 @@ import {
 import { withoutAction, type FormResult, type Forms } from "./form.ts";
 import type { PagePayload } from "./payload.ts";
 import { headOf, plan, thrownAt, type Level, type Part } from "./plan.ts";
+import { createRefetch, type RefetchHost } from "./refetch.ts";
 import type { BrowserRenderer } from "./renderer.ts";
 
 export interface StartOptions {
@@ -118,8 +119,10 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	const tellForms = () => {
 		for (const listener of formListeners) listener();
 	};
-	client.subscribe(() => {
-		unanswered = undefined;
+	client.subscribe((_shown, again) => {
+		// A page whose data was asked for again is the page that the form
+		// was sent on.
+		if (!again) unanswered = undefined;
 		tellForms();
 	});
 	const forms: Forms = {
@@ -152,6 +155,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 			}
 		},
 	};
+	const refetch = createRefetch({ client, host: browserRefetchHost() });
 	const head = createHead(browserHeadHost());
 	// What the page's levels say of the head, from the data that the page
 	// is rendered with. For the page that the server wrote it is what the
@@ -250,7 +254,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 				for (const listener of partsListeners) listener();
 			},
 		},
-		{ navigation, forms },
+		{ navigation, forms, refetch },
 		// A shell has nothing in its root. So has a page of which the
 		// server rendered nothing at all, where there is nothing to take
 		// over either.
@@ -531,6 +535,25 @@ export function browserHost(): Host {
 			body.focus({ preventScroll: true });
 			if (before === null) body.removeAttribute("tabindex");
 			else body.setAttribute("tabindex", before);
+		},
+	};
+}
+
+/** A document's window, as the asking for a page's data again needs it. */
+export function browserRefetchHost(): RefetchHost {
+	return {
+		now: () => Date.now(),
+		visible: () => document.visibilityState === "visible",
+		onFocus(listener) {
+			addEventListener("focus", listener);
+			document.addEventListener("visibilitychange", () => {
+				if (document.visibilityState === "visible") listener();
+			});
+		},
+		onOnline: (listener) => addEventListener("online", listener),
+		timer(run, ms) {
+			const id = setTimeout(run, ms);
+			return () => clearTimeout(id);
 		},
 	};
 }

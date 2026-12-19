@@ -5,6 +5,7 @@
 import type { Forms } from "./form.ts";
 import type { Navigation } from "./navigation.ts";
 import type { Part } from "./plan.ts";
+import type { Refetch } from "./refetch.ts";
 
 /**
  * What the components of a page reach through the renderer's own hooks and
@@ -21,6 +22,12 @@ export interface Reach {
 	 * server it says what became of the request's own, and sends nothing.
 	 */
 	readonly forms: Forms;
+	/**
+	 * Asking for the page's data again: whether it is being asked for, what
+	 * came the last time, and the way to ask. On the server nothing is
+	 * asked.
+	 */
+	readonly refetch: Refetch;
 }
 
 /** What a renderer makes of a page on the server: all of it, or a stream. */

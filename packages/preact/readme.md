@@ -10,7 +10,7 @@ import { preactRenderer } from "@bartokjs/preact/vite";
 import { Link, useLocation } from "@bartokjs/preact";
 ```
 
-- `@bartokjs/preact`: `Link`, `useLocation()` (`current` is the URL of the page that the component is on, from the page's first render, and `pending` that of the page on its way), `useNavigate()`, `useNavigationBlocker(condition)`, and `useForm(serverForm)` for a form that is sent to a server form (see the pages' readme). The head of a page is not here: a page or a layout exports it (`head`, see the pages' readme).
+- `@bartokjs/preact`: `Link`, `useLocation()` (`current` is the URL of the page that the component is on, from the page's first render, and `pending` that of the page on its way), `useNavigate()`, `useNavigationBlocker(condition)`, `useForm(serverForm)` for a form that is sent to a server form, and `useRefetch(options)` for the page's data asked for again (see the pages' readme for both). The head of a page is not here: a page or a layout exports it (`head`, see the pages' readme).
 - `@bartokjs/preact/server` and `/browser`: the two halves of the renderer, each exporting `renderer`. The written routes import them; an app does not.
 - `@bartokjs/preact/server-suspense`: the server's half for pages with parts that wait, which the written routes import in the place of `/server` when the plugin is told so.
 - `@bartokjs/preact/vite`: `preactRenderer(options)`, which brings Preact's own plugins for Vite and gives the two modules under the name `"preact"`. Its options are those of Preact's plugin, and `suspense`.

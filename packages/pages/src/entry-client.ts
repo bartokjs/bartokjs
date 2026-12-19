@@ -2,6 +2,7 @@
 export {
 	browserHeadHost,
 	browserHost,
+	browserRefetchHost,
 	start,
 	type StartOptions,
 } from "./browser.ts";
@@ -13,6 +14,7 @@ export {
 	type ClientRoute,
 	type Find,
 	type Leave,
+	type Refetched,
 	type Sent,
 	type LevelModule,
 	type Shown,
@@ -25,3 +27,8 @@ export {
 	type Scroll,
 } from "./navigation.ts";
 export { createHead, type HeadHost, type LiveHead } from "./head.ts";
+export {
+	createRefetch,
+	type RefetchHost,
+	type RefetchSetup,
+} from "./refetch.ts";

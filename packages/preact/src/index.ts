@@ -4,9 +4,12 @@ export {
 	useLocation,
 	useNavigate,
 	useNavigationBlocker,
+	useRefetch,
 	type NavigationBlocker,
 	type UseFormResult,
 	type UseLocationResult,
+	type UseRefetchResult,
 } from "./context.ts";
+export type { RefetchError, RefetchOptions } from "@bartokjs/pages/renderer";
 export { Link, type LinkProps } from "./link.tsx";
 export type { Component } from "./nest.ts";

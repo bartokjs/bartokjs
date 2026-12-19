@@ -1,0 +1,312 @@
+// When a page's data is asked for again, and what is said of it: with a
+// client and a browser of the test's own.
+import { describe, expect, test } from "vitest";
+import type { Client, Refetched, Shown } from "./client.ts";
+import {
+	createRefetch,
+	stillRefetch,
+	type RefetchError,
+	type RefetchState,
+} from "./refetch.ts";
+
+// A browser whose time is the test's, and a client whose answers are.
+function setup() {
+	let now = 0;
+	let visible = true;
+	const timers: { at: number; run: () => void }[] = [];
+	const focus: (() => void)[] = [];
+	const online: (() => void)[] = [];
+	const shows = new Set<(shown: Shown, again: boolean) => void>();
+	// What each request that is on its way is answered with, when it is.
+	const asked: ((result: Refetched | undefined) => void)[] = [];
+
+	const client = {
+		subscribe(listener: (shown: Shown, again: boolean) => void) {
+			shows.add(listener);
+			return () => void shows.delete(listener);
+		},
+		refetch: () =>
+			new Promise<Refetched | undefined>((resolve) => void asked.push(resolve)),
+	} as Client;
+
+	const refetch = createRefetch({
+		client,
+		host: {
+			now: () => now,
+			visible: () => visible,
+			onFocus: (listener) => void focus.push(listener),
+			onOnline: (listener) => void online.push(listener),
+			timer(run, ms) {
+				const timer = { at: now + ms, run };
+				timers.push(timer);
+				return () => void timers.splice(timers.indexOf(timer), 1);
+			},
+		},
+	});
+
+	const states: RefetchState[] = [];
+	refetch.subscribe(() => void states.push(refetch.state()));
+
+	return {
+		refetch,
+		asked,
+		states,
+		// Lets time pass, with the timers that are due on the way.
+		pass(ms: number) {
+			const until = now + ms;
+			for (;;) {
+				const next = timers
+					.filter((timer) => timer.at <= until)
+					.sort((a, b) => a.at - b.at)[0];
+				if (!next) break;
+				now = next.at;
+				timers.splice(timers.indexOf(next), 1);
+				next.run();
+			}
+
+			now = until;
+		},
+		// Answers the request that is on its way, and waits for what is
+		// made of the answer.
+		async answer(result: Refetched | undefined = { ok: true }) {
+			asked.shift()!(result);
+			await new Promise((resolve) => setTimeout(resolve));
+		},
+		look(seen = true) {
+			visible = seen;
+			if (seen) for (const listener of focus) listener();
+		},
+		reconnect() {
+			for (const listener of online) listener();
+		},
+		// Another page is shown, or the same with other data.
+		show(again = false) {
+			for (const listener of shows) listener({} as Shown, again);
+		},
+	};
+}
+
+const IDLE = { refetching: false, error: undefined };
+
+describe("asking when told", () => {
+	test("says that it is asking, and nothing once data came", async () => {
+		const { refetch, asked, states, answer } = setup();
+		expect(refetch.state()).toEqual(IDLE);
+
+		const done = refetch.refetch();
+		expect(asked).toHaveLength(1);
+		expect(refetch.state()).toEqual({ refetching: true, error: undefined });
+
+		await answer();
+		expect(await done).toBeUndefined();
+		expect(states).toEqual([{ refetching: true, error: undefined }, IDLE]);
+	});
+
+	test("says what came where it was not data, until data comes", async () => {
+		const { refetch, states, answer } = setup();
+
+		const refused = refetch.refetch();
+		await answer({ ok: false, status: 401, data: "login" });
+		const error: RefetchError = { status: 401, data: "login" };
+		expect(await refused).toEqual(error);
+		expect(refetch.state()).toEqual({ refetching: false, error });
+
+		// Still said while it is asked for again.
+		const redirected = refetch.refetch();
+		expect(refetch.state()).toEqual({ refetching: true, error });
+		await answer({ ok: false, status: 302, redirect: "http://localhost/in" });
+		expect(await redirected).toEqual({
+			status: 302,
+			redirect: "http://localhost/in",
+		});
+
+		const nothing = refetch.refetch();
+		await answer({ ok: false, status: 0 });
+		expect(await nothing).toEqual({ status: 0 });
+
+		void refetch.refetch();
+		await answer();
+		expect(refetch.state()).toEqual(IDLE);
+		expect(states.at(-1)).toBe(refetch.state());
+	});
+
+	test("is one request at a time, whoever asks", async () => {
+		const { refetch, asked, answer } = setup();
+		const one = refetch.refetch();
+		expect(refetch.refetch()).toBe(one);
+		expect(asked).toHaveLength(1);
+
+		await answer();
+		void refetch.refetch();
+		expect(asked).toHaveLength(1);
+	});
+
+	test("is over when another page is shown, whose state is its own", async () => {
+		const { refetch, asked, answer, show } = setup();
+
+		void refetch.refetch();
+		await answer({ ok: false, status: 500 });
+		show();
+		expect(refetch.state()).toEqual(IDLE);
+
+		const overtaken = refetch.refetch();
+		show();
+		expect(refetch.state()).toEqual(IDLE);
+		// The new page can be asked for while the old answer is on its way.
+		const fresh = refetch.refetch();
+		expect(fresh).not.toBe(overtaken);
+		expect(asked).toHaveLength(2);
+
+		// The client says nothing of a page that is no longer shown.
+		await answer(undefined);
+		expect(await overtaken).toBeUndefined();
+		expect(refetch.state()).toEqual({ refetching: true, error: undefined });
+		await answer({ ok: false, status: 403 });
+		expect(await fresh).toEqual({ status: 403 });
+	});
+});
+
+describe("asking by itself", () => {
+	test("does nothing unless somebody says when", () => {
+		const { asked, pass, look, reconnect } = setup();
+		pass(60_000);
+		look();
+		reconnect();
+		expect(asked).toEqual([]);
+	});
+
+	test("asks every so often, counted from when the data came", async () => {
+		const { refetch, asked, pass, answer, show } = setup();
+		const end = refetch.watch({ interval: 5_000 });
+
+		pass(4_999);
+		expect(asked).toHaveLength(0);
+		pass(1);
+		expect(asked).toHaveLength(1);
+
+		// Not again while one is on its way, however long it takes.
+		pass(20_000);
+		expect(asked).toHaveLength(1);
+		await answer();
+		pass(4_999);
+		expect(asked).toHaveLength(0);
+		pass(1);
+		expect(asked).toHaveLength(1);
+		await answer({ ok: false, status: 0 });
+
+		// Another page: from when that was shown.
+		pass(3_000);
+		show();
+		pass(4_999);
+		expect(asked).toHaveLength(0);
+		pass(1);
+		expect(asked).toHaveLength(1);
+		await answer();
+
+		end();
+		pass(60_000);
+		expect(asked).toHaveLength(0);
+	});
+
+	test("the shortest interval counts, while its component is there", async () => {
+		const { refetch, asked, pass, answer } = setup();
+		refetch.watch({ interval: 10_000 });
+		const end = refetch.watch({ interval: 2_000 });
+
+		pass(2_000);
+		expect(asked).toHaveLength(1);
+		await answer();
+
+		end();
+		pass(2_000);
+		expect(asked).toHaveLength(0);
+		pass(8_000);
+		expect(asked).toHaveLength(1);
+	});
+
+	test("waits while nobody sees the document, and asks at once when somebody does", async () => {
+		const { refetch, asked, pass, answer, look } = setup();
+		refetch.watch({ interval: 5_000 });
+
+		look(false);
+		pass(60_000);
+		expect(asked).toHaveLength(0);
+
+		look();
+		expect(asked).toHaveLength(1);
+		await answer();
+
+		// Looked at again before the time is up: not the interval's to ask.
+		look(false);
+		pass(1_000);
+		look();
+		expect(asked).toHaveLength(0);
+		pass(4_000);
+		expect(asked).toHaveLength(1);
+	});
+
+	test("asks when the document is looked at again, for data that is old enough", async () => {
+		const { refetch, asked, pass, answer, look, reconnect } = setup();
+		refetch.watch({ onFocus: true });
+
+		// A second, unless something else is said.
+		pass(999);
+		look();
+		expect(asked).toHaveLength(0);
+		pass(1);
+		look();
+		expect(asked).toHaveLength(1);
+		await answer();
+
+		// Not for the network, which nobody named.
+		pass(10_000);
+		reconnect();
+		expect(asked).toHaveLength(0);
+
+		refetch.watch({ onFocus: true, minAge: 0 });
+		void refetch.refetch();
+		await answer();
+		look();
+		expect(asked).toHaveLength(1);
+	});
+
+	test("asks when the network is back, where that is said", async () => {
+		const { refetch, asked, pass, answer, look, reconnect } = setup();
+		const end = refetch.watch({ onReconnect: true, minAge: 30_000 });
+
+		pass(29_999);
+		reconnect();
+		expect(asked).toHaveLength(0);
+		pass(1);
+		look();
+		expect(asked).toHaveLength(0);
+		reconnect();
+		expect(asked).toHaveLength(1);
+		await answer();
+
+		end();
+		pass(60_000);
+		reconnect();
+		expect(asked).toHaveLength(0);
+	});
+
+	test("counts the data that was asked for by itself as new", async () => {
+		const { refetch, asked, pass, show } = setup();
+		refetch.watch({ interval: 5_000 });
+
+		pass(4_000);
+		// The client showed the page with other data.
+		show(true);
+		pass(1_000);
+		expect(asked).toHaveLength(0);
+	});
+});
+
+test("on the server nothing is asked", async () => {
+	const still = stillRefetch();
+	expect(still).toBe(stillRefetch());
+	expect(still.state()).toEqual(IDLE);
+	expect(await still.refetch()).toBeUndefined();
+	still.watch({ interval: 1 })();
+	still.subscribe(() => {})();
+});

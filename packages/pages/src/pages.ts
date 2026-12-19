@@ -39,6 +39,7 @@ import {
 import { stillForms, withoutAction, type FormResult } from "./form.ts";
 import { stillNavigation } from "./navigation.ts";
 import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
+import { stillRefetch } from "./refetch.ts";
 import type { RenderOptions, ServerRenderer } from "./renderer.ts";
 import { submit, type FormTable } from "./server-form.ts";
 
@@ -752,7 +753,11 @@ async function respond(
 		try {
 			root = await renderer.render(
 				plan(layouts, pageModule, payload, renderer.Boundary),
-				{ navigation: stillNavigation(href), forms: stillForms(form) },
+				{
+					navigation: stillNavigation(href),
+					forms: stillForms(form),
+					refetch: stillRefetch(),
+				},
 				how,
 				{
 					take() {

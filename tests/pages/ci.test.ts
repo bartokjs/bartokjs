@@ -1153,6 +1153,87 @@ function suite(renderer: string, mode: Mode) {
 			});
 		});
 
+		describe("a page's data, asked for again", () => {
+			const stamp = () => page.locator("#stamp").textContent();
+			// Waits until the page has other data than it had.
+			const another = (was: string | null) =>
+				page.waitForFunction(
+					(old) => document.getElementById("stamp")?.textContent !== old,
+					was,
+				);
+			// What has become of the reader's session, as the page's load
+			// reads it.
+			const session = (value?: string) =>
+				page.evaluate((said) => {
+					document.cookie =
+						said === undefined
+							? "refetch=; path=/; max-age=0"
+							: `refetch=${said}; path=/`;
+				}, value);
+
+			test("is shown in the place of what the page had, and the page stays", async () => {
+				await open("/refetch");
+				await mark();
+				const first = await stamp();
+				await page.locator("#typed").fill("kept");
+
+				await page.locator("#refetch").click();
+				await another(first);
+				await sees("fresh");
+				expect(await page.locator("#typed").inputValue()).toBe("kept");
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("leaves the page as it is when anything else comes, and says what", async () => {
+				await open("/refetch");
+				await mark();
+				const first = await stamp();
+				await page.locator("#typed").fill("kept");
+
+				try {
+					// The session ended: the page's load refuses.
+					await session("refuse");
+					await page.locator("#refetch").click();
+					await sees("error 401 Session ended");
+					expect(await stamp()).toBe(first);
+					expect(await page.locator("#typed").inputValue()).toBe("kept");
+
+					// A redirect is said, and not followed.
+					await session("redirect");
+					await page.locator("#refetch").click();
+					await sees(`error 302 ${host}/redirect/target`);
+					expect(await stamp()).toBe(first);
+					expect(page.url()).toBe(host + "/refetch");
+				} finally {
+					await session();
+				}
+
+				await page.locator("#refetch").click();
+				await another(first);
+				await sees("fresh");
+				expect(await page.locator("#typed").inputValue()).toBe("kept");
+				expect(await marked()).toBe(true);
+			});
+
+			test("is asked for by itself, every so often and when the document is looked at again", async () => {
+				await open("/refetch?interval=300");
+				const first = await stamp();
+				await another(first);
+				const second = await stamp();
+				await another(second);
+
+				await open("/refetch?focus");
+				const before = await stamp();
+				await sleep(500);
+				expect(await stamp()).toBe(before);
+				await page.evaluate(
+					() => void document.dispatchEvent(new Event("visibilitychange")),
+				);
+				await another(before);
+			});
+		});
+
 		describe("guards", () => {
 			const CASES = [
 				["none", "/guard", "Not Found"],

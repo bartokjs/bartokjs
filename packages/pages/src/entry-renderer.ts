@@ -27,6 +27,13 @@ export {
 	type Forms,
 	type ServerForm,
 } from "./form.ts";
+export {
+	stillRefetch,
+	type Refetch,
+	type RefetchError,
+	type RefetchOptions,
+	type RefetchState,
+} from "./refetch.ts";
 export { hotExportsOf } from "./hot.ts";
 export {
 	follow,

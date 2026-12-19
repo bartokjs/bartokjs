@@ -19,6 +19,7 @@ import { stillForms } from "./form.ts";
 import { stillNavigation } from "./navigation.ts";
 import type { PagePayload } from "./payload.ts";
 import { plan, type Level } from "./plan.ts";
+import { stillRefetch } from "./refetch.ts";
 import { find, routes } from "./vite/fixture/routes.client.gen.ts";
 import { pages } from "./vite/fixture/routes.gen.ts";
 import { shared } from "./vite/fixture/shared.ts";
@@ -73,6 +74,7 @@ const rendered = (shown: Shown) =>
 		{
 			navigation: stillNavigation(shown.url),
 			forms: stillForms(shown.payload.form),
+			refetch: stillRefetch(),
 		},
 		{},
 		{ take: () => [] },
@@ -95,6 +97,7 @@ async function served(path: string, headers: Record<string, string> = {}) {
 }
 
 const ADA = { "x-user": "ada" };
+const dataOf = (path: string) => `/_app/data${path}/data.json`;
 
 describe("a page that needs the server", () => {
 	test.each([
@@ -458,6 +461,7 @@ describe("the page of a document that has no payload", () => {
 					{
 						navigation: stillNavigation(shown.url),
 						forms: stillForms(undefined),
+						refetch: stillRefetch(),
 					},
 					{},
 					{ take: () => [] },
@@ -539,6 +543,210 @@ describe("the page of a document that has no payload", () => {
 			((await made.begin(ORIGIN + "/gone")) as Shown).payload.failure,
 		).toEqual(plain(500));
 		expect(asked).toEqual([]);
+	});
+});
+
+describe("the data of the page that is shown, asked for again", () => {
+	test("is shown in the place of what the page had, as the same page", async () => {
+		let user = "ada";
+		const { client: made, asked } = client(
+			{},
+			{
+				fetch: (url, init) => {
+					asked.push(url);
+					return Promise.resolve(
+						handle(
+							new Request(ORIGIN + url, {
+								headers: {
+									...(init.headers as Record<string, string>),
+									"x-user": user,
+								},
+							}),
+						),
+					);
+				},
+			},
+		);
+		const first = (await made.load("/admin/acme"))!;
+		made.show(first);
+		const shows: [Shown, boolean][] = [];
+		made.subscribe((shown, again) => void shows.push([shown, again]));
+
+		user = "bob";
+		expect(await made.refetch()).toEqual({ ok: true });
+		expect(asked).toEqual([
+			"/_app/data/admin/acme/data.json",
+			"/_app/data/admin/acme/data.json",
+		]);
+
+		const shown = made.current()!;
+		expect(shows).toEqual([[shown, true]]);
+		expect(shown.url).toBe(first.url);
+		expect(shown.page).toBe(first.page);
+		expect(shown.layouts).toBe(first.layouts);
+		expect(rendered(shown)).toBe(
+			(await served("/admin/acme", { "x-user": "bob" })).root,
+		);
+		expect(rendered(shown)).not.toBe(rendered(first));
+	});
+
+	test("leaves the page as it is for a refusal, and says what came", async () => {
+		let headers: Record<string, string> = ADA;
+		const { client: made, reloaded } = client(
+			{},
+			{
+				fetch: (url) =>
+					Promise.resolve(handle(new Request(ORIGIN + url, { headers }))),
+			},
+		);
+		const first = (await made.load("/admin/acme"))!;
+		made.show(first);
+
+		// The session ended.
+		headers = {};
+		expect(await made.refetch()).toEqual({
+			ok: false,
+			status: 401,
+			data: { site: "fixture" },
+		});
+		expect(made.current()).toBe(first);
+		expect(reloaded).toEqual([]);
+	});
+
+	test.each([
+		[
+			"a redirect, which is not followed",
+			() =>
+				new Response(
+					'[{"pages":1,"redirect":2,"status":3},"dev","/login?from=x",303]',
+				),
+			{ ok: false, status: 303, redirect: ORIGIN + "/login?from=x" },
+		],
+		[
+			"a page of HTML",
+			() => new Response("<!DOCTYPE html><p>Log in</p>", { status: 200 }),
+			{ ok: false, status: 200 },
+		],
+		[
+			"a hook's own answer",
+			() => new Response(null, { status: 429 }),
+			{ ok: false, status: 429 },
+		],
+		[
+			"nothing",
+			() => Promise.reject(new TypeError("offline")),
+			{ ok: false, status: 0 },
+		],
+	])("leaves the page as it is for %s", async (_name, answer, expected) => {
+		let later = false;
+		const { client: made, reloaded } = client(ADA, {
+			fetch: (url, init) =>
+				later
+					? Promise.resolve(answer())
+					: Promise.resolve(
+							handle(
+								new Request(ORIGIN + url, {
+									headers: { ...(init.headers as object), ...ADA },
+								}),
+							),
+						),
+		});
+		const first = (await made.load("/admin/acme"))!;
+		made.show(first);
+
+		later = true;
+		expect(await made.refetch()).toEqual(expected);
+		expect(made.current()).toBe(first);
+		expect(reloaded).toEqual([]);
+	});
+
+	test("leaves the page as it is where another page answered", async () => {
+		let path = "/admin/acme";
+		const { client: made } = client(ADA, {
+			fetch: (_url, init) =>
+				Promise.resolve(
+					handle(
+						new Request(ORIGIN + dataOf(path), {
+							headers: { ...(init.headers as object), ...ADA },
+						}),
+					),
+				),
+		});
+		const first = (await made.load("/admin/acme"))!;
+		made.show(first);
+
+		// A level declines now, and the page that is not found answers.
+		path = "/admin/none";
+		expect(await made.refetch()).toEqual({ ok: false, status: 404 });
+		expect(made.current()).toBe(first);
+	});
+
+	test("is one request at a time, and nothing once another page is shown", async () => {
+		const waiting: ((response: Response) => void)[] = [];
+		let hold = false;
+		const { client: made, asked } = client(ADA, {
+			fetch: (url, init) => {
+				asked.push(url);
+				const response = () =>
+					handle(
+						new Request(ORIGIN + url, {
+							headers: { ...(init.headers as object), ...ADA },
+						}),
+					);
+				return hold
+					? new Promise<Response>(
+							(resolve) =>
+								void waiting.push(
+									() => void Promise.resolve(response()).then(resolve),
+								),
+						)
+					: Promise.resolve(response());
+			},
+		});
+		expect(await made.refetch()).toBeUndefined();
+
+		const first = (await made.load("/admin/acme"))!;
+		const other = (await made.load("/"))!;
+		made.show(first);
+
+		hold = true;
+		const one = made.refetch();
+		const two = made.refetch();
+		expect(two).toBe(one);
+		expect(asked).toHaveLength(3);
+
+		made.show(other);
+		waiting[0]!(new Response());
+		expect(await one).toBeUndefined();
+		expect(made.current()).toBe(other);
+	});
+
+	test("asks nothing for a page that has nothing of the server, and keeps what became of a form", async () => {
+		const made = createClient({
+			routes: [
+				{
+					layouts: [],
+					page: () => Promise.resolve({ default: () => h("main", null, "x") }),
+					data: false,
+				},
+			],
+			find: () => ({ found: true, data: 0, params: {} }),
+			origin: ORIGIN,
+			reload: () => {},
+			fetch: () => Promise.reject(new Error("not to be asked")),
+		});
+		made.show((await made.load("/static"))!);
+		const shown = made.current();
+		expect(await made.refetch()).toEqual({ ok: true });
+		expect(made.current()).toBe(shown);
+
+		// With data: the form's answer stays in what is shown.
+		const { client: withData } = client(ADA);
+		const page = (await withData.load("/admin/acme"))!;
+		const form = { id: "save", ok: true, status: 200, data: "saved" };
+		withData.show({ ...page, payload: { ...page.payload, form } });
+		expect(await withData.refetch()).toEqual({ ok: true });
+		expect(withData.current()!.payload.form).toBe(form);
 	});
 });
 

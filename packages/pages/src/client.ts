@@ -154,13 +154,39 @@ export type Sent =
 	 */
 	| { failed: number };
 
+/**
+ * What became of asking for a page's data again: the page has it, or the
+ * page is as it was, with what came in the place of data.
+ */
+export type Refetched =
+	| { ok: true }
+	| {
+			ok: false;
+			/**
+			 * The status of what came: of a level that refused or failed, of
+			 * a redirect, or of an answer that is no data. 0 when nothing came.
+			 */
+			status: number;
+			/** What a level refused with. */
+			data?: unknown;
+			/** Where the server redirected to. It is not gone to. */
+			redirect?: string;
+	  };
+
 export interface Client {
 	/** What is shown. */
 	current(): Shown | undefined;
-	/** Shows a page, and tells the listeners. */
-	show(shown: Shown): void;
-	/** Calls a function whenever another page is shown. Returns what ends it. */
-	subscribe(listener: (shown: Shown) => void): () => void;
+	/**
+	 * Shows a page, and tells the listeners.
+	 *
+	 * @param again Whether it is the page that is shown, with other data.
+	 */
+	show(shown: Shown, again?: boolean): void;
+	/**
+	 * Calls a function whenever a page is shown: another one, or the same
+	 * with its data asked for again (`again`). Returns what ends it.
+	 */
+	subscribe(listener: (shown: Shown, again: boolean) => void): () => void;
 	/**
 	 * Takes the page that the server rendered, from the payload in the
 	 * document: imports its modules and shows it.
@@ -221,6 +247,21 @@ export interface Client {
 	 * that was sent twice may have been taken twice.
 	 */
 	submit(id: string, body: FormData): Promise<Sent>;
+	/**
+	 * Asks for the data of the page that is shown again, and shows the
+	 * page with it. One request at a time: asked while one is on its way,
+	 * it gives that one's answer.
+	 *
+	 * Only data takes the place of data. For anything else that comes (a
+	 * redirect, a level that refused or failed, another page that answered,
+	 * nothing that is data) the page stays as it is, and what came is said:
+	 * nothing is followed and nothing is loaded in full. What became of a
+	 * form that was sent stays known.
+	 *
+	 * Gives `undefined` when another page is shown by the time the answer
+	 * comes, or when no page is shown.
+	 */
+	refetch(): Promise<Refetched | undefined>;
 }
 
 // A server that redirects in a circle is the browser's to complain about.
@@ -245,7 +286,10 @@ export function createClient(options: ClientOptions): Client {
 				result: Promise<Shown | Leave | undefined>;
 		  }
 		| undefined;
-	const listeners = new Set<(shown: Shown) => void>();
+	const listeners = new Set<(shown: Shown, again: boolean) => void>();
+	// The data that is being asked for again, and for which page.
+	let asking:
+		{ from: Shown; result: Promise<Refetched | undefined> } | undefined;
 
 	const { latest } = options;
 	const modulesOf = (route: ClientRoute) =>
@@ -261,13 +305,13 @@ export function createClient(options: ClientOptions): Client {
 				: undefined,
 		);
 
-	// The answer of the data route. For anything else that came in its
-	// place (a page of HTML, the answer of a hook or of a host, the data of
-	// another build) the status of that, and 0 for nothing at all.
+	// The answer of the data route, with its status. For anything else that
+	// came in its place (a page of HTML, the answer of a hook or of a host,
+	// the data of another build) the status alone, and 0 for nothing at all.
 	async function request(
 		url: URL,
 		signal: AbortSignal | undefined,
-	): Promise<Payload | number> {
+	): Promise<{ status: number; payload?: Payload }> {
 		let status = 0;
 		try {
 			const response = await ask(dataPath(url.pathname) + url.search, {
@@ -279,9 +323,11 @@ export function createClient(options: ClientOptions): Client {
 			// status in the body.
 			status = response.status;
 			const value: unknown = parse(await response.text());
-			return isPayload(value) && value.pages === buildId ? value : status;
+			return isPayload(value) && value.pages === buildId
+				? { status, payload: value }
+				: { status };
 		} catch {
-			return status;
+			return { status };
 		}
 	}
 
@@ -336,9 +382,9 @@ export function createClient(options: ClientOptions): Client {
 
 			let payload: PagePayload | undefined;
 			if (route.data) {
-				const got = await request(url, signal);
+				const { status, payload: got } = await request(url, signal);
 				if (signal?.aborted) return undefined;
-				if (typeof got === "number") return { ...leave(), status: got };
+				if (!got) return { ...leave(), status };
 
 				if ("redirect" in got) {
 					url = new URL(got.redirect, url);
@@ -380,9 +426,40 @@ export function createClient(options: ClientOptions): Client {
 		return { ...leave(), circle: true };
 	}
 
-	function show(next: Shown): void {
+	function show(next: Shown, again = false): void {
 		shown = next;
-		for (const listener of listeners) listener(next);
+		for (const listener of listeners) listener(next, again);
+	}
+
+	async function again(from: Shown): Promise<Refetched | undefined> {
+		const url = new URL(from.url);
+		const found = find("GET", url.pathname);
+		// Nothing of the server: what the page has is all that there is.
+		if (!found.found || !routes[found.data]?.data) return { ok: true };
+
+		const { status, payload } = await request(url, undefined);
+		if (shown !== from) return undefined;
+
+		if (!payload) return { ok: false, status };
+		if ("redirect" in payload) {
+			return {
+				ok: false,
+				status: payload.status,
+				redirect: new URL(payload.redirect, from.url).href,
+			};
+		}
+
+		const { failure } = payload;
+		if (failure) {
+			return { ok: false, status: failure.status, data: failure.data };
+		}
+
+		// A level declined or rewrote, and another page answered.
+		if (payload.route !== from.payload.route) return { ok: false, status };
+
+		const { form } = from.payload;
+		show({ ...from, payload: form ? { ...payload, form } : payload }, true);
+		return { ok: true };
 	}
 
 	return {
@@ -468,6 +545,18 @@ export function createClient(options: ClientOptions): Client {
 			const next: Shown = { url: from.url, layouts, page, payload: got };
 			if (shown === from) show(next);
 			return { shown: next };
+		},
+
+		refetch() {
+			const from = shown;
+			if (!from) return Promise.resolve(undefined);
+			if (asking?.from === from) return asking.result;
+
+			const result = again(from).finally(() => {
+				if (asking?.result === result) asking = undefined;
+			});
+			asking = { from, result };
+			return result;
 		},
 
 		async begin(url) {
