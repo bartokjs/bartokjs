@@ -174,6 +174,7 @@ const PAGE_EXPORTS = [
 	"common",
 	"serverHooks",
 	"serverLoad",
+	"clientLoad",
 	"renderOptions",
 ];
 const LAYOUT_EXPORTS = [...PAGE_EXPORTS, "serverBeforeLoad"];
@@ -185,6 +186,12 @@ export const SERVER_EXPORTS: readonly string[] = [
 	"serverLoad",
 	"renderOptions",
 ];
+
+/**
+ * The exports that are the browser's alone: the server's build has none,
+ * and nothing of what only they imported.
+ */
+export const CLIENT_EXPORTS: readonly string[] = ["clientLoad"];
 
 /**
  * The exports that the server has no use for where the browser renders
@@ -200,6 +207,7 @@ const DATA_EXPORTS = ["serverHooks", "serverBeforeLoad", "serverLoad"];
 const HINTS: Record<string, string> = {
 	load: "serverLoad",
 	loader: "serverLoad",
+	clientLoader: "clientLoad",
 	beforeLoad: "serverBeforeLoad",
 	hooks: "serverHooks",
 	ErrorBoundary: "Boundary",
@@ -460,6 +468,14 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			}),
 			name: "bartok-pages:server-exports",
 			applyToEnvironment: (environment) => environment.name === "client",
+		},
+		{
+			...removeExports({
+				include: (file) => modules.has(file),
+				remove: CLIENT_EXPORTS,
+			}),
+			name: "bartok-pages:client-exports",
+			applyToEnvironment: (environment) => environment.name !== "client",
 		},
 		{
 			// A module with server forms. For the server each form is given
@@ -934,15 +950,35 @@ export function generateRoutes(
 		name: string,
 		exports: ReadonlySet<string>,
 	) => {
+		// A level with a load of the browser has the server's data when
+		// the server renders it, and what that load gave from then on.
+		const server = exports.has("serverLoad")
+			? `DataOf<typeof ${name}.serverLoad>`
+			: undefined;
 		const parts = [
 			parent ? `Levels[${key(parent.module)}]["props"]` : undefined,
-			exports.has("serverLoad")
-				? `DataOf<typeof ${name}.serverLoad>`
-				: undefined,
+			exports.has("clientLoad")
+				? `(${server ?? "{}"} | DataOf<typeof ${name}.clientLoad>)`
+				: server,
 			exports.has("common") ? `typeof ${name}.common` : undefined,
 		].filter((part) => part !== undefined);
 		return parts.length > 0 ? parts.join(" & ") : "{}";
 	};
+	// What a level's `clientLoad` is given: only for a level that has one.
+	const clientOf = (
+		name: string,
+		exports: ReadonlySet<string>,
+		pattern: string,
+	) =>
+		exports.has("clientLoad")
+			? [
+					`\t\tclient: ClientLoadContext<PathParams<${JSON.stringify(pattern)}>, ${
+						exports.has("serverLoad")
+							? `DataOf<typeof ${name}.serverLoad>`
+							: "{}"
+					}>;`,
+				]
+			: [];
 
 	for (const layout of layouts.values()) {
 		const params = `{ params: PathParams<${JSON.stringify(prefixOf(layout.patterns))}> }`;
@@ -951,6 +987,7 @@ export function generateRoutes(
 			`\t\tbefore: CtxOf<typeof ${layout.before}> & ${params};`,
 			`\t\tctx: CtxOf<typeof ${layout.chain}> & ${params};`,
 			`\t\tprops: ${propsOf(layout.parent, layout.name, layout.exports)};`,
+			...clientOf(layout.name, layout.exports, prefixOf(layout.patterns)),
 			`\t\thead: HeadOf<Levels[${key(layout.module)}]["props"], PathParams<${JSON.stringify(prefixOf(layout.patterns))}>>;`,
 			`\t};`,
 		);
@@ -991,6 +1028,7 @@ export function generateRoutes(
 			`\t${key(route.page)}: {`,
 			`\t\tctx: CtxOf<typeof ${chain}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
 			`\t\tprops: ${propsOf(parent, name, exports)};`,
+			...clientOf(name, exports, route.pattern),
 			`\t\thead: HeadOf<Levels[${key(route.page)}]["props"], PathParams<${JSON.stringify(route.pattern)}>>;`,
 			`\t};`,
 		);
@@ -1097,6 +1135,7 @@ export function generateRoutes(
 		"forms",
 		"further",
 		"page",
+		"type ClientLoadContext",
 		"type CtxOf",
 		"type DataOf",
 		"type HeadOf",

@@ -1263,6 +1263,90 @@ function suite(renderer: string, mode: Mode) {
 			});
 		});
 
+		describe("a level's load of the browser", () => {
+			// What only the browser has, which the page's load reads.
+			const store = (value?: string) =>
+				page.evaluate((said) => {
+					if (said === undefined) localStorage.removeItem("client-load");
+					else localStorage.setItem("client-load", said);
+				}, value);
+			const titled = (title: string) =>
+				page.waitForFunction((wanted) => document.title === wanted, title);
+
+			test("adds to the server's page once the browser has taken it over", async () => {
+				// The server renders with what it has.
+				const { html } = await read("/stored");
+				expect(html).toContain("From the server");
+				expect(html).toContain("Stored: not yet");
+				expect(html).toContain("<title>Not yet</title>");
+
+				await open("/");
+				await store("a draft");
+				try {
+					await open("/stored?box=in");
+					await sees("Stored: a draft, box: in");
+					await titled("Stored: a draft");
+					expect(await page.locator("#from").textContent()).toBe(
+						"From the server",
+					);
+					// Nothing says that the page is not what the server rendered.
+					expect(errors).toEqual([]);
+
+					// A navigation has it from the page's first render.
+					await mark();
+					await page.locator("#to-box").click();
+					await sees("Stored: a draft, box: out");
+					expect(await marked()).toBe(true);
+					expect(errors).toEqual([]);
+				} finally {
+					await store();
+				}
+			});
+
+			test("can send the browser elsewhere, and refuse", async () => {
+				await open("/");
+				try {
+					await store("redirect");
+					await page.goto(host + "/stored");
+					await sees("Redirected");
+					expect(page.url()).toBe(host + "/redirect/target");
+
+					await store("refuse");
+					await page.goto(host + "/stored");
+					await sees("Internal Error");
+					expect(page.url()).toBe(host + "/stored");
+				} finally {
+					await store();
+				}
+			});
+
+			test("is all the data of a page that the browser renders, from its first render", async () => {
+				await open("/");
+				await store("a draft");
+				try {
+					await open("/client/stored");
+					await sees("Stored: a draft");
+
+					// With the server's data, where the shell has it.
+					await open("/client/loaded/stored");
+					await sees("Stored: a draft");
+					expect(await page.locator("#from").textContent()).toBe(
+						"From the server",
+					);
+
+					await open("/stored");
+					await mark();
+					await page.locator("#to-stored").click();
+					await sees("Stored: a draft");
+					expect(page.url()).toBe(host + "/client/stored");
+					expect(await marked()).toBe(true);
+					expect(errors).toEqual([]);
+				} finally {
+					await store();
+				}
+			});
+		});
+
 		describe("a server form outside what guards a page", () => {
 			const stamp = () => page.locator("#stamp").textContent();
 			// The reader's session, as the layout of the folder reads it.

@@ -1,6 +1,7 @@
 // The plugins for Vite.
 export {
 	BROWSER_EXPORTS,
+	CLIENT_EXPORTS,
 	routes,
 	SERVER_EXPORTS,
 	type PagesApi,

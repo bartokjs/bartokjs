@@ -6,16 +6,20 @@ import { bartok } from "bartokjs";
 import { createFetchHandler } from "bartokjs/fetch";
 import type { Component } from "@bartokjs/preact";
 import { renderer } from "@bartokjs/preact/server";
-import { parse } from "devalue";
+import { parse, stringify } from "devalue";
 import { h } from "preact";
 import { describe, expect, test } from "vitest";
 import {
 	createClient,
+	type ClientLoadContext,
 	type ClientOptions,
 	type ClientRoute,
+	type Find,
+	type LevelModule,
 	type Shown,
 } from "./client.ts";
 import { stillForms } from "./form.ts";
+import { redirect, refused } from "./outcome.ts";
 import { stillNavigation } from "./navigation.ts";
 import type { PagePayload } from "./payload.ts";
 import { plan, type Level } from "./plan.ts";
@@ -805,5 +809,315 @@ test("the written finder finds what the server's routes do", () => {
 	expect(find("GET", "/admin")).toMatchObject({
 		data: 3,
 		params: { rest: "/admin" },
+	});
+});
+
+describe("a level's load of the browser", () => {
+	const SERVER: PagePayload = {
+		pages: "dev",
+		route: 0,
+		params: { box: "in" },
+		data: [{ user: "ada" }, { messages: 3 }],
+		common: {},
+	};
+	const LOGIN: PagePayload = {
+		pages: "dev",
+		route: 1,
+		params: {},
+		data: [{}],
+		common: {},
+	};
+
+	// A page under a layout, and a page to sign in. The server answers
+	// with what the test says, when the test says.
+	function made(
+		modules: { layout?: LevelModule; page: LevelModule },
+		options: { data?: boolean; answer?: () => unknown } = {},
+	) {
+		const asked: string[] = [];
+		const reported: unknown[] = [];
+		const waiting: (() => void)[] = [];
+		const state = { hold: false };
+		const answer = options.answer ?? (() => SERVER);
+		const login: LevelModule = { default: () => null };
+		const made = createClient({
+			routes: [
+				{
+					layouts: [() => Promise.resolve(modules.layout ?? {})],
+					page: () => Promise.resolve(modules.page),
+					data: options.data ?? true,
+				},
+				{ layouts: [], page: () => Promise.resolve(login), data: true },
+			],
+			find: (_method, path): ReturnType<Find> =>
+				path === "/inbox"
+					? { found: true, data: 0, params: { box: "in" } }
+					: path === "/login"
+						? { found: true, data: 1, params: {} }
+						: { found: false },
+			origin: ORIGIN,
+			reload: () => {},
+			report: (error) => void reported.push(error),
+			fetch: (url) => {
+				asked.push(url);
+				const response = () =>
+					new Response(stringify(url.includes("/login") ? LOGIN : answer()));
+				return state.hold
+					? new Promise(
+							(resolve) => void waiting.push(() => resolve(response())),
+						)
+					: Promise.resolve(response());
+			},
+		});
+
+		return { client: made, asked, reported, waiting, state, login };
+	}
+
+	test("gives the level's data in the place of the server's, which it can ask for", async () => {
+		const given: ClientLoadContext[] = [];
+		const { client, asked } = made({
+			page: {
+				async clientLoad(context: ClientLoadContext) {
+					given.push(context);
+					return { ...(await context.serverData()), draft: "kept here" };
+				},
+			},
+		});
+
+		const shown = (await client.load("/inbox?unread"))!;
+		// The layout has no load of its own: the server's data as it is.
+		expect(shown.payload.data).toEqual([
+			{ user: "ada" },
+			{ messages: 3, draft: "kept here" },
+		]);
+		expect(asked).toEqual(["/_app/data/inbox/data.json?unread"]);
+		expect(given).toHaveLength(1);
+		expect(given[0]!.params).toEqual({ box: "in" });
+		expect(given[0]!.url.href).toBe(ORIGIN + "/inbox?unread");
+		expect(given[0]!.signal.aborted).toBe(false);
+	});
+
+	test("runs beside the request for the server's data, and the page waits for both", async () => {
+		const order: string[] = [];
+		const { client, waiting, state } = made({
+			layout: {
+				clientLoad() {
+					order.push("layout");
+					return { theme: "dark" };
+				},
+			},
+			page: {
+				async clientLoad(context: ClientLoadContext) {
+					order.push("page");
+					const data = await context.serverData();
+					order.push("page has the server's");
+					return data;
+				},
+			},
+		});
+
+		state.hold = true;
+		const loading = client.load("/inbox");
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(order).toEqual(["layout", "page"]);
+
+		waiting.shift()!();
+		const shown = (await loading)!;
+		expect(order).toEqual(["layout", "page", "page has the server's"]);
+		// What a load gave is the level's, whether it has the server's in
+		// it or not.
+		expect(shown.payload.data).toEqual([{ theme: "dark" }, { messages: 3 }]);
+		// Given back as it was: nothing of the page is another object.
+		expect(shown.payload.data[1]).toEqual(SERVER.data[1]);
+	});
+
+	test("is all that a page without anything of the server has", async () => {
+		const { client, asked } = made(
+			{
+				page: {
+					clientLoad: async (context: ClientLoadContext) => ({
+						server: await context.serverData(),
+						stored: 1,
+					}),
+				},
+			},
+			{ data: false },
+		);
+
+		const shown = (await client.load("/inbox"))!;
+		expect(shown.payload.data).toEqual([{}, { server: {}, stored: 1 }]);
+		expect(asked).toEqual([]);
+	});
+
+	test("can redirect, refuse and throw, as a load of the server can", async () => {
+		const away = made({ page: { clientLoad: () => redirect("/login") } });
+		const led = (await away.client.load("/inbox"))!;
+		expect(led.url).toBe(ORIGIN + "/login");
+		expect(led.page).toBe(away.login);
+
+		const no = made({
+			layout: { clientLoad: () => ({ theme: "dark" }) },
+			page: { clientLoad: () => refused(403, "Not yours") },
+		});
+		expect((await no.client.load("/inbox"))!.payload).toMatchObject({
+			// The levels outside have their data, as the server says it.
+			data: [{ theme: "dark" }],
+			failure: { level: 1, status: 403, data: "Not yours" },
+		});
+
+		const boom = new Error("boom");
+		const broken = made({
+			layout: {
+				clientLoad() {
+					throw boom;
+				},
+			},
+			page: { clientLoad: () => refused(403) },
+		});
+		// The outermost that failed is the one that is shown.
+		expect((await broken.client.load("/inbox"))!.payload).toMatchObject({
+			data: [],
+			failure: { level: 0, status: 500 },
+		});
+		expect(broken.reported).toEqual([boom]);
+	});
+
+	test("is for nothing where the server answers with something else", async () => {
+		let signal: AbortSignal | undefined;
+		let asked: unknown;
+		const failed: PagePayload = {
+			...SERVER,
+			data: [],
+			failure: { level: 0, status: 401, data: undefined },
+		};
+		const { client, reported } = made(
+			{
+				page: {
+					async clientLoad(context: ClientLoadContext) {
+						signal = context.signal;
+						asked = await context.serverData().catch(() => "nothing came");
+						throw new Error("after it was called off");
+					},
+				},
+			},
+			{ answer: () => failed },
+		);
+
+		const shown = (await client.load("/inbox"))!;
+		expect(shown.payload).toEqual(failed);
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(signal!.aborted).toBe(true);
+		expect(asked).toBe("nothing came");
+		// Nobody is told what a load did after it was called off.
+		expect(reported).toEqual([]);
+	});
+
+	test("runs for the server's page once it is taken over, and not before", async () => {
+		let extra: object | undefined = { draft: "kept here" };
+		let calls = 0;
+		const { client, asked } = made({
+			page: {
+				async clientLoad(context: ClientLoadContext) {
+					calls++;
+					const data = await context.serverData();
+					return extra ? { ...data, ...extra } : data;
+				},
+			},
+		});
+		const shows: [Shown, boolean][] = [];
+		client.subscribe((shown, again) => void shows.push([shown, again]));
+
+		const adopted = await client.adopt(SERVER, ORIGIN + "/inbox");
+		// What the server rendered is taken over with what it was
+		// rendered with.
+		expect(adopted.payload).toBe(SERVER);
+		expect(calls).toBe(0);
+
+		expect(await client.complete()).toBeUndefined();
+		const shown = client.current()!;
+		expect(shown.payload.data).toEqual([
+			{ user: "ada" },
+			{ messages: 3, draft: "kept here" },
+		]);
+		// The same page, with other data, and nothing asked of the server.
+		expect(shows).toEqual([
+			[adopted, false],
+			[shown, true],
+		]);
+		expect(asked).toEqual([]);
+
+		// A load that gives the server's data as it is changes nothing.
+		extra = undefined;
+		await client.adopt(SERVER, ORIGIN + "/inbox");
+		shows.length = 0;
+		await client.complete();
+		expect(shows).toEqual([]);
+	});
+
+	test("says where it redirected to after the page was taken over", async () => {
+		const { client } = made({ page: { clientLoad: () => redirect("/login") } });
+		const adopted = await client.adopt(SERVER, ORIGIN + "/inbox");
+		expect(await client.complete()).toEqual({ redirect: ORIGIN + "/login" });
+		expect(client.current()).toBe(adopted);
+	});
+
+	test("runs before a shell's page is shown, which nobody takes over", async () => {
+		const { client } = made({
+			page: { clientLoad: () => ({ stored: 1 }) },
+		});
+		const shows: boolean[] = [];
+		client.subscribe((_shown, again) => void shows.push(again));
+
+		const shown = (await client.adopt(
+			SERVER,
+			ORIGIN + "/inbox",
+			false,
+		)) as Shown;
+		expect(shown.payload.data).toEqual([{ user: "ada" }, { stored: 1 }]);
+		expect(shows).toEqual([false]);
+
+		const away = made({ page: { clientLoad: () => redirect("/login") } });
+		const led = (await away.client.adopt(
+			SERVER,
+			ORIGIN + "/inbox",
+			false,
+		)) as Shown;
+		expect(led.url).toBe(ORIGIN + "/login");
+		expect(away.client.current()).toBe(led);
+	});
+
+	test("runs again when the page's data is asked for again", async () => {
+		let stored = 1;
+		let refuse = false;
+		const { client, asked } = made({
+			page: {
+				clientLoad: async (context: ClientLoadContext) =>
+					refuse
+						? refused(401, "Signed out")
+						: { ...(await context.serverData()), stored },
+			},
+		});
+		const first = (await client.load("/inbox"))!;
+		client.show(first);
+
+		stored = 2;
+		expect(await client.refetch()).toEqual({ ok: true });
+		expect(client.current()!.payload.data[1]).toEqual({
+			messages: 3,
+			stored: 2,
+		});
+		expect(asked).toHaveLength(2);
+
+		// What it refuses with is as what the server refuses with.
+		refuse = true;
+		const kept = client.current();
+		expect(await client.refetch(true)).toEqual({
+			ok: false,
+			status: 401,
+			data: "Signed out",
+		});
+		expect(client.current()).toBe(kept);
+		expect(await client.refetch()).toBeUndefined();
+		expect(client.current()!.payload.failure).toMatchObject({ status: 401 });
 	});
 });

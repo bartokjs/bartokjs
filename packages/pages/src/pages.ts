@@ -81,6 +81,12 @@ export interface LayoutModule<Component = unknown> {
 	readonly serverBeforeLoad?: (ctx: any) => unknown;
 	/** Gives the level's data. The loads of a page's levels run together. */
 	readonly serverLoad?: (ctx: any) => unknown;
+	/**
+	 * The load of the browser, which gives the level's data there in the
+	 * place of the server's (`ClientLoadContext`). The server reads nothing
+	 * of it: it renders with what `serverLoad` gave.
+	 */
+	readonly clientLoad?: (context: any) => unknown;
 }
 
 /** A module with a page: its default export is the page's component. */
@@ -94,6 +100,7 @@ export interface PageModule<Component = unknown> {
 	readonly serverHooks?: unknown;
 	readonly renderOptions?: RenderOptionsOf;
 	readonly serverLoad?: (ctx: any) => unknown;
+	readonly clientLoad?: (context: any) => unknown;
 }
 
 /**

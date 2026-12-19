@@ -77,10 +77,20 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		...rest,
 		origin: location.origin,
 		reload: (url) => location.assign(url),
+		report,
 		...(import.meta.env.DEV && { latest }),
 	});
+	const root = document.getElementById("root")!;
+	// A shell has nothing in its root. So has a page of which the server
+	// rendered nothing at all, where there is nothing to take over either.
+	const rendered = root.hasChildNodes();
+	// Whether the page is the server's still: its own loads (`clientLoad`)
+	// run once it is taken over, and not before, so that what is taken
+	// over is what the server rendered.
+	let servers = false;
 
 	const block = document.getElementById("bartok-pages-data");
+	let begun;
 	if (block) {
 		const payload = parse(block.textContent) as PagePayload;
 		// A document that answered a form which the browser sent by itself
@@ -92,20 +102,25 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 			history.replaceState(history.state, "", withoutAction(location.href));
 		}
 
-		await client.adopt(payload, location.href);
+		// Of a shell with the page's data the loads of the browser run
+		// here, and one may send the browser elsewhere.
+		begun = await client.adopt(payload, location.href, rendered);
+		servers = rendered;
 	} else {
-		const begun = await client.begin(location.href);
-		if ("leave" in begun) {
-			// The server redirected to what is no page of the app. This
-			// document is on its way out, and nothing more is done in it.
-			location.replace(begun.leave);
-			return new Promise(() => {});
-		}
+		begun = await client.begin(location.href);
+	}
 
-		// Redirected to another page: that is where the browser is.
-		if (begun.url !== location.href) {
-			history.replaceState(history.state, "", begun.url);
-		}
+	if ("leave" in begun) {
+		// The server, or a load of the browser, redirected to what is no
+		// page of the app. This document is on its way out, and nothing
+		// more is done in it.
+		location.replace(begun.leave);
+		return new Promise(() => {});
+	}
+
+	// Redirected to another page: that is where the browser is.
+	if (begun.url !== location.href) {
+		history.replaceState(history.state, "", begun.url);
 	}
 
 	const navigation = createNavigation({ client, host: browserHost() });
@@ -214,7 +229,6 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		for (const listener of partsListeners) listener();
 	});
 
-	const root = document.getElementById("root")!;
 	renderer.mount(
 		root,
 		{
@@ -232,6 +246,17 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 				if (import.meta.env.DEV) warnWithoutTitle();
 
 				if (page) navigation.committed(page.shown);
+
+				if (servers) {
+					servers = false;
+					void client
+						.complete()
+						.then(
+							(leaving) =>
+								leaving &&
+								navigation.navigate(leaving.redirect, { replace: true }),
+						);
+				}
 			},
 			failed(list, index, error) {
 				// Nobody else is told of it: the renderer caught it.
@@ -262,10 +287,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 			},
 		},
 		{ navigation, forms, refetch },
-		// A shell has nothing in its root. So has a page of which the
-		// server rendered nothing at all, where there is nothing to take
-		// over either.
-		root.hasChildNodes(),
+		rendered,
 	);
 
 	if (import.meta.env.DEV) {

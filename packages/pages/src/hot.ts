@@ -18,14 +18,15 @@ export const HOT_EXPORTS: readonly string[] = [
 	"common",
 	"head",
 	"boundaryHead",
+	"clientLoad",
 ];
 
 /**
- * Those of them that the page's data is made with, on the server too: an
- * edit of one is shown by putting the page together again, with its data.
- * The others are read again as they are.
+ * Those of them that the page's data is made with: an edit of one is
+ * shown by putting the page together again, with its data. The others are
+ * read again as they are.
  */
-export const HOT_DATA_EXPORTS: readonly string[] = ["common"];
+export const HOT_DATA_EXPORTS: readonly string[] = ["common", "clientLoad"];
 
 /** The export that the plugin adds to a level: which module it is. */
 export const HOT_MODULE = "__bartokPagesModule";

@@ -3,6 +3,7 @@
 // of the browser is given to it, so it runs in a test as it is.
 import { parse } from "devalue";
 import { ACTION } from "./form.ts";
+import { LoadedOutcome, RedirectOutcome, RefusedOutcome } from "./outcome.ts";
 import {
 	BUILD_ID,
 	dataPath,
@@ -19,6 +20,40 @@ export interface LevelModule {
 	readonly head?: unknown;
 	readonly boundaryHead?: unknown;
 	readonly common?: object;
+	readonly clientLoad?: unknown;
+}
+
+/**
+ * What a level's `clientLoad` is given: the load of the browser, which
+ * runs there whenever the page is put together, and for the page that the
+ * server rendered once the browser has taken it over.
+ *
+ * What it returns is the level's data in the place of the server's, so a
+ * level without one is a level whose `clientLoad` returns `serverData()`.
+ * It can return `redirect()` and `refused()` as a `serverLoad` can.
+ */
+export interface ClientLoadContext<
+	Params = Readonly<Record<string, string>>,
+	ServerData = object,
+> {
+	/** The parameters of the page's path. */
+	params: Params;
+	/** The URL of the page. */
+	url: URL;
+	/** Aborted when the page is not going to be shown after all. */
+	signal: AbortSignal;
+	/**
+	 * What the level's `serverLoad` gave: nothing in it for a level without
+	 * one. The server is asked once for all of a page's levels, whether a
+	 * `clientLoad` asks for this or not, so a load that does not wait for
+	 * it runs beside that request. For the page that the server rendered
+	 * it is what the document came with.
+	 *
+	 * It does not settle with data when the server answers with something
+	 * else (a redirect, a level that refused): what the load made is not
+	 * used then, and the signal is aborted.
+	 */
+	serverData(): Promise<ServerData>;
 }
 
 /** A page, as the written routes of the browser have it. */
@@ -122,6 +157,8 @@ export interface ClientOptions {
 	buildId?: string;
 	/** The time in milliseconds. `Date.now`, unless another is given. */
 	now?: () => number;
+	/** Told what a `clientLoad` threw. `console.error`, unless given. */
+	report?: (error: unknown) => void;
 	/**
 	 * For development: the module that took the place of one that was
 	 * imported, or the module itself. An import gives the one that was
@@ -193,9 +230,32 @@ export interface Client {
 	subscribe(listener: (shown: Shown, again: boolean) => void): () => void;
 	/**
 	 * Takes the page that the server rendered, from the payload in the
-	 * document: imports its modules and shows it.
+	 * document: imports its modules and shows it, with the server's data.
+	 * The loads of the browser (`clientLoad`) are for `complete()` to run,
+	 * once the renderer has taken the page over: what it takes over was
+	 * rendered without them.
+	 *
+	 * @param rendered Whether the document has the page. Where it has not
+	 * (a shell with the page's data) there is nothing to take over, so the
+	 * loads of the browser run before the page is shown, and one of them
+	 * may redirect: then the answer is the page that it led to, or a URL to
+	 * load in full.
 	 */
-	adopt(payload: PagePayload, url: string): Promise<Shown>;
+	adopt(payload: PagePayload, url: string, rendered?: true): Promise<Shown>;
+	adopt(
+		payload: PagePayload,
+		url: string,
+		rendered: boolean,
+	): Promise<Shown | Leave>;
+	/**
+	 * Runs the loads of the browser for the page that is shown, with the
+	 * data that it has: for the page that the server rendered, whose data
+	 * is the server's. The page is shown again with what they gave, unless
+	 * that is what it had, or another page is shown by then.
+	 *
+	 * Gives where a load redirected to, which is not followed here.
+	 */
+	complete(): Promise<{ redirect: string } | undefined>;
 	/**
 	 * Puts the page of a document together that the server left no payload
 	 * in, and shows it: a page that is the browser's to render (the mode
@@ -306,6 +366,121 @@ export function createClient(options: ClientOptions): Client {
 	let asking:
 		{ from: Shown; result: Promise<Refetched | undefined> } | undefined;
 
+	const report = options.report ?? ((error: unknown) => console.error(error));
+
+	// The loads of the browser (`clientLoad`), for a page of which a level
+	// has one. They start at once, while the server's data may be on its
+	// way: one that asks for its level's waits for it, another does not.
+	// Whoever started them says what the server answered (`settle`), or
+	// that it was not this page's data (`drop`).
+	function loading(
+		levels: readonly LevelModule[],
+		url: URL,
+		params: Readonly<Record<string, string>>,
+		signal: AbortSignal | undefined,
+	) {
+		if (
+			signal?.aborted ||
+			!levels.some((level) => typeof level.clientLoad === "function")
+		) {
+			return undefined;
+		}
+
+		const own = new AbortController();
+		let give!: (payload: PagePayload) => void;
+		let refuse!: (reason: unknown) => void;
+		const server = new Promise<PagePayload>((resolve, reject) => {
+			give = resolve;
+			refuse = reject;
+		});
+		// A load that did not ask is not told.
+		server.catch(() => {});
+		const drop = () => {
+			own.abort();
+			refuse(own.signal.reason);
+		};
+		signal?.addEventListener("abort", drop, { once: true });
+
+		const results = levels.map((level, index) => {
+			const load = level.clientLoad;
+			if (typeof load !== "function") return undefined;
+
+			const context: ClientLoadContext = {
+				params,
+				url: new URL(url),
+				signal: own.signal,
+				serverData: () => server.then((payload) => payload.data[index] ?? {}),
+			};
+			return (async () =>
+				(load as (context: unknown) => unknown)(context))().then(
+				(value) => ({ value }),
+				(error: unknown) => ({ error }),
+			);
+		});
+
+		return {
+			drop,
+			/**
+			 * The page's payload with the data that the loads gave, or the
+			 * same payload when they gave what it had. A redirect, when a
+			 * load said so. Nothing when the signal was aborted.
+			 */
+			async settle(
+				payload: PagePayload,
+			): Promise<
+				PagePayload | { redirect: string; status: number } | undefined
+			> {
+				give(payload);
+				const data = [...payload.data];
+				let failure: PagePayload["failure"];
+				let changed = false;
+				for (let index = 0; index < results.length; index++) {
+					const result = await results[index];
+					if (own.signal.aborted) return undefined;
+					if (!result) continue;
+
+					if ("error" in result) {
+						report(result.error);
+						failure = { level: index, status: 500, data: undefined };
+						break;
+					}
+
+					const { value } = result;
+					if (value instanceof RedirectOutcome) {
+						signal?.removeEventListener("abort", drop);
+						own.abort();
+						return { redirect: value.to, status: value.status };
+					}
+
+					if (value instanceof RefusedOutcome) {
+						failure = { level: index, status: value.status, data: value.data };
+						break;
+					}
+
+					const props: unknown =
+						value instanceof LoadedOutcome ? value.props : (value ?? {});
+					if (props !== data[index]) {
+						data[index] = props as object;
+						changed = true;
+					}
+				}
+
+				signal?.removeEventListener("abort", drop);
+				if (failure) {
+					// As the server says it: the levels outside have their
+					// data, and the others have none.
+					data.length = failure.level;
+					return { ...payload, data, failure };
+				}
+
+				return changed ? { ...payload, data } : payload;
+			},
+		};
+	}
+
+	const dropped = (loads: Promise<ReturnType<typeof loading>>) =>
+		void loads.then((started) => started?.drop());
+
 	const { latest } = options;
 	const modulesOf = (route: ClientRoute) =>
 		Promise.all([
@@ -394,14 +569,26 @@ export function createClient(options: ClientOptions): Client {
 			// with another page, these were for nothing.
 			let modules = modulesOf(route);
 			modules.catch(() => {});
+			// The loads of the browser begin when the modules are here, and
+			// do not wait for the server.
+			const at = url;
+			let loads = modules.then(
+				([layouts, page]) =>
+					loading([...layouts, page], at, found.params, signal),
+				() => undefined,
+			);
 
 			let payload: PagePayload | undefined;
 			if (route.data) {
 				const { status, payload: got } = await request(url, signal);
 				if (signal?.aborted) return undefined;
-				if (!got) return { ...leave(), status };
+				if (!got) {
+					dropped(loads);
+					return { ...leave(), status };
+				}
 
 				if ("redirect" in got) {
+					dropped(loads);
 					url = new URL(got.redirect, url);
 					continue;
 				}
@@ -409,12 +596,18 @@ export function createClient(options: ClientOptions): Client {
 				payload = got;
 				if (payload.route !== found.data) {
 					// A level declined or rewrote, and another page answered.
+					dropped(loads);
 					const other =
 						typeof payload.route === "number"
 							? routes[payload.route]
 							: undefined;
 					if (!other) return leave();
 					modules = modulesOf(other);
+					loads = modules.then(
+						([layouts, page]) =>
+							loading([...layouts, page], at, got.params, signal),
+						() => undefined,
+					);
 				}
 			}
 
@@ -435,6 +628,21 @@ export function createClient(options: ClientOptions): Client {
 				page,
 			]);
 
+			const started = await loads;
+			// A level that the server refused: the page is shown as the
+			// server has it.
+			if (payload.failure) started?.drop();
+			else if (started) {
+				const settled = await started.settle(payload);
+				if (!settled) return undefined;
+				if ("redirect" in settled) {
+					url = new URL(settled.redirect, url);
+					continue;
+				}
+
+				payload = settled;
+			}
+
 			return { url: url.href, layouts, page, payload };
 		}
 
@@ -452,46 +660,111 @@ export function createClient(options: ClientOptions): Client {
 	): Promise<Refetched | undefined> {
 		const url = new URL(from.url);
 		const found = find("GET", url.pathname);
-		// Nothing of the server: what the page has is all that there is.
-		if (!found.found || !routes[found.data]?.data) return { ok: true };
+		const levels = [...from.layouts, from.page];
+		// The loads of the browser are asked again as well, beside the
+		// server.
+		const started = loading(levels, url, from.payload.params, undefined);
 
-		const { status, payload } = await request(url, undefined);
-		if (shown !== from) return undefined;
+		let payload: PagePayload;
+		if (found.found && routes[found.data]?.data) {
+			const { status, payload: got } = await request(url, undefined);
+			if (shown !== from) {
+				started?.drop();
+				return undefined;
+			}
 
-		if (!payload) return { ok: false, status };
-		if ("redirect" in payload) {
-			return {
-				ok: false,
-				status: payload.status,
-				redirect: new URL(payload.redirect, from.url).href,
-			};
-		}
-
-		const { failure } = payload;
-		if (failure && stay) {
-			return { ok: false, status: failure.status, data: failure.data };
-		}
-
-		if (payload.route !== from.payload.route) {
-			// A level declined or rewrote, and another page answered.
-			if (stay) return { ok: false, status };
-
-			const other =
-				typeof payload.route === "number" ? routes[payload.route] : undefined;
-			if (!other) return { ok: false, status };
-			let layouts, page;
-			try {
-				[layouts, page] = await modulesOf(other);
-			} catch {
+			if (!got) {
+				started?.drop();
 				return { ok: false, status };
 			}
 
-			if (shown !== from) return undefined;
-			show({ url: from.url, layouts, page, payload });
-			return undefined;
+			if ("redirect" in got) {
+				started?.drop();
+				return {
+					ok: false,
+					status: got.status,
+					redirect: new URL(got.redirect, from.url).href,
+				};
+			}
+
+			if (got.failure && stay) {
+				started?.drop();
+				const { failure } = got;
+				return { ok: false, status: failure.status, data: failure.data };
+			}
+
+			if (got.route !== from.payload.route) {
+				// A level declined or rewrote, and another page answered.
+				started?.drop();
+				if (stay) return { ok: false, status };
+
+				const other =
+					typeof got.route === "number" ? routes[got.route] : undefined;
+				if (!other) return { ok: false, status };
+				let layouts, page;
+				try {
+					[layouts, page] = await modulesOf(other);
+				} catch {
+					return { ok: false, status };
+				}
+
+				let answered: PagePayload = got;
+				if (!got.failure) {
+					const settled = await loading(
+						[...layouts, page],
+						url,
+						got.params,
+						undefined,
+					)?.settle(got);
+					if (settled && "redirect" in settled) {
+						return {
+							ok: false,
+							status: settled.status,
+							redirect: new URL(settled.redirect, from.url).href,
+						};
+					}
+
+					answered = settled ?? got;
+				}
+
+				if (shown !== from) return undefined;
+				show({ url: from.url, layouts, page, payload: answered });
+				return undefined;
+			}
+
+			payload = got;
+		} else {
+			// Nothing of the server: what the page has is all that there is,
+			// but for what its own loads give.
+			if (!started) return { ok: true };
+			payload = payloadWithoutData(
+				from.payload.route,
+				from.payload.params,
+				levels,
+			);
 		}
 
+		if (payload.failure) started?.drop();
+		else if (started) {
+			const settled = await started.settle(payload);
+			if (shown !== from || !settled) return undefined;
+			if ("redirect" in settled) {
+				return {
+					ok: false,
+					status: settled.status,
+					redirect: new URL(settled.redirect, from.url).href,
+				};
+			}
+
+			payload = settled;
+		}
+
+		const { failure } = payload;
 		if (failure) {
+			if (stay) {
+				return { ok: false, status: failure.status, data: failure.data };
+			}
+
 			// As a navigation to the page shows it.
 			show({ ...from, payload });
 			return undefined;
@@ -500,6 +773,54 @@ export function createClient(options: ClientOptions): Client {
 		const { form } = from.payload;
 		show({ ...from, payload: form ? { ...payload, form } : payload }, true);
 		return { ok: true };
+	}
+
+	function adopt(
+		payload: PagePayload,
+		url: string,
+		rendered?: true,
+	): Promise<Shown>;
+	function adopt(
+		payload: PagePayload,
+		url: string,
+		rendered: boolean,
+	): Promise<Shown | Leave>;
+	async function adopt(
+		payload: PagePayload,
+		url: string,
+		rendered = true,
+	): Promise<Shown | Leave> {
+		const route =
+			typeof payload.route === "number" ? routes[payload.route] : undefined;
+		if (!route) {
+			throw new Error(
+				`The page was rendered for a route that the client does not have: ${String(payload.route)}`,
+			);
+		}
+
+		const [layouts, page] = await modulesOf(route);
+		let adopted: Shown = { url, layouts, page, payload };
+		if (!rendered && !payload.failure) {
+			const settled = await loading(
+				[...layouts, page],
+				new URL(url),
+				payload.params,
+				undefined,
+			)?.settle(payload);
+			if (settled && "redirect" in settled) {
+				const result = (await fresh(
+					new URL(settled.redirect, url),
+					undefined,
+				))!;
+				if (!("leave" in result)) show(result);
+				return result;
+			}
+
+			if (settled) adopted = { ...adopted, payload: settled };
+		}
+
+		show(adopted);
+		return adopted;
 	}
 
 	return {
@@ -593,7 +914,35 @@ export function createClient(options: ClientOptions): Client {
 				}
 			}
 
-			const next: Shown = { url: from.url, layouts, page, payload: got };
+			let payload: PagePayload = got;
+			if (!got.failure) {
+				// The page as it is after the form is put together as any
+				// page is: with what its own loads give.
+				const settled = await loading(
+					[...layouts, page],
+					new URL(from.url),
+					got.params,
+					undefined,
+				)?.settle(got);
+				if (settled && "redirect" in settled) {
+					return { redirect: new URL(settled.redirect, from.url).href };
+				}
+
+				payload = settled ?? got;
+				if (stay && payload.failure) {
+					const { form } = got;
+					if (!form) return { failed: payload.failure.status };
+
+					const kept: Shown = {
+						...from,
+						payload: { ...from.payload, form },
+					};
+					if (shown === from) show(kept, true);
+					return { shown: kept };
+				}
+			}
+
+			const next: Shown = { url: from.url, layouts, page, payload };
 			if (shown === from) show(next);
 			return { shown: next };
 		},
@@ -647,19 +996,30 @@ export function createClient(options: ClientOptions): Client {
 			return result;
 		},
 
-		async adopt(payload, url) {
-			const route =
-				typeof payload.route === "number" ? routes[payload.route] : undefined;
-			if (!route) {
-				throw new Error(
-					`The page was rendered for a route that the client does not have: ${String(payload.route)}`,
-				);
+		adopt,
+
+		async complete() {
+			const from = shown;
+			if (!from || from.payload.failure) return undefined;
+
+			const settled = await loading(
+				[...from.layouts, from.page],
+				new URL(from.url),
+				from.payload.params,
+				undefined,
+			)?.settle(from.payload);
+			if (!settled || shown !== from) return undefined;
+			if ("redirect" in settled) {
+				return { redirect: new URL(settled.redirect, from.url).href };
 			}
 
-			const [layouts, page] = await modulesOf(route);
-			const adopted: Shown = { url, layouts, page, payload };
-			show(adopted);
-			return adopted;
+			if (settled !== from.payload) {
+				// The same page with other data, or a level that refused, as
+				// a navigation to the page shows it.
+				show({ ...from, payload: settled }, !settled.failure);
+			}
+
+			return undefined;
 		},
 	};
 }

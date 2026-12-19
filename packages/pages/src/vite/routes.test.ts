@@ -195,6 +195,49 @@ describe("the file of the routes", () => {
 		expect(code).not.toContain(`./lib/index.ts`);
 	});
 
+	it("types a level with a load of the browser by both loads, and the load by what it is given", () => {
+		const code = generate(
+			[
+				{
+					pattern: "/inbox/{box}",
+					page: "src/routes/inbox/[box].page.tsx",
+					layouts: ["src/routes/layout.tsx"],
+				},
+				{ pattern: "/plain", page: "src/routes/plain.page.tsx" },
+			],
+			{
+				"src/routes/layout.tsx": ["default", "clientLoad"],
+				"src/routes/inbox/[box].page.tsx": [
+					"default",
+					"serverLoad",
+					"clientLoad",
+				],
+				"src/routes/plain.page.tsx": ["default", "serverLoad"],
+			},
+		);
+
+		// The server's data when the server renders, the browser's after.
+		expect(code).toContain(
+			[
+				`\t"layout": {`,
+				`\t\tbefore: CtxOf<typeof base> & { params: PathParams<"/inbox/{box}"> };`,
+				`\t\tctx: CtxOf<typeof base> & { params: PathParams<"/inbox/{box}"> };`,
+				`\t\tprops: ({} | DataOf<typeof l0.clientLoad>);`,
+				`\t\tclient: ClientLoadContext<PathParams<"/inbox/{box}">, {}>;`,
+			].join("\n"),
+		);
+		expect(code).toContain(
+			[
+				`\t\tprops: Levels["layout"]["props"] & (DataOf<typeof p0.serverLoad> | DataOf<typeof p0.clientLoad>);`,
+				`\t\tclient: ClientLoadContext<PathParams<"/inbox/{box}">, DataOf<typeof p0.serverLoad>>;`,
+			].join("\n"),
+		);
+		expect(code).toContain(
+			`\t\tprops: DataOf<typeof p1.serverLoad>;\n\t\thead`,
+		);
+		expect(code).toMatch(/type ClientLoadContext,/);
+	});
+
 	it("begins every level with what the app has before the pages, where it is told of a chain, and requires it", () => {
 		const code = generateRoutes(
 			[
@@ -916,6 +959,12 @@ describe("in Vite", () => {
 				`const save = serverForm(() => "saved");`,
 				`export default function App() { return [chart, save]; }`,
 			].join("\n"),
+			"src/routes/stored.page.tsx": [
+				`import { chart } from "only-in-a-browser";`,
+				`export function serverLoad() { return { from: "server" }; }`,
+				`export function clientLoad() { return { chart }; }`,
+				`export default function Stored() { return null; }`,
+			].join("\n"),
 		};
 		for (const [name, content] of Object.entries(files)) {
 			await mkdir(dirname(join(root, name)), { recursive: true });
@@ -974,9 +1023,23 @@ describe("in Vite", () => {
 				"/src/routes/layout.tsx",
 			);
 			expect(outer?.code).toContain("Layout");
+
+			// A load of the browser is the browser's alone, with what only
+			// it imported, whoever renders the page.
+			const stored = "/src/routes/stored.page.tsx";
+			const onServer = await server.environments.ssr.transformRequest(stored);
+			expect(onServer?.code).toContain("serverLoad");
+			expect(onServer?.code).not.toContain("clientLoad");
+			expect(onServer?.code).not.toContain("only-in-a-browser");
+			const inBrowser =
+				await server.environments.client.transformRequest(stored);
+			expect(inBrowser?.code).toContain("clientLoad");
+			expect(inBrowser?.code).toContain("only-in-a-browser");
+			expect(inBrowser?.code).not.toContain("serverLoad");
 		} finally {
 			await server.close();
 			await rm(join(root, "src/routes/app"), { recursive: true });
+			await rm(join(root, "src/routes/stored.page.tsx"));
 		}
 	});
 
