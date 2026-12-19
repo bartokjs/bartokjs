@@ -4,8 +4,9 @@
 import type { Client } from "./client.ts";
 
 /**
- * What came when a page's data was asked for again and was not data. The
- * page is as it was.
+ * What came when a page's data was asked for again and was not data, where
+ * the page is as it was: for a page that stays (`stay`) whatever came, and
+ * otherwise an answer that is nothing of the pages, or none.
  */
 export interface RefetchError {
 	/**
@@ -38,6 +39,16 @@ export interface RefetchOptions {
 	 * unless something else is given.
 	 */
 	minAge?: number | undefined;
+	/**
+	 * The page stays whatever comes: only data takes the place of data, and
+	 * what else came is said (`error`). Without it a redirect is followed
+	 * and a level that refused or failed is shown, as when the page is
+	 * navigated to.
+	 *
+	 * It is the page's: it counts for whoever asks, while a component that
+	 * says so is there.
+	 */
+	stay?: boolean | undefined;
 }
 
 export interface RefetchState {
@@ -63,14 +74,15 @@ export interface Refetch {
 	 * Asks for the data of the page that is shown, all of its levels', and
 	 * shows the page with it. One request at a time.
 	 *
-	 * @returns What came, where it was not data, as the state's `error`
-	 * has it. Nothing for data, and when another page is shown by then.
+	 * @returns What came, where it was not data and the page is as it was,
+	 * as the state's `error` has it. Nothing for data, and when something
+	 * else is shown by then.
 	 */
 	refetch(): Promise<RefetchError | undefined>;
 	/**
-	 * Has the data asked for by itself, until what this returns is called.
-	 * Where more than one says when, each is heeded, and the shortest
-	 * interval counts.
+	 * Has the data asked for by itself, or says that the page stays, until
+	 * what this returns is called. Where more than one says when, each is
+	 * heeded, and the shortest interval counts.
 	 */
 	watch(options: RefetchOptions): () => void;
 }
@@ -110,10 +122,15 @@ export function stillRefetch(): Refetch {
 export interface RefetchSetup {
 	client: Client;
 	host: RefetchHost;
+	/**
+	 * Goes where the server redirected to, for a page that does not stay.
+	 * Settles when that is over.
+	 */
+	go(url: string): Promise<unknown>;
 }
 
 export function createRefetch(setup: RefetchSetup): Refetch {
-	const { client, host } = setup;
+	const { client, host, go } = setup;
 	let state = IDLE;
 	const listeners = new Set<() => void>();
 	const watchers = new Set<RefetchOptions>();
@@ -164,9 +181,23 @@ export function createRefetch(setup: RefetchSetup): Refetch {
 		const asked = page;
 		running = (async () => {
 			set({ refetching: true, error: state.error });
-			const result = await client.refetch();
-			// Another page is shown by now, which has been seen to.
+			let stay = false;
+			for (const options of watchers) stay ||= options.stay === true;
+			const result = await client.refetch(stay);
+			// Something else is shown by now, which has been seen to.
 			if (page !== asked) return undefined;
+
+			if (!stay && result && !result.ok && result.redirect !== undefined) {
+				try {
+					await go(result.redirect);
+				} catch {
+					// Nowhere to go, then: the page is as it was.
+				}
+
+				// Unless something held the navigation back, or the document
+				// is on its way out.
+				if (page !== asked) return undefined;
+			}
 
 			running = undefined;
 			since = host.now();

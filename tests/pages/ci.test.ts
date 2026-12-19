@@ -1185,8 +1185,37 @@ function suite(renderer: string, mode: Mode) {
 				expect(errors).toEqual([]);
 			});
 
-			test("leaves the page as it is when anything else comes, and says what", async () => {
+			test("shows what comes in its place as a navigation to the page would", async () => {
 				await open("/refetch");
+				await mark();
+				try {
+					// The session ended: the page's load refuses, and the
+					// boundary is shown.
+					await session("refuse");
+					await page.locator("#refetch").click();
+					await sees("Internal Error");
+					expect(page.url()).toBe(host + "/refetch");
+					expect(await marked()).toBe(true);
+				} finally {
+					await session();
+				}
+
+				await open("/refetch");
+				await mark();
+				try {
+					// A redirect is followed.
+					await session("redirect");
+					await page.locator("#refetch").click();
+					await sees("Redirected");
+					expect(page.url()).toBe(host + "/redirect/target");
+					expect(await marked()).toBe(true);
+				} finally {
+					await session();
+				}
+			});
+
+			test("leaves a page that stays as it is when anything else comes, and says what", async () => {
+				await open("/refetch?stay");
 				await mark();
 				const first = await stamp();
 				await page.locator("#typed").fill("kept");
@@ -1204,7 +1233,7 @@ function suite(renderer: string, mode: Mode) {
 					await page.locator("#refetch").click();
 					await sees(`error 302 ${host}/redirect/target`);
 					expect(await stamp()).toBe(first);
-					expect(page.url()).toBe(host + "/refetch");
+					expect(page.url()).toBe(host + "/refetch?stay");
 				} finally {
 					await session();
 				}
@@ -1262,7 +1291,15 @@ function suite(renderer: string, mode: Mode) {
 					expect(await page.locator("#typed").inputValue()).toBe("kept");
 
 					// The form goes to the page's own address, where the folder's
-					// layout refuses: its server form runs before that.
+					// layout refuses: its server form runs before that. One that
+					// it refuses leaves the page as it is as well.
+					await page.locator("#sign-in input").fill("wrong");
+					await page.locator("#sign-in button").click();
+					await sees("Wrong password");
+					expect(await stamp()).toBe(first);
+					expect(await page.locator("#typed").inputValue()).toBe("kept");
+
+					await page.locator("#sign-in input").fill("correct");
 					await page.locator("#sign-in button").click();
 					await page.waitForFunction(
 						(old) =>
@@ -1273,8 +1310,11 @@ function suite(renderer: string, mode: Mode) {
 					expect(page.url()).toBe(host + "/session");
 					expect(await page.locator("#typed").inputValue()).toBe("kept");
 					expect(await marked()).toBe(true);
-					// The browser's own word on the answer that said so.
-					expect(errors).toEqual([expect.stringContaining("401")]);
+					// The browser's own word on the answers that said so.
+					expect(errors).toEqual([
+						expect.stringContaining("401"),
+						expect.stringContaining("401"),
+					]);
 				} finally {
 					await session();
 				}
@@ -1295,7 +1335,7 @@ function suite(renderer: string, mode: Mode) {
 
 				const sent = await get(action!, {
 					method: "POST",
-					body: new URLSearchParams(),
+					body: new URLSearchParams({ password: "correct" }),
 					redirect: "manual",
 				});
 				expect(sent.status).toBe(303);

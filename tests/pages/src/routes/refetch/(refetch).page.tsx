@@ -19,6 +19,8 @@ export default function RefetchPage(props: Level["props"]) {
 		interval: Number(searchParams.get("interval")) || undefined,
 		onFocus: searchParams.has("focus"),
 		minAge: 0,
+		// The page stays whatever comes, where the test says so.
+		stay: searchParams.has("stay"),
 	});
 
 	return (

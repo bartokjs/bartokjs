@@ -132,12 +132,12 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 			formListeners.add(listener);
 			return () => void formListeners.delete(listener);
 		},
-		async submit(id, body) {
+		async submit(id, body, stay) {
 			sending.set(id, (sending.get(id) ?? 0) + 1);
 			unanswered = undefined;
 			tellForms();
 			try {
-				const sent = await client.submit(id, body);
+				const sent = await client.submit(id, body, stay);
 				if ("redirect" in sent) {
 					// In the place of this page when it is where the form was:
 					// the page after the form, and not one more of it.
@@ -155,7 +155,14 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 			}
 		},
 	};
-	const refetch = createRefetch({ client, host: browserRefetchHost() });
+	const refetch = createRefetch({
+		client,
+		host: browserRefetchHost(),
+		go: (url) =>
+			navigation.navigate(url, {
+				replace: url === navigation.location().current,
+			}),
+	});
 	const head = createHead(browserHeadHost());
 	// What the page's levels say of the head, from the data that the page
 	// is rendered with. For the page that the server wrote it is what the

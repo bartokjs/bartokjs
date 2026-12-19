@@ -143,6 +143,18 @@ export interface UseFormResult<Data, Refusal> {
 		| undefined;
 }
 
+/** What `useForm` can be told. */
+export interface UseFormOptions {
+	/**
+	 * The page stays as it is after a form that a script sent, but for what
+	 * became of the form, where the page itself is refused or fails after
+	 * it: a form to sign in again, on a page whose reader is signed out,
+	 * that was given the wrong password. Without it the page is shown as
+	 * it came back, with its boundary. A redirect is followed either way.
+	 */
+	stay?: boolean | undefined;
+}
+
 /**
  * What a `<form>` needs to be sent to a server form (`serverForm()`), and
  * what became of the one that was sent. The component is rendered again
@@ -153,6 +165,7 @@ export interface UseFormResult<Data, Refusal> {
  */
 export function useForm<Data, Refusal>(
 	form: ServerForm<Data, Refusal>,
+	options: UseFormOptions = {},
 ): UseFormResult<Data, Refusal> {
 	const forms = useContext(FormsContext);
 	if (!forms) {
@@ -184,6 +197,7 @@ export function useForm<Data, Refusal>(
 					id,
 					// The button that sent the form is a part of it.
 					new FormData(element, submitter),
+					options.stay,
 				);
 			},
 		},
@@ -211,10 +225,11 @@ export interface UseRefetchResult {
 	/** Whether the data is being asked for. */
 	refetching: boolean;
 	/**
-	 * What came the last time, where it was not data: the status (0 when
-	 * nothing came), what a level refused with, and where the server
-	 * redirected to. The page is as it was, and what to do is the
-	 * component's: a session that ended can be a dialog over the page.
+	 * What came the last time, where it was not data and the page is as it
+	 * was: the status (0 when nothing came), and for a page that stays
+	 * (`stay`) what a level refused with and where the server redirected
+	 * to. What to do is the component's: a session that ended can be a
+	 * dialog over the page.
 	 */
 	error: RefetchError | undefined;
 }
@@ -226,9 +241,12 @@ export interface UseRefetchResult {
  * again when the state changes.
  *
  * It is the page's and not the component's: every component that asks is
- * given the same state, and one request is on its way at a time. Only
- * data takes the place of data: after anything else the page is as it
- * was, and `error` says what came.
+ * given the same state, and one request is on its way at a time.
+ *
+ * What comes in the place of data is what a navigation to the page would
+ * show: a redirect is followed, and a level that refused or failed has its
+ * boundary. With `stay` only data takes the place of data: after anything
+ * else the page is as it was, and `error` says what came.
  */
 export function useRefetch(options: RefetchOptions = {}): UseRefetchResult {
 	const refetch = useContext(RefetchContext);
@@ -244,11 +262,11 @@ export function useRefetch(options: RefetchOptions = {}): UseRefetchResult {
 		return refetch.subscribe(update);
 	}, [refetch]);
 
-	const { interval, onFocus, onReconnect, minAge } = options;
+	const { interval, onFocus, onReconnect, minAge, stay } = options;
 	useEffect(() => {
-		if (interval === undefined && !onFocus && !onReconnect) return;
-		return refetch.watch({ interval, onFocus, onReconnect, minAge });
-	}, [refetch, interval, onFocus, onReconnect, minAge]);
+		if (interval === undefined && !onFocus && !onReconnect && !stay) return;
+		return refetch.watch({ interval, onFocus, onReconnect, minAge, stay });
+	}, [refetch, interval, onFocus, onReconnect, minAge, stay]);
 
 	return {
 		refetch: refetch.refetch,

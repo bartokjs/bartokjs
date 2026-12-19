@@ -590,7 +590,39 @@ describe("the data of the page that is shown, asked for again", () => {
 		expect(rendered(shown)).not.toBe(rendered(first));
 	});
 
-	test("leaves the page as it is for a refusal, and says what came", async () => {
+	test("shows a refusal as a navigation to the page would", async () => {
+		let headers: Record<string, string> = ADA;
+		const { client: made, reloaded } = client(
+			{},
+			{
+				fetch: (url) =>
+					Promise.resolve(handle(new Request(ORIGIN + url, { headers }))),
+			},
+		);
+		const first = (await made.load("/admin/acme"))!;
+		made.show(first);
+		const shows: [Shown, boolean][] = [];
+		made.subscribe((shown, again) => void shows.push([shown, again]));
+
+		// The session ended.
+		headers = {};
+		expect(await made.refetch()).toBeUndefined();
+		const shown = made.current()!;
+		// Another thing to show than the page with other data.
+		expect(shows).toEqual([[shown, false]]);
+		expect(shown.payload.failure).toMatchObject({ status: 401 });
+		expect(rendered(shown)).toBe((await served("/admin/acme", {})).root);
+		expect(reloaded).toEqual([]);
+
+		// And the page again, once it is there again.
+		headers = ADA;
+		expect(await made.refetch()).toEqual({ ok: true });
+		expect(rendered(made.current()!)).toBe(
+			(await served("/admin/acme", ADA)).root,
+		);
+	});
+
+	test("leaves the page as it is for a refusal where it stays, and says what came", async () => {
 		let headers: Record<string, string> = ADA;
 		const { client: made, reloaded } = client(
 			{},
@@ -604,7 +636,7 @@ describe("the data of the page that is shown, asked for again", () => {
 
 		// The session ended.
 		headers = {};
-		expect(await made.refetch()).toEqual({
+		expect(await made.refetch(true)).toEqual({
 			ok: false,
 			status: 401,
 			data: { site: "fixture" },
@@ -655,12 +687,15 @@ describe("the data of the page that is shown, asked for again", () => {
 		made.show(first);
 
 		later = true;
+		// Whether the page stays or not: a redirect is the caller's to
+		// follow, and the rest is nothing to show.
 		expect(await made.refetch()).toEqual(expected);
+		expect(await made.refetch(true)).toEqual(expected);
 		expect(made.current()).toBe(first);
 		expect(reloaded).toEqual([]);
 	});
 
-	test("leaves the page as it is where another page answered", async () => {
+	test("shows another page that answered, or leaves the page as it is where it stays", async () => {
 		let path = "/admin/acme";
 		const { client: made } = client(ADA, {
 			fetch: (_url, init) =>
@@ -677,8 +712,14 @@ describe("the data of the page that is shown, asked for again", () => {
 
 		// A level declines now, and the page that is not found answers.
 		path = "/admin/none";
-		expect(await made.refetch()).toEqual({ ok: false, status: 404 });
+		expect(await made.refetch(true)).toEqual({ ok: false, status: 404 });
 		expect(made.current()).toBe(first);
+
+		expect(await made.refetch()).toBeUndefined();
+		const shown = made.current()!;
+		expect(shown.url).toBe(first.url);
+		expect(shown.page).not.toBe(first.page);
+		expect(rendered(shown)).toBe((await served("/admin/none", ADA)).root);
 	});
 
 	test("is one request at a time, and nothing once another page is shown", async () => {

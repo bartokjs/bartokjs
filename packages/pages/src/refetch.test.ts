@@ -19,18 +19,35 @@ function setup() {
 	const shows = new Set<(shown: Shown, again: boolean) => void>();
 	// What each request that is on its way is answered with, when it is.
 	const asked: ((result: Refetched | undefined) => void)[] = [];
+	// Whether each was told that the page stays, and where the browser was
+	// sent.
+	const stays: boolean[] = [];
+	const went: string[] = [];
+	// What going somewhere does: shows another page, unless a test has it
+	// held back.
+	const going = { held: false };
 
 	const client = {
 		subscribe(listener: (shown: Shown, again: boolean) => void) {
 			shows.add(listener);
 			return () => void shows.delete(listener);
 		},
-		refetch: () =>
-			new Promise<Refetched | undefined>((resolve) => void asked.push(resolve)),
+		refetch: (stay = false) => {
+			stays.push(stay);
+			return new Promise<Refetched | undefined>(
+				(resolve) => void asked.push(resolve),
+			);
+		},
 	} as Client;
 
 	const refetch = createRefetch({
 		client,
+		go(url) {
+			went.push(url);
+			if (!going.held)
+				for (const listener of shows) listener({} as Shown, false);
+			return Promise.resolve();
+		},
 		host: {
 			now: () => now,
 			visible: () => visible,
@@ -50,6 +67,9 @@ function setup() {
 	return {
 		refetch,
 		asked,
+		stays,
+		went,
+		going,
 		states,
 		// Lets time pass, with the timers that are due on the way.
 		pass(ms: number) {
@@ -102,8 +122,9 @@ describe("asking when told", () => {
 		expect(states).toEqual([{ refetching: true, error: undefined }, IDLE]);
 	});
 
-	test("says what came where it was not data, until data comes", async () => {
-		const { refetch, states, answer } = setup();
+	test("says what came where it was not data, until data comes, for a page that stays", async () => {
+		const { refetch, states, stays, went, answer } = setup();
+		refetch.watch({ stay: true });
 
 		const refused = refetch.refetch();
 		await answer({ ok: false, status: 401, data: "login" });
@@ -128,6 +149,46 @@ describe("asking when told", () => {
 		await answer();
 		expect(refetch.state()).toEqual(IDLE);
 		expect(states.at(-1)).toBe(refetch.state());
+		expect(stays).toEqual([true, true, true, true]);
+		expect(went).toEqual([]);
+	});
+
+	test("goes where the server redirected to, unless the page stays", async () => {
+		const { refetch, stays, went, going, answer } = setup();
+
+		const redirected = refetch.refetch();
+		await answer({ ok: false, status: 302, redirect: "http://localhost/in" });
+		// Another page is shown, whose state is its own.
+		expect(await redirected).toBeUndefined();
+		expect(went).toEqual(["http://localhost/in"]);
+		expect(refetch.state()).toEqual(IDLE);
+
+		// Something held the navigation back: the page is as it was, and
+		// is told.
+		going.held = true;
+		const held = refetch.refetch();
+		await answer({ ok: false, status: 302, redirect: "http://localhost/in" });
+		const error: RefetchError = {
+			status: 302,
+			redirect: "http://localhost/in",
+		};
+		expect(await held).toEqual(error);
+		expect(refetch.state()).toEqual({ refetching: false, error });
+		expect(went).toHaveLength(2);
+
+		// It stays while a component that says so is there, whoever asks.
+		const leave = refetch.watch({ stay: true });
+		void refetch.refetch();
+		await answer({ ok: false, status: 302, redirect: "http://localhost/in" });
+		expect(went).toHaveLength(2);
+		leave();
+
+		// An answer that is nothing of the pages leaves the page as it was
+		// either way.
+		const nothing = refetch.refetch();
+		await answer({ ok: false, status: 0 });
+		expect(await nothing).toEqual({ status: 0 });
+		expect(stays).toEqual([false, false, true, false]);
 	});
 
 	test("is one request at a time, whoever asks", async () => {

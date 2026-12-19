@@ -62,8 +62,12 @@ export interface Forms {
 	 * Sends a form to a server form, at the page that is shown. The page is
 	 * shown again with what its loads give after it, or the browser goes
 	 * where the function redirected to.
+	 *
+	 * @param stay The page is as it was, but for what became of the form,
+	 * where what comes back is not its data: a level that refused or failed
+	 * after the form.
 	 */
-	submit(id: string, body: FormData): Promise<void>;
+	submit(id: string, body: FormData, stay?: boolean): Promise<void>;
 }
 
 /** Forms that are sent nowhere: what the server renders a page with. */

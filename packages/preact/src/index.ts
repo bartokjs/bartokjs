@@ -6,6 +6,7 @@ export {
 	useNavigationBlocker,
 	useRefetch,
 	type NavigationBlocker,
+	type UseFormOptions,
 	type UseFormResult,
 	type UseLocationResult,
 	type UseRefetchResult,

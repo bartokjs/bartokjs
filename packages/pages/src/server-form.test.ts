@@ -506,6 +506,7 @@ describe("a server form is behind the layouts above its own module", () => {
 	// A folder that only somebody who signed in sees, with a form to sign
 	// in that is outside it, and one to remove something that is a page's
 	// own.
+	let handle: (request: Request) => Response | Promise<Response>;
 	function protectedFolder() {
 		const order: string[] = [];
 		const signIn = serverForm(
@@ -547,11 +548,12 @@ describe("a server form is behind the layouts above its own module", () => {
 		};
 
 		const reported: unknown[] = [];
-		const handle = createFetchHandler(
+		handle = createFetchHandler(
 			bartok()
 				.use(
 					page({
 						renderer,
+						id: 0,
 						pattern: "/admin",
 						layouts: [root, inner],
 						chain: chain()
@@ -578,7 +580,7 @@ describe("a server form is behind the layouts above its own module", () => {
 				}),
 			);
 
-		return { order, post, reported };
+		return { order, post, reported, root, inner, module };
 	}
 
 	test("it runs before a level further in, which would have refused the page", async () => {
@@ -678,6 +680,68 @@ describe("a server form is behind the layouts above its own module", () => {
 			"x-user": "ada",
 		});
 		expect(nothing.status).toBe(404);
+	});
+
+	test("a page that stays is as it was after a form that it is refused after", async () => {
+		const { post, root, inner, module } = protectedFolder();
+		let headers: Record<string, string> | undefined = { "x-user": "ada" };
+		const client = createClient({
+			routes: [
+				{
+					layouts: [() => Promise.resolve(root), () => Promise.resolve(inner)],
+					page: () => Promise.resolve(module),
+					data: true,
+				},
+			],
+			find: () => ({ found: true, data: 0, params: {} }),
+			origin: "http://localhost",
+			reload: () => {},
+			fetch: (url, init) =>
+				Promise.resolve(
+					init.method === "POST"
+						? post(url, init.body as FormData, headers)
+						: handle(new Request("http://localhost" + url, { headers })),
+				),
+		});
+		const first = (await client.load("http://localhost/admin")) as Shown;
+		client.show(first);
+		const shows: boolean[] = [];
+		client.subscribe((_shown, again) => void shows.push(again));
+		const body = (name: string) => {
+			const form = new FormData();
+			form.set("name", name);
+			return form;
+		};
+
+		// The session ended, and the form is one that is not taken.
+		headers = undefined;
+		const kept = await client.submit("signIn", body(""), true);
+		expect(kept).toMatchObject({
+			shown: { payload: { data: first.payload.data } },
+		});
+		const shown = client.current()!;
+		expect(shown.payload.failure).toBeUndefined();
+		expect(shown.payload.form).toMatchObject({
+			id: "signIn",
+			ok: false,
+			status: 422,
+		});
+		// The same page, with something new.
+		expect(shows).toEqual([true]);
+
+		// One that did not get as far as its server form is told so.
+		expect(await client.submit("remove", body(""), true)).toEqual({
+			failed: 401,
+		});
+		expect(client.current()).toBe(shown);
+
+		// Without that word the page is shown as it came back.
+		await client.submit("signIn", body(""));
+		expect(client.current()!.payload).toMatchObject({
+			failure: { level: 1, status: 401 },
+			form: { id: "signIn", ok: false, status: 422 },
+		});
+		expect(shows).toEqual([true, false]);
 	});
 
 	test("one that is behind no layout runs before the hooks of the outermost", async () => {

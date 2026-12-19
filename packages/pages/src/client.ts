@@ -156,7 +156,8 @@ export type Sent =
 
 /**
  * What became of asking for a page's data again: the page has it, or the
- * page is as it was, with what came in the place of data.
+ * page is as it was, with what came in the place of data. (What is shown
+ * in the page's place, where it is not to stay, is said with `undefined`.)
  */
 export type Refetched =
 	| { ok: true }
@@ -169,7 +170,10 @@ export type Refetched =
 			status: number;
 			/** What a level refused with. */
 			data?: unknown;
-			/** Where the server redirected to. It is not gone to. */
+			/**
+			 * Where the server redirected to. It is not gone to here: that is
+			 * the caller's to do, where the page is not to stay.
+			 */
 			redirect?: string;
 	  };
 
@@ -245,23 +249,34 @@ export interface Client {
 	 *
 	 * Nothing is loaded in full by this, and nothing is sent again: a form
 	 * that was sent twice may have been taken twice.
+	 *
+	 * @param stay Only data takes the place of the page's data: where a
+	 * level refused or failed after the form, or another page answered, the
+	 * page is shown as it was, with what became of the form. A form that
+	 * did not get as far as its server form is one that failed, with the
+	 * status of what refused it.
 	 */
-	submit(id: string, body: FormData): Promise<Sent>;
+	submit(id: string, body: FormData, stay?: boolean): Promise<Sent>;
 	/**
 	 * Asks for the data of the page that is shown again, and shows the
 	 * page with it. One request at a time: asked while one is on its way,
 	 * it gives that one's answer.
 	 *
-	 * Only data takes the place of data. For anything else that comes (a
-	 * redirect, a level that refused or failed, another page that answered,
-	 * nothing that is data) the page stays as it is, and what came is said:
-	 * nothing is followed and nothing is loaded in full. What became of a
-	 * form that was sent stays known.
+	 * What comes in the place of data is shown as a navigation to the page
+	 * would show it: a level that refused or failed, with its boundary, and
+	 * another page that answered. A redirect is said and not followed, and
+	 * so is an answer that is nothing of the pages (or none at all): the
+	 * page is as it was then, and nothing is loaded in full.
 	 *
-	 * Gives `undefined` when another page is shown by the time the answer
-	 * comes, or when no page is shown.
+	 * Gives `undefined` when something else is shown by the time that this
+	 * is over (another page, or what came in the place of data), or when no
+	 * page is shown.
+	 *
+	 * @param stay Only data takes the place of data: for anything else that
+	 * comes the page stays as it is, and what came is said. What became of
+	 * a form that was sent stays known.
 	 */
-	refetch(): Promise<Refetched | undefined>;
+	refetch(stay?: boolean): Promise<Refetched | undefined>;
 }
 
 // A server that redirects in a circle is the browser's to complain about.
@@ -431,7 +446,10 @@ export function createClient(options: ClientOptions): Client {
 		for (const listener of listeners) listener(next, again);
 	}
 
-	async function again(from: Shown): Promise<Refetched | undefined> {
+	async function again(
+		from: Shown,
+		stay: boolean,
+	): Promise<Refetched | undefined> {
 		const url = new URL(from.url);
 		const found = find("GET", url.pathname);
 		// Nothing of the server: what the page has is all that there is.
@@ -450,12 +468,34 @@ export function createClient(options: ClientOptions): Client {
 		}
 
 		const { failure } = payload;
-		if (failure) {
+		if (failure && stay) {
 			return { ok: false, status: failure.status, data: failure.data };
 		}
 
-		// A level declined or rewrote, and another page answered.
-		if (payload.route !== from.payload.route) return { ok: false, status };
+		if (payload.route !== from.payload.route) {
+			// A level declined or rewrote, and another page answered.
+			if (stay) return { ok: false, status };
+
+			const other =
+				typeof payload.route === "number" ? routes[payload.route] : undefined;
+			if (!other) return { ok: false, status };
+			let layouts, page;
+			try {
+				[layouts, page] = await modulesOf(other);
+			} catch {
+				return { ok: false, status };
+			}
+
+			if (shown !== from) return undefined;
+			show({ url: from.url, layouts, page, payload });
+			return undefined;
+		}
+
+		if (failure) {
+			// As a navigation to the page shows it.
+			show({ ...from, payload });
+			return undefined;
+		}
 
 		const { form } = from.payload;
 		show({ ...from, payload: form ? { ...payload, form } : payload }, true);
@@ -501,7 +541,7 @@ export function createClient(options: ClientOptions): Client {
 			listeners.add(listener);
 			return () => void listeners.delete(listener);
 		},
-		async submit(id, body) {
+		async submit(id, body, stay = false) {
 			const from = shown;
 			if (!from) return { failed: 0 };
 
@@ -529,6 +569,17 @@ export function createClient(options: ClientOptions): Client {
 				return { redirect: new URL(got.redirect, from.url).href };
 			}
 
+			if (stay && (got.failure || got.route !== from.payload.route)) {
+				// What came is not the page's data: the page is as it was,
+				// but for what became of the form.
+				const { form } = got;
+				if (!form) return { failed: got.failure?.status ?? status };
+
+				const kept: Shown = { ...from, payload: { ...from.payload, form } };
+				if (shown === from) show(kept, true);
+				return { shown: kept };
+			}
+
 			let { layouts, page } = from;
 			if (got.route !== from.payload.route) {
 				// A level declined or rewrote, and another page answered.
@@ -547,12 +598,13 @@ export function createClient(options: ClientOptions): Client {
 			return { shown: next };
 		},
 
-		refetch() {
+		refetch(stay = false) {
 			const from = shown;
 			if (!from) return Promise.resolve(undefined);
+			// Whoever asked first said whether the page stays.
 			if (asking?.from === from) return asking.result;
 
-			const result = again(from).finally(() => {
+			const result = again(from, stay).finally(() => {
 				if (asking?.result === result) asking = undefined;
 			});
 			asking = { from, result };

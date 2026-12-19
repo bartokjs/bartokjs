@@ -11,8 +11,10 @@ export function serverLoad() {
 // A page that stays when the session ends: asking for its data again says
 // so, and the reader signs in again over what the page had.
 export default function SessionPage(props: Level["props"]) {
-	const { refetch, error } = useRefetch();
-	const form = useForm(signIn);
+	const { refetch, error } = useRefetch({ stay: true });
+	// A wrong password is a form that is refused on a page that is refused:
+	// the page stays then, too.
+	const form = useForm(signIn, { stay: true });
 
 	return (
 		// Where the form goes, for the test that sends it without a script.
@@ -26,10 +28,12 @@ export default function SessionPage(props: Level["props"]) {
 				<div id="sign-in" role="dialog">
 					<p>Your session has ended</p>
 					<form {...form.props}>
+						<input name="password" type="password" />
 						<button type="submit" disabled={form.pending}>
 							Sign in again
 						</button>
 					</form>
+					{form.error && <p id="wrong">{String(form.error.data)}</p>}
 				</div>
 			)}
 		</main>
