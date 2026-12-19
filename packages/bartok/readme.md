@@ -33,7 +33,7 @@ What it is after:
 npm install bartokjs
 ```
 
-It runs on Node 22, 24 and 26, on Bun and on Deno. It is ESM only.
+It runs on Node 22, 24 and 26, on Bun from 1.5 on, and on Deno. It is ESM only.
 
 The package has several entries, so that a program has only what it uses: the framework is `bartokjs`, and beside it are `/serve` (a server), `/client` (the typed client), `/static` (files), `/multipart` (forms), `/sse` (server-sent events), `/compiler` (a faster way to match routes, for where code may be made from strings), and `/node`, `/bun` and `/deno` (the adapters).
 
@@ -1890,7 +1890,7 @@ A form over a limit is answered with the error `payloadTooLarge` (413), whose de
 
 For the typed client a route with this parser takes a `FormData` or a `URLSearchParams`, whatever the schema: the names of the fields are not in the type.
 
-A file has the `type` that its part said, in lower case, or `text/plain` when the part said none, and the same on every runtime: Bun's own files would say `text/plain;charset=utf-8` for `text/plain`. So a list of the types that a route takes can be checked against it as it is. The type and the name are what the client says, and say nothing of what is in the file.
+A file has the `type` that its part said, in lower case, or `text/plain` when the part said none. So a list of the types that a route takes can be checked against it as it is. The type and the name are what the client says, and say nothing of what is in the file.
 
 ### Files that are not to be in memory
 
@@ -1928,7 +1928,7 @@ app.get("/covers/{key}", async ({ params }) => {
 
 **A stored file is temporary until it is kept.** When the request is done, however it ends, every `StoredFile` of the form is removed unless `keep()` was called on it. So nothing is left behind when a schema refuses the form, when the handler throws, or when a file came in a field that nobody looks at, which a schema drops without a word. A file that is not kept cannot be read after the handler has returned, not by a response that streams it either. The response does not wait for the removals: they are given to `request.waitUntil()`.
 
-- **A `StoredFile` is a `File`** whose content is where it was stored. It has the `name`, the `type` and the `size` that it is given, so a schema's checks of those read nothing. Its type is the same on every runtime (Bun's own files say `text/plain;charset=utf-8` for `text/plain`). `stream()`, `bytes()`, `arrayBuffer()` and `text()` ask `open(start, end)` for the bytes, and `slice()` gives a blob that asks for its own range when it is read. A stream that is made and never read opens nothing, and a read fails when the storage gives another number of bytes than the size says. `keep()` says that it stays, and has the storage do what that takes (`keep` of what it is made of, such as moving it out of a temporary place); `remove()` takes it away from where it is, and a file that was removed cannot be kept: `keep()` fails then.
+- **A `StoredFile` is a `File`** whose content is where it was stored. It has the `name`, the `type` and the `size` that it is given, so a schema's checks of those read nothing. `stream()`, `bytes()`, `arrayBuffer()` and `text()` ask `open(start, end)` for the bytes, and `slice()` gives a blob that asks for its own range when it is read. A stream that is made and never read opens nothing, and a read fails when the storage gives another number of bytes than the size says. `keep()` says that it stays, and has the storage do what that takes (`keep` of what it is made of, such as moving it out of a temporary place); `remove()` takes it away from where it is, and a file that was removed cannot be kept: `keep()` fails then.
 - **`StoredFile.from(file)` is the file as a stored one**, where the types say `File`: the same object, or a `TypeError` for what is not one. A schema that the browser uses too has to say `z.file()`, since a browser has plain files, and what it gives is a `File`; a schema for the server alone can say `z.file().pipe(z.instanceof(StoredFile))` and give the type itself.
 - **A stored file has a `key`**, which its storage made and knows it by. It is what a program keeps, in a database, to ask the storage for the file again, and it stays the same when the file is kept. It is not made of the name that the client gave: that one is the file's `name`, as it came, and names nothing in the storage.
 - **`maxFileSize` holds while a file is stored.** One that passes it is refused there, and what was stored of it is removed.
@@ -2020,7 +2020,7 @@ const articleForm = parseFormData({
 
 The name that a client gives a file is whatever the client says: a path, a name that a file system refuses, one that is shown as another. The storages do not use it. **`safeFileName(name)`** is for a program that does, for a download or for a file of its own: it gives the last part of a path, without characters that are not seen or that a file system refuses, not hidden, not the name of a device on Windows, and at most 255 bytes long with its extension kept. `safeFileName("../../etc/passwd")` is `"passwd"`, and a name of which nothing is left is `"file"`, or what the second argument says. It does not say what a file is: `evil.php` stays `evil.php`. Two names can give the same one, so it is no key.
 
-`collectFormData(request, options)` is the same as a function: it gives `{ form, cleanup }`, and throws a `FormDataLimitError` or a `MultipartError`. Use the plugin unless you know why not: with the function, calling `cleanup()` on every way out is yours, and a file is left behind for each time that it is not called. `createFormData()` gives the `FormData` that a parsed form is: the runtime's own, but on Bun, whose `FormData` gives back an empty copy of a file that is not in memory, one that keeps the files that it is given.
+`collectFormData(request, options)` is the same as a function: it gives `{ form, cleanup }`, and throws a `FormDataLimitError` or a `MultipartError`. Use the plugin unless you know why not: with the function, calling `cleanup()` on every way out is yours, and a file is left behind for each time that it is not called.
 
 ### A form as it comes
 

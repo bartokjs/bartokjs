@@ -52,9 +52,8 @@ type Open = StoredFileInit["open"];
  * It passes for a `File` where a file is used through these methods and its
  * `name`, `type` and `size`, as the libraries that validate forms do. What
  * reads the memory behind a `File` finds an empty one: `new Blob([file])`
- * and `structuredClone(file)`, and on Bun also `new Response(file)` and
- * `FormData`. For a response, give `file.stream()`. For a form, use
- * `createFormData()`, which keeps such files on every runtime.
+ * and `structuredClone(file)`, and on Bun also `new Response(file)` and a
+ * `FormData` that is sent as a body. For a response, give `file.stream()`.
  *
  * A file that came with a form is temporary until `keep()` is called: what
  * read the form removes it when the request is done, unless it was kept.
@@ -62,7 +61,6 @@ type Open = StoredFileInit["open"];
 export class StoredFile extends File {
 	#open: Open;
 	#key: string;
-	#type: string;
 	#size: number;
 	#keep: (() => unknown) | undefined;
 	#remove: (() => unknown) | undefined;
@@ -71,22 +69,13 @@ export class StoredFile extends File {
 	#removed = false;
 
 	// `size` is a property in the types, which a getter may not replace
-	// there, so it is defined here. So is `type`: Bun makes
-	// `text/plain;charset=utf-8` of `text/plain`, and a file that was stored
-	// by one runtime and is read by another is to have one type.
+	// there, so it is defined here.
 	static {
 		Object.defineProperty(this.prototype, "size", {
 			configurable: true,
 			enumerable: true,
 			get(this: StoredFile) {
 				return this.#size;
-			},
-		});
-		Object.defineProperty(this.prototype, "type", {
-			configurable: true,
-			enumerable: true,
-			get(this: StoredFile) {
-				return this.#type;
 			},
 		});
 	}
@@ -98,10 +87,6 @@ export class StoredFile extends File {
 		});
 		this.#open = init.open;
 		this.#key = init.key ?? "";
-		// What the standard makes of the type of a file: in small letters,
-		// and none when it has a character that a type cannot have.
-		const type = init.type ?? "";
-		this.#type = /[^\x20-\x7e]/.test(type) ? "" : type.toLowerCase();
 		this.#size = init.size;
 		this.#keep = init.keep;
 		this.#kept = init.kept ?? false;

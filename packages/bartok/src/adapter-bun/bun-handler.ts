@@ -1,4 +1,3 @@
-import { collectWithNodeStream } from "../adapter-fetch/collect-node-stream.ts";
 import {
 	FetchRequest,
 	targetOfCheckedUrl,
@@ -294,18 +293,6 @@ export class BunRequest extends FetchRequest {
 	get remoteAddress(): string | null {
 		const address = this.#server.requestIP(this.request)?.address;
 		return address ? clientAddress(address) : null;
-	}
-
-	// Bun has `node:stream`, whose `Readable.fromWeb` reads from the native
-	// source of a request's body: a small body in chunks costs 19 µs this
-	// way and 49 µs with a web reader. The buffers it reads into are 256 KiB
-	// unless told, and cleared; with 4 KiB a small body is a fifth cheaper
-	// and a large one costs the same.
-	protected override collect(
-		body: ReadableStream<Uint8Array>,
-		maxSize: number,
-	): Promise<Uint8Array> {
-		return collectWithNodeStream(body, maxSize, 4096);
 	}
 
 	override bytes(maxSize: number): Awaitable<Uint8Array> {

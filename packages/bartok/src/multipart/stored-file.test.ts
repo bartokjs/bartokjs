@@ -327,7 +327,6 @@ describe("StoredFile", () => {
 		const typeOf = (type?: string) =>
 			new StoredFile({ name: "a", type, size: 0, open }).type;
 
-		// Bun's own files say `text/plain;charset=utf-8` for this one.
 		expect(typeOf("text/plain")).toBe("text/plain");
 		expect(typeOf("Image/PNG")).toBe("image/png");
 		expect(typeOf('text/plain; charset="utf-8"')).toBe(

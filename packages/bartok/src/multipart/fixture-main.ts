@@ -21,7 +21,6 @@ import {
 } from "../serve/fixture-main.ts";
 import type { ServeFn } from "../serve/serve-interface.ts";
 import { readFormData } from "./form-data.ts";
-import { createFormData, KeepingFormData } from "./keeping-form-data.ts";
 import { MultipartError } from "./multipart.ts";
 import { parseFormData, type UploadHandler } from "./parse-form-data.ts";
 import {
@@ -408,105 +407,51 @@ const storedFile = (name: string, content: string) =>
 		},
 	});
 
-// A form as a list that can be compared: a file by what it is.
-async function listed(form: FormData): Promise<unknown[]> {
-	const list = [];
-	for (const [name, value] of form) {
-		list.push(
-			typeof value === "string"
-				? [name, value]
-				: [name, "file", value.name, value.type, await value.text()],
-		);
-	}
-	return list;
-}
-
 const formChecks: Record<string, Check> = {
-	// Why there is a FormData of our own, and for which runtime. When this
-	// fails for Bun, its FormData has learned to keep a file, and ours can go.
-	"the FormData of the runtime keeps a stored file, but for that of Bun":
-		async (_, runtime) => {
-			const file = storedFile("a.txt", "stored");
-			const own = new FormData();
-			own.append("file", file);
-			const got = own.get("file") as File;
+	// What a parsed form stands on: the runtime's own `FormData` gives back
+	// the file that it was given, also one whose content is not in memory.
+	// Bun's did not before 1.5.
+	"the FormData of the runtime keeps a stored file": async () => {
+		const file = storedFile("a.txt", "stored");
+		const form = new FormData();
+		form.append("file", file);
+		const got = form.get("file") as File;
 
-			if (runtime === "bun") {
-				assert.notEqual(got, file);
-				assert.equal(got.size, 0);
-			} else {
-				assert.equal(got, file);
-				assert.equal(got.size, 6);
-				assert.equal(await got.text(), "stored");
-			}
+		assert.equal(got, file);
+		assert.equal(form.getAll("file")[0], file);
+		assert.equal([...form][0]![1], file);
+		assert.equal(got.size, 6);
+		assert.equal(await got.text(), "stored");
+	},
 
+	// And a file says the type that it was given, as the standard has it,
+	// whether it is in memory or stored. Bun's said
+	// `text/plain;charset=utf-8` for `text/plain` before 1.5.
+	"a file says the type that it was given": async () => {
+		for (const [given, said] of [
+			["text/plain", "text/plain"],
+			["text/html", "text/html"],
+			["text/css", "text/css"],
+			["application/json", "application/json"],
+			["application/javascript", "application/javascript"],
+			["Image/PNG", "image/png"],
+			['text/plain; charset="utf-8"', 'text/plain; charset="utf-8"'],
+			["t\u00e9xt/plain", ""],
+			["", ""],
+		] as const) {
+			assert.equal(new File([], "a", { type: given }).type, said, given);
 			assert.equal(
-				createFormData() instanceof KeepingFormData,
-				runtime === "bun",
-				"the FormData that keeps is for Bun",
-			);
-			await Promise.resolve();
-		},
-
-	"the FormData that keeps does what that of the runtime does": async () => {
-		let seed = 7;
-		const random = (below: number) => {
-			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-			return seed % below;
-		};
-
-		const names = ["a", "b", "c", "1"];
-		const values: (() => string | Blob)[] = [
-			() => "text",
-			() => "",
-			() => new Blob(["blob"], { type: "text/x-blob" }),
-			() => new File(["file"], "f.txt", { type: "text/x-file" }),
-			() => 42 as unknown as string,
-			() => null as unknown as string,
-		];
-
-		for (let round = 0; round < 100; round++) {
-			const ours = new KeepingFormData();
-			const theirs = new FormData();
-
-			for (let step = 0; step < 12; step++) {
-				const name = names[random(names.length)]!;
-				const value = values[random(values.length)]!();
-				const filename = random(4) === 0 ? "renamed.bin" : undefined;
-				const operation = random(10);
-
-				for (const form of [ours, theirs]) {
-					if (operation < 5) {
-						if (value instanceof Blob && filename !== undefined) {
-							form.append(name, value, filename);
-						} else form.append(name, value);
-					} else if (operation < 8) {
-						if (value instanceof Blob && filename !== undefined) {
-							form.set(name, value, filename);
-						} else form.set(name, value);
-					} else {
-						form.delete(name);
-					}
-				}
-
-				assert.equal(ours.has(name), theirs.has(name), `round ${round}`);
-			}
-
-			const expected = await listed(theirs);
-			assert.deepEqual(await listed(ours), expected, `round ${round}`);
-			assert.deepEqual([...ours.keys()], [...theirs.keys()]);
-			assert.equal(ours.getAll("a").length, theirs.getAll("a").length);
-			assert.equal(ours.get("missing"), null);
-
-			// What reads the form underneath finds the same too.
-			assert.deepEqual(
-				// eslint-disable-next-line @typescript-eslint/no-deprecated -- the reader of the platform is what ours is compared with
-				await listed(await new Response(ours).formData()),
-				// eslint-disable-next-line @typescript-eslint/no-deprecated -- the reader of the platform is what ours is compared with
-				await listed(await new Response(theirs).formData()),
-				`round ${round}, as a body`,
+				new StoredFile({
+					name: "a",
+					type: given,
+					size: 0,
+					async *open() {},
+				}).type,
+				said,
+				`${given}, stored`,
 			);
 		}
+		await Promise.resolve();
 	},
 
 	"a form that is parsed has the files that were stored": async (serve) => {

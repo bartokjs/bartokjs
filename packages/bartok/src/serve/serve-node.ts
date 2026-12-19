@@ -17,7 +17,6 @@ import type {
 import { createRequire } from "node:module";
 import type { ListenOptions, Socket } from "node:net";
 import type { Duplex } from "node:stream";
-import process from "node:process";
 import {
 	createNodeListener,
 	createNodeUpgradeListener,
@@ -72,9 +71,9 @@ export interface NodeServerOptions
 	 * itself when the server closes (nodejs/node#63470), and the option has
 	 * nothing left to do. Node 22 and 24 do not have the change.
 	 *
-	 * It does nothing when this server runs on Bun: there a connection says
-	 * that it has read nothing while its request is being answered
-	 * (oven-sh/bun#28709, still so in Bun 1.4.5), and would be closed with it.
+	 * When this server runs on Bun, it needs Bun 1.5: before that a
+	 * connection said that it had read nothing while its request was being
+	 * answered (oven-sh/bun#28709), and would be closed with it.
 	 */
 	dropPreRequestSockets?: boolean;
 	/** The adapter's option of the same name: see `createNodeListener`. */
@@ -130,7 +129,7 @@ class NodeServer extends AbstractServer {
 	// its handshake is done: a socket of its own, which counts what was read
 	// of what the client said and not the handshake.
 	#secured = new Set<Socket>();
-	// Whether `dropPreRequestSockets` is on, and can be: not on Bun.
+	// Whether `dropPreRequestSockets` is on.
 	#drop: boolean;
 	// Every open HTTP/2 session.
 	#sessions = new Set<ServerHttp2Session>();
@@ -170,7 +169,7 @@ class NodeServer extends AbstractServer {
 			exclusive,
 			...native
 		} = platform;
-		this.#drop = dropPreRequestSockets === true && !process.versions.bun;
+		this.#drop = dropPreRequestSockets === true;
 
 		const listenerOptions: NodeListenerOptions = {
 			...forwardingOf(this.options),

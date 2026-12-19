@@ -41,5 +41,3 @@ export type { MemoryStorage } from "./memory-storage.ts";
 export { StoredFile } from "./stored-file.ts";
 
 export type { StoredFileInit } from "./stored-file.ts";
-
-export { createFormData } from "./keeping-form-data.ts";

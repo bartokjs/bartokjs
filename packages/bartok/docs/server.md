@@ -54,5 +54,5 @@ CMD ["node", "src/server.ts"]
 ## On each runtime
 
 - **Node.** `http2: true` for HTTP/2, with `tls` for what a browser speaks. What `node:http` takes for its server (`keepAliveTimeout`, `maxHeaderSize`) is the third argument of `serve` of `bartokjs/node`. To start the server yourself, `createNodeListener` of `bartokjs/node` is a listener for `node:http`, `node:https` and `node:http2`.
-- **Bun.** `maxRequestBodySize` and `idleTimeout` are Bun's own: `serve` of `bartokjs/bun` takes them in its third argument, with the rest of what `Bun.serve` takes. Bun has no HTTP/2 server.
+- **Bun**, from 1.5 on. `maxRequestBodySize` and `idleTimeout` are Bun's own: `serve` of `bartokjs/bun` takes them in its third argument, with the rest of what `Bun.serve` takes. Bun has no HTTP/2 server.
 - **Deno.** `-A` gives the program every permission; what a server needs of them is the network, the environment, and the files that it serves. Deno takes HTTP/2 with `tls` by itself. Two things are different there and in the readme: a server that is closing [cannot close the connections of requests that it waits for](../readme.md#a-server), and [the signal of a request](../readme.md#adapters) is read only when asked for.
