@@ -1,7 +1,7 @@
 import { bartok, chain, empty, fail, type StandardSchema } from "bartokjs";
 import { createFetchHandler } from "bartokjs/fetch";
 import { parse, stringify } from "devalue";
-import { describe, expect, expectTypeOf, test } from "vitest";
+import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import {
 	callKey,
 	type CallOptions,
@@ -189,6 +189,26 @@ describe("a mutation", () => {
 			status: 500,
 		});
 		expect(reported).toEqual([boom]);
+	});
+
+	test("that throws tells the browser what, in development", async () => {
+		vi.stubEnv("BARTOK_PAGES_DEV", "true");
+		try {
+			const boom = new Error("boom");
+			const rename = serverMutation(() => {
+				throw boom;
+			});
+			const { call } = app({ prefix: "/", load: named({ r1: rename }) });
+
+			expect(await said(await call("/_app/fn/r1"))).toEqual({
+				pages: "dev",
+				ok: false,
+				status: 500,
+				thrown: { message: "boom", stack: boom.stack },
+			});
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	test("that redirects says where to in the body", async () => {
@@ -534,6 +554,27 @@ describe("a mutation behind layouts", () => {
 		});
 		expect(reported).toEqual([boom]);
 		expect(seen).toEqual([]);
+	});
+
+	test("tells the browser what a before-load threw, in development", async () => {
+		vi.stubEnv("BARTOK_PAGES_DEV", "true");
+		try {
+			const boom = new Error("boom");
+			const { call } = org(() => {
+				throw boom;
+			});
+
+			expect(
+				await said(await call("/_app/fn/orgs/acme/r1", { name: "Ada" })),
+			).toEqual({
+				pages: "dev",
+				ok: false,
+				status: 500,
+				thrown: { message: "boom", stack: boom.stack },
+			});
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	test("is refused by a hook that fails with a name, with its headers", async () => {

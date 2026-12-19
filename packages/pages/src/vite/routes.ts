@@ -428,6 +428,11 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					"import.meta.env.BARTOK_PAGES_BUILD_ID": JSON.stringify(
 						env.command === "build" ? (options.buildId ?? madeUpId()) : "dev",
 					),
+					// Whether the browser is told what was thrown on the server
+					// (`thrown.ts`): in the development server alone.
+					"import.meta.env.BARTOK_PAGES_DEV": JSON.stringify(
+						env.command === "serve" && !env.isPreview,
+					),
 				},
 			};
 		},

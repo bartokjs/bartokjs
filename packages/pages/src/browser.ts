@@ -37,6 +37,7 @@ import type { PagePayload } from "./payload.ts";
 import { headOf, plan, thrownAt, type Level, type Part } from "./plan.ts";
 import { createRefetch, type RefetchHost } from "./refetch.ts";
 import type { BrowserRenderer } from "./renderer.ts";
+import { showThrown } from "./thrown.ts";
 
 export interface StartOptions {
 	/** The pages, from the written routes of the browser. */
@@ -302,6 +303,17 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	);
 
 	if (import.meta.env.DEV) {
+		// What was thrown on the server for the page that is shown, or by the
+		// server form that it answers, is said over it: the page itself is
+		// as it will be when the app is built.
+		const tell = (shown: Shown) => {
+			const thrown =
+				shown.payload.failure?.thrown ?? shown.payload.form?.thrown;
+			if (thrown) showThrown(thrown);
+		};
+		tell(client.current()!);
+		client.subscribe(tell);
+
 		// A module was edited while a boundary stands for what a part threw
 		// here, which the edit may have been made for. The document is
 		// loaded again: the UI library's refresh would render the boundary

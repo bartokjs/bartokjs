@@ -3,6 +3,7 @@
 // call. Nothing here knows of a renderer, of Bartok or of the DOM.
 import { parse, stringify } from "devalue";
 import type { FormIssue } from "./form.ts";
+import { showThrown, type Thrown } from "./thrown.ts";
 
 /** What the path of a function of the server begins with. */
 export const CALL_PREFIX = "/_app/fn";
@@ -93,6 +94,11 @@ export type CallResult =
 			data?: unknown;
 			/** What the schema found wrong, where it was that. */
 			issues?: readonly FormIssue[];
+			/**
+			 * In development alone: what the function threw, or something
+			 * before it, which the browser shows over the page.
+			 */
+			thrown?: Thrown;
 	  };
 
 /**
@@ -261,6 +267,7 @@ async function ask(
 		CallPayload | { redirect: string; status: number; ok?: undefined };
 	if (answer.ok === true) return answer.data;
 	if (answer.ok === false) {
+		if (import.meta.env.DEV && answer.thrown) showThrown(answer.thrown);
 		throw new ServerCallError(answer.status, {
 			data: answer.data,
 			issues: answer.issues,

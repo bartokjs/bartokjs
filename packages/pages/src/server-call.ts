@@ -25,6 +25,7 @@ import {
 	type Refused,
 } from "./outcome.ts";
 import type { NamedFailure } from "./payload.ts";
+import { thrownOf } from "./thrown.ts";
 import { FORMS_EXPORT, plainIssue } from "./server-form.ts";
 
 // What such a function may return in the place of what it gives.
@@ -174,7 +175,7 @@ export async function called(
 		made = (module[FORMS_EXPORT] as Record<string, Made> | undefined)?.[id];
 	} catch (error) {
 		report(error);
-		return { result: { ok: false, status: 500 } };
+		return { result: threw(error) };
 	}
 
 	// The written routes are of another day than the module.
@@ -222,7 +223,7 @@ export async function called(
 		return { result };
 	} catch (error) {
 		report(error);
-		return { result: { ok: false, status: 500 } };
+		return { result: threw(error) };
 	}
 }
 
@@ -282,4 +283,15 @@ function named(response: ErrorResponse<any, any, any>): CallResult {
 		details: response.details,
 	};
 	return { ok: false, status: response.status, data };
+}
+
+/**
+ * What the browser is told of a call when something was thrown: a 500,
+ * and in development what was thrown, to show it over the page.
+ */
+export function threw(error: unknown): CallResult {
+	const thrown = thrownOf(error);
+	return thrown
+		? { ok: false, status: 500, thrown }
+		: { ok: false, status: 500 };
 }

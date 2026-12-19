@@ -1,6 +1,7 @@
 // What the server tells the browser of a page, and what both make of it.
 // Nothing here knows of a renderer, of Bartok or of the DOM.
 import type { FormResult } from "./form.ts";
+import type { Thrown } from "./thrown.ts";
 
 /**
  * Which build this is. A server and a client of different builds do not
@@ -23,6 +24,12 @@ export interface Failure {
 	 * rendered there. The server sends none.
 	 */
 	error?: unknown;
+	/**
+	 * In development alone: what was thrown on the server, where the
+	 * failure is that something was. The browser shows it over the page. A
+	 * boundary is not given it, since an app that was built has none.
+	 */
+	thrown?: Thrown;
 }
 
 /**

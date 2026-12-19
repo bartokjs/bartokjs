@@ -2,6 +2,8 @@
 // and the address that a form posts to. Nothing here knows of a renderer,
 // of Bartok or of the DOM.
 
+import type { Thrown } from "./thrown.ts";
+
 /** The query parameter that names the server form a request is for. */
 export const ACTION = "_action";
 
@@ -45,6 +47,11 @@ export interface FormResult {
 	data?: unknown;
 	/** What the schema found wrong, where it was that. */
 	issues?: readonly FormIssue[];
+	/**
+	 * In development alone: what the function threw, which the browser shows
+	 * over the page.
+	 */
+	thrown?: Thrown;
 }
 
 /**

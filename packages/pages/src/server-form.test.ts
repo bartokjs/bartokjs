@@ -2,7 +2,7 @@ import { bartok, chain, fail, type StandardSchema } from "bartokjs";
 import { createFetchHandler } from "bartokjs/fetch";
 import { parse } from "devalue";
 import { h } from "preact";
-import { describe, expect, expectTypeOf, test } from "vitest";
+import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { useForm, type Component } from "@bartokjs/preact";
 import { renderer } from "@bartokjs/preact/server";
 import { createClient, type Shown } from "./client.ts";
@@ -225,6 +225,34 @@ describe("a form that is sent without a script", () => {
 			status: 500,
 		});
 		expect(reported).toHaveLength(1);
+	});
+
+	test("what the function throws is told to the browser, in development", async () => {
+		vi.stubEnv("BARTOK_PAGES_DEV", "true");
+		try {
+			const book = guestbook();
+			const { post, reported } = app({
+				pattern: "/guestbook",
+				page: book.module,
+				forms: named({ add: book.add }),
+			});
+
+			const response = await post(
+				"/guestbook?_action=add",
+				fields({ text: "boom" }),
+			);
+			expect(embedded(await response.text()).form).toEqual({
+				id: "add",
+				ok: false,
+				status: 500,
+				thrown: {
+					message: (reported[0] as Error).message,
+					stack: (reported[0] as Error).stack,
+				},
+			});
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	test("a form for nothing is not found", async () => {

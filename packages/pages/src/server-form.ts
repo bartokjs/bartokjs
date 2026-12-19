@@ -28,6 +28,7 @@ import {
 	type Refused,
 } from "./outcome.ts";
 import type { NamedFailure } from "./payload.ts";
+import { thrownOf } from "./thrown.ts";
 
 // What a function of a server form may return in the place of data.
 type NoData = Redirect | Refused<any> | Answer | NoMatch | Rewrite;
@@ -216,7 +217,7 @@ export async function submit(
 		made = (module[FORMS_EXPORT] as Record<string, Made> | undefined)?.[id];
 	} catch (error) {
 		report(error);
-		return { form: { id, ok: false, status: 500 } };
+		return { form: threw(id, error) };
 	}
 
 	// The written routes are of another day than the module.
@@ -271,7 +272,7 @@ export async function submit(
 		return { form };
 	} catch (error) {
 		report(error);
-		return { form: { id, ok: false, status: 500 } };
+		return { form: threw(id, error) };
 	}
 }
 
@@ -298,4 +299,13 @@ export function plainIssue(issue: {
 			return typeof key === "number" ? key : String(key);
 		}),
 	};
+}
+
+// What became of a form whose function threw: a 500, and in development
+// what was thrown, for the browser to show over the page.
+function threw(id: string, error: unknown): FormResult {
+	const form: FormResult = { id, ok: false, status: 500 };
+	const thrown = thrownOf(error);
+	if (thrown) form.thrown = thrown;
+	return form;
 }

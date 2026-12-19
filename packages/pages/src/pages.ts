@@ -49,7 +49,8 @@ import {
 	submit,
 	type FormTable,
 } from "./server-form.ts";
-import { called } from "./server-call.ts";
+import { called, threw as callThrew } from "./server-call.ts";
+import { thrownOf } from "./thrown.ts";
 
 export {
 	dataPath,
@@ -641,7 +642,7 @@ function callFailed(error: unknown, ctx: any): any {
 	}
 
 	ctx.request.reportError(error);
-	return callAnswer({ ok: false, status: 500 });
+	return callAnswer(callThrew(error));
 }
 
 // What its `afterHandler` does with a response that is not the call's: a
@@ -717,10 +718,19 @@ function failed(
 		options,
 		mode,
 		run.ctx,
-		{ level: run.level, status: 500, data: undefined },
+		failureOf(run.level, error),
 		undefined,
 		run.form,
 	);
+}
+
+// The failure of a level that something was thrown at. In development the
+// browser is told what, to show it over the page.
+function failureOf(level: number, error: unknown): Failure {
+	const failure: Failure = { level, status: 500, data: undefined };
+	const thrown = thrownOf(error);
+	if (thrown) failure.thrown = thrown;
+	return failure;
 }
 
 // What the `afterHandler` of a page's route does with a response that is
@@ -850,7 +860,7 @@ async function respond(
 		} catch (error) {
 			// A page that cannot be imported has no boundary to offer.
 			ctx.request.reportError(error);
-			failure = { level: layouts.length, status: 500, data: undefined };
+			failure = failureOf(layouts.length, error);
 		}
 	}
 
@@ -877,7 +887,7 @@ async function respond(
 		if (settled) {
 			if ("error" in settled) {
 				ctx.request.reportError(settled.error);
-				failure = { level: read, status: 500, data: undefined };
+				failure = failureOf(read, settled.error);
 				break;
 			}
 
@@ -1036,11 +1046,14 @@ async function respond(
 			// The renderer's own boundary threw, with no layout around it:
 			// nothing is left to show. Bartok answers, and says this one.
 			if (level < -1) throw error;
-			// The first is said. Those after it are mostly the same again.
+			// The first is said, and in development the browser is told of
+			// that one. Those after it are mostly the same again.
+			const first = threw ? failure?.thrown : undefined;
 			if (!threw) ctx.request.reportError(error);
 			threw = true;
 
-			failure = { level, status: 500, data: undefined };
+			failure = failureOf(level, error);
+			if (first) failure.thrown = first;
 			// As for a level whose load threw: nothing of the levels inside
 			// is sent, and no header of what had failed before.
 			failedWith = undefined;

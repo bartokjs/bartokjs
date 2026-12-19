@@ -832,8 +832,73 @@ function suite(renderer: string, mode: Mode) {
 				const body = await response.text();
 				expect(body).toContain("Internal Error");
 				expect(body).toContain("This is a shared header.");
-				// What was thrown is the server's to know.
-				expect(body).not.toContain("Thrown by a load");
+				// What was thrown is the server's to know, but in development,
+				// where the browser is told, to show it over the page.
+				expect(body.includes("Thrown by a load")).toBe(dev);
+			});
+
+			// What Vite's client shows an error in, and what it says.
+			const overlay = () =>
+				page.evaluate(() => {
+					const shown = document.querySelector("vite-error-overlay");
+					return shown
+						? [
+								shown.shadowRoot!.querySelector(".message-body")!.textContent,
+								shown.shadowRoot!.querySelector(".stack")!.textContent,
+							]
+						: null;
+				});
+
+			test.runIf(dev)(
+				"shows what was thrown over the page, in development",
+				async () => {
+					await open("/error");
+					await sees("Internal Error");
+					await page.waitForSelector("vite-error-overlay", {
+						state: "attached",
+					});
+					const [message, stack] = (await overlay())!;
+					expect(message).toBe("Thrown by a load, for the tests");
+					// Where it was thrown: the file, and its line as the file
+					// is written, where what runs the modules says the line so
+					// (Vite's runner does on Node and in workerd; on Bun, on
+					// Deno and in Fastly's server the line is the one of what
+					// Vite made of the file).
+					expect(stack).toContain("(error).page.tsx");
+					if (mode === "dev" || mode === "dev-cloudflare") {
+						expect(stack).toContain("(error).page.tsx:2:");
+					}
+
+					// It goes when it is clicked away, and the page is there.
+					await page.keyboard.press("Escape");
+					expect(await overlay()).toBe(null);
+					await sees("This is a shared header.");
+
+					// And for a page that came without a document.
+					await open("/error/intro");
+					await mark();
+					await page.locator("main a").click();
+					await sees("Internal Error");
+					await page.waitForSelector("vite-error-overlay", {
+						state: "attached",
+					});
+					expect((await overlay())![0]).toBe("Thrown by a load, for the tests");
+					expect(await marked()).toBe(true);
+
+					// What a component threw while the server rendered it.
+					await open("/error/server-render");
+					await page.waitForSelector("vite-error-overlay", {
+						state: "attached",
+					});
+					expect((await overlay())![0]).toContain("Thrown while rendering");
+				},
+			);
+
+			test.runIf(!dev)("shows nothing of what was thrown, built", async () => {
+				await open("/error");
+				await sees("Internal Error");
+				expect(await overlay()).toBe(null);
+				expect(await page.content()).not.toContain("Thrown by a load");
 			});
 
 			test("handles error with message", async () => {
@@ -856,8 +921,9 @@ function suite(renderer: string, mode: Mode) {
 				const body = await response.text();
 				expect(body).toContain("Internal Error");
 				expect(body).toContain("This is a shared header.");
-				// Neither what was thrown nor what the page had loaded.
-				expect(body).not.toContain("Thrown while rendering");
+				// Neither what was thrown (but in development) nor what the
+				// page had loaded.
+				expect(body.includes("Thrown while rendering")).toBe(dev);
 				expect(body).not.toContain("What the load of the page");
 
 				// The browser takes over the boundary, and never renders the
