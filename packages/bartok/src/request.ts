@@ -1,4 +1,5 @@
-import type { Awaitable } from "./composer.ts";
+import type { Awaitable, Handler } from "./composer.ts";
+import type { SerializedResponse } from "./response.ts";
 
 /**
  * An incoming HTTP request, the same on every platform Bartok runs on.
@@ -278,7 +279,22 @@ export interface RequestOwner {
 	reportError(error: unknown, request: BartokRequest): void;
 	/** Aborts when the server starts to close, if anything tells. */
 	closingSignal?: AbortSignal;
+	/**
+	 * The handler that the requests are given to. It is where a request goes
+	 * that is sent into the app from inside it (`dispatch()`), and a request
+	 * says it under {@link HANDLER}.
+	 */
+	handler?: Handler<BaseContext, SerializedResponse, any>;
 }
+
+/**
+ * The name under which a request says the handler that it was given to, so
+ * that another request can be sent into the same app from inside it
+ * (`dispatch()`). The request classes of the adapters have a getter of this
+ * name; one that has none cannot send such a request. It is for adapters,
+ * and no part of what a program uses.
+ */
+export const HANDLER: unique symbol = Symbol.for("bartok.handler");
 
 /** The context every handler starts with. */
 export interface BaseContext {

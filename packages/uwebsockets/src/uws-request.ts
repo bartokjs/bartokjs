@@ -1,5 +1,6 @@
 import type { Awaitable, BartokRequest, RequestHeaders } from "bartokjs";
 import {
+	HANDLER,
 	isValidHost,
 	parseRewriteTarget,
 	type RequestOwner,
@@ -439,6 +440,10 @@ export class UWebSocketsRequest implements BartokRequest {
 
 	get closingSignal(): AbortSignal | undefined {
 		return this.#owner.closingSignal;
+	}
+
+	get [HANDLER](): RequestOwner["handler"] {
+		return this.#owner.handler;
 	}
 }
 

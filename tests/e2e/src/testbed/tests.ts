@@ -104,6 +104,16 @@ export function describeTestbed(
 			expect(await response.text()).toBe(`Platform: ${platform.adapter}`);
 		});
 
+		test("can ask the app from inside it, as the reader", async () => {
+			const response = await ask("/inside", { headers: { cookie: "a=1" } });
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({
+				platform: `Platform: ${platform.adapter}`,
+				cookie: "a=1",
+			});
+		});
+
 		test("has the URL that the client asked for", async () => {
 			const response = await ask("/ip-and-url");
 			const { url } = (await response.json()) as { url: string };

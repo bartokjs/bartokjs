@@ -13,7 +13,7 @@ export {
 } from "./request-target.ts";
 export type { RequestTarget } from "./request-target.ts";
 
-export { clientAddress } from "./request.ts";
+export { clientAddress, HANDLER } from "./request.ts";
 export type { RequestOwner } from "./request.ts";
 
 export { printError } from "./composer.ts";

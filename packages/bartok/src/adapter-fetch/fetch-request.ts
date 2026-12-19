@@ -1,9 +1,10 @@
 import type { Awaitable } from "../composer.ts";
-import type {
-	Adapter,
-	BartokRequest,
-	RequestHeaders,
-	RequestOwner,
+import {
+	HANDLER,
+	type Adapter,
+	type BartokRequest,
+	type RequestHeaders,
+	type RequestOwner,
 } from "../request.ts";
 import {
 	isValidHost,
@@ -349,6 +350,10 @@ export abstract class FetchRequest implements BartokRequest {
 
 	get closingSignal(): AbortSignal | undefined {
 		return this.#owner.closingSignal;
+	}
+
+	get [HANDLER](): RequestOwner["handler"] {
+		return this.#owner.handler;
 	}
 }
 

@@ -191,6 +191,7 @@ export function createFetchHandler<Platform = unknown>(
 	const owner: RequestOwner = {
 		waitUntil: options.waitUntil ?? (() => {}),
 		reportError: (error, request) => report(error, { request }),
+		handler,
 		closingSignal: options.closingSignal,
 	};
 

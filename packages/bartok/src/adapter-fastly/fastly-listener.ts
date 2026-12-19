@@ -98,6 +98,7 @@ export function createFastlyListener(
 		// Never asked: every request has the `waitUntil` of its own event.
 		waitUntil: () => {},
 		reportError: (error, request) => report(error, { request }),
+		handler,
 	};
 
 	const scheme = options.scheme;

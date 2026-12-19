@@ -74,6 +74,7 @@ export function createNodeListener(
 	const owner: RequestOwner = {
 		waitUntil: options.waitUntil ?? (() => {}),
 		reportError: (error, request) => report(error, { request }),
+		handler,
 		closingSignal: options.closingSignal,
 	};
 
@@ -195,6 +196,7 @@ function nodeMiddleware(
 	const owner: RequestOwner = {
 		waitUntil: options.waitUntil ?? (() => {}),
 		reportError: (error, request) => report(error, { request }),
+		handler,
 		closingSignal: options.closingSignal,
 	};
 
@@ -397,6 +399,7 @@ function createListenerWithMiddleware(
 	const owner: RequestOwner = {
 		waitUntil: options.waitUntil ?? (() => {}),
 		reportError: (error, request) => report(error, { request }),
+		handler,
 		closingSignal: options.closingSignal,
 	};
 	const forwarding = createForwarding(options);

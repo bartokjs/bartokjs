@@ -12,6 +12,7 @@ import { parseBytes, parseText } from "../parse-raw.ts";
 import { BartokResponse, empty, html, json, text } from "../response.ts";
 import { file } from "../static/file.ts";
 import { serveStatic } from "../static/serve-static.ts";
+import { dispatch, parentOf, selfFetch } from "./dispatch.ts";
 
 // What the server lets through, which the adapter is told.
 export const SERVER_LIMIT = 64 * 1024;
@@ -284,7 +285,34 @@ export const app = bartok()
 		request.waitUntil(Promise.reject(new Error("background work failed")));
 		request.reportError(new Error("reported by hand"));
 		return empty();
-	});
+	})
+	// Requests that are sent into the app from inside it: with a `Request`,
+	// with the `fetch` that is made of that, and to a route that gives the
+	// platform work and errors.
+	.get("/inner", ({ request }) =>
+		json({
+			path: request.path,
+			queryString: request.queryString,
+			scheme: request.scheme,
+			rawHost: request.rawHost,
+			remoteAddress: request.remoteAddress,
+			adapter: request.adapter.name,
+			inside: parentOf(request) !== undefined,
+			cookie: request.headers.get("cookie"),
+		}),
+	)
+	.get("/outer", (ctx) =>
+		dispatch(ctx, new Request(new URL("/inner?x=1", ctx.request.toURL()!))),
+	)
+	.get("/outer-fetch", (ctx) => selfFetch(ctx)("/inner"))
+	.post("/outer-wait-until", (ctx) =>
+		dispatch(
+			ctx,
+			new Request(new URL("/wait-until", ctx.request.toURL()!), {
+				method: "POST",
+			}),
+		),
+	);
 
 /** Removes what the app left in the file system. */
 export function cleanUp(): void {

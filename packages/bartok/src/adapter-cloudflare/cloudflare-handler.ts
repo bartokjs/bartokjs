@@ -143,6 +143,7 @@ export function createCloudflareHandler<Env = unknown>(
 		// Never asked: every request has the `waitUntil` of its own context.
 		waitUntil: () => {},
 		reportError: (error, request) => report(error, { request }),
+		handler,
 	};
 
 	const onNoRoute = options.onNoRoute;

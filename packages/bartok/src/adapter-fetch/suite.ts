@@ -1035,6 +1035,53 @@ function runSuite(suite: FetchAdapterSuite): void {
 		});
 	});
 
+	describe("a request that is sent into the app from inside it", () => {
+		test("is a request of the same adapter, from the same client", async () => {
+			const direct = (await (await fetch(`${origin}/inner`)).json()) as Record<
+				string,
+				unknown
+			>;
+			const response = await fetch(`${origin}/outer`, {
+				headers: { cookie: "a=1" },
+			});
+
+			expect(response.status).toBe(200);
+			expect(direct).toMatchObject({ adapter: suite.adapter, inside: false });
+			expect(await response.json()).toEqual({
+				...direct,
+				queryString: "?x=1",
+				inside: true,
+				cookie: null,
+			});
+		});
+
+		test("with `selfFetch()` it has the reader's cookies", async () => {
+			const response = await fetch(`${origin}/outer-fetch`, {
+				headers: { cookie: "a=1" },
+			});
+
+			expect(await response.json()).toMatchObject({
+				path: "/inner",
+				inside: true,
+				cookie: "a=1",
+			});
+		});
+
+		test("its work and its errors reach the adapter's option", async () => {
+			await seen();
+			const response = await fetch(`${origin}/outer-wait-until`, {
+				method: "POST",
+			});
+			await new Promise((resolve) => setTimeout(resolve, 20));
+
+			expect(response.status).toBe(204);
+			expect((await seen()).reported.sort()).toEqual([
+				"Error: background work failed",
+				"Error: reported by hand",
+			]);
+		});
+	});
+
 	suite.more?.({
 		origin: () => origin,
 		raw,

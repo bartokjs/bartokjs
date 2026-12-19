@@ -17,6 +17,7 @@ import {
 	text,
 } from "bartokjs";
 import { cache, memoryCacheStore } from "bartokjs/cache";
+import { selfFetch } from "bartokjs/fetch";
 import { parseFormData, readFormData } from "bartokjs/multipart";
 import {
 	EncryptedCookieStore,
@@ -153,6 +154,20 @@ export const app = bartok()
 	.get("/ip-and-url", ({ request }) =>
 		json({ ip: request.remoteAddress, url: request.toURL()?.href ?? null }),
 	)
+	// The app asked from inside it, for the reader: such a request has the
+	// platform's things and the reader's cookies.
+	.get("/inside", async (ctx) => {
+		const fetch = selfFetch(ctx);
+		const [platform, headers] = await Promise.all([
+			fetch("/platform"),
+			fetch("/headers"),
+		]);
+		return json({
+			platform: await platform.text(),
+			cookie:
+				((await headers.json()) as Record<string, string>)["cookie"] ?? null,
+		});
+	})
 	// The request as the app is given it.
 	.get("/request{+rest}", ({ request, params }) =>
 		json({

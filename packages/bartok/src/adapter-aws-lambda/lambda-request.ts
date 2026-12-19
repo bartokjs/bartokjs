@@ -3,8 +3,10 @@ import type { Awaitable } from "../composer.ts";
 import { isValidHost, parseRewriteTarget } from "../request-target.ts";
 import {
 	clientAddress,
+	HANDLER,
 	type BartokRequest,
 	type RequestHeaders,
+	type RequestOwner,
 } from "../request.ts";
 import type {
 	LambdaContext,
@@ -49,6 +51,13 @@ export let settled: (request: LambdaRequest) => Promise<void> | undefined;
  * A request made of an event of payload format 2.0, which is in memory:
  * nothing of it is read from a connection.
  */
+/**
+ * What the handler has for all its requests: where their errors go, and the
+ * handler itself. A request waits for its own work, so there is no
+ * `waitUntil` here.
+ */
+export type LambdaOwner = Pick<RequestOwner, "reportError" | "handler">;
+
 export class LambdaRequest implements BartokRequest {
 	static {
 		settled = (request) => {
@@ -76,7 +85,7 @@ export class LambdaRequest implements BartokRequest {
 	#event: LambdaEvent;
 	#context: LambdaContext;
 	#responseStream: LambdaResponseStream | undefined;
-	#report: (error: unknown, request: BartokRequest) => void;
+	#owner: LambdaOwner;
 	#headers: LambdaRequestHeaders | undefined;
 	#adapter: AwsLambdaAdapter | undefined;
 	#pending: Promise<unknown>[] | undefined;
@@ -86,14 +95,14 @@ export class LambdaRequest implements BartokRequest {
 		event: LambdaEvent,
 		context: LambdaContext,
 		responseStream: LambdaResponseStream | undefined,
-		report: (error: unknown, request: BartokRequest) => void,
+		owner: LambdaOwner,
 		path: string,
 		queryString: string,
 	) {
 		this.#event = event;
 		this.#context = context;
 		this.#responseStream = responseStream;
-		this.#report = report;
+		this.#owner = owner;
 		this.method = event.requestContext.http.method;
 		this.path = path;
 		this.queryString = queryString;
@@ -285,7 +294,11 @@ export class LambdaRequest implements BartokRequest {
 	}
 
 	reportError(error: unknown): void {
-		this.#report(error, this);
+		this.#owner.reportError(error, this);
+	}
+
+	get [HANDLER](): RequestOwner["handler"] {
+		return this.#owner.handler;
 	}
 }
 

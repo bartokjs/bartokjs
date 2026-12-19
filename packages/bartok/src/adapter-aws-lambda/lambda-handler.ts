@@ -7,7 +7,7 @@ import {
 	type ForwardingOptions,
 } from "../forwarding.ts";
 import { parseRequestTarget } from "../request-target.ts";
-import type { BaseContext, BartokRequest } from "../request.ts";
+import type { BaseContext } from "../request.ts";
 import {
 	BartokResponse,
 	FILE,
@@ -21,7 +21,7 @@ import type {
 	LambdaResponseStream,
 	LambdaResult,
 } from "./lambda-event.ts";
-import { LambdaRequest, settled } from "./lambda-request.ts";
+import { LambdaRequest, settled, type LambdaOwner } from "./lambda-request.ts";
 
 /**
  * The options of {@link createLambdaHandler} and of
@@ -251,8 +251,10 @@ function setUp(
 	const own = options.onUnhandledError;
 	const report: (error: unknown, ctx: BaseContext) => void =
 		own ?? handler.onUnhandledError ?? printError;
-	const reportFor = (error: unknown, request: BartokRequest): void =>
-		report(error, { request });
+	const owner: LambdaOwner = {
+		reportError: (error, request) => report(error, { request }),
+		handler,
+	};
 
 	// Behind a proxy the requests are of a class that says what the proxy
 	// says. Which it is is settled here, once.
@@ -305,7 +307,7 @@ function setUp(
 				event,
 				context,
 				responseStream,
-				reportFor,
+				owner,
 				target.path,
 				target.queryString,
 			);

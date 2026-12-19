@@ -147,6 +147,7 @@ export function createDenoHandler(
 	const owner: RequestOwner = {
 		waitUntil: options.waitUntil ?? (() => {}),
 		reportError: (error, request) => report(error, { request }),
+		handler,
 		closingSignal: options.closingSignal,
 	};
 

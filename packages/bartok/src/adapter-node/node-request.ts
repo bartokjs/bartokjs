@@ -4,6 +4,7 @@ import { Readable, type Duplex } from "node:stream";
 import type { Awaitable } from "../composer.ts";
 import {
 	clientAddress,
+	HANDLER,
 	type BartokRequest,
 	type RequestHeaders,
 	type RequestOwner,
@@ -458,6 +459,10 @@ export class NodeRequest implements BartokRequest {
 
 	get closingSignal(): AbortSignal | undefined {
 		return this.#owner.closingSignal;
+	}
+
+	get [HANDLER](): RequestOwner["handler"] {
+		return this.#owner.handler;
 	}
 }
 

@@ -118,6 +118,7 @@ export function createCountingHandler(
 	const owner: Owner = {
 		waitUntil: options.waitUntil ?? (() => {}),
 		reportError: (error, request) => report(error, { request }),
+		handler,
 		closingSignal: options.closingSignal,
 		inFlight,
 	};
