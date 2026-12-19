@@ -623,6 +623,28 @@ function suite(renderer: string, mode: Mode) {
 				await page.locator("main a").click();
 				await page.waitForFunction(() => document.title === "Head page 2");
 			});
+
+			test("says the title of a page that came to a screen reader", async () => {
+				await open("/head");
+				const said = () =>
+					page.evaluate(() => {
+						const region = document.getElementById("bartok-pages-announcer")!;
+						return [region.getAttribute("aria-live"), region.textContent];
+					});
+				// A document that was loaded is the browser's to say.
+				expect(await said()).toEqual(["assertive", ""]);
+
+				await page.locator("main a").click();
+				await page.waitForFunction(
+					() =>
+						document.getElementById("bartok-pages-announcer")!.textContent ===
+						"Head page 2",
+				);
+				// With the focus where a new document has it.
+				expect(
+					await page.evaluate(() => document.activeElement?.localName),
+				).toBe("body");
+			});
 		});
 
 		describe("going from page to page", () => {

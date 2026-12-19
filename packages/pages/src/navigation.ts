@@ -114,6 +114,11 @@ export interface Host {
 	base(url: string): void;
 	/** Puts the focus where a newly loaded document would have it. */
 	focus(): void;
+	/**
+	 * Says to who does not see the page that another one came, as a newly
+	 * loaded document is said by its title.
+	 */
+	announce(): void;
 }
 
 export interface NavigationOptions {
@@ -310,13 +315,17 @@ export function createNavigation(
 	}
 
 	// For the entry that has just come onto the screen. The focus is moved
-	// for a page that came, and not for another place on the same one,
-	// where the browser has its own idea of what comes next.
+	// for a page that came, and the page is said to a screen reader, and
+	// not for another place on the same one, where the browser has its own
+	// idea of what comes next.
 	function settleScroll(id: string, page: boolean): void {
 		const entry = read(id);
 		if (leftGroup !== undefined && entry?.group === leftGroup) return;
 		host.scrollTo(entry?.scroll, fragmentOf(host.url()));
-		if (page) host.focus();
+		if (page) {
+			host.focus();
+			host.announce();
+		}
 	}
 
 	function drop(): void {

@@ -478,6 +478,19 @@ export function browserHost(): Host {
 	const scrollers = () =>
 		document.querySelectorAll<HTMLElement>("[data-bartok-pages-scroll-id]");
 
+	// What a screen reader reads out when a page came: a region that is
+	// there before anything is said in it, since one that is added with its
+	// text is not read by every reader. It is outside the root, where no
+	// renderer looks, and takes no room.
+	const announcer = document.createElement("div");
+	announcer.id = "bartok-pages-announcer";
+	announcer.setAttribute("aria-live", "assertive");
+	announcer.setAttribute("aria-atomic", "true");
+	announcer.style.cssText =
+		"position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;" +
+		"clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap";
+	document.body.append(announcer);
+
 	return {
 		url: () => location.href,
 		state: () => history.state as unknown,
@@ -575,6 +588,13 @@ export function browserHost(): Host {
 			body.focus({ preventScroll: true });
 			if (before === null) body.removeAttribute("tabindex");
 			else body.setAttribute("tabindex", before);
+		},
+
+		announce() {
+			// The title, as for a document that was loaded: the head of the
+			// page that came is there by now. A page without one is said by
+			// its path.
+			announcer.textContent = document.title || location.pathname;
 		},
 	};
 }

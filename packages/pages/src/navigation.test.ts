@@ -28,9 +28,10 @@ function browser(start = "/a", storage = new Map<string, string>()) {
 	const confirms: boolean[] = [];
 	// Where the page is scrolled to, which a test sets, and how often the
 	// focus was moved.
-	const seen: { position: Scroll; focused: number } = {
+	const seen: { position: Scroll; focused: number; announced: number } = {
 		position: { x: 0, y: 0 },
 		focused: 0,
+		announced: 0,
 	};
 
 	const host: Host = {
@@ -61,6 +62,7 @@ function browser(start = "/a", storage = new Map<string, string>()) {
 		scrollTo: (scroll, fragment) => void scrolls.push([scroll, fragment]),
 		base: (url) => void bases.push(url),
 		focus: () => void seen.focused++,
+		announce: () => void seen.announced++,
 	};
 
 	return Object.assign(seen, {
@@ -264,6 +266,8 @@ describe("going to a page of the app", () => {
 		// a new document has it.
 		expect(scrolls).toEqual([[undefined, ""]]);
 		expect(rest.focused).toBe(1);
+		// And it is said to who does not see it.
+		expect(rest.announced).toBe(1);
 		expect(heard).toEqual([
 			{ current: ORIGIN + "/a", pending: ORIGIN + "/data/slow" },
 			{ current: ORIGIN + "/data/slow", pending: undefined },
@@ -414,6 +418,7 @@ describe("a fragment", () => {
 		expect(scrolls).toEqual([[undefined, "#part"]]);
 		// The browser has its own idea of where the focus is after that.
 		expect(rest.focused).toBe(0);
+		expect(rest.announced).toBe(0);
 		expect(asked).toEqual([]);
 		expect(shown).toEqual([]);
 	});
@@ -453,6 +458,7 @@ describe("a navigation that leaves the scroll alone", () => {
 		);
 		expect(scrolls).toEqual([]);
 		expect(rest.focused).toBe(0);
+		expect(rest.announced).toBe(0);
 
 		rest.go(-1);
 		await settled();
