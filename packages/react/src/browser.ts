@@ -8,7 +8,7 @@ import {
 	useState,
 	type ReactNode,
 } from "react";
-import { hydrateRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
 import {
 	hotExportsOf,
 	type BrowserRenderer,
@@ -21,8 +21,10 @@ import { Boundary, nest, type Component } from "./nest.ts";
 
 export const renderer: BrowserRenderer<Component> = {
 	Boundary,
-	mount(element, source, reach) {
-		hydrateRoot(element, createElement(Root, { source, reach }));
+	mount(element, source, reach, rendered) {
+		const root = createElement(Root, { source, reach });
+		if (rendered) hydrateRoot(element, root);
+		else createRoot(element).render(root);
 	},
 };
 
@@ -41,7 +43,7 @@ if (import.meta.env.DEV) {
 	).__getReactRefreshIgnoredExports = ({ id }) => hotExportsOf(id);
 }
 
-// Hydrated once. When the source shows something else, this renders it:
+// Hydrated once, or rendered once into an empty element. When the source shows something else, this renders it:
 // nothing is mounted a second time.
 function Root(props: { source: Source<Component>; reach: Reach }) {
 	const { source, reach } = props;

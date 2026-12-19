@@ -255,6 +255,34 @@ describe("a form that is sent without a script", () => {
 	});
 });
 
+test("a page that the browser renders takes a form where its data is alone", async () => {
+	const book = guestbook();
+	const { post } = app({
+		pattern: "/guestbook",
+		page: book.module,
+		forms: named({ add: book.add }),
+		mode: "client",
+	});
+
+	// It has no form before its script runs, which sends it there.
+	const response = await post(
+		"/guestbook?_action=add",
+		fields({ text: "hello" }),
+	);
+	expect(response.status).toBe(405);
+	expect(book.calls).toEqual([]);
+
+	const sent = await post(
+		"/_app/data/guestbook/data.json?_action=add",
+		fields({ text: "hello" }),
+	);
+	expect(sent.status).toBe(200);
+	expect(parse(await sent.text())).toMatchObject({
+		data: [{ entries: ["hello"] }],
+		form: { id: "add", ok: true },
+	});
+});
+
 describe("a form that a script sends", () => {
 	test("is answered with the page's data and what became of the form", async () => {
 		const book = guestbook();

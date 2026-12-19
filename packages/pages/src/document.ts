@@ -17,12 +17,13 @@ import type { Rendered } from "./renderer.ts";
  * what the assets need.
  *
  * @param data What `stringify` of devalue gave, which has no `<` in it.
+ * A document without any has no block: the browser asks for the data.
  * @param early Whether the data is before the root: for a stream, and
  * where something in the root may run before the document has ended.
  */
 export function renderDocument(
 	root: Rendered,
-	data: string,
+	data: string | undefined,
 	assets: RenderedAssets,
 	head: RenderedHead,
 	early: boolean = typeof root !== "string",
@@ -30,7 +31,10 @@ export function renderDocument(
 	const top =
 		`<!DOCTYPE html><html${head.html}><head>${head.tags}${assets.head}` +
 		`</head><body${head.body}>`;
-	const block = `<script id="bartok-pages-data" type="application/json">${data}</script>`;
+	const block =
+		data === undefined
+			? ""
+			: `<script id="bartok-pages-data" type="application/json">${data}</script>`;
 	const bottom = `${assets.scripts}</body></html>`;
 
 	const before = early

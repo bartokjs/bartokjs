@@ -993,6 +993,166 @@ function suite(renderer: string, mode: Mode) {
 			});
 		});
 
+		describe("a page that the browser renders", () => {
+			// The requests for a page's data that the browser makes.
+			async function dataRequests(during: () => Promise<unknown>) {
+				const asked: string[] = [];
+				const listen = (request: { url(): string }) => {
+					const { pathname } = new URL(request.url());
+					if (pathname.startsWith("/_app/data/")) asked.push(pathname);
+				};
+				page.on("request", listen);
+				try {
+					await during();
+				} finally {
+					page.off("request", listen);
+				}
+
+				return asked;
+			}
+
+			const titled = (title: string) =>
+				page.waitForFunction((wanted) => document.title === wanted, title);
+
+			test("has a shell for its document, and is rendered in the browser", async () => {
+				const { status, html } = await read("/client");
+				expect(status).toBe(200);
+				expect(html).toContain(`<div id="root"></div>`);
+				expect(html).not.toContain("bartok-pages-data");
+				expect(html).not.toContain("Rendered in a browser");
+				expect(html).not.toContain("<title>");
+				// What its levels need is there: built, their style sheets.
+				if (!dev) expect(html).toMatch(/<link rel="stylesheet" href="[^"]+">/);
+
+				const asked = await dataRequests(async () => {
+					await open("/client");
+					await sees("Rendered in a browser");
+				});
+				// Nothing of the server, so nothing to ask for.
+				expect(asked).toEqual([]);
+				await titled("A page of the browser");
+				// The layout read what only a browser has, when it was imported.
+				expect(
+					await page.locator("#client-layout").getAttribute("data-born-in"),
+				).toBe("text/html");
+				expect(
+					await page
+						.locator("h1")
+						.evaluate((element) => getComputedStyle(element).color),
+				).toBe("rgb(0, 0, 255)");
+
+				await page.locator("main button").click();
+				await page.waitForFunction(
+					() =>
+						document.querySelector("main button")?.textContent === "Clicked: 1",
+				);
+				expect(errors).toEqual([]);
+			});
+
+			test("asks for its data, of which its document has none", async () => {
+				const { status, html } = await read("/client/data?name=Ada");
+				expect(status).toBe(200);
+				expect(html).toContain(`<div id="root"></div>`);
+				expect(html).not.toContain("Ada");
+
+				const asked = await dataRequests(async () => {
+					await open("/client/data?name=Ada");
+					await sees("Hello, Ada!");
+				});
+				expect(asked).toEqual(["/_app/data/client/data/data.json"]);
+				await titled("Hello, Ada!");
+				expect(errors).toEqual([]);
+			});
+
+			test("is guarded where its data is asked for", async () => {
+				// The shell is the same whoever asks, and whatever for.
+				expect((await get("/client/data?refuse")).status).toBe(200);
+				expect(
+					(await get("/client/data?redirect", { redirect: "manual" })).status,
+				).toBe(200);
+
+				await page.goto(host + "/client/data?refuse");
+				await sees("Refused: 403 Not for you");
+				await titled("Refused 403");
+
+				await page.goto(host + "/client/data?redirect");
+				await sees("Redirected");
+				expect(page.url()).toBe(host + "/redirect/target");
+			});
+
+			test("is gone to and come back from without a document being loaded", async () => {
+				await open("/client");
+				await mark();
+
+				await page.locator("#to-data").click();
+				await sees("Hello, Ada!");
+				// To a page that the server renders, and back from it.
+				await page.locator("#to-home").click();
+				await sees("Hello world!");
+				await page.goBack();
+				await sees("Hello, Ada!");
+				await page.locator("#to-client").click();
+				await sees("Rendered in a browser");
+
+				expect(await marked()).toBe(true);
+			});
+
+			test("has its data and its head in the shell where it is loaded for its document", async () => {
+				const response = await get("/client/loaded?name=Ada");
+				expect(response.status).toBe(200);
+				expect(response.headers.get("x-loaded")).toBe("for the document");
+				const html = await response.text();
+				expect(html).toContain("<title>Hello, Ada!</title>");
+				expect(html).toContain(`<div id="root"></div>`);
+				expect(html).toContain('id="bartok-pages-data"');
+				expect(html).not.toContain(`<p id="greeting">`);
+
+				// The status of a refusal, with the head of the boundary, and a
+				// redirect that is one.
+				const refusal = await get("/client/loaded?refuse");
+				expect(refusal.status).toBe(403);
+				expect(await refusal.text()).toContain("<title>Refused 403</title>");
+				const redirect = await get("/client/loaded?redirect", {
+					redirect: "manual",
+				});
+				expect(redirect.status).toBe(302);
+				expect(redirect.headers.get("location")).toBe("/redirect/target");
+
+				const asked = await dataRequests(async () => {
+					await open("/client/loaded?name=Ada");
+					await sees("Hello, Ada!");
+				});
+				// It is in the document.
+				expect(asked).toEqual([]);
+				expect(errors).toEqual([]);
+
+				await page.goto(host + "/client/loaded?refuse");
+				await sees("Refused: 403 Not for you");
+			});
+
+			test("sends a server form", async () => {
+				await open("/client/form");
+				await mark();
+
+				await page.locator("input[name=name]").fill("wrong");
+				await page.locator("button[type=submit]").click();
+				await sees("Incorrect name");
+
+				await page.locator("input[name=name]").fill("correct");
+				await page.locator("button[type=submit]").click();
+				await sees("Thank you for your feedback!");
+
+				expect(await marked()).toBe(true);
+				expect(page.url()).toBe(host + "/client/form");
+			});
+
+			test("a page of no mode is no page of the app", async () => {
+				const response = await get("/client/none");
+				expect(response.status).toBe(404);
+				expect(await response.text()).not.toContain("Not a page");
+			});
+		});
+
 		describe("guards", () => {
 			const CASES = [
 				["none", "/guard", "Not Found"],

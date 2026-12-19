@@ -1,5 +1,6 @@
 // The plugins for Vite.
 export {
+	BROWSER_EXPORTS,
 	routes,
 	SERVER_EXPORTS,
 	type PagesApi,
@@ -8,7 +9,11 @@ export {
 	type Route,
 	type RoutesOptions,
 } from "./routes.ts";
-export { fsRoutes, type FsRoutesOptions } from "./fs-routes.ts";
+export {
+	fsRoutes,
+	type FsRouteMode,
+	type FsRoutesOptions,
+} from "./fs-routes.ts";
 export {
 	removeExports,
 	removeExportsFrom,

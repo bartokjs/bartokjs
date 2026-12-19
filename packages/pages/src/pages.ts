@@ -149,9 +149,34 @@ export interface PageOptions<Component = unknown> {
 	 * The server forms that a form of the page can be sent to (`forms()`).
 	 * With them the page has two more routes, for a POST: its own path for
 	 * a form without scripts, which is answered with the page, and the path
-	 * of its data for one that a script sends.
+	 * of its data for one that a script sends. A `client` page has the
+	 * second alone: it has no form before its script runs.
 	 */
 	forms?: FormTable;
+	/**
+	 * Who renders the page. `"hydrate"`, unless something else is given:
+	 * the server renders it and the browser takes it over. `"client"`: the
+	 * browser renders it, and its document is a shell, with an empty root
+	 * and what the page's levels need (styles, modules, the browser's
+	 * entry). The renderer is not asked for such a page, and neither are
+	 * the components of its levels, which the server's modules need not
+	 * have. Whether a level has a `Boundary` is still read, for the head of
+	 * a page that failed: anything but `undefined` says that it has.
+	 */
+	mode?: "hydrate" | "client";
+	/**
+	 * For a `client` page, what its document has beside the shell.
+	 *
+	 * Without this, nothing of the page runs for its document, which is the
+	 * same whoever asks: no hook of a level, no before-load and no load.
+	 * The browser finds the page by its path and asks for its data, where
+	 * it has any, and what guards the page is asked then.
+	 *
+	 * With `true` the levels' hooks and loads run for the document as for
+	 * any page's, so it has the page's status and headers, its head and
+	 * its data, and a redirect is one of the document.
+	 */
+	load?: boolean;
 }
 
 type Mode = "page" | "data";
@@ -354,8 +379,12 @@ export function page<Component>(
 	// client yet.
 	let routes: any = plugin();
 	const between = options.chain === undefined ? [] : [options.chain];
-	routes = routes.get(pattern, front("page"), ...between, handler("page"));
-	if (forms) {
+	const client = options.mode === "client";
+	routes =
+		client && !options.load
+			? routes.get(pattern, (ctx: any) => shell(options, ctx))
+			: routes.get(pattern, front("page"), ...between, handler("page"));
+	if (forms && !client) {
 		// The form is read after the levels' hooks: one that is refused is
 		// not read.
 		routes = routes.post(
@@ -582,18 +611,8 @@ async function respond(
 		level.serverLoad ? settle(level.serverLoad, ctx) : undefined,
 	);
 
-	// With the loads, for a document. A page is still a page without them.
-	const assets =
-		mode === "page"
-			? Promise.all(
-					(options.assets ?? []).map(async (load) => (await load()).default),
-				)
-					.then(renderAssets)
-					.catch((error: unknown): RenderedAssets => {
-						ctx.request.reportError(error);
-						return { head: "", scripts: "", modules: [] };
-					})
-			: undefined;
+	// With the loads, for a document.
+	const assets = mode === "page" ? needsOf(options, ctx) : undefined;
 
 	const data: object[] = [];
 	// What each level's load gave beside its data.
@@ -701,6 +720,15 @@ async function respond(
 		const head = renderHead(
 			mergeHead(headOf(layouts, pageModule, payload, href)),
 		);
+		// A page that is the browser's to render: the shell, with what was
+		// loaded.
+		if (options.mode === "client") {
+			return html(renderDocument("", body, await assets!, head) as string, {
+				status,
+				headers: pairs,
+			});
+		}
+
 		// How the page is rendered: what the levels that are shown say, the
 		// inner over the outer. A level that failed says nothing, as of the
 		// head: its context may not be whole.
@@ -790,6 +818,33 @@ async function respond(
 }
 
 const NO_OPTIONS: RenderOptions = {};
+
+// What the levels of a page and the entry of the browser need in a
+// document. A page is still a page without them.
+function needsOf(options: PageOptions, ctx: any): Promise<RenderedAssets> {
+	return Promise.all(
+		(options.assets ?? []).map(async (load) => (await load()).default),
+	)
+		.then(renderAssets)
+		.catch((error: unknown): RenderedAssets => {
+			ctx.request.reportError(error);
+			return { head: "", scripts: "", modules: [] };
+		});
+}
+
+// The document of a page that is the browser's to render and has nothing
+// of the server in it: an empty root, no data, and a head that only says
+// where the page's own will be.
+async function shell(options: PageOptions, ctx: any): Promise<any> {
+	return html(
+		renderDocument(
+			"",
+			undefined,
+			await needsOf(options, ctx),
+			renderHead(mergeHead([])),
+		) as string,
+	);
+}
 
 // The URL that the browser asked for: the path as it came, before a
 // rewrite, since that is where the browser is.

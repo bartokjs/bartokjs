@@ -1463,6 +1463,167 @@ describe("the head of a page", () => {
 	});
 });
 
+describe("a page that the browser renders", () => {
+	// A renderer that is not to be asked, and levels that count what ran.
+	const never: ServerRenderer<Component> = {
+		Boundary: renderer.Boundary,
+		render() {
+			throw new Error("not the server's to render");
+		},
+	};
+	function levels() {
+		const ran: string[] = [];
+		const hooks: any = chain().beforeHandler((ctx) => {
+			ran.push("hook");
+			if (ctx.request.headers.get("x-user") === "eve") {
+				return empty({ status: 403 });
+			}
+		});
+		// As the server's build has them: without their components, of
+		// which a boundary leaves that there is one.
+		const layout = {
+			Boundary: null,
+			serverHooks: hooks,
+			head: { title: "App" },
+			boundaryHead: ({ status }: { status: number }) => ({
+				title: `No ${status}`,
+			}),
+			serverBeforeLoad(ctx: BaseContext) {
+				ran.push("before");
+				if (ctx.request.headers.get("x-go")) return redirect("/login");
+				if (!ctx.request.headers.get("x-user")) return refused(401, "login");
+				return { user: ctx.request.headers.get("x-user") };
+			},
+		} as unknown as LayoutModule;
+		const module = {
+			serverLoad(ctx: { locals: { user: string } }) {
+				ran.push("load");
+				return loaded(
+					{ name: ctx.locals.user },
+					{ status: 203, headers: { "x-page": "inbox" } },
+				);
+			},
+			head: (props: { name: string }) => ({ title: `Inbox of ${props.name}` }),
+		} as unknown as PageModule;
+		const h0: any = chain().use(hooks);
+		const route: AnyPageOptions<Component> = {
+			pattern: "/inbox",
+			renderer: never,
+			layouts: [layout],
+			page: () => Promise.resolve(module),
+			chain: h0.derive("locals", first(0, layout.serverBeforeLoad!)),
+			assets: [
+				() =>
+					Promise.resolve({
+						default: { scripts: ["/entry.js"], css: ["/inbox.css"] },
+					}),
+			],
+			mode: "client",
+		};
+		return { ran, route };
+	}
+
+	const SHELL =
+		`<!DOCTYPE html><html><head><meta charset="utf-8">` +
+		`<meta name="viewport" content="width=device-width, initial-scale=1">`;
+	const END =
+		`<meta name="bartok-pages-head-end" content="">` +
+		`<link rel="stylesheet" href="/inbox.css">` +
+		`</head><body><div id="root"></div>`;
+	const SCRIPT = `<script type="module" src="/entry.js"></script></body></html>`;
+
+	test("has a shell for its document, for which nothing of the page runs", async () => {
+		const { ran, route } = levels();
+		const { ask, reported } = app(route);
+
+		// Whoever asks: what guards the page is not asked for the shell.
+		for (const user of [undefined, "ada", "eve"]) {
+			const response = await ask("/inbox", user ? { "x-user": user } : {});
+			expect(response.status).toBe(200);
+			expect(response.headers.get("content-type")).toBe(
+				"text/html;charset=UTF-8",
+			);
+			expect(await response.text()).toBe(SHELL + END + SCRIPT);
+		}
+
+		expect(ran).toEqual([]);
+		expect(reported).toEqual([]);
+	});
+
+	test("is guarded where its data is asked for", async () => {
+		const { ran, route } = levels();
+		const { ask } = app(route);
+
+		const refusal = await ask(dataPath("/inbox"));
+		expect(refusal.status).toBe(401);
+		expect(parse(await refusal.text())).toMatchObject({
+			failure: { level: 0, status: 401, data: "login" },
+		});
+		expect(ran).toEqual(["hook", "before"]);
+
+		const data = await ask(dataPath("/inbox"), { "x-user": "ada" });
+		expect(data.status).toBe(203);
+		expect(parse(await data.text())).toMatchObject({
+			data: [{}, { name: "ada" }],
+		});
+
+		expect((await ask(dataPath("/inbox"), { "x-user": "eve" })).status).toBe(
+			403,
+		);
+	});
+
+	test("has its data and its head in the shell where it is to be loaded for the document", async () => {
+		const { ran, route } = levels();
+		const { ask, reported } = app({ ...route, load: true });
+
+		const response = await ask("/inbox", { "x-user": "ada" });
+		expect(ran).toEqual(["hook", "before", "load"]);
+		expect(response.status).toBe(203);
+		expect(response.headers.get("x-page")).toBe("inbox");
+
+		const document = await response.text();
+		expect(document).toBe(
+			SHELL +
+				`<title>Inbox of ada</title>` +
+				END +
+				`<script id="bartok-pages-data" type="application/json">` +
+				/<script id="bartok-pages-data"[^>]*>(.*?)<\/script>/s.exec(
+					document,
+				)![1]! +
+				`</script>` +
+				SCRIPT,
+		);
+		expect(embedded(document)).toEqual(
+			parse(await (await ask(dataPath("/inbox"), { "x-user": "ada" })).text()),
+		);
+		expect(reported).toEqual([]);
+	});
+
+	test("which has the status of a level that failed, and a redirect is one of the document", async () => {
+		const { route } = levels();
+		const { ask, reported } = app({ ...route, load: true });
+
+		const refusal = await ask("/inbox");
+		expect(refusal.status).toBe(401);
+		const document = await refusal.text();
+		expect(document).toContain(`<title>No 401</title>`);
+		expect(document).toContain(`<div id="root"></div>`);
+		expect(embedded(document).failure).toEqual({
+			level: 0,
+			status: 401,
+			data: "login",
+		});
+
+		const redirected = await ask("/inbox", { "x-go": "1" });
+		expect(redirected.status).toBe(302);
+		expect(redirected.headers.get("location")).toBe("/login");
+
+		// A hook that answers for itself does so for the document too.
+		expect((await ask("/inbox", { "x-user": "eve" })).status).toBe(403);
+		expect(reported).toEqual([]);
+	});
+});
+
 describe("a renderer", () => {
 	// Not a UI library: its components are names, which it writes out.
 	const written = (parts: readonly { component: string; props: object }[]) =>

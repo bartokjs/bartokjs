@@ -3,6 +3,7 @@ import {
 	Component as PreactComponent,
 	h,
 	hydrate,
+	render,
 	type ComponentChildren,
 } from "preact";
 import { useEffect, useLayoutEffect, useState } from "preact/hooks";
@@ -17,12 +18,12 @@ import { Boundary, nest, type Component } from "./nest.ts";
 
 export const renderer: BrowserRenderer<Component> = {
 	Boundary,
-	mount(element, source, reach) {
-		hydrate(h(Root, { source, reach }), element);
+	mount(element, source, reach, rendered) {
+		(rendered ? hydrate : render)(h(Root, { source, reach }), element);
 	},
 };
 
-// Hydrated once. When the source shows something else, this renders it:
+// Hydrated once, or rendered once into an empty element. When the source shows something else, this renders it:
 // nothing is mounted a second time.
 function Root(props: { source: Source<Component>; reach: Reach }) {
 	const { source, reach } = props;

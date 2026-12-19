@@ -136,6 +136,16 @@ export interface BrowserRenderer<Component = unknown> {
 	 * Takes over what the server rendered into the element, and renders
 	 * what the source shows from then on. How it follows the source is its
 	 * own business: an element rendered again, or a store that is set.
+	 *
+	 * @param rendered Whether the server rendered what the source shows
+	 * into the element. Where it did not (a page that is the browser's to
+	 * render), the element is empty and the page is rendered into it:
+	 * there is nothing to take over.
 	 */
-	mount(element: Element, source: Source<Component>, reach: Reach): void;
+	mount(
+		element: Element,
+		source: Source<Component>,
+		reach: Reach,
+		rendered: boolean,
+	): void;
 }

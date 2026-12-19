@@ -417,6 +417,50 @@ describe("the file of the routes", () => {
 		);
 	});
 
+	it("says of a page that the browser renders that it is one, and whether it is loaded for its document", () => {
+		const code = generate(
+			[
+				{ pattern: "/", page: "src/routes/(home).page.tsx", mode: "hydrate" },
+				{ pattern: "/app", page: "src/routes/app.page.tsx", mode: "client" },
+				{
+					pattern: "/inbox",
+					page: "src/routes/inbox.page.tsx",
+					mode: "client",
+					data: true,
+				},
+			],
+			{
+				"src/routes/(home).page.tsx": ["default"],
+				"src/routes/app.page.tsx": ["default"],
+				"src/routes/inbox.page.tsx": ["default", "serverLoad"],
+			},
+		);
+
+		expect(code).toContain(
+			[
+				`\t\t\tpage: () => import("./routes/(home).page.tsx"),`,
+				`\t\t\tdata: false,`,
+				`\t\t}),`,
+			].join("\n"),
+		);
+		expect(code).toContain(
+			[
+				`\t\t\tpage: () => import("./routes/app.page.tsx"),`,
+				`\t\t\tdata: false,`,
+				`\t\t\tmode: "client",`,
+				`\t\t}),`,
+			].join("\n"),
+		);
+		expect(code).toContain(
+			[
+				`\t\t\tpage: () => import("./routes/inbox.page.tsx"),`,
+				`\t\t\tmode: "client",`,
+				`\t\t\tload: true,`,
+				`\t\t}),`,
+			].join("\n"),
+		);
+	});
+
 	it("names a module outside the folder of pages by its whole path", () => {
 		const code = generate([{ pattern: "/x", page: "plugins/x.page.tsx" }], {
 			"plugins/x.page.tsx": ["default"],
@@ -797,6 +841,143 @@ describe("in Vite", () => {
 			`import { renderer as r0 } from "@test/react/server";`,
 		);
 		expect(code).not.toContain("preact");
+	});
+
+	it("gives each page the mode that it is said to have, and leaves out a page of none", async () => {
+		const seen: Route[] = [];
+		const build = (mode: Parameters<typeof fsRoutes>[0] & object) =>
+			resolveConfig(
+				{
+					root,
+					configFile: false,
+					logLevel: "silent",
+					plugins: [renderer(), fsRoutes(mode), routes()],
+				},
+				"build",
+			);
+
+		await build({
+			mode(route) {
+				seen.push(route);
+				if (route.pattern === "/") return "none";
+				if (route.pattern === "/users/{id}") {
+					return { mode: "client", data: true };
+				}
+			},
+		});
+
+		// What a page is known by when it is asked about.
+		expect(seen).toEqual([
+			{
+				pattern: "/",
+				page: "src/routes/(home).page.tsx",
+				layouts: ["src/routes/layout.tsx"],
+			},
+			{
+				pattern: "/users/{id}",
+				page: "src/routes/users/[id].page.tsx",
+				layouts: ["src/routes/layout.tsx"],
+			},
+		]);
+
+		const code = await generated();
+		expect(code).not.toContain("(home).page.tsx");
+		expect(code).toContain(
+			[
+				`\t\t\tassets: [entry, al0, ap0],`,
+				`\t\t\tmode: "client",`,
+				`\t\t\tload: true,`,
+			].join("\n"),
+		);
+
+		await expect(build({ mode: () => "server" as never })).rejects.toThrow(
+			/^src\/routes\/\S+: the mode "server" is not built yet\. A page is "hydrate" or "client"/,
+		);
+		await expect(build({ mode: () => "spa" as never })).rejects.toThrow(
+			/there is no mode "spa"/,
+		);
+		await expect(
+			build({ mode: () => ({ mode: "hydrate", data: true }) }),
+		).rejects.toThrow(/`data` is said of a page whose mode is "client"/);
+	});
+
+	it("leaves the components out of the server's module of a level that the browser renders every page of", async () => {
+		const files: Record<string, string> = {
+			"src/routes/app/layout.tsx": [
+				`import { chart } from "only-in-a-browser";`,
+				`export const head = { title: "App" };`,
+				`export function serverLoad() {}`,
+				`export function Boundary() { return chart; }`,
+				`export default function AppLayout() { return chart; }`,
+			].join("\n"),
+			"src/routes/app/(app).page.tsx": [
+				`import { chart } from "only-in-a-browser";`,
+				`import { serverForm } from "@bartokjs/pages";`,
+				`const save = serverForm(() => "saved");`,
+				`export default function App() { return [chart, save]; }`,
+			].join("\n"),
+		};
+		for (const [name, content] of Object.entries(files)) {
+			await mkdir(dirname(join(root, name)), { recursive: true });
+			await writeFile(join(root, name), content);
+		}
+
+		const server = await createServer({
+			root,
+			configFile: false,
+			logLevel: "silent",
+			appType: "custom",
+			server: { middlewareMode: true, ws: false },
+			optimizeDeps: { noDiscovery: true },
+			plugins: [
+				renderer(),
+				fsRoutes({
+					mode: (route) =>
+						route.pattern.startsWith("/app") ? "client" : undefined,
+				}),
+				routes(),
+				{
+					name: "only-in-a-browser",
+					resolveId: (id) => (id === "only-in-a-browser" ? "\0" + id : null),
+					load: (id) =>
+						id === "\0only-in-a-browser" ? `export const chart = 1;` : null,
+				},
+			],
+		});
+
+		try {
+			const layout = "/src/routes/app/layout.tsx";
+			const ssr = await server.environments.ssr.transformRequest(layout);
+			expect(ssr?.code).not.toContain("only-in-a-browser");
+			expect(ssr?.code).not.toContain("AppLayout");
+			expect(ssr?.code).toContain("serverLoad");
+			expect(ssr?.code).toContain("head");
+			// That it has a boundary is still said.
+			expect(ssr?.code).toMatch(/Boundary = null/);
+
+			const page = await server.environments.ssr.transformRequest(
+				"/src/routes/app/(app).page.tsx",
+			);
+			expect(page?.code).not.toContain("only-in-a-browser");
+			expect(page?.code).not.toMatch(/Boundary/);
+			// A server form that only the component used is the server's
+			// all the same.
+			expect(page?.code).toContain(`"saved"`);
+
+			const browser = await server.environments.client.transformRequest(layout);
+			expect(browser?.code).toContain("only-in-a-browser");
+			expect(browser?.code).toContain("AppLayout");
+			expect(browser?.code).not.toContain("serverLoad");
+
+			// The root layout has a page that the server renders.
+			const outer = await server.environments.ssr.transformRequest(
+				"/src/routes/layout.tsx",
+			);
+			expect(outer?.code).toContain("Layout");
+		} finally {
+			await server.close();
+			await rm(join(root, "src/routes/app"), { recursive: true });
+		}
 	});
 
 	it("writes it again when a page comes, changes or goes, in development", async () => {

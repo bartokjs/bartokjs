@@ -11,7 +11,28 @@ export interface FsRoutesOptions {
 	 * is there to choose from.
 	 */
 	renderer?: string;
+	/**
+	 * Says who renders each page, from what is known of it when the routes
+	 * are collected: its pattern, its file and its layouts. It runs where
+	 * Vite's config does, so the command and the environment are at hand.
+	 *
+	 * - `"hydrate"`, or nothing: the server renders the page and the
+	 *   browser takes it over.
+	 * - `"client"`: the browser renders it, and its document is an empty
+	 *   shell. Nothing of the page runs on the server for the document.
+	 * - `{ mode: "client", data: true }`: the same, with the page's data
+	 *   and head in the document: its hooks and loads run for it.
+	 * - `"none"`: the page is not a page of the app at all.
+	 */
+	mode?: (route: Route) => FsRouteMode | undefined;
 }
+
+/** What `mode` of `fsRoutes()` says of a page. */
+export type FsRouteMode =
+	| "hydrate"
+	| "client"
+	| "none"
+	| { mode: "hydrate" | "client"; data?: boolean };
 
 const PAGE = /(?:^|\/)[^/]+\.page\.[cm]?[jt]sx?$/;
 // With a name before it or without one.
@@ -40,11 +61,24 @@ export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
 				throw error;
 			});
 
-			const routes = routesOf(found.map(normalizePath), dir);
-			const { renderer } = options;
-			return renderer === undefined
-				? routes
-				: routes.map((route) => ({ ...route, renderer }));
+			const { renderer, mode } = options;
+			let routes = routesOf(found.map(normalizePath), dir);
+			if (renderer !== undefined) {
+				routes = routes.map((route) => ({ ...route, renderer }));
+			}
+
+			if (!mode) return routes;
+			return routes.flatMap((route): Route[] => {
+				const said = mode(route);
+				if (said === undefined) return [route];
+				if (said === "none") return [];
+				// What is none of these is refused where the routes are written.
+				return [
+					typeof said === "string"
+						? { ...route, mode: said }
+						: { ...route, ...said },
+				];
+			});
 		},
 
 		watch(changed, server) {

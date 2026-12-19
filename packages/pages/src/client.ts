@@ -133,6 +133,13 @@ export interface ClientOptions {
 /** A URL that the client cannot make a page of: it is to be loaded in full. */
 export interface Leave {
 	leave: string;
+	/**
+	 * Where the server answered the request for the page's data with
+	 * something that is no data: the status of that, or 0 when nothing came.
+	 */
+	status?: number;
+	/** The server redirected more often than anything is followed. */
+	circle?: boolean;
 }
 
 /** What became of a form that was sent: see `Client.submit`. */
@@ -159,6 +166,23 @@ export interface Client {
 	 * document: imports its modules and shows it.
 	 */
 	adopt(payload: PagePayload, url: string): Promise<Shown>;
+	/**
+	 * Puts the page of a document together that the server left no payload
+	 * in, and shows it: a page that is the browser's to render (the mode
+	 * `client`), whose document is a shell. The page is found as a
+	 * navigation to the document's own address finds it: by the path, with
+	 * its data asked for where it has any, and a redirect followed, so the
+	 * page that is shown may be at another URL than the document's.
+	 *
+	 * Gives a URL to load in full where the server redirected to something
+	 * that is no page of the app. What cannot be shown at the document's
+	 * own address is not loaded again, since the same shell would come: a
+	 * failure outside every level is shown in its place, which is the
+	 * renderer's plain boundary, with the status of what the server
+	 * answered where it has one that says so, 404 where the browser knows
+	 * no page of the path, and 500 otherwise.
+	 */
+	begin(url: string): Promise<Shown | Leave>;
 	/**
 	 * Puts the page of a URL together: its modules, and its data when the
 	 * page needs the server. It does not show it.
@@ -237,24 +261,27 @@ export function createClient(options: ClientOptions): Client {
 				: undefined,
 		);
 
-	// The answer of the data route, or `undefined` for anything else that
-	// came in its place: a page of HTML, the answer of a hook or of a host,
-	// the data of another build, nothing at all.
+	// The answer of the data route. For anything else that came in its
+	// place (a page of HTML, the answer of a hook or of a host, the data of
+	// another build) the status of that, and 0 for nothing at all.
 	async function request(
 		url: URL,
 		signal: AbortSignal | undefined,
-	): Promise<Payload | undefined> {
+	): Promise<Payload | number> {
+		let status = 0;
 		try {
 			const response = await ask(dataPath(url.pathname) + url.search, {
 				headers: { accept: "application/json" },
 				signal,
 			});
-			// The status is not read: a host of files says 200 for everything
-			// that it has, and a failure has its status in the body.
+			// The status does not say what the answer is: a host of files
+			// says 200 for everything that it has, and a failure has its
+			// status in the body.
+			status = response.status;
 			const value: unknown = parse(await response.text());
-			return isPayload(value) && value.pages === buildId ? value : undefined;
+			return isPayload(value) && value.pages === buildId ? value : status;
 		} catch {
-			return undefined;
+			return status;
 		}
 	}
 
@@ -311,7 +338,7 @@ export function createClient(options: ClientOptions): Client {
 			if (route.data) {
 				const got = await request(url, signal);
 				if (signal?.aborted) return undefined;
-				if (!got) return leave();
+				if (typeof got === "number") return { ...leave(), status: got };
 
 				if ("redirect" in got) {
 					url = new URL(got.redirect, url);
@@ -350,7 +377,7 @@ export function createClient(options: ClientOptions): Client {
 			return { url: url.href, layouts, page, payload };
 		}
 
-		return leave();
+		return { ...leave(), circle: true };
 	}
 
 	function show(next: Shown): void {
@@ -441,6 +468,42 @@ export function createClient(options: ClientOptions): Client {
 			const next: Shown = { url: from.url, layouts, page, payload: got };
 			if (shown === from) show(next);
 			return { shown: next };
+		},
+
+		async begin(url) {
+			const from = new URL(url);
+			let result = (await fresh(from, undefined))!;
+			if ("leave" in result) {
+				// Another address, which the server may have something at.
+				if (result.leave !== from.href && !result.circle) return result;
+
+				const { status } = result;
+				result = {
+					url: from.href,
+					layouts: [],
+					page: {},
+					payload: {
+						pages: buildId,
+						route: -1,
+						params: {},
+						data: [],
+						common: {},
+						failure: {
+							level: -1,
+							status:
+								status !== undefined && status >= 400
+									? status
+									: status === undefined && !routeOf(from)
+										? 404
+										: 500,
+							data: undefined,
+						},
+					},
+				};
+			}
+
+			show(result);
+			return result;
 		},
 
 		async adopt(payload, url) {

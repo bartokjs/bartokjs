@@ -13,7 +13,7 @@ import {
 } from "vite";
 import { hotCode } from "../hot.ts";
 import { assets } from "./assets.ts";
-import { removeExports } from "./remove-exports.ts";
+import { removeExports, removeExportsFrom } from "./remove-exports.ts";
 import {
 	GONE_EXPORT,
 	nameServerForms,
@@ -36,6 +36,21 @@ export interface Route {
 	 * plugins give one renderer between them.
 	 */
 	renderer?: string;
+	/**
+	 * Who renders the page. `"hydrate"`, unless something else is given:
+	 * the server renders it and the browser takes it over. `"client"`: the
+	 * browser renders it, and the server sends a document with an empty
+	 * root. The server's build then has no component of the page, and none
+	 * of a layout whose pages are all such: what only a browser can import
+	 * may be imported for them.
+	 */
+	mode?: "hydrate" | "client";
+	/**
+	 * For a `client` page, whether its document has the page's data and
+	 * head. Without it nothing of the page runs for the document, and the
+	 * browser asks for the data: see `load` of `PageOptions`.
+	 */
+	data?: boolean;
 }
 
 /**
@@ -171,6 +186,12 @@ export const SERVER_EXPORTS: readonly string[] = [
 	"renderOptions",
 ];
 
+/**
+ * The exports that the server has no use for where the browser renders
+ * every page of a module: its build has none of them there.
+ */
+export const BROWSER_EXPORTS: readonly string[] = ["default", "Boundary"];
+
 // Those of them that the server has to be asked for before the browser
 // shows the page. How a page is rendered says nothing of its data.
 const DATA_EXPORTS = ["serverHooks", "serverBeforeLoad", "serverLoad"];
@@ -234,6 +255,9 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	// The files of the pages and the layouts, as Vite names them.
 	let modules = new Set<string>();
+	// Those of them of which the browser renders every page.
+	let browsers = new Set<string>();
+	let devServer: ViteDevServer | undefined;
 	let scanner: ServerFormScanner;
 	// The modules whose server forms were made names for the browser, as
 	// Vite names them: what made the forms is taken out of these.
@@ -265,6 +289,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		const collected: ResolvedRoute[] = [];
 		for (const { name, api } of apis) {
 			for (const route of (await api.routes?.(config)) ?? []) {
+				checkMode(route);
 				collected.push({
 					...route,
 					layouts: route.layouts ?? [],
@@ -298,6 +323,40 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			scanner.scan(),
 		);
 		const client = generateClientRoutes(collected, exportsOfModule, resolved);
+
+		// Before the files are written: a server that sees its routes
+		// change imports the levels again.
+		const absolute = (module: string) =>
+			normalizePath(join(config.root, module));
+		const rendered = new Set(
+			collected
+				.filter((route) => route.mode !== "client")
+				.flatMap((route) => [...route.layouts, route.page])
+				.map(absolute),
+		);
+		const next = new Set(
+			collected
+				.flatMap((route) => [...route.layouts, route.page])
+				.map(absolute)
+				.filter((file) => !rendered.has(file)),
+		);
+		const before = browsers;
+		browsers = next;
+		if (devServer) {
+			// A layout that has a page for the server to render now, or none
+			// any more: the server's copy of it is made again.
+			for (const file of new Set([...before, ...next])) {
+				if (before.has(file) === next.has(file)) continue;
+				for (const environment of Object.values(devServer.environments)) {
+					if (environment.name === "client") continue;
+					for (const module of environment.moduleGraph.getModulesByFile(file) ??
+						[]) {
+						environment.moduleGraph.invalidateModule(module);
+					}
+				}
+			}
+		}
+
 		await write(resolved.file, server);
 		await write(resolved.clientFile, client);
 
@@ -352,6 +411,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		},
 
 		configureServer(server) {
+			devServer = server;
 			const changed = () => {
 				clearTimeout(timer);
 				timer = setTimeout(() => {
@@ -444,6 +504,36 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			},
 		},
 		{
+			// A level that the server never renders has no components there,
+			// and nothing of what only they used. After the server forms were
+			// named, which are exported by then: a form that only a
+			// component uses stays.
+			name: "bartok-pages:browser-exports",
+			enforce: "post",
+			applyToEnvironment: (environment) => environment.name !== "client",
+			transform(code, id) {
+				const file = fileOf(id);
+				if (file === undefined || !browsers.has(file)) return;
+
+				const removed = removeExportsFrom(
+					code,
+					file,
+					{ remove: BROWSER_EXPORTS },
+					"jsx",
+				);
+				// That the level has a boundary is still read, for the head
+				// of a page that failed.
+				if (!removed || !exportsOf(code, file).has("Boundary")) {
+					return removed;
+				}
+
+				return {
+					code: removed.code + "\nexport const Boundary = null;\n",
+					map: removed.map,
+				};
+			},
+		},
+		{
 			...removeExports({
 				include: (file) => stubbed.has(file),
 				remove: [GONE_EXPORT],
@@ -468,6 +558,26 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			},
 		},
 	];
+}
+
+// Refuses a mode that there is none of.
+function checkMode(route: Route): void {
+	const mode: string | undefined = route.mode;
+	if (mode !== undefined && mode !== "hydrate" && mode !== "client") {
+		throw new Error(
+			`${route.page}: ` +
+				(mode === "server"
+					? `the mode "server" is not built yet`
+					: `there is no mode "${mode}"`) +
+				`. A page is "hydrate" or "client"`,
+		);
+	}
+
+	if (route.data !== undefined && mode !== "client") {
+		throw new Error(
+			`${route.page}: \`data\` is said of a page whose mode is "client": whether its document has the page's data`,
+		);
+	}
 }
 
 // What renders a page: the one it names, or the only one there is.
@@ -892,6 +1002,12 @@ export function generateRoutes(
 					]
 				: []),
 			...(server ? [] : [`\t\t\tdata: false,`]),
+			...(route.mode === "client"
+				? [
+						`\t\t\tmode: "client",`,
+						...(route.data ? [`\t\t\tload: true,`] : []),
+					]
+				: []),
 			...(table === undefined ? [] : [`\t\t\tforms: ${table},`]),
 			`\t\t}),`,
 			`\t)`,

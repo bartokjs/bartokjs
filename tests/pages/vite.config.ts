@@ -241,7 +241,19 @@ export default defineConfig({
 							},
 				],
 			}),
-		fsRoutes(),
+		fsRoutes({
+			// The pages of `src/routes/client` are the browser's to render:
+			// their documents are shells, those of `client/loaded` with the
+			// page's data and head. One file there is no page at all.
+			mode: (route) =>
+				route.pattern === "/client/none"
+					? "none"
+					: route.pattern.startsWith("/client/loaded")
+						? { mode: "client", data: true }
+						: route.pattern.startsWith("/client")
+							? "client"
+							: undefined,
+		}),
 		customRoutes,
 		routes({
 			file: `src/routes.${renderer}.gen.ts`,
