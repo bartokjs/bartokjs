@@ -4,7 +4,10 @@
 // (`testbed/kitchen-sink/ci.test.ts`), for what the pages have of it.
 //
 // Built, the app runs on Node (`built`), on Bun and on Deno, each with its
-// own server, and as a Cloudflare Worker in workerd (`workerd`). In
+// own server, on uWebSockets.js (`uwebsockets`), as a function of AWS
+// Lambda behind a stand-in for a function URL, which answers whole
+// (`lambda`) or streams (`lambda-streamed`), and as a Cloudflare Worker in
+// workerd (`workerd`). In
 // development Vite is run by Node (`dev`), with the app inside its server,
 // and by Bun (`dev-bun`) and by Deno (`dev-deno`), where the app listens by
 // itself with the runtime's own server and Vite hands on to it. And as a
@@ -14,7 +17,7 @@
 // (`dev-cloudflare`) and what it built itself (`cloudflare`).
 //
 // `TEST_RENDERERS` and `TEST_MODES` name what to run, with commas: all of
-// `react,preact` and the ten modes unless they say otherwise.
+// `react,preact` and the thirteen modes unless they say otherwise.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createServer } from "node:net";
@@ -43,6 +46,9 @@ const ALL_MODES = [
 	"built",
 	"bun",
 	"deno",
+	"uwebsockets",
+	"lambda",
+	"lambda-streamed",
 	"workerd",
 	"cloudflare",
 ] as const;
@@ -58,6 +64,9 @@ const TITLES: Record<Mode, string> = {
 	built: "built",
 	bun: "built, on Bun",
 	deno: "built, on Deno",
+	uwebsockets: "built, on uWebSockets.js",
+	lambda: "built, as a function of AWS Lambda",
+	"lambda-streamed": "built, as a function of AWS Lambda that streams",
 	workerd: "built, in workerd",
 	cloudflare: "built and run by Cloudflare's plugin",
 };
@@ -106,7 +115,8 @@ for (const renderer of RENDERERS) {
 }
 
 // Builds the app for a renderer, once for all that run what was built: a
-// server for Node, Bun and Deno, or a worker.
+// server for Node, Bun and Deno with the entries for uWebSockets.js and for
+// AWS Lambda beside it, or a worker.
 const builds = new Map<string, Promise<void>>();
 function build(renderer: string, worker: boolean): Promise<void> {
 	const key = `${renderer} ${String(worker)}`;
@@ -266,6 +276,20 @@ function suite(renderer: string, mode: Mode) {
 					RENDERER: renderer,
 					PORT: String(port),
 				});
+			} else if (mode === "uwebsockets") {
+				await build(renderer, false);
+				started = run([`${dist}/server/entry.uws.${renderer}.js`], {
+					PORT: String(port),
+					NODE_ENV: "production",
+				});
+			} else if (mode === "lambda" || mode === "lambda-streamed") {
+				await build(renderer, false);
+				started = run(["lambda.ts"], {
+					RENDERER: renderer,
+					PORT: String(port),
+					NODE_ENV: "production",
+					STREAMED: mode === "lambda" ? "0" : "1",
+				});
 			} else {
 				await build(renderer, false);
 				const entry = `${dist}/server/entry.server.${renderer}.js`;
@@ -394,7 +418,11 @@ function suite(renderer: string, mode: Mode) {
 					? "cloudflare"
 					: fastly
 						? "fastly"
-						: (runtime ?? "node-http"),
+						: mode === "uwebsockets"
+							? "uwebsockets"
+							: mode.startsWith("lambda")
+								? "aws-lambda"
+								: (runtime ?? "node-http"),
 			);
 		});
 
@@ -999,13 +1027,16 @@ function suite(renderer: string, mode: Mode) {
 		// document waits for them.
 		describe("a page of which a part waits", () => {
 			const streams = renderer === "react";
+			// A function of AWS Lambda that answers with a whole response has
+			// all of a stream before it sends any of it.
+			const comesInBits = streams && mode !== "lambda";
 			const SLOW = "This part was there later.";
 			const FALLBACK = "Waiting for the part.";
 			// As it is, so that nothing on the way keeps a part back to make
 			// it smaller.
 			const plainly = { headers: { "accept-encoding": "identity" } };
 
-			test.runIf(streams)(
+			test.runIf(comesInBits)(
 				"is sent bit by bit: what is there at once with a fallback, and the part when it is there",
 				async () => {
 					// Whatever an earlier run left waiting.
@@ -1049,7 +1080,7 @@ function suite(renderer: string, mode: Mode) {
 			// browser against it; a test cannot have Chromium ask otherwise.)
 			// Behind Cloudflare's plugin the same worker sends it as it comes,
 			// and what Cloudflare itself does is to be seen on a deployment.
-			test.runIf(streams && mode !== "workerd")(
+			test.runIf(comesInBits && mode !== "workerd")(
 				"is the browser's while the part is on its way",
 				async () => {
 					await get("/release");
@@ -1066,6 +1097,33 @@ function suite(renderer: string, mode: Mode) {
 					await sees(SLOW);
 					await page.locator("#fallback").waitFor({ state: "detached" });
 					// What the page had become stays.
+					await sees("Clicked: 1");
+					expect(errors).toEqual([]);
+				},
+			);
+
+			test.runIf(streams && !comesInBits)(
+				"comes at once and with all of it, where nothing can be sent before the rest",
+				async () => {
+					await get("/release");
+					const asked = get("/stream/slow", plainly);
+					await letGo();
+					const response = await asked;
+					expect(response.status).toBe(200);
+					// What the stream was: the fallback, and the part after it.
+					const text = await response.text();
+					expect(text).toContain(FALLBACK);
+					expect(text).toContain(SLOW);
+					expect(text.indexOf(SLOW)).toBeGreaterThan(text.indexOf(FALLBACK));
+
+					errors = [];
+					const going = page.goto(host + "/stream/slow");
+					await letGo();
+					await going;
+					await page.locator("body.hydrated").waitFor();
+					await sees(SLOW);
+					await page.locator("#fallback").waitFor({ state: "detached" });
+					await page.locator("#count").click();
 					await sees("Clicked: 1");
 					expect(errors).toEqual([]);
 				},

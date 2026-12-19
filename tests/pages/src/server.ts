@@ -1,8 +1,7 @@
-import { bartok } from "bartokjs";
 import { createNodeListener } from "bartokjs/node";
 import { serve } from "bartokjs/serve";
-import { serveStatic } from "bartokjs/static";
 import { app } from "./app.ts";
+import { withFiles } from "./files.ts";
 import type { pages as reactPages } from "./routes.react.gen.ts";
 
 /**
@@ -20,17 +19,12 @@ import type { pages as reactPages } from "./routes.react.gen.ts";
  * Where it listens by itself it is the server of the runtime that runs it
  * (Node, Bun, Deno): `serve()` is chosen by the runtime, since `bartokjs`
  * is left outside what Vite makes (`vite.config.ts`).
+ *
+ * @param entry The address of the entry's module (`import.meta.url`).
  */
-export function server(pages: typeof reactPages) {
+export function server(pages: typeof reactPages, entry: string) {
 	const built = import.meta.env.COMMAND === "build";
-	const handler = built
-		? bartok()
-				.use(
-					serveStatic(new URL("../client", import.meta.url), { prescan: true }),
-				)
-				.use(app(pages))
-				.createHandler()
-		: app(pages).createHandler();
+	const handler = built ? withFiles(pages, entry) : app(pages).createHandler();
 
 	const port = built ? (process.env.PORT ?? "3000") : process.env.APP_PORT;
 	let listening: ReturnType<typeof serve> | undefined;

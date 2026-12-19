@@ -55,6 +55,11 @@ const late =
 		? ["preact/debug", "preact/devtools", "preact/jsx-dev-runtime"]
 		: ["react-dom/client"];
 
+// What is built with nothing of the above is a server, and in the same
+// build the app on uWebSockets.js and as a function of AWS Lambda, each an
+// entry beside the server's.
+const plain = !worker && !compute && !cf;
+
 const dist = worker
 	? `dist/${renderer}-workerd`
 	: compute
@@ -118,6 +123,15 @@ export default defineConfig({
 		ssr: {
 			build: {
 				outDir: `${dist}/server`,
+				...(plain && {
+					rolldownOptions: {
+						// vavite adds the server's entry to these.
+						input: {
+							[`entry.uws.${renderer}`]: `/src/entry.uws.${renderer}.ts`,
+							[`entry.lambda.${renderer}`]: `/src/entry.lambda.${renderer}.ts`,
+						},
+					},
+				}),
 				...(worker && {
 					rolldownOptions: {
 						input: {
@@ -192,7 +206,10 @@ export default defineConfig({
 						// runtime to import, which chooses the `serve()` that is its
 						// own. Here Vite would put it into the bundle, as it does
 						// with every package that is a link.
-						external: ["bartokjs"],
+						//
+						// And the `serve()` of uWebSockets.js, which loads a
+						// library that is not JavaScript.
+						external: ["bartokjs", "@bartokjs/uwebsockets"],
 						// In development it is Vite that finds what is left outside,
 						// as Node would unless it is told: so it is told which
 						// runtime runs it, for that runtime's `serve()`.
@@ -227,9 +244,7 @@ export default defineConfig({
 				inspectorPort: false,
 				types: { generate: false },
 			}),
-		!worker &&
-			!compute &&
-			!cf &&
+		plain &&
 			vavite({
 				entries: [
 					appPort === undefined

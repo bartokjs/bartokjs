@@ -1,7 +1,7 @@
 import { pages } from "./routes.preact.gen.ts";
 import { server } from "./server.ts";
 
-const app = server(pages);
+const app = server(pages, import.meta.url);
 
 export default app.listener;
 
