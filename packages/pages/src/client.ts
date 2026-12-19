@@ -21,6 +21,7 @@ export interface LevelModule {
 	readonly boundaryHead?: unknown;
 	readonly common?: object;
 	readonly clientLoad?: unknown;
+	readonly clientBeforeLoad?: unknown;
 }
 
 /**
@@ -35,6 +36,7 @@ export interface LevelModule {
 export interface ClientLoadContext<
 	Params = Readonly<Record<string, string>>,
 	ServerData = object,
+	Locals = object,
 > {
 	/** The parameters of the page's path. */
 	params: Params;
@@ -42,6 +44,11 @@ export interface ClientLoadContext<
 	url: URL;
 	/** Aborted when the page is not going to be shown after all. */
 	signal: AbortSignal;
+	/**
+	 * What the before-loads of the browser gave (`clientBeforeLoad`): the
+	 * level's own, and those of the layouts outside it.
+	 */
+	locals: Locals;
 	/**
 	 * What the level's `serverLoad` gave: nothing in it for a level without
 	 * one. The server is asked once for all of a page's levels, and a load
@@ -58,6 +65,32 @@ export interface ClientLoadContext<
 	 * used then, and the signal is aborted.
 	 */
 	serverData(): Promise<ServerData>;
+}
+
+/**
+ * What a layout's `clientBeforeLoad` is given: the before-load of the
+ * browser, which runs there whenever a page under the layout is put
+ * together, before the server is asked and before any load, after those of
+ * the layouts outside. For the page that the server rendered it runs once
+ * the browser has taken the page over.
+ *
+ * What it returns is in the `locals` of the layouts further in and of
+ * every load of the browser from its own level inward. It can return
+ * `redirect()`, for which the server is not asked, and `refused()`, which
+ * is a failure of its level.
+ */
+export interface ClientBeforeLoadContext<
+	Params = Readonly<Record<string, string>>,
+	Locals = object,
+> {
+	/** The parameters of the page's path. */
+	params: Params;
+	/** The URL of the page. */
+	url: URL;
+	/** Aborted when the page is not going to be shown after all. */
+	signal: AbortSignal;
+	/** What the before-loads of the layouts outside gave. */
+	locals: Locals;
 }
 
 /** A page, as the written routes of the browser have it. */
@@ -77,9 +110,11 @@ export interface ClientRoute {
 	 * has hooks, a before-load or a load. `"asked"` where every such level
 	 * has a load of the browser too (`clientLoad`): then the server is
 	 * asked when one of those asks for its data (`serverData()`), and not
-	 * at all when none does.
+	 * at all when none does. `"waits"` where a layout has a before-load of
+	 * the browser (`clientBeforeLoad`): the server is asked when those have
+	 * let the page be.
 	 */
-	readonly data: boolean | "asked";
+	readonly data: boolean | "asked" | "waits";
 }
 
 /** Finds the page of a path: its place among the routes, and its parameters. */
@@ -375,11 +410,13 @@ export function createClient(options: ClientOptions): Client {
 
 	const report = options.report ?? ((error: unknown) => console.error(error));
 
-	// The loads of the browser (`clientLoad`), for a page of which a level
-	// has one. They start at once, while the server's data may be on its
-	// way: one that asks for its level's waits for it, another does not.
-	// Whoever started them says what the server answered (`settle`), or
-	// that it was not this page's data (`drop`).
+	// The before-loads and the loads of the browser (`clientBeforeLoad`,
+	// `clientLoad`), for a page of which a level has one. The before-loads
+	// run first, one after the other from the outermost, and the loads
+	// after them, together. Nothing here waits for the server: a load that
+	// asks for its level's data does. Whoever started them says what the
+	// server answered (`settle`), or that it was not this page's data
+	// (`drop`).
 	function loading(
 		levels: readonly LevelModule[],
 		url: URL,
@@ -388,7 +425,11 @@ export function createClient(options: ClientOptions): Client {
 	) {
 		if (
 			signal?.aborted ||
-			!levels.some((level) => typeof level.clientLoad === "function")
+			!levels.some(
+				(level) =>
+					typeof level.clientLoad === "function" ||
+					typeof level.clientBeforeLoad === "function",
+			)
 		) {
 			return undefined;
 		}
@@ -415,46 +456,138 @@ export function createClient(options: ClientOptions): Client {
 		};
 		signal?.addEventListener("abort", drop, { once: true });
 
+		// The before-loads: what each level's loads have as `locals`, and
+		// where one stopped the page, by sending the browser elsewhere or
+		// by refusing its level.
+		const before = (async (): Promise<
+			| { redirect: RedirectOutcome }
+			| { locals: object[]; failure?: NonNullable<PagePayload["failure"]> }
+		> => {
+			const locals: object[] = [];
+			let so: object = {};
+			for (let index = 0; index < levels.length; index++) {
+				const run = levels[index]!.clientBeforeLoad;
+				if (typeof run === "function") {
+					let value: unknown;
+					try {
+						value = await (run as (context: unknown) => unknown)({
+							params,
+							url: new URL(url),
+							signal: own.signal,
+							locals: so,
+						} satisfies ClientBeforeLoadContext);
+					} catch (error) {
+						// Nobody is told what it did after it was called off.
+						if (!own.signal.aborted) report(error);
+						return {
+							locals,
+							failure: { level: index, status: 500, data: undefined },
+						};
+					}
+
+					if (value instanceof RedirectOutcome) return { redirect: value };
+					if (value instanceof RefusedOutcome) {
+						return {
+							locals,
+							failure: {
+								level: index,
+								status: value.status,
+								data: value.data,
+							},
+						};
+					}
+
+					// A copy: what the levels outside were given stays theirs.
+					if (value !== undefined && value !== null) so = { ...so, ...value };
+				}
+
+				locals.push(so);
+			}
+
+			return { locals };
+		})();
+
 		const results = levels.map((level, index) => {
 			const load = level.clientLoad;
 			if (typeof load !== "function") return undefined;
 
-			const context: ClientLoadContext = {
-				params,
-				url: new URL(url),
-				signal: own.signal,
-				serverData() {
-					need(true);
-					return server.then((payload) => payload.data[index] ?? {});
-				},
-			};
-			return (async () =>
-				(load as (context: unknown) => unknown)(context))().then(
-				(value) => ({ value }),
-				(error: unknown) => ({ error }),
-			);
-		});
+			return before
+				.then((began) => {
+					// A level that is not going to be shown loads nothing.
+					if (
+						"redirect" in began ||
+						(began.failure && index >= began.failure.level)
+					) {
+						return undefined;
+					}
 
+					return (load as (context: unknown) => unknown)({
+						params,
+						url: new URL(url),
+						signal: own.signal,
+						locals: began.locals[index]!,
+						serverData() {
+							need(true);
+							return server.then((payload) => payload.data[index] ?? {});
+						},
+					} satisfies ClientLoadContext);
+				})
+				.then(
+					(value) => ({ value }),
+					(error: unknown) => ({ error }),
+				);
+		});
 		void Promise.all(results).then(() => need(false));
 
 		return {
 			drop,
 			needs,
 			/**
+			 * Whether the before-loads let the page be: not when one sent
+			 * the browser elsewhere, for which nothing is asked of the
+			 * server.
+			 */
+			passed: before.then((began) => !("redirect" in began)),
+			/**
 			 * The page's payload with the data that the loads gave, or the
 			 * same payload when they gave what it had. A redirect, when a
-			 * load said so. Nothing when the signal was aborted.
+			 * before-load or a load said so. Nothing when the signal was
+			 * aborted.
+			 *
+			 * A level that the server refused is shown as the server has
+			 * it, unless a before-load here refused one further out.
 			 */
 			async settle(
 				payload: PagePayload,
 			): Promise<
 				PagePayload | { redirect: string; status: number } | undefined
 			> {
+				const began = await before;
+				if (own.signal.aborted) return undefined;
+				if ("redirect" in began) {
+					signal?.removeEventListener("abort", drop);
+					drop();
+					return {
+						redirect: began.redirect.to,
+						status: began.redirect.status,
+					};
+				}
+
+				if (
+					payload.failure &&
+					!(began.failure && began.failure.level < payload.failure.level)
+				) {
+					signal?.removeEventListener("abort", drop);
+					drop();
+					return payload;
+				}
+
 				give(payload);
 				const data = [...payload.data];
-				let failure: PagePayload["failure"];
+				let { failure } = began;
 				let changed = false;
-				for (let index = 0; index < results.length; index++) {
+				const until = failure ? failure.level : results.length;
+				for (let index = 0; index < until; index++) {
 					const result = await results[index];
 					if (own.signal.aborted) return undefined;
 					if (!result) continue;
@@ -489,7 +622,7 @@ export function createClient(options: ClientOptions): Client {
 				if (failure) {
 					// As the server says it: the levels outside have their
 					// data, and the others have none.
-					data.length = failure.level;
+					data.length = Math.min(data.length, failure.level);
 					return { ...payload, data, failure };
 				}
 
@@ -600,12 +733,14 @@ export function createClient(options: ClientOptions): Client {
 
 			let payload: PagePayload | undefined;
 			let asks = route.data === true;
-			if (route.data === "asked") {
-				// The loads of the browser say whether the server is asked.
-				// Without them (a module that is not what the routes were
-				// written for) it is.
+			if (route.data === "asked" || route.data === "waits") {
+				// The loads of the browser say whether the server is asked,
+				// or its before-loads when. Without them (a module that is
+				// not what the routes were written for) it is, at once.
 				const started = await loads;
-				asks = started ? await started.needs : true;
+				asks = started
+					? await (route.data === "asked" ? started.needs : started.passed)
+					: true;
 				if (signal?.aborted) return undefined;
 			}
 
@@ -659,10 +794,7 @@ export function createClient(options: ClientOptions): Client {
 			]);
 
 			const started = await loads;
-			// A level that the server refused: the page is shown as the
-			// server has it.
-			if (payload.failure) started?.drop();
-			else if (started) {
+			if (started) {
 				const settled = await started.settle(payload);
 				if (!settled) return undefined;
 				if ("redirect" in settled) {
@@ -697,7 +829,13 @@ export function createClient(options: ClientOptions): Client {
 
 		let payload: PagePayload;
 		const needed = found.found ? routes[found.data]?.data : false;
-		if (needed === "asked" && started ? await started.needs : needed) {
+		if (
+			started && needed === "asked"
+				? await started.needs
+				: started && needed === "waits"
+					? await started.passed
+					: needed
+		) {
 			const { status, payload: got } = await request(url, undefined);
 			if (shown !== from) {
 				started?.drop();
@@ -718,12 +856,6 @@ export function createClient(options: ClientOptions): Client {
 				};
 			}
 
-			if (got.failure && stay) {
-				started?.drop();
-				const { failure } = got;
-				return { ok: false, status: failure.status, data: failure.data };
-			}
-
 			if (got.route !== from.payload.route) {
 				// A level declined or rewrote, and another page answered.
 				started?.drop();
@@ -739,27 +871,22 @@ export function createClient(options: ClientOptions): Client {
 					return { ok: false, status };
 				}
 
-				let answered: PagePayload = got;
-				if (!got.failure) {
-					const settled = await loading(
-						[...layouts, page],
-						url,
-						got.params,
-						undefined,
-					)?.settle(got);
-					if (settled && "redirect" in settled) {
-						return {
-							ok: false,
-							status: settled.status,
-							redirect: new URL(settled.redirect, from.url).href,
-						};
-					}
-
-					answered = settled ?? got;
+				const settled = await loading(
+					[...layouts, page],
+					url,
+					got.params,
+					undefined,
+				)?.settle(got);
+				if (settled && "redirect" in settled) {
+					return {
+						ok: false,
+						status: settled.status,
+						redirect: new URL(settled.redirect, from.url).href,
+					};
 				}
 
 				if (shown !== from) return undefined;
-				show({ url: from.url, layouts, page, payload: answered });
+				show({ url: from.url, layouts, page, payload: settled ?? got });
 				return undefined;
 			}
 
@@ -781,8 +908,7 @@ export function createClient(options: ClientOptions): Client {
 			);
 		}
 
-		if (payload.failure) started?.drop();
-		else if (started) {
+		if (started) {
 			const settled = await started.settle(payload);
 			if (shown !== from || !settled) return undefined;
 			if ("redirect" in settled) {

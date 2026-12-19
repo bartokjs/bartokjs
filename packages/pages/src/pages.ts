@@ -87,6 +87,12 @@ export interface LayoutModule<Component = unknown> {
 	 * of it: it renders with what `serverLoad` gave.
 	 */
 	readonly clientLoad?: (context: any) => unknown;
+	/**
+	 * The before-load of the browser, which runs there before the server
+	 * is asked and before the loads (`ClientBeforeLoadContext`). The server
+	 * reads nothing of it.
+	 */
+	readonly clientBeforeLoad?: (context: any) => unknown;
 }
 
 /** A module with a page: its default export is the page's component. */

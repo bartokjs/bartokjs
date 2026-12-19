@@ -12,12 +12,13 @@ export function serverLoad() {
 // the browser puts the page together, and for the page that the server
 // rendered once the browser has taken it over.
 export async function clientLoad(context: Level["client"]) {
-	const stored = localStorage.getItem("client-load");
+	// Read by the layout's before-load of the browser.
+	const { stored } = context.locals;
 	if (stored === "redirect") return redirect("/redirect/target");
 	if (stored === "refuse") return refused(403, "Not here");
 	return {
 		...(await context.serverData()),
-		stored: stored ?? "nothing",
+		stored,
 		box: context.url.searchParams.get("box") ?? "none",
 	};
 }
@@ -39,6 +40,12 @@ export default function ClientLoadPage(props: Level["props"]) {
 			</p>
 			<Link id="to-box" href="/stored?box=out">
 				Another box
+			</Link>
+			<Link id="to-plain" href="/stored/plain">
+				From the server alone
+			</Link>
+			<Link id="to-leave" href="/stored/plain?leave">
+				Not this way
 			</Link>
 			<Link id="to-cached" href="/stored/cached">
 				What the browser has

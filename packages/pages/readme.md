@@ -66,6 +66,7 @@ A file of `src/routes` is a page (`*.page.*`) or a layout (`layout.*`). It may e
 - `default`: the component. A layout's is optional, and gets `children`.
 - `serverLoad(ctx)`: the level's data. It returns the props, or `loaded()` to say more, or another outcome.
 - `clientLoad(context)`: the level's data as the browser makes it, in the place of the server's. See "A load of the browser" below.
+- `clientBeforeLoad(context)` (a layout's alone): the before-load of the browser, which runs there before the server is asked and before any load. See the same section.
 - `serverBeforeLoad(ctx)` (a layout's alone): runs before the levels further in, and what it returns is in their `ctx.locals`.
 - `serverHooks`: a chain of Bartok, for the routes of the pages under it. A plugin that knows nothing of pages can be used as it is (`src/auth.ts`, which the members' layout uses). What a hook answers a request with is read so:
   - An error by name (`fail(ctx, "unauthenticated", 401, details)`) is a failure of the level: its `Boundary` is given the status and, as its data, `{ name, details }` (`NamedFailure`), for a page and for its data alike. Both are sent to the browser, so the details are what a visitor may see, and what devalue can write. The headers of the error are kept.
@@ -103,7 +104,7 @@ export default function Inbox(props: Level["props"]) {
 ```
 
 - **What it returns is the level's data**, in the place of what `serverLoad` gave. A level without one is a level whose `clientLoad` returns `serverData()` as it is. It can return `redirect()` and `refused()` as a `serverLoad` can, and what it throws is a failure of the level with a 500, said as the browser says an error.
-- **What it is given** (`Levels["…"]["client"]`): `params`, `url`, a `signal` that is aborted when the page is not going to be shown after all, and `serverData()`, a promise of what the level's `serverLoad` gave (nothing in it for a level without one).
+- **What it is given** (`Levels["…"]["client"]`): `params`, `url`, a `signal` that is aborted when the page is not going to be shown after all, `locals` (what the before-loads of the browser gave, below), and `serverData()`, a promise of what the level's `serverLoad` gave (nothing in it for a level without one).
 - **The server is asked once** for all of a page's levels, as ever. A `clientLoad` does not wait for that request unless it asks, so what it fetches by itself is on its way beside it, and the loads of a page's levels run together.
 - **The server is not asked at all** where every level of the page that has something of the server (hooks, a before-load, a load) has a `clientLoad` too, and none of them calls `serverData()`: a load that has what it needs, in a cache of its own, shows the page without the server. The request is made when the first of them asks. Nothing of the server runs for a navigation that asks nothing, a hook that guards the page included: giving the layout with the guard a `clientLoad` is what says that this is meant. A level of the server without a `clientLoad` has the server asked at once, as before.
 - **On the server** the page is rendered with what `serverLoad` gave, and the browser takes it over with the same. `clientLoad` runs right after that, with `serverData()` answered from the document, and the page is rendered again with what it returned (not when that is the server's data as it was). So a level's props are one or the other, and their type says so: `Levels["…"]["props"]` is the server's data or the browser's, and a component reads what only the browser adds as something that may not be there.
@@ -111,7 +112,25 @@ export default function Inbox(props: Level["props"]) {
 - **When the server answers with something else** (a redirect, a level that refused, another page) that is what happens, and what the `clientLoad`s made is not used.
 - **Asking again** (`useRefetch()`) and a form that is sent run it again, as they ask the server again.
 - **The server's build has none of it**, nor what only it imported, as the browser's has no `serverLoad`.
-- **What is not there**: `loaded()`'s options (`common`, a status, headers) are the server's and are not read from a `clientLoad`; there is no before-load of the browser; and `NO_MATCH` and `rewrite()` are the server's.
+- **What is not there**: `loaded()`'s options (`common`, a status, headers) are the server's and are not read from a `clientLoad`; and `NO_MATCH` and `rewrite()` are the server's.
+
+A layout's `clientBeforeLoad` is the before-load of the browser, for what the loads under it share and for what can be decided without the server:
+
+```tsx
+export function clientBeforeLoad({
+  url,
+}: Levels["app/layout"]["clientBefore"]) {
+  const session = readSession();
+  if (!session) return redirect(`/login?from=${url.pathname}`);
+  return { cache: cacheFor(session) };
+}
+```
+
+- **When it runs**: whenever the browser puts a page under the layout together, after those of the layouts outside, before any `clientLoad`, and before the server is asked. For the page that the server rendered it runs once the browser has taken the page over, just before the `clientLoad`s.
+- **What it returns** is in the `locals` of the layouts further in and of every `clientLoad` from its own level inward, typed by the written routes. These are the browser's: the `ctx.locals` that `serverBeforeLoad` gives are the server's, and neither side has the other's.
+- **`redirect()`** sends the browser elsewhere, and the server is not asked for the page. **`refused()`**, and what it throws, is a failure of its level: the levels from it inward load nothing, and the layouts outside are shown with their data, for which the server is asked as for any page (it may refuse a level further out, which is then what is shown).
+- **The server's hooks and before-loads still guard the page's data.** This one decides what the browser shows, with what the browser knows.
+- **The request for the server's data waits for it**, for the pages under a layout that has one: it no longer leaves together with the request for the page's modules.
 
 ## Who renders a page
 

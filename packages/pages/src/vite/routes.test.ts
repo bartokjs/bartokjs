@@ -195,7 +195,7 @@ describe("the file of the routes", () => {
 		expect(code).not.toContain(`./lib/index.ts`);
 	});
 
-	it("types a level with a load of the browser by both loads, and the load by what it is given", () => {
+	it("types a level with a load of the browser by both loads, and the loads of the browser by what they are given", () => {
 		const code = generate(
 			[
 				{
@@ -206,7 +206,7 @@ describe("the file of the routes", () => {
 				{ pattern: "/plain", page: "src/routes/plain.page.tsx" },
 			],
 			{
-				"src/routes/layout.tsx": ["default", "clientLoad"],
+				"src/routes/layout.tsx": ["default", "clientLoad", "clientBeforeLoad"],
 				"src/routes/inbox/[box].page.tsx": [
 					"default",
 					"serverLoad",
@@ -223,19 +223,24 @@ describe("the file of the routes", () => {
 				`\t\tbefore: CtxOf<typeof base> & { params: PathParams<"/inbox/{box}"> };`,
 				`\t\tctx: CtxOf<typeof base> & { params: PathParams<"/inbox/{box}"> };`,
 				`\t\tprops: ({} | DataOf<typeof l0.clientLoad>);`,
-				`\t\tclient: ClientLoadContext<PathParams<"/inbox/{box}">, {}>;`,
+				// A before-load has the locals of the layouts outside, and a
+				// load its own level's too.
+				`\t\tclientBefore: ClientBeforeLoadContext<PathParams<"/inbox/{box}">, {}>;`,
+				`\t\tclient: ClientLoadContext<PathParams<"/inbox/{box}">, {}, DataOf<typeof l0.clientBeforeLoad>>;`,
 			].join("\n"),
 		);
 		expect(code).toContain(
 			[
 				`\t\tprops: Levels["layout"]["props"] & (DataOf<typeof p0.serverLoad> | DataOf<typeof p0.clientLoad>);`,
-				`\t\tclient: ClientLoadContext<PathParams<"/inbox/{box}">, DataOf<typeof p0.serverLoad>>;`,
+				`\t\tclient: ClientLoadContext<PathParams<"/inbox/{box}">, DataOf<typeof p0.serverLoad>, DataOf<typeof l0.clientBeforeLoad>>;`,
 			].join("\n"),
 		);
 		expect(code).toContain(
 			`\t\tprops: DataOf<typeof p1.serverLoad>;\n\t\thead`,
 		);
-		expect(code).toMatch(/type ClientLoadContext,/);
+		expect(code).toMatch(
+			/type ClientBeforeLoadContext,\n\ttype ClientLoadContext,/,
+		);
 	});
 
 	it("tells the browser to ask the server when a load of its own asks, where every level of the server has one", () => {
@@ -279,6 +284,21 @@ describe("the file of the routes", () => {
 			pages({
 				"src/routes/layout.tsx": ["default"],
 				"src/routes/inbox.page.tsx": ["default", "clientLoad"],
+			}),
+		).toContain(`\t\tdata: false,`);
+
+		// After the before-loads of the browser, where a layout has one
+		// and the server is asked whatever the loads say.
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default", "clientBeforeLoad"],
+				"src/routes/inbox.page.tsx": ["default", "serverLoad"],
+			}),
+		).toContain(`\t\tdata: "waits" as const,`);
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default", "clientBeforeLoad"],
+				"src/routes/inbox.page.tsx": ["default"],
 			}),
 		).toContain(`\t\tdata: false,`);
 	});
@@ -995,6 +1015,7 @@ describe("in Vite", () => {
 				`import { chart } from "only-in-a-browser";`,
 				`export const head = { title: "App" };`,
 				`export function serverLoad() {}`,
+				`export function clientBeforeLoad() { return { chart }; }`,
 				`export function Boundary() { return chart; }`,
 				`export default function AppLayout() { return chart; }`,
 			].join("\n"),
@@ -1044,6 +1065,7 @@ describe("in Vite", () => {
 			const ssr = await server.environments.ssr.transformRequest(layout);
 			expect(ssr?.code).not.toContain("only-in-a-browser");
 			expect(ssr?.code).not.toContain("AppLayout");
+			expect(ssr?.code).not.toContain("clientBeforeLoad");
 			expect(ssr?.code).toContain("serverLoad");
 			expect(ssr?.code).toContain("head");
 			// That it has a boundary is still said.
@@ -1061,6 +1083,7 @@ describe("in Vite", () => {
 			const browser = await server.environments.client.transformRequest(layout);
 			expect(browser?.code).toContain("only-in-a-browser");
 			expect(browser?.code).toContain("AppLayout");
+			expect(browser?.code).toContain("clientBeforeLoad");
 			expect(browser?.code).not.toContain("serverLoad");
 
 			// The root layout has a page that the server renders.

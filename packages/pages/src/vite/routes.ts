@@ -177,7 +177,11 @@ const PAGE_EXPORTS = [
 	"clientLoad",
 	"renderOptions",
 ];
-const LAYOUT_EXPORTS = [...PAGE_EXPORTS, "serverBeforeLoad"];
+const LAYOUT_EXPORTS = [
+	...PAGE_EXPORTS,
+	"serverBeforeLoad",
+	"clientBeforeLoad",
+];
 
 /** The exports that are the server's alone: the browser's build has none. */
 export const SERVER_EXPORTS: readonly string[] = [
@@ -191,7 +195,10 @@ export const SERVER_EXPORTS: readonly string[] = [
  * The exports that are the browser's alone: the server's build has none,
  * and nothing of what only they imported.
  */
-export const CLIENT_EXPORTS: readonly string[] = ["clientLoad"];
+export const CLIENT_EXPORTS: readonly string[] = [
+	"clientLoad",
+	"clientBeforeLoad",
+];
 
 /**
  * The exports that the server has no use for where the browser renders
@@ -208,6 +215,7 @@ const HINTS: Record<string, string> = {
 	load: "serverLoad",
 	loader: "serverLoad",
 	clientLoader: "clientLoad",
+	clientBeforeLoader: "clientBeforeLoad",
 	beforeLoad: "serverBeforeLoad",
 	hooks: "serverHooks",
 	ErrorBoundary: "Boundary",
@@ -964,11 +972,24 @@ export function generateRoutes(
 		].filter((part) => part !== undefined);
 		return parts.length > 0 ? parts.join(" & ") : "{}";
 	};
+	// What the before-loads of the browser give, from a layout outward.
+	const localsOf = (layout: Layout | undefined): string => {
+		const parts: string[] = [];
+		for (let at = layout; at; at = at.parent) {
+			if (at.exports.has("clientBeforeLoad")) {
+				parts.unshift(`DataOf<typeof ${at.name}.clientBeforeLoad>`);
+			}
+		}
+
+		return parts.length > 0 ? parts.join(" & ") : "{}";
+	};
 	// What a level's `clientLoad` is given: only for a level that has one.
+	// Its `locals` are those of the layout that it is, or is under.
 	const clientOf = (
 		name: string,
 		exports: ReadonlySet<string>,
 		pattern: string,
+		layout: Layout | undefined,
 	) =>
 		exports.has("clientLoad")
 			? [
@@ -976,7 +997,7 @@ export function generateRoutes(
 						exports.has("serverLoad")
 							? `DataOf<typeof ${name}.serverLoad>`
 							: "{}"
-					}>;`,
+					}, ${localsOf(layout)}>;`,
 				]
 			: [];
 
@@ -987,7 +1008,17 @@ export function generateRoutes(
 			`\t\tbefore: CtxOf<typeof ${layout.before}> & ${params};`,
 			`\t\tctx: CtxOf<typeof ${layout.chain}> & ${params};`,
 			`\t\tprops: ${propsOf(layout.parent, layout.name, layout.exports)};`,
-			...clientOf(layout.name, layout.exports, prefixOf(layout.patterns)),
+			...(layout.exports.has("clientBeforeLoad")
+				? [
+						`\t\tclientBefore: ClientBeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, ${localsOf(layout.parent)}>;`,
+					]
+				: []),
+			...clientOf(
+				layout.name,
+				layout.exports,
+				prefixOf(layout.patterns),
+				layout,
+			),
 			`\t\thead: HeadOf<Levels[${key(layout.module)}]["props"], PathParams<${JSON.stringify(prefixOf(layout.patterns))}>>;`,
 			`\t};`,
 		);
@@ -1028,7 +1059,7 @@ export function generateRoutes(
 			`\t${key(route.page)}: {`,
 			`\t\tctx: CtxOf<typeof ${chain}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
 			`\t\tprops: ${propsOf(parent, name, exports)};`,
-			...clientOf(name, exports, route.pattern),
+			...clientOf(name, exports, route.pattern, parent),
 			`\t\thead: HeadOf<Levels[${key(route.page)}]["props"], PathParams<${JSON.stringify(route.pattern)}>>;`,
 			`\t};`,
 		);
@@ -1135,6 +1166,7 @@ export function generateRoutes(
 		"forms",
 		"further",
 		"page",
+		"type ClientBeforeLoadContext",
 		"type ClientLoadContext",
 		"type CtxOf",
 		"type DataOf",
@@ -1213,8 +1245,8 @@ export function generateClientRoutes(
 			// A constant, where it is a word: the list is typed by what is
 			// written in it.
 			`\t\tdata: ${
-				asksData(route, exportsOfModule) === "asked"
-					? `"asked" as const`
+				typeof asksData(route, exportsOfModule) === "string"
+					? `${JSON.stringify(asksData(route, exportsOfModule))} as const`
 					: needsData(route, exportsOfModule)
 			},`,
 			`\t},`,
@@ -1282,11 +1314,12 @@ const needsData = (
 	);
 
 // When the browser asks: at once, or, where every level that has something
-// of the server has a load of the browser too, when one of those asks.
+// of the server has a load of the browser too, when one of those asks, or,
+// where a layout has a before-load of the browser, when those have run.
 const asksData = (
 	route: ResolvedRoute,
 	exportsOfModule: (module: string) => ReadonlySet<string>,
-): boolean | "asked" =>
+): boolean | "asked" | "waits" =>
 	needsData(route, exportsOfModule) &&
 	([...route.layouts, route.page].every((module) => {
 		const names = exportsOfModule(module);
@@ -1295,7 +1328,11 @@ const asksData = (
 		);
 	})
 		? "asked"
-		: true);
+		: route.layouts.some((module) =>
+					exportsOfModule(module).has("clientBeforeLoad"),
+			  )
+			? "waits"
+			: true);
 
 // The segments that every pattern begins with: what a layout knows of the
 // path, whichever page under it is asked for.

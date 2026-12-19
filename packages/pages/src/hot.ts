@@ -19,6 +19,7 @@ export const HOT_EXPORTS: readonly string[] = [
 	"head",
 	"boundaryHead",
 	"clientLoad",
+	"clientBeforeLoad",
 ];
 
 /**
@@ -26,7 +27,11 @@ export const HOT_EXPORTS: readonly string[] = [
  * shown by putting the page together again, with its data. The others are
  * read again as they are.
  */
-export const HOT_DATA_EXPORTS: readonly string[] = ["common", "clientLoad"];
+export const HOT_DATA_EXPORTS: readonly string[] = [
+	"common",
+	"clientLoad",
+	"clientBeforeLoad",
+];
 
 /** The export that the plugin adds to a level: which module it is. */
 export const HOT_MODULE = "__bartokPagesModule";

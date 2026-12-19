@@ -1350,6 +1350,39 @@ function suite(renderer: string, mode: Mode) {
 				expect(await marked()).toBe(true);
 			});
 
+			test("comes after the before-load of the browser, which the server is asked after, or not at all", async () => {
+				await open("/stored");
+				await mark();
+
+				// The layout's before-load lets the page be, and then the
+				// server is asked for it.
+				const plain = await dataRequests(async () => {
+					await page.locator("#to-plain").click();
+					await sees("Plainly from the server");
+				});
+				expect(plain).toEqual(["/_app/data/stored/plain/data.json"]);
+
+				// It sends the browser elsewhere, and nothing is asked.
+				await open("/stored");
+				await mark();
+				const left = await dataRequests(async () => {
+					await page.locator("#to-leave").click();
+					await sees("Redirected");
+				});
+				expect(left).toEqual([]);
+				expect(page.url()).toBe(host + "/redirect/target");
+				expect(await marked()).toBe(true);
+
+				// The server knows nothing of it and renders the page, which
+				// the browser leaves once it has taken it over.
+				expect((await read("/stored/plain?leave")).html).toContain(
+					"Plainly from the server",
+				);
+				await page.goto(host + "/stored/plain?leave");
+				await sees("Redirected");
+				expect(page.url()).toBe(host + "/redirect/target");
+			});
+
 			test("is all the data of a page that the browser renders, from its first render", async () => {
 				await open("/");
 				await store("a draft");

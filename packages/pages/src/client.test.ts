@@ -11,6 +11,7 @@ import { h } from "preact";
 import { describe, expect, test } from "vitest";
 import {
 	createClient,
+	type ClientBeforeLoadContext,
 	type ClientLoadContext,
 	type ClientOptions,
 	type ClientRoute,
@@ -832,7 +833,10 @@ describe("a level's load of the browser", () => {
 	// with what the test says, when the test says.
 	function made(
 		modules: { layout?: LevelModule; page: LevelModule },
-		options: { data?: boolean | "asked"; answer?: () => unknown } = {},
+		options: {
+			data?: boolean | "asked" | "waits";
+			answer?: () => unknown;
+		} = {},
 	) {
 		const asked: string[] = [];
 		const reported: unknown[] = [];
@@ -991,6 +995,150 @@ describe("a level's load of the browser", () => {
 		const fresh = (await client.load("/inbox"))!;
 		expect(fresh.payload.data[1]).toEqual({ messages: 3 });
 		expect(asked).toHaveLength(2);
+	});
+
+	test("has what the before-loads of the browser gave, which run first and before the server is asked", async () => {
+		const order: string[] = [];
+		const given: unknown[] = [];
+		const { client, asked, state, waiting } = made(
+			{
+				layout: {
+					async clientBeforeLoad(context: ClientBeforeLoadContext) {
+						order.push("before");
+						given.push(context.params, context.url.href, context.locals);
+						await new Promise((resolve) => setTimeout(resolve));
+						order.push("before is done");
+						return { cache: "a cache" };
+					},
+					clientLoad(context: ClientLoadContext) {
+						order.push("layout");
+						return { has: context.locals };
+					},
+				},
+				page: {
+					clientLoad(context: ClientLoadContext) {
+						order.push("page");
+						return { has: context.locals };
+					},
+				},
+			},
+			{ data: "waits" },
+		);
+
+		state.hold = true;
+		const loading = client.load("/inbox");
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		// The loads did not wait for the server, which was asked after the
+		// before-load.
+		expect(order).toEqual(["before", "before is done", "layout", "page"]);
+		expect(asked).toHaveLength(1);
+		expect(given).toEqual([{ box: "in" }, ORIGIN + "/inbox", {}]);
+
+		waiting.shift()!();
+		expect((await loading)!.payload.data).toEqual([
+			{ has: { cache: "a cache" } },
+			{ has: { cache: "a cache" } },
+		]);
+	});
+
+	test("a before-load of the browser sends the browser elsewhere without the server, or refuses its level", async () => {
+		const away = made(
+			{
+				layout: { clientBeforeLoad: () => redirect("/login") },
+				page: {
+					clientLoad() {
+						throw new Error("not to be run");
+					},
+				},
+			},
+			{ data: "waits" },
+		);
+		const led = (await away.client.load("/inbox"))!;
+		expect(led.url).toBe(ORIGIN + "/login");
+		// The page's data was not asked for: the other page's alone.
+		expect(away.asked).toEqual(["/_app/data/login/data.json"]);
+		expect(away.reported).toEqual([]);
+
+		// A page's level is inside the layout's that refused: it loads
+		// nothing, and the layouts outside have their data.
+		let ran = false;
+		const no = made(
+			{
+				layout: { clientLoad: () => ({ theme: "dark" }) },
+				page: {
+					clientBeforeLoad: () => refused(403, "Not yours"),
+					clientLoad() {
+						ran = true;
+						return {};
+					},
+				},
+			},
+			{ data: "waits" },
+		);
+		expect((await no.client.load("/inbox"))!.payload).toMatchObject({
+			data: [{ theme: "dark" }],
+			failure: { level: 1, status: 403, data: "Not yours" },
+		});
+		expect(ran).toBe(false);
+
+		// What the server refused further out is the server's to say.
+		const failed: PagePayload = {
+			...SERVER,
+			data: [],
+			failure: { level: 0, status: 401, data: undefined },
+		};
+		const outer = made(
+			{
+				page: { clientBeforeLoad: () => refused(403) },
+			},
+			{ data: "waits", answer: () => failed },
+		);
+		expect((await outer.client.load("/inbox"))!.payload).toEqual(failed);
+
+		const boom = new Error("boom");
+		const broken = made(
+			{
+				layout: {
+					clientBeforeLoad() {
+						throw boom;
+					},
+				},
+				page: {},
+			},
+			{ data: "waits" },
+		);
+		expect((await broken.client.load("/inbox"))!.payload).toMatchObject({
+			data: [],
+			failure: { level: 0, status: 500 },
+		});
+		expect(broken.reported).toEqual([boom]);
+	});
+
+	test("a before-load of the browser runs for the server's page once it is taken over", async () => {
+		let signedIn = true;
+		const { client } = made({
+			layout: {
+				clientBeforeLoad: () =>
+					signedIn ? { cache: "a cache" } : redirect("/login"),
+			},
+			page: {
+				clientLoad: async (context: ClientLoadContext) => ({
+					...(await context.serverData()),
+					has: context.locals,
+				}),
+			},
+		});
+
+		await client.adopt(SERVER, ORIGIN + "/inbox");
+		expect(await client.complete()).toBeUndefined();
+		expect(client.current()!.payload.data[1]).toEqual({
+			messages: 3,
+			has: { cache: "a cache" },
+		});
+
+		signedIn = false;
+		await client.adopt(SERVER, ORIGIN + "/inbox");
+		expect(await client.complete()).toEqual({ redirect: ORIGIN + "/login" });
 	});
 
 	test("can redirect, refuse and throw, as a load of the server can", async () => {
