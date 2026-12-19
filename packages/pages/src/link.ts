@@ -36,7 +36,14 @@ const text = (value: string | { baseVal: string } | undefined) =>
  * `download`, `rel="external"`.
  */
 export function followed(event: ClickLike): string | undefined {
-	const anchor = event.currentTarget as AnchorLike | null;
+	return followedOn(event, event.currentTarget as AnchorLike | null);
+}
+
+// The same, for a click on a link that is not the one who listens.
+function followedOn(
+	event: ClickLike,
+	anchor: AnchorLike | null,
+): string | undefined {
 	if (
 		event.defaultPrevented ||
 		event.button !== 0 ||
@@ -84,6 +91,52 @@ export function follow(
 	options?: NavigateOptions,
 ): Promise<boolean> | undefined {
 	const url = followed(event);
+	if (url === undefined) return undefined;
+	event.preventDefault();
+	return navigation.navigate(url, options);
+}
+
+// What is read of what a click was on, and of what contains the links.
+interface Inside {
+	closest?(selector: string): unknown;
+}
+interface Around {
+	contains?(other: any): boolean;
+}
+
+const LINKS = "a[href], area[href]";
+
+// The link that something happened on, inside what listens for it.
+function linkIn(target: unknown, container: unknown): AnchorLike | undefined {
+	const inside = target as Inside | null;
+	if (!inside || typeof inside.closest !== "function") return undefined;
+
+	const anchor = inside.closest(LINKS);
+	// A link around the container is not one of those inside it.
+	return anchor &&
+		anchor !== container &&
+		(container as Around | null)?.contains?.(anchor) === true
+		? (anchor as AnchorLike)
+		: undefined;
+}
+
+/**
+ * Follows a click on a link inside the element that listens, as a
+ * navigation of the app, if it is one to follow: for links that nobody
+ * rendered as links of the app, in HTML that came as it is (from a CMS,
+ * from Markdown). The rules are a link's own (`followed()`), and a click
+ * that a link of the app inside has taken already is left alone.
+ *
+ * @returns What `navigate` gave, or `undefined` for a click that was on no
+ * link, or that was left to the browser.
+ */
+export function followIn(
+	event: ClickLike & { readonly target: unknown },
+	navigation: Navigation,
+	options?: NavigateOptions,
+): Promise<boolean> | undefined {
+	const anchor = linkIn(event.target, event.currentTarget);
+	const url = anchor && followedOn(event, anchor);
 	if (url === undefined) return undefined;
 	event.preventDefault();
 	return navigation.navigate(url, options);
@@ -158,4 +211,71 @@ export function watchLink(
 	}
 
 	return () => {};
+}
+
+/**
+ * When the pages of the links inside an element are asked for before the
+ * click: what one listener on the element can tell. `"hover"` and `"tap"`
+ * are a link's own (`PrefetchWhen`).
+ */
+export type PrefetchLinksWhen = "hover" | "tap" | "never";
+
+// What is read of what happened.
+interface Happened {
+	readonly target: unknown;
+}
+
+// What is read of the element that contains the links.
+interface WatchedAround {
+	addEventListener(
+		type: string,
+		listener: (event: Happened) => void,
+		options?: object,
+	): void;
+	removeEventListener(type: string, listener: (event: Happened) => void): void;
+}
+
+/**
+ * Calls `run` with a link's URL when it is time to ask for its page early,
+ * for every link inside an element, by listeners on the element alone:
+ * the links may come and go.
+ *
+ * @returns What ends the watching.
+ */
+export function watchLinks(
+	element: WatchedAround,
+	when: PrefetchLinksWhen,
+	run: (url: string) => void,
+): () => void {
+	if (when === "never") return () => {};
+
+	// These go on for as long as the pointer moves inside one link: said
+	// once for each link that is come to.
+	let last: unknown;
+	const listener = (event: Happened) => {
+		const anchor = linkIn(event.target, element);
+		if (anchor === last) return;
+		last = anchor;
+		if (!anchor) return;
+
+		const href = text(anchor.href);
+		if (href === undefined) return;
+		try {
+			run(new URL(href, anchor.baseURI).href);
+		} catch {
+			// Not a URL: nothing to ask for.
+		}
+	};
+
+	const types =
+		when === "tap"
+			? ["mousedown", "touchstart"]
+			: ["mouseover", "touchstart", "focusin"];
+	for (const type of types) {
+		element.addEventListener(type, listener, { passive: true });
+	}
+
+	return () => {
+		for (const type of types) element.removeEventListener(type, listener);
+	};
 }

@@ -686,6 +686,51 @@ function suite(renderer: string, mode: Mode) {
 				).toBe(host + "/nav/relative");
 			});
 
+			test("follows the links of HTML that came as it is", async () => {
+				await open("/nav/content");
+				await mark();
+
+				// Whether a click was taken by the app, as the document hears
+				// it after everything inside: it is kept from the browser
+				// there, so that nothing is followed twice.
+				const taken = (id: string) =>
+					page.evaluate(
+						(id) =>
+							new Promise<boolean>((resolve) => {
+								document.addEventListener(
+									"click",
+									(event) => {
+										resolve(event.defaultPrevented);
+										event.preventDefault();
+									},
+									{ once: true },
+								);
+								document.getElementById(id)!.click();
+							}),
+						id,
+					);
+
+				// A link that opens elsewhere is the browser's.
+				expect(await taken("new-tab")).toBe(false);
+				expect(page.url()).toBe(host + "/nav/content");
+
+				// A click on what is inside a link.
+				await page.locator("#plain em").click();
+				await sees("Client-side navigation test page B");
+				expect(page.url()).toBe(host + "/nav/b");
+				expect(await marked()).toBe(true);
+
+				// A link of the app inside is followed once, by itself.
+				await page.goBack();
+				await sees("Client-side navigation test page content");
+				const entries = await page.evaluate(() => history.length);
+				await page.locator("#own").click();
+				await sees("Client-side navigation test page B");
+				expect(await page.evaluate(() => history.length)).toBe(entries);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
 			test("restores scroll position", async () => {
 				await open("/nav?scroll=1");
 				await page.evaluate(() =>

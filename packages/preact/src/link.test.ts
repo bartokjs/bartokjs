@@ -4,6 +4,7 @@ import { renderToString } from "preact-render-to-string";
 import { describe, expect, test } from "vitest";
 import { withNavigation } from "./context.ts";
 import { Link } from "./link.tsx";
+import { LinkContainer } from "./link-container.tsx";
 
 describe("Preact's Link", () => {
 	const render = (navigation: Navigation, props: object) =>
@@ -60,6 +61,35 @@ describe("Preact's Link", () => {
 
 	test("is nothing without a page around it", () => {
 		expect(() => renderToString(h(Link, { href: "/" }))).toThrow(
+			"There is no navigation here: not inside a page",
+		);
+	});
+});
+
+describe("Preact's LinkContainer", () => {
+	const render = (props: object) =>
+		renderToString(
+			withNavigation(
+				stillNavigation("http://app.test/"),
+				h(LinkContainer, props),
+			),
+		);
+
+	test("is a `<div>` with what it was given, and keeps its own options to itself", () => {
+		expect(
+			render({
+				class: "prose",
+				replace: true,
+				scroll: false,
+				prefetch: "tap",
+				preload: true,
+				dangerouslySetInnerHTML: { __html: `<p><a href="/todo">To do</a></p>` },
+			}),
+		).toBe(`<div class="prose"><p><a href="/todo">To do</a></p></div>`);
+	});
+
+	test("is nothing without a page around it", () => {
+		expect(() => renderToString(h(LinkContainer, {}))).toThrow(
 			"There is no navigation here: not inside a page",
 		);
 	});

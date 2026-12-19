@@ -13,5 +13,6 @@ export {
 } from "./context.ts";
 export type { RefetchError, RefetchOptions } from "@bartokjs/pages/renderer";
 export { Link, type LinkProps } from "./link.tsx";
+export { LinkContainer, type LinkContainerProps } from "./link-container.tsx";
 export type { Component } from "./nest.ts";
 export type { RenderOptions } from "./server.ts";

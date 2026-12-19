@@ -40,7 +40,10 @@ export { hotExportsOf } from "./hot.ts";
 export {
 	follow,
 	followed,
+	followIn,
 	watchLink,
+	watchLinks,
 	type ClickLike,
+	type PrefetchLinksWhen,
 	type PrefetchWhen,
 } from "./link.ts";

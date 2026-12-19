@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { follow, followed, watchLink, type ClickLike } from "./link.ts";
+import {
+	follow,
+	followed,
+	followIn,
+	watchLink,
+	watchLinks,
+	type ClickLike,
+} from "./link.ts";
 import { stillNavigation, type Navigation } from "./navigation.ts";
 
 // An `<a>`, as far as a click's rules read one.
@@ -161,5 +168,131 @@ describe("when a link's page is asked for early", () => {
 		const link = element();
 		watchLink(link, "idle", () => {});
 		expect(link.listeners.has("mouseenter")).toBe(true);
+	});
+});
+
+describe("the links inside an element", () => {
+	// The element that listens, with links inside it, and things inside
+	// those: each knows the link that it is in.
+	function container() {
+		const inside = new Set<unknown>();
+		const link = (attributes: Record<string, string> = {}, href = "/todo") => {
+			const made = anchor(attributes, href);
+			inside.add(made);
+			return made;
+		};
+		// Something in a link (the text that was clicked), or the link itself.
+		const within = (of: unknown) => ({ closest: () => of });
+
+		const listeners = new Map<string, (event: { target: unknown }) => void>();
+		const element = {
+			contains: (other: unknown) => inside.has(other),
+			addEventListener: (
+				type: string,
+				listener: (event: { target: unknown }) => void,
+			) => void listeners.set(type, listener),
+			removeEventListener: (type: string) => void listeners.delete(type),
+		};
+
+		return { element, link, within, listeners };
+	}
+
+	const going = () => {
+		const went: unknown[] = [];
+		const navigation: Navigation = {
+			...stillNavigation("http://app.test/"),
+			navigate: (to, options) => {
+				went.push([to, options]);
+				return Promise.resolve(true);
+			},
+		};
+		return { went, navigation };
+	};
+
+	test("are followed as links of the app, from a click on what is inside one", async () => {
+		const { element, link, within } = container();
+		const { went, navigation } = going();
+
+		const event = { ...click(element), target: within(link()) };
+		// The spread copied the function, which sets the first object's.
+		event.preventDefault = () => void (event.defaultPrevented = true);
+		expect(await followIn(event, navigation, { scroll: false })).toBe(true);
+		expect(event.defaultPrevented).toBe(true);
+		expect(went).toEqual([["http://app.test/todo", { scroll: false }]]);
+	});
+
+	test("are the browser's by a link's own rules", () => {
+		const { element, link, within } = container();
+		const { went, navigation } = going();
+
+		const on = (target: unknown, more: Partial<ClickLike> = {}) =>
+			followIn({ ...click(element, more), target }, navigation);
+
+		expect(on(within(link({ target: "_blank" })))).toBeUndefined();
+		expect(on(within(link({ download: "" })))).toBeUndefined();
+		expect(on(within(link({ rel: "external" })))).toBeUndefined();
+		expect(on(within(link()), { metaKey: true })).toBeUndefined();
+		// A link of the app inside has followed it already.
+		expect(on(within(link()), { defaultPrevented: true })).toBeUndefined();
+		expect(went).toEqual([]);
+	});
+
+	test("are not what a click beside them was on, nor a link around the element", () => {
+		const { element, link, within } = container();
+		const { went, navigation } = going();
+
+		const on = (target: unknown) =>
+			followIn({ ...click(element), target }, navigation);
+
+		// On no link at all.
+		expect(on(within(null))).toBeUndefined();
+		expect(on(null)).toBeUndefined();
+		expect(on({})).toBeUndefined();
+		// On a link that the element is inside of.
+		expect(on(within(anchor()))).toBeUndefined();
+		// The element is itself a link.
+		expect(on(within(element))).toBeUndefined();
+		expect(link).toBeTypeOf("function");
+		expect(went).toEqual([]);
+	});
+
+	test("have their pages asked for early when one is pointed at, once for each", () => {
+		const { element, link, within, listeners } = container();
+		const asked: string[] = [];
+		const end = watchLinks(element, "hover", (url) => asked.push(url));
+		expect([...listeners.keys()]).toEqual([
+			"mouseover",
+			"touchstart",
+			"focusin",
+		]);
+
+		const first = link();
+		const second = link({}, "/other");
+		const over = listeners.get("mouseover")!;
+		over({ target: within(first) });
+		// The pointer moves on inside the same link.
+		over({ target: within(first) });
+		over({ target: within(second) });
+		// Off the links, and back onto one.
+		over({ target: within(null) });
+		over({ target: within(second) });
+		expect(asked).toEqual([
+			"http://app.test/todo",
+			"http://app.test/other",
+			"http://app.test/other",
+		]);
+
+		end();
+		expect(listeners.size).toBe(0);
+	});
+
+	test("have them asked for when a click or a touch begins, or never", () => {
+		const { element, listeners } = container();
+		watchLinks(element, "tap", () => {});
+		expect([...listeners.keys()]).toEqual(["mousedown", "touchstart"]);
+
+		const other = container();
+		watchLinks(other.element, "never", () => {})();
+		expect(other.listeners.size).toBe(0);
 	});
 });
