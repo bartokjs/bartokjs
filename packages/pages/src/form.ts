@@ -52,6 +52,41 @@ export interface FormResult {
 	 * over the page.
 	 */
 	thrown?: Thrown;
+	/**
+	 * What the form had in its fields of text, in a document that answers a
+	 * form which was not taken: those that its server form says are kept
+	 * (`keepValues`), in the order that they came. For the fields of the
+	 * form that is rendered again, which would be empty otherwise.
+	 */
+	values?: readonly (readonly [name: string, value: string])[];
+}
+
+/**
+ * What a form had in its fields when it was sent and not taken, for the
+ * form that is shown after it: `defaultValue={values.get("email")}`.
+ */
+export interface FormValues {
+	/** The value of a field, or of the first one of that name. */
+	get(name: string): string | undefined;
+	/** The values of every field of a name: boxes that were ticked. */
+	getAll(name: string): string[];
+}
+
+const NO_VALUES: FormValues = { get: () => undefined, getAll: () => [] };
+
+/**
+ * The values of a form's result, to read by name. Of a form that was
+ * taken, and of none, there are no values.
+ */
+export function formValues(result: FormResult | undefined): FormValues {
+	const values = result?.values;
+	if (!values || values.length === 0) return NO_VALUES;
+
+	return {
+		get: (name) => values.find((pair) => pair[0] === name)?.[1],
+		getAll: (name) =>
+			values.filter((pair) => pair[0] === name).map((pair) => pair[1]),
+	};
 }
 
 /**

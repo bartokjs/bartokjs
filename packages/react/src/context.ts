@@ -12,9 +12,11 @@ import {
 } from "react";
 import {
 	actionOf,
+	formValues,
 	locationOf,
 	type FormIssue,
 	type Forms,
+	type FormValues,
 	type NavigateOptions,
 	type Navigation,
 	type Reach,
@@ -153,6 +155,14 @@ export interface UseFormResult<Data, Refusal> {
 				issues?: readonly FormIssue[];
 		  }
 		| undefined;
+	/**
+	 * What the form had in its fields when it was sent and not taken, where
+	 * the browser sent it by itself and the page is a new document: for
+	 * `defaultValue={form.values.get("email")}`, so that what was typed is
+	 * there again. It has the fields that the server form keeps
+	 * (`serverForm(schema, fn, { keepValues })`), and none otherwise.
+	 */
+	values: FormValues;
 }
 
 /** What `useForm` can be told. */
@@ -214,6 +224,7 @@ export function useForm<Data, Refusal>(
 			},
 		},
 		pending: forms.pending(id),
+		values: formValues(mine),
 		data: mine?.ok ? (mine.data as Data) : undefined,
 		error:
 			mine && !mine.ok

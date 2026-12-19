@@ -474,6 +474,148 @@ describe("a server form with a schema", () => {
 	});
 });
 
+describe("a form that was not taken, and what was typed into it", () => {
+	// A schema that takes a form: a name that is there.
+	const Account: StandardSchema<FormData, { name: string }> = {
+		"~standard": {
+			version: 1,
+			vendor: "test",
+			validate(value) {
+				const name = (value as FormData).get("name");
+				return typeof name === "string" && name !== ""
+					? { value: { name } }
+					: { issues: [{ message: "A name is needed", path: ["name"] }] };
+			},
+		},
+	};
+
+	function account(keepValues?: boolean | string[]) {
+		const signUp = serverForm(
+			Account,
+			(_ctx: object, input) =>
+				input.name === "taken" ? refused(409, "taken") : { name: input.name },
+			{ keepValues },
+		);
+		const options: PageOptions = {
+			pattern: "/sign-up",
+			page: {
+				default: function SignUp() {
+					const form = useForm(signUp);
+					return h(
+						"form",
+						form.props,
+						h("input", { name: "name", defaultValue: form.values.get("name") }),
+						h("input", {
+							name: "email",
+							defaultValue: form.values.get("email"),
+						}),
+						h("input", { name: "password", type: "password" }),
+						h("p", null, form.values.getAll("interest").join("+")),
+					);
+				},
+			},
+			forms: named({ signUp }),
+		};
+		return options;
+	}
+
+	const typed = () => {
+		const body = new URLSearchParams();
+		body.append("name", "");
+		body.append("email", "ada@example.com");
+		body.append("password", "hunter2");
+		body.append("interest", "maths");
+		body.append("interest", "engines");
+		return body;
+	};
+
+	test("is given back nothing, unless its server form keeps the values", async () => {
+		const { post } = app(account());
+
+		const response = await post("/sign-up?_action=signUp", typed());
+		expect(response.status).toBe(422);
+		const document = await response.text();
+		expect(embedded(document).form.values).toBeUndefined();
+		expect(document).not.toContain("ada@example.com");
+		expect(document).not.toContain("hunter2");
+	});
+
+	test("is given back the fields that its server form names", async () => {
+		const { post } = app(account(["name", "email", "interest"]));
+
+		const response = await post("/sign-up?_action=signUp", typed());
+		expect(response.status).toBe(422);
+		const document = await response.text();
+		expect(embedded(document).form).toEqual({
+			id: "signUp",
+			ok: false,
+			status: 422,
+			issues: [{ message: "A name is needed", path: ["name"] }],
+			values: [
+				["name", ""],
+				["email", "ada@example.com"],
+				["interest", "maths"],
+				["interest", "engines"],
+			],
+		});
+		// The form that is rendered again has them.
+		expect(document).toContain('<input name="email" value="ada@example.com"/>');
+		expect(document).toContain("<p>maths+engines</p>");
+		// And nothing of a field that was not named.
+		expect(document).not.toContain("hunter2");
+	});
+
+	test("is given back every field of text when its server form says so", async () => {
+		const { post } = app(account(true));
+
+		const body = new FormData();
+		body.set("name", "taken");
+		body.set("email", "ada@example.com");
+		body.set("portrait", new File(["png"], "ada.png", { type: "image/png" }));
+		// What the function refused is given back as what a schema refused is.
+		const response = await post("/sign-up?_action=signUp", body);
+		expect(response.status).toBe(409);
+		const document = await response.text();
+		// A file is not.
+		expect(embedded(document).form.values).toEqual([
+			["name", "taken"],
+			["email", "ada@example.com"],
+		]);
+		expect(document).toContain('<input name="name" value="taken"/>');
+	});
+
+	test("has no values when the form was taken", async () => {
+		const { post } = app(account(true));
+
+		const response = await post(
+			"/sign-up?_action=signUp",
+			fields({ name: "Ada", email: "ada@example.com" }),
+		);
+		expect(response.status).toBe(200);
+		const document = await response.text();
+		expect(embedded(document).form).toEqual({
+			id: "signUp",
+			ok: true,
+			status: 200,
+			data: { name: "Ada" },
+		});
+		expect(document).not.toContain("ada@example.com");
+	});
+
+	test("is given back nothing where a script sent it: it is still on the screen", async () => {
+		const { post } = app(account(true));
+
+		const response = await post(
+			"/_app/data/sign-up/data.json?_action=signUp",
+			typed(),
+		);
+		expect(response.status).toBe(422);
+		const text = await response.text();
+		expect(parse(text).form.values).toBeUndefined();
+		expect(text).not.toContain("ada@example.com");
+	});
+});
+
 describe("what guards a page guards its forms", () => {
 	const signedIn: any = chain().beforeHandler((ctx) =>
 		ctx.request.headers.get("x-user") ? undefined : fail(ctx, "signedOut", 401),

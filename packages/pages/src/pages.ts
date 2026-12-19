@@ -260,6 +260,9 @@ async function sendForm(run: Run, ctx: any): Promise<unknown> {
 		() => readForm(ctx),
 		() => empty({ status: 404 }),
 		(error) => ctx.request.reportError(error),
+		// A form that the browser sent by itself has nothing of what was
+		// typed left when the page comes again.
+		run.mode === "page",
 	);
 	if ("form" in done) {
 		run.form = done.form;

@@ -1981,6 +1981,60 @@ function suite(renderer: string, mode: Mode) {
 				expect(await plain.locator("#error").count()).toBe(0);
 			});
 
+			test("a form that was not taken has what was typed, without a script", async () => {
+				await plain.goto(host + "/form");
+				await plain.locator("input[name=name]").fill("wrong");
+				await plain.locator("input[name=note]").fill(`A "note" <here>`);
+				await plain.locator("input[name=secret]").fill("hunter2");
+				await plain.locator("button[type=submit]").click();
+				await sees("Incorrect name", plain);
+
+				expect(await plain.locator("input[name=name]").inputValue()).toBe(
+					"wrong",
+				);
+				expect(await plain.locator("input[name=note]").inputValue()).toBe(
+					`A "note" <here>`,
+				);
+				// What its server form does not keep is not in the document.
+				expect(await plain.locator("input[name=secret]").inputValue()).toBe("");
+				expect(await plain.content()).not.toContain("hunter2");
+
+				// A form that was taken is a new one.
+				await plain.locator("input[name=name]").fill("correct");
+				await plain.locator("button[type=submit]").click();
+				await sees("Thank you for your feedback!", plain);
+				expect(await plain.locator("input[name=note]").inputValue()).toBe("");
+			});
+
+			test("a form that the browser sent before its script ran is taken over with what was typed", async () => {
+				await open("/form");
+				await page.locator("input[name=name]").fill("wrong");
+				await page.locator("input[name=note]").fill("kept");
+				// Sent as the browser sends it, past the script.
+				await page
+					.locator("form")
+					.evaluate((form) => HTMLFormElement.prototype.submit.call(form));
+				await sees("Incorrect name");
+				await page.locator("body.hydrated").waitFor();
+				await page.waitForFunction(() => !location.search.includes("_action"));
+
+				expect(await page.locator("input[name=note]").inputValue()).toBe(
+					"kept",
+				);
+				// The browser rendered what the server did: nothing to say but
+				// the status of the document.
+				expect(
+					errors.filter((text) => !text.includes("status of 422")),
+				).toEqual([]);
+
+				// And the form goes on as one that a script sends.
+				await mark();
+				await page.locator("input[name=name]").fill("correct");
+				await page.locator("button[type=submit]").click();
+				await sees("Thank you for your feedback!");
+				expect(await marked()).toBe(true);
+			});
+
 			test("a form that the browser sent is answered with a page that is taken over", async () => {
 				// The form's own address, as the browser without a script
 				// has it.

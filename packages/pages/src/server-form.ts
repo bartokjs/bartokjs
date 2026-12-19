@@ -46,6 +46,24 @@ type RefusalOf<R> =
 interface Made extends ServerForm<any, any> {
 	readonly schema: StandardSchema<any, any> | undefined;
 	readonly handler: (ctx: any, input: any) => unknown;
+	readonly keepValues: true | readonly string[] | undefined;
+}
+
+/** What a server form can be told. */
+export interface ServerFormOptions {
+	/**
+	 * Which fields of a form that was not taken are given back to the page
+	 * that answers it, so that the form which is rendered again has what was
+	 * typed (`useForm()`'s `values`): all of them, or those of these names.
+	 * Fields of text alone: a file is not sent back.
+	 *
+	 * None, unless this says so: what is given back is written into the
+	 * document, where a password has no place.
+	 *
+	 * It is for a form that the browser sent by itself. One that a script
+	 * sent is still on the screen as it was filled in, and is given none.
+	 */
+	keepValues?: boolean | readonly string[] | undefined;
 }
 
 /**
@@ -88,19 +106,26 @@ interface Made extends ServerForm<any, any> {
  */
 export function serverForm<Ctx, R>(
 	handler: (ctx: Ctx, form: FormData) => R,
+	options?: ServerFormOptions,
 ): ServerForm<DataOf<R>, RefusalOf<R>>;
 export function serverForm<Ctx, Output, R>(
 	schema: StandardSchema<any, Output>,
 	handler: (ctx: Ctx, input: Output) => R,
+	options?: ServerFormOptions,
 ): ServerForm<DataOf<R>, RefusalOf<R>>;
 export function serverForm(
 	first: StandardSchema<any, any> | ((ctx: any, input: any) => unknown),
-	second?: (ctx: any, input: any) => unknown,
+	second?: ((ctx: any, input: any) => unknown) | ServerFormOptions,
+	third?: ServerFormOptions,
 ): ServerForm<any, any> {
-	const made: Made =
-		typeof first === "function"
-			? { id: "", schema: undefined, handler: first }
-			: { id: "", schema: first, handler: second! };
+	const plain = typeof first === "function";
+	const options = (plain ? second : third) as ServerFormOptions | undefined;
+	const made: Made = {
+		id: "",
+		schema: plain ? undefined : first,
+		handler: plain ? first : (second as Made["handler"]),
+		keepValues: options?.keepValues || undefined,
+	};
 	return made;
 }
 
@@ -196,6 +221,8 @@ export type Submitted =
  * @param read Reads the form (`readForm()`). What it gives that is no
  * `FormData` is the answer.
  * @param report Told what the function threw.
+ * @param document Whether a document answers: then a form that was not
+ * taken has the values that its server form keeps (`keepValues`).
  */
 export async function submit(
 	table: FormTable,
@@ -203,6 +230,7 @@ export async function submit(
 	read: () => Promise<unknown>,
 	notFound: () => unknown,
 	report: (error: unknown) => void,
+	document = false,
 ): Promise<Submitted> {
 	const id = actionOfRequest(ctx);
 	const load = id === null ? undefined : table.load[id];
@@ -227,6 +255,32 @@ export async function submit(
 	const body = await read();
 	if (body instanceof BartokResponse) return { answer: body };
 
+	const done = await run(made, id, ctx, body, notFound, report);
+	const keep = made.keepValues;
+	if (document && keep && "form" in done && !done.form.ok) {
+		const values: [string, string][] = [];
+		for (const [name, value] of body as FormData) {
+			if (typeof value === "string" && (keep === true || keep.includes(name))) {
+				values.push([name, value]);
+			}
+		}
+
+		if (values.length > 0) done.form.values = values;
+	}
+
+	return done;
+}
+
+// Gives a form to the function of its server form, and says what became
+// of it.
+async function run(
+	made: Made,
+	id: string,
+	ctx: unknown,
+	body: unknown,
+	notFound: () => unknown,
+	report: (error: unknown) => void,
+): Promise<Submitted> {
 	try {
 		let input: unknown = body;
 		if (made.schema) {

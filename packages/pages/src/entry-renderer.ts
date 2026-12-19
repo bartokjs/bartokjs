@@ -21,10 +21,12 @@ export {
 } from "./navigation.ts";
 export {
 	actionOf,
+	formValues,
 	stillForms,
 	type FormIssue,
 	type FormResult,
 	type Forms,
+	type FormValues,
 	type ServerForm,
 } from "./form.ts";
 export {

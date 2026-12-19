@@ -46,8 +46,13 @@ export type {
 	StyleElement,
 } from "./head.ts";
 export type { ClientBeforeLoadContext, ClientLoadContext } from "./client.ts";
-export type { FormIssue, FormResult, ServerForm } from "./form.ts";
-export { forms, serverForm, type FormTable } from "./server-form.ts";
+export type { FormIssue, FormResult, FormValues, ServerForm } from "./form.ts";
+export {
+	forms,
+	serverForm,
+	type FormTable,
+	type ServerFormOptions,
+} from "./server-form.ts";
 export { serverMutation, serverQuery } from "./server-call.ts";
 export {
 	ServerCallError,
