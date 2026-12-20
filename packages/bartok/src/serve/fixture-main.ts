@@ -624,13 +624,19 @@ const checks: Record<string, Check> = {
 	"ipv6Only leaves IPv4 out, on Node and on Bun": async (serve, runtime) => {
 		if (runtime === "deno" || runtime === "uwebsockets") return;
 
+		// Whether it is this server that answers, and not just any: a port
+		// that is taken for IPv6 alone is free for IPv4, and the system may
+		// give it to the server of another check that runs meanwhile, which
+		// then answers there in its own way.
+		const word = `ipv6-only-${Math.random()}`;
+		const app = bartok().get("/word", () => text(word));
 		const reached = (origin: string) =>
-			fetch(`${origin}/hello`).then(
-				(response) => response.status,
-				() => "refused",
+			fetch(`${origin}/word`).then(
+				async (response) => (await response.text()) === word,
+				() => false,
 			);
 
-		const both = serve(hello, { ...QUIET, hostname: "::", ipv6Only: false });
+		const both = serve(app, { ...QUIET, hostname: "::", ipv6Only: false });
 		try {
 			await both.ready;
 		} catch {
@@ -638,17 +644,14 @@ const checks: Record<string, Check> = {
 			return;
 		}
 		const port = both.address!.port;
-		assert.equal(await reached(`http://[::1]:${port}`), 200);
-		assert.equal(await reached(`http://127.0.0.1:${port}`), 200);
+		assert.equal(await reached(`http://[::1]:${port}`), true);
+		assert.equal(await reached(`http://127.0.0.1:${port}`), true);
 		await within(both.close(), 2000, "close()");
 
-		const one = serve(hello, { ...QUIET, hostname: "::", ipv6Only: true });
+		const one = serve(app, { ...QUIET, hostname: "::", ipv6Only: true });
 		await one.ready;
-		assert.equal(await reached(`http://[::1]:${one.address!.port}`), 200);
-		assert.equal(
-			await reached(`http://127.0.0.1:${one.address!.port}`),
-			"refused",
-		);
+		assert.equal(await reached(`http://[::1]:${one.address!.port}`), true);
+		assert.equal(await reached(`http://127.0.0.1:${one.address!.port}`), false);
 		await within(one.close(), 2000, "close()");
 	},
 
