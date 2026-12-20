@@ -27,7 +27,7 @@ import type { ServeFn, Server } from "../serve/serve-interface.ts";
 import type { proxy as Proxy, ProxyOptions } from "./proxy.ts";
 
 // The `proxy()` of the runtime's entry, as the package's conditions give
-// it: Node's own on Node, and the one of `fetch` on the others.
+// it: Node's on Node, Bun's on Bun, and the one of `fetch` on Deno.
 let proxy: typeof Proxy;
 
 const PLAIN = "a body that is worth compressing. ".repeat(200);

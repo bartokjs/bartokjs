@@ -45,8 +45,11 @@
     "./multipart": "./dist/multipart.js",
     "./proxy": {
       "types": "./dist/proxy.d.ts",
-      "bun": "./dist/proxy.js",
+      "bun": "./dist/proxy-bun.js",
       "deno": "./dist/proxy.js",
+      "workerd": "./dist/proxy.js",
+      "fastly": "./dist/proxy.js",
+      "edge-light": "./dist/proxy.js",
       "node": "./dist/proxy-node.js",
       "default": "./dist/proxy.js"
     },

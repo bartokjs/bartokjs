@@ -5,10 +5,6 @@ import type { BartokRequest, BaseContext } from "../request.ts";
 import { isValidHost } from "../request-target.ts";
 import { BartokResponse, type TypedResponse } from "../response.ts";
 
-declare const Bun: object | undefined;
-
-const BUN = typeof Bun !== "undefined";
-
 // What is said to the next server on the way and to no other: a proxy
 // takes these from what it passes on, with whatever `Connection` names.
 // `host` is the other server's own, and `expect` is answered by this one.
@@ -92,15 +88,20 @@ export type AskNode = (
 ) => Promise<BartokResponse>;
 
 /**
- * `proxy()` of an entry: see `proxy.ts`, and `proxy-node.ts` for Node's.
+ * `proxy()` of an entry. Which runtime this is, is said by the entry that
+ * the package's conditions chose, and asked nowhere: `proxy.ts`,
+ * `proxy-bun.ts`, `proxy-node.ts`.
  *
- * @param askNode What asks through `node:http`, where this is Node. With
- * it a request is asked so unless the options have a `fetch`.
+ * @param askNode What asks through `node:http`, in Node's entry. With it
+ * a request is asked so unless the options have a `fetch`.
+ * @param asSent Whether the runtime's `fetch` gives a body as it was
+ * sent when it is told `decompress: false`, as Bun's does.
  */
 export function makeProxy<Ctx extends BaseContext = BaseContext>(
 	target: string | URL,
 	options: ProxyOptions<Ctx>,
 	askNode: AskNode | undefined,
+	asSent: boolean,
 ): Mount<Ctx> {
 	const url = new URL(target);
 	if (url.protocol !== "http:" && url.protocol !== "https:") {
@@ -131,7 +132,7 @@ export function makeProxy<Ctx extends BaseContext = BaseContext>(
 	const secure = url.protocol === "https:";
 	const overNode = ownFetch ? undefined : askNode;
 	// A body goes to the client as the other server encoded it.
-	const raw = overNode !== undefined || (BUN && !ownFetch);
+	const raw = overNode !== undefined || (asSent && !ownFetch);
 
 	const node = {
 		// Node wants an address of IPv6 without its brackets.

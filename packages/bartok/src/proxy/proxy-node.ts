@@ -1,6 +1,9 @@
 // `proxy()` on Node: the other server is asked through `node:http`, which
 // passes a body on as it was encoded. The package's conditions give this
-// file to Node (`bartokjs/proxy`), and `proxy.ts` to everything else.
+// file to Node (`bartokjs/proxy`), after those of the runtimes that say
+// `node` of themselves too. It does not ask whether this is Node: what is
+// given this file and is none (a tool that resolves as Node does) asks
+// through the `node:http` that it has, or fails where it has none.
 import type { ClientRequest, IncomingMessage } from "node:http";
 import type { Mount } from "../mount.ts";
 import type { BartokRequest, BaseContext } from "../request.ts";
@@ -9,31 +12,12 @@ import { makeProxy, NOT_PASSED, tokens, type ProxyOptions } from "./base.ts";
 
 export type { ProxyOptions } from "./base.ts";
 
-declare const Bun: object | undefined;
-declare const Deno: object | undefined;
-
-// Whether this is Node itself: the one runtime where `node:http` is the
-// better way to ask another server. Bun and Deno have the module too, on
-// top of what their `fetch` is made of, and workerd has it with a flag.
-// The conditions say what a file was taken for, and this what runs it:
-// what resolves as Node does and runs elsewhere (a tool on Bun or Deno
-// that is not told of their conditions, a bundle for a worker) is given
-// this file, and asks with `fetch` there all the same.
-const NODE =
-	typeof Bun === "undefined" &&
-	typeof Deno === "undefined" &&
-	typeof process !== "undefined" &&
-	(process.versions as Partial<NodeJS.ProcessVersions> | undefined)?.node !==
-		undefined &&
-	(globalThis as { navigator?: { userAgent?: string } }).navigator
-		?.userAgent !== "Cloudflare-Workers";
-
-/** `proxy()`, as `proxy.ts` says it, with `node:http` on Node. */
+/** `proxy()`, as `proxy.ts` says it, with `node:http`. */
 export function proxy<Ctx extends BaseContext = BaseContext>(
 	target: string | URL,
 	options: ProxyOptions<Ctx> = {},
 ): Mount<Ctx> {
-	return makeProxy(target, options, NODE ? askNode : undefined);
+	return makeProxy(target, options, askNode, false);
 }
 
 // Loaded when the first request is passed on.

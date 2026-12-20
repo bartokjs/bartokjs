@@ -1,7 +1,9 @@
-// `proxy()` as every runtime but Node has it: the other server is asked
-// with `fetch`. Node's is in `proxy-node.ts`, and the package's conditions
-// choose between the two (`bartokjs/proxy`), so that what is bundled for a
-// platform without Node's modules has nothing that names them.
+// `proxy()` where the other server is asked with `fetch`, which decodes a
+// body: Deno, a worker, Fastly Compute, and whatever else there is. Node's
+// is in `proxy-node.ts` and Bun's in `proxy-bun.ts`, and the package's
+// conditions choose (`bartokjs/proxy`): nothing asks at run time which
+// runtime this is, and what is bundled for a platform without Node's
+// modules has nothing that names them.
 import type { Mount } from "../mount.ts";
 import type { BaseContext } from "../request.ts";
 import { makeProxy, type ProxyOptions } from "./base.ts";
@@ -62,5 +64,5 @@ export function proxy<Ctx extends BaseContext = BaseContext>(
 	target: string | URL,
 	options: ProxyOptions<Ctx> = {},
 ): Mount<Ctx> {
-	return makeProxy(target, options, undefined);
+	return makeProxy(target, options, undefined, false);
 }
