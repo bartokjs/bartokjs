@@ -47,6 +47,9 @@ const LAYOUT = /(?:^|\/)(?:[^/]+\.)?layout\.[cm]?[jt]sx?$/;
  *   the path.
  * - A folder or a name in parentheses is not in the path: `(home).page.tsx`
  *   is the page of its folder.
+ * - Two dashes in a name are a slash in the path: `project--[id].page.tsx`
+ *   is at `/project/{id}`, without a folder for it. A layout is still one
+ *   of its folder: the dashes say nothing of which layouts a page has.
  * - The layouts of a folder are used in the order of their names.
  */
 export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
@@ -136,11 +139,21 @@ export function routesOf(files: readonly string[], dir: string): Route[] {
 
 /** The pattern of a page's route, from its path in the folder of pages. */
 export function patternOf(file: string): string {
-	const segments = file.replace(/\.page\.[^./]+$/, "").split("/");
+	// Two dashes in a name are a slash in the path.
+	const segments = file
+		.replace(/\.page\.[^./]+$/, "")
+		.split("/")
+		.flatMap((name) => name.split("--"));
 	let pattern = "";
 
 	segments.forEach((segment, index) => {
 		if (segment.startsWith("(") && segment.endsWith(")")) return;
+
+		if (segment === "") {
+			throw new Error(
+				`${file}: two dashes are a slash in the path, and have a name on both sides`,
+			);
+		}
 
 		if (/[{}]/.test(segment)) {
 			throw new Error(
@@ -152,7 +165,7 @@ export function patternOf(file: string): string {
 		if (rest) {
 			if (index !== segments.length - 1) {
 				throw new Error(
-					`${file}: \`${segment}\` is the rest of a path, and can only be the name of the page`,
+					`${file}: \`${segment}\` is the rest of a path, and can only be at the end of the page's name`,
 				);
 			}
 

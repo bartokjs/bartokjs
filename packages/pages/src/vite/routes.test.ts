@@ -65,17 +65,34 @@ describe("the pattern of a page's file", () => {
 		["[...notFound].page.tsx", "{+notFound}"],
 		["docs/[...path].page.mts", "/docs{+path}"],
 		["index.page.tsx", "/index"],
+		// Two dashes are a slash, in the name of a page or of a folder.
+		["project--[id].page.tsx", "/project/{id}"],
+		["edit-project--[id]/(edit).page.tsx", "/edit-project/{id}"],
+		["api--v1/users--[id]--posts.page.tsx", "/api/v1/users/{id}/posts"],
+		["(app)--settings.page.tsx", "/settings"],
+		["docs--[...path].page.tsx", "/docs{+path}"],
+		// One dash is a dash.
+		["a-b.page.tsx", "/a-b"],
 	])("%s is %s", (file, pattern) => {
 		expect(patternOf(file)).toBe(pattern);
 	});
 
 	it("refuses a rest that is not the page's name, or not the whole of it", () => {
 		expect(() => patternOf("[...rest]/more.page.tsx")).toThrow(
-			/can only be the name of the page/,
+			/can only be at the end of the page's name/,
+		);
+		expect(() => patternOf("[...rest]--more.page.tsx")).toThrow(
+			/can only be at the end of the page's name/,
 		);
 		expect(() => patternOf("files/x[...rest].page.tsx")).toThrow(
 			/is a whole name/,
 		);
+	});
+
+	it("refuses two dashes with nothing on a side", () => {
+		for (const file of ["--a.page.tsx", "a--.page.tsx", "a----b.page.tsx"]) {
+			expect(() => patternOf(file)).toThrow(/have a name on both sides/);
+		}
 	});
 
 	it("refuses a brace", () => {
@@ -84,6 +101,37 @@ describe("the pattern of a page's file", () => {
 });
 
 describe("the pages among files", () => {
+	it("gives a page the layouts of its folder, whatever the dashes in its name say of its path", () => {
+		const found = routesOf(
+			[
+				"layout.tsx",
+				"admin/layout.tsx",
+				"admin--stats.page.tsx",
+				"admin/users--[id]/edit.layout.tsx",
+				"admin/users--[id]/(user).page.tsx",
+			],
+			"src/routes",
+		);
+
+		expect(found).toEqual([
+			{
+				pattern: "/admin/stats",
+				page: "src/routes/admin--stats.page.tsx",
+				// Not the one of the folder `admin`, which it is not in.
+				layouts: ["src/routes/layout.tsx"],
+			},
+			{
+				pattern: "/admin/users/{id}",
+				page: "src/routes/admin/users--[id]/(user).page.tsx",
+				layouts: [
+					"src/routes/layout.tsx",
+					"src/routes/admin/layout.tsx",
+					"src/routes/admin/users--[id]/edit.layout.tsx",
+				],
+			},
+		]);
+	});
+
 	it("finds pages, each with the layouts of its folder and of those outside", () => {
 		const found = routesOf(
 			[

@@ -443,6 +443,17 @@ function suite(renderer: string, mode: Mode) {
 				expect(html).toContain("<title>unescape me</title>");
 			});
 
+			test("has a slash in its path for two dashes in its file's name", async () => {
+				const response = await get("/page-params/dashed/a%20b/end");
+				expect(response.status).toBe(200);
+				expect(await response.text()).toContain(`<p id="param">a b</p>`);
+
+				// And is the browser's: its routes find it at that path too.
+				await open("/page-params/dashed/c/end");
+				expect(await page.locator("#param").textContent()).toBe("c");
+				expect(errors).toEqual([]);
+			});
+
 			test("doesn't unescape the rest of a path", async () => {
 				const response = await get("/page-params/spread/escape%2Fme");
 				expect(response.status).toBe(200);
