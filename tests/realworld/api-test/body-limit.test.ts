@@ -13,20 +13,41 @@ describe("A body that is too large", () => {
 	beforeAll(async () => void (app = await startApp()));
 	afterAll(() => app.close());
 
-	it("is refused with a 413, and nothing is stored", async () => {
-		const r = await app.call<{ user: User }>({
-			url: "/api/users",
-			method: "POST",
-			data: {
-				user: {
-					username: "John Doe",
-					email: "john.doe@example.com",
-					password: "x".repeat(1024 * 1024),
-				},
-			},
-		});
+	// The apps on the other frameworks answer before the body is read and
+	// close the connection. A client that is still writing may then be cut
+	// off before it has read the answer, now and then: that is a refusal
+	// too, and theirs to give so. The answer of the app on Bartok arrives.
+	const others = /^(?:fastify|hono|elysia)/.test(process.env.IMPL ?? "");
+	const cutOff = (error: unknown) => {
+		const { code, cause } = error as {
+			code?: string;
+			cause?: { code?: string };
+		};
+		return ["ECONNRESET", "EPIPE"].includes(code ?? cause?.code ?? "");
+	};
 
-		expect(r.status).toBe(413);
+	it("is refused with a 413, and nothing is stored", async () => {
+		const status = await app
+			.call<{ user: User }>({
+				url: "/api/users",
+				method: "POST",
+				data: {
+					user: {
+						username: "John Doe",
+						email: "john.doe@example.com",
+						password: "x".repeat(1024 * 1024),
+					},
+				},
+			})
+			.then(
+				(r) => r.status,
+				(error: unknown) => {
+					if (others && cutOff(error)) return "cut off";
+					throw error;
+				},
+			);
+
+		expect(others ? [413, "cut off"] : [413]).toContain(status);
 		expect(
 			await app.conduit.users.findByEmail("john.doe@example.com"),
 		).toBeNull();
