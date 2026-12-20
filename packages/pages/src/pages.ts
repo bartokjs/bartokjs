@@ -196,6 +196,8 @@ export interface PageOptions<Component = unknown> {
 	 *
 	 * Without this, nothing of the page runs for its document, which is the
 	 * same whoever asks: no hook of a level, no before-load and no load.
+	 * Of the head it has what the levels say without the page's data: a
+	 * `head` that is an object, and none that is a function.
 	 * The browser finds the page by its path and asks for its data, where
 	 * it has any, and what guards the page is asked then.
 	 *
@@ -1102,15 +1104,30 @@ function needsOf(options: PageOptions, ctx: any): Promise<RenderedAssets> {
 }
 
 // The document of a page that is the browser's to render and has nothing
-// of the server in it: an empty root, no data, and a head that only says
-// where the page's own will be.
+// of the server in it: an empty root and no data. Its head has what the
+// levels say of it without the page's data, which is a `head` that is an
+// object: a script that has to run before anything is painted (the one
+// of a dark mode) is there for the shell too. A `head` that is a function
+// is called in the browser, when the page is there.
 async function shell(options: PageOptions, ctx: any): Promise<any> {
+	const { page } = options;
+	const levels = [
+		...(options.layouts ?? []),
+		typeof page === "function" ? await page() : page,
+	];
+
 	return html(
 		renderDocument(
 			"",
 			undefined,
 			await needsOf(options, ctx),
-			renderHead(mergeHead([])),
+			renderHead(
+				mergeHead(
+					levels.flatMap(({ head }) =>
+						head && typeof head === "object" ? [head] : [],
+					),
+				),
+			),
 		) as string,
 	);
 }

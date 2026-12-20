@@ -86,8 +86,36 @@ A page or a layout may export:
 - `renderOptions`: how the pages of the level are rendered, as above. A level whose hooks, before-load or load failed says none, and neither do those inside it.
 - `common`: what the level takes from the common part that any level's load may set (`loaded(props, { common })`), with what it is when none does. It is no component, and a refresh of components need not mind it: in development an edit of it is shown without loading the document, and an edit of the component beside it keeps the state (see `hot.ts` below). The same holds for `head` and `boundaryHead`.
 - `Boundary`: what is rendered when the level, or one further in without its own, refuses or fails. In the browser it also stands for a level that throws while it is rendered (its component, or anything inside it that no error boundary of the app's own catches): the layouts outside the level stay as they are, the boundary is given what was thrown as `error` beside the status 500, and the level is rendered again when the page is shown again, by a navigation or after a form. The error is said as the browser says one that nothing caught (`reportError`), so what collects an app's errors hears of it. A boundary that throws itself gives way to the next one outward, and the last of them to the renderer's plain one. On the server it stands for such a level too, in a page that is rendered again for it: nobody says there which level threw, so the page is rendered with its own level failed, and if that throws as well, with the layout around it, and so on outward, until something renders. The status is 500, the boundary is given no `error` (what was thrown stays on the server, where it is reported once), and nothing of the levels inside is sent, as when a load throws. A page that does not throw is rendered once. What throws inside a `<Suspense>` of a page that streams is not this: the page has been begun then, and the part is the browser's to render. **In development the browser is told what was thrown on the server** and shows it over the page, in the overlay of Vite's client: the message and the stack, with the files as they are written, for a hook, a before-load, a load, a component that the server renders, a server form and a mutation or a query. (Where Vite itself is run by Bun or by Deno the stack has the lines of what Vite made of a file, unless Vite's module runner is told to find them by itself: `sourcemapInterceptor: "prepareStackTrace"` in the `runnerOptions` of the server's environment. It asks the runtime otherwise, and those two do not do it.) The page under it is the boundary, as it will be when the app is built, where nothing of what was thrown leaves the server.
-- `head`: what the level says of the document's head: an object (`{ title, description, canonical, "og:title", htmlAttributes, bodyAttributes, htmlClassNames, bodyClassNames, elements }`), or a function that gives one from the props of the level's component and from where the page is, `(props, { url, params }) => ({ title: props.name })`. It is no component and calls no hooks: the server and the browser both call it, with the same data, before anything is rendered. `Levels["…"]["head"]` is its type for a level, with the level's props and the parameters of its path; `HeadOf` is the type without them. The inner level's is over the outer's, tag by tag.
+- `head`: what the level says of the document's head: an object (`{ title, description, canonical, "og:title", htmlAttributes, bodyAttributes, htmlClassNames, bodyClassNames, elements }`), or a function that gives one from the props of the level's component and from where the page is, `(props, { url, params }) => ({ title: props.name })`. It is no component and calls no hooks: the server and the browser both call it, with the same data, before anything is rendered. `Levels["…"]["head"]` is its type for a level, with the level's props and the parameters of its path; `HeadOf` is the type without them. The inner level's is over the outer's, tag by tag. A script among its `elements` is written as it is, before the style sheets where it has no `async`, `defer` or `type`: see "A script before anything is painted" below.
 - `boundaryHead`: the same for the level's `Boundary`, while that is shown: its props are the boundary's (`{ status, data }`, and `error` for what was thrown in the browser). The levels outside the one that failed say their `head` as ever; those from it inward say nothing. Its type is `BoundaryHead`.
+
+## A script before anything is painted
+
+A dark mode that the browser keeps (a choice in `localStorage`, or the system's) has to be known before the first paint, or a visitor sees the other one for a moment. That takes a script in the head of the document, which a browser runs where it reads it, before anything of the body is there. A layout says it in its `head`:
+
+```tsx
+// src/routes/layout.tsx
+const THEME = `(function () {
+  var chosen = null;
+  try { chosen = localStorage.getItem("theme"); } catch (error) {}
+  var dark = chosen
+    ? chosen === "dark"
+    : matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.classList.toggle("dark", dark);
+})();`;
+
+export const head: Levels["layout"]["head"] = {
+  elements: [{ tagName: "script", key: "theme", textContent: THEME }],
+};
+```
+
+- **The class is the script's**, and the app's own code changes it afterwards (`classList.toggle("dark")` in a button, with the choice written to `localStorage`). The head adds and removes the names that it was told (`htmlClassNames`) and no other, so the two do not meet: do not name `dark` in a `head` too.
+- **Say it as an object**, not from a function: the shell of a page that the browser renders has the `head` of its levels that are objects, so the script is there before the first paint for those pages too. A function waits for the page's data, which a shell has none of.
+- **It runs once for a document.** The browser's head takes the script that the server wrote as it is, and going from page to page under the layout does not run it again. Where the browser's head adds it (coming from a page outside the layout), it runs then, as any script that is put into a document does.
+- **With a `Content-Security-Policy`** an inline script has to be allowed, as anywhere. This one is fixed, so its hash in the policy does that. Not tried here, and the pages have nothing for a nonce yet.
+- **A choice in a cookie** needs no script: a layout's `serverLoad` reads it and its `head` says the class from the props (`(props) => ({ htmlClassNames: { dark: props.theme === "dark" } })`). The class is the head's then, and a shell without the page's data has none of it. This way was not tried in a browser.
+
+Tried in Chromium, in the tests of `tests/pages`: for a page that the server renders and for both kinds of shell the script has run while the document was read, before the first paint.
 
 ## A load of the browser
 
@@ -161,7 +189,7 @@ fsRoutes({
 It is given the page's `pattern`, its file (`page`) and its `layouts`, and runs where Vite's config does, so the command and the environment are at hand. What it may say:
 
 - `"hydrate"`, or nothing: the page is rendered on the server and taken over.
-- `"client"`: the document of the page is a shell, the same whoever asks: an empty root, the style sheets and the modules of the page's levels, and the browser's entry. Nothing of the page runs for it, no hook, no before-load and no load. The browser finds the page by its path, as it does for a link, asks for the page's data if a level has anything of the server, and renders. So what guards the page answers when its data is asked for, and not for the document: a redirect is followed in the browser, a refusal is the level's `Boundary` there, and the document's own status is 200.
+- `"client"`: the document of the page is a shell, the same whoever asks: an empty root, the style sheets and the modules of the page's levels, and the browser's entry. Nothing of the page runs for it, no hook, no before-load and no load. Of the head it has what the levels say without the page's data: a `head` that is an object, and none that is a function, which the browser calls when the page is there. So what an object says is said to everybody, as the modules are. The browser finds the page by its path, as it does for a link, asks for the page's data if a level has anything of the server, and renders. So what guards the page answers when its data is asked for, and not for the document: a redirect is followed in the browser, a refusal is the level's `Boundary` there, and the document's own status is 200.
 - `{ mode: "client", data: true }`: a shell with the page's data and head in it. The hooks, the before-loads and the loads run for the document as for any page's, so the status and the headers are the page's, a redirect is one of the document, the head is in what was sent, and the browser asks for nothing before it renders.
 - `"none"`: the file is no page of the app. For pages of development alone, as a rule.
 

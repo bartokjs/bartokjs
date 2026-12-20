@@ -269,6 +269,18 @@ export default defineConfig({
 				inspectorPort: false,
 				types: { generate: false },
 			}),
+		// vavite imports a server that listens by itself while Vite's server
+		// is still being set up, before Vite has started its own plugins
+		// (`buildStart`), of which the one for CSS makes there what it then
+		// reads for every style sheet. So a style sheet that the entry
+		// reaches without a dynamic import, as a layout's is, failed, and
+		// every page with it. Until vavite waits: they are started here.
+		plain &&
+			appPort !== undefined && {
+				name: "start-before-the-app",
+				configureServer: (server) =>
+					server.environments.client.pluginContainer.buildStart(),
+			},
 		plain &&
 			vavite({
 				entries: [
@@ -289,10 +301,12 @@ export default defineConfig({
 			mode: (route) =>
 				route.pattern === "/client/none"
 					? "none"
-					: route.pattern.startsWith("/client/loaded")
+					: route.pattern.startsWith("/client/loaded") ||
+						  route.pattern === "/theme/loaded"
 						? { mode: "client", data: true }
 						: route.pattern.startsWith("/client") ||
 							  route.pattern === "/query/client" ||
+							  route.pattern === "/theme/client" ||
 							  // One of two pages at a path: the first of the one pair,
 							  // the second of the other.
 							  route.page.endsWith("(member)/shell.page.tsx") ||

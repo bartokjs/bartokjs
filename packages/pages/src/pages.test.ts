@@ -1543,9 +1543,47 @@ describe("a page that the browser renders", () => {
 			expect(response.headers.get("content-type")).toBe(
 				"text/html;charset=UTF-8",
 			);
-			expect(await response.text()).toBe(SHELL + END + SCRIPT);
+			// Of the head, what a level says without the page's data: the
+			// layout's is an object, and the page's a function of its props.
+			expect(await response.text()).toBe(
+				SHELL + `<title>App</title>` + END + SCRIPT,
+			);
 		}
 
+		expect(ran).toEqual([]);
+		expect(reported).toEqual([]);
+	});
+
+	test("has in its shell what the levels say of the head without the page's data", async () => {
+		const { ran, route } = levels();
+		const { ask, reported } = app({
+			...route,
+			layouts: [
+				{
+					...route.layouts![0]!,
+					head: {
+						htmlAttributes: { lang: "en" },
+						htmlClassNames: { app: true },
+						elements: [
+							{ tagName: "script", key: "theme", textContent: "theme()" },
+						],
+					},
+				} as unknown as LayoutModule,
+			],
+			page: {
+				head: { title: "Inbox" },
+				serverLoad: () => ({}),
+			} as unknown as PageModule,
+		});
+
+		const response = await ask("/inbox");
+		expect(await response.text()).toBe(
+			`<!DOCTYPE html><html class="app" lang="en"><head><meta charset="utf-8">` +
+				`<meta name="viewport" content="width=device-width, initial-scale=1">` +
+				`<title>Inbox</title><script>theme()</script>` +
+				END +
+				SCRIPT,
+		);
 		expect(ran).toEqual([]);
 		expect(reported).toEqual([]);
 	});

@@ -28,7 +28,7 @@ import {
 	type BrowserContext,
 	type Page,
 } from "playwright";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { SECRET } from "./src/secret.ts";
 
 const ROOT = import.meta.dirname;
@@ -772,6 +772,137 @@ function suite(renderer: string, mode: Mode) {
 			});
 		});
 
+		// A layout's `head` has a script that sets the class of a dark mode
+		// from the visitor's choice, or from the system's.
+		describe("a dark mode by a script of the head", () => {
+			interface Themed {
+				themeRuns?: number;
+				themeAt?: number;
+			}
+
+			const theme = () =>
+				page.evaluate(() => {
+					const [entry] = performance.getEntriesByType(
+						"navigation",
+					) as PerformanceNavigationTiming[];
+					const paint = performance
+						.getEntriesByType("paint")
+						.find(({ name }) => name === "first-paint");
+					return {
+						classes: [...document.documentElement.classList].sort(),
+						runs: (window as Themed).themeRuns,
+						at: (window as Themed).themeAt!,
+						// When the browser had read the whole document.
+						read: entry!.domInteractive,
+						painted: paint?.startTime,
+						scripts: document.querySelectorAll(
+							"head script:not([type]):not([src])",
+						).length,
+						background: getComputedStyle(document.body).backgroundColor,
+						chosen: localStorage.getItem("theme"),
+					};
+				});
+
+			afterEach(async () => {
+				await page.emulateMedia({ colorScheme: null });
+				await page.evaluate(() => localStorage.removeItem("theme"));
+			});
+
+			// For a page that the server renders, and for the shell of one
+			// that the browser renders, with the page's data and without.
+			test.each(["/theme", "/theme/loaded", "/theme/client"])(
+				"the script runs before anything is painted: %s",
+				async (pathname) => {
+					const html = await get(pathname).then((r) => r.text());
+					// Before the styles and the modules, which come after the
+					// mark.
+					expect(html).toMatch(
+						/<html class="themed"[^>]*><head>.*<script>\(function \(\) \{.*?<\/script><meta name="bartok-pages-head-end"/s,
+					);
+
+					await page.emulateMedia({ colorScheme: "dark" });
+					await open(pathname);
+					const seen = await theme();
+					expect(seen.classes).toEqual(["dark", "themed"]);
+					expect(seen.background).toBe("rgb(0, 0, 0)");
+					// Once: the browser's head takes the script as it is.
+					expect(seen.runs).toBe(1);
+					expect(seen.scripts).toBe(1);
+					// While the document was read, so before its body was
+					// there: the modules run after that.
+					expect(seen.at).toBeLessThan(seen.read);
+					if (seen.painted !== undefined) {
+						expect(seen.at).toBeLessThan(seen.painted);
+					}
+					expect(errors).toEqual([]);
+				},
+			);
+
+			test("a choice is kept over the system's, from page to page and in a new document", async () => {
+				await page.emulateMedia({ colorScheme: "dark" });
+				await open("/theme");
+				expect((await theme()).classes).toEqual(["dark", "themed"]);
+
+				await page.locator("#toggle").click();
+				expect(await theme()).toMatchObject({
+					classes: ["themed"],
+					chosen: "light",
+				});
+
+				// To another page of the layout: the class is not the head's,
+				// which leaves it alone, and the script does not run again.
+				await mark();
+				await page.locator("#to-theme-other").click();
+				await sees("Another page with a theme");
+				await page.locator("#toggle").click();
+				expect(await theme()).toMatchObject({
+					classes: ["dark", "themed"],
+					chosen: "dark",
+					runs: 1,
+				});
+
+				// To a page that the browser renders.
+				await page.locator("#to-theme-client").click();
+				await sees("A page of the browser with a theme");
+				expect(await theme()).toMatchObject({
+					classes: ["dark", "themed"],
+					runs: 1,
+				});
+
+				// Out of the layout: its script and its own class go, and what
+				// the script set stays.
+				await page.locator("#to-title").click();
+				await page.waitForFunction(() => document.title === "Page title");
+				expect(await theme()).toMatchObject({
+					classes: ["dark"],
+					scripts: 0,
+					runs: 1,
+				});
+
+				// And in again: a script that the browser's head adds runs
+				// then, as any script that is put into a document.
+				await page.goBack();
+				await sees("A page of the browser with a theme");
+				await page.waitForFunction(
+					() => (window as { themeRuns?: number }).themeRuns === 2,
+				);
+				expect(await theme()).toMatchObject({
+					classes: ["dark", "themed"],
+					scripts: 1,
+				});
+				expect(await marked()).toBe(true);
+
+				// A new document, for a system that is light now.
+				await page.emulateMedia({ colorScheme: "light" });
+				await page.reload();
+				await page.locator("body.hydrated").waitFor();
+				const again = await theme();
+				expect(again.classes).toEqual(["dark", "themed"]);
+				expect(again.at).toBeLessThan(again.read);
+				expect(errors).toEqual([]);
+			});
+		});
+
 		describe("going from page to page", () => {
 			test("performs client-side navigation", async () => {
 				// Whatever an earlier run left waiting.
@@ -1309,7 +1440,10 @@ function suite(renderer: string, mode: Mode) {
 				expect(html).toContain(`<div id="root"></div>`);
 				expect(html).not.toContain("bartok-pages-data");
 				expect(html).not.toContain("Rendered in a browser");
-				expect(html).not.toContain("<title>");
+				// Of the head, what its levels say without the page's data: a
+				// `head` that is an object, as this page's is.
+				expect(html).toContain("<title>A page of the browser</title>");
+				expect(html).toMatch(/<html[^>]* lang="en"/);
 				// What its levels need is there: built, their style sheets.
 				if (!dev) expect(html).toMatch(/<link rel="stylesheet" href="[^"]+">/);
 
