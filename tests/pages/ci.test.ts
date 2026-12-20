@@ -1808,7 +1808,55 @@ function suite(renderer: string, mode: Mode) {
 				// A page that is not under the folder has no organisation to
 				// call it with.
 				await open("/mutate");
-				expect(await call("elsewhere")).toContain("no `org` in its path");
+				expect(await call("elsewhere")).toContain(
+					"from a page that is not under it",
+				);
+			});
+
+			test("is called for the page at an address, from a page that is not under its folder", async () => {
+				// A page of another folder, with an `org` of its own in its
+				// path: that is not the function's.
+				await open("/mutate/elsewhere/acme");
+				expect(await call("rename")).toContain(
+					"from a page that is not under it",
+				);
+
+				let said;
+				const requests = await asked(async () => {
+					said = await call("rename-at");
+				});
+				expect(said).toBe('gave {"org":"acme & co","name":"Ada"}');
+				expect(requests).toEqual([
+					expect.stringMatching(
+						/^POST \/_app\/fn\/mutate\/acme%20%26%20co\/[0-9a-f]{10}$/,
+					),
+				]);
+
+				// An address that is no page under the folder is none to call
+				// it for.
+				expect(await call("rename-nowhere")).toContain(
+					"which is no page under it",
+				);
+				expect(errors).toEqual([]);
+			});
+
+			test("is sent the query string of the address that it is called for, and none of the page's that calls it", async () => {
+				// The layout's before-load reads an invitation from it.
+				await open("/mutate/elsewhere/acme");
+				let said;
+				const requests = await asked(async () => {
+					said = await call("role-at");
+				});
+				expect(said).toBe('gave {"org":"other","role":"owner"}');
+				expect(requests).toEqual([
+					expect.stringMatching(
+						/^GET \/_app\/fn\/mutate\/other\/[0-9a-f]{10}\/0toijjq0j8d6g1\.json\?invite=yes$/,
+					),
+				]);
+
+				// The page itself is asked for with one, and its call has none.
+				await open("/mutate/other?invite=yes");
+				expect(await call("role")).toBe('gave {"org":"other","role":"guest"}');
 			});
 
 			test("sends the browser where the server redirects to, unless it is to stay", async () => {

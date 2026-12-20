@@ -78,6 +78,25 @@ describe("the name for what a query is called with", () => {
 	});
 });
 
+// The pages of the app that the calls below are made in: two under
+// `/orgs/{org}` (1 and 2), and one under another folder with a parameter
+// of the same name (3). The page that is shown is 2, for `acme`.
+const pageOf = (
+	path: string,
+): { route: number; params: Record<string, string> } | undefined => {
+	const org = /^\/orgs\/([^/]+)(\/projects)?$/.exec(path);
+	// Decoded, as the finder of the routes gives them.
+	if (org) {
+		return {
+			route: org[2] ? 2 : 1,
+			params: { org: decodeURIComponent(org[1]!) },
+		};
+	}
+	const other = /^\/teams\/([^/]+)$/.exec(path);
+	if (other) return { route: 3, params: { org: other[1]! } };
+	return path === "/" ? { route: 0, params: {} } : undefined;
+};
+
 describe("a query in the browser", () => {
 	afterEach(() => setCaller(undefined));
 
@@ -86,6 +105,8 @@ describe("a query in the browser", () => {
 		const went: string[] = [];
 		setCaller({
 			params: () => ({ org: "acme" }),
+			route: () => 2,
+			find: pageOf,
 			url: () => "http://localhost/orgs/acme/projects",
 			go: (url) => void went.push(url),
 			fetch: (url, init) => {
@@ -197,6 +218,138 @@ describe("a query in the browser", () => {
 	});
 });
 
+describe("the page that a function of the server is called for", () => {
+	afterEach(() => setCaller(undefined));
+
+	// A browser on a page, and what was asked of the server.
+	function browser(route: number, params: Record<string, string>) {
+		const asked: string[] = [];
+		setCaller({
+			params: () => params,
+			route: () => route,
+			find: pageOf,
+			url: () => "http://localhost/orgs/acme/projects?tab=2",
+			go: () => {},
+			fetch: (url) => {
+				asked.push(url);
+				return Promise.resolve(
+					new Response(stringify({ pages: "dev", ok: true })),
+				);
+			},
+		});
+
+		return asked;
+	}
+
+	test("is the page that is shown, where that is under the function's folder", async () => {
+		const asked = browser(2, { org: "acme" });
+		await mutation("abc", "/orgs/{org}", [1, 2])();
+		// Nothing of the page's query string goes with it.
+		expect(asked).toEqual(["/_app/fn/orgs/acme/abc"]);
+	});
+
+	test("is not a page of another folder, whatever its parameters are called", async () => {
+		// A page under `/teams/{org}`: it has an `org`, and not this one.
+		const asked = browser(3, { org: "red" });
+		await expect(mutation("abc", "/orgs/{org}", [1, 2])()).rejects.toThrow(
+			/from a page that is not under it.*fn\.at\(/,
+		);
+		await expect(query("abc", "/orgs/{org}", [1, 2])()).rejects.toThrow(
+			/from a page that is not under it/,
+		);
+		expect(asked).toEqual([]);
+	});
+
+	test("is any page for a function with no parameter above it", async () => {
+		const asked = browser(3, { org: "red" });
+		await mutation("abc", "/admin")();
+		expect(asked).toEqual(["/_app/fn/admin/abc"]);
+	});
+
+	test("is the page at an address, where the call says one", async () => {
+		const asked = browser(3, { org: "red" });
+		const rename = mutation("abc", "/orgs/{org}", [1, 2]);
+
+		await rename.at("/orgs/b%20c/projects")({ name: "Ada" });
+		// From the page that is shown, as a link is.
+		await rename.at("../zeta")();
+		await rename.at("http://localhost/orgs/zeta#top")();
+		expect(asked).toEqual([
+			"/_app/fn/orgs/b%20c/abc",
+			"/_app/fn/orgs/zeta/abc",
+			"/_app/fn/orgs/zeta/abc",
+		]);
+	});
+
+	test("is no page that is not under the function's folder, nor one of another site", async () => {
+		const asked = browser(2, { org: "acme" });
+		const rename = mutation("abc", "/orgs/{org}", [1, 2]);
+
+		await expect(rename.at("/teams/red")()).rejects.toThrow(
+			/called for \/teams\/red, which is no page under it/,
+		);
+		await expect(rename.at("/nowhere")()).rejects.toThrow(/no page under it/);
+		await expect(rename.at("https://example.com/orgs/a")()).rejects.toThrow(
+			/no address of this app/,
+		);
+		expect(asked).toEqual([]);
+	});
+
+	test("the query string of the address goes with the call", async () => {
+		const asked = browser(0, {});
+		const rename = mutation("abc", "/orgs/{org}", [1, 2]);
+		const search = query("def", "/orgs/{org}", [1, 2]);
+		const plain = query("ghi", "/");
+
+		await rename.at("/orgs/acme?invite=x%20y&a=1")();
+		await search.at("/orgs/acme?invite=x")();
+		await search.at("/orgs/acme?invite=x")({ text: "a" });
+		// Without a parameter above it, the address says that alone.
+		await plain.at("/anything?preview=1")();
+
+		const text = stringify({ text: "a" });
+		expect(asked).toEqual([
+			"/_app/fn/orgs/acme/abc?invite=x%20y&a=1",
+			`/_app/fn/orgs/acme/def/${callKey("")}.json?invite=x`,
+			`/_app/fn/orgs/acme/def/${callKey(text)}.json?i=${encodeURIComponent(text)}&invite=x`,
+			`/_app/fn/ghi/${callKey("")}.json?preview=1`,
+		]);
+	});
+
+	test("a query is not called for an address that has what it is called with", async () => {
+		const asked = browser(0, {});
+		await expect(
+			query("def", "/orgs/{org}", [1, 2]).at("/orgs/acme?i=1")(),
+		).rejects.toThrow(/`i` in its query string/);
+		expect(asked).toEqual([]);
+	});
+
+	test("a query that is too long for an address is posted, with the query string of the address", async () => {
+		const asked: { url: string; init: RequestInit }[] = [];
+		setCaller({
+			params: () => ({}),
+			route: () => 0,
+			find: pageOf,
+			url: () => "http://localhost/",
+			go: () => {},
+			fetch: (url, init) => {
+				asked.push({ url, init });
+				return Promise.resolve(
+					new Response(stringify({ pages: "dev", ok: true })),
+				);
+			},
+		});
+
+		const input = { text: "a".repeat(3000) };
+		await query("def", "/orgs/{org}", [1, 2]).at("/orgs/acme?invite=x")(input);
+		expect(asked).toHaveLength(1);
+		expect(asked[0]!.url).toBe(
+			`/_app/fn/orgs/acme/def/${callKey(stringify(input))}.json?invite=x`,
+		);
+		expect(asked[0]!.init.method).toBe("POST");
+	});
+});
+
 describe("a mutation in the browser", () => {
 	afterEach(() => setCaller(undefined));
 
@@ -207,6 +360,8 @@ describe("a mutation in the browser", () => {
 		const went: string[] = [];
 		setCaller({
 			params: () => ({ org: "acme" }),
+			route: () => 2,
+			find: pageOf,
 			url: () => "http://localhost/orgs/acme/projects",
 			go: (url) => void went.push(url),
 			fetch: async (url, init) => {

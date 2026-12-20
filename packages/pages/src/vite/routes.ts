@@ -352,20 +352,22 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			normalizePath(join(config.root, module));
 
 		// The path of a mutation or a query is written into the browser's
-		// copy of its module. Where the pages changed so that it is another,
-		// the copy is made again.
+		// copy of its module, and where that has a parameter, the pages
+		// that the function is behind. Where the pages changed so that one
+		// of the two is another, the copy is made again.
 		const places = new Map<string, string>();
 		for (const { file, kind } of scanned) {
 			if (kind !== "form" && !places.has(file)) {
-				places.set(file, placeOfCall(file, collected, resolved.dir).prefix);
+				const { prefix, under } = placeOfCall(file, collected, resolved.dir);
+				places.set(file, prefix + " " + String(under));
 			}
 		}
 
 		if (devServer) {
 			const { moduleGraph } = devServer.environments.client;
-			for (const [file, prefix] of places) {
+			for (const [file, place] of places) {
 				const was = prefixes.get(file);
-				if (was === undefined || was === prefix) continue;
+				if (was === undefined || was === place) continue;
 				for (const module of moduleGraph.getModulesByFile(absolute(file)) ??
 					[]) {
 					moduleGraph.invalidateModule(module);
@@ -561,7 +563,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					"jsx",
 					{
 						runtime: resolved.clientRuntime,
-						prefix: placeOfCall(fromRoot, current, resolved.dir).prefix,
+						...placeOfCall(fromRoot, current, resolved.dir),
 					},
 				);
 				if (made) stubbed.add(file);
@@ -1413,6 +1415,11 @@ export function generateClientRoutes(
  * A module outside the folder of the pages counts as one of that folder
  * itself.
  *
+ * Where the path has a parameter, `under` has the pages that the function
+ * is behind, each by its place among the routes of the browser: the
+ * parameter is taken from the page that the function is called for, which
+ * is to be one of those.
+ *
  * @param file The function's module, from Vite's root.
  * @param dir The folder of the pages.
  */
@@ -1420,9 +1427,21 @@ export function placeOfCall(
 	file: string,
 	routes: readonly ResolvedRoute[],
 	dir: string,
-): { page?: string; layout?: string; prefix: string } {
+): { page?: string; layout?: string; prefix: string; under?: number[] } {
+	// The places of the pages that are behind what the function is.
+	const placesOf = (behind: (route: ResolvedRoute) => boolean) =>
+		inOrder(routes).flatMap((route, index) => (behind(route) ? [index] : []));
+
 	const own = routes.find((route) => route.page === file);
-	if (own) return { page: file, prefix: own.pattern };
+	if (own) {
+		return {
+			page: file,
+			prefix: own.pattern,
+			...(own.pattern.includes("{") && {
+				under: placesOf((route) => route === own),
+			}),
+		};
+	}
 
 	const folder = file.startsWith(dir + "/") ? posix.dirname(file) : dir;
 	let layout: string | undefined;
@@ -1441,13 +1460,12 @@ export function placeOfCall(
 	if (layout === undefined) return { prefix: "/" };
 
 	const innermost = layout;
+	const behind = (route: ResolvedRoute) => route.layouts.includes(innermost);
+	const prefix = prefixOf(routes.filter(behind).map((route) => route.pattern));
 	return {
 		layout,
-		prefix: prefixOf(
-			routes
-				.filter((route) => route.layouts.includes(innermost))
-				.map((route) => route.pattern),
-		),
+		prefix,
+		...(prefix.includes("{") && { under: placesOf(behind) }),
 	};
 }
 

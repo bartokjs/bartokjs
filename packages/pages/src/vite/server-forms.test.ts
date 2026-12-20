@@ -192,7 +192,11 @@ describe("the mutations of a module", () => {
 			"src/buttons.js",
 			RUNTIME,
 			undefined,
-			{ runtime: "@bartokjs/pages/client", prefix: "/orgs/{org}" },
+			{
+				runtime: "@bartokjs/pages/client",
+				prefix: "/orgs/{org}",
+				under: [2, 5],
+			},
 		)!;
 		const { code } = removeExportsFrom(stubbed.code, "/app/src/buttons.js", {
 			remove: [GONE_EXPORT],
@@ -203,9 +207,9 @@ describe("the mutations of a module", () => {
 		expect(code).toBe(
 			[
 				``,
-				`export const rename = __bartokPagesMutation("${formId("src/buttons.js", "rename", "mutation")}", "/orgs/{org}");`,
+				`export const rename = __bartokPagesMutation("${formId("src/buttons.js", "rename", "mutation")}", "/orgs/{org}", [2,5]);`,
 				`const add = { id: "${formId("src/buttons.js", "add")}" };`,
-				`const signOut = __bartokPagesMutation("${formId("src/buttons.js", "signOut", "mutation")}", "/orgs/{org}");`,
+				`const signOut = __bartokPagesMutation("${formId("src/buttons.js", "signOut", "mutation")}", "/orgs/{org}", [2,5]);`,
 				``,
 				`export function Buttons() {`,
 				`	return [rename, add, signOut];`,
@@ -596,19 +600,30 @@ describe("the written routes of an app with server forms", () => {
 				prefix: "/",
 			});
 			// The innermost layout above it, with the path that its pages
-			// share.
+			// share. That has a parameter, so the pages behind the layout
+			// are said, each by its place among the routes as they are
+			// ordered: the two of the folder.
 			expect(at("src/routes/orgs/[org]/teams/Rename.tsx")).toEqual({
 				layout: "src/routes/orgs/[org]/layout.tsx",
 				prefix: "/orgs/{org}",
+				under: [2, 3],
 			});
 			expect(at("src/routes/orgs/[org]/layout.tsx")).toEqual({
 				layout: "src/routes/orgs/[org]/layout.tsx",
 				prefix: "/orgs/{org}",
+				under: [2, 3],
 			});
-			// A page's own: at the page's path, the rest of it too.
+			// A page's own: at the page's path, the rest of it too, and
+			// behind that page alone.
 			expect(at("src/routes/docs/[...rest].page.tsx")).toEqual({
 				page: "src/routes/docs/[...rest].page.tsx",
 				prefix: "/docs{+rest}",
+				under: [1],
+			});
+			expect(at("src/routes/orgs/[org]/teams/[team].page.tsx")).toEqual({
+				page: "src/routes/orgs/[org]/teams/[team].page.tsx",
+				prefix: "/orgs/{org}/teams/{team}",
+				under: [3],
 			});
 			// No layout above it, in an app where no page is without one...
 			expect(placeOfCall("src/a.ts", [ROUTES[4]!], "src/routes")).toEqual({

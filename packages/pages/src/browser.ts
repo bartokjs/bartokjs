@@ -184,6 +184,16 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	// where the page is.
 	setCaller({
 		params: () => client.current()?.payload.params ?? {},
+		route: () => {
+			const route = client.current()?.payload.route;
+			return typeof route === "number" ? route : undefined;
+		},
+		find: (path) => {
+			const found = options.find("GET", path);
+			return found.found
+				? { route: found.data, params: found.params }
+				: undefined;
+		},
 		url: () => navigation.location().current,
 		go: (url) =>
 			void navigation.navigate(url, {

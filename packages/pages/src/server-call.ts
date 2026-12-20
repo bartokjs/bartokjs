@@ -130,15 +130,17 @@ function make(
 	first: StandardSchema<any, any> | ((ctx: any, input?: any) => unknown),
 	second: ((ctx: any, input?: any) => unknown) | undefined,
 ): Made {
+	const refuse = (): never => {
+		throw new Error(
+			`A ${kind} was called on the server. It is the browser's to call: what the server needs of it is a function of its own, which the ${kind} calls too.`,
+		);
+	};
 	return Object.assign(
-		(): never => {
-			throw new Error(
-				`A ${kind} was called on the server. It is the browser's to call: what the server needs of it is a function of its own, which the ${kind} calls too.`,
-			);
-		},
+		// Not `refuse` itself, which is also what `at` is.
+		(): never => refuse(),
 		typeof first === "function"
-			? { id: "", kind, schema: undefined, handler: first }
-			: { id: "", kind, schema: first, handler: second! },
+			? { id: "", kind, schema: undefined, handler: first, at: refuse }
+			: { id: "", kind, schema: first, handler: second!, at: refuse },
 	);
 }
 

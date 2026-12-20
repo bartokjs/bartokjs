@@ -309,6 +309,8 @@ describe("a mutation", () => {
 	test("is not to be called on the server", () => {
 		const rename = serverMutation(Rename, () => ({}));
 		expect(() => rename({ name: "Ada" })).toThrow(/called on the server/);
+		// Nor for the page at an address.
+		expect(() => rename.at("/orgs/acme")).toThrow(/called on the server/);
 	});
 });
 
@@ -452,6 +454,9 @@ describe("a query", () => {
 	test("is not to be called on the server", () => {
 		const find = serverQuery(Search, () => ({}));
 		expect(() => find({ text: "ada" })).toThrow(
+			/A query was called on the server/,
+		);
+		expect(() => find.at("/orgs/acme")).toThrow(
 			/A query was called on the server/,
 		);
 	});

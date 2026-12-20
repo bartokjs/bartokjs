@@ -1190,9 +1190,11 @@ describe("in Vite", () => {
 			expect(ssr?.code).toContain(`"renamed with "`);
 			expect(ssr?.code).toContain(`rename.id = "${id}"`);
 
+			// With the one page that it is behind, by its place among the
+			// routes: its path has a parameter, which is that page's.
 			const browser = await server.environments.client.transformRequest(module);
 			expect(browser?.code).toContain(
-				`const rename = __bartokPagesMutation("${id}", "/orgs/{org}")`,
+				`const rename = __bartokPagesMutation("${id}", "/orgs/{org}", [1])`,
 			);
 			expect(browser?.code).toMatch(
 				/import \{ mutation as __bartokPagesMutation \} from "[^"]*@bartokjs\/pages\/client"/,
@@ -1201,13 +1203,26 @@ describe("in Vite", () => {
 			expect(browser?.code).not.toContain("only-on-the-server");
 			expect(browser?.code).not.toContain("serverMutation");
 
-			// The folder's layout goes: the mutation is behind the root's,
-			// at another path, and the browser's copy of its module is made
-			// again with that.
 			await new Promise<void>((resolve) => {
 				server.watcher.on("ready", resolve);
 				setTimeout(resolve, 1000);
 			});
+
+			// A page comes before it: the place of its own is another, and
+			// the browser's copy of its module is made again with that.
+			await writeFile(
+				join(root, "src/routes/earlier.page.tsx"),
+				`export default function Earlier() { return null; }`,
+			);
+			await eventually((code) => code.includes("earlier.page.tsx"));
+			const shifted = await server.environments.client.transformRequest(module);
+			expect(shifted?.code).toContain(
+				`const rename = __bartokPagesMutation("${id}", "/orgs/{org}", [2])`,
+			);
+
+			// The folder's layout goes: the mutation is behind the root's,
+			// at another path, and the copy is made again with that. No
+			// parameter is above it now, so no page is said.
 			await rm(join(root, "src/routes/orgs/[org]/layout.tsx"));
 			await eventually((code) => code.includes(`\t\t\tprefix: "/",`));
 			const moved = await server.environments.client.transformRequest(module);
@@ -1217,6 +1232,7 @@ describe("in Vite", () => {
 		} finally {
 			await server.close();
 			await rm(join(root, "src/routes/orgs"), { recursive: true });
+			await rm(join(root, "src/routes/earlier.page.tsx"), { force: true });
 		}
 	});
 

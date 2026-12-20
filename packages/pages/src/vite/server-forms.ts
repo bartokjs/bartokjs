@@ -282,8 +282,9 @@ export function nameServerForms(
  * which is to be removed with what only it used.
  *
  * @param calls For the mutations and the queries: what the browser's half
- * of one is imported from, and the path that the module's are under, as a
- * pattern (`placeOfCall()` of the routes).
+ * of one is imported from, the path that the module's are under, as a
+ * pattern, and where that has a parameter, the pages that they are behind
+ * (`placeOfCall()` of the routes).
  */
 export function stubServerForms(
 	code: string,
@@ -291,7 +292,7 @@ export function stubServerForms(
 	fromRoot: string,
 	runtime: string,
 	lang?: Lang,
-	calls: { runtime: string; prefix: string } = {
+	calls: { runtime: string; prefix: string; under?: readonly number[] } = {
 		runtime: runtime + "/client",
 		prefix: "/",
 	},
@@ -312,7 +313,9 @@ export function stubServerForms(
 			s.overwrite(
 				start,
 				end,
-				`${CALLERS[kind][1]}(${id}, ${JSON.stringify(calls.prefix)})`,
+				`${CALLERS[kind][1]}(${id}, ${JSON.stringify(calls.prefix)}${
+					calls.under ? ", " + JSON.stringify(calls.under) : ""
+				})`,
 			);
 		}
 	}
