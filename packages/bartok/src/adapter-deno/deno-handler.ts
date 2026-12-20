@@ -15,6 +15,7 @@ import {
 	type RequestOwner,
 } from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
+import { DENO_WAYS } from "./ways.ts";
 
 /**
  * What the adapter uses of the second argument of a `Deno.serve` handler.
@@ -149,6 +150,7 @@ export function createDenoHandler(
 		reportError: (error, request) => report(error, { request }),
 		handler,
 		closingSignal: options.closingSignal,
+		own: DENO_WAYS,
 	};
 
 	// How the server listens. No request says it: see `targetOfRawUrl`.
@@ -198,11 +200,12 @@ export function createDenoHandler(
 			return result instanceof Promise
 				? result
 						.then(
-							(response) => toWebResponse(response, method, report, ctx),
+							(response) =>
+								toWebResponse(response, method, report, ctx, DENO_WAYS),
 							(error: unknown) => fail(error, report, ctx),
 						)
 						.catch((error: unknown) => fail(error, report, ctx))
-				: toWebResponse(result, method, report, ctx);
+				: toWebResponse(result, method, report, ctx, DENO_WAYS);
 		} catch (error) {
 			return fail(error, report, ctx);
 		}

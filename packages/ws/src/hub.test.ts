@@ -1,6 +1,9 @@
 import { bartok } from "bartokjs";
 import { describe, expect, test } from "vitest";
-import { createFetchHandler } from "../../bartok/src/adapter-fetch/fetch-handler.ts";
+import {
+	createFetchHandler,
+	fetchHandler,
+} from "../../bartok/src/adapter-fetch/fetch-handler.ts";
 import { webSocket, WebSocketHub } from "./index.ts";
 
 // What a client sends to ask for a WebSocket.
@@ -74,5 +77,57 @@ describe("on a platform without WebSockets", () => {
 		);
 
 		expect(response.status).toBe(426);
+	});
+});
+
+// Behind the plain adapter of the Fetch API, the way to a connection is
+// that of the runtime which the adapter says: its entry was told by the
+// conditions of the core's package, and nothing asks the runtime.
+describe("behind the plain adapter of a runtime that it says", () => {
+	const app = bartok().get("/socket", ({ request }) => webSocket(request));
+
+	test("on Deno the request is upgraded as Deno does it, whatever else is there", async () => {
+		const upgraded: Request[] = [];
+		(globalThis as { Deno?: unknown }).Deno = {
+			upgradeWebSocket(request: Request) {
+				upgraded.push(request);
+				return {
+					// A socket that nothing happens to.
+					socket: {
+						binaryType: "blob",
+						readyState: 0,
+						send() {},
+						close() {},
+						addEventListener() {},
+					},
+					response: new Response("the answer of Deno"),
+				};
+			},
+		};
+		try {
+			const asked = new Request("http://example.com/socket", {
+				headers: asking,
+			});
+
+			// Said by the entry: Deno's way.
+			const response = await fetchHandler(
+				app.createHandler(),
+				{},
+				{
+					runtime: "deno",
+				},
+			)(asked);
+			expect(await response!.text()).toBe("the answer of Deno");
+			expect(upgraded).toEqual([asked]);
+
+			// Not said: no way, though there is a `Deno` to be found.
+			const plain = await createFetchHandler(app.createHandler())(
+				new Request("http://example.com/socket", { headers: asking }),
+			);
+			expect(plain.status).toBe(501);
+			expect(upgraded).toHaveLength(1);
+		} finally {
+			delete (globalThis as { Deno?: unknown }).Deno;
+		}
 	});
 });

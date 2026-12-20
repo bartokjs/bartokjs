@@ -1,5 +1,78 @@
 import { describe, expect, test } from "vitest";
 import { describeFetchAdapter } from "../adapter-fetch/suite.ts";
+import { chain } from "../http.ts";
+import { BartokResponse, FILE } from "../response.ts";
+import { createBunHandler, type BunServer } from "./bun-handler.ts";
+
+// Bun's own ways are the adapter's to say. With a `Bun` that is made up
+// here: that Bun itself sends a file so, and what it does with a stream
+// that failed, is in the suite.
+describe("what the adapter says of Bun for a response", () => {
+	const server: BunServer = { requestIP: () => null, protocol: "http" };
+	const encode = (value: string) => new TextEncoder().encode(value);
+
+	test("a body that is a file is given to Bun as a file of Bun's, or a part of one", async () => {
+		const asked: string[] = [];
+		(globalThis as { Bun?: unknown }).Bun = {
+			file(path: string) {
+				asked.push(path);
+				return new Blob(["the file of Bun"]);
+			},
+		};
+		try {
+			const body = (start?: number, end?: number) => ({
+				[FILE]: {
+					path: "/the/file",
+					start: start ?? 0,
+					end: end ?? 14,
+					whole: start === undefined,
+				},
+				async *[Symbol.asyncIterator]() {
+					yield encode("read as a stream");
+				},
+			});
+			const ask = (path: string, method = "GET") =>
+				createBunHandler(
+					chain().createHandler(
+						({ request }) =>
+							new BartokResponse(
+								request.path === "/part" ? body(4, 7) : body(),
+							),
+					),
+				)(new Request(`http://example.com${path}`, { method }), server);
+
+			expect(await (await ask("/whole")).text()).toBe("the file of Bun");
+			expect(await (await ask("/part")).text()).toBe("file");
+			expect(asked).toEqual(["/the/file", "/the/file"]);
+
+			// Not for a HEAD.
+			expect((await ask("/whole", "HEAD")).body).toBeNull();
+			expect(asked).toHaveLength(2);
+		} finally {
+			delete (globalThis as { Bun?: unknown }).Bun;
+		}
+	});
+
+	test("a stream whose body failed ends with no error, which Bun would print", async () => {
+		const error = new Error("broke while streaming");
+		const reported: unknown[] = [];
+		const response = await createBunHandler(
+			chain().createHandler(
+				() =>
+					new BartokResponse(
+						(async function* () {
+							yield encode("x");
+							throw error;
+						})(),
+					),
+			),
+			{ onUnhandledError: (thrown) => void reported.push(thrown) },
+		)(new Request("http://example.com/"), server);
+
+		await expect(response.text()).rejects.toBeUndefined();
+		expect(reported).toEqual([error]);
+	});
+});
 
 describeFetchAdapter({
 	title: "on Bun",

@@ -101,7 +101,10 @@ export async function startInViceroy(
 			.join("\n"),
 	);
 
-	writeFileSync(join(dir, "service.js"), await bundle(input));
+	writeFileSync(
+		join(dir, "service.js"),
+		await bundle(input, { conditions: ["fastly"] }),
+	);
 
 	await promisify(execFile)(process.execPath, [
 		tools.compiler,

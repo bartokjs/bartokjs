@@ -1,6 +1,7 @@
 import type { Awaitable } from "../composer.ts";
 import {
 	HANDLER,
+	OWN_WAYS,
 	type Adapter,
 	type BartokRequest,
 	type RequestHeaders,
@@ -354,6 +355,10 @@ export abstract class FetchRequest implements BartokRequest {
 
 	get [HANDLER](): RequestOwner["handler"] {
 		return this.#owner.handler;
+	}
+
+	get [OWN_WAYS](): RequestOwner["own"] {
+		return this.#owner.own;
 	}
 }
 

@@ -21,7 +21,7 @@ const code = await bundle(
 	new URL(process.argv[2] ?? "worker.ts", import.meta.url).pathname,
 	// `ws` is what `@bartokjs/ws` makes its connections with on Node, and
 	// loads there alone: nothing of it belongs in a worker.
-	{ external: [/^node:/, "ws"] },
+	{ external: [/^node:/, "ws"], conditions: ["workerd"] },
 );
 
 const given = process.argv[3]

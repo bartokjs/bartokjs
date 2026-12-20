@@ -1,6 +1,7 @@
 import type { Awaitable } from "../composer.ts";
 import {
 	HANDLER,
+	OWN_WAYS,
 	type Adapter,
 	type BartokRequest,
 	type BaseContext,
@@ -256,6 +257,10 @@ function send(
 		);
 	}
 
+	// The answer is made as the adapter of the request makes its own: one
+	// of Node's has no such ways, and neither has a worker's.
+	const own = (parent as { [OWN_WAYS]?: RequestOwner["own"] })[OWN_WAYS];
+
 	const depth = parent instanceof SubRequest ? parent.depth + 1 : 1;
 	if (depth > DEEPEST) {
 		throw new Error(
@@ -295,8 +300,9 @@ function send(
 						(plain) => onNoRoute(webRequest, plain),
 						report,
 						ctx,
+						own,
 					)
-				: toWebResponse(response, method, report, ctx);
+				: toWebResponse(response, method, report, ctx, own);
 
 		// A server leaves the body of an answer to a HEAD out. Nothing does
 		// here, and a `fetch` never has one.
@@ -412,5 +418,9 @@ class SubRequest extends FetchRequest {
 
 	override get [HANDLER](): RequestOwner["handler"] {
 		return (this.parent as { [HANDLER]?: RequestOwner["handler"] })[HANDLER];
+	}
+
+	override get [OWN_WAYS](): RequestOwner["own"] {
+		return (this.parent as { [OWN_WAYS]?: RequestOwner["own"] })[OWN_WAYS];
 	}
 }

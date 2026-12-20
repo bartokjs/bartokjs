@@ -15,6 +15,7 @@ import {
 	type RequestOwner,
 } from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
+import { BUN_WAYS } from "./ways.ts";
 
 /**
  * What the adapter uses of the server that `Bun.serve` returns.
@@ -206,6 +207,7 @@ export function createBunHandler(
 		reportError: (error, request) => report(error, { request }),
 		handler,
 		closingSignal: options.closingSignal,
+		own: BUN_WAYS,
 	};
 
 	// Behind a proxy the requests are of a class that says what the proxy
@@ -244,11 +246,12 @@ export function createBunHandler(
 			return result instanceof Promise
 				? result
 						.then(
-							(response) => toWebResponse(response, method, report, ctx),
+							(response) =>
+								toWebResponse(response, method, report, ctx, BUN_WAYS),
 							(error: unknown) => fail(error, report, ctx),
 						)
 						.catch((error: unknown) => fail(error, report, ctx))
-				: toWebResponse(result, method, report, ctx);
+				: toWebResponse(result, method, report, ctx, BUN_WAYS);
 		} catch (error) {
 			return fail(error, report, ctx);
 		}

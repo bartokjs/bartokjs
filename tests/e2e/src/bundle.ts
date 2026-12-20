@@ -5,7 +5,18 @@ import { rolldown, type InputOptions } from "rolldown";
 
 export async function bundle(
 	input: string,
-	options: Pick<InputOptions, "external" | "platform"> = {},
+	{
+		conditions,
+		...options
+	}: Pick<InputOptions, "external" | "platform"> & {
+		/**
+		 * The conditions of the platform (`workerd`, `deno`, `fastly`), by
+		 * which a package gives it the files that are for it: Bartok's
+		 * entries with a part for one runtime are chosen so, and by nothing
+		 * at run time.
+		 */
+		conditions?: string[];
+	} = {},
 ): Promise<string> {
 	const build = await rolldown({
 		input,
@@ -18,7 +29,10 @@ export async function bundle(
 		// For a package that says where it starts in these fields alone, as
 		// the one that Bartok writes cookies with does: without a platform
 		// a bundler looks at neither, and leaves the import as it is.
-		resolve: { mainFields: ["module", "main"] },
+		resolve: {
+			mainFields: ["module", "main"],
+			...(conditions && { conditionNames: conditions }),
+		},
 		...options,
 	});
 	const { output } = await build.generate({

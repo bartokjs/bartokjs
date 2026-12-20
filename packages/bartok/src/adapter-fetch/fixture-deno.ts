@@ -1,6 +1,6 @@
 // A server for the tests of the handler for any runtime with the Fetch
 // API, on Deno. It prints its port and stops when its input ends.
-import { createFetchHandler } from "./fetch-handler.ts";
+import { createFetchHandler } from "./index-deno.ts";
 import { app, reported, untilInputEnds } from "./fixture-app.ts";
 
 interface Info {

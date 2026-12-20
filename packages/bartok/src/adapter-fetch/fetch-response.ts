@@ -1,4 +1,4 @@
-import type { BartokRequest } from "../request.ts";
+import type { BartokRequest, OwnWays } from "../request.ts";
 import {
 	BartokResponse,
 	FILE,
@@ -7,21 +7,6 @@ import {
 	type SerializedResponse,
 	type UpgradeBody,
 } from "../response.ts";
-
-// Bun's own way to a file: a blob that is not read until it is sent, and
-// that Bun sends without reading it into the program.
-declare const Bun: { file(path: string): Blob } | undefined;
-
-// Deno's: a file that is open, with a stream of its own that Deno sends
-// without the program reading it, and closes when it is at its end.
-declare const Deno:
-	| {
-			openSync(path: string): {
-				readonly readable: ReadableStream<Uint8Array>;
-				close(): void;
-			};
-	  }
-	| undefined;
 
 /**
  * Turns a response of a handler into the `Response` that a runtime with the
@@ -43,12 +28,15 @@ declare const Deno:
  * A web stream that the handler made is given to the platform as it is,
  * which is the fastest way for it: what it does when it fails is the
  * platform's.
+ *
+ * @param own What the runtime has of its own, from its adapter.
  */
 export function toWebResponse<Ctx>(
 	response: SerializedResponse,
 	method: string,
 	report: (error: unknown, ctx: Ctx) => void,
 	ctx: Ctx,
+	own?: OwnWays,
 ): Response | Promise<Response> {
 	// A handler may return one, and then there is nothing to do.
 	if (response instanceof Response) return response;
@@ -90,8 +78,6 @@ export function toWebResponse<Ctx>(
 	let body:
 		ConstructorParameters<typeof Response>[0] | AsyncIterable<Uint8Array> =
 		response.body;
-	// A file that was opened here, for the case that no response is made.
-	let opened: { close(): void } | undefined;
 	if (body !== null && typeof body !== "string" && !isBytes(body)) {
 		if (
 			method === "HEAD" ||
@@ -117,40 +103,22 @@ export function toWebResponse<Ctx>(
 				) as Response;
 			}
 
+			// A file, where the runtime has a better way to send one.
 			const source = (body as Partial<FileBody>)[FILE];
-			if (source && typeof Bun !== "undefined") {
-				// A file, where the platform has a better way to send one.
-				const whole = Bun.file(source.path);
-				body = source.whole ? whole : whole.slice(source.start, source.end + 1);
-			} else if (source && source.whole && typeof Deno !== "undefined") {
-				// A whole file on Deno. It is opened here and not when it is
-				// read: this response is about to be sent. A part of a file is
-				// read as any stream is.
-				const file = Deno.openSync(source.path);
-				opened = file;
-				body = file.readable;
-			} else {
-				return streamed(body as AsyncIterable<Uint8Array>, init, (error) =>
-					report(error, ctx),
-				);
-			}
+			const sent = source && own?.file?.(source, init);
+			if (sent) return sent;
+
+			return streamed(
+				body as AsyncIterable<Uint8Array>,
+				init,
+				(error) => report(error, ctx),
+				own?.endsQuietly === true,
+			);
 		}
 	}
 
 	// A response with one of these cannot have a body, not even an empty one.
 	if (status === 204 || status === 205 || status === 304) body = null;
-
-	if (opened) {
-		try {
-			return new Response(
-				body as ConstructorParameters<typeof Response>[0],
-				init,
-			);
-		} catch (error) {
-			opened.close();
-			throw error;
-		}
-	}
 
 	return new Response(body as ConstructorParameters<typeof Response>[0], init);
 }
@@ -224,6 +192,7 @@ async function streamed(
 	body: AsyncIterable<Uint8Array>,
 	init: ResponseInit,
 	report: (error: unknown) => void,
+	quietly: boolean,
 ): Promise<Response> {
 	let iterator: AsyncIterator<Uint8Array>;
 	let first: IteratorResult<Uint8Array>;
@@ -237,7 +206,7 @@ async function streamed(
 
 	try {
 		return new Response(
-			first.done ? null : toStream(iterator, first.value, report),
+			first.done ? null : toStream(iterator, first.value, report, quietly),
 			init,
 		);
 	} catch (error) {
@@ -259,6 +228,7 @@ function toStream(
 	iterator: AsyncIterator<Uint8Array>,
 	first: Uint8Array,
 	report: (error: unknown) => void,
+	quietly: boolean,
 ): ReadableStream<Uint8Array> {
 	return new ReadableStream<Uint8Array>({
 		start(controller) {
@@ -279,9 +249,9 @@ function toStream(
 					// reporter.
 				}
 
-				if (typeof Bun !== "undefined") {
-					// Bun prints an error that a stream ends with and gives it
-					// to nobody. It prints nothing when there is none.
+				if (quietly) {
+					// The runtime would print the error and give it to nobody
+					// (Bun). It prints nothing when there is none.
 					controller.error();
 				} else {
 					// Deno gives it to the `onError` of the server.
@@ -331,11 +301,12 @@ export function handOn<T, Ctx>(
 	ask: (plain: Response) => T | PromiseLike<T>,
 	report: (error: unknown, ctx: Ctx) => void,
 	ctx: Ctx,
+	own?: OwnWays,
 ): T | Response | Promise<T | Response> {
 	// The plain answer is made whether it is looked at or not: its status
 	// is what tells a path that nothing has from a method that a path's
 	// routes do not have.
-	const plain = toWebResponse(response, method, report, ctx);
+	const plain = toWebResponse(response, method, report, ctx, own);
 	if (plain instanceof Promise) {
 		// Only when a hook has given the plain answer a body that streams.
 		return plain.then(ask).catch((error: unknown) => fail(error, report, ctx));

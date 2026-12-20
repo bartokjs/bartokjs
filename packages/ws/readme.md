@@ -122,6 +122,8 @@ server.on("upgrade", createNodeUpgradeListener(handler));
 
 The adapter for Node makes WebSockets on Bun and on Deno too, for a program that was written for Node and runs there with `node:http`: the `ws` library is what makes them then.
 
+**Behind the function of the Fetch API** (`createFetchHandler` of `bartokjs/fetch`) a WebSocket is made on Deno and in workerd, whose ways need the request alone, and nowhere else. Which of the two it is, is said by the conditions of the core's package (`deno`, `workerd`), which a runtime names by itself and a bundle has to be told (`conditionNames`): nothing looks for `Deno` or a `WebSocketPair` when the program runs. Without the word such a request is answered with a 501.
+
 **Bun with a server of the program's own:**
 
 ```ts

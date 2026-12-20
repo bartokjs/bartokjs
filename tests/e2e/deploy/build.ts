@@ -27,7 +27,9 @@ function emptied(path: string): string {
 // every one of these whole, and does nothing where it is not loaded: left
 // outside, it would be an import for the platform's own tool to find.
 const NODE = { platform: "node" } as const;
-const WITH_NODE_MODULES = { external: [/^node:/] };
+// Deno is said by its condition too, by which Bartok gives it Deno's own
+// way where it has one.
+const DENO = { external: [/^node:/], conditions: ["deno"] };
 
 const targets: Record<string, () => Promise<void>> = {
 	// A worker, and the files of `public` as its static assets, which
@@ -36,7 +38,7 @@ const targets: Record<string, () => Promise<void>> = {
 		const dir = emptied("cloudflare/dist");
 		writeFileSync(
 			`${dir}/worker.mjs`,
-			await bundle(entry("entry-cloudflare.ts")),
+			await bundle(entry("entry-cloudflare.ts"), { conditions: ["workerd"] }),
 		);
 	},
 
@@ -74,7 +76,7 @@ const targets: Record<string, () => Promise<void>> = {
 		mkdirSync(`${dir}/edge-functions`);
 		writeFileSync(
 			`${dir}/edge-functions/testbed.js`,
-			(await bundle(entry("entry-netlify-edge.ts"), WITH_NODE_MODULES)) +
+			(await bundle(entry("entry-netlify-edge.ts"), DENO)) +
 				'\nexport const config = { path: "/*" };\n',
 		);
 	},
@@ -96,7 +98,7 @@ const targets: Record<string, () => Promise<void>> = {
 		const dir = emptied("deno/dist");
 		writeFileSync(
 			`${dir}/main.mjs`,
-			await bundle(entry("entry-deno-deploy.ts"), WITH_NODE_MODULES),
+			await bundle(entry("entry-deno-deploy.ts"), DENO),
 		);
 		cpSync(PUBLIC, `${dir}/public`, { recursive: true });
 	},
@@ -105,7 +107,10 @@ const targets: Record<string, () => Promise<void>> = {
 	// as the build of fastly.toml.
 	async fastly() {
 		const dir = emptied("fastly/bin");
-		writeFileSync(`${dir}/service.js`, await bundle(entry("entry-fastly.ts")));
+		writeFileSync(
+			`${dir}/service.js`,
+			await bundle(entry("entry-fastly.ts"), { conditions: ["fastly"] }),
+		);
 		await promisify(execFile)(process.execPath, [
 			fileURLToPath(
 				new URL(

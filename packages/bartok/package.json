@@ -40,7 +40,13 @@
     "./disk-storage": "./dist/disk-storage.js",
     "./etag": "./dist/etag.js",
     "./fastly": "./dist/fastly.js",
-    "./fetch": "./dist/fetch.js",
+    "./fetch": {
+      "types": "./dist/fetch.d.ts",
+      "bun": "./dist/fetch-bun.js",
+      "deno": "./dist/fetch-deno.js",
+      "workerd": "./dist/fetch-workerd.js",
+      "default": "./dist/fetch.js"
+    },
     "./log": "./dist/log.js",
     "./multipart": "./dist/multipart.js",
     "./proxy": {

@@ -6,7 +6,9 @@ import {
 } from "../forwarding.ts";
 import {
 	clientAddress,
+	OWN_WAYS,
 	type BaseContext,
+	type OwnWays,
 	type RequestOwner,
 } from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
@@ -31,6 +33,13 @@ export interface FetchAdapter {
 	 * of a platform that has one, and `undefined` otherwise.
 	 */
 	readonly platform: unknown;
+	/**
+	 * The runtime, where the conditions of the package said one when
+	 * `bartokjs/fetch` was resolved (`bun`, `deno`, `workerd`), and
+	 * `undefined` otherwise. Nothing is asked of the runtime for it. It is
+	 * for what has a way of that runtime alone, as WebSockets have.
+	 */
+	readonly runtime: "bun" | "deno" | "workerd" | undefined;
 }
 
 // By the package's name: see the note in the Node adapter.
@@ -180,6 +189,25 @@ export function createFetchHandler<Platform = unknown>(
 	request: Request,
 	platform?: Platform,
 ) => Response | undefined | Promise<Response | undefined> {
+	return fetchHandler(handler, options, undefined);
+}
+
+/**
+ * `createFetchHandler()` of an entry: the one above for a runtime that is
+ * not known, and the one of Bun, of Deno or of workerd where the package's
+ * conditions say that it is one of them (`index-bun.ts`, `index-deno.ts`,
+ * `index-workerd.ts`).
+ *
+ * @param ways What the runtime has of its own for a response.
+ */
+export function fetchHandler<Platform>(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	options: FetchHandlerOptions<Platform, Response | undefined | void>,
+	ways: OwnWays | undefined,
+): (
+	request: Request,
+	platform?: Platform,
+) => Response | undefined | Promise<Response | undefined> {
 	// An error goes to one place. What goes wrong in a run: to the handler's
 	// own `onUnhandledError`, and to the one here when the handler has
 	// none. What goes wrong here, while a response is made and sent, and
@@ -193,6 +221,7 @@ export function createFetchHandler<Platform = unknown>(
 		reportError: (error, request) => report(error, { request }),
 		handler,
 		closingSignal: options.closingSignal,
+		own: ways,
 	};
 
 	const scheme = options.scheme;
@@ -263,8 +292,9 @@ export function createFetchHandler<Platform = unknown>(
 											(plain) => onNoRoute(webRequest, platform, plain),
 											report,
 											ctx,
+											ways,
 										)
-									: toWebResponse(response, method, report, ctx),
+									: toWebResponse(response, method, report, ctx, ways),
 							(error: unknown) => fail(error, report, ctx),
 						)
 						.catch((error: unknown) => fail(error, report, ctx))
@@ -276,8 +306,9 @@ export function createFetchHandler<Platform = unknown>(
 							(plain) => onNoRoute(webRequest, platform, plain),
 							report,
 							ctx,
+							ways,
 						)
-					: toWebResponse(result, method, report, ctx);
+					: toWebResponse(result, method, report, ctx, ways);
 		} catch (error) {
 			return fail(error, report, ctx);
 		}
@@ -319,6 +350,7 @@ class GenericFetchRequest extends FetchRequest {
 			name: "fetch",
 			request: this.request,
 			platform: this.#platform,
+			runtime: this[OWN_WAYS]?.runtime,
 		});
 	}
 

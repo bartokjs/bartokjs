@@ -23,15 +23,17 @@ await build.close();
 
 What changes with the platform is what the bundle may leave as an import:
 
-| For                                                       | Options                                                                                      |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| A function on Node: AWS Lambda, Netlify Functions, Vercel | `platform: "node"`                                                                           |
-| A worker of Cloudflare, a service of Fastly Compute       | `platform: "neutral"`, `resolve: { mainFields: ["module", "main"] }`                         |
-| Deno: Deno Deploy, Netlify Edge Functions                 | `platform: "neutral"`, `resolve: { mainFields: ["module", "main"] }`, `external: [/^node:/]` |
+| For                                                       | Options                                                                                                                |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| A function on Node: AWS Lambda, Netlify Functions, Vercel | `platform: "node"`                                                                                                     |
+| A worker of Cloudflare                                    | `platform: "neutral"`, `resolve: { mainFields: ["module", "main"], conditionNames: ["workerd"] }`                      |
+| A service of Fastly Compute                               | `platform: "neutral"`, `resolve: { mainFields: ["module", "main"], conditionNames: ["fastly"] }`                       |
+| Deno: Deno Deploy, Netlify Edge Functions                 | `platform: "neutral"`, `resolve: { mainFields: ["module", "main"], conditionNames: ["deno"] }`, `external: [/^node:/]` |
 
 - **`platform: "node"`** leaves the modules of Node (`node:fs` and the others) as imports, which is right where Node runs the file.
 - **`platform: "neutral"`** assumes nothing. A bundler then also stops reading the `module` and `main` fields of a `package.json`, by which older packages say where they start, so those are named again: without them an import of such a package is left in the file as it is, and fails where the file runs.
 - **`external: [/^node:/]`** leaves the modules of Node as imports where the runtime has them under those names without being Node, as Deno does.
+- **`conditionNames`** says which runtime the bundle is for, in the word that packages know it by. Bartok chooses by it where an entry has a part for one runtime, and asks nothing of the runtime when the program runs: `bartokjs/serve` (the server of Node, Bun or Deno), `bartokjs/proxy` (Node's and Bun's ways to ask another server), and `bartokjs/fetch` (a file as Bun and Deno send one, and which runtime a request says it is on, by which `@bartokjs/ws` knows how a WebSocket is made behind that handler on Deno and in workerd). Without the word a bundle has what every runtime can run: it works, without what the runtime has of its own. The adapters of one platform (`bartokjs/cloudflare`, `/deno`, `/bun`, `/fastly`) need no word.
 - **Bartok needs nothing of Node** in a worker or a service: no compatibility flag, no polyfill. The entries that read a disk (`bartokjs/static`, `/disk-storage`, `/node`) are not for a platform without one, and nothing else imports them.
 - **A bundler leaves out what an app does not use.** A handler with two routes is about 26 KB, minified, and 9 KB compressed.
 

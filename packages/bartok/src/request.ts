@@ -1,5 +1,5 @@
 import type { Awaitable, Handler } from "./composer.ts";
-import type { SerializedResponse } from "./response.ts";
+import type { FileSource, SerializedResponse } from "./response.ts";
 
 /**
  * An incoming HTTP request, the same on every platform Bartok runs on.
@@ -269,6 +269,33 @@ export function clientAddress(address: string): string {
 }
 
 /**
+ * What a runtime has of its own for a response of the Fetch API. The
+ * adapter of the runtime says it, or the entry that the package's
+ * conditions chose: nothing asks at run time which runtime this is.
+ */
+export interface OwnWays {
+	/**
+	 * Which runtime this is, for what has to know and is no part of the
+	 * core: a request of the handler for any runtime with the Fetch API
+	 * says it in its `adapter`.
+	 */
+	runtime?: "bun" | "deno" | "workerd";
+	/**
+	 * A response for a body that is a file, where the runtime has a better
+	 * way to send one than as a stream of its chunks. `undefined` for a
+	 * file that it has none for, which is then streamed. It throws what
+	 * `new Response` throws, with nothing left open.
+	 */
+	file?: (source: FileSource, init: ResponseInit) => Response | undefined;
+	/**
+	 * Whether a stream whose body failed is ended with no error: for a
+	 * runtime that prints an error that a stream ends with and gives it to
+	 * nobody. Otherwise the stream ends with the error.
+	 */
+	endsQuietly?: boolean;
+}
+
+/**
  * What an adapter provides, internally, for the requests it creates. The
  * request's own `waitUntil()` and `reportError()` are the public way in.
  */
@@ -285,7 +312,20 @@ export interface RequestOwner {
 	 * says it under {@link HANDLER}.
 	 */
 	handler?: Handler<BaseContext, SerializedResponse, any>;
+	/**
+	 * What the runtime has of its own for a response, for a request that
+	 * is sent into the app from inside it: its answer is made as the
+	 * adapter makes its own. A request says it under {@link OWN_WAYS}.
+	 */
+	own?: OwnWays;
 }
+
+/**
+ * The name under which a request of an adapter for the Fetch API says
+ * what its runtime has of its own for a response. As {@link HANDLER}, it
+ * is for adapters.
+ */
+export const OWN_WAYS: unique symbol = Symbol.for("bartok.ownWays");
 
 /**
  * The name under which a request says the handler that it was given to, so

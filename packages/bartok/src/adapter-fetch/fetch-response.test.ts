@@ -8,6 +8,7 @@ import {
 	text,
 	type SerializedResponse,
 } from "../response.ts";
+import type { OwnWays } from "../request.ts";
 import { reportedErrors, toWebResponse } from "./fetch-response.ts";
 
 // What a handler's response is when the composer hands it over.
@@ -63,64 +64,59 @@ describe("a body that is a file", () => {
 		expect(await response.text()).toBe("read as a stream");
 	});
 
-	test("is given to Bun as a file of Bun's, or a part of one", async () => {
-		const asked: string[] = [];
-		(globalThis as { Bun?: unknown }).Bun = {
-			file(path: string) {
-				asked.push(path);
-				return new Blob(["the file of Bun"]);
+	// What a runtime has of its own is said by its adapter (`OwnWays`):
+	// Bun's and Deno's are tested with their adapters.
+	test("is given to the runtime's own way, which may leave it to the stream", async () => {
+		const asked: unknown[] = [];
+		const own: OwnWays = {
+			file(source, init) {
+				asked.push([source.path, source.whole, init.status]);
+				return source.whole
+					? new Response("the runtime's own", init)
+					: undefined;
 			},
 		};
-		try {
-			const whole = now(new BartokResponse(body()), "GET");
-			expect(await whole.text()).toBe("the file of Bun");
-			const part = now(new BartokResponse(body(4, 7)), "GET");
-			expect(await part.text()).toBe("file");
-			expect(asked).toEqual(["/the/file", "/the/file"]);
+		const made = (response: SerializedResponse, method: string) =>
+			toWebResponse(response, method, report, undefined, own);
 
-			// Not for a HEAD, and not for a stream that is no file.
-			const head = now(new BartokResponse(body()), "HEAD");
-			expect(head.body).toBeNull();
-			expect(asked).toHaveLength(2);
-		} finally {
-			delete (globalThis as { Bun?: unknown }).Bun;
-		}
+		const whole = (await made(
+			new BartokResponse(body(), { status: 206 }),
+			"GET",
+		)) as Response;
+		expect(whole.status).toBe(206);
+		expect(await whole.text()).toBe("the runtime's own");
+
+		const part = await made(new BartokResponse(body(4, 7)), "GET");
+		expect(await part.text()).toBe("read as a stream");
+		expect(asked).toEqual([
+			["/the/file", true, 206],
+			["/the/file", false, 200],
+		]);
+
+		// Not for a HEAD, and not for a stream that is no file.
+		const head = (await made(new BartokResponse(body()), "HEAD")) as Response;
+		expect(head.body).toBeNull();
+		const stream = await made(
+			new BartokResponse(
+				(async function* () {
+					yield encode("no file");
+				})(),
+			),
+			"GET",
+		);
+		expect(await stream.text()).toBe("no file");
+		expect(asked).toHaveLength(2);
 	});
 
-	test("is opened on Deno when it is whole, and closed when no response is made", async () => {
-		const opened: string[] = [];
-		let closed = 0;
-		(globalThis as { Deno?: unknown }).Deno = {
-			openSync(path: string) {
-				opened.push(path);
-				return {
-					readable: new Blob(["the file of Deno"]).stream(),
-					close: () => closed++,
-				};
+	test("what the runtime's own way throws is the caller's to answer", () => {
+		const own: OwnWays = {
+			file() {
+				throw new TypeError("refused");
 			},
 		};
-		try {
-			const whole = now(new BartokResponse(body()), "GET");
-			expect(await whole.text()).toBe("the file of Deno");
-			expect(opened).toEqual(["/the/file"]);
-
-			// A part is read as a stream, and a HEAD opens nothing.
-			const part = await streamed(new BartokResponse(body(4, 7)), "GET");
-			expect(await part.text()).toBe("read as a stream");
-			const head = now(new BartokResponse(body()), "HEAD");
-			expect(head.body).toBeNull();
-			expect(opened).toHaveLength(1);
-			expect(closed).toBe(0);
-
-			// A header that the platform refuses: the file does not stay open.
-			const refused = new BartokResponse(body());
-			refused.headers.set("x-bad", "line\nbreak");
-			expect(() => now(refused, "GET")).toThrow();
-			expect(opened).toHaveLength(2);
-			expect(closed).toBe(1);
-		} finally {
-			delete (globalThis as { Deno?: unknown }).Deno;
-		}
+		expect(() =>
+			toWebResponse(new BartokResponse(body()), "GET", report, undefined, own),
+		).toThrow("refused");
 	});
 });
 
@@ -425,7 +421,7 @@ describe("toWebResponse()", () => {
 			expect(reportedErrors.has(error)).toBe(true);
 		});
 
-		test("on Bun the stream ends with no error, which Bun would print", async () => {
+		test("the stream ends with no error where the runtime would print it, as its adapter says", async () => {
 			const error = new Error("broke while streaming");
 			const source = new BartokResponse(
 				(async function* () {
@@ -433,14 +429,12 @@ describe("toWebResponse()", () => {
 					throw error;
 				})(),
 			);
-			(globalThis as { Bun?: unknown }).Bun = {};
-			try {
-				const response = await streamed(source, "GET");
-				await expect(response.text()).rejects.toBeUndefined();
-				expect(reported).toEqual([error]);
-			} finally {
-				delete (globalThis as { Bun?: unknown }).Bun;
-			}
+			const response = await toWebResponse(source, "GET", report, undefined, {
+				endsQuietly: true,
+			});
+			await expect(response.text()).rejects.toBeUndefined();
+			expect(reported).toEqual([error]);
+			expect(reportedErrors.has(error)).toBe(false);
 		});
 
 		test.each([204, 205, 304])(

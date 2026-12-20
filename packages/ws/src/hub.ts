@@ -189,9 +189,6 @@ const OWN_HEADERS = new Set([
 	"upgrade",
 ]);
 
-declare const Deno: unknown;
-declare const WebSocketPair: unknown;
-
 // Who makes a connection of a request, by the adapter that the request
 // came through: nobody for an adapter of a platform that has none.
 function driverOf(request: BartokRequest): Driver | undefined {
@@ -207,9 +204,16 @@ function driverOf(request: BartokRequest): Driver | undefined {
 		case "uwebsockets":
 			return upgradeUWebSockets;
 		case "fetch":
-			// The plain adapter, on a platform that needs the request alone.
-			if (typeof Deno !== "undefined") return upgradeDeno;
-			if (typeof WebSocketPair !== "undefined") return upgradeCloudflare;
+			// The plain adapter, on a runtime whose way needs the request
+			// alone. Which it is, is said by the adapter, as the conditions
+			// of the core's package said it (`bartokjs/fetch`): nothing is
+			// asked of the runtime here.
+			switch ((request.adapter as { runtime?: string }).runtime) {
+				case "deno":
+					return upgradeDeno;
+				case "workerd":
+					return upgradeCloudflare;
+			}
 	}
 
 	return undefined;

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { describeFetchAdapter } from "../adapter-fetch/suite.ts";
 import { chain } from "../http.ts";
-import { text } from "../response.ts";
+import { BartokResponse, FILE, text } from "../response.ts";
 import { createDenoHandler, type DenoServeInfo } from "./deno-handler.ts";
 
 // Deno makes the signal of a request when it is first read, and one that is
@@ -53,6 +53,75 @@ describe("the signal of a request", () => {
 		);
 		expect(await response.text()).toBe("x");
 		expect(seen.reads).toBe(1);
+	});
+});
+
+// Deno's own way to a file is the adapter's to say. With a `Deno` that is
+// made up here: that a file is sent so by Deno itself is in the suite.
+describe("a body that is a file", () => {
+	const info: DenoServeInfo = {
+		remoteAddr: { hostname: "127.0.0.1" },
+		completed: Promise.resolve(),
+	};
+	const encode = (value: string) => new TextEncoder().encode(value);
+	const body = (start?: number, end?: number) => ({
+		[FILE]: {
+			path: "/the/file",
+			start: start ?? 0,
+			end: end ?? 14,
+			whole: start === undefined,
+		},
+		async *[Symbol.asyncIterator]() {
+			yield encode("read as a stream");
+		},
+	});
+
+	test("is opened when it is whole, and closed when no response is made", async () => {
+		const opened: string[] = [];
+		let closed = 0;
+		(globalThis as { Deno?: unknown }).Deno = {
+			openSync(path: string) {
+				opened.push(path);
+				return {
+					readable: new Blob(["the file of Deno"]).stream(),
+					close: () => closed++,
+				};
+			},
+		};
+		try {
+			const ask = (path: string, method = "GET") =>
+				createDenoHandler(
+					chain().createHandler(({ request }) => {
+						if (request.path === "/part") return new BartokResponse(body(4, 7));
+						const response = new BartokResponse(body());
+						if (request.path === "/refused") {
+							response.headers.set("x-bad", "line\nbreak");
+						}
+						return response;
+					}),
+					{ onUnhandledError() {} },
+				)(new Request(`http://example.com${path}`, { method }), info);
+
+			const whole = await ask("/whole");
+			expect(await whole.text()).toBe("the file of Deno");
+			expect(opened).toEqual(["/the/file"]);
+
+			// A part is read as a stream, and a HEAD opens nothing.
+			const part = await ask("/part");
+			expect(await part.text()).toBe("read as a stream");
+			const head = await ask("/whole", "HEAD");
+			expect(head.body).toBeNull();
+			expect(opened).toHaveLength(1);
+			expect(closed).toBe(0);
+
+			// A header that the platform refuses: the file does not stay open.
+			const refused = await ask("/refused");
+			expect(refused.status).toBe(500);
+			expect(opened).toHaveLength(2);
+			expect(closed).toBe(1);
+		} finally {
+			delete (globalThis as { Deno?: unknown }).Deno;
+		}
 	});
 });
 
