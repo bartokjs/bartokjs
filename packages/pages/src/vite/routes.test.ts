@@ -77,6 +77,10 @@ describe("the pattern of a page's file", () => {
 		// with a `%` in its name, so it is of little use.)
 		["a-b.page.tsx", "/a-b"],
 		["a%2D-b.page.tsx", "/a%2D-b"],
+		// A name that is not ASCII is itself, composed: a file system may
+		// have it decomposed.
+		["\u00fcr\u00fcn/[\u015fehir].page.tsx", "/\u00fcr\u00fcn/{\u015fehir}"],
+		["u\u0308ru\u0308n/[s\u0327ehir].page.tsx", "/\u00fcr\u00fcn/{\u015fehir}"],
 	])("%s is %s", (file, pattern) => {
 		expect(patternOf(file)).toBe(pattern);
 	});
@@ -700,6 +704,38 @@ describe("the file of the routes", () => {
 				"src/routes/a.page.tsx": ["serverLoad"],
 			}),
 		).toThrow(/a page has its component as its default export/);
+	});
+
+	it("refuses two pages at one path, however their files say it", () => {
+		const both = (one: string, other: string) => () =>
+			generate(
+				[
+					{ pattern: patternOf(one), page: one },
+					{ pattern: patternOf(other), page: other },
+				],
+				{ [one]: ["default"], [other]: ["default"] },
+			);
+
+		expect(both("a/b.page.tsx", "a--b.page.tsx")).toThrow(
+			"a--b.page.tsx and a/b.page.tsx are pages at the same path, /a/b",
+		);
+		// A parameter by another name.
+		expect(both("x/[id].page.tsx", "x/[slug].page.tsx")).toThrow(
+			/are pages at the same path/,
+		);
+		// A group is no part of a path.
+		expect(both("(one)/a.page.tsx", "(two)/a.page.tsx")).toThrow(
+			/are pages at the same path/,
+		);
+		// A character and its percent-encoding, and the two forms of a
+		// letter with a mark.
+		expect(both("a-b.page.tsx", "a%2Db.page.tsx")).toThrow(
+			/are pages at the same path/,
+		);
+		expect(both("\u00fc.page.tsx", "u\u0308.page.tsx")).toThrow(
+			/are pages at the same path/,
+		);
+		expect(both("a/b.page.tsx", "a/c.page.tsx")).not.toThrow();
 	});
 
 	it("refuses a layout that is under different layouts", () => {

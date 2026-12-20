@@ -589,6 +589,35 @@ function suite(renderer: string, mode: Mode) {
 			);
 
 			test(
+				"a page whose file has its name decomposed is at the composed path",
+				{ retry: 2, timeout: 40_000 },
+				async () => {
+					// What a browser sends for the word as it is typed, and
+					// the name as some file systems and tools have it.
+					const composed = "\u00fcr\u00fcn";
+					const decomposed = composed.normalize("NFD");
+					expect(decomposed).not.toBe(composed);
+
+					await open("/non-ascii/" + composed);
+					await sees("Not Found");
+
+					const created = file(`non-ascii/${decomposed}.page.tsx`);
+					fs.writeFileSync(
+						created,
+						`export default function ComposedPage() {\n\treturn <h1>A composed path</h1>;\n}\n`,
+					);
+
+					try {
+						await sees("A composed path");
+						fs.rmSync(created);
+						await sees("Not Found");
+					} finally {
+						fs.rmSync(created, { force: true });
+					}
+				},
+			);
+
+			test(
 				"newly created layout appears",
 				{ retry: 2, timeout: 40_000 },
 				async () => {

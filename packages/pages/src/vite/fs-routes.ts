@@ -139,8 +139,12 @@ export function routesOf(files: readonly string[], dir: string): Route[] {
 
 /** The pattern of a page's route, from its path in the folder of pages. */
 export function patternOf(file: string): string {
-	// Two dashes in a name are a slash in the path.
+	// A name is composed (NFC), as what a browser sends nearly always is:
+	// a file system may have it decomposed without anybody having chosen
+	// that, and a request is matched as it came. Two dashes in a name are
+	// a slash in the path.
 	const segments = file
+		.normalize("NFC")
 		.replace(/\.page\.[^./]+$/, "")
 		.split("/")
 		.flatMap((name) => name.split("--"));

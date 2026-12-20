@@ -799,6 +799,20 @@ export function generateRoutes(
 
 	const sorted = inOrder(routes);
 
+	// Two pages at one path: file names can say one path in more than one
+	// way (a folder or two dashes, a parameter by another name, a
+	// character or its percent-encoding), and only the first would ever
+	// be found. Bartok's own matcher says what is the same to it.
+	const taken = new RouteMatcher<string>();
+	for (const route of sorted) {
+		const first = taken.add("GET", route.pattern, route.page);
+		if (first !== undefined) {
+			throw new Error(
+				`${first} and ${route.page} are pages at the same path, ${route.pattern}`,
+			);
+		}
+	}
+
 	// The server forms that a form of each page can be sent to: those of
 	// the page's own module, and those of a module that the page is under
 	// the layouts of. A module outside the folder of the pages counts as
