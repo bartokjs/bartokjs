@@ -26,9 +26,12 @@ export interface ServerOptions extends ForwardingOptions {
 	/** A key and a certificate make the server one for HTTPS. */
 	tls?: TlsOptions;
 	/**
-	 * Node: an HTTP/2 server, which with `tls` also takes HTTP/1.1. Deno
-	 * takes HTTP/2 with `tls` by itself. Bun has no HTTP/2 server, and
-	 * `serve()` throws there.
+	 * An HTTP/2 server, for Node and Bun: Deno takes HTTP/2 by itself.
+	 *
+	 * - Node: with `tls` it also takes HTTP/1.1, and without `tls` HTTP/2
+	 *   alone, from a client that begins with it.
+	 * - Bun: it takes HTTP/1.1 as well, with `tls` and without. Bun says
+	 *   that its HTTP/2 server is experimental.
 	 */
 	http2?: boolean;
 

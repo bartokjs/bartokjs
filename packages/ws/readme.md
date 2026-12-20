@@ -175,7 +175,7 @@ What differs between them:
 - **A client that is too far behind** is cut off on Node, Bun and uWebSockets.js. The last two have a limit of their own for it as well, and drop a message that goes over it: the connection is then closed here. So `maxBufferBytesPerClient` can only be a lower limit than theirs, which is 16 MiB on Bun (`backpressureLimit`, in the option `webSocket` of `serve()`) and 64 KiB on uWebSockets.js (`maxBackpressure` of the behavior) unless told: on uWebSockets.js the default of 1 MiB is not reached without it. Deno has no way to close without the other side: the peer is closed for the program at once, and the connection goes when the client or Deno ends it. Cloudflare Workers do not say how much waits for a client, so nobody is cut off there. On Deno a message counts as waiting from the moment that it is sent, before Deno has tried to send it: so a client is judged there by what waited when the messages of one go began.
 - **On Node, a client that leaves while the handler still runs** is not seen to leave until the connection is made: the request is not aborted for it, and its peer opens and closes.
 - **A server that closes** is what `shutdown` is called for, and a worker is told of none: it is not called on Cloudflare Workers.
-- **HTTP/2** has no WebSockets in this form. A server of `serve()` with `http2` and `tls` speaks HTTP/1.1 as well, and takes a WebSocket there; one with `http2` alone takes none.
+- **HTTP/2** has no WebSockets in this form. A server of `serve()` with `http2` and `tls` speaks HTTP/1.1 as well, and takes a WebSocket there; one with `http2` alone takes none on Node, and does on Bun, which speaks HTTP/1.1 there too.
 
 ## Behind a proxy
 

@@ -2349,7 +2349,7 @@ await server.ready;
 console.log(server.address); // { hostname: "::", port: 3000 }
 ```
 
-It takes an app, or a handler (`app.createHandler(options)`) when the handler has options of its own. Without a `port` it listens on the `PORT` of the environment, and on 3000 without that; `port: 0` asks the system for a free one. A `PORT` that is no port (`abc`, `99999`) is an error that `serve()` throws: it does not listen on 3000 in its place. `tls: { key, cert }` makes it an HTTPS server. `http2: true` is for Node; Deno takes HTTP/2 with `tls` by itself, and Bun has none.
+It takes an app, or a handler (`app.createHandler(options)`) when the handler has options of its own. Without a `port` it listens on the `PORT` of the environment, and on 3000 without that; `port: 0` asks the system for a free one. A `PORT` that is no port (`abc`, `99999`) is an error that `serve()` throws: it does not listen on 3000 in its place. `tls: { key, cert }` makes it an HTTPS server. `http2: true` is for Node and for Bun (which calls its own experimental); Deno takes HTTP/2 by itself.
 
 The server is returned at once and listens when `ready` resolves, which rejects when it cannot (the port is taken). A program that never reads `ready` is told in another way: the error is printed and the process ends with code 1, so `serve(app)` by itself does not fail without a word. `state` is `"starting"`, `"listening"`, `"closing"` or `"closed"`.
 

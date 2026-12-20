@@ -58,7 +58,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export function describeServe({ runtime, command, args }: ServeSuite): void {
 	describe(`serve() on ${runtime}`, () => {
 		const found = hasRuntime(command);
-		const noHttp2 = runtime === "bun" || runtime === "uwebsockets";
+		const noHttp2 = runtime === "uwebsockets";
 
 		describe.skipIf(!found)("from inside the runtime", () => {
 			const results = new Map<string, string | undefined>();

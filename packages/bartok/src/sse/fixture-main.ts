@@ -287,10 +287,7 @@ const checks: Record<string, Check> = {
 	},
 
 	"over HTTP/2: events arrive as they are sent, on streams of one connection":
-		async (serve, runtime) => {
-			// Bun has no server for HTTP/2.
-			if (runtime === "bun") return;
-
+		async (serve) => {
 			const source = new ServerSentEventsSource({
 				open: (peer) => peer.sendMessage("hello"),
 				shutdown: (peer) => peer.sendMessage("bye"),

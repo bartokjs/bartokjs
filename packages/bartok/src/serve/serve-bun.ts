@@ -26,6 +26,7 @@ declare const Bun: {
 		reusePort?: boolean;
 		ipv6Only?: boolean;
 		tls?: unknown;
+		http2?: boolean;
 	}): NativeServer;
 };
 
@@ -140,12 +141,6 @@ export function serve(
 	options: ServerOptions = {},
 	platform: BunServerOptions = {},
 ): Server & { readonly bun: ServerOfBun } {
-	if (options.http2) {
-		throw new Error(
-			"Bun has no HTTP/2 server: remove the http2 option, or run on Node or Deno",
-		);
-	}
-
 	refuseOwned(platform, "Bun", OWNED);
 	if (platform.websocket) {
 		refuseOwned(
@@ -228,6 +223,8 @@ class BunServerImpl extends AbstractServer {
 				reusePort: options.reusePort,
 				ipv6Only: options.ipv6Only,
 				tls,
+				// Not said at all without it: Bun calls it experimental.
+				...(options.http2 && { http2: true }),
 			});
 		} catch (error) {
 			// `ready` says that the server could not listen, as on the other

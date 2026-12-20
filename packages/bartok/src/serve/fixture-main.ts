@@ -555,7 +555,7 @@ const checks: Record<string, Check> = {
 
 	"answers HTTP/2 without TLS, and a request has the host that was asked for":
 		async (serve, runtime) => {
-			if (runtime === "bun" || runtime === "uwebsockets") return;
+			if (runtime === "uwebsockets") return;
 
 			const app = bartok().get("/info", ({ request }) =>
 				json({
@@ -565,7 +565,7 @@ const checks: Record<string, Check> = {
 					webUrl: request.toWebRequest().url,
 				}),
 			);
-			// Node is told. Deno takes HTTP/2 on every server.
+			// Node and Bun are told. Deno takes HTTP/2 on every server.
 			const server = serve(app, { ...QUIET, http2: true });
 			await server.ready;
 			const own = `127.0.0.1:${server.address!.port}`;
@@ -608,6 +608,15 @@ const checks: Record<string, Check> = {
 				url: "http://example.com:8443/info?x=1",
 				webUrl: "http://example.com:8443/info?x=1",
 			});
+
+			// HTTP/1.1 on the same port: Bun and Deno take it. Node's server
+			// of HTTP/2 without TLS takes HTTP/2 alone.
+			const plain = await fetch(`http://${own}/info`).then(
+				(response) => response.status,
+				() => "refused",
+			);
+			if (runtime === "node") assert.notEqual(plain, 200);
+			else assert.equal(plain, 200);
 
 			await within(server.close(), 2000, "close()");
 		},
@@ -844,11 +853,6 @@ const checks: Record<string, Check> = {
 			assert.equal((await fetch(`${originOf(server)}/hello`)).status, 200);
 			await within(server.close(), 2000, "close()");
 		}
-	},
-
-	"Bun refuses http2": async (serve, runtime) => {
-		if (runtime !== "bun") return;
-		assert.throws(() => serve(hello, { ...QUIET, http2: true }), /HTTP\/2/);
 	},
 
 	"Deno refuses the tls options that it does not have": async (
