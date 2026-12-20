@@ -14,6 +14,11 @@ import {
 	text,
 } from "../../../../packages/bartok/src/response.ts";
 import {
+	serverSentEvents,
+	ServerSentEventsSource,
+} from "../../../../packages/bartok/src/sse/sse.ts";
+import { timeout } from "../../../../packages/bartok/src/timeout/timeout.ts";
+import {
 	createFastlyListener,
 	type FastlyFetchEvent,
 } from "../../../../packages/bartok/src/adapter-fastly/fastly-listener.ts";
@@ -29,8 +34,49 @@ const encode = (value: string) => new TextEncoder().encode(value);
 // What a module keeps is what it was when the service was built.
 let requests = 0;
 
+// Two events, and that is all.
+const events = new ServerSentEventsSource({
+	open(peer) {
+		peer.sendMessage("one");
+		peer.send({ event: "last", data: "two" });
+		peer.close();
+	},
+});
+
 const app = bartok()
+	// The platform has no `AbortController`. A request that asks for one is
+	// given a polyfill before anything else runs, as a service that needs
+	// one imports it first: every request has the service anew, so the next
+	// one is without it again.
+	.beforeHandler(async ({ request }) => {
+		if (request.headers.get("x-polyfill")) await import("./polyfill.ts");
+	})
 	.get("/hello", () => text("Hello"))
+	.get("/controller", () => text(typeof globalThis.AbortController))
+	.get("/events", events.handler)
+	.get("/events-iterable", ({ request }) =>
+		serverSentEvents(
+			request,
+			(async function* () {
+				yield { data: "one" };
+				await sleep(5);
+				yield { event: "last", data: "two" };
+			})(),
+		),
+	)
+	.get("/events-function", ({ request }) =>
+		serverSentEvents(request, async function* (signal) {
+			yield { data: String(signal.aborted) };
+		}),
+	)
+	.use(timeout(1000))
+	.get("/timeout-signal", (ctx) =>
+		json({ aborted: ctx.timeout.signal.aborted, ms: ctx.timeout.ms }),
+	)
+	.get("/timeout-late", async () => {
+		await sleep(1500);
+		return text("late");
+	})
 	.get("/request{+rest}", ({ request }) =>
 		json({
 			method: request.method,

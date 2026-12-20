@@ -170,6 +170,53 @@ describe.skipIf(!tools)("the Fastly adapter in Viceroy", () => {
 		expect(await passed.text()).toBe("from fetch");
 	});
 
+	describe("without an `AbortController`, which the platform has none of", () => {
+		const polyfilled = { headers: { "x-polyfill": "1" } };
+		const TWO = "data: one\n\nevent: last\ndata: two\n\n";
+
+		test("there is none, unless the service brings one", async () => {
+			expect(await fetch(`${origin}/controller`).then((r) => r.text())).toBe(
+				"undefined",
+			);
+			expect(
+				await fetch(`${origin}/controller`, polyfilled).then((r) => r.text()),
+			).toBe("function");
+		});
+
+		test("events are sent, from a source and from an iterable", async () => {
+			// An iterable's stream begins with a comment, so that the client
+			// has something before the first event is there.
+			for (const [path, body] of [
+				["/events", TWO],
+				["/events-iterable", ":\n\n" + TWO],
+			] as const) {
+				const response = await fetch(origin + path);
+				expect(response.status).toBe(200);
+				expect(response.headers.get("content-type")).toBe("text/event-stream");
+				expect(await response.text()).toBe(body);
+			}
+		});
+
+		test("events from a function, which is given a signal, need one", async () => {
+			const without = await fetch(`${origin}/events-function`);
+			expect(await without.text()).not.toContain("data: false");
+
+			const withOne = await fetch(`${origin}/events-function`, polyfilled);
+			expect(withOne.status).toBe(200);
+			expect(await withOne.text()).toBe(":\n\ndata: false\n\n");
+		});
+
+		test("a request has its time, and the signal of it needs one", async () => {
+			// The time itself is a timer.
+			expect((await fetch(`${origin}/timeout-late`)).status).toBe(503);
+
+			expect((await fetch(`${origin}/timeout-signal`)).status).toBe(500);
+			const signal = await fetch(`${origin}/timeout-signal`, polyfilled);
+			expect(signal.status).toBe(200);
+			expect(await signal.json()).toEqual({ aborted: false, ms: 1000 });
+		});
+	});
+
 	test("a HEAD has the length of the GET and no body", async () => {
 		const answer = await line("HEAD", "/hello");
 

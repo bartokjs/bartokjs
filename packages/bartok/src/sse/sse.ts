@@ -373,7 +373,9 @@ class Iterated implements AsyncIterableIterator<Uint8Array> {
 	#events: ServerSentEventsIterable;
 	#interval: number | undefined;
 
-	#controller = new AbortController();
+	// Made for a function, which is given its signal. An iterable has none,
+	// and runs where there is no `AbortController` (Fastly Compute).
+	#controller: AbortController | undefined;
 	#iterator: AsyncIterator<ServerSentEvent> | undefined;
 	#over = false;
 	// The iterator was asked for an event and has not answered.
@@ -462,7 +464,9 @@ class Iterated implements AsyncIterableIterator<Uint8Array> {
 		const request = this.#request;
 		const events = this.#events;
 		const iterable =
-			typeof events === "function" ? events(this.#controller.signal) : events;
+			typeof events === "function"
+				? events((this.#controller = new AbortController()).signal)
+				: events;
 		this.#iterator = iterable[Symbol.asyncIterator]();
 
 		// Bun closes a connection on which nothing was sent for 10 seconds,
@@ -585,7 +589,7 @@ class Iterated implements AsyncIterableIterator<Uint8Array> {
 			this.#timer = undefined;
 		}
 		this.#request.closingSignal?.removeEventListener("abort", this.#stop);
-		this.#controller.abort();
+		this.#controller?.abort();
 	}
 
 	// The stream is ended from outside: the client went away, or the server

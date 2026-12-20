@@ -33,6 +33,7 @@ The CLI runs the build itself. At the first `publish` it makes a service and wri
 - **A service starts anew for every request**, from what its modules were when it was compiled. What an app keeps at the top of a module (a counter, a cache, a pool) is what it was then, each time: keep it in a store of the platform.
 - **The address of the client and the scheme** are the platform's to say, and the adapter takes them from it: nothing is to be set.
 - **A request has no `abortSignal`**: the platform tells a service nothing of a client that goes away.
+- **There is no `AbortController`** (as of `@fastly/js-compute` 4.4), so what makes one fails. Of Bartok that is the signal of a request's time (`ctx.timeout.signal` of `timeout()`; the time itself is kept without it), `serverSentEvents()` with a function, which is given a signal (an iterable needs none, and neither does a `ServerSentEventsSource`), and `proxy()` with a time limit, which was not tried there. A library that is written for anywhere may make one too. A polyfill that the service imports before anything else lets all of it run: `import "abortcontroller-polyfill/dist/abortcontroller-polyfill-only"`. It ends nothing of the platform's own, whose `fetch` takes no signal: it is there so that code which asks for one runs.
 - **A session in a cookie is signed, not encrypted.** The platform's Web Crypto API does not encrypt (as of `@fastly/js-compute` 4.4), so `EncryptedCookieStore` fails there: use `SignedCookieStore`, or a store.
 
 ## Files
