@@ -23,3 +23,4 @@ export {
 	type RemoveExportsResult,
 } from "./remove-exports.ts";
 export { moduleId, type ModuleIdOptions } from "./module-id.ts";
+export type { SideFiles } from "./sides.ts";

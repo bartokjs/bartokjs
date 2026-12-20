@@ -18,10 +18,17 @@ import {
 	GONE_EXPORT,
 	nameServerForms,
 	serverFormScanner,
+	serverOnlyForBrowser,
 	stubServerForms,
 	type ScannedForm,
 	type ServerFormScanner,
 } from "./server-forms.ts";
+import {
+	exportedNames,
+	namesAlone,
+	sideFilter,
+	type SideFiles,
+} from "./sides.ts";
 
 /** A page, as a plugin gives it. */
 export interface Route {
@@ -151,6 +158,30 @@ export interface RoutesOptions {
 	 * development it is always `"dev"`.
 	 */
 	buildId?: string;
+	/**
+	 * The files of the app's source that are the server's alone: the
+	 * browser is given the names that such a file exports and nothing of
+	 * it. Every export is `undefined` there, but for a mutation, a query or
+	 * a server form, which are the browser's to use and are what they are
+	 * in any module. So what such a file has and imports is in no build for
+	 * the browser, whatever imports the file.
+	 *
+	 * A file is one by its name, in the folder of the source (`source`): a
+	 * file of a package is never one. Pages and layouts are not: what is
+	 * the server's of those is said by their exports. `exclude` leaves a
+	 * file as it is, `include` says other names, and `false` turns it off.
+	 *
+	 * @default a script with `.server.` in its name: `**\/*.server.*`
+	 */
+	serverOnly?: SideFiles | false;
+	/**
+	 * The same for the browser: the server is given the names of such a
+	 * file, all of them `undefined`, and nothing of it is run or built
+	 * there.
+	 *
+	 * @default a script with `.client.` in its name: `**\/*.client.*`
+	 */
+	clientOnly?: SideFiles | false;
 }
 
 interface Resolved {
@@ -283,6 +314,10 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	// the browser's half of one is written with.
 	let current: readonly ResolvedRoute[] = [];
 	let prefixes = new Map<string, string>();
+	// Whether a file is one side's alone, by its name. Known when Vite's
+	// root is.
+	let serverOnly: (file: string) => boolean = () => false;
+	let clientOnly: (file: string) => boolean = () => false;
 
 	async function write(name: string, code: string): Promise<void> {
 		const file = join(config.root, name);
@@ -447,6 +482,19 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 				resolved.source,
 				resolved.runtime,
 			);
+			const source = posix.join(resolved.root, resolved.source);
+			serverOnly = sideFilter(
+				options.serverOnly,
+				"**/*.server.*",
+				resolved.root,
+				source,
+			);
+			clientOnly = sideFilter(
+				options.clientOnly,
+				"**/*.client.*",
+				resolved.root,
+				source,
+			);
 			apis = [];
 			for (const plugin of config.plugins) {
 				const api = (plugin.api as { bartokPages?: PagesApi } | undefined)
@@ -522,6 +570,45 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			}),
 			name: "bartok-pages:client-exports",
 			applyToEnvironment: (environment) => environment.name !== "client",
+		},
+		{
+			// A file that is one side's alone, by its name, where the other
+			// side asks for it: the names that it exports, and nothing of it.
+			// Before the plugin of the server forms, which then finds none to
+			// make names of: a mutation or a query of a file of the server's
+			// is written here as what asks the server.
+			name: "bartok-pages:sides",
+			enforce: "post",
+			transform(code, id) {
+				const file = fileOf(id);
+				// A page or a layout says what is whose by its exports.
+				if (file === undefined || modules.has(file)) return;
+
+				const browser = this.environment.name === "client";
+				if (!(browser ? serverOnly(file) : clientOnly(file))) return;
+
+				const fromRoot = file.slice(resolved.root.length + 1);
+				return {
+					code: browser
+						? serverOnlyForBrowser(
+								code,
+								file,
+								fromRoot,
+								resolved.runtime,
+								"jsx",
+								() => ({
+									runtime: resolved.clientRuntime,
+									...placeOfCall(fromRoot, current, resolved.dir),
+								}),
+							)
+						: namesAlone(
+								exportedNames(code, file, "jsx").map((name) => name.exported),
+								`${fromRoot} is the browser's alone, as its name says: the server has its names and nothing of it.`,
+							),
+					// Nothing of the file is left to point at.
+					map: { mappings: "" },
+				};
+			},
 		},
 		{
 			// A module with server forms, mutations or queries. For the server

@@ -372,6 +372,36 @@ export default function Inbox(props: Levels["inbox.page"]["props"]) {
 - **What became of a form** stays known after it.
 - A page with nothing of the server has nothing to ask for.
 
+## Files of one side alone
+
+A file of the app's source with `.server.` in its name is the server's alone, and one with `.client.` in its name is the browser's alone:
+
+```ts
+// src/lib/projects.server.ts
+import { db } from "./db.server.ts";
+
+export function projectsOf(org: string) {
+  return db.projects.where({ org });
+}
+```
+
+- **The other side is given the file's names and nothing of it.** Every export of `projects.server.ts` is `undefined` in the browser, whatever imports the file there, and what the file has and imports (the database, its password) is in no file that is built for the browser, nor sent by Vite's development server. A `*.client.*` file is the same for the server: nothing of it is run or built there, so it may use `window` at its top, and import what only a browser can load.
+- **It is not checked that the names are not used.** A component that calls `projectsOf()` in the browser calls `undefined`, and TypeScript says nothing: the file is the same to it on both sides. What this sees to is that nothing of the server reaches a browser because an import was left somewhere, which `serverLoad` being taken out of a page does not see to by itself: a module that is no page keeps all of what it has.
+- **A mutation, a query and a server form are what they are in any module**: in a `*.server.*` file too, the browser has what asks the server for them. So a file can hold the app's own function, which a `serverLoad` calls, beside the query that the browser calls.
+- **Only the app's own source**: a script under `src` (`source` of `routes()`), and never a file of a package, where such a name may mean anything. A folder's name says nothing either (`src/routes/client/` is a path of pages): the file's own name does.
+- **Not a page or a layout**: what is the server's of those is said by their exports.
+- **`export * from` is refused in such a file**: the other side is given the names, which have to be written there.
+- **Exceptions and other names** are said to `routes()`, each side with patterns as Vite has them (from Vite's root, where they do not begin with `**`):
+
+```ts
+routes({
+  // A file that is for both sides, whatever its name says.
+  serverOnly: { exclude: "src/lib/shared.server.ts" },
+  // A folder as well as the names. `false` turns it off.
+  clientOnly: { include: ["**/*.client.*", "src/widgets/**"] },
+});
+```
+
 ## What the pages have of the app's addresses
 
 Two things are the pages' own, and everything else is the app's to name:
@@ -422,6 +452,7 @@ More of either may come, so an app has no page under `/_app` and no query parame
 - `fs-routes.ts`: `fsRoutes({ dir, renderer, mode })`, the pages of `src/routes` by the names of their files, given through `api.bartokPages` like any other plugin's. `*.page.*` is a page and `layout.*` or `*.layout.*` a layout of its folder and the folders inside; `[id]` is a parameter, `[...rest]` the rest of the path, a name in parentheses is not in the path, and two dashes in a name are a slash in it (`patternOf()`, which also brings a name to Unicode's composed form).
 - `fixture/`: pages with hooks and before-loads at several levels, and the two files that are written for them. The tests check that they are what the generator writes (`vitest -u` writes them again) and ask the server's routes for pages; the type checker reads the server's with the pages, and `types.ts` there says what each level has and has not. The client's tests (`src/client.test.ts`) run the client against those routes, and compare what it would render with what the server rendered.
 - `module-id.ts` (**used by nothing**: the written routes know each module's path already): `moduleId({ include, exclude })` gives a module the export `$moduleId`, on the server alone: its path from Vite's root, which is its key in the manifest of the client's build and, after a slash, its URL in development.
+- `sides.ts`: the files that are one side's alone, for `routes()`. `sideFilter()` says of a file whether it is one (a script of the source, by its name and the app's patterns), `exportedNames()` gives the names that a module exports, and `namesAlone()` writes a module that has them and nothing else. `routes()` gives that to the other side in the place of the file (a plugin of its own, before the one of the server forms), and for a file of the server's in the browser `serverOnlyForBrowser()` of `server-forms.ts` writes it, with what asks the server for each mutation and query of the file.
 - `remove-exports.ts` (used by `routes()`): `removeExports({ include, exclude, remove })`, or with `keep` for all but those, takes exports out of a module with what only they used (imports, functions, variables). Which environment it is for is said where it is used: `{ ...removeExports(…), applyToEnvironment: (environment) => environment.name === "client" }`. It reads the code with Vite's own parser (Oxc) and tells names apart with `eslint-scope`; `removeExportsFrom(code, file, selection)` is the same without Vite.
 
 ## License and credits

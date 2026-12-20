@@ -6,6 +6,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import MagicString, { type SourceMap } from "magic-string";
 import { parseSync } from "vite";
+import { exportedNames, namesAlone } from "./sides.ts";
 
 /** What a function of the server is: a form's, or one that is called. */
 export type Kind = "form" | "mutation" | "query";
@@ -333,6 +334,67 @@ export function stubServerForms(
 	}
 
 	return { code: s.toString(), map: s.generateMap({ hires: "boundary" }) };
+}
+
+/**
+ * A module that is the server's alone, by its name, as the browser has
+ * it: the names that it exports and nothing of it. A mutation or a query
+ * among them is what asks the server, and a form is its name, since those
+ * are the browser's to use: everything else is `undefined`.
+ *
+ * @param calls As for {@link stubServerForms}, made when there is a
+ * mutation or a query to write it into.
+ */
+export function serverOnlyForBrowser(
+	code: string,
+	file: string,
+	fromRoot: string,
+	runtime: string,
+	lang: Lang | undefined,
+	calls: () => { runtime: string; prefix: string; under?: readonly number[] },
+): string {
+	const names = exportedNames(code, file, lang);
+	const found = new Map(
+		findServerForms(code, file, runtime, lang).map((form) => [form.name, form]),
+	);
+
+	const values = new Map<string, string>();
+	const called = new Set<"mutation" | "query">();
+	let place: ReturnType<typeof calls> | undefined;
+	for (const { exported, local } of names) {
+		const form = local === undefined ? undefined : found.get(local);
+		if (!form) continue;
+
+		const id = JSON.stringify(formId(fromRoot, form.name, form.kind));
+		if (form.kind === "form") {
+			values.set(exported, `{ id: ${id} }`);
+			continue;
+		}
+
+		called.add(form.kind);
+		place ??= calls();
+		values.set(
+			exported,
+			`${CALLERS[form.kind][1]}(${id}, ${JSON.stringify(place.prefix)}${
+				place.under ? ", " + JSON.stringify(place.under) : ""
+			})`,
+		);
+	}
+
+	return namesAlone(
+		names.map((name) => name.exported),
+		`${fromRoot} is the server's alone, as its name says: the browser has its names, and of what it is only what asks the server.`,
+		{
+			values,
+			before:
+				called.size > 0
+					? `import { ${[...called]
+							.sort()
+							.map((kind) => CALLERS[kind].join(" as "))
+							.join(", ")} } from ${JSON.stringify(place!.runtime)};`
+					: "",
+		},
+	);
 }
 
 const SCRIPT = /\.[cm]?[jt]sx?$/;

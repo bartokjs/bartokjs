@@ -522,6 +522,63 @@ function suite(renderer: string, mode: Mode) {
 				}
 			});
 
+			test("a file that is one side's alone, by its name, is names alone for the other", async () => {
+				const WORD = "kept-by-the-server-alone";
+				const MARK = "kept-by-the-browser-alone";
+
+				await open("/sides");
+				// The server has its own file, and of the browser's the names.
+				expect(await page.locator("#server").textContent()).toBe(
+					`string undefined ${WORD.length}`,
+				);
+				// The browser the other way. A query of the server's file is
+				// still what asks the server.
+				await page.waitForFunction(
+					() => document.getElementById("browser")?.textContent !== "",
+				);
+				expect(await page.locator("#browser").textContent()).toBe(
+					`undefined undefined function ${WORD.length} ${MARK}`,
+				);
+				expect(errors).toEqual([]);
+
+				if (dev) {
+					// Vite's own server is asked, where the app listens beside it.
+					const module = await page.evaluate(() =>
+						fetch("/src/routes/sides/word.server.ts").then((r) => r.text()),
+					);
+					expect(module).toContain("askLength");
+					expect(module).not.toContain(WORD);
+				} else {
+					const read = (folder: string): [string, string][] =>
+						fs
+							.readdirSync(folder, { withFileTypes: true, recursive: true })
+							.filter((entry) => entry.isFile() && /\.m?js$/.test(entry.name))
+							.map((entry) => {
+								const file = path.join(entry.parentPath, entry.name);
+								return [file, fs.readFileSync(file, "utf8")];
+							});
+
+					const forBrowser = read(path.join(ROOT, clientFiles, "assets"));
+					expect(forBrowser.length).toBeGreaterThan(10);
+					for (const [file, code] of forBrowser) {
+						expect(code, file).not.toContain(WORD);
+					}
+					expect(forBrowser.some(([, code]) => code.includes(MARK))).toBe(true);
+
+					// And the server's files, where the build has them apart.
+					const server = path.join(ROOT, dist, "server");
+					if (mode !== "cloudflare" && fs.existsSync(server)) {
+						const forServer = read(server);
+						expect(forServer.some(([, code]) => code.includes(WORD))).toBe(
+							true,
+						);
+						for (const [file, code] of forServer) {
+							expect(code, file).not.toContain(MARK);
+						}
+					}
+				}
+			});
+
 			test("doesn't flash unstyled content", async () => {
 				// Without a script, the style is there if the document has it.
 				await plain.goto(host + "/css");

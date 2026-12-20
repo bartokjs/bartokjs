@@ -1391,6 +1391,116 @@ describe("in Vite", () => {
 		}
 	});
 
+	it("gives each side the names alone of a file that is the other's, by its name", async () => {
+		const files: Record<string, string> = {
+			"src/lib/secret.server.ts": [
+				`import { serverQuery } from "@bartokjs/pages";`,
+				`import { secret } from "only-on-the-server";`,
+				`export const KEY: string = "hunter2" + secret;`,
+				`export const length = serverQuery(() => KEY.length);`,
+			].join("\n"),
+			"src/lib/widget.client.ts": [
+				`export const WIDGET = "only-in-a-browser";`,
+				`export default function width(): number { return window.innerWidth; }`,
+			].join("\n"),
+			// One that the app says is no such file, whatever its name.
+			"src/lib/both.server.ts": `export const BOTH = "for-both-sides";`,
+			// And a package's, whose names mean nothing here.
+			"node_modules/a-package/package.json": `{ "name": "a-package", "type": "module" }`,
+			"node_modules/a-package/index.server.js": `export const OF_A_PACKAGE = "a-package-is-left-alone";`,
+			// A page is not one either: its exports say what is whose.
+			"src/routes/named.server.page.tsx": [
+				`export function serverLoad() { return {}; }`,
+				`export default function Named() { return "a-page-is-left-alone"; }`,
+			].join("\n"),
+		};
+		for (const [name, content] of Object.entries(files)) {
+			await mkdir(dirname(join(root, name)), { recursive: true });
+			await writeFile(join(root, name), content);
+		}
+
+		const server = await createServer({
+			root,
+			configFile: false,
+			logLevel: "silent",
+			appType: "custom",
+			server: { middlewareMode: true, ws: false },
+			optimizeDeps: { noDiscovery: true },
+			plugins: [
+				renderer(),
+				fsRoutes(),
+				routes({ serverOnly: { exclude: "src/lib/both.server.ts" } }),
+				{
+					name: "stand-ins",
+					resolveId: (id) =>
+						id === "only-on-the-server" || id === "@bartokjs/pages/client"
+							? "\0" + id
+							: null,
+					load: (id) =>
+						id === "\0only-on-the-server"
+							? `export const secret = 1;`
+							: id === "\0@bartokjs/pages/client"
+								? `export const query = () => {};`
+								: null,
+				},
+			],
+		});
+
+		try {
+			const { client, ssr } = server.environments;
+			const id = formId("src/lib/secret.server.ts", "length", "query");
+
+			// The server's alone: the server has it as it is, with its query
+			// named, and the written routes have the query.
+			const secret = "/src/lib/secret.server.ts";
+			const onServer = await ssr.transformRequest(secret);
+			expect(onServer?.code).toContain("hunter2");
+			expect(onServer?.code).toContain(`length.id = "${id}"`);
+			expect(await generated()).toContain(
+				`"${id}": () => import("./lib/secret.server.ts"),`,
+			);
+
+			// The browser has its names: nothing for what is the server's,
+			// and what asks the server for the query.
+			const inBrowser = await client.transformRequest(secret);
+			expect(inBrowser?.code).not.toContain("hunter2");
+			expect(inBrowser?.code).not.toContain("only-on-the-server");
+			expect(inBrowser?.code).not.toContain("serverQuery");
+			expect(inBrowser?.code).toContain(`__bartokPagesQuery("${id}", "/")`);
+			expect(inBrowser?.code).toMatch(
+				/export \{ __bartokPagesNothing as KEY, __bartokPagesMade1 as length \}/,
+			);
+
+			// The browser's alone, the other way.
+			const widget = "/src/lib/widget.client.ts";
+			expect((await client.transformRequest(widget))?.code).toContain(
+				"only-in-a-browser",
+			);
+			const widgetOnServer = await ssr.transformRequest(widget);
+			expect(widgetOnServer?.code).not.toContain("only-in-a-browser");
+			expect(widgetOnServer?.code).not.toContain("innerWidth");
+			expect(widgetOnServer?.code).toContain("__bartokPagesNothing");
+			expect(widgetOnServer?.code).toContain("WIDGET");
+			expect(widgetOnServer?.code).toContain("default");
+
+			// What is left as it is, for both: the file that the app excepts,
+			// a package's file, a page.
+			for (const [module, text] of [
+				["/src/lib/both.server.ts", "for-both-sides"],
+				["/node_modules/a-package/index.server.js", "a-package-is-left-alone"],
+				["/src/routes/named.server.page.tsx", "a-page-is-left-alone"],
+			] as const) {
+				expect((await client.transformRequest(module))?.code).toContain(text);
+				expect((await ssr.transformRequest(module))?.code).toContain(text);
+			}
+		} finally {
+			await server.close();
+			await rm(join(root, "src/lib"), { recursive: true });
+			await rm(join(root, "node_modules"), { recursive: true });
+			await rm(join(root, "src/routes/named.server.page.tsx"));
+		}
+	});
+
 	it("writes it again when a page comes, changes or goes, in development", async () => {
 		const server = await createServer({
 			root,
