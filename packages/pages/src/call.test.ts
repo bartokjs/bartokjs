@@ -132,13 +132,13 @@ describe("a query in the browser", () => {
 		const text = stringify(input);
 		expect(asked).toEqual([
 			{
-				url: `/_app/fn/orgs/acme/abc/${callKey(text)}.json?i=${encodeURIComponent(text)}`,
+				url: `/_app/fn/orgs/acme/abc/${callKey(text)}.json?_input=${encodeURIComponent(text)}`,
 				init: { method: "GET", headers: { accept: "application/json" } },
 			},
 		]);
 		// What the server reads from it is what was sent.
 		expect(
-			new URL(asked[0]!.url, "http://localhost").searchParams.get("i"),
+			new URL(asked[0]!.url, "http://localhost").searchParams.get("_input"),
 		).toBe(text);
 	});
 
@@ -311,7 +311,7 @@ describe("the page that a function of the server is called for", () => {
 		expect(asked).toEqual([
 			"/_app/fn/orgs/acme/abc?invite=x%20y&a=1",
 			`/_app/fn/orgs/acme/def/${callKey("")}.json?invite=x`,
-			`/_app/fn/orgs/acme/def/${callKey(text)}.json?i=${encodeURIComponent(text)}&invite=x`,
+			`/_app/fn/orgs/acme/def/${callKey(text)}.json?_input=${encodeURIComponent(text)}&invite=x`,
 			`/_app/fn/ghi/${callKey("")}.json?preview=1`,
 		]);
 	});
@@ -319,8 +319,8 @@ describe("the page that a function of the server is called for", () => {
 	test("a query is not called for an address that has what it is called with", async () => {
 		const asked = browser(0, {});
 		await expect(
-			query("def", "/orgs/{org}", [1, 2]).at("/orgs/acme?i=1")(),
-		).rejects.toThrow(/`i` in its query string/);
+			query("def", "/orgs/{org}", [1, 2]).at("/orgs/acme?_input=1")(),
+		).rejects.toThrow(/`_input` in its query string/);
 		expect(asked).toEqual([]);
 	});
 

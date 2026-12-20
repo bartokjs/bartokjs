@@ -43,8 +43,12 @@ export function callPath(
 	);
 }
 
-/** The query parameter that has what a query is called with. */
-export const CALL_INPUT = "i";
+/**
+ * The query parameter that has what a query is called with. As every
+ * parameter of the pages' own, its name begins with an underscore, which
+ * leaves the others to the app.
+ */
+export const CALL_INPUT = "_input";
 
 /**
  * A name for what a query is called with, as devalue wrote it: what the

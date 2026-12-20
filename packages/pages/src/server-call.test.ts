@@ -359,7 +359,7 @@ describe("a query", () => {
 		const text = input === undefined ? "" : stringify(input);
 		return (
 			`/_app/fn/orgs/${org}/${id}/${callKey(text)}.json` +
-			(text === "" ? "" : "?i=" + encodeURIComponent(text))
+			(text === "" ? "" : "?_input=" + encodeURIComponent(text))
 		);
 	};
 
@@ -377,7 +377,7 @@ describe("a query", () => {
 		expect(asked).toEqual([["acme", "ada"]]);
 
 		// Without a schema it takes nothing, and reads nothing.
-		const other = await send(at("n1") + "?i=%5Bnothing", {});
+		const other = await send(at("n1") + "?_input=%5Bnothing", {});
 		expect(await said(other)).toEqual({ pages: "dev", ok: true, data: "now" });
 	});
 
@@ -386,7 +386,7 @@ describe("a query", () => {
 		const text = stringify({ text: "ada" });
 
 		const response = await send(
-			"/_app/fn/orgs/acme/f1/anything.json?i=" + encodeURIComponent(text),
+			"/_app/fn/orgs/acme/f1/anything.json?_input=" + encodeURIComponent(text),
 			{},
 		);
 		expect(response.status).toBe(200);
@@ -419,7 +419,7 @@ describe("a query", () => {
 		// Called with nothing: the schema is asked about that too.
 		expect((await send(at("f1"), {})).status).toBe(422);
 
-		const broken = await send(at("f1") + "?i=%7Bnothing", {});
+		const broken = await send(at("f1") + "?_input=%7Bnothing", {});
 		expect(broken.status).toBe(400);
 		expect((await said(broken)).data.name).toBe("invalidBody");
 

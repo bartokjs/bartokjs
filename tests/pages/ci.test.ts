@@ -1889,7 +1889,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(requests).toHaveLength(1);
 				const [, address] = /^GET (\S+)$/.exec(requests[0]!)!;
 				expect(address).toMatch(
-					/^\/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]{14}\.json\?i=[^&]+$/,
+					/^\/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]{14}\.json\?_input=[^&]+$/,
 				);
 				expect(await marked()).toBe(true);
 				expect(errors).toEqual([]);
