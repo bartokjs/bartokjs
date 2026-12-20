@@ -2332,10 +2332,11 @@ const app = bartok()
 - **What comes back** is the status, the headers and the body as it comes, every `Set-Cookie` by itself. A redirect goes to the client and is not followed. Nothing is rewritten: a `Location` and the domain of a cookie are the other server's. A hook after it can set a header of the answer, as of any other.
 - **A body that the other server compressed goes to the client as it is** on Node, which is asked through `node:http` and not through `fetch`, and on Bun. On Deno and in a worker `fetch` decodes it: the answer then no longer says `Content-Encoding` and the length of what was encoded, and the other server is asked for what the runtime can decode, whatever the client takes. What stands in front of a worker compresses it again for a client that takes that (seen in workerd behind Miniflare, which does there what Cloudflare's edge does).
 - **A server that cannot be reached**, or that breaks before it answers, is an empty 502. With `timeout` (in milliseconds) one that does not begin its answer in time is an empty 504; a body that has begun may take as long as it likes. Both are reported, unless `onError` in the options answers in their place. One that breaks in the middle of its body breaks the client's, which Bun prints by itself.
+- **Node's way is a file of its own**, which the conditions of the package give to Node (`node`, with `bun` and `deno` before it, as for `bartokjs/serve`). Everything else has the proxy of `fetch`, with nothing in it that names a module of Node: so what is bundled for a worker or compiled for Fastly Compute has nothing to look for. A tool that resolves as Node does and runs elsewhere is given Node's file, which asks with `fetch` there all the same.
 - **`fetch` in the options** asks the other server in place of the means of the runtime: the `fetch` of a binding to another worker, one that names a backend of Fastly Compute, or one of a test.
 - **WebSockets are not passed on**: such a request reaches the other server without its `Upgrade`. On Node, `http-proxy-middleware` is a [middleware](#middleware-of-node-around-the-app) that does.
 
-Run by the tests on Node, Bun and Deno, and in workerd; against a server with TLS by hand, on Node.
+Run by the tests on Node, Bun and Deno, in workerd, and in Viceroy for Fastly Compute; against a server with TLS by hand, on Node.
 
 ## A server
 

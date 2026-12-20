@@ -24,7 +24,11 @@ import {
 	type Runtime,
 } from "../serve/fixture-main.ts";
 import type { ServeFn, Server } from "../serve/serve-interface.ts";
-import { proxy, type ProxyOptions } from "./proxy.ts";
+import type { proxy as Proxy, ProxyOptions } from "./proxy.ts";
+
+// The `proxy()` of the runtime's entry, as the package's conditions give
+// it: Node's own on Node, and the one of `fetch` on the others.
+let proxy: typeof Proxy;
 
 const PLAIN = "a body that is worth compressing. ".repeat(200);
 const GZIPPED = gzipSync(PLAIN);
@@ -636,6 +640,11 @@ const checks: Record<string, Check> = {
 /** The names of the checks, for the tests to have one test for each. */
 export const CHECKS = Object.keys(checks);
 
-export function main(serve: ServeFn, runtime: Runtime): Promise<never> {
+export function main(
+	serve: ServeFn,
+	runtime: Runtime,
+	ofRuntime: typeof Proxy,
+): Promise<never> {
+	proxy = ofRuntime;
 	return runChecks(checks, serve, runtime);
 }

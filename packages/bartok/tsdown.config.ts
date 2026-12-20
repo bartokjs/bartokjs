@@ -20,6 +20,7 @@ export default defineConfig([
 			log: "./src/log/index.ts",
 			multipart: "./src/multipart/index.ts",
 			proxy: "./src/proxy/index.ts",
+			"proxy-node": "./src/proxy/proxy-node.ts",
 			"rate-limit": "./src/rate-limit/index.ts",
 			"request-id": "./src/request-id/index.ts",
 			"s3-storage": "./src/s3-storage/index.ts",
