@@ -17,7 +17,23 @@ import { Link, useLocation } from "@bartokjs/preact";
 
 ## Libraries that are written for React
 
-Preact's plugin for Vite gives a library `preact/compat` where it asks for `react`, by an alias. An alias is Vite's, and on the server Vite leaves an app's dependencies outside what it bundles, for the runtime to import: such a library is then given React itself, if it is installed, and the first of its hooks fails ("Invalid hook call", or nothing to read `useEffect` of), since what renders is Preact. So a library that uses React is named as one that is not left outside:
+A library that imports `react` is to be given Preact in its place wherever it is loaded: in the browser's bundle, in the server's, and by the runtime itself, where the bundler left the library outside (Vite does for a server's dependencies). An alias of the bundler's, which Preact's plugin for Vite sets, reaches what is bundled and nothing else: a library that the runtime imports is given React itself, if it is installed, and its first hook fails ("Invalid hook call"), since what renders is Preact.
+
+So it is said where everything looks, in `package.json`, with the package that Preact has for it:
+
+```json
+{
+  "dependencies": {
+    "preact": "^11.0.0",
+    "react": "npm:@preact/compat",
+    "react-dom": "npm:@preact/compat"
+  }
+}
+```
+
+What is installed as `react` and `react-dom` is then `@preact/compat`, which is `preact/compat` by another name, and whatever asks for either gets it: Vite, Node, Bun, another bundler, a library's own dependencies. This was tried with TanStack Query in an app outside this repository, installed from the packages as they are packed: in development and built, with nothing said of the library in Vite's configuration. `@preact/compat` has no types; the type check passed there with `skipLibCheck`, and Preact's documentation has the `paths` for a checker that is to see Preact's types as React's.
+
+Where `package.json` cannot say it, as in an app that is built for both (the test app of this repository, `tests/pages`), the library is named as one that Vite does not leave outside, and the alias reaches it:
 
 ```ts
 // vite.config.ts
@@ -27,7 +43,7 @@ export default defineConfig({
 });
 ```
 
-The browser's side needs nothing: everything is bundled there. This is how the test app runs TanStack Query on Preact (`tests/pages`).
+That is one line for each such library, and for those that they bring.
 
 ## Parts that wait
 

@@ -229,6 +229,9 @@ export default defineConfig({
 						// place by an alias, and an alias is Vite's: what is left
 						// outside is given React itself by the runtime, and its hooks
 						// find no component of React's. So it is not left outside.
+						// (An app of Preact alone says `"react": "npm:@preact/compat"`
+						// in its `package.json`, and needs none of this. This one is
+						// built for React too.)
 						...(renderer === "preact" && {
 							noExternal: ["@tanstack/react-query"],
 						}),

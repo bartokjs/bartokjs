@@ -1,3 +1,9 @@
+// Fastly Compute has no `AbortController`. Code that is written for
+// anywhere makes one all the same (TanStack Query's client does, for a
+// query that it runs), so the app brings one, before anything else is
+// loaded. It stops nothing of the platform's: a `fetch` there takes no
+// signal.
+import "abortcontroller-polyfill/dist/abortcontroller-polyfill-only";
 import { createFastlyListener, type FastlyFetchEvent } from "bartokjs/fastly";
 import { command } from "vite-plugin-fastly:environment";
 import { app } from "./app.ts";

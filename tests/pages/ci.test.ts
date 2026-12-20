@@ -2095,43 +2095,39 @@ function suite(renderer: string, mode: Mode) {
 					expect(gets[0]).not.toBe(gets[1]);
 				});
 
-				// Fastly Compute has no `AbortController`, which the library's
-				// client makes one of for a query that it runs: there a load
-				// cannot fill one, and a page has its data the other way.
-				test.skipIf(fastly)(
-					"what the server's own client was filled with is the browser's client's too",
-					async () => {
-						await keep(["first"]);
-						const { html } = await get("/query/dehydrated", {
-							headers: { cookie: `notes=${kept(["first"])}` },
-						}).then(async (response) => ({ html: await response.text() }));
-						expect(html).toContain("<li>first</li>");
-						expect(html).toContain(`<p id="state">there</p>`);
-						// A part that would wait for the query has it, and did not ask.
-						expect(html).toContain(`<p id="suspended">1 in all</p>`);
+				// On Fastly Compute too, which has no `AbortController` for the
+				// library's client: the app's entry for it brings one.
+				test("what the server's own client was filled with is the browser's client's too", async () => {
+					await keep(["first"]);
+					const { html } = await get("/query/dehydrated", {
+						headers: { cookie: `notes=${kept(["first"])}` },
+					}).then(async (response) => ({ html: await response.text() }));
+					expect(html).toContain("<li>first</li>");
+					expect(html).toContain(`<p id="state">there</p>`);
+					// A part that would wait for the query has it, and did not ask.
+					expect(html).toContain(`<p id="suspended">1 in all</p>`);
 
-						const requests = await asked(async () => {
-							await open("/query/dehydrated");
-							await says("state", "there");
-						});
-						expect(await notes()).toEqual(["first"]);
-						expect(calls(requests)).toEqual([]);
-						expect(errors).toEqual([]);
+					const requests = await asked(async () => {
+						await open("/query/dehydrated");
+						await says("state", "there");
+					});
+					expect(await notes()).toEqual(["first"]);
+					expect(calls(requests)).toEqual([]);
+					expect(errors).toEqual([]);
 
-						// And by a link, with the browser's client as it is by then.
-						await open("/query");
-						await mark();
-						await page.locator("#text").fill("second");
-						await page.locator("#add").click();
-						await says("count", "2 notes");
-						await page.locator("#to-dehydrated").click();
-						await sees("Dehydrated notes");
-						expect(await notes()).toEqual(["first", "second"]);
-						await says("suspended", "2 in all");
-						expect(await marked()).toBe(true);
-						expect(errors).toEqual([]);
-					},
-				);
+					// And by a link, with the browser's client as it is by then.
+					await open("/query");
+					await mark();
+					await page.locator("#text").fill("second");
+					await page.locator("#add").click();
+					await says("count", "2 notes");
+					await page.locator("#to-dehydrated").click();
+					await sees("Dehydrated notes");
+					expect(await notes()).toEqual(["first", "second"]);
+					await says("suspended", "2 in all");
+					expect(await marked()).toBe(true);
+					expect(errors).toEqual([]);
+				});
 
 				test("a page that the browser renders asks its queries there", async () => {
 					await keep(["first"]);
