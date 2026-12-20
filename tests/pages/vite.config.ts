@@ -4,7 +4,7 @@ import { reactRenderer } from "@bartokjs/react/vite";
 import { vavite } from "vavite";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { fastly } from "vite-plugin-fastly";
-import { defineConfig, type Plugin } from "vite";
+import { createRunnableDevEnvironment, defineConfig, type Plugin } from "vite";
 
 // One app for both renderers. It is written for React; for Preact `react`
 // is `preact/compat` (Preact's preset for Vite sees to that) and what the
@@ -121,6 +121,21 @@ export default defineConfig({
 			},
 		},
 		ssr: {
+			// Where Vite is run by Bun or by Deno, its runner is told to find
+			// the lines of what was thrown by itself. Left alone it asks the
+			// runtime to (`process.setSourceMapsEnabled`), since the function
+			// is there: but neither does it for code that is run from a
+			// string, as the runner runs a module, and a stack then has the
+			// lines of what Vite made of a file.
+			...(plain &&
+				runtime !== "node" && {
+					dev: {
+						createEnvironment: (name, config) =>
+							createRunnableDevEnvironment(name, config, {
+								runnerOptions: { sourcemapInterceptor: "prepareStackTrace" },
+							}),
+					},
+				}),
 			build: {
 				outDir: `${dist}/server`,
 				...(plain && {

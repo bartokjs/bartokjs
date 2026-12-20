@@ -933,12 +933,13 @@ function suite(renderer: string, mode: Mode) {
 					const [message, stack] = (await overlay())!;
 					expect(message).toBe("Thrown by a load, for the tests");
 					// Where it was thrown: the file, and its line as the file
-					// is written, where what runs the modules says the line so
-					// (Vite's runner does on Node and in workerd; on Bun, on
-					// Deno and in Fastly's server the line is the one of what
-					// Vite made of the file).
+					// is written, where what runs the modules says the line so.
+					// Vite's runner does on Node and in workerd, and on Bun and
+					// on Deno since it is told to (`vite.config.ts`). In
+					// Fastly's server the line is the one of what Vite made of
+					// the file.
 					expect(stack).toContain("(error).page.tsx");
-					if (mode === "dev" || mode === "dev-cloudflare") {
+					if (mode !== "dev-fastly") {
 						expect(stack).toContain("(error).page.tsx:2:");
 					}
 
