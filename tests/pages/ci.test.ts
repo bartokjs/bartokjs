@@ -2266,6 +2266,66 @@ function suite(renderer: string, mode: Mode) {
 					expect(page.url()).toBe(host + pathname);
 				}
 			});
+
+			// One of the two is the browser's to render: its document is a
+			// shell, for which nothing of a page runs.
+			const SHELLS = [
+				// The first is the browser's: the shell is the answer for
+				// everybody, and who the page is for is said with its data.
+				[
+					"shell-member",
+					"/conditional/shell?member",
+					"In a browser, for a member",
+					true,
+				],
+				[
+					"shell-visitor",
+					"/conditional/shell",
+					"After a shell, for a visitor",
+					true,
+				],
+				// The second is the browser's: the first answers for a
+				// member, and the shell for anybody else.
+				[
+					"back-member",
+					"/conditional/back?member",
+					"Rendered for a member",
+					false,
+				],
+				[
+					"back-visitor",
+					"/conditional/back",
+					"In a browser, for a visitor",
+					true,
+				],
+			] as const;
+
+			test("one of two pages at a path answers when one is the browser's to render", async () => {
+				for (const [, pathname, text, shell] of SHELLS) {
+					const response = await get(pathname);
+					expect(response.status).toBe(200);
+					const html = await response.text();
+					if (shell) expect(html).not.toContain("<h1>");
+					else expect(html).toContain(`<h1>${text}</h1>`);
+
+					errors = [];
+					await page.goto(host + pathname);
+					await sees(text);
+					await page.locator("body.hydrated").waitFor();
+					await sees(text);
+					expect(errors).toEqual([]);
+				}
+			});
+
+			test("one of two pages at a path answers when one is the browser's to render with client-side nav", async () => {
+				for (const [id, pathname, text] of SHELLS) {
+					await open("/guard-links");
+					await page.locator("#" + id).click();
+					await sees(text);
+					expect(page.url()).toBe(host + pathname);
+					expect(errors).toEqual([]);
+				}
+			});
 		});
 
 		describe("a hook of the app's before the pages", () => {

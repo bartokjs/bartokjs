@@ -292,7 +292,11 @@ export default defineConfig({
 					: route.pattern.startsWith("/client/loaded")
 						? { mode: "client", data: true }
 						: route.pattern.startsWith("/client") ||
-							  route.pattern === "/query/client"
+							  route.pattern === "/query/client" ||
+							  // One of two pages at a path: the first of the one pair,
+							  // the second of the other.
+							  route.page.endsWith("(member)/shell.page.tsx") ||
+							  route.page.endsWith("(visitor)/back.page.tsx")
 							? "client"
 							: undefined,
 		}),

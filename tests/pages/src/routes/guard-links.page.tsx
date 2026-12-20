@@ -9,6 +9,10 @@ const LINKS = [
 	["redirect", "/guard?allow-outer&redirect"],
 	["member", "/conditional?member"],
 	["visitor", "/conditional"],
+	["shell-member", "/conditional/shell?member"],
+	["shell-visitor", "/conditional/shell"],
+	["back-member", "/conditional/back?member"],
+	["back-visitor", "/conditional/back"],
 ] as const;
 
 export default function GuardLinksPage() {
