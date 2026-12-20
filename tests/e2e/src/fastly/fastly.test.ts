@@ -339,7 +339,13 @@ describe.skipIf(!tools)("the Fastly adapter in Viceroy", () => {
 		const response = await fetch(`${origin}/wait-until`);
 
 		expect(response.status).toBe(204);
-		expect((await seen()).sort()).toEqual([
+
+		// However long the work takes on a machine that is busy.
+		const lines: string[] = [];
+		for (let tries = 0; lines.length < 2 && tries < 50; tries++) {
+			lines.push(...(await seen()));
+		}
+		expect(lines.sort()).toEqual([
 			"reported: Error: background work failed",
 			"the work after the response is done",
 		]);

@@ -35,12 +35,17 @@ describeFetchAdapter({
 				codeFromStrings: false,
 			});
 
-			// The response came before the work was done.
+			// The response came before the work was done, which takes long
+			// enough for this to be asked first on a machine that is busy.
 			expect((await seen()).log).toEqual([]);
-			await new Promise((resolve) => setTimeout(resolve, 150));
-			expect((await seen()).log).toEqual([
-				"the work after the response is done",
-			]);
+
+			// And however long it then takes there.
+			let log: string[] = [];
+			for (let tries = 0; log.length === 0 && tries < 100; tries++) {
+				await new Promise((resolve) => setTimeout(resolve, 50));
+				({ log } = await seen());
+			}
+			expect(log).toEqual(["the work after the response is done"]);
 		});
 
 		test("the address of the client is the header that Cloudflare sets", async () => {

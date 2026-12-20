@@ -21,7 +21,7 @@ const worker = bartok()
 
 		// Work that goes on after the response was sent.
 		request.waitUntil(
-			sleep(50).then(() => {
+			sleep(500).then(() => {
 				log.push("the work after the response is done");
 			}),
 		);
