@@ -7,6 +7,8 @@ const LINKS = [
 	["both", "/guard?allow-outer&allow-inner"],
 	["rewrite", "/guard?allow-outer&rewrite"],
 	["redirect", "/guard?allow-outer&redirect"],
+	["member", "/conditional?member"],
+	["visitor", "/conditional"],
 ] as const;
 
 export default function GuardLinksPage() {

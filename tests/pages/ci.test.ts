@@ -2037,6 +2037,36 @@ function suite(renderer: string, mode: Mode) {
 
 				expect(page.url()).toBe(host + "/guard/redirected?allow-outer");
 			});
+
+			// Two pages at one path: the first, by its file's name, says
+			// that it is not there, and the second answers.
+			const PAIR = [
+				["member", "/conditional?member", "For a member"],
+				["visitor", "/conditional", "For a visitor"],
+			] as const;
+
+			test("one of two pages at a path answers", async () => {
+				for (const [, pathname, text] of PAIR) {
+					const response = await get(pathname);
+					expect(response.status).toBe(200);
+					expect(await response.text()).toContain(`<h1>${text}</h1>`);
+
+					await page.goto(host + pathname);
+					await sees(text);
+					await page.locator("body.hydrated").waitFor();
+					// Still there once the browser has taken the page over.
+					await sees(text);
+				}
+			});
+
+			test("one of two pages at a path answers with client-side nav", async () => {
+				for (const [id, pathname, text] of PAIR) {
+					await open("/guard-links");
+					await page.locator("#" + id).click();
+					await sees(text);
+					expect(page.url()).toBe(host + pathname);
+				}
+			});
 		});
 
 		describe("a hook of the app's before the pages", () => {

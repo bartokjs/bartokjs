@@ -799,18 +799,35 @@ export function generateRoutes(
 
 	const sorted = inOrder(routes);
 
-	// Two pages at one path: file names can say one path in more than one
-	// way (a folder or two dashes, a parameter by another name, a
-	// character or its percent-encoding), and only the first would ever
-	// be found. Bartok's own matcher says what is the same to it.
-	const taken = new RouteMatcher<string>();
+	// Two pages at one path are a page behind a condition and the page for
+	// when it does not hold: the first, in the order of their files, says
+	// `NO_MATCH` and Bartok asks the next. So the first has to have
+	// something that can say it, in a level that the next is not behind
+	// too. Without one the next is never reached, and that is two files
+	// which say one path by mistake (a folder or two dashes, a parameter
+	// by another name, a character or its percent-encoding). Bartok's own
+	// matcher says what is the same path to it.
+	const taken = new RouteMatcher<{ last: ResolvedRoute }>();
+	// The pages that answer when another has said that it is not there.
+	const afterAnother = new Set<string>();
 	for (const route of sorted) {
-		const first = taken.add("GET", route.pattern, route.page);
-		if (first !== undefined) {
+		const same = taken.add("GET", route.pattern, { last: route });
+		if (!same) continue;
+		afterAnother.add(route.page);
+		const before = same.last;
+		if (
+			![...before.layouts, before.page].some(
+				(module) =>
+					!route.layouts.includes(module) &&
+					DATA_EXPORTS.some((name) => exportsOfModule(module).has(name)),
+			)
+		) {
 			throw new Error(
-				`${first} and ${route.page} are pages at the same path, ${route.pattern}`,
+				`${before.page} and ${route.page} are pages at the same path, ${route.pattern}, and the second would never be reached: the first has nothing that can say \`NO_MATCH\` (${DATA_EXPORTS.join(", ")}, of its own or of a layout that the second is not in)`,
 			);
 		}
+
+		same.last = route;
 	}
 
 	// The server forms that a form of each page can be sent to: those of
@@ -1126,7 +1143,12 @@ export function generateRoutes(
 
 		chainOfPage.set(route.page, chain);
 
-		const server = needsData(route, exportsOfModule);
+		// A page without anything of the server has no data route, since the
+		// browser does not ask for it. But it asks for the page before it at
+		// the same path, and when that one says that it is not there, the
+		// answer is this one's.
+		const server =
+			needsData(route, exportsOfModule) || afterAnother.has(route.page);
 		const table = tableOf(route);
 
 		pages.push(

@@ -706,7 +706,7 @@ describe("the file of the routes", () => {
 		).toThrow(/a page has its component as its default export/);
 	});
 
-	it("refuses two pages at one path, however their files say it", () => {
+	it("refuses two pages at one path, however their files say it, where the first cannot say that it is not there", () => {
 		const both = (one: string, other: string) => () =>
 			generate(
 				[
@@ -717,7 +717,7 @@ describe("the file of the routes", () => {
 			);
 
 		expect(both("a/b.page.tsx", "a--b.page.tsx")).toThrow(
-			"a--b.page.tsx and a/b.page.tsx are pages at the same path, /a/b",
+			"a--b.page.tsx and a/b.page.tsx are pages at the same path, /a/b, and the second would never be reached: the first has nothing that can say `NO_MATCH` (serverHooks, serverBeforeLoad, serverLoad, of its own or of a layout that the second is not in)",
 		);
 		// A parameter by another name.
 		expect(both("x/[id].page.tsx", "x/[slug].page.tsx")).toThrow(
@@ -736,6 +736,73 @@ describe("the file of the routes", () => {
 			/are pages at the same path/,
 		);
 		expect(both("a/b.page.tsx", "a/c.page.tsx")).not.toThrow();
+	});
+
+	it("takes two pages at one path where the first can say that it is not there", () => {
+		const pair = (
+			exports: Record<string, string[]>,
+			layouts: [string[], string[]] = [[], []],
+		) =>
+			generate(
+				[
+					{ pattern: "/", page: "(in)/(home).page.tsx", layouts: layouts[0] },
+					{ pattern: "/", page: "(out)/(home).page.tsx", layouts: layouts[1] },
+				],
+				{
+					"(in)/(home).page.tsx": ["default"],
+					"(out)/(home).page.tsx": ["default"],
+					...exports,
+				},
+			);
+
+		// The first by its file's name has a load, a before-load or hooks.
+		for (const name of ["serverLoad", "serverHooks"]) {
+			const written = pair({ "(in)/(home).page.tsx": ["default", name] });
+			expect(written).toContain(`"(out)/(home).page"`);
+			// The second has nothing of the server, and a data route all the
+			// same: the browser asks for the first, and is answered by it.
+			expect(written).not.toContain("data: false");
+		}
+
+		// Or a layout of its own has.
+		expect(
+			pair({ "(in)/layout.tsx": ["default", "serverBeforeLoad"] }, [
+				["(in)/layout.tsx"],
+				[],
+			]),
+		).toContain(`"(out)/(home).page"`);
+
+		// A layout of both stands before both: what it says goes for the
+		// second too.
+		expect(() =>
+			pair({ "layout.tsx": ["default", "serverBeforeLoad"] }, [
+				["layout.tsx"],
+				["layout.tsx"],
+			]),
+		).toThrow(/would never be reached/);
+
+		// And so does the second having one, with the first having none.
+		expect(() =>
+			pair({ "(out)/(home).page.tsx": ["default", "serverLoad"] }),
+		).toThrow(/would never be reached/);
+
+		// Three: each before the last has to have one.
+		const three = (middle: string[]) => () =>
+			generate(
+				["a", "b", "c"].map((name) => ({
+					pattern: "/",
+					page: `(${name})/(home).page.tsx`,
+				})),
+				{
+					"(a)/(home).page.tsx": ["default", "serverLoad"],
+					"(b)/(home).page.tsx": middle,
+					"(c)/(home).page.tsx": ["default"],
+				},
+			);
+		expect(three(["default", "serverLoad"])).not.toThrow();
+		expect(three(["default"])).toThrow(
+			/^\(b\)\/\(home\)\.page\.tsx and \(c\)\/\(home\)\.page\.tsx are pages at the same path/,
+		);
 	});
 
 	it("refuses a layout that is under different layouts", () => {
