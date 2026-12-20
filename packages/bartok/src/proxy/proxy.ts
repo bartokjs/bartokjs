@@ -302,18 +302,35 @@ async function askFetch(
 	}
 
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let tooLate: Promise<never> | undefined;
 	if (timeout !== undefined) {
-		const controller = new AbortController();
-		timer = setTimeout(() => controller.abort(late), timeout);
-		const client = request.abortSignal;
-		init.signal = client
-			? AbortSignal.any([client, controller.signal])
-			: controller.signal;
+		// The time is kept by this promise, and the signal ends what was
+		// asked where it can: a platform may have no `AbortController`
+		// (Fastly Compute), and its `fetch` does not listen to one that a
+		// polyfill made.
+		const controller =
+			typeof AbortController === "undefined"
+				? undefined
+				: new AbortController();
+		tooLate = new Promise<never>((_, reject) => {
+			timer = setTimeout(() => {
+				controller?.abort(late);
+				reject(late);
+			}, timeout);
+		});
+		if (controller) {
+			const client = request.abortSignal;
+			init.signal = client
+				? AbortSignal.any([client, controller.signal])
+				: controller.signal;
+		}
 	}
 
 	let response: Response;
 	try {
-		response = await ask(url, init);
+		response = await (tooLate
+			? Promise.race([ask(url, init), tooLate])
+			: ask(url, init));
 	} catch (error) {
 		// Not every `fetch` rejects with the reason that it was given.
 		const signal = init.signal;
@@ -351,8 +368,9 @@ async function askFetch(
 
 // --- With `node:http` ---
 
-// Loaded when the first request is passed on, and by a name that a bundler
-// leaves alone: where there is no such module, nothing asks for it.
+// Had when the first request is passed on, and from the process, not by
+// an import: the compiler of a platform without these modules may look
+// for every import that it reads, and fail (Fastly Compute's does).
 let http: typeof import("node:http") | undefined;
 let https: typeof import("node:https") | undefined;
 
@@ -366,8 +384,8 @@ async function askNode(
 	late: Error,
 ): Promise<BartokResponse> {
 	const lib = secure
-		? (https ??= await import("node:https"))
-		: (http ??= await import("node:http"));
+		? (https ??= process.getBuiltinModule("node:https"))
+		: (http ??= process.getBuiltinModule("node:http"));
 
 	const method = request.method;
 	const upstream = lib.request({

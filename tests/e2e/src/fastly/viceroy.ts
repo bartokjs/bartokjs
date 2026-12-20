@@ -85,8 +85,21 @@ export interface RunningService {
 export async function startInViceroy(
 	input: string,
 	tools: FastlyTools,
+	/** The servers that the service may ask, each by its name, as URLs. */
+	backends: Record<string, string> = {},
 ): Promise<RunningService> {
 	const dir = mkdtempSync(join(tmpdir(), "bartok-fastly-"));
+
+	// What `fastly.toml` says of the local server.
+	writeFileSync(
+		join(dir, "fastly.toml"),
+		Object.entries(backends)
+			.map(
+				([name, url]) =>
+					`[local_server.backends.${name}]\nurl = ${JSON.stringify(url)}\n`,
+			)
+			.join("\n"),
+	);
 
 	writeFileSync(join(dir, "service.js"), await bundle(input));
 
@@ -110,6 +123,8 @@ export async function startInViceroy(
 		[
 			"serve",
 			join(dir, "service.wasm"),
+			"--config",
+			join(dir, "fastly.toml"),
 			"--addr",
 			`127.0.0.1:${String(port)}`,
 			"--log-stdout",

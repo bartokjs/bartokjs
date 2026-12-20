@@ -575,6 +575,27 @@ const checks: Record<string, Check> = {
 			assert.equal(slow.body.toString(), "first last");
 		}),
 
+	// As on a platform whose `fetch` takes no signal (Fastly Compute).
+	"and so is one that is asked by a fetch which listens to no signal": (
+		serve,
+	) =>
+		staged(
+			serve,
+			{
+				timeout: 100,
+				fetch: (url, init) => fetch(url, { ...init, signal: undefined }),
+			},
+			async ({ front, reported }) => {
+				const start = performance.now();
+				const answer = await ask(front, "/api/late");
+
+				assert.equal(answer.status, 504);
+				assert.ok(performance.now() - start < 500);
+				assert.equal(reported.length, 1);
+				assert.match(String(reported[0]), /did not begin its answer in 100 ms/);
+			},
+		),
+
 	"onError answers in place of the 502, and nothing is reported": (serve) =>
 		staged(
 			serve,

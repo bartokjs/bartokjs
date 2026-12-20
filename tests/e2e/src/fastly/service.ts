@@ -7,6 +7,7 @@
 // test reads what Viceroy logs.
 import { bartok } from "../../../../packages/bartok/src/http.ts";
 import { parseJson } from "../../../../packages/bartok/src/parse-json.ts";
+import { proxy } from "../../../../packages/bartok/src/proxy/proxy.ts";
 import {
 	BartokResponse,
 	empty,
@@ -43,6 +44,17 @@ const events = new ServerSentEventsSource({
 	},
 });
 
+// A service asks another server as a backend, which has a name: the one
+// of the tests is `other` (`fastly.toml`, which the tests write). The
+// host of the URL is then no more than what the other server is told.
+const ofOther = (url: string, init: RequestInit) =>
+	fetch(url, { ...init, backend: "other" } as RequestInit);
+const toOther = proxy("http://other.test", { fetch: ofOther });
+const toOtherInTime = proxy("http://other.test", {
+	fetch: ofOther,
+	timeout: 300,
+});
+
 const app = bartok()
 	// The platform has no `AbortController`. A request that asks for one is
 	// given a polyfill before anything else runs, as a service that needs
@@ -68,6 +80,13 @@ const app = bartok()
 		serverSentEvents(request, async function* (signal) {
 			yield { data: String(signal.aborted) };
 		}),
+	)
+	// The prefix of these routes is `/`: the path is passed as it is.
+	.all("/proxy{+rest}", (ctx) => toOther.handler(ctx))
+	.all("/proxy-in-time{+rest}", (ctx) => toOtherInTime.handler(ctx))
+	// With no backend named, of a server that each request names.
+	.all("/proxy-unnamed{+rest}", (ctx) =>
+		proxy(ctx.request.headers.get("x-target")!).handler(ctx),
 	)
 	.use(timeout(1000))
 	.get("/timeout-signal", (ctx) =>

@@ -1,7 +1,8 @@
 // The Fastly adapter in a service that is compiled as one for Fastly
 // Compute is, and run in Viceroy, the platform's local server: see
 // `viceroy.ts` for what that takes, and for when these tests are skipped.
-import { connect } from "node:net";
+import { createServer, type Server } from "node:http";
+import { connect, type AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { fastlyTools, startInViceroy, type RunningService } from "./viceroy.ts";
 
@@ -12,16 +13,46 @@ describe.skipIf(!tools)("the Fastly adapter in Viceroy", () => {
 	let port: number;
 	let origin: string;
 
+	// The server that the service's proxy asks.
+	let other: Server;
+	let target: string;
+
 	beforeAll(async () => {
+		other = createServer((req, res) => {
+			const chunks: Buffer[] = [];
+			req.on("data", (chunk: Buffer) => chunks.push(chunk));
+			req.on("end", () => {
+				setTimeout(
+					() => {
+						res.setHeader("content-type", "application/json");
+						res.end(
+							JSON.stringify({
+								method: req.method,
+								url: req.url,
+								headers: req.headers,
+								body: Buffer.concat(chunks).toString(),
+							}),
+						);
+					},
+					req.url?.endsWith("/slow") ? 1500 : 0,
+				);
+			});
+		});
+		await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+		target = `http://127.0.0.1:${String((other.address() as AddressInfo).port)}`;
+
 		service = await startInViceroy(
 			new URL("./service.ts", import.meta.url).pathname,
 			tools!,
+			{ other: target },
 		);
 		({ port, origin } = service);
 	}, 120_000);
 
 	afterAll(() => {
 		service?.stop();
+		other?.closeAllConnections();
+		other?.close();
 	});
 
 	// What the service printed since the last call.
@@ -168,6 +199,65 @@ describe.skipIf(!tools)("the Fastly adapter in Viceroy", () => {
 		const passed = await fetch(`${origin}/fetch-response`);
 		expect(passed.status).toBe(202);
 		expect(await passed.text()).toBe("from fetch");
+	});
+
+	// The other server is a backend of the service, which `fastly.toml`
+	// names for Viceroy.
+	describe("a proxy", () => {
+		interface Echo {
+			method: string;
+			url: string;
+			headers: Record<string, string | undefined>;
+			body: string;
+		}
+
+		test("passes a request on to a backend, and to a server that is no backend by name", async () => {
+			const named = await fetch(`${origin}/proxy/echo?page=2`, {
+				method: "POST",
+				headers: { "x-mine": "1" },
+				body: "hello there",
+			});
+			expect(named.status).toBe(200);
+			const echo = (await named.json()) as Echo;
+			expect(echo.method).toBe("POST");
+			expect(echo.url).toBe("/proxy/echo?page=2");
+			expect(echo.body).toBe("hello there");
+			expect(echo.headers["x-mine"]).toBe("1");
+			// The host of the URL that the proxy was made with.
+			expect(echo.headers.host).toBe("other.test");
+			expect(echo.headers["x-forwarded-for"]).toBe("127.0.0.1");
+			expect(echo.headers["x-forwarded-host"]).toBe(
+				`127.0.0.1:${String(port)}`,
+			);
+			expect(echo.headers["x-forwarded-proto"]).toBe("http");
+
+			const unnamed = await fetch(`${origin}/proxy-unnamed/echo`, {
+				headers: { "x-target": target },
+			});
+			expect(unnamed.status).toBe(200);
+			expect(((await unnamed.json()) as Echo).url).toBe("/proxy-unnamed/echo");
+		});
+
+		// The platform has no `AbortController`, and its `fetch` listens to
+		// none that a polyfill made: the proxy keeps the time by itself.
+		test("keeps its time limit, with no `AbortController` and with a polyfill of one", async () => {
+			for (const headers of [{}, { "x-polyfill": "1" }] as Record<
+				string,
+				string
+			>[]) {
+				const inTime = await fetch(`${origin}/proxy-in-time/echo`, { headers });
+				expect(inTime.status).toBe(200);
+				expect(((await inTime.json()) as Echo).url).toBe("/proxy-in-time/echo");
+
+				const began = Date.now();
+				const late = await fetch(`${origin}/proxy-in-time/slow`, { headers });
+				expect(late.status).toBe(504);
+				expect(await late.text()).toBe("");
+				// The limit is 300 ms, and the other server takes 1500.
+				expect(Date.now() - began).toBeLessThan(1200);
+			}
+			expect((await seen()).join("\n")).toContain("did not begin its answer");
+		});
 	});
 
 	describe("without an `AbortController`, which the platform has none of", () => {
