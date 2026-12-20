@@ -65,7 +65,7 @@ A file of `src/routes` is a page (`*.page.*`) or a layout (`layout.*`, or with a
 
 - `users/[id].page.tsx` is at `/users/{id}`, and `docs/[...rest].page.tsx` has the rest of a path under `/docs`.
 - A name in parentheses is not in the path: `(home).page.tsx` is the page of its folder, and `(app)/settings.page.tsx` is at `/settings`.
-- Two dashes are a slash: `project--[id].page.tsx` is at `/project/{id}`, without a folder for it.
+- Two dashes are a slash: `project--[id].page.tsx` is at `/project/{id}`, without a folder for it. A path that has two dashes in it is not written with a file's name: a dash written as `%2D` would be one (Bartok reads a pattern as it reads a path, where `%2D` is a dash), and what was built runs so, but Vite's development server does not give a browser a module with a `%` in its name. Such a page is one from configuration, which has whatever pattern it says.
 - A layout is one of the pages of its folder and of the folders inside, the outermost first and by name in a folder. Folders decide that, and not paths: a group in parentheses has a layout of its own, and `admin--stats.page.tsx` is not behind the layout of the folder `admin`.
 
 A page or a layout may export:

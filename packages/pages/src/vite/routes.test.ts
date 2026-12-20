@@ -71,8 +71,12 @@ describe("the pattern of a page's file", () => {
 		["api--v1/users--[id]--posts.page.tsx", "/api/v1/users/{id}/posts"],
 		["(app)--settings.page.tsx", "/settings"],
 		["docs--[...path].page.tsx", "/docs{+path}"],
-		// One dash is a dash.
+		// One dash is a dash. And so is one that is written as `%2D`, to
+		// Bartok, which reads a pattern as it reads a path: this is
+		// `/a--b`. (Vite's development server gives no browser a module
+		// with a `%` in its name, so it is of little use.)
 		["a-b.page.tsx", "/a-b"],
+		["a%2D-b.page.tsx", "/a%2D-b"],
 	])("%s is %s", (file, pattern) => {
 		expect(patternOf(file)).toBe(pattern);
 	});
