@@ -225,6 +225,13 @@ export default defineConfig({
 						// And the `serve()` of uWebSockets.js, which loads a
 						// library that is not JavaScript.
 						external: ["bartokjs", "@bartokjs/uwebsockets"],
+						// A library that is written for React is given Preact in its
+						// place by an alias, and an alias is Vite's: what is left
+						// outside is given React itself by the runtime, and its hooks
+						// find no component of React's. So it is not left outside.
+						...(renderer === "preact" && {
+							noExternal: ["@tanstack/react-query"],
+						}),
 						// In development it is Vite that finds what is left outside,
 						// as Node would unless it is told: so it is told which
 						// runtime runs it, for that runtime's `serve()`.
@@ -274,13 +281,15 @@ export default defineConfig({
 		fsRoutes({
 			// The pages of `src/routes/client` are the browser's to render:
 			// their documents are shells, those of `client/loaded` with the
-			// page's data and head. One file there is no page at all.
+			// page's data and head. One file there is no page at all. And one
+			// of the pages with TanStack Query is the browser's too.
 			mode: (route) =>
 				route.pattern === "/client/none"
 					? "none"
 					: route.pattern.startsWith("/client/loaded")
 						? { mode: "client", data: true }
-						: route.pattern.startsWith("/client")
+						: route.pattern.startsWith("/client") ||
+							  route.pattern === "/query/client"
 							? "client"
 							: undefined,
 		}),

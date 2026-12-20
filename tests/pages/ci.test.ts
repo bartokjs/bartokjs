@@ -2003,6 +2003,152 @@ function suite(renderer: string, mode: Mode) {
 						.status,
 				).toBe(404);
 			});
+
+			// TanStack Query, with the functions of the server as what its
+			// queries and mutations ask (`src/routes/query`). The notes are in
+			// a cookie.
+			describe("as what TanStack Query asks", () => {
+				const kept = (notes: string[]) =>
+					encodeURIComponent(JSON.stringify(notes));
+				const keep = async (notes: string[]) => {
+					await context.clearCookies({ name: "notes" });
+					await context.addCookies([
+						{ name: "notes", value: kept(notes), url: host },
+					]);
+				};
+				const notes = () => page.locator("#notes li").allTextContents();
+				const says = (id: string, wanted: string) =>
+					page.waitForFunction(
+						([id, wanted]) =>
+							document.getElementById(id)?.textContent === wanted,
+						[id, wanted] as const,
+					);
+				const calls = (requests: string[]) =>
+					requests.filter((request) => request.includes(" /_app/fn/"));
+
+				test("a query begins with what the server loaded, and is asked again when a mutation says so", async () => {
+					await keep(["first"]);
+					const { html } = await get("/query", {
+						headers: { cookie: `notes=${kept(["first"])}` },
+					}).then(async (response) => ({ html: await response.text() }));
+					expect(html).toContain("<li>first</li>");
+
+					// The browser takes the page over with the same notes, and
+					// asks nothing: what the server loaded is new enough.
+					let requests = await asked(async () => {
+						await open("/query");
+						await says("count", "1 notes");
+					});
+					expect(calls(requests)).toEqual([]);
+					expect(errors).toEqual([]);
+					await mark();
+
+					requests = await asked(async () => {
+						await page.locator("#text").fill("second");
+						await page.locator("#add").click();
+						await says("count", "2 notes");
+					});
+					expect(await notes()).toEqual(["first", "second"]);
+					await says("added", "added, 2 now");
+					// The mutation, and then the query, since the mutation said
+					// that what it has is old.
+					expect(calls(requests)).toEqual([
+						expect.stringMatching(/^POST \/_app\/fn\/query\/[0-9a-f]{10}$/),
+						expect.stringMatching(
+							/^GET \/_app\/fn\/query\/[0-9a-f]{10}\/[0-9a-z]+\.json$/,
+						),
+					]);
+					expect(await marked()).toBe(true);
+
+					// The server has them too, for a document.
+					await open("/query");
+					expect(await notes()).toEqual(["first", "second"]);
+
+					await page.locator("#clear").click();
+					await says("count", "0 notes");
+				});
+
+				test("a mutation that is refused is the mutation's error", async () => {
+					await keep([]);
+					await open("/query");
+					await page.locator("#add").click();
+					await says("added", 'refused 422 "A note says something"');
+					await says("count", "0 notes");
+				});
+
+				test("a query with a value is asked once for each value", async () => {
+					await keep(["first", "second", "third"]);
+					await open("/query");
+
+					const requests = await asked(async () => {
+						await page.locator("#word").fill("ir");
+						await says("found", "ir: first, third");
+						await page.locator("#word").fill("sec");
+						await says("found", "sec: second");
+						// What was asked a moment ago is still there.
+						await page.locator("#word").fill("ir");
+						await says("found", "ir: first, third");
+					});
+					const gets = calls(requests);
+					expect(gets).toHaveLength(2);
+					expect(gets[0]).toMatch(/^GET .*\.json\?_input=/);
+					expect(gets[0]).not.toBe(gets[1]);
+				});
+
+				// Fastly Compute has no `AbortController`, which the library's
+				// client makes one of for a query that it runs: there a load
+				// cannot fill one, and a page has its data the other way.
+				test.skipIf(fastly)(
+					"what the server's own client was filled with is the browser's client's too",
+					async () => {
+						await keep(["first"]);
+						const { html } = await get("/query/dehydrated", {
+							headers: { cookie: `notes=${kept(["first"])}` },
+						}).then(async (response) => ({ html: await response.text() }));
+						expect(html).toContain("<li>first</li>");
+						expect(html).toContain(`<p id="state">there</p>`);
+						// A part that would wait for the query has it, and did not ask.
+						expect(html).toContain(`<p id="suspended">1 in all</p>`);
+
+						const requests = await asked(async () => {
+							await open("/query/dehydrated");
+							await says("state", "there");
+						});
+						expect(await notes()).toEqual(["first"]);
+						expect(calls(requests)).toEqual([]);
+						expect(errors).toEqual([]);
+
+						// And by a link, with the browser's client as it is by then.
+						await open("/query");
+						await mark();
+						await page.locator("#text").fill("second");
+						await page.locator("#add").click();
+						await says("count", "2 notes");
+						await page.locator("#to-dehydrated").click();
+						await sees("Dehydrated notes");
+						expect(await notes()).toEqual(["first", "second"]);
+						await says("suspended", "2 in all");
+						expect(await marked()).toBe(true);
+						expect(errors).toEqual([]);
+					},
+				);
+
+				test("a page that the browser renders asks its queries there", async () => {
+					await keep(["first"]);
+					const { html } = await read("/query/client");
+					expect(html).not.toContain("Notes in a browser");
+
+					const requests = await asked(async () => {
+						await open("/query/client");
+						await says("state", "there");
+						// A part of the page that waits for a query.
+						await says("motto", "Festina lente");
+					});
+					expect(await notes()).toEqual(["first"]);
+					expect(calls(requests)).toHaveLength(2);
+					expect(errors).toEqual([]);
+				});
+			});
 		});
 
 		describe("guards", () => {

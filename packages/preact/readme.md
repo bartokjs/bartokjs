@@ -15,6 +15,20 @@ import { Link, useLocation } from "@bartokjs/preact";
 - `@bartokjs/preact/server-suspense`: the server's half for pages with parts that wait, which the written routes import in the place of `/server` when the plugin is told so.
 - `@bartokjs/preact/vite`: `preactRenderer(options)`, which brings Preact's own plugins for Vite and gives the two modules under the name `"preact"`. Its options are those of Preact's plugin, and `suspense`.
 
+## Libraries that are written for React
+
+Preact's plugin for Vite gives a library `preact/compat` where it asks for `react`, by an alias. An alias is Vite's, and on the server Vite leaves an app's dependencies outside what it bundles, for the runtime to import: such a library is then given React itself, if it is installed, and the first of its hooks fails ("Invalid hook call", or nothing to read `useEffect` of), since what renders is Preact. So a library that uses React is named as one that is not left outside:
+
+```ts
+// vite.config.ts
+export default defineConfig({
+  ssr: { noExternal: ["@tanstack/react-query"] },
+  // …
+});
+```
+
+The browser's side needs nothing: everything is bundled there. This is how the test app runs TanStack Query on Preact (`tests/pages`).
+
 ## Parts that wait
 
 Preact by itself has nothing that waits, and a page is rendered at once, as a string. An app that uses the `Suspense`, `lazy` or `use` of `preact/compat` says so:

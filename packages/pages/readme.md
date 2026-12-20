@@ -279,7 +279,62 @@ What differs is how the server is asked:
 - **So a query changes nothing**: it may be asked again, by a cache or by somebody who has its address, or not at all.
 - **On the server it is not called**, as a mutation is not: a load of the server calls the app's own function that the query calls too. A load of the browser can call the query (`clientLoad`), with the server's data where it is already there: `(c) => c.served ?? search({ text: "" })`.
 - **Where it cannot be**: in the module of a page whose path has a rest (`[...rest].page.tsx`), since nothing but fixed text can follow the rest of a path. That is an error of the build, and a module of its own beside the page is behind the page's layouts.
-- **What is not there yet**: headers for the answer (how long a cache may keep it); a cache in the browser, which is the app's to bring (a library for queries takes these functions as they are); and calls from the server, which wait for a request that the app makes to itself.
+- **What is not there yet**: headers for the answer (how long a cache may keep it); a cache in the browser, which is the app's to bring (a library for queries takes these functions as they are: see below); and calls from the server, which wait for a request that the app makes to itself.
+
+## With a library for queries
+
+A mutation and a query are functions that return promises, so a library that keeps answers in the browser takes them as what it asks. [TanStack Query](https://tanstack.com/query) is the one that this is tested with (`tests/pages/src/routes/query`: on every platform of those tests, with React and with Preact). Its client is made in a layout, around the pages that use it:
+
+```tsx
+// src/routes/(app)/layout.tsx
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+export default function AppLayout(props: { children: ReactNode }) {
+  // Made with the component: on the server each request has its own, and
+  // in the browser it stays while the reader goes from page to page.
+  const [client] = useState(
+    () =>
+      new QueryClient({ defaultOptions: { queries: { staleTime: 60_000 } } }),
+  );
+
+  return (
+    <QueryClientProvider client={client}>{props.children}</QueryClientProvider>
+  );
+}
+```
+
+```tsx
+// src/routes/(app)/projects.page.tsx
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { addProject, listProjects, projectsOf } from "./projects.ts";
+
+// The server renders the page with the projects, by the app's own function.
+export function serverLoad(ctx: Level["ctx"]) {
+  return { projects: projectsOf(ctx) };
+}
+
+export default function ProjectsPage(props: Level["props"]) {
+  const client = useQueryClient();
+  const list = useQuery({
+    queryKey: ["projects"],
+    queryFn: ({ signal }) => listProjects(undefined, { signal }),
+    initialData: props.projects,
+  });
+  const add = useMutation({
+    mutationFn: (name: string) => addProject({ name }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["projects"] }),
+  });
+  // …
+}
+```
+
+- **A function of the server is called in a function of the library's, and not given as one.** The library calls what it is given with arguments of its own, which are not what the server's function takes, and the types refuse it (`queryFn: listProjects`, `mutationFn: addProject`). The signal that the library gives a query is passed on as the call's, so a query that nobody waits for any more ends its request.
+- **The server renders with its own data, and the browser's client begins with it.** Either as above, where what a `serverLoad` gave is the query's `initialData`. Or in the library's own way: the `serverLoad` fills a client of its own (`await client.query({ queryKey, queryFn: () => projectsOf(ctx) })`) and returns `dehydrate(client)`, which is a page's data like any other, and the page gives it to a `<HydrationBoundary state={props.state}>` around what uses the queries. Either way the browser asks nothing when it takes the page over, for as long as the data is not stale. That is the library's `staleTime`, which is nothing unless it is said: then the browser asks at once.
+- **Nothing is asked on the server.** A `useQuery` asks in the browser alone. A `useSuspenseQuery` asks while it is rendered, on the server too, and a function of the server is not called there (it throws). So on a page that the server renders it is for a query that the page's `serverLoad` has put into the client, in the library's way above: it then has its data and asks nothing. On a page that the browser renders (`mode: "client"`) it works as it does anywhere.
+- **On Fastly Compute a `serverLoad` cannot fill a client**: the library makes an `AbortController` for a query that it runs, and Fastly's runtime has none (`@fastly/js-compute` 4.4). There a page has its data as `initialData`.
+- **What a call is rejected with is the library's error**: a `ServerCallError`, with the status, the data that the function refused with, and what a schema found wrong (`mutation.error.issues`). A redirect before the function (a layout whose reader is no longer signed in) sends the browser there, as for any call, unless the call says `stay`.
+- **A key is the app's to write**, as the library has it. What a query was called with belongs in it (`["found", word]`).
+- **With Preact** the library is one that is written for React: see the readme of `@bartokjs/preact` for what Vite has to be told on the server.
 
 ## A page's data, asked for again
 

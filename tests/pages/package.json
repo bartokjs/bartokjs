@@ -18,6 +18,7 @@
     "@bartokjs/preact": "workspace:*",
     "@bartokjs/react": "workspace:*",
     "@bartokjs/uwebsockets": "workspace:*",
+    "@tanstack/react-query": "^5.108.9",
     "bartokjs": "workspace:*",
     "preact": "^11.2.0",
     "react": "^19.3.1",
