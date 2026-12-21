@@ -100,4 +100,8 @@ On its platform:
 
 - **Vercel**, on the same day: a 500 for every request until `tsconfig.json` had `rewriteRelativeImportExtensions`, which the page did not say. With it the four checks pass.
 
-Not run on its platform yet: the other three.
+- **Netlify**, on the same day: Netlify bundled both functions from their source, and the seven checks pass.
+
+npm asked for its word before it ran the install scripts of a few packages of the tools (Wrangler's, the Netlify CLI's): `npm install-scripts approve`. It writes what was allowed into `package.json` (`allowScripts`), which is not to be committed either.
+
+Not run on its platform yet: the other two.

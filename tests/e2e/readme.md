@@ -136,7 +136,9 @@ Run there on 2026-12-21, as a function: 48 tests pass. What is expected to fail 
 
 Run there on the same day as a function of Netlify Edge: 49 tests pass. It differs from the function: it hears of a client that went away, a body that fails is broken off, the scheme is not a client's to say, a body of 30 MB arrives in pieces, and a part of a query with `%zz` in it is left out. Its request has headers of Netlify's own with tokens in them (`x-nf-purge-api-token`, `x-nf-blobs-info`), which `/headers` of the testbed shows to whoever asks: take the site down after the tests.
 
-Not seen there yet: `scheme: "https"` in a function that is deployed (the page says to give it, and the testbed's function has none); a function that Netlify bundles from its source, as the page shows it; `netlify dev`; why no WebSocket opens to the edge function.
+The page as it is written ran there on 2026-12-21, from `as-written/netlify`: Netlify bundled the function and the edge function from their source, with their imports that end in `.ts`, and the seven checks pass. The function, given `scheme: "https"`, has that scheme whatever a client's `X-Forwarded-Proto` says; the edge function runs on Deno, answers what its app has a route for and hands the rest on to the function, a `POST` to a path that it has for `GET` too; work behind a response was answered in 253 ms where it takes 500.
+
+Not seen there yet: `netlify dev`; why no WebSocket opens to the edge function.
 
 ### Vercel
 
