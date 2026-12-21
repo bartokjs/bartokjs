@@ -1,35 +1,55 @@
-# Deploying a Bartok app
+# Bartok's documentation
 
-An app knows nothing of where it runs. What differs from one platform to the next is a file of a few lines, the entry, which gives the app's handler to an adapter, and what the platform's own tool wants around it. There is a page for each:
+<!-- TODO(fatih): The contents of the docs as they are drafted, in reading order. The lines under the titles are placeholders for whatever the site's navigation will say. -->
 
-| Where                                                                                   | The entry uses                      | Page                                           |
-| --------------------------------------------------------------------------------------- | ----------------------------------- | ---------------------------------------------- |
-| A server on Node, Bun or Deno: a machine, a container, a hosting platform that runs one | `serve()`                           | [server.md](server.md)                         |
-| The same behind nginx, Caddy, a load balancer or a platform's router                    | `origin`, `proxy`                   | [behind-a-proxy.md](behind-a-proxy.md)         |
-| Cloudflare Workers                                                                      | `bartokjs/cloudflare`               | [cloudflare-workers.md](cloudflare-workers.md) |
-| AWS Lambda                                                                              | `bartokjs/aws-lambda`, or `serve()` | [aws-lambda.md](aws-lambda.md)                 |
-| Netlify: Functions and Edge Functions                                                   | `bartokjs/fetch`                    | [netlify.md](netlify.md)                       |
-| Vercel                                                                                  | `bartokjs/fetch`                    | [vercel.md](vercel.md)                         |
-| Deno Deploy                                                                             | `bartokjs/deno`                     | [deno-deploy.md](deno-deploy.md)               |
-| Fastly Compute                                                                          | `bartokjs/fastly`                   | [fastly-compute.md](fastly-compute.md)         |
+## The guide
 
-Not a platform, and in the readme: [inside Express or Connect](../readme.md#express-and-connect), [a function of the Fetch API](../readme.md#a-function-of-the-fetch-api) for a runtime that is not here, and [an adapter of your own](../readme.md#an-adapter-of-your-own). uWebSockets.js has a package of its own, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets).
+One concept at a time, each starting from what you know from Express, Fastify, Hono or Elysia. Read it in order the first time. Every chapter also stands alone.
 
-Where a platform takes one file and not a folder with `node_modules`, [bundling.md](bundling.md) says how to make it.
+- [Getting started](guide/getting-started.md): install it, and a first app that runs
+- [Routes](guide/routes.md): patterns, parameters, and which route wins
+- [Responses](guide/responses.md): `json`, `text`, redirects, and why a response has a type
+- [Reading the request](guide/reading-the-request.md): bodies, parameters, the query, and schemas
+- [Hooks](guide/hooks.md): what runs before and after a handler, and in which order
+- [Context and types](guide/context-and-types.md): putting things in `ctx`, with types that follow
+- [Errors](guide/errors.md): what you return, what you throw, and what the client sees
+- [Splitting up your app](guide/splitting-up-your-app.md): apps, chains, plugins, and prefixes
+- [The typed client](guide/the-typed-client.md): calling your routes with their types
+- [Testing](guide/testing.md): requests without a server, and with one
+- [Cookies, sessions, and signing in](guide/cookies-and-sessions.md)
+- [Security](guide/security.md): CORS, CSRF, headers, and what a proxy changes
+- [Files](guide/files.md): static files, downloads, and uploads
+- [Realtime](guide/realtime.md): server-sent events and WebSockets
+- [Caching](guide/caching.md): responses, values, and 304s
+- [Logs, request IDs, and tracing](guide/logs-and-tracing.md)
+- [Timeouts and rate limits](guide/timeouts-and-rate-limits.md)
+- [The server](guide/the-server.md): `serve()`, graceful shutdown, HTTPS
+- [Going live](guide/going-live.md): proxies, containers, and platforms without a server
 
-## The app of these pages
+## Coming from another framework
 
-Every page starts from the same two files: the app, and beside it the entry for the platform.
+- [What's it called in Bartok?](whats-it-called-in-bartok.md): the names you know, and what to look for here
+- [Moving from Express, a route at a time](recipes/moving-from-express.md)
 
-```ts
-// src/app.ts
-import { bartok, json } from "bartokjs";
+## Recipes
 
-export const app = bartok().get("/", () => json({ hello: "world" }));
-```
+- [Mounting a Fetch handler](recipes/mounting-a-fetch-handler.md): Better Auth, a Hono app, GraphQL Yoga
+- [Putting your app in front of another server](recipes/in-front-of-another-server.md): `proxy()`, with your hooks before it
+- [Serving a single-page app](recipes/serving-a-single-page-app.md): the fallback, cache headers, compressed files
+- [Dates, sets, and other things that JSON loses](recipes/dates-sets-and-other-things-json-loses.md): a codec for the server and the typed client
+- [One address, several formats or languages](recipes/content-negotiation.md): `negotiate()` and `acceptLanguage()`
+- [A faster route matcher](recipes/a-faster-route-matcher.md): compiled routes, at the start or at build time
 
-Keep the app free of anything that only one platform has, and it moves from one to another by its entry alone. What a platform has beyond the others is on `ctx.request.adapter`, told apart by its `name`: see [Adapters](../readme.md#adapters) in the readme.
+## Extending Bartok
 
-## What each page says was tested
+For those who write something that others use.
 
-Every page begins with what its content was tested on. An adapter is tested in the platform's own runtime where that can be started on a developer's machine (workerd for Cloudflare, Viceroy for Fastly, Lambda's container image, Deno and Bun themselves), by the tests in [`tests/e2e`](https://github.com/bartokjs/bartok/tree/main/tests/e2e) of the repository. What stands in front of a deployed app, the platform's edge, is not there in such a test. Where a page says something of it that was not seen on a deployment, it says so.
+- [Writing a plugin](extending/writing-a-plugin.md)
+- [Writing a parser](extending/writing-a-parser.md)
+- [Writing a store](extending/writing-a-store.md): for sessions, the cache, and rate limits
+- [Writing an adapter](extending/writing-an-adapter.md)
+
+## And
+
+- [Frequently asked questions](faq.md)
+- [Deploying](deploying.md): a page for each platform, and one for a server behind a proxy
