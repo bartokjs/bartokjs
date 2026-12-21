@@ -1,0 +1,96 @@
+# @bartokjs/openapi
+
+An OpenAPI document of a [Bartok](https://github.com/bartokjs/bartok) app, made from what the app's routes declare: their patterns, their schemas, and their responses.
+
+## Install
+
+```sh
+npm install bartokjs @bartokjs/openapi
+```
+
+## Use
+
+```ts
+import { bartok, empty, json, parseJson, schema } from "bartokjs";
+import { describe, openapi } from "@bartokjs/openapi";
+import { z } from "zod";
+
+const Note = z.object({ id: z.number().int(), title: z.string() });
+const NewNote = z.object({ title: z.string().min(1) });
+
+const app = bartok()
+  .use(openapi({ info: { title: "Notes", version: "1.0.0" } }))
+  .get(
+    "/notes/{id}",
+    describe({ summary: "A note", tags: ["notes"] }),
+    schema({ response: { 200: Note, 404: true } }),
+    (ctx) => {
+      const note = findNote(ctx.params.id);
+      return note ? json(note) : empty({ status: 404 });
+    },
+  )
+  .post(
+    "/notes",
+    parseJson(NewNote),
+    schema({ response: { 201: Note } }),
+    (ctx) => json(createNote(ctx.body), { status: 201 }),
+  );
+```
+
+`GET /openapi.json` answers with the document, in OpenAPI 3.1. It's made once, when the app's handler is created.
+
+- **Which routes.** The routes that come after `openapi()`, as for a hook. A route for every method (`all`) isn't in the document, and neither is a route for a method that OpenAPI has no operation for.
+- **Parameters** come from the pattern. A `schema({ params })` gives each one its schema, and a parameter without one is a string. `{+rest}` is written as `{rest}`, because OpenAPI has no parameter that takes a slash.
+- **The query** is described when its schema is an object: one parameter for each key.
+- **The request body** has the content types that the route's body parser accepts, each with the parser's schema.
+- **Responses** are the ones that the route declares, with `schema({ response })` and `responses()`. [Declaring responses](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/reference/declaring-responses.md) describes those.
+- **Words.** `describe({ summary, description, tags, operationId, deprecated })` is a chain for one route, or for the routes after it. A later one replaces the fields that it gives. `describe({ hidden: true })` leaves a route out.
+
+## Schemas
+
+A schema is written as JSON Schema by its own library, through [Standard JSON Schema](https://standardschema.dev/json-schema), which Zod and ArkType implement. For a schema that its library can't write, pass a function:
+
+```ts
+const Since = z.date();
+
+openapi({
+  info,
+  toJsonSchema: (schema) =>
+    schema === Since ? { type: "string", format: "date-time" } : undefined,
+});
+```
+
+The function is asked first for every schema, and a schema that it returns `undefined` for is left to its library. A schema that neither can write is described without a schema.
+
+A schema is written as its input type: what a client sends, and what a handler passes to `json()`.
+
+If a library throws for a schema that JSON Schema can't express, such as a date, creating the handler throws an error that names the route.
+
+## Options
+
+- **`info`** is the document's `info`: a `title` and a `version`, and optionally `summary`, `description`, `termsOfService`, `contact`, and `license`.
+- **`servers`** is the document's `servers`.
+- **`path`** is where the document is served, under the prefix of the place where `openapi()` is used. The default is `/openapi.json`. `false` adds no route.
+- **`toJsonSchema`** is described above.
+
+## The document without a route
+
+`describeRoutes(routes, options)` returns the document of the routes that a route hook receives, for a script that writes it to a file:
+
+```ts
+import { chain } from "bartokjs";
+import { describeRoutes } from "@bartokjs/openapi";
+
+const written = chain().onRoutesResolved(({ routes }) => {
+  writeFileSync(
+    "openapi.json",
+    JSON.stringify(describeRoutes(routes, options)),
+  );
+});
+```
+
+## License and credits
+
+MIT license.
+
+- [Fatih Aygün](https://github.com/cyco130) and [contributors](https://github.com/bartokjs/bartok/graphs/contributors).

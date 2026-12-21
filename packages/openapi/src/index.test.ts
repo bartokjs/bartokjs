@@ -1,0 +1,363 @@
+import {
+	bartok,
+	chain,
+	empty,
+	json,
+	parseJson,
+	parseText,
+	responses,
+	schema,
+	text,
+	type BartokRequest,
+	type BaseContext,
+	type StandardSchema,
+} from "bartokjs";
+import { describe as suite, expect, test } from "vitest";
+import { z } from "zod";
+import {
+	describe,
+	describeRoutes,
+	openapi,
+	type OpenApiDocument,
+	type OpenApiOptions,
+} from "./index.ts";
+
+const info = { title: "Notes", version: "1.0.0" };
+
+const Note = z.object({ id: z.number().int(), title: z.string() });
+const NewNote = z.object({ title: z.string().min(1) });
+const Problem = z.object({ error: z.string() });
+
+function request(path: string): BaseContext {
+	return {
+		request: {
+			method: "GET",
+			path,
+			headers: new Headers(),
+		} as unknown as BartokRequest,
+	};
+}
+
+// The document of an app, as `describeRoutes` makes it of the app's routes.
+function documentOf(
+	app: { use: (hook: any) => { createHandler: () => unknown } },
+	options: Partial<OpenApiOptions> = {},
+): OpenApiDocument {
+	let document: OpenApiDocument | undefined;
+	// A hook sees the routes after it, so the app is used in one that has it.
+	bartok()
+		.onRoutesResolved(({ routes }) => {
+			document = describeRoutes(routes, { info, ...options });
+		})
+		.use(app as never)
+		.createHandler();
+	return document!;
+}
+
+suite("describeRoutes()", () => {
+	test("has the document's own fields", () => {
+		const document = documentOf(bartok(), {
+			servers: [{ url: "https://api.example.com" }],
+		});
+		expect(document).toEqual({
+			openapi: "3.1.0",
+			info,
+			servers: [{ url: "https://api.example.com" }],
+			paths: {},
+		});
+	});
+
+	test("has an operation for each route, by path and method", () => {
+		const document = documentOf(
+			bartok()
+				.get("/notes", () => text("a"))
+				.post("/notes", () => text("b"))
+				.delete("/notes/{id}", () => text("c")),
+		);
+		expect(Object.keys(document.paths)).toEqual(["/notes", "/notes/{id}"]);
+		expect(Object.keys(document.paths["/notes"]!)).toEqual(["get", "post"]);
+		expect(Object.keys(document.paths["/notes/{id}"]!)).toEqual(["delete"]);
+	});
+
+	test("leaves out what OpenAPI has no operation for", () => {
+		const document = documentOf(
+			bartok()
+				.all("/echo", () => text("a"))
+				.route("PROPFIND", "/dav", () => text("b"))
+				.get("/a", () => text("c")),
+		);
+		expect(Object.keys(document.paths)).toEqual(["/a"]);
+	});
+
+	test("has the parameters of the pattern", () => {
+		const document = documentOf(
+			bartok()
+				.get("/map/{from}-to-{to}", () => text("a"))
+				.get("/files{+rest}", () => text("b"))
+				.get(
+					"/notes/{id}",
+					schema({ params: z.object({ id: z.coerce.number().int() }) }),
+					() => text("c"),
+				),
+		);
+		expect(document.paths["/map/{from}-to-{to}"]!.get!.parameters).toEqual([
+			{ name: "from", in: "path", required: true, schema: { type: "string" } },
+			{ name: "to", in: "path", required: true, schema: { type: "string" } },
+		]);
+		// OpenAPI has no parameter that takes a slash.
+		expect(document.paths["/files{rest}"]!.get!.parameters).toEqual([
+			{ name: "rest", in: "path", required: true, schema: { type: "string" } },
+		]);
+		expect(document.paths["/notes/{id}"]!.get!.parameters).toEqual([
+			{
+				name: "id",
+				in: "path",
+				required: true,
+				schema: expect.objectContaining({ type: "integer" }),
+			},
+		]);
+	});
+
+	test("has a parameter for each key of the query's schema", () => {
+		const Page = z.object({
+			limit: z.string(),
+			tag: z.array(z.string()).optional(),
+		});
+		const document = documentOf(
+			bartok().get("/notes", schema({ query: Page }), () => text("a")),
+		);
+		expect(document.paths["/notes"]!.get!.parameters).toEqual([
+			{
+				name: "limit",
+				in: "query",
+				required: true,
+				schema: { type: "string" },
+			},
+			{
+				name: "tag",
+				in: "query",
+				schema: { type: "array", items: { type: "string" } },
+			},
+		]);
+	});
+
+	test("has the body by the content types of the parser", () => {
+		const document = documentOf(
+			bartok()
+				.post("/notes", parseJson(NewNote), () => text("a"))
+				.post("/plain", parseText(), () => text("b"))
+				.get("/none", () => text("c")),
+		);
+		expect(document.paths["/notes"]!.post!.requestBody).toEqual({
+			required: true,
+			content: {
+				"application/json": {
+					schema: expect.objectContaining({
+						type: "object",
+						properties: { title: { type: "string", minLength: 1 } },
+						required: ["title"],
+					}),
+				},
+			},
+		});
+		const plain = document.paths["/plain"]!.post!.requestBody!;
+		expect(Object.values(plain.content)).toEqual([{}]);
+		expect(document.paths["/none"]!.get!.requestBody).toBeUndefined();
+	});
+
+	test("has the responses that were declared", () => {
+		const guard = chain()
+			.use(responses({ 401: Problem }))
+			.beforeHandler(() => undefined);
+		const document = documentOf(
+			bartok().get(
+				"/notes/{id}",
+				guard,
+				schema({ response: { 200: Note, 404: true } }),
+				() => empty({ status: 404 }),
+			),
+		);
+		const declared = document.paths["/notes/{id}"]!.get!.responses!;
+		expect(Object.keys(declared)).toEqual(["200", "401", "404"]);
+		expect(declared["200"]).toEqual({
+			description: "OK",
+			content: {
+				"application/json": {
+					schema: expect.objectContaining({
+						type: "object",
+						required: ["id", "title"],
+					}),
+				},
+			},
+		});
+		expect(declared["401"]!.description).toBe("Unauthorized");
+		expect(declared["404"]).toEqual({ description: "Not Found" });
+		// The dialect is the document's to say.
+		expect(
+			declared["200"]!.content!["application/json"]!.schema,
+		).not.toHaveProperty("$schema");
+	});
+
+	test("a status with two schemas has either", () => {
+		const Other = z.object({ message: z.string() });
+		const document = documentOf(
+			bartok()
+				.use(responses({ 400: Problem }))
+				.get("/a", responses({ 400: Other, 299: true }), () => text("a")),
+		);
+		const declared = document.paths["/a"]!.get!.responses!;
+		expect(declared["400"]!.content!["application/json"]!.schema).toEqual({
+			anyOf: [
+				expect.objectContaining({ required: ["error"] }),
+				expect.objectContaining({ required: ["message"] }),
+			],
+		});
+		expect(declared["299"]).toEqual({ description: "Status 299" });
+	});
+
+	test("a route that declares nothing has no responses", () => {
+		const document = documentOf(bartok().get("/a", () => text("a")));
+		expect(document.paths["/a"]!.get).toEqual({});
+	});
+
+	test("has the words of describe(), the later ones field by field", () => {
+		const document = documentOf(
+			bartok()
+				.use(describe({ tags: ["notes"], summary: "A route" }))
+				.get("/a", () => text("a"))
+				.get(
+					"/b",
+					describe({ summary: "B", operationId: "getB", deprecated: true }),
+					() => text("b"),
+				)
+				.get("/c", describe({ hidden: true }), () => text("c")),
+		);
+		expect(document.paths).toEqual({
+			"/a": { get: { tags: ["notes"], summary: "A route" } },
+			"/b": {
+				get: {
+					tags: ["notes"],
+					summary: "B",
+					operationId: "getB",
+					deprecated: true,
+				},
+			},
+		});
+	});
+
+	test("two routes of one method and pattern are one operation", () => {
+		const document = documentOf(
+			bartok()
+				.get(
+					"/a",
+					describe({ summary: "First" }),
+					responses({ 200: true }),
+					() => text("a"),
+				)
+				.get(
+					"/a",
+					describe({ summary: "Second" }),
+					responses({ 404: true }),
+					() => text("b"),
+				),
+		);
+		expect(document.paths["/a"]!.get).toEqual({
+			summary: "First",
+			responses: {
+				200: { description: "OK" },
+				404: { description: "Not Found" },
+			},
+		});
+	});
+
+	test("has the prefix that a route was put under", () => {
+		const document = documentOf(
+			bartok().use(
+				"/api",
+				bartok().get("/notes", () => text("a")),
+			),
+		);
+		expect(Object.keys(document.paths)).toEqual(["/api/notes"]);
+	});
+
+	test("asks the option first for a schema", () => {
+		const own: StandardSchema<{ id: number }> = {
+			"~standard": {
+				version: 1,
+				vendor: "own",
+				validate: (value) => ({ value: value as { id: number } }),
+			},
+		};
+		const app = bartok().get("/a", responses({ 200: own, 404: Problem }), () =>
+			text("a"),
+		);
+		const document = documentOf(app, {
+			toJsonSchema: (schema) =>
+				schema === own ? { type: "object", title: "Own" } : undefined,
+		});
+		const declared = document.paths["/a"]!.get!.responses!;
+		expect(declared["200"]!.content!["application/json"]!.schema).toEqual({
+			type: "object",
+			title: "Own",
+		});
+		expect(declared["404"]!.content!["application/json"]!.schema).toEqual(
+			expect.objectContaining({ required: ["error"] }),
+		);
+
+		// Without it, a schema that says nothing of itself has no schema.
+		const without = documentOf(app).paths["/a"]!.get!.responses!;
+		expect(without["200"]).toEqual({ description: "OK" });
+	});
+
+	test("names the route whose schema cannot be written", () => {
+		const app = bartok().get(
+			"/notes",
+			schema({ query: z.object({ since: z.date() }) }),
+			() => text("a"),
+		);
+		expect(() => documentOf(app)).toThrow(
+			"GET /notes: the schema of the query cannot be written as JSON Schema",
+		);
+	});
+});
+
+suite("openapi()", () => {
+	test("answers with the document of the routes after it", async () => {
+		const handler = bartok()
+			.get("/before", () => text("a"))
+			.use(openapi({ info }))
+			.get("/notes/{id}", schema({ response: { 200: Note } }), () =>
+				json({ id: 1, title: "a" }),
+			)
+			.createHandler();
+
+		const response = await handler(request("/openapi.json"));
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toBe("application/json");
+		const document = JSON.parse(response.body as string) as OpenApiDocument;
+		expect(document.openapi).toBe("3.1.0");
+		// Not the route before it, and not its own.
+		expect(Object.keys(document.paths)).toEqual(["/notes/{id}"]);
+	});
+
+	test("answers at another path, under the prefix of where it is", async () => {
+		const handler = bartok()
+			.use(
+				"/api",
+				bartok()
+					.use(openapi({ info, path: "/docs.json" }))
+					.get("/a", () => text("a")),
+			)
+			.createHandler();
+		expect((await handler(request("/api/docs.json"))).status).toBe(200);
+		expect((await handler(request("/openapi.json"))).status).toBe(404);
+	});
+
+	test("adds no route when it is told not to", async () => {
+		const handler = bartok()
+			.use(openapi({ info, path: false }))
+			.get("/a", () => text("a"))
+			.createHandler();
+		expect((await handler(request("/openapi.json"))).status).toBe(404);
+	});
+});

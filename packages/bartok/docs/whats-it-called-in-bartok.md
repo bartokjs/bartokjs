@@ -83,24 +83,25 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 
 ## Features that are often middleware
 
-| You know it as                                           | In Bartok                                                                                      |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `cors`, `@fastify/cors`                                  | [`cors()`](reference/cors.md)                                                                  |
-| `cookie-parser`, `@fastify/cookie`, `getCookie()`        | [`cookie()`](reference/cookies.md), then `ctx.cookie`                                          |
-| `express-session`, `@fastify/session`                    | [`session()`](reference/sessions.md), then `ctx.session`                                       |
-| `csurf`, `@fastify/csrf-protection`, `csrf`              | [`csrf()`](reference/csrf.md)                                                                  |
-| `helmet`, `secureHeaders()`                              | [A short hook you can copy](reference/security-headers.md)                                     |
-| Hono's `cache`, response caching                         | [`cache()`](reference/cache.md)                                                                |
-| `http-proxy-middleware`, `@fastify/http-proxy`           | [`proxy()`](recipes/in-front-of-another-server.md)                                             |
-| `compression`, `@fastify/compress`                       | [The Express middleware itself](reference/adapters.md#node-middleware-around-the-app), on Node |
-| `morgan`, `pino-http`, Hono's `logger()`, `request.log`  | [`requestLog()`](reference/request-log.md), then `ctx.log`                                     |
-| `express-request-id`, Hono's `requestId()`, `request.id` | [`requestId()`](reference/request-id.md), then `ctx.requestId`                                 |
-| `express-rate-limit`, `@fastify/rate-limit`              | [`rateLimit()`](reference/rate-limit.md)                                                       |
-| `connect-timeout`, Hono's `timeout()`                    | [`timeout()`](reference/timeout.md)                                                            |
-| Hono's `etag()`, `@fastify/etag`                         | [`etag()`](reference/etag.md)                                                                  |
-| OpenTelemetry instrumentation, `@fastify/otel`           | [`tracing()`](reference/tracing.md)                                                            |
-| JWT, bearer tokens, `@fastify/jwt`, Hono's `jwt()`       | No helper: [a guard that checks the token](reference/tokens.md)                                |
-| Basic auth, OpenAPI, Swagger                             | Nothing built in                                                                               |
+| You know it as                                           | In Bartok                                                                                             |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `cors`, `@fastify/cors`                                  | [`cors()`](reference/cors.md)                                                                         |
+| `cookie-parser`, `@fastify/cookie`, `getCookie()`        | [`cookie()`](reference/cookies.md), then `ctx.cookie`                                                 |
+| `express-session`, `@fastify/session`                    | [`session()`](reference/sessions.md), then `ctx.session`                                              |
+| `csurf`, `@fastify/csrf-protection`, `csrf`              | [`csrf()`](reference/csrf.md)                                                                         |
+| `helmet`, `secureHeaders()`                              | [A short hook you can copy](reference/security-headers.md)                                            |
+| Hono's `cache`, response caching                         | [`cache()`](reference/cache.md)                                                                       |
+| `http-proxy-middleware`, `@fastify/http-proxy`           | [`proxy()`](recipes/in-front-of-another-server.md)                                                    |
+| `compression`, `@fastify/compress`                       | [The Express middleware itself](reference/adapters.md#node-middleware-around-the-app), on Node        |
+| `morgan`, `pino-http`, Hono's `logger()`, `request.log`  | [`requestLog()`](reference/request-log.md), then `ctx.log`                                            |
+| `express-request-id`, Hono's `requestId()`, `request.id` | [`requestId()`](reference/request-id.md), then `ctx.requestId`                                        |
+| `express-rate-limit`, `@fastify/rate-limit`              | [`rateLimit()`](reference/rate-limit.md)                                                              |
+| `connect-timeout`, Hono's `timeout()`                    | [`timeout()`](reference/timeout.md)                                                                   |
+| Hono's `etag()`, `@fastify/etag`                         | [`etag()`](reference/etag.md)                                                                         |
+| OpenTelemetry instrumentation, `@fastify/otel`           | [`tracing()`](reference/tracing.md)                                                                   |
+| JWT, bearer tokens, `@fastify/jwt`, Hono's `jwt()`       | No helper: [a guard that checks the token](reference/tokens.md)                                       |
+| OpenAPI                                                  | [`openapi()`](https://github.com/bartokjs/bartok/tree/main/packages/openapi) from `@bartokjs/openapi` |
+| Basic auth, Swagger UI                                   | Nothing built in                                                                                      |
 
 ## Servers, clients, and tests
 

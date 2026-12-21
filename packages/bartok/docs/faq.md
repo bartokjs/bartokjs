@@ -48,7 +48,7 @@ Yes. `createClient<typeof app>()` knows your routes, what they take, and what th
 
 ## Does it generate an OpenAPI document?
 
-Not yet. The schemas of every route are there for a tool to read, and that tool hasn't been written.
+Yes, with [`@bartokjs/openapi`](https://github.com/bartokjs/bartok/tree/main/packages/openapi). It makes the document when the app starts, from the routes' patterns, their schemas, and the responses that they declare. [Declaring responses](reference/declaring-responses.md) describes how a route says what it answers with.
 
 ## Does it compress responses?
 

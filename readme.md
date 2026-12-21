@@ -41,6 +41,7 @@ Bartok runs on Node 22, 24, and 26, on Bun from 1.5 on, and on Deno. [Getting st
 
 - **[`bartokjs`](packages/bartok)** is the framework: routes, hooks, the typed client, the server, and the plugins. [Its readme](packages/bartok/readme.md#whats-in-it) lists what's in it.
 - **[`@bartokjs/ws`](packages/ws)** is WebSockets for a Bartok app, on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js.
+- **[`@bartokjs/openapi`](packages/openapi)** makes an OpenAPI document of a Bartok app, from what its routes declare.
 - **[`@bartokjs/uwebsockets`](packages/uwebsockets)** runs a Bartok app on uWebSockets.js.
 - **[`@bartokjs/pages`](packages/pages)** is Bartok Pages: pages for a Bartok app, with layouts, data from the server, a head, and navigation without loading a document. It works with the UI library of your choice, through a renderer.
 - **[`@bartokjs/preact`](packages/preact)** and **[`@bartokjs/react`](packages/react)** are the renderers of Bartok Pages for Preact and for React.
