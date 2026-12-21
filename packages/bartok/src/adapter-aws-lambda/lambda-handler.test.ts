@@ -935,8 +935,13 @@ describe("a response that is streamed", () => {
 		);
 
 		// A function that fails does not wait for the stream to take what it
-		// was given, which this does, to see it.
-		if (thrown !== undefined) await sleep(10);
+		// was given, which this does, to see it: a turn of the loop for each
+		// chunk, however long a turn takes.
+		if (thrown !== undefined) {
+			while (recording.stream.writableLength > 0) {
+				await new Promise((resolve) => setImmediate(resolve));
+			}
+		}
 
 		expect(end.mock.calls.every((args) => args.length === 0)).toBe(true);
 
