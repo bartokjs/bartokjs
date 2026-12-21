@@ -75,8 +75,15 @@ export const config = { path: "/*" };
 
 A function has no folder of the site to read: the files are Netlify's to serve, from `publish`. `serveStatic()` is not for it.
 
+## Uploads
+
+**A function has no disk to keep uploaded files on.** Store them somewhere else: [`s3Storage()`](../readme.md#files-that-are-not-to-be-in-memory) works with any service that has S3's API. Netlify's own storage is Netlify Blobs, which has a package of its own and wasn't tried with Bartok.
+
+Netlify also limits the size of a request to a function, so a large file has to go from the browser to the storage directly.
+
 ## To be seen on a deployment
 
 - The URL and the `Host` header that a function and an edge function are given: the public ones, or something of the inside. If they are not the public ones, `createFetchHandler` takes `origin`, as a server does: see [behind-a-proxy.md](behind-a-proxy.md).
 - Whether a function hears of a client that goes away.
+- How large a request to a function can be, and what a client gets for a larger one.
 - The same two under `netlify dev`.

@@ -41,6 +41,10 @@ The CLI runs the build itself. At the first `publish` it makes a service and wri
 
 A service has no disk, so `file()` and `serveStatic()` are not for it. Fastly has a package of its own for the files of a site, `@fastly/compute-js-static-publish`, which was not tried with Bartok.
 
+## Uploads
+
+**A service has nowhere to keep an uploaded file**, and what `parseFormData()` reads into memory is gone with the request. Store them somewhere else: [`s3Storage()`](../readme.md#files-that-are-not-to-be-in-memory) works with any service that has S3's API, Fastly's own Object Storage included. It sends its requests with `fetch`, so here it has to name a backend, as `proxy()` does: `s3Storage({ ..., fetch: (url, init) => fetch(url, { ...init, backend: "storage" }) })`. It wasn't tried in a service.
+
 ## What is different
 
 The whole list is under [Fastly Compute](../readme.md#fastly-compute) in the readme.
@@ -49,4 +53,5 @@ The whole list is under [Fastly Compute](../readme.md#fastly-compute) in the rea
 
 - The words beside a status, which Viceroy puts there itself.
 - What the edge does with a request before the service is asked.
+- `s3Storage()` in a service: whether the platform's Web Crypto API has what it signs with, and a file that is sent in parts.
 - `proxy()` with a backend of the service, and with none named (a dynamic backend): both were asked in Viceroy alone.

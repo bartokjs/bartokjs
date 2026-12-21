@@ -103,6 +103,30 @@ const appWithFiles = bartok()
 
 In a bundle, `import.meta.url` is the address of the bundle, so `public` goes beside `index.mjs`.
 
+**For most sites, this isn't what you want.** Every request for a file invokes the function: You pay for each one, a visitor may wait for a function that has to start first, a file over 6 MB needs the function that streams, and nothing caches the files unless you put a CDN in front. AWS's own way is to put the files in an S3 bucket, with CloudFront in front of both: the bucket is the origin for the paths of the files, and the function URL is the origin for everything else. With CloudFront in front, the handler needs `origin` or `proxy`, as [What a request says](#what-a-request-says) below explains. Serving files from the function is fine for a few small ones, like a `favicon.ico` and a `robots.txt`, and for a site with little traffic.
+
+## Uploads
+
+**Store uploaded files in S3, not on the function's disk.** A function can only write to `/tmp`, and `/tmp` belongs to one execution environment: It has 512 MB unless the function is configured for more, the other environments that Lambda runs beside it don't see it, and it's gone when Lambda retires the environment. `diskStorage()` there keeps a file for as long as one request needs it, at best. [`s3Storage()`](../readme.md#files-that-are-not-to-be-in-memory) needs no SDK, and it can sign with the credentials of the function's role, which Lambda puts into the environment:
+
+```ts
+import { s3Storage } from "bartokjs/s3-storage";
+
+const uploads = s3Storage({
+  bucket: "my-app-uploads",
+  region: process.env.AWS_REGION!,
+  credentials: () => ({
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
+    sessionToken: process.env.AWS_SESSION_TOKEN,
+  }),
+});
+```
+
+The role needs permission to read, write, and delete the objects of the bucket, and to list them for `sweep()`.
+
+**A request to a function is 6 MB at most**, by [AWS's quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html), and a file takes up a third more than its size there, since the event has it in Base64. A larger upload never reaches the function. For those, the browser has to send the file to S3 itself, with a presigned URL that a route of the app creates. Bartok has nothing for presigned URLs, so that route needs AWS's SDK.
+
 ## What a request says
 
 The address of the client is the one that the event says, the scheme is `https`, and the host is the `Host` header: nothing is to be set. Behind something else that the public comes by, as CloudFront in front of a function URL, `createLambdaHandler` and `createStreamingLambdaHandler` take `origin` and `proxy` as a server does: see [behind-a-proxy.md](behind-a-proxy.md).
@@ -115,4 +139,5 @@ The whole list is under [AWS Lambda](../readme.md#aws-lambda) in the readme. In 
 
 - What an HTTP API does to a path with encoded characters, against what the adapter assumes of it.
 - Whether a function URL sends the length that a streamed response says, and what a client sees of a body that fails after its first piece.
+- `s3Storage()` with the credentials of a function's role, and what a client gets for an upload that is over the limit.
 - A Web Function as a whole: that `serve()` listens in time, what a request says there of the client's address and the scheme, and what the environment does on SIGTERM.
