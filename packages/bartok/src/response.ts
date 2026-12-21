@@ -423,6 +423,10 @@ export class EmptyResponse<const Status extends number = 204>
  * another JSON type is given as `contentType`, such as
  * `application/problem+json`.
  */
+// `NoInfer`, here and in the functions below: the status and the content
+// type are what the options say, or the defaults. Without it, the type that
+// the place of the call expects of a response is a candidate too (the entry
+// of an `errorMap()` is such a place), and gives `number` and `JsonType`.
 export function json<
 	Body,
 	const Status extends number = 200,
@@ -430,7 +434,12 @@ export function json<
 >(
 	body: Body,
 	options?: ContentTypeOptions<Status, ContentType>,
-): TypedResponse<Body, Status, ContentType, JsonRoundtrip<Body>> {
+): TypedResponse<
+	Body,
+	NoInfer<Status>,
+	NoInfer<ContentType>,
+	JsonRoundtrip<Body>
+> {
 	return new JsonResponse(body, options);
 }
 
@@ -444,7 +453,7 @@ export function text<
 >(
 	body: string,
 	options?: ContentTypeOptions<Status, ContentType>,
-): TypedResponse<string, Status, ContentType, string> {
+): TypedResponse<string, NoInfer<Status>, NoInfer<ContentType>, string> {
 	return new TextResponse(
 		body,
 		// Without the option, the type parameter is its default.
@@ -457,14 +466,14 @@ export function text<
 export function html<const Status extends number = 200>(
 	body: string,
 	options?: TypedResponseOptions<Status>,
-): TypedResponse<string, Status, typeof HTML_TYPE, string> {
+): TypedResponse<string, NoInfer<Status>, typeof HTML_TYPE, string> {
 	return new TextResponse(body, HTML_TYPE, options);
 }
 
 /** Creates a response with a status and no body. The status is 204 unless given. */
 export function empty<const Status extends number = 204>(
 	options?: TypedResponseOptions<Status>,
-): TypedResponse<null, Status, undefined, undefined> {
+): TypedResponse<null, NoInfer<Status>, undefined, undefined> {
 	return new EmptyResponse(options);
 }
 

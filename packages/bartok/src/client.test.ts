@@ -21,7 +21,7 @@ import {
 	type QueryOf,
 	type RouteTable,
 } from "./client.ts";
-import { bartok, chain } from "./http.ts";
+import { bartok, chain, errorMap } from "./http.ts";
 import { parseJson } from "./parse-json.ts";
 import { queryParser } from "./query.ts";
 import { readBytes, readText } from "./readers.ts";
@@ -510,6 +510,27 @@ describe("a client", () => {
 		expect(sent.at(-1)!.init.headers.get("content-type")).toBe(
 			"application/json",
 		);
+	});
+
+	test("what an error map answers with json() has a body to read", () => {
+		const mapped = bartok()
+			.use(
+				errorMap({
+					invalidJson: () => json({ why: "not JSON" }, { status: 400 }),
+				}),
+			)
+			.post("/numbers", parseJson(), () => json({ ok: true }));
+		const reading = createClient<typeof mapped>({ baseUrl });
+		void mapped;
+
+		// For the types alone.
+		void (async () => {
+			const result = await reading.post("/numbers", { body: 1 });
+			if (result.status === 400) {
+				expectTypeOf(result.body).toEqualTypeOf<{ why: string }>();
+				expectTypeOf(result.contentType).toEqualTypeOf<"application/json">();
+			}
+		});
 	});
 
 	test("a body that the schema refuses is a declared response", async () => {

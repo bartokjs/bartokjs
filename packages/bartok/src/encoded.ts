@@ -274,6 +274,6 @@ export function encoded<
 	codec: Codec<ContentType>,
 	body: Body,
 	options?: TypedResponseOptions<Status>,
-): TypedResponse<Body, Status, ContentType, Body> {
+): TypedResponse<Body, NoInfer<Status>, ContentType, Body> {
 	return new EncodedResponse(codec, body, options);
 }

@@ -12,6 +12,7 @@ import { bartok, chain, errorMap, plugin } from "./http.ts";
 import { parseJson } from "./parse-json.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import {
+	empty,
 	json,
 	text,
 	type SerializedResponse,
@@ -167,6 +168,38 @@ describe("errorMap", () => {
 			// @ts-expect-error: an entry is a function that returns a response
 			invalidJson: "nope",
 		});
+	});
+
+	test("an entry's status and content type are what it says, or the defaults", async () => {
+		// The place of an entry expects a response of any status and type,
+		// which is not to be what a response without either has.
+		const said = bartok()
+			.use(
+				errorMap({
+					invalidJson: () => json({ why: "not JSON" }),
+					schemaMismatch: () => text("no", { status: 422 }),
+					payloadTooLarge: async () =>
+						json(
+							{ title: "Too large" },
+							{ status: 413, contentType: "application/problem+json" },
+						),
+				}),
+			)
+			.post("/a", parseJson(evenNumber), () => empty());
+		type Of<Status extends number> = Extract<
+			ResponsesOf<typeof said, "/a">,
+			{ status: Status }
+		>["contentType"];
+
+		expectTypeOf<Statuses<typeof said, "/a">>().toEqualTypeOf<
+			200 | 204 | 413 | 415 | 422
+		>();
+		expectTypeOf<Of<200>>().toEqualTypeOf<"application/json">();
+		expectTypeOf<Of<422>>().toEqualTypeOf<"text/plain;charset=UTF-8">();
+		expectTypeOf<Of<413>>().toEqualTypeOf<"application/problem+json">();
+		expect(await call(said.createHandler(), "POST", "/a", "{")).toBe(
+			'200 {"why":"not JSON"}',
+		);
 	});
 
 	test("an entry may be asynchronous, and may return any response", async () => {
