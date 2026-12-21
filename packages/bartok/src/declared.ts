@@ -2,6 +2,18 @@ import { defineMeta } from "./composer.ts";
 import type { TypedResponse } from "./response.ts";
 import type { StandardSchema } from "./schema.ts";
 
+/**
+ * What the declarations in a chain's responses are made of: a typed
+ * response by its shape, so that it goes where the typed responses of a
+ * chain go (through `use()`, to the routes after a hook, through an error
+ * map), and one of no status, of no content type and of no body, so that
+ * a property that is read of the responses of one status
+ * (`Extract<R, { status: 404 }>["typedBody"]`) has nothing of it.
+ */
+export interface Marker extends TypedResponse<never, never, never, never> {
+	readonly $clientBody: never;
+}
+
 declare const DECLARES: unique symbol;
 
 /**
@@ -14,13 +26,31 @@ declare const DECLARES: unique symbol;
  * hook, and through an error map. `Undeclared` reads it there, and a typed
  * client passes it over.
  */
-export interface Declares<Status extends number> extends TypedResponse<
-	never,
-	never,
-	undefined,
-	never
-> {
+export interface Declares<Status extends number> extends Marker {
 	readonly [DECLARES]: Status;
+}
+
+declare const RAISES: unique symbol;
+
+/**
+ * Among the responses of a chain or of a route: the names of the errors
+ * that were said to be raised there, with `raises()`. Type only, and a
+ * typed response by its shape, as {@link Declares} is.
+ */
+export interface Raises<Name extends string> extends Marker {
+	readonly [RAISES]: Name;
+}
+
+declare const RAISED: unique symbol;
+
+/**
+ * Among the responses of a route: the name of an error that the route
+ * raises and that the error map answered, which is no longer in what the
+ * map answered with. Type only, as {@link Declares} is. `Undeclared`
+ * compares these with what `raises()` said.
+ */
+export interface Raised<Name extends string> extends Marker {
+	readonly [RAISED]: Name;
 }
 
 /**
@@ -79,6 +109,34 @@ export const routeResponses = defineMeta<RouteResponses>({}, "responses");
 export const errorResponses = defineMeta<
 	Readonly<Record<string, RouteResponses>>
 >({}, "errorResponses");
+
+/**
+ * The entry of a route's meta that has the errors that the route can raise
+ * by name, each with the status that it has when no error map answers it.
+ * `raises()` writes it, and so does everything of Bartok's own that raises
+ * an error. For tools that describe an app: nothing reads it to decide what
+ * to send.
+ */
+export const routeErrors = defineMeta<Readonly<Record<string, number>>>(
+	{},
+	"errors",
+);
+
+/** What the meta is after errors were said to be raised, given what it was. */
+export function raising(
+	map: Readonly<Record<string, number>>,
+): (current: Readonly<Record<string, number>>) => Record<string, number> {
+	for (const name of Object.keys(map)) {
+		const status = map[name]!;
+		if (!Number.isInteger(status) || status < 100 || status > 599) {
+			throw new TypeError(
+				`An error is said with the status that it has, which ${String(status)} for "${name}" is not`,
+			);
+		}
+	}
+
+	return (current) => ({ ...current, ...map });
+}
 
 /** What the meta is after a declaration, given what it was. */
 export function declaring(

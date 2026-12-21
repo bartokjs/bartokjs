@@ -1,5 +1,6 @@
 import { defineMeta } from "../composer.ts";
 import { fail, type ErrorResponse } from "../errors.ts";
+import { raising, routeErrors } from "../declared.ts";
 import { chain, type Next } from "../http.ts";
 import type { ResponseBody, SerializedResponse } from "../response.ts";
 
@@ -114,48 +115,50 @@ export function timeout(ms: number) {
 		);
 	}
 
-	return chain().useDerive("timeout", (ctx, next: Next<RequestTimeout>) => {
-		const set = timeLimit.get(ctx);
-		const limit = new Limit(set === undefined ? ms : set);
-		const rest = next(limit);
+	return chain()
+		.meta(routeErrors, raising({ timeout: 503 }))
+		.useDerive("timeout", (ctx, next: Next<RequestTimeout>) => {
+			const set = timeLimit.get(ctx);
+			const limit = new Limit(set === undefined ? ms : set);
+			const rest = next(limit);
 
-		if (
-			!(limit.ms <= LONGEST) ||
-			typeof (rest as PromiseLike<unknown>).then !== "function"
-		) {
-			return rest;
-		}
+			if (
+				!(limit.ms <= LONGEST) ||
+				typeof (rest as PromiseLike<unknown>).then !== "function"
+			) {
+				return rest;
+			}
 
-		return new Promise<SerializedResponse | TimedOut>((resolve, reject) => {
-			const timer = setTimeout(() => {
-				limit.expire();
-				try {
-					resolve(fail(ctx, "timeout", 503, { ms: limit.ms }));
-				} catch (error) {
-					// An entry of the error map that throws.
-					reject(error as Error);
-				}
-			}, limit.ms);
-
-			(rest as Promise<SerializedResponse>).then(
-				(response) => {
-					if (limit.expired) {
-						discard(response.body);
-						return;
+			return new Promise<SerializedResponse | TimedOut>((resolve, reject) => {
+				const timer = setTimeout(() => {
+					limit.expire();
+					try {
+						resolve(fail(ctx, "timeout", 503, { ms: limit.ms }));
+					} catch (error) {
+						// An entry of the error map that throws.
+						reject(error as Error);
 					}
+				}, limit.ms);
 
-					clearTimeout(timer);
-					resolve(response);
-				},
-				(error: unknown) => {
-					// Also a route that declines. After the time is up this
-					// does nothing: the client was answered.
-					clearTimeout(timer);
-					reject(error as Error);
-				},
-			);
+				(rest as Promise<SerializedResponse>).then(
+					(response) => {
+						if (limit.expired) {
+							discard(response.body);
+							return;
+						}
+
+						clearTimeout(timer);
+						resolve(response);
+					},
+					(error: unknown) => {
+						// Also a route that declines. After the time is up this
+						// does nothing: the client was answered.
+						clearTimeout(timer);
+						reject(error as Error);
+					},
+				);
+			});
 		});
-	});
 }
 
 // Lets a body know that it will not be read.

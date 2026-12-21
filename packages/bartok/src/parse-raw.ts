@@ -248,5 +248,6 @@ function parser<Body extends string | Uint8Array>(
 		accepts,
 		schema: undefined,
 		wraps: false,
+		raises: { unsupportedMediaType: 415, payloadTooLarge: 413 },
 	});
 }

@@ -202,7 +202,17 @@ export function parseJson(
 
 	// The value is `unknown`, which swallows the responses in the type that
 	// is inferred, so the types are written out, in the overloads.
-	return bodyParser(read, { contentTypes, accepts, schema, wraps: false });
+	return bodyParser(read, {
+		contentTypes,
+		accepts,
+		schema,
+		wraps: false,
+		raises: {
+			unsupportedMediaType: 415,
+			invalidJson: 400,
+			payloadTooLarge: 413,
+		},
+	});
 }
 
 type SchemaOutput<Schema> =

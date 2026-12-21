@@ -1,18 +1,28 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
+import type { RoutesOf } from "./app.ts";
 import { createClient, type RouteTable } from "./client.ts";
 import { NO_MATCH } from "./composer.ts";
 import {
 	errorResponses,
+	routeErrors,
 	routeResponses,
 	type Declares,
 	type RouteResponses,
 } from "./declared.ts";
 import { fail } from "./errors.ts";
 import { bartok, chain, errorMap } from "./http.ts";
+import { csrf } from "./csrf.ts";
+import { parseBody } from "./body-parser.ts";
 import { parseJson } from "./parse-json.ts";
+import { parseText } from "./parse-raw.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { empty, json, text, type SerializedResponse } from "./response.ts";
-import { responses, type Documented, type Undeclared } from "./responses.ts";
+import {
+	raises,
+	responses,
+	type Documented,
+	type Undeclared,
+} from "./responses.ts";
 import { schema, type StandardSchema } from "./schema.ts";
 
 // A schema that takes everything: nothing here checks a response.
@@ -495,15 +505,21 @@ describe("Undeclared and Documented", () => {
 		}>();
 	});
 
-	test("an error that no error map answers is not missing", () => {
+	test("the status of an error that no error map answers is not missing, and its name is", () => {
 		const app = bartok()
+			// What a parser raises, it says by itself.
 			.post("/a", parseJson(), responses({ 200: true }), () =>
 				empty({ status: 200 }),
 			)
 			.get("/b", responses({ 200: true }), (ctx) =>
 				signedIn ? empty({ status: 200 }) : fail(ctx, "gone", 410),
+			)
+			.get("/c", responses({ 200: true }), raises({ gone: 410 }), (ctx) =>
+				signedIn ? empty({ status: 200 }) : fail(ctx, "gone", 410),
 			);
-		expectTypeOf<Undeclared<typeof app>>().toEqualTypeOf<{}>();
+		expectTypeOf<Undeclared<typeof app>>().toEqualTypeOf<{
+			"GET /b": "gone";
+		}>();
 		void app;
 	});
 
@@ -599,5 +615,201 @@ describe("Undeclared and Documented", () => {
 		expectTypeOf<
 			Extract<Produced<typeof membersOnly>, Declares<any>>
 		>().toEqualTypeOf<Declares<401>>();
+	});
+});
+
+// The errors that were said for each route, as a tool reads them.
+function raisedIn(app: {
+	use: (hook: any) => { createHandler: () => unknown };
+}) {
+	const seen: Record<string, Readonly<Record<string, number>>> = {};
+	bartok()
+		.onRoutesResolved(({ routes }) => {
+			for (const route of routes) {
+				seen[`${route.method} ${route.pattern}`] = routeErrors.get(route);
+			}
+		})
+		.use(app as never)
+		.createHandler();
+	return seen;
+}
+
+describe("raises()", () => {
+	test("says the errors of the routes after it, the later status for a name", () => {
+		const seen = raisedIn(
+			bartok()
+				.get("/before", () => text("a"))
+				.use(raises({ gone: 410, unauthenticated: 401 }))
+				.get("/after", () => text("b"))
+				.get("/own", raises({ gone: 404, noteNotFound: 404 }), () => text("c")),
+		);
+		expect(seen["GET /before"]).toBe(routeErrors.default);
+		expect(seen["GET /after"]).toEqual({ gone: 410, unauthenticated: 401 });
+		expect(seen["GET /own"]).toEqual({
+			gone: 404,
+			unauthenticated: 401,
+			noteNotFound: 404,
+		});
+	});
+
+	test("refuses what is no status", () => {
+		expect(() => raises({ gone: 99 })).toThrow(
+			'An error is said with the status that it has, which 99 for "gone" is not',
+		);
+	});
+
+	test("with a function, says them where the function is put, and the function runs as before", async () => {
+		const guard = raises({ unauthenticated: 401 }, (ctx: BaseContext) =>
+			signedIn ? undefined : fail(ctx, "unauthenticated", 401),
+		);
+		const app = bartok()
+			.get("/open", () => text("open"))
+			.get("/in", chain().beforeHandler(guard), () => text("in"));
+		expect(raisedIn(app)).toEqual({
+			"GET /open": {},
+			"GET /in": { unauthenticated: 401 },
+		});
+		const handler = app.createHandler();
+		signedIn = false;
+		expect((await handler(request("/in"))).status).toBe(401);
+		signedIn = true;
+		expect((await handler(request("/in"))).body).toBe("in");
+		signedIn = false;
+	});
+
+	test("a function can both say what it raises and declare what it answers", () => {
+		const guard = responses(
+			{ 403: true },
+			raises({ unauthenticated: 401 }, (ctx: BaseContext) =>
+				signedIn ? empty({ status: 403 }) : fail(ctx, "unauthenticated", 401),
+			),
+		);
+		const { seen, hook } = watched();
+		const app = bartok()
+			.use(hook)
+			.get("/in", chain().beforeHandler(guard), () => text("in"));
+		expect(raisedIn(app)).toEqual({ "GET /in": { unauthenticated: 401 } });
+		expect(seen["GET /in"]).toEqual({ 403: [true] });
+	});
+
+	test("the function is held to what was said", () => {
+		chain().beforeHandler(
+			// @ts-expect-error: a name that was not said
+			raises({ unauthenticated: 401 }, (ctx) =>
+				signedIn ? undefined : fail(ctx, "forbidden", 403),
+			),
+		);
+		chain().beforeHandler(
+			// @ts-expect-error: another status than was said
+			raises({ unauthenticated: 401 }, (ctx) =>
+				signedIn ? undefined : fail(ctx, "unauthenticated", 403),
+			),
+		);
+		// A response that is no error is not its business.
+		chain().beforeHandler(
+			raises({ unauthenticated: 401 }, (ctx) =>
+				signedIn ? empty({ status: 204 }) : fail(ctx, "unauthenticated", 401),
+			),
+		);
+	});
+
+	test("what Bartok's own raise, they say by themselves", () => {
+		const seen = raisedIn(
+			bartok()
+				.post("/json", parseJson(), () => text("a"))
+				.post("/checked", parseJson(Note), () => text("b"))
+				.post("/text", parseText(), () => text("c"))
+				.post("/either", parseBody(parseJson(Note), parseText()), () =>
+					text("d"),
+				)
+				.get("/query", schema({ query: Note }), () => text("e"))
+				.get("/answer", schema({ response: { 200: true } }), () =>
+					empty({ status: 200 }),
+				)
+				.use(csrf())
+				.get("/guarded", () => text("f")),
+		);
+		expect(seen).toEqual({
+			"POST /json": {
+				unsupportedMediaType: 415,
+				invalidJson: 400,
+				payloadTooLarge: 413,
+			},
+			"POST /checked": {
+				unsupportedMediaType: 415,
+				invalidJson: 400,
+				payloadTooLarge: 413,
+				schemaMismatch: 422,
+			},
+			"POST /text": { unsupportedMediaType: 415, payloadTooLarge: 413 },
+			"POST /either": {
+				unsupportedMediaType: 415,
+				invalidJson: 400,
+				payloadTooLarge: 413,
+				schemaMismatch: 422,
+			},
+			"GET /query": { schemaMismatch: 422 },
+			"GET /answer": {},
+			"GET /guarded": { crossSiteRequest: 403 },
+		});
+	});
+
+	test("Undeclared has an error that an entry declares and no route said", () => {
+		const errors = errorMap({
+			noteNotFound: responses({ 404: Problem }, () =>
+				json({ code: "no_note" }, { status: 404 }),
+			),
+			// An entry that declares nothing asks nothing of the routes.
+			gone: () => empty({ status: 410 }),
+		});
+		const app = bartok()
+			.use(errors)
+			.use(responses({ 200: true, 410: true }))
+			.get("/said", raises({ noteNotFound: 404 }), (ctx) =>
+				signedIn ? empty({ status: 200 }) : fail(ctx, "noteNotFound", 404),
+			)
+			.get("/unsaid", (ctx) =>
+				signedIn ? empty({ status: 200 }) : fail(ctx, "noteNotFound", 404),
+			)
+			.get("/quiet", (ctx) =>
+				signedIn ? empty({ status: 200 }) : fail(ctx, "gone", 410),
+			)
+			.get("/none", () => empty({ status: 200 }));
+		void app;
+		expectTypeOf<Undeclared<typeof app>>().toEqualTypeOf<{
+			"GET /unsaid": "noteNotFound";
+		}>();
+		// @ts-expect-error: the one route that did not say
+		const documented: Documented<typeof app> = true;
+		void documented;
+	});
+
+	test("a property of the responses of one status has nothing of a declaration", () => {
+		const app = bartok()
+			.use(
+				errorMap({
+					noteNotFound: responses({ 404: Problem }, () =>
+						json({ code: "no_note" }, { status: 404 }),
+					),
+				}),
+			)
+			.get(
+				"/a",
+				raises({ noteNotFound: 404 }),
+				schema({ response: { 200: Note } }),
+				(ctx) => (signedIn ? json({ id: 1 }) : fail(ctx, "noteNotFound", 404)),
+			);
+		void app;
+		type R = RoutesOf<typeof app>["response"];
+		expectTypeOf<R["status"]>().toEqualTypeOf<200 | 404>();
+		expectTypeOf<Extract<R, { status: 404 }>["typedBody"]>().toEqualTypeOf<{
+			code: string;
+		}>();
+		expectTypeOf<
+			Extract<R, { status: 404 }>["contentType"]
+		>().toEqualTypeOf<"application/json">();
+		expectTypeOf<Extract<R, { status: 200 }>["typedBody"]>().toEqualTypeOf<{
+			id: number;
+		}>();
 	});
 });

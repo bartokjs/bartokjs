@@ -10,8 +10,10 @@ import {
 	cookie,
 	empty,
 	errorMap,
+	fail,
 	parseText,
 	plugin,
+	raises,
 	responses,
 	schema,
 	text,
@@ -71,3 +73,23 @@ export const declaredApp = bartok()
 	.use(errors)
 	.use(guard)
 	.get("/", answering, () => empty({ status: 404 }));
+
+// A guard that says the error that it raises, as a chain and as a function.
+export const failing = chain()
+	.use(raises({ unauthenticated: 401 }))
+	.beforeHandler((ctx) => fail(ctx, "unauthenticated", 401));
+
+export const saidHook = raises({ forbidden: 403 }, (ctx: BaseContext) =>
+	ctx.request.method === "GET" ? undefined : fail(ctx, "forbidden", 403),
+);
+
+export const failingByFunction = chain().beforeHandler(saidHook);
+
+export const saidApp = bartok()
+	.use(
+		errorMap({
+			forbidden: responses({ 403: true }, () => empty({ status: 403 })),
+		}),
+	)
+	.use(failingByFunction)
+	.get("/", () => empty({ status: 204 }));

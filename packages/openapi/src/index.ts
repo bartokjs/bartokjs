@@ -2,7 +2,9 @@ import {
 	BartokResponse,
 	chain,
 	defineMeta,
+	errorResponses,
 	meta,
+	routeErrors,
 	routeResponses,
 	routeSchemas,
 	type ResolvedRoute,
@@ -150,7 +152,9 @@ const REASONS: Record<number, string> = {
  * The OpenAPI document of routes, as an `onRoutesResolved` hook receives
  * them, from what the routes declare: their patterns, the schemas of
  * `schema()` and of the body parsers, the responses of
- * `schema({ response })` and `responses()`, and the words of `describe()`.
+ * `schema({ response })` and `responses()`, the errors that the routes
+ * raise (`raises()`, and Bartok's own) as the error map's entries declare
+ * them, and the words of `describe()`.
  *
  * A route for every method, and one for a method that OpenAPI has no
  * operation for, is left out. So is a route that a route hook added.
@@ -242,7 +246,30 @@ export function describeRoutes(
 			operation.requestBody = { required: true, content };
 		}
 
-		const declared = routeResponses.get(route);
+		// What the route declared, and then what each error that it can
+		// raise is answered with: what the error map's entry declared, or
+		// else the error's own response, which has its status and no body.
+		const declared: Record<string, readonly (StandardSchema | true)[]> = {
+			...routeResponses.get(route),
+		};
+		const add = (status: string | number, schema: StandardSchema | true) => {
+			const list = declared[status] ?? [];
+			if (!list.includes(schema)) declared[status] = [...list, schema];
+		};
+		const answered = errorResponses.get(route);
+		for (const [name, own] of Object.entries(routeErrors.get(route))) {
+			const entry = answered[name];
+			if (entry === undefined) {
+				add(own, true);
+				continue;
+			}
+			for (const [status, list] of Object.entries(entry)) {
+				for (const schema of list as readonly (StandardSchema | true)[]) {
+					add(status, schema);
+				}
+			}
+		}
+
 		const responses: Record<string, OpenApiResponse> = {};
 		for (const [status, list] of Object.entries(declared)) {
 			const bodies: JsonSchema[] = [];

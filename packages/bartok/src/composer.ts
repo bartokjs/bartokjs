@@ -168,10 +168,11 @@ export type Define<Provides, K extends string, V> = K extends keyof Provides
 	: Provides & { [key in K]: V };
 
 /**
- * The property under which a hook's function brings an entry of the meta:
- * the entry, and what sets it. A chain that is given such a function sets
- * the entry where it puts the function. It is how a function says
- * something about the routes that it runs for (`responses(map, fn)`).
+ * The property under which a hook's function brings entries of the meta:
+ * a list of pairs, each an entry and what sets it. A chain that is given
+ * such a function sets the entries where it puts the function. It is how a
+ * function says something about the routes that it runs for
+ * (`responses(map, fn)`, `raises(map, fn)`).
  */
 export const BRINGS_META: unique symbol = Symbol.for("bartok.brings-meta");
 
@@ -521,9 +522,11 @@ export class Composer<
 	// A function that brings an entry of the meta has it set here, before
 	// the function's own hook. Looked for once, when the chain is built.
 	#brought(fn: unknown): void {
-		const brought = (fn as { [BRINGS_META]?: unknown })[BRINGS_META];
+		const brought = (fn as { [BRINGS_META]?: unknown[] })[BRINGS_META];
 		if (brought !== undefined) {
-			this.#hooks.push({ type: META, fn: undefined, key: "", value: brought });
+			for (const value of brought) {
+				this.#hooks.push({ type: META, fn: undefined, key: "", value });
+			}
 		}
 	}
 

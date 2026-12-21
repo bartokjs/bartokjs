@@ -239,9 +239,12 @@ export function errorMap<const Map extends ErrorHandlers<Map>>(
 	for (const name of Object.keys(map)) {
 		const entry = (map as any)[name];
 		built = built.decorate(`error:${name}`, entry);
-		const brought = entry[BRINGS_META];
-		declared[name] =
-			brought?.[0] === routeResponses ? brought[1]({}) : undefined;
+		// Every `responses()` around the entry, the innermost first.
+		let said: RouteResponses | undefined;
+		for (const [key, set] of entry[BRINGS_META] ?? []) {
+			if (key === routeResponses) said = set(said ?? {});
+		}
+		declared[name] = said;
 		any ||= declared[name] !== undefined;
 	}
 

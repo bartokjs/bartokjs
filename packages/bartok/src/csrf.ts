@@ -1,5 +1,6 @@
 import type { Awaitable } from "./composer.ts";
 import { fail } from "./errors.ts";
+import { raising, routeErrors } from "./declared.ts";
 import { chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
 
@@ -88,39 +89,41 @@ export function csrf(options: CsrfOptions = {}) {
 		trusted = (origin) => listed.has(origin);
 	}
 
-	return chain<BaseContext>().beforeHandler((ctx) => {
-		const request = ctx.request;
-		const method = request.method;
-		if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
+	return chain<BaseContext>()
+		.meta(routeErrors, raising({ crossSiteRequest: 403 }))
+		.beforeHandler((ctx) => {
+			const request = ctx.request;
+			const method = request.method;
+			if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
 
-		const headers = request.headers;
-		// An empty one is as good as none.
-		const site = headers.get("sec-fetch-site") || null;
-		if (site === "same-origin" || site === "none") return;
+			const headers = request.headers;
+			// An empty one is as good as none.
+			const site = headers.get("sec-fetch-site") || null;
+			if (site === "same-origin" || site === "none") return;
 
-		const origin = headers.get("origin") || null;
-		let own: string | null = null;
-		if (site === null) {
-			// Not a browser, or one that says nothing.
-			if (origin === null) return;
+			const origin = headers.get("origin") || null;
+			let own: string | null = null;
+			if (site === null) {
+				// Not a browser, or one that says nothing.
+				if (origin === null) return;
 
-			// What a browser sends is in lower case and without the port that
-			// its scheme has anyway, and so is the origin of a URL.
-			own = request.toURL()?.origin ?? null;
-			if (origin === own) return;
-		}
+				// What a browser sends is in lower case and without the port that
+				// its scheme has anyway, and so is the origin of a URL.
+				own = request.toURL()?.origin ?? null;
+				if (origin === own) return;
+			}
 
-		const refuse = () =>
-			fail(ctx, "crossSiteRequest", 403, { site, origin, own });
+			const refuse = () =>
+				fail(ctx, "crossSiteRequest", 403, { site, origin, own });
 
-		if (!trusted || origin === null || origin === "null") return refuse();
+			if (!trusted || origin === null || origin === "null") return refuse();
 
-		const may = trusted(origin, ctx);
-		// Whatever has a `then` is waited for, as in the run.
-		return typeof (may as { then?: unknown }).then === "function"
-			? Promise.resolve(may).then((may) => (may ? undefined : refuse()))
-			: may
-				? undefined
-				: refuse();
-	});
+			const may = trusted(origin, ctx);
+			// Whatever has a `then` is waited for, as in the run.
+			return typeof (may as { then?: unknown }).then === "function"
+				? Promise.resolve(may).then((may) => (may ? undefined : refuse()))
+				: may
+					? undefined
+					: refuse();
+		});
 }

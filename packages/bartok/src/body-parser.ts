@@ -1,4 +1,5 @@
 import { hooksOf, type Composer } from "./composer.ts";
+import { raising, routeErrors } from "./declared.ts";
 import { chain, type Chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
 import { responseProtocol } from "./response.ts";
@@ -29,6 +30,11 @@ export interface BodyReader {
 	accepts(header: string | null): boolean;
 	/** What it checks the body with. */
 	schema: StandardSchema<any, any> | undefined;
+	/**
+	 * The errors that its hook raises by name, each with its status, but
+	 * for the one of a schema.
+	 */
+	raises: Readonly<Record<string, number>>;
 	/** Whether its hook gives `{ value, onCleanup }`, as `wrapDerive` takes it. */
 	wraps: boolean;
 }
@@ -46,12 +52,23 @@ export function bodyParser(
 	reader: BodyReader,
 ): Chain<any, any, any> {
 	readers.set(read, reader);
-	const built = chain().meta(routeSchemas, (current) =>
-		withTypes(current, [reader]),
-	);
+	const built = chain()
+		.meta(routeSchemas, (current) => withTypes(current, [reader]))
+		.meta(routeErrors, raising(raisedBy([reader])));
 	return reader.wraps
 		? built.wrapDerive("body", read as () => { value: unknown })
 		: built.derive("body", read);
+}
+
+// What parsers raise between them, for the meta: what each says, and the
+// error of a schema where one of them has a schema.
+function raisedBy(found: readonly BodyReader[]): Record<string, number> {
+	const raised: Record<string, number> = {};
+	for (const reader of found) {
+		Object.assign(raised, reader.raises);
+		if (reader.schema) raised.schemaMismatch = 422;
+	}
+	return raised;
 }
 
 function withTypes(
@@ -189,12 +206,14 @@ export function parseBody<
 		return first;
 	};
 
-	const built = chain().meta(routeSchemas, (current) =>
-		withTypes(
-			current,
-			found.map(({ reader }) => reader),
-		),
-	);
+	const built = chain()
+		.meta(routeSchemas, (current) =>
+			withTypes(
+				current,
+				found.map(({ reader }) => reader),
+			),
+		)
+		.meta(routeErrors, raising(raisedBy(found.map(({ reader }) => reader))));
 
 	// A parser that stores files has something to clean up, which only a
 	// hook that wraps can say.

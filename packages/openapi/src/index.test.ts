@@ -2,9 +2,12 @@ import {
 	bartok,
 	chain,
 	empty,
+	errorMap,
+	fail,
 	json,
 	parseJson,
 	parseText,
+	raises,
 	responses,
 	schema,
 	text,
@@ -318,6 +321,80 @@ suite("describeRoutes()", () => {
 		expect(() => documentOf(app)).toThrow(
 			"GET /notes: the schema of the query cannot be written as JSON Schema",
 		);
+	});
+});
+
+suite("the errors of a route", () => {
+	test("an error that no map answers is its own status, without a body", () => {
+		const document = documentOf(
+			bartok()
+				.post("/notes", parseJson(NewNote), responses({ 201: Note }), () =>
+					text("a"),
+				)
+				.get("/notes/{id}", raises({ noteNotFound: 404 }), (ctx) =>
+					fail(ctx, "noteNotFound", 404),
+				),
+		);
+		expect(document.paths["/notes"]!.post!.responses).toEqual({
+			201: expect.objectContaining({ description: "Created" }),
+			400: { description: "Bad Request" },
+			413: { description: "Content Too Large" },
+			415: { description: "Unsupported Media Type" },
+			422: { description: "Unprocessable Content" },
+		});
+		expect(document.paths["/notes/{id}"]!.get!.responses).toEqual({
+			404: { description: "Not Found" },
+		});
+	});
+
+	test("an error that an entry declares is what the entry declares, where it is raised", () => {
+		const errors = errorMap({
+			// Another status than the error's own.
+			schemaMismatch: responses({ 400: Problem }, () =>
+				json({ error: "invalid" }, { status: 400 }),
+			),
+			noteNotFound: responses({ 404: Problem }, () =>
+				json({ error: "no_note" }, { status: 404 }),
+			),
+		});
+		const document = documentOf(
+			bartok()
+				.use(errors)
+				.get("/notes", schema({ query: z.object({ q: z.string() }) }), () =>
+					text("a"),
+				)
+				.get("/notes/{id}", raises({ noteNotFound: 404 }), (ctx) =>
+					fail(ctx, "noteNotFound", 404),
+				)
+				.get("/none", () => text("c")),
+		);
+		const problem = {
+			"application/json": {
+				schema: expect.objectContaining({ required: ["error"] }),
+			},
+		};
+		expect(document.paths["/notes"]!.get!.responses).toEqual({
+			400: { description: "Bad Request", content: problem },
+		});
+		expect(document.paths["/notes/{id}"]!.get!.responses).toEqual({
+			404: { description: "Not Found", content: problem },
+		});
+		// A route that raises neither has neither.
+		expect(document.paths["/none"]!.get).toEqual({});
+	});
+
+	test("a status that is declared twice is there once", () => {
+		const document = documentOf(
+			bartok().get(
+				"/a",
+				responses({ 404: true }),
+				raises({ noteNotFound: 404 }),
+				(ctx) => fail(ctx, "noteNotFound", 404),
+			),
+		);
+		expect(document.paths["/a"]!.get!.responses).toEqual({
+			404: { description: "Not Found" },
+		});
 	});
 });
 

@@ -1,4 +1,5 @@
 import type { Awaitable } from "./composer.ts";
+import type { Declares, Raised } from "./declared.ts";
 import type { BaseContext } from "./request.ts";
 import {
 	EmptyResponse,
@@ -130,8 +131,21 @@ export type ErrorHandlers<Map> = {
 
 /** The context keys that an error map sets: one for each name. */
 export type ErrorKeys<Map> = {
-	[Name in keyof Map & string as `error:${Name}`]: Map[Name];
+	[Name in keyof Map & string as `error:${Name}`]: Named<Map[Name], Name>;
 };
+
+// An entry that declares what it answers with (`responses(map, fn)`) also
+// leaves the error's name beside it, so that `Undeclared` can ask the
+// routes that raise the error to say so (`raises()`). An entry that
+// declares nothing is as it was given: a route's type is then what it was
+// before there was anything to declare.
+type Named<Entry, Name extends string> = Entry extends (
+	...args: infer Args
+) => infer Result
+	? [Extract<Awaited<Result>, Declares<number>>] extends [never]
+		? Entry
+		: (...args: Args) => Result | Raised<Name>
+	: Entry;
 
 /**
  * What a typed response becomes in a context: an error is replaced by what
