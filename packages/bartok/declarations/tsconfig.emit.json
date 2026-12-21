@@ -1,0 +1,14 @@
+{
+	// Writes the declaration file of `plugin.ts`, against the declarations
+	// that were built: `bartokjs` is the package itself, by its own name.
+	"extends": "../tsconfig.json",
+	"compilerOptions": {
+		"noEmit": false,
+		"declaration": true,
+		"emitDeclarationOnly": true,
+		"rootDir": ".",
+		"outDir": "../node_modules/.declarations",
+		"paths": {}
+	},
+	"include": ["plugin.ts"]
+}

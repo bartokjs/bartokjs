@@ -1,0 +1,8 @@
+{
+	// Checks the declarations that were built, and the one that
+	// `tsconfig.emit.json` wrote, as a program without `skipLibCheck` does.
+	"extends": "../tsconfig.json",
+	"compilerOptions": { "skipLibCheck": false, "paths": {} },
+	"include": ["../dist/**/*.d.ts", "../node_modules/.declarations/**/*.d.ts"],
+	"exclude": []
+}

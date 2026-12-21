@@ -58,7 +58,7 @@ Run from the repo root unless noted.
 - `pnpm run ci` — per-package CI script (each package decides what its CI pipeline runs). Note: bare `pnpm ci` is the clean-install command, not this script.
 - `pnpm format` — Prettier write across the repo.
 
-Inside a package, `pnpm test` similarly fans out to `test:unit` (vitest), `test:typecheck` (`tsc --noEmit`), `test:lint` (eslint), and `test:package` (publint).
+Inside a package, `pnpm test` similarly fans out to `test:unit` (vitest), `test:typecheck` (`tsc --noEmit`), `test:lint` (eslint), and `test:package` (publint). The core has `test:declarations` as well, for what only a program with `skipLibCheck: false` sees: it checks the declarations that were built, and with them the declaration file of a plugin as a package of its own would have it (`packages/bartok/declarations/plugin.ts`, written out against the build), where a type that is named and is not there shows. Add to that file a shape of a plugin whose declaration went wrong.
 
 The tests of the S3 storage run against an S3 in memory (`packages/bartok/src/s3-storage/fake-s3.ts`). To run them against real S3-compatible services as well, name those in the environment variable `BARTOK_TEST_S3`, as JSON: its shape is at the top of `packages/bartok/src/s3-storage/fixture-main.ts`. They have been run against MinIO and Versity Gateway.
 
