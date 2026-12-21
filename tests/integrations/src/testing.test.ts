@@ -2,7 +2,7 @@
 // without a server, with a `Request` or with the typed client, an app that
 // needs something of the context is given a fake of it, and what a response
 // does not wait for is waited for.
-import { bartok, cookie, fail, json, text, type BaseContext } from "bartokjs";
+import { bartok, cookie, empty, json, text, type BaseContext } from "bartokjs";
 import { createClient } from "bartokjs/client";
 import { createFetchHandler } from "bartokjs/fetch";
 import { serve } from "bartokjs/serve";
@@ -26,7 +26,7 @@ interface Db {
 const notes = bartok<BaseContext & { db: Db }>()
 	.get("/{id}", async (ctx) => {
 		const note = await ctx.db.notes.get(ctx.params.id);
-		return note ? json(note) : fail(ctx, "noSuchNote", 404);
+		return note ? json(note) : empty({ status: 404 });
 	})
 	.get("/broken/{id}", () => {
 		throw new Error("boom");

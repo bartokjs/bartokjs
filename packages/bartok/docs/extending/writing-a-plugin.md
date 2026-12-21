@@ -193,19 +193,32 @@ A request for a route that doesn't set the entry pays nothing for it. Meta is re
 
 ## Failing by name
 
-When your plugin refuses a request, the app will want the response to look like its other errors. So a body that your plugin builds would be the odd one out. Fail [by name](../guide/errors.md#errors-by-name), and let the app's error map decide:
+When your plugin refuses a request, the app will want the response to look like its other errors. Your plugin doesn't know what those look like, so a body that it builds would be the odd one out. Fail [by name](../guide/errors.md#errors-by-name), and let the app's error map decide:
 
 ```ts
-import { chain, fail } from "bartokjs";
+import { chain, fail, raises } from "bartokjs";
 
 export function maintenance(isDown: () => boolean) {
-  return chain().beforeHandler((ctx) => {
-    if (isDown()) return fail(ctx, "maintenance", 503, { retryAfter: 60 });
-  });
+  return chain().beforeHandler(
+    raises({ maintenance: 503 }, (ctx) => {
+      if (isDown()) return fail(ctx, "maintenance", 503, { retryAfter: 60 });
+    }),
+  );
 }
 ```
 
-Without an entry in the app's map, that's an empty 503. With one, it's whatever the entry returns. Document the name and the shape of the details, since that's what the entry is written against.
+`fail` takes the context, a name of your choice, a status, and optionally some details. Without an entry in the app's map, that's an empty 503. With one, it's whatever the entry returns:
+
+```ts
+const apiErrors = errorMap({
+  maintenance: ({ retryAfter }: { retryAfter: number }) =>
+    json({ error: "maintenance", retryAfter }, { status: 503 }),
+});
+```
+
+Document the name and the shape of the details, since that's what the entry is written against.
+
+`raises()` says which errors the function can return, each with its status, and the types hold the function to it. It's for the tools that describe an app: [`@bartokjs/openapi`](https://github.com/bartokjs/bartok/tree/main/packages/openapi) gives every route behind your plugin a 503 because of it, and an app that checks whether all of its responses are [declared](../reference/declaring-responses.md) doesn't find yours missing. If your plugin fails in more than one hook, `raises({ maintenance: 503 })` without a function is a chain that you can `use()` once.
 
 ## Knowing the routes
 
@@ -276,5 +289,5 @@ It costs every request a little more than a hook does, and it sees the response 
 - **Document where it goes.** Before authentication or after it, before the cache or after it: The order is half of what your users need to know.
 
 <!-- snippets
-import { bartok, chain, text } from "bartokjs";
+import { bartok, chain, errorMap, json, text } from "bartokjs";
 -->

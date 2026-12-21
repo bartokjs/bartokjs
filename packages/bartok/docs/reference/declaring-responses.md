@@ -58,79 +58,56 @@ const membersOnly = chain().beforeHandler(
 
 Only the function's typed responses are checked. It can return a value for the context, `undefined`, an error by name, or a response without a type.
 
+A function that's declared this way must be given to a hook, or to an error map: That's where its declaration is written. When a handler calls it instead, nothing is declared for the route, and it can't be a route's handler either. Don't call it from another hook's function: `Undeclared` would count a declaration that was never written.
+
 A declaration applies to the routes that come after it, as a hook does: A group keeps it to itself, and a plugin passes it on.
 
 ## Errors by name
 
-A route that fails with a named error ([`fail()`](errors.md)) declares the status as it declares any other:
-
-```ts
-app.get(
-  "/notes/{id}",
-  schema({ response: { 200: Note, 404: Problem } }),
-  (ctx) => {
-    const note = findNote(ctx.params.id);
-    return note
-      ? json(note)
-      : fail(ctx, "noteNotFound", 404, { id: ctx.params.id });
-  },
-);
-```
-
-A handler can return an error by name whatever its `schema({ response })` declares. The types don't compare the error map's response with the 404's schema here.
+An app's own errors are responses, and a route declares them as it declares its others. Errors [by name](errors.md) come from code that doesn't know the app, and the error map answers them.
 
 Bartok's own parsers and plugins need nothing from you: They say what they raise themselves. `parseJson()` says `invalidJson`, `payloadTooLarge`, and `unsupportedMediaType`, a schema says `schemaMismatch`, and so on for `csrf()`, `timeout()`, and `rateLimit()`. The exception is `negotiate()`, which is a function that a handler calls: A route that calls it declares the 406.
 
-## Declaring an error's response once
-
-When many routes raise the same error, the error map's entry can declare the response once, with the function form of `responses()`:
+An entry of the error map declares what it answers with, with the function form of `responses()`:
 
 ```ts
 import { errorMap, json, responses } from "bartokjs";
 
 const apiErrors = errorMap({
+  invalidJson: responses({ 400: Problem }, () =>
+    json({ error: "invalid_json" }, { status: 400 }),
+  ),
   schemaMismatch: responses({ 422: Problem }, () =>
     json({ error: "invalid" }, { status: 422 }),
-  ),
-  noteNotFound: responses({ 404: Problem }, ({ id }: { id: string }) =>
-    json({ error: `no note ${id}` }, { status: 404 }),
   ),
 });
 ```
 
-A route then says that it raises the error, with `raises()`, and answers with what the entry declares:
+A route with `parseJson(NewNote)` then answers with a 400 and a 422 whose bodies are a `Problem`, and there's nothing to declare on the route.
+
+- **A route has an entry's declaration only if something raises the error there.** A route without a parser or a schema doesn't declare a 422 because of the map.
+- **If a later map replaces an entry that declares, the new entry must declare too.**
+- **An entry that declares nothing** leaves the error with an empty response of its own status, as far as a tool can tell. The types have the entry's response either way.
+
+### When your own code fails by name
+
+Code of your own that fails by name says so with `raises()`. Its first argument has each error with the status that `fail` is given. With a function as its second argument, it returns that function, and the types check the errors that the function returns, by name and by status:
 
 ```ts
-import { fail, raises } from "bartokjs";
+import { chain, fail, raises } from "bartokjs";
 
-app.get(
-  "/notes/{id}",
-  raises({ noteNotFound: 404 }),
-  schema({ response: { 200: Note } }),
-  (ctx) => {
-    const note = findNote(ctx.params.id);
-    return note
-      ? json(note)
-      : fail(ctx, "noteNotFound", 404, { id: ctx.params.id });
-  },
-);
-```
-
-The status that `raises()` is given is the one that `fail` is given. It's the status of the error's own empty response, which is what the route answers with when no error map has an entry for the error.
-
-Like `responses()`, `raises()` is a chain, so a guard says its error once. With a function as its second argument, it returns that function, and the types check the errors that the function returns, by name and by status:
-
-```ts
-const membersOnly = chain().beforeHandler(
-  raises({ unauthenticated: 401 }, (ctx) =>
-    signedIn(ctx.request) ? undefined : fail(ctx, "unauthenticated", 401),
+const maintenance = chain().beforeHandler(
+  raises({ maintenance: 503 }, (ctx) =>
+    isDown() ? fail(ctx, "maintenance", 503) : undefined,
   ),
 );
 ```
 
-- **A route has an entry's declaration only if it says the error.** A route that never fails with `noteNotFound` doesn't declare a 404 because of the map.
-- **For Bartok's own errors, there's nothing to say**: A route with `parseJson(NewNote)` has the 422 that the entry above declares.
-- **If a later map replaces an entry that declares, the new entry must declare too.**
+Without a function, `raises()` is a chain, as `responses()` is: `chain().use(raises({ maintenance: 503 }))`.
+
+The status is the status of the error's own empty response, which is what a route answers with when no error map has an entry for the error. With an entry that declares, the route answers with what the entry declares.
+
+A handler that fails by name has two ways. The route declares the status that it answers with, as it declares any other, or it says the error with `raises()`. A handler can return an error by name whatever its `schema({ response })` declares, and the types don't compare the error map's response with a schema of the route.
 
 ## Finding what's not declared
 
@@ -139,13 +116,14 @@ const membersOnly = chain().beforeHandler(
 ```ts
 import { type Documented, type Undeclared } from "bartokjs";
 
+const noteNotFound = (id: string) =>
+  json({ error: `no note ${id}` }, { status: 404 });
+
 const app = bartok()
   .use(apiErrors)
-  .get("/notes/{id}", schema({ response: { 200: Note } }), (ctx) => {
+  .get("/notes/{id}", responses({ 200: Note }), (ctx) => {
     const note = findNote(ctx.params.id);
-    return note
-      ? json(note)
-      : fail(ctx, "noteNotFound", 404, { id: ctx.params.id });
+    return note ? json(note) : noteNotFound(ctx.params.id);
   })
   .post(
     "/notes",
@@ -169,8 +147,8 @@ const documented: Documented<typeof app> = true;
 A route's type has every typed response that the route can give: what its handler returns, what the hooks before it return, and what the error map returns for the errors that the route raises. `Undeclared` compares those with what was declared.
 
 - **It compares statuses, not bodies.** `schema({ response })` and the function form of `responses()` check the bodies where they're declared.
-- **An error that an error map answers** is listed by the status of the entry's response, unless the route declares that status, or the entry declares it and the route says the error with `raises()`.
-- **An error that no error map answers** is listed by its name, unless the route declares the error's status or says the error.
+- **An error by name that an error map answers** is listed by the status of the entry's response, unless the route declares that status, or the entry declares it and whoever raises the error says so with `raises()`.
+- **An error by name that no error map answers** is listed by its name, unless the route declares the error's status, or whoever raises the error says so.
 - **Bartok's own errors aren't listed**, because their parsers and plugins say them. `notAcceptable` is the exception.
 - **A response without a type isn't in a route's type**, so `Undeclared` doesn't list it. Neither are the router's own responses to a request that matches no route.
 - **The typed client doesn't see declarations.** Its types come from what a route returns.
@@ -192,11 +170,11 @@ import { chain, errorResponses, routeErrors, routeResponses } from "bartokjs";
 const describe = chain().onRoutesResolved(({ routes }) => {
   for (const route of routes) {
     const declared = routeResponses.get(route);
-    // { 200: [Note] } for GET /notes/{id}
+    // For POST /notes: { 201: [Note], 401: [Problem] }
     const raised = routeErrors.get(route);
-    // { noteNotFound: 404 }
+    // { unsupportedMediaType: 415, invalidJson: 400, payloadTooLarge: 413, schemaMismatch: 422 }
     const byError = errorResponses.get(route);
-    // { schemaMismatch: { 422: [Problem] }, noteNotFound: { 404: [Problem] } }
+    // { invalidJson: { 400: [Problem] }, schemaMismatch: { 422: [Problem] } }
   }
 });
 ```

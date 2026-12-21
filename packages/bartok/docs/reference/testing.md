@@ -41,7 +41,7 @@ export const notes = bartok<BaseContext & { db: Db }>().get(
   "/{id}",
   async (ctx) => {
     const note = await ctx.db.notes.get(ctx.params.id);
-    return note ? json(note) : fail(ctx, "noSuchNote", 404);
+    return note ? json(note) : empty({ status: 404 });
   },
 );
 

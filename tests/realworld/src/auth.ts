@@ -1,7 +1,8 @@
-import { chain, fail } from "bartokjs";
+import { chain } from "bartokjs";
 import { createSigner, createVerifier } from "fast-jwt";
 import type { UserRow } from "./conduit.ts";
 import type { ConduitContext } from "./context.ts";
+import { unauthenticated } from "./errors.ts";
 
 interface Claims {
 	sub: string;
@@ -61,5 +62,5 @@ export const optionalAuth = chain<ConduitContext>().derive("user", userOf);
 /** Lets only a user through: `ctx.user` is a user. */
 export const requireAuth = chain<ConduitContext>().derive(
 	"user",
-	async (ctx) => (await userOf(ctx)) ?? fail(ctx, "unauthenticated", 401),
+	async (ctx) => (await userOf(ctx)) ?? unauthenticated(),
 );

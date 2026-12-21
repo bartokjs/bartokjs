@@ -86,12 +86,14 @@ app.post("/login", parseJson(Login), async (ctx) => {
   const { email, password } = ctx.body;
 
   const state = await failedLogins.check(email);
-  if (!state.allowed) return fail(ctx, "tooManyAttempts", 429);
+  if (!state.allowed) {
+    return json({ error: "too_many_attempts" }, { status: 429 });
+  }
 
   const user = await logIn(email, password);
   if (!user) {
     await failedLogins.hit(email);
-    return fail(ctx, "wrongPassword", 401);
+    return json({ error: "wrong_password" }, { status: 401 });
   }
 
   await failedLogins.reset(email);

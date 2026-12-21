@@ -190,16 +190,17 @@ export type DetailsIn<
  * status is what the answer has when no entry says otherwise: an entry's
  * response has its own.
  *
- * The framework's own errors go through this, and an app can use it for its
- * own: `return fail(ctx, "articleNotFound", 404, { slug })`. An error map
- * then decides in one place what such an answer looks like.
+ * For code that does not know the app's responses: the framework's own
+ * errors go through this, and a plugin's should. The app's error map then
+ * decides what such an answer looks like. An app returns its own errors as
+ * responses, from functions of its own, which its map's entries can call.
  *
  * The details have to be what the entry for the name takes, where the
  * context has one: see {@link DetailsIn}. The name is not checked: one
  * that no map has an entry for is an empty response of the given status.
  *
  * An error that has nothing to say beyond its name leaves the details out:
- * `fail(ctx, "unauthenticated", 401)`.
+ * `fail(ctx, "maintenance", 503)`.
  */
 export function fail<
 	Ctx extends object,

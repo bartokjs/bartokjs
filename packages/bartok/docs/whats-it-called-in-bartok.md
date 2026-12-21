@@ -73,13 +73,13 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 
 ## Errors
 
-| You know it as                                                    | In Bartok                                                           |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `(err, req, res, next)`, `setErrorHandler`, `app.onError()`       | [`onError`](guide/hooks.md#when-something-throws)                   |
-| `throw new HTTPException(404)`, `http-errors`, `createError(404)` | [`return fail(ctx, "name", 404)`](reference/errors.md), don't throw |
-| Elysia's `status(404, body)`                                      | `json(body, { status: 404 })` or `fail()`                           |
-| `schemaErrorFormatter`, customizing validation errors             | [`errorMap({ schemaMismatch })`](reference/errors.md)               |
-| Fastify's `onError` hook, reporting errors to a service           | [`onUnhandledError`](reference/errors.md)                           |
+| You know it as                                                    | In Bartok                                                            |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `(err, req, res, next)`, `setErrorHandler`, `app.onError()`       | [`onError`](guide/hooks.md#when-something-throws)                    |
+| `throw new HTTPException(404)`, `http-errors`, `createError(404)` | [`return json(body, { status: 404 })`](guide/errors.md), don't throw |
+| Elysia's `status(404, body)`                                      | `json(body, { status: 404 })`                                        |
+| `schemaErrorFormatter`, customizing validation errors             | [`errorMap({ schemaMismatch })`](reference/errors.md)                |
+| Fastify's `onError` hook, reporting errors to a service           | [`onUnhandledError`](reference/errors.md)                            |
 
 ## Features that are often middleware
 

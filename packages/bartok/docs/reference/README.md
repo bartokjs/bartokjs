@@ -18,7 +18,7 @@ Every function, every option, and every caveat, with a page for each part. These
 - [The request](the-request.md): `ctx.request`
 - [Responses](responses.md): `text()`, `html()`, `json()`, `empty()`
 - [Bodies and schemas](bodies-and-schemas.md): `parseJson()`, `schema()`, `parseText()`, `parseBytes()`, `parseBody()`, codecs
-- [Errors](errors.md): `fail()` and the error map
+- [Errors](errors.md): the error map and `fail()`
 - [Declaring responses](declaring-responses.md): `schema({ response })`, `responses()`, `raises()`, `Undeclared`, and `Documented`
 - [Content negotiation](content-negotiation.md): `negotiate()`
 - [The typed client](the-typed-client.md): `createClient`

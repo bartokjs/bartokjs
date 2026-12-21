@@ -2,12 +2,12 @@ import { empty, errorMap, json, type SchemaIssue } from "bartokjs";
 import type { ApiErrors } from "./types.ts";
 
 /**
- * The errors that the framework and its plugins raise, and the app's own
- * that occur in more than one place, in the envelope of the RealWorld API:
- * `{ errors: { field: ["message", ...] } }`.
+ * The errors that the framework and its plugins raise, in the envelope of
+ * the RealWorld API: `{ errors: { field: ["message", ...] } }`.
  *
- * The errors of single routes (a wrong password) are answered by the routes
- * themselves.
+ * The app's own errors are the functions below, which the routes and the
+ * guard return, and the errors of single routes (a wrong password) are
+ * answered by the routes themselves.
  */
 export const realworldErrors = errorMap({
 	schemaMismatch: ({ input, issues }) => {
@@ -22,9 +22,6 @@ export const realworldErrors = errorMap({
 	unsupportedMediaType: () =>
 		errors(415, { body: ["has an unsupported content type"] }),
 	payloadTooLarge: () => errors(413, { body: ["is too large"] }),
-
-	// Raised by the app itself.
-	unauthenticated: () => errors(401, { auth: ["unauthenticated"] }),
 });
 
 /** An error response in the envelope of the RealWorld API. */
@@ -40,6 +37,11 @@ function fieldOf(issue: SchemaIssue, fallback: string): string {
 	const last = issue.path?.at(-1);
 	if (last === undefined) return fallback;
 	return String(typeof last === "object" ? last.key : last);
+}
+
+/** Nobody is signed in. */
+export function unauthenticated() {
+	return errors(401, { auth: ["unauthenticated"] });
 }
 
 /** There is no such article, user or comment. */

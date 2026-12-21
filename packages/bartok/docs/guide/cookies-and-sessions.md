@@ -156,7 +156,7 @@ What this example doesn't do is the hard part: storing passwords, resetting them
 A script or a mobile app doesn't keep cookies. It sends a token in a header. There's no helper for that, because it's just a guard: Read the header, find out whose token it is, and put that user in the context.
 
 ```ts
-import { bartok, chain, fail, text } from "bartokjs";
+import { bartok, chain, empty, text } from "bartokjs";
 import { findUserByToken } from "./users.ts";
 
 const withToken = chain().derive("user", async (ctx) => {
@@ -165,10 +165,7 @@ const withToken = chain().derive("user", async (ctx) => {
   const user = token ? await findUserByToken(token) : null;
 
   return (
-    user ??
-    fail(ctx, "unauthorized", 401, undefined, {
-      "www-authenticate": "Bearer",
-    })
+    user ?? empty({ status: 401, headers: { "www-authenticate": "Bearer" } })
   );
 });
 
@@ -177,7 +174,7 @@ const app = bartok()
   .get("/me", (ctx) => text(`Hello, ${ctx.user.name}`));
 ```
 
-The last argument of `fail` is for headers. A 401 should say how to sign in, and `WWW-Authenticate: Bearer` does that.
+A 401 should say how to sign in, and `WWW-Authenticate: Bearer` does that.
 
 Some advice that isn't about Bartok, but about tokens:
 

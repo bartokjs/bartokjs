@@ -17,56 +17,30 @@ A missing link isn't an accident. It's one of the two responses that this route 
 
 That's all you need for a small app. The rest of this chapter is about two things that come up when it grows: making all your errors look the same, and dealing with what's thrown anyway.
 
-## Errors by name
+## One place for each error
 
-When ten routes return a 404 for a missing link, you'll want it written in one place. `fail` returns an error by its name, and leaves the shape of the response for later:
+When ten routes return a 404 for a missing link, you'll want it written in one place. A function does that:
 
 ```ts
-import { bartok, fail, json } from "bartokjs";
+import { bartok, json } from "bartokjs";
 import { findLink } from "./links.ts";
+
+function linkNotFound(id: string) {
+  return json({ error: "link_not_found", id }, { status: 404 });
+}
 
 const app = bartok().get("/links/{id}", async (ctx) => {
   const link = await findLink(ctx.params.id);
 
-  return link
-    ? json(link)
-    : fail(ctx, "linkNotFound", 404, { id: ctx.params.id });
+  return link ? json(link) : linkNotFound(ctx.params.id);
 });
 ```
 
-It takes the context, a name of your choice, a status, and optionally some details. As it stands, the client gets an empty 404. An **error map** gives it a body:
+The route's type didn't change: It has the 200 with a link and the 404 with an `error` and an `id`. Keep these functions in a file of their own, and that file is the list of your API's errors.
 
-```ts
-import { bartok, errorMap, fail, json } from "bartokjs";
-import { findLink } from "./links.ts";
+## Errors by name
 
-const apiErrors = errorMap({
-  linkNotFound: ({ id }: { id: string }) =>
-    json({ error: "link_not_found", id }, { status: 404 }),
-});
-
-const app = bartok()
-  .use(apiErrors)
-  .get("/links/{id}", async (ctx) => {
-    const link = await findLink(ctx.params.id);
-
-    return link
-      ? json(link)
-      : fail(ctx, "linkNotFound", 404, { id: ctx.params.id });
-  });
-```
-
-Now `GET /links/nope` gets `{"error":"link_not_found","id":"nope"}`, and so does every other route that fails with that name. Some things to know:
-
-- **An error map applies to the routes after it**, like a hook does.
-- **The entry's response is what the client gets.** That goes for its status as well, so the one you gave to `fail` only counts when there's no entry.
-- **The details are checked.** Once the map says that `linkNotFound` takes an `id`, `fail(ctx, "linkNotFound", 404, { slug })` doesn't compile.
-- **The name isn't checked.** A name that's in no map is a new error, with an empty response. If you'd rather not type the name and the status every time, put them in a function of your own.
-- **The types follow**, as they do for a response that you return yourself. The route above has a 404 with an `error` and an `id` in its type.
-
-## Bartok's own errors
-
-Bartok fails by name too. When [a parser](reading-the-request.md) refuses a body, it's one of these:
+Bartok has errors of its own, and it can't call your functions. So when [a parser](reading-the-request.md) refuses a body, it fails **by name**, with one of these:
 
 | Name                   | Status | When                                                        |
 | ---------------------- | ------ | ----------------------------------------------------------- |
@@ -75,28 +49,42 @@ Bartok fails by name too. When [a parser](reading-the-request.md) refuses a body
 | `unsupportedMediaType` | 415    | The content type isn't what the route takes                 |
 | `schemaMismatch`       | 422    | The body, the query, or the parameters don't fit the schema |
 
-They're empty responses until your error map has an entry for them, so the same map decides what your errors and Bartok's look like:
+Each one is an empty response with that status, until an **error map** says what the name looks like in your app:
 
 ```ts
+import { bartok, errorMap, json, parseJson } from "bartokjs";
+import { createLink } from "./links.ts";
+import { NewLink } from "./schemas.ts";
+
+function invalidInput(issues: string[]) {
+  return json({ error: "invalid_input", issues }, { status: 422 });
+}
+
 const apiErrors = errorMap({
   invalidJson: () => json({ error: "invalid_json" }, { status: 400 }),
-  schemaMismatch: ({ input, issues }) =>
-    json(
-      {
-        error: "invalid_input",
-        in: input,
-        issues: issues.map((issue) => issue.message),
-      },
-      { status: 422 },
-    ),
-  linkNotFound: ({ id }: { id: string }) =>
-    json({ error: "link_not_found", id }, { status: 404 }),
+  schemaMismatch: ({ issues }) =>
+    invalidInput(issues.map((issue) => issue.message)),
 });
+
+const app = bartok()
+  .use(apiErrors)
+  .post("/links", parseJson(NewLink), async (ctx) => {
+    if (ctx.body.slug === "admin") {
+      return invalidInput(["That slug is reserved"]);
+    }
+
+    return json(await createLink(ctx.body), { status: 201 });
+  });
 ```
 
-With that, posting `{"url":"x"}` to a route that wants a URL gets `{"error":"invalid_input","in":"body","issues":["Invalid URL"]}`. `input` says which part of the request didn't fit, and `issues` is what your schema library reported.
+Now posting `{"url":"x"}` gets `{"error":"invalid_input","issues":["Invalid URL"]}`. An entry gets the details of its error and returns a response. For `schemaMismatch`, the details are `issues`, which is what your schema library reported, and `input`, which says whether it was the body, the query, or the parameters that didn't fit.
 
-The plugins that come with Bartok have names of their own, like `timeout`. Each one is listed in the documentation of its plugin.
+The entry calls `invalidInput`, and so does the handler. That's what an error map is for: The entries hand Bartok's errors to the functions that make your own, so a 422 looks the same whoever found the problem. Some things to know:
+
+- **An error map applies to the routes after it**, like a hook does.
+- **The entry's response is what the client gets**, with the entry's status and not the one in the table.
+- **The types follow**, as they do for a response that you return yourself. The route above has a 422 with an `error` and its `issues` in its type.
+- **Plugins fail by name too**, since a plugin doesn't know your API either. The ones that come with Bartok have names like `timeout`, and each is listed in the documentation of its plugin. [Writing a plugin](../extending/writing-a-plugin.md#failing-by-name) shows how a plugin of your own does it.
 
 One kind of error isn't in the map: the 404 and the 405 for a request that no route matched. No hook runs for those, and an error map is a hook. [`onNoRoute`](hooks.md#when-no-route-matches) is where you give them a body.
 
@@ -129,7 +117,9 @@ const app = bartok().post("/links", parseJson(NewLink), async (ctx) => {
   try {
     return json(await createLink(ctx.body), { status: 201 });
   } catch (error) {
-    if (error instanceof SlugTaken) return fail(ctx, "slugTaken", 409);
+    if (error instanceof SlugTaken) {
+      return json({ error: "slug_taken" }, { status: 409 });
+    }
     throw error;
   }
 });
@@ -174,13 +164,13 @@ An error that an `onError` hook turned into a response is handled, so it doesn't
 ## Summary
 
 1. Return what you expect, as a response. Throw what you don't.
-2. `fail(ctx, name, status, details)` returns an error by name, and an `errorMap` says what each name looks like.
-3. Bartok's own errors, like `schemaMismatch`, go through the same map.
+2. A function of your own keeps an error that many routes return in one place.
+3. Bartok and its plugins fail by name, like `schemaMismatch`, and an `errorMap` says what each name looks like in your app.
 4. `onError` turns what was thrown into a response, but the types don't know about it.
 5. An unhandled error is an empty 500 for the client and a call to `onUnhandledError` for you.
 
 <!-- snippets
-import { bartok, errorMap, fail, json, parseJson } from "bartokjs";
+import { bartok, errorMap, json, parseJson } from "bartokjs";
 import { createLink, SlugTaken } from "./links.ts";
 import { NewLink } from "./schemas.ts";
 -->

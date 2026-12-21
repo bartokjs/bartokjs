@@ -3,7 +3,7 @@
 A client that isn't a browser identifies itself with a token in a header. Bartok has no helper for it: A [guard](hooks.md#guards) verifies the token and puts the client in the context.
 
 ```ts
-import { bartok, chain, fail, json } from "bartokjs";
+import { bartok, chain, empty, json } from "bartokjs";
 
 /** After it, `ctx.client` is the client of the token. */
 const withToken = chain().derive("client", async (ctx) => {
@@ -12,10 +12,7 @@ const withToken = chain().derive("client", async (ctx) => {
   const client = token && (await db.clientByTokenHash(await sha256(token)));
 
   return (
-    client ||
-    fail(ctx, "unauthorized", 401, undefined, {
-      "www-authenticate": "Bearer",
-    })
+    client || empty({ status: 401, headers: { "www-authenticate": "Bearer" } })
   );
 });
 
@@ -34,9 +31,9 @@ const api = bartok()
   }
   ```
 
-- **The 401 tells the client how to authenticate**, with `WWW-Authenticate: Bearer`. If your [error map](errors.md) has an entry for `unauthorized`, that entry's response is sent instead, and the entry has to set the header itself.
+- **The 401 tells the client how to authenticate**, with `WWW-Authenticate: Bearer`.
 - **An API key in its own header** uses the same guard, which reads `x-api-key` and has no scheme to parse.
-- **To check what a token is allowed to do**, add a second guard after this one, which responds with a 403: `fail(ctx, "forbidden", 403)` when `ctx.client.scopes` doesn't have what the routes require.
+- **To check what a token is allowed to do**, add a second guard after this one, which responds with a 403: `empty({ status: 403 })` when `ctx.client.scopes` doesn't have what the routes require.
 - **Put the guard before the cache and the rate limiter.** Then [a rate limit](rate-limit.md) can count by client: `rateLimit<BaseContext & { client: Client }>({ …, key: (ctx) => ctx.client.id })`.
 - **A JWT is verified, not looked up.** With [jose](https://github.com/panva/jose):
 
@@ -62,8 +59,9 @@ const api = bartok()
       }
     }
 
-    return fail(ctx, "unauthorized", 401, undefined, {
-      "www-authenticate": "Bearer",
+    return empty({
+      status: 401,
+      headers: { "www-authenticate": "Bearer" },
     });
   });
   ```

@@ -1,37 +1,42 @@
 # Errors
 
-An error that an app expects is a response, and you return it instead of throwing it. `fail(ctx, name, status, details?)` creates one by name:
+An error that an app expects is a response, and you return it instead of throwing it. An app's own errors are responses like its others. A function for each keeps its shape in one place:
 
 ```ts
+const noteNotFound = (id: string) =>
+  json({ error: "note_not_found", id }, { status: 404 });
+
 app.get("/notes/{id}", (ctx) => {
   const note = findNote(ctx.params.id);
-  return note
-    ? json(note)
-    : fail(ctx, "noteNotFound", 404, { id: ctx.params.id });
+  return note ? json(note) : noteNotFound(ctx.params.id);
 });
 ```
 
-An **error map** defines in one place what the response for each name is. It applies to what comes after it, as a hook does:
+Code that's written without knowing the app can't answer in the app's shape: Bartok's parsers and plugins, and the plugins that you install. It fails **by name** instead, with `fail(ctx, name, status, details?, headers?)`, and an **error map** in the app defines what the response for each name is. The map applies to what comes after it, as a hook does:
 
 ```ts
 import { errorMap, json } from "bartokjs";
 
+const invalid = (issues: readonly unknown[]) =>
+  json({ error: "invalid", issues }, { status: 422 });
+
 const apiErrors = errorMap({
   // Raised by Bartok's own parsers.
   invalidJson: () => json({ error: "invalid_json" }, { status: 400 }),
-  schemaMismatch: ({ input, issues }) =>
-    json({ error: "invalid", in: input, issues }, { status: 422 }),
-  // The app's own.
-  noteNotFound: ({ id }: { id: string }) =>
-    json({ error: "note_not_found", id }, { status: 404 }),
+  schemaMismatch: ({ issues }) => invalid(issues),
+  // Raised by a plugin.
+  maintenance: ({ retryAfter }: { retryAfter: number }) =>
+    json({ error: "maintenance", retryAfter }, { status: 503 }),
 });
 
 const app = bartok().use(apiErrors); // and then the routes
 ```
 
-- **The types follow.** A route that can fail with `noteNotFound` has the 404 of the map's entry among its responses, with its body. Without an entry, the response for the name is empty and has the status that `fail` was given. With an entry, the status is the status of the entry's response, and the status that `fail` was given isn't used.
-- **The details are checked.** When the map has an entry for a name, `fail` accepts the details that the entry takes, and nothing else: `fail(ctx, "noteNotFound", 404, { slug })` doesn't compile under the map above. For Bartok's own names, that's true without an entry too. The name isn't checked: A name that no map has an entry for is a new error of its own, and its response is empty. If you want to write a name and its status only once, wrap them in a function: `const noteNotFound = (ctx: object, id: string) => fail(ctx, "noteNotFound", 404, { id })`.
-- **For tools that describe an app**, a route says which errors it raises with `raises()`, and an entry declares its response with `responses()`. [Declaring responses](declaring-responses.md) describes both.
+- **An entry receives the error's details and returns a response.** It can call the functions that make the app's own errors, as `schemaMismatch` calls `invalid` above. A 422 that a handler returns and a 422 from a parser then have the same shape.
+- **The types follow.** A route that can fail with `schemaMismatch` has the 422 of the map's entry among its responses, with its body. Without an entry, the response for the name is empty and has the status that `fail` was given. With an entry, the status is the status of the entry's response, and the status that `fail` was given isn't used.
+- **The details are checked.** When the map has an entry for a name, `fail` accepts the details that the entry takes, and nothing else: `fail(ctx, "maintenance", 503, { until })` doesn't compile under the map above. For Bartok's own names, that's true without an entry too. The name isn't checked: A name that no map has an entry for is a new error of its own, and its response is empty.
+- **`fail()` is for code that doesn't have the app's responses**: a plugin, a parser, a guard that's shared by apps whose errors look different. [Writing a plugin](../extending/writing-a-plugin.md#failing-by-name) describes it. An app's own handler can call it too, and its error then needs an entry in the map to have a body.
+- **For tools that describe an app**, an entry declares its response with `responses()`, and a plugin says which errors it raises with `raises()`. [Declaring responses](declaring-responses.md) describes both.
 - **An app that's used by another app, or a group, can add its own entries** for the names that it wants different responses for. The other entries stay.
 - **The router's responses to a request that matches no route aren't in the map**, because no hook has run for such a request. `onNoRoute` handles those.
 

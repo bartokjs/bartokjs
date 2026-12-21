@@ -2,14 +2,7 @@
 // token, looks its hash up and puts the client in the context, the same for
 // a key in a header of its own, a second guard for what a token may do, a
 // limit that counts by client, and a JWT that is verified with jose.
-import {
-	bartok,
-	chain,
-	errorMap,
-	fail,
-	json,
-	type BaseContext,
-} from "bartokjs";
+import { bartok, chain, empty, json, type BaseContext } from "bartokjs";
 import { createClient } from "bartokjs/client";
 import { createFetchHandler } from "bartokjs/fetch";
 import { memoryRateLimitStore, rateLimit } from "bartokjs/rate-limit";
@@ -56,10 +49,7 @@ const withToken = chain().derive("client", async (ctx) => {
 	const client = token && (await db.clientByTokenHash(await sha256(token)));
 
 	return (
-		client ||
-		fail(ctx, "unauthorized", 401, undefined, {
-			"www-authenticate": "Bearer",
-		})
+		client || empty({ status: 401, headers: { "www-authenticate": "Bearer" } })
 	);
 });
 
@@ -110,25 +100,6 @@ describe("a bearer token", () => {
 		for (const hash of clients.keys()) expect(hash).not.toContain("token");
 	});
 
-	it("an entry of the error map is the answer, and sets the header itself", async () => {
-		const mapped = bartok()
-			.use(
-				errorMap({
-					unauthorized: () =>
-						json(
-							{ error: "unauthorized" },
-							{ status: 401, headers: { "www-authenticate": "Bearer" } },
-						),
-				}),
-			)
-			.use(api);
-
-		const response = await asking(mapped)("/notes");
-		expect(response.status).toBe(401);
-		expect(response.headers.get("www-authenticate")).toBe("Bearer");
-		expect(await response.json()).toEqual({ error: "unauthorized" });
-	});
-
 	it("is what the typed client sends with its `headers` option", async () => {
 		const handle = createFetchHandler(api.createHandler());
 		let token = "token-of-one";
@@ -152,7 +123,7 @@ describe("a key in a header of its own", () => {
 		const key = ctx.request.headers.get("x-api-key");
 		const client = key && (await db.clientByTokenHash(await sha256(key)));
 
-		return client || fail(ctx, "unauthorized", 401);
+		return client || empty({ status: 401 });
 	});
 
 	const ask = asking(
@@ -173,7 +144,7 @@ describe("a key in a header of its own", () => {
 describe("what a token may do", () => {
 	const canWrite = chain<{ client: Client }>().beforeHandler((ctx) => {
 		if (!ctx.client.scopes.includes("notes:write")) {
-			return fail(ctx, "forbidden", 403);
+			return empty({ status: 403 });
 		}
 	});
 
@@ -248,8 +219,9 @@ describe("a JWT, verified with jose", async () => {
 			}
 		}
 
-		return fail(ctx, "unauthorized", 401, undefined, {
-			"www-authenticate": "Bearer",
+		return empty({
+			status: 401,
+			headers: { "www-authenticate": "Bearer" },
 		});
 	});
 

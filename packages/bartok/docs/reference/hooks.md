@@ -90,7 +90,7 @@ A hook that only rejects requests leaves no trace in the types:
 
 ```ts
 const membersOnly = chain<{ user: User | null }>().beforeHandler((ctx) => {
-  if (!ctx.user) return fail(ctx, "unauthorized", 401);
+  if (!ctx.user) return empty({ status: 401 });
 });
 ```
 
@@ -99,12 +99,12 @@ Whether a route is behind it depends on where the route is written, and on wheth
 So make a guard prove something, and make the routes use what it proves:
 
 ```ts
-import { chain, fail } from "bartokjs";
+import { chain, empty } from "bartokjs";
 
 /** Lets only a user through. After it, `ctx.user` is a user. */
 const loggedIn = chain<{ user: User | null }>().refine(
   "user",
-  (ctx) => ctx.user ?? fail(ctx, "unauthorized", 401),
+  (ctx) => ctx.user ?? empty({ status: 401 }),
 );
 
 const app = bartok()
