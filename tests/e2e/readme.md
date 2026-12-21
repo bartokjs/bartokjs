@@ -142,7 +142,7 @@ Run there on 2026-12-21: the function is given the path that the client asked fo
 ```sh
 pnpm run build-for deno
 cd deploy/deno
-deno deploy create --org <org> --app bartok-testbed --source local --runtime-mode dynamic --entrypoint dist/main.mjs
+deno deploy create --org <org> --app bartok-testbed --source local --runtime-mode dynamic --entrypoint dist/main.mjs --region eu
 deno deploy --org <org> --app bartok-testbed --prod
 ```
 
