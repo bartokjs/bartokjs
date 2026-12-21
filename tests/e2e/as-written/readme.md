@@ -34,6 +34,18 @@ npx wrangler delete    # and the three namespaces: npx wrangler kv namespace lis
 
 The first deploy writes the IDs of the namespaces that it made into `wrangler.jsonc`. That is not to be committed: `git checkout wrangler.jsonc` after the worker is deleted.
 
+## Cloudflare Workers, with `cf`
+
+Cloudflare's `cf` is the CLI that Wrangler recommends since its 4.176, and it does not read `wrangler.jsonc`. `cloudflare-cf` is what `cf init` writes (`cf` 1.2, for npm: Vite with Cloudflare's plugin, TypeScript 7), without its test, and with the worker of the project above in the place of its own. What differs from that project: the configuration is `cloudflare.config.ts`, the files of `public` are Vite's, and the room is a class of Cloudflare's `DurableObject` that the worker reaches through `ctx.exports`, with no binding. The page does not show any of this yet.
+
+```sh
+cd tests/e2e/as-written/cloudflare-cf
+npm install
+npx cf workers types
+npx cf dev       # node ../check.ts cloudflare http://localhost:5173
+npx cf deploy    # node ../check.ts cloudflare https://<the address>
+```
+
 ## Vercel
 
 `vercel.md`: `api/index.ts` as it is there, which Vercel builds, with `vercel.json`, a file in `public`, and the option that the page names for `tsconfig.json`, without which the built function does not find what it imports. `.vercelignore` is there for the packed packages alone: without it the CLI goes by `.gitignore`, which has them.
@@ -90,6 +102,7 @@ The first `publish` writes the service's ID into `fastly.toml`. That is not to b
 On 2026-12-21, on a machine and not on a platform, each installed by itself (with pnpm, outside the workspace) and type-checked:
 
 - **Cloudflare**: `wrangler types`, and `wrangler dev` (Wrangler 4.176, in workerd): the eleven checks pass.
+- **Cloudflare with `cf`** (1.2): `cf workers types`, a type check with TypeScript 7.1, `cf dev` (the eleven checks pass) and `cf build`. Before that, `cf migrate` on a copy of the project above: it wrote `cloudflare.config.ts` and a `wrangler.config.ts` for the folder of the assets, kept Wrangler as the bundler, and the eleven checks passed in `cf dev` with the worker as it was.
 - **Fastly**: the build of `fastly.toml` (with the compiler of this package, 4.4.2), and the service in Viceroy: the three checks pass.
 - **AWS**: `node build.ts`, and both functions behind the stand-in for a function URL of the core's tests: the checks of `aws` and `aws-streaming` pass.
 - **Vercel, Netlify**: the three entry files were imported by Node and called with a request. Neither platform's tool was run.
@@ -108,4 +121,4 @@ npm asked for its word before it ran the install scripts of a few packages of th
 
 - **Fastly**, on the same day: the build stopped at `js-compute-runtime: command not found` until the script named it with `npx`, which the page did not. With it the three checks pass.
 
-All five have run on their platforms.
+All five have run on their platforms. `cloudflare-cf` has not.
