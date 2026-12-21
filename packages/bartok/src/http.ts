@@ -79,11 +79,24 @@ export function meta<T, D extends T | undefined>(
 /**
  * A chain of hooks for HTTP, by what it adds to the context, what it needs
  * to find there, and what it can answer with. This is the type to give a
- * function that returns a chain.
+ * function that returns a chain:
+ *
+ * ```ts
+ * function locale(fallback: string): Chain<{ locale: string }> {
+ * 	return chain().derive(
+ * 		"locale",
+ * 		(ctx) => ctx.request.headers.get("accept-language") ?? fallback,
+ * 	);
+ * }
+ * ```
+ *
+ * What it needs is the context of every request unless it is said, which
+ * is what `chain()` makes: `Chain<{ user: User }, BaseContext & { session: Session }>`
+ * for one that is made with `chain<BaseContext & { session: Session }>()`.
  */
 export type Chain<
 	Provides = {},
-	Requires = {},
+	Requires = BaseContext,
 	Produced extends TypedResponse = never,
 > = Composer<
 	Requires,
@@ -125,7 +138,8 @@ export type Next<Value = never> = MiddlewareNext<SerializedResponse, Value>;
  * ```
  */
 export function takes<Body, Type extends string = "application/json">(): Chain<
-	TakesBody<Record<Type, Body>> & ChecksBody<never>
+	TakesBody<Record<Type, Body>> & ChecksBody<never>,
+	{}
 > {
 	return chain() as any;
 }
@@ -208,7 +222,7 @@ export const plugin = starters.plugin;
  */
 export function errorMap<const Map extends ErrorHandlers<Map>>(
 	map: Map,
-): Chain<ErrorKeys<Map>> {
+): Chain<ErrorKeys<Map>, {}> {
 	// One context key for each name, so that giving a name again replaces
 	// that entry alone, by the rule for keys that are defined twice.
 	let built: any = chain();

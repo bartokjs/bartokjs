@@ -17,7 +17,7 @@ import {
 	type SerializedResponse,
 	type TypedResponse,
 } from "./response.ts";
-import { bartok, chain, plugin } from "./http.ts";
+import { bartok, chain, plugin, type Chain } from "./http.ts";
 import { compileRouteMatcher } from "./route-compiler.ts";
 
 // A context for a request that has a method, a path and headers only.
@@ -1409,5 +1409,35 @@ describe("the `onUnhandledError` that a run is given", () => {
 			onUnhandledError,
 		);
 		expect(app.createHandler().onUnhandledError).toBeUndefined();
+	});
+});
+
+describe("the type Chain", () => {
+	test("is what chain() makes, for a function that says what it returns", () => {
+		const made = chain().derive("locale", () => "en");
+		expectTypeOf(made).toEqualTypeOf<Chain<{ locale: string }>>();
+
+		// A function with the annotation, as `isolatedDeclarations` wants it.
+		function locale(fallback: string): Chain<{ locale: string }> {
+			return chain().derive(
+				"locale",
+				(ctx) => ctx.request.headers.get("accept-language") ?? fallback,
+			);
+		}
+		const app = bartok()
+			.use(locale("en"))
+			.get("/", (ctx) => text(ctx.locale));
+		void app;
+	});
+
+	test("says what the chain needs and what it answers with when it has either", () => {
+		type WithUser = BaseContext & { user: { role: string } };
+		const only = chain<WithUser>().beforeHandler((ctx) => {
+			if (ctx.user.role !== "admin") return empty({ status: 403 });
+		});
+
+		expectTypeOf(only).toEqualTypeOf<
+			Chain<{}, WithUser, TypedResponse<null, 403, undefined, undefined>>
+		>();
 	});
 });

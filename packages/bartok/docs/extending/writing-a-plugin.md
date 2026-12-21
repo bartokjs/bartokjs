@@ -91,6 +91,42 @@ export function only(...roles: string[]) {
 
 Require as little as you can. This one needs a user with a `role`, and it'll work with any app whose user has one, whatever else is in there.
 
+### Writing the return type
+
+You don't have to write what a plugin returns, because TypeScript infers it. Some builds ask for it anyway: `isolatedDeclarations` does, and so does publishing to JSR. `Chain` is the type to write then. Its first argument is what the plugin adds to the context:
+
+```ts
+import { chain, type Chain } from "bartokjs";
+
+export function locale(fallback: string): Chain<{ locale: string }> {
+  return chain().derive(
+    "locale",
+    (ctx) => ctx.request.headers.get("accept-language") ?? fallback,
+  );
+}
+```
+
+The second argument is what the plugin needs from the context, and the third is what it can respond with. A plugin that needs nothing but the request and never responds leaves both out. `only()` from above has both:
+
+```ts
+import {
+  chain,
+  empty,
+  type BaseContext,
+  type Chain,
+  type TypedResponse,
+} from "bartokjs";
+
+type WithUser = BaseContext & { user: { role: string } };
+type Forbidden = TypedResponse<null, 403, undefined, undefined>;
+
+export function only(...roles: string[]): Chain<{}, WithUser, Forbidden> {
+  return chain<WithUser>().beforeHandler((ctx) => {
+    if (!roles.includes(ctx.user.role)) return empty({ status: 403 });
+  });
+}
+```
+
 ### Taking something and giving it back
 
 If what you put in the context has to be released, `wrapDerive` is `derive` and `wrap` in one. It returns the value, and the hooks that go with it:
