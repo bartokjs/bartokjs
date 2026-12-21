@@ -161,6 +161,7 @@ This is what the deployed test app showed, on a `workers.dev` address:
 - **Some requests never reach the worker.** Cloudflare answers them itself, with a page of its own: a 400 for a path with an invalid escape like `%zz`, for a request without a `Host` header, and for a request line without a path (`CONNECT`, `OPTIONS *`). A request that names another host in its request line gets a 403.
 - **Every request has a `cf-ray` header**, and one that the client sent is replaced. So `requestId({ from: "cf-ray" })` can't be given an ID from outside.
 - **The client's address can't be forged.** The adapter reads it from `cf-connecting-ip`, and Cloudflare answers a request that brings that header itself with a 403. An `X-Forwarded-For` header from the client reaches the worker as it was sent, so don't read the address from there.
+- **A WebSocket in the worker stays open while nothing is sent.** One was left silent for 200 seconds, and it answered the message that came after that. Longer than that wasn't tried.
 - **A static asset is sent with `cache-control: public, max-age=0, must-revalidate` and an `ETag`**, so a browser asks again every time and gets a 304 when nothing changed.
 
 ## Not verified on a deployment yet
