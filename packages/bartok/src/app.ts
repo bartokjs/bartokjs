@@ -545,6 +545,38 @@ const NOT_FOUND: NoRoute = Object.freeze({ status: 404 });
 const BAD_PARAMETER: NoRoute = Object.freeze({ status: 400 });
 
 /**
+ * What `use()` reads of an app or a plugin that it is given: the type of
+ * one property, `$app`.
+ *
+ * The overloads of `use()` for an app come before the one for a chain. Were
+ * their parameter an `App`, the type checker would infer its type arguments
+ * from a chain by going through the members of both, which is thousands of
+ * instantiations for every `use()` of a chain, and several times that for a
+ * chain whose type is written with an alias (`Chain<…>`): a reference
+ * through an alias counts as another type where the checker limits how deep
+ * it goes. A chain has no `$app`, so there is nothing to go through.
+ */
+export interface UsedApp<
+	Requires,
+	Provides,
+	Typed,
+	Serialized,
+	Produced,
+	Routes,
+	IsPlugin,
+> {
+	requires: Requires;
+	provides: Provides;
+	typed: Typed;
+	serialized: Serialized;
+	routes: Routes;
+	isPlugin: IsPlugin;
+	// A method, whose parameter is compared both ways: an app is no more
+	// particular about what it has produced than it was without this.
+	produced(produced: Produced): void;
+}
+
+/**
  * A chain of hooks that also has routes.
  *
  * It comes in two kinds, which differ only in what happens when another app
@@ -592,6 +624,16 @@ export class App<
 	declare readonly $routes?: [Routes];
 	/** Type only, never set: tells a plugin from an app. */
 	declare readonly $isPlugin?: IsPlugin;
+	/** Type only, never set: what `use()` reads of an app that it is given. */
+	declare readonly $app: UsedApp<
+		Requires,
+		Provides,
+		Typed,
+		Serialized,
+		Produced,
+		Routes,
+		IsPlugin
+	>;
 
 	/**
 	 * Adds a route for any method. An empty method stands for every method.
@@ -812,8 +854,9 @@ export class App<
 		E
 	>;
 	override use<R extends object, P extends object, OP extends Typed, OR>(
-		other: App<R, P, Typed, Serialized, OP, OR, false, any> &
-			RequirementsMet<Context<Requires, Provides>, R>,
+		other: {
+			readonly $app: UsedApp<R, P, Typed, Serialized, OP, OR, false>;
+		} & RequirementsMet<Context<Requires, Provides>, R>,
 	): App<
 		Requires,
 		Provides,
@@ -825,8 +868,9 @@ export class App<
 		E
 	>;
 	override use<R extends object, P extends object, OP extends Typed, OR>(
-		other: App<R, P, Typed, Serialized, OP, OR, true, any> &
-			RequirementsMet<Context<Requires, Provides>, R>,
+		other: {
+			readonly $app: UsedApp<R, P, Typed, Serialized, OP, OR, true>;
+		} & RequirementsMet<Context<Requires, Provides>, R>,
 	): App<
 		Requires,
 		Extended<Provides, P>,
@@ -858,8 +902,9 @@ export class App<
 		OR,
 	>(
 		prefix: Prefix,
-		other: App<R, P, Typed, Serialized, OP, OR, false, any> &
-			RequirementsMet<Context<Requires, Provides>, R>,
+		other: {
+			readonly $app: UsedApp<R, P, Typed, Serialized, OP, OR, false>;
+		} & RequirementsMet<Context<Requires, Provides>, R>,
 	): App<
 		Requires,
 		Provides,
@@ -879,8 +924,9 @@ export class App<
 		OR,
 	>(
 		prefix: Prefix,
-		other: App<R, P, Typed, Serialized, OP, OR, true, any> &
-			RequirementsMet<Context<Requires, Provides>, R>,
+		other: {
+			readonly $app: UsedApp<R, P, Typed, Serialized, OP, OR, true>;
+		} & RequirementsMet<Context<Requires, Provides>, R>,
 	): App<
 		Requires,
 		Extended<Provides, P>,
@@ -896,14 +942,25 @@ export class App<
 		prefixOrOther:
 			| string
 			| Composer<any, any, Typed, Serialized, any, any>
+			| { readonly $app: unknown }
 			| ((...args: any[]) => unknown),
-		maybeOther?: Composer<any, any, Typed, Serialized, any, any>,
+		maybeOther?:
+			| Composer<any, any, Typed, Serialized, any, any>
+			| { readonly $app: unknown },
 	): any {
 		if (typeof prefixOrOther === "function") {
 			return super.use(prefixOrOther as any);
 		}
 		const prefixed = typeof prefixOrOther === "string";
-		const other = (prefixed ? maybeOther : prefixOrOther)!;
+		// What has `$app` in its type is an app: see `UsedApp`.
+		const other = (prefixed ? maybeOther : prefixOrOther) as Composer<
+			any,
+			any,
+			Typed,
+			Serialized,
+			any,
+			any
+		>;
 		let prefix = "/";
 		if (prefixed) {
 			prefix = checkPrefix(prefixOrOther);

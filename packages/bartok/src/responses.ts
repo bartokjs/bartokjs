@@ -1,5 +1,5 @@
 import type { RouteDef, RoutesOf } from "./app.ts";
-import { BRINGS_META, type Composer } from "./composer.ts";
+import { BRINGS_META } from "./composer.ts";
 import {
 	declaring,
 	raising,
@@ -12,9 +12,9 @@ import {
 	type ResponseSchemas,
 } from "./declared.ts";
 import type { BuiltinErrors, ErrorResponse } from "./errors.ts";
-import { chain, type HttpKind } from "./http.ts";
+import { chain, type Chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
-import type { SerializedResponse, TypedResponse } from "./response.ts";
+import type { TypedResponse } from "./response.ts";
 
 // What of a function's typed responses its declaration does not have. An
 // error by name is not among them: what is answered for it is the error
@@ -63,17 +63,7 @@ type Unfit<Map, Result> = Exclude<
  */
 export function responses<const Map extends ResponseSchemas>(
 	map: Map,
-): // A chain, written out. As `Chain<…>` the same type cost the compiler a
-// seventh more instantiations for an app of twenty routes that has one
-// declaration before them.
-Composer<
-	BaseContext,
-	{},
-	TypedResponse,
-	SerializedResponse,
-	Declares<keyof Map & number>,
-	HttpKind
->;
+): Chain<{}, BaseContext, Declares<keyof Map & number>>;
 export function responses<
 	const Map extends ResponseSchemas,
 	Args extends any[],
@@ -153,14 +143,7 @@ type UnsaidBy<Map, Result> = Exclude<
  */
 export function raises<const Map extends RaisedErrors>(
 	map: Map,
-): Composer<
-	BaseContext,
-	{},
-	TypedResponse,
-	SerializedResponse,
-	Raises<keyof Map & string>,
-	HttpKind
->;
+): Chain<{}, BaseContext, Raises<keyof Map & string>>;
 export function raises<
 	const Map extends RaisedErrors,
 	Args extends any[],
