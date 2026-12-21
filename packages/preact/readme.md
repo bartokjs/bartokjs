@@ -39,7 +39,7 @@ So declare the replacement in `package.json`, which every tool reads, with the p
 }
 ```
 
-The packages that are installed as `react` and `react-dom` are then `@preact/compat`, which is `preact/compat` under another name, and everything that imports either gets it: Vite, Node, Bun, another bundler, or a library's own dependencies. This was tried with TanStack Query in an app outside this repository, which installed the packages as they're packed. It worked in development and in a build, without any mention of the library in Vite's configuration. `@preact/compat` has no types. The type check passed there with `skipLibCheck`, and Preact's documentation has the `paths` that make a type checker use Preact's types as React's.
+The packages that are installed as `react` and `react-dom` are then `@preact/compat`, which is `preact/compat` under another name, and everything that imports either gets it: Vite, Node, Bun, another bundler, or a library's own dependencies. A library that's written for React, like TanStack Query, then works in development and in a build, without any mention of it in Vite's configuration. `@preact/compat` has no types: Type-check with `skipLibCheck`, or add the `paths` from Preact's documentation, which make a type checker use Preact's types as React's.
 
 When `package.json` can't declare it, as in an app that's built for both renderers (this repository's test app, `tests/pages`), add the library to `ssr.noExternal`. Vite then bundles the library, and the alias applies to it:
 

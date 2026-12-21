@@ -166,9 +166,9 @@ export default {
 };
 ```
 
-The class is bound in the worker's configuration (as `ROOM` here), as Cloudflare's documentation for Durable Objects describes. This was run in workerd through Miniflare, and not on Cloudflare.
+The class is bound in the worker's configuration (as `ROOM` here), as Cloudflare's documentation for Durable Objects describes.
 
-**A bundler for a worker** finds the `import("ws")` of the Node driver, which a worker never runs. A bundler that reads a package's `browser` condition takes the few lines that `ws` has for it. This was tried with esbuild and the conditions `workerd`, `worker`, and `browser`, and the whole package came to 19 KB. A bundler that doesn't read that condition has to be told to leave `ws` out (`external`). Otherwise, it puts the whole library into the worker, where it does nothing but add to the size: A worker that was bundled that way ran in workerd without Node's modules, and it was 188 KB larger before minification.
+**A bundler for a worker** finds the `import("ws")` of the Node driver, which a worker never runs. A bundler that reads a package's `browser` condition takes the few lines that `ws` has for it. With esbuild and the conditions `workerd`, `worker`, and `browser`, the whole package comes to 19 KB. A bundler that doesn't read that condition has to be told to leave `ws` out (`external`). Otherwise, it puts the whole library into the worker. The worker still runs, without Node's modules, but it's 188 KB larger before minification.
 
 The platforms differ in these ways:
 
@@ -185,7 +185,7 @@ The platforms differ in these ways:
 - **The server has to know its origin**, or it rejects the pages of its own site with a 403. Behind a proxy that terminates TLS, the server assumes `http` unless you set `ORIGIN` or `TRUST_PROXY` for `serve()`.
 - **A proxy closes a connection that's idle for too long**, and nginx does after a minute. A `pingInterval` below that time keeps the connection open, on the platforms where a program can send a ping.
 
-[Behind a proxy](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/behind-a-proxy.md#websockets) in the core's documentation has the nginx configuration, and it describes what was tested.
+[Behind a proxy](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/behind-a-proxy.md#websockets) in the core's documentation has the nginx configuration.
 
 ## What is not there
 

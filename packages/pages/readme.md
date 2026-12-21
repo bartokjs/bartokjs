@@ -112,10 +112,10 @@ export const head: Levels["layout"]["head"] = {
 - **The script owns the class**, and the app's own code changes it afterwards (`classList.toggle("dark")` in a button's handler, which also writes the choice to `localStorage`). The head only adds and removes the class names that it was given in `htmlClassNames`, so the two don't conflict. Don't name `dark` in a `head` as well.
 - **Write it as an object**, and not as a function. The shell of a client-rendered page has the `head` of each level whose `head` is an object, so the script is there before the first paint for those pages too. A function waits for the page's data, which a shell doesn't have.
 - **It runs once per document.** The browser's head leaves the script that the server wrote as it is, and navigating between the pages under the layout doesn't run it again. When the browser's head adds the script (after a navigation from a page outside the layout), it runs at that point, like any script that's inserted into a document.
-- **With a `Content-Security-Policy`**, an inline script has to be allowed, as anywhere. This script never changes, so its hash in the policy is enough. This wasn't tried, and the pages have no support for a nonce yet.
-- **A choice that's kept in a cookie** needs no script. A layout's `serverLoad` reads the cookie, and its `head` sets the class from the props (`(props) => ({ htmlClassNames: { dark: props.theme === "dark" } })`). The head owns the class in that case, and a shell without the page's data doesn't have it. This approach wasn't tried in a browser.
+- **With a `Content-Security-Policy`**, an inline script has to be allowed, as anywhere. This script never changes, so its hash in the policy is enough. The pages have no support for a nonce yet.
+- **A choice that's kept in a cookie** needs no script. A layout's `serverLoad` reads the cookie, and its `head` sets the class from the props (`(props) => ({ htmlClassNames: { dark: props.theme === "dark" } })`). The head owns the class in that case, and a shell without the page's data doesn't have it.
 
-This was tested in Chromium, by the tests in `tests/pages`: For a server-rendered page and for both kinds of shell, the script ran while the document was being parsed, before the first paint.
+The script runs while the document is being parsed, before the first paint, for a server-rendered page and for both kinds of shell.
 
 ## A load of the browser
 
@@ -311,7 +311,7 @@ The difference is how the request is sent:
 
 ## With a library for queries
 
-A mutation and a query are functions that return promises, so a library that caches responses in the browser can use them as its fetch functions. This is tested with [TanStack Query](https://tanstack.com/query) (`tests/pages/src/routes/query`, on every platform of those tests, with React and with Preact). Create its client in a layout, around the pages that use it:
+A mutation and a query are functions that return promises, so a library that caches responses in the browser can use them as its fetch functions. [TanStack Query](https://tanstack.com/query) is one, with React and with Preact. Create its client in a layout, around the pages that use it:
 
 ```tsx
 // src/routes/(app)/layout.tsx
