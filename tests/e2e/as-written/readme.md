@@ -32,6 +32,8 @@ npx wrangler deploy    # node ../check.ts cloudflare https://<the address>
 npx wrangler delete    # and the three namespaces: npx wrangler kv namespace list
 ```
 
+The first deploy writes the IDs of the namespaces that it made into `wrangler.jsonc`. That is not to be committed: `git checkout wrangler.jsonc` after the worker is deleted.
+
 ## Vercel
 
 `vercel.md`: `api/index.ts` as it is there, which Vercel builds, with `vercel.json` and a file in `public`. `.vercelignore` is there for the packed packages alone: without it the CLI goes by `.gitignore`, which has them.
