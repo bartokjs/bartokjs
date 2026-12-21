@@ -112,7 +112,7 @@ Not in the template: a stage with a name, a domain of one's own with an API mapp
 ```sh
 pnpm run build-for netlify          # or: netlify-edge
 cd deploy/netlify
-pnpm dlx netlify-cli deploy --prod
+pnpm --package=netlify-cli dlx netlify deploy --prod
 ```
 
 One site, of the files of `public`, with one of two things, whichever was built last: a function behind it, which is asked for every path that is not a file of the site (`preferStatic`), or a function of Netlify Edge in front of it, which hands on what no route of the app takes. The second is the one use here of `onNoRoute` that returns nothing. It hands on a method that a path does not have as well, so the 405 is the platform's there, and its test is expected to fail.
