@@ -89,9 +89,11 @@ pnpm dlx wrangler deploy
 
 `wrangler.jsonc` names the worker (`dist/worker.mjs`, already one module) and the files of `src/testbed/public` as its static assets: a path that is one of them is answered without the worker. It has the compatibility flag `enable_request_signal`, by which the signal of a request says that the client went away, and no `nodejs_compat`: the testbed needs nothing of Node there.
 
-Run there on 2026-12-21, on a `workers.dev` address: 55 tests pass, and one is expected to fail, a body that fails after it began, which ends for the client as a whole one does. A client that goes away is heard of, which was guessed not to be. The testbed has no binding, no Durable Object and not the platform's cache: those were not seen on a deployment.
+Run there on 2026-12-21, on a `workers.dev` address: 55 tests pass, and one is expected to fail, a body that fails after it began, which ends for the client as a whole one does. A client that goes away is heard of, which was guessed not to be. The testbed has no binding, no Durable Object and not the platform's cache: those are asked of the project of `as-written/cloudflare`.
 
-Not seen there yet: a worker that Wrangler bundles from the entry file, as the page shows it; the plugins of the page on real KV namespaces; a WebSocket in a Durable Object; what `caches.default` keeps, on `workers.dev` and on a domain of one's own; how the lines of `requestLog()` look in Cloudflare's logs; `s3Storage()` with R2; `tracing()` in a worker; the Redis stores with a client that runs in a worker.
+The page as it is written ran there on 2026-12-21, on a `workers.dev` address, deployed by Wrangler 4.176 from `as-written/cloudflare`: Wrangler bundled the entry file and made the three KV namespaces, and the eleven checks pass (a session in KV, one in a signed cookie with a secret from `cloudflare:workers`, a response cached in `caches.default` and one in KV, a binding, work behind a response, which was answered in 56 ms where the work takes 500, a file of the assets, the scheme and the address of a request, a WebSocket of the worker, and a hub in a Durable Object with two clients). The one thing that the check had wrong: the `cf-ray` of a request is the ID alone, and the response's has the data center after it.
+
+Not seen there yet: what `caches.default` keeps on a domain of one's own; a worker that `cf` deploys, from a `cloudflare.config.ts`; how the lines of `requestLog()` look in Cloudflare's logs; `s3Storage()` with R2; `tracing()` in a worker; the Redis stores with a client that runs in a worker.
 
 ### AWS Lambda
 

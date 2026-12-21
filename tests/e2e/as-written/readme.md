@@ -92,4 +92,8 @@ On 2026-12-21, on a machine and not on a platform, each installed by itself (wit
 - **AWS**: `node build.ts`, and both functions behind the stand-in for a function URL of the core's tests: the checks of `aws` and `aws-streaming` pass.
 - **Vercel, Netlify**: the three entry files were imported by Node and called with a request. Neither platform's tool was run.
 
-Not run anywhere yet: any of the five on its platform.
+On its platform:
+
+- **Cloudflare**, on 2026-12-21, on a `workers.dev` address: `wrangler deploy` made the three namespaces, and the eleven checks pass.
+
+Not run on its platform yet: the other four.

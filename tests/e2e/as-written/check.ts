@@ -223,8 +223,9 @@ const platforms: Record<string, Record<string, Check>> = {
 			const answer = await get("/id");
 			const id = await answer.text();
 			const ray = answer.headers.get("cf-ray");
-			// Not there in workerd on one's own machine.
-			if (ray !== null) assert.equal(id, ray);
+			// Not there in workerd on one's own machine. A response's has the
+			// data center after the ID, which a request's has not.
+			if (ray !== null) assert.equal(id, ray.split("-")[0]);
 			else assert.match(id, /^[0-9a-f-]{36}$/);
 		},
 		"a WebSocket of the worker": async () => {
