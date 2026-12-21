@@ -72,6 +72,8 @@ pnpm run build-for <platform>       # cloudflare, aws, netlify, netlify-edge, ve
 cd deploy/<platform>                # then the platform's own command, below
 ```
 
+**What was built says which build it is**: the name and the time, at `/build` of the app, and in `deploy/dist/<platform>.json` here. The first test compares the two, so the tests of a site that was not deployed again fail there, and do not pass for the deployment before. A deployment from another machine is held to the name alone.
+
 **What a deployed platform is said to lack in `platforms.ts` is a guess** until the tests have run there. A test that fails, or one that fails for having passed, says what the platform does: correct the entry.
 
 ### Cloudflare Workers
@@ -119,7 +121,9 @@ One site, of the files of `public`, with one of two things, whichever was built 
 
 Netlify bundles both again when it deploys, and reads `config` out of the text of the file: the build writes it at the end, as it stands in Netlify's examples.
 
-Run there on 2026-12-21, as a function: 48 tests pass. What is expected to fail is in `platforms.ts`, with what was seen: a `//` arrives as one slash, the URL has the scheme of a client's `X-Forwarded-Proto`, no response has a length, bytes without a type are given one, and a body that fails ends as a whole one. A copy of the function answers one request at a time and hears nothing of a client that went away. The function of Netlify Edge was not run there yet.
+Run there on 2026-12-21, as a function: 48 tests pass. What is expected to fail is in `platforms.ts`, with what was seen: a `//` arrives as one slash, the URL has the scheme of a client's `X-Forwarded-Proto`, no response has a length, bytes without a type are given one, and a body that fails ends as a whole one. A copy of the function answers one request at a time and hears nothing of a client that went away.
+
+Run there on the same day as a function of Netlify Edge: 49 tests pass. It differs from the function: it hears of a client that went away, a body that fails is broken off, the scheme is not a client's to say, a body of 30 MB arrives in pieces, and a part of a query with `%zz` in it is left out. Its request has headers of Netlify's own with tokens in them (`x-nf-purge-api-token`, `x-nf-blobs-info`), which `/headers` of the testbed shows to whoever asks: take the site down after the tests.
 
 ### Vercel
 

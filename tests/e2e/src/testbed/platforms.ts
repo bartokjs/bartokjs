@@ -25,7 +25,7 @@ export type Lacking =
 	| "a scheme of its own"
 	/**
 	 * A query string with what is no escape in it (`%zz`): what stands in
-	 * front writes it again.
+	 * front writes it again, or leaves that part out.
 	 */
 	| "a query as it came"
 	/** The length of a response that says it. */
@@ -73,6 +73,11 @@ export interface Platform {
 	title: string;
 	/** What a request has as the name of its adapter. */
 	adapter: string;
+	/**
+	 * What `build-for` knows it by, where it is deployed: what is built so
+	 * says at `/build` which build it is.
+	 */
+	build?: string;
 	lacks?: readonly Lacking[];
 	/**
 	 * Whether the files of `public` are the platform's to serve, and not
@@ -238,6 +243,7 @@ export const platforms: Platform[] = [
 		name: "cloudflare",
 		title: "a worker of Cloudflare Workers",
 		adapter: "cloudflare",
+		build: "cloudflare",
 		servesFiles: true,
 		// Seen on a deployment, 2026-12-21. A body that fails after it began
 		// ends for the client as a whole one does, over HTTP/1.1 and HTTP/2.
@@ -250,6 +256,7 @@ export const platforms: Platform[] = [
 		name: "lambda-url",
 		title: "a function URL of AWS Lambda, with a whole response",
 		adapter: "aws-lambda",
+		build: "aws",
 		// Guessed: as in the runtime. Every request may get a function of
 		// its own.
 		lacks: [
@@ -263,6 +270,7 @@ export const platforms: Platform[] = [
 		name: "lambda-url-streaming",
 		title: "a function URL of AWS Lambda, with a streamed response",
 		adapter: "aws-lambda",
+		build: "aws",
 		// Guessed: as in the runtime.
 		lacks: ["a client that leaves", "two at once", "WebSockets"],
 	},
@@ -270,6 +278,7 @@ export const platforms: Platform[] = [
 		name: "lambda-http-api",
 		title: "an HTTP API of API Gateway in front of AWS Lambda",
 		adapter: "aws-lambda",
+		build: "aws",
 		// Guessed: as a function URL with a whole response.
 		lacks: [
 			"a response in pieces",
@@ -282,6 +291,7 @@ export const platforms: Platform[] = [
 		name: "netlify",
 		title: "a function of Netlify",
 		adapter: "fetch",
+		build: "netlify",
 		servesFiles: true,
 		// Seen on a deployment, 2026-12-21, with the function bundled
 		// beforehand. The first is by the package, as on Vercel. The others
@@ -308,16 +318,30 @@ export const platforms: Platform[] = [
 		name: "netlify-edge",
 		title: "a function of Netlify Edge",
 		adapter: "fetch",
+		build: "netlify-edge",
 		servesFiles: true,
-		// The first is by the entry. The others are guessed: the function
-		// runs on Deno, whose way to a WebSocket is tried there, and whether
-		// what stands in front lets one through was not seen.
-		lacks: ["a refusal of its own", "a client that leaves", "WebSockets"],
+		// Seen on a deployment, 2026-12-21. The first is by the entry: the
+		// 405 is Netlify's. No WebSocket opens. The others are the
+		// platform's: `//` arrives as `/` (no redirect), a part of a query
+		// with `%zz` in it is left out and `%41` arrives as `A`, no response
+		// has a length, and bytes without a type are given `text/plain`.
+		// Unlike a function behind the site, it hears of a client that went
+		// away, a body that fails is broken off for the client, and the
+		// scheme is not a client's to say.
+		lacks: [
+			"a refusal of its own",
+			"WebSockets",
+			"a path as it came",
+			"a query as it came",
+			"a length",
+			"an untyped response",
+		],
 	},
 	{
 		name: "vercel",
 		title: "a function of Vercel",
 		adapter: "fetch",
+		build: "vercel",
 		servesFiles: true,
 		// Seen on a deployment, 2026-12-21, with the function bundled
 		// beforehand. The first is by the package: it knows no way to a
@@ -342,6 +366,7 @@ export const platforms: Platform[] = [
 		name: "deno-deploy",
 		title: "an app of Deno Deploy",
 		adapter: "deno",
+		build: "deno",
 		// For a server of the entry that is started by hand, over HTTP.
 		scheme: "https",
 	},
@@ -349,6 +374,7 @@ export const platforms: Platform[] = [
 		name: "fastly",
 		title: "a service of Fastly Compute",
 		adapter: "fastly",
+		build: "fastly",
 		// As in Viceroy, but for the words beside a status, which are in
 		// front of the service there.
 		lacks: [

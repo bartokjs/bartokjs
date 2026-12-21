@@ -3,6 +3,7 @@
 // deployed as for what runs here.
 //
 // Most of them were the tests of Hattip's testbed.
+import { existsSync, readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { createClient } from "bartokjs/client";
 import { describe, expect, test } from "vitest";
@@ -102,6 +103,33 @@ export function describeTestbed(
 
 			expect(response.status).toBe(200);
 			expect(await response.text()).toBe(`Platform: ${platform.adapter}`);
+		});
+
+		// Without this, the tests of a site that was not deployed again pass
+		// and fail for what was deployed before.
+		test("is the build that was made last here", async (context) => {
+			const response = await ask("/build");
+			if (response.status === 404) {
+				context.skip("it was deployed before a build said which one it is");
+				return;
+			}
+
+			const build = (await response.json()) as {
+				target: string;
+				at: string;
+			} | null;
+
+			// Not built to be deployed: started here, or by hand.
+			if (!build) return;
+			expect(build.target).toBe(platform.build);
+
+			const last = new URL(
+				`../../deploy/dist/${build.target}.json`,
+				import.meta.url,
+			);
+			if (existsSync(last)) {
+				expect(build).toEqual(JSON.parse(readFileSync(last, "utf8")));
+			}
 		});
 
 		test("can ask the app from inside it, as the reader", async () => {

@@ -20,6 +20,14 @@ function emptied(path: string): string {
 	return dir;
 }
 
+// What is built says which build it is, at `/build` of the app: the name
+// that it was built by here and the time. The same is written beside the
+// builds (`dist/<name>.json`, not checked in), where the tests read it, so
+// that they tell a deployment of this build from the one before it.
+const stamp = { target: process.argv[2] ?? "", at: new Date().toISOString() };
+const stamped = (code: string) =>
+	`globalThis.__TESTBED_BUILD__ = ${JSON.stringify(stamp)};\n${code}`;
+
 // What runs on Node keeps its imports of Node's own modules, and so does
 // what runs on Deno, where they are to be had by that name.
 //
@@ -38,7 +46,9 @@ const targets: Record<string, () => Promise<void>> = {
 		const dir = emptied("cloudflare/dist");
 		writeFileSync(
 			`${dir}/worker.mjs`,
-			await bundle(entry("entry-cloudflare.ts"), { conditions: ["workerd"] }),
+			stamped(
+				await bundle(entry("entry-cloudflare.ts"), { conditions: ["workerd"] }),
+			),
 		);
 	},
 
@@ -49,7 +59,10 @@ const targets: Record<string, () => Promise<void>> = {
 			["streaming", "entry-lambda-streaming.ts"],
 		] as const) {
 			const dir = emptied(`aws/dist/${name}`);
-			writeFileSync(`${dir}/index.mjs`, await bundle(entry(file), NODE));
+			writeFileSync(
+				`${dir}/index.mjs`,
+				stamped(await bundle(entry(file), NODE)),
+			);
 			cpSync(PUBLIC, `${dir}/public`, { recursive: true });
 		}
 	},
@@ -63,7 +76,7 @@ const targets: Record<string, () => Promise<void>> = {
 		mkdirSync(`${dir}/functions`);
 		writeFileSync(
 			`${dir}/functions/testbed.mjs`,
-			(await bundle(entry("entry-fetch.ts"), NODE)) +
+			stamped(await bundle(entry("entry-fetch.ts"), NODE)) +
 				'\nexport const config = { path: "/*", preferStatic: true };\n',
 		);
 	},
@@ -76,7 +89,7 @@ const targets: Record<string, () => Promise<void>> = {
 		mkdirSync(`${dir}/edge-functions`);
 		writeFileSync(
 			`${dir}/edge-functions/testbed.js`,
-			(await bundle(entry("entry-netlify-edge.ts"), DENO)) +
+			stamped(await bundle(entry("entry-netlify-edge.ts"), DENO)) +
 				'\nexport const config = { path: "/*" };\n',
 		);
 	},
@@ -88,7 +101,7 @@ const targets: Record<string, () => Promise<void>> = {
 		const api = emptied("vercel/api");
 		writeFileSync(
 			`${api}/index.mjs`,
-			await bundle(entry("entry-vercel.ts"), NODE),
+			stamped(await bundle(entry("entry-vercel.ts"), NODE)),
 		);
 		cpSync(PUBLIC, emptied("vercel/public"), { recursive: true });
 	},
@@ -98,7 +111,7 @@ const targets: Record<string, () => Promise<void>> = {
 		const dir = emptied("deno/dist");
 		writeFileSync(
 			`${dir}/main.mjs`,
-			await bundle(entry("entry-deno-deploy.ts"), DENO),
+			stamped(await bundle(entry("entry-deno-deploy.ts"), DENO)),
 		);
 		cpSync(PUBLIC, `${dir}/public`, { recursive: true });
 	},
@@ -109,7 +122,9 @@ const targets: Record<string, () => Promise<void>> = {
 		const dir = emptied("fastly/bin");
 		writeFileSync(
 			`${dir}/service.js`,
-			await bundle(entry("entry-fastly.ts"), { conditions: ["fastly"] }),
+			stamped(
+				await bundle(entry("entry-fastly.ts"), { conditions: ["fastly"] }),
+			),
 		);
 		await promisify(execFile)(process.execPath, [
 			fileURLToPath(
@@ -134,3 +149,10 @@ if (!build) {
 }
 
 await build();
+
+mkdirSync(new URL("dist", import.meta.url), { recursive: true });
+writeFileSync(
+	new URL(`dist/${stamp.target}.json`, import.meta.url),
+	JSON.stringify(stamp),
+);
+process.stdout.write(`Built for ${stamp.target} at ${stamp.at}\n`);

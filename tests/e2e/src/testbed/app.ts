@@ -151,6 +151,15 @@ export const app = bartok()
 		),
 	)
 	.get("/platform", ({ request }) => text(`Platform: ${request.adapter.name}`))
+	// Which build this is, where it was built to be deployed
+	// (deploy/build.ts): the tests tell by it that what answers is what was
+	// built last, and not what was deployed before.
+	.get("/build", () =>
+		json(
+			(globalThis as { __TESTBED_BUILD__?: { target: string; at: string } })
+				.__TESTBED_BUILD__ ?? null,
+		),
+	)
 	.get("/ip-and-url", ({ request }) =>
 		json({ ip: request.remoteAddress, url: request.toURL()?.href ?? null }),
 	)
