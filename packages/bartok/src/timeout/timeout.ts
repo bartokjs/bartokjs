@@ -34,7 +34,7 @@ export interface RequestTimeout {
  *
  * It says nothing by itself: a `timeout()` before the route reads it.
  */
-export const timeLimit = defineMeta<number>("timeLimit");
+export const timeLimit = defineMeta<number>(undefined, "timeLimit");
 
 // More than this and a timer of JavaScript fires at once. No timer then,
 // as for `Infinity`: a request does not take 24 days.

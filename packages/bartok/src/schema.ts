@@ -134,7 +134,7 @@ export interface RouteSchemas {
  * an app. Nothing reads it to decide what to check: setting it by hand
  * checks nothing.
  */
-export const routeSchemas = defineMeta<RouteSchemas>("schemas", {});
+export const routeSchemas = defineMeta<RouteSchemas>({}, "schemas");
 
 export function schema<
 	Body extends StandardSchema<any, any> | undefined = undefined,

@@ -280,8 +280,8 @@ describe("a hook without routes after it", () => {
 });
 
 describe("the meta of a route", () => {
-	const label = defineMeta<string>("label");
-	const limit = defineMeta("limit", 10);
+	const label = defineMeta<string>();
+	const limit = defineMeta(10);
 
 	test("is read with the entry", () => {
 		const seen: unknown[] = [];
@@ -441,7 +441,7 @@ describe("a route that a hook adds", () => {
 	});
 
 	test("has the meta that its chains set, for the hooks before", () => {
-		const label = defineMeta<string>("label");
+		const label = defineMeta<string>();
 		const seen: unknown[] = [];
 		bartok()
 			.onRoutesResolved(({ routes }) => {
@@ -504,7 +504,7 @@ describe("a route that a hook adds", () => {
 });
 
 describe("a chain that a hook uses for one route", () => {
-	const info = defineMeta<string>("info");
+	const info = defineMeta<string>();
 
 	test("gives a request what the hook knows of the route", async () => {
 		const show = (ctx: object) => text(String(info.get(ctx)));
@@ -717,7 +717,7 @@ describe("a route that a hook looks for at a request", () => {
 	});
 
 	test("is the object that a request to it has, with its meta", async () => {
-		const label = defineMeta<string>("label");
+		const label = defineMeta<string>();
 		let found: ResolvedRoute | undefined;
 		let had: ResolvedRoute | undefined;
 		const handler = bartok()

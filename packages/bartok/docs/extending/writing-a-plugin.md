@@ -162,7 +162,7 @@ Sooner or later somebody wants your plugin for all routes but one, and they shou
 ```ts
 import { bartok, chain, defineMeta, meta, text } from "bartokjs";
 
-const timing = defineMeta("serverTiming", true);
+const timing = defineMeta(true);
 
 export function serverTiming(name = "app") {
   return chain().wrap((ctx) => {
@@ -214,7 +214,7 @@ Everything so far runs for each request. `onRoutesResolved` runs once, when the 
 ```ts
 import { bartok, chain, defineMeta, meta, text } from "bartokjs";
 
-const access = defineMeta<"public" | "members">("access");
+const access = defineMeta<"public" | "members">();
 
 export const allow = (who: "public" | "members") => meta(access, who);
 

@@ -7,7 +7,7 @@ An entry is defined once, with the type of its value and, if it has one, a defau
 ```ts
 import { bartok, defineMeta, meta, text } from "bartokjs";
 
-const bodyLimit = defineMeta("bodyLimit", 1_000_000);
+const bodyLimit = defineMeta(1_000_000);
 
 const app = bartok()
   .beforeHandler((ctx) => check(ctx.request, bodyLimit.get(ctx)))
@@ -20,7 +20,7 @@ The hook is given 1,000,000 for `/notes` and 50,000,000 for `/files`.
 - **Setting.** `meta(entry, value)` is a chain that sets an entry and does nothing else, to give to one route or to `use`. `.meta(entry, value)` is the same as a call on an app, a plugin or a chain. Either way it applies to the routes that come after it, as hooks do: a group keeps it to itself, a plugin passes it on.
 - **Reading.** `entry.get(ctx)`, anywhere there is a context. It gives the value for the route of that context, or the default where nothing has set one. Without a default it gives `undefined` there, and the type says so.
 - **The last one counts.** A function in place of a value is given what the entry is at that point and returns what it is to be, which is how a route changes one field of an object. An entry whose value is itself a function is therefore set with a function that returns it.
-- **The entry is the object, not its name.** Two entries with the same name are two entries, and the name is only for messages and tools. Whoever defines an entry decides who can read and set it, by exporting it or not.
+- **The entry is the object.** Whoever defines an entry decides who can read and set it, by exporting it or not. An entry can be given a name as the second argument (`defineMeta(1_000_000, "bodyLimit")`), which is `entry.name` for tools that list meta, as the description of a `Symbol` is: nothing finds an entry by it, and two with the same name are two entries.
 - **A default that is an object is frozen**, since every route without a value of its own gets the same one.
 - **It is fixed when the handler is made.** A request for a route without meta pays nothing for the feature, and the types of a chain do not change when meta is set.
 
@@ -29,7 +29,7 @@ The hook is given 1,000,000 for `/notes` and 50,000,000 for `/files`.
 A plugin with a helper for single routes looks like this:
 
 ```ts
-const cacheOptions = defineMeta<CacheOptions>("cache");
+const cacheOptions = defineMeta<CacheOptions>();
 
 export const cache = (defaults: CacheOptions) =>
   chain()

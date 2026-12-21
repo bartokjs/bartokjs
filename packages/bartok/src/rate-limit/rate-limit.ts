@@ -69,7 +69,7 @@ export type RouteRateLimit =
 			cost?: number;
 	  };
 
-const options = defineMeta<false | RouteRateLimit>("rateLimit");
+const options = defineMeta<false | RouteRateLimit>(undefined, "rateLimit");
 
 /**
  * What a route says about its limit, for a route to be given (or the routes

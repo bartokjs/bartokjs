@@ -135,7 +135,7 @@ const PARAMETER = /\{(\+?)[^}]*\}/g;
 
 // What `cors` and `corsOptions` have said for a route. `false` where a route
 // has turned it off, nothing where `cors` is not used.
-const policyOf = defineMeta<Policy | false>("cors");
+const policyOf = defineMeta<Policy | false>(undefined, "cors");
 
 // What is known of each path: of the routes of one pattern, and of the
 // patterns that differ from it by the names of their parameters alone,

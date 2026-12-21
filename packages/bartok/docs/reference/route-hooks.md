@@ -5,7 +5,7 @@
 ```ts
 import { bartok, defineMeta, text } from "bartokjs";
 
-const access = defineMeta<"public" | "members">("access");
+const access = defineMeta<"public" | "members">();
 
 const app = bartok()
   .onRoutesResolved(({ routes, add }) => {
@@ -54,7 +54,7 @@ The hook is given one object with `routes`, `add`, `use`, `find` and `prefix`.
 `use(route, chain)` is how a hook hands a request what it has worked out for its route when the handler was made, so that it is not worked out for every request. Meta is the usual way:
 
 ```ts
-const spanName = defineMeta<string>("spanName");
+const spanName = defineMeta<string>();
 
 const tracing = chain()
   .onRoutesResolved(({ routes, use }) => {

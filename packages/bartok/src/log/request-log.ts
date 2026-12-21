@@ -31,7 +31,7 @@ export interface RequestLogOptions extends ConsoleLoggerOptions {
 
 // What a route says about its line: `false` for none, or the level of the
 // line of a request that went well.
-const options = defineMeta<false | LogLevel>("log");
+const options = defineMeta<false | LogLevel>(undefined, "log");
 
 /**
  * What a route says about its line in the log, for a route to be given

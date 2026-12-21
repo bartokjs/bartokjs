@@ -151,7 +151,7 @@ Hooks apply to everything after them, and sometimes one route in the middle want
 ```ts
 import { bartok, defineMeta, empty, meta, text } from "bartokjs";
 
-const maxAge = defineMeta("maxAge", 0);
+const maxAge = defineMeta(0);
 
 const app = bartok()
   .afterSerialization((response, ctx) => {
@@ -163,7 +163,7 @@ const app = bartok()
   );
 ```
 
-`defineMeta` takes a name and a default. `meta(maxAge, 3600)` sets it for a route, and `maxAge.get(ctx)` reads it for the route of the request: `0` for `/links`, and `3600` for `/{slug}`. The hook comes before the routes and can still read it, because Bartok finds the route before it runs any hook.
+`defineMeta` takes the default. `meta(maxAge, 3600)` sets it for a route, and `maxAge.get(ctx)` reads it for the route of the request: `0` for `/links`, and `3600` for `/{slug}`. The hook comes before the routes and can still read it, because Bartok finds the route before it runs any hook.
 
 `meta()` is a chain like any other, so you can also `use` it, for the routes that follow or for a group.
 

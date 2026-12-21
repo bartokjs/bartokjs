@@ -29,8 +29,8 @@ async function call(
 	return typeof response.body === "string" ? response.body : response.status;
 }
 
-const limit = defineMeta("limit", 10);
-const label = defineMeta<string>("label");
+const limit = defineMeta(10);
+const label = defineMeta<string>();
 
 describe("an entry of the meta", () => {
 	test("is its default where nothing has set it", async () => {
@@ -61,7 +61,7 @@ describe("an entry of the meta", () => {
 	});
 
 	test("the last one counts, and a function is given what is there", async () => {
-		const options = defineMeta("options", { ttl: 60, shared: false });
+		const options = defineMeta({ ttl: 60, shared: false });
 		const handler = bartok()
 			.meta(options, (current) => ({ ...current, shared: true }))
 			.get("/a", (ctx) => json(options.get(ctx)))
@@ -96,17 +96,32 @@ describe("an entry of the meta", () => {
 		expect(options.default).toEqual({ ttl: 60, shared: false });
 	});
 
-	test("is the object and not its name", async () => {
-		const other = defineMeta("limit", 1);
+	test("is the object, and a name that it is given is for tools alone", async () => {
+		const named = defineMeta(10, "limit");
+		const other = defineMeta(1, "limit");
 		const handler = bartok()
-			.meta(limit, 20)
-			.get("/a", (ctx) => text(`${limit.get(ctx)} ${other.get(ctx)}`))
+			.meta(named, 20)
+			.get("/a", (ctx) => text(`${named.get(ctx)} ${other.get(ctx)}`))
 			.createHandler();
 		expect(await call(handler, "/a")).toBe("20 1");
+
+		expect(named.name).toBe("limit");
+		expect(limit.name).toBeUndefined();
+		expectTypeOf(named.name).toEqualTypeOf<string | undefined>();
+
+		// A name without a default, and a string that is a default.
+		const role = defineMeta<string>(undefined, "role");
+		expect(role.name).toBe("role");
+		expect(role.default).toBeUndefined();
+		expectTypeOf(role.get({})).toEqualTypeOf<string | undefined>();
+		const greeting = defineMeta("hello");
+		expect(greeting.default).toBe("hello");
+		expect(greeting.name).toBeUndefined();
+		expectTypeOf(greeting.get({})).toEqualTypeOf<string>();
 	});
 
 	test("with a function as its value is set with a function that returns it", async () => {
-		const format = defineMeta("format", (value: number) => String(value));
+		const format = defineMeta((value: number) => String(value));
 		const handler = bartok()
 			.get("/a", (ctx) => text(format.get(ctx)(1)))
 			.get(

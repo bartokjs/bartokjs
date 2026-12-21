@@ -173,20 +173,23 @@ export type Define<Provides, K extends string, V> = K extends keyof Provides
 const META_OF = Symbol("meta");
 
 /**
- * An entry of the meta of routes: what it is called, the type of its value,
- * and the value where nothing has set one. Made with `defineMeta`.
+ * An entry of the meta of routes: the type of its value, and the value
+ * where nothing has set one. Made with `defineMeta`.
  */
 export class MetaKey<T, D extends T | undefined = undefined> {
-	/** For messages and for tools that list meta. It need not be unique. */
-	readonly name: string;
 	/** The value of the entry for a route where nothing has set it. */
 	readonly default: D;
+	/**
+	 * What the entry is called, if it was given a name: for tools that list
+	 * meta, as the description of a `Symbol` is. It need not be unique.
+	 */
+	readonly name: string | undefined;
 	// Only so that `T` is part of the type.
 	declare readonly $type?: T;
 
-	constructor(name: string, defaultValue: D) {
-		this.name = name;
+	constructor(defaultValue: D, name?: string) {
 		this.default = defaultValue;
+		this.name = name;
 	}
 
 	/**
@@ -208,7 +211,7 @@ export class MetaKey<T, D extends T | undefined = undefined> {
  * read what a route that is added after it says about itself.
  *
  * ```ts
- * const bodyLimit = defineMeta("bodyLimit", 1_000_000);
+ * const bodyLimit = defineMeta(1_000_000);
  *
  * const app = bartok()
  * 	.beforeHandler((ctx) => check(ctx.request, bodyLimit.get(ctx)))
@@ -216,25 +219,30 @@ export class MetaKey<T, D extends T | undefined = undefined> {
  * 	.post("/files", meta(bodyLimit, 50_000_000), () => …);
  * ```
  *
- * The entry is the object that this returns, not its name: two that are
- * called the same are two entries. So whoever defines one decides, by
- * exporting it or not, who can read and set it.
+ * The entry is the object that this returns: whoever defines one decides,
+ * by exporting it or not, who can read and set it.
  *
- * @param name What the entry is called, for messages and tools.
  * @param defaultValue The value for a route where nothing has set the
  * entry. Without it, reading gives `undefined` there, and the type says so.
  * An object is frozen, since every such route gets the same one.
+ * @param name What the entry is called, for tools that list meta, as the
+ * description of a `Symbol` is. Nothing finds an entry by it: two with the
+ * same name are two entries.
  */
-export function defineMeta<T>(name: string): MetaKey<T>;
-export function defineMeta<T>(name: string, defaultValue: T): MetaKey<T, T>;
+export function defineMeta<T>(): MetaKey<T>;
 export function defineMeta<T>(
+	defaultValue: undefined,
 	name: string,
+): MetaKey<T>;
+export function defineMeta<T>(defaultValue: T, name?: string): MetaKey<T, T>;
+export function defineMeta<T>(
 	defaultValue?: T,
+	name?: string,
 ): MetaKey<T, T | undefined> {
 	if (typeof defaultValue === "object" && defaultValue !== null) {
 		Object.freeze(defaultValue);
 	}
-	return new MetaKey<T, T | undefined>(name, defaultValue);
+	return new MetaKey<T, T | undefined>(defaultValue, name);
 }
 
 /** The context a hook sees: what the host gives plus what the chain added. */

@@ -52,7 +52,7 @@ export function parseQuery(queryString: string): Query {
 // Which parser the routes use. Set through `queryParser()` alone: the value
 // is a function, which `.meta()` would take for one that works the value
 // out.
-const parserOfRoute = defineMeta<QueryParser>("queryParser", parseQuery);
+const parserOfRoute = defineMeta<QueryParser>(parseQuery, "queryParser");
 
 /**
  * Names what makes of a query string the value that `schema({ query })`
