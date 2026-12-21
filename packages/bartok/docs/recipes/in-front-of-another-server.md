@@ -62,6 +62,28 @@ Someone who isn't signed in gets your 401, and the other server never sees the r
 
 `headers` in the options are sent to the other server with every request, and they replace what the client sent under the same name. That's where a key goes that tells the other server that the request came through you.
 
+A header that depends on the request comes from a function, which is called with the context of each request. So the other server can be told who the user is:
+
+```ts
+import { bartok, type BaseContext } from "bartokjs";
+import { proxy } from "bartokjs/proxy";
+import { findUser, type User } from "./users.ts";
+
+const app = bartok()
+  .derive("user", (ctx) => findUser(ctx.request))
+  .use(
+    "/stats",
+    proxy<BaseContext & { user: User | null }>("http://127.0.0.1:4000/v2", {
+      headers: (ctx) => ({
+        "x-api-key": process.env.STATS_KEY ?? "",
+        "x-user": ctx.user?.name ?? null,
+      }),
+    }),
+  );
+```
+
+The type parameter says what the function reads from the context, and the app must have it where the proxy is used. A string replaces what the client sent, and `null` takes the header out. The `?? null` matters here: `undefined` means "nothing to say", and then a client's own `X-User` would be passed on. With `null`, the other server only ever sees an `X-User` that you set, so it can believe one that comes with the key.
+
 There's one hook that can't come before a proxy, and it's a body parser. A body can only be read once, and the proxy has to pass it on. With `.use(parseJson())` at the top of your app, every request to the proxy that has a body is a 500, and the error says why. So put the parser on the routes that need it, or after the proxy.
 
 ## When the other server doesn't answer
@@ -105,6 +127,6 @@ const app = bartok().get("/avatars/{id}", images.handler);
 - **The other server is told who the client is**, in `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto`. They say what your server knows about the request, and what the client sent under those names is thrown away. If your server is behind a proxy itself, it has to [know that](../guide/going-live.md#behind-a-proxy). Then the headers name the client and the public address. Otherwise they name your proxy.
 - **`Host` is the other server's own**, the one in the address you gave. If it picks a site by another name, set it in `headers: { host: "stats.internal" }`.
 - **Nothing in the answer is rewritten.** The `Location` of a redirect and the `Domain` of a cookie are what the other server wrote. One that redirects to its own address sends the client to `127.0.0.1:4000`. The cure is on the other side: Most servers can be told their public address, or to believe `X-Forwarded-Host`.
-- **The headers you add are the same for every request.** There's no option for one that depends on the request, like the name of the user that your hook has just found. And if the client sends a header of that kind itself, it's passed on like any other. So the other server should check the cookie or the token that came along, and not believe an `X-User`.
+- **A header that you don't name is passed on as the client sent it.** That includes an `X-User` that a client made up. If the other server believes a header, set it for every request, or take it out with `null`.
 - **A compressed answer is passed on as it is** on Node and on Bun. On Deno and in a worker, `fetch` decodes it first. See [the reference](../reference/a-proxy.md) for the details, and for what to do on platforms where another service is reached through a binding and not an address.
 - **WebSockets don't go through.** A request to upgrade reaches the other server as an ordinary one. On Node, `http-proxy-middleware` does it, as a [middleware of `serve()`](../reference/adapters.md#middleware-of-node-around-the-app). That's also why this isn't the way to a development server with hot reloading behind it.

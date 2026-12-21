@@ -5,6 +5,8 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
+import { bartok } from "../http.ts";
+import type { BaseContext } from "../request.ts";
 import { hasRuntime } from "../serve/fixture-runtime.ts";
 import { CHECKS } from "./fixture-main.ts";
 import { proxy } from "./proxy.ts";
@@ -71,6 +73,34 @@ describe.each(runtimes)("a proxy on $runtime", ({ runtime, command, args }) => {
 				expect(stderr).toContain("/v2/breaks");
 			},
 		);
+	});
+});
+
+describe("headers that are a function", () => {
+	test("read what the proxy says of the context, and the app has to have it", () => {
+		const to = proxy<BaseContext & { user: string | undefined }>(
+			"http://other.example",
+			{
+				headers: (ctx) => ({
+					"x-user": ctx.user ?? null,
+					"x-pattern": ctx.route.pattern,
+					"x-left": undefined,
+				}),
+			},
+		);
+
+		const app = bartok()
+			.derive("user", () => "ada" as string | undefined)
+			.use("/api", to);
+		void app;
+
+		// @ts-expect-error The app has no `user` where the proxy is used.
+		bartok().use("/api", to);
+
+		proxy("http://other.example", {
+			// @ts-expect-error The context of a proxy that names none has no `user`.
+			headers: (ctx) => ({ "x-user": ctx.user }),
+		});
 	});
 });
 

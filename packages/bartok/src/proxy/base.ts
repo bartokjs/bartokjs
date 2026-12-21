@@ -35,6 +35,13 @@ export function hasBody(request: BartokRequest): boolean {
 				(request.method !== "GET" && request.method !== "HEAD");
 }
 
+/**
+ * Headers that a proxy sets for the other server, by name: a string to
+ * send, `null` to take the header of the request out, `undefined` to leave
+ * it as the request has it.
+ */
+export type ProxyHeaders = Record<string, string | null | undefined>;
+
 /** The options of `proxy()`. */
 export interface ProxyOptions<Ctx = BaseContext> {
 	/**
@@ -58,9 +65,17 @@ export interface ProxyOptions<Ctx = BaseContext> {
 	forwarded?: boolean;
 	/**
 	 * Headers for the other server, which come over those of the request: a
-	 * key that it wants, a `host` that is not its own.
+	 * key that it wants, a `host` that is not its own. A string is sent in
+	 * place of what the request has under that name, and `null` takes the
+	 * header out. `undefined` says nothing: the request's own is passed on.
+	 *
+	 * A function is called for each request with the context, for what
+	 * the request decides: `(ctx) => ({ "x-user": ctx.user?.id ?? null })`.
+	 * Without the `?? null` there, a client that is no user would be passed
+	 * on with the `x-user` that it sent itself.
 	 */
-	headers?: Record<string, string>;
+	headers?:
+		ProxyHeaders | ((ctx: Ctx & { route: ResolvedRoute }) => ProxyHeaders);
 	/**
 	 * How long the other server has to begin its answer, in milliseconds.
 	 * After that the client is answered with a 504. A body that has begun
@@ -84,6 +99,16 @@ export interface ProxyOptions<Ctx = BaseContext> {
 		error: unknown,
 		ctx: Ctx & { route: ResolvedRoute },
 	) => Awaitable<Response | BartokResponse | TypedResponse>;
+}
+
+/** The headers that say something, with their names in lower case. */
+function lowerCased(headers: ProxyHeaders): [string, string | null][] {
+	const result: [string, string | null][] = [];
+	for (const name in headers) {
+		const value = headers[name];
+		if (value !== undefined) result.push([name.toLowerCase(), value]);
+	}
+	return result;
 }
 
 /**
@@ -134,9 +159,9 @@ export function makeProxy<Ctx extends BaseContext = BaseContext>(
 	const timeout = options.timeout;
 	const onError = options.onError;
 	const ownFetch = options.fetch;
-	const extra = Object.entries(options.headers ?? {}).map(
-		([name, value]) => [name.toLowerCase(), value] as const,
-	);
+	const given = options.headers;
+	const perRequest = typeof given === "function" ? given : undefined;
+	const extra = typeof given === "function" ? [] : lowerCased(given ?? {});
 
 	// The path of the target, before the path of each request.
 	const base = url.pathname.endsWith("/")
@@ -204,7 +229,12 @@ export function makeProxy<Ctx extends BaseContext = BaseContext>(
 			headers["accept-encoding"] = "identity";
 		}
 
-		for (const [name, value] of extra) headers[name] = value;
+		for (const [name, value] of perRequest
+			? lowerCased(perRequest(ctx))
+			: extra) {
+			if (value === null) delete headers[name];
+			else headers[name] = value;
+		}
 
 		const late = new Error(
 			`The server that proxy() asked did not begin its answer in ${String(timeout)} ms`,

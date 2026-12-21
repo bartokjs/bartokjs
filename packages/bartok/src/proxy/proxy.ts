@@ -8,7 +8,7 @@ import type { Mount } from "../mount.ts";
 import type { BaseContext } from "../request.ts";
 import { makeProxy, type ProxyOptions } from "./base.ts";
 
-export type { ProxyOptions } from "./base.ts";
+export type { ProxyHeaders, ProxyOptions } from "./base.ts";
 
 /**
  * A reverse proxy: gives an app that hands every request under the place

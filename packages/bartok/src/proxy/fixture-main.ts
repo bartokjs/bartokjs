@@ -388,6 +388,52 @@ const checks: Record<string, Check> = {
 			},
 		),
 
+	"a header of the options that is null is taken out, and one that is undefined is the request's":
+		(serve) =>
+			staged(
+				serve,
+				{ headers: { "X-Out": null, "x-left": undefined, "x-key": "set" } },
+				async ({ front }) => {
+					const echo = echoOf(
+						await ask(front, "/api/keyed", {
+							headers: { "x-out": "mine", "x-left": "mine", "x-other": "mine" },
+						}),
+					);
+					assert.equal(echo.headers["x-out"], undefined);
+					assert.equal(echo.headers["x-left"], "mine");
+					assert.equal(echo.headers["x-other"], "mine");
+					assert.equal(echo.headers["x-key"], "set");
+				},
+			),
+
+	"headers of the options are those of each request, where they are a function":
+		(serve) =>
+			staged(
+				serve,
+				{
+					headers: (ctx) => ({
+						"X-Asked": `${ctx.request.method} ${ctx.route.pattern}`,
+						"x-user": ctx.request.headers.get("x-token") ?? null,
+						"x-left": undefined,
+					}),
+				},
+				async ({ front }) => {
+					const known = echoOf(
+						await ask(front, "/api/keyed", {
+							headers: { "x-token": "ada", "x-user": "mine", "x-left": "mine" },
+						}),
+					);
+					assert.equal(known.headers["x-user"], "ada");
+					assert.equal(known.headers["x-left"], "mine");
+
+					const unknown = echoOf(
+						await ask(front, "/one/7", { headers: { "x-user": "mine" } }),
+					);
+					assert.equal(unknown.headers["x-asked"], "GET /one/{id}");
+					assert.equal(unknown.headers["x-user"], undefined);
+				},
+			),
+
 	"a body is passed on, with its length where the runtime keeps it": (
 		serve,
 		runtime,

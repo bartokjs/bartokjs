@@ -5,7 +5,7 @@ import type { Mount } from "../mount.ts";
 import type { BaseContext } from "../request.ts";
 import { makeProxy, type ProxyOptions } from "./base.ts";
 
-export type { ProxyOptions } from "./base.ts";
+export type { ProxyHeaders, ProxyOptions } from "./base.ts";
 
 /** `proxy()`, as `proxy.ts` says it, with a body as it was sent. */
 export function proxy<Ctx extends BaseContext = BaseContext>(
