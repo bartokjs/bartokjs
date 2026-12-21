@@ -62,7 +62,43 @@ A declaration applies to the routes that come after it, as a hook does: A group 
 
 ## Errors by name
 
-A route also answers with the errors that it raises by name, with [`fail()`](errors.md). `raises()` says which errors those are, each with the status that `fail` is given:
+A route that fails with a named error ([`fail()`](errors.md)) declares the status as it declares any other:
+
+```ts
+app.get(
+  "/notes/{id}",
+  schema({ response: { 200: Note, 404: Problem } }),
+  (ctx) => {
+    const note = findNote(ctx.params.id);
+    return note
+      ? json(note)
+      : fail(ctx, "noteNotFound", 404, { id: ctx.params.id });
+  },
+);
+```
+
+A handler can return an error by name whatever its `schema({ response })` declares. The types don't compare the error map's response with the 404's schema here.
+
+Bartok's own parsers and plugins need nothing from you: They say what they raise themselves. `parseJson()` says `invalidJson`, `payloadTooLarge`, and `unsupportedMediaType`, a schema says `schemaMismatch`, and so on for `csrf()`, `timeout()`, and `rateLimit()`. The exception is `negotiate()`, which is a function that a handler calls: A route that calls it declares the 406.
+
+## Declaring an error's response once
+
+When many routes raise the same error, the error map's entry can declare the response once, with the function form of `responses()`:
+
+```ts
+import { errorMap, json, responses } from "bartokjs";
+
+const apiErrors = errorMap({
+  schemaMismatch: responses({ 422: Problem }, () =>
+    json({ error: "invalid" }, { status: 422 }),
+  ),
+  noteNotFound: responses({ 404: Problem }, ({ id }: { id: string }) =>
+    json({ error: `no note ${id}` }, { status: 404 }),
+  ),
+});
+```
+
+A route then says that it raises the error, with `raises()`, and answers with what the entry declares:
 
 ```ts
 import { fail, raises } from "bartokjs";
@@ -80,7 +116,9 @@ app.get(
 );
 ```
 
-Like `responses()`, it's a chain, and with a function as its second argument it returns that function. The types then check the errors that the function returns, by name and by status:
+The status that `raises()` is given is the one that `fail` is given. It's the status of the error's own empty response, which is what the route answers with when no error map has an entry for the error.
+
+Like `responses()`, `raises()` is a chain, so a guard says its error once. With a function as its second argument, it returns that function, and the types check the errors that the function returns, by name and by status:
 
 ```ts
 const membersOnly = chain().beforeHandler(
@@ -90,34 +128,13 @@ const membersOnly = chain().beforeHandler(
 );
 ```
 
-- **Without an entry in the error map**, the error's response is empty and has the status that was said. That's all there is to declare about it.
-- **Bartok's own parsers and plugins say what they raise.** `parseJson()` says `invalidJson`, `payloadTooLarge`, and `unsupportedMediaType`, a schema says `schemaMismatch`, and so on for `csrf()`, `timeout()`, and `rateLimit()`.
-- **`negotiate()` can't say anything**, because it's a function that a handler calls. A route that calls it says `raises({ notAcceptable: 406 })`.
-
-## What an error map answers with
-
-An entry of an [error map](errors.md) declares its response with the function form of `responses()`:
-
-```ts
-import { errorMap, json, responses } from "bartokjs";
-
-const apiErrors = errorMap({
-  schemaMismatch: responses({ 422: Problem }, () =>
-    json({ error: "invalid" }, { status: 422 }),
-  ),
-  noteNotFound: responses({ 404: Problem }, ({ id }: { id: string }) =>
-    json({ error: `no note ${id}` }, { status: 404 }),
-  ),
-});
-```
-
-A route has the entry's declaration only if the route raises the error. So a route that never fails with `noteNotFound` doesn't declare a 404 because of the map.
-
-If a later map replaces an entry that declares, the new entry must declare too.
+- **A route has an entry's declaration only if it says the error.** A route that never fails with `noteNotFound` doesn't declare a 404 because of the map.
+- **For Bartok's own errors, there's nothing to say**: A route with `parseJson(NewNote)` has the 422 that the entry above declares.
+- **If a later map replaces an entry that declares, the new entry must declare too.**
 
 ## Finding what's not declared
 
-`Undeclared<typeof app>` is a type that lists the routes that answer with a status that nothing declared, or raise an error that nothing said:
+`Undeclared<typeof app>` is a type that lists the routes that answer with a status that nothing declared:
 
 ```ts
 import { type Documented, type Undeclared } from "bartokjs";
@@ -140,7 +157,7 @@ const app = bartok()
   .delete("/notes/{id}", membersOnly, () => empty({ status: 204 }));
 
 type Missing = Undeclared<typeof app>;
-// { "GET /notes/{id}": "noteNotFound"; "DELETE /notes/{id}": 204 }
+// { "GET /notes/{id}": 404; "DELETE /notes/{id}": 204 }
 ```
 
 `Documented<typeof app>` is `true` when nothing is missing. Assign `true` to it beside the app, and the app doesn't compile until everything is declared. The error names what's missing:
@@ -152,7 +169,8 @@ const documented: Documented<typeof app> = true;
 A route's type has every typed response that the route can give: what its handler returns, what the hooks before it return, and what the error map returns for the errors that the route raises. `Undeclared` compares those with what was declared.
 
 - **It compares statuses, not bodies.** `schema({ response })` and the function form of `responses()` check the bodies where they're declared.
-- **An error is listed by its name** when no error map has an entry for it, or when the entry declares its response. When the entry declares nothing, the statuses of the entry's response are listed, as for any other response.
+- **An error that an error map answers** is listed by the status of the entry's response, unless the route declares that status, or the entry declares it and the route says the error with `raises()`.
+- **An error that no error map answers** is listed by its name, unless the route declares the error's status or says the error.
 - **Bartok's own errors aren't listed**, because their parsers and plugins say them. `notAcceptable` is the exception.
 - **A response without a type isn't in a route's type**, so `Undeclared` doesn't list it. Neither are the router's own responses to a request that matches no route.
 - **The typed client doesn't see declarations.** Its types come from what a route returns.

@@ -754,7 +754,50 @@ describe("raises()", () => {
 		});
 	});
 
-	test("Undeclared has an error that an entry declares and no route said", () => {
+	test("a route that declares the status itself has nothing to say", () => {
+		const said = schema({ response: { 200: Note, 404: true } });
+		const handler = (ctx: BaseContext) =>
+			signedIn ? json({ id: 1 }) : fail(ctx, "noteNotFound", 404);
+
+		// No error map: the error is its own empty 404.
+		const alone = bartok().get("/a", said, handler);
+		// An entry that declares, and one that declares nothing.
+		const declaring = bartok()
+			.use(
+				errorMap({
+					noteNotFound: responses({ 404: Problem }, () =>
+						json({ code: "no_note" }, { status: 404 }),
+					),
+				}),
+			)
+			.get("/a", said, handler);
+		const quiet = bartok()
+			.use(
+				errorMap({
+					noteNotFound: () => json({ code: "no_note" }, { status: 404 }),
+				}),
+			)
+			.get("/a", said, handler);
+		void alone;
+		void declaring;
+		void quiet;
+		expectTypeOf<Undeclared<typeof alone>>().toEqualTypeOf<{}>();
+		expectTypeOf<Undeclared<typeof declaring>>().toEqualTypeOf<{}>();
+		expectTypeOf<Undeclared<typeof quiet>>().toEqualTypeOf<{}>();
+
+		// Another status than the one that was declared is still missing.
+		const other = bartok().get(
+			"/a",
+			schema({ response: { 200: Note, 410: true } }),
+			handler,
+		);
+		void other;
+		expectTypeOf<Undeclared<typeof other>>().toEqualTypeOf<{
+			"GET /a": "noteNotFound";
+		}>();
+	});
+
+	test("Undeclared has what an entry declares for an error that no route said", () => {
 		const errors = errorMap({
 			noteNotFound: responses({ 404: Problem }, () =>
 				json({ code: "no_note" }, { status: 404 }),
@@ -776,8 +819,10 @@ describe("raises()", () => {
 			)
 			.get("/none", () => empty({ status: 200 }));
 		void app;
+		// What the entry declared is declared for the routes that say the
+		// error, so the other one has a status that nothing declared.
 		expectTypeOf<Undeclared<typeof app>>().toEqualTypeOf<{
-			"GET /unsaid": "noteNotFound";
+			"GET /unsaid": 404;
 		}>();
 		// @ts-expect-error: the one route that did not say
 		const documented: Documented<typeof app> = true;

@@ -134,17 +134,22 @@ export type ErrorKeys<Map> = {
 	[Name in keyof Map & string as `error:${Name}`]: Named<Map[Name], Name>;
 };
 
-// An entry that declares what it answers with (`responses(map, fn)`) also
-// leaves the error's name beside it, so that `Undeclared` can ask the
-// routes that raise the error to say so (`raises()`). An entry that
-// declares nothing is as it was given: a route's type is then what it was
-// before there was anything to declare.
+// What an entry declares that it answers with (`responses(map, fn)`) is
+// declared for an error, not for a route: it is put under the error's
+// name, so that `Undeclared` counts it for the routes that say that they
+// raise the error (`raises()`), which is where a tool has it too. An entry
+// that declares nothing is as it was given: a route's type is then what
+// it was before there was anything to declare.
 type Named<Entry, Name extends string> = Entry extends (
 	...args: infer Args
 ) => infer Result
-	? [Extract<Awaited<Result>, Declares<number>>] extends [never]
+	? [Extract<Result, Declares<number>>] extends [never]
 		? Entry
-		: (...args: Args) => Result | Raised<Name>
+		: Extract<Result, Declares<number>> extends Declares<infer Status>
+			? (
+					...args: Args
+				) => Exclude<Result, Declares<number>> | Raised<Name, Status>
+			: Entry
 	: Entry;
 
 /**

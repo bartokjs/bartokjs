@@ -44,13 +44,18 @@ export interface Raises<Name extends string> extends Marker {
 declare const RAISED: unique symbol;
 
 /**
- * Among the responses of a route: the name of an error that the route
- * raises and that the error map answered, which is no longer in what the
- * map answered with. Type only, as {@link Declares} is. `Undeclared`
- * compares these with what `raises()` said.
+ * Among the responses of a route: an error that the route raises and that
+ * an entry of the error map answers, by its name, with the statuses that
+ * the entry declared for it (`responses(map, fn)`). Type only, as
+ * {@link Declares} is. The statuses are declared for the route where the
+ * route says that it raises the error (`raises()`): `Undeclared` sees to
+ * that.
  */
-export interface Raised<Name extends string> extends Marker {
-	readonly [RAISED]: Name;
+export interface Raised<
+	Name extends string,
+	Status extends number,
+> extends Marker {
+	readonly [RAISED]: [Name, Status];
 }
 
 /**

@@ -113,7 +113,7 @@ export type RaisedErrors = Readonly<Record<string, number>>;
 
 // What of the errors that a function raises was not said, or was said
 // with another status.
-type Unsaid<Map, Result> = Exclude<
+type UnsaidBy<Map, Result> = Exclude<
 	Extract<Awaited<Result>, ErrorResponse<any, any, any>>,
 	{
 		[Name in keyof Map & string]: ErrorResponse<Name, Map[Name] & number, any>;
@@ -168,10 +168,10 @@ export function raises<
 >(
 	map: Map,
 	fn: (...args: Args) => Result,
-): [Unsaid<Map, Result>] extends [never]
+): [UnsaidBy<Map, Result>] extends [never]
 	? (...args: Args) => Result | Raises<keyof Map & string>
 	: {
-			"The function raises what was not said, or with another status": Unsaid<
+			"The function raises what was not said, or with another status": UnsaidBy<
 				Map,
 				Result
 			>;
@@ -191,15 +191,28 @@ type DeclaredOf<R> = R extends Declares<infer Status> ? Status : never;
 // own status, which is for whatever raises it to say.
 type Plain<R> = R extends ErrorResponse<any, any, any> ? never : R;
 
-// The errors that a route raises by name: those that no error map
-// answered, which are still among its responses, and those that one did.
-type RaisedBy<R> =
-	R extends Raised<infer Name>
-		? Name
-		: R extends ErrorResponse<infer Name, any, any>
-			? Name
-			: never;
 type SaidBy<R> = R extends Raises<infer Name> ? Name : never;
+
+// The statuses that the entries of the error map declared for the errors
+// that were said to be raised.
+type AnsweredFor<R, Said> =
+	R extends Raised<infer Name, infer Status>
+		? Name extends Said
+			? Status
+			: never
+		: never;
+
+// The errors that no error map answers, by name: such a one is its own
+// empty response, which is declared by saying the error, or by declaring
+// its status as any other.
+type Unsaid<R, Declared, Said> =
+	R extends ErrorResponse<infer Name, infer Status, any>
+		? Name extends Said
+			? never
+			: Status extends Declared
+				? never
+				: Name
+		: never;
 
 // What Bartok's own parsers and plugins raise, they say by themselves when
 // the program runs, and it is not asked of the types again. `negotiate()`
@@ -208,9 +221,12 @@ type SaidByItself = Exclude<keyof BuiltinErrors, "notAcceptable">;
 
 type Missing<Route> =
 	Route extends RouteDef<any, any, infer R, any>
-		? | Exclude<StatusOf<Plain<R>>, DeclaredOf<R>>
-			| Exclude<RaisedBy<R>, SaidBy<R> | SaidByItself>
+		? MissingIn<R, DeclaredOf<R>, SaidBy<R> | SaidByItself>
 		: never;
+
+type MissingIn<R, Declared, Said> =
+	| Exclude<StatusOf<Plain<R>>, Declared | AnsweredFor<R, Said>>
+	| Unsaid<R, Declared, Said>;
 
 /**
  * The routes of an app that answer with a status that nothing declared, or
