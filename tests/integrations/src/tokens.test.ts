@@ -1,4 +1,4 @@
-// What the readme says about tokens, as tests: a guard that reads a bearer
+// What the reference says about tokens, as tests: a guard that reads a bearer
 // token, looks its hash up and puts the client in the context, the same for
 // a key in a header of its own, a second guard for what a token may do, a
 // limit that counts by client, and a JWT that is verified with jose.
@@ -230,7 +230,7 @@ describe("a limit after the guard", () => {
 
 describe("a JWT, verified with jose", async () => {
 	const { publicKey, privateKey } = await generateKeyPair("ES256");
-	// Where the readme has the keys of an issuer, fetched from it.
+	// Where the reference has the keys of an issuer, fetched from it.
 	const keys = createLocalJWKSet({ keys: [await exportJWK(publicKey)] });
 
 	const withJwt = chain().derive("claims", async (ctx) => {

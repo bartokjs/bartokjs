@@ -103,7 +103,7 @@ Some things in this guide need a second look there. A store in memory, for sessi
 
 Two things that people look for, and what to do about them:
 
-- **Compression.** Bartok doesn't compress responses. Most proxies and every CDN do it, and they do it better, so check whether yours already does. On Node, the `compression` middleware from Express works around a Bartok app. So do `helmet`, `morgan`, and most other Express middleware, through the [`middleware` option](../../readme.md#middleware-of-node-around-the-app) of Node's `serve`.
+- **Compression.** Bartok doesn't compress responses. Most proxies and every CDN do it, and they do it better, so check whether yours already does. On Node, the `compression` middleware from Express works around a Bartok app. So do `helmet`, `morgan`, and most other Express middleware, through the [`middleware` option](../reference/adapters.md#middleware-of-node-around-the-app) of Node's `serve`.
 - **OpenAPI.** There's no generator for an OpenAPI document yet. The schemas of each route are there for a tool to read, in the route's [meta](splitting-up-your-app.md#when-one-route-is-different), and [the typed client](the-typed-client.md) covers the case where both ends are TypeScript.
 
 ## Summary

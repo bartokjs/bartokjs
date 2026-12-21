@@ -63,7 +63,7 @@ A worker has no disk, so `file()` and `serveStatic()` are not for it. The files 
 "assets": { "directory": "./public" }
 ```
 
-As this stands, a request for a file that is there never reaches the worker: no hook of the app runs for it, and a guard in the app does not guard it. To have the app asked first, and to hand on what no route takes, see [Static assets](../readme.md#static-assets) in the readme.
+As this stands, a request for a file that is there never reaches the worker: no hook of the app runs for it, and a guard in the app does not guard it. To have the app asked first, and to hand on what no route takes, see [Static assets](reference/adapters.md#static-assets) in the reference.
 
 ## WebSockets
 
@@ -114,10 +114,10 @@ export const app = bartok()
   );
 ```
 
-- **[`requestId()`](../readme.md#a-request-id)** takes the ID from `cf-ray`, the header that Cloudflare adds to a request that passes through it. Your log lines then have the ID that Cloudflare's own logs have. In workerd on your machine there's no such header, and a request gets a generated ID.
-- **[`requestLog()`](../readme.md#a-log)** needs no option. It writes a line of JSON to the console, which is what Cloudflare collects when the worker's logs are enabled (`"observability": { "enabled": true }` in the configuration). The `ms` of a line only counts the time that the request spent waiting for something: A worker's clock doesn't advance while its code runs, so a handler that waits for nothing has `"ms":0`.
-- **[Sessions](../readme.md#sessions)** are in a KV namespace with `KvSessionStore`. The namespace is a binding, which comes with each request, so the store gets it from the context with `getStore`. `UnsafeMemorySessionStore` keeps the sessions of one isolate, and a visitor's next request may reach another one.
-- **[`cache()`](../readme.md#a-cache)** has two stores here. `webCacheStore()` is Cloudflare's own cache, `caches.default`: It only stores responses, so it isn't for `computeCached()`, and what it stores is local to one data center. `kvCacheStore()` is a KV namespace, which every location shares. It's created for each request from the binding, which is why `storage` is a function and `cache` is told the type of the context that it needs. KV stores nothing for less than a minute, and a change can take up to a minute to reach other locations. `memoryCacheStore()` is the cache of one isolate.
+- **[`requestId()`](reference/a-request-id.md)** takes the ID from `cf-ray`, the header that Cloudflare adds to a request that passes through it. Your log lines then have the ID that Cloudflare's own logs have. In workerd on your machine there's no such header, and a request gets a generated ID.
+- **[`requestLog()`](reference/a-log.md)** needs no option. It writes a line of JSON to the console, which is what Cloudflare collects when the worker's logs are enabled (`"observability": { "enabled": true }` in the configuration). The `ms` of a line only counts the time that the request spent waiting for something: A worker's clock doesn't advance while its code runs, so a handler that waits for nothing has `"ms":0`.
+- **[Sessions](reference/sessions.md)** are in a KV namespace with `KvSessionStore`. The namespace is a binding, which comes with each request, so the store gets it from the context with `getStore`. `UnsafeMemorySessionStore` keeps the sessions of one isolate, and a visitor's next request may reach another one.
+- **[`cache()`](reference/a-cache.md)** has two stores here. `webCacheStore()` is Cloudflare's own cache, `caches.default`: It only stores responses, so it isn't for `computeCached()`, and what it stores is local to one data center. `kvCacheStore()` is a KV namespace, which every location shares. It's created for each request from the binding, which is why `storage` is a function and `cache` is told the type of the context that it needs. KV stores nothing for less than a minute, and a change can take up to a minute to reach other locations. `memoryCacheStore()` is the cache of one isolate.
 
 Three more things are different, and aren't in the app:
 
@@ -134,12 +134,12 @@ Three more things are different, and aren't in the app:
 
   `npx wrangler types` writes the type of that `env` too.
 
-- **[`rateLimit()`](../readme.md#a-rate-limit) has no store that counts for a whole worker.** `memoryRateLimitStore()` counts in one isolate, so every isolate lets the whole limit through. KV can't count: It has no way to read a number and add to it in one step. `redisRateLimitStore()` needs `ioredis`, `iovalkey` or `redis` as its client, and none of them was tried in a worker. A store of your own is an object with one method, `hit()`, which could count in a Durable Object. Cloudflare's rate limiting rules, which run before the worker, are the other way.
-- **Uploads are in memory unless you give `parseFormData()` a storage**, and a worker has 128 MB of it. `diskStorage()` isn't for a worker. [`s3Storage()`](../readme.md#files-that-are-not-to-be-in-memory) stores them in R2 through its S3 API, with `region: "auto"`, `endpoint: "https://<account>.r2.cloudflarestorage.com"`, and the credentials of an R2 API token.
+- **[`rateLimit()`](reference/a-rate-limit.md) has no store that counts for a whole worker.** `memoryRateLimitStore()` counts in one isolate, so every isolate lets the whole limit through. KV can't count: It has no way to read a number and add to it in one step. `redisRateLimitStore()` needs `ioredis`, `iovalkey` or `redis` as its client, and none of them was tried in a worker. A store of your own is an object with one method, `hit()`, which could count in a Durable Object. Cloudflare's rate limiting rules, which run before the worker, are the other way.
+- **Uploads are in memory unless you give `parseFormData()` a storage**, and a worker has 128 MB of it. `diskStorage()` isn't for a worker. [`s3Storage()`](reference/forms.md#files-that-are-not-to-be-in-memory) stores them in R2 through its S3 API, with `region: "auto"`, `endpoint: "https://<account>.r2.cloudflarestorage.com"`, and the credentials of an R2 API token.
 
 ## What is different
 
-The whole list is under [Cloudflare Workers](../readme.md#cloudflare-workers) in the readme. In short: no file from a disk, no `closingSignal`, and no `compileRouteMatcher`, since a worker cannot make code of strings: the default matcher of routes needs none, and the faster one can be written into a file when the worker is built (`writeRouteMatcher()`, [A faster matcher](../readme.md#a-faster-matcher)). `request.waitUntil()` is the worker's own, and does not hold the response back.
+The whole list is under [Cloudflare Workers](reference/adapters.md#cloudflare-workers) in the reference. In short: no file from a disk, no `closingSignal`, and no `compileRouteMatcher`, since a worker cannot make code of strings: the default matcher of routes needs none, and the faster one can be written into a file when the worker is built (`writeRouteMatcher()`, [A faster matcher](reference/routes.md#a-faster-matcher)). `request.waitUntil()` is the worker's own, and does not hold the response back.
 
 ## To be seen on a deployment
 
@@ -151,4 +151,4 @@ The whole list is under [Cloudflare Workers](../readme.md#cloudflare-workers) in
 - What `caches.default` stores for a worker on a `workers.dev` address, and on a domain of your own.
 - The lines of `requestLog()` in Cloudflare's logs: whether the fields of a line can be searched there, and its level.
 - `s3Storage()` against R2. It was run against MinIO and Versity Gateway.
-- [`tracing()`](../readme.md#tracing) in a worker, and the stores for Redis with a client that runs in one.
+- [`tracing()`](reference/tracing.md) in a worker, and the stores for Redis with a client that runs in one.

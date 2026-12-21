@@ -4,7 +4,7 @@ import type { BaseContext } from "bartokjs";
 
 /**
  * The context of the request that is being answered, for what is not
- * handed it: the store that the readme of `bartokjs` has under its
+ * handed it: the store that the reference of `bartokjs` has under its
  * middleware. `shared.ts` runs every request inside it.
  */
 export const store = new AsyncLocalStorage<() => BaseContext>();

@@ -2,9 +2,9 @@
 
 **Tested:** the options, against requests with the headers that a proxy adds, by the tests of the repository. The configurations of nginx and Caddy below were run once by hand (nginx 1.31 and Caddy 2.11, each in a container in front of a server on Node, over HTTP and without TLS): what a request says of itself there, an `X-Forwarded-For` that the client wrote, and WebSockets. No hosting platform was tried.
 
-A server behind nginx, a load balancer or the router of a hosting platform is connected to by the proxy and not by the client. Unless it is told where it stands, a request says `http` as its scheme, the proxy's address as the client's, and perhaps a host that only the proxy knows. Then a link that the app writes is wrong, a cookie is not marked `Secure`, a limit by address counts everybody as one, and [`csrf()`](../readme.md#csrf) may refuse a visitor's own form.
+A server behind nginx, a load balancer or the router of a hosting platform is connected to by the proxy and not by the client. Unless it is told where it stands, a request says `http` as its scheme, the proxy's address as the client's, and perhaps a host that only the proxy knows. Then a link that the app writes is wrong, a cookie is not marked `Secure`, a limit by address counts everybody as one, and [`csrf()`](reference/csrf.md) may refuse a visitor's own form.
 
-There are two things to say, and most servers want both. The whole of what they mean is in [Behind a proxy](../readme.md#behind-a-proxy) in the readme.
+There are two things to say, and most servers want both. The whole of what they mean is in [Behind a proxy](reference/a-server.md#behind-a-proxy) in the reference.
 
 ```sh
 ORIGIN=https://example.com   # the scheme and the host, as a constant
@@ -28,7 +28,7 @@ location / {
 }
 ```
 
-With `TRUST_PROXY=1`. The line for `Host` gives the server the host that the client asked for, in place of `127.0.0.1:3000`. A stream of events needs nothing more: see [Events behind a proxy](../readme.md#events-behind-a-proxy) for what nginx does to one.
+With `TRUST_PROXY=1`. The line for `Host` gives the server the host that the client asked for, in place of `127.0.0.1:3000`. A stream of events needs nothing more: see [Events behind a proxy](reference/server-sent-events.md#events-behind-a-proxy) for what nginx does to one.
 
 ## Caddy
 

@@ -107,7 +107,7 @@ In a bundle, `import.meta.url` is the address of the bundle, so `public` goes be
 
 ## Uploads
 
-**Store uploaded files in S3, not on the function's disk.** A function can only write to `/tmp`, and `/tmp` belongs to one execution environment: It has 512 MB unless the function is configured for more, the other environments that Lambda runs beside it don't see it, and it's gone when Lambda retires the environment. `diskStorage()` there keeps a file for as long as one request needs it, at best. [`s3Storage()`](../readme.md#files-that-are-not-to-be-in-memory) needs no SDK, and it can sign with the credentials of the function's role, which Lambda puts into the environment:
+**Store uploaded files in S3, not on the function's disk.** A function can only write to `/tmp`, and `/tmp` belongs to one execution environment: It has 512 MB unless the function is configured for more, the other environments that Lambda runs beside it don't see it, and it's gone when Lambda retires the environment. `diskStorage()` there keeps a file for as long as one request needs it, at best. [`s3Storage()`](reference/forms.md#files-that-are-not-to-be-in-memory) needs no SDK, and it can sign with the credentials of the function's role, which Lambda puts into the environment:
 
 ```ts
 import { s3Storage } from "bartokjs/s3-storage";
@@ -133,7 +133,7 @@ The address of the client is the one that the event says, the scheme is `https`,
 
 ## What is different
 
-The whole list is under [AWS Lambda](../readme.md#aws-lambda) in the readme. In short: a request has no `abortSignal`, since nothing tells a function of a client that goes away; there is no `closingSignal`; and a path comes as the client sent it from a function URL, and decoded from an HTTP API, where a `%2F` has become a slash before the function is asked.
+The whole list is under [AWS Lambda](reference/adapters.md#aws-lambda) in the reference. In short: a request has no `abortSignal`, since nothing tells a function of a client that goes away; there is no `closingSignal`; and a path comes as the client sent it from a function URL, and decoded from an HTTP API, where a `%2F` has become a slash before the function is asked.
 
 ## To be seen on a deployment
 

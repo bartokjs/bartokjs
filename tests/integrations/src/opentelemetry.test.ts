@@ -297,7 +297,7 @@ describe("where a span is the active one already", () => {
 	});
 });
 
-describe("what the readme says of it", () => {
+describe("what the reference says of it", () => {
 	it("a line of the log has the IDs of the trace, where the log is after the tracing", async () => {
 		const lines: Record<string, unknown>[] = [];
 		const logger: Logger = {

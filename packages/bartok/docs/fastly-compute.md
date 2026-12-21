@@ -43,11 +43,11 @@ A service has no disk, so `file()` and `serveStatic()` are not for it. Fastly ha
 
 ## Uploads
 
-**A service has nowhere to keep an uploaded file**, and what `parseFormData()` reads into memory is gone with the request. Store them somewhere else: [`s3Storage()`](../readme.md#files-that-are-not-to-be-in-memory) works with any service that has S3's API, Fastly's own Object Storage included. It sends its requests with `fetch`, so here it has to name a backend, as `proxy()` does: `s3Storage({ ..., fetch: (url, init) => fetch(url, { ...init, backend: "storage" }) })`. It wasn't tried in a service.
+**A service has nowhere to keep an uploaded file**, and what `parseFormData()` reads into memory is gone with the request. Store them somewhere else: [`s3Storage()`](reference/forms.md#files-that-are-not-to-be-in-memory) works with any service that has S3's API, Fastly's own Object Storage included. It sends its requests with `fetch`, so here it has to name a backend, as `proxy()` does: `s3Storage({ ..., fetch: (url, init) => fetch(url, { ...init, backend: "storage" }) })`. It wasn't tried in a service.
 
 ## What is different
 
-The whole list is under [Fastly Compute](../readme.md#fastly-compute) in the readme.
+The whole list is under [Fastly Compute](reference/adapters.md#fastly-compute) in the reference.
 
 ## To be seen on a deployment
 

@@ -1,4 +1,4 @@
-// What the readme says about testing an app, as tests: an app is asked
+// What the reference says about testing an app, as tests: an app is asked
 // without a server, with a `Request` or with the typed client, an app that
 // needs something of the context is given a fake of it, and what a response
 // does not wait for is waited for.

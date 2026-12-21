@@ -13,7 +13,7 @@ An app knows nothing of where it runs. What differs from one platform to the nex
 | Deno Deploy                                                                             | `bartokjs/deno`                     | [deno-deploy.md](deno-deploy.md)               |
 | Fastly Compute                                                                          | `bartokjs/fastly`                   | [fastly-compute.md](fastly-compute.md)         |
 
-Not a platform, and in the readme: [inside Express or Connect](../readme.md#express-and-connect), [a function of the Fetch API](../readme.md#a-function-of-the-fetch-api) for a runtime that is not here, and [an adapter of your own](../readme.md#an-adapter-of-your-own). uWebSockets.js has a package of its own, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets).
+Not a platform, and in the reference: [inside Express or Connect](reference/adapters.md#express-and-connect), [a function of the Fetch API](reference/adapters.md#a-function-of-the-fetch-api) for a runtime that is not here, and [an adapter of your own](reference/adapters.md#an-adapter-of-your-own). uWebSockets.js has a package of its own, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets).
 
 Where a platform takes one file and not a folder with `node_modules`, [bundling.md](bundling.md) says how to make it.
 
@@ -28,7 +28,7 @@ import { bartok, json } from "bartokjs";
 export const app = bartok().get("/", () => json({ hello: "world" }));
 ```
 
-Keep the app free of anything that only one platform has, and it moves from one to another by its entry alone. What a platform has beyond the others is on `ctx.request.adapter`, told apart by its `name`: see [Adapters](../readme.md#adapters) in the readme.
+Keep the app free of anything that only one platform has, and it moves from one to another by its entry alone. What a platform has beyond the others is on `ctx.request.adapter`, told apart by its `name`: see [Adapters](reference/adapters.md) in the reference.
 
 ## What each page says was tested
 

@@ -249,7 +249,7 @@ When a hook can do the job, it's still the better choice, for two reasons:
 
 Unlike in Express and Hono, a middleware isn't special when it comes to routes. It applies to the routes that come after it, and it doesn't run for unmatched requests unless there's an `onNoRoute` after it.
 
-If your middleware has something to put in the context, like the transaction, use `useDerive`. The readme has [an example with a transaction](../../readme.md#middleware).
+If your middleware has something to put in the context, like the transaction, use `useDerive`. The reference has [an example with a transaction](../reference/hooks.md#middleware).
 
 ## Letting another route respond
 

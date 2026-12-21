@@ -40,11 +40,11 @@ const appWithFiles = bartok()
 
 ## Uploads
 
-**Don't keep uploaded files on the app's disk.** An app runs in more than one place and is started and stopped as the platform sees fit, so a file that one instance wrote isn't there for another, or for the same app after its next deployment. Store them somewhere else: [`s3Storage()`](../readme.md#files-that-are-not-to-be-in-memory) works with any service that has S3's API, and it needs nothing but `fetch` and the Web Crypto API.
+**Don't keep uploaded files on the app's disk.** An app runs in more than one place and is started and stopped as the platform sees fit, so a file that one instance wrote isn't there for another, or for the same app after its next deployment. Store them somewhere else: [`s3Storage()`](reference/forms.md#files-that-are-not-to-be-in-memory) works with any service that has S3's API, and it needs nothing but `fetch` and the Web Crypto API.
 
 ## What is different
 
-What is said of Deno under [Adapters](../readme.md#adapters) in the readme holds here: the signal of a request is read only when asked for, and there is no limit for a body but that of a body parser.
+What is said of Deno under [Adapters](reference/adapters.md) in the reference holds here: the signal of a request is read only when asked for, and there is no limit for a body but that of a body parser.
 
 ## To be seen on a deployment
 

@@ -23,7 +23,7 @@ const app = bartok().get("/", () => text("Hello"));
 serve(app, { port: 3000 });
 ```
 
-`serve()` is the `serve()` of Bartok (`bartokjs/serve`) on a server of uWebSockets.js: the same options, the same server with its `ready`, its `close()` and its `closingSignal`, the same lines logged, and the same closing at SIGINT and SIGTERM. The readme of Bartok has all of that ("A server"). What is different here:
+`serve()` is the `serve()` of Bartok (`bartokjs/serve`) on a server of uWebSockets.js: the same options, the same server with its `ready`, its `close()` and its `closingSignal`, the same lines logged, and the same closing at SIGINT and SIGTERM. The reference of Bartok has all of that: [A server](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/reference/a-server.md). What is different here:
 
 - **`tls` is what `SSLApp()` of the library takes**: the names of files (`key_file_name`, `cert_file_name`, `ca_file_name`, `passphrase` and the rest), and not what is in them. The library reads them itself, and says nothing of what is wrong with them: `serve()` throws when it refuses them.
 - **No `http2` and no `ipv6Only`**: the library has neither. Without a `hostname` it listens for IPv6 and IPv4.

@@ -100,7 +100,7 @@ describe("an ID that the request came with", () => {
 		expect((await get("/", { "x-from": "as it is" })).body).toBe("as it is");
 		expect((await get()).body).toMatch(UUID);
 
-		// On AWS Lambda, as the readme has it.
+		// On AWS Lambda, as the reference has it.
 		requestId({
 			from: (ctx) => {
 				const adapter = ctx.request.adapter;

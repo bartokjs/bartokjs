@@ -450,7 +450,7 @@ describe("a response that can be flushed", () => {
 });
 
 describe("a middleware that waits for the response to close", () => {
-	// The recipe of the readme: what was sent, and whether all of it.
+	// The recipe of the reference: what was sent, and whether all of it.
 	const closed: [string | undefined, number, boolean][] = [];
 	let done: () => void = () => undefined;
 

@@ -51,5 +51,6 @@ For those who write something that others use.
 
 ## And
 
+- [Reference](reference/README.md): every function, every option, and every caveat, a part to a page
 - [Frequently asked questions](faq.md)
 - [Deploying](deploying.md): a page for each platform, and one for a server behind a proxy

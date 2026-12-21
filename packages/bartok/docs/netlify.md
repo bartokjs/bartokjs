@@ -2,7 +2,7 @@
 
 **Tested:** the two functions below were called as functions, on Node and on Deno, with a stand-in for what Netlify gives beside a request, by the tests of the repository. **Not yet:** Netlify itself, and `netlify dev`. What a function is given as the URL and the `Host` of a request there is not known from these tests.
 
-A function of Netlify takes a `Request` and a context and answers with a `Response`, which is what [`createFetchHandler`](../readme.md#a-function-of-the-fetch-api) makes of an app. There is no adapter of its own.
+A function of Netlify takes a `Request` and a context and answers with a `Response`, which is what [`createFetchHandler`](reference/adapters.md#a-function-of-the-fetch-api) makes of an app. There is no adapter of its own.
 
 ## A function
 
@@ -77,7 +77,7 @@ A function has no folder of the site to read: the files are Netlify's to serve, 
 
 ## Uploads
 
-**A function has no disk to keep uploaded files on.** Store them somewhere else: [`s3Storage()`](../readme.md#files-that-are-not-to-be-in-memory) works with any service that has S3's API. Netlify's own storage is Netlify Blobs, which has a package of its own and wasn't tried with Bartok.
+**A function has no disk to keep uploaded files on.** Store them somewhere else: [`s3Storage()`](reference/forms.md#files-that-are-not-to-be-in-memory) works with any service that has S3's API. Netlify's own storage is Netlify Blobs, which has a package of its own and wasn't tried with Bartok.
 
 Netlify also limits the size of a request to a function, so a large file has to go from the browser to the storage directly.
 

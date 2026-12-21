@@ -2511,7 +2511,7 @@ function suite(renderer: string, mode: Mode) {
 			});
 		});
 
-		// The store is the one of the readme of `bartokjs`: nothing of the
+		// The store is the one of the reference of `bartokjs`: nothing of the
 		// pages. What is seen here is that a page's load is inside it, for
 		// a document and for the data that a navigation asks for.
 		// Fastly Compute has no `AsyncLocalStorage` to keep it in.
