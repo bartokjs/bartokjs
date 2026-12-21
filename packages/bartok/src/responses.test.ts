@@ -477,6 +477,51 @@ describe("Undeclared and Documented", () => {
 		expect(documented).toBe(true);
 	});
 
+	test("a declaring function that a handler calls declares nothing for the route", () => {
+		// The app's own way to answer that a note is not there. Given to
+		// nothing, it wrote no declaration, so the types have none either.
+		const noNote = responses({ 404: Problem }, (id: string) =>
+			json({ code: `no note ${id}` }, { status: 404 }),
+		);
+		const { seen, hook } = watched();
+		const app = bartok()
+			.use(hook)
+			.get("/called/{id}", responses({ 200: true }), (ctx) =>
+				ctx.params.id === "1" ? json({ id: 1 }) : noNote(ctx.params.id),
+			)
+			.get(
+				"/said/{id}",
+				schema({ response: { 200: Note, 404: Problem } }),
+				(ctx) =>
+					ctx.params.id === "1" ? json({ id: 1 }) : noNote(ctx.params.id),
+			);
+		app.createHandler();
+		expect(Object.keys(seen["GET /called/{id}"]!)).toEqual(["200"]);
+		expectTypeOf<Undeclared<typeof app>>().toEqualTypeOf<{
+			"GET /called/{id}": 404;
+		}>();
+		// The client has the response all the same.
+		type Called = RouteTable<typeof app>["GET /called/{id}"]["status"];
+		expectTypeOf<Called>().toEqualTypeOf<200 | 404>();
+	});
+
+	test("a declaring function cannot be a route's handler", () => {
+		expect(() =>
+			bartok().get(
+				"/a",
+				responses({ 200: Note }, () => json({ id: 1 })),
+			),
+		).toThrow(
+			"Route GET /a: a function that declares its responses or its errors cannot be the handler",
+		);
+		expect(() =>
+			bartok().get(
+				"/a",
+				raises({ gone: 410 }, (ctx: BaseContext) => fail(ctx, "gone", 410)),
+			),
+		).toThrow(TypeError);
+	});
+
 	test("a guard that declares nothing is missing from the routes behind it", () => {
 		const app = bartok()
 			.get("/open", responses({ 200: true }), () => empty({ status: 200 }))

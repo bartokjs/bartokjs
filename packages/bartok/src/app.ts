@@ -1,4 +1,5 @@
 import {
+	BRINGS_META,
 	compile,
 	Composer,
 	handlerHook,
@@ -28,6 +29,7 @@ import {
 } from "./composer.ts";
 import { RouteMatcher, type FindResult } from "./route-matcher.ts";
 import { parsePattern, type PathParams } from "./route-pattern.ts";
+import type { Marker } from "./declared.ts";
 import type { Held, Taken } from "./takes.ts";
 
 /**
@@ -181,7 +183,10 @@ type ProducedByPlugins<
 	: never;
 
 // Every typed response of a route: what the chain's hooks can give, what
-// the route's plugins can give, and what the handler returns.
+// the route's plugins can give, and what the handler returns. A handler
+// declares nothing: a function that declares (`responses(map, fn)`) writes
+// its declaration where it is given to a hook, and one that a handler calls
+// was given to nothing, so its marker is not the route's.
 type RouteResponses<
 	E extends Kind,
 	Requires,
@@ -202,7 +207,7 @@ type RouteResponses<
 	| Resolved<
 			E,
 			Context<Requires, After<InRoute<Provides, PathParams<Pattern>>, Plugins>>,
-			Extract<Awaited<H>, Typed>
+			Exclude<Extract<Awaited<H>, Typed>, Marker>
 	  >;
 
 // What a route takes: what the context that its handler sees says about it.
@@ -660,6 +665,11 @@ export class App<
 			}
 			// A route hook of the chain is for this route only.
 			hooks.push(...place(hooksOf(plugin), "/", new Map()));
+		}
+		if ((handler as { [BRINGS_META]?: unknown })[BRINGS_META] !== undefined) {
+			throw new TypeError(
+				`Route ${method} ${pattern}: a function that declares its responses or its errors cannot be the handler. Declare them before it, with schema({ response }), responses() or raises()`,
+			);
 		}
 		hooks.push(handlerHook(handler));
 
