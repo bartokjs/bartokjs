@@ -1,8 +1,8 @@
 # Declaring responses
 
-A declaration says which statuses a route answers with, and optionally gives a schema for each body. Tools that describe an app read the declarations, such as [`@bartokjs/openapi`](https://github.com/bartokjs/bartok/tree/main/packages/openapi), and the types can list the responses that nothing declared.
+A declaration lists the statuses that a route responds with, and optionally a schema for each body. Tools such as [`@bartokjs/openapi`](https://github.com/bartokjs/bartok/tree/main/packages/openapi) read the declarations to describe the app, and the `Undeclared` type lists the responses that aren't declared.
 
-A route declares what its own handler returns with the `response` option of `schema()`:
+The `response` option of `schema()` declares the responses that a route's handler returns:
 
 ```ts
 import { bartok, empty, json, schema } from "bartokjs";
@@ -20,15 +20,15 @@ const app = bartok().get(
 );
 ```
 
-The keys are statuses. A value is a schema for the body, or `true` for the status alone, which says nothing about a body. Any library that implements [Standard Schema](https://standardschema.dev) works.
+The keys are statuses. A value is a schema for the body, or `true` to declare the status without a schema. Any library that implements [Standard Schema](https://standardschema.dev) works.
 
-- **The handler must return what's declared.** That's a type error otherwise: a status that the declaration doesn't have, or a body that the status's schema doesn't accept. The body's type is the schema's input type. The handler can also return an error by name (`fail()`), `NO_MATCH`, and a rewrite. It can't return a response without a type, such as a file. A route with such a handler declares with `responses()` instead.
-- **Nothing is validated when the app runs.** A declaration is for the types and for tools.
-- **The nearest one applies.** When a route has a `schema({ response })` of its own and the app has one before it, the route's own schema is what its handler must return.
+- **The handler must return what's declared.** A status that isn't declared is a type error, and so is a body that the status's schema doesn't accept. The body's type is the schema's input type. The handler can also return an error by name (`fail()`), `NO_MATCH`, or a rewrite. It can't return a response that isn't typed, such as a file. To declare the responses of a route with such a handler, use `responses()`.
+- **Nothing is validated at run time.** Only the type checker and tools use a declaration.
+- **The nearest declaration applies.** When both the app and a route have a `schema({ response })`, the handler must return what the route's own schema declares.
 
-## What a hook answers with
+## Declaring a hook's responses
 
-A route also answers with what the hooks before it return. `responses()` declares those. It's a chain, so a guard carries its declaration to every place that uses the guard:
+A route also responds with what the hooks before it return. `responses()` declares those responses. It returns a chain, so a guard that uses it carries the declaration wherever the guard is used:
 
 ```ts
 import { chain, json, responses } from "bartokjs";
@@ -44,7 +44,7 @@ const membersOnly = chain()
   );
 ```
 
-With a function as its second argument, `responses()` returns that function, declared. The types then check what the function returns against the declaration, as they check a handler:
+When you pass a function as the second argument, `responses()` declares the responses on that function and returns it. The type checker then checks the function's return type against the declaration, as it does for a handler:
 
 ```ts
 const membersOnly = chain().beforeHandler(
@@ -56,19 +56,23 @@ const membersOnly = chain().beforeHandler(
 );
 ```
 
-Only the function's typed responses are checked. It can return a value for the context, `undefined`, an error by name, or a response without a type.
+Only the function's typed responses are checked. The function can also return a value for the context, `undefined`, an error by name, or a response that isn't typed.
 
-A function that's declared this way must be given to a hook, or to an error map: That's where its declaration is written. When a handler calls it instead, nothing is declared for the route, and it can't be a route's handler either. Don't call it from another hook's function: `Undeclared` would count a declaration that was never written.
+**A function that's declared this way must be passed to a hook or to an error map**, because the hook or the error map registers the declaration:
 
-A declaration applies to the routes that come after it, as a hook does: A group keeps it to itself, and a plugin passes it on.
+- **If a handler calls the function**, nothing is declared for the route.
+- **If the function is a route's handler**, the route throws a `TypeError` when it's defined.
+- **If another hook's function calls it**, `Undeclared` treats the status as declared, but tools don't see the declaration.
+
+Like a hook, a declaration applies to the routes that come after it. A group doesn't pass the declaration on to the routes after the group, and a plugin does.
 
 ## Errors by name
 
-An app's own errors are responses, and a route declares them as it declares its others. Errors [by name](errors.md) come from code that doesn't know the app, and the error map answers them.
+An app's own errors are ordinary responses, and a route declares them like its other responses. Plugins and parsers raise errors by name instead, and the app's error map defines the response for each name. [Errors](errors.md) describes `fail()` and the error map.
 
-Bartok's own parsers and plugins need nothing from you: They say what they raise themselves. `parseJson()` says `invalidJson`, `payloadTooLarge`, and `unsupportedMediaType`, a schema says `schemaMismatch`, and so on for `csrf()`, `timeout()`, and `rateLimit()`. The exception is `negotiate()`, which is a function that a handler calls: A route that calls it declares the 406.
+You don't need to declare the errors of Bartok's own parsers and plugins, because they declare the errors that they raise. `parseJson()` declares `invalidJson`, `payloadTooLarge`, and `unsupportedMediaType`. A schema declares `schemaMismatch`. `csrf()`, `timeout()`, and `rateLimit()` declare their errors too. `negotiate()` is the exception, because it's a function that a handler calls. A route that calls `negotiate()` must declare the 406.
 
-An entry of the error map declares what it answers with, with the function form of `responses()`:
+To declare an error map entry's response, wrap the entry in the function form of `responses()`:
 
 ```ts
 import { errorMap, json, responses } from "bartokjs";
@@ -83,15 +87,15 @@ const apiErrors = errorMap({
 });
 ```
 
-A route with `parseJson(NewNote)` then answers with a 400 and a 422 whose bodies are a `Problem`, and there's nothing to declare on the route.
+A route with `parseJson(NewNote)` now declares a 400 and a 422 with a `Problem` body, and the route itself doesn't have to declare them.
 
-- **A route has an entry's declaration only if something raises the error there.** A route without a parser or a schema doesn't declare a 422 because of the map.
-- **If a later map replaces an entry that declares, the new entry must declare too.**
-- **An entry that declares nothing** leaves the error with an empty response of its own status, as far as a tool can tell. The types have the entry's response either way.
+- **A route gets an entry's declaration only if something on the route raises that error.** The map above doesn't add a 422 to a route without a parser or a schema.
+- **If a later error map replaces an entry that declares its response, the new entry must declare its response too.**
+- **If an entry doesn't declare its response**, tools see an empty response with the error's own status. The route's type has the entry's response in both cases.
 
-### When your own code fails by name
+### Declaring the errors that your own code raises
 
-Code of your own that fails by name says so with `raises()`. Its first argument has each error with the status that `fail` is given. With a function as its second argument, it returns that function, and the types check the errors that the function returns, by name and by status:
+If your own code raises an error by name, declare the error with `raises()`. Its first argument maps each error's name to the status that `fail()` is called with. When you pass a function as the second argument, `raises()` returns that function, and the type checker checks the names and the statuses of the errors that the function returns:
 
 ```ts
 import { chain, fail, raises } from "bartokjs";
@@ -103,15 +107,15 @@ const maintenance = chain().beforeHandler(
 );
 ```
 
-Without a function, `raises()` is a chain, as `responses()` is: `chain().use(raises({ maintenance: 503 }))`.
+Without a function, `raises()` returns a chain, like `responses()`: `chain().use(raises({ maintenance: 503 }))`.
 
-The status is the status of the error's own empty response, which is what a route answers with when no error map has an entry for the error. With an entry that declares, the route answers with what the entry declares.
+The status that you give `raises()` is the status of the error's empty response, which a route returns when no error map has an entry for the error. When an entry declares its response, the route responds with what the entry declares.
 
-A handler that fails by name has two ways. The route declares the status that it answers with, as it declares any other, or it says the error with `raises()`. A handler can return an error by name whatever its `schema({ response })` declares, and the types don't compare the error map's response with a schema of the route.
+A route whose handler raises an error by name can declare the error in two ways: It can declare the status like any other status, or it can declare the error with `raises()`. A handler can return an error by name regardless of what its `schema({ response })` declares. The type checker doesn't compare the error map entry's response with the route's schema.
 
-## Finding what's not declared
+## Finding undeclared responses
 
-`Undeclared<typeof app>` is a type that lists the routes that answer with a status that nothing declared:
+`Undeclared<typeof app>` lists each route that returns an undeclared status, with those statuses:
 
 ```ts
 import { type Documented, type Undeclared } from "bartokjs";
@@ -138,31 +142,31 @@ type Missing = Undeclared<typeof app>;
 // { "GET /notes/{id}": 404; "DELETE /notes/{id}": 204 }
 ```
 
-`Documented<typeof app>` is `true` when nothing is missing. Assign `true` to it beside the app, and the app doesn't compile until everything is declared. The error names what's missing:
+`Documented<typeof app>` is `true` when every response is declared. Assign `true` to a constant of that type next to the app, and the app doesn't compile until every response is declared. The type error names the undeclared responses:
 
 ```ts
 const documented: Documented<typeof app> = true;
 ```
 
-A route's type has every typed response that the route can give: what its handler returns, what the hooks before it return, and what the error map returns for the errors that the route raises. `Undeclared` compares those with what was declared.
+A route's type includes every typed response that the route can return: the handler's responses, the responses of the hooks before it, and the error map's responses for the errors that the route raises. `Undeclared` compares those responses with the declarations.
 
-- **It compares statuses, not bodies.** `schema({ response })` and the function form of `responses()` check the bodies where they're declared.
-- **An error by name that an error map answers** is listed by the status of the entry's response, unless the route declares that status, or the entry declares it and whoever raises the error says so with `raises()`.
-- **An error by name that no error map answers** is listed by its name, unless the route declares the error's status, or whoever raises the error says so.
-- **Bartok's own errors aren't listed**, because their parsers and plugins say them. `notAcceptable` is the exception.
-- **A response without a type isn't in a route's type**, so `Undeclared` doesn't list it. Neither are the router's own responses to a request that matches no route.
-- **The typed client doesn't see declarations.** Its types come from what a route returns.
-- **A declaration is a member of a route's response type**, without a status, a content type, or a body. `Extract<Responses, { status: 404 }>` includes it, and a property that you read from the result (`["typedBody"]`) has nothing from it.
+- **`Undeclared` compares statuses, not bodies.** `schema({ response })` and the function form of `responses()` check the bodies where they're declared.
+- **An error by name with an error map entry** is listed under the status of the entry's response. It isn't listed if the route declares that status, or if the entry declares its response and the code that raises the error declares the error with `raises()`.
+- **An error by name without an error map entry** is listed under its name. It isn't listed if the route declares the error's status, or if the code that raises the error declares the error with `raises()`.
+- **Bartok's own errors aren't listed**, because their parsers and plugins declare them. `notAcceptable` is the exception.
+- **Responses that aren't typed aren't listed**, because a route's type doesn't include them. The router's responses to a request that matches no route aren't listed either.
+- **The typed client ignores declarations.** Its types come from what a route returns.
+- **A declaration is a member of a route's response type**, with no status, content type, or body. `Extract<Responses, { status: 404 }>` includes the declaration, but the declaration adds nothing to a property that you read from the result (`["typedBody"]`).
 
 ## Reading the declarations
 
-`schema({ response })` and `responses()` write what they declare into the route's [meta](meta.md). Three entries have it:
+`schema({ response })`, `responses()`, and `raises()` store their declarations in the route's [meta](meta.md), in three entries:
 
-- **`routeResponses`** has a list for each status, with every schema (or `true`) that was declared for the status, in the order of the chain.
-- **`routeErrors`** has the errors that the route raises, each with its status.
-- **`errorResponses`** has what the entries of the error maps before the route declared, by the error's name. It has every such entry, whether or not the route raises the error.
+- **`routeResponses`** maps each status to a list of every schema (or `true`) that's declared for the status, in the chain's order.
+- **`routeErrors`** maps each error that the route raises to its status.
+- **`errorResponses`** maps each error's name to the responses that its error map entry declares, for the error maps before the route. It includes every such entry, whether or not the route raises the error.
 
-A [route hook](route-hooks.md) reads them:
+A [route hook](route-hooks.md) can read them:
 
 ```ts
 import { chain, errorResponses, routeErrors, routeResponses } from "bartokjs";
@@ -179,6 +183,6 @@ const describe = chain().onRoutesResolved(({ routes }) => {
 });
 ```
 
-A route answers with what it declared, and for each error that it raises, with what the error's entry declared, or with an empty response of the error's status when there's no such entry. [`@bartokjs/openapi`](https://github.com/bartokjs/bartok/tree/main/packages/openapi) makes an OpenAPI document that way.
+To list a route's responses, combine the three entries: the route's declared responses, and for each error that the route raises, the responses that the error's entry declares. If no entry declares a response for an error, the route returns an empty response with the error's status. [`@bartokjs/openapi`](https://github.com/bartokjs/bartok/tree/main/packages/openapi) builds its OpenAPI document this way.
 
-A status that isn't a whole number from 100 to 599 throws a `TypeError` when the declaration is made.
+A declaration throws a `TypeError` if a status isn't an integer from 100 to 599.
