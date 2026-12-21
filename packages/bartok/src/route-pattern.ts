@@ -133,7 +133,7 @@ export function parsePattern(pattern: string): ParsedPattern {
 				const before = pattern.slice(0, open).replace(/\/+$/, "");
 				const after = pattern.slice(close + 1);
 				fail(
-					`{+${name}} stands for the slash too; write ${before}{+${name}}${after}`,
+					`{+${name}} stands for the slash before it too, so the pattern has none there; write "${before}{+${name}}${after}"`,
 				);
 			}
 			// What it takes is whole segments, or nothing.

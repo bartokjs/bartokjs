@@ -184,16 +184,19 @@ describe("parsePattern", () => {
 		["/api{+rest}/.", "a . or .. segment"],
 		["/api{+rest}x}", "a } without a { before it"],
 		["/api{+rest}?x", "cannot have a query string"],
-		["/api/{+rest}", "write /api{+rest}"],
-		["/api/{+rest}.json", "write /api{+rest}.json"],
-		["/{+rest}", "write {+rest}"],
+		["/api/{+rest}", 'write "/api{+rest}"'],
+		["/api/{+rest}.json", 'write "/api{+rest}.json"'],
+		[
+			"/{+rest}",
+			'{+rest} stands for the slash before it too, so the pattern has none there; write "{+rest}"',
+		],
 		["/api{+}", "not a valid parameter name"],
 		// Not "write {+}", which is refused too.
 		["/{+}", '"" is not a valid parameter name'],
 		["/api/{+1}", '"1" is not a valid parameter name'],
-		["//{+rest}", "write {+rest}"],
-		["/api//{+rest}", "write /api{+rest}"],
-		["/api///{+rest}", "write /api{+rest}"],
+		["//{+rest}", 'write "{+rest}"'],
+		["/api//{+rest}", 'write "/api{+rest}"'],
+		["/api///{+rest}", 'write "/api{+rest}"'],
 	])("rejects %s", (pattern, reason) => {
 		expect(() => parsePattern(pattern)).toThrow(TypeError);
 		expect(() => parsePattern(pattern)).toThrow(reason);
@@ -213,7 +216,7 @@ describe("parsePattern", () => {
 		} catch (error) {
 			message = (error as Error).message;
 		}
-		const written = /; write (.*)$/.exec(message)?.[1];
+		const written = /; write "(.*)"$/.exec(message)?.[1];
 		expect(written).toBeDefined();
 		expect(parsePattern(written!).rest).toBe(true);
 	});
