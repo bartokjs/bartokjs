@@ -35,6 +35,7 @@ npx vercel deploy --prod
 - **Vercel passes nothing but the request to a function.** The client's address and `waitUntil` come from Vercel's package, `@vercel/functions`. Without those two lines, a request has no address, and Vercel doesn't wait for the promises that are given to `request.waitUntil()`.
 - **`supportsCancellation`** makes a request's `abortSignal` fire when the client disconnects.
 - **Deploy to production to try it from outside.** Other deployments are behind Vercel's own login, unless the project's settings say otherwise.
+- **An import that ends in `.ts` needs an option in `tsconfig.json`**: `"rewriteRelativeImportExtensions": true`. Vercel compiles each TypeScript file to a `.js` file and leaves the imports as they're written, so without the option the function looks for `src/app.ts` after the build, where there's only `src/app.js`, and every request gets a 500 (`ERR_MODULE_NOT_FOUND` in the function's log).
 - **Vercel builds the function when it deploys.** You can also give it a function that's already bundled into one file, `api/index.mjs`, with `platform: "node"` ([Bundling](bundling.md)). In that case, `vercel.json` has to name that file too.
 
 ## Files

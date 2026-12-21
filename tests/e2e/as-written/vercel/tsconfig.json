@@ -8,6 +8,10 @@
 		"strict": true,
 		"noEmit": true,
 		"allowImportingTsExtensions": true,
+		// Vercel compiles each file by itself and leaves an import as it is
+		// written: without this, "../src/app.ts" is asked for where there is
+		// an `app.js`.
+		"rewriteRelativeImportExtensions": true,
 		"skipLibCheck": true
 	}
 }

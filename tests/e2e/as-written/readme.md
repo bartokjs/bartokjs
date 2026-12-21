@@ -36,7 +36,7 @@ The first deploy writes the IDs of the namespaces that it made into `wrangler.js
 
 ## Vercel
 
-`vercel.md`: `api/index.ts` as it is there, which Vercel builds, with `vercel.json` and a file in `public`. `.vercelignore` is there for the packed packages alone: without it the CLI goes by `.gitignore`, which has them.
+`vercel.md`: `api/index.ts` as it is there, which Vercel builds, with `vercel.json`, a file in `public`, and the option that the page names for `tsconfig.json`, without which the built function does not find what it imports. `.vercelignore` is there for the packed packages alone: without it the CLI goes by `.gitignore`, which has them.
 
 ```sh
 cd tests/e2e/as-written/vercel
@@ -98,4 +98,6 @@ On its platform:
 
 - **Cloudflare**, on 2026-12-21, on a `workers.dev` address: `wrangler deploy` made the three namespaces, and the eleven checks pass.
 
-Not run on its platform yet: the other four.
+- **Vercel**, on the same day: a 500 for every request until `tsconfig.json` had `rewriteRelativeImportExtensions`, which the page did not say. With it the four checks pass.
+
+Not run on its platform yet: the other three.

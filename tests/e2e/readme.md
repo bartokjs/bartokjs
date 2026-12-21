@@ -150,7 +150,9 @@ A project without a framework: `api/index.mjs` is the function, with the `fetch`
 
 Run there on 2026-12-21: the function is given the path that the client asked for, and 47 tests pass. What is expected to fail is in `platforms.ts`, with what was seen: a `//` is redirected, a query is written again, no response has a length, a body that fails ends as a whole one, and after a client went away in the middle of a body the next requests found nothing in memory (the function's log was not read: `vercel logs`).
 
-Not seen there yet: a function that Vercel builds from `api/index.ts`, as the page shows it; `vercel dev`; why a copy has nothing in memory after a client went away, and whether `supportsCancellation` has a part in it.
+The page as it is written ran there on 2026-12-21, from `as-written/vercel`, which Vercel installed (the package from a file) and built: every request was a 500 at first, since the built `api/index.js` still imported `../src/app.ts`. With `rewriteRelativeImportExtensions` in `tsconfig.json` (the page says so now) the four checks pass: the function, the scheme and the address of a request, a file of `public`, and work behind a response, which was answered in 309 ms where the work takes 500.
+
+Not seen there yet: `vercel dev`; why a copy has nothing in memory after a client went away, and whether `supportsCancellation` has a part in it.
 
 ### Fastly Compute
 
