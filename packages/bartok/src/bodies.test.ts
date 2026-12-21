@@ -139,6 +139,13 @@ const api = bartok()
 	)
 	.post("/checked-form", parseFormData(NewArticleForm), (ctx) => json(ctx.body))
 	.post("/note", parseText(), (ctx) => json({ note: ctx.body }))
+	// A webhook: the text as it was sent, which is JSON.
+	.post("/hook", parseText({ contentTypes: ["application/json"] }), (ctx) =>
+		json({ raw: ctx.body }),
+	)
+	.put("/hook", parseBytes({ contentTypes: ["application/json"] }), (ctx) =>
+		json({ length: ctx.body.length }),
+	)
 	.post("/texts", parseText({ contentTypes: ["text/*"] }), (ctx) =>
 		json({ type: ctx.request.headers.get("content-type"), text: ctx.body }),
 	)
@@ -242,12 +249,16 @@ describe("what a route takes, by content type", () => {
 		}>();
 	});
 
-	test("a text parser takes a string, and a bytes parser what fetch sends as bytes, as the types that they accept", () => {
+	test("a text parser takes a string or bytes, and a bytes parser what fetch sends as bytes, as the types that they accept", () => {
 		expectTypeOf<Takes<"POST", "/note">>().toEqualTypeOf<{
-			body: { "text/plain": string };
+			body: { "text/plain": string | SentBytes };
 		}>();
 		expectTypeOf<Takes<"POST", "/texts">>().toEqualTypeOf<{
-			body: { "text/*": string };
+			body: { "text/*": string | SentBytes };
+		}>();
+		// A string that is named JSON is a value to the client.
+		expectTypeOf<Takes<"POST", "/hook">>().toEqualTypeOf<{
+			body: { "application/json": SentBytes };
 		}>();
 		expectTypeOf<Takes<"PUT", "/blob">>().toEqualTypeOf<{
 			body: { "application/octet-stream": SentBytes };
@@ -299,7 +310,7 @@ describe("what a route takes, by content type", () => {
 		expectTypeOf<Takes<"", "/anything">>().toEqualTypeOf<{
 			body: {
 				"application/json": unknown;
-				"text/plain": string;
+				"text/plain": string | SentBytes;
 				"application/octet-stream": SentBytes;
 			};
 		}>();
@@ -380,6 +391,38 @@ describe("the body of a call", () => {
 		expectTypeOf<{ body: string; contentType: "text/csv" }>().not.toExtend<
 			Options<"POST", "/note">
 		>();
+	});
+
+	test("a text is sent as bytes too, and as JSON as bytes alone, with the type said", () => {
+		expectTypeOf<{ body: Blob; contentType: "text/plain" }>().toExtend<
+			Options<"POST", "/note">
+		>();
+		expectTypeOf<{ body: Uint8Array }>().not.toExtend<
+			Options<"POST", "/note">
+		>();
+
+		// A string that is named JSON would be written as JSON, in quotes.
+		expectTypeOf<{ body: string }>().not.toExtend<Options<"POST", "/hook">>();
+		expectTypeOf<{
+			body: string;
+			contentType: "application/json";
+		}>().not.toExtend<Options<"POST", "/hook">>();
+		// And bytes without a type are sent as `application/octet-stream`.
+		expectTypeOf<{ body: Blob }>().not.toExtend<Options<"POST", "/hook">>();
+		expectTypeOf<{ body: Blob; contentType: "application/json" }>().toExtend<
+			Options<"POST", "/hook">
+		>();
+		expectTypeOf<{
+			body: Uint8Array;
+			contentType: "application/json;charset=utf-8";
+		}>().toExtend<Options<"POST", "/hook">>();
+		expectTypeOf<{ body: Uint8Array }>().not.toExtend<
+			Options<"PUT", "/hook">
+		>();
+		expectTypeOf<{
+			body: Uint8Array;
+			contentType: "application/json";
+		}>().toExtend<Options<"PUT", "/hook">>();
 	});
 
 	test("a family of types needs one of them named", () => {
@@ -530,6 +573,31 @@ describe("a client and the bodies of an app", () => {
 		}
 		expect(fits.body).toEqual({ title: "A title", tags: ["one", "two"] });
 		expect(empty.status).toBe(422);
+	});
+
+	test("a text that is JSON already is sent as bytes, and arrives as it was written", async () => {
+		const raw = '{"id": 1,  "kind": "paid"}';
+		const asBlob = await client.post("/hook", {
+			body: new Blob([raw]),
+			contentType: "application/json",
+		});
+		const asBytes = await client.post("/hook", {
+			body: new TextEncoder().encode(raw),
+			contentType: "application/json",
+		});
+		const read = await client.put("/hook", {
+			body: new TextEncoder().encode(raw),
+			contentType: "application/json",
+		});
+
+		expect(asBlob.body).toEqual({ raw });
+		expect(asBytes.body).toEqual({ raw });
+		expect(read.body).toEqual({ length: raw.length });
+
+		// @ts-expect-error A string would be written as JSON, in quotes.
+		void (() => client.post("/hook", { body: raw }));
+		// @ts-expect-error Bytes without a type are no JSON to the route.
+		void (() => client.post("/hook", { body: new Blob([raw]) }));
 	});
 
 	test("a string is sent as it is when the call names a type that is not JSON", async () => {

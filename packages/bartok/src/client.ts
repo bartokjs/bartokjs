@@ -3,6 +3,7 @@
 import type { App, RouteDef, RoutesOf } from "./app.ts";
 import type { Awaitable } from "./composer.ts";
 import type { PathParams } from "./route-pattern.ts";
+import type { SentBytes } from "./takes.ts";
 
 /**
  * Another notation for what JSON is the usual one for: MessagePack, CBOR,
@@ -247,11 +248,27 @@ type Named<Type> = Type extends "*" | "*/*"
 		? `${Family}/${string}`
 		: Type | `${Type & string};${string}`;
 
+// Whether a route takes nothing but bytes as a type that the client makes
+// of a value: a text that is read as it was sent, a webhook's. Bytes are
+// sent as they are, and as `application/octet-stream` unless the call
+// names the type, so the call has to.
+type BytesAlone<Type, Body> = Type extends "application/octet-stream"
+	? false
+	: 0 extends 1 & Body
+		? false
+		: [Body] extends [never]
+			? false
+			: [Body] extends [SentBytes]
+				? true
+				: false;
+
 // The body as one content type, and whether the call has to say which.
 type BodyAs<Type, Body> = Type extends Unnamed
-	? undefined extends Body
-		? { body?: Body; contentType?: Type }
-		: { body: Body; contentType?: Type }
+	? BytesAlone<Type, Body> extends true
+		? { body: Body; contentType: Named<Type> }
+		: undefined extends Body
+			? { body?: Body; contentType?: Type }
+			: { body: Body; contentType?: Type }
 	: | { body: Body; contentType: Named<Type> }
 		| (undefined extends Body
 				? { body?: undefined; contentType?: undefined }

@@ -105,7 +105,10 @@ const DEFAULT_MAX_SIZE = 1024 * 1024;
  * as it does for JSON: a form can send `text/plain`.
  *
  * A route with this parser has what it takes in its type, for a typed
- * client: a string, as each of the content types that are accepted.
+ * client: a string or bytes, as each of the content types that are
+ * accepted. As `application/json` it is bytes alone (a `Blob`, what a
+ * `TextEncoder` gives), since the client writes a string of that type as
+ * JSON, with quotes around it.
  *
  * A request's body can be read once, so one parser can run for a request.
  */
@@ -114,7 +117,7 @@ export function parseText<
 >(
 	options: ParseTextOptions<Types> = {},
 ): Chain<
-	{ body: string } & TakesBody<Record<Types[number], string>>,
+	{ body: string } & TakesBody<{ [Type in Types[number]]: SentText<Type> }>,
 	UnreadBody,
 	ParseTextError
 > {
@@ -125,6 +128,13 @@ export function parseText<
 		options.contentTypes ?? DEFAULT_TEXT_TYPES,
 	);
 }
+
+// What a typed client sends to a route that reads a text. A string that
+// is named JSON is a value to the client, which it writes as JSON: a text
+// that is JSON already is sent as bytes.
+type SentText<Type> = Type extends "application/json"
+	? SentBytes
+	: string | SentBytes;
 
 const DEFAULT_TEXT_TYPES: readonly string[] = ["text/plain"];
 

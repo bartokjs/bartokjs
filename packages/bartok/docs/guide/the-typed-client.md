@@ -164,7 +164,7 @@ A reader is a function that takes the `Response` and returns the body, and the k
 
 **The type of the options is the second type argument.** The type of every `body` depends on what the client can read, so TypeScript has to know the readers. If you leave the argument out, the error says "Give the type of the options second".
 
-**The `put` names its content type.** The type of `body` comes from the route's parser: a value that the schema accepts for `parseJson()`, a `FormData` or a `URLSearchParams` for `parseFormData()`, bytes for `parseBytes()`. The client can tell those apart by the value. It can't for a string, so a call to a route with `parseText()` must have a `contentType`, and leaving it out is a type error.
+**The `put` names its content type.** The type of `body` comes from the route's parser: a value that the schema accepts for `parseJson()`, a `FormData` or a `URLSearchParams` for `parseFormData()`, bytes for `parseBytes()`. The client can tell those apart by the value. It can't for a string, so a call to a route with `parseText()` must have a `contentType`, and leaving it out is a type error. One route is stricter: A webhook that reads JSON as text, with `parseText({ contentTypes: ["application/json"] })`, takes bytes and not a string, as in `body: new TextEncoder().encode(raw)`. The client would write a string of that type as JSON, with quotes around it.
 
 Three more cases have a ready-made solution:
 
