@@ -96,7 +96,7 @@ describe("an entry of the meta", () => {
 		expect(options.default).toEqual({ ttl: 60, shared: false });
 	});
 
-	test("is the object, and a name that it is given is for tools alone", async () => {
+	test("is the object, and a description that it is given is for tools alone", async () => {
 		const named = defineMeta(10, "limit");
 		const other = defineMeta(1, "limit");
 		const handler = bartok()
@@ -105,18 +105,18 @@ describe("an entry of the meta", () => {
 			.createHandler();
 		expect(await call(handler, "/a")).toBe("20 1");
 
-		expect(named.name).toBe("limit");
-		expect(limit.name).toBeUndefined();
-		expectTypeOf(named.name).toEqualTypeOf<string | undefined>();
+		expect(named.description).toBe("limit");
+		expect(limit.description).toBeUndefined();
+		expectTypeOf(named.description).toEqualTypeOf<string | undefined>();
 
-		// A name without a default, and a string that is a default.
+		// A description without a default, and a string that is a default.
 		const role = defineMeta<string>(undefined, "role");
-		expect(role.name).toBe("role");
+		expect(role.description).toBe("role");
 		expect(role.default).toBeUndefined();
 		expectTypeOf(role.get({})).toEqualTypeOf<string | undefined>();
 		const greeting = defineMeta("hello");
 		expect(greeting.default).toBe("hello");
-		expect(greeting.name).toBeUndefined();
+		expect(greeting.description).toBeUndefined();
 		expectTypeOf(greeting.get({})).toEqualTypeOf<string>();
 	});
 

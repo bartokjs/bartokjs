@@ -180,16 +180,17 @@ export class MetaKey<T, D extends T | undefined = undefined> {
 	/** The value of the entry for a route where nothing has set it. */
 	readonly default: D;
 	/**
-	 * What the entry is called, if it was given a name: for tools that list
-	 * meta, as the description of a `Symbol` is. It need not be unique.
+	 * What the entry is for, in a few words, if it was given any: for tools
+	 * that list meta, as the description of a `Symbol` is. It need not be
+	 * unique.
 	 */
-	readonly name: string | undefined;
+	readonly description: string | undefined;
 	// Only so that `T` is part of the type.
 	declare readonly $type?: T;
 
-	constructor(defaultValue: D, name?: string) {
+	constructor(defaultValue: D, description?: string) {
 		this.default = defaultValue;
-		this.name = name;
+		this.description = description;
 	}
 
 	/**
@@ -225,24 +226,27 @@ export class MetaKey<T, D extends T | undefined = undefined> {
  * @param defaultValue The value for a route where nothing has set the
  * entry. Without it, reading gives `undefined` there, and the type says so.
  * An object is frozen, since every such route gets the same one.
- * @param name What the entry is called, for tools that list meta, as the
- * description of a `Symbol` is. Nothing finds an entry by it: two with the
- * same name are two entries.
+ * @param description What the entry is for, for tools that list meta, as
+ * the description of a `Symbol` is. Nothing finds an entry by it: two with
+ * the same description are two entries.
  */
 export function defineMeta<T>(): MetaKey<T>;
 export function defineMeta<T>(
 	defaultValue: undefined,
-	name: string,
+	description: string,
 ): MetaKey<T>;
-export function defineMeta<T>(defaultValue: T, name?: string): MetaKey<T, T>;
+export function defineMeta<T>(
+	defaultValue: T,
+	description?: string,
+): MetaKey<T, T>;
 export function defineMeta<T>(
 	defaultValue?: T,
-	name?: string,
+	description?: string,
 ): MetaKey<T, T | undefined> {
 	if (typeof defaultValue === "object" && defaultValue !== null) {
 		Object.freeze(defaultValue);
 	}
-	return new MetaKey<T, T | undefined>(defaultValue, name);
+	return new MetaKey<T, T | undefined>(defaultValue, description);
 }
 
 /** The context a hook sees: what the host gives plus what the chain added. */
