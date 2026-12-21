@@ -200,6 +200,12 @@ export interface BartokRequest {
 	/**
 	 * Keeps the server alive until `promise` settles, for work that outlives
 	 * the response. A rejection is passed to `reportError`.
+	 *
+	 * Call it while the request is being answered (in a handler or a hook,
+	 * or from a body while it is sent) or while a promise that it was given
+	 * before is pending. What calls it later (a timer after the response)
+	 * is not kept alive on every platform: a worker of Cloudflare has
+	 * stopped by then, and the event of Fastly Compute throws.
 	 */
 	waitUntil(promise: Promise<unknown>): void;
 

@@ -350,4 +350,32 @@ describe.skipIf(!tools)("the Fastly adapter in Viceroy", () => {
 			"the work after the response is done",
 		]);
 	});
+
+	test("`waitUntil()` is taken while the response is made and while its body is sent, and thrown back after that", async () => {
+		const collect = async (count: number) => {
+			const lines: string[] = [];
+			for (let tries = 0; lines.length < count && tries < 50; tries++) {
+				lines.push(...(await seen()));
+			}
+			return lines;
+		};
+
+		await seen();
+		expect((await fetch(`${origin}/wait-until/after-await`)).status).toBe(204);
+		expect(await collect(1)).toEqual([
+			"the work that began after an await is done",
+		]);
+
+		const streamed = await fetch(`${origin}/wait-until/in-a-body`);
+		expect(await streamed.text()).toBe("onetwo");
+		expect(await collect(1)).toEqual(["the work that began in a body is done"]);
+
+		// What outlived a response that was whole, with nothing that holds
+		// it: the platform's event is no longer active, and says so. Viceroy
+		// runs the timer; a worker of Cloudflare would not.
+		expect((await fetch(`${origin}/wait-until/late`)).status).toBe(204);
+		expect(await collect(1)).toEqual([
+			"late: Error: FetchEvent#waitUntil called on inactive event",
+		]);
+	});
 });

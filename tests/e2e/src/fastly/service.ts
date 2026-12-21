@@ -173,6 +173,47 @@ const app = bartok()
 		request.waitUntil(Promise.reject(new Error("background work failed")));
 		return empty();
 	})
+	// The event takes a promise while its response is being made, while the
+	// body is being sent and while a promise before is pending: so after an
+	// `await`, in the middle of a body, and not from what outlived the
+	// response with nothing that holds it.
+	.get("/wait-until/after-await", async ({ request }) => {
+		await sleep(5);
+		request.waitUntil(
+			sleep(30).then(() => {
+				console.error("seen: the work that began after an await is done");
+			}),
+		);
+		return empty();
+	})
+	.get(
+		"/wait-until/in-a-body",
+		({ request }) =>
+			new BartokResponse(
+				(async function* () {
+					await sleep(20);
+					yield encode("one");
+					await sleep(20);
+					request.waitUntil(
+						sleep(30).then(() => {
+							console.error("seen: the work that began in a body is done");
+						}),
+					);
+					yield encode("two");
+				})(),
+			),
+	)
+	.get("/wait-until/late", ({ request }) => {
+		setTimeout(() => {
+			try {
+				request.waitUntil(sleep(1));
+				console.error("seen: late: taken");
+			} catch (error) {
+				console.error(`seen: late: ${String(error)}`);
+			}
+		}, 0);
+		return empty();
+	})
 	.get("/throws", () => {
 		throw new Error("thrown by the route");
 	})

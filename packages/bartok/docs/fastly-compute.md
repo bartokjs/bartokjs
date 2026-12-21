@@ -55,3 +55,4 @@ The whole list is under [Fastly Compute](reference/adapters.md#fastly-compute) i
 - What the edge does with a request before the service is asked.
 - `s3Storage()` in a service: whether the platform's Web Crypto API has what it signs with, and a file that is sent in parts.
 - `proxy()` with a backend of the service, and with none named (a dynamic backend): both were asked in Viceroy alone.
+- `waitUntil()` from what outlived the response: Viceroy runs such a timer and the call throws, and whether a service on the edge runs it at all was not seen.

@@ -67,7 +67,7 @@ const app = bartok().get("/{slug}", (ctx) => {
 });
 ```
 
-You could just call `recordVisit` and not await it. The difference is that the server knows about a promise that was given to `waitUntil`. A graceful shutdown waits for it, and if it rejects, the error is [reported](errors.md#reporting) instead of becoming an unhandled rejection. On platforms like Cloudflare Workers, where the code stops when the response is sent, it's also what keeps the work alive.
+You could just call `recordVisit` and not await it. The difference is that the server knows about a promise that was given to `waitUntil`. A graceful shutdown waits for it, and if it rejects, the error is [reported](errors.md#reporting) instead of becoming an unhandled rejection. On platforms like Cloudflare Workers, where the code stops when the response is sent, it's also what keeps the work alive. For that to work everywhere, call `waitUntil` while the request is still being answered, as the handler above does. A timer that fires after the response is too late on those platforms: A worker has stopped by then, and Fastly throws.
 
 ### Responses that take long
 
