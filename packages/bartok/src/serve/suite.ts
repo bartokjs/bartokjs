@@ -8,7 +8,12 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { connect as connectHttp2 } from "node:http2";
 import { Agent as HttpsAgent, get as httpsGet } from "node:https";
-import { connect as connectTcp, type Socket } from "node:net";
+import {
+	connect as connectTcp,
+	createServer as createTcpServer,
+	type AddressInfo,
+	type Socket,
+} from "node:net";
 import { connect as connectTls } from "node:tls";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -295,12 +300,22 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 
 			test("is quiet with silent", async () => {
 				output = "";
+				// It does not say where it listens, or that it does: it is
+				// given a port, which is asked until something is there. A
+				// signal that comes before the server has started ends the
+				// process as a signal does.
+				const port = await new Promise<number>((resolve) => {
+					const probe = createTcpServer().listen(0, "127.0.0.1", () => {
+						const free = (probe.address() as AddressInfo).port;
+						probe.close(() => resolve(free));
+					});
+				});
 				const started = spawn(
 					command,
 					[
 						...args,
 						"serve",
-						JSON.stringify({ silent: true, gracefulShutdown: 5000 }),
+						JSON.stringify({ silent: true, gracefulShutdown: 5000, port }),
 					],
 					{
 						stdio: ["ignore", "pipe", "inherit"],
@@ -312,7 +327,18 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 					"data",
 					(chunk: Buffer) => (output += chunk.toString()),
 				);
-				await sleep(runtime === "node" ? 300 : 600);
+				for (;;) {
+					const listens = await new Promise<boolean>((resolve) => {
+						const socket = connectTcp(port, "127.0.0.1");
+						socket.once("connect", () => {
+							socket.destroy();
+							resolve(true);
+						});
+						socket.once("error", () => resolve(false));
+					});
+					if (listens) break;
+					await sleep(20);
+				}
 				started.kill("SIGTERM");
 
 				expect(await endsWithin(2000)).toBe(0);

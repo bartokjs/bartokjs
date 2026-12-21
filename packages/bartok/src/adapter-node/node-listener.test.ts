@@ -5,7 +5,7 @@ import {
 	type ClientHttp2Session,
 	type Http2Server,
 } from "node:http2";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { connect } from "node:net";
 import { Readable } from "node:stream";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -25,6 +25,25 @@ let streamRead = false;
 
 // A response with a body that is going to fail, and what a response that
 // was not sent must not leave behind.
+// For a test whose client leaves: gives what waits until the server has no
+// connection left, and a turn of the loop more for what hears of that. A
+// wait of so many milliseconds is over before the server has seen
+// anything, when one turn of the loop takes that long.
+function connectionsOf(server: Server): () => Promise<void> {
+	const open = new Set<Socket>();
+	server.on("connection", (socket) => {
+		open.add(socket);
+		socket.once("close", () => open.delete(socket));
+	});
+
+	return async () => {
+		do {
+			await new Promise((resolve) => setImmediate(resolve));
+		} while (open.size > 0);
+		await new Promise((resolve) => setImmediate(resolve));
+	};
+}
+
 function failing(body: AsyncIterable<Uint8Array>): BartokResponse {
 	const response = new BartokResponse(body, { status: 201 });
 	response.headers.set("x-ok", "1");
@@ -560,6 +579,7 @@ describe("a client that is gone", () => {
 	const errors: unknown[] = [];
 	let server: Server;
 	let port: number;
+	let gone: () => Promise<void>;
 
 	beforeAll(async () => {
 		const waiting = chain().createHandler(async ({ request }) => {
@@ -581,6 +601,7 @@ describe("a client that is gone", () => {
 				onUnhandledError: (error) => errors.push(error),
 			}),
 		);
+		gone = connectionsOf(server);
 		await new Promise<void>((resolve) =>
 			server.listen(0, "127.0.0.1", resolve),
 		);
@@ -605,7 +626,7 @@ describe("a client that is gone", () => {
 		await sleep(10);
 		socket.destroy();
 		// The server has to see it.
-		await sleep(30);
+		await gone();
 	}
 
 	// Each kind of body that is a stream, with what says that it was told.
@@ -819,6 +840,7 @@ describe("a Fetch Response", () => {
 	let server: Server;
 	let origin: string;
 	let port: number;
+	let gone: () => Promise<void>;
 
 	// A stream that gives the chunks, waiting for `go` after the first.
 	const streamOf = (...chunks: string[]) => {
@@ -924,6 +946,7 @@ describe("a Fetch Response", () => {
 				onUnhandledError: (error) => errors.push(error),
 			}),
 		);
+		gone = connectionsOf(server);
 		await new Promise<void>((resolve) =>
 			server.listen(0, "127.0.0.1", resolve),
 		);
@@ -1078,7 +1101,7 @@ describe("a Fetch Response", () => {
 		socket.write("GET /chunks HTTP/1.1\r\nHost: example.com\r\n\r\n");
 		await firstChunk;
 		socket.destroy();
-		await sleep(30);
+		await gone();
 
 		expect(cancelled).toBeDefined();
 		open();
@@ -1101,7 +1124,7 @@ describe("a Fetch Response", () => {
 		socket.write("GET /cancel-fails HTTP/1.1\r\nHost: example.com\r\n\r\n");
 		await firstChunk;
 		socket.destroy();
-		await sleep(30);
+		await gone();
 		open();
 
 		expect(errors).toHaveLength(1);
