@@ -146,3 +146,5 @@ fastly compute publish
 ```
 
 The CLI runs the build itself (`[scripts]` of `fastly.toml`), which compiles the service to `bin/main.wasm`, makes a service at the first run and writes its id into `fastly.toml`. A service has no disk and nothing in memory from one request to the next, and its Web Crypto API does not encrypt: the tests of those are expected to fail, as in Viceroy.
+
+Run there on 2026-12-21: 50 tests pass, and what is expected to fail is as in Viceroy, with one more: the response to a HEAD says no length. The edge sends a request on as it came, adds no header to it, and a status has no words beside it. The CLI writes the service's id into `fastly.toml` and the file again as it likes: that is not checked in.

@@ -38,7 +38,7 @@ export type Lacking =
 	| "a length"
 	/**
 	 * The length that the response to a HEAD says: the platform says that
-	 * of what it sends, which is nothing.
+	 * of what it sends, which is nothing, or says none.
 	 */
 	| "a length of a HEAD"
 	/** A response that says nothing of its type and is sent so. */
@@ -415,14 +415,20 @@ export const platforms: Platform[] = [
 		title: "a service of Fastly Compute",
 		adapter: "fastly",
 		build: "fastly",
-		// As in Viceroy, but for the words beside a status, which are in
-		// front of the service there.
+		// Seen on a deployment, 2026-12-21. The first five are as in
+		// Viceroy: a service starts anew for every request. The edge is
+		// what differs: the response to a HEAD says no length, and a status
+		// has no words beside it, over HTTP/1.1 either (seen with curl: the
+		// tests of the words are left out over HTTPS anyway).
 		lacks: [
 			"files",
 			"memory",
 			"a client that leaves",
 			"encryption",
 			"WebSockets",
+			"a length of a HEAD",
+			"a status text",
+			"a status text of its own",
 		],
 	},
 ];

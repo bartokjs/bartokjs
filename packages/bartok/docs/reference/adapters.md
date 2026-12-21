@@ -255,7 +255,7 @@ addEventListener("fetch", createFastlyListener(app.createHandler()));
 - **`proxy()` needs a backend.** A service sends its requests to backends that it names, so give `proxy()` a `fetch` that names one: `proxy("https://api.example.com", { fetch: (url, init) => fetch(url, { ...init, backend: "api" }) })`. The host of the URL is sent to the other server as its `Host` header. Without that `fetch`, Fastly creates a backend from the URL itself, if dynamic backends are enabled for the service. `proxy()` doesn't wait for a response longer than its `timeout`, and Fastly has its own timeouts for a backend as well.
 - **A service starts from scratch for every request**, from a snapshot of its modules that's taken when it's built. Module-level state, like a counter, a cache, or a connection pool, is reset for each request. Bartok doesn't defer any of its setup to the first request.
 - **Not available:** reading a file from a disk (`file()`, `serveStatic()`), and a `closingSignal`. The platform's Web Crypto API can sign, but it can't encrypt (as of `@fastly/js-compute` 4.4). So keep a session with `SignedCookieStore` there, or in a session store that isn't a cookie: `EncryptedCookieStore` fails.
-- **Tested in Viceroy**, Fastly's local server, with a service that's compiled the way a service for the platform is. Fastly's edge network wasn't part of the tests.
+- **Tested in Viceroy**, Fastly's local server, with a service that's compiled the way a service for the platform is. The repository's test app was also published to Fastly's edge network on 2026-12-21: see [On a deployment](../fastly-compute.md#on-a-deployment).
 
 ## AWS Lambda
 
