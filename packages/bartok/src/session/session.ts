@@ -1,6 +1,6 @@
 import type { Awaitable } from "../composer.ts";
 import type { Cookie, CookieAttributes } from "../cookie.ts";
-import { chain } from "../http.ts";
+import { chain, type Chain } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 
 /** What a route after {@link session} has as `ctx.session`. */
@@ -28,9 +28,12 @@ export interface Session<Data> {
  * out an id for it; one that keeps it in the cookie gives the data itself,
  * written as a string, in place of an id.
  */
-export interface SessionStore {
+// `Ctx` is what the store needs of the context: one that takes what it
+// keeps the sessions in from there (a binding of a worker) says so, and
+// `session()` then needs it of the app.
+export interface SessionStore<Ctx extends BaseContext = BaseContext> {
 	/** What was saved under `id`, or `null` when there is nothing, or no longer. */
-	load(id: string, ctx: BaseContext): Awaitable<unknown>;
+	load(id: string, ctx: Ctx): Awaitable<unknown>;
 	/**
 	 * Saves `data` for `maxAge` milliseconds, under `id`, or under a new id
 	 * when `id` is `null`. Gives the id that it is under.
@@ -39,15 +42,15 @@ export interface SessionStore {
 		id: string | null,
 		data: unknown,
 		maxAge: number,
-		ctx: BaseContext,
+		ctx: Ctx,
 	): Awaitable<string>;
 	/** Forgets what is under `id`. */
-	destroy(id: string, ctx: BaseContext): Awaitable<void>;
+	destroy(id: string, ctx: Ctx): Awaitable<void>;
 }
 
-export interface SessionOptions<Data> {
+export interface SessionOptions<Data, Ctx extends BaseContext = BaseContext> {
 	/** Where the sessions are kept. */
-	store: SessionStore;
+	store: SessionStore<Ctx>;
 	/**
 	 * What a session has when it is made, or a function that gives it. An
 	 * object is copied one level deep for each session; give a function for
@@ -136,10 +139,15 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
  *
  * The type of the data is that of `defaultData`, or the type parameter. It
  * is a claim: what a store gives back is not checked against it.
+ *
+ * A store that needs something of the context says so in its type
+ * (`new KvSessionStore<BaseContext & { env: Env }>(...)`), and the session
+ * then needs it where it is used.
  */
-export function session<Data>(options: SessionOptions<Data>) {
+export function session<Data, Ctx extends BaseContext = BaseContext>(
+	options: SessionOptions<Data, Ctx>,
+): Chain<{ session: Session<Data> }, Ctx & { cookie: Cookie }> {
 	const {
-		store,
 		defaultData,
 		cookieName = "session",
 		cookieAttributes,
@@ -152,12 +160,15 @@ export function session<Data>(options: SessionOptions<Data>) {
 		);
 	}
 
-	type Ctx = BaseContext & { cookie: Cookie };
+	// What the store needs beside this is asked of the app by the type that
+	// is returned. In here the context is the one that is known.
+	type Own = BaseContext & { cookie: Cookie };
+	const store = options.store as SessionStore;
 
 	// The session of a request, once what the store has under its id is
 	// known. Stays synchronous unless the default or the hash is not.
 	function make(
-		ctx: Ctx,
+		ctx: Own,
 		id: string | undefined,
 		loaded: unknown,
 	): Awaitable<SessionState<Data>> {
@@ -202,7 +213,7 @@ export function session<Data>(options: SessionOptions<Data>) {
 		return state;
 	}
 
-	async function save(ctx: Ctx, state: SessionState<Data>): Promise<void> {
+	async function save(ctx: Own, state: SessionState<Data>): Promise<void> {
 		const id = await store.save(
 			state.regenerated ? null : (state.id ?? null),
 			state.data,
@@ -217,12 +228,12 @@ export function session<Data>(options: SessionOptions<Data>) {
 		}
 	}
 
-	async function forget(ctx: Ctx, state: SessionState<Data>): Promise<void> {
+	async function forget(ctx: Own, state: SessionState<Data>): Promise<void> {
 		if (state.id !== undefined) await store.destroy(state.id, ctx);
 		ctx.cookie.delete(cookieName, cookieAttributes);
 	}
 
-	return chain<Ctx>()
+	const made: Chain<{ session: Session<Data> }, Own> = chain<Own>()
 		.derive("session", (ctx): Awaitable<Session<Data>> => {
 			const id = ctx.cookie.get(cookieName) ?? undefined;
 			if (id === undefined) return make(ctx, undefined, null);
@@ -260,4 +271,9 @@ export function session<Data>(options: SessionOptions<Data>) {
 			if (after === state.hashed) return;
 			return save(ctx, state).then(() => undefined);
 		});
+
+	return made as unknown as Chain<
+		{ session: Session<Data> },
+		Ctx & { cookie: Cookie }
+	>;
 }

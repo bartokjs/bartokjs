@@ -457,4 +457,54 @@ describe("a session", () => {
 			// @ts-expect-error There is no cookie jar for it.
 			.use(session({ store, defaultData: {} }));
 	});
+
+	test("a store that reads the context says what it needs, and the app has to have it", async () => {
+		interface Env {
+			SESSIONS: MemoryKv;
+		}
+		const env: Env = { SESSIONS: new MemoryKv() };
+		const store = new KvSessionStore<BaseContext & { env: Env }>({
+			getStore: (ctx) => ctx.env.SESSIONS,
+		});
+
+		const app = bartok()
+			.decorate("env", env)
+			.use(cookie())
+			.use(session({ store, defaultData: { visits: 0 } }))
+			.get("/", (ctx) => {
+				expectTypeOf(ctx.session).toEqualTypeOf<Session<{ visits: number }>>();
+				return text(String(++ctx.session.data.visits));
+			});
+		const fetch = createFetchHandler(app.createHandler());
+
+		const first = await fetch(new Request("http://localhost/"));
+		expect(await first.text()).toBe("1");
+		expect(env.SESSIONS.values.size).toBe(1);
+		const second = await fetch(
+			new Request("http://localhost/", {
+				headers: { cookie: first.headers.getSetCookie()[0]!.split(";")[0]! },
+			}),
+		);
+		expect(await second.text()).toBe("2");
+
+		// The same with the type of the function's parameter.
+		const written = new KvSessionStore({
+			getStore: (ctx: BaseContext & { env: Env }) => ctx.env.SESSIONS,
+		});
+		void bartok()
+			.decorate("env", env)
+			.use(cookie())
+			.use(session({ store: written, defaultData: {} }));
+
+		void (() =>
+			bartok()
+				.use(cookie())
+				// @ts-expect-error There is no env in this context.
+				.use(session({ store, defaultData: {} })));
+		void (() =>
+			bartok()
+				.use(cookie())
+				// @ts-expect-error Nor in this one.
+				.use(session({ store: written, defaultData: {} })));
+	});
 });

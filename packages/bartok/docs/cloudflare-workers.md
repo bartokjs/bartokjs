@@ -93,8 +93,8 @@ export const app = bartok()
   .use(cookie())
   .use(
     session({
-      store: new KvSessionStore({
-        getStore: (ctx) => (ctx.request.adapter.env as Env).SESSIONS,
+      store: new KvSessionStore<BaseContext & { env: Env }>({
+        getStore: (ctx) => ctx.env.SESSIONS,
       }),
       defaultData: { visits: 0 },
       maxAge: 86400,
@@ -116,7 +116,7 @@ export const app = bartok()
 
 - **[`requestId()`](reference/a-request-id.md)** takes the ID from `cf-ray`, the header that Cloudflare adds to a request that passes through it. Your log lines then have the ID that Cloudflare's own logs have. In workerd on your machine there's no such header, and a request gets a generated ID.
 - **[`requestLog()`](reference/a-log.md)** needs no option. It writes a line of JSON to the console, which is what Cloudflare collects when the worker's logs are enabled (`"observability": { "enabled": true }` in the configuration). The `ms` of a line only counts the time that the request spent waiting for something: A worker's clock doesn't advance while its code runs, so a handler that waits for nothing has `"ms":0`.
-- **[Sessions](reference/sessions.md)** are in a KV namespace with `KvSessionStore`. The namespace is a binding, which comes with each request, so the store gets it from the context with `getStore`. `UnsafeMemorySessionStore` keeps the sessions of one isolate, and a visitor's next request may reach another one.
+- **[Sessions](reference/sessions.md)** are in a KV namespace with `KvSessionStore`. The namespace is a binding, which comes with each request, so the store gets it from the context with `getStore`. The type argument of the store says that it reads `ctx.env`, and `bindings<Env>()` has to come before the session, or the app doesn't compile. `UnsafeMemorySessionStore` keeps the sessions of one isolate, and a visitor's next request may reach another one.
 - **[`cache()`](reference/a-cache.md)** has two stores here. `webCacheStore()` is Cloudflare's own cache, `caches.default`: It only stores responses, so it isn't for `computeCached()`, and what it stores is local to one data center. `kvCacheStore()` is a KV namespace, which every location shares. It's created for each request from the binding, which is why `storage` is a function and `cache` is told the type of the context that it needs. KV stores nothing for less than a minute, and a change can take up to a minute to reach other locations. `memoryCacheStore()` is the cache of one isolate.
 
 Three more things are different, and aren't in the app:

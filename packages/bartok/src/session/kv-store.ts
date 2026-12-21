@@ -17,12 +17,12 @@ export interface KvNamespace {
 	delete(key: string): Awaitable<unknown>;
 }
 
-export interface KvSessionStoreOptions {
+export interface KvSessionStoreOptions<Ctx extends BaseContext = BaseContext> {
 	/**
 	 * Gives the namespace, for the request: on Cloudflare it is a binding,
 	 * which comes with each request.
 	 */
-	getStore(ctx: BaseContext): Awaitable<KvNamespace>;
+	getStore(ctx: Ctx): Awaitable<KvNamespace>;
 	/** @default A random UUID after `session:` */
 	generateId?(): Awaitable<string>;
 	/**
@@ -40,15 +40,26 @@ export interface KvSessionStoreOptions {
  *
  * KV keeps a key for 60 seconds at least, so a session with a shorter
  * `maxAge` stays that long.
+ *
+ * The type parameter is the context that `getStore` reads, where it needs
+ * more than every request has, and `session()` then needs it of the app:
+ *
+ * ```ts
+ * new KvSessionStore<BaseContext & { env: Env }>({
+ * 	getStore: (ctx) => ctx.env.SESSIONS,
+ * });
+ * ```
  */
-export class KvSessionStore implements SessionStore {
-	readonly #getStore: (ctx: BaseContext) => Awaitable<KvNamespace>;
+export class KvSessionStore<
+	Ctx extends BaseContext = BaseContext,
+> implements SessionStore<Ctx> {
+	readonly #getStore: (ctx: Ctx) => Awaitable<KvNamespace>;
 	readonly #generateId: () => Awaitable<string>;
 	readonly #validateId: (id: string) => Awaitable<boolean>;
 	readonly #stringify: (data: unknown) => string;
 	readonly #parse: (text: string) => unknown;
 
-	constructor(options: KvSessionStoreOptions) {
+	constructor(options: KvSessionStoreOptions<Ctx>) {
 		this.#getStore = options.getStore;
 		this.#generateId =
 			options.generateId ?? (() => "session:" + crypto.randomUUID());
@@ -58,7 +69,7 @@ export class KvSessionStore implements SessionStore {
 		this.#parse = options.serialization?.parse ?? JSON.parse;
 	}
 
-	async load(id: string, ctx: BaseContext): Promise<unknown> {
+	async load(id: string, ctx: Ctx): Promise<unknown> {
 		if (!(await this.#validateId(id))) return null;
 
 		const store = await this.#getStore(ctx);
@@ -71,7 +82,7 @@ export class KvSessionStore implements SessionStore {
 		id: string | null,
 		data: unknown,
 		maxAge: number,
-		ctx: BaseContext,
+		ctx: Ctx,
 	): Promise<string> {
 		if (id === null || !(await this.#validateId(id))) {
 			id = await this.#generateId();
@@ -85,7 +96,7 @@ export class KvSessionStore implements SessionStore {
 		return id;
 	}
 
-	async destroy(id: string, ctx: BaseContext): Promise<void> {
+	async destroy(id: string, ctx: Ctx): Promise<void> {
 		if (!(await this.#validateId(id))) return;
 
 		const store = await this.#getStore(ctx);
