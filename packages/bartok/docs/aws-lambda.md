@@ -125,7 +125,7 @@ const uploads = s3Storage({
 
 The role needs permission to read, write, and delete the objects of the bucket, and to list them for `sweep()`.
 
-**A request to a function is 6 MB at most**, by [AWS's quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html), and a file takes up a third more than its size there, since the event has it in Base64. A larger upload never reaches the function. For those, the browser has to send the file to S3 itself, with a presigned URL that a route of the app creates. Bartok has nothing for presigned URLs, so that route needs AWS's SDK.
+**A request to a function is 6 MB at most**, by [AWS's quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html), and a file takes up a third more than its size there, since the event has it in Base64. A larger upload never reaches the function. For those, the browser has to send the file to S3 itself, with a presigned URL that a route of the app creates. [Uploads that go straight to the bucket](recipes/uploads-straight-to-the-bucket.md) shows how, with a small library for the signature.
 
 ## What a request says
 

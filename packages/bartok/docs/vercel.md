@@ -47,7 +47,7 @@ The files of `public` are Vercel's to serve, before the function is asked. `serv
 
 **A function has no disk to keep uploaded files on.** It can write to `/tmp`, and what it writes there isn't there for the next instance. Store them somewhere else: [`s3Storage()`](reference/forms.md#files-that-are-not-to-be-in-memory) works with any service that has S3's API.
 
-**A request body is 4.5 MB at most** unless the project is set up for more, by [Vercel's limits](https://vercel.com/docs/functions/limitations#request-body-size), and Vercel answers a larger one with a 413 before the function is asked. For larger files, Vercel's documentation recommends that the browser sends them directly to Vercel Blob, with a token that a route of the app creates. That's done with Vercel's own package, and it wasn't tried with Bartok.
+**A request body is 4.5 MB at most** unless the project is set up for more, by [Vercel's limits](https://vercel.com/docs/functions/limitations#request-body-size), and Vercel answers a larger one with a 413 before the function is asked. For larger files, Vercel's documentation recommends that the browser sends them directly to Vercel Blob, with a token that a route of the app creates. That's done with Vercel's own package, and it wasn't tried with Bartok. With a bucket that has S3's API, [Uploads that go straight to the bucket](recipes/uploads-straight-to-the-bucket.md) does the same.
 
 ## What a request says
 

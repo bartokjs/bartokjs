@@ -142,7 +142,7 @@ A key that the storage didn't generate finds nothing, so it's safe to take one f
 | `s3Storage()`     | `bartokjs/s3-storage`   | S3, or anything that speaks its protocol, like R2 |
 | `memoryStorage()` | `bartokjs/multipart`    | Memory, for your tests                            |
 
-`s3Storage` has no SDK behind it. It signs its requests with Web Crypto and sends them with `fetch`, so it runs on the edge too.
+`s3Storage` has no SDK behind it. It signs its requests with Web Crypto and sends them with `fetch`, so it runs on the edge too. For files that are too large to pass through your server, see [Uploads that go straight to the bucket](../recipes/uploads-straight-to-the-bucket.md).
 
 If the process dies in the middle of a request, a temporary file can be left behind. `uploads.sweep()` removes the old ones, and nothing calls it for you. On a server, call it when you start and then every hour or so.
 

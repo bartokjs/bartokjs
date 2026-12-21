@@ -36,6 +36,7 @@ One concept at a time, each starting from what you know from Express, Fastify, H
 - [Mounting a Fetch handler](recipes/mounting-a-fetch-handler.md): Better Auth, a Hono app, GraphQL Yoga
 - [Putting your app in front of another server](recipes/in-front-of-another-server.md): `proxy()`, with your hooks before it
 - [Serving a single-page app](recipes/serving-a-single-page-app.md): the fallback, cache headers, compressed files
+- [Uploads that go straight to the bucket](recipes/uploads-straight-to-the-bucket.md): a presigned URL, and `s3Storage()` for the file afterwards
 - [Dates, sets, and other things that JSON loses](recipes/dates-sets-and-other-things-json-loses.md): a codec for the server and the typed client
 - [One address, several formats or languages](recipes/content-negotiation.md): `negotiate()` and `acceptLanguage()`
 - [A faster route matcher](recipes/a-faster-route-matcher.md): compiled routes, at the start or at build time
