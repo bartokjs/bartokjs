@@ -140,8 +140,10 @@ export function createLambdaHandler(
  *   response back**: the response is ended first, and the function
  *   returns when that work is done.
  * - A body that fails after its first chunk fails the function, once the
- *   work above is done, which is how the client hears that what it has is
- *   not the whole. The error is reported before.
+ *   work above is done, which is all that a function can do to say that
+ *   what was sent is not the whole. A function URL ends the response for
+ *   the client as it ends a whole one all the same. The error is reported
+ *   before.
  * - The stream of the response is on the request's `adapter`, as
  *   `responseStream`.
  *
@@ -366,9 +368,19 @@ function headOf(
 	let length = -1;
 
 	const put = (name: string, value: string): void => {
-		if (name === "content-length") {
-			length = lengthOf(value);
-			return;
+		switch (name) {
+			case "content-length":
+				length = lengthOf(value);
+				return;
+			// Headers of one connection, and a function has none: an HTTP API
+			// sends them on as they are, and over HTTP/2 a client takes
+			// `upgrade` for a protocol error.
+			case "connection":
+			case "keep-alive":
+			case "proxy-connection":
+			case "transfer-encoding":
+			case "upgrade":
+				return;
 		}
 
 		checkHeader(name, value);

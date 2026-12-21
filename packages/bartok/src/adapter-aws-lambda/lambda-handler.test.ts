@@ -515,6 +515,27 @@ describe("a response that is whole", () => {
 			response.headers.set("constructor", "of a header");
 			return response;
 		})
+		.get("/connection", () =>
+			text("x", {
+				status: 426,
+				headers: {
+					upgrade: "websocket",
+					connection: "upgrade",
+					"keep-alive": "timeout=5",
+					"proxy-connection": "keep-alive",
+					"transfer-encoding": "chunked",
+					"x-kept": "yes",
+				},
+			}),
+		)
+		.get(
+			"/connection/web",
+			() =>
+				new Response("x", {
+					status: 426,
+					headers: { Upgrade: "websocket", Connection: "upgrade" },
+				}),
+		)
 		.get("/bytes/text", () => new BartokResponse(encode("﻿héllo")))
 		.get("/bytes/binary", () => new BartokResponse(Uint8Array.of(0, 255, 128)))
 		.get("/stream/text", () => new BartokResponse(stream("one ", "two")))
@@ -599,6 +620,18 @@ describe("a response that is whole", () => {
 		});
 		// What the runtime makes of it.
 		expect(JSON.parse(JSON.stringify(result))).toEqual(result);
+	});
+
+	test("the headers of one connection are left out", async () => {
+		// An HTTP API sends them on, and a client over HTTP/2 takes
+		// `upgrade` for a protocol error.
+		expect((await get("/connection")).headers).toEqual({
+			"content-type": "text/plain;charset=UTF-8",
+			"x-kept": "yes",
+		});
+		expect((await get("/connection/web")).headers).toEqual({
+			"content-type": "text/plain;charset=UTF-8",
+		});
 	});
 
 	test("bytes that are a text go as the text, and others in base64", async () => {
