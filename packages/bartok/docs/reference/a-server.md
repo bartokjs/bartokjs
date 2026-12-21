@@ -20,7 +20,7 @@ The server is returned at once and listens when `ready` resolves, which rejects 
 
 **A handler that answers for a long time** listens to `request.closingSignal`, which is aborted when the server starts to close, and ends by itself instead of being cut off when the time is up. (It is the server's `closingSignal`, and `undefined` where no server tells.) Server-sent events do this by themselves.
 
-It logs where it listens, a countdown while it closes, and that it closed. `onListening`, `onClosing` and `onClosed` take the place of each line, and `silent: true` of all three. What `onClosing` throws is reported as an unhandled error, and the server closes.
+It logs where it listens, a countdown while it closes, and that it closed. `onListening`, `onClosing` and `onClosed` take the place of each line, and `silent: true` of all three. What `onClosing` throws is reported as an unhandled error, and the server closes. A promise that `onClosed` returns is waited for before the process ends after a signal: until it is settled, for no longer than the connections were given, and a signal ends the wait at once. `close()` and `closed` do not wait for it. What it throws, or what its promise is rejected with, is reported too.
 
 **What one runtime alone has.** `serve` of `bartokjs/serve` takes the options that mean the same on Node, Bun and Deno, and chooses the server by the conditions `node`, `bun` and `deno` of the package. `serve` of `bartokjs/node`, `/bun` and `/deno` is the same function for one runtime, and takes a third argument: what that runtime alone has. So a program that tunes a runtime says in its import which one it is for.
 

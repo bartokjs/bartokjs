@@ -94,7 +94,25 @@ const app = bartok().get("/ticks", (ctx) => {
 
 ### Closing your database
 
-It's natural to want to close the database after the last request. The hook that looks like the place for it, `onClosed`, isn't: Nothing waits for what it starts, and the process exits right after it. Take over the signals instead:
+It's natural to want to close the database after the last request. `onClosed` is the place for it. It's called when the server has closed, and the process waits for the promise that it returns before it exits:
+
+```ts
+import { bartok, text } from "bartokjs";
+import { serve } from "bartokjs/serve";
+import { db } from "./db.ts";
+
+const app = bartok().get("/", () => text("Hello"));
+
+serve(app, {
+  async onClosed() {
+    await db.close();
+  },
+});
+```
+
+The wait has a limit: as long again as the requests were given, so 10 seconds unless `gracefulShutdown` says otherwise. A second signal ends it at once. An error from it is reported, and the process still exits.
+
+If that's not enough, because the limit doesn't fit or the process shouldn't exit by itself, take over the signals instead:
 
 ```ts
 import { bartok, text } from "bartokjs";

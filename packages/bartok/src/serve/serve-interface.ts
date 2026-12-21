@@ -71,9 +71,15 @@ export interface ServerOptions extends ForwardingOptions {
 	onClosing?(): void;
 	/**
 	 * Called when the server has closed, in place of the line that is logged
-	 * otherwise.
+	 * otherwise: the place to close what the handlers used, such as a
+	 * database. A promise that it returns is waited for before the process
+	 * ends after a signal (`gracefulShutdown`): until it is settled, for no
+	 * longer than the connections were given (10 seconds unless
+	 * `gracefulShutdown` says a number), and a signal ends the wait at once.
+	 * `close()` and `closed` do not wait for it. What it throws, or what its
+	 * promise is rejected with, is reported (`onUnhandledError`).
 	 */
-	onClosed?(): void;
+	onClosed?(): unknown;
 	/** Logs nothing. The callbacks are still called. */
 	silent?: boolean;
 

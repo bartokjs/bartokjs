@@ -227,6 +227,38 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 				expect(await answer).toBe("cut off");
 			});
 
+			test("after a signal, what onClosed returns is waited for", async () => {
+				const origin = await start({ gracefulShutdown: 5000, closes: 300 });
+				// The line that was read may come before the signals are
+				// listened for: an answer does not.
+				await (await fetch(`${origin}/info`)).text();
+				child!.kill("SIGTERM");
+
+				expect(await endsWithin(3000)).toBe(0);
+				expect(output).toContain("closing the rest\nthe rest is closed\n");
+			});
+
+			test("a second signal ends the wait for what onClosed returns", async () => {
+				const origin = await start({ gracefulShutdown: 5000, closes: "never" });
+				await (await fetch(`${origin}/info`)).text();
+				child!.kill("SIGINT");
+				await sleep(300);
+				expect(output).toContain("closing the rest");
+				expect(child!.exitCode).toBe(null);
+				child!.kill("SIGINT");
+
+				expect(await endsWithin(2000)).toBe(0);
+			});
+
+			test("and so does the time that the connections were given", async () => {
+				const origin = await start({ gracefulShutdown: 300, closes: "never" });
+				await (await fetch(`${origin}/info`)).text();
+				child!.kill("SIGTERM");
+
+				expect(await endsWithin(2000)).toBe(0);
+				expect(output).toContain("closing the rest");
+			});
+
 			test("the time that is given runs out", async () => {
 				const origin = await start({ gracefulShutdown: 300 });
 

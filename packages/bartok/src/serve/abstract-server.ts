@@ -70,6 +70,9 @@ export abstract class AbstractServer<
 	#shutdownStartedAt: number | null = null;
 	#forceTimer: ReturnType<typeof setTimeout> | null = null;
 	#lastPrintedStatus = "";
+	// What `onClosed` returned, when that is a promise: the end of the
+	// process after a signal waits for it.
+	#afterClosed: Promise<void> | undefined;
 
 	#pendingPromises = new Set<Promise<unknown>>();
 	#forced = false;
@@ -310,7 +313,31 @@ export abstract class AbstractServer<
 
 	#dispatchClosed(): void {
 		if (this.options.onClosed) {
-			this.options.onClosed();
+			// As with `onClosing`: what it throws is reported, here and when
+			// what it returned is rejected, so that the wait for it ends by
+			// one way alone.
+			const report = (error: unknown) => {
+				try {
+					(this.options.onUnhandledError ?? printError)(error, undefined);
+				} catch {
+					// Nothing sensible is left to do with an error from the
+					// reporter.
+				}
+			};
+
+			let returned: unknown;
+			try {
+				returned = this.options.onClosed();
+			} catch (error) {
+				report(error);
+				return;
+			}
+
+			if (
+				typeof (returned as PromiseLike<unknown> | null)?.then === "function"
+			) {
+				this.#afterClosed = Promise.resolve(returned).then(undefined, report);
+			}
 		} else if (!this.options.silent) {
 			log("Server closed.");
 		}
@@ -373,6 +400,12 @@ export abstract class AbstractServer<
 					force: false,
 					gracefulTimeoutMs: timeoutMs,
 				});
+			} else if (this.state === "closed") {
+				// What is left is the wait for `onClosed`, which a signal ends:
+				// the second one, or the first after a `close()`.
+				if (Date.now() - firstSignalAt < DOUBLE_PRESS_GRACE_MS) return;
+				exitOnClosed();
+				endWait?.();
 			} else if (this.state === "closing") {
 				if (this.closingReason === "close") {
 					// A `close()` was under way: the signal takes it over,
@@ -391,11 +424,29 @@ export abstract class AbstractServer<
 		process.on("SIGTERM", onSignal);
 		awaited.add(this);
 
+		let endWait: (() => void) | undefined;
+
 		void this.closed.finally(() => {
-			process.off("SIGINT", onSignal);
-			process.off("SIGTERM", onSignal);
-			awaited.delete(this);
-			if (exiting && awaited.size === 0) process.exit(0);
+			const end = () => {
+				process.off("SIGINT", onSignal);
+				process.off("SIGTERM", onSignal);
+				awaited.delete(this);
+				if (exiting && awaited.size === 0) process.exit(0);
+			};
+
+			// `onClosed` was called before this runs, when it is called at all.
+			const after = this.#afterClosed;
+			if (after === undefined) return end();
+
+			// What `onClosed` returned is waited for: until it is settled, for
+			// as long again as the connections were given, or until a signal.
+			const timer = setTimeout(() => endWait!(), timeoutMs);
+			endWait = () => {
+				endWait = undefined;
+				clearTimeout(timer);
+				end();
+			};
+			void after.then(() => endWait?.());
 		});
 	}
 }

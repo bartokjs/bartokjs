@@ -887,6 +887,12 @@ export const CHECKS = Object.keys(checks);
 export interface FixtureOptions extends Omit<ServerOptions, "tls"> {
 	tls?: { keyFile: string; certFile: string };
 	idle?: boolean;
+	/**
+	 * An `onClosed` that has something to close, which takes so many
+	 * milliseconds or is never done. It says when it begins and when it is
+	 * done.
+	 */
+	closes?: number | "never";
 	/** The third argument of `serve()`: the options of its runtime alone. */
 	platform?: Record<string, unknown>;
 }
@@ -953,10 +959,23 @@ export async function main(
 	if (mode === "checks") return runChecks(checks, serve, runtime);
 
 	if (mode === "serve") {
-		const { tls, idle, platform, ...options } = JSON.parse(
+		const { tls, idle, platform, closes, ...options } = JSON.parse(
 			process.argv[3]!,
 		) as FixtureOptions;
 		const secure = tls ? tlsOf(tls) : {};
+		const closing: ServerOptions =
+			closes === undefined
+				? {}
+				: {
+						onClosed: () => {
+							process.stdout.write("closing the rest\n");
+							return closes === "never"
+								? new Promise<never>(() => {})
+								: sleep(closes).then(() => {
+										process.stdout.write("the rest is closed\n");
+									});
+						},
+					};
 		if (idle) {
 			// As a server for metrics beside the app: it has nothing to wait
 			// for when a signal comes.
@@ -970,7 +989,13 @@ export async function main(
 
 		serve(
 			served,
-			{ hostname: "127.0.0.1", port: 0, ...options, ...secure.options },
+			{
+				hostname: "127.0.0.1",
+				port: 0,
+				...options,
+				...closing,
+				...secure.options,
+			},
 			{ ...platform, ...secure.platform },
 		);
 		return;
