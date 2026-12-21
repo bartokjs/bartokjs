@@ -106,16 +106,6 @@ const targets: Record<string, () => Promise<void>> = {
 		cpSync(PUBLIC, emptied("vercel/public"), { recursive: true });
 	},
 
-	// A program with `public` beside it.
-	async deno() {
-		const dir = emptied("deno/dist");
-		writeFileSync(
-			`${dir}/main.mjs`,
-			stamped(await bundle(entry("entry-deno-deploy.ts"), DENO)),
-		);
-		cpSync(PUBLIC, `${dir}/public`, { recursive: true });
-	},
-
 	// A service, compiled where the Fastly CLI looks for one: it runs this
 	// as the build of fastly.toml.
 	async fastly() {

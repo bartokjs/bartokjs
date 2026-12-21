@@ -8,7 +8,7 @@ No, Béla Bartók is a great composer of folk-influenced modern classical music.
 
 ## Where does it run?
 
-On Node 22 and later, Bun, and Deno, with the same `serve()` and the same file. Without a server of your own, on Cloudflare Workers, AWS Lambda, Fastly Compute, and on platforms that take a Fetch API handler, like Netlify, Vercel, and Deno Deploy. [Going live](guide/going-live.md#without-a-server-of-your-own) links to a page for each.
+On Node 22 and later, Bun, and Deno, with the same `serve()` and the same file. Without a server of your own, on Cloudflare Workers, AWS Lambda, Fastly Compute, and on platforms that take a Fetch API handler, like Netlify and Vercel. [Going live](guide/going-live.md#without-a-server-of-your-own) links to a page for each.
 
 ## Is it built on the Fetch API, like Hono?
 

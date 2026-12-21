@@ -148,7 +148,6 @@ tests/e2e/deploy/vercel/api
 tests/e2e/deploy/vercel/public
 tests/e2e/deploy/fastly/bin
 tests/e2e/deploy/fastly/pkg
-tests/e2e/deploy/deno/deno.json
 .wrangler
 
 # What Cloudflare's plugin for Vite builds

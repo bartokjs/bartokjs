@@ -7,7 +7,7 @@ Bartok is a server framework for JavaScript and TypeScript. It's:
 - **Type-safe.** The type of an app has the parameters of every route, what each hook adds to the context, and every response that a route can return, with its status. A handler only sees what the hooks before it added, and [a client created from that type](docs/guide/the-typed-client.md) knows the responses of every route, the errors included. Nothing is generated, and there's no global type to declare.
 - **Secure by default.** A body has a size limit, and its content type is checked before it's parsed. Keys like `__proto__` are dropped from JSON. Cookies are `HttpOnly`, `Secure`, and `SameSite=Lax` unless you say otherwise, and no header of a proxy is believed until you say that there is one. [Security](docs/guide/security.md#what-you-already-have) lists what you get without setting anything.
 - **Performant.** The hooks of each route are put together once, when the app starts, so a request only pays for what its route uses. On Node, the request is Node's own, and no Fetch `Request` is created unless something asks for one. In the benchmarks of [the repository](https://github.com/bartokjs/bartok/tree/main/tests/speed), it's on par with Fastify on Node.
-- **Runtime- and platform-agnostic.** The same app runs on Node, Bun, and Deno, on Cloudflare Workers, AWS Lambda, Fastly Compute, Vercel, Netlify, and Deno Deploy, on uWebSockets.js, and inside an Express app. Only [the entry](docs/deploying.md) differs.
+- **Runtime- and platform-agnostic.** The same app runs on Node, Bun, and Deno, on Cloudflare Workers, AWS Lambda, Fastly Compute, Vercel, and Netlify, on uWebSockets.js, and inside an Express app. Only [the entry](docs/deploying.md) differs.
 - **Batteries-included.** Cookies and sessions, CORS and CSRF, static files and uploads, server-sent events and WebSockets, a cache, rate limits, request logs, and tracing all come with it, each in an entry of its own, so a program only loads what it uses. The list is [below](#whats-in-it).
 
 A small app looks like this:
@@ -60,7 +60,7 @@ Node runs TypeScript files as they are from 22.18 on. [Getting started](docs/gui
 - **[Server-sent events and WebSockets](docs/guide/realtime.md)**.
 - **[A cache](docs/guide/caching.md)** for responses and for values, and ETags.
 - **[Request logs, request IDs, and tracing](docs/guide/logs-and-tracing.md)**, and [timeouts and rate limits](docs/guide/timeouts-and-rate-limits.md).
-- **[A server](docs/guide/the-server.md)** for Node, Bun, and Deno that shuts down gracefully, and adapters for [Cloudflare Workers, AWS Lambda, Fastly Compute, Vercel, Netlify, and Deno Deploy](docs/deploying.md).
+- **[A server](docs/guide/the-server.md)** for Node, Bun, and Deno that shuts down gracefully, and adapters for [Cloudflare Workers, AWS Lambda, Fastly Compute, Vercel, and Netlify](docs/deploying.md).
 - **Other handlers, mounted as they are**: [Better Auth, a Hono app, or GraphQL Yoga](docs/recipes/mounting-a-fetch-handler.md), [another server behind a proxy](docs/recipes/in-front-of-another-server.md), or Bartok itself [inside an Express app](docs/recipes/moving-from-express.md).
 
 The package has an entry for each part, so a program only loads what it uses: `bartokjs` is the framework, and `bartokjs/serve`, `bartokjs/client`, `bartokjs/static`, and the others are beside it.

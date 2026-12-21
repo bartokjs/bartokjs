@@ -28,7 +28,7 @@ The options depend on the platform, which decides what the bundle can leave as a
 | Functions on Node: AWS Lambda, Netlify Functions, Vercel | `platform: "node"`                                                                                                     |
 | Cloudflare Workers                                       | `platform: "neutral"`, `resolve: { mainFields: ["module", "main"], conditionNames: ["workerd"] }`                      |
 | Fastly Compute                                           | `platform: "neutral"`, `resolve: { mainFields: ["module", "main"], conditionNames: ["fastly"] }`                       |
-| Deno: Deno Deploy, Netlify Edge Functions                | `platform: "neutral"`, `resolve: { mainFields: ["module", "main"], conditionNames: ["deno"] }`, `external: [/^node:/]` |
+| Deno: Netlify Edge Functions                             | `platform: "neutral"`, `resolve: { mainFields: ["module", "main"], conditionNames: ["deno"] }`, `external: [/^node:/]` |
 
 - **`platform: "node"`** keeps Node's built-in modules (`node:fs` and the others) as imports. That's correct when Node runs the file.
 - **`platform: "neutral"`** assumes nothing about the runtime. With it, the bundler also stops reading the `module` and `main` fields of a `package.json`, which older packages use to name their entry point. That's why `mainFields` lists them again. Without them, an import of such a package stays in the bundle unresolved, and fails at run time.

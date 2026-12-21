@@ -94,7 +94,6 @@ Each platform has a page with its entry, its configuration, and what was tested 
 | AWS Lambda         | [aws-lambda.md](../aws-lambda.md)                 |
 | Netlify            | [netlify.md](../netlify.md)                       |
 | Vercel             | [vercel.md](../vercel.md)                         |
-| Deno Deploy        | [deno-deploy.md](../deno-deploy.md)               |
 | Fastly Compute     | [fastly-compute.md](../fastly-compute.md)         |
 
 Some things in this guide need a second look there. A store in memory, for sessions, a cache, or a rate limit, is the memory of one instance, and these platforms start and stop instances as they please. Use the stores that keep their data somewhere else. And the platform is your proxy, so the adapters for Cloudflare and Fastly find the client's address by themselves.

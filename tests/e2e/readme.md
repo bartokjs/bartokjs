@@ -44,7 +44,6 @@ Node runs the tests. Whatever else is missing is skipped, and its tests with it.
 | `lambda-http-api`                            | an HTTP API of API Gateway                                                    | no                   |
 | `netlify`, `netlify-edge`                    | a function of Netlify, and one of Netlify Edge                                | no                   |
 | `vercel`                                     | a function of Vercel                                                          | no                   |
-| `deno-deploy`                                | an app of Deno Deploy                                                         | no                   |
 | `fastly`                                     | a service that is deployed                                                    | no                   |
 
 ### Against what is there already
@@ -68,7 +67,7 @@ Nothing here deploys by itself. For each platform there is a build, which makes 
 ```sh
 pnpm build                          # at the root
 cd tests/e2e
-pnpm run build-for <platform>       # cloudflare, aws, netlify, netlify-edge, vercel, deno, fastly
+pnpm run build-for <platform>       # cloudflare, aws, netlify, netlify-edge, vercel, fastly
 cd deploy/<platform>                # then the platform's own command, below
 ```
 
@@ -136,19 +135,6 @@ pnpm dlx vercel deploy --prod
 A project without a framework: `api/index.mjs` is the function, with the `fetch` that Vercel takes as a default export, and `vercel.json` sends every path to it that is not a file of `public`. The address of the client and `waitUntil` come from `@vercel/functions`, which is bundled in. `supportsCancellation` is on, so that the signal of a request says that the client went away. Deploy to production: other deployments are behind Vercel's own login by default.
 
 Run there on 2026-12-21: the function is given the path that the client asked for, and 47 tests pass. What is expected to fail is in `platforms.ts`, with what was seen: a `//` is redirected, a query is written again, no response has a length, a body that fails ends as a whole one, and after a client went away in the middle of a body the next requests found nothing in memory (the function's log was not read: `vercel logs`).
-
-### Deno Deploy
-
-```sh
-pnpm run build-for deno
-cd deploy/deno
-deno deploy create --org <org> --app bartok-testbed --source local --runtime-mode dynamic --entrypoint dist/main.mjs --region eu
-deno deploy --org <org> --app bartok-testbed --prod
-```
-
-A program (`dist/main.mjs`) that calls `Deno.serve` with the adapter for Deno, and `public` beside it, which the app serves itself. The first command makes the app, once. The tool may write a `deno.json` with the organization and the app, which is not checked in.
-
-The program can be run here as well: `DENO_SERVE_ADDRESS=tcp:127.0.0.1:8000 deno run -A dist/main.mjs`, tested as `TEST_PLATFORM=deno-deploy`.
 
 ### Fastly Compute
 

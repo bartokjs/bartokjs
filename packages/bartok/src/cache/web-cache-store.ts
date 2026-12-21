@@ -61,7 +61,7 @@ const UNTIL = "x-bartok-until";
  *   `removeItem` takes away. The platform is told for how long to keep a
  *   response and may drop it sooner. Deno does not drop what is too old:
  *   the store does when such a response is asked for, and what nobody asks
- *   for again stays, on a disk outside Deno Deploy.
+ *   for again stays, on a disk.
  * - **A response is kept as the platform keeps one**, body and all, so a
  *   body is not read into memory when it is found: it is given on as a
  *   stream.

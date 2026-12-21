@@ -363,14 +363,6 @@ export const platforms: Platform[] = [
 		],
 	},
 	{
-		name: "deno-deploy",
-		title: "an app of Deno Deploy",
-		adapter: "deno",
-		build: "deno",
-		// For a server of the entry that is started by hand, over HTTP.
-		scheme: "https",
-	},
-	{
 		name: "fastly",
 		title: "a service of Fastly Compute",
 		adapter: "fastly",

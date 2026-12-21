@@ -10,7 +10,6 @@ The same app runs on every platform. Only the entry file changes: It's a few lin
 | AWS Lambda                                                                                              | `bartokjs/aws-lambda`, or `serve()` | [aws-lambda.md](aws-lambda.md)                 |
 | Netlify: Functions and Edge Functions                                                                   | `bartokjs/fetch`                    | [netlify.md](netlify.md)                       |
 | Vercel                                                                                                  | `bartokjs/fetch`                    | [vercel.md](vercel.md)                         |
-| Deno Deploy                                                                                             | `bartokjs/deno`                     | [deno-deploy.md](deno-deploy.md)               |
 | Fastly Compute                                                                                          | `bartokjs/fastly`                   | [fastly-compute.md](fastly-compute.md)         |
 
 There are three more ways to run an app, and the reference documents them: [inside Express or Connect](reference/adapters.md#express-and-connect), [as a Fetch API handler](reference/adapters.md#a-fetch-api-handler) on a runtime that isn't listed here, and [with an adapter that you write yourself](reference/adapters.md#writing-your-own-adapter). uWebSockets.js has a separate package, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets).
