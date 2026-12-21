@@ -13,11 +13,11 @@ Deno.serve(createDenoHandler(app.createHandler(), { scheme: "https" }));
 ```
 
 ```sh
-deno deploy create --org <org> --app my-app --source local --runtime-mode dynamic --entrypoint src/main.ts
+deno deploy create --org <org> --app my-app --source local --runtime-mode dynamic --entrypoint src/main.ts --region eu
 deno deploy --org <org> --app my-app --prod
 ```
 
-The first command creates the app, and you only run it once. The CLI may write a `deno.json` file with the names of the organization and the app.
+The first command creates the app, and you only run it once. `--region` is required, and takes `us`, `eu`, or `global`. The CLI may write a `deno.json` file with the names of the organization and the app.
 
 - **Use `Deno.serve`, and not `serve()`.** Without a port, `Deno.serve` listens on the address that the platform gives it.
 - **`scheme: "https"` is required.** Deno doesn't tell a handler which scheme a request came over, and Deno Deploy only accepts HTTPS.
