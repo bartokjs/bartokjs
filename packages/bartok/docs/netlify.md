@@ -1,12 +1,12 @@
 # Netlify
 
-**Tested:** the two functions below were called as functions, on Node and on Deno, with a stand-in for what Netlify gives beside a request, by the tests of the repository. **Not yet:** Netlify itself, and `netlify dev`. What a function is given as the URL and the `Host` of a request there is not known from these tests.
+**Tested:** The repository's tests call the two functions below directly, on Node and on Deno, with a stand-in for the context object that Netlify passes along with a request. **Not yet tested:** Netlify itself, and `netlify dev`. These tests can't show which URL and which `Host` header Netlify gives a function.
 
-A function of Netlify takes a `Request` and a context and answers with a `Response`, which is what [`createFetchHandler`](reference/adapters.md#a-function-of-the-fetch-api) makes of an app. There is no adapter of its own.
+A Netlify function takes a `Request` and a context object, and returns a `Response`. [`createFetchHandler`](reference/adapters.md#a-fetch-api-handler) turns an app into such a function, so Netlify needs no adapter of its own.
 
 ## A function
 
-A site of static files, with the app behind it for every path that is not one of them:
+This example is a site of static files, where the app handles every path that isn't a file:
 
 ```ts
 // netlify/functions/app.ts
@@ -39,15 +39,15 @@ npx netlify-cli dev               # on your machine
 npx netlify-cli deploy --prod
 ```
 
-- **`remoteAddress` says where the address of the client is**: in the context, which the function is given as its second argument. Without the line a request has no address.
-- **`request.waitUntil()` is the context's**, for each request its own. Nothing is to be set for it.
-- **`preferStatic: true`** has the files of the site answered first, and the function asked for the rest. Without it the function is asked first, for the path of a file too.
-- **Netlify reads `config` out of the text of the file**, so write it as a plain object, as it stands here.
-- **Netlify bundles the function when it deploys.** The tests of the repository give it one that was already made one file ([bundling.md](bundling.md), `platform: "node"`), with the line of `config` at its end. A function with its imports, as above, is what Netlify's documentation describes, and was not tried.
+- **`remoteAddress` tells Bartok where the client's address is.** It's in the context object, which the function receives as its second argument. Without this line, a request has no address.
+- **`request.waitUntil()` calls the `waitUntil()` of each request's context.** There's nothing to configure for it.
+- **`preferStatic: true`** makes Netlify serve the site's files first, and invoke the function for everything else. Without it, Netlify invokes the function first, even for the path of a file.
+- **Netlify reads `config` by parsing the source of the file**, so write it as a plain object literal, as shown here.
+- **Netlify bundles the function when it deploys.** The repository's tests give it a function that's already bundled into one file with `platform: "node"` ([Bundling](bundling.md)), with the `config` line at its end. A function that still has its imports, like the one above, is what Netlify's documentation describes, but it wasn't tried.
 
 ## An edge function
 
-An edge function runs in front of the site, on Deno, for every path that its `config` names. Here the app answers what it has a route for and hands the rest on to the site:
+An edge function runs on Deno, in front of the site, for every path that its `config` names. In this example, the app handles the requests that it has a route for, and passes the other requests on to the site:
 
 ```ts
 // netlify/edge-functions/app.ts
@@ -67,23 +67,23 @@ export default createFetchHandler<Context>(app.createHandler(), {
 export const config = { path: "/*" };
 ```
 
-- **`onNoRoute: () => undefined`** returns nothing for a request that no route takes, which Netlify takes for "carry on": the site answers it, with a file or with its own 404.
-- **A method that a path's routes do not have is handed on as well**, so the 405 for it is not the app's there.
-- **For one file**, bundle with `external: [/^node:/]` ([bundling.md](bundling.md)).
+- **`onNoRoute: () => undefined`** returns nothing for a request that no route matches. Netlify then continues with the site, which responds with a file or with its own 404.
+- **A request whose path has a route, but not for its method, is passed on too**, so the app doesn't respond to it with a 405.
+- **To deploy a single file**, bundle with `external: [/^node:/]` ([Bundling](bundling.md)).
 
 ## Files
 
-A function has no folder of the site to read: the files are Netlify's to serve, from `publish`. `serveStatic()` is not for it.
+A function can't read the site's folder. Netlify serves those files itself, from `publish`, so don't use `serveStatic()` for them.
 
 ## Uploads
 
-**A function has no disk to keep uploaded files on.** Store them somewhere else: [`s3Storage()`](reference/forms.md#files-that-are-not-to-be-in-memory) works with any service that has S3's API. Netlify's own storage is Netlify Blobs, which has a package of its own and wasn't tried with Bartok.
+**A function has no disk to keep uploaded files on.** Store uploads in an external service: [`s3Storage()`](reference/forms.md#storing-uploaded-files) works with any S3-compatible service. Netlify's own storage is Netlify Blobs, which has its own package and wasn't tried with Bartok.
 
-Netlify also limits the size of a request to a function, so a large file has to go from the browser to the storage directly.
+Netlify also limits the size of a request to a function, so the browser has to send a large file to the storage directly. [Uploads that go straight to the bucket](recipes/uploads-straight-to-the-bucket.md) shows how to do that with an S3-compatible bucket.
 
-## To be seen on a deployment
+## Not verified on a deployment yet
 
-- The URL and the `Host` header that a function and an edge function are given: the public ones, or something of the inside. If they are not the public ones, `createFetchHandler` takes `origin`, as a server does: see [behind-a-proxy.md](behind-a-proxy.md).
-- Whether a function hears of a client that goes away.
-- How large a request to a function can be, and what a client gets for a larger one.
-- The same two under `netlify dev`.
+- The URL and the `Host` header that a function and an edge function receive: the public ones, or internal ones. If they aren't the public ones, `createFetchHandler` accepts `origin`, as a server does. [Behind a proxy](behind-a-proxy.md) explains the option.
+- Whether a function is notified when a client disconnects.
+- The largest request that a function accepts, and what a client receives for a larger one.
+- The same two functions under `netlify dev`.

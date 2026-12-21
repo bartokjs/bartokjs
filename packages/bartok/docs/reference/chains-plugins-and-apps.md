@@ -1,12 +1,12 @@
-# Chains, plugins and apps
+# Chains, plugins, and apps
 
-Hooks are added to a chain, to a plugin or to an app. The three have the same hooks, and differ in whether they have routes and in what `use` makes of them.
+You add hooks to a chain, to a plugin, or to an app. All three have the same hooks. They differ in whether they have routes, and in what `use` does with them.
 
 |            | What it has       | What `use` does with it                                                                         |
 | ---------- | ----------------- | ----------------------------------------------------------------------------------------------- |
-| `chain()`  | Hooks.            | Its hooks go on applying in the chain that uses it.                                             |
-| `plugin()` | Hooks and routes. | As if its calls were written in that place: its routes are added, and its hooks go on applying. |
-| `bartok()` | Hooks and routes. | Its routes are added. Its hooks stay with its own routes.                                       |
+| `chain()`  | Hooks.            | Its hooks keep applying in the chain that uses it.                                              |
+| `plugin()` | Hooks and routes. | The same as writing its calls in that place: Its routes are added, and its hooks keep applying. |
+| `bartok()` | Hooks and routes. | Its routes are added. Its hooks only apply to its own routes.                                   |
 
 ```ts
 import { bartok, chain, json, type BaseContext } from "bartokjs";
@@ -31,11 +31,11 @@ const app = bartok()
   });
 ```
 
-- **What a chain needs is in its type**, as the type argument of the function that starts it, and `use` checks it: using `notes` in an app without a `db` in its context is a type error at the `use`. Without the argument a chain needs the request and nothing else (`BaseContext`).
+- **A chain's requirements are in its type**, as the type argument of the function that creates it, and `use` checks it: Using `notes` in an app without a `db` in its context is a type error at the `use` call. Without the type argument, a chain only requires the request (`BaseContext`).
 - **A prefix.** `use("/notes", other)` puts the routes of an app or a plugin under a path.
-- **A function** given to `use` is a middleware; see [Middleware](hooks.md#middleware).
-- **"Plugin" is also the loose word,** here and probably wherever these are talked about: what is made to be used by an app is called a plugin, whether it has routes or not. `cors()` gives a chain, and is a plugin in that sense. Where the difference matters, the text says which one it is. An app that another app uses is a subapp.
-- **A chain uses chains alone.** An app or a plugin in it is a type error, and throws: its routes would have nowhere to go. Start with `plugin()` for a chain that uses one.
-- **A group.** `useGroup((group) => group.use(loggedIn).get(…))`, also with a prefix, is for routes with hooks of their own that are written in place: the hooks that the group adds stay in the group.
-- **What is used is taken as it is then.** A chain that is changed after it was used is not changed where it was used. `fork()` gives a copy to go on from.
-- **A handler.** `app.createHandler(options?)` makes the function that an adapter or `serve()` runs; `serve(app)` calls it for you. A chain is finished with `createHandler((ctx) => response)`, for where the routes are somewhere else, such as in the names of files.
+- **A function** passed to `use` is a middleware; see [Middleware](hooks.md#middleware).
+- **"Plugin" is also the everyday word,** here and probably wherever people talk about these: Anything that's made to be used by an app is called a plugin, whether it has routes or not. `cors()` returns a chain, and it's a plugin in that sense. Where the difference matters, the text says which one it means. An app that another app uses is a subapp.
+- **A chain can only use chains.** Using an app or a plugin in a chain is a type error, and it throws, because the routes would have nowhere to go. Start with `plugin()` if a chain has to use one.
+- **A group.** `useGroup((group) => group.use(loggedIn).get(…))`, with or without a prefix, is for routes that are written in place and have their own hooks: The hooks that the group adds stay in the group.
+- **`use` takes what it's given as it is at that moment.** Changing a chain after it was used doesn't change it where it was used. `fork()` returns a copy to continue from.
+- **A handler.** `app.createHandler(options?)` creates the function that an adapter or `serve()` runs, and `serve(app)` calls it for you. A chain is finished with `createHandler((ctx) => response)`, for when the routes are defined somewhere else, like in file names.

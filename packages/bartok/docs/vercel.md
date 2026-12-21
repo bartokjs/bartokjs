@@ -1,8 +1,8 @@
 # Vercel
 
-**Tested:** the function below was called as a function, on Node, by the tests of the repository. **Not yet:** Vercel itself. Above all, which path the function is given for a request that was rewritten to it, on which everything here depends.
+**Tested:** The repository's tests call the function below directly, on Node. **Not yet tested:** Vercel itself. The most important open question is which path a function receives for a request that was rewritten to it, because everything on this page depends on that.
 
-A function of Vercel can be an object with a `fetch` that takes a `Request` and answers with a `Response`, which is what [`createFetchHandler`](reference/adapters.md#a-function-of-the-fetch-api) makes of an app. There is no adapter of its own.
+A Vercel function can be an object with a `fetch` method that takes a `Request` and returns a `Response`. [`createFetchHandler`](reference/adapters.md#a-fetch-api-handler) turns an app into such a function, so Vercel needs no adapter of its own.
 
 ```ts
 // api/index.ts
@@ -33,28 +33,28 @@ npx vercel dev                 # on your machine
 npx vercel deploy --prod
 ```
 
-- **The rewrite sends every path to the one function** that is not a file of `public`, which Vercel serves itself.
-- **Vercel gives a function nothing beside the request.** The address of the client and `waitUntil` come from its package, `@vercel/functions`: without the two lines a request has no address, and what was given to `request.waitUntil()` is not waited for.
-- **`supportsCancellation`** is what makes the signal of a request say that the client went away.
-- **Deploy to production to try it from outside**: other deployments are behind Vercel's own login unless the project says otherwise.
-- **Vercel builds the function when it deploys.** The tests of the repository give it one that was already made one file, `api/index.mjs` ([bundling.md](bundling.md), `platform: "node"`); then that is the name in `vercel.json` too.
+- **The rewrite sends every request to the function**, except for the files in `public`, which Vercel serves itself.
+- **Vercel passes nothing but the request to a function.** The client's address and `waitUntil` come from Vercel's package, `@vercel/functions`. Without those two lines, a request has no address, and Vercel doesn't wait for the promises that are given to `request.waitUntil()`.
+- **`supportsCancellation`** makes a request's `abortSignal` fire when the client disconnects.
+- **Deploy to production to try it from outside.** Other deployments are behind Vercel's own login, unless the project's settings say otherwise.
+- **Vercel builds the function when it deploys.** The repository's tests give it a function that's already bundled into one file, `api/index.mjs`, with `platform: "node"` ([Bundling](bundling.md)). In that case, `vercel.json` has to name that file too.
 
 ## Files
 
-The files of `public` are Vercel's to serve, before the function is asked. `serveStatic()` is not for it.
+Vercel serves the files in `public` itself, before it invokes the function, so don't use `serveStatic()` for them.
 
 ## Uploads
 
-**A function has no disk to keep uploaded files on.** It can write to `/tmp`, and what it writes there isn't there for the next instance. Store them somewhere else: [`s3Storage()`](reference/forms.md#files-that-are-not-to-be-in-memory) works with any service that has S3's API.
+**A function has no disk to keep uploaded files on.** It can write to `/tmp`, but the next instance doesn't have those files. Store uploads in an external service: [`s3Storage()`](reference/forms.md#storing-uploaded-files) works with any S3-compatible service.
 
-**A request body is 4.5 MB at most** unless the project is set up for more, by [Vercel's limits](https://vercel.com/docs/functions/limitations#request-body-size), and Vercel answers a larger one with a 413 before the function is asked. For larger files, Vercel's documentation recommends that the browser sends them directly to Vercel Blob, with a token that a route of the app creates. That's done with Vercel's own package, and it wasn't tried with Bartok. With a bucket that has S3's API, [Uploads that go straight to the bucket](recipes/uploads-straight-to-the-bucket.md) does the same.
+**A request body can't be larger than 4.5 MB** unless the project is configured for more, according to [Vercel's limits](https://vercel.com/docs/functions/limitations#request-body-size). Vercel responds to a larger one with a 413 before it invokes the function. For larger files, Vercel's documentation recommends that the browser sends them directly to Vercel Blob, with a token that a route of the app creates. That requires Vercel's own package, which wasn't tried with Bartok. [Uploads that go straight to the bucket](recipes/uploads-straight-to-the-bucket.md) shows how to do the same with an S3-compatible bucket.
 
-## What a request says
+## Scheme, host, and client address
 
-By Vercel's documentation the `Host` header is the domain as the client asked for it, and Vercel writes the headers that say the client's address itself, over what a client sent. So nothing but the line for `remoteAddress` is to be set.
+According to Vercel's documentation, the `Host` header is the domain that the client requested, and Vercel overwrites the headers that carry the client's address, whatever the client sent in them. So the `remoteAddress` line is the only thing to configure.
 
-## To be seen on a deployment
+## Not verified on a deployment yet
 
-- **The path of a rewritten request.** If the function is given `/api` in place of the path that the client asked for, no route but that one answers, and `vercel.json` needs another way to send everything to the function.
-- The URL of the `Request`: its scheme and host. If they are not the public ones, `createFetchHandler` takes `origin`: see [behind-a-proxy.md](behind-a-proxy.md).
-- The same under `vercel dev`.
+- **The path of a rewritten request.** If the function receives `/api` instead of the path that the client requested, only the route for `/api` matches, and `vercel.json` needs a different way to send every request to the function.
+- The URL of the `Request`: its scheme and host. If they aren't the public ones, `createFetchHandler` accepts `origin`. [Behind a proxy](behind-a-proxy.md) explains the option.
+- The same function under `vercel dev`.

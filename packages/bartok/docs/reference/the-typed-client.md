@@ -1,6 +1,6 @@
 # The typed client
 
-`createClient` makes a client from the type of an app. It imports nothing of the server, only the type:
+`createClient` creates a client from the type of an app. It only imports the app's type, and none of the server's code:
 
 ```ts
 import { createClient } from "bartokjs/client";
@@ -22,20 +22,26 @@ if (result.status === 200) {
 }
 ```
 
-- **A route is called by its method and its pattern**, the same string that the server has, so a route is found by searching for it on either side.
-- **Every method has a function**: `get`, `post`, `put`, `patch`, `delete`, `head` and `options`. For any other one, and where the method is a value of the program, **`request`** takes it first, written as the route has it: `client.request("PURGE", "/cache/{key}", { params: { key } })`.
-- **`head` asks what answers a `HEAD` on the server**: the route for `HEAD` of the path, or else its `GET` route, with the options of that route. The `body` of the result is `undefined` whatever the content type says, and nothing reads the response; its headers are in `response`.
-- **`params`** are needed when the pattern has any, and are encoded. **`body`** is what the route's parser takes, the input type of its schema, and is sent as JSON; a route without a parser takes none.
-- **A body that is not JSON is sent as what it is**, for a route whose parser takes it: a `FormData` as `multipart/form-data` and a `URLSearchParams` as `application/x-www-form-urlencoded` (`parseFormData()`), and bytes as `application/octet-stream` (`parseBytes()`: an `ArrayBuffer`, a view of one, or a `Blob`, which may say its own type). Everything else is JSON, a string too.
-- **`contentType` in a call says otherwise**, and the types ask for it where the body would not be sent right without it: `{ body: "Hello", contentType: "text/plain" }` for `parseText()` (which takes a `Blob` or bytes as well), `{ body: bytes, contentType: "image/png" }` for a parser that takes `image/*`, and the content type of a [codec](bodies-and-schemas.md#another-notation), which the client has to be given (below). A client that has the codec reads the responses of that type with it too. A route that reads JSON as a text, to check a signature over it (`parseText({ contentTypes: ["application/json"] })`), takes bytes alone, with the type said: `{ body: new TextEncoder().encode(raw), contentType: "application/json" }`, or a `Blob`. A string is not taken there, since the client writes a string that is named `application/json` as JSON, in quotes. JSON by another name (`application/merge-patch+json`) is such a type: its codec is `jsonCodec(type)`, and without it the client refuses to send a value as that, before anything is sent.
-- **A route that takes more than one kind of body** (`parseBody()`) is called with any of them, each checked against what the route takes as that.
-- **`query` is typed by the route's schema for it**, from the schema's input type: its keys, and which of them can be left out. A value is typed as it is written in a URL. A string stays what the schema says, with its literals (`sort?: "asc" | "desc"`), and so does an array of strings, which is written as a key that comes once for each value. Everything else is a string or an array of strings: the `limit` of `z.coerce.number()` is given as `"5"`, since that is what is sent. A key without a value is left out. A route without a schema for its query takes anything that `URLSearchParams` takes, or such an object.
-- **For a server that reads the query with a parser of its own**, the client is given what writes it: `createClient<typeof app>({ querySerializer: stringify })`, with the `stringify` of `qs` for a server that has `queryParser(parse)`. It is given a query that is an object, and gives the query string without its `?`. An object in a query keeps its keys in the type, and without a serializer the client refuses to send one: there is no one way to write it.
-- **The result is one of the route's responses, told apart by `status`**, with its `body` and its `contentType`, and `response` is the `Response` itself. A body is parsed when it is `application/json`. Anything else is left unread: `body` is `undefined`, in the type as well, and `await result.response.text()` reads it where it is wanted. A response without a body has `undefined` too, so a `null` is one that the server sent.
-- **There is always a branch without a type.** A status that the route does not declare has a `body` of `unknown`: a 500, the answer of a proxy on the way, a 404 from another version of the server. A response is never thrown, whatever its status; a request that gets no response rejects, as `fetch` does.
-- **For an app with hundreds of routes**, name its table first, which TypeScript checks faster: `interface Api extends RouteTable<typeof app> {}` and `createClient<Api>()`.
+- **You call a route by its method and its pattern**, which is the same string that the server has. A search for that string finds the route on both sides.
+- **Every common method has a function**: `get`, `post`, `put`, `patch`, `delete`, `head`, and `options`. For any other method, or when the method is a variable, use **`request`**. It takes the method first, written as the route has it: `client.request("PURGE", "/cache/{key}", { params: { key } })`.
+- **`head` calls the route that responds to a `HEAD` request on the server**: the path's `HEAD` route, or its `GET` route when it has none, with that route's options. The `body` of the result is `undefined` whatever the content type is, and the client doesn't read the response. Its headers are in `response`.
+- **`params`** is required when the pattern has parameters, and the client encodes the values. **`body`** has the type that the route's parser accepts, which is the input type of its schema, and it's sent as JSON. A route without a parser doesn't accept a body.
+- **A body that isn't JSON is sent in its own format**, for a route whose parser accepts it. A `FormData` is sent as `multipart/form-data` and a `URLSearchParams` as `application/x-www-form-urlencoded`, both for `parseFormData()`. Bytes are sent as `application/octet-stream`, for `parseBytes()`: an `ArrayBuffer`, a view of one, or a `Blob`, which can have its own type. Everything else is sent as JSON, including a string.
+- **`contentType` in a call overrides the default**, and the types require it where the body wouldn't be sent correctly without it:
+  - `{ body: "Hello", contentType: "text/plain" }` for `parseText()`, which accepts a `Blob` or bytes as well.
+  - `{ body: bytes, contentType: "image/png" }` for a parser that accepts `image/*`.
+  - The content type of a [codec](bodies-and-schemas.md#codecs), which you have to give to the client (see below). A client that has the codec also reads the responses of that type with it.
 
-**What the client reads beside JSON is given to it**, as codecs and readers:
+  A route that reads JSON as text, to verify a signature over it (`parseText({ contentTypes: ["application/json"] })`), only accepts bytes, with the content type given: `{ body: new TextEncoder().encode(raw), contentType: "application/json" }`, or a `Blob`. It doesn't accept a string, because the client serializes a string whose content type is `application/json` as JSON, with quotes around it. JSON under another content type (`application/merge-patch+json`) needs a codec too: Its codec is `jsonCodec(type)`, and without it the client refuses to send a value as that type, before anything is sent.
+
+- **A route that accepts more than one kind of body** (`parseBody()`) can be called with any of them. Each one is checked against what the route accepts for that kind.
+- **`query` is typed by the route's query schema**, from the schema's input type: its keys, and which of them are optional. A value has the type that it has when it's written in a URL. A string keeps the schema's type, with its literals (`sort?: "asc" | "desc"`). So does an array of strings, which is written as one key that's repeated for each value. Everything else is a string or an array of strings: The `limit` of `z.coerce.number()` is given as `"5"`, because that's what is sent. A key without a value is omitted. A route without a query schema accepts anything that the `URLSearchParams` constructor accepts, or a `URLSearchParams` object.
+- **For a server that parses the query with its own parser**, give the client the matching serializer: `createClient<typeof app>({ querySerializer: stringify })`, with the `stringify` of `qs` for a server that has `queryParser(parse)`. The serializer receives a query that's an object, and returns the query string without its `?`. An object inside a query keeps its keys in the type. Without a serializer, the client refuses to send one, because there's no single way to write it.
+- **The result is one of the route's responses, and `status` tells them apart.** Each one has its `body` and its `contentType`, and `response` is the `Response` itself. The client parses a body when its content type is `application/json`. It leaves any other body unread: `body` is `undefined`, in the type as well, and you can read it with `await result.response.text()` when you need it. A response without a body has `undefined` too, so a `null` body is a `null` that the server sent.
+- **There's always an untyped branch.** For a status that the route doesn't declare, `body` is `unknown`: a 500, a response from a proxy on the way, a 404 from another version of the server. The client never throws a response, whatever its status. A request that gets no response rejects, as it does with `fetch`.
+- **For an app with hundreds of routes**, name its route table first, because TypeScript checks a named interface faster: `interface Api extends RouteTable<typeof app> {}` and `createClient<Api>()`.
+
+**To read anything other than JSON, give the client codecs and readers:**
 
 ```ts
 import {
@@ -57,12 +63,12 @@ const client = createClient<typeof app, typeof options>({
 });
 ```
 
-- **A codec** reads the responses of its content type, and their `body` keeps the type that the route says. `jsonCodec(type)` is one for JSON by another name, which the client does not take for JSON by itself. A codec that only writes reads nothing.
-- **A reader** is a function that reads the responses of a content type, and their `body` has the type of what it returns. `readText` and `readBytes` are two, and `eventStreamReader()` is below.
-- **The type of the options is given second.** What the client reads is in the type of every `body`, so readers and codecs are not taken without it: that is a type error, which says what to write.
-- **A route that is called once** needs neither: its `body` is `undefined`, and `result.response` is there to read.
+- **A codec** reads the responses of its content type, and their `body` keeps the type that the route declares. `jsonCodec(type)` is a codec for JSON under another content type, which the client doesn't treat as JSON by itself. A codec that only writes doesn't read any response.
+- **A reader** is a function that reads the responses of one content type, and their `body` has the reader's return type. `readText` and `readBytes` are two readers, and `eventStreamReader()` is described below.
+- **Pass the type of the options as the second type argument.** The readers and codecs determine the type of every `body`, so the client doesn't accept them without that type argument. You get a type error that says what to write.
+- **For a route that you call once**, you need neither a codec nor a reader. Its `body` is `undefined`, and you can read `result.response` yourself.
 
-A reader of the program's own turns a response into anything: an error for a problem document, say.
+A reader that you write can turn a response into anything, for example a problem document into an error:
 
 ```ts
 const options = {
@@ -78,10 +84,10 @@ const result = await client.get("/notes/{id}", { params: { id: "7" } });
 if (result.status === 404) throw result.body; // a ProblemError
 ```
 
-- **The key is the content type** without its parameters and in lower case. A reader comes before a codec, and before the client's own way for JSON.
-- **It is given the response unread, and the request**: its URL, what was given to `fetch` with it, and the `fetch` of the client. So a reader of a stream can ask again where the stream broke off.
+- **The key is the content type**, without its parameters and in lowercase. A reader takes precedence over a codec, and over the client's own handling of JSON.
+- **A reader receives the unread response, and the request**: its URL, the options that were passed to `fetch` with it, and the client's `fetch`. So a reader of a stream can send the request again from where the stream broke off.
 
-**A stream of server-sent events** is read with `eventStreamReader()`, which makes its body the events:
+**To read a stream of server-sent events**, use `eventStreamReader()`. The `body` of the result is then the stream of events:
 
 ```ts
 import {
@@ -103,7 +109,7 @@ for await (const event of body as EventStream) {
 }
 ```
 
-- **It reads as a browser's `EventSource` does**: an event is a `message` unless it has a name, lines of data are joined, comments are passed over, an event without data is not given, and an ID stays until another is said.
-- **Leaving the loop lets go of the connection**, and so does the `signal` of the call, which ends the loop with the error of the abort.
-- **`reconnect`** asks again when a stream ends or breaks, with the same request and the last ID in `Last-Event-ID`, after the time that the stream said with `retry` (3 seconds until it does, or the option `retry`). It goes on until the server answers with a 204; another answer that is no event stream is an error, with the response as its `cause`. Without it the events end where the response ends.
-- **The type is not there yet**: a route that answers with a stream does not say so in its type, so the `body` is `unknown` and the program says what it is.
+- **It parses the stream as a browser's `EventSource` does.** An event's type is `message` unless it has a name, lines of data are joined, comments are skipped, an event without data isn't delivered, and an ID stays in effect until the stream sends another one.
+- **Leaving the loop closes the connection.** So does the `signal` of the call, which ends the loop with the abort's error.
+- **`reconnect`** sends the same request again when a stream ends or breaks, with the last ID in `Last-Event-ID`. It waits for the delay that the stream set with `retry` first (3 seconds until the stream sets one, or the `retry` option). It keeps reconnecting until the server responds with a 204. Any other response that isn't an event stream is an error, with the response as its `cause`. Without `reconnect`, the events end where the response ends.
+- **The events aren't typed yet.** A route that responds with a stream doesn't say so in its type, so `body` is `unknown`, and you have to cast it.

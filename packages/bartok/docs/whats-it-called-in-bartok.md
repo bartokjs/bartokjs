@@ -13,7 +13,7 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 | `app.all()`                                                             | The same, but [not for middleware](#all-isnt-for-middleware) |
 | Fastify's `app.route()`, Hono's `app.on()`                              | `route(method, pattern, handler)`                            |
 | `req.params`, `c.req.param()`                                           | `ctx.params`                                                 |
-| `req.route`, `request.routeOptions.url`, matched route pattern          | [`ctx.route.pattern`](reference/the-route-of-a-request.md)   |
+| `req.route`, `request.routeOptions.url`, matched route pattern          | [`ctx.route.pattern`](reference/the-matched-route.md)        |
 | Fastify's route constraints, `host`, `version`                          | [`NO_MATCH`](guide/hooks.md#letting-another-route-respond)   |
 | Express's `next("route")`, calling `next()` in a Hono handler           | [`NO_MATCH`](guide/hooks.md#letting-another-route-respond)   |
 | Internal redirect, changing `req.url`                                   | [`rewrite()`](reference/rewrites.md)                         |
@@ -42,19 +42,19 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 
 ## Requests
 
-| You know it as                                                    | In Bartok                                                                                |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `express.json()`, `c.req.json()`, `req.body`                      | [`parseJson()`](reference/bodies-and-schemas.md), then `ctx.body`                        |
-| `multer`, `@fastify/multipart`, `c.req.parseBody()`, file uploads | [`parseFormData()`](reference/forms.md), then `ctx.body`                                 |
-| `express.text()`, `express.raw()`                                 | [`parseText()`, `parseBytes()`](reference/bodies-and-schemas.md#a-body-that-is-not-json) |
-| `req.query`, `c.req.query()`                                      | [`schema({ query })`](reference/bodies-and-schemas.md) or `parseQuery()`                 |
-| Validators, Fastify's `schema`, `zValidator`, Elysia's `t`        | [`schema()` and `parseJson(schema)`](reference/bodies-and-schemas.md)                    |
-| `bodyLimit`, the `limit` option of `express.json()`               | The `maxSize` option of the body parsers, 1 MiB by default in `parseJson()`              |
-| `req.get()`, `c.req.header()`                                     | `ctx.request.headers.get()`                                                              |
-| `req.ip`, `getConnInfo(c)`                                        | `ctx.request.remoteAddress`                                                              |
-| `trust proxy`, `trustProxy`, `X-Forwarded-For`                    | [The `proxy` option](reference/a-server.md#behind-a-proxy)                               |
-| `req.raw`, `c.req.raw`, the original request                      | `ctx.request.adapter`, or `ctx.request.toWebRequest()` for a Fetch API `Request`         |
-| `c.executionCtx.waitUntil()`                                      | `ctx.request.waitUntil()`                                                                |
+| You know it as                                                    | In Bartok                                                                               |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `express.json()`, `c.req.json()`, `req.body`                      | [`parseJson()`](reference/bodies-and-schemas.md), then `ctx.body`                       |
+| `multer`, `@fastify/multipart`, `c.req.parseBody()`, file uploads | [`parseFormData()`](reference/forms.md), then `ctx.body`                                |
+| `express.text()`, `express.raw()`                                 | [`parseText()`, `parseBytes()`](reference/bodies-and-schemas.md#bodies-that-arent-json) |
+| `req.query`, `c.req.query()`                                      | [`schema({ query })`](reference/bodies-and-schemas.md) or `parseQuery()`                |
+| Validators, Fastify's `schema`, `zValidator`, Elysia's `t`        | [`schema()` and `parseJson(schema)`](reference/bodies-and-schemas.md)                   |
+| `bodyLimit`, the `limit` option of `express.json()`               | The `maxSize` option of the body parsers, 1 MiB by default in `parseJson()`             |
+| `req.get()`, `c.req.header()`                                     | `ctx.request.headers.get()`                                                             |
+| `req.ip`, `getConnInfo(c)`                                        | `ctx.request.remoteAddress`                                                             |
+| `trust proxy`, `trustProxy`, `X-Forwarded-For`                    | [The `proxy` option](reference/serve.md#behind-a-proxy)                                 |
+| `req.raw`, `c.req.raw`, the original request                      | `ctx.request.adapter`, or `ctx.request.toWebRequest()` for a Fetch API `Request`        |
+| `c.executionCtx.waitUntil()`                                      | `ctx.request.waitUntil()`                                                               |
 
 ## Responses
 
@@ -67,7 +67,7 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 | `res.redirect()`, `c.redirect()`                            | No helper: `empty({ status: 302, headers: { location: "/login" } })`                          |
 | `res.format()`, `accepts()`, content negotiation            | [`negotiate()`](recipes/content-negotiation.md)                                               |
 | `res.sendFile()`                                            | [`file()`](reference/files.md)                                                                |
-| `express.static()`, `@fastify/static`, `serveStatic`        | [`serveStatic()`](reference/files.md#a-directory)                                             |
+| `express.static()`, `@fastify/static`, `serveStatic`        | [`serveStatic()`](reference/files.md#serving-a-directory)                                     |
 | `streamSSE()`, Elysia's `sse()`, `EventSource`              | [`serverSentEvents()`](reference/server-sent-events.md)                                       |
 | `upgradeWebSocket()`, `@fastify/websocket`, Elysia's `ws()` | [`webSocket()`](https://github.com/bartokjs/bartok/tree/main/packages/ws) from `@bartokjs/ws` |
 
@@ -83,35 +83,35 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 
 ## Features that are often middleware
 
-| You know it as                                           | In Bartok                                                                                         |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `cors`, `@fastify/cors`                                  | [`cors()`](reference/cors.md)                                                                     |
-| `cookie-parser`, `@fastify/cookie`, `getCookie()`        | [`cookie()`](reference/cookies.md), then `ctx.cookie`                                             |
-| `express-session`, `@fastify/session`                    | [`session()`](reference/sessions.md), then `ctx.session`                                          |
-| `csurf`, `@fastify/csrf-protection`, `csrf`              | [`csrf()`](reference/csrf.md)                                                                     |
-| `helmet`, `secureHeaders()`                              | [A short hook you can copy](reference/security-headers.md)                                        |
-| Hono's `cache`, response caching                         | [`cache()`](reference/a-cache.md)                                                                 |
-| `http-proxy-middleware`, `@fastify/http-proxy`           | [`proxy()`](recipes/in-front-of-another-server.md)                                                |
-| `compression`, `@fastify/compress`                       | [The Express middleware itself](reference/adapters.md#middleware-of-node-around-the-app), on Node |
-| `morgan`, `pino-http`, Hono's `logger()`, `request.log`  | [`requestLog()`](reference/a-log.md), then `ctx.log`                                              |
-| `express-request-id`, Hono's `requestId()`, `request.id` | [`requestId()`](reference/a-request-id.md), then `ctx.requestId`                                  |
-| `express-rate-limit`, `@fastify/rate-limit`              | [`rateLimit()`](reference/a-rate-limit.md)                                                        |
-| `connect-timeout`, Hono's `timeout()`                    | [`timeout()`](reference/a-timeout.md)                                                             |
-| Hono's `etag()`, `@fastify/etag`                         | [`etag()`](reference/an-entity-tag.md)                                                            |
-| OpenTelemetry instrumentation, `@fastify/otel`           | [`tracing()`](reference/tracing.md)                                                               |
-| JWT, bearer tokens, `@fastify/jwt`, Hono's `jwt()`       | No helper: [a guard that checks the token](reference/tokens.md)                                   |
-| Basic auth, OpenAPI, Swagger                             | Nothing built in                                                                                  |
+| You know it as                                           | In Bartok                                                                                      |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `cors`, `@fastify/cors`                                  | [`cors()`](reference/cors.md)                                                                  |
+| `cookie-parser`, `@fastify/cookie`, `getCookie()`        | [`cookie()`](reference/cookies.md), then `ctx.cookie`                                          |
+| `express-session`, `@fastify/session`                    | [`session()`](reference/sessions.md), then `ctx.session`                                       |
+| `csurf`, `@fastify/csrf-protection`, `csrf`              | [`csrf()`](reference/csrf.md)                                                                  |
+| `helmet`, `secureHeaders()`                              | [A short hook you can copy](reference/security-headers.md)                                     |
+| Hono's `cache`, response caching                         | [`cache()`](reference/cache.md)                                                                |
+| `http-proxy-middleware`, `@fastify/http-proxy`           | [`proxy()`](recipes/in-front-of-another-server.md)                                             |
+| `compression`, `@fastify/compress`                       | [The Express middleware itself](reference/adapters.md#node-middleware-around-the-app), on Node |
+| `morgan`, `pino-http`, Hono's `logger()`, `request.log`  | [`requestLog()`](reference/request-log.md), then `ctx.log`                                     |
+| `express-request-id`, Hono's `requestId()`, `request.id` | [`requestId()`](reference/request-id.md), then `ctx.requestId`                                 |
+| `express-rate-limit`, `@fastify/rate-limit`              | [`rateLimit()`](reference/rate-limit.md)                                                       |
+| `connect-timeout`, Hono's `timeout()`                    | [`timeout()`](reference/timeout.md)                                                            |
+| Hono's `etag()`, `@fastify/etag`                         | [`etag()`](reference/etag.md)                                                                  |
+| OpenTelemetry instrumentation, `@fastify/otel`           | [`tracing()`](reference/tracing.md)                                                            |
+| JWT, bearer tokens, `@fastify/jwt`, Hono's `jwt()`       | No helper: [a guard that checks the token](reference/tokens.md)                                |
+| Basic auth, OpenAPI, Swagger                             | Nothing built in                                                                               |
 
 ## Servers, clients, and tests
 
-| You know it as                                             | In Bartok                                                                                      |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `app.listen(3000)`                                         | [`serve(app, { port: 3000 })`](reference/a-server.md)                                          |
-| `app.fetch`, `app.handle`                                  | [`createFetchHandler(app.createHandler())`](reference/adapters.md#a-function-of-the-fetch-api) |
-| `supertest`, Fastify's `inject()`, Hono's `app.request()`  | [`createFetchHandler`](reference/testing.md), no server needed                                 |
-| Calling your own API from a handler                        | [`selfFetch(ctx)`](reference/asking-the-app-from-inside-it.md)                                 |
-| Hono's RPC client `hc`, Elysia's Eden Treaty               | [`createClient()`](reference/the-typed-client.md)                                              |
-| `app.mount()`, using an app written with another framework | [`mount()`](reference/mounting-a-fetch-handler.md)                                             |
+| You know it as                                             | In Bartok                                                                              |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `app.listen(3000)`                                         | [`serve(app, { port: 3000 })`](reference/serve.md)                                     |
+| `app.fetch`, `app.handle`                                  | [`createFetchHandler(app.createHandler())`](reference/adapters.md#a-fetch-api-handler) |
+| `supertest`, Fastify's `inject()`, Hono's `app.request()`  | [`createFetchHandler`](reference/testing.md), no server needed                         |
+| Calling your own API from a handler                        | [`selfFetch(ctx)`](reference/calling-your-own-app.md)                                  |
+| Hono's RPC client `hc`, Elysia's Eden Treaty               | [`createClient()`](reference/the-typed-client.md)                                      |
+| `app.mount()`, using an app written with another framework | [`mount()`](reference/mounting-a-fetch-handler.md)                                     |
 
 ## Habits that don't carry over
 

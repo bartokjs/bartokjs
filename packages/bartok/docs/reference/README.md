@@ -1,17 +1,17 @@
 # Reference
 
-Every function, every option, and every caveat, a part to a page. These pages were the readme before the [guide](../README.md) was written. The guide teaches one concept at a time. These have everything about each part, and they're terser.
+Every function, every option, and every caveat, with a page for each part. These pages were the readme before the [guide](../README.md) was written. The guide teaches one concept at a time. These pages have everything about each part, and they're terser.
 
 ## The app
 
 - [Routes](routes.md): methods, patterns, which route wins, and a faster matcher
-- [Hooks](hooks.md): what runs before and after a handler, a request that no route takes, guards, and middleware
-- [Chains, plugins and apps](chains-plugins-and-apps.md): `chain()`, `plugin()`, `bartok()`, and what `use` makes of each
-- [What a hook may return](what-a-hook-may-return.md)
+- [Hooks](hooks.md): what runs before and after a handler, requests that match no route, guards, and middleware
+- [Chains, plugins, and apps](chains-plugins-and-apps.md): `chain()`, `plugin()`, `bartok()`, and what `use` does with each
+- [Hook return values](hook-return-values.md)
 - [Cleanup](cleanup.md): `onCleanup`
-- [Meta](meta.md): what a route says about itself, `defineMeta` and `meta`
+- [Meta](meta.md): what a route declares about itself, `defineMeta`, and `meta`
 - [Route hooks](route-hooks.md): `onRoutesResolved`
-- [The route of a request](the-route-of-a-request.md): `ctx.route`
+- [The matched route](the-matched-route.md): `ctx.route`
 
 ## Requests and responses
 
@@ -19,19 +19,19 @@ Every function, every option, and every caveat, a part to a page. These pages we
 - [Responses](responses.md): `text()`, `html()`, `json()`, `empty()`
 - [Bodies and schemas](bodies-and-schemas.md): `parseJson()`, `schema()`, `parseText()`, `parseBytes()`, `parseBody()`, codecs
 - [Errors](errors.md): `fail()` and the error map
-- [What a client would rather have](what-a-client-would-rather-have.md): `negotiate()`
+- [Content negotiation](content-negotiation.md): `negotiate()`
 - [The typed client](the-typed-client.md): `createClient`
 - [Testing](testing.md)
 
-## Routing beyond one route
+## Advanced routing
 
-- [Routes that decline](routes-that-decline.md): `NO_MATCH`
+- [Declining a request](declining-a-request.md): `NO_MATCH`
 - [Rewrites](rewrites.md): `rewrite()`
-- [Asking the app from inside it](asking-the-app-from-inside-it.md): `selfFetch()` and `dispatch()`
+- [Calling your own app](calling-your-own-app.md): `selfFetch()` and `dispatch()`
 - [Mounting a Fetch handler](mounting-a-fetch-handler.md): `mount()`
-- [A proxy](a-proxy.md): `proxy()`
+- [Proxy](proxy.md): `proxy()`
 
-## Who is asking, and from where
+## Sessions and security
 
 - [Cookies](cookies.md): `cookie()`
 - [Sessions](sessions.md): `session()` and its stores
@@ -42,22 +42,22 @@ Every function, every option, and every caveat, a part to a page. These pages we
 
 ## Running in production
 
-- [A request ID](a-request-id.md): `requestId()`
-- [A log](a-log.md): `requestLog()`
+- [Request ID](request-id.md): `requestId()`
+- [Request log](request-log.md): `requestLog()`
 - [Tracing](tracing.md): `tracing()`
-- [A timeout](a-timeout.md): `timeout()`
-- [A rate limit](a-rate-limit.md): `rateLimit()` and `rateLimiter()`
-- [A cache](a-cache.md): `cache()`, `computeCached()`, and the stores
-- [An entity tag](an-entity-tag.md): `etag()`
+- [Timeout](timeout.md): `timeout()`
+- [Rate limit](rate-limit.md): `rateLimit()` and `rateLimiter()`
+- [Cache](cache.md): `cache()`, `computeCached()`, and the stores
+- [ETags](etag.md): `etag()`
 
 ## Files, forms, and streams
 
 - [Files](files.md): `file()` and `serveStatic()`
-- [Forms](forms.md): `parseFormData()`, uploads, and where they are stored
+- [Forms](forms.md): `parseFormData()`, uploads, and where they're stored
 - [Server-sent events](server-sent-events.md)
 - [WebSockets](websockets.md)
 
-## Where it runs
+## Servers and adapters
 
-- [A server](a-server.md): `serve()`, and a server behind a proxy
-- [Adapters](adapters.md): Node, Bun, Deno, Express and Connect, Cloudflare Workers, Fastly Compute, AWS Lambda, a function of the Fetch API, and an adapter of your own
+- [The server](serve.md): `serve()`, and a server behind a proxy
+- [Adapters](adapters.md): Node, Bun, Deno, Express and Connect, Cloudflare Workers, Fastly Compute, AWS Lambda, a Fetch API handler, and writing your own adapter

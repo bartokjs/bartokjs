@@ -1,6 +1,6 @@
 # Cleanup
 
-A hook that takes something on the way in (a transaction, a lock, a connection) has to give it back however the request ends. `afterSerialization` is not the place: it does not run for a route that declines or rewrites. `onCleanup` always runs.
+A hook that acquires something before the handler (a transaction, a lock, a connection) has to release it however the request ends. `afterSerialization` isn't the place for that, because it doesn't run for a route that declines or rewrites. `onCleanup` always runs.
 
 ```ts
 import { bartok } from "bartokjs";
@@ -16,9 +16,9 @@ const app = bartok().wrapDerive("tx", async () => {
 });
 ```
 
-The transaction is committed in `afterSerialization` and not in `afterHandler`, which a response that is not typed never reaches: a route that answers with a file or a stream would be neither committed nor rolled back there. What was thrown and not answered is a 500 by then, and is rolled back; so is a 404 from `fail`, and which statuses count as failed is the app's to say. A route that declines or rewrites gets neither, so `release` has to cope with a transaction that is still open.
+The transaction is committed in `afterSerialization` and not in `afterHandler`, because a response that isn't typed never reaches `afterHandler`: A route that responds with a file or a stream would be neither committed nor rolled back there. An unhandled error is already a 500 at that point, and it's rolled back. So is a 404 from `fail`. The app decides which statuses count as failures. A route that declines or rewrites gets neither a commit nor a rollback, so `release` has to handle a transaction that's still open.
 
-It is one of the hooks that `wrap`, `wrapDerive` and `wrapRefine` can return, and a hook of the chain, which is given the context:
+`onCleanup` is one of the hooks that `wrap`, `wrapDerive`, and `wrapRefine` can return. It's also a hook of the chain, which receives the context:
 
 ```ts
 const app = bartok()
@@ -26,14 +26,14 @@ const app = bartok()
   .onCleanup((ctx) => ctx.span.end());
 ```
 
-- **When.** After every `afterSerialization` hook, the last one added first. It runs after a response, after an error, and after `NO_MATCH` or a rewrite.
-- **Once for each run of the chain.** A request that goes on to another route runs the hooks of the chain again, and that route starts when the cleanups of the first run are done. So `onCleanup` is about one run, not about the request: do not give back there what you keep for the whole request.
-- **Only for what the run got to.** A cleanup that was added after the hook that stopped the run does not run. In the second example the span is not ended when `derive` threw before there was one.
-- **It is not told how the run ended**, and it cannot change the response. It may return a promise, which is waited for.
-- **It runs before a body that is streamed is sent.** The run is over when there is a response, and a body that is a stream is read after that, while it is sent. So such a body must not read from what a cleanup gives back: the rows of a query would be read from a connection that was released. For the same reason a span that is ended in a cleanup has the time until the response was made, not until its body was sent. There is no hook for the moment when a response has been sent: where a server is given a `Response`, it is not told what became of it. On Node [a middleware can wait for it](adapters.md#when-a-response-has-been-sent).
-- **An error from it** is reported as an unhandled error. The other cleanups still run, and the response stays what it was.
+- **When.** After every `afterSerialization` hook, and the last one added runs first. It runs after a response, after an error, and after `NO_MATCH` or a rewrite.
+- **Once for each run of the chain.** A request that moves on to another route runs the chain's hooks again, and that route starts when the cleanups of the first run are done. So `onCleanup` belongs to one run, not to the request: Don't release there what you keep for the whole request.
+- **Only for the hooks that the run reached.** A cleanup that was added after the hook that stopped the run doesn't run. In the second example, the span isn't ended if `derive` threw before it created one.
+- **It isn't told how the run ended**, and it can't change the response. It may return a promise, which is awaited.
+- **It runs before a streamed body is sent.** The run is over when there's a response, and a streamed body is read after that, while it's being sent. So such a body must not read from something that a cleanup releases: The rows of a query would be read from a connection that was already released. For the same reason, a span that's ended in a cleanup measures the time until the response was created, not until its body was sent. There's no hook for the moment when a response has been sent: Where Bartok hands the platform a `Response`, the platform doesn't tell it what happened to that response. On Node, [a middleware can wait for it](adapters.md#when-the-response-has-been-sent).
+- **An error that it throws** is reported as an unhandled error. The other cleanups still run, and the response stays as it was.
 
-A stream takes what it needs itself, and gives it back in its `finally`, which runs when the body has been sent and also when the client goes away before that:
+A stream acquires what it needs itself, and releases it in its `finally` block, which runs when the body has been sent, and also when the client disconnects before that:
 
 ```ts
 app.get("/export", () => {

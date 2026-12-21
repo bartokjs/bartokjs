@@ -1,6 +1,6 @@
 # @bartokjs/ws
 
-WebSockets for a [Bartok](https://github.com/bartokjs/bartok) app, with one API on Node, Bun, Deno, Cloudflare Workers and uWebSockets.js. It is shaped like the server-sent events of the core (`bartokjs/sse`): a function for one connection, and a hub for many.
+WebSockets for a [Bartok](https://github.com/bartokjs/bartok) app, with the same API on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js. The API is modeled on the core's server-sent events (`bartokjs/sse`): a function for a single connection, and a hub for many.
 
 ## Install
 
@@ -8,11 +8,11 @@ WebSockets for a [Bartok](https://github.com/bartokjs/bartok) app, with one API 
 npm install bartokjs @bartokjs/ws
 ```
 
-On Node the connections are made by the [`ws`](https://github.com/websockets/ws) library, which is a dependency of this package and is loaded when the first client connects. Bun, Deno and Cloudflare Workers have WebSockets of their own, and `ws` is never loaded there.
+On Node, the [`ws`](https://github.com/websockets/ws) library creates the connections. It's a dependency of this package, and it's loaded when the first client connects. Bun, Deno, and Cloudflare Workers have their own WebSocket implementations, so `ws` is never loaded there.
 
 ## Use
 
-A WebSocket is the answer of a route, as anything else is:
+A route returns a WebSocket like any other response:
 
 ```ts
 import { bartok } from "bartokjs";
@@ -33,9 +33,9 @@ const app = bartok().get("/echo", ({ request }) =>
 serve(app);
 ```
 
-A message is a `string` when the client sent a text and a `Uint8Array` when it sent bytes, and `peer.send()` takes the same two.
+A message is a `string` when the client sent text, and a `Uint8Array` when it sent binary data. `peer.send()` accepts the same two types.
 
-What the handler knows of the request by then is what the functions close over: the user that a hook found, a parameter of the path. A handler that refuses a client returns another response in place of this one.
+The callbacks are closures, so they can use everything that the handler knows about the request, like the user that a hook found or a path parameter. To reject a client, the handler returns a different response instead of this one.
 
 ### A hub, for many clients
 
@@ -64,46 +64,46 @@ chat.broadcast("to everybody");
 chat.peers.size;
 ```
 
-- **`upgrade(ctx)`** is called for each request that asks for a WebSocket, with the context of the route. What it returns is the peer's `data`, unless it is a response, which is then the answer.
-- **`open(peer)`**, **`message(peer, data)`** and **`close(peer, code, reason)`** are called for the connection. `close` is called once, whichever side ended it: with what the client said, with what `peer.close()` was told, or with 1006 for a connection that broke.
-- **`shutdown(peer)`** is called for each open peer when the server starts to close, for a last message. The peer is then closed with the code 1001.
-- **What `message` throws** (or a promise of it that rejects) is reported as an error of the request, and closes the connection with the code 1011.
-- **A `message` that waits is not waited for.** The next message is given while the promise of the last is pending, and so is `close`, as the platforms themselves do it: what has to happen in order is the program's to keep in order. `open` is not waited for either, so what must be done before the first message is done before its first `await`.
-- **A peer** has `send(data)`, `ping()`, `close(code?, reason?)`, `closed`, `data` and `protocol`.
+- **`upgrade(ctx)`** is called with the route's context for each request that asks for a WebSocket. Its return value becomes the peer's `data`, unless it's a response. A response is sent to the client as it is, and no connection is made.
+- **`open(peer)`**, **`message(peer, data)`**, and **`close(peer, code, reason)`** are called for the connection. `close` is called once, whichever side closed the connection. It gets the code and the reason that the client sent, the ones that `peer.close()` was called with, or 1006 for a connection that broke.
+- **`shutdown(peer)`** is called for each open peer when the server starts to shut down, so that you can send a last message. The peer is then closed with the code 1001.
+- **An error that `message` throws**, or a rejection of the promise that it returns, is reported as an error of the request, and the connection is closed with the code 1011.
+- **The hub doesn't wait for an async `message`.** It delivers the next message while the promise of the previous call is still pending, and it calls `close` the same way, as the platforms themselves do. If things have to happen in order, your program has to keep them in order. The hub doesn't wait for `open` either, so do whatever has to happen before the first message before the first `await` in `open`.
+- **A peer** has `send(data)`, `ping()`, `close(code?, reason?)`, `closed`, `data`, and `protocol`.
 
 ## The answer to the handshake is a response
 
-A request that the hub takes is answered with a response of the status 101, which goes through the chain as any response does. So an `afterSerialization` hook sees it, and the headers that the hooks and the hub (`headers`) give it are sent with the answer to the handshake: a cookie, for one. The connection is made where the adapter would send that response.
+The hub responds to a request that it accepts with a 101 response, which goes through the chain like any other response. So an `afterSerialization` hook sees it, and the headers that the hooks and the hub's `headers` option add to it are sent with the handshake response. That's how you set a cookie, for example. The connection is made at the point where the adapter would send that response.
 
-What is answered otherwise:
+The other responses are:
 
-- **426** for a request that asks for no WebSocket.
-- **403** for a page of another origin (the error `crossSiteRequest`, as `csrf()` of the core has it).
-- **501** on a platform that has no WebSockets, or whose adapter does not know how to make one.
-- What `upgrade` answered.
+- **426** for a request that doesn't ask for a WebSocket.
+- **403** for a page from another origin (the `crossSiteRequest` error, as in the core's `csrf()`).
+- **501** on a platform that has no WebSockets, or whose adapter can't create one.
+- The response that `upgrade` returned.
 
 ## Options
 
-Of a hub, and of `webSocket()`:
+A hub and `webSocket()` take the same options:
 
-- **`origins`**: other origins whose pages may connect, as one origin, a list, or a function. Without it only the site's own pages may. A browser sends the site's cookies with a handshake whoever's page asked for it, the same-origin rule does not hold a WebSocket back, and the `csrf()` of the core lets a `GET` pass: so this is what keeps another site's page from speaking as the visitor. A request without an `Origin` header is not from a browser, and passes.
-- **`protocols`**: the subprotocols that the hub speaks. The first that the client offers and that is among them is chosen, and is the peer's `protocol`.
-- **`maxMessageBytes`**: the largest message that is taken, 1 MiB unless told. A client that sends a larger one is closed with the code 1009.
-- **`maxBufferBytesPerClient`**: how much may wait for a client that does not read, 1 MiB unless told. A client that would be further behind is closed. What waits is what the system has not taken from the server yet: a client that reads is not behind for being sent several messages in one go, as long as the system takes them.
-- **`pingInterval`**: sends a ping to each peer this often, in milliseconds.
-- **`headers`**: headers for the answer to the handshake.
+- **`origins`**: the other origins whose pages can connect, as a single origin, a list, or a function. Without it, only the site's own pages can connect. This option is what keeps another site's page from acting as the visitor: A browser sends the site's cookies with a handshake no matter which site's page started it, the same-origin policy doesn't apply to WebSockets, and the core's `csrf()` lets a `GET` through. A request without an `Origin` header doesn't come from a browser, and it's accepted.
+- **`protocols`**: the subprotocols that the hub supports. The hub selects the first one that the client offers and that it supports, and that one becomes the peer's `protocol`.
+- **`maxMessageBytes`**: the maximum size of an incoming message, 1 MiB by default. A client that sends a larger one is closed with the code 1009.
+- **`maxBufferBytesPerClient`**: how many bytes can be buffered for a client that doesn't read, 1 MiB by default. A client that falls further behind is closed. Only the data that the operating system hasn't accepted from the server yet counts as buffered. So a client that reads isn't behind just because it was sent several messages at once, as long as the system accepts them.
+- **`pingInterval`**: how often a ping is sent to each peer, in milliseconds.
+- **`headers`**: headers for the handshake response.
 
 ## What each platform needs
 
-|                    | The connection is made by | What the program does                                                                                                                         |
-| ------------------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Node               | the `ws` library          | Nothing with `serve()`. A program with its own server listens for upgrades: see below.                                                        |
-| Bun                | `server.upgrade()`        | Nothing with `serve()`. A program that calls `Bun.serve` gives it `websocket: bunWebSocket`.                                                  |
-| Deno               | `Deno.upgradeWebSocket()` | Nothing.                                                                                                                                      |
-| Cloudflare Workers | a `WebSocketPair`         | Nothing for a connection that is spoken to by itself. A hub that sends from one client to another runs in a Durable Object: see below.        |
-| uWebSockets.js     | the library               | Nothing with the `serve()` of `@bartokjs/uwebsockets`. A program with an app of the library adds a behavior beside its route: see its readme. |
+|                    | Connections are created by | What your program has to do                                                                                                                                          |
+| ------------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node               | the `ws` library           | Nothing with `serve()`. A program that creates its own server has to listen for upgrades. See below.                                                                 |
+| Bun                | `server.upgrade()`         | Nothing with `serve()`. A program that calls `Bun.serve` itself passes it `websocket: bunWebSocket`.                                                                 |
+| Deno               | `Deno.upgradeWebSocket()`  | Nothing.                                                                                                                                                             |
+| Cloudflare Workers | a `WebSocketPair`          | Nothing, if each connection only talks to its own client. A hub that sends messages from one client to another has to run in a Durable Object. See below.            |
+| uWebSockets.js     | the library                | Nothing with the `serve()` of `@bartokjs/uwebsockets`. A program that creates the library's app itself adds a behavior next to its route. See that package's readme. |
 
-**Node with a server of the program's own** needs a listener for the server's `upgrade` event, which is where Node sends such a request, and an option that sends only WebSockets there:
+**On Node, with your own server**, you need a listener for the server's `upgrade` event, which is where Node sends an upgrade request, and the `shouldUpgradeCallback` option, so that only WebSocket requests are sent there:
 
 ```ts
 import { createServer } from "node:http";
@@ -120,11 +120,11 @@ const server = createServer(
 server.on("upgrade", createNodeUpgradeListener(handler));
 ```
 
-The adapter for Node makes WebSockets on Bun and on Deno too, for a program that was written for Node and runs there with `node:http`: the `ws` library is what makes them then.
+The Node adapter creates WebSockets on Bun and on Deno too, for a program that was written for Node and runs there with `node:http`. The `ws` library creates the connections in that case.
 
-**Behind the function of the Fetch API** (`createFetchHandler` of `bartokjs/fetch`) a WebSocket is made on Deno and in workerd, whose ways need the request alone, and nowhere else. Which of the two it is, is said by the conditions of the core's package (`deno`, `workerd`), which a runtime names by itself and a bundle has to be told (`conditionNames`): nothing looks for `Deno` or a `WebSocketPair` when the program runs. Without the word such a request is answered with a 501.
+**Behind a Fetch API handler** (`createFetchHandler` from `bartokjs/fetch`), a WebSocket can be created on Deno and in workerd, because their APIs only need the request. It can't be created anywhere else. The export conditions of the core's package (`deno`, `workerd`) decide which of the two it is. A runtime sets its own condition, but a bundler has to be told (`conditionNames`). Nothing checks for `Deno` or `WebSocketPair` when the program runs. Without the condition, a request for a WebSocket gets a 501.
 
-**Bun with a server of the program's own:**
+**On Bun, with your own server:**
 
 ```ts
 import { bunWebSocket, createBunHandler } from "bartokjs/bun";
@@ -135,7 +135,7 @@ Bun.serve({
 });
 ```
 
-**On Cloudflare Workers a connection belongs to the request that made it.** Its own functions (`open`, `message`, `close`) may speak to it, and nothing else may: a `broadcast()` that reaches the peer of another request is refused by the platform, which is reported as an error, and the hub gives that peer up. And two requests need not even be in the same instance of the worker. What Cloudflare has for many clients that speak to each other is a Durable Object, where all of them are in one place. The handler runs in one as it does in the worker, and a hub needs nothing else:
+**On Cloudflare Workers, a connection belongs to the request that created it.** Only the callbacks of that request's connection (`open`, `message`, `close`) can send to it. The platform rejects a `broadcast()` that reaches the peer of another request. That's reported as an error, and the hub drops the peer. Two requests may not even run in the same instance of the worker. For many clients that talk to each other, Cloudflare has Durable Objects, where all of the connections are in one place. The handler runs in a Durable Object as it does in the worker, and a hub needs nothing else:
 
 ```ts
 import { createCloudflareHandler } from "bartokjs/cloudflare";
@@ -166,34 +166,34 @@ export default {
 };
 ```
 
-The class is bound in the configuration of the worker (here as `ROOM`), as Cloudflare's documentation of Durable Objects has it. This was run in workerd, through Miniflare, and not on Cloudflare.
+The class is bound in the worker's configuration (as `ROOM` here), as Cloudflare's documentation for Durable Objects describes. This was run in workerd through Miniflare, and not on Cloudflare.
 
-**A bundler for a worker** finds the `import("ws")` of the driver for Node, which a worker never runs. One that reads the condition `browser` of a package takes the few lines that `ws` has for it (tried with esbuild and the conditions `workerd`, `worker` and `browser`: 19 KB for this whole package). One that does not is told to leave `ws` outside (`external`), or it puts all of the library into the worker, where it does nothing but weigh: a worker that was bundled so ran in workerd, without Node's modules, and was 188 KB larger before it was minified.
+**A bundler for a worker** finds the `import("ws")` of the Node driver, which a worker never runs. A bundler that reads a package's `browser` condition takes the few lines that `ws` has for it. This was tried with esbuild and the conditions `workerd`, `worker`, and `browser`, and the whole package came to 19 KB. A bundler that doesn't read that condition has to be told to leave `ws` out (`external`). Otherwise, it puts the whole library into the worker, where it does nothing but add to the size: A worker that was bundled that way ran in workerd without Node's modules, and it was 188 KB larger before minification.
 
-What differs between them:
+The platforms differ in these ways:
 
-- **The limit of a message** is Node's to keep (a larger message is not read). Bun has one limit for the whole server (its own unless told, in `websocket` among Bun's options of `serve()` of `bartokjs/bun`, its third argument) and uWebSockets.js one for a behavior (16 KiB unless told), and a message has passed it when `maxMessageBytes` is looked at: so that can only be a lower one there. On Deno and Cloudflare Workers the message has arrived before it is counted.
-- **A ping** cannot be sent by a program on Deno and Cloudflare Workers, so `pingInterval` does nothing there.
-- **A client that is too far behind** is cut off on Node, Bun and uWebSockets.js. The last two have a limit of their own for it as well, and drop a message that goes over it: the connection is then closed here. So `maxBufferBytesPerClient` can only be a lower limit than theirs, which is 16 MiB on Bun (`backpressureLimit`, in the option `webSocket` of `serve()`) and 64 KiB on uWebSockets.js (`maxBackpressure` of the behavior) unless told: on uWebSockets.js the default of 1 MiB is not reached without it. Deno has no way to close without the other side: the peer is closed for the program at once, and the connection goes when the client or Deno ends it. Cloudflare Workers do not say how much waits for a client, so nobody is cut off there. On Deno a message counts as waiting from the moment that it is sent, before Deno has tried to send it: so a client is judged there by what waited when the messages of one go began.
-- **On Node, a client that leaves while the handler still runs** is not seen to leave until the connection is made: the request is not aborted for it, and its peer opens and closes.
-- **A server that closes** is what `shutdown` is called for, and a worker is told of none: it is not called on Cloudflare Workers.
-- **HTTP/2** has no WebSockets in this form. A server of `serve()` with `http2` and `tls` speaks HTTP/1.1 as well, and takes a WebSocket there; one with `http2` alone takes none on Node, and does on Bun, which speaks HTTP/1.1 there too.
+- **The message size limit** is enforced by Node itself: A larger message isn't read. Bun has one limit for the whole server. It's Bun's default unless you set another in `websocket`, which is among Bun's own options in the third argument of the `serve()` from `bartokjs/bun`. uWebSockets.js has one limit for each behavior, 16 KiB by default. On both, a message has already passed the platform's limit when `maxMessageBytes` is checked, so `maxMessageBytes` can only be a lower limit there. On Deno and Cloudflare Workers, the message has already arrived when its size is checked.
+- **A ping** can't be sent by a program on Deno and Cloudflare Workers, so `pingInterval` does nothing there.
+- **A client that falls too far behind** is disconnected on Node, Bun, and uWebSockets.js. Bun and uWebSockets.js also have their own limit for this, and they drop a message that exceeds it. This package then closes the connection. So `maxBufferBytesPerClient` can only be lower than their limit, which is 16 MiB on Bun by default (`backpressureLimit`, in the `websocket` option of `serve()`) and 64 KiB on uWebSockets.js (the behavior's `maxBackpressure`). On uWebSockets.js, the default of 1 MiB isn't reached unless you raise `maxBackpressure`. Deno can't close a connection without the other side: The peer is closed for the program immediately, and the connection ends when the client or Deno closes it. Cloudflare Workers doesn't report how much is buffered for a client, so no client is disconnected there. On Deno, a message counts as buffered from the moment that it's sent, before Deno has tried to send it. So a client is judged there by what was buffered when a batch of messages began.
+- **On Node, a client that disconnects while the handler is still running** isn't noticed until the connection is made: The request isn't aborted for it, and its peer opens and then closes.
+- **`shutdown` isn't called on Cloudflare Workers.** It's called when a server shuts down, and a worker isn't notified of that.
+- **HTTP/2** has no WebSockets of this kind. A `serve()` server with `http2` and `tls` speaks HTTP/1.1 as well, and it accepts WebSockets over that. A server with `http2` alone accepts none on Node. On Bun it does, because Bun speaks HTTP/1.1 there too.
 
 ## Behind a proxy
 
-- **The proxy has to pass a WebSocket on.** Caddy does; nginx needs two lines for it, without which the app is asked a plain request and answers 426.
-- **The server has to know its origin**, or the pages of its own site are refused with a 403: behind a proxy that ends TLS it thinks `http` unless it is told (`ORIGIN` or `TRUST_PROXY` of `serve()`).
-- **A proxy closes a connection that is silent for long**, nginx after a minute: `pingInterval` below that keeps it, where a program can send a ping.
+- **The proxy has to forward WebSocket upgrades.** Caddy does. nginx needs two lines of configuration for it. Without them, the app receives an ordinary request and responds with a 426.
+- **The server has to know its origin**, or it rejects the pages of its own site with a 403. Behind a proxy that terminates TLS, the server assumes `http` unless you set `ORIGIN` or `TRUST_PROXY` for `serve()`.
+- **A proxy closes a connection that's idle for too long**, and nginx does after a minute. A `pingInterval` below that time keeps the connection open, on the platforms where a program can send a ping.
 
-The lines for nginx and what was run are in [Behind a proxy](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/behind-a-proxy.md#websockets) of the core's documentation.
+[Behind a proxy](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/behind-a-proxy.md#websockets) in the core's documentation has the nginx configuration, and it describes what was tested.
 
 ## What is not there
 
-- The types of the messages, and a socket in the typed client.
-- Topics. `broadcast()` with a filter is what sends to some.
-- Compression of messages (`permessage-deflate`).
-- Telling a peer that answers no ping from one that is only quiet.
-- The hibernation of a Durable Object's WebSockets, by which Cloudflare keeps a connection while the object is out of memory: a connection here keeps its object in memory.
+- Typed messages, and WebSockets in the typed client.
+- Topics. To send to some of the peers, call `broadcast()` with a filter.
+- Message compression (`permessage-deflate`).
+- A way to tell a peer that doesn't answer pings from one that's only quiet.
+- Hibernation of a Durable Object's WebSockets, which lets Cloudflare keep a connection while the object is evicted from memory. A connection of this package keeps its object in memory.
 
 ## License and credits
 

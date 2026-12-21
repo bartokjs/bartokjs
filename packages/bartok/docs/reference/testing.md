@@ -1,6 +1,6 @@
 # Testing
 
-An app is tested without a server. `createFetchHandler` makes of it a function that takes a `Request` and answers with a `Response`, and nothing listens anywhere:
+You test an app without a server. `createFetchHandler` turns it into a function that takes a `Request` and returns a `Response`, and nothing listens on a port:
 
 ```ts
 import { createFetchHandler } from "bartokjs/fetch";
@@ -16,7 +16,7 @@ test("a note is found", async () => {
 });
 ```
 
-[The typed client](the-typed-client.md) asks the same function. Then the test knows what a route takes and answers, and one that asks for what the route no longer has does not compile:
+[The typed client](the-typed-client.md) can call the same function. The test then knows what each route accepts and returns, and a test that uses something that the route no longer has doesn't compile:
 
 ```ts
 import { createClient } from "bartokjs/client";
@@ -33,7 +33,7 @@ test("a note is found", async () => {
 });
 ```
 
-**A fake takes the place of the real thing in the context.** An app that says what it needs ([Chains, plugins and apps](chains-plugins-and-apps.md)) is used in its test by an app that gives it that, as the program's entry does with the real one:
+**In a test, a fake replaces the real dependency in the context.** An app that declares what it requires ([Chains, plugins, and apps](chains-plugins-and-apps.md)) is used in its test by an app that provides a fake for it, in the same way as the program's entry file provides the real one:
 
 ```ts
 // notes.ts
@@ -50,16 +50,16 @@ const app = bartok().decorate("db", fakeDb()).use("/notes", notes);
 const handle = createFetchHandler(app.createHandler());
 ```
 
-What a hook would have found is given in the same way: `decorate("user", someone)` in place of the session, for routes that need a `user`. A plugin and a chain are tested by an app that uses them, with a route that answers with what they made.
+You provide a value that a hook would have added in the same way: `decorate("user", someone)` in place of the session, for routes that require a `user`. To test a plugin or a chain, use it in an app that has a route which returns what the plugin or the chain added.
 
-- **What was thrown** is a 500 for a test as for a client, and the error is printed with `console.error`. `app.createHandler({ onUnhandledError: (error) => thrown.push(error) })` gives it to the test in its place, which can then say that there was none.
-- **What a response does not wait for**, the work of `request.waitUntil()`, is given to the `waitUntil` option of the function, for the test to wait for: `createFetchHandler(handler, { waitUntil: (promise) => pending.push(promise) })`, and `await Promise.all(pending)` before looking at what the work did.
-- **The [cleanups](cleanup.md) have run** when the function gives the response. A body that is streamed is read after that, by the test.
-- **Cookies are the test's to hand on**: nothing keeps them from one request to the next. What a response sets is in `response.headers.getSetCookie()`, and the next request says it in its `cookie` header. `UnsafeMemorySessionStore` is a store for the [sessions](sessions.md) of a test.
-- **Uploads go to a storage in memory**, `memoryStorage()`, given in the place of the real one: after a request, `uploads.kept` has what the handler kept, and `uploads.temporary` is empty again ([A storage](forms.md#a-storage)).
-- **Time is the test runner's to move.** `timeout()` uses the timers of the runtime, so with the fake timers of a test runner a request is late without anybody waiting.
-- **The request** is what [a function of the Fetch API](adapters.md#a-function-of-the-fetch-api) makes of a `Request`: its host is that of the URL, and it has no address of a client.
-- **A server** is for what only a server shows: the address of the client, the limits of a runtime, HTTP/2, a client that goes away. `port: 0` has the system choose a free port, and `await using` closes the server at the end of the test:
+- **An error that's thrown** is a 500 for a test, as it is for a client, and the error is printed with `console.error`. `app.createHandler({ onUnhandledError: (error) => thrown.push(error) })` gives the error to the test instead, and the test can then assert that there was none.
+- **Work that the response doesn't wait for**, which is the work given to `request.waitUntil()`, is passed to the function's `waitUntil` option, so that the test can wait for it: `createFetchHandler(handler, { waitUntil: (promise) => pending.push(promise) })`, and `await Promise.all(pending)` before checking what the work did.
+- **The [cleanups](cleanup.md) have run** by the time the function returns the response. The test reads a streamed body after that.
+- **The test has to pass cookies on itself.** Nothing keeps them from one request to the next. The cookies that a response sets are in `response.headers.getSetCookie()`, and the next request sends them in its `cookie` header. `UnsafeMemorySessionStore` is a store for the [sessions](sessions.md) of a test.
+- **Uploads go to an in-memory storage**, `memoryStorage()`, which you pass in place of the real one. After a request, `uploads.kept` has the files that the handler kept, and `uploads.temporary` is empty again ([The storage interface](forms.md#the-storage-interface)).
+- **The test runner controls the time.** `timeout()` uses the runtime's timers, so with a test runner's fake timers, a request times out without anyone waiting.
+- **The request** is what [a Fetch handler](adapters.md#a-fetch-api-handler) creates from a `Request`: Its host is the host of the URL, and it has no client address.
+- **Start a server** to test what only a server has: the client's address, a runtime's limits, HTTP/2, a client that disconnects. `port: 0` makes the system choose a free port, and `await using` closes the server at the end of the test:
 
   ```ts
   import { serve } from "bartokjs/serve";
@@ -79,4 +79,4 @@ What a hook would have found is given in the same way: `decorate("user", someone
   });
   ```
 
-The sections that follow are about single features, each by itself.
+Each of the other pages of [the reference](README.md) covers a single feature.

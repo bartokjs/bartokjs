@@ -1,6 +1,6 @@
 # WebSockets
 
-WebSockets are in a package of their own, [`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws), shaped as the server-sent events are: `webSocket(request, { onOpen, onMessage, onClose })` as the answer of a route, and a `WebSocketHub` for many clients. It runs on Node (with the `ws` library), Bun, Deno, Cloudflare Workers and uWebSockets.js.
+WebSockets are in a separate package, [`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws), with the same shape as server-sent events: A route returns `webSocket(request, { onOpen, onMessage, onClose })`, and a `WebSocketHub` handles many clients. It runs on Node (with the `ws` library), Bun, Deno, Cloudflare Workers, and uWebSockets.js.
 
 ```ts
 import { webSocket } from "@bartokjs/ws";
@@ -10,6 +10,6 @@ app.get("/echo", ({ request }) =>
 );
 ```
 
-`serve()` needs nothing for it. A program that starts its own server gives it what the platform wants: on Node a listener for the server's `upgrade` event (`createNodeUpgradeListener(handler)` of `bartokjs/node`), on Bun the functions for its WebSockets (`websocket: bunWebSocket` of `bartokjs/bun`). The readme of the package has both. On Bun the limits of WebSockets are the server's, and `serve()` takes them as its option `webSocket`.
+`serve()` needs no configuration for WebSockets. A program that starts its own server has to give that server what the platform requires: on Node, a listener for the server's `upgrade` event (`createNodeUpgradeListener(handler)` from `bartokjs/node`), and on Bun, the WebSocket handlers (`websocket: bunWebSocket` from `bartokjs/bun`). The package's readme shows both. On Bun, the WebSocket limits are options of the server, and `serve()` takes them in its `webSocket` option.
 
-What the core has of this is one thing. A response whose body is marked with `UPGRADE` is not sent: the adapter calls the function of the mark in the place where it would send, with the request and the response as every hook left it, and the function does with the connection what it will. A request that asks for an upgrade is a request like any other until then, so the hooks, the guards and the routes are what they are for everything else.
+The core has one thing for WebSockets. A response whose body is marked with `UPGRADE` isn't sent. Instead, the adapter calls the function that the mark carries, at the point where it would send the response, with the request and with the response as the hooks left it. That function takes over the connection. Until then, an upgrade request is a request like any other, so hooks, guards, and routes work for it as they do for every other request.

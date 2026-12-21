@@ -1,6 +1,6 @@
 # Forms
 
-`parseFormData()` reads the form that a request has as its body, and puts it in the context as `body`: a `FormData`, which is what a library that validates forms takes. It reads `multipart/form-data`, with or without files, and `application/x-www-form-urlencoded`.
+`parseFormData()` reads the form in a request's body, and puts it in the context as `body`. The body is a `FormData`, which is what form validation libraries take. `parseFormData()` reads `multipart/form-data`, with or without files, and `application/x-www-form-urlencoded`.
 
 ```ts
 import { parseFormData } from "bartokjs/multipart";
@@ -12,21 +12,30 @@ app.post("/articles", parseFormData(), ({ body }) => {
 });
 ```
 
-A multipart body is read as it comes, and the limits hold while it is, so a form that is too large is refused where it passes a limit: `maxFileSize` (4 MiB), `maxFiles` (16), `maxFieldSize` (64 KiB), `maxFieldsSize` (1 MiB for all the fields together: their values, and the names of the fields and the files, which are kept as well), `maxParts` (1024) and `maxSize`, for the whole body with what is skipped (none by default: the others say how much is kept). A limit of `0` is none.
+A multipart body is parsed as it arrives, and the limits are enforced during parsing, so a form that's too large is rejected as soon as it exceeds a limit. The limits are:
 
-A form that is `application/x-www-form-urlencoded` has no parts to tell apart while it comes, and is read whole, so **`maxSize` and `maxParts` are the limits that hold for it**: 1 MiB by default, and 1024 pairs of a name and a value. The limits of a field and of a file have nothing to hold there.
+- `maxFileSize` (4 MiB).
+- `maxFiles` (16).
+- `maxFieldSize` (64 KiB).
+- `maxFieldsSize` (1 MiB), for all the fields together. It counts the fields' values, and also the names of the fields and the files, because those are kept in memory too.
+- `maxParts` (1024).
+- `maxSize`, for the whole body, including the parts that are skipped. It has no default, because the other limits already bound how much is kept.
 
-A form over a limit is answered with the error `payloadTooLarge` (413), whose details say which `limit`; a body that is not a whole form with `invalidFormData` (400); another content type with `unsupportedMediaType` (415). An error map says what these look like.
+A limit of `0` disables that limit.
 
-**With a schema**, as the only argument or as the option `schema`, the form is checked, and `ctx.body` is what the schema gives: `parseFormData(NewArticleForm)`. The schema is given the `FormData` itself, so it is one that takes a form, of a library that validates forms or of your own. Making an object of a form (which fields are numbers, which come more than once, what an empty one means) is left to it. A form that does not fit is answered with `schemaMismatch` (422), and the files that were stored for it are removed.
+An `application/x-www-form-urlencoded` form can't be split into parts as it arrives, so it's read as a whole. **Only `maxSize` and `maxParts` apply to it**: 1 MiB by default, and 1024 name-value pairs. The limits for a field and for a file don't apply.
 
-For the typed client a route with this parser takes a `FormData` or a `URLSearchParams`, whatever the schema: the names of the fields are not in the type.
+A form that exceeds a limit gets the error `payloadTooLarge` (413), whose details name the `limit`. A body that isn't a complete, well-formed form gets `invalidFormData` (400), and a body with another content type gets `unsupportedMediaType` (415). An error map defines the responses of these errors.
 
-A file has the `type` that its part said, in lower case, or `text/plain` when the part said none. So a list of the types that a route takes can be checked against it as it is. The type and the name are what the client says, and say nothing of what is in the file.
+**With a schema**, the form is validated, and `ctx.body` is the schema's output: `parseFormData(NewArticleForm)`. You can pass the schema as the only argument, or as the `schema` option. The schema receives the `FormData` itself, so it has to be a schema that takes a form. It can come from a form validation library, or you can write it yourself. Converting the form into an object is the schema's job: It decides which fields are numbers, which fields can occur more than once, and what an empty field means. A form that doesn't match the schema gets `schemaMismatch` (422), and the files that were stored for it are removed.
 
-## Files that are not to be in memory
+For the typed client, a route with this parser accepts a `FormData` or a `URLSearchParams`, whatever the schema is. The field names aren't part of the type.
 
-Without more, a file is read into memory. `storage` says where the files go instead, each as it comes, and `files` says which fields may have one.
+A file's `type` is the content type of its part, in lower case, or `text/plain` when the part has none. So you can compare it directly with a list of the types that a route accepts. The client chooses the type and the name, and neither one tells you what the file really contains.
+
+## Storing uploaded files
+
+By default, a file is read into memory. The `storage` option stores each file somewhere else as it arrives, and the `files` option lists the fields that may contain a file.
 
 ```ts
 import { parseFormData, StoredFile } from "bartokjs/multipart";
@@ -56,26 +65,26 @@ app.get("/covers/{key}", async ({ params }) => {
 });
 ```
 
-**A file in a field that is not listed is skipped, unread.** It is not in the form, it is not stored, and it does not count as a file. **A `storage` is not taken without `files`**, and `parseFormData` throws a `TypeError` when it is made: a client could otherwise have a file stored for every request by sending it in a field that nobody looks at, and it would be removed afterwards, but written first. A form whose fields with files are not known beforehand has [an upload handler](#an-upload-handler).
+**A file in a field that isn't listed is skipped without being read.** It isn't in the form, it isn't stored, and it doesn't count toward `maxFiles`. **`storage` requires `files`**: Without `files`, `parseFormData()` throws a `TypeError` when it's called. Otherwise, a client could make the server store a file on every request, by sending it in a field that the app never reads. The file would be removed afterwards, but it would be written first. If you don't know a form's file fields in advance, use [an upload handler](#upload-handlers).
 
-**A stored file is temporary until it is kept.** When the request is done, however it ends, every `StoredFile` of the form is removed unless `keep()` was called on it. So nothing is left behind when a schema refuses the form, when the handler throws, or when a file came in a field that nobody looks at, which a schema drops without a word. A file that is not kept cannot be read after the handler has returned, not by a response that streams it either. The response does not wait for the removals: they are given to `request.waitUntil()`.
+**A stored file is temporary until you keep it.** When the request ends, in whatever way, every `StoredFile` of the form is removed unless `keep()` was called on it. So no file is left behind when a schema rejects the form, when the handler throws, or when a file arrives in a field that the handler never reads, which a schema drops silently. A file that wasn't kept can't be read after the handler returns, not even by a response that streams it. The response doesn't wait for the removals. They're passed to `request.waitUntil()`.
 
-- **A `StoredFile` is a `File`** whose content is where it was stored. It has the `name`, the `type` and the `size` that it is given, so a schema's checks of those read nothing. `stream()`, `bytes()`, `arrayBuffer()` and `text()` ask `open(start, end)` for the bytes, and `slice()` gives a blob that asks for its own range when it is read. A stream that is made and never read opens nothing, and a read fails when the storage gives another number of bytes than the size says. `keep()` says that it stays, and has the storage do what that takes (`keep` of what it is made of, such as moving it out of a temporary place); `remove()` takes it away from where it is, and a file that was removed cannot be kept: `keep()` fails then.
-- **`StoredFile.from(file)` is the file as a stored one**, where the types say `File`: the same object, or a `TypeError` for what is not one. A schema that the browser uses too has to say `z.file()`, since a browser has plain files, and what it gives is a `File`; a schema for the server alone can say `z.file().pipe(z.instanceof(StoredFile))` and give the type itself.
-- **A stored file has a `key`**, which its storage made and knows it by. It is what a program keeps, in a database, to ask the storage for the file again, and it stays the same when the file is kept. It is not made of the name that the client gave: that one is the file's `name`, as it came, and names nothing in the storage.
-- **`maxFileSize` holds while a file is stored.** One that passes it is refused there, and what was stored of it is removed.
-- **When the form fails while it is read**, by a limit or because the body ends early, the files that were stored by then are removed. The answer does not wait for that: the removals are given to `request.waitUntil()`.
-- **A removal that fails** is reported, as an unhandled error is, and changes no response.
-- **A stored file is not copied.** What makes a new blob of a file (`new Blob([file])`, `structuredClone`, `formData.append(name, file, anotherName)`) reads the memory behind it, where a stored file has nothing. Read it, or `slice()` it.
+- **A `StoredFile` is a `File`** whose content stays in the storage. Its `name`, `type`, and `size` are set when it's created, so a schema can check them without reading the content. `stream()`, `bytes()`, `arrayBuffer()`, and `text()` call `open(start, end)` to get the bytes, and `slice()` returns a blob that requests its own range when it's read. A stream that's created but never read doesn't open the file. A read fails when the storage returns a different number of bytes than `size`. `keep()` marks the file as kept, and calls the `keep` function that the `StoredFile` was created with. A storage uses that function to move the file out of a temporary location, for example. `remove()` deletes the file from the storage. A removed file can't be kept, so `keep()` fails after `remove()`.
+- **`StoredFile.from(file)` narrows a `File` to a `StoredFile`**, for the places where the type is `File`. It returns the same object, or throws a `TypeError` when the object isn't a `StoredFile`. A schema that the browser uses too has to say `z.file()`, because a browser has plain files, and its output type is `File`. A schema that's only used on the server can say `z.file().pipe(z.instanceof(StoredFile))`, and its output type is `StoredFile`.
+- **A stored file has a `key`**, which the storage generates, and which identifies the file in the storage. Save the key, in a database for example, to get the file from the storage later. The key doesn't change when the file is kept. It isn't derived from the name that the client sent. That name is the file's `name`, unchanged, and the storage doesn't use it.
+- **`maxFileSize` is enforced while a file is being stored.** A file that exceeds it is rejected at that point, and the part of it that was already stored is removed.
+- **When reading the form fails**, because of a limit or because the body ends early, the files that were stored up to that point are removed. The response doesn't wait for the removals. They're passed to `request.waitUntil()`.
+- **A failed removal** is reported in the same way as an unhandled error, and it doesn't change the response.
+- **A stored file can't be copied as a blob.** Anything that creates a new blob from a file (`new Blob([file])`, `structuredClone`, `formData.append(name, file, anotherName)`) reads the file's own memory, and a stored file has nothing there. Read the file, or `slice()` it.
 
-### A storage
+### The storage interface
 
-A storage is an object with four functions, and `parseFormData` uses the first alone. It can be used without a form.
+A storage is an object with four methods. `parseFormData()` only calls the first one. You can also use a storage without a form.
 
-- **`store(content, { name, type })`** stores what an `AsyncIterable` of bytes gives, as a temporary file, and gives the `StoredFile`. When the content fails halfway, what was stored of it is removed, and what the content threw is thrown.
-- **`get(key)`** gives a file that was kept, with the name and the type that it was stored with, or nothing. A key that the storage did not make names nothing, so a key can come from a URL as it is. A temporary file is not given.
-- **`remove(key)`** removes a file that was kept. `file.remove()` does the same for a file at hand, kept or not.
-- **`sweep(olderThan)`** removes the temporary files that are older than so many milliseconds, an hour unless told, and gives their number. These are what a program left when it died between storing a file and the end of the request. **Nothing calls it for you**, and nothing here keeps a schedule. A program that stays has a timer of its own (below). Where none stays, the platform has a schedule, which calls a function (`scheduled()` of a worker) or asks a route, behind [a token](tokens.md):
+- **`store(content, { name, type })`** stores the bytes of an `AsyncIterable` as a temporary file, and returns the `StoredFile`. When the iterable throws halfway, the part that was already stored is removed, and `store()` throws the same error.
+- **`get(key)`** returns a kept file, with the name and the type that it was stored with, or `undefined`. A key that the storage didn't generate doesn't match any file, so you can take a key from a URL without validating it. `get()` doesn't return temporary files.
+- **`remove(key)`** removes a kept file. `file.remove()` does the same when you have the `StoredFile`, whether it was kept or not.
+- **`sweep(olderThan)`** removes the temporary files that are older than the given number of milliseconds (an hour by default), and returns how many it removed. Such files are left behind when a program crashes between storing a file and the end of the request. **Bartok never calls `sweep()` for you**, and it has no scheduler. A long-running server can use a timer (see below). On a platform without a long-running process, use the platform's scheduler, which either calls a function (a worker's `scheduled()`) or sends a request to a route that's protected by [a token](tokens.md):
 
   ```ts
   app.post("/tasks/sweep", withToken, async () =>
@@ -83,16 +92,16 @@ A storage is an object with four functions, and `parseFormData` uses the first a
   );
   ```
 
-  A sweep that was cut short has removed what it got to, and the next one goes on from there.
+  A sweep that's interrupted has removed the files that it got to, and the next sweep continues from there.
 
-**`diskStorage({ directory })`**, from `bartokjs/disk-storage`, stores files in a directory, on Node, Bun and Deno.
+**`diskStorage({ directory })`**, from `bartokjs/disk-storage`, stores files in a directory. It works on Node, Bun, and Deno.
 
-- A file is written to `.tmp` in the directory (`temporaryDirectory` says another place, on the same file system), under its key, a UUID. `keep()` moves it into the directory, where it is a file with the key as its name and the content as it came. Its name and its type are in `<key>.json` beside it, which is written when the file is kept: a file that is not kept costs one file, and no more.
-- The directories are made when the first file is stored. They are the storage's own, and several programs can share them.
-- Call `sweep()` when the program starts, and from time to time: `setInterval(() => void uploads.sweep(), 60 * 60 * 1000).unref()`. A file that is still written to is as young as its last chunk, so an upload that takes longer than the age is not taken away while it comes.
-- Nothing is synced to the disk before `keep()` returns, as nothing is by most programs that take uploads. After a power cut a key may name a file that is not whole.
+- A file is written to `.tmp` inside the directory, under its key, which is a UUID. `temporaryDirectory` sets another location, which has to be on the same file system. `keep()` moves the file into the directory itself, where its file name is the key and its content is unchanged. The file's name and type are in `<key>.json` next to it. That file is written when the file is kept, so a file that isn't kept only ever takes up one file on the disk.
+- The directories are created when the first file is stored. They're reserved for the storage, and several programs can share them.
+- Call `sweep()` when the program starts, and periodically after that: `setInterval(() => void uploads.sweep(), 60 * 60 * 1000).unref()`. A file's age is counted from its last write, so an upload that takes longer than `olderThan` isn't removed while it's still arriving.
+- `keep()` doesn't sync the file to the disk before it returns, and neither do most programs that accept uploads. After a power failure, a key may point to an incomplete file.
 
-**`s3Storage({ bucket, region, credentials })`**, from `bartokjs/s3-storage`, stores files in a bucket of S3, or of a service that speaks its protocol, such as Cloudflare R2 or MinIO. It has no SDK behind it: it signs its requests itself, with the Web Crypto API, and sends them with `fetch`, so it runs wherever those are.
+**`s3Storage({ bucket, region, credentials })`**, from `bartokjs/s3-storage`, stores files in an S3 bucket, or in a bucket of an S3-compatible service such as Cloudflare R2 or MinIO. It doesn't use an SDK: It signs its requests itself with the Web Crypto API, and sends them with `fetch`, so it runs on every runtime that has both.
 
 ```ts
 import { s3Storage } from "bartokjs/s3-storage";
@@ -116,19 +125,19 @@ s3Storage({
 });
 ```
 
-- **A file is stored under a temporary prefix**, `tmp/` after `prefix` unless `temporaryPrefix` says another, with its key, a UUID. **`keep()` copies it** to `prefix` and removes the temporary one, since S3 cannot rename: two requests, and a copy that the service makes, which takes longer the larger the file is. A file over 5 GB cannot be kept: that is the most that S3 copies in one request.
-- **A small file is one request.** One that is larger than `partSize` (8 MiB, and no less than 5 MiB) is sent in parts of that size, one after the other, so one part of a file is in memory while it is stored. A file can have 10,000 parts.
-- **The name and the type of a file are in the metadata of its object**, `x-amz-meta-name` and `x-amz-meta-type`, encoded as a part of a URL is. The type is also the `Content-Type` of the object. The metadata has room for about a kilobyte of name, which no name of a file on a disk is over: a longer one is cut, and the file has the name that was stored.
-- **What a program left behind** is removed by `sweep()`, which lists what is under the temporary prefix, and also aborts the uploads in parts that were begun and never completed, for which the service bills until then. Or the bucket does it: give it a lifecycle rule that expires what is under the temporary prefix after a day, and one that aborts incomplete multipart uploads. The bucket counts in days, so it takes a day or two.
-- **`credentials` can be a function**, which is asked for each request: for those of a role, which change. A `sessionToken` is sent when there is one.
-- **A request that the service answers with a status from 500 up, or that does not reach it, is made again**, twice unless `retries` says otherwise. What it refuses is thrown as an `S3Error`, with the `status` and the `code` that the service gave, such as `NoSuchKey`.
-- **The bucket is in the path of the URL**, and not in the name of the host: `https://s3.eu-central-1.amazonaws.com/my-app/…`. `endpoint` says another service than AWS.
+- **A file is stored under a temporary prefix**, with its key, which is a UUID. The temporary prefix is `tmp/` after `prefix`, unless `temporaryPrefix` sets another one. **`keep()` copies the object** to `prefix` and deletes the temporary one, because S3 can't rename an object. That takes two requests, and the service does the copying, which takes longer for a larger file. A file over 5 GB can't be kept, because that's the largest object that S3 copies in a single request.
+- **A small file is uploaded in a single request.** A file that's larger than `partSize` (8 MiB by default, and at least 5 MiB) is sent as a multipart upload, in parts of that size, one after the other. So only one part of a file is in memory while it's being stored. A file can have up to 10,000 parts.
+- **A file's name and type are in its object's metadata**, as `x-amz-meta-name` and `x-amz-meta-type`, percent-encoded. The type is also the object's `Content-Type`. The metadata has room for about a kilobyte of name, which is more than any file name on a disk has. A longer name is truncated, and the file has the truncated name.
+- **`sweep()` removes the files that a crashed program left behind.** It lists the objects under the temporary prefix. It also aborts the multipart uploads that were started and never completed, which the service bills for until they're aborted. The bucket can do the same instead: Give it a lifecycle rule that expires the objects under the temporary prefix after a day, and one that aborts incomplete multipart uploads. A lifecycle rule counts in days, so the cleanup takes a day or two.
+- **`credentials` can be a function**, which is called for each request. Use it for a role's temporary credentials, which change over time. A `sessionToken` is sent when the credentials have one.
+- **A request is retried when the service responds with a status of 500 or above, or when the request doesn't reach the service.** It's retried twice, unless `retries` sets another number. When the service rejects a request, an `S3Error` is thrown, with the `status` and the `code` that the service returned, such as `NoSuchKey`.
+- **The requests use path-style URLs.** The bucket is in the URL's path, and not in the host name: `https://s3.eu-central-1.amazonaws.com/my-app/…`. Set `endpoint` to use a service other than AWS.
 
-**`memoryStorage()`**, from `bartokjs/multipart`, holds the files in memory, whole: it is for [the tests](testing.md) of what takes uploads, and what it holds is there to look at, as the maps `temporary` and `kept`, by key.
+**`memoryStorage()`**, from `bartokjs/multipart`, keeps whole files in memory. It's meant for [testing](testing.md) code that accepts uploads. You can inspect its contents in the `temporary` and `kept` maps, which have the files by key.
 
-### An upload handler
+### Upload handlers
 
-`upload` is for what a storage does not say. It is given in place of `storage`: a function that is given each file while it comes, with the form so far, and returns what the form is to have for it.
+Use the `upload` option when a storage isn't flexible enough. You pass it instead of `storage`. It's a function that's called with each file as the file arrives, along with the form as it has been read so far. Its return value becomes the field's value in the form.
 
 ```ts
 const articleForm = parseFormData({
@@ -144,19 +153,19 @@ const articleForm = parseFormData({
 });
 ```
 
-- **What it returns** is a `File`, which is temporary until it is kept when it is a `StoredFile`; or a string, such as a key: nothing is known of what that names, and nothing removes it; or nothing, for a file that is not wanted: that one is skipped, unread.
-- **A `StoredFile` can be made by hand**, of a name, a size and a function that opens a range of the content: `new StoredFile({ key, name, type, size, open: (start, end) => …, keep: () => …, remove: () => … })`. That is what a storage of your own gives. What the storages of the package are tested with is an entry of it: `fileStorageChecks(make)` of `bartokjs/store-checks`, see [Writing a store](../extending/writing-a-store.md#running-bartoks-checks-on-your-store).
-- **`maxFileSize` holds while the handler reads**: `file.stream` fails with a `FormDataLimitError` when it passes the limit. A storage takes away what it had stored by then; a handler that stores by itself does that itself.
+- **It returns one of three things.** A `File` goes into the form, and if it's a `StoredFile`, it's temporary until it's kept. A string, such as a key, goes into the form as it is: Bartok doesn't know what the string refers to, and it never removes anything for it. Returning nothing rejects the file, which is then skipped without being read.
+- **You can create a `StoredFile` yourself**, from a name, a size, and a function that opens a range of the content: `new StoredFile({ key, name, type, size, open: (start, end) => …, keep: () => …, remove: () => … })`. A storage that you write returns such objects. The checks that Bartok's own storages are tested with are available as `fileStorageChecks(make)` from `bartokjs/store-checks`. [Writing a store](../extending/writing-a-store.md#running-bartoks-checks-on-your-store) shows how to run them on your storage.
+- **`maxFileSize` is enforced while the handler reads the file.** `file.stream` throws a `FormDataLimitError` when the file exceeds the limit. A storage then removes the part that it had already stored. A handler that stores the file itself has to remove that part itself.
 
-### The name of a file
+### File names
 
-The name that a client gives a file is whatever the client says: a path, a name that a file system refuses, one that is shown as another. The storages do not use it. **`safeFileName(name)`** is for a program that does, for a download or for a file of its own: it gives the last part of a path, without characters that are not seen or that a file system refuses, not hidden, not the name of a device on Windows, and at most 255 bytes long with its extension kept. `safeFileName("../../etc/passwd")` is `"passwd"`, and a name of which nothing is left is `"file"`, or what the second argument says. It does not say what a file is: `evil.php` stays `evil.php`. Two names can give the same one, so it is no key.
+A client can send any string as a file's name: a path, a name that a file system rejects, or a name that's displayed as a different one. The storages don't use it. **`safeFileName(name)`** is for a program that does use it, for a download or for a file that it writes itself. It returns the last segment of a path, without invisible characters and without the characters that a file system rejects. The result isn't a hidden file, isn't a Windows device name, and is at most 255 bytes long, with its extension preserved. `safeFileName("../../etc/passwd")` returns `"passwd"`. When nothing is left of a name, it returns `"file"`, or the second argument if there is one. It doesn't check what kind of file it is: `evil.php` stays `evil.php`. Two different names can produce the same result, so the result can't be used as a unique key.
 
-`collectFormData(request, options)` is the same as a function: it gives `{ form, cleanup }`, and throws a `FormDataLimitError` or a `MultipartError`. Use the plugin unless you know why not: with the function, calling `cleanup()` on every way out is yours, and a file is left behind for each time that it is not called.
+`collectFormData(request, options)` does the same as `parseFormData()`, as a plain function. It returns `{ form, cleanup }`, and throws a `FormDataLimitError` or a `MultipartError`. Use the plugin unless you have a reason not to: With the function, you have to call `cleanup()` on every code path, and a file is left behind each time it isn't called.
 
-## A form as it comes
+## Streaming a form
 
-`readFormData(request)` reads a `multipart/form-data` body as it comes: it gives the fields and the files of a form one by one, in the order that the client sent them, and keeps nothing of them in memory.
+`readFormData(request)` is a streaming parser for a `multipart/form-data` body. It yields the form's fields and files one by one, in the order that the client sent them, and it doesn't buffer them in memory.
 
 ```ts
 import { readFormData } from "bartokjs/multipart";
@@ -178,14 +187,14 @@ app.post("/projects/upload", async ({ request }) => {
 });
 ```
 
-A part has `name`, `filename` (`undefined` for a field) and `contentType`, its raw `headers`, and its body in the three forms that a request has its own: `stream`, `bytes(maxSize)` and `text(maxSize)`.
+A part has `name`, `filename` (`undefined` for a field), `contentType`, and its raw `headers`. Its body is available in the same three ways as a request's body: `stream`, `bytes(maxSize)`, and `text(maxSize)`.
 
-- **A part is read before the next one is asked for.** What is left of its body then is skipped, and the part cannot be read any more. A read that is still going then, because nothing waited for it, fails with a `TypeError`: it does not end as if the body were whole. The same holds for a file once its upload handler has returned.
-- **The order is the client's.** A browser sends the controls of a form in the order of the document, so a field that a file depends on (a token, the id of what it belongs to) goes before the file input, and is there when the file comes.
-- **The limits are the caller's**, which sees every part: how many there are, how large a field or a file may be, which types are taken. A `maxSize` given to `bytes` or `text` throws a `RangeError` for a larger body, and the parts after it can still be read. The reader's own options are `maxHeaderSize` (8 KiB), for the headers of one part, and `maxSize`, for the whole body with what is skipped (no limit by default). The headers are kept, so they always have a limit: a `maxHeaderSize` of `0` is an error, not no limit.
-- **A file name is what the client sent**, with nothing made safe: do not use it as a path. `safeFileName()` makes of it one that can be.
-- **A file name is read in the ways that clients write it.** Browsers, curl and Node write a quote as `%22` and a backslash as it is, which is the standard. Go, Ruby and some clients of Python write `\"` and `\\`: a backslash before a quote is read so where the header cannot be read the standard's way, and two backslashes are one where every backslash of the name is one of two. .NET writes a second name for every file, `filename*=utf-8''…`, which is the name when both are there. So a name with two backslashes in a row from a browser comes as one, and `%22` that was in a name comes as a quote; nothing can tell those apart. The name of a field is read the standard's way alone.
-- **An empty file input** is a part with the file name `""` and no content. A part with that name and content is a file that a script sent (`new File([…], "")`).
-- **What is refused** is thrown as a `MultipartError` with a `code`: `contentType` for a request that is not such a form (thrown by the call, before anything is read), and `malformed` or `truncated` while reading. A body that ends before its closing delimiter is `truncated`, which is what an upload that was cut off looks like. A part whose `Content-Disposition` could be read in more than one way is `malformed`: a `name` or a `filename` that comes twice, the header itself twice, text behind a closing quote, a quote that is not closed, a backslash before a quote anywhere but in a file name, and a `filename*` without a `filename` or one that is not UTF-8. Another reader of the same bytes, a proxy or a scanner, could take such a part for another field, or for a file where this sees none. What the file is called is the one thing that another reader may see differently.
+- **Read a part before you ask for the next one.** When the next part is requested, the rest of the current part's body is skipped, and that part can't be read anymore. A read that's still in progress at that point, because it wasn't awaited, fails with a `TypeError`. It doesn't end as if the body were complete. The same applies to a file after its upload handler has returned.
+- **The client decides the order.** A browser sends a form's controls in document order. So put a field that a file depends on, like a token or the ID of the record that the file belongs to, before the file input. The field has then been read when the file arrives.
+- **The caller enforces the limits.** The caller sees every part, so it decides how many parts there can be, how large a field or a file can be, and which content types are accepted. `bytes(maxSize)` and `text(maxSize)` throw a `RangeError` for a larger body, and the parts after it can still be read. The reader has two options of its own: `maxHeaderSize` (8 KiB) for the headers of a single part, and `maxSize` for the whole body, including the parts that are skipped (no limit by default). The headers are buffered, so they always have a limit: A `maxHeaderSize` of `0` is an error, and it doesn't disable the limit.
+- **A file name is exactly what the client sent**, and it isn't sanitized. Don't use it as a path. `safeFileName()` turns it into a name that can be used as one.
+- **A file name is decoded in each of the ways that clients encode it.** Browsers, curl, and Node write a quote as `%22` and leave a backslash as it is, which is what the standard says. Go, Ruby, and some Python clients write `\"` and `\\`. A backslash before a quote is read as an escape when the header can't be parsed the standard way. Two backslashes are read as one when every backslash in the name is part of a pair. .NET writes a second name for every file, `filename*=utf-8''…`, and that name is used when both are present. As a result, a name from a browser with two backslashes in a row arrives with one, and a literal `%22` in a name arrives as a quote. These cases can't be told apart. A field's name is only decoded the standard way.
+- **An empty file input** is sent as a part with the file name `""` and no content. A part with that file name that does have content is a file that a script sent (`new File([…], "")`).
+- **An invalid body throws a `MultipartError` with a `code`.** The code is `contentType` for a request that isn't a `multipart/form-data` form. The call itself throws that one, before anything is read. During reading, the code is `malformed` or `truncated`. A body that ends before its closing delimiter is `truncated`, which is what an interrupted upload looks like. A part whose `Content-Disposition` header is ambiguous is `malformed`. That covers a `name` or a `filename` that occurs twice, a duplicate header, text after a closing quote, an unclosed quote, a backslash before a quote anywhere except in a file name, a `filename*` without a `filename`, and a `filename*` that isn't UTF-8. Another parser of the same bytes, like a proxy or a scanner, could read such a part as a different field, or as a file where this parser sees none. The file name is the only thing that another parser may read differently.
 
-Under it is `readMultipart(stream, boundary)`, which reads any multipart body and knows nothing of forms: a part there has `headers` and a body. `multipartBoundary(contentType, subtype?)` gets the boundary from a header. A part's `stream` can be given to another `readMultipart`, for a body with multipart parts in it.
+`readFormData()` is built on `readMultipart(stream, boundary)`, which reads any multipart body and isn't specific to forms. Its parts have `headers` and a body. `multipartBoundary(contentType, subtype?)` extracts the boundary from a `Content-Type` header. You can pass a part's `stream` to another `readMultipart()` call, for a body that has nested multipart parts.

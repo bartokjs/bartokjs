@@ -1,6 +1,6 @@
 # Cloudflare Workers
 
-**Tested:** in workerd, the runtime of Workers, through Miniflare, by the tests of the repository: a worker that was bundled beforehand ([bundling.md](bundling.md)), its bindings, static assets that are asked before the worker and after it, and WebSockets in the worker and in a Durable Object. The app of [Plugins on Workers](#plugins-on-workers) was run there by hand, with KV namespaces of Miniflare. **Not yet:** a deployment, and a worker that Wrangler bundles from the entry. What Cloudflare's edge does in front of a worker was not there.
+**Tested:** The repository's tests run in workerd, the Workers runtime, through Miniflare. They cover a worker that was bundled beforehand ([Bundling](bundling.md)), its bindings, static assets that are served before the worker and after it, and WebSockets in the worker and in a Durable Object. The app in [Plugins on Workers](#plugins-on-workers) was run there by hand, with Miniflare's KV namespaces. **Not yet tested:** a deployment, and a worker that Wrangler bundles from the entry file. Cloudflare's edge network, which sits in front of a deployed worker, wasn't part of any test.
 
 ```ts
 // src/worker.ts
@@ -27,14 +27,14 @@ npx wrangler dev      # on your machine, in workerd
 npx wrangler deploy
 ```
 
-- **Wrangler makes one module of the entry by itself.** `main` can also name a file that was bundled beforehand, which is what the tests of the repository run.
-- **`enable_request_signal`** is the flag by which the signal of a request says that the client went away.
-- **No `nodejs_compat`.** Bartok needs nothing of Node in a worker. Add the flag when something else that the app imports does.
-- **The address of the client and the scheme** are the platform's to say, and the adapter takes them from it: nothing is to be set.
+- **Wrangler bundles the entry file itself.** `main` can also point to a file that you bundled beforehand, which is what the repository's tests do.
+- **`enable_request_signal`** is the compatibility flag that makes a request's `abortSignal` fire when the client disconnects.
+- **`nodejs_compat` isn't needed.** Bartok doesn't use any Node API in a worker. Add the flag if one of the app's other dependencies needs it.
+- **The client's address and the scheme** come from the platform, and the adapter reads them. There's nothing to configure.
 
 ## Bindings
 
-What the configuration gives a worker (a KV namespace, a D1 database, a secret) is on the context of every route after `bindings()`:
+`.use(bindings<Env>())` makes the worker's bindings (KV namespaces, D1 databases, secrets, and so on) available on `ctx.env`:
 
 ```ts
 import { bartok, json } from "bartokjs";
@@ -51,27 +51,31 @@ export const app = bartok()
   );
 ```
 
-`npx wrangler types` writes the `Env` of a configuration. Nothing checks that the type is right. An app with `bindings()` runs on Workers alone; one that is to run elsewhere too reads them from `ctx.request.adapter.env`, after a look at `adapter.name`.
+`npx wrangler types` generates the `Env` type from your configuration. Bartok doesn't check that the type matches the actual bindings.
 
-A KV namespace can keep sessions and what is cached, and the platform's own cache can keep the second: [Plugins on Workers](#plugins-on-workers) below shows how.
+An app that uses `bindings()` only runs on Workers. If the app has to run on other platforms too, check `ctx.request.adapter.name`, and read the bindings from `ctx.request.adapter.env` when it's a worker.
+
+You can store sessions and cached responses in a KV namespace, and cached responses in Cloudflare's own cache as well. [Plugins on Workers](#plugins-on-workers) below shows how.
 
 ## Files
 
-A worker has no disk, so `file()` and `serveStatic()` are not for it. The files of a site are given to Cloudflare, as the static assets of the worker:
+A worker has no file system, so `file()` and `serveStatic()` don't work there. Let Cloudflare serve your site's files as the worker's static assets:
 
 ```jsonc
 "assets": { "directory": "./public" }
 ```
 
-As this stands, a request for a file that is there never reaches the worker: no hook of the app runs for it, and a guard in the app does not guard it. To have the app asked first, and to hand on what no route takes, see [Static assets](reference/adapters.md#static-assets) in the reference.
+With this configuration, a request for a file that exists never reaches the worker: None of the app's hooks run for it, so an authentication check in the app doesn't protect the file. [Static assets](reference/adapters.md#static-assets) in the reference shows how to run the app first, and how to pass the requests that no route matches on to the assets.
 
 ## WebSockets
 
-[`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws) makes them, with a `WebSocketPair`, and the worker needs nothing for it. A connection of a worker belongs to the request that made it, so what sends from one client to another runs in a Durable Object: `createCloudflareHandler(handler)` is called in the object's `fetch` as it is in the worker's, with the object's `env` and its state in the place of the context. The readme of the package has the entry.
+[`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws) creates WebSocket connections with a `WebSocketPair`, and the worker needs no configuration for it.
+
+In a worker, a connection belongs to the request that created it. Code that sends messages from one client to another, like a chat room, has to run in a Durable Object. There, you call the function that `createCloudflareHandler(handler)` returns in the object's `fetch`, as the worker's `fetch` does, and you pass it the object's `env` and its state instead of the execution context. The package's readme has an example.
 
 ## Plugins on Workers
 
-Most plugins need nothing special on a worker. A few are set up differently here, because a worker has no memory or disk that outlives it, and because Cloudflare already provides some of what they need. This app has four of them:
+Most plugins need nothing special on a worker. A few are set up differently here, because a worker has no disk and its memory isn't persistent, and because Cloudflare already provides some of what they need. This app has four of them:
 
 ```ts
 import { bartok, cookie, json, text, type BaseContext } from "bartokjs";
@@ -114,14 +118,14 @@ export const app = bartok()
   );
 ```
 
-- **[`requestId()`](reference/a-request-id.md)** takes the ID from `cf-ray`, the header that Cloudflare adds to a request that passes through it. Your log lines then have the ID that Cloudflare's own logs have. In workerd on your machine there's no such header, and a request gets a generated ID.
-- **[`requestLog()`](reference/a-log.md)** needs no option. It writes a line of JSON to the console, which is what Cloudflare collects when the worker's logs are enabled (`"observability": { "enabled": true }` in the configuration). The `ms` of a line only counts the time that the request spent waiting for something: A worker's clock doesn't advance while its code runs, so a handler that waits for nothing has `"ms":0`.
-- **[Sessions](reference/sessions.md)** are in a KV namespace with `KvSessionStore`. The namespace is a binding, which comes with each request, so the store gets it from the context with `getStore`. The type argument of the store says that it reads `ctx.env`, and `bindings<Env>()` has to come before the session, or the app doesn't compile. `UnsafeMemorySessionStore` keeps the sessions of one isolate, and a visitor's next request may reach another one.
-- **[`cache()`](reference/a-cache.md)** has two stores here. `webCacheStore()` is Cloudflare's own cache, `caches.default`: It only stores responses, so it isn't for `computeCached()`, and what it stores is local to one data center. `kvCacheStore()` is a KV namespace, which every location shares. It's created for each request from the binding, which is why `storage` is a function and `cache` is told the type of the context that it needs. KV stores nothing for less than a minute, and a change can take up to a minute to reach other locations. `memoryCacheStore()` is the cache of one isolate.
+- **[`requestId()`](reference/request-id.md)** takes the ID from `cf-ray`, the header that Cloudflare adds to a request that passes through it. Your log lines then have the ID that Cloudflare's own logs have. In workerd on your machine there's no such header, and a request gets a generated ID.
+- **[`requestLog()`](reference/request-log.md)** needs no option. It writes a line of JSON to the console, which is what Cloudflare collects when the worker's logs are enabled (`"observability": { "enabled": true }` in the configuration). The `ms` of a line only counts the time that the request spent waiting for something: A worker's clock doesn't advance while its code runs, so a handler that waits for nothing has `"ms":0`.
+- **[Sessions](reference/sessions.md)** are in a KV namespace with `KvSessionStore`. The namespace is a binding, which comes with each request, so the store gets it from the context with `getStore`. The type argument of the store says that it reads `ctx.env`, and `bindings<Env>()` has to come before the session, or the app doesn't compile. `UnsafeMemorySessionStore` only keeps sessions within one isolate, and a visitor's next request may reach another isolate.
+- **[`cache()`](reference/cache.md)** has two stores here. `webCacheStore()` is Cloudflare's own cache, `caches.default`: It only stores responses, so it can't be used with `computeCached()`, and its content is local to one data center. `kvCacheStore()` is a KV namespace, which every location shares. It's created for each request from the binding, which is why `storage` is a function and `cache` is told the type of the context that it needs. KV stores nothing for less than a minute, and a change can take up to a minute to reach other locations. `memoryCacheStore()` only caches within one isolate.
 
-Three more things are different, and aren't in the app:
+Three more things are different on Workers, and the app above doesn't show them:
 
-- **A cookie store needs its secret when the module is loaded**, and a worker's secrets are bindings. `cloudflare:workers` has them outside of a request:
+- **A cookie store needs its secret when the module is loaded**, and a worker's secrets are bindings. The `cloudflare:workers` module gives you access to them outside of a request:
 
   ```ts
   import { env } from "cloudflare:workers";
@@ -132,23 +136,28 @@ Three more things are different, and aren't in the app:
   ]);
   ```
 
-  `npx wrangler types` writes the type of that `env` too.
+  `npx wrangler types` generates the type of that `env` too.
 
-- **[`rateLimit()`](reference/a-rate-limit.md) has no store that counts for a whole worker.** `memoryRateLimitStore()` counts in one isolate, so every isolate lets the whole limit through. KV can't count: It has no way to read a number and add to it in one step. `redisRateLimitStore()` needs `ioredis`, `iovalkey`, or `redis` as its client, and none of them was tried in a worker. A store of your own is an object with one method, `hit()`, which could count in a Durable Object. Cloudflare's rate limiting rules, which run before the worker, are the other way.
-- **Uploads are in memory unless you give `parseFormData()` a storage**, and a worker has 128 MB of it. `diskStorage()` isn't for a worker. [`s3Storage()`](reference/forms.md#files-that-are-not-to-be-in-memory) stores them in R2 through its S3 API, with `region: "auto"`, `endpoint: "https://<account>.r2.cloudflarestorage.com"`, and the credentials of an R2 API token.
+- **[`rateLimit()`](reference/rate-limit.md) has no store that counts for a whole worker.** `memoryRateLimitStore()` counts in one isolate, so every isolate lets the whole limit through. KV can't count: It has no way to read a number and add to it in one step. `redisRateLimitStore()` needs `ioredis`, `iovalkey`, or `redis` as its client, and none of them was tried in a worker. You can write your own store, which is an object with a single method, `hit()`, and which could count in a Durable Object. The alternative is Cloudflare's rate limiting rules, which run before the worker.
+- **Uploads are in memory unless you give `parseFormData()` a storage**, and a worker has 128 MB of memory. `diskStorage()` doesn't work in a worker. [`s3Storage()`](reference/forms.md#storing-uploaded-files) stores them in R2 through its S3 API, with `region: "auto"`, `endpoint: "https://<account>.r2.cloudflarestorage.com"`, and the credentials of an R2 API token.
 
-## What is different
+## What's different
 
-The whole list is under [Cloudflare Workers](reference/adapters.md#cloudflare-workers) in the reference. In short: no file from a disk, no `closingSignal`, and no `compileRouteMatcher`, since a worker cannot make code of strings: the default matcher of routes needs none, and the faster one can be written into a file when the worker is built (`writeRouteMatcher()`, [A faster matcher](reference/routes.md#a-faster-matcher)). `request.waitUntil()` is the worker's own, and does not hold the response back.
+[Cloudflare Workers](reference/adapters.md#cloudflare-workers) in the reference has the full list. In short:
 
-## To be seen on a deployment
+- Files can't be read from a disk.
+- There's no `closingSignal`.
+- `compileRouteMatcher` doesn't work, because Workers doesn't allow generating code from strings. The default route matcher doesn't generate code. The faster one can be written to a file when the worker is built, with `writeRouteMatcher()` ([A faster matcher](reference/routes.md#a-faster-matcher)).
+- `request.waitUntil()` calls the worker's own `waitUntil()`, and it doesn't delay the response.
 
-- What the edge does with a request whose first line is no URL, before the worker is asked.
-- Whether a client that goes away is told to the worker as it is in workerd.
-- What the edge keeps of a static asset, and for how long.
-- A WebSocket through the edge: the handshake, and how long a connection is kept in a worker and in a Durable Object.
-- Whether every request has a `cf-ray`, and what the edge does with one that a client sent.
-- What `caches.default` stores for a worker on a `workers.dev` address, and on a domain of your own.
-- The lines of `requestLog()` in Cloudflare's logs: whether the fields of a line can be searched there, and its level.
-- `s3Storage()` against R2. It was run against MinIO and Versity Gateway.
-- [`tracing()`](reference/tracing.md) in a worker, and the stores for Redis with a client that runs in one.
+## Not verified on a deployment yet
+
+- How the edge handles a request whose request line has no valid URL, before the request reaches the worker.
+- Whether the worker is notified when a client disconnects, as it is in workerd.
+- What the edge caches of a static asset, and for how long.
+- A WebSocket through the edge: the handshake, and how long a connection stays open in a worker and in a Durable Object.
+- Whether every request has a `cf-ray` header, and what the edge does with one that the client sent.
+- What `caches.default` stores for a worker on a `workers.dev` address, and on a custom domain.
+- How the lines of `requestLog()` appear in Cloudflare's logs: whether their fields can be searched there, and which level they get.
+- `s3Storage()` with R2. It was tested with MinIO and Versity Gateway.
+- [`tracing()`](reference/tracing.md) in a worker, and the Redis stores with a client that runs in a worker.

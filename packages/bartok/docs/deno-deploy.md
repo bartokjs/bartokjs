@@ -1,8 +1,8 @@
 # Deno Deploy
 
-**Tested:** the program below, on Deno itself, listening where it is told as Deno Deploy tells it (`DENO_SERVE_ADDRESS`), by the tests of the repository. **Not yet:** Deno Deploy. The commands are from the reference of its tool.
+**Tested:** The repository's tests run the program below on Deno itself, listening on the address in `DENO_SERVE_ADDRESS`, which is how Deno Deploy passes the address to a program. **Not yet tested:** Deno Deploy. The commands come from the reference of its CLI.
 
-An app of Deno Deploy is a program that calls `Deno.serve`, so the adapter for Deno is all it takes:
+A Deno Deploy app is a program that calls `Deno.serve`, so the Deno adapter is all you need:
 
 ```ts
 // src/main.ts
@@ -17,16 +17,16 @@ deno deploy create --org <org> --app my-app --source local --runtime-mode dynami
 deno deploy --org <org> --app my-app --prod
 ```
 
-The first command makes the app, once. The tool may write a `deno.json` with the organization and the app.
+The first command creates the app, and you only run it once. The CLI may write a `deno.json` file with the names of the organization and the app.
 
-- **`Deno.serve` and not `serve()`**: called without a port, it listens where the platform says.
-- **`scheme: "https"` has to be said.** Deno tells a handler nothing of the scheme, and Deno Deploy takes nothing but HTTPS.
-- **To try the same program on your machine**: `DENO_SERVE_ADDRESS=tcp:127.0.0.1:8000 deno run -A src/main.ts`. A request says `https` there too, since the entry says so.
-- **For one file** in place of the sources, bundle with `external: [/^node:/]` ([bundling.md](bundling.md)), which is what the tests of the repository run.
+- **Use `Deno.serve`, and not `serve()`.** Without a port, `Deno.serve` listens on the address that the platform gives it.
+- **`scheme: "https"` is required.** Deno doesn't tell a handler which scheme a request came over, and Deno Deploy only accepts HTTPS.
+- **To run the same program locally**, set the address yourself: `DENO_SERVE_ADDRESS=tcp:127.0.0.1:8000 deno run -A src/main.ts`. Requests have the `https` scheme there too, because the entry file sets it.
+- **To deploy a single file** instead of the sources, bundle with `external: [/^node:/]` ([Bundling](bundling.md)), which is what the repository's tests do.
 
 ## Files
 
-An app has a disk, with what was deployed with it. `serveStatic()` serves a folder beside the program:
+An app's file system has the files that were deployed with it. `serveStatic()` serves a folder next to the program:
 
 ```ts
 import { bartok } from "bartokjs";
@@ -40,15 +40,15 @@ const appWithFiles = bartok()
 
 ## Uploads
 
-**Don't keep uploaded files on the app's disk.** An app runs in more than one place and is started and stopped as the platform sees fit, so a file that one instance wrote isn't there for another, or for the same app after its next deployment. Store them somewhere else: [`s3Storage()`](reference/forms.md#files-that-are-not-to-be-in-memory) works with any service that has S3's API, and it needs nothing but `fetch` and the Web Crypto API.
+**Don't keep uploaded files on the app's disk.** The platform runs more than one instance of an app, and it starts and stops them as it needs to. A file that one instance wrote doesn't exist for another instance, or for the same app after its next deployment. Store uploads in an external service: [`s3Storage()`](reference/forms.md#storing-uploaded-files) works with any S3-compatible service, and it only needs `fetch` and the Web Crypto API.
 
-## What is different
+## What's different
 
-What is said of Deno under [Adapters](reference/adapters.md) in the reference holds here: the signal of a request is read only when asked for, and there is no limit for a body but that of a body parser.
+What the reference says about Deno under [Adapters](reference/adapters.md) applies here too: A request's signal is only read when something asks for it, and the only limit on the size of a body is the body parser's.
 
-## To be seen on a deployment
+## Not verified on a deployment yet
 
-- Whether an app whose entry is a file that was bundled beforehand needs more than its entrypoint.
-- Whether an app can write to its disk at all, and `s3Storage()` from there.
-- The address of the client and the `Host` header behind the platform's own router.
-- A WebSocket of [`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws) through the platform's router: on Deno by itself it is tested.
+- Whether an app whose entry file was bundled beforehand needs any configuration besides its entrypoint.
+- Whether an app can write to its disk at all, and whether `s3Storage()` works there.
+- The client's address and the `Host` header behind the platform's router.
+- A WebSocket of [`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws) through the platform's router. It's tested on Deno itself.

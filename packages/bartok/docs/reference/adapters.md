@@ -1,8 +1,8 @@
 # Adapters
 
-How to deploy on each platform (the entry, the configuration, the commands, and what to set behind a proxy) has a page each: see [Deploying](../deploying.md).
+[Deploying](../deploying.md) has a page for each platform, with the entry file, the configuration, the commands, and what to set behind a proxy.
 
-An app's handler knows nothing of the platform. An adapter, each in an entry of its own, makes of it what a platform's server wants, for a program that starts the server itself:
+An app's handler doesn't depend on the platform. An adapter turns it into what a platform's server expects, for a program that starts the server itself. Each adapter is in an entry of its own:
 
 ```ts
 // Node
@@ -19,30 +19,30 @@ import { createDenoHandler } from "bartokjs/deno";
 Deno.serve({ port: 3000 }, createDenoHandler(app.createHandler()));
 ```
 
-`ctx.request.adapter` has what only the platform has, told apart by its `name`: `"node-http"` (`req`, `res`), `"bun"` (`server`, `request`), `"deno"` (`info`, `request`), `"cloudflare"` (`env`, `ctx`, `request`), `"fastly"` (`event`, `request`), `"aws-lambda"` (`event`, `context`, `responseStream`), `"fetch"` (`request`, `platform`).
+`ctx.request.adapter` has the platform's own objects, and its `name` tells you which adapter it is: `"node-http"` (`req`, `res`), `"bun"` (`server`, `request`), `"deno"` (`info`, `request`), `"cloudflare"` (`env`, `ctx`, `request`), `"fastly"` (`event`, `request`), `"aws-lambda"` (`event`, `context`, `responseStream`), `"fetch"` (`request`, `platform`).
 
-An adapter by itself keeps no track of the promises of `request.waitUntil()`: its `waitUntil` option is given each one, for who runs the server to wait for.
+An adapter by itself doesn't keep track of the promises that are given to `request.waitUntil()`. It passes each one to its `waitUntil` option, so that whoever runs the server can wait for them.
 
-**uWebSockets.js** has its adapter in a package of its own, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets), since it needs the library installed. It has a `serve()` of its own there as well.
+**uWebSockets.js** has its adapter in a separate package, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets), because it needs the library installed. That package has its own `serve()` as well.
 
-**A body that fails while it is sent.** A server sends the headers of a response with the first of its body, so an adapter asks a body that is an async iterable for its first chunk before anything is sent. One that fails before it has given anything is answered with a bare 500, and so is a file that cannot be opened when it is to be sent. One that fails later has had its status sent: the connection is broken, so that the client does not take what it got for the whole. Either way the error goes to the adapter's `onUnhandledError`.
+**A body that fails while it's being sent.** A server sends the headers of a response together with the first part of its body. So when a body is an async iterable, an adapter asks it for its first chunk before it sends anything. If the body fails before it has produced anything, the client gets a bare 500. The same goes for a file that can't be opened when it's about to be sent. If the body fails later, its status has already been sent, so the adapter breaks the connection, and the client can't mistake what it received for the whole body. In both cases, the error goes to the adapter's `onUnhandledError`.
 
-Two things are the platform's, on Bun and Deno:
+On Bun and Deno, the platform handles two things itself:
 
-- **A web stream that a handler made** (a `ReadableStream` as the body) is given to the platform as it is, which is the fastest way for it. When it fails, Bun breaks the connection and Deno sends what it has and breaks it, also before the first chunk. Deno tells the `onError` of its server, which `serve()` gives to `onUnhandledError`. Bun prints the error and tells nobody.
-- **Bun opens a file when it sends it.** For one that it cannot open it asks the `error` function of `Bun.serve`, and without one it answers with a page of its own, which says where the file is unless Bun is told that it runs in production. `serve()` gives that function: a bare 500, and the error to `onUnhandledError`. A program that calls `Bun.serve` itself is better off with one.
+- **A web stream that a handler created** (a `ReadableStream` as the body) is passed to the platform as it is, which is the fastest way to send it. When the stream fails, Bun breaks the connection, and Deno sends what it has and then breaks the connection. Both do the same when the stream fails before its first chunk. Deno calls the `onError` of its server, which `serve()` connects to `onUnhandledError`. Bun prints the error and notifies nobody.
+- **Bun opens a file when it sends it.** If it can't open the file, it calls the `error` function of `Bun.serve`. Without that function, it responds with an error page of its own, which shows the file's path unless Bun is told that it's running in production. `serve()` provides that function: It responds with a bare 500, and passes the error to `onUnhandledError`. A program that calls `Bun.serve` itself is better off with one too.
 
 On Deno:
 
-- **The path does not come from the `Host` header.** Deno makes the URL of a request by putting the header before the target as it came, so a header of `evil/admin?` would move the path of a program that reads the URL. The adapter cuts the header off by its length. A header with a byte above ASCII cannot be cut off, since Deno reads it in one way for the URL and in another as a header, and is answered with a 400: no host has such a byte.
-- **The scheme has to be told**: `createDenoHandler(handler, { scheme: "https" })` for a server with a certificate, and `"http"` without the option. Deno says nothing about it to a handler, and the URL of a request is no witness: a client that sends a whole URL as its target chooses what it says. `serve()` gives the option itself.
-- **There is no limit for a body but that of a body parser**: Deno has none of its own.
-- **The signal of a request is Deno's.** Unless Deno runs with `--unstable-no-legacy-abort`, it is aborted not only when the client goes away but also when a response has been sent, and Deno prints a notice when the signal is first read.
-- **The adapter does not read the signal unless told to.** Deno makes the signal when it is first read, and one that is made after the client went away says so a moment later, not at once: the first look at `request.aborted` is `false` for a client that left before anything looked. A look after the next `await` is right, and a listener on `abortSignal` is called. A handler that decides by one look reads `abortSignal` or `aborted` when it starts. `lazyAbort: false`, an option of `createDenoHandler` and one of Deno's options of `serve()` (its third argument), has the adapter read the signal for every request, so that `aborted` is right whenever it is asked. That costs a third of a small request, and the notice comes with the first one.
+- **The path doesn't come from the `Host` header.** Deno builds the URL of a request by putting the `Host` header in front of the request target as it was sent. A header like `evil/admin?` would therefore change the path for a program that reads the URL. The adapter removes the header from the URL by its length. A header with a non-ASCII byte can't be removed that way, because Deno decodes it one way for the URL and another way as a header. A request with such a header gets a 400, since no host name has such a byte.
+- **You have to give the scheme**: `createDenoHandler(handler, { scheme: "https" })` for a server with a certificate. Without the option, the scheme is `"http"`. Deno doesn't tell a handler which scheme a request came over, and the URL of a request can't be relied on: A client that sends an absolute URL as its request target controls what the URL says. `serve()` sets the option itself.
+- **The only limit on the size of a body is the body parser's.** Deno has no limit of its own.
+- **A request's signal is Deno's own.** Unless Deno runs with `--unstable-no-legacy-abort`, the signal is aborted when the client disconnects, and also when a response has been sent. Deno prints a notice when the signal is first read.
+- **The adapter doesn't read the signal unless it's told to.** Deno creates the signal when it's first read. A signal that's created after the client disconnected doesn't report that immediately, but a moment later: The first read of `request.aborted` returns `false` for a client that left before anything read the signal. A read after the next `await` is correct, and a listener on `abortSignal` is called. A handler that decides with a single check should read `abortSignal` or `aborted` when it starts. `lazyAbort: false` makes the adapter read the signal for every request, so that `aborted` is correct whenever it's read. It's an option of `createDenoHandler`, and one of the Deno options of `serve()` (its third argument). It costs a third of the time of a small request, and the notice appears with the first request.
 
 ## Express and Connect
 
-`createNodeMiddleware` makes of a handler a middleware for Express, Connect and what takes theirs, such as the development server of Vite:
+`createNodeMiddleware` turns a handler into a middleware for Express, for Connect, and for anything else that takes their middleware, such as Vite's development server:
 
 ```ts
 import express from "express";
@@ -54,19 +54,19 @@ server.use(express.static("public"));
 server.listen(3000);
 ```
 
-- **A request that no route takes goes to `next()`,** with nothing written and its body unread: one whose path no route has, one whose method its path does not have, and one that every route declined. So what comes after the middleware answers it, and Express's own 404 when nothing does.
-- **What a route answers is sent, whatever its status.** A 404 that a route returns for a note that is not there is that route's answer, and so is what `onNoRoute` returns. Only the plain answer that the app would give by itself is handed on, also when `onNoRoute` returned nothing. To have the app answer such requests itself, give it an `onNoRoute` that answers.
-- **An error that nothing handled goes to `next(error)`,** with nothing written: what was thrown and answered by no `onError` hook, where the app by itself would answer with the empty 500. So the error handlers of Express hear of it, and the development server of Vite shows it. To have the app answer its errors itself, give it an `onError` that answers. What a route returns is no such error, whatever its status, and neither is an error of the error map.
-- **Bartok does not print an error that it hands on**, since who gets it does. An `onUnhandledError` that was given, to the middleware or to `createHandler`, is still told. What leaves nothing to hand on is reported as with the listener: a response that cannot be written, a body that fails while it is sent, an error from a cleanup.
-- **Put it before the body parsers.** A body that `express.json()` has read cannot be read again: a route with a body parser of Bartok after it fails with an error that says so.
-- **Under a path** (`server.use("/api", middleware)`) the app sees the path as Express leaves it, without the `/api`, as a router of Express does. The whole is Express's `originalUrl`, on `ctx.request.adapter.req`.
-- **The request is Node's as it came:** the scheme and the address are the connection's, not what Express makes of them with `trust proxy`.
+- **A request that no route handles goes to `next()`,** with nothing written and its body unread. That's a request whose path has no route, a request whose path has no route for its method, or a request that every route declined. Whatever comes after the middleware responds to it, or Express's own 404 if nothing does.
+- **A route's response is sent, whatever its status.** A 404 that a route returns for a note that doesn't exist is that route's response, and so is what `onNoRoute` returns. Only the plain response that the app would send by default is passed on, including when `onNoRoute` returned nothing. To make the app respond to such requests itself, give it an `onNoRoute` that returns a response.
+- **An unhandled error goes to `next(error)`,** with nothing written. That's an error that was thrown and that no `onError` hook responded to, where the app by itself would respond with the empty 500. So Express's error handlers receive it, and Vite's development server shows it. To make the app respond to its errors itself, give it an `onError` that returns a response. A response that a route returns is never such an error, whatever its status, and neither is an error of the error map.
+- **Bartok doesn't print an error that it passes on**, because whoever receives it does. If an `onUnhandledError` was given, to the middleware or to `createHandler`, it's still called. Errors that can't be passed on are reported the way the listener reports them: a response that can't be written, a body that fails while it's being sent, and an error from a cleanup.
+- **Put it before the body parsers.** A body that `express.json()` has read can't be read again. A route with one of Bartok's body parsers after it fails with an error that says so.
+- **Mounted under a path** (`server.use("/api", middleware)`), the app sees the path as Express leaves it, without the `/api`, as an Express router does. The full URL is Express's `originalUrl`, on `ctx.request.adapter.req`.
+- **The request is Node's own, unchanged.** The scheme and the address come from the connection, and not from Express's `trust proxy` setting.
 
-The options are those of `createNodeListener`, but for `middleware`.
+The options are those of `createNodeListener`, except for `middleware`.
 
-## Middleware of Node around the app
+## Node middleware around the app
 
-The other way round: a server of Bartok's own takes the middleware that was written for Express and Connect, for what Node has already and an app would have to do again. Compression, above all.
+It works the other way round too: Bartok's own server takes middleware that was written for Express and Connect. That's useful for what already exists for Node and what an app would otherwise have to implement again, compression above all.
 
 ```ts
 import compression from "compression";
@@ -91,33 +91,33 @@ serve(
 );
 ```
 
-A list by itself is the one before the app: `middleware: [compression()]`. It is one of [Node's options](a-server.md) of `serve()` of `bartokjs/node`, its third argument, and an option of `createNodeListener`. It is of Node alone: the app stays what runs anywhere, and the server says what stands around it.
+A plain list is the list that runs before the app: `middleware: [compression()]`. `middleware` is one of [Node's options](serve.md) in the third argument of the `serve()` of `bartokjs/node`, and an option of `createNodeListener`. It only exists on Node. The app itself still runs anywhere, and the server defines what surrounds it.
 
-- **Before the app**, each is called in turn with Node's request and response and a `next`. One that answers ends the request there, and the app is not asked. One that wraps the response sees everything that the app writes.
-- **After the app** come the requests that no route takes, where the app would answer with its plain 404, 405 or 400. That answer is sent when they all pass the request on too, which an app of Express does with what it has no route for. What a route answers is sent, whatever its status, as with `createNodeMiddleware`.
-- **An error of a middleware** (what it throws, what a promise of it rejects with, what it gives to `next`) goes to the next middleware for errors, in either list, and the app is passed by. Such a one has four parameters, as in Express, and is put in a list through `errorMiddleware()`, which is for the types alone. Without one that takes it, the error goes to `onUnhandledError` and is answered with a bare 500.
-- **What goes wrong in the app is the app's**, as without middleware: `onError`, the empty 500, `onUnhandledError`. No middleware for errors hears of it. For that, the app is the middleware of an Express app, above.
-- **What a middleware leaves on the request** (`req.user`) is on `ctx.request.adapter.req`, without a type.
-- **One that reads the body takes it from the app.** The place is for what answers early and what wraps the response.
-- **A request for a WebSocket does not pass through them.**
-- **On a server of HTTP/2** they are given what Node has there in place of a request and a response of HTTP/1.1. `compression`, `helmet` and `morgan` were run so, and did what they do.
+- **Before the app**, each middleware is called in turn with Node's request and response and a `next`. A middleware that responds ends the request there, and the app isn't called. A middleware that wraps the response sees everything that the app writes.
+- **After the app**, the middleware gets the requests that no route handles, where the app would respond with its plain 404, 405, or 400. That response is sent when every middleware passes the request on as well, which an Express app does for a path that it has no route for. A route's response is sent, whatever its status, as with `createNodeMiddleware`.
+- **An error of a middleware** (one that it throws, one that its promise rejects with, or one that it passes to `next`) goes to the next error middleware, in either list, and the app is skipped. An error middleware has four parameters, as in Express. Put it in a list through `errorMiddleware()`, which only exists for the types. If no error middleware takes the error, it goes to `onUnhandledError`, and the client gets a bare 500.
+- **Errors in the app are the app's to handle**, as without middleware: `onError`, the empty 500, `onUnhandledError`. No error middleware receives them. If you need that, use the app as a middleware of an Express app, as shown above.
+- **A property that a middleware adds to the request**, like `req.user`, is on `ctx.request.adapter.req`, untyped.
+- **A middleware that reads the body takes it away from the app.** The option is meant for middleware that responds early, and for middleware that wraps the response.
+- **A WebSocket upgrade request doesn't pass through the middleware.**
+- **On an HTTP/2 server**, the middleware gets Node's HTTP/2 request and response objects instead of the HTTP/1.1 ones. `compression`, `helmet`, and `morgan` were run that way, and they worked as they usually do.
 
-A server without the option is the one that knows nothing of it, and pays nothing.
+A server without the option uses the listener that has no code for middleware, and pays nothing for it.
 
-**Tried with `compression`** (1.8), by the tests of the repository. A large body is compressed and the same when decoded, a small one passes, a `HEAD` has its headers, a file gets its 304, what the app encoded itself is left alone, a body that fails is cut off for the client, and a client that leaves is seen to. Three things to know:
+**Tested with `compression`** (1.8), by the repository's tests. A large body is compressed and is the same after decoding, a small body passes through uncompressed, a `HEAD` response has its headers, a file gets its 304, a body that the app encoded itself is left alone, a body that fails is cut off for the client, and a client that disconnects is handled. Three things to know:
 
-- **A body that comes in pieces is flushed after each.** What compresses holds what it is given until it has enough, so a piece would reach the client with the last one. It gives the response a `flush()` for this, which the listener calls after every piece. Server-sent events say `no-transform` besides, and are not compressed at all.
-- **A part of a file is compressed as the part that it is**, under a `Content-Range` that speaks of the file: so it is behind Express too. A part under a kilobyte is sent as it is.
-- **The length of a body that passes uncompressed is not said**: it is sent in chunks.
+- **A body that's sent in pieces is flushed after each piece.** A compressor buffers what it's given until it has enough, so a piece would only reach the client together with the last one. `compression` gives the response a `flush()` method for this, and the listener calls it after every piece. Server-sent events also set `no-transform`, so they aren't compressed at all.
+- **A range of a file is compressed as the range that it is**, under a `Content-Range` header that describes the uncompressed file. It works the same way behind Express. A range under a kilobyte is sent as it is.
+- **A body that passes through uncompressed has no `Content-Length`**: It's sent with chunked encoding.
 
-**Tried with these too**, each as it comes from its package:
+**Also tested with these**, each used as its package provides it:
 
-- **`helmet`**: its headers are on everything that is sent, the app's plain 404 too.
-- **`morgan`**: a line for each request. The length of the response is not in it (`-`): it asks the response for the header, and Bartok leaves the length of a whole body to Node.
-- **`serve-static`**, after the app: a file for what no route takes, with its parts and its 304. A route comes before a file of the same name.
-- **`http-proxy-middleware`**, after the app: what no route takes goes to another server, with its body, which nothing has read.
+- **`helmet`**: Its headers are on every response, including the app's plain 404.
+- **`morgan`**: It writes a line for each request. The line doesn't have the length of the response (`-`), because `morgan` reads the `Content-Length` header from the response, and Bartok leaves the length of a complete body for Node to set.
+- **`serve-static`**, after the app: It serves a file for a request that no route handles, with ranges and 304s. A route takes precedence over a file with the same name.
+- **`http-proxy-middleware`**, after the app: It forwards a request that no route handles to another server, with its body, which nothing has read.
 
-**What asks for Express itself goes inside an app of Express**, which is a middleware as any other. `express-rate-limit` is such a one: it reads `req.ip` and answers with `res.status()`, which Node's own do not have, so by itself it fails when the limit is reached.
+**Middleware that requires Express itself goes inside an Express app**, which is a middleware like any other. `express-rate-limit` is one of these: It reads `req.ip` and responds with `res.status()`, which Node's own request and response don't have, so by itself it fails when the limit is reached.
 
 ```ts
 const limits = express();
@@ -127,9 +127,9 @@ limits.use(rateLimit({ windowMs: 60_000, limit: 100 }));
 serve(app, {}, { middleware: [limits] });
 ```
 
-### When a response has been sent
+### When the response has been sent
 
-The app has no hook for it, and Node tells: its response closes when everything was sent, or when the client went away before that. A middleware before the app can wait for that, which is the place for a log of requests with the time that they really took.
+The app has no hook for this, but Node reports it: Its response emits `close` when everything was sent, or when the client disconnected before that. A middleware before the app can listen for that event, which makes it the place for a request log with the time that each request really took.
 
 ```ts
 serve(
@@ -156,10 +156,10 @@ serve(
 );
 ```
 
-- **It closes once for every response**, also on a connection that is kept for the next request, and for whatever answers: a route, an error of the app, the plain 404, another middleware.
-- **`writableFinished` says that all of it was given to the system**, not that the client has it. It is false for a body in pieces that the client did not wait for.
-- **Put it first**, so that it also sees what a middleware after it answers.
-- **Elsewhere nothing tells.** What runs anywhere is in [Cleanup](cleanup.md): a stream gives back what it took in its own `finally`, and `waitUntil()` is for work that the response does not wait for.
+- **`close` is emitted once for every response**, also on a keep-alive connection, and whatever responded: a route, an error of the app, the plain 404, or another middleware.
+- **`writableFinished` means that the whole response was handed to the operating system**, not that the client has received it. It's false for a streamed body that the client didn't wait for.
+- **Put it first**, so that it also sees the responses of the middleware after it.
+- **On other platforms, nothing reports this.** [Cleanup](cleanup.md) describes what works everywhere: A stream releases what it holds in its own `finally`, and `waitUntil()` is for work that the response doesn't wait for.
 
 ## Cloudflare Workers
 
@@ -171,18 +171,18 @@ export default {
 };
 ```
 
-- **`request.waitUntil()` is the `waitUntil` of the worker's context**, the one of the request that it is called for: the response is not held back, and the work goes on for as long as Cloudflare lets a worker.
-- **`bindings<Env>()` puts the bindings into the context**, as `ctx.env`, for the routes after it: `bartok().use(bindings<Env>())`, from the same entry. The type is the program's to say, as the `Env` that `wrangler types` writes; nothing checks it.
-- **The bindings and the context** are also on the request's adapter: `ctx.request.adapter.env` and `.ctx`, once `adapter.name === "cloudflare"` has been looked at. `adapter.request` is the worker's own request, with Cloudflare's `cf` on it.
-- **The option `onNoRoute` hands on a request that no route takes**, to the static assets of the worker or to an origin behind it: `createCloudflareHandler(app.createHandler(), { onNoRoute: (request, env: Env) => env.ASSETS.fetch(request) })`. It is given what the worker was given and, last, the plain answer that it is asked in place of, and returns a `Response`, since a worker has to answer. What a route answers is sent, whatever its status. See [static assets](#static-assets) below.
-- **The address of the client** is the header `cf-connecting-ip`, and `null` where there is none. The scheme is that of the URL, which Cloudflare makes.
-- **A `HEAD`** has the `content-length` of the body that a `GET` would get, for a string or bytes. The runtime does not say it by itself.
-- **Not there:** a file from a disk (`file()`, `serveStatic()`), since a worker has none and its static files are the platform's to serve, which is what [static assets](#static-assets) below is about; a `closingSignal`; and `compileRouteMatcher`, since a worker cannot make code of strings, which is why the default matcher does not. The same matcher written when the worker is built (`writeRouteMatcher()`, see [A faster matcher](routes.md#a-faster-matcher)) is a module like any other, and runs there.
-- **Tested in workerd**, the runtime of Workers, through Miniflare. What stands in front of a worker that is deployed, Cloudflare's edge, was not there: what it does with a request line that is no URL, and whether a client that goes away is told to the worker, is not known from these tests.
+- **`request.waitUntil()` calls the `waitUntil` of the worker's execution context**, the context of the request that it's called for. The response isn't delayed, and the work continues for as long as Cloudflare lets a worker run.
+- **`bindings<Env>()` makes the bindings available as `ctx.env`**, for the routes after it: `bartok().use(bindings<Env>())`. It's exported from the same entry. You provide the type, for example the `Env` that `wrangler types` generates, and nothing checks it.
+- **The bindings and the execution context** are also on the request's adapter: `ctx.request.adapter.env` and `.ctx`, after you've checked that `adapter.name === "cloudflare"`. `adapter.request` is the worker's own request, with Cloudflare's `cf` property.
+- **The `onNoRoute` option passes on a request that no route handles**, to the worker's static assets or to an origin behind the worker: `createCloudflareHandler(app.createHandler(), { onNoRoute: (request, env: Env) => env.ASSETS.fetch(request) })`. It receives the worker's own arguments and, as its last argument, the plain response that it's called in place of. It returns a `Response`, because a worker has to respond. A route's response is sent, whatever its status. See [static assets](#static-assets) below.
+- **The client's address** is the `cf-connecting-ip` header, or `null` when there's none. The scheme is the scheme of the URL, which Cloudflare creates.
+- **A `HEAD` response** has the `content-length` of the body that a `GET` would return, when that body is a string or bytes. The runtime doesn't set it by itself.
+- **Not available:** reading a file from a disk (`file()`, `serveStatic()`), a `closingSignal`, and `compileRouteMatcher`. A worker has no disk, and the platform serves its static files, which is what [static assets](#static-assets) below is about. Workers doesn't allow generating code from strings, which is why the default matcher doesn't generate any. The same matcher, written to a file when the worker is built (`writeRouteMatcher()`, see [A faster matcher](routes.md#a-faster-matcher)), is a module like any other, and it runs in a worker.
+- **Tested in workerd**, the Workers runtime, through Miniflare. Cloudflare's edge network, which sits in front of a deployed worker, wasn't part of the tests. So they don't show what the edge does with a request line that has no valid URL, or whether a worker is notified when a client disconnects.
 
 ### Static assets
 
-The static files of a worker are Cloudflare's to serve: a folder that the configuration of the worker names, which the worker reaches through a binding.
+Cloudflare serves a worker's static files itself. They're in a folder that the worker's configuration names, and the worker accesses them through a binding.
 
 ```jsonc
 // wrangler.jsonc
@@ -232,13 +232,13 @@ export default {
 };
 ```
 
-- **Which of the two is asked first is in the configuration**, and it decides what the app can do with a file. Without `run_worker_first` the files are: a request for a file that is there never reaches the worker, so no hook of the app runs for it. **A guard in the app does not guard such a file**, no hook sets a header on it, and a route with the path of a file is never asked. With `run_worker_first: true` the routes are asked first, and `onNoRoute` hands on what none of them takes. In between is a list of the paths that the worker is asked first for, such as `["/api/*", "/members/*"]`.
-- **A route gives a file by returning what the binding answers**, which is a `Response`: the hooks after the route run for it, so an `afterSerialization` sets its headers. Give the binding the request, as `ctx.request.toWebRequest()` does, and not an address alone: the files are served with an `etag`, and a visitor whose copy is still good is answered with a 304 only when the binding is told what the visitor has.
-- **Another file than the one that was asked for** is named by the address that the assets serve it at: `toWebRequest("/")` and `toWebRequest("/about")`, not `/index.html` and `/about.html`, from which the assets redirect, and the redirect would go to the visitor.
-- **What the assets do not have either** is theirs to answer: with an empty 404, or with what `not_found_handling` in the configuration says, a page of the folder (`"404-page"`) or its `index.html` for every address (`"single-page-application"`).
-- **A method that a path's routes do not have is handed on as well**, as everything that no route takes, since a page of the folder and the route that takes its form may share a path. With `(request, env: Env) => env.ASSETS.fetch(request)` alone the answer is then the assets' and not the app's 405 with its `allow`. The last argument, `plain`, is what the app would have answered by itself: the option above sends it when it is a 405 and the assets have nothing.
-- **A form that is sent to the address of its page** reaches its route only when the worker is asked first: otherwise the assets answer it themselves, with a 405, since the page is there.
-- **Tested in workerd** through Miniflare, which serves a folder as Cloudflare does and gives the worker the binding. What Cloudflare's edge keeps of a file was not there.
+- **The configuration decides whether the assets or the worker gets a request first**, and that decides what the app can do with a file. Without `run_worker_first`, the assets come first: A request for a file that exists never reaches the worker, so none of the app's hooks run for it. **A guard in the app doesn't protect such a file**, no hook sets a header on it, and a route with the same path as a file is never called. With `run_worker_first: true`, the routes come first, and `onNoRoute` passes on the requests that none of them handles. In between, `run_worker_first` can be a list of the paths for which the worker comes first, such as `["/api/*", "/members/*"]`.
+- **A route serves a file by returning the binding's response**, which is a `Response`. The hooks after the route run for it, so an `afterSerialization` hook can set its headers. Give the binding the request, as `ctx.request.toWebRequest()` does, and not only a URL: The assets are served with an `etag`, and a visitor whose cached copy is still valid only gets a 304 when the binding receives the headers of the visitor's request.
+- **To serve a different file than the one that was requested**, name it by the URL that the assets serve it at: `toWebRequest("/")` and `toWebRequest("/about")`, not `/index.html` and `/about.html`. The assets redirect from those two, and the redirect would be sent to the visitor.
+- **A request that the assets have no file for either** gets the assets' own response: an empty 404, or what `not_found_handling` in the configuration specifies, which is a page from the folder (`"404-page"`) or the folder's `index.html` for every URL (`"single-page-application"`).
+- **A request with a method that its path's routes don't handle is passed on too**, like every request that no route handles, because a page in the folder and the route that handles its form may share a path. With `(request, env: Env) => env.ASSETS.fetch(request)` alone, the response is then the assets' response, and not the app's 405 with its `allow` header. The last argument, `plain`, is the response that the app would have sent by itself. The option above sends it when it's a 405 and the assets have nothing.
+- **A form that's submitted to the URL of its own page** only reaches its route when the worker comes first. Otherwise, the assets respond to it themselves with a 405, because the page exists.
+- **Tested in workerd** through Miniflare, which serves a folder as Cloudflare does and gives the worker the binding. What Cloudflare's edge caches of a file wasn't part of the tests.
 
 ## Fastly Compute
 
@@ -248,18 +248,18 @@ import { createFastlyListener } from "bartokjs/fastly";
 addEventListener("fetch", createFastlyListener(app.createHandler()));
 ```
 
-- **`request.waitUntil()` is the `waitUntil` of the event**, and the event is on the request's adapter: `ctx.request.adapter.event`, once `adapter.name === "fastly"` has been looked at. The event takes a promise while it is active: while the response is being made, while its body is being sent, and while a promise that it was given before is pending. So a handler may call it after an `await`, and a body in its middle. What outlived the response with nothing that holds it (a timer, a promise that nobody was given) is thrown at, `FetchEvent#waitUntil called on inactive event`: that is the rule of a service worker's event, and the same call is taken on a server, and never runs in a worker of Cloudflare.
-- **The address of the client** is the one that the event says. **The scheme** is `https` for a client that came with TLS, as the event says too, and the option `scheme` says it where that is not to be gone by. It is never what the URL claims: the platform makes the URL of the `Host` header and the target as they came, and the adapter cuts the header off by its length, as on Deno.
-- **A request has no `abortSignal`, and `aborted` stays `false`.** The platform has no signals, and tells a service nothing of a client that goes away.
-- **There is no `AbortController`** (as of `@fastly/js-compute` 4.4), so what makes one fails. Of Bartok that is the signal of a request's time (`ctx.timeout.signal` of `timeout()`; the time itself is kept without it) and `serverSentEvents()` with a function, which is given a signal (an iterable needs none, and neither does a `ServerSentEventsSource`). `proxy()` keeps its time limit without one. A library that is written for anywhere may make one too. A polyfill that the service imports before anything else lets all of it run: `import "abortcontroller-polyfill/dist/abortcontroller-polyfill-only"`. It ends nothing of the platform's own, whose `fetch` takes no signal: it is there so that code which asks for one runs.
-- **`proxy()` asks a backend.** The other server of a service is a backend that the service names, so the proxy is given a `fetch` that names it: `proxy("https://api.example.com", { fetch: (url, init) => fetch(url, { ...init, backend: "api" }) })`, where the host of the URL is what the other server is told as its host. Without one the platform makes a backend of the URL by itself, where the service is allowed to (dynamic backends). The answer is not waited for longer than `timeout`, and the platform has times of its own for a backend.
-- **A service starts anew for every request**, from what its modules were when it was built. What an app keeps at the top of a module (a counter, a cache, a pool) is what it was then, each time. Nothing of Bartok waits for a first request.
-- **Not there:** a file from a disk (`file()`, `serveStatic()`) and a `closingSignal`. The platform's Web Crypto API signs and does not encrypt (as of `@fastly/js-compute` 4.4), so a session is kept with `SignedCookieStore` there, or in a store: `EncryptedCookieStore` fails.
-- **Tested in Viceroy**, the platform's local server, with a service that is compiled as one for the platform is. Fastly's edge was not there.
+- **`request.waitUntil()` calls the `waitUntil` of the fetch event**, and the event is on the request's adapter: `ctx.request.adapter.event`, after you've checked that `adapter.name === "fastly"`. The event accepts a promise while it's active: while the response is being created, while its body is being sent, and while a promise that it was given earlier is pending. So a handler can call it after an `await`, and a body can call it while it's being sent. Code that outlived the response with nothing keeping the event active (a timer, a promise that wasn't given to anything) gets an exception, `FetchEvent#waitUntil called on inactive event`. That's the rule of a service worker's event. On a server, the same call is accepted, and in a Cloudflare worker, such code never runs.
+- **The client's address** comes from the event. **The scheme** is `https` for a client that connected with TLS, which the event reports as well, and the `scheme` option sets it when the event's value shouldn't be used. It's never taken from the URL: The platform builds the URL from the `Host` header and the request target as they were sent, and the adapter removes the header by its length, as on Deno.
+- **A request has no `abortSignal`, and `aborted` stays `false`.** The platform has no signals, and it doesn't notify a service when a client disconnects.
+- **There's no `AbortController`** (as of `@fastly/js-compute` 4.4), so any code that creates one fails. In Bartok, two things do: `ctx.timeout.signal` of `timeout()` (the time limit itself works without it), and `serverSentEvents()` with a function, because the function is given a signal (an iterable doesn't need one, and neither does a `ServerSentEventsSource`). `proxy()` enforces its time limit without an `AbortController`. A library that's written to run on any platform may create one too. A polyfill makes all of this work, if the service imports it before anything else: `import "abortcontroller-polyfill/dist/abortcontroller-polyfill-only"`. The polyfill can't abort any of the platform's own operations, because Fastly's `fetch` doesn't accept a signal. It only lets code that expects an `AbortController` run.
+- **`proxy()` needs a backend.** A service sends its requests to backends that it names, so give `proxy()` a `fetch` that names one: `proxy("https://api.example.com", { fetch: (url, init) => fetch(url, { ...init, backend: "api" }) })`. The host of the URL is sent to the other server as its `Host` header. Without that `fetch`, Fastly creates a backend from the URL itself, if dynamic backends are enabled for the service. `proxy()` doesn't wait for a response longer than its `timeout`, and Fastly has its own timeouts for a backend as well.
+- **A service starts from scratch for every request**, from a snapshot of its modules that's taken when it's built. Module-level state, like a counter, a cache, or a connection pool, is reset for each request. Bartok doesn't defer any of its setup to the first request.
+- **Not available:** reading a file from a disk (`file()`, `serveStatic()`), and a `closingSignal`. The platform's Web Crypto API can sign, but it can't encrypt (as of `@fastly/js-compute` 4.4). So keep a session with `SignedCookieStore` there, or in a session store that isn't a cookie: `EncryptedCookieStore` fails.
+- **Tested in Viceroy**, Fastly's local server, with a service that's compiled the way a service for the platform is. Fastly's edge network wasn't part of the tests.
 
 ## AWS Lambda
 
-For a function that is invoked by a function URL or by an HTTP API of API Gateway, which send events of payload format 2.0:
+For a function that's invoked through a function URL or through an HTTP API of API Gateway, both of which send events in payload format 2.0:
 
 ```ts
 import { createLambdaHandler } from "bartokjs/aws-lambda";
@@ -267,7 +267,7 @@ import { createLambdaHandler } from "bartokjs/aws-lambda";
 export const handler = createLambdaHandler(app.createHandler());
 ```
 
-And for a function whose response is streamed, behind a function URL with the invoke mode `RESPONSE_STREAM`:
+And for a function that streams its response, behind a function URL with the invoke mode `RESPONSE_STREAM`:
 
 ```ts
 import { createStreamingLambdaHandler } from "bartokjs/aws-lambda";
@@ -275,23 +275,23 @@ import { createStreamingLambdaHandler } from "bartokjs/aws-lambda";
 export const handler = createStreamingLambdaHandler(app.createHandler());
 ```
 
-- **Which of the two.** `createLambdaHandler` answers with a response that is whole, which is what an HTTP API takes, and a function URL unless it is told otherwise. A body that comes over time is read to its end first, and Lambda takes 6 MB. `createStreamingLambdaHandler` sends a body as it comes, and is for a function URL that streams alone: an HTTP API cannot stream, and a function that is made for a stream answers nothing useful to an invocation that is not one.
-- **`request.waitUntil()` holds the response back in the first, and not in the second.** A function is stopped when it returns, so the first does not return before that work is done, and the response waits with it. The second ends the response and then waits. This counts for whatever uses `waitUntil()`, as `cache()` does for what it keeps.
-- **The request is the event,** which is in memory: no `Request` is made of it, and the text of a body is the string of the event. A limit for a body holds all the same, for what the app is given of it. `ctx.request.adapter` has the `event`, the `context` that came beside it, and the `responseStream` of a function that streams, once `adapter.name === "aws-lambda"` has been looked at.
-- **The path** is as the client sent it from a function URL, and decoded from an HTTP API, in events of one shape. The adapter takes an event for that of a function URL by its domain name (`….lambda-url.….on.aws`), and encodes the path of every other again, so that nothing is decoded twice: a `%252F` of a client is one segment either way. What an HTTP API decoded is lost before the function is asked: a `%2F` arrives as a slash. The option `encodedPath` says which it is, for what the adapter cannot know.
-- **A stage with a name** is before the path as API Gateway gives it (`/prod/books`), and the app is asked for that path: put the app under the name (`bartok().use("/prod", app)`), or use the stage `$default`.
-- **The address of the client** is the one that the event says, the scheme is `https`, and the host is the `Host` header. Behind something else that the public comes by, as CloudFront in front of a function URL, the options `origin` and `proxy` are what they are for a server: see [Behind a proxy](a-server.md#behind-a-proxy).
-- **A response that is whole** has a text as it is, and bytes as a text where they are one in UTF-8 and in base64 otherwise. Each cookie is an entry of the result's `cookies`. Its length is left to the platform, but for a `HEAD`, which is told the length that a `GET` would get.
-- **A response that is streamed** says its length where that is known: of a body that is whole, of a file, and what the response itself says. A body that fails after its first chunk fails the function, once the work of `waitUntil()` is done: that is how the client hears that what it has is not the whole, and Lambda counts it as an error of the function. The error is reported before.
-- **A request has no `abortSignal`, and `aborted` stays `false`:** nothing tells a function of a client that goes away. There is no `closingSignal`.
-- **An event of another shape** (payload format 1.0 of a REST API, a load balancer, anything that is no request) is not answered: the function fails, with an error that says what it takes.
-- **The types** of the event, the context and the result are written out in the entry, so that nothing has to be installed for them. Those of `@types/aws-lambda` fit them.
-- **Lambda also runs an app as a server**, for which `serve()` is enough and no adapter is needed. A function as above costs nothing while nobody comes, which is what it is good for: little traffic, and traffic in bursts.
-- **Tested with events that were made by hand, and through a stand-in for a function URL** that was written after AWS's documentation and the source of Lambda's runtime. AWS itself was not there: what an HTTP API does to a path, and what a function URL makes of a length that a streamed response says, is not known from these tests.
+- **Which one to use.** `createLambdaHandler` returns a complete response, which is what an HTTP API expects, and a function URL too unless it's configured otherwise. A streamed body is buffered to its end first, and Lambda accepts up to 6 MB. `createStreamingLambdaHandler` sends a body as it's produced, and it only works with a function URL that streams: An HTTP API can't stream, and a streaming handler doesn't return a usable response to an invocation that isn't a streaming one.
+- **`request.waitUntil()` delays the response in the first handler, and not in the second.** Lambda suspends a function when it returns, so the first handler doesn't return until that work is done, and the response waits with it. The second handler ends the response and then waits. This applies to everything that uses `waitUntil()`, like `cache()`, which stores its entries that way.
+- **The request is the event,** which is in memory. No `Request` is created from it, and the text of a body is the event's string. A body limit still applies to what the app receives of the body. `ctx.request.adapter` has the `event`, the `context` that came with it, and the `responseStream` of a streaming function, after you've checked that `adapter.name === "aws-lambda"`.
+- **The path** arrives as the client sent it from a function URL, and decoded from an HTTP API, and the events of both have the same shape. The adapter recognizes a function URL's event by its domain name (`….lambda-url.….on.aws`), and encodes the path of every other event again, so that nothing is decoded twice: A client's `%252F` is one segment either way. What an HTTP API decoded is lost before the function is invoked: A `%2F` arrives as a slash. The `encodedPath` option tells the adapter which of the two an event is, when the adapter can't know.
+- **A named stage** comes before the path in API Gateway's event (`/prod/books`), and the app receives that path. Mount the app under the stage's name (`bartok().use("/prod", app)`), or use the `$default` stage.
+- **The client's address** comes from the event, the scheme is `https`, and the host is the `Host` header. If something else is in front of the function, like CloudFront in front of a function URL, the `origin` and `proxy` options work as they do for a server: see [Behind a proxy](serve.md#behind-a-proxy).
+- **A complete response** has a string body as it is. A body of bytes is sent as text when the bytes are valid UTF-8, and in Base64 otherwise. Each cookie is an entry in the result's `cookies`. The `Content-Length` is left to the platform, except for a `HEAD`, which gets the length that a `GET` would have.
+- **A streamed response** has a `Content-Length` when the length is known: for a complete body, for a file, and when the response sets the header itself. If a body fails after its first chunk, the function fails too, after the work of `waitUntil()` is done. That's how the client learns that the body it received is incomplete, and Lambda counts it as an error of the function. The error is reported before that.
+- **A request has no `abortSignal`, and `aborted` stays `false`:** Lambda doesn't notify a function when a client disconnects. There's no `closingSignal`.
+- **An event of another shape** (payload format 1.0 of a REST API, an event of a load balancer, or anything that isn't a request) isn't handled: The function fails with an error that says which events it accepts.
+- **The types** of the event, the context, and the result are declared in the entry, so you don't have to install anything for them. The types of `@types/aws-lambda` are compatible with them.
+- **Lambda can also run an app as a server**, for which `serve()` is enough and no adapter is needed. A function like the ones above costs nothing while there's no traffic, which makes it a good fit for low traffic and for traffic in bursts.
+- **Tested with hand-written events, and through a stand-in for a function URL** that was written from AWS's documentation and the source of Lambda's runtime. AWS itself wasn't part of the tests. So they don't show what an HTTP API does to a path, or what a function URL does with the `Content-Length` of a streamed response.
 
-## A function of the Fetch API
+## A Fetch API handler
 
-`createFetchHandler` makes of a handler a function that takes a `Request` and answers with a `Response`. It is for where such a function is what is asked for: a runtime that has no adapter of its own, a route of another framework that hands its requests on, and tests, which need no server this way ([Testing](testing.md)).
+`createFetchHandler` turns a handler into a function that takes a `Request` and returns a `Response`. Use it where such a function is expected: on a runtime that has no adapter of its own, in a route of another framework that passes its requests on, and in tests, which need no server this way ([Testing](testing.md)).
 
 ```ts
 import { createClient } from "bartokjs/client";
@@ -312,27 +312,27 @@ const client = createClient<typeof app>({
 hono.all("/api/*", (c) => handle(c.req.raw));
 ```
 
-- **The request** has the path and the query string of the `Request`'s URL. Its host is the `Host` header, or the host of the URL for a request without one, as one that a test makes. Its `adapter` is `"fetch"`, with the `request` that the function was given.
-- **A second argument** is what a platform gives beside the request: the context of a function on Netlify or Vercel, the `info` of Deno. The function takes it as it comes, so it can be exported as it is (`export default handle`). It is the adapter's `platform`, and the `remoteAddress` option is given it. When it has a `waitUntil`, that is where `request.waitUntil()` goes, for each request its own, and the `waitUntil` option is not asked.
-- **Where the function runs behind something** that the public reaches in its place, the options `origin` and `proxy` are what they are for a server: see [Behind a proxy](a-server.md#behind-a-proxy). With `proxy`, the `remoteAddress` option gives the address of what connected, and the request has the one that the proxies say.
-- **The option `onNoRoute` hands on a request that no route takes**, in place of the plain 404, 405 or 400: it is given the `Request`, the second argument and that plain answer as a `Response`, and what it returns is what the function returns. The plain answer is for one that asks elsewhere and finds nothing there: `(request, _platform, plain) => …` can return it, and its status tells a path that the app does not have from a method that its path does not have. That can be nothing, where a platform takes nothing for "carry on", as Netlify and Vercel do for what runs in front of a site: `createFetchHandler(app.createHandler(), { onNoRoute: () => undefined })`. The type of the function says that it may return nothing only then. What a route answers is sent, whatever its status, and so is what the app's own `onNoRoute` answers. The request has its body unread, unless a hook of the app read it.
-- **Options.** `scheme`: without it, the scheme of the URL; give it where the URL does not say how the client came, as behind a proxy that ends TLS. `remoteAddress`: a function that is given the `Request` and the second argument, and says the address of the client, for where one of them knows (`(_, context) => context.ip`); without it the address is `null`. (On every adapter, a client that came over IPv4 to a server that takes IPv6 as well has its address without the `::ffff:` that the system puts before it.) `waitUntil`, `onUnhandledError` and `closingSignal` are those of every adapter.
-- **A `HEAD`** is answered with the body that a `GET` would get when that is a string or bytes: a server of the Fetch API says its length and leaves it out. A stream is not read for it.
-- **On Bun, on Deno and in workerd the function is that runtime's**, by the conditions of the package (`bun`, `deno`, `workerd`), and by nothing that is asked when it runs: a file is sent as Bun and Deno send one, and the adapter of a request says the runtime (`adapter.runtime`, `undefined` elsewhere), by which `@bartokjs/ws` knows how a WebSocket is made there. A bundle for one of them names the condition: see [bundling.md](../bundling.md).
-- **To serve on Node, Bun or Deno, use their own adapters,** which know what this one cannot: the address of the client, the limits of the server, and on Deno that the signal of a request has to be read before the client can leave.
+- **The request** has the path and the query string of the `Request`'s URL. Its host is the `Host` header, or the host of the URL for a request without that header, like one that a test creates. Its `adapter` has the name `"fetch"`, and the `request` that the function received.
+- **The second argument** is whatever the platform passes along with the request: the context of a function on Netlify or Vercel, or Deno's `info`. The function accepts it as it is, so you can export the function directly (`export default handle`). It's the adapter's `platform`, and it's passed to the `remoteAddress` option. When it has a `waitUntil` method, `request.waitUntil()` calls that method, each request with its own second argument, and the `waitUntil` option isn't called.
+- **When the function runs behind a proxy**, or behind anything else that clients connect to instead, the `origin` and `proxy` options work as they do for a server: see [Behind a proxy](serve.md#behind-a-proxy). With `proxy`, the `remoteAddress` option provides the address of the peer that connected, and the request has the address that the proxies report.
+- **The `onNoRoute` option passes on a request that no route handles**, in place of the plain 404, 405, or 400. It receives the `Request`, the second argument, and that plain response as a `Response`, and the function returns whatever it returns. The plain response is there for an `onNoRoute` that looks somewhere else and finds nothing there: `(request, _platform, plain) => …` can return it, and its status distinguishes a path that the app doesn't have from a path that doesn't have the method. `onNoRoute` can also return nothing, on a platform that treats that as "continue", as Netlify and Vercel do for code that runs in front of a site: `createFetchHandler(app.createHandler(), { onNoRoute: () => undefined })`. The type of the function says that it may return nothing only in that case. A route's response is sent, whatever its status, and so is the response of the app's own `onNoRoute`. The body of the request is unread, unless one of the app's hooks read it.
+- **Options.** `scheme` defaults to the scheme of the URL. Set it when the URL doesn't show how the client connected, as behind a proxy that terminates TLS. `remoteAddress` is a function that receives the `Request` and the second argument and returns the client's address, for when one of them has it (`(_, context) => context.ip`). Without it, the address is `null`. (On every adapter, the address of a client that connected over IPv4 to a server that also accepts IPv6 is given without the `::ffff:` prefix that the system adds.) `waitUntil`, `onUnhandledError`, and `closingSignal` are the same as on every adapter.
+- **A `HEAD` response** has the body that a `GET` would return, when that body is a string or bytes: A Fetch API server sends its length and leaves the body out. A stream isn't read for a `HEAD`.
+- **On Bun, on Deno, and in workerd, the function has that runtime's own code.** The package's export conditions (`bun`, `deno`, `workerd`) select it, and nothing is detected when the program runs. A file is sent the way Bun and Deno send one, and a request's adapter names the runtime (`adapter.runtime`, which is `undefined` elsewhere), which is how `@bartokjs/ws` knows how to create a WebSocket there. A bundle for one of these runtimes has to name the condition: see [Bundling](../bundling.md).
+- **To serve on Node, Bun, or Deno, use their own adapters.** They know what this one can't: the client's address, the server's limits, and on Deno, that a request's signal has to be read before the client can disconnect.
 
-## An adapter of your own
+## Writing your own adapter
 
-An adapter is three things: a request (a class that implements `BartokRequest`), a call of the handler (`handler.createContext()`, the request put on it, `handler.run(ctx)`), and a writer of what comes back, which is a `BartokResponse` or a Fetch `Response`. The adapters of this package and `@bartokjs/uwebsockets` are the examples.
+An adapter consists of three things: a request (a class that implements `BartokRequest`), a call to the handler (`handler.createContext()`, putting the request on the context, and `handler.run(ctx)`), and a writer for the result, which is a `BartokResponse` or a Fetch `Response`. The adapters in this package and `@bartokjs/uwebsockets` serve as examples.
 
-`bartokjs/adapter` has what they are written with, beside what the main entry exports:
+`bartokjs/adapter` exports what they're written with, in addition to what the main entry exports:
 
-- `parseRequestTarget(target)` gives the path of a request in canonical form and its query string, or `undefined` for a target that is to be answered with a 400. `stripAbsoluteForm(target, host)` makes a target that is a whole URL into one that it takes. `parseRewriteTarget(path)` is for the request's `rewrite()`.
-- `isValidHost(rawHost)` says whether a `Host` header can be made into a URL, for `toURL()` and `toWebRequest()`.
-- `clientAddress(address)` takes the `::ffff:` off an address of IPv4.
-- `printError` is where an error goes when no `onUnhandledError` was given, and `RequestOwner` the type of what a request is given for its `waitUntil()` and `reportError()`.
-- `HANDLER` is the name under which a request says the handler that it was given to (`get [HANDLER]() { return handler; }`). `dispatch()` and `selfFetch()` find the app by it, and refuse a request that has none.
+- `parseRequestTarget(target)` returns the path of a request in canonical form and its query string, or `undefined` for a target that should get a 400. `stripAbsoluteForm(target, host)` converts a target in absolute form (a whole URL) into a target that `parseRequestTarget` accepts. `parseRewriteTarget(path)` is for the request's `rewrite()`.
+- `isValidHost(rawHost)` tells you whether a `Host` header can be made into a URL, for `toURL()` and `toWebRequest()`.
+- `clientAddress(address)` removes the `::ffff:` prefix from an IPv4 address.
+- `printError` is where an error goes when no `onUnhandledError` was given, and `RequestOwner` is the type of the object that a request is given for its `waitUntil()` and `reportError()`.
+- `HANDLER` is the key under which a request exposes the handler that it was given to (`get [HANDLER]() { return handler; }`). `dispatch()` and `selfFetch()` find the app through it, and reject a request that has no handler.
 
-A response of Bartok is written without making its headers: `response.peekHeaders()` gives them when the response has any, with `flat` as their names and values in turn, and `response.contentType` is the type of one that has none. A response is for one request: an adapter refuses one whose `used` is set, and sets it. An adapter that has somewhere else to send what no route takes looks at `noRoute`, which is set on the plain 404, 405 or 400 that an app answers by itself and on nothing else. One that has somebody else to give an error to looks at `unhandled`, which is set on the plain 500 for an error that nothing handled, with the error as `thrown`. A body that has `UPGRADE` is not written: its function is called with the request and the response, and takes the connection over (see [WebSockets](websockets.md)). Who makes such a body makes it for the adapters that it knows: `@bartokjs/ws` answers with a 501 behind any other.
+A Bartok response can be written without creating its headers object. `response.peekHeaders()` returns the headers when the response has any, with `flat` as their names and values in turn, and `response.contentType` is the content type of a response that has none. A response belongs to one request: An adapter rejects a response whose `used` is set, and sets it. An adapter that can pass unhandled requests on to something else checks `noRoute`, which is only set on the plain 404, 405, or 400 that an app sends by itself. An adapter that can pass errors on to something else checks `unhandled`, which is set on the plain 500 for an unhandled error, with the error as `thrown`. A body that's marked with `UPGRADE` isn't written. The adapter calls the mark's function with the request and the response, and that function takes over the connection (see [WebSockets](websockets.md)). Code that creates such a body creates it for the adapters that it knows: `@bartokjs/ws` responds with a 501 behind any other adapter.
 
-**A `serve()` of your own**, on a server that is none of the runtimes', is made of `bartokjs/server-base`: `AbstractServer` has everything that the `serve()` of this package does but the server itself, which are the states, the order of closing, `waitUntil()`, the lines that are logged and the signals. A class that extends it starts its server, tells what happens to it (`onNativeListening`, `onNativeError`, `onNativeClose`) and says how to close it (`closeNative`, `forceCloseConnections`). `portOf` and `forwardingOf` read `PORT`, `ORIGIN` and `TRUST_PROXY` as the others do. It uses `node:process`. `@bartokjs/uwebsockets` is the example.
+**To write a `serve()` of your own**, for a server that isn't one of the runtimes' own, use `bartokjs/server-base`. Its `AbstractServer` class has everything that the `serve()` of this package does except the server itself: the states, the closing sequence, `waitUntil()`, the log lines, and the signal handling. A class that extends it starts its server, reports what happens to the server (`onNativeListening`, `onNativeError`, `onNativeClose`), and implements how to close it (`closeNative`, `forceCloseConnections`). `portOf` and `forwardingOf` read `PORT`, `ORIGIN`, and `TRUST_PROXY` as the other servers do. The entry uses `node:process`. `@bartokjs/uwebsockets` is an example.

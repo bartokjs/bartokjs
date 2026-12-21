@@ -1,6 +1,6 @@
 # Security headers
 
-There is no plugin for the headers that tell a browser what a page may not do: they are constants, and which of them fit is the app's to say. A chain with one hook sets them:
+There's no plugin for the headers that restrict what a browser may do with a page. They're constants, and which of them are right depends on your app. A chain with a single hook sets them:
 
 ```ts
 import { bartok, chain } from "bartokjs";
@@ -25,8 +25,8 @@ const securityHeaders = chain().afterSerialization((response) => {
 const app = bartok().use(securityHeaders).get("/", home).onNoRoute();
 ```
 
-- **`afterSerialization` sees every response of the routes after it**: a typed one, a `Response`, a redirect, and the 500 for what a handler threw.
-- **What no route answers has them only with `onNoRoute`**, given after the chain, as with `cors()`: without it no hook runs for a 404 or a 405. `Strict-Transport-Security` is the one that should be on everything.
-- **Take out what does not fit.** `Strict-Transport-Security` is not for a site that some still reach over HTTP, and `includeSubDomains` not for a domain with such a site under it. `Cross-Origin-Resource-Policy: same-origin` is not for images or scripts that other sites are to use.
-- **A page that needs to be isolated** from other origins (for `SharedArrayBuffer`, or exact timers) also says `cross-origin-embedder-policy: require-corp`. This pair is what `secureContext` of Hattip's CORS plugin set.
-- **A `Content-Security-Policy`** is written for the app that it is for, so it is not here. One with a nonce needs a value for each request, from a `derive` before the page is made.
+- **`afterSerialization` sees every response of the routes after it**: a typed response, a `Response`, a redirect, and the 500 for an error that a handler threw.
+- **The response to a request that no route matches only has the headers with `onNoRoute`**, called after the chain, as with `cors()`. Without it, no hook runs for a 404 or a 405. `Strict-Transport-Security` is the one header that should be on every response.
+- **Remove the headers that don't fit your app.** Don't send `Strict-Transport-Security` for a site that some visitors still reach over HTTP, and don't add `includeSubDomains` for a domain that has such a site under it. Don't send `Cross-Origin-Resource-Policy: same-origin` with images or scripts that other sites should be able to use.
+- **A page that needs to be isolated** from other origins (for `SharedArrayBuffer`, or for high-resolution timers) also sends `cross-origin-embedder-policy: require-corp`. This pair is what `secureContext` of Hattip's CORS plugin set.
+- **A `Content-Security-Policy`** has to be written for the app that it protects, so there isn't one here. A policy with a nonce needs a new value for each request, which a `derive` can create before the page is rendered.

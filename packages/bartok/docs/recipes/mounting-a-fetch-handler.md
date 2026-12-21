@@ -122,5 +122,5 @@ The second argument that a mounted handler gets is the context of the route. Yog
 
 - **Mount before any body parser.** A body can be read once, and the mounted handler will want to read it.
 - **`afterHandler` hooks don't see these responses.** A `Response` isn't a typed response. `afterSerialization` hooks do, so that's where headers are added.
-- **The typed client sees one route that takes anything.** It can't know what's inside. If you know the routes, you can declare them one by one, with `mount(handler).answers<...>()`. The [reference](../reference/mounting-a-fetch-handler.md#saying-the-routes-of-what-is-mounted) shows how.
+- **The typed client sees one route that takes anything.** It can't know what's inside. If you know the routes, you can declare them one by one, with `mount(handler).answers<...>()`. The [reference](../reference/mounting-a-fetch-handler.md#declaring-the-routes-of-a-mounted-handler) shows how.
 - **On Node, a mount costs more than a route.** A `Request` has to be made for the handler, and its `Response` read back. Next to what an auth library does for a request, that's nothing. For a small route that's called very often, write it as a Bartok route.

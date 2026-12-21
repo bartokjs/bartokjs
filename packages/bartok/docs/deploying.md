@@ -1,25 +1,25 @@
 # Deploying a Bartok app
 
-An app knows nothing of where it runs. What differs from one platform to the next is a file of a few lines, the entry, which gives the app's handler to an adapter, and what the platform's own tool wants around it. There is a page for each:
+The same app runs on every platform. Only the entry file changes: It's a few lines that pass the app's handler to the platform's adapter, plus whatever configuration the platform's own tool needs. Each platform has a page:
 
-| Where                                                                                   | The entry uses                      | Page                                           |
-| --------------------------------------------------------------------------------------- | ----------------------------------- | ---------------------------------------------- |
-| A server on Node, Bun or Deno: a machine, a container, a hosting platform that runs one | `serve()`                           | [server.md](server.md)                         |
-| The same behind nginx, Caddy, a load balancer or a platform's router                    | `origin`, `proxy`                   | [behind-a-proxy.md](behind-a-proxy.md)         |
-| Cloudflare Workers                                                                      | `bartokjs/cloudflare`               | [cloudflare-workers.md](cloudflare-workers.md) |
-| AWS Lambda                                                                              | `bartokjs/aws-lambda`, or `serve()` | [aws-lambda.md](aws-lambda.md)                 |
-| Netlify: Functions and Edge Functions                                                   | `bartokjs/fetch`                    | [netlify.md](netlify.md)                       |
-| Vercel                                                                                  | `bartokjs/fetch`                    | [vercel.md](vercel.md)                         |
-| Deno Deploy                                                                             | `bartokjs/deno`                     | [deno-deploy.md](deno-deploy.md)               |
-| Fastly Compute                                                                          | `bartokjs/fastly`                   | [fastly-compute.md](fastly-compute.md)         |
+| Platform                                                                                                | The entry file uses                 | Page                                           |
+| ------------------------------------------------------------------------------------------------------- | ----------------------------------- | ---------------------------------------------- |
+| A server on Node, Bun, or Deno: your own machine, a container, or a hosting platform that runs a server | `serve()`                           | [server.md](server.md)                         |
+| The same server behind nginx, Caddy, a load balancer, or a platform's router                            | `origin`, `proxy`                   | [behind-a-proxy.md](behind-a-proxy.md)         |
+| Cloudflare Workers                                                                                      | `bartokjs/cloudflare`               | [cloudflare-workers.md](cloudflare-workers.md) |
+| AWS Lambda                                                                                              | `bartokjs/aws-lambda`, or `serve()` | [aws-lambda.md](aws-lambda.md)                 |
+| Netlify: Functions and Edge Functions                                                                   | `bartokjs/fetch`                    | [netlify.md](netlify.md)                       |
+| Vercel                                                                                                  | `bartokjs/fetch`                    | [vercel.md](vercel.md)                         |
+| Deno Deploy                                                                                             | `bartokjs/deno`                     | [deno-deploy.md](deno-deploy.md)               |
+| Fastly Compute                                                                                          | `bartokjs/fastly`                   | [fastly-compute.md](fastly-compute.md)         |
 
-Not a platform, and in the reference: [inside Express or Connect](reference/adapters.md#express-and-connect), [a function of the Fetch API](reference/adapters.md#a-function-of-the-fetch-api) for a runtime that is not here, and [an adapter of your own](reference/adapters.md#an-adapter-of-your-own). uWebSockets.js has a package of its own, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets).
+There are three more ways to run an app, and the reference documents them: [inside Express or Connect](reference/adapters.md#express-and-connect), [as a Fetch API handler](reference/adapters.md#a-fetch-api-handler) on a runtime that isn't listed here, and [with an adapter that you write yourself](reference/adapters.md#writing-your-own-adapter). uWebSockets.js has a separate package, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets).
 
-Where a platform takes one file and not a folder with `node_modules`, [bundling.md](bundling.md) says how to make it.
+Some platforms require a single file instead of a folder with `node_modules`. [Bundling](bundling.md) shows how to create one.
 
-## The app of these pages
+## The example app
 
-Every page starts from the same two files: the app, and beside it the entry for the platform.
+Every page starts with the same two files: the app, and the platform's entry file next to it.
 
 ```ts
 // src/app.ts
@@ -28,8 +28,8 @@ import { bartok, json } from "bartokjs";
 export const app = bartok().get("/", () => json({ hello: "world" }));
 ```
 
-Keep the app free of anything that only one platform has, and it moves from one to another by its entry alone. What a platform has beyond the others is on `ctx.request.adapter`, told apart by its `name`: see [Adapters](reference/adapters.md) in the reference.
+If the app doesn't use anything platform-specific, you can move it to another platform by replacing the entry file. Platform-specific features are on `ctx.request.adapter`, and `ctx.request.adapter.name` tells you which platform the app is running on. [Adapters](reference/adapters.md) in the reference lists what each adapter provides.
 
-## What each page says was tested
+## What was tested
 
-Every page begins with what its content was tested on. An adapter is tested in the platform's own runtime where that can be started on a developer's machine (workerd for Cloudflare, Viceroy for Fastly, Lambda's container image, Deno and Bun themselves), by the tests in [`tests/e2e`](https://github.com/bartokjs/bartok/tree/main/tests/e2e) of the repository. What stands in front of a deployed app, the platform's edge, is not there in such a test. Where a page says something of it that was not seen on a deployment, it says so.
+Every page begins with a note on how its content was tested. The tests in [`tests/e2e`](https://github.com/bartokjs/bartok/tree/main/tests/e2e) run each adapter in the platform's own runtime when that runtime can be started locally: workerd for Cloudflare, Viceroy for Fastly, Lambda's container image, and Deno and Bun themselves. These tests don't include the platform's edge network, which sits in front of a deployed app. When a page describes behavior that wasn't verified on a real deployment, it says so.

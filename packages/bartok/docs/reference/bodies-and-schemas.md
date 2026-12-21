@@ -1,8 +1,8 @@
 # Bodies and schemas
 
-`parseJson()` reads a JSON body and puts it in the context as `body`. It takes a body of 1 MiB at most (`maxSize`), wants the request to say that it is JSON, and leaves out keys that could change a prototype (`__proto__`, and a `constructor` with a `prototype`).
+`parseJson()` reads a JSON body and puts it in the context as `body`. It accepts a body of up to 1 MiB (`maxSize`), requires a JSON content type on the request, and drops the keys that could cause prototype pollution (`__proto__`, and a `constructor` with a `prototype`).
 
-With a schema, `ctx.body` is what the schema gives, with its type. Any library that follows [Standard Schema](https://standardschema.dev) will do: Zod, Valibot, ArkType.
+With a schema, `ctx.body` is the schema's output, with its type. Any library that implements [Standard Schema](https://standardschema.dev) works: Zod, Valibot, and ArkType, for example.
 
 ```ts
 import { bartok, json, parseJson, schema } from "bartokjs";
@@ -25,11 +25,11 @@ const app = bartok()
   );
 ```
 
-`schema({ body, query, params })` checks parts of a request and replaces them in the context by what the schemas give:
+`schema({ body, query, params })` validates parts of a request, and replaces them in the context with the schemas' outputs:
 
-- **`params`** is given the parameters of the pattern, which are strings.
-- **`body`** is given `ctx.body`, so a parser comes before it. Where the parser is given to the route, hand the schema to the parser as above.
-- **`query` is given the query as an object**: a string for a key that comes once, and an array of strings for a key that comes more than once (`?tag=a&tag=b&limit=5` is `{ tag: ["a", "b"], limit: "5" }`).
+- **`params`** validates the pattern's parameters, which are strings.
+- **`body`** validates `ctx.body`, so a parser has to come before it. When the parser is in the route's own chain, pass the schema to the parser instead, as above.
+- **`query` validates the query as an object.** A key that occurs once has a string, and a key that occurs more than once has an array of strings: `?tag=a&tag=b&limit=5` is `{ tag: ["a", "b"], limit: "5" }`.
 
 ```ts
 const Page = z.object({
@@ -46,9 +46,9 @@ app.get("/notes", schema({ query: Page }), (ctx) =>
 );
 ```
 
-That is the form that a form of a browser, `URLSearchParams` and OpenAPI (the style `form`, exploded) all write, and the only one that they agree on. So a key that is to be one value and comes twice does not fit its schema, and is a 422, where taking the last one would say nothing. Brackets and dots in a key are part of the key, and `parseQuery()` is the function by itself.
+A browser's form, `URLSearchParams`, and OpenAPI (the `form` style, exploded) all write the query in this format, and it's the only format that they agree on. A key that should have one value but occurs twice doesn't match its schema, so the response is a 422. Taking the last value would hide the mistake. Brackets and dots in a key are part of the key. `parseQuery()` is the function that does this parsing, and you can call it yourself.
 
-**Another parser** is named with `queryParser()`, for the routes that come after it, as a hook is: in an app for its routes, in a group for the group's, in the chain of one route for that route, and the last one counts. It is given the query string without its `?`:
+**To use another query parser**, name it with `queryParser()`. It applies to the routes that come after it, as a hook does: in an app to the app's routes, in a group to the group's routes, and in a route's own chain to that route. The last one wins. The parser is given the query string without its `?`:
 
 ```ts
 import { parse } from "qs";
@@ -65,9 +65,9 @@ const app = bartok()
   );
 ```
 
-A handler without a schema has `ctx.request.queryString`, and `parseQuery()` or `URLSearchParams` for it: there is no `ctx.query` that nothing has checked.
+A handler without a schema reads `ctx.request.queryString`, and parses it with `parseQuery()` or `URLSearchParams`. There's no `ctx.query` without a schema, so there's never an unvalidated one.
 
-**A parser that goes by the schema** is a plugin. The schemas of a route are in its meta (`routeSchemas`), so a [route hook](route-hooks.md) can make a parser for each route of what its schema says, once, when the handler is made:
+**A parser that depends on the schema** is a plugin. A route's schemas are in its meta (`routeSchemas`), so a [route hook](route-hooks.md) can create a parser for each route from the route's schema. It does that once, when the handler is created:
 
 ```ts
 const bySchema = chain().onRoutesResolved(({ routes, use }) => {
@@ -91,15 +91,15 @@ const bySchema = chain().onRoutesResolved(({ routes, use }) => {
 const app = bartok().use(bySchema); // One tag is ["a"] where the schema has an array
 ```
 
-A route that names a parser itself still has its own.
+A route that names a query parser in its own chain keeps that parser.
 
-What does not fit is answered with an error by name: `invalidJson` (400), `payloadTooLarge` (413), `unsupportedMediaType` (415), `schemaMismatch` (422). Each is an empty response with that status until an error map says what it looks like.
+An invalid request gets a named error: `invalidJson` (400), `payloadTooLarge` (413), `unsupportedMediaType` (415), or `schemaMismatch` (422). Each one is an empty response with that status until an error map defines its response.
 
-A route's type says what it takes, **by content type**, for the [typed client](the-typed-client.md): the input type of the parser's schema as `application/json` here, and for the other parsers what the sections below say.
+A route's type has the bodies that the route accepts, **by content type**, for the [typed client](the-typed-client.md). For `parseJson()`, that's the input type of the parser's schema as `application/json`. The sections below describe it for the other parsers.
 
-## A body that is not JSON
+## Bodies that aren't JSON
 
-`parseText()` puts the body in the context as a string, and `parseBytes()` as a `Uint8Array`. Both take a body of 1 MiB at most (`maxSize`) and check its content type: `text/plain` for a text and `application/octet-stream` for bytes, unless `contentTypes` names others.
+`parseText()` puts the body in the context as a string, and `parseBytes()` puts it there as a `Uint8Array`. Both accept a body of up to 1 MiB (`maxSize`) and check its content type: `text/plain` for `parseText()` and `application/octet-stream` for `parseBytes()`, unless `contentTypes` names others.
 
 ```ts
 import { bartok, empty, json, parseBytes, parseText } from "bartokjs";
@@ -123,15 +123,15 @@ const app = bartok()
   );
 ```
 
-- **`contentTypes` is a list for every parser**, `parseJson()` too: a type without its parameters (`text/csv`), every subtype of a type (`image/*`), or `*` for anything, which also takes a request that does not say what it sends.
-- **A text is UTF-8**, whatever `charset` the request names, and a byte order mark at its start is left out, on every runtime.
-- **A request without a body** gives `""` or no bytes whatever its content type, unless it is a `POST`.
-- **Checking the type of a text keeps no other site out**: a form on any page can post `text/plain`. For JSON it does, since a form cannot send `application/json`. What keeps them out whatever is sent is [`csrf()`](csrf.md).
-- **A body that is too large for memory** is read from `request.stream` without a parser, or sent as a form with a [storage](forms.md#a-storage).
+- **Every parser takes `contentTypes`, a list**, including `parseJson()`. An entry is a media type without its parameters (`text/csv`), every subtype of a type (`image/*`), or `*` for any type. `*` also accepts a request without a `Content-Type` header.
+- **Text is decoded as UTF-8**, whatever `charset` the request names, and a byte order mark at its start is removed. This is the same on every runtime.
+- **A request without a body** results in `""` or an empty `Uint8Array`, whatever its content type, unless it's a `POST`.
+- **The content type check of `parseText()` doesn't protect against cross-site requests**, because a form on any page can post `text/plain`. The check of `parseJson()` does, because a form can't send `application/json`. [`csrf()`](csrf.md) protects a route whatever the content type is.
+- **A body that's too large for memory** can be read from `request.stream` without a parser, or sent as a form with a [storage](forms.md#the-storage-interface).
 
-## More than one kind of body
+## More than one content type
 
-A request's body can be read once, so a route has one parser. `parseBody()` is one parser made of several: it reads the body with the one that takes its content type.
+A request's body can only be read once, so a route has one parser. `parseBody()` combines several parsers into one: It reads the body with the parser that accepts the body's content type.
 
 ```ts
 import { bartok, json, parseBody, parseJson } from "bartokjs";
@@ -147,15 +147,15 @@ app.post(
 );
 ```
 
-- **Each parser keeps its own options, limits and schema.** It is given parsers as they are made: `parseJson()`, `parseFormData()`, `parseText()`, `parseBytes()`, `parseEncoded()`.
-- **`ctx.body` is what any of them gives.** Two schemas that give the same thing, as above, leave a handler that need not know what was sent. Otherwise the body is told apart by what it is (`ctx.body instanceof FormData`) or by what the schemas put in it.
-- **A content type that two of them take is read by the first**, and a request whose content type none of them takes is left to the first as well. It answers as it does alone: with `unsupportedMediaType` (415), whose details name the content types of all of them, or with what it makes of a request without a body.
-- **A route that takes a form is open to a form of another site.** A parser for JSON alone keeps one out, since a form cannot send `application/json`. Beside a parser for forms it does not: such a route is as open as a route that takes a form. [`csrf()`](csrf.md) closes both.
-- **`schema({ body })` after it** checks what any of them gave, which is for an app that has one parser for all its routes.
+- **Each parser keeps its own options, limits, and schema.** Pass the parsers as you'd create them for a route: `parseJson()`, `parseFormData()`, `parseText()`, `parseBytes()`, or `parseEncoded()`.
+- **The type of `ctx.body` is the union of their outputs.** When two schemas have the same output, as above, the handler doesn't need to know which format was sent. Otherwise, distinguish the bodies by their class (`ctx.body instanceof FormData`) or by a property that the schemas add.
+- **When two parsers accept the same content type, the first one reads the body.** The first parser also handles a request whose content type none of them accepts. It responds as it would by itself: with `unsupportedMediaType` (415), whose details name the content types of all the parsers, or with its own result for a request without a body.
+- **A route that accepts a form is open to forms on other sites.** A JSON parser by itself rejects them, because a form can't send `application/json`. Combined with a form parser, it doesn't: The route is as open as any route that accepts a form. [`csrf()`](csrf.md) protects both.
+- **`schema({ body })` after it** validates the output of whichever parser read the body. That's useful for an app that has one parser for all of its routes.
 
-## Another notation
+## Codecs
 
-A codec is another notation for what JSON is the usual one for: MessagePack, CBOR, one that keeps a `Date` a `Date`. It is one object, in a file that the server and the client both import:
+A codec is a serialization format that takes the place of JSON: MessagePack, CBOR, or a format that keeps a `Date` a `Date`. You define it as a single object, in a file that the server and the client both import:
 
 ```ts
 import { defineCodec } from "bartokjs/client";
@@ -176,7 +176,7 @@ app.post("/events", parseEncoded(msgpack, NewEvent), (ctx) =>
 );
 ```
 
-- **`parseEncoded(codec, schema?)`** is `parseJson()` for that notation: the size limit (`maxSize`), the content type, a request without a body, and the schema are as they are there. What the codec throws for a body is the error `invalidBody` (400). What it gives is taken as it is: keys that could change a prototype are the codec's to leave out.
-- **`encoded(codec, value, options?)`** is `json()` for it: a typed response with the codec's content type. For the typed client its body has the type of the value as it is, since what a notation does to a value is not known of a codec.
-- **A route that takes JSON as well** has both: `parseBody(parseJson(NewEvent), parseEncoded(msgpack, NewEvent))`.
-- **Either half can be left out**, by a program that only reads or only writes. A codec with `decode` alone is a parser for any content type that has none here.
+- **`parseEncoded(codec, schema?)`** is the codec's counterpart of `parseJson()`. The size limit (`maxSize`), the content type check, the handling of a request without a body, and the schema all work as they do there. When the codec throws for a body, the result is the error `invalidBody` (400). The codec's output is used as it is, so dropping the keys that could cause prototype pollution is the codec's job.
+- **`encoded(codec, value, options?)`** is the codec's counterpart of `json()`: It creates a typed response with the codec's content type. For the typed client, the body has the value's type unchanged, because Bartok can't know how a codec's format changes a value.
+- **A route that accepts JSON as well** combines both parsers: `parseBody(parseJson(NewEvent), parseEncoded(msgpack, NewEvent))`.
+- **You can leave out `encode` or `decode`** in a program that only reads or only writes. A codec that only has `decode` works as a parser for any content type that Bartok has no parser for.

@@ -1,6 +1,6 @@
 # Fastly Compute
 
-**Tested:** in Viceroy, the platform's local server, with a service that was compiled as below, by the tests of the repository. **Not yet:** Fastly's edge.
+**Tested:** The repository's tests run a service that was compiled as shown below in Viceroy, Fastly's local server. **Not yet tested:** Fastly's edge network.
 
 ```ts
 // src/service.ts
@@ -10,7 +10,7 @@ import { app } from "./app.ts";
 addEventListener("fetch", createFastlyListener(app.createHandler()));
 ```
 
-A service is one file of JavaScript that Fastly's compiler, `@fastly/js-compute`, makes into WebAssembly. So there are two steps: one file of the entry ([bundling.md](bundling.md), `platform: "neutral"`), and the compiler on that.
+A service is a single JavaScript file that Fastly's compiler, `@fastly/js-compute`, compiles to WebAssembly. So the build has two steps: Bundle the entry file with `platform: "neutral"` ([Bundling](bundling.md)), and run the compiler on the bundle.
 
 ```toml
 # fastly.toml
@@ -28,31 +28,36 @@ fastly compute serve      # on your machine, in Viceroy
 fastly compute publish
 ```
 
-The CLI runs the build itself. At the first `publish` it makes a service and writes its id into `fastly.toml`.
+The CLI runs the build itself. On the first `publish`, it creates a service and writes its ID into `fastly.toml`.
 
-- **A service starts anew for every request**, from what its modules were when it was compiled. What an app keeps at the top of a module (a counter, a cache, a pool) is what it was then, each time: keep it in a store of the platform.
-- **The address of the client and the scheme** are the platform's to say, and the adapter takes them from it: nothing is to be set.
-- **A request has no `abortSignal`**: the platform tells a service nothing of a client that goes away.
-- **There is no `AbortController`** (as of `@fastly/js-compute` 4.4), so what makes one fails. Of Bartok that is the signal of a request's time (`ctx.timeout.signal` of `timeout()`; the time itself is kept without it) and `serverSentEvents()` with a function, which is given a signal (an iterable needs none, and neither does a `ServerSentEventsSource`). `proxy()` keeps its time limit without one. A library that is written for anywhere may make one too. A polyfill that the service imports before anything else lets all of it run: `import "abortcontroller-polyfill/dist/abortcontroller-polyfill-only"`. It ends nothing of the platform's own, whose `fetch` takes no signal: it is there so that code which asks for one runs.
-- **`proxy()` asks a backend.** The other server of a service is a backend that the service names, so the proxy is given a `fetch` that names it: `proxy("https://api.example.com", { fetch: (url, init) => fetch(url, { ...init, backend: "api" }) })`, where the host of the URL is what the other server is told as its host. Without one the platform makes a backend of the URL by itself, where the service is allowed to (dynamic backends). The answer is not waited for longer than `timeout`, and the platform has times of its own for a backend.
-- **A session in a cookie is signed, not encrypted.** The platform's Web Crypto API does not encrypt (as of `@fastly/js-compute` 4.4), so `EncryptedCookieStore` fails there: use `SignedCookieStore`, or a store.
+- **A service starts from scratch for every request**, from a snapshot of its modules that's taken when it's compiled. Module-level state, like a counter, a cache, or a connection pool, is reset for each request. Keep such state in one of Fastly's own stores, like a KV store.
+- **The client's address and the scheme** come from the platform, and the adapter reads them. There's nothing to configure.
+- **A request has no `abortSignal`.** Fastly doesn't notify a service when a client disconnects.
+- **There's no `AbortController`** (as of `@fastly/js-compute` 4.4), so any code that creates one fails. In Bartok, two things do:
+  - `ctx.timeout.signal` of `timeout()`. The time limit itself works without it.
+  - `serverSentEvents()` with a function, because the function is given a signal. An iterable doesn't need one, and neither does a `ServerSentEventsSource`.
+
+  `proxy()` enforces its time limit without an `AbortController`. A library that's written to run on any platform may create one too. A polyfill makes all of this work, if the service imports it before anything else: `import "abortcontroller-polyfill/dist/abortcontroller-polyfill-only"`. The polyfill can't abort any of the platform's own operations, because Fastly's `fetch` doesn't accept a signal. It only lets code that expects an `AbortController` run.
+
+- **`proxy()` needs a backend.** A service sends its requests to backends that it names, so give `proxy()` a `fetch` that names one: `proxy("https://api.example.com", { fetch: (url, init) => fetch(url, { ...init, backend: "api" }) })`. The host of the URL is sent to the other server as its `Host` header. Without that `fetch`, Fastly creates a backend from the URL itself, if dynamic backends are enabled for the service. `proxy()` doesn't wait for a response longer than its `timeout`, and Fastly has its own timeouts for a backend as well.
+- **A session in a cookie can be signed, but not encrypted.** The platform's Web Crypto API doesn't support encryption (as of `@fastly/js-compute` 4.4), so `EncryptedCookieStore` fails there. Use `SignedCookieStore`, or a session store that isn't a cookie.
 
 ## Files
 
-A service has no disk, so `file()` and `serveStatic()` are not for it. Fastly has a package of its own for the files of a site, `@fastly/compute-js-static-publish`, which was not tried with Bartok.
+A service has no file system, so `file()` and `serveStatic()` don't work there. Fastly has its own package for serving a site's files, `@fastly/compute-js-static-publish`. It wasn't tried with Bartok.
 
 ## Uploads
 
-**A service has nowhere to keep an uploaded file**, and what `parseFormData()` reads into memory is gone with the request. Store them somewhere else: [`s3Storage()`](reference/forms.md#files-that-are-not-to-be-in-memory) works with any service that has S3's API, Fastly's own Object Storage included. It sends its requests with `fetch`, so here it has to name a backend, as `proxy()` does: `s3Storage({ ..., fetch: (url, init) => fetch(url, { ...init, backend: "storage" }) })`. It wasn't tried in a service.
+**A service can't keep uploaded files itself.** It has no disk, and the files that `parseFormData()` reads into memory are discarded when the request ends. Store uploads in an external service: [`s3Storage()`](reference/forms.md#storing-uploaded-files) works with any S3-compatible service, including Fastly's own Object Storage. It sends its requests with `fetch`, so it has to name a backend here, as `proxy()` does: `s3Storage({ ..., fetch: (url, init) => fetch(url, { ...init, backend: "storage" }) })`. This wasn't tried in a service.
 
-## What is different
+## What's different
 
-The whole list is under [Fastly Compute](reference/adapters.md#fastly-compute) in the reference.
+[Fastly Compute](reference/adapters.md#fastly-compute) in the reference has the full list.
 
-## To be seen on a deployment
+## Not verified on a deployment yet
 
-- The words beside a status, which Viceroy puts there itself.
-- What the edge does with a request before the service is asked.
-- `s3Storage()` in a service: whether the platform's Web Crypto API has what it signs with, and a file that is sent in parts.
-- `proxy()` with a backend of the service, and with none named (a dynamic backend): both were asked in Viceroy alone.
-- `waitUntil()` from what outlived the response: Viceroy runs such a timer and the call throws, and whether a service on the edge runs it at all was not seen.
+- The reason phrase after a status code, which Viceroy sets itself.
+- What the edge does with a request before it reaches the service.
+- `s3Storage()` in a service: whether the platform's Web Crypto API supports what it signs with, and a file that's uploaded in parts.
+- `proxy()` with a backend that the service names, and without one (a dynamic backend). Both were only tested in Viceroy.
+- `waitUntil()` called by code that outlived the response: In Viceroy, a timer that was started during the request still runs, and the call throws. Whether a service on the edge runs such a timer at all wasn't verified.
