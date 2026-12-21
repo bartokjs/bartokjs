@@ -22,6 +22,19 @@ export const NOT_PASSED = new Set([
 	"upgrade",
 ]);
 
+/**
+ * Whether a request has a body to pass on. One is there when the request
+ * says so. A request of HTTP/2 need not say: what may have one is read, and
+ * ends at once when it has none.
+ */
+export function hasBody(request: BartokRequest): boolean {
+	const length = request.headers.get("content-length");
+	return length !== null
+		? length !== "0"
+		: request.headers.has("transfer-encoding") ||
+				(request.method !== "GET" && request.method !== "HEAD");
+}
+
 /** The options of `proxy()`. */
 export interface ProxyOptions<Ctx = BaseContext> {
 	/**
@@ -148,7 +161,9 @@ export function makeProxy<Ctx extends BaseContext = BaseContext>(
 			return new BartokResponse(null, { status: 400 });
 		}
 
-		if (request.bodyUsed) {
+		// What was read of a request that has no body is nothing: a parser
+		// reads whatever there is.
+		if (request.bodyUsed && hasBody(request)) {
 			throw new TypeError(
 				"proxy() cannot pass the body of this request on, because it was read already. A body can be read once. Use the proxy, or the route of its handler, before any body parser.",
 			);
@@ -251,7 +266,7 @@ async function askFetch(
 	if (raw) init.decompress = false;
 
 	// `fetch` takes no body with these two.
-	if (method !== "GET" && method !== "HEAD") {
+	if (method !== "GET" && method !== "HEAD" && hasBody(request)) {
 		const body = request.toWebRequest().body;
 		if (body) {
 			init.body = body;

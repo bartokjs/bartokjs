@@ -13,6 +13,7 @@ import {
 import type { AddressInfo } from "node:net";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { bartok } from "../http.ts";
+import { parseText } from "../parse-raw.ts";
 import { json, text } from "../response.ts";
 import {
 	originOf,
@@ -256,7 +257,9 @@ async function staged(
 		.use("/api", to)
 		// With the prefix: the other server is asked for `/v2/…` as it is.
 		.use("/v2", whole)
-		.get("/one/{id}", to.handler);
+		.get("/one/{id}", to.handler)
+		// Behind a parser, which reads what there is of a body.
+		.all("/read/{id}", parseText(), to.handler);
 
 	let server: Server | undefined;
 	try {
@@ -532,6 +535,34 @@ const checks: Record<string, Check> = {
 				assert.equal(head.status, 200);
 				assert.equal(head.headers["content-type"], "application/json");
 				assert.equal(head.body.length, 0);
+			}),
+
+	"behind a body parser a request without a body is passed on, and one with a body is refused":
+		(serve) =>
+			staged(serve, undefined, async ({ front, reported }) => {
+				const got = echoOf(await ask(front, "/read/7?x=1"));
+				assert.equal(got.method, "GET");
+				assert.equal(got.url, "/v2/read/7?x=1");
+				assert.equal(got.body, "");
+
+				const empty = echoOf(
+					await ask(front, "/read/7", {
+						method: "POST",
+						headers: { "content-type": "text/plain", "content-length": "0" },
+					}),
+				);
+				assert.equal(empty.method, "POST");
+				assert.equal(empty.body, "");
+				assert.equal(reported.length, 0);
+
+				const refused = await ask(front, "/read/7", {
+					method: "POST",
+					headers: { "content-type": "text/plain", "content-length": "5" },
+					body: "hello",
+				});
+				assert.equal(refused.status, 500);
+				assert.equal(reported.length, 1);
+				assert.match(String(reported[0]), /it was read already/);
 			}),
 
 	"a server that is not there is an empty 502, and reported": async (serve) => {

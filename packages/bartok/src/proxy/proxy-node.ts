@@ -8,7 +8,13 @@ import type { ClientRequest, IncomingMessage } from "node:http";
 import type { Mount } from "../mount.ts";
 import type { BartokRequest, BaseContext } from "../request.ts";
 import { BartokResponse } from "../response.ts";
-import { makeProxy, NOT_PASSED, tokens, type ProxyOptions } from "./base.ts";
+import {
+	hasBody,
+	makeProxy,
+	NOT_PASSED,
+	tokens,
+	type ProxyOptions,
+} from "./base.ts";
 
 export type { ProxyOptions } from "./base.ts";
 
@@ -59,16 +65,7 @@ async function askNode(
 		timer = setTimeout(() => upstream.destroy(late), timeout);
 	}
 
-	// A body is there when the request says so. One of HTTP/2 need not say:
-	// what may have one is read, and ends at once when it has none.
-	const length = headers["content-length"];
-	const has =
-		length !== undefined
-			? length !== "0"
-			: request.headers.has("transfer-encoding") ||
-				(method !== "GET" && method !== "HEAD");
-
-	if (has) {
+	if (hasBody(request)) {
 		pump(request.stream, upstream).catch((error: unknown) => {
 			upstream.destroy(
 				error instanceof Error ? error : new Error(String(error)),

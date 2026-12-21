@@ -62,7 +62,7 @@ Someone who isn't signed in gets your 401, and the other server never sees the r
 
 `headers` in the options are sent to the other server with every request, and they replace what the client sent under the same name. That's where a key goes that tells the other server that the request came through you.
 
-There's one hook that can't come before a proxy, and it's a body parser. A body can only be read once, and the proxy has to pass it on. With `.use(parseJson())` at the top of your app, every request to the proxy is a 500, and the error says why. So put the parser on the routes that need it, or after the proxy.
+There's one hook that can't come before a proxy, and it's a body parser. A body can only be read once, and the proxy has to pass it on. With `.use(parseJson())` at the top of your app, every request to the proxy that has a body is a 500, and the error says why. So put the parser on the routes that need it, or after the proxy.
 
 ## When the other server doesn't answer
 
