@@ -137,7 +137,7 @@ This `serve` comes from `bartokjs/node`, because middleware of this kind only ex
 
 ## When Express is gone
 
-When the last route has moved, take the `after` list out. `before` can stay for as long as you like: `compression`, `helmet` and `morgan` work there. And when that list is empty too, there's no third argument, and `serve` can come from `bartokjs/serve`, which runs on Bun and Deno as well.
+When the last route has moved, take the `after` list out. `before` can stay for as long as you like: `compression`, `helmet`, and `morgan` work there. And when that list is empty too, there's no third argument, and `serve` can come from `bartokjs/serve`, which runs on Bun and Deno as well.
 
 ## When the old server isn't Express
 

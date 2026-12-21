@@ -2,7 +2,7 @@
 
 An adapter stands between a platform and your app. It makes a request out of whatever the platform hands over, calls the app's handler, and turns what comes back into what the platform wants. A Hono app is a function from a Fetch `Request` to a `Response`, so on a platform that speaks Fetch there's nothing to adapt, and everywhere else an adapter converts to and from those two. A Bartok app [doesn't take a Fetch `Request`](../guide/reading-the-request.md#why-its-not-a-fetch-request). Its adapters each have a request class of their own, which reads from what the platform gave and makes nothing that nobody asks for.
 
-Bartok comes with adapters for Node, Bun, Deno, Cloudflare Workers, Fastly Compute and AWS Lambda, and with one for anything that speaks the Fetch API. So you'll rarely write one from nothing. This page starts with the two cases that look like they need a new adapter and don't.
+Bartok comes with adapters for Node, Bun, Deno, Cloudflare Workers, Fastly Compute, and AWS Lambda, and with one for anything that speaks the Fetch API. So you'll rarely write one from nothing. This page starts with the two cases that look like they need a new adapter and don't.
 
 ## A platform that speaks Fetch
 
@@ -319,7 +319,7 @@ Ours is correct and slow, and it has an easy platform. A real one has more to th
 - **A response is for one request.** A `BartokResponse` has `used`, which an adapter checks and sets, so that a response that's kept in a variable and returned twice is an error and not a half-sent body.
 - **`HEAD`** gets the headers of a `GET` and no body. A body that's a stream isn't read for it.
 - **Bodies with a mark.** A body that has `FILE` is a file, which a platform may have a better way to send than reading it. A body that has `UPGRADE` isn't written at all: Its function takes the connection over, which is how [WebSockets](../guide/realtime.md) work. `@bartokjs/ws` answers with a 501 behind an adapter that it doesn't know.
-- **Handing a request on.** The plain 404, 405 or 400 that an app answers by itself has `noRoute` set, and the plain 500 for an error that nothing handled has `unhandled`, with the error as `thrown`. That's what `onNoRoute` of the Fetch adapter and `next()` of the Node middleware are made of.
+- **Handing a request on.** The plain 404, 405, or 400 that an app answers by itself has `noRoute` set, and the plain 500 for an error that nothing handled has `unhandled`, with the error as `thrown`. That's what `onNoRoute` of the Fetch adapter and `next()` of the Node middleware are made of.
 - **Behind a proxy.** `createForwarding()` and `behindProxy()` give an adapter the `origin` and `proxy` options that [the others have](../guide/going-live.md#behind-a-proxy). `clientAddress()` takes the `::ffff:` off an IPv4 address that came through an IPv6 socket.
 - **A request that's a whole URL.** `stripAbsoluteForm()` makes the target of a request to a proxy into one that `parseRequestTarget()` takes.
 
@@ -327,7 +327,7 @@ The adapters in `packages/bartok/src/` are the examples to read, and the one for
 
 ## A `serve()` of your own
 
-An adapter makes a function. [`serve()`](../guide/the-server.md) is what's around it: listening, the lines in the log, graceful shutdown, `waitUntil()`, the signals. If you're bringing Bartok to an HTTP server that's none of the three runtimes' own, you'll want that too, and `bartokjs/server-base` has all of it except the server. `AbstractServer` is a class that you extend. You start your server, tell it when the server is listening, has failed or has closed, and say how to close it. `@bartokjs/uwebsockets` is built that way, and it's the example to read.
+An adapter makes a function. [`serve()`](../guide/the-server.md) is what's around it: listening, the lines in the log, graceful shutdown, `waitUntil()`, the signals. If you're bringing Bartok to an HTTP server that's none of the three runtimes' own, you'll want that too, and `bartokjs/server-base` has all of it except the server. `AbstractServer` is a class that you extend. You start your server, tell it when the server is listening, has failed, or has closed, and say how to close it. `@bartokjs/uwebsockets` is built that way, and it's the example to read.
 
 <!-- snippets
 import type { SerializedResponse } from "bartokjs";

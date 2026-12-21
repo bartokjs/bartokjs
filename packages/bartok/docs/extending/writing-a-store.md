@@ -1,6 +1,6 @@
 # Writing a store
 
-Sessions, the cache, rate limits and uploads all keep something somewhere. Bartok comes with stores for memory, Redis, Workers KV, the disk and S3, and when yours is somewhere else, you write a store. In Express, every library has its own idea of what that is: `express-session` wants a class that extends its `Store`, with `get`, `set` and `destroy` that take callbacks, and `express-rate-limit` wants `increment`, `decrement` and `resetKey`. In Bartok a store is a plain object with two or three methods, and each method may return a value or a promise.
+Sessions, the cache, rate limits, and uploads all keep something somewhere. Bartok comes with stores for memory, Redis, Workers KV, the disk, and S3, and when yours is somewhere else, you write a store. In Express, every library has its own idea of what that is: `express-session` wants a class that extends its `Store`, with `get`, `set`, and `destroy` that take callbacks, and `express-rate-limit` wants `increment`, `decrement`, and `resetKey`. In Bartok a store is a plain object with two or three methods, and each method may return a value or a promise.
 
 The usual reason to write one is the database that you already have. This page writes three stores over SQLite, with `node:sqlite`, which Node has built in. The SQL is ordinary, and it would look much the same for Postgres.
 
@@ -76,7 +76,7 @@ Two things are left to you. Rows that expired stay in the table until something 
 
 ## A cache store
 
-A cache store is `getItem`, `setItem` and `removeItem`, which are the names that the Web Storage API and [unstorage](https://unstorage.unjs.io) use:
+A cache store is `getItem`, `setItem`, and `removeItem`, which are the names that the Web Storage API and [unstorage](https://unstorage.unjs.io) use:
 
 ```ts
 import { DatabaseSync } from "node:sqlite";
@@ -232,7 +232,7 @@ The storage that [`parseFormData()`](../guide/files.md#files-that-dont-fit-in-me
 
 What ties them together is that **a file is temporary until `keep()` is called on it**, and that this is a fact in the storage and not in your program. A process that dies between storing a file and keeping it leaves a file that nobody knows about, and `sweep` can only find it if the storage itself can tell the two kinds apart. The disk storage does it with a directory for each kind.
 
-Both `store` and `get` return a `StoredFile`, which you make from what the storage knows without reading the file (its key, name, type and size) and from a few functions: `open(start, end)` to read a range of the content, `keep()` to make it stay, and `remove()`. The content isn't read until somebody asks for it.
+Both `store` and `get` return a `StoredFile`, which you make from what the storage knows without reading the file (its key, name, type, and size) and from a few functions: `open(start, end)` to read a range of the content, `keep()` to make it stay, and `remove()`. The content isn't read until somebody asks for it.
 
 `memoryStorage()`, in `packages/bartok/src/multipart/memory-storage.ts`, is the whole contract in a hundred lines. Start from there.
 

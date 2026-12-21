@@ -4,7 +4,7 @@
 
 ## The guide
 
-One concept at a time, each starting from what you know from Express, Fastify, Hono or Elysia. Read it in order the first time. Every chapter also stands alone.
+One concept at a time, each starting from what you know from Express, Fastify, Hono, or Elysia. Read it in order the first time. Every chapter also stands alone.
 
 - [Getting started](guide/getting-started.md): install it, and a first app that runs
 - [Routes](guide/routes.md): patterns, parameters, and which route wins

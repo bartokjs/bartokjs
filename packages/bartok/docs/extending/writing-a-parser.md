@@ -180,7 +180,7 @@ There are three things to look at.
 
 Anything else that the stream throws is thrown again. The usual one is a client that disconnected in the middle of its upload. Bartok's own parsers do the same with it.
 
-This parser needs a file system, so it's for Node, Bun and Deno. The three ways of reading the body are the same on every platform.
+This parser needs a file system, so it's for Node, Bun, and Deno. The three ways of reading the body are the same on every platform.
 
 ## What the typed client sends
 

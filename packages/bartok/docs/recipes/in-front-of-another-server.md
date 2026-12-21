@@ -102,7 +102,7 @@ const app = bartok().get("/avatars/{id}", images.handler);
 
 ## Good to know
 
-- **The other server is told who the client is**, in `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto`. They say what your server knows about the request, and what the client sent under those names is thrown away. If your server is behind a proxy itself, it has to [know that](../guide/going-live.md#behind-a-proxy). Then the headers name the client and the public address. Otherwise they name your proxy.
+- **The other server is told who the client is**, in `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto`. They say what your server knows about the request, and what the client sent under those names is thrown away. If your server is behind a proxy itself, it has to [know that](../guide/going-live.md#behind-a-proxy). Then the headers name the client and the public address. Otherwise they name your proxy.
 - **`Host` is the other server's own**, the one in the address you gave. If it picks a site by another name, set it in `headers: { host: "stats.internal" }`.
 - **Nothing in the answer is rewritten.** The `Location` of a redirect and the `Domain` of a cookie are what the other server wrote. One that redirects to its own address sends the client to `127.0.0.1:4000`. The cure is on the other side: Most servers can be told their public address, or to believe `X-Forwarded-Host`.
 - **The headers you add are the same for every request.** There's no option for one that depends on the request, like the name of the user that your hook has just found. And if the client sends a header of that kind itself, it's passed on like any other. So the other server should check the cookie or the token that came along, and not believe an `X-User`.

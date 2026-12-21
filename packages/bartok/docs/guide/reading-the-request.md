@@ -117,7 +117,7 @@ const app = bartok().get("/search", (ctx) => {
 
 ### Nested queries, like `filter[owner]=ada`
 
-Bartok reads a query the way `URLSearchParams` does: flat, with brackets and dots as ordinary characters of a key. That's the one form that browsers, forms and OpenAPI agree on. If your clients write nested queries, which is what Express 4 read by default and the `qs` library is known for, use another parser with `queryParser()`:
+Bartok reads a query the way `URLSearchParams` does: flat, with brackets and dots as ordinary characters of a key. That's the one form that browsers, forms, and OpenAPI agree on. If your clients write nested queries, which is what Express 4 read by default and the `qs` library is known for, use another parser with `queryParser()`:
 
 ```ts
 import { bartok, json, queryParser, schema } from "bartokjs";

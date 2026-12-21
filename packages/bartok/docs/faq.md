@@ -8,7 +8,7 @@ No, Béla Bartók is a great composer of folk-influenced modern classical music.
 
 ## Where does it run?
 
-On Node 22 and later, Bun, and Deno, with the same `serve()` and the same file. Without a server of your own, on Cloudflare Workers, AWS Lambda, Fastly Compute, and on platforms that take a Fetch API handler, like Netlify, Vercel and Deno Deploy. [Going live](guide/going-live.md#without-a-server-of-your-own) links to a page for each.
+On Node 22 and later, Bun, and Deno, with the same `serve()` and the same file. Without a server of your own, on Cloudflare Workers, AWS Lambda, Fastly Compute, and on platforms that take a Fetch API handler, like Netlify, Vercel, and Deno Deploy. [Going live](guide/going-live.md#without-a-server-of-your-own) links to a page for each.
 
 ## Is it built on the Fetch API, like Hono?
 
@@ -24,11 +24,11 @@ They exist once you've said what they should be. `ctx.body` is there on a route 
 
 ## Which validation library do I need?
 
-Any that follows [Standard Schema](https://standardschema.dev): Zod, Valibot, ArkType and others. The guide uses Zod. You can also use none, and tell Bartok the types yourself.
+Any that follows [Standard Schema](https://standardschema.dev): Zod, Valibot, ArkType, and others. The guide uses Zod. You can also use none, and tell Bartok the types yourself.
 
 ## Do I need TypeScript? A build step?
 
-Neither. Node 22.18 and later, Bun and Deno run TypeScript files as they are, so `node app.ts` is all it takes. Bartok works from plain JavaScript too, but its types are most of the reason to use it.
+Neither. Node 22.18 and later, Bun, and Deno run TypeScript files as they are, so `node app.ts` is all it takes. Bartok works from plain JavaScript too, but its types are most of the reason to use it.
 
 ## Does it have middleware?
 
@@ -56,7 +56,7 @@ No. Your proxy or your CDN most likely does it already, and does it better. File
 
 ## WebSockets?
 
-In a package of their own, `@bartokjs/ws`, on Node, Bun, Deno and Cloudflare Workers. Server-sent events are in the core. [Realtime](guide/realtime.md) covers both, and how to choose.
+In a package of their own, `@bartokjs/ws`, on Node, Bun, Deno, and Cloudflare Workers. Server-sent events are in the core. [Realtime](guide/realtime.md) covers both, and how to choose.
 
 ## What's it called in Bartok?
 

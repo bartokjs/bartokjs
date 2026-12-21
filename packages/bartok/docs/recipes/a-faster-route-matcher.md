@@ -14,7 +14,7 @@ import { app } from "./app.ts";
 serve(app.createHandler({ compileMatcher: compileRouteMatcher }));
 ```
 
-The code is evaluated from a string when the handler is created, once. That's all there is to it on Node, Bun and Deno.
+The code is evaluated from a string when the handler is created, once. That's all there is to it on Node, Bun, and Deno.
 
 ## Writing the code when the app is built
 

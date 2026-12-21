@@ -134,7 +134,7 @@ Three more things are different, and aren't in the app:
 
   `npx wrangler types` writes the type of that `env` too.
 
-- **[`rateLimit()`](reference/a-rate-limit.md) has no store that counts for a whole worker.** `memoryRateLimitStore()` counts in one isolate, so every isolate lets the whole limit through. KV can't count: It has no way to read a number and add to it in one step. `redisRateLimitStore()` needs `ioredis`, `iovalkey` or `redis` as its client, and none of them was tried in a worker. A store of your own is an object with one method, `hit()`, which could count in a Durable Object. Cloudflare's rate limiting rules, which run before the worker, are the other way.
+- **[`rateLimit()`](reference/a-rate-limit.md) has no store that counts for a whole worker.** `memoryRateLimitStore()` counts in one isolate, so every isolate lets the whole limit through. KV can't count: It has no way to read a number and add to it in one step. `redisRateLimitStore()` needs `ioredis`, `iovalkey`, or `redis` as its client, and none of them was tried in a worker. A store of your own is an object with one method, `hit()`, which could count in a Durable Object. Cloudflare's rate limiting rules, which run before the worker, are the other way.
 - **Uploads are in memory unless you give `parseFormData()` a storage**, and a worker has 128 MB of it. `diskStorage()` isn't for a worker. [`s3Storage()`](reference/forms.md#files-that-are-not-to-be-in-memory) stores them in R2 through its S3 API, with `region: "auto"`, `endpoint: "https://<account>.r2.cloudflarestorage.com"`, and the credentials of an R2 API token.
 
 ## What is different
