@@ -206,9 +206,22 @@ export function describeTestbed(
 			}
 		});
 
+		for (const [name, path] of [
+			["an encoded slash", "/request/a%2Fb"],
+			["an encoded percent sign", "/request/a%252Fb"],
+		] as const) {
+			having("a path with its escapes")(
+				`has its path in canonical form: ${name}`,
+				async () => {
+					const response = await ask(path);
+
+					expect(response.status).toBe(200);
+					expect(await response.json()).toMatchObject({ path });
+				},
+			);
+		}
+
 		test.each([
-			["an encoded slash", "/request/a%2Fb", "/request/a%2Fb"],
-			["an encoded percent sign", "/request/a%252Fb", "/request/a%252Fb"],
 			["an encoded space", "/request/a%20b", "/request/a%20b"],
 			["an encoded character", "/request/caf%C3%A9", "/request/caf%C3%A9"],
 			["a lower-case escape", "/request/caf%c3%a9", "/request/caf%C3%A9"],
@@ -276,7 +289,7 @@ export function describeTestbed(
 			expect(response.headers.get("content-length")).toBe("12");
 		});
 
-		having("a length")(
+		having("a length", "a length of a HEAD")(
 			"a HEAD has the length of the GET, and no body",
 			async () => {
 				const response = await ask("/text", {
@@ -440,7 +453,7 @@ export function describeTestbed(
 			},
 		);
 
-		test("many at once", async () => {
+		(lacks("many at once") ? test.skip : test)("many at once", async () => {
 			const responses = await Promise.all(
 				Array.from({ length: 20 }, () => ask("/text")),
 			);

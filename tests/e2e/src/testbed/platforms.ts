@@ -19,17 +19,28 @@ export type Lacking =
 	 */
 	| "a path as it came"
 	/**
+	 * A path with the escapes that it came with: what stands in front
+	 * decodes it, so a `%2F` is a slash and a `%25` a percent sign before
+	 * the app is given it.
+	 */
+	| "a path with its escapes"
+	/**
 	 * A scheme that a client cannot say: the platform makes the URL of a
 	 * request of `X-Forwarded-Proto`, as the client sent it.
 	 */
 	| "a scheme of its own"
 	/**
 	 * A query string with what is no escape in it (`%zz`): what stands in
-	 * front writes it again, or leaves that part out.
+	 * front writes it again, leaves that part out, or refuses the request.
 	 */
 	| "a query as it came"
 	/** The length of a response that says it. */
 	| "a length"
+	/**
+	 * The length that the response to a HEAD says: the platform says that
+	 * of what it sends, which is nothing.
+	 */
+	| "a length of a HEAD"
 	/** A response that says nothing of its type and is sent so. */
 	| "an untyped response"
 	/** A response whose body reaches the client while it is still made. */
@@ -65,7 +76,13 @@ export type Lacking =
 	 * tests that need one are left out, and not expected to fail: the second
 	 * request waits for the first, or goes to a process that knows nothing.
 	 */
-	| "two at once";
+	| "two at once"
+	/**
+	 * Twenty requests at once, where each takes a copy of its own and an
+	 * account has fewer: the test is left out, and not expected to fail,
+	 * since it is the account that says how many.
+	 */
+	| "many at once";
 
 export interface Platform {
 	/** What `TEST_PLATFORM` names it by. */
@@ -257,13 +274,22 @@ export const platforms: Platform[] = [
 		title: "a function URL of AWS Lambda, with a whole response",
 		adapter: "aws-lambda",
 		build: "aws",
-		// Guessed: as in the runtime. Every request may get a function of
-		// its own.
+		// Seen on a deployment, 2026-12-21, as were the two below. The
+		// first four are as in the runtime: a second request went to another
+		// copy while a first was answered. The others are the platform's: a
+		// query with `%zz` in it is refused with a 400, the response to a
+		// HEAD says a length of 0, and bytes without a type are given
+		// `application/json`. Of twenty requests at once some were refused
+		// with a 429, by the limit of the account.
 		lacks: [
 			"a response in pieces",
 			"a client that leaves",
 			"two at once",
 			"WebSockets",
+			"a query as it came",
+			"a length of a HEAD",
+			"an untyped response",
+			"many at once",
 		],
 	},
 	{
@@ -271,20 +297,42 @@ export const platforms: Platform[] = [
 		title: "a function URL of AWS Lambda, with a streamed response",
 		adapter: "aws-lambda",
 		build: "aws",
-		// Guessed: as in the runtime.
-		lacks: ["a client that leaves", "two at once", "WebSockets"],
+		// As the one above, but for the pieces. A response has no length (it
+		// is chunked), and a body that fails after it began ends for the
+		// client as a whole one does, although the function fails. The body
+		// of a client that went away is made to its end.
+		lacks: [
+			"a client that leaves",
+			"two at once",
+			"WebSockets",
+			"a query as it came",
+			"a length",
+			"a length of a HEAD",
+			"an untyped response",
+			"a body that is broken off",
+			"many at once",
+		],
 	},
 	{
 		name: "lambda-http-api",
 		title: "an HTTP API of API Gateway in front of AWS Lambda",
 		adapter: "aws-lambda",
 		build: "aws",
-		// Guessed: as a function URL with a whole response.
+		// The function of the first, behind an HTTP API, which takes a
+		// query as it came and decodes the path, twice: `%2F` and `%252F`
+		// are both a slash for the app, and `//` is one. Bytes without a
+		// type are given `text/plain` there, and of twenty requests at once
+		// some were answered with a 503.
 		lacks: [
 			"a response in pieces",
 			"a client that leaves",
 			"two at once",
 			"WebSockets",
+			"a path as it came",
+			"a path with its escapes",
+			"a length of a HEAD",
+			"an untyped response",
+			"many at once",
 		],
 	},
 	{

@@ -108,6 +108,8 @@ What the tests do not ask, and is worth a look there:
 
 Not in the template: a stage with a name, a domain of one's own with an API mapping, and CloudFront in front of a function URL.
 
+Run there on 2026-12-21: 49 tests pass at each function URL and 47 at the HTTP API. What is expected to fail is in `platforms.ts`, with what was seen: a function URL refuses a query with `%zz` in it, an HTTP API decodes a path twice, the response to a HEAD says a length of 0, bytes without a type are given one, and a streamed body that fails ends for the client as a whole one. An account has a limit of copies that run at once, which twenty requests at once went over: that test is left out there. An HTTP API sent the `upgrade` of a 426 on, which a client over HTTP/2 takes for a protocol error: the adapter leaves the headers of one connection out since.
+
 ### Netlify
 
 ```sh
