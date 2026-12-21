@@ -73,6 +73,8 @@ cd deploy/<platform>                # then the platform's own command, below
 
 **What was built says which build it is**: the name and the time, at `/build` of the app, and in `deploy/dist/<platform>.json` here. The first test compares the two, so the tests of a site that was not deployed again fail there, and do not pass for the deployment before. A deployment from another machine is held to the name alone.
 
+**The docs do not say how anything was tested.** A platform's page says what the platform does, as a fact. What ran on a deployment, when, and what was not seen there yet is here, under the platform: correct it, and the page, when a platform has been tried.
+
 **What a deployed platform is said to lack in `platforms.ts` is a guess** until the tests have run there. A test that fails, or one that fails for having passed, says what the platform does: correct the entry.
 
 ### Cloudflare Workers
@@ -86,6 +88,8 @@ pnpm dlx wrangler deploy
 `wrangler.jsonc` names the worker (`dist/worker.mjs`, already one module) and the files of `src/testbed/public` as its static assets: a path that is one of them is answered without the worker. It has the compatibility flag `enable_request_signal`, by which the signal of a request says that the client went away, and no `nodejs_compat`: the testbed needs nothing of Node there.
 
 Run there on 2026-12-21, on a `workers.dev` address: 55 tests pass, and one is expected to fail, a body that fails after it began, which ends for the client as a whole one does. A client that goes away is heard of, which was guessed not to be. The testbed has no binding, no Durable Object and not the platform's cache: those were not seen on a deployment.
+
+Not seen there yet: a worker that Wrangler bundles from the entry file, as the page shows it; the plugins of the page on real KV namespaces; a WebSocket in a Durable Object; what `caches.default` keeps, on `workers.dev` and on a domain of one's own; how the lines of `requestLog()` look in Cloudflare's logs; `s3Storage()` with R2; `tracing()` in a worker; the Redis stores with a client that runs in a worker.
 
 ### AWS Lambda
 
@@ -110,6 +114,8 @@ Not in the template: a stage with a name, a domain of one's own with an API mapp
 
 Run there on 2026-12-21: 49 tests pass at each function URL and 47 at the HTTP API. What is expected to fail is in `platforms.ts`, with what was seen: a function URL refuses a query with `%zz` in it, an HTTP API decodes a path twice, the response to a HEAD says a length of 0, bytes without a type are given one, and a streamed body that fails ends for the client as a whole one. An account has a limit of copies that run at once, which twenty requests at once went over: that test is left out there. An HTTP API sent the `upgrade` of a 426 on, which a client over HTTP/2 takes for a protocol error: the adapter leaves the headers of one connection out since.
 
+Not seen there yet: `s3Storage()` with the credentials of a function's role; a Web Function as a whole (whether `serve()` listens in time, the address and the scheme of a request, what happens on SIGTERM); CloudFront in front of a function URL, with `origin` or `proxy`; an HTTP API with a stage that has a name.
+
 ### Netlify
 
 ```sh
@@ -126,6 +132,8 @@ Run there on 2026-12-21, as a function: 48 tests pass. What is expected to fail 
 
 Run there on the same day as a function of Netlify Edge: 49 tests pass. It differs from the function: it hears of a client that went away, a body that fails is broken off, the scheme is not a client's to say, a body of 30 MB arrives in pieces, and a part of a query with `%zz` in it is left out. Its request has headers of Netlify's own with tokens in them (`x-nf-purge-api-token`, `x-nf-blobs-info`), which `/headers` of the testbed shows to whoever asks: take the site down after the tests.
 
+Not seen there yet: `scheme: "https"` in a function that is deployed (the page says to give it, and the testbed's function has none); a function that Netlify bundles from its source, as the page shows it; `netlify dev`; why no WebSocket opens to the edge function.
+
 ### Vercel
 
 ```sh
@@ -138,6 +146,8 @@ A project without a framework: `api/index.mjs` is the function, with the `fetch`
 
 Run there on 2026-12-21: the function is given the path that the client asked for, and 47 tests pass. What is expected to fail is in `platforms.ts`, with what was seen: a `//` is redirected, a query is written again, no response has a length, a body that fails ends as a whole one, and after a client went away in the middle of a body the next requests found nothing in memory (the function's log was not read: `vercel logs`).
 
+Not seen there yet: a function that Vercel builds from `api/index.ts`, as the page shows it; `vercel dev`; why a copy has nothing in memory after a client went away, and whether `supportsCancellation` has a part in it.
+
 ### Fastly Compute
 
 ```sh
@@ -148,3 +158,5 @@ fastly compute publish
 The CLI runs the build itself (`[scripts]` of `fastly.toml`), which compiles the service to `bin/main.wasm`, makes a service at the first run and writes its id into `fastly.toml`. A service has no disk and nothing in memory from one request to the next, and its Web Crypto API does not encrypt: the tests of those are expected to fail, as in Viceroy.
 
 Run there on 2026-12-21: 50 tests pass, and what is expected to fail is as in Viceroy, with one more: the response to a HEAD says no length. The edge sends a request on as it came, adds no header to it, and a status has no words beside it. The CLI writes the service's id into `fastly.toml` and the file again as it likes: that is not checked in.
+
+Not seen there yet, the first two because the testbed keeps what it saw in memory, which a service has none of: whether the work that `waitUntil()` is given is done, and whether a service hears of a client that went away; `waitUntil()` from what outlived the response (in Viceroy such a timer runs, and the call throws); `s3Storage()` in a service; `proxy()` with a backend that has a name, and with a dynamic one.

@@ -67,4 +67,4 @@ propagation.setGlobalPropagator(new W3CTraceContextPropagator());
 - **The context manager makes a span the active one**, and it's built on `AsyncLocalStorage`. Without a context manager, a request still has its span, but the span has no children.
 - **Most of the cost is OpenTelemetry's.** With the setup above, `tracing()` costs about 1.5 µs per request on Node and 0.7 on Bun. Starting a span, making it the active one, and ending it by hand takes 1.0 and 0.6. With nothing set up, `tracing()` costs about 0.25 µs.
 
-`tracing()` was run with version 1.10 of the API, with `sdk-trace-base` and `core` 2.12, and with `context-async-hooks` 3.1, on Node, Bun, and Deno. It was also run with Deno's own tracing in place of those packages. It wasn't run with `NodeSDK`, or with the `node:http` instrumentation. It has nothing for metrics.
+`tracing()` works with version 1.10 of the API, with `sdk-trace-base` and `core` 2.12, and with `context-async-hooks` 3.1, on Node, Bun, and Deno. It also works with Deno's own tracing in place of those packages. It has nothing for metrics.

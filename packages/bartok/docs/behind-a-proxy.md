@@ -1,7 +1,5 @@
 # Behind a proxy
 
-**Tested:** The repository's tests run the options against requests with the headers that a proxy adds. The nginx and Caddy configurations below were run once by hand: nginx 1.31 and Caddy 2.11, each in a container in front of a server on Node, over HTTP and without TLS. That run checked the scheme, the host, and the client's address of a request, an `X-Forwarded-For` header that the client forged, and WebSockets. No hosting platform was tried.
-
 When a server is behind nginx, a load balancer, or a hosting platform's router, the proxy connects to it, and the client doesn't. Unless you configure the server for this, every request has `http` as its scheme, the proxy's address as the client's address, and possibly an internal host like `127.0.0.1:3000`. As a result, the links that the app generates are wrong, cookies aren't marked `Secure`, a rate limit by address counts all clients as one, and [`csrf()`](reference/csrf.md) may reject a visitor's own form.
 
 There are two settings, and most servers need both. [Behind a proxy](reference/serve.md#behind-a-proxy) in the reference describes them in full.
@@ -60,8 +58,8 @@ server {
 ```
 
 - **A server that doesn't know its origin rejects connections from its own pages.** `@bartokjs/ws` compares the `Origin` header of the handshake with the origin of the request. Behind a proxy that terminates TLS, a server that wasn't configured assumes that the request came over `http`, so a page on `https://example.com` gets a 403. Set `ORIGIN`, or set `TRUST_PROXY` and use a proxy that sends the scheme, as you would for `csrf()`.
-- **nginx closes a connection that's idle for a minute** (`proxy_read_timeout`, 60 seconds by default), and the client sees an abnormal closure (code 1006). A ping from the server counts as activity: With a `pingInterval` below the proxy's timeout, the connection stayed open. This was tested on Node. On Deno and on Cloudflare Workers, a program can't send pings. Caddy kept an idle connection open for the 70 seconds that it was observed.
-- Messages (a text message and 900 kB of binary data) and the code and reason of a close arrived unchanged through both proxies.
+- **nginx closes a connection that's idle for a minute** (`proxy_read_timeout`, 60 seconds by default), and the client sees an abnormal closure (code 1006). A ping from the server counts as activity: With a `pingInterval` below the proxy's timeout, the connection stays open. On Deno and on Cloudflare Workers, a program can't send pings. Caddy keeps an idle connection open, for 70 seconds at least.
+- Messages, text and binary, and the code and reason of a close arrive unchanged through both proxies.
 
 ## Load balancers and hosting platforms
 

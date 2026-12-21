@@ -141,4 +141,3 @@ const app = bartok()
 - **One `PUT` is 5 GB at most** on S3. Larger files need a multipart upload, with an address for each part, which this recipe doesn't cover.
 - **Credentials of a role** have a session token, and both the storage and the signer need it: `new AwsClient({ ...credentials, sessionToken, region, service: "s3" })`. On [AWS Lambda](../aws-lambda.md#uploads) they're in the environment.
 - **This relies on how `s3Storage()` lays out the bucket**: a kept file is the object `prefix + key`, the key is a UUID, and the name and the type are in `x-amz-meta-name` and `x-amz-meta-type`, encoded with `encodeURIComponent`.
-- **What was tested.** The routes above ran against Versity Gateway, a server that speaks S3's protocol: the upload, the storage finding the file, and the bucket refusing another size, type, name, or method, and an address that has expired. AWS S3 and Cloudflare R2 themselves weren't tried, and neither was the browser's side, with CORS.

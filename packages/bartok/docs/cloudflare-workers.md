@@ -1,7 +1,5 @@
 # Cloudflare Workers
 
-**Tested:** The repository's tests run in workerd, the Workers runtime, through Miniflare. They cover a worker that was bundled beforehand ([Bundling](bundling.md)), its bindings, static assets that are served before the worker and after it, and WebSockets in the worker and in a Durable Object. The app in [Plugins on Workers](#plugins-on-workers) was run there by hand, with Miniflare's KV namespaces. The repository's test app was also deployed to a `workers.dev` address on 2026-12-21, as a worker that was bundled beforehand, and its tests ran against that deployment: requests and responses, streamed bodies, static assets, request bodies, cookies and sessions, server-sent events, CORS, `waitUntil()`, a client that disconnects, and a WebSocket in the worker. [On a deployment](#on-a-deployment) lists what Cloudflare's network does in front of a worker. **Not yet tested on a deployment:** a worker that Wrangler bundles from the entry file, bindings (KV, a Durable Object), `caches.default`, and a custom domain.
-
 ```ts
 // src/worker.ts
 import { createCloudflareHandler } from "bartokjs/cloudflare";
@@ -27,7 +25,7 @@ npx wrangler dev      # on your machine, in workerd
 npx wrangler deploy
 ```
 
-- **Wrangler bundles the entry file itself.** `main` can also point to a file that you bundled beforehand, which is what the repository's tests do.
+- **Wrangler bundles the entry file itself.** `main` can also point to a file that you bundled beforehand ([Bundling](bundling.md)).
 - **`enable_request_signal`** is the compatibility flag that makes a request's `abortSignal` fire when the client disconnects.
 - **`nodejs_compat` isn't needed.** Bartok doesn't use any Node API in a worker. Add the flag if one of the app's other dependencies needs it.
 - **The client's address and the scheme** come from the platform, and the adapter reads them. There's nothing to configure.
@@ -138,7 +136,7 @@ Three more things are different on Workers, and the app above doesn't show them:
 
   `npx wrangler types` generates the type of that `env` too.
 
-- **[`rateLimit()`](reference/rate-limit.md) has no store that counts for a whole worker.** `memoryRateLimitStore()` counts in one isolate, so every isolate lets the whole limit through. KV can't count: It has no way to read a number and add to it in one step. `redisRateLimitStore()` needs `ioredis`, `iovalkey`, or `redis` as its client, and none of them was tried in a worker. You can write your own store, which is an object with a single method, `hit()`, and which could count in a Durable Object. The alternative is Cloudflare's rate limiting rules, which run before the worker.
+- **[`rateLimit()`](reference/rate-limit.md) has no store that counts for a whole worker.** `memoryRateLimitStore()` counts in one isolate, so every isolate lets the whole limit through. KV can't count: It has no way to read a number and add to it in one step. `redisRateLimitStore()` needs `ioredis`, `iovalkey`, or `redis` as its client, and those are libraries for Node. You can write your own store, which is an object with a single method, `hit()`, and which could count in a Durable Object. The alternative is Cloudflare's rate limiting rules, which run before the worker.
 - **Uploads are in memory unless you give `parseFormData()` a storage**, and a worker has 128 MB of memory. `diskStorage()` doesn't work in a worker. [`s3Storage()`](reference/forms.md#storing-uploaded-files) stores them in R2 through its S3 API, with `region: "auto"`, `endpoint: "https://<account>.r2.cloudflarestorage.com"`, and the credentials of an R2 API token.
 
 ## What's different
@@ -150,26 +148,16 @@ Three more things are different on Workers, and the app above doesn't show them:
 - `compileRouteMatcher` doesn't work, because Workers doesn't allow generating code from strings. The default route matcher doesn't generate code. The faster one can be written to a file when the worker is built, with `writeRouteMatcher()` ([A faster matcher](reference/routes.md#a-faster-matcher)).
 - `request.waitUntil()` calls the worker's own `waitUntil()`, and it doesn't delay the response.
 
-## On a deployment
+## What Cloudflare's network does
 
-This is what the deployed test app showed, on a `workers.dev` address:
+Cloudflare's network is in front of every deployed worker, and `wrangler dev` runs the worker without it. This is what the network does to requests and responses:
 
-- **The worker is told when a client disconnects**, with the `enable_request_signal` flag: The request's `abortSignal` fires, and a body that was being streamed is ended.
+- **The worker is told when a client disconnects**, with the `enable_request_signal` flag: The request's `abortSignal` fires, and a body that's being streamed is ended.
 - **A response keeps its `Content-Length`**, and a streamed one arrives while it's produced.
 - **A response whose body fails halfway looks complete to the client.** On a server, the connection is cut off, and the client can tell. Here, the client gets the part that was sent, and a normal end.
 - **The path and the query string arrive as the client sent them**, including a `//` and a `%` that doesn't start an escape in the query. Two things are changed on the way: `.` and `..` segments are resolved, and a space that a client sent without encoding it arrives as `%20`.
 - **Some requests never reach the worker.** Cloudflare answers them itself, with a page of its own: a 400 for a path with an invalid escape like `%zz`, for a request without a `Host` header, and for a request line without a path (`CONNECT`, `OPTIONS *`). A request that names another host in its request line gets a 403.
 - **Every request has a `cf-ray` header**, and one that the client sent is replaced. So `requestId({ from: "cf-ray" })` can't be given an ID from outside.
 - **The client's address can't be forged.** The adapter reads it from `cf-connecting-ip`, and Cloudflare answers a request that brings that header itself with a 403. An `X-Forwarded-For` header from the client reaches the worker as it was sent, so don't read the address from there.
-- **A WebSocket in the worker stays open while nothing is sent.** One was left silent for 200 seconds, and it answered the message that came after that. Longer than that wasn't tried.
+- **A WebSocket in the worker stays open while nothing is sent**, for 200 seconds at least.
 - **A static asset is sent with `cache-control: public, max-age=0, must-revalidate` and an `ETag`**, so a browser asks again every time and gets a 304 when nothing changed.
-
-## Not verified on a deployment yet
-
-- A worker that Wrangler bundles from the entry file, as this page shows it. The deployed one was bundled beforehand.
-- The app in [Plugins on Workers](#plugins-on-workers), with real KV namespaces.
-- A WebSocket in a Durable Object.
-- What `caches.default` stores for a worker on a `workers.dev` address, and on a custom domain.
-- How the lines of `requestLog()` appear in Cloudflare's logs: whether their fields can be searched there, and which level they get.
-- `s3Storage()` with R2. It was tested with MinIO and Versity Gateway.
-- [`tracing()`](reference/tracing.md) in a worker, and the Redis stores with a client that runs in a worker.

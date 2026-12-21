@@ -1,7 +1,5 @@
 # AWS Lambda
 
-**Tested:** The repository's tests run the two handlers below in Lambda's own Node.js runtime (the container image that AWS publishes), behind a stand-in for a function URL that was written from AWS's documentation. The repository's test app was also deployed to AWS on 2026-12-21 with a template like the one below, and its tests ran against a function URL for each handler and against an HTTP API: requests and responses, streamed bodies, files, request bodies, cookies and sessions, server-sent events, the cache, CORS, and `waitUntil()`. [On a deployment](#on-a-deployment) lists what AWS does differently from a server. The server for a Web Function was started locally, with the environment variable set by hand. **Not yet tested on AWS:** a Web Function, `s3Storage()` with a role's credentials, and CloudFront in front of a function.
-
 There are three ways to run an app on Lambda:
 
 |                                             | The entry file uses            | Use it for                                                                                                                               |
@@ -142,18 +140,18 @@ If something else is in front of the function, like CloudFront in front of a fun
 - A function URL passes the path on as the client sent it. An HTTP API decodes it first, so a `%2F` is already a slash when the request reaches the function.
 - A response has none of the headers of a connection, like `Connection` and `Upgrade`. The adapter leaves them out.
 
-## On a deployment
+## What AWS does
 
-This is what the deployed test app showed. AWS does all of it, before a function is invoked or after it has responded.
+This is what AWS does to requests and responses, before a function is invoked or after it has responded.
 
 A function URL and an HTTP API:
 
 - **The function receives the public URL and the public `Host` header**, and the client's real address. A client's `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-For` change nothing.
-- **An instance handles one request at a time.** A request that arrived while another was still being answered went to a second instance, which has its own memory.
-- **The account limits how many instances run at once.** Of 20 requests that were sent together, some were refused: with a 429 from a function URL (`ConcurrentInvocationLimitExceeded`), and with a 503 from an HTTP API. A new account has a low limit.
+- **An instance handles one request at a time.** A request that arrives while another is still being answered goes to a second instance, which has its own memory.
+- **The account limits how many instances run at once**, and a new account has a low limit. Requests beyond it are refused: with a 429 from a function URL (`ConcurrentInvocationLimitExceeded`), and with a 503 from an HTTP API.
 - **The response to a `HEAD` says `Content-Length: 0`**, and not the length that the `GET` has.
-- **A request body over the limit gets a 413 from AWS.** The limit is 6,291,456 bytes for the event, and a binary body is in Base64 there: A body of 4.4 MB arrived, and one of 5.9 MB didn't.
-- **`request.waitUntil()` delays the response of `createLambdaHandler`, and not that of `createStreamingLambdaHandler`.** With 100 ms of work, the first responded 100 ms later.
+- **A request body over the limit gets a 413 from AWS.** The limit is 6,291,456 bytes for the event, and a binary body is in Base64 there, which leaves about 4.7 MB for a file.
+- **`request.waitUntil()` delays the response of `createLambdaHandler`, and not that of `createStreamingLambdaHandler`.** With 100 ms of work, the first responds 100 ms later.
 - **WebSockets don't work.** A function has no connection to upgrade.
 
 A function URL:
@@ -163,7 +161,7 @@ A function URL:
 - **A response without a `Content-Type` gets `application/json`**, even when it has no body.
 - **A streamed response arrives while it's produced**, in chunks and without a `Content-Length`, even when the response has one.
 - **A streamed response whose body fails halfway looks complete to the client.** The function fails, but the client gets the part that was sent, and a normal end.
-- **The function isn't notified when a client disconnects.** A streamed body was produced to its end after the client was gone.
+- **The function isn't notified when a client disconnects.** A streamed body is produced to its end after the client is gone.
 
 An HTTP API:
 
@@ -171,9 +169,3 @@ An HTTP API:
 - **The query string arrives as it was sent**, even with a `%` that doesn't start an escape.
 - **A response without a `Content-Type` gets `text/plain; charset=utf-8`.**
 - **A function with `createStreamingLambdaHandler` behind it gets a 500 from API Gateway**, as [A function that streams](#a-function-that-streams) says.
-
-## Not verified on a deployment yet
-
-- `s3Storage()` with the credentials of a function's role.
-- A Web Function as a whole: whether `serve()` starts listening in time, what the client's address and the scheme of a request are there, and what the execution environment does on SIGTERM.
-- CloudFront in front of a function URL, with `origin` or `proxy`, and an HTTP API with a named stage.

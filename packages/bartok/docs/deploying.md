@@ -28,7 +28,3 @@ export const app = bartok().get("/", () => json({ hello: "world" }));
 ```
 
 If the app doesn't use anything platform-specific, you can move it to another platform by replacing the entry file. Platform-specific features are on `ctx.request.adapter`, and `ctx.request.adapter.name` tells you which platform the app is running on. [Adapters](reference/adapters.md) in the reference lists what each adapter provides.
-
-## What was tested
-
-Every page begins with a note on how its content was tested. The tests in [`tests/e2e`](https://github.com/bartokjs/bartok/tree/main/tests/e2e) run each adapter in the platform's own runtime when that runtime can be started locally: workerd for Cloudflare, Viceroy for Fastly, Lambda's container image, and Deno and Bun themselves. These tests don't include the platform's edge network, which sits in front of a deployed app. When a page describes behavior that wasn't verified on a real deployment, it says so.

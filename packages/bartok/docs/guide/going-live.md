@@ -86,7 +86,7 @@ export default {
 };
 ```
 
-Each platform has a page with its entry, its configuration, and what was tested there:
+Each platform has a page with its entry and its configuration:
 
 | Platform           | Page                                              |
 | ------------------ | ------------------------------------------------- |

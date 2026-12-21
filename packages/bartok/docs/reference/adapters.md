@@ -100,17 +100,17 @@ A plain list is the list that runs before the app: `middleware: [compression()]`
 - **A property that a middleware adds to the request**, like `req.user`, is on `ctx.request.adapter.req`, untyped.
 - **A middleware that reads the body takes it away from the app.** The option is meant for middleware that responds early, and for middleware that wraps the response.
 - **A WebSocket upgrade request doesn't pass through the middleware.**
-- **On an HTTP/2 server**, the middleware gets Node's HTTP/2 request and response objects instead of the HTTP/1.1 ones. `compression`, `helmet`, and `morgan` were run that way, and they worked as they usually do.
+- **On an HTTP/2 server**, the middleware gets Node's HTTP/2 request and response objects instead of the HTTP/1.1 ones. `compression`, `helmet`, and `morgan` work there as they usually do.
 
 A server without the option uses the listener that has no code for middleware, and pays nothing for it.
 
-**Tested with `compression`** (1.8), by the repository's tests. A large body is compressed and is the same after decoding, a small body passes through uncompressed, a `HEAD` response has its headers, a file gets its 304, a body that the app encoded itself is left alone, a body that fails is cut off for the client, and a client that disconnects is handled. Three things to know:
+**`compression`** (1.8) works as that middleware. A large body is compressed, a small body passes through uncompressed, a `HEAD` response has its headers, a file gets its 304, a body that the app encoded itself is left alone, a body that fails is cut off for the client, and a client that disconnects is handled. Three things to know:
 
 - **A body that's sent in pieces is flushed after each piece.** A compressor buffers what it's given until it has enough, so a piece would only reach the client together with the last one. `compression` gives the response a `flush()` method for this, and the listener calls it after every piece. Server-sent events also set `no-transform`, so they aren't compressed at all.
 - **A range of a file is compressed as the range that it is**, under a `Content-Range` header that describes the uncompressed file. It works the same way behind Express. A range under a kilobyte is sent as it is.
 - **A body that passes through uncompressed has no `Content-Length`**: It's sent with chunked encoding.
 
-**Also tested with these**, each used as its package provides it:
+**These work too**, each used as its package provides it:
 
 - **`helmet`**: Its headers are on every response, including the app's plain 404.
 - **`morgan`**: It writes a line for each request. The line doesn't have the length of the response (`-`), because `morgan` reads the `Content-Length` header from the response, and Bartok leaves the length of a complete body for Node to set.
@@ -178,7 +178,7 @@ export default {
 - **The client's address** is the `cf-connecting-ip` header, or `null` when there's none. The scheme is the scheme of the URL, which Cloudflare creates.
 - **A `HEAD` response** has the `content-length` of the body that a `GET` would return, when that body is a string or bytes. The runtime doesn't set it by itself.
 - **Not available:** reading a file from a disk (`file()`, `serveStatic()`), a `closingSignal`, and `compileRouteMatcher`. A worker has no disk, and the platform serves its static files, which is what [static assets](#static-assets) below is about. Workers doesn't allow generating code from strings, which is why the default matcher doesn't generate any. The same matcher, written to a file when the worker is built (`writeRouteMatcher()`, see [A faster matcher](routes.md#a-faster-matcher)), is a module like any other, and it runs in a worker.
-- **Tested in workerd**, the Workers runtime, through Miniflare. Cloudflare's edge network, which sits in front of a deployed worker, wasn't part of the tests. So they don't show what the edge does with a request line that has no valid URL, or whether a worker is notified when a client disconnects.
+- **Cloudflare's network is in front of a deployed worker**, and it changes some requests and responses on the way: see [What Cloudflare's network does](../cloudflare-workers.md#what-cloudflares-network-does).
 
 ### Static assets
 
@@ -238,7 +238,6 @@ export default {
 - **A request that the assets have no file for either** gets the assets' own response: an empty 404, or what `not_found_handling` in the configuration specifies, which is a page from the folder (`"404-page"`) or the folder's `index.html` for every URL (`"single-page-application"`).
 - **A request with a method that its path's routes don't handle is passed on too**, like every request that no route handles, because a page in the folder and the route that handles its form may share a path. With `(request, env: Env) => env.ASSETS.fetch(request)` alone, the response is then the assets' response, and not the app's 405 with its `allow` header. The last argument, `plain`, is the response that the app would have sent by itself. The option above sends it when it's a 405 and the assets have nothing.
 - **A form that's submitted to the URL of its own page** only reaches its route when the worker comes first. Otherwise, the assets respond to it themselves with a 405, because the page exists.
-- **Tested in workerd** through Miniflare, which serves a folder as Cloudflare does and gives the worker the binding. What Cloudflare's edge caches of a file wasn't part of the tests.
 
 ## Fastly Compute
 
@@ -255,7 +254,7 @@ addEventListener("fetch", createFastlyListener(app.createHandler()));
 - **`proxy()` needs a backend.** A service sends its requests to backends that it names, so give `proxy()` a `fetch` that names one: `proxy("https://api.example.com", { fetch: (url, init) => fetch(url, { ...init, backend: "api" }) })`. The host of the URL is sent to the other server as its `Host` header. Without that `fetch`, Fastly creates a backend from the URL itself, if dynamic backends are enabled for the service. `proxy()` doesn't wait for a response longer than its `timeout`, and Fastly has its own timeouts for a backend as well.
 - **A service starts from scratch for every request**, from a snapshot of its modules that's taken when it's built. Module-level state, like a counter, a cache, or a connection pool, is reset for each request. Bartok doesn't defer any of its setup to the first request.
 - **Not available:** reading a file from a disk (`file()`, `serveStatic()`), and a `closingSignal`. The platform's Web Crypto API can sign, but it can't encrypt (as of `@fastly/js-compute` 4.4). So keep a session with `SignedCookieStore` there, or in a session store that isn't a cookie: `EncryptedCookieStore` fails.
-- **Tested in Viceroy**, Fastly's local server, with a service that's compiled the way a service for the platform is. The repository's test app was also published to Fastly's edge network on 2026-12-21: see [On a deployment](../fastly-compute.md#on-a-deployment).
+- **Fastly's edge is in front of a published service**: see [What Fastly's edge does](../fastly-compute.md#what-fastlys-edge-does).
 
 ## AWS Lambda
 
@@ -278,7 +277,7 @@ export const handler = createStreamingLambdaHandler(app.createHandler());
 - **Which one to use.** `createLambdaHandler` returns a complete response, which is what an HTTP API expects, and a function URL too unless it's configured otherwise. A streamed body is buffered to its end first, and Lambda accepts up to 6 MB. `createStreamingLambdaHandler` sends a body as it's produced, and it only works with a function URL that streams: An HTTP API can't stream, and a streaming handler doesn't return a usable response to an invocation that isn't a streaming one.
 - **`request.waitUntil()` delays the response in the first handler, and not in the second.** Lambda suspends a function when it returns, so the first handler doesn't return until that work is done, and the response waits with it. The second handler ends the response and then waits. This applies to everything that uses `waitUntil()`, like `cache()`, which stores its entries that way.
 - **The request is the event,** which is in memory. No `Request` is created from it, and the text of a body is the event's string. A body limit still applies to what the app receives of the body. `ctx.request.adapter` has the `event`, the `context` that came with it, and the `responseStream` of a streaming function, after you've checked that `adapter.name === "aws-lambda"`.
-- **The path** arrives as the client sent it from a function URL, and decoded from an HTTP API, and the events of both have the same shape. The adapter recognizes a function URL's event by its domain name (`….lambda-url.….on.aws`), and encodes the path of every other event again, so that the adapter doesn't decode anything once more. What an HTTP API decoded is lost before the function is invoked, and on AWS it decodes twice: A client's `%2F` and `%252F` both arrive as a slash, and `//` arrives as `/`. [On a deployment](../aws-lambda.md#on-a-deployment) has the details. The `encodedPath` option tells the adapter which of the two an event is, when the adapter can't know.
+- **The path** arrives as the client sent it from a function URL, and decoded from an HTTP API, and the events of both have the same shape. The adapter recognizes a function URL's event by its domain name (`….lambda-url.….on.aws`), and encodes the path of every other event again, so that the adapter doesn't decode anything once more. What an HTTP API decoded is lost before the function is invoked, and on AWS it decodes twice: A client's `%2F` and `%252F` both arrive as a slash, and `//` arrives as `/`. [What AWS does](../aws-lambda.md#what-aws-does) has the details. The `encodedPath` option tells the adapter which of the two an event is, when the adapter can't know.
 - **A named stage** comes before the path in API Gateway's event (`/prod/books`), and the app receives that path. Mount the app under the stage's name (`bartok().use("/prod", app)`), or use the `$default` stage.
 - **The client's address** comes from the event, the scheme is `https`, and the host is the `Host` header. If something else is in front of the function, like CloudFront in front of a function URL, the `origin` and `proxy` options work as they do for a server: see [Behind a proxy](serve.md#behind-a-proxy).
 - **A complete response** has a string body as it is. A body of bytes is sent as text when the bytes are valid UTF-8, and in Base64 otherwise. Each cookie is an entry in the result's `cookies`. The `Content-Length` is left to the platform, except for a `HEAD`, which gets the length that a `GET` would have. On AWS, a function URL and an HTTP API both replace that with 0.
@@ -288,7 +287,7 @@ export const handler = createStreamingLambdaHandler(app.createHandler());
 - **An event of another shape** (payload format 1.0 of a REST API, an event of a load balancer, or anything that isn't a request) isn't handled: The function fails with an error that says which events it accepts.
 - **The types** of the event, the context, and the result are declared in the entry, so you don't have to install anything for them. The types of `@types/aws-lambda` are compatible with them.
 - **Lambda can also run an app as a server**, for which `serve()` is enough and no adapter is needed. A function like the ones above costs nothing while there's no traffic, which makes it a good fit for low traffic and for traffic in bursts.
-- **Tested with hand-written events, and through a stand-in for a function URL** that was written from AWS's documentation and the source of Lambda's runtime. The repository's test app was also deployed to AWS on 2026-12-21, behind a function URL for each handler and behind an HTTP API: see [On a deployment](../aws-lambda.md#on-a-deployment).
+- **AWS changes some requests and responses on the way**, and a function URL and an HTTP API don't do the same: see [What AWS does](../aws-lambda.md#what-aws-does).
 
 ## A Fetch API handler
 

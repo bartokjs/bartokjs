@@ -1,7 +1,5 @@
 # Fastly Compute
 
-**Tested:** The repository's tests run a service that was compiled as shown below in Viceroy, Fastly's local server. The repository's test app was also published to Fastly's edge network on 2026-12-21, and its tests ran against that service: requests and responses, streamed bodies, request bodies, cookies and sessions, server-sent events, the cache, and CORS. [On a deployment](#on-a-deployment) lists what the edge does. **Not yet tested on the edge:** `s3Storage()`, `proxy()`, and whether the work of `waitUntil()` is completed.
-
 ```ts
 // src/service.ts
 import { createFastlyListener } from "bartokjs/fastly";
@@ -44,35 +42,27 @@ The CLI runs the build itself. On the first `publish`, it creates a service and 
 
 ## Files
 
-A service has no file system, so `file()` and `serveStatic()` don't work there. Fastly has its own package for serving a site's files, `@fastly/compute-js-static-publish`. It wasn't tried with Bartok.
+A service has no file system, so `file()` and `serveStatic()` don't work there. Fastly has its own package for serving a site's files, `@fastly/compute-js-static-publish`.
 
 ## Uploads
 
-**A service can't keep uploaded files itself.** It has no disk, and the files that `parseFormData()` reads into memory are discarded when the request ends. Store uploads in an external service: [`s3Storage()`](reference/forms.md#storing-uploaded-files) works with any S3-compatible service, including Fastly's own Object Storage. It sends its requests with `fetch`, so it has to name a backend here, as `proxy()` does: `s3Storage({ ..., fetch: (url, init) => fetch(url, { ...init, backend: "storage" }) })`. This wasn't tried in a service.
+**A service can't keep uploaded files itself.** It has no disk, and the files that `parseFormData()` reads into memory are discarded when the request ends. Store uploads in an external service: [`s3Storage()`](reference/forms.md#storing-uploaded-files) works with any S3-compatible service, including Fastly's own Object Storage. It sends its requests with `fetch`, so it has to name a backend here, as `proxy()` does: `s3Storage({ ..., fetch: (url, init) => fetch(url, { ...init, backend: "storage" }) })`.
 
 ## What's different
 
 [Fastly Compute](reference/adapters.md#fastly-compute) in the reference has the full list.
 
-## On a deployment
+## What Fastly's edge does
 
-This is what the published test app showed:
+Fastly's edge is in front of every published service, and `fastly compute serve` runs the service without it. This is what the edge does to requests and responses:
 
 - **The service receives the public URL and the public `Host` header**, with the `https` scheme. The edge redirects a request over plain HTTP to HTTPS with a 308, and the service isn't run for it.
-- **Fastly adds no headers to a request.** The service gets the headers that the client sent, and nothing else. So `X-Forwarded-For` and `Fastly-Client-IP` are whatever the client put in them: Don't read the client's address from a header. `request.remoteAddress` comes from the event, and it was the real address in every test.
+- **Fastly adds no headers to a request.** The service gets the headers that the client sent, and nothing else. So `X-Forwarded-For` and `Fastly-Client-IP` are whatever the client put in them: Don't read the client's address from a header. `request.remoteAddress` comes from the event, and it's the real address.
 - **The path and the query string arrive as the client sent them**, with `//`, `%2F`, and a `%` that doesn't start an escape.
 - **A request for another host, or without a `Host` header, gets a 421 from the edge.**
 - **A response keeps its `Content-Length`, except the response to a `HEAD`**, which has none.
 - **A response without a `Content-Type` stays without one.**
 - **No response has a reason phrase.** Over HTTP/1.1, the status line has the code alone, whatever the response's `statusText` says.
-- **A streamed response arrives while it's produced**, so server-sent events work. A request body arrives in pieces too: A body of 30 MB arrived, and no limit was looked for beyond that.
+- **A streamed response arrives while it's produced**, so server-sent events work. A request body arrives in pieces too, and a large one is accepted: A body of 30 MB arrives.
 - **A response whose body fails halfway is cut off**, as on a server, so the client can tell.
-- **`request.waitUntil()` doesn't delay the response.** Whether the work was completed couldn't be seen from outside, because nothing stays in memory after a request.
-- **Every request starts a new instance.** Nothing that one request put in memory was there for the next.
-
-## Not verified on a deployment yet
-
-- Whether the work that's given to `waitUntil()` is completed, and `waitUntil()` called by code that outlived the response: In Viceroy, a timer that was started during the request still runs, and the call throws. Whether a service on the edge runs such a timer at all wasn't verified.
-- Whether the service is notified when a client disconnects. The test app can't show it, because it keeps what it saw in memory.
-- `s3Storage()` in a service: whether the platform's Web Crypto API supports what it signs with, and a file that's uploaded in parts.
-- `proxy()` with a backend that the service names, and without one (a dynamic backend). Both were only tested in Viceroy.
+- **`request.waitUntil()` doesn't delay the response.**

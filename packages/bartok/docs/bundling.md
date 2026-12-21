@@ -1,8 +1,6 @@
 # Bundling an app into one file
 
-Some platforms only accept a single module: a Cloudflare worker, a Fastly Compute service, or a function that's uploaded as an archive. A bundler creates that module from the entry file and everything that it imports. Any bundler works. The examples here use [Rolldown](https://rolldown.rs), which is what the repository's tests use.
-
-**Tested:** The repository's tests build the three kinds of bundles below, and run each one where its platform's runtime can be started locally.
+Some platforms only accept a single module: a Cloudflare worker, a Fastly Compute service, or a function that's uploaded as an archive. A bundler creates that module from the entry file and everything that it imports. Any bundler works. The examples here use [Rolldown](https://rolldown.rs).
 
 ```ts
 // build.ts
