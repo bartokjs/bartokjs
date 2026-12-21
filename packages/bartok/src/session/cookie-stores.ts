@@ -77,12 +77,25 @@ export class SignedCookieStore implements SessionStore {
 	}
 
 	/**
-	 * Keys from secrets that are written as text. Use long random ones: a
-	 * secret that can be guessed can be found by trying.
+	 * Keys from secrets that are written as text. Use long random ones, such
+	 * as `openssl rand -base64 32` prints: a secret that can be guessed can
+	 * be found by trying, and whoever has it can sign a session of their own.
+	 * One of fewer than 32 characters is refused: the promise is rejected
+	 * with a `TypeError`.
 	 */
 	static generateKeysFromSecrets(
 		secrets: readonly [string, ...string[]],
 	): Promise<[SessionKey, ...SessionKey[]]> {
+		for (const secret of secrets) {
+			if (typeof secret !== "string" || secret.length < 32) {
+				return Promise.reject(
+					new TypeError(
+						`SignedCookieStore.generateKeysFromSecrets: a secret is at least 32 characters long, and this one ${typeof secret === "string" ? `has ${String(secret.length)}` : `is ${secret === null ? "null" : typeof secret}`}. A short one can be found by trying, and whoever has it can sign a session of their own. \`openssl rand -base64 32\` prints one that is long enough.`,
+					),
+				);
+			}
+		}
+
 		return Promise.all(secrets.map(signatureKeyFromSecret)) as Promise<
 			[SessionKey, ...SessionKey[]]
 		>;

@@ -268,12 +268,40 @@ describe("the stores that keep a session in its cookie", () => {
 
 	test("a signed one can be read, and is nothing once it was changed", async () => {
 		const store = new SignedCookieStore(
-			await SignedCookieStore.generateKeysFromSecrets(["a secret for tests"]),
+			await SignedCookieStore.generateKeysFromSecrets([
+				"a secret for tests, of 32 or more",
+			]),
 		);
 		const id = await store.save(null, { user: "ada" }, 60_000);
 
 		expect(id).toContain('{"user":"ada"}');
 		expect(await store.load(id.replace("ada", "bob"))).toBeNull();
+	});
+
+	test("a secret that is short, or missing, is refused", async () => {
+		await expect(
+			SignedCookieStore.generateKeysFromSecrets(["short"]),
+		).rejects.toThrow(
+			new TypeError(
+				"SignedCookieStore.generateKeysFromSecrets: a secret is at least 32 characters long, and this one has 5. A short one can be found by trying, and whoever has it can sign a session of their own. `openssl rand -base64 32` prints one that is long enough.",
+			),
+		);
+		// One of two is enough, and so is a variable of the environment that
+		// is not there.
+		await expect(
+			SignedCookieStore.generateKeysFromSecrets([
+				"a".repeat(32),
+				"b".repeat(31),
+			]),
+		).rejects.toThrow("this one has 31");
+		await expect(
+			SignedCookieStore.generateKeysFromSecrets([
+				process.env.NO_SUCH_SECRET_OF_THE_TESTS!,
+			]),
+		).rejects.toThrow("this one is undefined");
+		await expect(
+			SignedCookieStore.generateKeysFromSecrets(["a".repeat(32)]),
+		).resolves.toHaveLength(1);
 	});
 
 	test("an encrypted one cannot be read", async () => {

@@ -94,7 +94,7 @@ const app = bartok()
   .get("/", (ctx) => text(`Visit ${++ctx.session.data.visits}`));
 ```
 
-Any string is accepted as a secret, and a short one can be found by brute force. Use a long random one, like what `openssl rand -base64 32` prints.
+A short secret can be found by brute force, and whoever has it can sign a session of their own. So a secret of fewer than 32 characters is refused when the app starts, and so is one that's missing from the environment. Use a long random one, like what `openssl rand -base64 32` prints.
 
 `EncryptedCookieStore` wants a real key and not a secret. `EncryptedCookieStore.generateKey()` makes one, `exportKey()` writes it as text that you can keep in your environment, and `generateKeysFromBase64()` reads that text when the app starts.
 
