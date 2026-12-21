@@ -17,9 +17,9 @@ A missing link isn't an accident. It's one of the two responses that this route 
 
 That's all you need for a small app. The rest of this chapter is about two things that come up when it grows: making all your errors look the same, and dealing with what's thrown anyway.
 
-## One place for each error
+## One function for each error
 
-When ten routes return a 404 for a missing link, you'll want it written in one place. A function does that:
+When ten routes return a 404 for a missing link, you'll want to define it in one place. Write a function that returns it:
 
 ```ts
 import { bartok, json } from "bartokjs";
@@ -36,11 +36,11 @@ const app = bartok().get("/links/{id}", async (ctx) => {
 });
 ```
 
-The route's type didn't change: It has the 200 with a link and the 404 with an `error` and an `id`. Keep these functions in a file of their own, and that file is the list of your API's errors.
+The route's type is the same as before: a 200 with a link, and a 404 with an `error` and an `id`. If you keep these functions in one file, that file lists your API's errors.
 
 ## Errors by name
 
-Bartok has errors of its own, and it can't call your functions. So when [a parser](reading-the-request.md) refuses a body, it fails **by name**, with one of these:
+Bartok returns errors of its own, and its parsers can't call your functions. When [a parser](reading-the-request.md) rejects a body, it raises an error **by name** instead, with one of these names:
 
 | Name                   | Status | When                                                        |
 | ---------------------- | ------ | ----------------------------------------------------------- |
@@ -49,7 +49,7 @@ Bartok has errors of its own, and it can't call your functions. So when [a parse
 | `unsupportedMediaType` | 415    | The content type isn't what the route takes                 |
 | `schemaMismatch`       | 422    | The body, the query, or the parameters don't fit the schema |
 
-Each one is an empty response with that status, until an **error map** says what the name looks like in your app:
+Each error is an empty response with that status, until an **error map** defines a response for its name:
 
 ```ts
 import { bartok, errorMap, json, parseJson } from "bartokjs";
@@ -77,14 +77,14 @@ const app = bartok()
   });
 ```
 
-Now posting `{"url":"x"}` gets `{"error":"invalid_input","issues":["Invalid URL"]}`. An entry gets the details of its error and returns a response. For `schemaMismatch`, the details are `issues`, which is what your schema library reported, and `input`, which says whether it was the body, the query, or the parameters that didn't fit.
+Now a `POST` with `{"url":"x"}` gets `{"error":"invalid_input","issues":["Invalid URL"]}`. An entry receives the error's details and returns a response. For `schemaMismatch`, the details are `issues`, which your schema library reported, and `input`, which names the part of the request that didn't fit: the body, the query, or the parameters.
 
-The entry calls `invalidInput`, and so does the handler. That's what an error map is for: The entries hand Bartok's errors to the functions that make your own, so a 422 looks the same whoever found the problem. Some things to know:
+The entry calls `invalidInput`, and so does the handler. An error map's entries pass Bartok's errors to the functions that create your own errors, so a 422 has the same shape whether a parser or your handler returns it. Some things to know:
 
 - **An error map applies to the routes after it**, like a hook does.
-- **The entry's response is what the client gets**, with the entry's status and not the one in the table.
+- **The client gets the entry's response**, with the entry's status and not the status in the table.
 - **The types follow**, as they do for a response that you return yourself. The route above has a 422 with an `error` and its `issues` in its type.
-- **Plugins fail by name too**, since a plugin doesn't know your API either. The ones that come with Bartok have names like `timeout`, and each is listed in the documentation of its plugin. [Writing a plugin](../extending/writing-a-plugin.md#failing-by-name) shows how a plugin of your own does it.
+- **Plugins raise errors by name too**, because a plugin can't call your functions either. Bartok's own plugins use names like `timeout`, and each plugin's documentation lists its names. [Writing a plugin](../extending/writing-a-plugin.md#failing-by-name) shows how to raise an error by name in a plugin of your own.
 
 One kind of error isn't in the map: the 404 and the 405 for a request that no route matched. No hook runs for those, and an error map is a hook. [`onNoRoute`](hooks.md#when-no-route-matches) is where you give them a body.
 
@@ -164,8 +164,8 @@ An error that an `onError` hook turned into a response is handled, so it doesn't
 ## Summary
 
 1. Return what you expect, as a response. Throw what you don't.
-2. A function of your own keeps an error that many routes return in one place.
-3. Bartok and its plugins fail by name, like `schemaMismatch`, and an `errorMap` says what each name looks like in your app.
+2. Write a function for an error that many routes return.
+3. Bartok and its plugins raise errors by name, like `schemaMismatch`, and an `errorMap` defines the response for each name.
 4. `onError` turns what was thrown into a response, but the types don't know about it.
 5. An unhandled error is an empty 500 for the client and a call to `onUnhandledError` for you.
 
