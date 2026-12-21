@@ -70,6 +70,10 @@ export abstract class AbstractServer<
 	#shutdownStartedAt: number | null = null;
 	#forceTimer: ReturnType<typeof setTimeout> | null = null;
 	#lastPrintedStatus = "";
+	// Whether the default line for closing is said once, and not each second.
+	#saysOnce = false;
+	// Whether the signal that closes the server is SIGINT.
+	#byKey = false;
 	// What `onClosed` returned, when that is a promise: the end of the
 	// process after a signal waits for it.
 	#afterClosed: Promise<void> | undefined;
@@ -267,6 +271,7 @@ export abstract class AbstractServer<
 		this.closingTimeoutMs = timeoutMs;
 		this.#shutdownStartedAt = Date.now();
 		this.#scheduleForceTimer();
+		if (this.#saysOnce) this.#printShutdownStatus();
 	}
 
 	#scheduleForceTimer(): void {
@@ -347,6 +352,13 @@ export abstract class AbstractServer<
 		// Reads `closingReason` and `closingTimeoutMs` each time, so the line
 		// follows when a signal takes over a `close()`.
 		this.#printShutdownStatus();
+		// The seconds as they pass are for a terminal. Anything else (a file,
+		// the logs of a container) has the line once, and once more when a
+		// signal takes over a `close()`.
+		if (!process.stdout.isTTY) {
+			this.#saysOnce = true;
+			return;
+		}
 		const interval = setInterval(() => this.#printShutdownStatus(), 1000);
 		void this.closed.finally(() => clearInterval(interval));
 	}
@@ -360,8 +372,11 @@ export abstract class AbstractServer<
 			const remainingMs = Math.max(0, this.closingTimeoutMs - elapsed);
 			const remainingSec = Math.ceil(remainingMs / 1000);
 			if (remainingSec === 0) return;
+			// Of the two signals it is the one that a key sends.
 			const suffix =
-				this.closingReason === "signal" ? " Press Ctrl+C again to force." : "";
+				this.closingReason === "signal" && this.#byKey
+					? " Press Ctrl+C again to force."
+					: "";
 			msg = `Shutting down in ${remainingSec} seconds...${suffix}`;
 		}
 		if (msg !== this.#lastPrintedStatus) {
@@ -391,9 +406,10 @@ export abstract class AbstractServer<
 			exiting = true;
 		};
 
-		const onSignal = () => {
+		const onSignal = (signal: string) => {
 			if (this.state === "starting" || this.state === "listening") {
 				firstSignalAt = Date.now();
+				this.#byKey = signal === "SIGINT";
 				exitOnClosed();
 				void this.#shutdown({
 					reason: "signal",
@@ -411,6 +427,7 @@ export abstract class AbstractServer<
 					// A `close()` was under way: the signal takes it over,
 					// with its own time limit.
 					firstSignalAt = Date.now();
+					this.#byKey = signal === "SIGINT";
 					exitOnClosed();
 					this.#upgradeShutdownToSignal(timeoutMs);
 				} else {

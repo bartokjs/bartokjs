@@ -38,6 +38,8 @@ Shutting down in 10 seconds... Press Ctrl+C again to force.
 Server closed.
 ```
 
+In a terminal the first line counts down the seconds. Where the output goes to a file or to a platform's logs, it's printed once, and it mentions Ctrl+C only if that's what stopped the server.
+
 A second Ctrl+C doesn't wait, for when it's you at the keyboard and not a platform. The time can be changed, or the whole thing turned off:
 
 ```ts

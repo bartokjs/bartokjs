@@ -179,10 +179,22 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 
 				expect(await answer).toBe("late");
 				expect(await endsWithin(2000)).toBe(0);
-				expect(output).toContain(
-					"Shutting down in 5 seconds... Press Ctrl+C again to force.",
-				);
+				// Nobody can press a key for a SIGTERM.
+				expect(output).toContain("Shutting down in 5 seconds...\n");
 				expect(output).toContain("Server closed.");
+			});
+
+			test("the countdown is one line where the output is no terminal", async () => {
+				const origin = await start({ gracefulShutdown: 1500 });
+
+				void fetch(`${origin}/hang`).catch(() => {});
+				await sleep(100);
+				child!.kill("SIGINT");
+
+				expect(await endsWithin(3000)).toBe(0);
+				expect(output.match(/Shutting down.*/g)).toEqual([
+					"Shutting down in 2 seconds... Press Ctrl+C again to force.",
+				]);
 			});
 
 			test("a signal ends the process when every server has closed, not the first", async () => {
