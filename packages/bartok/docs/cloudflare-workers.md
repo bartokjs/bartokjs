@@ -1,6 +1,6 @@
 # Cloudflare Workers
 
-**Tested:** The repository's tests run in workerd, the Workers runtime, through Miniflare. They cover a worker that was bundled beforehand ([Bundling](bundling.md)), its bindings, static assets that are served before the worker and after it, and WebSockets in the worker and in a Durable Object. The app in [Plugins on Workers](#plugins-on-workers) was run there by hand, with Miniflare's KV namespaces. **Not yet tested:** a deployment, and a worker that Wrangler bundles from the entry file. Cloudflare's edge network, which sits in front of a deployed worker, wasn't part of any test.
+**Tested:** The repository's tests run in workerd, the Workers runtime, through Miniflare. They cover a worker that was bundled beforehand ([Bundling](bundling.md)), its bindings, static assets that are served before the worker and after it, and WebSockets in the worker and in a Durable Object. The app in [Plugins on Workers](#plugins-on-workers) was run there by hand, with Miniflare's KV namespaces. The repository's test app was also deployed to a `workers.dev` address on 2026-12-21, as a worker that was bundled beforehand, and its tests ran against that deployment: requests and responses, streamed bodies, static assets, request bodies, cookies and sessions, server-sent events, CORS, `waitUntil()`, a client that disconnects, and a WebSocket in the worker. [On a deployment](#on-a-deployment) lists what Cloudflare's network does in front of a worker. **Not yet tested on a deployment:** a worker that Wrangler bundles from the entry file, bindings (KV, a Durable Object), `caches.default`, and a custom domain.
 
 ```ts
 // src/worker.ts
@@ -150,13 +150,24 @@ Three more things are different on Workers, and the app above doesn't show them:
 - `compileRouteMatcher` doesn't work, because Workers doesn't allow generating code from strings. The default route matcher doesn't generate code. The faster one can be written to a file when the worker is built, with `writeRouteMatcher()` ([A faster matcher](reference/routes.md#a-faster-matcher)).
 - `request.waitUntil()` calls the worker's own `waitUntil()`, and it doesn't delay the response.
 
+## On a deployment
+
+This is what the deployed test app showed, on a `workers.dev` address:
+
+- **The worker is told when a client disconnects**, with the `enable_request_signal` flag: The request's `abortSignal` fires, and a body that was being streamed is ended.
+- **A response keeps its `Content-Length`**, and a streamed one arrives while it's produced.
+- **A response whose body fails halfway looks complete to the client.** On a server, the connection is cut off, and the client can tell. Here, the client gets the part that was sent, and a normal end.
+- **The path and the query string arrive as the client sent them**, including a `//` and a `%` that doesn't start an escape in the query. Two things are changed on the way: `.` and `..` segments are resolved, and a space that a client sent without encoding it arrives as `%20`.
+- **Some requests never reach the worker.** Cloudflare answers them itself, with a page of its own: a 400 for a path with an invalid escape like `%zz`, for a request without a `Host` header, and for a request line without a path (`CONNECT`, `OPTIONS *`). A request that names another host in its request line gets a 403.
+- **Every request has a `cf-ray` header**, and one that the client sent is replaced. So `requestId({ from: "cf-ray" })` can't be given an ID from outside.
+- **The client's address can't be forged.** The adapter reads it from `cf-connecting-ip`, and Cloudflare answers a request that brings that header itself with a 403. An `X-Forwarded-For` header from the client reaches the worker as it was sent, so don't read the address from there.
+- **A static asset is sent with `cache-control: public, max-age=0, must-revalidate` and an `ETag`**, so a browser asks again every time and gets a 304 when nothing changed.
+
 ## Not verified on a deployment yet
 
-- How the edge handles a request whose request line has no valid URL, before the request reaches the worker.
-- Whether the worker is notified when a client disconnects, as it is in workerd.
-- What the edge caches of a static asset, and for how long.
-- A WebSocket through the edge: the handshake, and how long a connection stays open in a worker and in a Durable Object.
-- Whether every request has a `cf-ray` header, and what the edge does with one that the client sent.
+- A worker that Wrangler bundles from the entry file, as this page shows it. The deployed one was bundled beforehand.
+- The app in [Plugins on Workers](#plugins-on-workers), with real KV namespaces.
+- A WebSocket in a Durable Object.
 - What `caches.default` stores for a worker on a `workers.dev` address, and on a custom domain.
 - How the lines of `requestLog()` appear in Cloudflare's logs: whether their fields can be searched there, and which level they get.
 - `s3Storage()` with R2. It was tested with MinIO and Versity Gateway.

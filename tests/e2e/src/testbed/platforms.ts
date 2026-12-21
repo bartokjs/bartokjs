@@ -234,10 +234,12 @@ export const platforms: Platform[] = [
 		title: "a worker of Cloudflare Workers",
 		adapter: "cloudflare",
 		servesFiles: true,
-		// Guessed, by workerd: with the flag that wrangler.jsonc has, the
-		// signal is aborted, and then nothing of the request runs any more,
-		// so a body is not ended.
-		lacks: ["a client that leaves"],
+		// Seen on a deployment, 2026-12-21. A body that fails after it began
+		// ends for the client as a whole one does, over HTTP/1.1 and HTTP/2.
+		// A client that goes away is heard of, with the flag that
+		// wrangler.jsonc has: the signal is aborted and the body is ended,
+		// which was guessed not to be so.
+		lacks: ["a body that is broken off"],
 	},
 	{
 		name: "lambda-url",

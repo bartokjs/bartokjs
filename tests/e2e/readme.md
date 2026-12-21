@@ -84,6 +84,8 @@ pnpm dlx wrangler deploy
 
 `wrangler.jsonc` names the worker (`dist/worker.mjs`, already one module) and the files of `src/testbed/public` as its static assets: a path that is one of them is answered without the worker. It has the compatibility flag `enable_request_signal`, by which the signal of a request says that the client went away, and no `nodejs_compat`: the testbed needs nothing of Node there.
 
+Run there on 2026-12-21, on a `workers.dev` address: 55 tests pass, and one is expected to fail, a body that fails after it began, which ends for the client as a whole one does. A client that goes away is heard of, which was guessed not to be. The testbed has no binding, no Durable Object and not the platform's cache: those were not seen on a deployment.
+
 ### AWS Lambda
 
 ```sh
