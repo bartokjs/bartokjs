@@ -1,35 +1,68 @@
 // What every store of a limiter is to do, as checks that need no test
-// runner, so that a store of another kind can be asked the same. A store
-// counts by the clock, so the checks are given the clock: one that a test
-// moves, or one that waits.
+// runner, so that a store of another kind can be asked the same: they are
+// an entry of the package (`bartokjs/store-checks`). A store counts by the
+// clock, so the checks are given the clock: one that a test moves, or one
+// that waits, which is what they do by themselves.
 import assert from "node:assert/strict";
 import type { RateLimitStore } from "./store.ts";
 
+/** A store of a rate limiter for the checks, and the clock that it counts by. */
 export interface StoreUnderTest {
-	/** A store that has counted nothing. */
+	/**
+	 * A store that has counted nothing. Each check asks for its own, so
+	 * the checks can run at the same time where two of them do not count
+	 * under the same keys.
+	 */
 	make(): RateLimitStore;
 	/**
 	 * Has the time go on to `seconds` after the beginning of the next window
-	 * of `window` seconds.
+	 * of `window` seconds. Without it, and without `forward`, the checks
+	 * wait on the clock of this machine, with windows of a second.
 	 */
-	goTo(window: number, seconds: number): Promise<void>;
+	goTo?(window: number, seconds: number): Promise<void>;
 	/** Has the time go on by `seconds`. */
-	forward(seconds: number): Promise<void>;
+	forward?(seconds: number): Promise<void>;
 	/**
 	 * How long the windows of the checks are, in seconds: long for a clock
 	 * that a test moves, short for one that has to be waited for.
-	 * @default 10
+	 * @default 10, or 1 for the clock that is waited on
 	 */
 	window?: number;
 	/**
 	 * How far apart two times may be that are meant to be the same, as a
 	 * part of a window.
-	 * @default 0.0001
+	 * @default 0.0001, or 0.03 for the clock that is waited on
 	 */
 	slack?: number;
 }
 
-type Check = (under: StoreUnderTest) => Promise<void>;
+const sleep = (ms: number) =>
+	new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// The clock of this machine, waited on.
+async function waitTo(window: number, seconds: number): Promise<void> {
+	const length = window * 1000;
+	// A little into it: a timer may fire a moment early, and the time would
+	// still be in the window before.
+	const target =
+		(Math.floor(Date.now() / length) + 1) * length + seconds * 1000 + 3;
+	for (;;) {
+		const left = target - Date.now();
+		if (left <= 0) return;
+		await sleep(left);
+	}
+}
+
+type Check = (under: Clocked) => Promise<void>;
+
+// What is under test, with its clock said.
+interface Clocked {
+	make(): RateLimitStore;
+	goTo(window: number, seconds: number): Promise<void>;
+	forward(seconds: number): Promise<void>;
+	window: number;
+	slack: number;
+}
 
 async function hits(
 	store: RateLimitStore,
@@ -50,18 +83,67 @@ const near = (a: number, b: number, slack: number, what: string) =>
 	assert.ok(Math.abs(a - b) <= slack, `${what}: ${a}, not about ${b}`);
 
 // The times of the checks are parts of a window, `w`.
-function scaled(under: StoreUnderTest) {
-	const w = under.window ?? 10;
+function scaled(under: Clocked) {
+	const w = under.window;
 	return {
 		w,
 		store: under.make(),
-		slack: (under.slack ?? 0.0001) * w,
+		slack: under.slack * w,
 		goTo: (part: number) => under.goTo(w, part * w),
 		forward: (part: number) => under.forward(part * w),
 	};
 }
 
-export const STORE_CHECKS: Record<string, Check> = {
+/**
+ * What a store of a rate limiter is to do, as checks by name: each is a
+ * function that rejects with an `AssertionError` of `node:assert` when
+ * the store does something else. They are for a store that counts as the
+ * stores of the package do, with `slidingWindow()` over windows that
+ * begin at whole multiples of their length: a store that counts another
+ * way lets other requests through, and fails them.
+ *
+ * ```ts
+ * for (const [name, check] of Object.entries(
+ * 	rateLimitStoreChecks({ make: () => myStore(database) }),
+ * )) {
+ * 	test.concurrent(name, check, 20_000);
+ * }
+ * ```
+ *
+ * By themselves they wait on the clock of this machine, some seconds each.
+ * A store that reads the clock that a test can move (`Date.now()`) is
+ * checked at once with a `goTo` and a `forward` that move it.
+ */
+export function storeChecks(
+	under: StoreUnderTest,
+): Record<string, () => Promise<void>> {
+	const waits = !under.goTo && !under.forward;
+	if (!waits && !(under.goTo && under.forward)) {
+		throw new TypeError(
+			"The checks of a rate limit store move the time with `goTo` and `forward`: give both, or neither to have them wait on the clock.",
+		);
+	}
+
+	const clocked: Clocked = {
+		make: () => under.make(),
+		goTo: under.goTo ? (w, s) => under.goTo!(w, s) : waitTo,
+		forward: under.forward
+			? (s) => under.forward!(s)
+			: (seconds) => sleep(seconds * 1000),
+		window: under.window ?? (waits ? 1 : 10),
+		slack: under.slack ?? (waits ? 0.03 : 0.0001),
+	};
+
+	const checks: Record<string, () => Promise<void>> = {};
+	for (const name in CHECKS) {
+		const check = CHECKS[name]!;
+		checks[name] = () => check(clocked);
+	}
+
+	return checks;
+}
+
+const CHECKS: Record<string, Check> = {
 	"lets the limit through in a window, and refuses what is over": async (
 		under,
 	) => {

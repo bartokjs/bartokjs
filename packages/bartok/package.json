@@ -73,6 +73,7 @@
     "./session": "./dist/session.js",
     "./sse": "./dist/sse.js",
     "./static": "./dist/static.js",
+    "./store-checks": "./dist/store-checks.js",
     "./timeout": "./dist/timeout.js",
     "./tracing": "./dist/tracing.js"
   },

@@ -36,6 +36,7 @@ export default defineConfig([
 			session: "./src/session/index.ts",
 			sse: "./src/sse/index.ts",
 			static: "./src/static/index.ts",
+			"store-checks": "./src/store-checks.ts",
 			timeout: "./src/timeout/index.ts",
 			tracing: "./src/tracing/index.ts",
 		},

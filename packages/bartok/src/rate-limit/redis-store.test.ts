@@ -13,7 +13,7 @@ import {
 } from "vitest";
 import { respClient, type RespClient } from "./fixture-resp.ts";
 import { redisRateLimitStore, type RedisScriptClient } from "./redis-store.ts";
-import { STORE_CHECKS, type StoreUnderTest } from "./store-checks.ts";
+import { storeChecks, type StoreUnderTest } from "./store-checks.ts";
 
 describe("what the store asks of a client", () => {
 	// What the script would answer: it passed, nothing was counted before,
@@ -139,13 +139,13 @@ describe.skipIf(!named)("the store in a database", () => {
 		slack: 0.03,
 	};
 
-	for (const [name, check] of Object.entries(STORE_CHECKS)) {
-		it.concurrent(name, () => check(under), 20_000);
+	for (const [name, check] of Object.entries(storeChecks(under))) {
+		it.concurrent(name, check, 20_000);
 	}
 
 	it("has a key forgotten by the database two windows after its own began", async () => {
 		const store = redisRateLimitStore(client, { prefix: run + "ttl:" });
-		await under.goTo(1, 0.5);
+		await under.goTo!(1, 0.5);
 		await store.hit("a", { limit: 5, window: 1, cost: 1 });
 
 		const ttl = (await client.send("PTTL", run + "ttl:a")) as number;
@@ -161,7 +161,7 @@ describe.skipIf(!named)("the store in a database", () => {
 		const store = redisRateLimitStore(client, { prefix: run + "race:" });
 		const other = await respClient(host, Number(port));
 		const second = redisRateLimitStore(other, { prefix: run + "race:" });
-		await under.goTo(1, 0.1);
+		await under.goTo!(1, 0.1);
 
 		const answers = await Promise.all(
 			Array.from({ length: 200 }, (_, i) =>

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { memoryRateLimitStore } from "./memory-store.ts";
-import { STORE_CHECKS, type StoreUnderTest } from "./store-checks.ts";
+import { storeChecks, type StoreUnderTest } from "./store-checks.ts";
 import { slidingWindow } from "./store.ts";
 
 // The clock is the test's: the time goes on to a place in a window of its
@@ -31,8 +31,8 @@ describe("the store in memory", () => {
 		forward,
 	};
 
-	for (const [name, check] of Object.entries(STORE_CHECKS)) {
-		it(name, () => check(under));
+	for (const [name, check] of Object.entries(storeChecks(under))) {
+		it(name, check);
 	}
 
 	it("answers at once", () => {

@@ -1,12 +1,15 @@
 // What every storage of files is to do, as checks that need no test runner:
 // the tests run them on Node, and the fixtures of an adaptor run them
 // inside Bun and Deno. The storage in memory that the tests of the form use
-// passes them too.
+// passes them too. They are an entry of the package
+// (`bartokjs/store-checks`), for a storage of another kind.
 import assert from "node:assert/strict";
 import type { FileStorage } from "./file-storage.ts";
 import { StoredFile } from "./stored-file.ts";
 
+/** A storage of files for the checks, and a look into what it has. */
 export interface StorageUnderTest {
+	/** A storage with no files, of which no check before has stored any. */
 	storage: FileStorage;
 	/** How many temporary files there are, with what is half stored. */
 	temporary(): Promise<number>;
@@ -14,6 +17,7 @@ export interface StorageUnderTest {
 	kept(): Promise<number>;
 }
 
+/** What the checks of a storage are told of it. */
 export interface StorageChecksOptions {
 	/**
 	 * The size of a file that is large for the storage: more than it takes
@@ -79,6 +83,24 @@ export const FOREIGN_KEYS: readonly string[] = [
 	"a&b=c",
 ];
 
+/**
+ * What a storage of files is to do, as checks by name: each is a function
+ * that rejects with an `AssertionError` of `node:assert` when the storage
+ * does something else. Each asks `make` for a storage of its own, which
+ * has to be empty, with a count of its temporary files and of those that
+ * were kept.
+ *
+ * ```ts
+ * for (const [name, check] of Object.entries(
+ * 	fileStorageChecks(async () => {
+ * 		const storage = myStorage(await emptyBucket());
+ * 		return { storage, temporary: () => ..., kept: () => ... };
+ * 	}),
+ * )) {
+ * 	test(name, check);
+ * }
+ * ```
+ */
 export function storageChecks(
 	make: () => Promise<StorageUnderTest>,
 	options: StorageChecksOptions = {},

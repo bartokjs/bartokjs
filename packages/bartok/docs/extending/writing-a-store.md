@@ -236,9 +236,86 @@ Both `store` and `get` return a `StoredFile`, which you make from what the stora
 
 `memoryStorage()`, in `packages/bartok/src/multipart/memory-storage.ts`, is the whole contract in a hundred lines. Start from there.
 
+## Running Bartok's checks on your store
+
+Bartok tests its own rate limit stores and file storages with a set of checks, and they're in the package for yours, in `bartokjs/store-checks`. Each check is a function with a name. It needs no test runner, and it throws an `AssertionError` of `node:assert` when the store doesn't do what it should. Here they are as Vitest tests for the rate limit store above:
+
+```ts
+import { DatabaseSync } from "node:sqlite";
+import { rateLimitStoreChecks } from "bartokjs/store-checks";
+import { test } from "vitest";
+import { sqliteRateLimitStore } from "./rate-limit-store.ts";
+
+const checks = rateLimitStoreChecks({
+  make: () => sqliteRateLimitStore(new DatabaseSync(":memory:")),
+});
+
+for (const [name, check] of Object.entries(checks)) {
+  test.concurrent(name, check, 20_000);
+}
+```
+
+`make` returns a store that has counted nothing, and every check calls it for a store of its own. A rate limit store counts by the clock, so the checks have to wait for it. They use windows of one second and take a few seconds each, which is why they run concurrently here. With a shared database, that only works if `make` gives every store its own keys, with a prefix for example.
+
+If your store reads `Date.now()`, as the one above does, the test can move the clock, and the checks finish at once. Give them `goTo` and `forward`:
+
+```ts
+import { DatabaseSync } from "node:sqlite";
+import { rateLimitStoreChecks } from "bartokjs/store-checks";
+import { afterEach, beforeEach, test, vi } from "vitest";
+import { sqliteRateLimitStore } from "./rate-limit-store.ts";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const checks = rateLimitStoreChecks({
+  make: () => sqliteRateLimitStore(new DatabaseSync(":memory:")),
+  // To `seconds` after the start of the next window
+  async goTo(window, seconds) {
+    const length = window * 1000;
+    const next = (Math.floor(Date.now() / length) + 1) * length;
+    vi.setSystemTime(next + seconds * 1000);
+  },
+  async forward(seconds) {
+    vi.setSystemTime(Date.now() + seconds * 1000);
+  },
+});
+
+for (const [name, check] of Object.entries(checks)) test(name, check);
+```
+
+The checks are for a store that counts the way Bartok's own stores do: in windows that start at multiples of their length, with `slidingWindow()` for the arithmetic. A token bucket lets other requests through than they expect, and fails them.
+
+`fileStorageChecks` does the same for a [file storage](#a-file-storage). It takes a function that makes an empty storage and says how to count its files. This is the storage in memory, which passes:
+
+```ts
+import { memoryStorage } from "bartokjs/multipart";
+import { fileStorageChecks } from "bartokjs/store-checks";
+import { test } from "vitest";
+
+const checks = fileStorageChecks(async () => {
+  const storage = memoryStorage();
+  return {
+    storage,
+    temporary: async () => storage.temporary.size,
+    kept: async () => storage.kept.size,
+  };
+});
+
+for (const [name, check] of Object.entries(checks)) test(name, check);
+```
+
+`temporary` and `kept` return how many files of each kind the storage has right now, counted where the files are and not through the storage. That's how a check knows that a failed upload left nothing behind. Two options describe the storage: `largeSize` is a size in bytes that's more than the storage takes in one piece (300,000 unless you say otherwise), and `coarseClock: true` is for one that only knows the age of a file in whole seconds.
+
+There are no checks like these for a session store or a cache store.
+
 ## Good to know
 
 - **Take the client as an argument.** All three stores above are given their database. Whoever uses the store decides how it connects and when it closes, and a test can give it a database in memory.
 - **Synchronous is fine.** `node:sqlite` returns its results without a promise, and so do these stores. Bartok doesn't make a promise where a store didn't.
 - **Throw when the store can't be reached.** The cache then runs the handler as if nothing was cached, and the rate limiter lets the request pass. Both report the error. A session can't do without its store, so there the request fails with a 500.
-- **Test the store through what uses it**: an app with `session()` or `rateLimit()` and a few requests. [Testing](../guide/testing.md) shows the pattern. For a rate limit store, also test it from two processes at once, since that's the one thing a single test doesn't show.
+- **Test the store through what uses it, too**: an app with `session()` or `rateLimit()` and a few requests. [Testing](../guide/testing.md) shows the pattern. For a rate limit store, also test it from two processes at once, since that's the one thing that neither a single test nor the checks show.

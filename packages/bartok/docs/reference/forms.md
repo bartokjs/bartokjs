@@ -145,7 +145,7 @@ const articleForm = parseFormData({
 ```
 
 - **What it returns** is a `File`, which is temporary until it is kept when it is a `StoredFile`; or a string, such as a key: nothing is known of what that names, and nothing removes it; or nothing, for a file that is not wanted: that one is skipped, unread.
-- **A `StoredFile` can be made by hand**, of a name, a size and a function that opens a range of the content: `new StoredFile({ key, name, type, size, open: (start, end) => …, keep: () => …, remove: () => … })`. That is what a storage of your own gives.
+- **A `StoredFile` can be made by hand**, of a name, a size and a function that opens a range of the content: `new StoredFile({ key, name, type, size, open: (start, end) => …, keep: () => …, remove: () => … })`. That is what a storage of your own gives. What the storages of the package are tested with is an entry of it: `fileStorageChecks(make)` of `bartokjs/store-checks`, see [Writing a store](../extending/writing-a-store.md#running-bartoks-checks-on-your-store).
 - **`maxFileSize` holds while the handler reads**: `file.stream` fails with a `FormDataLimitError` when it passes the limit. A storage takes away what it had stored by then; a handler that stores by itself does that itself.
 
 ### The name of a file
