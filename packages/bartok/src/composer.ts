@@ -150,6 +150,18 @@ export interface ResolvedRoute {
 	readonly generated: boolean;
 }
 
+/**
+ * What a chain provides after another one was used in it: a key of the
+ * other replaces the one that was there.
+ */
+// An alias, and not written where it is used: of `Omit<Provides, keyof P>`
+// in the return type of a method with a type parameter `P`, a declaration
+// file keeps the `P` when `Provides` is `{}` (microsoft/TypeScript#65570),
+// and names a type that is not there.
+export type Extended<Provides, Added> = {
+	[K in keyof Provides as K extends keyof Added ? never : K]: Provides[K];
+} & Added;
+
 /** A key that already exists is replaced, whatever its old type was. */
 export type Define<Provides, K extends string, V> = K extends keyof Provides
 	? Omit<Provides, K> & { [key in K]: V }
@@ -796,7 +808,7 @@ export class Composer<
 	): Builder<
 		Self,
 		Requires,
-		Omit<Provides, keyof P> & P,
+		Extended<Provides, P>,
 		Produced | Resolved<Self, Context<Requires, Provides>, OtherProduced>
 	>;
 	use(

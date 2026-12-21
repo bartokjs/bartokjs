@@ -13,6 +13,7 @@ import {
 	type ComposerKind,
 	type CreateHandlerOptions,
 	type Define,
+	type Extended,
 	type Given,
 	type Handler,
 	type Hook,
@@ -806,7 +807,7 @@ export class App<
 			RequirementsMet<Context<Requires, Provides>, R>,
 	): App<
 		Requires,
-		Omit<Provides, keyof P> & P,
+		Extended<Provides, P>,
 		Typed,
 		Serialized,
 		Produced | Resolved<E, Context<Requires, Provides>, OP>,
@@ -819,7 +820,7 @@ export class App<
 			RequirementsMet<Context<Requires, Provides>, R>,
 	): App<
 		Requires,
-		Omit<Provides, keyof P> & P,
+		Extended<Provides, P>,
 		Typed,
 		Serialized,
 		Produced | Resolved<E, Context<Requires, Provides>, OP>,
@@ -860,7 +861,7 @@ export class App<
 			RequirementsMet<Context<Requires, Provides>, R>,
 	): App<
 		Requires,
-		Omit<Provides, keyof P> & P,
+		Extended<Provides, P>,
 		Typed,
 		Serialized,
 		Produced | Resolved<E, Context<Requires, Provides>, OP>,
