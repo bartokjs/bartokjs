@@ -172,7 +172,7 @@ await server.close();
 - **`address`** is where it listens, once it does.
 - **`await using server = serve(app)`** closes it at the end of the block. [Testing](testing.md#when-you-need-a-real-server) uses that.
 
-If the port is taken and you never looked at `ready`, the error is printed and the process exits with code 1. A server that didn't start doesn't go unnoticed.
+If the port is taken and you never looked at `ready`, the error is printed and the exit code is set to 1. With nothing else to keep it running, the process then exits, and a server that didn't start doesn't go unnoticed. Bartok doesn't call `process.exit()` for this, so a process that has other work, like a second server or a timer, keeps running and exits with code 1 when that work is done.
 
 ## HTTPS and HTTP/2
 
