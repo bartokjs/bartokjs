@@ -71,7 +71,7 @@ sam delete --stack-name bartok-as-written
 
 ## Fastly Compute
 
-`fastly-compute.md`: the entry file, `fastly.toml` and the two steps of the build as they are there, with the polyfill that the page names for an `AbortController` and a session in a signed cookie. `tsconfig.json` has the types of `@fastly/js-compute`, and `src/polyfill.d.ts` is for TypeScript 6, which asks for the types of a module that is imported for what it does alone: the page says neither.
+`fastly-compute.md`: the entry file, `fastly.toml` and the two steps of the build as they are there, with the polyfill that the page names for an `AbortController` and a session in a signed cookie. `tsconfig.json` has the types of `@fastly/js-compute` and `src/polyfill.d.ts` declares the polyfill, as the page says.
 
 ```sh
 cd tests/e2e/as-written/fastly
