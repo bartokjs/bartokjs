@@ -138,35 +138,29 @@ Bun.serve({
 **On Cloudflare Workers, a connection belongs to the request that created it.** Only the callbacks of that request's connection (`open`, `message`, `close`) can send to it. The platform rejects a `broadcast()` that reaches the peer of another request. That's reported as an error, and the hub drops the peer. Two requests may not even run in the same instance of the worker. For many clients that talk to each other, Cloudflare has Durable Objects, where all of the connections are in one place. The handler runs in a Durable Object as it does in the worker, and a hub needs nothing else:
 
 ```ts
+import { DurableObject } from "cloudflare:workers";
 import { createCloudflareHandler } from "bartokjs/cloudflare";
 
 const handle = createCloudflareHandler(app.createHandler());
 
-export class Room {
-  #state: DurableObjectState;
-  #env: Env;
-
-  constructor(state: DurableObjectState, env: Env) {
-    this.#state = state;
-    this.#env = env;
-  }
-
-  fetch(request: Request) {
-    return handle(request, this.#env, this.#state);
+export class Room extends DurableObject<Env> {
+  override fetch(request: Request) {
+    return handle(request, this.env, this.ctx);
   }
 }
 
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext) {
     // What is for the room goes to the one object that is the room.
+    const rooms = ctx.exports.Room;
     return new URL(request.url).pathname === "/chat"
-      ? env.ROOM.get(env.ROOM.idFromName("lobby")).fetch(request)
+      ? rooms.get(rooms.idFromName("lobby")).fetch(request)
       : handle(request, env, ctx);
   },
 };
 ```
 
-The class is bound in the worker's configuration (as `ROOM` here), as Cloudflare's documentation for Durable Objects describes.
+The worker's configuration names the class: `exports: { Room: exports.durableObject({ storage: "sqlite" }) }` in a `cloudflare.config.ts`, with `exports` imported from `cf/config`. In a project that uses Wrangler, the class is a binding and has a migration, as Cloudflare's documentation for Durable Objects describes, and the worker reaches it as `env.ROOM` in place of `ctx.exports.Room`.
 
 **A bundler for a worker** finds the `import("ws")` of the Node driver, which a worker never runs. A bundler that reads a package's `browser` condition takes the few lines that `ws` has for it. With esbuild and the conditions `workerd`, `worker`, and `browser`, the whole package comes to 19 KB. A bundler that doesn't read that condition has to be told to leave `ws` out (`external`). Otherwise, it puts the whole library into the worker. The worker still runs, without Node's modules, but it's 188 KB larger before minification.
 

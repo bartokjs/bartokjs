@@ -172,7 +172,7 @@ export default {
 ```
 
 - **`request.waitUntil()` calls the `waitUntil` of the worker's execution context**, the context of the request that it's called for. The response isn't delayed, and the work continues for as long as Cloudflare lets a worker run.
-- **`bindings<Env>()` makes the bindings available as `ctx.env`**, for the routes after it: `bartok().use(bindings<Env>())`. It's exported from the same entry. You provide the type, for example the `Env` that `wrangler types` generates, and nothing checks it.
+- **`bindings<Env>()` makes the bindings available as `ctx.env`**, for the routes after it: `bartok().use(bindings<Env>())`. It's exported from the same entry. You provide the type, for example the `Env` that `cf workers types` generates, and nothing checks it.
 - **The bindings and the execution context** are also on the request's adapter: `ctx.request.adapter.env` and `.ctx`, after you've checked that `adapter.name === "cloudflare"`. `adapter.request` is the worker's own request, with Cloudflare's `cf` property.
 - **The `onNoRoute` option passes on a request that no route handles**, to the worker's static assets or to an origin behind the worker: `createCloudflareHandler(app.createHandler(), { onNoRoute: (request, env: Env) => env.ASSETS.fetch(request) })`. It receives the worker's own arguments and, as its last argument, the plain response that it's called in place of. It returns a `Response`, because a worker has to respond. A route's response is sent, whatever its status. See [static assets](#static-assets) below.
 - **The client's address** is the `cf-connecting-ip` header, or `null` when there's none. The scheme is the scheme of the URL, which Cloudflare creates.
@@ -182,19 +182,27 @@ export default {
 
 ### Static assets
 
-Cloudflare serves a worker's static files itself. They're in a folder that the worker's configuration names, and the worker accesses them through a binding.
+Cloudflare serves a worker's static files itself. They're the files in the project's `public` folder, and the worker accesses them through a binding.
 
-```jsonc
-// wrangler.jsonc
-{
-  "main": "src/worker.ts",
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS",
-    "run_worker_first": true,
+```ts
+// cloudflare.config.ts
+import { bindings, defineConfig } from "cf/config";
+import * as entrypoint from "./src/worker.ts" with { type: "cf-worker" };
+
+export default defineConfig({
+  worker: {
+    name: "my-app",
+    compatibilityDate: "2026-12-01",
+    entrypoint,
+    assets: { runWorkerFirst: true },
+    env: {
+      ASSETS: bindings.assets(),
+    },
   },
-}
+});
 ```
+
+A `wrangler.jsonc` has the same options under other names: see [With Wrangler](../cloudflare-workers.md#with-wrangler).
 
 ```ts
 import { bartok, json } from "bartokjs";
@@ -232,10 +240,10 @@ export default {
 };
 ```
 
-- **The configuration decides whether the assets or the worker gets a request first**, and that decides what the app can do with a file. Without `run_worker_first`, the assets come first: A request for a file that exists never reaches the worker, so none of the app's hooks run for it. **A guard in the app doesn't protect such a file**, no hook sets a header on it, and a route with the same path as a file is never called. With `run_worker_first: true`, the routes come first, and `onNoRoute` passes on the requests that none of them handles. In between, `run_worker_first` can be a list of the paths for which the worker comes first, such as `["/api/*", "/members/*"]`.
+- **The configuration decides whether the assets or the worker gets a request first**, and that decides what the app can do with a file. Without `runWorkerFirst`, the assets come first: A request for a file that exists never reaches the worker, so none of the app's hooks run for it. **A guard in the app doesn't protect such a file**, no hook sets a header on it, and a route with the same path as a file is never called. With `runWorkerFirst: true`, the routes come first, and `onNoRoute` passes on the requests that none of them handles. In between, `runWorkerFirst` can be a list of the paths for which the worker comes first, such as `["/api/*", "/members/*"]`.
 - **A route serves a file by returning the binding's response**, which is a `Response`. The hooks after the route run for it, so an `afterSerialization` hook can set its headers. Give the binding the request, as `ctx.request.toWebRequest()` does, and not only a URL: The assets are served with an `etag`, and a visitor whose cached copy is still valid only gets a 304 when the binding receives the headers of the visitor's request.
 - **To serve a different file than the one that was requested**, name it by the URL that the assets serve it at: `toWebRequest("/")` and `toWebRequest("/about")`, not `/index.html` and `/about.html`. The assets redirect from those two, and the redirect would be sent to the visitor.
-- **A request that the assets have no file for either** gets the assets' own response: an empty 404, or what `not_found_handling` in the configuration specifies, which is a page from the folder (`"404-page"`) or the folder's `index.html` for every URL (`"single-page-application"`).
+- **A request that the assets have no file for either** gets the assets' own response: an empty 404, or what `assets.notFoundHandling` in the configuration specifies, which is a page from the folder (`"404-page"`) or the folder's `index.html` for every URL (`"single-page-application"`).
 - **A request with a method that its path's routes don't handle is passed on too**, like every request that no route handles, because a page in the folder and the route that handles its form may share a path. With `(request, env: Env) => env.ASSETS.fetch(request)` alone, the response is then the assets' response, and not the app's 405 with its `allow` header. The last argument, `plain`, is the response that the app would have sent by itself. The option above sends it when it's a 405 and the assets have nothing.
 - **A form that's submitted to the URL of its own page** only reaches its route when the worker comes first. Otherwise, the assets respond to it themselves with a 405, because the page exists.
 

@@ -1,10 +1,9 @@
-// The worker of `packages/bartok/docs/cloudflare-workers.md`, as the page
-// has it: Wrangler bundles `src/worker.ts` itself.
+// The worker of `packages/bartok/docs/cloudflare-workers.md`, as "With
+// Wrangler" there has it: Wrangler bundles `src/worker.ts` itself.
 {
 	"name": "bartok-as-written",
 	"main": "src/worker.ts",
-	"compatibility_date": "2026-07-01",
-	"compatibility_flags": ["enable_request_signal"],
+	"compatibility_date": "2026-12-01",
 	"assets": { "directory": "./public" },
 	"observability": { "enabled": true },
 	// Without an ID each: Wrangler makes the namespaces when it deploys.

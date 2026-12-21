@@ -19,9 +19,9 @@ node tests/e2e/as-written/check.ts <platform> <address>
 
 Nothing here deploys by itself, and what a deployment costs is its owner's to know. Every project can be taken down with one command, which is under it.
 
-## Cloudflare Workers
+## Cloudflare Workers, with Wrangler
 
-`cloudflare-workers.md`: the worker that Wrangler bundles, the app of "Plugins on Workers" as it is there (`src/plugins.ts`), a binding, a cookie store with a secret from `cloudflare:workers`, static assets, a WebSocket, and a hub in a Durable Object as the readme of `@bartokjs/ws` has it. The three KV namespaces have no ID: Wrangler makes them when it deploys.
+`cloudflare-workers.md`, as its "With Wrangler" has it: the worker that Wrangler bundles, the app of "Plugins on Workers" as it is there (`src/plugins.ts`), a binding, a cookie store with a secret from `cloudflare:workers`, static assets, a WebSocket, and a hub in a Durable Object that is a binding. The three KV namespaces have no ID: Wrangler makes them when it deploys.
 
 ```sh
 cd tests/e2e/as-written/cloudflare
@@ -36,7 +36,7 @@ The first deploy writes the IDs of the namespaces that it made into `wrangler.js
 
 ## Cloudflare Workers, with `cf`
 
-Cloudflare's `cf` is the CLI that Wrangler recommends since its 4.176, and it does not read `wrangler.jsonc`. `cloudflare-cf` is what `cf init` writes (`cf` 1.2, for npm: Vite with Cloudflare's plugin, TypeScript 7), without its test, and with the worker of the project above in the place of its own. What differs from that project: the configuration is `cloudflare.config.ts`, the files of `public` are Vite's, and the room is a class of Cloudflare's `DurableObject` that the worker reaches through `ctx.exports`, with no binding. The page does not show any of this yet.
+Cloudflare's `cf` is the CLI that Wrangler recommends since its 4.176, and it does not read `wrangler.jsonc`. It is what the page shows first. `cloudflare-cf` is what `cf init` writes (`cf` 1.2, for npm: Vite with Cloudflare's plugin, TypeScript 7), without its test, and with the worker of the project above in the place of its own. What differs from that project: the configuration is `cloudflare.config.ts`, the files of `public` are Vite's, and the room is a class of Cloudflare's `DurableObject` that the worker reaches through `ctx.exports`, with no binding, as the readme of `@bartokjs/ws` has it.
 
 ```sh
 cd tests/e2e/as-written/cloudflare-cf
@@ -44,6 +44,7 @@ npm install
 npx cf workers types
 npx cf dev       # node ../check.ts cloudflare http://localhost:5173
 npx cf deploy    # node ../check.ts cloudflare https://<the address>
+npx cf workers delete bartok-as-written-cf    # and the three namespaces
 ```
 
 ## Vercel
@@ -121,4 +122,8 @@ npm asked for its word before it ran the install scripts of a few packages of th
 
 - **Fastly**, on the same day: the build stopped at `js-compute-runtime: command not found` until the script named it with `npx`, which the page did not. With it the three checks pass.
 
-All five have run on their platforms. `cloudflare-cf` has not.
+- **Cloudflare with `cf`**, on the same day: `cf deploy` built the worker with Vite and made the three namespaces, without writing anything into `cloudflare.config.ts`, and the eleven checks pass.
+
+All six have run on their platforms.
+
+After that the page was written for `cf`, and both Cloudflare projects were given what it has now: a compatibility date after 2026-11-17 and no flag `enable_request_signal`, which workerd says is the default from that date. Both were deployed with the flag. As they are now they ran on a machine alone (`cf dev`, `wrangler dev`: the eleven checks pass in each). The page's two options for the assets, `assets.runWorkerFirst` and a binding of them, were tried in this project on a machine too, in `cf dev` and in what `cf build` wrote, and are not in it.

@@ -1,6 +1,7 @@
-// The entry of the page, in the form that `@bartokjs/ws` gives for a worker
-// with a Durable Object: what is for the room goes to the one object that
-// is the room, and everything else is the worker's own.
+// The entry of the page, with a Durable Object as a project of Wrangler has
+// one ("With Wrangler" there): a binding, `env.ROOM`. What is for the room
+// goes to the one object that is the room, and everything else is the
+// worker's own.
 import { createCloudflareHandler } from "bartokjs/cloudflare";
 import { app } from "./app.ts";
 

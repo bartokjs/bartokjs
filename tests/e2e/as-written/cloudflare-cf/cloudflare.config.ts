@@ -1,7 +1,7 @@
 // What `cf init` wrote, with the worker of
 // `packages/bartok/docs/cloudflare-workers.md` in the place of its own: the
-// entry, the flag for a request's signal, the bindings of the page's app,
-// and the class of the Durable Object.
+// entry, the bindings of the page's app, and the class of the Durable
+// Object.
 import { bindings, defineConfig, exports } from "cf/config";
 import * as entrypoint from "./src/worker.ts" with { type: "cf-worker" };
 
@@ -9,7 +9,6 @@ export default defineConfig({
 	worker: {
 		name: "bartok-as-written-cf",
 		compatibilityDate: "2026-12-16",
-		compatibilityFlags: ["enable_request_signal"],
 		entrypoint,
 		observability: { enabled: true },
 		env: {

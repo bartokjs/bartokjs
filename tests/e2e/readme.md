@@ -93,7 +93,11 @@ Run there on 2026-12-21, on a `workers.dev` address: 55 tests pass, and one is e
 
 The page as it is written ran there on 2026-12-21, on a `workers.dev` address, deployed by Wrangler 4.176 from `as-written/cloudflare`: Wrangler bundled the entry file and made the three KV namespaces, and the eleven checks pass (a session in KV, one in a signed cookie with a secret from `cloudflare:workers`, a response cached in `caches.default` and one in KV, a binding, work behind a response, which was answered in 56 ms where the work takes 500, a file of the assets, the scheme and the address of a request, a WebSocket of the worker, and a hub in a Durable Object with two clients). The one thing that the check had wrong: the `cf-ray` of a request is the ID alone, and the response's has the data center after it.
 
-Not seen there yet: what `caches.default` keeps on a domain of one's own; a worker that `cf` deploys, from a `cloudflare.config.ts`; how the lines of `requestLog()` look in Cloudflare's logs; `s3Storage()` with R2; `tracing()` in a worker; the Redis stores with a client that runs in a worker.
+The same worker in a project of `cf`, Cloudflare's new CLI, which the page shows first (`as-written/cloudflare-cf`: a `cloudflare.config.ts`, Vite with Cloudflare's plugin, the room as a class of `DurableObject` behind `ctx.exports`), ran there on the same day, deployed by `cf` 1.2: `cf deploy` built it and made the three namespaces, and the eleven checks pass (an answer in 69 ms with 500 ms of work behind it).
+
+Seen in workerd alone, on a machine (the build of 2026-12-17): the signal of a request fires for a client that went away without the flag `enable_request_signal` when the compatibility date is 2026-12-01, and does not at 2026-07-01, where only the body's `cancel` is called; and with `cf`, the assets behind the worker (`assets.runWorkerFirst`) and through a binding (`bindings.assets()`), in `cf dev` and in what `cf build` wrote: a route guards a file, one file answers for a path, and `onNoRoute` passes the rest on.
+
+Not seen there yet: what `caches.default` keeps on a domain of one's own; a worker without the flag `enable_request_signal` and a client that goes away; the assets behind a worker that `cf` deployed; how the lines of `requestLog()` look in Cloudflare's logs; `s3Storage()` with R2; `tracing()` in a worker; the Redis stores with a client that runs in a worker.
 
 ### AWS Lambda
 
