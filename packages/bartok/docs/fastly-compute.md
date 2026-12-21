@@ -17,7 +17,7 @@ name = "my-app"
 language = "javascript"
 
 [scripts]
-build = "node build.ts && js-compute-runtime dist/service.js bin/main.wasm"
+build = "node build.ts && npx js-compute-runtime dist/service.js bin/main.wasm"
 ```
 
 ```sh
@@ -27,6 +27,9 @@ fastly compute publish
 ```
 
 The CLI runs the build itself. On the first `publish`, it creates a service and writes its ID into `fastly.toml`.
+
+- **The build script names the compiler with `npx`**, because the CLI runs the script in a shell that doesn't know the commands of `node_modules`.
+- **The compiler needs its install script**, which downloads the Wasmtime that it runs. If your package manager asks before it runs install scripts, as pnpm and newer versions of npm do, allow this one.
 
 - **A service starts from scratch for every request**, from a snapshot of its modules that's taken when it's compiled. Module-level state, like a counter, a cache, or a connection pool, is reset for each request. Keep such state in one of Fastly's own stores, like a KV store.
 - **The client's address and the scheme** come from the platform, and the adapter reads them. There's nothing to configure.

@@ -106,4 +106,6 @@ npm asked for its word before it ran the install scripts of a few packages of th
 
 - **AWS**, on the same day: `npm run build` and `sam deploy`, and the checks pass at the three addresses.
 
-Not run on its platform yet: Fastly.
+- **Fastly**, on the same day: the build stopped at `js-compute-runtime: command not found` until the script named it with `npx`, which the page did not. With it the three checks pass.
+
+All five have run on their platforms.

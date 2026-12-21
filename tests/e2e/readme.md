@@ -169,4 +169,6 @@ The CLI runs the build itself (`[scripts]` of `fastly.toml`), which compiles the
 
 Run there on 2026-12-21: 50 tests pass, and what is expected to fail is as in Viceroy, with one more: the response to a HEAD says no length. The edge sends a request on as it came, adds no header to it, and a status has no words beside it. The CLI writes the service's id into `fastly.toml` and the file again as it likes: that is not checked in.
 
+The page as it is written ran there on 2026-12-21, from `as-written/fastly`: the build of the page's `fastly.toml` stopped at `js-compute-runtime: command not found`, since the CLI runs the script in a shell that has nothing of `node_modules` on its path. With `npx` before it (the page says so now) the service was published, and the three checks pass: a session in a signed cookie, whose keys are made when the service is compiled, the scheme and the address of a request, and a signal made with the polyfill.
+
 Not seen there yet, the first two because the testbed keeps what it saw in memory, which a service has none of: whether the work that `waitUntil()` is given is done, and whether a service hears of a client that went away; `waitUntil()` from what outlived the response (in Viceroy such a timer runs, and the call throws); `s3Storage()` in a service; `proxy()` with a backend that has a name, and with a dynamic one.

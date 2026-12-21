@@ -5,4 +5,4 @@ name = "bartok-as-written"
 language = "javascript"
 
 [scripts]
-build = "node build.ts && js-compute-runtime dist/service.js bin/main.wasm"
+build = "node build.ts && npx js-compute-runtime dist/service.js bin/main.wasm"
