@@ -119,6 +119,8 @@ One site, of the files of `public`, with one of two things, whichever was built 
 
 Netlify bundles both again when it deploys, and reads `config` out of the text of the file: the build writes it at the end, as it stands in Netlify's examples.
 
+Run there on 2026-12-21, as a function: 48 tests pass. What is expected to fail is in `platforms.ts`, with what was seen: a `//` arrives as one slash, the URL has the scheme of a client's `X-Forwarded-Proto`, no response has a length, bytes without a type are given one, and a body that fails ends as a whole one. A copy of the function answers one request at a time and hears nothing of a client that went away. The function of Netlify Edge was not run there yet.
+
 ### Vercel
 
 ```sh

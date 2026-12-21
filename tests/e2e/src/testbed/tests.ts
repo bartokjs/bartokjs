@@ -125,6 +125,40 @@ export function describeTestbed(
 			expect(url).toBe(`${origin}/ip-and-url`);
 		});
 
+		having("a scheme of its own")(
+			"has the scheme that it came by, whatever the client's headers say",
+			async () => {
+				const plain = (await (await ask("/request/a")).json()) as {
+					scheme: string;
+				};
+				const other = plain.scheme === "https" ? "http" : "https";
+
+				const response = await ask("/request/a", {
+					headers: {
+						"x-forwarded-proto": other,
+						forwarded: `proto=${other}`,
+					},
+				});
+
+				expect(await response.json()).toMatchObject({ scheme: plain.scheme });
+			},
+		);
+
+		test("has the host that it came by, whatever the client's headers say", async () => {
+			const plain = (await (await ask("/request/a")).json()) as {
+				rawHost: string;
+			};
+
+			const response = await ask("/request/a", {
+				headers: {
+					"x-forwarded-host": "elsewhere.example",
+					forwarded: "host=elsewhere.example",
+				},
+			});
+
+			expect(await response.json()).toMatchObject({ rawHost: plain.rawHost });
+		});
+
 		having("an address")("has the address of the client", async () => {
 			const response = await ask("/ip-and-url");
 			const { ip } = (await response.json()) as { ip: string | null };

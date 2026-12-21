@@ -1,6 +1,6 @@
 # Netlify
 
-**Tested:** The repository's tests call the two functions below directly, on Node and on Deno, with a stand-in for the context object that Netlify passes along with a request. **Not yet tested:** Netlify itself, and `netlify dev`. These tests can't show which URL and which `Host` header Netlify gives a function.
+**Tested:** The repository's tests call the two functions below directly, on Node and on Deno, with a stand-in for the context object that Netlify passes along with a request. The repository's test app was also deployed to Netlify on 2026-12-21 as a function, and its tests ran against that deployment: requests and responses, streamed bodies, the site's files, request bodies, cookies and sessions, server-sent events, the cache, CORS, and `waitUntil()`. [On a deployment](#on-a-deployment) lists what Netlify does differently from a server. That function was bundled into one file beforehand. **Not yet tested on a deployment:** an edge function, a function that Netlify bundles from its source, and `netlify dev`.
 
 A Netlify function takes a `Request` and a context object, and returns a `Response`. [`createFetchHandler`](reference/adapters.md#a-fetch-api-handler) turns an app into such a function, so Netlify needs no adapter of its own.
 
@@ -79,11 +79,28 @@ A function can't read the site's folder. Netlify serves those files itself, from
 
 **A function has no disk to keep uploaded files on.** Store uploads in an external service: [`s3Storage()`](reference/forms.md#storing-uploaded-files) works with any S3-compatible service. Netlify's own storage is Netlify Blobs, which has its own package and wasn't tried with Bartok.
 
-Netlify also limits the size of a request to a function, so the browser has to send a large file to the storage directly. [Uploads that go straight to the bucket](recipes/uploads-straight-to-the-bucket.md) shows how to do that with an S3-compatible bucket.
+Netlify also limits the size of a request to a function, to about 4.7 MB on the deployment that was tested, so the browser has to send a large file to the storage directly. [Uploads that go straight to the bucket](recipes/uploads-straight-to-the-bucket.md) shows how to do that with an S3-compatible bucket.
+
+## On a deployment
+
+This is what the deployed test app showed for a function. Netlify does all of it, before the function is invoked or after it has responded:
+
+- **The function receives the public URL and the public `Host` header.** You don't need `origin`. A client's `X-Forwarded-Host` changes nothing.
+- **A client can choose the scheme of the URL.** A request that's sent with `X-Forwarded-Proto: http` reaches the function with a URL that begins with `http://`. Netlify redirects plain HTTP to HTTPS before it invokes a function, so every request to a deployed function really came over HTTPS. If your app uses `request.scheme` or `request.url`, pass `scheme: "https"` to `createFetchHandler` in the deployed function. Under `netlify dev`, requests come over HTTP.
+- **Take the client's address from the context object**, as the example does. It was the real address in every test. Don't read it from a header: `X-Forwarded-For` begins with whatever the client sent in that header, and a client's `X-Real-IP` reaches the function unchanged.
+- **A path with `//` in it arrives with a single slash**, without a redirect. The query string arrives as it was sent.
+- **No response has a `Content-Length`**, not even the response to a `HEAD`.
+- **A response without a `Content-Type` gets one**: `text/plain; charset=utf-8`, with `X-Content-Type-Options: nosniff`.
+- **A streamed response arrives while it's produced**, so server-sent events work.
+- **A response whose body fails halfway looks complete to the client.** On a server, the connection is cut off, and the client can tell. Here, the client gets the part that was sent, and a normal end.
+- **The function isn't notified when a client disconnects.** `request.abortSignal` never fired, and a streamed body was produced to its end after the client was gone.
+- **An instance handles one request at a time.** A request that arrived while another was still being answered went to a second instance, which has its own memory. Don't keep anything in memory that every request needs to see.
+- **The largest request body is about 4.7 MB.** A body of 4,700,000 bytes arrived, in one piece. For a body of 4,720,000 bytes, Netlify responded with a 413 and an empty body.
+- **WebSockets don't work.** Bartok has no way to upgrade a connection in a Netlify function.
 
 ## Not verified on a deployment yet
 
-- The URL and the `Host` header that a function and an edge function receive: the public ones, or internal ones. If they aren't the public ones, `createFetchHandler` accepts `origin`, as a server does. [Behind a proxy](behind-a-proxy.md) explains the option.
-- Whether a function is notified when a client disconnects.
-- The largest request that a function accepts, and what a client receives for a larger one.
+- An edge function: the URL and the `Host` header that it receives, and everything in the list above.
+- `scheme: "https"` in a deployed function. The option is tested, but the test app was deployed without it.
+- A function that Netlify bundles from its source, as this page shows it.
 - The same two functions under `netlify dev`.

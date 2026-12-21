@@ -15,9 +15,14 @@ export type Lacking =
 	| "files"
 	/**
 	 * A path with two slashes in a row: what stands in front redirects to
-	 * the path with one.
+	 * the path with one, or hands that one on.
 	 */
 	| "a path as it came"
+	/**
+	 * A scheme that a client cannot say: the platform makes the URL of a
+	 * request of `X-Forwarded-Proto`, as the client sent it.
+	 */
+	| "a scheme of its own"
 	/**
 	 * A query string with what is no escape in it (`%zz`): what stands in
 	 * front writes it again.
@@ -278,8 +283,26 @@ export const platforms: Platform[] = [
 		title: "a function of Netlify",
 		adapter: "fetch",
 		servesFiles: true,
-		// Guessed: a function is one of AWS Lambda.
-		lacks: ["a client that leaves", "two at once", "WebSockets"],
+		// Seen on a deployment, 2026-12-21, with the function bundled
+		// beforehand. The first is by the package, as on Vercel. The others
+		// are the platform's: `//` arrives as `/` (no redirect), the URL of
+		// a request has the scheme of a client's `X-Forwarded-Proto`, no
+		// response has a length, bytes without a type are given
+		// `text/plain` (with `nosniff`), and a body that fails after it
+		// began ends for the client as a whole one does. A function is one
+		// of AWS Lambda: a copy answers one request at a time, a second one
+		// goes to another copy, and the body of a client that went away is
+		// made to its end.
+		lacks: [
+			"WebSockets",
+			"a path as it came",
+			"a scheme of its own",
+			"a length",
+			"an untyped response",
+			"a body that is broken off",
+			"a client that leaves",
+			"two at once",
+		],
 	},
 	{
 		name: "netlify-edge",
