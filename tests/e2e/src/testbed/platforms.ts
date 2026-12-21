@@ -13,6 +13,16 @@ import { here, spawned, type Target } from "./launch.ts";
 export type Lacking =
 	/** Files from a disk: the files of a site are the platform's to serve. */
 	| "files"
+	/**
+	 * A path with two slashes in a row: what stands in front redirects to
+	 * the path with one.
+	 */
+	| "a path as it came"
+	/**
+	 * A query string with what is no escape in it (`%zz`): what stands in
+	 * front writes it again.
+	 */
+	| "a query as it came"
 	/** The length of a response that says it. */
 	| "a length"
 	/** A response that says nothing of its type and is sent so. */
@@ -284,9 +294,24 @@ export const platforms: Platform[] = [
 		title: "a function of Vercel",
 		adapter: "fetch",
 		servesFiles: true,
-		// By the package: it knows no way to a WebSocket on Node behind the
-		// plain adapter.
-		lacks: ["WebSockets"],
+		// Seen on a deployment, 2026-12-21, with the function bundled
+		// beforehand. The first is by the package: it knows no way to a
+		// WebSocket on Node behind the plain adapter. The others are what
+		// stands in front of a function: `//` is redirected to `/` (a 308),
+		// `%zz` in a query arrives as `zz`, no response has a length (it is
+		// chunked, a HEAD's too), and a body that fails after it began ends
+		// for the client as a whole one does. After a client went away in
+		// the middle of a body, the next requests were answered by a copy
+		// that had nothing in memory: whether the copy is ended or fell is
+		// not known.
+		lacks: [
+			"WebSockets",
+			"a path as it came",
+			"a query as it came",
+			"a length",
+			"a body that is broken off",
+			"a client that leaves",
+		],
 	},
 	{
 		name: "deno-deploy",

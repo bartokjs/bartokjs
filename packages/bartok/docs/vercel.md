@@ -1,6 +1,6 @@
 # Vercel
 
-**Tested:** The repository's tests call the function below directly, on Node. **Not yet tested:** Vercel itself. The most important open question is which path a function receives for a request that was rewritten to it, because everything on this page depends on that.
+**Tested:** The repository's test app was deployed to Vercel on 2026-12-21, and its tests ran against that deployment: requests and responses, streamed bodies, files in `public`, request bodies, cookies and sessions, server-sent events, the cache, CORS, and `waitUntil()`. [On a deployment](#on-a-deployment) lists what Vercel does differently from a server. That function was bundled into one file beforehand. **Not yet tested:** a function that Vercel builds from `api/index.ts`, as this page shows it, and `vercel dev`.
 
 A Vercel function can be an object with a `fetch` method that takes a `Request` and returns a `Response`. [`createFetchHandler`](reference/adapters.md#a-fetch-api-handler) turns an app into such a function, so Vercel needs no adapter of its own.
 
@@ -51,10 +51,24 @@ Vercel serves the files in `public` itself, before it invokes the function, so d
 
 ## Scheme, host, and client address
 
-According to Vercel's documentation, the `Host` header is the domain that the client requested, and Vercel overwrites the headers that carry the client's address, whatever the client sent in them. So the `remoteAddress` line is the only thing to configure.
+A request has the public scheme and host, and `ipAddress()` returns the client's address. An `X-Forwarded-For`, `X-Forwarded-Host`, or `X-Forwarded-Proto` header that the client sent changes none of them. So the `remoteAddress` line is the only thing to configure.
+
+## On a deployment
+
+This is what the deployed test app showed. All of it happens in Vercel's network, before the function is invoked or after it has answered:
+
+- **The function receives the path that the client requested**, and not `/api`, so the rewrite in `vercel.json` works as shown.
+- **A path with `//` in it is redirected** to the same path with a single slash, with a 308. The function never sees the double slash.
+- **The query string is rewritten.** Escapes that aren't needed are decoded (`%41` arrives as `A`), and a `%` that doesn't start an escape is dropped (`%zz` arrives as `zz`). `%2F` stays as it is.
+- **No response has a `Content-Length`**, not even the response to a `HEAD`. Vercel sends every response of a function in chunks.
+- **A streamed response arrives while it's produced**, so server-sent events work.
+- **A response whose body fails halfway looks complete to the client.** On a server, the connection is cut off, and the client can tell. Here, the client gets the part that was sent, and a normal end.
+- **A request body over the limit gets a 413 from Vercel**, with the code `FUNCTION_PAYLOAD_TOO_LARGE`, and the function isn't invoked.
+- **After a client disconnects in the middle of a streamed response, the instance's memory is gone.** The next requests were answered by an instance that knew nothing of the ones before. Whether Vercel ends the instance or the function crashed there wasn't determined. Either way, don't keep anything in memory that you'd miss, which is true on every platform that runs functions.
+- **WebSockets don't work.** Bartok has no way to upgrade a connection in a Vercel function.
 
 ## Not verified on a deployment yet
 
-- **The path of a rewritten request.** If the function receives `/api` instead of the path that the client requested, only the route for `/api` matches, and `vercel.json` needs a different way to send every request to the function.
-- The URL of the `Request`: its scheme and host. If they aren't the public ones, `createFetchHandler` accepts `origin`. [Behind a proxy](behind-a-proxy.md) explains the option.
+- A function that Vercel builds itself from `api/index.ts`. The deployed one was bundled beforehand.
 - The same function under `vercel dev`.
+- Why an instance loses its memory after a client disconnects, and whether `supportsCancellation` has a part in it. The function's logs would tell.

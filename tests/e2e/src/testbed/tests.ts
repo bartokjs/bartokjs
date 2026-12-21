@@ -151,7 +151,6 @@ export function describeTestbed(
 			["an encoded character", "/request/caf%C3%A9", "/request/caf%C3%A9"],
 			["a lower-case escape", "/request/caf%c3%a9", "/request/caf%C3%A9"],
 			["an escape of a letter", "/request/%41%7e", "/request/A~"],
-			["a double slash", "/request/a//b", "/request/a//b"],
 		])("has its path in canonical form: %s", async (_name, asked, path) => {
 			const response = await ask(asked);
 
@@ -159,17 +158,30 @@ export function describeTestbed(
 			expect(await response.json()).toMatchObject({ path });
 		});
 
-		test("has its query string as it came", async () => {
-			const response = await ask("/request/a?x=1&y=%zz&z=a%2Fb");
+		having("a path as it came")(
+			"has its path in canonical form: a double slash",
+			async () => {
+				const response = await ask("/request/a//b");
 
-			expect(await response.json()).toMatchObject({
-				path: "/request/a",
-				queryString: "?x=1&y=%zz&z=a%2Fb",
-			});
+				expect(response.status).toBe(200);
+				expect(await response.json()).toMatchObject({ path: "/request/a//b" });
+			},
+		);
 
-			const parsed = await ask("/query?foo=bar");
-			expect(await parsed.json()).toBe("bar");
-		});
+		having("a query as it came")(
+			"has its query string as it came",
+			async () => {
+				const response = await ask("/request/a?x=1&y=%zz&z=a%2Fb");
+
+				expect(await response.json()).toMatchObject({
+					path: "/request/a",
+					queryString: "?x=1&y=%zz&z=a%2Fb",
+				});
+
+				const parsed = await ask("/query?foo=bar");
+				expect(await parsed.json()).toBe("bar");
+			},
+		);
 
 		test("has its headers", async () => {
 			const response = await ask("/headers", {

@@ -127,7 +127,7 @@ pnpm dlx vercel deploy --prod
 
 A project without a framework: `api/index.mjs` is the function, with the `fetch` that Vercel takes as a default export, and `vercel.json` sends every path to it that is not a file of `public`. The address of the client and `waitUntil` come from `@vercel/functions`, which is bundled in. `supportsCancellation` is on, so that the signal of a request says that the client went away. Deploy to production: other deployments are behind Vercel's own login by default.
 
-To be seen there first: which path the function is given for a request that was rewritten to it. If it is `/api`, every test fails, and `vercel.json` needs another way.
+Run there on 2026-12-21: the function is given the path that the client asked for, and 47 tests pass. What is expected to fail is in `platforms.ts`, with what was seen: a `//` is redirected, a query is written again, no response has a length, a body that fails ends as a whole one, and after a client went away in the middle of a body the next requests found nothing in memory (the function's log was not read: `vercel logs`).
 
 ### Deno Deploy
 
