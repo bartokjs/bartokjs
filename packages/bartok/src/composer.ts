@@ -167,6 +167,14 @@ export type Define<Provides, K extends string, V> = K extends keyof Provides
 	? Omit<Provides, K> & { [key in K]: V }
 	: Provides & { [key in K]: V };
 
+/**
+ * The property under which a hook's function brings an entry of the meta:
+ * the entry, and what sets it. A chain that is given such a function sets
+ * the entry where it puts the function. It is how a function says
+ * something about the routes that it runs for (`responses(map, fn)`).
+ */
+export const BRINGS_META: unique symbol = Symbol.for("bartok.brings-meta");
+
 // Where a context has the meta of its route: a map from entry to value.
 // Only the contexts of routes for which an entry was set have it. A symbol,
 // so that it is no key of the context for anyone else.
@@ -483,6 +491,7 @@ export class Composer<
 		| Produced
 		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
 	> {
+		this.#brought(fn);
 		this.#hooks.push({ type: BEFORE_HANDLER, fn, key: "", value: undefined });
 		return this as any;
 	}
@@ -509,6 +518,15 @@ export class Composer<
 	 * What a route's meta is, is fixed when the handler is made. A request
 	 * for a route without meta pays nothing for it.
 	 */
+	// A function that brings an entry of the meta has it set here, before
+	// the function's own hook. Looked for once, when the chain is built.
+	#brought(fn: unknown): void {
+		const brought = (fn as { [BRINGS_META]?: unknown })[BRINGS_META];
+		if (brought !== undefined) {
+			this.#hooks.push({ type: META, fn: undefined, key: "", value: brought });
+		}
+	}
+
 	meta<T, D extends T | undefined>(
 		key: MetaKey<T, D>,
 		value: NoInfer<T> | ((current: NoInfer<T> | D) => NoInfer<T>),
@@ -570,6 +588,7 @@ export class Composer<
 		| Produced
 		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<V>, Typed>>
 	> {
+		this.#brought(resolver);
 		this.#hooks.push({ type: DERIVE, fn: resolver, key, value: undefined });
 		return this as any;
 	}
@@ -593,6 +612,7 @@ export class Composer<
 		| Produced
 		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<V>, Typed>>
 	> {
+		this.#brought(refiner);
 		this.#hooks.push({ type: REFINE, fn: refiner, key, value: undefined });
 		return this as any;
 	}
@@ -609,6 +629,7 @@ export class Composer<
 		| Produced
 		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
 	> {
+		this.#brought(fn);
 		this.#hooks.push({ type: AFTER_HANDLER, fn, key: "", value: undefined });
 		return this as any;
 	}
@@ -627,6 +648,7 @@ export class Composer<
 		| Produced
 		| Resolved<Self, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>
 	> {
+		this.#brought(fn);
 		this.#hooks.push({ type: ON_ERROR, fn, key: "", value: undefined });
 		return this as any;
 	}
@@ -689,6 +711,7 @@ export class Composer<
 				WrapProduced<Awaited<R>, Typed>
 		  >
 	> {
+		this.#brought(fn);
 		this.#hooks.push({ type: WRAP, fn, key: "", value: undefined });
 		return this as any;
 	}
@@ -718,6 +741,7 @@ export class Composer<
 				WrapProduced<Awaited<R>, Typed>
 		  >
 	> {
+		this.#brought(resolver);
 		this.#hooks.push({
 			type: WRAP_DERIVE,
 			fn: resolver,
@@ -753,6 +777,7 @@ export class Composer<
 				WrapProduced<Awaited<R>, Typed>
 		  >
 	> {
+		this.#brought(refiner);
 		this.#hooks.push({
 			type: WRAP_REFINE,
 			fn: refiner,
@@ -829,6 +854,7 @@ export class Composer<
 			| ((...args: any[]) => unknown),
 	): any {
 		if (typeof other === "function") {
+			this.#brought(other);
 			this.#hooks.push({
 				type: MIDDLEWARE,
 				fn: other,
@@ -898,6 +924,7 @@ export class Composer<
 		// hooks it costs nobody else anything, and the plan of the contexts
 		// knows the key as it knows any.
 		const handed: Handed = { value: undefined };
+		this.#brought(middleware);
 		this.#hooks.push(
 			{ type: MIDDLEWARE, fn: middleware, key: "", value: handed },
 			{

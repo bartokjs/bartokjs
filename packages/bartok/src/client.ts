@@ -2,6 +2,7 @@
 // client gets this file and nothing of the server.
 import type { App, RouteDef, RoutesOf } from "./app.ts";
 import type { Awaitable } from "./composer.ts";
+import type { Declares } from "./declared.ts";
 import type { PathParams } from "./route-pattern.ts";
 import type { SentBytes } from "./takes.ts";
 
@@ -424,19 +425,23 @@ type KnownStatus =
 	| 510
 	| 511;
 
-// One response that the route's type has, as the client gives it.
-type Declared<R> = R extends {
-	readonly status: infer Status;
-	readonly contentType: infer ContentType;
-	readonly $clientBody?: infer Body;
-}
-	? {
-			status: Status;
-			contentType: ContentType;
-			body: Body;
-			response: Response;
-		}
-	: never;
+// One response that the route's type has, as the client gives it. What was
+// declared for the route is among its responses in the types, and is none.
+type Declared<R> =
+	R extends Declares<number>
+		? never
+		: R extends {
+					readonly status: infer Status;
+					readonly contentType: infer ContentType;
+					readonly $clientBody?: infer Body;
+			  }
+			? {
+					status: Status;
+					contentType: ContentType;
+					body: Body;
+					response: Response;
+				}
+			: never;
 
 // The readers that the type of a client's options has, by content type.
 type ReadersOf<Options> = Options extends { readers: infer Readers }

@@ -24,7 +24,7 @@ The hook gets 1,000,000 for `/notes` and 50,000,000 for `/files`.
 - **A default that's an object is frozen**, because every route without its own value gets the same object.
 - **Meta is fixed when the handler is created.** A request to a route without meta pays nothing for the feature, and setting meta doesn't change a chain's types.
 
-`schema()` writes the schemas that it validates with into the `routeSchemas` entry, under the keys `body`, `query`, and `params`. A body parser writes `bodyTypes` there: the content types that it accepts, as its `contentTypes` option has them, each with the schema that it validates a body of that type with, or `undefined`. For `parseBody()`, those are the content types of all its parsers. The entry is for tools that describe an app. Nothing reads it to decide what to validate, so setting it by hand validates nothing.
+`schema()` writes the schemas that it validates with into the `routeSchemas` entry, under the keys `body`, `query`, and `params`. A body parser writes `bodyTypes` there: the content types that it accepts, as its `contentTypes` option has them, each with the schema that it validates a body of that type with, or `undefined`. For `parseBody()`, those are the content types of all its parsers. The entry is for tools that describe an app. Nothing reads it to decide what to validate, so setting it by hand validates nothing. What a route declares that it answers with is in two more entries, `routeResponses` and `errorResponses`: see [Declaring responses](declaring-responses.md).
 
 A plugin with a helper for individual routes looks like this:
 

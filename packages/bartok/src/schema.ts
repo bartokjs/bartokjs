@@ -1,9 +1,16 @@
 import { defineMeta } from "./composer.ts";
-import { fail, type BuiltinErrors } from "./errors.ts";
+import {
+	declaring,
+	routeResponses,
+	type AnsweredBy,
+	type Declares,
+	type ResponseSchemas,
+} from "./declared.ts";
+import { fail, type BuiltinErrors, type ErrorResponse } from "./errors.ts";
 import { chain, type Chain } from "./http.ts";
 import { queryOf } from "./query.ts";
 import type { BaseContext } from "./request.ts";
-import type { ChecksBody, TakesQuery } from "./takes.ts";
+import type { Answers, ChecksBody, TakesQuery } from "./takes.ts";
 
 /**
  * A schema of any library that follows the Standard Schema specification
@@ -54,6 +61,7 @@ export interface SchemaSlots<
 	Body extends StandardSchema<any, any> | undefined,
 	Query extends StandardSchema<any, any> | undefined,
 	Params extends StandardSchema<any, any> | undefined,
+	Response extends ResponseSchemas | undefined = undefined,
 > {
 	/**
 	 * For `ctx.body`, which a body parser such as `parseJson` has to provide
@@ -75,6 +83,16 @@ export interface SchemaSlots<
 	 * parameters.
 	 */
 	params?: Params;
+	/**
+	 * For what the route's handler returns, by status: a schema for the
+	 * body, or `true` for the status alone, with any body or none. The
+	 * handler is held to it by the types, with the body as the schema takes
+	 * it (its input type), and has to return one of these, an error by
+	 * name (`fail()`), or decline.
+	 * Nothing is checked when the program runs. The declaration is written
+	 * to `routeResponses`, as `responses()` writes one.
+	 */
+	response?: Response;
 }
 
 // What a slot adds to the context: the schema's output under the slot's key.
@@ -89,6 +107,24 @@ type Takes<S> =
 // And one for the query: its input type too, for the typed client.
 type TakesAsQuery<S> =
 	S extends StandardSchema<infer Input, any> ? TakesQuery<Input> : {};
+
+// What a schema for the responses says: what the handler may return, to
+// the type of the context, and the statuses, among the responses. An error
+// by name is not the handler's own response: what the route answers with
+// then is the error map's to say, and to declare.
+type Says<R> = R extends ResponseSchemas
+	? Answers<AnsweredBy<R> | ErrorResponse<string, number, any>>
+	: {};
+type Said<R> = R extends ResponseSchemas ? Declares<keyof R & number> : never;
+
+// A chain without a schema for any part of the request refuses nothing.
+type Refuses<Body, Query, Params> = [Body, Query, Params] extends [
+	undefined,
+	undefined,
+	undefined,
+]
+	? never
+	: SchemaMismatchResponse;
 
 // What a slot needs to find in the context.
 type Needs<S, Required> = S extends StandardSchema<any, any> ? Required : {};
@@ -140,18 +176,20 @@ export function schema<
 	Body extends StandardSchema<any, any> | undefined = undefined,
 	Query extends StandardSchema<any, any> | undefined = undefined,
 	Params extends StandardSchema<any, any> | undefined = undefined,
+	const Response extends ResponseSchemas | undefined = undefined,
 >(
-	slots: SchemaSlots<Body, Query, Params>,
+	slots: SchemaSlots<Body, Query, Params, Response>,
 ): Chain<
 	Adds<Body, "body"> &
 		Takes<Body> &
 		Adds<Query, "query"> &
 		TakesAsQuery<Query> &
-		Adds<Params, "params">,
+		Adds<Params, "params"> &
+		Says<Response>,
 	Needs<Body, { body: unknown }> &
 		Needs<Query, BaseContext> &
 		Needs<Params, { params: Record<string, string> }>,
-	SchemaMismatchResponse
+	Refuses<Body, Query, Params> | Said<Response>
 > {
 	// The checks are written as plain derives. Their types are those of the
 	// signature above, which a chain built in a loop could not have.
@@ -177,6 +215,9 @@ export function schema<
 			check(ctx, "body", validator, ctx.body),
 		);
 	}
+
+	if (slots.response)
+		built = built.meta(routeResponses, declaring(slots.response));
 
 	// A slot that is not given leaves what another schema() has said.
 	return built.meta(routeSchemas, (current: RouteSchemas) => {

@@ -31,6 +31,8 @@ const app = bartok()
 - **`body`** validates `ctx.body`, so a parser has to come before it. When the parser is in the route's own chain, pass the schema to the parser instead, as above.
 - **`query` validates the query as an object.** A key that occurs once has a string, and a key that occurs more than once has an array of strings: `?tag=a&tag=b&limit=5` is `{ tag: ["a", "b"], limit: "5" }`.
 
+A fourth option, `response`, validates nothing: It declares what the route's handler returns. [Declaring responses](declaring-responses.md) describes it.
+
 ```ts
 const Page = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20),

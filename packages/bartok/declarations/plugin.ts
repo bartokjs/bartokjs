@@ -8,8 +8,12 @@ import {
 	bartok,
 	chain,
 	cookie,
+	empty,
+	errorMap,
 	parseText,
 	plugin,
+	responses,
+	schema,
 	text,
 	type BaseContext,
 } from "bartokjs";
@@ -43,3 +47,27 @@ export function localized(fallback: string) {
 		.use(cookie())
 		.derive("locale", (ctx) => ctx.cookie.get("locale") ?? fallback);
 }
+
+// A guard that declares what it answers with, as a chain and as a function,
+// an error map with an entry that declares, and a chain that holds the
+// handlers of its routes.
+export const guard = chain()
+	.use(responses({ 401: true }))
+	.beforeHandler(() => empty({ status: 401 }));
+
+export const declaredHook = responses({ 403: true }, (ctx: BaseContext) =>
+	ctx.request.method === "GET" ? undefined : empty({ status: 403 }),
+);
+
+export const guardByFunction = chain().beforeHandler(declaredHook);
+
+export const errors = errorMap({
+	invalidJson: responses({ 400: true }, () => empty({ status: 400 })),
+});
+
+export const answering = schema({ response: { 200: true, 404: true } });
+
+export const declaredApp = bartok()
+	.use(errors)
+	.use(guard)
+	.get("/", answering, () => empty({ status: 404 }));

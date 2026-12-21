@@ -28,7 +28,7 @@ import {
 } from "./composer.ts";
 import { RouteMatcher, type FindResult } from "./route-matcher.ts";
 import { parsePattern, type PathParams } from "./route-pattern.ts";
-import type { Taken } from "./takes.ts";
+import type { Held, Taken } from "./takes.ts";
 
 /**
  * What an app needs to know about requests and responses to route them. The
@@ -378,7 +378,13 @@ type RouteMethod<
 > = <
 	Pattern extends string,
 	Plugins extends readonly RoutePlugin<Typed, Serialized>[],
-	H extends Awaitable<Typed | Serialized | Reroute>,
+	H extends Awaitable<
+		Held<
+			After<InRoute<Provides, PathParams<Pattern>>, Plugins>,
+			Reroute,
+			Typed | Serialized | Reroute
+		>
+	>,
 >(
 	pattern: Pattern,
 	...args: [
@@ -600,7 +606,13 @@ export class App<
 		Method extends string,
 		Pattern extends string,
 		Plugins extends readonly RoutePlugin<Typed, Serialized>[],
-		H extends Awaitable<Typed | Serialized | Reroute>,
+		H extends Awaitable<
+			Held<
+				After<InRoute<Provides, PathParams<Pattern>>, Plugins>,
+				Reroute,
+				Typed | Serialized | Reroute
+			>
+		>,
 	>(
 		method: Method,
 		pattern: Pattern,

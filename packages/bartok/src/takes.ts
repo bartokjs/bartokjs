@@ -63,6 +63,33 @@ export interface TakesQuery<Input> {
 }
 
 /**
+ * The key under which a chain says what the handlers of its routes may
+ * return, as `schema({ response })` does. Type only, as {@link TAKES_BODY}
+ * is. The one nearest to a route is the one that holds its handler.
+ */
+export const ANSWERS: unique symbol = Symbol.for("bartok.answers");
+
+/**
+ * What `schema({ response })` adds to the type of the context: the typed
+ * responses that a handler may return.
+ */
+export interface Answers<Responses> {
+	readonly [ANSWERS]?: [Responses];
+}
+
+/**
+ * What a handler may return, by the context that it sees: what the key
+ * says, or else whatever it could return without it. A handler that is
+ * held can still decline or send the request elsewhere.
+ */
+export type Held<Provides, Reroute, Otherwise> =
+	typeof ANSWERS extends keyof Provides
+		? Provides[typeof ANSWERS] extends [infer Responses] | undefined
+			? Responses | Reroute
+			: Otherwise
+		: Otherwise;
+
+/**
  * What a client can send where a route reads bytes: what `fetch` sends as
  * it is.
  */

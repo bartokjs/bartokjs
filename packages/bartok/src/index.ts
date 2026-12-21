@@ -142,9 +142,23 @@ export type { Query, QueryParser } from "./query.ts";
 
 export { routeSchemas, schema } from "./schema.ts";
 
-export { CHECKS_BODY, TAKES_BODY, TAKES_QUERY } from "./takes.ts";
+export { errorResponses, routeResponses } from "./declared.ts";
 
 export type {
+	AnsweredBy,
+	Declares,
+	ResponseSchemas,
+	RouteResponses,
+} from "./declared.ts";
+
+export { responses } from "./responses.ts";
+
+export type { Documented, Undeclared } from "./responses.ts";
+
+export { ANSWERS, CHECKS_BODY, TAKES_BODY, TAKES_QUERY } from "./takes.ts";
+
+export type {
+	Answers,
 	ChecksBody,
 	FormTypes,
 	SentBytes,

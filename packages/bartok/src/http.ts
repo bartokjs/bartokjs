@@ -1,5 +1,6 @@
 import { defineApp, type RoutingProtocol } from "./app.ts";
 import {
+	BRINGS_META,
 	defineComposer,
 	type Composer,
 	type Kind,
@@ -11,6 +12,11 @@ import {
 	type ErrorKeys,
 	type ResolveErrors,
 } from "./errors.ts";
+import {
+	errorResponses,
+	routeResponses,
+	type RouteResponses,
+} from "./declared.ts";
 import type { BaseContext } from "./request.ts";
 import type { ChecksBody, TakesBody } from "./takes.ts";
 import {
@@ -226,8 +232,35 @@ export function errorMap<const Map extends ErrorHandlers<Map>>(
 	// One context key for each name, so that giving a name again replaces
 	// that entry alone, by the rule for keys that are defined twice.
 	let built: any = chain();
+	// What each entry declared that it answers with (`responses(map, fn)`),
+	// for tools that describe an app.
+	const declared: Record<string, RouteResponses | undefined> = {};
+	let any = false;
 	for (const name of Object.keys(map)) {
-		built = built.decorate(`error:${name}`, (map as any)[name]);
+		const entry = (map as any)[name];
+		built = built.decorate(`error:${name}`, entry);
+		const brought = entry[BRINGS_META];
+		declared[name] =
+			brought?.[0] === routeResponses ? brought[1]({}) : undefined;
+		any ||= declared[name] !== undefined;
 	}
-	return built;
+
+	// A map that declares nothing sets no meta, so that the routes after it
+	// do not have any on its account. What it leaves standing is what an
+	// earlier map declared for a name that it gives again: `Undeclared`
+	// names the routes where that matters.
+	if (!any) return built;
+
+	return built.meta(
+		errorResponses,
+		(current: Readonly<Record<string, RouteResponses>>) => {
+			const next: Record<string, RouteResponses> = { ...current };
+			for (const name of Object.keys(declared)) {
+				const said = declared[name];
+				if (said === undefined) delete next[name];
+				else next[name] = said;
+			}
+			return next;
+		},
+	);
 }
