@@ -3,8 +3,8 @@ import {
 	type Awaitable,
 	type WrapValueHooks,
 } from "../composer.ts";
-import { fail } from "../errors.ts";
-import { chain, meta } from "../http.ts";
+import { fail, type BuiltinErrors } from "../errors.ts";
+import { chain, meta, type Chain } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 import type { SerializedResponse, TypedResponse } from "../response.ts";
 import { checkAboveZero, stateOf, type RateLimitState } from "./limiter.ts";
@@ -214,7 +214,16 @@ const PASSED: Hooks = { value: undefined };
  */
 export function rateLimit<Ctx extends BaseContext = BaseContext>(
 	given: RateLimitOptions<Ctx>,
-) {
+	// Written, and not left to be inferred: what is inferred has every
+	// response among those of a route behind the limiter, since a hook of
+	// `wrapDerive` may answer with any, and names the error by an error map
+	// of a context that is not known here, which a declaration file cannot
+	// say.
+): Chain<
+	{ rateLimit: RateLimitState | undefined },
+	Ctx,
+	BuiltinErrors["tooManyRequests"]
+> {
 	const { storage, limit, window, name = "", onResponse } = given;
 	const keyOf = given.key ?? byAddress;
 	if (typeof limit !== "function") checkAboveZero("rateLimit", "limit", limit);

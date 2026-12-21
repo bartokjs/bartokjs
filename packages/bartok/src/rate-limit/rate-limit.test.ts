@@ -549,6 +549,8 @@ describe("the types", () => {
 			.createHandler(() => text("ok"));
 		void plain;
 		type Plain = ProducedBy<typeof plain>;
+		// And nothing else: not every response that there is.
+		expectTypeOf<Plain["status"]>().toEqualTypeOf<200 | 429>();
 		expectTypeOf<
 			Extract<Plain, { status: 429 }>["error"]
 		>().toEqualTypeOf<"tooManyRequests">();
@@ -563,6 +565,7 @@ describe("the types", () => {
 			.createHandler(() => text("ok"));
 		void mapped;
 		type Mapped = ProducedBy<typeof mapped>;
+		expectTypeOf<Mapped["status"]>().toEqualTypeOf<200 | 429>();
 		expectTypeOf<
 			Extract<Mapped, { status: 429 }>["typedBody"]
 		>().toEqualTypeOf<{ slow: boolean }>();
