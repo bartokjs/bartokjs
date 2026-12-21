@@ -104,4 +104,6 @@ On its platform:
 
 npm asked for its word before it ran the install scripts of a few packages of the tools (Wrangler's, the Netlify CLI's): `npm install-scripts approve`. It writes what was allowed into `package.json` (`allowScripts`), which is not to be committed either.
 
-Not run on its platform yet: the other two.
+- **AWS**, on the same day: `npm run build` and `sam deploy`, and the checks pass at the three addresses.
+
+Not run on its platform yet: Fastly.
