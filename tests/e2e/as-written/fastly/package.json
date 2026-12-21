@@ -1,0 +1,14 @@
+{
+  "name": "as-written-fastly",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "abortcontroller-polyfill": "^1.7.8",
+    "bartokjs": "file:./vendor/bartokjs.tgz"
+  },
+  "devDependencies": {
+    "@fastly/js-compute": "^4.4.2",
+    "rolldown": "^1.4.0",
+    "typescript": "^6.0.3"
+  }
+}

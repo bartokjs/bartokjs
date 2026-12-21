@@ -67,6 +67,9 @@
 		"deploy/*/dist",
 		"deploy/vercel/api",
 		"deploy/fastly/bin",
+		// Projects of their own, each with what it installed: see the readme
+		// there.
+		"as-written",
 		// Checked by itself, with the types of Bun and Deno: see its own
 		// tsconfig.json.
 		"platform-types"

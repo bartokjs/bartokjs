@@ -1,0 +1,11 @@
+{
+  "name": "as-written-netlify",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "bartokjs": "file:./vendor/bartokjs.tgz"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  }
+}

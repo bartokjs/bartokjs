@@ -1,0 +1,13 @@
+{
+  "name": "as-written-cloudflare",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@bartokjs/ws": "file:./vendor/bartokjs-ws.tgz",
+    "bartokjs": "file:./vendor/bartokjs.tgz"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3",
+    "wrangler": "^4.176.0"
+  }
+}

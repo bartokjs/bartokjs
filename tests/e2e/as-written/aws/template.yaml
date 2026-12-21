@@ -1,0 +1,44 @@
+# The template of `packages/bartok/docs/aws-lambda.md`, with what the page
+# says of it besides: an HTTP API for the same function, and the function
+# that streams, which is the same template with `RESPONSE_STREAM`.
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Resources:
+  App:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: dist/whole/
+      Handler: index.handler
+      Runtime: nodejs24.x
+      MemorySize: 512
+      Timeout: 30
+      FunctionUrlConfig:
+        AuthType: NONE
+        InvokeMode: BUFFERED
+      Events:
+        Api:
+          Type: HttpApi
+
+  Streaming:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: dist/streaming/
+      Handler: index.handler
+      Runtime: nodejs24.x
+      MemorySize: 512
+      Timeout: 30
+      FunctionUrlConfig:
+        AuthType: NONE
+        InvokeMode: RESPONSE_STREAM
+
+Outputs:
+  Url:
+    Description: "check.ts aws"
+    Value: !GetAtt AppUrl.FunctionUrl
+  StreamingUrl:
+    Description: "check.ts aws-streaming"
+    Value: !GetAtt StreamingUrl.FunctionUrl
+  HttpApi:
+    Description: "check.ts aws-http-api"
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"

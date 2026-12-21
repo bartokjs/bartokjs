@@ -1,0 +1,23 @@
+// The worker of `packages/bartok/docs/cloudflare-workers.md`, as the page
+// has it: Wrangler bundles `src/worker.ts` itself.
+{
+	"name": "bartok-as-written",
+	"main": "src/worker.ts",
+	"compatibility_date": "2026-07-01",
+	"compatibility_flags": ["enable_request_signal"],
+	"assets": { "directory": "./public" },
+	"observability": { "enabled": true },
+	// Without an ID each: Wrangler makes the namespaces when it deploys.
+	"kv_namespaces": [
+		{ "binding": "SESSIONS" },
+		{ "binding": "CACHE" },
+		{ "binding": "NOTES" },
+	],
+	"durable_objects": {
+		"bindings": [{ "name": "ROOM", "class_name": "Room" }],
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+	// A secret in a real worker (`wrangler secret put`). A variable here, so
+	// that there is one step less: the code reads both the same way.
+	"vars": { "SESSION_SECRET": "not a secret: this worker is a test" },
+}

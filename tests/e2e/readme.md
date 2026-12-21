@@ -75,6 +75,8 @@ cd deploy/<platform>                # then the platform's own command, below
 
 **The docs do not say how anything was tested.** A platform's page says what the platform does, as a fact. What ran on a deployment, when, and what was not seen there yet is here, under the platform: correct it, and the page, when a platform has been tried.
 
+**Whether a platform's page can be followed is asked in `as-written/`**: a project for each page, made of what the page shows, which the platform's own tool installs, bundles and deploys. They are no part of this package. See the readme there.
+
 **What a deployed platform is said to lack in `platforms.ts` is a guess** until the tests have run there. A test that fails, or one that fails for having passed, says what the platform does: correct the entry.
 
 ### Cloudflare Workers

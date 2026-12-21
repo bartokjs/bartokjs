@@ -148,6 +148,19 @@ tests/e2e/deploy/vercel/api
 tests/e2e/deploy/vercel/public
 tests/e2e/deploy/fastly/bin
 tests/e2e/deploy/fastly/pkg
+
+# The projects of tests/e2e/as-written: the packages that they install, what
+# a package manager wrote, and what the platforms' tools keep or make
+tests/e2e/as-written/*/vendor
+tests/e2e/as-written/*/package-lock.json
+tests/e2e/as-written/*/pnpm-lock.yaml
+tests/e2e/as-written/*/worker-configuration.d.ts
+tests/e2e/as-written/*/.wrangler
+tests/e2e/as-written/*/.vercel
+tests/e2e/as-written/*/.netlify
+tests/e2e/as-written/*/.aws-sam
+tests/e2e/as-written/*/bin
+tests/e2e/as-written/*/pkg
 .wrangler
 
 # What Cloudflare's plugin for Vite builds

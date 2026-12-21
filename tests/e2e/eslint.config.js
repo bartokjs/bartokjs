@@ -8,6 +8,7 @@ export default [
 			"**/dist/",
 			"deploy/vercel/api/",
 			"deploy/fastly/bin/",
+			"as-written/",
 			"node_modules/",
 		],
 	},

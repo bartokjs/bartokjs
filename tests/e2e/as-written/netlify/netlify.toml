@@ -1,0 +1,6 @@
+# The site of `packages/bartok/docs/netlify.md`, as the page has it.
+[build]
+publish = "public"
+
+[functions]
+directory = "netlify/functions"

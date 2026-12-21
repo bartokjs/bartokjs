@@ -1,0 +1,13 @@
+{
+  "name": "as-written-vercel",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@vercel/functions": "^3.12.2",
+    "bartokjs": "file:./vendor/bartokjs.tgz"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^6.0.3"
+  }
+}

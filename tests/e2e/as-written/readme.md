@@ -1,0 +1,95 @@
+# The deployment pages, as they are written
+
+A project for each platform's page of the docs (`packages/bartok/docs/<platform>.md`), made of what the page shows and nothing else: its entry file, its configuration, its commands. The testbed beside this folder is built by a script of its own and asks what a platform does to a request. These ask whether somebody who follows a page gets an app that runs: the platform's own tool installs, bundles and deploys.
+
+They are no members of the workspace. Each installs by itself, as a project outside this repository does, and has the packages as files while nothing is on npm:
+
+```sh
+pnpm build
+node tests/e2e/as-written/pack.ts
+```
+
+That writes `vendor/bartokjs.tgz` and `vendor/bartokjs-ws.tgz` into every project and takes away what the project had installed of them, with its lockfile. Run it again when the packages have changed.
+
+`check.ts` asks a project, where it runs, for what its page says, with `fetch` and a `WebSocket` alone:
+
+```sh
+node tests/e2e/as-written/check.ts <platform> <address>
+```
+
+Nothing here deploys by itself, and what a deployment costs is its owner's to know. Every project can be taken down with one command, which is under it.
+
+## Cloudflare Workers
+
+`cloudflare-workers.md`: the worker that Wrangler bundles, the app of "Plugins on Workers" as it is there (`src/plugins.ts`), a binding, a cookie store with a secret from `cloudflare:workers`, static assets, a WebSocket, and a hub in a Durable Object as the readme of `@bartokjs/ws` has it. The three KV namespaces have no ID: Wrangler makes them when it deploys.
+
+```sh
+cd tests/e2e/as-written/cloudflare
+npm install
+npx wrangler types
+npx wrangler dev       # node ../check.ts cloudflare http://127.0.0.1:8787
+npx wrangler deploy    # node ../check.ts cloudflare https://<the address>
+npx wrangler delete    # and the three namespaces: npx wrangler kv namespace list
+```
+
+## Vercel
+
+`vercel.md`: `api/index.ts` as it is there, which Vercel builds, with `vercel.json` and a file in `public`. `.vercelignore` is there for the packed packages alone: without it the CLI goes by `.gitignore`, which has them.
+
+```sh
+cd tests/e2e/as-written/vercel
+npx vercel deploy --prod    # node ../check.ts vercel https://<the address>
+npx vercel remove <the project's name>
+```
+
+## Netlify
+
+`netlify.md`: the function and the edge function, each as it is there and bundled by Netlify, in one site: the edge function has an app of its own (`/edge`) and hands everything else on to the site, which is the function. The function is given `scheme: "https"`, as "What Netlify does" says.
+
+```sh
+cd tests/e2e/as-written/netlify
+npm install
+npm install --save-dev netlify-cli
+npx netlify deploy --prod    # node ../check.ts netlify https://<the address>
+npx netlify sites:delete <the site's ID>
+```
+
+## AWS Lambda
+
+`aws-lambda.md`: the two entry files, bundled by the script of `bundling.md`, and the page's template with an HTTP API for the first function and the second as the page says to make it (`RESPONSE_STREAM`). The first serves a folder that is copied beside it, as "Files" says. A Web Function is not here.
+
+```sh
+cd tests/e2e/as-written/aws
+npm install
+npm run build
+sam deploy --stack-name bartok-as-written --resolve-s3 --capabilities CAPABILITY_IAM
+# node ../check.ts aws <Url>
+# node ../check.ts aws-http-api <HttpApi>
+# node ../check.ts aws-streaming <StreamingUrl>
+sam delete --stack-name bartok-as-written
+```
+
+## Fastly Compute
+
+`fastly-compute.md`: the entry file, `fastly.toml` and the two steps of the build as they are there, with the polyfill that the page names for an `AbortController` and a session in a signed cookie. `tsconfig.json` has the types of `@fastly/js-compute`, and `src/polyfill.d.ts` is for TypeScript 6, which asks for the types of a module that is imported for what it does alone: the page says neither.
+
+```sh
+cd tests/e2e/as-written/fastly
+npm install
+fastly compute serve      # node ../check.ts fastly http://127.0.0.1:7676
+fastly compute publish    # node ../check.ts fastly https://<the address>
+fastly service delete --force
+```
+
+The first `publish` writes the service's ID into `fastly.toml`. That is not to be committed: `git checkout fastly.toml` after the service is deleted.
+
+## What was run
+
+On 2026-12-21, on a machine and not on a platform, each installed by itself (with pnpm, outside the workspace) and type-checked:
+
+- **Cloudflare**: `wrangler types`, and `wrangler dev` (Wrangler 4.176, in workerd): the eleven checks pass.
+- **Fastly**: the build of `fastly.toml` (with the compiler of this package, 4.4.2), and the service in Viceroy: the three checks pass.
+- **AWS**: `node build.ts`, and both functions behind the stand-in for a function URL of the core's tests: the checks of `aws` and `aws-streaming` pass.
+- **Vercel, Netlify**: the three entry files were imported by Node and called with a request. Neither platform's tool was run.
+
+Not run anywhere yet: any of the five on its platform.
