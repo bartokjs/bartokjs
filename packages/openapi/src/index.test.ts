@@ -15,6 +15,7 @@ import {
 	type BaseContext,
 	type StandardSchema,
 } from "bartokjs";
+import { Validator } from "@seriousme/openapi-schema-validator";
 import { describe as suite, expect, test } from "vitest";
 import { z } from "zod";
 import {
@@ -395,6 +396,62 @@ suite("the errors of a route", () => {
 		expect(document.paths["/a"]!.get!.responses).toEqual({
 			404: { description: "Not Found" },
 		});
+	});
+});
+
+suite("the document", () => {
+	test("is one by OpenAPI's own schema", async () => {
+		const errors = errorMap({
+			schemaMismatch: responses({ 422: Problem }, () =>
+				json({ error: "invalid" }, { status: 422 }),
+			),
+		});
+		const document = documentOf(
+			bartok()
+				.use(errors)
+				.use(describe({ tags: ["notes"] }))
+				.get(
+					"/notes",
+					schema({
+						query: z.object({
+							limit: z.string().optional(),
+							tag: z.array(z.string()).optional(),
+						}),
+						response: { 200: z.array(Note) },
+					}),
+					() => json([]),
+				)
+				.post(
+					"/notes",
+					describe({ summary: "A new note", operationId: "createNote" }),
+					parseJson(NewNote),
+					schema({ response: { 201: Note } }),
+					() => json({ id: 1, title: "a" }, { status: 201 }),
+				)
+				.get(
+					"/notes/{id}",
+					raises({ noteNotFound: 404 }),
+					schema({
+						params: z.object({ id: z.coerce.number().int() }),
+						response: { 200: Note },
+					}),
+					(ctx) => fail(ctx, "noteNotFound", 404),
+				)
+				.delete("/notes/{id}", responses({ 204: true }), () => empty())
+				.put("/files{+rest}", parseText(), () => text("a"))
+				// A route that says nothing at all.
+				.get("/plain", () => text("b")),
+			{ servers: [{ url: "https://api.example.com" }] },
+		);
+
+		const validator = new Validator();
+		const result = await validator.validate(
+			// As a client reads it.
+			JSON.parse(JSON.stringify(document)) as Record<string, unknown>,
+		);
+		expect(result.errors).toBeUndefined();
+		expect(result.valid).toBe(true);
+		expect(validator.version).toBe("3.1");
 	});
 });
 
