@@ -613,6 +613,25 @@ describe("request phase", () => {
 		expect(String(errors[0])).toContain("did not return a response");
 	});
 
+	test.each([
+		["an object", () => ({ id: 1 })],
+		["an object", async () => ({ id: 1 })],
+		["an array", () => [1]],
+		["a string", () => "hello"],
+		["a number", () => 1],
+		["null", () => null],
+	])("a handler that returns %s is an error that says so", async (what, fn) => {
+		const { errors, options } = collector();
+		const handler = chain<Base>().createHandler(fn as any, options);
+		const res = await handler(base);
+		expect(res.status).toBe(500);
+		expect(errors).toHaveLength(1);
+		expect(errors[0]).toBeInstanceOf(TypeError);
+		expect(String(errors[0])).toContain(
+			`A handler returned ${what}, which is not a response.`,
+		);
+	});
+
 	test("a synchronous chain returns a value, not a promise", () => {
 		const handler = chain<Base>()
 			.derive("foo", () => 1)

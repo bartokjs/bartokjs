@@ -1035,6 +1035,20 @@ export const DECLINED: Error = new Error(
 const NO_VALUE = "wrapDerive and wrapRefine must return a value or a response";
 const NOWHERE = " was returned where there are no routes to go on to";
 
+function notAResponse(value: unknown): string {
+	const what =
+		value === null
+			? "null"
+			: Array.isArray(value)
+				? "an array"
+				: typeof value === "object"
+					? "an object"
+					: typeof value === "function"
+						? "a function"
+						: `a ${typeof value}`;
+	return `A handler returned ${what}, which is not a response. Return one: json(value) makes a response of a value.`;
+}
+
 /** A hook as registered. Every hook has the same shape, whatever its type. */
 export interface Hook {
 	type: number;
@@ -1291,7 +1305,13 @@ export function run<Typed, Serialized>(
 		}
 		reached = i;
 		if (!protocol.isTyped(value)) {
-			return runSerialized(i - 1, value as Serialized);
+			// A value that is no response at all, which plain JavaScript and
+			// an `any` let through: said here, where it is known what was
+			// returned, and not by whatever reads its headers first.
+			if (!protocol.isSerialized(value)) {
+				return fail(new TypeError(notAResponse(value)), i);
+			}
+			return runSerialized(i - 1, value);
 		}
 		response = value;
 		return goBackward(i - 1);
