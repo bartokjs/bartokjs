@@ -155,11 +155,43 @@ export interface ServeStaticOptions {
 	 * every request, and with `prescan` or a manifest once for a file.
 	 */
 	headers?: HeadersInit | ((file: StaticFile) => HeadersInit | undefined);
+	/**
+	 * Whether an HTML file is also sent for its path without `.html`:
+	 * `pricing.html` for `/pricing`. The path with `.html` is still its
+	 * own. Where a directory of that name has an index file as well,
+	 * `/pricing` is the file and `/pricing/` the directory's index. A file
+	 * that is named without `.html` comes first.
+	 *
+	 * Without `prescan` or a manifest it is one more question to the file
+	 * system for a path that has no file.
+	 *
+	 * @default false
+	 */
+	cleanUrls?: boolean;
+	/**
+	 * The files that are routes of their own, each with its path as it is,
+	 * beside the one route for everything: all of them (`true`), or those
+	 * that a function says, which is asked once for a file. A fixed path
+	 * comes before a pattern, so such a file is sent where a route of the
+	 * app with a parameter would take its path, and where a route with the
+	 * same path is added after this. It is for the files whose paths the
+	 * app's own routes match too, such as pages that were written when the
+	 * app was built. A file of a directory with many files is better left
+	 * to the one route: every route of its own is something more for the
+	 * router to look through.
+	 *
+	 * It needs `prescan` or a `manifest`, and is an error without one of
+	 * them.
+	 *
+	 * @default false
+	 */
+	exact?: boolean | ((file: StaticFile) => boolean);
 }
 
 /**
  * An app that sends the files of a directory. It has one route, for
- * everything under the place where it is used:
+ * everything under the place where it is used (and with `exact` a route
+ * more for each file that is one of its own):
  *
  * ```ts
  * const app = bartok()
@@ -200,6 +232,8 @@ export function serveStatic(
 		dotfiles = false,
 		contentType,
 		headers,
+		cleanUrls = false,
+		exact = false,
 	} = options;
 
 	const encodings: readonly StaticEncoding[] =
@@ -209,6 +243,12 @@ export function serveStatic(
 	if (encodings.length !== 0 && !prescan && !manifest) {
 		throw new Error(
 			"serveStatic: `precompressed` needs `prescan` or a `manifest`, since which files were compressed before is found when the directory is read",
+		);
+	}
+
+	if (exact !== false && !prescan && !manifest) {
+		throw new Error(
+			"serveStatic: `exact` needs `prescan` or a `manifest`, since a file is a route of its own only when the files are known at the start",
 		);
 	}
 
@@ -243,6 +283,12 @@ export function serveStatic(
 		rest: string,
 		request: BartokRequest,
 	) => BartokResponse | NoMatch | Promise<BartokResponse | NoMatch>;
+	// The paths that are routes of their own, and what answers one.
+	const fixed: string[] = [];
+	let byKey: (
+		key: string,
+		request: BartokRequest,
+	) => BartokResponse | NoMatch = () => NO_MATCH;
 
 	if (!prescan && !manifest) {
 		respond = async (rest, request) => {
@@ -253,8 +299,7 @@ export function serveStatic(
 			const slash = rest.endsWith("/");
 
 			const stats = await look(path);
-			if (!stats) return NO_MATCH;
-			if (stats.isFile()) {
+			if (stats?.isFile()) {
 				if (slash) return NO_MATCH;
 				return file(
 					request,
@@ -267,6 +312,24 @@ export function serveStatic(
 					}),
 				);
 			}
+			if (cleanUrls && !slash && segments.length > 0) {
+				// The page of that name, before a directory of that name.
+				const htmlPath = `${path}.html`;
+				const htmlStats = await look(htmlPath);
+				if (htmlStats?.isFile()) {
+					return file(
+						request,
+						htmlPath,
+						told({
+							path: htmlPath,
+							size: htmlStats.size,
+							lastModified: htmlStats.mtimeMs,
+							etag: undefined,
+						}),
+					);
+				}
+			}
+			if (!stats) return NO_MATCH;
 			if (!stats.isDirectory() || index === false) return NO_MATCH;
 			// As where the directory is read at the start, which leaves such
 			// a file out.
@@ -302,19 +365,18 @@ export function serveStatic(
 		// more needs checking.
 		const files = new Map<string, Known | typeof REDIRECT>();
 		const indexEnd = index === false ? undefined : `/${index}`;
+		const own = new Set<Known>();
 		for (const [key, entry] of Object.entries(known.files)) {
 			const path = join(directory, key);
-			const found: Known = {
+			const said: StaticFile = {
 				path,
-				told: told({
-					path,
-					size: entry.size,
-					lastModified: entry.lastModified,
-					etag: entry.etag,
-				}),
-				encoded: undefined,
+				size: entry.size,
+				lastModified: entry.lastModified,
+				etag: entry.etag,
 			};
+			const found: Known = { path, told: told(said), encoded: undefined };
 			files.set(key, found);
+			if (exact === true || (exact !== false && exact(said))) own.add(found);
 
 			for (const encoding of encodings) {
 				const other = known.files[key + ENDS[encoding]];
@@ -348,8 +410,20 @@ export function serveStatic(
 			if (indexEnd !== undefined && key.endsWith(indexEnd)) {
 				const above = key.slice(0, -indexEnd.length);
 				files.set(`${above}/`, found);
-				files.set(above, REDIRECT);
+				// But where a page of that name is sent for the path.
+				if (!files.has(above)) files.set(above, REDIRECT);
+			} else if (cleanUrls && key.endsWith(".html")) {
+				// Not where a file has that very name.
+				const without = key.slice(0, -".html".length);
+				if (!(without in known.files)) files.set(without, found);
 			}
+		}
+
+		for (const [key, found] of files) {
+			const sent = found === REDIRECT ? files.get(`${key}/`) : found;
+			// A name with a brace would be read as a parameter of a pattern:
+			// such a file is left to the one route.
+			if (own.has(sent as Known) && !/[{}]/.test(key)) fixed.push(key);
 		}
 
 		respond = (rest, request) => {
@@ -362,6 +436,10 @@ export function serveStatic(
 				key = segments.map((name) => `/${name}`).join("");
 				if (rest.endsWith("/")) key += "/";
 			}
+			return byKey(key, request);
+		};
+
+		byKey = (key, request) => {
 			let found = files.get(key);
 			if (found === REDIRECT) {
 				if (!cameWithSlash(request)) return toSlash(request);
@@ -388,9 +466,32 @@ export function serveStatic(
 		};
 	}
 
-	return bartok().get("{+rest}", (ctx) =>
+	const all = bartok().get("{+rest}", (ctx) =>
 		respond(ctx.params.rest, ctx.request),
 	);
+	if (fixed.length === 0) return all;
+
+	// A route for each such path, written as an address has it. A pattern
+	// has no slash at its end and matches a path with one too, so a
+	// directory and its index file are one route, and the path that came
+	// says which of the two is asked for. The app's type says the one
+	// route alone: a path of these is in no type.
+	let app = all as unknown as WithGet;
+	const bases = new Set(fixed.map((key) => key.replace(/\/$/, "")));
+	for (const base of bases) {
+		const pattern = base.split("/").map(encodeURIComponent).join("/") || "/";
+		app = app.get(pattern, (ctx) =>
+			byKey(ctx.request.path.endsWith("/") ? `${base}/` : base, ctx.request),
+		);
+	}
+	return app as unknown as typeof all;
+}
+
+interface WithGet {
+	get(
+		pattern: string,
+		handler: (ctx: { request: BartokRequest }) => BartokResponse | NoMatch,
+	): WithGet;
 }
 
 const REDIRECT = Symbol("redirect");
