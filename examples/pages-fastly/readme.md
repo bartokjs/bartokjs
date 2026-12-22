@@ -52,6 +52,8 @@ FASTLY_API_TOKEN=$(fastly auth token) pnpm exec compute-js-static-publish publis
 
 The first `fastly compute deploy` creates the service and the KV Store that `fastly.toml` declares. The service responds with a 500 until the files are published, so the availability check that ends the first deploy fails after some seconds. The service is deployed all the same, and `--status-check-off` skips the check. `publish-content` uploads the client build's files to that KV Store, and it needs a Fastly API token that can write to it. After a new build, deploy the service and publish the files again: The service names the client build's files by the hashes in their names.
 
+The two steps aren't atomic. Between them, the new service names files that the KV Store doesn't have yet, so a page can load without its scripts and styles for a moment. The static publisher's collections close that gap: Publish each build to a collection of its own (`--collection-name`) before you deploy, and have the service read that collection (`setActiveCollectionName()`).
+
 [The Bartok Pages readme](https://github.com/bartokjs/bartok/blob/main/packages/pages/readme.md) documents pages, layouts, and the plugin's options, and [Fastly Compute](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/fastly-compute.md) explains what a service can't do and what Fastly does to requests and responses.
 
 `pnpm test` type-checks the app.
