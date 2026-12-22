@@ -62,15 +62,11 @@ There's [a page for that](whats-it-called-in-bartok.md).
 
 ## How is it different from Hono, Elysia, or Fastify?
 
-<!-- TODO(fatih): A draft, plain on purpose. The pitch is yours. There's no "Why Bartok?" page to link to yet. -->
+Fastify is built for Node. The same Bartok app runs on Node, Bun, and Deno, and on platforms like Cloudflare Workers and AWS Lambda.
 
-Bartok takes something from each: Fastify's hooks and its care with request bodies, Hono's range of runtimes and platforms, and Elysia's inferred types.
+Hono builds on the Fetch API's `Request` and `Response`, so on Node it needs an adapter that converts every request and response. Bartok uses Node's own request, which makes it faster there. Bartok's defaults are also safer: [Security](guide/security.md#what-you-already-have) lists them. And Bartok types the context more strictly. Hono asks you to declare the types of its `Variables` yourself, and in Bartok, [a handler's context only has what the hooks before it added](guide/context-and-types.md).
 
-Fastify runs on Node, and you declare the types of its decorators yourself. A Bartok app also runs on Bun, Deno, and serverless platforms, and [a handler's context only has what the hooks before it added](guide/context-and-types.md).
-
-Hono builds on the Fetch API's `Request` and `Response`, and a handler reads the body itself, whatever its size and content type. Bartok's request is a thin layer over the platform's own request, so Node doesn't create a Fetch `Request` unless you ask for one, and [a body parser checks the size and the content type](guide/reading-the-request.md) before it reads the body.
-
-Elysia infers an app's types like Bartok does, and it's built for Bun first. Bartok has the same `serve()` for Node, Bun, and Deno, and its defaults for cookies, bodies, and error responses are the secure ones. [Security](guide/security.md#what-you-already-have) lists them.
+Elysia is more focused on Bun. Bartok has the same `serve()` on Node, Bun, and Deno.
 
 [What's it called in Bartok?](whats-it-called-in-bartok.md) maps the names you know from each framework to Bartok's.
 
@@ -81,15 +77,3 @@ Elysia infers an app's types like Bartok does, and it's built for Bun first. Bar
 That depends on how much change you can take. Bartok's version starts with a zero. Until 1.0, a release can have breaking changes, and the release notes list them, so pinning an exact version is the safe choice. From 1.0 on, the API only breaks in a major version.
 
 Bartok Pages and its renderers are preliminary versions, and their APIs will change more than the core's.
-
-## What happened to Hattip and Rakkas?
-
-<!-- TODO(fatih): A draft. Yours to confirm: the last sentence, on what Hattip and Rakkas still get. -->
-
-Bartok is Hattip's successor, and [Bartok Pages](https://github.com/bartokjs/bartok/tree/main/packages/pages) is Rakkas's. They're by the same author.
-
-Hattip ran the same app on different JavaScript runtimes and platforms, and so does Bartok. Bartok adds types for the routes, the context, and the responses. Hattip gave every platform a Fetch `Request`, and Bartok doesn't: [Why it's not a Fetch `Request`](guide/reading-the-request.md#why-its-not-a-fetch-request) explains the change.
-
-Rakkas was a React framework on Vite. Bartok Pages has Rakkas's file-system routes, layouts, and server-side queries and mutations, and it works with Preact as well as React.
-
-Hattip and Rakkas won't get new features.
