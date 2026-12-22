@@ -40,6 +40,7 @@ One concept at a time, each starting from what you know from Express, Fastify, H
 - [Dates, sets, and other things that JSON loses](recipes/dates-sets-and-other-things-json-loses.md): a codec for the server and the typed client
 - [One address, several formats or languages](recipes/content-negotiation.md): `negotiate()` and `acceptLanguage()`
 - [A faster route matcher](recipes/a-faster-route-matcher.md): compiled routes, at the start or at build time
+- [An API reference page with Scalar or Swagger UI](recipes/an-api-reference-page.md): a page for the document of `@bartokjs/openapi`
 
 ## Extending Bartok
 

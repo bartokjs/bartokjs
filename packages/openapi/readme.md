@@ -37,7 +37,7 @@ const app = bartok()
   );
 ```
 
-`GET /openapi.json` answers with the document, in OpenAPI 3.1. It's made once, when the app's handler is created.
+`GET /openapi.json` answers with the document, in OpenAPI 3.1. It's made once, when the app's handler is created. [An API reference page with Scalar or Swagger UI](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/recipes/an-api-reference-page.md) shows how to serve a page that displays it.
 
 - **Which routes.** The routes that come after `openapi()`, as for a hook. A route for every method (`all`) isn't in the document, and neither is a route for a method that OpenAPI has no operation for.
 - **Parameters** come from the pattern. A `schema({ params })` gives each one its schema, and a parameter without one is a string. `{+rest}` is written as `{rest}`, because OpenAPI has no parameter that takes a slash.
