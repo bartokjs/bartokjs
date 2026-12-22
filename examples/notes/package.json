@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "node src/server.ts",
+    "start:bun": "bun src/server.ts",
+    "start:deno": "deno run --allow-net --allow-env --allow-read src/server.ts",
     "test": "tsc -p tsconfig.json"
   },
   "dependencies": {

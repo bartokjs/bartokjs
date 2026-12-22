@@ -7,7 +7,7 @@ pnpm install
 pnpm start
 ```
 
-It listens on port 3000, or on the `PORT` of the environment. There are two users, `alice` and `bob`, and their tokens are `alice-token` and `bob-token`:
+It listens on port 3000, or on the `PORT` of the environment. `pnpm start` runs it on Node. The same files run on Bun with `pnpm start:bun` and on Deno with `pnpm start:deno`: `serve()` from `bartokjs/serve` uses the server of the runtime that it runs on. There are two users, `alice` and `bob`, and their tokens are `alice-token` and `bob-token`:
 
 ```sh
 curl localhost:3000/notes \

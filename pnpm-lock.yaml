@@ -466,6 +466,25 @@ importers:
         specifier: ^8.0.16
         version: 8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)
 
+  examples/uwebsockets:
+    dependencies:
+      '@bartokjs/uwebsockets':
+        specifier: ^0.0.0
+        version: link:../../packages/uwebsockets
+      bartokjs:
+        specifier: ^0.0.0
+        version: link:../../packages/bartokjs
+      uWebSockets.js:
+        specifier: github:uNetworking/uWebSockets.js#v20.72.0
+        version: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+
   examples/vercel:
     dependencies:
       '@vercel/functions':
