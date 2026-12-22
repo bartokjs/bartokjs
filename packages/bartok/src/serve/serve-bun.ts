@@ -5,12 +5,14 @@ import {
 } from "../adapter-bun/bun-handler.ts";
 import { fail } from "../adapter-fetch/fetch-response.ts";
 import { printError } from "../composer.ts";
+import type { ForwardingOptions } from "../forwarding.ts";
 import {
 	AbstractServer,
 	forwardingOf,
 	IN_SECOND,
 	portOf,
 	refuseOwned,
+	unixOf,
 } from "./abstract-server.ts";
 import type { Servable, Server, ServerOptions } from "./serve-interface.ts";
 
@@ -124,7 +126,7 @@ const OWNED = {
 	fetch: "serve() handles the requests itself",
 	error: "serve() handles the errors itself, with onUnhandledError",
 	routes: "they would answer in place of the app",
-	unix: "serve() listens on a host and a port",
+	unix: IN_SECOND,
 };
 
 // The functions of `websocket`, which are those of `bunWebSocket`.
@@ -192,53 +194,75 @@ class BunServerImpl extends AbstractServer {
 		tls: unknown,
 	) {
 		super(app, options, !!tls);
-		const own = options.onUnhandledError;
 		// Not in the `try`: what is wrong with these is thrown.
 		const forwarding = forwardingOf(options);
+		const unix = unixOf(options);
 
-		try {
-			this.#server = Bun.serve({
-				...platform,
+		const start = (): void => {
+			let server: NativeServer;
+			try {
+				server = this.#listen(platform, forwarding, unix, tls);
+			} catch (error) {
+				// `ready` says that the server could not listen, as on the
+				// other runtimes: `serve()` does not throw for it.
+				this.onNativeListenError(error, start);
+				return;
+			}
 
-				fetch: createBunHandler(this.handler, {
-					...forwarding,
-					maxRequestBodySize: platform.maxRequestBodySize,
-					onUnhandledError: own,
-					waitUntil: this.waitUntil,
-					closingSignal: this.closingSignal,
-				}),
-				// What Bun asks when it cannot send what the adapter gave it,
-				// which is a file that it cannot open: Bun opens a file when it
-				// sends it. Without this Bun answers with a page of its own,
-				// which says where the file is when Bun is not told that it
-				// runs in production.
-				error: (error) => fail(error, own ?? printError, undefined),
-				// Bun upgrades no request on a server without these. A server
-				// that never upgrades one pays nothing for them, as far as
-				// that can be measured.
-				websocket: { ...platform.websocket, ...bunWebSocket },
-
-				hostname: options.hostname,
-				port: portOf(options.port),
-				reusePort: options.reusePort,
-				ipv6Only: options.ipv6Only,
-				tls,
-				// Not said at all without it: Bun calls it experimental.
-				...(options.http2 && { http2: true }),
-			});
-		} catch (error) {
-			// `ready` says that the server could not listen, as on the other
-			// runtimes: `serve()` does not throw for it.
-			this.onNativeError(error);
-			return;
-		}
-
-		// `Bun.serve` listens when it returns.
-		this.onNativeListening({
-			hostname: this.#server.hostname ?? "",
-			port: this.#server.port ?? 0,
-		});
+			this.#server = server;
+			// `Bun.serve` listens when it returns.
+			this.onNativeListening(
+				unix === undefined
+					? { hostname: server.hostname ?? "", port: server.port ?? 0 }
+					: { hostname: "", port: 0, unix },
+			);
+		};
+		start();
 		this.installGracefulShutdown();
+	}
+
+	#listen(
+		platform: BunServerOptions,
+		forwarding: ForwardingOptions,
+		unix: string | undefined,
+		tls: unknown,
+	): NativeServer {
+		const options = this.options;
+		const own = options.onUnhandledError;
+		return Bun.serve({
+			...platform,
+
+			fetch: createBunHandler(this.handler, {
+				...forwarding,
+				unixSocket: unix !== undefined,
+				maxRequestBodySize: platform.maxRequestBodySize,
+				onUnhandledError: own,
+				waitUntil: this.waitUntil,
+				closingSignal: this.closingSignal,
+			}),
+			// What Bun asks when it cannot send what the adapter gave it,
+			// which is a file that it cannot open: Bun opens a file when it
+			// sends it. Without this Bun answers with a page of its own,
+			// which says where the file is when Bun is not told that it
+			// runs in production.
+			error: (error) => fail(error, own ?? printError, undefined),
+			// Bun upgrades no request on a server without these. A server
+			// that never upgrades one pays nothing for them, as far as
+			// that can be measured.
+			websocket: { ...platform.websocket, ...bunWebSocket },
+
+			...(unix === undefined
+				? {
+						hostname: options.hostname,
+						port: portOf(options.port),
+						reusePort: options.reusePort,
+						ipv6Only: options.ipv6Only,
+					}
+				: { unix }),
+			tls,
+			// Not said at all without it: Bun calls it experimental.
+			...(options.http2 && { http2: true }),
+		});
 	}
 
 	/** The server that `Bun.serve` returned. */

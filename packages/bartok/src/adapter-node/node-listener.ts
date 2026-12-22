@@ -11,7 +11,7 @@ import { printError, type Handler } from "../composer.ts";
 import {
 	behindProxy,
 	createForwarding,
-	type ForwardingOptions,
+	type ListenerForwardingOptions,
 } from "../forwarding.ts";
 import type { ResponseHeaders } from "../headers.ts";
 import type { BaseContext, RequestOwner } from "../request.ts";
@@ -517,7 +517,7 @@ function fail404(res: ServerResponse): void {
 	if (!res.writableEnded) res.end();
 }
 
-export interface NodeListenerOptions extends ForwardingOptions {
+export interface NodeListenerOptions extends ListenerForwardingOptions {
 	/**
 	 * Middleware of Node, as Connect and Express have them, around the app:
 	 * a list that runs before it, or `{ before, after }`.

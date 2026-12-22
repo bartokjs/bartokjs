@@ -2,14 +2,14 @@ import { describe, expect, test } from "vitest";
 import {
 	behindProxy,
 	createForwarding,
-	type ForwardingOptions,
+	type ListenerForwardingOptions,
 } from "./forwarding.ts";
 import type { BartokRequest } from "./request.ts";
 
 // What the proxies say of a request with these headers, which came from
 // `peer`.
 function said(
-	options: ForwardingOptions,
+	options: ListenerForwardingOptions,
 	headers: Record<string, string>,
 	peer: string | null = "10.0.0.1",
 ) {
@@ -207,6 +207,46 @@ describe("the address of the client", () => {
 	});
 });
 
+describe("a server on a Unix domain socket", () => {
+	const headers = {
+		"x-forwarded-for": "1.1.1.1, 203.0.113.7",
+		"x-forwarded-proto": "https",
+	};
+
+	test("what connects has no address, and is believed as the first proxy", () => {
+		for (const proxy of [1, ["10.0.0.0/8"], () => false]) {
+			expect(said({ proxy, unixSocket: true }, headers, null)).toMatchObject({
+				address: "203.0.113.7",
+				scheme: "https",
+			});
+		}
+		expect(said({ proxy: 2, unixSocket: true }, headers, null).address).toBe(
+			"1.1.1.1",
+		);
+	});
+
+	test("without it, what has no address is believed by a number alone", () => {
+		expect(said({ proxy: 1 }, headers, null).address).toBe("203.0.113.7");
+		for (const proxy of [["10.0.0.0/8"], () => true]) {
+			expect(said({ proxy }, headers, null)).toMatchObject({
+				address: null,
+				scheme: undefined,
+			});
+		}
+	});
+
+	test("what connects with an address is asked about as ever", () => {
+		expect(
+			said({ proxy: ["10.0.0.0/8"], unixSocket: true }, headers, "192.0.2.1")
+				.address,
+		).toBe("192.0.2.1");
+	});
+
+	test("nothing is believed without `proxy`", () => {
+		expect(createForwarding({ unixSocket: true })).toBeUndefined();
+	});
+});
+
 describe("the scheme and the host", () => {
 	test("the scheme is believed with the address, and the host is not until it is asked for", () => {
 		const headers = {
@@ -386,7 +426,10 @@ describe("a class of requests behind a proxy", () => {
 		headers: Record<string, string>,
 	) => BartokRequest & Connected;
 
-	const make = (options: ForwardingOptions, headers: Record<string, string>) =>
+	const make = (
+		options: ListenerForwardingOptions,
+		headers: Record<string, string>,
+	) =>
 		new (
 			behindProxy(
 				Connected as unknown as Made,

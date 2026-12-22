@@ -9,6 +9,8 @@ export {
 	IN_SECOND,
 	portOf,
 	refuseOwned,
+	removeStaleSocket,
+	unixOf,
 } from "./abstract-server.ts";
 export type { AbstractServerOptions } from "./abstract-server.ts";
 

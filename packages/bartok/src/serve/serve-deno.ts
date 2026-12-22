@@ -4,12 +4,14 @@ import {
 } from "../adapter-deno/deno-handler.ts";
 import { fail, reportedErrors } from "../adapter-fetch/fetch-response.ts";
 import { printError } from "../composer.ts";
+import type { ForwardingOptions } from "../forwarding.ts";
 import {
 	AbstractServer,
 	forwardingOf,
 	IN_SECOND,
 	portOf,
 	refuseOwned,
+	unixOf,
 } from "./abstract-server.ts";
 import type { Servable, Server, ServerOptions } from "./serve-interface.ts";
 
@@ -22,7 +24,11 @@ declare const Deno: {
 			port?: number;
 			reusePort?: boolean;
 			signal?: AbortSignal;
-			onListen?(address: { hostname: string; port: number }): void;
+			onListen?(
+				address:
+					| { transport?: "tcp"; hostname: string; port: number }
+					| { transport: "unix"; path: string },
+			): void;
 			onError?(error: unknown): Response;
 			key?: unknown;
 			cert?: unknown;
@@ -93,7 +99,7 @@ const OWNED = {
 	onError: "serve() handles the errors itself, with onUnhandledError",
 	onListen: "serve() has onListening, in the second argument",
 	signal: "serve() closes the server itself, with server.close()",
-	path: "serve() listens on a host and a port",
+	path: "serve() has it as unix, in the second argument",
 };
 
 /**
@@ -138,6 +144,16 @@ export function serve(
 		);
 	}
 
+	// Deno would serve it without TLS, and say nothing.
+	if (
+		options.unix !== undefined &&
+		(tls || own.key !== undefined || own.cert !== undefined)
+	) {
+		throw new Error(
+			"Deno has no TLS on a Unix domain socket: remove tls, or unix",
+		);
+	}
+
 	return new DenoServer(app, options, platform);
 }
 
@@ -156,64 +172,88 @@ class DenoServer extends AbstractServer {
 		const { lazyAbort, ...native } = platform;
 		const secure = !!tls || (native as { key?: unknown }).key !== undefined;
 		super(app, options, secure);
-		const own = options.onUnhandledError;
 		// Not in the `try`: what is wrong with these is thrown.
 		const forwarding = forwardingOf(options);
+		const unix = unixOf(options);
 
-		try {
-			this.#server = Deno.serve(
-				{
-					...native,
+		const start = (): void => {
+			let server: NativeServer;
+			try {
+				server = this.#listen(native, forwarding, unix, lazyAbort, secure);
+			} catch (error) {
+				// `ready` says that the server could not listen, as on the
+				// other runtimes: `serve()` does not throw for it.
+				this.onNativeListenError(error, start);
+				return;
+			}
 
-					hostname: options.hostname,
-					port: portOf(options.port),
-					reusePort: options.reusePort,
-					signal: this.#abortController.signal,
-					// With this Deno does not log a line of its own.
-					onListen: (address) => {
-						this.onNativeListening({
-							hostname: address.hostname,
-							port: address.port,
-						});
-					},
-					// What Deno tells when the body of a response fails while it
-					// is sent. The adapter has reported it already when the body
-					// was one that it reads itself. A web stream that a handler
-					// made is read by Deno, and this is where its error is heard
-					// of. Without this Deno prints both.
-					onError: (error) =>
-						typeof error === "object" &&
-						error !== null &&
-						reportedErrors.has(error)
-							? new Response(null, { status: 500 })
-							: fail(error, own ?? printError, undefined),
-					...(tls
-						? { key: stringifyPem(tls.key), cert: stringifyPem(tls.cert) }
-						: {}),
-				},
-				createDenoHandler(this.handler, {
-					...forwarding,
-					// The server knows how it listens: the adapter does not
-					// have to learn it from the requests.
-					scheme: secure ? "https" : "http",
-					lazyAbort,
-					onUnhandledError: own,
-					waitUntil: this.waitUntil,
-					closingSignal: this.closingSignal,
-				}),
-			);
-		} catch (error) {
-			// `ready` says that the server could not listen, as on the other
-			// runtimes: `serve()` does not throw for it.
-			this.onNativeError(error);
-			return;
-		}
-
-		// Settles when the server is over, by `shutdown()` or by the signal.
-		const onFinished = () => this.onNativeClose();
-		void this.#server.finished.then(onFinished, onFinished);
-
+			this.#server = server;
+			// Settles when the server is over, by `shutdown()` or by the
+			// signal.
+			const onFinished = () => this.onNativeClose();
+			void server.finished.then(onFinished, onFinished);
+		};
+		start();
 		this.installGracefulShutdown();
+	}
+
+	#listen(
+		native: object,
+		forwarding: ForwardingOptions,
+		unix: string | undefined,
+		lazyAbort: boolean | undefined,
+		secure: boolean,
+	): NativeServer {
+		const options = this.options;
+		const tls = options.tls;
+		const own = options.onUnhandledError;
+		return Deno.serve(
+			{
+				...native,
+
+				...(unix === undefined
+					? {
+							hostname: options.hostname,
+							port: portOf(options.port),
+							reusePort: options.reusePort,
+						}
+					: { path: unix }),
+				signal: this.#abortController.signal,
+				// With this Deno does not log a line of its own.
+				onListen: (address) => {
+					this.onNativeListening(
+						address.transport === "unix"
+							? { hostname: "", port: 0, unix: address.path }
+							: { hostname: address.hostname, port: address.port },
+					);
+				},
+				// What Deno tells when the body of a response fails while it
+				// is sent. The adapter has reported it already when the body
+				// was one that it reads itself. A web stream that a handler
+				// made is read by Deno, and this is where its error is heard
+				// of. Without this Deno prints both.
+				onError: (error) =>
+					typeof error === "object" &&
+					error !== null &&
+					reportedErrors.has(error)
+						? new Response(null, { status: 500 })
+						: fail(error, own ?? printError, undefined),
+				...(tls
+					? { key: stringifyPem(tls.key), cert: stringifyPem(tls.cert) }
+					: {}),
+			},
+			createDenoHandler(this.handler, {
+				...forwarding,
+				unixSocket: unix !== undefined,
+				// The server knows how it listens: the adapter does not
+				// have to learn it from the requests.
+				scheme: secure ? "https" : "http",
+				lazyAbort,
+				onUnhandledError: own,
+				waitUntil: this.waitUntil,
+				closingSignal: this.closingSignal,
+			}),
+		);
 	}
 
 	/** The server that `Deno.serve` returned. */

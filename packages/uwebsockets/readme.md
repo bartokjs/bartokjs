@@ -28,6 +28,7 @@ This `serve()` is Bartok's `serve()` (`bartokjs/serve`) on a uWebSockets.js serv
 - **`tls` takes the options of the library's `SSLApp()`.** They're file names (`key_file_name`, `cert_file_name`, `ca_file_name`, `passphrase`, and the rest), and not the contents of the files. The library reads the files itself, and it doesn't say what's wrong with them. `serve()` throws when the library rejects them.
 - **There's no `http2` and no `ipv6Only`.** The library supports neither. Without a `hostname`, the server listens on IPv6 and IPv4.
 - **`reusePort` only shares a port on Linux**, and only a port that's given explicitly. The library has nothing for it on other systems. Without it, the server can't listen on a port that another server uses, as on the runtimes. The library doesn't say why it can't listen, so the error of `ready` doesn't either.
+- **With `unix`, `serve()` checks the path before the library listens on it.** The library replaces whatever is at the path, including a regular file and the socket of a running server, and it leaves the socket file behind when it closes. `serve()` only replaces a socket file that no server listens on, and it removes its own socket file when it closes, as on the runtimes.
 - **`webSocket`** has the library's limits for WebSockets. See below.
 - **All options are in one object.** In Bartok, a runtime's `serve()` takes that runtime's own options as a third argument. This `serve()` has no third argument: The library's own options (`tls`, `webSocket`) are among the others.
 - **`server.app`** is the library's app, for the things that only the library has: `publish()`, more server names, or a route of your own.
@@ -85,6 +86,7 @@ App()
 
 - **`scheme`**: `"https"` for an `SSLApp`. Without the option, it's `"http"`. The library doesn't say which of the two an app is, so your program has to.
 - **`origin`** and **`proxy`** are for a server behind a proxy. With them, a request has the public scheme, the public host, and the client's address. Every Bartok adapter has these two options, and Bartok's documentation explains them under "Behind a proxy".
+- **`unixSocket: true`** is for an app that listens on a Unix domain socket (`listen_unix()`). A peer on a socket has no address, and with this option, `proxy` trusts it as the first proxy. `serve()` sets it when it's given `unix`.
 - **`onUnhandledError`**, **`waitUntil`**, and **`closingSignal`** are the same as in every Bartok adapter. `serve()` provides all three, and the `scheme`. An error is reported in one place: An error during a run goes to the handler's `onUnhandledError`, and an error while a response is being sent goes to this one. If only one of the two was given, it gets both kinds.
 
 ## What is different on uWebSockets.js

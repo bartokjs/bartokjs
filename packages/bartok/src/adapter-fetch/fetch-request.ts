@@ -104,6 +104,11 @@ export function targetOfRawUrl(
 		start = 7;
 	} else if (url.startsWith("https://")) {
 		start = 8;
+	} else if (url.startsWith("http+unix://")) {
+		// What Deno says for a request that came over a Unix domain socket.
+		start = 12;
+	} else if (url.startsWith("https+unix://")) {
+		start = 13;
 	} else {
 		return undefined;
 	}

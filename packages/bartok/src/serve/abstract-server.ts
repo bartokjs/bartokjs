@@ -1,3 +1,4 @@
+import { chmodSync, lstatSync, unlinkSync } from "node:fs";
 import process from "node:process";
 import { printError, type Handler } from "../composer.ts";
 import { createForwarding, type ForwardingOptions } from "../forwarding.ts";
@@ -78,6 +79,10 @@ export abstract class AbstractServer<
 	// process after a signal waits for it.
 	#afterClosed: Promise<void> | undefined;
 
+	// Whether the file of a Unix domain socket was looked at already, when
+	// the server could not listen there: once.
+	#lookedAtSocket = false;
+
 	#pendingPromises = new Set<Promise<unknown>>();
 	#forced = false;
 	#waitUntilAbort: (() => void) | null = null;
@@ -145,6 +150,21 @@ export abstract class AbstractServer<
 	protected onNativeListening(address: ServerAddress): void {
 		this.address = address;
 		this.state = "listening";
+
+		const mode = this.options.unixMode;
+		if (address.unix !== undefined && mode !== undefined) {
+			try {
+				chmodSync(address.unix, mode);
+			} catch (error) {
+				// It listens where those that were to connect may not be
+				// able to: it is closed, and `ready` says why.
+				this.#rejectReady(error);
+				this.#tellUnlessRead(error);
+				void this.close({ force: true });
+				return;
+			}
+		}
+
 		this.#resolveReady();
 		this.#dispatchListening(address);
 	}
@@ -155,12 +175,41 @@ export abstract class AbstractServer<
 		this.state = "closed";
 		this.#rejectReady(error);
 		this.#resolveClosed();
+		this.#tellUnlessRead(error);
+	}
 
-		// A program that never looked at `ready` would end as if all were
-		// well, with nothing said: `serve(app)` and no more is such a
-		// program. It is told here, and the process ends with a code that
-		// says so. The program gets a turn to look first: Bun and Deno say
-		// that they cannot listen while `serve()` still runs.
+	/**
+	 * The runtime's server could not listen, and `again` tries once more.
+	 * For a server on a Unix domain socket whose file was there: a file
+	 * that is a socket and that nobody answers on was left by a server that
+	 * ended without closing, so it is removed and `again` is called, once.
+	 * Anything else is as `onNativeError`.
+	 */
+	protected onNativeListenError(error: unknown, again: () => void): void {
+		const path = this.options.unix;
+		if (
+			path === undefined ||
+			this.#lookedAtSocket ||
+			this.state !== "starting" ||
+			!isAddressInUse(error)
+		) {
+			this.onNativeError(error);
+			return;
+		}
+
+		this.#lookedAtSocket = true;
+		void removeStaleSocket(path).then((removed) => {
+			if (removed) again();
+			else this.onNativeError(error);
+		});
+	}
+
+	// A program that never looked at `ready` would end as if all were
+	// well, with nothing said: `serve(app)` and no more is such a
+	// program. It is told here, and the process ends with a code that
+	// says so. The program gets a turn to look first: Bun and Deno say
+	// that they cannot listen while `serve()` still runs.
+	#tellUnlessRead(error: unknown): void {
 		setTimeout(() => {
 			if (this.#readyRead) return;
 			console.error(error);
@@ -290,6 +339,11 @@ export abstract class AbstractServer<
 		if (this.options.onListening) {
 			this.options.onListening(address);
 		} else if (!this.options.silent) {
+			if (address.unix !== undefined) {
+				log(`Listening on unix:${address.unix}`);
+				return;
+			}
+
 			const protocol = this.isSecure ? "https" : "http";
 			const host = displayHostname(address.hostname);
 			log(`Listening on ${protocol}://${host}:${address.port}`);
@@ -523,6 +577,81 @@ export function forwardingOf(options: ForwardingOptions): ForwardingOptions {
 	createForwarding({ origin, proxy });
 
 	return { origin, proxy };
+}
+
+/**
+ * The path of the Unix domain socket that the options ask for, and
+ * `undefined` for a server on a host and a port.
+ *
+ * @throws {TypeError} For a path that is none, for `unixMode` without it,
+ *   and for what a host and a port alone have.
+ */
+export function unixOf(options: AbstractServerOptions): string | undefined {
+	const unix = options.unix;
+	if (unix === undefined) {
+		if (options.unixMode !== undefined) {
+			throw new TypeError(
+				"serve(): unixMode is the mode of the file of unix, which is not given",
+			);
+		}
+		return undefined;
+	}
+
+	if (typeof unix !== "string" || unix === "") {
+		throw new TypeError(
+			"serve(): unix is the path of a Unix domain socket, such as /run/app.sock",
+		);
+	}
+	for (const name of ["port", "hostname", "reusePort", "ipv6Only"] as const) {
+		if (options[name] !== undefined) {
+			throw new TypeError(
+				`serve(): ${name} cannot be given with unix: a Unix domain socket has a path, and no host or port`,
+			);
+		}
+	}
+	return unix;
+}
+
+/**
+ * Removes the file of a Unix domain socket that nobody listens on, and
+ * says whether it did. A file that is no socket is left alone, and so is
+ * one where somebody answers, or where that cannot be told.
+ */
+export async function removeStaleSocket(path: string): Promise<boolean> {
+	try {
+		if (!lstatSync(path).isSocket()) return false;
+	} catch {
+		return false;
+	}
+
+	// Loaded when it is needed, which is after a server that did not close.
+	const { connect } = await import("node:net");
+	const refused = await new Promise<boolean>((resolve) => {
+		const socket = connect(path);
+		socket.once("connect", () => {
+			socket.destroy();
+			resolve(false);
+		});
+		socket.once("error", (error: { code?: string }) =>
+			resolve(error.code === "ECONNREFUSED"),
+		);
+	});
+	if (!refused) return false;
+
+	try {
+		unlinkSync(path);
+	} catch {
+		return false;
+	}
+	return true;
+}
+
+// As Node and Bun say it, and as Deno does.
+function isAddressInUse(error: unknown): boolean {
+	return (
+		(error as { code?: unknown } | null)?.code === "EADDRINUSE" ||
+		(error as { name?: unknown } | null)?.name === "AddrInUse"
+	);
 }
 
 /**

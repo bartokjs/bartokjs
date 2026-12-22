@@ -30,7 +30,7 @@ The same file runs on all three runtimes, because `bartokjs/serve` resolves to t
 
 An invalid value, like `PORT=abc`, makes `serve()` throw. It doesn't fall back to the default.
 
-By default, the server listens on every address of the machine (`::`), which is what a container needs. Set `hostname: "127.0.0.1"` to only accept connections from the same machine, for example when a proxy on that machine is the server's only client.
+By default, the server listens on every address of the machine (`::`), which is what a container needs. Set `hostname: "127.0.0.1"` to only accept connections from the same machine, for example when a proxy on that machine is the server's only client. With [`unix`](behind-a-proxy.md#a-unix-domain-socket), the server listens on a Unix domain socket for that proxy, and has no port.
 
 **If clients don't connect to the server directly, set `ORIGIN` or `TRUST_PROXY`.** Otherwise, requests report `http` as the scheme, the proxy's address as the client's, and possibly an internal host name. This applies to nearly every deployed server. [Behind a proxy](behind-a-proxy.md) explains both settings.
 

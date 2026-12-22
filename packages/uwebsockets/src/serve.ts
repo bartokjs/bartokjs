@@ -1,7 +1,10 @@
+import { lstatSync, unlinkSync } from "node:fs";
 import {
 	AbstractServer,
 	forwardingOf,
 	portOf,
+	removeStaleSocket,
+	unixOf,
 	type Servable,
 	type Server,
 	type ServerOptions,
@@ -122,12 +125,17 @@ class UWebSocketsServerImpl
 	// The open WebSockets.
 	#sockets = 0;
 	#appClosed = false;
+	// The path of the Unix domain socket, once the server listens on one:
+	// the library leaves the file where it is when it closes.
+	#unix: string | undefined;
 
 	constructor(app: Servable, options: UWebSocketsServerOptions) {
 		super(app, options);
 		// What is wrong with these is thrown, before anything is started.
 		const forwarding = forwardingOf(options);
-		const port = portOf(options.port);
+		const unix = unixOf(options);
+		// The `PORT` of the environment is not read for a socket.
+		const port = unix === undefined ? portOf(options.port) : 0;
 		const hostname = options.hostname;
 
 		let native: TemplatedApp;
@@ -150,6 +158,7 @@ class UWebSocketsServerImpl
 			this.handler,
 			{
 				...forwarding,
+				unixSocket: unix !== undefined,
 				scheme: options.tls ? "https" : "http",
 				onUnhandledError: options.onUnhandledError,
 				waitUntil: this.waitUntil,
@@ -181,20 +190,60 @@ class UWebSocketsServerImpl
 				// runtimes: `serve()` does not throw for it.
 				this.onNativeError(
 					new Error(
-						`uWebSockets.js could not listen on ${hostname ?? "*"}:${port}. It does not say why: most often the port is in use.`,
+						unix === undefined
+							? `uWebSockets.js could not listen on ${hostname ?? "*"}:${port}. It does not say why: most often the port is in use.`
+							: `uWebSockets.js could not listen on the Unix domain socket ${unix}. It does not say why: most often its folder is missing, or may not be written to.`,
 					),
 				);
 				return;
 			}
 
 			this.#listenSocket = socket;
-			this.onNativeListening({
-				// Without a hostname the library listens for IPv6 and IPv4.
-				hostname: hostname ?? "::",
-				port: uWS.us_socket_local_port(socket),
-			});
+			if (unix !== undefined) this.#unix = unix;
+			this.onNativeListening(
+				unix === undefined
+					? {
+							// Without a hostname the library listens for IPv6
+							// and IPv4.
+							hostname: hostname ?? "::",
+							port: uWS.us_socket_local_port(socket),
+						}
+					: { hostname: "", port: 0, unix },
+			);
 			this.installGracefulShutdown();
 		};
+
+		if (unix !== undefined) {
+			// The library removes whatever is at the path and listens
+			// there, also when it is a file, or the socket of a server
+			// that runs. So what is there is looked at first, as the
+			// runtimes do it: only a socket that nobody answers on is
+			// removed.
+			let taken = true;
+			try {
+				lstatSync(unix);
+			} catch {
+				taken = false;
+			}
+			if (!taken) {
+				native.listen_unix(listening, unix);
+				return;
+			}
+
+			void removeStaleSocket(unix).then((removed) => {
+				if (removed) {
+					native.listen_unix(listening, unix);
+					return;
+				}
+				this.onNativeError(
+					Object.assign(
+						new Error(`listen EADDRINUSE: address already in use ${unix}`),
+						{ code: "EADDRINUSE" },
+					),
+				);
+			});
+			return;
+		}
 
 		// A port that another server has is refused, as the runtimes refuse
 		// it, unless it is asked for.
@@ -207,6 +256,13 @@ class UWebSocketsServerImpl
 		if (this.#listenSocket) {
 			uWS.us_listen_socket_close(this.#listenSocket);
 			this.#listenSocket = null;
+			if (this.#unix !== undefined) {
+				try {
+					unlinkSync(this.#unix);
+				} catch {
+					// Gone already.
+				}
+			}
 		}
 
 		if (force) {

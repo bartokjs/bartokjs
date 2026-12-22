@@ -7,7 +7,7 @@ import { printError, type Awaitable, type Handler } from "../composer.ts";
 import {
 	behindProxy,
 	createForwarding,
-	type ForwardingOptions,
+	type ListenerForwardingOptions,
 } from "../forwarding.ts";
 import {
 	clientAddress,
@@ -106,7 +106,7 @@ declare module "bartokjs" {
 	}
 }
 
-export interface BunHandlerOptions extends ForwardingOptions {
+export interface BunHandlerOptions extends ListenerForwardingOptions {
 	/**
 	 * What `Bun.serve` is given as `maxRequestBodySize`: the largest body
 	 * that the server lets through. The default is Bun's own, 128 MiB.

@@ -36,7 +36,7 @@ const server = serve(
 
 - **The third argument takes the options of the runtime's own server, and a few of Bartok's.** On Node, these are the options of `createServer()` from `node:http` (with `tls`, those of `node:https`), `backlog` and `exclusive` of `listen()`, and Bartok's `middleware`, `lazyAbort`, and `dropPreRequestSockets`. On Bun, they're the options of `Bun.serve`: `idleTimeout`, `maxRequestBodySize` (which is passed to the body parsers as well), `development`, and the limits in `websocket`. On Deno, they're the options of `Deno.serve`, and Bartok's `lazyAbort`.
 - **It's typed with the runtime's own types.** Node's types are always used. Bun's and Deno's types are used when the program has them (`@types/bun`, or Deno's own type checker). When the program doesn't have them, the argument accepts anything. Bartok doesn't reference the types of either runtime, so a program on Node doesn't get them.
-- **The options that `serve()` sets itself can't be given there**: the address to listen on (`port`, `hostname`, `reusePort`), the handlers for requests and errors, the signal that stops the server, and Bun's `routes`. They aren't in the type, and when one is given, `serve()` throws with a message that says where the option belongs.
+- **The options that `serve()` sets itself can't be given there**: the address to listen on (`port`, `hostname`, `reusePort`, and the path of a Unix domain socket, which is [`unix`](#listening-on-a-unix-domain-socket) in the second argument), the handlers for requests and errors, the signal that stops the server, and Bun's `routes`. They aren't in the type, and when one is given, `serve()` throws with a message that says where the option belongs.
 - **TLS keys can be given there, in the formats that only one runtime takes**: `pfx` on Node, a `tls` with `serverName` on Bun, `keyFormat` on Deno. They create an HTTPS server, as `tls` does. Give a key in only one of the two places: `serve()` throws when a key is in both.
 - **The runtime's own server** is `server.node`, `server.bun`, or `server.deno`, for the features that only it has.
 
@@ -68,6 +68,29 @@ With either option, a request's `scheme`, `rawHost`, and `remoteAddress` have th
 - **Which headers.** By default, `address` is `"x-forwarded-for"` and `scheme` is `"x-forwarded-proto"`. `false` means that no header is trusted for that value. `"forwarded"` is the header of RFC 7239, and it can be named for any of the three. If your proxy has its own header for the address, name it the same way: `address: "cf-connecting-ip"`, `"x-real-ip"`. In a header that each proxy appends to, the entry of the proxy nearest to the client is used.
 - **Environment variables.** Without `origin`, `serve()` reads the `ORIGIN` environment variable, and without `proxy`, it reads `TRUST_PROXY`: a number of proxies (`1`), or a comma-separated list of addresses and ranges. An invalid value makes `serve()` throw, as with `PORT`. `proxy: 0` trusts no proxy, whatever the environment variable says.
 - **The adapters take the same two options**, for a program that starts its server itself: `createNodeListener`, `createNodeMiddleware`, `createBunHandler`, `createDenoHandler`, `createFetchHandler`, and the adapter of `@bartokjs/uwebsockets`. They don't read the environment variables. A server that's given neither option has the same requests as before, at no extra cost.
-- **A list needs the address of the peer that connected.** A server on a Unix socket has no such address, and a Fetch API handler only has one when its `remoteAddress` option provides it. Use a number there.
+- **A list needs the address of the peer that connected.** A Fetch API handler only has one when its `remoteAddress` option provides it, so use a number there. A server on a [Unix domain socket](#listening-on-a-unix-domain-socket) has no such address either, and it trusts the peer without one.
 - **On Cloudflare Workers and Fastly Compute**, the platform is the proxy, and their adapters provide the client's address themselves.
 - **Not read:** `X-Forwarded-Port` and `X-Forwarded-Prefix`. A public port is part of the `origin`, or of the host that the proxy reports.
+
+## Listening on a Unix domain socket
+
+`unix` makes the server listen on a Unix domain socket instead of a host and a port. A reverse proxy on the same machine connects to the socket's path, and the server has no open port.
+
+```ts
+const server = serve(app, {
+  unix: "/run/links/app.sock",
+  unixMode: 0o660,
+  proxy: 1,
+});
+await server.ready;
+console.log(server.address);
+// { hostname: "", port: 0, unix: "/run/links/app.sock" }
+```
+
+- **`unix` replaces the address.** `serve()` throws when `port`, `hostname`, `reusePort`, or `ipv6Only` is given with it, and it doesn't read the `PORT` environment variable. The other options work as they do on a port, except for `tls` on Deno.
+- **`serve()` removes a stale socket file.** A server that's killed leaves its socket file behind, and no server can listen on a path that exists. When the path exists, `serve()` connects to it. If the connection is refused, no server is listening there, so `serve()` removes the file and listens. If a server accepts the connection, or if the file isn't a socket, `ready` rejects, and the file stays. `close()` removes the file.
+- **`unixMode` sets the permissions of the socket file.** A process needs write permission on the file to connect. Without `unixMode`, the file has the permissions that the process's umask allows, usually `0o755`, so only the server's own user can connect. nginx's worker processes typically run as another user, and nginx then responds with a 502. `0o660` lets the file's group connect. `serve()` sets the mode after the server starts to listen and before `ready` resolves, and `serve()` throws when `unixMode` is given without `unix`.
+- **`server.address`** has the path as `unix`, an empty `hostname`, and `0` as the `port`. `onListening` receives the same object, and the log line is `Listening on unix:/run/links/app.sock`.
+- **A connection on the socket has no address.** `request.remoteAddress` is `null` without `proxy`. With `proxy`, the peer that connects on the socket is trusted as the first proxy, whether `proxy` is a number, a list, or a function: Only a process on the same machine with write permission on the file can connect. A list or a function then only applies to the proxies before that one.
+- **TLS.** `tls` makes it an HTTPS server on Node and on Bun. Deno serves a Unix domain socket without TLS, so on Deno, `serve()` throws when `tls` is given with `unix`.
+- **The adapters take `unixSocket: true`**, for a program that starts its own server on a Unix domain socket: `createNodeListener`, `createBunHandler`, `createDenoHandler`, and the adapter of `@bartokjs/uwebsockets`. With it, `proxy` trusts the peer without an address, as `serve()` does.

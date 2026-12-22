@@ -38,6 +38,30 @@ example.com {
 
 Use this with `TRUST_PROXY=1`. Caddy passes the `Host` header on, and sets `X-Forwarded-For` and `X-Forwarded-Proto` by itself.
 
+## A Unix domain socket
+
+When the proxy runs on the same machine, the server can listen on a Unix domain socket instead of a port. The server then has no open port, and only a process with write permission on the socket file can connect.
+
+```ts
+serve(app, { unix: "/run/links/app.sock", unixMode: 0o660 });
+```
+
+In nginx, the `proxy_pass` line names the socket, and the other lines stay the same:
+
+```nginx
+proxy_pass http://unix:/run/links/app.sock;
+```
+
+In Caddy:
+
+```
+example.com {
+    reverse_proxy unix//run/links/app.sock
+}
+```
+
+`TRUST_PROXY=1` works as it does on a port. The proxy's user must have write permission on the socket file. Without `unixMode`, only the server's own user has it, and nginx responds with a 502 when its worker processes run as another user. `0o660` gives the permission to the file's group. [Listening on a Unix domain socket](reference/serve.md#listening-on-a-unix-domain-socket) in the reference describes both options.
+
 ## WebSockets
 
 Caddy proxies WebSocket connections without any configuration. nginx doesn't forward the two headers that request the upgrade, so the app receives an ordinary request, and [`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws) responds with a 426. Add the two headers to the configuration:

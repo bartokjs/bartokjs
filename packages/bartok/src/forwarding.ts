@@ -72,6 +72,21 @@ export interface ForwardingOptions {
 }
 
 /**
+ * {@link ForwardingOptions} for an adapter whose server can listen on a
+ * Unix domain socket.
+ */
+export interface ListenerForwardingOptions extends ForwardingOptions {
+	/**
+	 * The server listens on a Unix domain socket: what connects has no
+	 * address, and is believed as the first proxy whatever `proxy` lists,
+	 * since it is a program on the same machine that may write to the
+	 * socket's file. `serve()` says it for a server that was given `unix`.
+	 * Nothing is believed without `proxy`.
+	 */
+	unixSocket?: boolean;
+}
+
+/**
  * The options of {@link ForwardingOptions}, checked and made ready, for an
  * adapter: see {@link behindProxy}.
  */
@@ -112,7 +127,7 @@ export interface Forwarding {
  * neither of the three, and a list with what is no address or range.
  */
 export function createForwarding(
-	options: ForwardingOptions,
+	options: ListenerForwardingOptions,
 ): Forwarding | undefined {
 	let scheme: "http" | "https" | undefined;
 	let host: string | undefined;
@@ -129,7 +144,7 @@ export function createForwarding(
 		host = match[2]!;
 	}
 
-	const proxy = proxyOf(options.proxy);
+	const proxy = proxyOf(options.proxy, options.unixSocket);
 	if (!proxy) {
 		return scheme === undefined
 			? undefined
@@ -255,7 +270,10 @@ interface Proxy {
 	host: string | undefined;
 }
 
-function proxyOf(given: ForwardingOptions["proxy"]): Proxy | undefined {
+function proxyOf(
+	given: ForwardingOptions["proxy"],
+	unixSocket: boolean | undefined,
+): Proxy | undefined {
 	if (given === undefined) return undefined;
 
 	const options: ProxyOptions =
@@ -287,6 +305,14 @@ function proxyOf(given: ForwardingOptions["proxy"]): Proxy | undefined {
 		throw new TypeError(
 			"The proxies that are believed are a number of them, a list of addresses and ranges, or a function. There is no `true`: say how many there are",
 		);
+	}
+
+	// What connected over a Unix domain socket is the first proxy, and has
+	// no address to look up in a list or to ask a function about.
+	if (unixSocket) {
+		const listed = trusts;
+		trusts = (address, hop, bytes) =>
+			(hop === 0 && address === null) || listed(address, hop, bytes);
 	}
 
 	return {

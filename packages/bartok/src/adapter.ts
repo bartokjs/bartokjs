@@ -20,4 +20,4 @@ export { printError } from "./composer.ts";
 
 // For an adapter that takes `origin` and `proxy`, as those of this package do.
 export { behindProxy, createForwarding } from "./forwarding.ts";
-export type { Forwarding } from "./forwarding.ts";
+export type { Forwarding, ListenerForwardingOptions } from "./forwarding.ts";

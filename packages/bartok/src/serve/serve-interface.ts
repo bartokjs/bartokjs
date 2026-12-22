@@ -58,6 +58,31 @@ export interface ServerOptions extends ForwardingOptions {
 	ipv6Only?: boolean;
 
 	/**
+	 * The path of a Unix domain socket to listen on, in place of a host and
+	 * a port: for a server behind a reverse proxy on the same machine.
+	 * `port`, `hostname`, `reusePort` and `ipv6Only` are not taken with it,
+	 * and the `PORT` of the environment is not read. Deno has no TLS on
+	 * one, and does not take `tls` with it.
+	 *
+	 * A file that is there already and that nobody listens on (a server
+	 * that ended without closing leaves one) is removed first. Where a
+	 * server answers, or the file is no socket, `ready` rejects. The file
+	 * is removed when the server closes.
+	 *
+	 * What connects has no address, so `remoteAddress` of a request is
+	 * `null` unless `proxy` says where the client's address is. With
+	 * `proxy`, what connects is believed, whatever the option lists: only a
+	 * program on this machine that may write to the file can connect.
+	 */
+	unix?: string;
+	/**
+	 * The mode of the file of `unix`, as `chmod` takes it: `0o660` lets the
+	 * file's group connect. It is set once the server listens, before
+	 * `ready` resolves. Without it the file has what the process's umask
+	 * leaves, with which another user cannot connect on most systems.
+	 */
+	unixMode?: number;
+	/**
 	 * Called once the server listens, in place of the line that is logged
 	 * otherwise.
 	 */
@@ -134,7 +159,9 @@ export interface TlsOptions {
 export interface Server {
 	/**
 	 * Where the server listens: `null` until `ready` resolves. The port is the
-	 * real one, also when `0` was asked for.
+	 * real one, also when `0` was asked for. A server that was given `unix`
+	 * has the path of its socket as `unix`, an empty `hostname` and the
+	 * port `0`.
 	 */
 	readonly address: ServerAddress | null;
 
@@ -204,8 +231,15 @@ export interface Server {
 
 /** Where a server listens. */
 export interface ServerAddress {
+	/** Empty for a server on a Unix domain socket. */
 	hostname: string;
+	/** `0` for a server on a Unix domain socket. */
 	port: number;
+	/**
+	 * The path of the Unix domain socket, for a server that was given
+	 * `unix`: such a server has no host and no port.
+	 */
+	unix?: string;
 }
 
 /**

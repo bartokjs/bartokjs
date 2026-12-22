@@ -7,7 +7,7 @@ import { printError, type Handler } from "../composer.ts";
 import {
 	behindProxy,
 	createForwarding,
-	type ForwardingOptions,
+	type ListenerForwardingOptions,
 } from "../forwarding.ts";
 import {
 	clientAddress,
@@ -57,7 +57,7 @@ declare module "bartokjs" {
 	}
 }
 
-export interface DenoHandlerOptions extends ForwardingOptions {
+export interface DenoHandlerOptions extends ListenerForwardingOptions {
 	/**
 	 * How the server listens: `"https"` for one that was given a
 	 * certificate. The default is `"http"`. Deno tells a handler nothing

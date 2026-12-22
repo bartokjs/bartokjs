@@ -28,6 +28,7 @@ import {
 	IN_SECOND,
 	portOf,
 	refuseOwned,
+	unixOf,
 } from "./abstract-server.ts";
 import type {
 	Servable,
@@ -112,7 +113,7 @@ const OWNED = {
 	ipv6Only: IN_SECOND,
 	tls: IN_SECOND,
 	http2: IN_SECOND,
-	path: "serve() listens on a host and a port",
+	path: "serve() has it as unix, in the second argument",
 	signal: "serve() closes the server itself, with server.close()",
 	shouldUpgradeCallback: "serve() says which requests are upgrades",
 };
@@ -143,6 +144,7 @@ class NodeServer extends AbstractServer {
 		platform: NodeServerOptions,
 	) {
 		refuseOwned(platform, "Node", OWNED);
+		const unix = unixOf(options);
 		const tls = options.tls;
 		if (tls) {
 			for (const key of KEYS) {
@@ -173,6 +175,7 @@ class NodeServer extends AbstractServer {
 
 		const listenerOptions: NodeListenerOptions = {
 			...forwardingOf(this.options),
+			unixSocket: unix !== undefined,
 			lazyAbort,
 			middleware,
 			onUnhandledError: this.options.onUnhandledError,
@@ -201,15 +204,21 @@ class NodeServer extends AbstractServer {
 				},
 			);
 		}
-		this.#wireEvents();
-		this.node.listen({
-			host: this.options.hostname,
-			port: portOf(this.options.port),
-			ipv6Only: this.options.ipv6Only,
-			reusePort: this.options.reusePort,
-			backlog,
-			exclusive,
-		});
+		const listen = () =>
+			this.node.listen(
+				unix === undefined
+					? {
+							host: this.options.hostname,
+							port: portOf(this.options.port),
+							ipv6Only: this.options.ipv6Only,
+							reusePort: this.options.reusePort,
+							backlog,
+							exclusive,
+						}
+					: { path: unix, backlog, exclusive },
+			);
+		this.#wireEvents(listen);
+		listen();
 		this.installGracefulShutdown();
 	}
 
@@ -265,14 +274,20 @@ class NodeServer extends AbstractServer {
 		}
 	}
 
-	#wireEvents() {
+	#wireEvents(listen: () => void) {
 		this.node.on("listening", () => {
-			const addr = this.node.address() as { address: string; port: number };
-			this.onNativeListening({ hostname: addr.address, port: addr.port });
+			// The path, for a server on a Unix domain socket.
+			const addr = this.node.address() as
+				{ address: string; port: number } | string;
+			this.onNativeListening(
+				typeof addr === "string"
+					? { hostname: "", port: 0, unix: addr }
+					: { hostname: addr.address, port: addr.port },
+			);
 		});
 
 		this.node.on("error", (error: Error) => {
-			this.onNativeError(error);
+			this.onNativeListenError(error, listen);
 		});
 
 		this.node.on("close", () => {

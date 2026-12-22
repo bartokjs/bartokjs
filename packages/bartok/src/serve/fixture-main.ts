@@ -5,9 +5,21 @@
 // JSON for each. `serve <options as JSON>` starts one server and leaves it
 // to the tests to talk to it and to send it signals.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import {
+	existsSync,
+	lstatSync,
+	readFileSync,
+	renameSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { connect } from "node:http2";
-import { connect as connectTcp } from "node:net";
+import {
+	connect as connectTcp,
+	createServer as createTcpServer,
+} from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 import { bartok } from "../http.ts";
 import { BartokResponse, empty, json, text } from "../response.ts";
@@ -772,21 +784,21 @@ const checks: Record<string, Check> = {
 			if (runtime === "node") {
 				refused({ host: "::1" }, /has it as hostname/);
 				refused({ tls: {} }, /tls cannot be among/);
-				refused({ path: "/tmp/socket" }, /a host and a port/);
+				refused({ path: "/tmp/socket" }, /has it as unix/);
 				refused({ signal: new AbortController().signal }, /server\.close/);
 				refused({ shouldUpgradeCallback: () => true }, /upgrades/);
 			} else if (runtime === "bun") {
 				refused({ fetch: () => new Response() }, /fetch cannot be among/);
 				refused({ error: () => new Response() }, /onUnhandledError/);
 				refused({ routes: {} }, /in place of the app/);
-				refused({ unix: "/tmp/socket" }, /a host and a port/);
+				refused({ unix: "/tmp/socket" }, /unix cannot be among/);
 				refused({ websocket: { message() {} } }, /message cannot be among/);
 			} else {
 				refused({ handler: () => new Response() }, /handler cannot be among/);
 				refused({ onError: () => new Response() }, /onUnhandledError/);
 				refused({ onListen() {} }, /onListening/);
 				refused({ signal: new AbortController().signal }, /server\.close/);
-				refused({ path: "/tmp/socket" }, /a host and a port/);
+				refused({ path: "/tmp/socket" }, /has it as unix/);
 			}
 		},
 
@@ -874,8 +886,287 @@ const checks: Record<string, Check> = {
 		assert.throws(() =>
 			serve(hello, { ...QUIET, tls: { ...tls, cert: ["one", "two"] } }),
 		);
+
+		// Deno serves a Unix domain socket without TLS, whatever it is given.
+		const unix = socketPath();
+		assert.throws(
+			() => serve(hello, { ...UNIX, unix, tls }),
+			/no TLS on a Unix domain socket/,
+		);
+		assert.throws(
+			() => serve(hello, { ...UNIX, unix }, tls),
+			/no TLS on a Unix domain socket/,
+		);
+		assert.equal(existsSync(unix), false);
+	},
+
+	"listens on a Unix domain socket, and removes its file when it closes":
+		async (serve) => {
+			if (process.platform === "win32") return;
+			const unix = socketPath();
+
+			const server = serve(asked, { ...UNIX, unix });
+			await server.ready;
+			assert.deepEqual(server.address, { hostname: "", port: 0, unix });
+			assert.ok(lstatSync(unix).isSocket());
+
+			// Nothing is believed of what a proxy would say.
+			const answer = await askUnix(unix, "/request?a=1", {
+				"x-forwarded-for": "203.0.113.7",
+				"x-forwarded-proto": "https",
+			});
+			assert.equal(answer.status, 200);
+			assert.deepEqual(JSON.parse(answer.body), {
+				scheme: "http",
+				rawHost: "example.com",
+				remoteAddress: null,
+				url: "http://example.com/request?a=1",
+				path: "/request",
+			});
+
+			await within(server.close(), 2000, "close()");
+			assert.equal(existsSync(unix), false);
+		},
+
+	"onListening is told the path of a Unix domain socket": async (serve) => {
+		if (process.platform === "win32") return;
+		const unix = socketPath();
+
+		const seen: unknown[] = [];
+		const server = serve(asked, {
+			...UNIX,
+			unix,
+			silent: false,
+			onListening: (address) => seen.push(address),
+		});
+		await server.ready;
+		assert.deepEqual(seen, [{ hostname: "", port: 0, unix }]);
+		await within(server.close(), 2000, "close()");
+	},
+
+	"the file of a Unix domain socket that nobody listens on is replaced": async (
+		serve,
+	) => {
+		if (process.platform === "win32") return;
+		const unix = socketPath();
+		await leaveSocket(unix);
+		assert.ok(lstatSync(unix).isSocket());
+
+		const server = serve(asked, { ...UNIX, unix });
+		await within(server.ready, 2000, "ready");
+		assert.equal((await askUnix(unix, "/request")).status, 200);
+
+		await within(server.close(), 2000, "close()");
+		assert.equal(existsSync(unix), false);
+	},
+
+	"a Unix domain socket that a server listens on rejects ready": async (
+		serve,
+	) => {
+		if (process.platform === "win32") return;
+		const unix = socketPath();
+		const first = serve(asked, { ...UNIX, unix });
+		await first.ready;
+
+		const second = serve(asked, { ...UNIX, unix });
+		await assert.rejects(within(second.ready, 2000, "ready"));
+		assert.equal(second.state, "closed");
+		assert.equal(second.address, null);
+		await within(second.close(), 2000, "close()");
+
+		// The first one still has its socket.
+		assert.equal((await askUnix(unix, "/request")).status, 200);
+		await within(first.close(), 2000, "close()");
+		assert.equal(existsSync(unix), false);
+	},
+
+	"a file that is no socket is not taken for a Unix domain socket": async (
+		serve,
+	) => {
+		if (process.platform === "win32") return;
+		const unix = socketPath();
+		writeFileSync(unix, "kept");
+		try {
+			const server = serve(asked, { ...UNIX, unix });
+			await assert.rejects(within(server.ready, 2000, "ready"));
+			assert.equal(server.state, "closed");
+			assert.equal(readFileSync(unix, "utf8"), "kept");
+		} finally {
+			unlinkSync(unix);
+		}
+	},
+
+	"unixMode is the mode of the file of a Unix domain socket": async (serve) => {
+		if (process.platform === "win32") return;
+		for (const unixMode of [0o600, 0o666]) {
+			const unix = socketPath();
+			const server = serve(asked, { ...UNIX, unix, unixMode });
+			await server.ready;
+			assert.equal(lstatSync(unix).mode & 0o777, unixMode);
+			assert.equal((await askUnix(unix, "/request")).status, 200);
+			await within(server.close(), 2000, "close()");
+		}
+	},
+
+	"unix is given without a host and a port, and unixMode with unix": async (
+		serve,
+	) => {
+		const unix = socketPath();
+		const refused = (options: ServerOptions, what: RegExp) => {
+			assert.throws(() => serve(asked, { ...UNIX, ...options }), what);
+			assert.equal(existsSync(unix), false);
+		};
+		refused({ unix, port: 3000 }, /port cannot be given with unix/);
+		refused({ unix, port: 0 }, /port cannot be given with unix/);
+		refused({ unix, hostname: "::1" }, /hostname cannot be given with unix/);
+		refused({ unix, reusePort: true }, /reusePort cannot be given with unix/);
+		refused({ unix, ipv6Only: true }, /ipv6Only/);
+		refused({ unix: "" }, /the path of a Unix domain socket/);
+		refused({ unix: 3000 as never }, /the path of a Unix domain socket/);
+		refused({ unixMode: 0o660 }, /unixMode is the mode of the file of unix/);
+	},
+
+	"behind a proxy, what connects on a Unix domain socket is believed": async (
+		serve,
+	) => {
+		if (process.platform === "win32") return;
+		const headers = {
+			"x-forwarded-for": "1.1.1.1, 203.0.113.7",
+			"x-forwarded-proto": "https",
+			"x-forwarded-host": "links.example",
+		};
+
+		const ask = async (options: ServerOptions) => {
+			const unix = socketPath();
+			const server = serve(asked, { ...UNIX, ...options, unix });
+			await server.ready;
+			try {
+				const answer = await askUnix(unix, "/request", headers);
+				return JSON.parse(answer.body) as Record<string, unknown>;
+			} finally {
+				await within(server.close(), 2000, "close()");
+			}
+		};
+
+		const believed = {
+			scheme: "https",
+			rawHost: "example.com",
+			remoteAddress: "203.0.113.7",
+			url: "https://example.com/request",
+			path: "/request",
+		};
+		assert.deepEqual(await ask({ proxy: 1 }), believed);
+		// A list has no address for what connects on a socket: it is for
+		// the proxies before that one.
+		assert.deepEqual(await ask({ proxy: ["10.0.0.0/8"] }), believed);
+		assert.deepEqual(await ask({ proxy: ["203.0.113.0/24"] }), {
+			...believed,
+			remoteAddress: "1.1.1.1",
+		});
+		assert.deepEqual(await ask({ proxy: 2 }), {
+			...believed,
+			remoteAddress: "1.1.1.1",
+		});
+		// A function is asked about the proxies before it alone.
+		const hops: [string | null, number][] = [];
+		assert.deepEqual(
+			await ask({
+				proxy: (address, hop) => {
+					hops.push([address, hop]);
+					return false;
+				},
+			}),
+			believed,
+		);
+		// Once for each thing that is read of the request.
+		assert.deepEqual([...new Set(hops.map(String))], ["203.0.113.7,1"]);
+
+		assert.deepEqual(
+			await ask({ proxy: { trust: ["10.0.0.0/8"], host: "x-forwarded-host" } }),
+			{
+				...believed,
+				rawHost: "links.example",
+				url: "https://links.example/request",
+			},
+		);
+
+		// An origin by itself believes nobody.
+		assert.deepEqual(await ask({ origin: "https://links.example" }), {
+			...believed,
+			rawHost: "links.example",
+			url: "https://links.example/request",
+			remoteAddress: null,
+		});
 	},
 };
+
+// A server for a check on a Unix domain socket: quiet.
+const UNIX: ServerOptions = { silent: true, gracefulShutdown: false };
+
+const asked = bartok().get("/request", ({ request }) =>
+	json({
+		scheme: request.scheme,
+		rawHost: request.rawHost,
+		remoteAddress: request.remoteAddress,
+		url: request.toURL()?.href ?? null,
+		path: request.path,
+	}),
+);
+
+// A path for a socket that is short enough to be one: the limit is about a
+// hundred bytes.
+let sockets = 0;
+const socketPath = () =>
+	join(tmpdir(), `bartok-${process.pid}-${sockets++}.sock`);
+
+// One request on a Unix domain socket, as a proxy on the machine sends it.
+function askUnix(
+	path: string,
+	target: string,
+	headers: Record<string, string> = {},
+): Promise<{ status: number; body: string }> {
+	return within(
+		new Promise((resolve, reject) => {
+			const socket = connectTcp(path);
+			let received = "";
+			socket.setEncoding("utf8");
+			socket.on("data", (chunk: string) => (received += chunk));
+			socket.on("error", reject);
+			socket.on("close", () => {
+				const end = received.indexOf("\r\n\r\n");
+				resolve({
+					status: Number(received.slice(9, 12)),
+					body: received.slice(end + 4),
+				});
+			});
+			socket.write(
+				[
+					`GET ${target} HTTP/1.1`,
+					"Host: example.com",
+					"Connection: close",
+					...Object.entries(headers).map(
+						([name, value]) => `${name}: ${value}`,
+					),
+					"",
+					"",
+				].join("\r\n"),
+			);
+		}),
+		2000,
+		`a request on ${path}`,
+	);
+}
+
+// Leaves the file of a socket that nobody listens on, as a server does
+// that ended without closing: a server of Node removes the file that it
+// listened on by its name, and this one has another name by then.
+async function leaveSocket(path: string): Promise<void> {
+	const first = `${path}.first`;
+	const server = createTcpServer();
+	await new Promise<void>((resolve) => server.listen(first, resolve));
+	renameSync(first, path);
+	await new Promise((resolve) => server.close(resolve));
+}
 
 /** The names of the checks, for the tests to have one test for each. */
 export const CHECKS = Object.keys(checks);
@@ -907,6 +1198,7 @@ const served = bartok()
 			scheme: request.scheme,
 			rawHost: request.rawHost,
 			url: request.toURL()?.href ?? null,
+			remoteAddress: request.remoteAddress,
 		}),
 	)
 	.get("/slow", async () => {
@@ -1000,8 +1292,9 @@ export async function main(
 		serve(
 			served,
 			{
-				hostname: "127.0.0.1",
-				port: 0,
+				...(options.unix === undefined
+					? { hostname: "127.0.0.1", port: 0 }
+					: {}),
 				...options,
 				...closing,
 				...secure.options,

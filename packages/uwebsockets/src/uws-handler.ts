@@ -7,7 +7,6 @@ import {
 	UPGRADE,
 	type BaseContext,
 	type FileBody,
-	type ForwardingOptions,
 	type Handler,
 	type SerializedResponse,
 	type Upgrade,
@@ -18,6 +17,7 @@ import {
 	createForwarding,
 	parseRequestTarget,
 	printError,
+	type ListenerForwardingOptions,
 } from "bartokjs/adapter";
 import type {
 	HttpRequest,
@@ -44,7 +44,7 @@ import {
  * are for a server with a proxy in front of it, as with the adapters of
  * Bartok itself.
  */
-export interface UWebSocketsHandlerOptions extends ForwardingOptions {
+export interface UWebSocketsHandlerOptions extends ListenerForwardingOptions {
 	/**
 	 * The scheme of every request: `"https"` for an `SSLApp`. The library
 	 * does not say which of the two an app is, so this has to. `"http"`
