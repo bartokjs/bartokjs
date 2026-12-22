@@ -220,6 +220,10 @@ export function openapiDocument(
 	const components: Record<string, JsonSchema> = {};
 	// Where each component was first written, for the error of two that differ.
 	const firstIn: Record<string, string> = {};
+	// What each schema was written as: one that many routes have (the body
+	// of an error, say) is written once, and is one object in the document
+	// wherever it is.
+	const done = new Map<object, JsonSchema | undefined>();
 	// The route of each operation ID: OpenAPI has an ID once in a document.
 	const ids = new Map<string, string>();
 
@@ -230,6 +234,7 @@ export function openapiDocument(
 
 		const where = `${route.method} ${route.pattern}`;
 		const jsonSchema = (schema: StandardSchema<any, any>, part: string) => {
+			if (done.has(schema)) return done.get(schema);
 			let written: JsonSchema | undefined;
 			try {
 				written = toJsonSchema(schema, options);
@@ -239,9 +244,10 @@ export function openapiDocument(
 					{ cause: error },
 				);
 			}
-			return (
-				written && moveDefinitions(written, components, firstIn, where, part)
-			);
+			const moved =
+				written && moveDefinitions(written, components, firstIn, where, part);
+			done.set(schema, moved);
+			return moved;
 		};
 
 		const schemas = routeSchemas.get(route);

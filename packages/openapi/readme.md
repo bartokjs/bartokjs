@@ -42,9 +42,10 @@ const app = bartok()
 - **Which routes.** The routes that come after `openapi()`, as for a hook. A route for every method (`all`) isn't in the document, and neither is a route for a method that OpenAPI has no operation for.
 - **Parameters** come from the pattern. A `schema({ params })` gives each one its schema, and a parameter without one is a string. `{+rest}` is written as `{rest}`, because OpenAPI has no parameter that takes a slash.
 - **The query** is described when its schema is an object: one parameter for each key.
-- **The request body** has the content types that the route's body parser accepts, each with the parser's schema.
+- **The request body** has the content types that the route's body parser accepts, each with the parser's schema. `parseFormData()` accepts `multipart/form-data` and `application/x-www-form-urlencoded`. [Form schemas](#form-schemas) describes how a form's schema is written.
 - **Responses** are the ones that the route declares, with `schema({ response })` and `responses()`. A schema alone is written as the response's `application/json` content. A response that's declared with an object has its content types, its headers, and its description. [Declaring responses](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/reference/declaring-responses.md) describes those.
 - **Errors.** A route has a response for each error by name that it can fail with: the errors of Bartok's parsers and plugins, and the errors that a plugin of your own declares with `failsWith()`. The response is the one that the error map's entry declares. If the entry declares nothing, or there's no entry, the response is empty and has the error's status.
+- **Event streams and WebSockets.** `serverSentEvents()` and `webSocket()` return responses without a type, so their routes have no responses in the document until you declare them. Declare an event stream with `responses({ 200: { content: { "text/event-stream": true } } })`. OpenAPI can't describe a WebSocket, and `describe({ hidden: true })` leaves its route out.
 - **Words.** `describe({ summary, description, tags, operationId, deprecated, security })` is a chain for one route, or for the routes after it. A later one replaces the fields that it gives. `describe({ hidden: true })` leaves a route out. An `operationId` must be unique in the document: If two operations have the same one, creating the handler throws an error that names both routes.
 
 ## Schemas
@@ -92,6 +93,21 @@ openapi({
 ```
 
 `definitions` names the schemas that become components. Valibot throws for a date.
+
+### Form schemas
+
+A form's schema receives a `FormData`, and the document needs the form's fields. So the schema's input type must be one that its library can write as JSON Schema. Zod writes the fields of a schema that's made with `z.preprocess()`:
+
+```ts
+const NewLink = z.preprocess(
+  (form) => Object.fromEntries(form as FormData),
+  z.object({ url: z.url(), icon: z.file().optional() }),
+);
+
+app.post("/links", parseFormData(NewLink), ({ body }) => json(body.url));
+```
+
+The document has `url` and `icon` as the form's fields, and `icon` is a binary string. Zod can't write a schema that starts with `z.instanceof(FormData)` or `z.custom()`, so creating the handler throws for a route with such a schema. To describe that form, pass `toJsonSchema`, and return the fields for the schema.
 
 ### Named schemas become components
 
@@ -175,6 +191,8 @@ const written = chain().onRoutesResolved(({ routes }) => {
   );
 });
 ```
+
+A schema that several routes use is written once, and the document has the same object in each of those places. Copy a schema before you change it for one operation.
 
 ## License and credits
 

@@ -16,6 +16,9 @@ import {
 	type StandardSchema,
 } from "bartokjs";
 import { Validator } from "@seriousme/openapi-schema-validator";
+// Of the core as it is written, as `bartokjs` is here.
+import { parseFormData } from "../../bartok/src/multipart/index.ts";
+import { serverSentEvents } from "../../bartok/src/sse/index.ts";
 import { describe as suite, expect, test } from "vitest";
 import { z } from "zod";
 import {
@@ -407,6 +410,102 @@ suite("openapiDocument()", () => {
 			description: "OK",
 			content: { "application/json": {} },
 		});
+	});
+
+	test("writes a schema once, however many routes have it", () => {
+		const asked: unknown[] = [];
+		const app = bartok()
+			.get("/a", responses({ 200: Note, 404: Problem }), () => text("a"))
+			.get("/b", responses({ 200: Note, 404: Problem }), () => text("a"));
+		const document = documentOf(app, {
+			toJsonSchema: (schema) => {
+				asked.push(schema);
+				return undefined;
+			},
+		});
+		expect(asked).toEqual([Note, Problem]);
+		expect(document.paths["/b"]!.get!.responses).toEqual(
+			document.paths["/a"]!.get!.responses,
+		);
+	});
+
+	test("has a form's fields, for both content types of a form", () => {
+		const NewLink = z.preprocess(
+			(form) => Object.fromEntries(form as FormData),
+			z.object({ url: z.url(), icon: z.file().optional() }),
+		);
+		const fields = {
+			type: "object",
+			properties: {
+				url: { type: "string", format: "uri" },
+				icon: { type: "string", format: "binary", contentEncoding: "binary" },
+			},
+			required: ["url"],
+		};
+		expect(
+			documentOf(
+				bartok()
+					.post("/links", parseFormData(NewLink), ({ body }) => text(body.url))
+					.post("/plain", parseFormData(), () => text("a")),
+			).paths,
+		).toMatchObject({
+			"/links": {
+				post: {
+					requestBody: {
+						content: {
+							"multipart/form-data": { schema: fields },
+							"application/x-www-form-urlencoded": { schema: fields },
+						},
+					},
+				},
+			},
+			"/plain": {
+				post: {
+					requestBody: {
+						content: {
+							"multipart/form-data": {},
+							"application/x-www-form-urlencoded": {},
+						},
+					},
+				},
+			},
+		});
+
+		// A schema of a `FormData` itself is one that Zod cannot write.
+		expect(() =>
+			documentOf(
+				bartok().post(
+					"/links",
+					parseFormData(
+						z.instanceof(FormData).transform((form) => form.get("url")),
+					),
+					() => text("a"),
+				),
+			),
+		).toThrow("POST /links: the schema of the body cannot be written");
+	});
+
+	test("an event stream has what its route declares", () => {
+		const stream = {
+			description: "The links as they are made",
+			content: { "text/event-stream": true },
+		} as const;
+		const document = documentOf(
+			bartok()
+				.get("/events", responses({ 200: stream }), ({ request }) =>
+					serverSentEvents(request),
+				)
+				.get("/quiet", ({ request }) => serverSentEvents(request)),
+		);
+		expect(document.paths["/events"]!.get).toEqual({
+			responses: {
+				"200": {
+					description: "The links as they are made",
+					content: { "text/event-stream": {} },
+				},
+			},
+		});
+		expect(document.paths["/quiet"]!.get).toEqual({});
 	});
 
 	test("names the route whose schema cannot be written", () => {
