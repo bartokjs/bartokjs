@@ -11,7 +11,7 @@ pnpm --filter @bartokjs/playground build     # the client and the server into di
 pnpm --filter @bartokjs/playground start     # the built server, on port 3000
 ```
 
-- `src/entry.server.tsx`: the server, which is `bartok().use(pages)`. In development vavite runs it inside Vite's dev server; built, it listens by itself and sends the files of the client's build (`dist/client`) too, with `serveStatic()`.
+- `src/entry.server.tsx`: the server, which is `bartok().use(pages)`. In development vavite runs it inside Vite's dev server; built, it listens by itself and sends the files of the client's build (`dist/client`) too, with `staticFiles()`.
 - `src/entry.client.tsx`: what the browser runs: `start({ routes, find, renderer })` with the written routes of the browser. Every page has a script for it.
 - `src/routes/`: the app's pages and layouts. The members' layout has a plugin of Bartok that knows nothing of pages as its `serverHooks` (`src/auth.ts`). The head is what they export as `head`: an object in the root layout, a function of the page's data in the todo page, and a `boundaryHead` in the members' layout for when its boundary is shown.
 - `src/routes/lazy`: a page with parts that wait, with the `Suspense` of `preact/compat`: a component in a module of its own (`lazy()`) and a value (`use()`). `pages({ suspense: true })` in `vite.config.ts` is for it.

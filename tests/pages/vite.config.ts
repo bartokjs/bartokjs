@@ -93,6 +93,14 @@ const pagesOptions: PagesOptions = {
 	clientFile: `src/routes.${renderer}.client.gen.ts`,
 	clientEntry: `src/entry.client.${renderer}.ts`,
 	context: { module: "src/shared.ts", export: "shared" },
+	// One page is written as a file by the build of the server, which the
+	// build starts for it: there are three entries, so it is told which.
+	...(plain && {
+		prerender: {
+			paths: ["/prerendered"],
+			command: `node ${dist}/server/entry.server.${renderer}.js`,
+		},
+	}),
 	// The pages of `src/routes/client` are the browser's to render:
 	// their documents are shells, those of `client/loaded` with the
 	// page's data and head. One file there is no page at all. And one

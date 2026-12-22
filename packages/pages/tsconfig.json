@@ -34,6 +34,7 @@
 			"@bartokjs/pages": ["./src/index.ts"],
 			"@bartokjs/pages/client": ["./src/entry-client.ts"],
 			"@bartokjs/pages/renderer": ["./src/entry-renderer.ts"],
+			"@bartokjs/pages/static": ["./src/static.ts"],
 			"@bartokjs/pages/vite": ["./src/vite/index.ts"],
 			"@bartokjs/preact": ["../preact/src/index.ts"],
 			"@bartokjs/preact/server": ["../preact/src/server.ts"],

@@ -12,6 +12,7 @@ import { defineConfig } from "vite";
 const sources: [name: string, file: string][] = [
 	["@bartokjs/pages/client", "pages/src/entry-client.ts"],
 	["@bartokjs/pages/renderer", "pages/src/entry-renderer.ts"],
+	["@bartokjs/pages/static", "pages/src/static.ts"],
 	["@bartokjs/pages", "pages/src/index.ts"],
 	["@bartokjs/react/server", "react/src/server.ts"],
 	["@bartokjs/react/browser", "react/src/browser.ts"],

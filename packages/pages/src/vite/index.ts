@@ -28,5 +28,6 @@ export {
 	type RendererPlugin,
 } from "./renderer-plugins.ts";
 export { prerender, type PrerenderOptions } from "./prerender.ts";
+export { headersFile } from "./headers-file.ts";
 export { moduleId, type ModuleIdOptions } from "./module-id.ts";
 export type { SideFiles } from "./sides.ts";

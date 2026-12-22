@@ -14,6 +14,7 @@ import {
 } from "vite";
 import { hotCode } from "../hot.ts";
 import { assets } from "./assets.ts";
+import { headersFile } from "./headers-file.ts";
 import { prerender, type PrerenderOptions } from "./prerender.ts";
 import { removeExports, removeExportsFrom } from "./remove-exports.ts";
 import {
@@ -199,6 +200,17 @@ export interface RoutesOptions {
 	 * which it is told as `PORT`.
 	 */
 	prerender?: readonly string[] | PrerenderOptions;
+	/**
+	 * Whether a `_headers` file is written into the client's build, which
+	 * says that what Vite built never changes: for a host that sends the
+	 * client's files itself and reads such a file, as Cloudflare does for a
+	 * worker's static assets. A `_headers` file of the app's `public` folder
+	 * is kept, with the rule after it. On a server with a file system,
+	 * `staticFiles()` of `@bartokjs/pages/static` says it.
+	 *
+	 * @default false
+	 */
+	headersFile?: boolean;
 }
 
 interface Resolved {
@@ -648,6 +660,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	return [
 		collector,
 		...(prerendered ? [prerender(prerendered)] : []),
+		...(options.headersFile ? [headersFile()] : []),
 		...(resolved.clientEntry === false
 			? []
 			: [

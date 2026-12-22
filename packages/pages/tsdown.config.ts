@@ -9,6 +9,8 @@ export default defineConfig([
 			client: "./src/entry-client.ts",
 			// For a renderer: a UI library's side of the pages
 			renderer: "./src/entry-renderer.ts",
+			// For a server with a file system: the client's files
+			static: "./src/static.ts",
 			// The plugins for Vite
 			vite: "./src/vite/index.ts",
 		},

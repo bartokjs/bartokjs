@@ -1,6 +1,6 @@
 import { bartok } from "bartokjs";
 import { createNodeListener, serve } from "bartokjs/node";
-import { serveStatic } from "bartokjs/static";
+import { staticFiles } from "@bartokjs/pages/static";
 import { pages } from "./routes.gen.ts";
 import { shared } from "./shared.ts";
 
@@ -13,16 +13,7 @@ const built = import.meta.env.COMMAND === "build";
 // does.
 const handler = built
 	? bartok()
-			.use(
-				serveStatic(new URL("../client", import.meta.url), {
-					prescan: true,
-					// What Vite builds has its content in its name.
-					headers: (file) =>
-						file.path.includes("/_app/assets/")
-							? { "cache-control": "public, max-age=31536000, immutable" }
-							: undefined,
-				}),
-			)
+			.use(staticFiles(new URL("../client", import.meta.url)))
 			.use(shared)
 			.use(pages)
 			.createHandler()

@@ -1,5 +1,5 @@
 import { bartok } from "bartokjs";
-import { serveStatic } from "bartokjs/static";
+import { staticFiles } from "@bartokjs/pages/static";
 import { app } from "./app.ts";
 import type { pages as reactPages } from "./routes.react.gen.ts";
 
@@ -15,7 +15,7 @@ import type { pages as reactPages } from "./routes.react.gen.ts";
  */
 export function withFiles(pages: typeof reactPages, entry: string) {
 	return bartok()
-		.use(serveStatic(new URL("../client", entry), { prescan: true }))
+		.use(staticFiles(new URL("../client", entry)))
 		.use(app(pages))
 		.createHandler();
 }

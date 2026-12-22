@@ -501,6 +501,48 @@ function suite(renderer: string, mode: Mode) {
 				expect(errors).toEqual([]);
 			});
 
+			test("a page that the build wrote is sent as a file, and taken over", async () => {
+				// Where the app sends the client's files itself. A worker's
+				// build has no such page.
+				const written = [
+					"built",
+					"bun",
+					"deno",
+					"uwebsockets",
+					"lambda",
+					"lambda-streamed",
+				].includes(mode);
+
+				const response = await get("/prerendered");
+				const html = await response.text();
+				expect(html).toContain(written ? ">the build<" : ">a request<");
+
+				if (written) {
+					const file = (name: string) =>
+						fs.readFileSync(path.join(ROOT, clientFiles, name), "utf8");
+					expect(html).toBe(file("prerendered.html"));
+					expect(response.headers.get("cache-control")).toBe(
+						"public, max-age=0, must-revalidate",
+					);
+
+					// Its data too, where the browser asks for it.
+					const data = await get("/_app/data/prerendered/data.json");
+					expect(await data.text()).toBe(
+						file("_app/data/prerendered/data.json"),
+					);
+					expect(data.headers.get("cache-control")).toBe(
+						"public, max-age=0, must-revalidate",
+					);
+				}
+
+				await open("/prerendered");
+				await page.locator("#count").click();
+				await page.waitForFunction(
+					() => document.getElementById("count")?.textContent === "1",
+				);
+				expect(errors).toEqual([]);
+			});
+
 			test("the server's own is not sent to the browser", async () => {
 				if (dev) {
 					const module = await get("/src/routes/(home).page.tsx").then(

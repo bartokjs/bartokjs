@@ -29,6 +29,7 @@
     ".": "./dist/index.js",
     "./client": "./dist/client.js",
     "./renderer": "./dist/renderer.js",
+    "./static": "./dist/static.js",
     "./vite": "./dist/vite.js",
     "./env": {
       "types": "./env.d.ts"

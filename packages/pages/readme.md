@@ -51,10 +51,11 @@ A hook in that chain may depend on the request's path, like a redirect from old 
 
 The generated routes import the type of that chain. Every level's context starts with it (`Levels["layout"]["ctx"].session`), and `pages` requires it: An app that uses `pages` without the chain before it doesn't compile. `context` can also be a string, which names a module whose default export is the chain. That module must not import the generated routes. If only the pages need something, a hook of the root layout (`serverHooks`) can provide it instead, and none of this is necessary.
 
-The package has four entries:
+The package has five entries:
 
 - `@bartokjs/pages` is for the pages and layouts (`loaded()`, `redirect()`, `refused()`, `serverForm()`, `serverMutation()`, `serverQuery()`, the types), and for the generated routes.
 - `@bartokjs/pages/client` is for the browser entry.
+- `@bartokjs/pages/static` has `staticFiles()`, for a server that serves the client build's files itself.
 - `@bartokjs/pages/vite` has the Vite plugins.
 - `@bartokjs/pages/renderer` is for a renderer, which connects a UI library to all of this.
 
@@ -251,7 +252,45 @@ pages({
 - `command: false` starts nothing. The build requests the pages from a server that's already running at `url`.
 - `timeout` is how long the build waits for the server's first response, in milliseconds. The default is 30 seconds.
 
-A prerendered file is served by whatever serves the client build's files before the app is asked: a platform's static assets, a CDN, or a reverse proxy. `serveStatic()` inside the app doesn't serve it. A page's route is more specific than the route of `serveStatic()`, so the app renders the page for each request.
+On a server with a file system, `staticFiles()` serves the prerendered files; see [Serving the client build's files](#serving-the-client-builds-files). A worker on Cloudflare doesn't need anything: Cloudflare serves a static asset before it invokes the worker, and it serves `pricing.html` at `/pricing`.
+
+## Serving the client build's files
+
+On Node, Bun, and Deno, the server serves the client build's files itself. `staticFiles()` from `@bartokjs/pages/static` does that. Use it before the pages:
+
+```ts
+// src/entry.server.ts
+import { bartok } from "bartokjs";
+import { staticFiles } from "@bartokjs/pages/static";
+import { pages } from "./routes.gen.ts";
+
+const handler = bartok()
+  .use(staticFiles(new URL("../client", import.meta.url)))
+  .use(pages)
+  .createHandler();
+```
+
+`staticFiles()` is Bartok's `serveStatic()` with the options that an app with pages needs. It reads the directory once, at startup. Every file is sent with an `ETag`, and each kind of file has its own `cache-control`:
+
+| Files                                                        | `cache-control`                       | Option   |
+| ------------------------------------------------------------ | ------------------------------------- | -------- |
+| The files that Vite built, in `_app/assets`                  | `public, max-age=31536000, immutable` | `assets` |
+| Prerendered pages, their data files, and any other HTML file | `public, max-age=0, must-revalidate`  | `pages`  |
+| Everything else, which is the content of the `public` folder | `public, max-age=3600`                | `public` |
+
+```ts
+staticFiles(new URL("../client", import.meta.url), {
+  cacheControl: { public: "public, max-age=86400", pages: false },
+});
+```
+
+- A value in `cacheControl` replaces the default for that kind, and `false` sends no `cache-control`.
+- A prerendered page is sent at its path (`pricing.html` at `/pricing`), and its data file at the path that the browser requests. Each of these files has a route of its own, so the page's route isn't asked for it.
+- A file of the `public` folder has a route of its own too. Without one, a page with a parameter in its path, such as `/[page]`, would handle `/robots.txt`.
+- `assetsDir` names the folder of the files that Vite built, for an app whose config sets `build.assetsDir`.
+- `precompressed` is the option of `serveStatic()`.
+
+Where the platform serves the files, the app's headers don't apply to them. Cloudflare sends a worker's static assets with `cache-control: public, max-age=0, must-revalidate` and an `ETag`, which suits prerendered pages and the `public` folder. `pages({ headersFile: true })` writes a `_headers` file into the client build, with one rule that makes the files in `_app/assets` immutable. Cloudflare reads that file. When the app's `public` folder has a `_headers` file, the build keeps its content and adds the rule after it.
 
 ## Server forms
 
@@ -541,6 +580,7 @@ Run `pnpm build` before the plugins' tests: `routes.ts` imports the built versio
   - `src/routes.client.gen.ts`, for the browser: the functions that import each page and its layouts, whether the page needs a request to the server (a level has hooks, a before-load function, or a load function), and `find`, which finds the page for a path. `find` is the code that Bartok's route compiler generates for the patterns, written out. So the browser matches a path as the server does, and no code is generated from a string there. A page's index in `routes` is the `id` that the server's file gives it.
   - `routes()` also removes `serverHooks`, `serverBeforeLoad`, and `serverLoad` from the pages and the layouts in the client build, along with what only they used. In the other direction, it removes `default` and `Boundary` from the server's copy of a level whose pages are all client-rendered. It leaves `Boundary` as `null` there, because whether a level has one is read for the head of a page that failed. And it sets the build ID, `import.meta.env.BARTOK_PAGES_BUILD_ID`: from the `buildId` option or the environment variable of that name, generated otherwise, and `"dev"` in development.
   - `routes()` includes `assets()`, and has the server's file import the assets of the browser entry (the `clientEntry` option, `src/entry.client.tsx` by default) and of every level. `clientEntry: false` is for pages that only the server renders: no script and no style.
+- `headers-file.ts`: `headersFile()` is the plugin behind the `headersFile` option of `routes()`. It emits `_headers` as a file of the client build, with the content of the `_headers` file in Vite's `publicDir` before its own rule.
 - `prerender.ts`: `prerender({ paths, command, url, timeout })` is the plugin behind the `prerender` option of `routes()`. It runs after every other plugin's `buildApp` hook, so a platform's plugin has finished its output by then.
 - `assets.ts`: `assets({ clientEntry, runtime })` resolves the imports that end with `?assets`. In development, the result is the CSS that the module reaches through its static imports (each module is transformed on the way, and the list is built again when one of them changes), each as `{ id, css }`: the ID that Vite's client knows the module by, and an import of its text (`?inline`). A page has them as `<style data-vite-dev-id>`, which Vite's client adopts, so there's no flash of unstyled content, and no style is there twice. The entry also has Vite's client and itself as scripts. In a build, the result is the module's part of the client's manifest: The plugin builds the server and then the client (`buildApp`), and writes the manifest next to the server's files (`bartok-pages-client-manifest.js`), which is where the server's import of it points. What a module only imports dynamically (`import()`) is left out in both cases.
 - `server-forms.ts`: server forms, mutations, and queries, for `routes()`. `findServerForms()` finds them in a module's code (a top-level `const` whose value is a call to `serverForm`, `serverMutation`, or `serverQuery`, as imported from the runtime), each with its `kind`. `formId(file, name, kind)` names one. A scanner finds those of every module under `source` (`src` by default) for the generated routes, which give each page the ones whose layouts it's under. Two plugins of `routes()` transform a module that has any. For the server, each one is given its name, and the module exports them by name (`__bartokPagesForms`). For the browser, a form becomes `{ id }`, and a mutation or a query becomes `mutation(id, prefix, under)` or `query(id, prefix, under)`, imported from the client entry. The original values are moved into one export, which `removeExports` then removes, along with what only they used. The server's generated routes have the mutations and the queries after the pages, with one `mutations()` or `queries()` for those of a kind behind the same layouts. `placeOfCall()` in `routes.ts` determines which layouts those are, which path they share, and, when that path has a parameter, which pages are behind them, both for the routes and for the browser's copy of the module. In development, that copy is generated again when the pages change in a way that changes the path or those pages (a page that's added before one of them shifts its index).
