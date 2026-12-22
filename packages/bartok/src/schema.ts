@@ -1,7 +1,7 @@
 import { defineMeta } from "./composer.ts";
 import {
 	declaring,
-	raising,
+	failingWith,
 	routeErrors,
 	routeResponses,
 	type AnsweredBy,
@@ -224,7 +224,7 @@ export function schema<
 		built = built.meta(routeResponses, declaring(slots.response));
 
 	if (slots.params || slots.query || slots.body)
-		built = built.meta(routeErrors, raising({ schemaMismatch: 422 }));
+		built = built.meta(routeErrors, failingWith({ schemaMismatch: 422 }));
 
 	// A slot that is not given leaves what another schema() has said.
 	return built.meta(routeSchemas, (current: RouteSchemas) => {

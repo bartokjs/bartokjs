@@ -8,7 +8,7 @@ import { fail } from "./errors.ts";
 import { bartok, chain, errorMap } from "./http.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { empty, json, text } from "./response.ts";
-import { raises, responses } from "./responses.ts";
+import { failsWith, responses } from "./responses.ts";
 import type { StandardSchema } from "./schema.ts";
 
 // A schema for an object of strings by key, which takes an object with
@@ -188,7 +188,7 @@ describe("what is checked beside a handler's response", () => {
 						),
 					}),
 				)
-				.get("/notes/{id}", raises({ noteGone: 410 }), (ctx) =>
+				.get("/notes/{id}", failsWith({ noteGone: 410 }), (ctx) =>
 					fail(ctx, "noteGone", 410),
 				),
 		);
@@ -204,7 +204,7 @@ describe("what is checked beside a handler's response", () => {
 				.use(checkResponses())
 				.get(
 					"/notes/{id}",
-					raises({ noteGone: 410 }),
+					failsWith({ noteGone: 410 }),
 					responses({ 410: Problem }),
 					(ctx) => fail(ctx, "noteGone", 410),
 				),
@@ -238,7 +238,7 @@ describe("what is checked beside a handler's response", () => {
 	test("a schema that answers later is waited for", async () => {
 		const { handle } = served(
 			bartok()
-				.use(checkResponses({ strip: true }))
+				.use(checkResponses({ sendOutput: true }))
 				.get("/a", responses({ 200: strings(["id"], true) }), handler),
 		);
 
@@ -250,10 +250,10 @@ describe("what is checked beside a handler's response", () => {
 });
 
 describe("the options of checkResponses()", () => {
-	test("strip sends what the schema returns, for a JSON response", async () => {
+	test("sendOutput sends what the schema returns, for a JSON response", async () => {
 		const { handle } = served(
 			bartok()
-				.use(checkResponses({ strip: true }))
+				.use(checkResponses({ sendOutput: true }))
 				.get(
 					"/notes",
 					responses({

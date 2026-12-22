@@ -40,7 +40,7 @@ The route's type is the same as before: a 200 with a link, and a 404 with an `er
 
 ## Errors by name
 
-Bartok returns errors of its own, and its parsers can't call your functions. When [a parser](reading-the-request.md) rejects a body, it raises an error **by name** instead, with one of these names:
+Bartok returns errors of its own, and its parsers can't call your functions. When [a parser](reading-the-request.md) rejects a body, it fails with an error **by name** instead, under one of these names:
 
 | Name                   | Status | When                                                        |
 | ---------------------- | ------ | ----------------------------------------------------------- |
@@ -84,7 +84,7 @@ The entry calls `invalidInput`, and so does the handler. An error map's entries 
 - **An error map applies to the routes after it**, like a hook does.
 - **The client gets the entry's response**, with the entry's status and not the status in the table.
 - **The types follow**, as they do for a response that you return yourself. The route above has a 422 with an `error` and its `issues` in its type.
-- **Plugins raise errors by name too**, because a plugin can't call your functions either. Bartok's own plugins use names like `timeout`, and each plugin's documentation lists its names. [Writing a plugin](../extending/writing-a-plugin.md#failing-by-name) shows how to raise an error by name in a plugin of your own.
+- **Plugins fail with errors by name too**, because a plugin can't call your functions either. Bartok's own plugins use names like `timeout`, and each plugin's documentation lists its names. [Writing a plugin](../extending/writing-a-plugin.md#failing-by-name) shows how to fail with an error by name in a plugin of your own.
 
 One kind of error isn't in the map: the 404 and the 405 for a request that no route matched. No hook runs for those, and an error map is a hook. [`onNoRoute`](hooks.md#when-no-route-matches) is where you give them a body.
 
@@ -165,7 +165,7 @@ An error that an `onError` hook turned into a response is handled, so it doesn't
 
 1. Return what you expect, as a response. Throw what you don't.
 2. Write a function for an error that many routes return.
-3. Bartok and its plugins raise errors by name, like `schemaMismatch`, and an `errorMap` defines the response for each name.
+3. Bartok and its plugins fail with errors by name, like `schemaMismatch`, and an `errorMap` defines the response for each name.
 4. `onError` turns what was thrown into a response, but the types don't know about it.
 5. An unhandled error is an empty 500 for the client and a call to `onUnhandledError` for you.
 

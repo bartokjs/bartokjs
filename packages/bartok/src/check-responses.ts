@@ -63,7 +63,7 @@ export interface CheckResponsesOptions {
 	 * that transforms, what is sent is not what the schema was declared to
 	 * take. `false` unless given.
 	 */
-	strip?: boolean;
+	sendOutput?: boolean;
 	/**
 	 * Called for a response that is not what was declared, in place of
 	 * throwing. The response is sent as it is.
@@ -103,9 +103,9 @@ function bodiesOf(route: ResolvedRoute): Record<number, Bodies | undefined> {
 
 	// An error that no entry declares a response for is answered with what
 	// nothing here knows of: an empty response, or what an entry makes.
-	const raised = routeErrors.get(route);
-	for (const name of Object.keys(raised)) {
-		if (answered[name] === undefined) bodies[raised[name]!] = undefined;
+	const failures = routeErrors.get(route);
+	for (const name of Object.keys(failures)) {
+		if (answered[name] === undefined) bodies[failures[name]!] = undefined;
 	}
 
 	return bodies;
@@ -168,7 +168,7 @@ function check(
 export function checkResponses(
 	options: CheckResponsesOptions = {},
 ): Chain<{}, BaseContext> {
-	const { strip = false, onMismatch } = options;
+	const { sendOutput = false, onMismatch } = options;
 	const byRoute = new WeakMap<
 		ResolvedRoute,
 		Record<number, Bodies | undefined>
@@ -196,7 +196,7 @@ export function checkResponses(
 
 		const settle = (checked: Checked): void => {
 			if ("value" in checked) {
-				if (strip && response instanceof JsonResponse) {
+				if (sendOutput && response instanceof JsonResponse) {
 					response.typedBody = checked.value;
 				}
 				return;

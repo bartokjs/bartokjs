@@ -764,7 +764,7 @@ export function parseFormData(
 		accepts: acceptsForm,
 		schema,
 		wraps: true,
-		raises: {
+		failsWith: {
 			unsupportedMediaType: 415,
 			invalidFormData: 400,
 			payloadTooLarge: 413,

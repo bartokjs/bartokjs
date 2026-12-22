@@ -34,24 +34,24 @@ declare const RAISES: unique symbol;
 
 /**
  * Among the responses of a chain or of a route: the names of the errors
- * that were said to be raised there, with `raises()`. Type only, and a
+ * that were declared there, with `failsWith()`. Type only, and a
  * typed response by its shape, as {@link Declares} is.
  */
-export interface Raises<Name extends string> extends Marker {
+export interface FailsWith<Name extends string> extends Marker {
 	readonly [RAISES]: Name;
 }
 
 declare const RAISED: unique symbol;
 
 /**
- * Among the responses of a route: an error that the route raises and that
+ * Among the responses of a route: an error that the route fails with and that
  * an entry of the error map answers, by its name, with the statuses that
  * the entry declared for it (`responses(map, fn)`). Type only, as
  * {@link Declares} is. The statuses are declared for the route where the
- * route says that it raises the error (`raises()`): `Undeclared` sees to
+ * route declares the error (`failsWith()`): `Undeclared` sees to
  * that.
  */
-export interface Raised<
+export interface MappedError<
 	Name extends string,
 	Status extends number,
 > extends Marker {
@@ -180,9 +180,9 @@ export const errorResponses = defineMeta<
 >({}, "errorResponses");
 
 /**
- * The entry of a route's meta that has the errors that the route can raise
+ * The entry of a route's meta that has the errors that the route can fail with
  * by name, each with the status that it has when no error map answers it.
- * `raises()` writes it, and so does everything of Bartok's own that raises
+ * `failsWith()` writes it, and so does everything of Bartok's own that fails with
  * an error. For tools that describe an app: nothing reads it to decide what
  * to send.
  */
@@ -191,8 +191,8 @@ export const routeErrors = defineMeta<Readonly<Record<string, number>>>(
 	"errors",
 );
 
-/** What the meta is after errors were said to be raised, given what it was. */
-export function raising(
+/** What the meta is after errors were declared, given what it was. */
+export function failingWith(
 	map: Readonly<Record<string, number>>,
 ): (current: Readonly<Record<string, number>>) => Record<string, number> {
 	for (const name of Object.keys(map)) {

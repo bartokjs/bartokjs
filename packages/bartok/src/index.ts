@@ -149,13 +149,13 @@ export type {
 	DeclaredResponse,
 	Declares,
 	Marker,
-	Raised,
-	Raises,
+	MappedError,
+	FailsWith,
 	ResponseSchemas,
 	RouteResponses,
 } from "./declared.ts";
 
-export { raises, responses } from "./responses.ts";
+export { failsWith, responses } from "./responses.ts";
 
 export { checkResponses, ResponseMismatchError } from "./check-responses.ts";
 
@@ -164,7 +164,7 @@ export type {
 	ResponseMismatch,
 } from "./check-responses.ts";
 
-export type { Documented, RaisedErrors, Undeclared } from "./responses.ts";
+export type { Documented, Failures, Undeclared } from "./responses.ts";
 
 export { ANSWERS, CHECKS_BODY, TAKES_BODY, TAKES_QUERY } from "./takes.ts";
 

@@ -207,7 +207,7 @@ export function parseJson(
 		accepts,
 		schema,
 		wraps: false,
-		raises: {
+		failsWith: {
 			unsupportedMediaType: 415,
 			invalidJson: 400,
 			payloadTooLarge: 413,

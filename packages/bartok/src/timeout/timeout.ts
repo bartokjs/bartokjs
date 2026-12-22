@@ -1,6 +1,6 @@
 import { defineMeta } from "../composer.ts";
 import { fail, type ErrorResponse } from "../errors.ts";
-import { raising, routeErrors } from "../declared.ts";
+import { failingWith, routeErrors } from "../declared.ts";
 import { chain, type Next } from "../http.ts";
 import type { ResponseBody, SerializedResponse } from "../response.ts";
 
@@ -116,7 +116,7 @@ export function timeout(ms: number) {
 	}
 
 	return chain()
-		.meta(routeErrors, raising({ timeout: 503 }))
+		.meta(routeErrors, failingWith({ timeout: 503 }))
 		.useDerive("timeout", (ctx, next: Next<RequestTimeout>) => {
 			const set = timeLimit.get(ctx);
 			const limit = new Limit(set === undefined ? ms : set);

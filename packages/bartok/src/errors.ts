@@ -1,5 +1,5 @@
 import type { Awaitable } from "./composer.ts";
-import type { Declares, Raised } from "./declared.ts";
+import type { Declares, MappedError } from "./declared.ts";
 import type { BaseContext } from "./request.ts";
 import {
 	EmptyResponse,
@@ -42,7 +42,7 @@ export class ErrorResponse<
 }
 
 /**
- * The errors that the plugins that Bartok ships can raise.
+ * The errors that the plugins that Bartok ships can fail with.
  *
  * What the router answers when no route does is not among them: see
  * `onNoRoute`.
@@ -137,7 +137,7 @@ export type ErrorKeys<Map> = {
 // What an entry declares that it answers with (`responses(map, fn)`) is
 // declared for an error, not for a route: it is put under the error's
 // name, so that `Undeclared` counts it for the routes that say that they
-// raise the error (`raises()`), which is where a tool has it too. An entry
+// fail with the error (`failsWith()`), which is where a tool has it too. An entry
 // that declares nothing is as it was given: a route's type is then what
 // it was before there was anything to declare.
 type Named<Entry, Name extends string> = Entry extends (
@@ -148,7 +148,7 @@ type Named<Entry, Name extends string> = Entry extends (
 		: Extract<Result, Declares<number>> extends Declares<infer Status>
 			? (
 					...args: Args
-				) => Exclude<Result, Declares<number>> | Raised<Name, Status>
+				) => Exclude<Result, Declares<number>> | MappedError<Name, Status>
 			: Entry
 	: Entry;
 
@@ -169,7 +169,7 @@ export type ResolveErrors<Response, Ctx> =
 
 /**
  * What can be given to {@link fail} as the details of an error, by the
- * context that it is raised in: what the entry for that name in the error
+ * context that the failure is in: what the entry for that name in the error
  * map there takes. For a name without an entry there, it is what the
  * built-in error of that name has, and for a name that is neither, anything.
  */

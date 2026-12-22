@@ -2,13 +2,13 @@ import type { RouteDef, RoutesOf } from "./app.ts";
 import { BRINGS_META } from "./composer.ts";
 import {
 	declaring,
-	raising,
+	failingWith,
 	routeErrors,
 	routeResponses,
 	type AnsweredBy,
 	type Declares,
-	type Raised,
-	type Raises,
+	type MappedError,
+	type FailsWith,
 	type ResponseSchemas,
 } from "./declared.ts";
 import type { BuiltinErrors, ErrorResponse } from "./errors.ts";
@@ -99,12 +99,12 @@ type Bringing = ((...args: any[]) => unknown) & {
 	[BRINGS_META]?: [unknown, unknown][];
 };
 
-/** The errors that are said to be raised: each name with its status. */
-export type RaisedErrors = Readonly<Record<string, number>>;
+/** The errors that are declared with `failsWith()`: each name with its status. */
+export type Failures = Readonly<Record<string, number>>;
 
-// What of the errors that a function raises was not said, or was said
-// with another status.
-type UnsaidBy<Map, Result> = Exclude<
+// The errors that a function fails with and that were not declared, or
+// were declared with another status.
+type UndeclaredBy<Map, Result> = Exclude<
 	Extract<Awaited<Result>, ErrorResponse<any, any, any>>,
 	{
 		[Name in keyof Map & string]: ErrorResponse<Name, Map[Name] & number, any>;
@@ -112,23 +112,23 @@ type UnsaidBy<Map, Result> = Exclude<
 >;
 
 /**
- * Says which errors a chain raises by name, each with the status that
- * `fail()` is given for it. A guard has it in its own chain, and a route
- * whose handler raises an error has it before the handler:
+ * Declares the errors that a chain fails with by name, each with the
+ * status that `fail()` is given for it. A guard has it in its own chain,
+ * and a route whose handler fails with an error has it before the handler:
  *
  * ```ts
- * app.get("/notes/{id}", raises({ noteNotFound: 404 }), (ctx) =>
+ * app.get("/notes/{id}", failsWith({ noteNotFound: 404 }), (ctx) =>
  * 	fail(ctx, "noteNotFound", 404, { id: ctx.params.id }),
  * );
  * ```
  *
- * With a function it returns that function, with what it raises said: a
- * hook. The errors that the function returns are then held to what was
- * said by the types.
+ * With a function it returns that function, with its errors declared: a
+ * hook. The errors that the function returns are then held to the
+ * declaration by the types.
  *
  * ```ts
  * chain().beforeHandler(
- * 	raises({ unauthenticated: 401 }, (ctx) =>
+ * 	failsWith({ unauthenticated: 401 }, (ctx) =>
  * 		signedIn(ctx) ? undefined : fail(ctx, "unauthenticated", 401),
  * 	),
  * );
@@ -136,35 +136,35 @@ type UnsaidBy<Map, Result> = Exclude<
  *
  * It changes nothing of what is sent. It writes `routeErrors`, the entry
  * of the meta that tools which describe an app read: such a tool has what
- * an error map answers for an error only for the routes that raise it. And
- * it says the names in the types, where `Undeclared` compares them with
- * the errors that the routes raise.
+ * an error map answers for an error only for the routes that fail with it.
+ * And it has the names in the types, where `Undeclared` compares them with
+ * the errors that the routes fail with.
  *
- * What Bartok's own parsers and plugins raise, they say by themselves.
+ * Bartok's own parsers and plugins declare their errors themselves.
  */
-export function raises<const Map extends RaisedErrors>(
+export function failsWith<const Map extends Failures>(
 	map: Map,
-): Chain<{}, BaseContext, Raises<keyof Map & string>>;
-export function raises<
-	const Map extends RaisedErrors,
+): Chain<{}, BaseContext, FailsWith<keyof Map & string>>;
+export function failsWith<
+	const Map extends Failures,
 	Args extends any[],
 	Result,
 >(
 	map: Map,
 	fn: (...args: Args) => Result,
-): [UnsaidBy<Map, Result>] extends [never]
-	? (...args: Args) => Result | Raises<keyof Map & string>
+): [UndeclaredBy<Map, Result>] extends [never]
+	? (...args: Args) => Result | FailsWith<keyof Map & string>
 	: {
-			"The function raises what was not said, or with another status": UnsaidBy<
+			"The function fails with what was not declared, or with another status": UndeclaredBy<
 				Map,
 				Result
 			>;
 		};
-export function raises(map: RaisedErrors, fn?: Bringing): unknown {
-	const say = raising(map);
-	if (fn === undefined) return chain().meta(routeErrors, say);
+export function failsWith(map: Failures, fn?: Bringing): unknown {
+	const declare = failingWith(map);
+	if (fn === undefined) return chain().meta(routeErrors, declare);
 
-	(fn[BRINGS_META] ??= []).push([routeErrors, say]);
+	(fn[BRINGS_META] ??= []).push([routeErrors, declare]);
 	return fn;
 }
 
@@ -172,15 +172,15 @@ type StatusOf<R> = R extends { readonly status: infer Status } ? Status : never;
 type DeclaredOf<R> = R extends Declares<infer Status> ? Status : never;
 
 // An error that no error map answers is an empty response of the error's
-// own status, which is for whatever raises it to say.
+// own status, which is for whatever fails with it to declare.
 type Plain<R> = R extends ErrorResponse<any, any, any> ? never : R;
 
-type SaidBy<R> = R extends Raises<infer Name> ? Name : never;
+type SaidBy<R> = R extends FailsWith<infer Name> ? Name : never;
 
 // The statuses that the entries of the error map declared for the errors
-// that were said to be raised.
+// that were declared with `failsWith()`.
 type AnsweredFor<R, Said> =
-	R extends Raised<infer Name, infer Status>
+	R extends MappedError<infer Name, infer Status>
 		? Name extends Said
 			? Status
 			: never
@@ -198,7 +198,7 @@ type Unsaid<R, Declared, Said> =
 				: Name
 		: never;
 
-// What Bartok's own parsers and plugins raise, they say by themselves when
+// What Bartok's own parsers and plugins fail with, they declare themselves when
 // the program runs, and it is not asked of the types again. `negotiate()`
 // is a function that a handler calls, which can say nothing.
 type SaidByItself = Exclude<keyof BuiltinErrors, "notAcceptable">;
@@ -214,7 +214,7 @@ type MissingIn<R, Declared, Said> =
 
 /**
  * The routes of an app that answer with a status that nothing declared, or
- * raise an error by name that nothing said, each with those statuses and
+ * fail with an error by name that nothing declared, each with those statuses and
  * names, under its method and its pattern:
  *
  * ```ts
@@ -227,10 +227,10 @@ type MissingIn<R, Declared, Said> =
  * error map makes of an error. This compares their statuses with those
  * that `responses()` and `schema({ response })` declared for the route.
  *
- * An error is asked for by its name (`raises()`) when no error map answers
+ * An error is asked for by its name (`failsWith()`) when no error map answers
  * it, in which case its own status is not asked for as well, and when the
  * entry that answers it declares what it answers with. What Bartok's own
- * parsers and plugins raise is not asked for: they say it themselves.
+ * parsers and plugins fail with is not asked for: they declare it themselves.
  *
  * It does not have a response without a type (a `Response` that a handler
  * returns), nor what the router answers when no route does.

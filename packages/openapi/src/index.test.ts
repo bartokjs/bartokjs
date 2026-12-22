@@ -7,7 +7,7 @@ import {
 	json,
 	parseJson,
 	parseText,
-	raises,
+	failsWith,
 	responses,
 	schema,
 	text,
@@ -20,7 +20,7 @@ import { describe as suite, expect, test } from "vitest";
 import { z } from "zod";
 import {
 	describe,
-	describeRoutes,
+	openapiDocument,
 	openapi,
 	type OpenApiDocument,
 	type OpenApiOptions,
@@ -42,7 +42,7 @@ function request(path: string): BaseContext {
 	};
 }
 
-// The document of an app, as `describeRoutes` makes it of the app's routes.
+// The document of an app, as `openapiDocument` makes it of the app's routes.
 function documentOf(
 	app: { use: (hook: any) => { createHandler: () => unknown } },
 	options: Partial<OpenApiOptions> = {},
@@ -51,14 +51,14 @@ function documentOf(
 	// A hook sees the routes after it, so the app is used in one that has it.
 	bartok()
 		.onRoutesResolved(({ routes }) => {
-			document = describeRoutes(routes, { info, ...options });
+			document = openapiDocument(routes, { info, ...options });
 		})
 		.use(app as never)
 		.createHandler();
 	return document!;
 }
 
-suite("describeRoutes()", () => {
+suite("openapiDocument()", () => {
 	test("has the document's own fields", () => {
 		const document = documentOf(bartok(), {
 			servers: [{ url: "https://api.example.com" }],
@@ -661,7 +661,7 @@ suite("the errors of a route", () => {
 				.post("/notes", parseJson(NewNote), responses({ 201: Note }), () =>
 					text("a"),
 				)
-				.get("/notes/{id}", raises({ noteNotFound: 404 }), (ctx) =>
+				.get("/notes/{id}", failsWith({ noteNotFound: 404 }), (ctx) =>
 					fail(ctx, "noteNotFound", 404),
 				),
 		);
@@ -677,7 +677,7 @@ suite("the errors of a route", () => {
 		});
 	});
 
-	test("an error that an entry declares is what the entry declares, where it is raised", () => {
+	test("an error that an entry declares is what the entry declares, where a route fails with it", () => {
 		const errors = errorMap({
 			// Another status than the error's own.
 			schemaMismatch: responses({ 400: Problem }, () =>
@@ -693,7 +693,7 @@ suite("the errors of a route", () => {
 				.get("/notes", schema({ query: z.object({ q: z.string() }) }), () =>
 					text("a"),
 				)
-				.get("/notes/{id}", raises({ noteNotFound: 404 }), (ctx) =>
+				.get("/notes/{id}", failsWith({ noteNotFound: 404 }), (ctx) =>
 					fail(ctx, "noteNotFound", 404),
 				)
 				.get("/none", () => text("c")),
@@ -709,7 +709,7 @@ suite("the errors of a route", () => {
 		expect(document.paths["/notes/{id}"]!.get!.responses).toEqual({
 			404: { description: "Not Found", content: problem },
 		});
-		// A route that raises neither has neither.
+		// A route that fails with neither has neither.
 		expect(document.paths["/none"]!.get).toEqual({});
 	});
 
@@ -718,7 +718,7 @@ suite("the errors of a route", () => {
 			bartok().get(
 				"/a",
 				responses({ 404: true }),
-				raises({ noteNotFound: 404 }),
+				failsWith({ noteNotFound: 404 }),
 				(ctx) => fail(ctx, "noteNotFound", 404),
 			),
 		);
@@ -759,7 +759,7 @@ suite("the document", () => {
 				)
 				.get(
 					"/notes/{id}",
-					raises({ noteNotFound: 404 }),
+					failsWith({ noteNotFound: 404 }),
 					schema({
 						params: z.object({ id: z.coerce.number().int() }),
 						response: { 200: Note },

@@ -18,7 +18,7 @@ import { parseText } from "./parse-raw.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { empty, json, text, type SerializedResponse } from "./response.ts";
 import {
-	raises,
+	failsWith,
 	responses,
 	type Documented,
 	type Undeclared,
@@ -318,7 +318,7 @@ describe("an entry of an error map that declares", () => {
 			schemaMismatch: { 422: [asJson(Problem)] },
 		});
 		// It says nothing of what the routes answer: a route that cannot
-		// raise the error does not answer with it.
+		// fail with the error does not answer with it.
 		expect(seen["GET /after"]).toEqual({});
 	});
 
@@ -629,7 +629,7 @@ describe("Undeclared and Documented", () => {
 		expect(() =>
 			bartok().get(
 				"/a",
-				raises({ gone: 410 }, (ctx: BaseContext) => fail(ctx, "gone", 410)),
+				failsWith({ gone: 410 }, (ctx: BaseContext) => fail(ctx, "gone", 410)),
 			),
 		).toThrow(TypeError);
 	});
@@ -664,14 +664,14 @@ describe("Undeclared and Documented", () => {
 
 	test("the status of an error that no error map answers is not missing, and its name is", () => {
 		const app = bartok()
-			// What a parser raises, it says by itself.
+			// What a parser failsWith, it says by itself.
 			.post("/a", parseJson(), responses({ 200: true }), () =>
 				empty({ status: 200 }),
 			)
 			.get("/b", responses({ 200: true }), (ctx) =>
 				signedIn ? empty({ status: 200 }) : fail(ctx, "gone", 410),
 			)
-			.get("/c", responses({ 200: true }), raises({ gone: 410 }), (ctx) =>
+			.get("/c", responses({ 200: true }), failsWith({ gone: 410 }), (ctx) =>
 				signedIn ? empty({ status: 200 }) : fail(ctx, "gone", 410),
 			);
 		expectTypeOf<Undeclared<typeof app>>().toEqualTypeOf<{
@@ -680,7 +680,7 @@ describe("Undeclared and Documented", () => {
 		void app;
 	});
 
-	test("an error that a map answers is missing where it is raised, unless the entry declares", () => {
+	test("an error that a map answers is missing where a route fails with it, unless the entry declares", () => {
 		const quiet = errorMap({
 			invalidJson: () => json({ code: "not_json" }, { status: 400 }),
 		});
@@ -791,14 +791,16 @@ function raisedIn(app: {
 	return seen;
 }
 
-describe("raises()", () => {
+describe("failsWith()", () => {
 	test("says the errors of the routes after it, the later status for a name", () => {
 		const seen = raisedIn(
 			bartok()
 				.get("/before", () => text("a"))
-				.use(raises({ gone: 410, unauthenticated: 401 }))
+				.use(failsWith({ gone: 410, unauthenticated: 401 }))
 				.get("/after", () => text("b"))
-				.get("/own", raises({ gone: 404, noteNotFound: 404 }), () => text("c")),
+				.get("/own", failsWith({ gone: 404, noteNotFound: 404 }), () =>
+					text("c"),
+				),
 		);
 		expect(seen["GET /before"]).toBe(routeErrors.default);
 		expect(seen["GET /after"]).toEqual({ gone: 410, unauthenticated: 401 });
@@ -810,13 +812,13 @@ describe("raises()", () => {
 	});
 
 	test("refuses what is no status", () => {
-		expect(() => raises({ gone: 99 })).toThrow(
+		expect(() => failsWith({ gone: 99 })).toThrow(
 			'An error is said with the status that it has, which 99 for "gone" is not',
 		);
 	});
 
 	test("with a function, says them where the function is put, and the function runs as before", async () => {
-		const guard = raises({ unauthenticated: 401 }, (ctx: BaseContext) =>
+		const guard = failsWith({ unauthenticated: 401 }, (ctx: BaseContext) =>
 			signedIn ? undefined : fail(ctx, "unauthenticated", 401),
 		);
 		const app = bartok()
@@ -834,10 +836,10 @@ describe("raises()", () => {
 		signedIn = false;
 	});
 
-	test("a function can both say what it raises and declare what it answers", () => {
+	test("a function can both declare what it fails with and what it answers", () => {
 		const guard = responses(
 			{ 403: true },
-			raises({ unauthenticated: 401 }, (ctx: BaseContext) =>
+			failsWith({ unauthenticated: 401 }, (ctx: BaseContext) =>
 				signedIn ? empty({ status: 403 }) : fail(ctx, "unauthenticated", 401),
 			),
 		);
@@ -852,25 +854,25 @@ describe("raises()", () => {
 	test("the function is held to what was said", () => {
 		chain().beforeHandler(
 			// @ts-expect-error: a name that was not said
-			raises({ unauthenticated: 401 }, (ctx) =>
+			failsWith({ unauthenticated: 401 }, (ctx) =>
 				signedIn ? undefined : fail(ctx, "forbidden", 403),
 			),
 		);
 		chain().beforeHandler(
 			// @ts-expect-error: another status than was said
-			raises({ unauthenticated: 401 }, (ctx) =>
+			failsWith({ unauthenticated: 401 }, (ctx) =>
 				signedIn ? undefined : fail(ctx, "unauthenticated", 403),
 			),
 		);
 		// A response that is no error is not its business.
 		chain().beforeHandler(
-			raises({ unauthenticated: 401 }, (ctx) =>
+			failsWith({ unauthenticated: 401 }, (ctx) =>
 				signedIn ? empty({ status: 204 }) : fail(ctx, "unauthenticated", 401),
 			),
 		);
 	});
 
-	test("what Bartok's own raise, they say by themselves", () => {
+	test("what Bartok's own fail with, they declare themselves", () => {
 		const seen = raisedIn(
 			bartok()
 				.post("/json", parseJson(), () => text("a"))
@@ -965,7 +967,7 @@ describe("raises()", () => {
 		const app = bartok()
 			.use(errors)
 			.use(responses({ 200: true, 410: true }))
-			.get("/said", raises({ noteNotFound: 404 }), (ctx) =>
+			.get("/said", failsWith({ noteNotFound: 404 }), (ctx) =>
 				signedIn ? empty({ status: 200 }) : fail(ctx, "noteNotFound", 404),
 			)
 			.get("/unsaid", (ctx) =>
@@ -997,7 +999,7 @@ describe("raises()", () => {
 			)
 			.get(
 				"/a",
-				raises({ noteNotFound: 404 }),
+				failsWith({ noteNotFound: 404 }),
 				schema({ response: { 200: Note } }),
 				(ctx) => (signedIn ? json({ id: 1 }) : fail(ctx, "noteNotFound", 404)),
 			);

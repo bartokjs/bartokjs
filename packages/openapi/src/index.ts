@@ -190,7 +190,7 @@ const REASONS: Record<number, string> = {
  * them, from what the routes declare: their patterns, the schemas of
  * `schema()` and of the body parsers, the responses of
  * `schema({ response })` and `responses()`, the errors that the routes
- * raise (`raises()`, and Bartok's own) as the error map's entries declare
+ * fail with (`failsWith()`, and Bartok's own) as the error map's entries declare
  * them, and the words of `describe()`.
  *
  * A route for every method, and one for a method that OpenAPI has no
@@ -198,11 +198,11 @@ const REASONS: Record<number, string> = {
  *
  * ```ts
  * chain().onRoutesResolved(({ routes }) => {
- * 	writeFileSync("openapi.json", JSON.stringify(describeRoutes(routes, options)));
+ * 	writeFileSync("openapi.json", JSON.stringify(openapiDocument(routes, options)));
  * });
  * ```
  */
-export function describeRoutes(
+export function openapiDocument(
 	routes: readonly ResolvedRoute[],
 	options: OpenApiOptions,
 ): OpenApiDocument {
@@ -304,7 +304,7 @@ export function describeRoutes(
 		}
 
 		// What the route declared, and then what each error that it can
-		// raise is answered with: what the error map's entry declared, or
+		// fail with is answered with: what the error map's entry declared, or
 		// else the error's own response, which has its status and no body.
 		const declared: Record<string, readonly DeclaredResponse[]> = {
 			...routeResponses.get(route),
@@ -587,7 +587,7 @@ export function openapi(options: OpenApiOptions) {
 		const path = options.path ?? "/openapi.json";
 		if (path === false) return;
 
-		const body = JSON.stringify(describeRoutes(routes, options));
+		const body = JSON.stringify(openapiDocument(routes, options));
 		add("GET", (prefix === "/" ? "" : prefix) + path, () => {
 			const response = new BartokResponse(body);
 			response.contentType = "application/json";

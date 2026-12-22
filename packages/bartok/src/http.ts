@@ -219,8 +219,8 @@ export const plugin = starters.plugin;
  * route's responses follow: where an error can occur, the route has the
  * type of what the entry returns.
  *
- * See `BuiltinErrors` for the names that Bartok itself raises. Other names
- * are an app's own, raised with `fail`.
+ * See `BuiltinErrors` for the names that Bartok itself fails with. Other
+ * names are a plugin's or an app's own, given to `fail`.
  *
  * What the router answers when no route does (404, 405, 400) is not among
  * them: no hook runs for such a request, so no map is there. See

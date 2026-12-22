@@ -1,6 +1,6 @@
 import type { Awaitable } from "./composer.ts";
 import { fail } from "./errors.ts";
-import { raising, routeErrors } from "./declared.ts";
+import { failingWith, routeErrors } from "./declared.ts";
 import { chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
 
@@ -90,7 +90,7 @@ export function csrf(options: CsrfOptions = {}) {
 	}
 
 	return chain<BaseContext>()
-		.meta(routeErrors, raising({ crossSiteRequest: 403 }))
+		.meta(routeErrors, failingWith({ crossSiteRequest: 403 }))
 		.beforeHandler((ctx) => {
 			const request = ctx.request;
 			const method = request.method;

@@ -172,7 +172,7 @@ export type Define<Provides, K extends string, V> = K extends keyof Provides
  * a list of pairs, each an entry and what sets it. A chain that is given
  * such a function sets the entries where it puts the function. It is how a
  * function says something about the routes that it runs for
- * (`responses(map, fn)`, `raises(map, fn)`).
+ * (`responses(map, fn)`, `failsWith(map, fn)`).
  */
 export const BRINGS_META: unique symbol = Symbol.for("bartok.brings-meta");
 

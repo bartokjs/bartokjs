@@ -200,7 +200,7 @@ export function parseEncoded(
 		accepts,
 		schema,
 		wraps: false,
-		raises: {
+		failsWith: {
 			unsupportedMediaType: 415,
 			invalidBody: 400,
 			payloadTooLarge: 413,

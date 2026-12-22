@@ -4,7 +4,7 @@ import {
 	type WrapValueHooks,
 } from "../composer.ts";
 import { fail, type BuiltinErrors } from "../errors.ts";
-import { raising, routeErrors } from "../declared.ts";
+import { failingWith, routeErrors } from "../declared.ts";
 import { chain, meta, type Chain } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 import type { SerializedResponse, TypedResponse } from "../response.ts";
@@ -291,7 +291,7 @@ export function rateLimit<Ctx extends BaseContext = BaseContext>(
 	}
 
 	return chain<Ctx>()
-		.meta(routeErrors, raising({ tooManyRequests: 429 }))
+		.meta(routeErrors, failingWith({ tooManyRequests: 429 }))
 		.wrapDerive("rateLimit", (ctx): Awaitable<Hooks> => {
 			const own = ctx as unknown as Ctx;
 			const option = options.get(own);

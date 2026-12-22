@@ -710,7 +710,7 @@ export class App<
 		}
 		if ((handler as { [BRINGS_META]?: unknown })[BRINGS_META] !== undefined) {
 			throw new TypeError(
-				`Route ${method} ${pattern}: a function that declares its responses or its errors cannot be the handler. Declare them before it, with schema({ response }), responses() or raises()`,
+				`Route ${method} ${pattern}: a function that declares its responses or its errors cannot be the handler. Declare them before it, with schema({ response }), responses() or failsWith()`,
 			);
 		}
 		hooks.push(handlerHook(handler));

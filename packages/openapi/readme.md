@@ -44,7 +44,7 @@ const app = bartok()
 - **The query** is described when its schema is an object: one parameter for each key.
 - **The request body** has the content types that the route's body parser accepts, each with the parser's schema.
 - **Responses** are the ones that the route declares, with `schema({ response })` and `responses()`. A schema alone is written as the response's `application/json` content. A response that's declared with an object has its content types, its headers, and its description. [Declaring responses](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/reference/declaring-responses.md) describes those.
-- **Errors.** A route has a response for each error that it raises by name: the errors that Bartok's parsers and plugins raise, and the errors that a plugin of your own declares with `raises()`. The response is the one that the error map's entry declares. If the entry declares nothing, or there's no entry, the response is empty and has the error's status.
+- **Errors.** A route has a response for each error by name that it can fail with: the errors of Bartok's parsers and plugins, and the errors that a plugin of your own declares with `failsWith()`. The response is the one that the error map's entry declares. If the entry declares nothing, or there's no entry, the response is empty and has the error's status.
 - **Words.** `describe({ summary, description, tags, operationId, deprecated, security })` is a chain for one route, or for the routes after it. A later one replaces the fields that it gives. `describe({ hidden: true })` leaves a route out.
 
 ## Schemas
@@ -135,16 +135,16 @@ const app = bartok()
 
 ## The document without a route
 
-`describeRoutes(routes, options)` returns the document of the routes that a route hook receives, for a script that writes it to a file:
+`openapiDocument(routes, options)` returns the document of the routes that a route hook receives, for a script that writes it to a file:
 
 ```ts
 import { chain } from "bartokjs";
-import { describeRoutes } from "@bartokjs/openapi";
+import { openapiDocument } from "@bartokjs/openapi";
 
 const written = chain().onRoutesResolved(({ routes }) => {
   writeFileSync(
     "openapi.json",
-    JSON.stringify(describeRoutes(routes, options)),
+    JSON.stringify(openapiDocument(routes, options)),
   );
 });
 ```

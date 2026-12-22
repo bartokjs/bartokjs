@@ -13,7 +13,7 @@ import {
 	fail,
 	parseText,
 	plugin,
-	raises,
+	failsWith,
 	responses,
 	schema,
 	text,
@@ -74,12 +74,12 @@ export const declaredApp = bartok()
 	.use(guard)
 	.get("/", answering, () => empty({ status: 404 }));
 
-// A guard that says the error that it raises, as a chain and as a function.
+// A guard that says the error that it failsWith, as a chain and as a function.
 export const failing = chain()
-	.use(raises({ unauthenticated: 401 }))
+	.use(failsWith({ unauthenticated: 401 }))
 	.beforeHandler((ctx) => fail(ctx, "unauthenticated", 401));
 
-export const saidHook = raises({ forbidden: 403 }, (ctx: BaseContext) =>
+export const saidHook = failsWith({ forbidden: 403 }, (ctx: BaseContext) =>
 	ctx.request.method === "GET" ? undefined : fail(ctx, "forbidden", 403),
 );
 

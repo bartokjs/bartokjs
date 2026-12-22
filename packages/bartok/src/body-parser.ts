@@ -1,5 +1,5 @@
 import { hooksOf, type Composer } from "./composer.ts";
-import { raising, routeErrors } from "./declared.ts";
+import { failingWith, routeErrors } from "./declared.ts";
 import { chain, type Chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
 import { responseProtocol } from "./response.ts";
@@ -31,10 +31,10 @@ export interface BodyReader {
 	/** What it checks the body with. */
 	schema: StandardSchema<any, any> | undefined;
 	/**
-	 * The errors that its hook raises by name, each with its status, but
+	 * The errors that its hook fails with by name, each with its status, but
 	 * for the one of a schema.
 	 */
-	raises: Readonly<Record<string, number>>;
+	failsWith: Readonly<Record<string, number>>;
 	/** Whether its hook gives `{ value, onCleanup }`, as `wrapDerive` takes it. */
 	wraps: boolean;
 }
@@ -54,21 +54,21 @@ export function bodyParser(
 	readers.set(read, reader);
 	const built = chain()
 		.meta(routeSchemas, (current) => withTypes(current, [reader]))
-		.meta(routeErrors, raising(raisedBy([reader])));
+		.meta(routeErrors, failingWith(failuresOf([reader])));
 	return reader.wraps
 		? built.wrapDerive("body", read as () => { value: unknown })
 		: built.derive("body", read);
 }
 
-// What parsers raise between them, for the meta: what each says, and the
+// What parsers fail with between them, for the meta: what each says, and the
 // error of a schema where one of them has a schema.
-function raisedBy(found: readonly BodyReader[]): Record<string, number> {
-	const raised: Record<string, number> = {};
+function failuresOf(found: readonly BodyReader[]): Record<string, number> {
+	const failures: Record<string, number> = {};
 	for (const reader of found) {
-		Object.assign(raised, reader.raises);
-		if (reader.schema) raised.schemaMismatch = 422;
+		Object.assign(failures, reader.failsWith);
+		if (reader.schema) failures.schemaMismatch = 422;
 	}
-	return raised;
+	return failures;
 }
 
 function withTypes(
@@ -213,7 +213,10 @@ export function parseBody<
 				found.map(({ reader }) => reader),
 			),
 		)
-		.meta(routeErrors, raising(raisedBy(found.map(({ reader }) => reader))));
+		.meta(
+			routeErrors,
+			failingWith(failuresOf(found.map(({ reader }) => reader))),
+		);
 
 	// A parser that stores files has something to clean up, which only a
 	// hook that wraps can say.
