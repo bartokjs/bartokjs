@@ -138,17 +138,22 @@ export async function startInViceroy(
 	viceroy.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
 	viceroy.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
 
+	let exited = false;
+	viceroy.once("exit", () => (exited = true));
+
 	const stop = () => {
 		viceroy.kill();
 		rmSync(dir, { recursive: true });
 	};
 
+	// Viceroy compiles the module before it listens: a second on a fast
+	// machine, and more than ten on a busy one with few cores.
 	for (let tries = 0; ; tries++) {
 		try {
 			await (await fetch(origin)).arrayBuffer();
 			break;
 		} catch (error) {
-			if (tries === 100) {
+			if (exited || tries === 600) {
 				stop();
 				throw new Error(`Viceroy does not answer. It printed: ${output}`, {
 					cause: error,

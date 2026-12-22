@@ -33,7 +33,7 @@ env:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       matrix:
         os: [ubuntu-latest]
@@ -110,11 +110,17 @@ jobs:
         if: matrix.node_version == 26
         run: echo 0 | sudo tee /proc/sys/kernel/apparmor_restrict_unprivileged_userns
 
-      # Everything: the checks of the types, the lint and the format, the
-      # packages' tests, the adapters in workerd, the functions of AWS Lambda
-      # in Docker, the service of Fastly Compute in Viceroy.
+      - name: Check the format
+        run: pnpm run test:format
+
+      # Everything else: the checks of the types, the lint, the packages'
+      # tests, the adapters in workerd, the functions of AWS Lambda in
+      # Docker, the service of Fastly Compute in Viceroy. One package at a
+      # time: a runner has four cores, and with four packages at once the
+      # tests that wait for Vite to see a file change run out of time. And
+      # to the end, so that one run shows every package that fails.
       - name: Run code quality checks and tests
-        run: pnpm run test
+        run: pnpm -r --filter "!@bartokjs/template-*" --workspace-concurrency=1 --no-bail --stream run test
 
       - name: What Versity Gateway printed
         if: failure()
