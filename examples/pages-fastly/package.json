@@ -1,0 +1,29 @@
+{
+  "name": "@bartokjs/example-pages-fastly",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build --app && compute-js-static-publish publish-content --local",
+    "preview": "fastly compute serve --file ./dist/server/app.wasm",
+    "test": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@bartokjs/pages": "^0.0.0",
+    "@bartokjs/react": "^0.0.0",
+    "@fastly/compute-js-static-publish": "^8.1.1",
+    "bartokjs": "^0.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@fastly/js-compute": "^4.4.2",
+    "@types/node": "^22.20.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.16",
+    "vite-plugin-fastly": "0.3.0"
+  }
+}

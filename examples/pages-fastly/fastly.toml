@@ -1,0 +1,18 @@
+# This file describes a Fastly Compute package. To learn more visit:
+# https://www.fastly.com/documentation/reference/compute/fastly-toml
+
+authors = []
+description = "An app with pages on Bartok"
+language = "javascript"
+manifest_version = 3
+name = "bartok-pages-example"
+service_id = ""
+
+# The KV Store with the client build's files, on your machine.
+[local_server.kv_stores.bartok-pages-example-files]
+file = "./static-publisher/kvstore.json"
+format = "json"
+
+# The same KV Store on Fastly. The first `fastly compute deploy` creates it.
+[setup.kv_stores.bartok-pages-example-files]
+description = "The client build's files"

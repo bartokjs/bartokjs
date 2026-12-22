@@ -2,6 +2,8 @@
 **/node_modules
 **/dist
 **/.cloudflare
+# What Fastly's static publisher prepares for a KV Store.
+**/static-publisher
 pnpm-lock.yaml
 # Written by a plugin, as it writes it.
 **/*.gen.ts

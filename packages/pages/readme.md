@@ -2,11 +2,11 @@
 
 Bartok Pages adds pages to a [Bartok](../bartok) app. The pages have layouts. They're rendered on the server and hydrated in the browser, with data that's loaded on the server, and with their styles and scripts in the document. Each page and layout declares what it needs in the document's head, and navigating from one page to another happens in the browser, without a full page load. The package doesn't depend on any UI library. A renderer is a separate package, and there's one for [Preact](../preact) and one for [React](../react).
 
-It's a preliminary version. The [playground](../../playground) is the app that it's tried out in, and there's an example app to copy for [Node](../../examples/pages-node) and for [Cloudflare Workers](../../examples/pages-cloudflare).
+It's a preliminary version. The [playground](../../playground) is the app that it's tried out in, and there's an example app to copy for [Node](../../examples/pages-node), for [Cloudflare Workers](../../examples/pages-cloudflare), and for [Fastly Compute](../../examples/pages-fastly).
 
 ## In an app
 
-An app is built with Vite, and it installs this package and a renderer. Its Vite config has three plugins: the UI library's own plugin, the renderer's `pages()`, and a plugin that runs the server entry. The playground uses [vavite](https://github.com/cyco130/vavite) for the server entry, which works on Node, Bun, and Deno. On Cloudflare Workers and Fastly Compute, the platform's own Vite plugin takes that place; see [On Cloudflare Workers](#on-cloudflare-workers).
+An app is built with Vite, and it installs this package and a renderer. Its Vite config has three plugins: the UI library's own plugin, the renderer's `pages()`, and a plugin that runs the server entry. The playground uses [vavite](https://github.com/cyco130/vavite) for the server entry, which works on Node, Bun, and Deno. On Cloudflare Workers and Fastly Compute, the platform's own Vite plugin takes that place; see [On Cloudflare Workers](#on-cloudflare-workers) and [On Fastly Compute](#on-fastly-compute).
 
 ```ts
 import { pages } from "@bartokjs/preact/vite";
@@ -351,6 +351,73 @@ export default {
 - **Name the dependencies that Vite finds late.** Cloudflare's plugin pre-bundles the worker's dependencies before the worker starts. Vite finds most of them by scanning the app's source, and it finds the others when the worker first runs (`new dependencies optimized` in Vite's log). The worker is reloaded then. A reload while the worker is still starting can load a package twice, and Vite exits with `error when starting dev server`. Dependencies that are named in `environments.ssr.optimizeDeps.include` are pre-bundled at the start. With Preact's preset, name `preact/debug`, `preact/devtools`, and `preact/jsx-dev-runtime`.
 
 [`examples/pages-cloudflare`](../../examples/pages-cloudflare) is an app with this setup.
+
+## On Fastly Compute
+
+[vite-plugin-fastly](https://github.com/cyco130/vite-plugin-fastly) runs the app as a Compute service in Fastly's local server during development, and compiles it to a Wasm binary in a build. It takes vavite's place in the Vite config:
+
+```ts
+// vite.config.ts
+import { pages } from "@bartokjs/react/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+import { fastly } from "vite-plugin-fastly";
+
+export default defineConfig({
+  environments: {
+    ssr: {
+      build: { rolldownOptions: { input: "src/entry.fastly.ts" } },
+      keepProcessEnv: false,
+      optimizeDeps: { rolldownOptions: { output: { minify: true } } },
+    },
+  },
+  plugins: [react(), fastly(), pages()],
+});
+```
+
+```ts
+// src/entry.fastly.ts
+import { bartok } from "bartokjs";
+import { createFastlyListener, type FastlyFetchEvent } from "bartokjs/fastly";
+import { PublisherServer } from "@fastly/compute-js-static-publish";
+import { command } from "vite-plugin-fastly:environment";
+import rc from "../static-publish.rc.js";
+import { pages } from "./routes.gen.ts";
+
+const listener = createFastlyListener(bartok().use(pages).createHandler());
+
+export default function handler(event: FastlyFetchEvent): Promise<Response> {
+  return new Promise((resolve) => {
+    listener({
+      request: event.request,
+      client: event.client,
+      waitUntil: (promise) => event.waitUntil(promise),
+      respondWith: (response) => resolve(response),
+    });
+  });
+}
+
+if (command === "build") {
+  const files = PublisherServer.fromStaticPublishRc(rc);
+
+  addEventListener("fetch", (event) => {
+    event.respondWith(
+      files
+        .serveRequest(event.request, { fallback: false, healthCheck: false })
+        .then((file) => file ?? handler(event)),
+    );
+  });
+}
+```
+
+- **The entry's default export returns the response.** In development, the plugin's module runner calls it for every request. `createFastlyListener()` makes a listener for Fastly's `fetch` event, which responds through the event, so the entry wraps it.
+- **A service has no file system**, so `staticFiles()` doesn't work there. [Fastly's static publisher](https://github.com/fastly/compute-js-static-publish) puts the client build's files into a KV Store (`compute-js-static-publish publish-content`, after `vite build --app`), and its `PublisherServer` serves them. The service must look for a file before it runs the app: A prerendered page is a file, and its page's route would respond otherwise. In the publisher's config, `autoExt: [".html"]` serves `pricing.html` at `/pricing`, and `staticItems: ["/_app/assets/"]` gives Vite's files a long `max-age`.
+- **`fastly()` comes before `pages()` when the app prerenders.** The plugin then compiles the service before the build requests the pages. The prerender command publishes the files and starts the compiled service: `compute-js-static-publish publish-content --local && fastly compute serve --file dist/server/app.wasm --addr 127.0.0.1:4173`, with `url: "http://127.0.0.1:4173"`. Publish again after the build, so the KV Store has the prerendered pages.
+- **Fastly's local server gives a request 128 MB of memory.** In development, React is over that limit unless `keepProcessEnv` is `false`, which loads one of React's two builds, and the pre-bundled dependencies are minified. Both settings are in the config above.
+- **Every request runs in its own instance of the service.** Module-level state lasts for one request, so an in-memory store is empty for every request. Keep such state in one of Fastly's stores, like a KV Store. [Fastly Compute](../bartok/docs/fastly-compute.md) describes this limit and the platform's other limits.
+- **A service has no `AsyncLocalStorage`.** A module that imports `node:async_hooks` doesn't run there.
+
+[`examples/pages-fastly`](../../examples/pages-fastly) is an app with this setup, with a prerendered page and the publisher's configuration.
 
 ## Hot reloading on the server
 
