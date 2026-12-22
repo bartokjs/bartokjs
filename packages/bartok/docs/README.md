@@ -1,12 +1,10 @@
 # Bartok's documentation
 
-<!-- TODO(fatih): The contents of the docs as they are drafted, in reading order. The lines under the titles are placeholders for whatever the site's navigation will say. -->
-
 ## The guide
 
 One concept at a time, each starting from what you know from Express, Fastify, Hono, or Elysia. Read it in order the first time. Every chapter also stands alone.
 
-- [Getting started](guide/getting-started.md): install it, and a first app that runs
+- [Getting started](guide/getting-started.md): installing Bartok, and your first app
 - [Routes](guide/routes.md): patterns, parameters, and which route wins
 - [Responses](guide/responses.md): `json`, `text`, redirects, and why a response has a type
 - [Reading the request](guide/reading-the-request.md): bodies, parameters, the query, and schemas
