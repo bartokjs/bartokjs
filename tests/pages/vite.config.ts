@@ -112,6 +112,20 @@ const pagesOptions: PagesOptions = {
 			command: `node ${dist}/server/entry.server.${renderer}.js`,
 		},
 	}),
+	// Built for Fastly Compute, the page is asked of the compiled service
+	// in Viceroy, which the tests name (`VICEROY`, and `FASTLY_TOML` for the
+	// KV Store of this machine). The browser's files are published to that
+	// store first: the service asks it before the app, and answers with a
+	// 500 while it is empty. Without Viceroy the build writes no page.
+	...(compute &&
+		process.env.VICEROY !== undefined && {
+			prerender: {
+				paths: ["/prerendered"],
+				command:
+					"node node_modules/@fastly/compute-js-static-publish/build/cli/cli/index.js publish-content --local && " +
+					`"$VICEROY" serve ${dist}/server/app.wasm -C "$FASTLY_TOML" --addr 127.0.0.1:$PORT`,
+			},
+		}),
 	// The pages of `src/routes/client` are the browser's to render:
 	// their documents are shells, those of `client/loaded` with the
 	// page's data and head. One file there is no page at all. And one
@@ -293,16 +307,18 @@ export default defineConfig({
 	plugins: [
 		// The UI library's own plugin, which an app brings itself.
 		renderer === "preact" ? preact() : react(),
+		// Before the pages: built, the service is compiled before the pages
+		// ask it for the page that the build writes.
+		compute &&
+			fastly({
+				fastlyDevServerAddress: `127.0.0.1:${process.env.FASTLY_PORT ?? 7676}`,
+			}),
 		// The pages. The app has some with parts that wait
 		// (`src/routes/stream`), which Preact on the server has to be told.
 		renderer === "preact"
 			? preactPages({ ...pagesOptions, suspense: true })
 			: reactPages(pagesOptions),
 		customRoutes,
-		compute &&
-			fastly({
-				fastlyDevServerAddress: `127.0.0.1:${process.env.FASTLY_PORT ?? 7676}`,
-			}),
 		cf &&
 			cloudflare({
 				// No file of configuration: the worker is said here.

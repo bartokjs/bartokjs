@@ -320,38 +320,11 @@ function suite(renderer: string, mode: Mode) {
 			} else if (mode === "fastly") {
 				// The plugin runs the compiler of `@fastly/js-compute` by its
 				// name.
-				const env = {
-					RENDERER: renderer,
-					NODE_ENV: "production",
-					TARGET: "fastly",
-					PATH:
-						path.join(ROOT, "node_modules/.bin") +
-						path.delimiter +
-						(process.env.PATH ?? ""),
-				};
-				const building = run([VITE, "build", "--app"], env);
-				if ((await building.exited) !== 0) {
-					throw new Error("The build failed:\n" + building.output.join(""));
-				}
-				builtForFastly = building.output.join("");
-
-				// The browser's files, into a KV Store of this machine: a
-				// file that Viceroy is told of. A service whose store has
-				// nothing answers every request with a 500.
-				const publishing = run(
-					[
-						"node_modules/@fastly/compute-js-static-publish/build/cli/cli/index.js",
-						"publish-content",
-						"--local",
-					],
-					env,
-				);
-				if ((await publishing.exited) !== 0) {
-					throw new Error(
-						"Publishing the files failed:\n" + publishing.output.join(""),
-					);
-				}
+				// The store of this machine, which Viceroy is told of in a
+				// file: by the tests, and by the build, which starts the
+				// service to ask it for the page that it writes.
 				const config = path.join(ROOT, dist, "fastly.toml");
+				fs.mkdirSync(path.join(ROOT, dist), { recursive: true });
 				fs.writeFileSync(
 					config,
 					[
@@ -365,7 +338,39 @@ function suite(renderer: string, mode: Mode) {
 						"",
 					].join("\n"),
 				);
+				const env = {
+					RENDERER: renderer,
+					NODE_ENV: "production",
+					TARGET: "fastly",
+					VICEROY: viceroy!,
+					FASTLY_TOML: config,
+					PATH:
+						path.join(ROOT, "node_modules/.bin") +
+						path.delimiter +
+						(process.env.PATH ?? ""),
+				};
+				const building = run([VITE, "build", "--app"], env);
+				if ((await building.exited) !== 0) {
+					throw new Error("The build failed:\n" + building.output.join(""));
+				}
+				builtForFastly = building.output.join("");
 
+				// The browser's files once more, now with the page that the
+				// build wrote, into the KV Store of this machine. A service
+				// whose store has nothing answers every request with a 500.
+				const publishing = run(
+					[
+						"node_modules/@fastly/compute-js-static-publish/build/cli/cli/index.js",
+						"publish-content",
+						"--local",
+					],
+					env,
+				);
+				if ((await publishing.exited) !== 0) {
+					throw new Error(
+						"Publishing the files failed:\n" + publishing.output.join(""),
+					);
+				}
 				host = `http://127.0.0.1:${port}`;
 				started = run(
 					[
@@ -622,7 +627,9 @@ function suite(renderer: string, mode: Mode) {
 				// Where the app sends the client's files itself, the server
 				// that the build started was told what it was started for. A
 				// worker is not: with Cloudflare's plugin the page is written
-				// all the same, and is one of the worker's static assets.
+				// all the same, and is one of the worker's static assets. Nor
+				// is a service of Fastly Compute, whose page is in the KV
+				// Store with the browser's files.
 				const told = [
 					"built",
 					"bun",
@@ -631,7 +638,7 @@ function suite(renderer: string, mode: Mode) {
 					"lambda",
 					"lambda-streamed",
 				].includes(mode);
-				const written = told || mode === "cloudflare";
+				const written = told || mode === "cloudflare" || mode === "fastly";
 
 				const response = await get("/prerendered");
 				const html = await response.text();
