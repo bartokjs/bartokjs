@@ -157,6 +157,13 @@ export type {
 
 export { raises, responses } from "./responses.ts";
 
+export { checkResponses, ResponseMismatchError } from "./check-responses.ts";
+
+export type {
+	CheckResponsesOptions,
+	ResponseMismatch,
+} from "./check-responses.ts";
+
 export type { Documented, RaisedErrors, Undeclared } from "./responses.ts";
 
 export { ANSWERS, CHECKS_BODY, TAKES_BODY, TAKES_QUERY } from "./takes.ts";

@@ -23,7 +23,7 @@ const app = bartok().get(
 The keys are statuses. A value is a schema for a JSON body, `true` to declare the status without a schema, or an object that declares [content types, headers, and a description](#content-types-headers-and-descriptions). Any library that implements [Standard Schema](https://standardschema.dev) works.
 
 - **The handler must return what's declared.** A status that isn't declared is a type error, and so is a body that the status's schema doesn't accept. A schema declares a JSON body, so a `text()` response with that status is a type error too. The body's type is the schema's input type. The handler can also return an error by name (`fail()`), `NO_MATCH`, or a rewrite. It can't return a response that isn't typed, such as a file. To declare the responses of a route with such a handler, use `responses()`.
-- **Nothing is validated at run time.** Only the type checker and tools use a declaration.
+- **Nothing is validated at run time**, unless the app uses [`checkResponses()`](#validating-responses-at-run-time). Without it, only the type checker and tools use a declaration.
 - **The nearest declaration applies.** When both the app and a route have a `schema({ response })`, the handler must return what the route's own schema declares.
 
 ## Content types, headers, and descriptions
@@ -192,6 +192,26 @@ A route's type includes every typed response that the route can return: the hand
 - **Responses that aren't typed aren't listed**, because a route's type doesn't include them. The router's responses to a request that matches no route aren't listed either.
 - **The typed client ignores declarations.** Its types come from what a route returns.
 - **A declaration is a member of a route's response type**, with no status, content type, or body. `Extract<Responses, { status: 404 }>` includes the declaration, but the declaration adds nothing to a property that you read from the result (`["typedBody"]`).
+
+## Validating responses at run time
+
+`checkResponses()` validates the typed responses of the routes that come after it. It validates a response's body with the schemas that the route declares for the response's status and content type:
+
+```ts
+import { bartok, checkResponses, json, schema } from "bartokjs";
+
+const app = bartok()
+  .use(checkResponses())
+  .get("/notes/{id}", schema({ response: { 200: Note } }), (ctx) =>
+    json(findNote(ctx.params.id)),
+  );
+```
+
+- **A response that doesn't match throws a `ResponseMismatchError`.** A response doesn't match if every schema for its status and content type rejects its body, or if its content type isn't declared for its status. The error is an unhandled error, so the client gets a 500. The error's `mismatch` property has the route's `method` and `pattern`, the response's `status` and `contentType`, and the schemas' `issues`.
+- **`onMismatch` replaces the error.** `checkResponses({ onMismatch: (mismatch, ctx) => … })` calls the function for a response that doesn't match, and sends the response unchanged.
+- **`strip: true` replaces a JSON response's body with the value that the schema returns.** A Zod object accepts an object with extra keys and returns it without them, so with `strip`, a field that the schema doesn't have isn't sent. Without `strip`, the extra field is sent, and only a strict schema (`z.strictObject()`) rejects it. If a schema transforms its input, `strip` sends the transformed value, which the declaration doesn't describe.
+- **Hooks' responses and error map entries' responses are validated too**, with the schemas that the hook or the entry declares.
+- **Some responses aren't validated:** a response whose status isn't declared, a response whose status is declared without a body (`true`, or an object without `content`), a response to an error by name whose error map entry doesn't declare its response, and a response that isn't typed.
 
 ## Reading the declarations
 
