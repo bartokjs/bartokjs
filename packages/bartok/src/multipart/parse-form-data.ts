@@ -60,6 +60,15 @@ export type UploadHandler = (
  */
 export interface FormDataOptions {
 	/**
+	 * The content types that are taken, of the two that a form has. The
+	 * default is both. A form of the other one is refused as a body that is
+	 * no form is.
+	 *
+	 * A form that is `application/x-www-form-urlencoded` has no files, so
+	 * `files`, `storage` and `upload` are not taken with that type alone.
+	 */
+	contentTypes?: readonly FormContentType[];
+	/**
 	 * The largest body, in bytes, with all that is in it: also a file that
 	 * is skipped. The default is 1 MiB for a form that is not multipart,
 	 * which is held in memory whole. For one that is multipart there is none
@@ -118,7 +127,31 @@ const DEFAULT_MAX_PARTS = 1024;
 
 // The options that cannot be meant. The plugin asks when it is made, so
 // that a program finds out when it starts and not at its first form.
-function refuseOptions({ storage, upload, files }: FormDataOptions): void {
+function refuseOptions(options: FormDataOptions): void {
+	const { storage, upload, files, contentTypes } = options;
+
+	if (contentTypes) {
+		if (contentTypes.length === 0) {
+			throw new TypeError(
+				"A form was given `contentTypes` with nothing in it. Leave the option out for both content types of a form",
+			);
+		}
+
+		for (const type of contentTypes) {
+			if (!ACCEPTED.includes(type)) {
+				throw new TypeError(
+					`A form was given the content type "${type}". A form is "multipart/form-data" or "application/x-www-form-urlencoded"`,
+				);
+			}
+		}
+
+		if (!contentTypes.includes(MULTIPART) && (storage || upload || files)) {
+			throw new TypeError(
+				"A form that is `application/x-www-form-urlencoded` alone has no files: `files`, `storage` and `upload` are for one that is `multipart/form-data`",
+			);
+		}
+	}
+
 	if (!storage) return;
 
 	if (upload) {
@@ -156,8 +189,12 @@ export class FormDataLimitError extends RangeError {
 	}
 }
 
+/** The content types of a form. */
+export type FormContentType = keyof FormTypes;
+
+const MULTIPART = "multipart/form-data";
 const URL_ENCODED = "application/x-www-form-urlencoded";
-const ACCEPTED: readonly string[] = ["multipart/form-data", URL_ENCODED];
+const ACCEPTED: readonly string[] = [MULTIPART, URL_ENCODED];
 
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
@@ -222,7 +259,9 @@ export async function collectFormData(
 		request.headers.get("content-type") ?? "",
 	);
 
-	if (type === URL_ENCODED) {
+	const taken = options.contentTypes;
+
+	if (type === URL_ENCODED && (!taken || taken.includes(URL_ENCODED))) {
 		// It is read whole, so the limits of a field and of a file have
 		// nothing to hold: the size of the whole is its limit, and the number
 		// of its pairs.
@@ -261,6 +300,13 @@ export async function collectFormData(
 		}
 
 		return { form, cleanup: () => Promise.resolve() };
+	}
+
+	if (taken && !taken.includes(MULTIPART)) {
+		throw new MultipartError(
+			"contentType",
+			"The request's content type is not application/x-www-form-urlencoded",
+		);
 	}
 
 	// This refuses another content type, before it reads.
@@ -595,7 +641,9 @@ export type ParseFormDataError = BuiltinErrors[
 export interface ParseFormDataOptions<
 	Schema extends StandardSchema<any, any> | undefined =
 		StandardSchema<any, any> | undefined,
+	Types extends readonly FormContentType[] = readonly FormContentType[],
 > extends FormDataOptions {
+	contentTypes?: Types;
 	/**
 	 * A schema to check the form against. **It is given the `FormData`**, so
 	 * it is one that takes a form: of a library that validates forms, or one
@@ -680,17 +728,22 @@ export function parseFormData<Schema extends StandardSchema<any, any>>(
 	UnreadBody,
 	ParseFormDataError | SchemaMismatchResponse
 >;
-export function parseFormData<Schema extends StandardSchema<any, any>>(
-	options: ParseFormDataOptions<Schema> & { schema: Schema },
+export function parseFormData<
+	Schema extends StandardSchema<any, any>,
+	const Types extends readonly FormContentType[] = readonly FormContentType[],
+>(
+	options: ParseFormDataOptions<Schema, Types> & { schema: Schema },
 ): Chain<
-	{ body: SchemaOutput<Schema> } & TakesBody<FormTypes>,
+	{ body: SchemaOutput<Schema> } & TakesBody<Pick<FormTypes, Types[number]>>,
 	UnreadBody,
 	ParseFormDataError | SchemaMismatchResponse
 >;
-export function parseFormData(
-	options?: ParseFormDataOptions<undefined>,
+export function parseFormData<
+	const Types extends readonly FormContentType[] = readonly FormContentType[],
+>(
+	options?: ParseFormDataOptions<undefined, Types>,
 ): Chain<
-	{ body: FormData } & TakesBody<FormTypes>,
+	{ body: FormData } & TakesBody<Pick<FormTypes, Types[number]>>,
 	UnreadBody,
 	ParseFormDataError
 >;
@@ -707,7 +760,9 @@ export function parseFormData(
 
 	// What a 415 names is given by `parseBody()`, which has other parsers
 	// beside this one.
-	const read = (ctx: BaseContext, accepted = ACCEPTED) =>
+	const types: readonly string[] = options.contentTypes ?? ACCEPTED;
+
+	const read = (ctx: BaseContext, accepted = types) =>
 		collectFormData(ctx.request, options).then(
 			({ form, cleanup }) => {
 				const onCleanup = () => ctx.request.waitUntil(cleanup());
@@ -760,8 +815,8 @@ export function parseFormData(
 		);
 
 	return bodyParser(read, {
-		contentTypes: ACCEPTED,
-		accepts: acceptsForm,
+		contentTypes: types,
+		accepts: options.contentTypes ? contentTypeCheck(types) : acceptsForm,
 		schema,
 		wraps: true,
 		failsWith: {

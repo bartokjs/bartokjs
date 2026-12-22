@@ -24,6 +24,7 @@ export {
 export type {
 	CollectedFormData,
 	FileUpload,
+	FormContentType,
 	FormDataOptions,
 	ParseFormDataError,
 	ParseFormDataOptions,

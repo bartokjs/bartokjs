@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, expectTypeOf, test } from "vitest";
+import type { RoutesOf } from "../app.ts";
 import { bartok, errorMap } from "../http.ts";
 import type { BartokRequest, BaseContext } from "../request.ts";
 import { json, text } from "../response.ts";
+import { routeSchemas } from "../schema.ts";
 import type { FileStorage } from "./file-storage.ts";
 import { memoryStorage } from "./memory-storage.ts";
 import { MultipartError } from "./multipart.ts";
@@ -1041,6 +1043,127 @@ describe("parseFormData", () => {
 			415,
 			"multipart/form-data, application/x-www-form-urlencoded",
 		]);
+	});
+
+	describe("with the content types that it takes", () => {
+		const URL_ENCODED = "application/x-www-form-urlencoded";
+		const MULTIPART = "multipart/form-data";
+		const multipart = () => {
+			const sent = new FormData();
+			sent.append("a", "1");
+			return requestWith(sent);
+		};
+		const one = [200, { entries: [["a", "1"]] }];
+
+		test("takes a form of such a type, and answers one of the other with a 415", async () => {
+			expect(
+				await run(urlEncoded("a=1"), { contentTypes: [URL_ENCODED] }),
+			).toEqual(one);
+			expect(
+				await run(await multipart(), { contentTypes: [URL_ENCODED] }),
+			).toEqual([415]);
+
+			expect(
+				await run(await multipart(), { contentTypes: [MULTIPART] }),
+			).toEqual(one);
+			expect(
+				await run(urlEncoded("a=1"), { contentTypes: [MULTIPART] }),
+			).toEqual([415]);
+
+			// Both, as without the option.
+			const both = { contentTypes: [MULTIPART, URL_ENCODED] } as const;
+			expect(await run(urlEncoded("a=1"), both)).toEqual(one);
+			expect(await run(await multipart(), both)).toEqual(one);
+		});
+
+		test("the 415 names the type that is taken", async () => {
+			const handler = bartok()
+				.use(
+					errorMap({
+						unsupportedMediaType: (details) =>
+							text(details.accepted.join(", "), { status: 415 }),
+					}),
+				)
+				.route("", "/", parseFormData({ contentTypes: [URL_ENCODED] }), () =>
+					json(null),
+				)
+				.createHandler();
+			const response = await handler(ctxOf(await multipart()));
+			expect([response.status, response.body]).toEqual([415, URL_ENCODED]);
+		});
+
+		test("the route's meta and its type have that type alone", () => {
+			const app = bartok()
+				.post("/plain", parseFormData({ contentTypes: [URL_ENCODED] }), () =>
+					json(null),
+				)
+				.post("/files", parseFormData({ contentTypes: [MULTIPART] }), () =>
+					json(null),
+				)
+				.post("/both", parseFormData(), () => json(null));
+			const types: Record<string, string[]> = {};
+			// A hook sees the routes after it.
+			bartok()
+				.onRoutesResolved(({ routes }) => {
+					for (const route of routes) {
+						types[route.pattern] = Object.keys(
+							routeSchemas.get(route).bodyTypes ?? {},
+						);
+					}
+				})
+				.use(app)
+				.createHandler();
+			expect(types).toEqual({
+				"/plain": [URL_ENCODED],
+				"/files": [MULTIPART],
+				"/both": [MULTIPART, URL_ENCODED],
+			});
+
+			type Takes<Pattern> = Extract<
+				RoutesOf<typeof app>,
+				{ pattern: Pattern }
+			>["takes"];
+			expectTypeOf<Takes<"/plain">>().toEqualTypeOf<{
+				body: { "application/x-www-form-urlencoded": URLSearchParams };
+			}>();
+			expectTypeOf<Takes<"/files">>().toEqualTypeOf<{
+				body: { "multipart/form-data": FormData };
+			}>();
+			expectTypeOf<Takes<"/both">>().toEqualTypeOf<{
+				body: {
+					"multipart/form-data": FormData;
+					"application/x-www-form-urlencoded": URLSearchParams;
+				};
+			}>();
+		});
+
+		test("collectFormData refuses a form of the other type as what is no form", async () => {
+			await expect(
+				collectFormData(await multipart(), { contentTypes: [URL_ENCODED] }),
+			).rejects.toMatchObject({ code: "contentType" });
+			await expect(
+				collectFormData(urlEncoded("a=1"), { contentTypes: [MULTIPART] }),
+			).rejects.toMatchObject({ code: "contentType" });
+		});
+
+		test("refuses none, another type, and files for a form that has none", () => {
+			expect(() => parseFormData({ contentTypes: [] })).toThrow(
+				"`contentTypes` with nothing in it",
+			);
+			expect(() =>
+				// @ts-expect-error No content type of a form.
+				parseFormData({ contentTypes: ["application/json"] }),
+			).toThrow('the content type "application/json"');
+			for (const options of [
+				{ files: ["cover"] },
+				{ upload: () => undefined },
+				{ storage: memoryStorage(), files: ["cover"] },
+			]) {
+				expect(() =>
+					parseFormData({ contentTypes: [URL_ENCODED], ...options }),
+				).toThrow("alone has no files");
+			}
+		});
 	});
 
 	describe("a stored file is temporary", () => {

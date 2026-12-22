@@ -27,9 +27,11 @@ An `application/x-www-form-urlencoded` form can't be split into parts as it arri
 
 A form that exceeds a limit gets the error `payloadTooLarge` (413), whose details name the `limit`. A body that isn't a complete, well-formed form gets `invalidFormData` (400), and a body with another content type gets `unsupportedMediaType` (415). An error map defines the responses of these errors.
 
+**`contentTypes` limits the parser to one of the two content types.** `parseFormData({ contentTypes: ["application/x-www-form-urlencoded"] })` responds to a multipart form with `unsupportedMediaType` (415), so a route that expects no files never parses a multipart body. `parseFormData({ contentTypes: ["multipart/form-data"] })` rejects a URL-encoded form the same way. `files`, `storage`, and `upload` require `multipart/form-data`: With `application/x-www-form-urlencoded` alone, `parseFormData()` throws a `TypeError` when it's called.
+
 **With a schema**, the form is validated, and `ctx.body` is the schema's output: `parseFormData(NewArticleForm)`. You can pass the schema as the only argument, or as the `schema` option. The schema receives the `FormData` itself, so it has to be a schema that takes a form. It can come from a form validation library, or you can write it yourself. Converting the form into an object is the schema's job: It decides which fields are numbers, which fields can occur more than once, and what an empty field means. A form that doesn't match the schema gets `schemaMismatch` (422), and the files that were stored for it are removed.
 
-For the typed client, a route with this parser accepts a `FormData` or a `URLSearchParams`, whatever the schema is. The field names aren't part of the type.
+For the typed client, a route with this parser accepts a `FormData` or a `URLSearchParams`, whatever the schema is. With `contentTypes`, the route accepts only the one that's sent as a listed content type. The field names aren't part of the type.
 
 A file's `type` is the content type of its part, in lower case, or `text/plain` when the part has none. So you can compare it directly with a list of the types that a route accepts. The client chooses the type and the name, and neither one tells you what the file really contains.
 
