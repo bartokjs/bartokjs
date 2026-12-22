@@ -7,6 +7,7 @@ import {
 	type Awaitable,
 	type BartokRequest,
 	type BaseContext,
+	type BuiltinErrors,
 	type HeadersInit,
 	type SerializedResponse,
 	type TypedResponse,
@@ -26,6 +27,13 @@ import { upgradeCloudflare, upgradeDeno } from "./driver-web.ts";
 
 /** Any response that a handler can return. */
 export type AnyResponse = SerializedResponse | TypedResponse;
+
+// What a request for a WebSocket is answered with, as the route's type has
+// it: no status that the types know (the connection itself, a 426, a 501,
+// what `upgrade` answered), or the error of a page of another origin. A
+// typed response without its status here would be one of any status to
+// `Undeclared`, which nothing can declare.
+type Answer = SerializedResponse | BuiltinErrors["crossSiteRequest"];
 
 /**
  * What a hub of WebSockets is made of. There is one for all the
@@ -433,7 +441,7 @@ export class WebSocketHub<
 	}
 
 	/** The hub as the handler of a route: `app.get("/chat", s.handler)`. */
-	readonly handler = (ctx: Ctx): Awaitable<AnyResponse> => this.respond(ctx);
+	readonly handler = (ctx: Ctx): Awaitable<Answer> => this.respond(ctx);
 
 	/**
 	 * The peers that are open. To send to all of them, `broadcast` is better:
@@ -468,7 +476,7 @@ export class WebSocketHub<
 	 * `crossSiteRequest`, as `csrf()` has it) for a page of another origin,
 	 * and what `upgrade` answered.
 	 */
-	respond(ctx: Ctx): Awaitable<AnyResponse> {
+	respond(ctx: Ctx): Awaitable<Answer> {
 		const request = ctx.request;
 		const headers = request.headers;
 
@@ -517,7 +525,7 @@ export class WebSocketHub<
 		return this.#upgrade(ctx, driver);
 	}
 
-	#upgrade(ctx: Ctx, driver: Driver): Awaitable<AnyResponse> {
+	#upgrade(ctx: Ctx, driver: Driver): Awaitable<SerializedResponse> {
 		const upgrade = this.#handler.upgrade;
 		if (!upgrade) return this.#accept(ctx.request, undefined as T, driver);
 
@@ -525,7 +533,9 @@ export class WebSocketHub<
 		return typeof (result as { then?: unknown } | null | undefined)?.then ===
 			"function"
 			? Promise.resolve(result).then((data) =>
-					isResponse(data) ? data : this.#accept(ctx.request, data, driver),
+					isResponse(data)
+						? data
+						: this.#accept(ctx.request, data as T, driver),
 				)
 			: isResponse(result)
 				? result
@@ -712,7 +722,8 @@ export class WebSocketHub<
 	}
 }
 
-function isResponse(value: unknown): value is AnyResponse {
+// A typed response is one that can be sent, whatever its type says.
+function isResponse(value: unknown): value is SerializedResponse {
 	return (
 		value instanceof Response ||
 		(typeof value === "object" &&
@@ -744,7 +755,7 @@ function isResponse(value: unknown): value is AnyResponse {
 export function webSocket(
 	request: BartokRequest,
 	options: WebSocketInit = {},
-): Awaitable<AnyResponse> {
+): Awaitable<Answer> {
 	const hub = new WebSocketHub({
 		open: options.onOpen,
 		message: options.onMessage,

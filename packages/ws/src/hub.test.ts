@@ -1,5 +1,12 @@
-import { bartok } from "bartokjs";
-import { describe, expect, test } from "vitest";
+import {
+	bartok,
+	errorMap,
+	json,
+	responses,
+	type StandardSchema,
+	type Undeclared,
+} from "bartokjs";
+import { describe, expect, expectTypeOf, test } from "vitest";
 import {
 	createFetchHandler,
 	fetchHandler,
@@ -129,5 +136,38 @@ describe("behind the plain adapter of a runtime that it says", () => {
 		} finally {
 			delete (globalThis as { Deno?: unknown }).Deno;
 		}
+	});
+});
+
+describe("the type of a route of WebSockets", () => {
+	const Problem = {} as StandardSchema<{ code: string }, { code: string }>;
+
+	test("has no response for an app to declare", () => {
+		const hub = new WebSocketHub();
+		const app = bartok()
+			.get("/echo", ({ request }) => webSocket(request))
+			.get("/hub", hub.handler)
+			.get("/said", responses({ 101: true, 426: true }), hub.handler);
+		expectTypeOf<Undeclared<typeof app>>().toEqualTypeOf<{}>();
+		expect(app).toBeDefined();
+	});
+
+	test("has the error of a page of another origin, as the error map answers it", () => {
+		const app = bartok()
+			.use(
+				errorMap({
+					crossSiteRequest: responses({ 403: Problem }, () =>
+						json({ code: "another_origin" }, { status: 403 }),
+					),
+				}),
+			)
+			.get("/echo", ({ request }) => webSocket(request));
+		expectTypeOf<Undeclared<typeof app>>().toEqualTypeOf<{}>();
+		type Answer = Extract<
+			(typeof app)["$app"]["routes"],
+			{ pattern: "/echo" }
+		>["response"];
+		expectTypeOf<Answer["status"]>().toEqualTypeOf<403>();
+		expect(app).toBeDefined();
 	});
 });
