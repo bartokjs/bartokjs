@@ -14,6 +14,7 @@ import {
 } from "vite";
 import { hotCode } from "../hot.ts";
 import { assets } from "./assets.ts";
+import { prerender, type PrerenderOptions } from "./prerender.ts";
 import { removeExports, removeExportsFrom } from "./remove-exports.ts";
 import {
 	GONE_EXPORT,
@@ -189,6 +190,15 @@ export interface RoutesOptions {
 	 * @default a script with `.client.` in its name: `**\/*.client.*`
 	 */
 	clientOnly?: SideFiles | false;
+	/**
+	 * The pages that are written as files when the app is built, by their
+	 * paths, or those with how the server that was built is started: see
+	 * `PrerenderOptions`. The build starts the server, asks it for each
+	 * page and stops it. Unless a command is given it is started with
+	 * `node` and the entry of the server's build, on a port that is free,
+	 * which it is told as `PORT`.
+	 */
+	prerender?: readonly string[] | PrerenderOptions;
 }
 
 interface Resolved {
@@ -322,6 +332,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	// Those of them of which the browser renders every page.
 	let browsers = new Set<string>();
 	let devServer: ViteDevServer | undefined;
+	let command: "build" | "serve" = "serve";
 	let scanner: ServerFormScanner;
 	// The modules whose server forms were made names for the browser, as
 	// Vite names them: what made the forms is taken out of these.
@@ -483,6 +494,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		name: "bartok-pages:routes",
 
 		config(given, env) {
+			command = env.command;
 			// What an app with pages would write every time, where it wrote
 			// nothing of it: what its own config says stands.
 			const client = given.environments?.client?.build;
@@ -530,6 +542,20 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					"import.meta.env.BARTOK_PAGES_DEV": JSON.stringify(
 						env.command === "serve" && !env.isPreview,
 					),
+				},
+			};
+		},
+
+		// What an app's own code asks Vite about and Vite does not say: whether
+		// this is the development server or a build (`DEV` follows the mode,
+		// not the command), and which environment the module is in (`SSR` says
+		// only that it is not the browser's). The names and the values are
+		// vavite's, which may say them beside this.
+		configEnvironment(name) {
+			return {
+				define: {
+					"import.meta.env.COMMAND": JSON.stringify(command),
+					"import.meta.env.ENVIRONMENT": JSON.stringify(name),
 				},
 			};
 		},
@@ -605,8 +631,16 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			: undefined;
 	};
 
+	const prerendered =
+		options.prerender === undefined
+			? undefined
+			: "paths" in options.prerender
+				? options.prerender
+				: { paths: options.prerender };
+
 	return [
 		collector,
+		...(prerendered ? [prerender(prerendered)] : []),
 		...(resolved.clientEntry === false
 			? []
 			: [

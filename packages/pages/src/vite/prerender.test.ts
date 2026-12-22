@@ -1,0 +1,257 @@
+import {
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	realpath,
+	rm,
+	writeFile,
+} from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { createBuilder } from "vite";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { prerender, type PrerenderOptions } from "./prerender.ts";
+
+// A server that is no app with pages: what the plugin asks of one is its
+// answers. Built, it listens where `PORT` says, as `serve()` does, and
+// leaves its port in a file for the test to ask it again afterwards.
+const FILES: Record<string, string> = {
+	"src/entry.client.ts": `console.log("the browser's");\n`,
+	"src/server.ts": `
+		import { writeFileSync } from "node:fs";
+		import { createServer } from "node:http";
+
+		const html = (text: string) => "<!doctype html><title>" + text + "</title>";
+
+		createServer((request, response) => {
+			const path = request.url!;
+			const type = request.headers.accept;
+			if (path === "/moved") {
+				response.writeHead(302, { location: "/pricing" }).end();
+			} else if (path === "/text") {
+				response.writeHead(200, { "content-type": "text/plain" }).end("text");
+			} else if (path === "/_app/data/broken/data.json") {
+				response.writeHead(500).end();
+			} else if (path.startsWith("/_app/data/") && path !== "/_app/data/nodata/data.json") {
+				response
+					.writeHead(200, { "content-type": "application/json" })
+					.end(JSON.stringify({ data: path, asked: type }));
+			} else if (["/", "/pricing", "/docs/", "/nodata", "/broken", "/caf%C3%A9"].includes(path)) {
+				response
+					.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+					.end(html(path + " " + type + " " + process.env.BARTOK_PAGES_PRERENDER));
+			} else {
+				response.writeHead(404).end();
+			}
+		}).listen(Number(process.env.PORT), () => {
+			writeFileSync("port.txt", process.env.PORT!);
+		});
+	`,
+	// So that the server's build is `server.js`.
+	"package.json": `{ "type": "module" }\n`,
+	"exits.mjs": `console.log("no server here"); process.exit(3);\n`,
+};
+
+let root: string;
+
+beforeAll(async () => {
+	root = await realpath(await mkdtemp(join(tmpdir(), "pages-prerender-")));
+	for (const [file, text] of Object.entries(FILES)) {
+		await mkdir(dirname(join(root, file)), { recursive: true });
+		await writeFile(join(root, file), text);
+	}
+});
+
+afterAll(async () => {
+	await rm(root, { recursive: true, force: true });
+});
+
+async function build(options: PrerenderOptions): Promise<void> {
+	const builder = await createBuilder({
+		root,
+		configFile: false,
+		logLevel: "silent",
+		plugins: [prerender(options)],
+		environments: {
+			client: {
+				build: {
+					outDir: "dist/client",
+					rolldownOptions: { input: "src/entry.client.ts" },
+				},
+			},
+			ssr: {
+				build: {
+					outDir: "dist/server",
+					rolldownOptions: { input: "src/server.ts" },
+				},
+			},
+		},
+	});
+	await builder.buildApp();
+}
+
+const written = (file: string) =>
+	readFile(join(root, "dist/client", file), "utf8");
+
+const freePort = () =>
+	new Promise<number>((resolve) => {
+		const server = createServer().listen(0, () => {
+			const { port } = server.address() as AddressInfo;
+			server.close(() => resolve(port));
+		});
+	});
+
+describe("pages written as files when the app is built", () => {
+	it("starts the server's build with node, asks it for each page and its data, and stops it", async () => {
+		await build({ paths: ["/", "/pricing", "/docs/"] });
+
+		// A page is where a host of files has its path, and is asked for as
+		// a document, by a server that is told what it is started for.
+		expect(await written("index.html")).toBe(
+			"<!doctype html><title>/ text/html 1</title>",
+		);
+		expect(await written("pricing.html")).toContain("/pricing text/html 1");
+		expect(await written("docs/index.html")).toContain("/docs/ text/html 1");
+
+		// Its data is where the browser asks for it.
+		expect(JSON.parse(await written("_app/data/data.json"))).toEqual({
+			data: "/_app/data/data.json",
+			asked: "application/json",
+		});
+		expect(JSON.parse(await written("_app/data/pricing/data.json"))).toEqual({
+			data: "/_app/data/pricing/data.json",
+			asked: "application/json",
+		});
+		expect(JSON.parse(await written("_app/data/docs/data.json"))).toEqual({
+			data: "/_app/data/docs/data.json",
+			asked: "application/json",
+		});
+
+		// The client's own files are still there, and the server is not.
+		expect(await readdir(join(root, "dist/client/assets"))).toHaveLength(1);
+		const port = await readFile(join(root, "port.txt"), "utf8");
+		await expect(fetch(`http://localhost:${port}/`)).rejects.toThrow();
+	});
+
+	it("writes a page that has no data on the server without any", async () => {
+		await build({ paths: ["/nodata"] });
+
+		expect(await written("nodata.html")).toContain("/nodata text/html");
+		await expect(written("_app/data/nodata/data.json")).rejects.toThrow();
+	});
+
+	it("writes a path with letters that an address encodes under the file's own name", async () => {
+		await build({ paths: ["/caf%C3%A9"] });
+
+		expect(await written("café.html")).toContain("/caf%C3%A9 text/html");
+	});
+
+	it("tells a command its port from the address that it is given", async () => {
+		const port = await freePort();
+		await build({
+			paths: ["/pricing"],
+			command: "node dist/server/server.js",
+			url: `http://localhost:${port}`,
+		});
+
+		expect(await written("pricing.html")).toContain("/pricing");
+		expect(await readFile(join(root, "port.txt"), "utf8")).toBe(String(port));
+	});
+
+	describe("with a server that is running already", () => {
+		let server: Server;
+		let asked: string[];
+
+		beforeAll(async () => {
+			server = createServer((request, response) => {
+				asked.push(request.url!);
+				response
+					.writeHead(200, {
+						"content-type": request.url!.endsWith(".json")
+							? "application/json"
+							: "text/html",
+					})
+					.end(`"another server's ${request.url}"`);
+			});
+			await new Promise<void>((resolve) => server.listen(0, resolve));
+		});
+
+		afterAll(() => {
+			server.close();
+		});
+
+		it("starts nothing and asks that one", async () => {
+			asked = [];
+			const { port } = server.address() as AddressInfo;
+			await build({
+				paths: ["/pricing"],
+				command: false,
+				url: `http://localhost:${port}`,
+			});
+
+			expect(await written("pricing.html")).toBe(`"another server's /pricing"`);
+			expect(asked).toContain("/_app/data/pricing/data.json");
+			// It is not the plugin's to stop.
+			expect(server.listening).toBe(true);
+		});
+	});
+
+	it("fails the build for a page that is not answered with a document, says which, and writes none", async () => {
+		const failed = build({
+			paths: ["/pricing", "/moved", "/gone", "/text", "/broken"],
+		});
+
+		await expect(failed).rejects.toThrow("/moved: status 302, to /pricing\n");
+		await expect(failed).rejects.toThrow("/gone: status 404\n");
+		await expect(failed).rejects.toThrow(
+			"/text: the content type is text/plain\n",
+		);
+		await expect(failed).rejects.toThrow(
+			"/_app/data/broken/data.json (the data of /broken): status 500",
+		);
+		await expect(written("pricing.html")).rejects.toThrow();
+
+		// And the server is stopped all the same.
+		const port = await readFile(join(root, "port.txt"), "utf8");
+		await expect(fetch(`http://localhost:${port}/`)).rejects.toThrow();
+	});
+
+	it("fails the build when the command ends without a server, with what it wrote", async () => {
+		const failed = build({ paths: ["/"], command: "node exits.mjs" });
+
+		await expect(failed).rejects.toThrow(
+			"the server stopped before it answered (exit code 3)",
+		);
+		await expect(failed).rejects.toThrow("no server here");
+	});
+
+	it("fails the build when nothing answers in time", async () => {
+		const port = await freePort();
+
+		await expect(
+			build({
+				paths: ["/"],
+				command: false,
+				url: `http://localhost:${port}`,
+				timeout: 300,
+			}),
+		).rejects.toThrow(
+			`nothing answered at http://localhost:${port}/ within 0.3 seconds`,
+		);
+	});
+
+	it("refuses what is no path, and no command without an address", () => {
+		expect(() => prerender({ paths: ["pricing"] })).toThrow(
+			'"pricing" is no path of a page',
+		);
+		expect(() => prerender({ paths: ["/pricing?plan=a"] })).toThrow(
+			"is no path of a page",
+		);
+		expect(() => prerender({ paths: ["/"], command: false })).toThrow(
+			"url has to say where the server is",
+		);
+	});
+});

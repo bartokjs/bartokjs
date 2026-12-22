@@ -66,6 +66,11 @@ The plugin sets `ssr.noExternal` for this package, so Vite bundles it into the s
 - The client build's input is the browser entry, `src/entry.client.tsx`, or the file that the `clientEntry` option names.
 - The client build's `outDir` is `dist/client`, and the server build's `outDir` is `dist/server`. A `build.outDir` at the top of the app's config applies to both builds instead.
 
+`pages()` also defines two values for the app's code, in every environment. They have the names and the values that vavite defines, so an app can have both plugins:
+
+- `import.meta.env.COMMAND` is `"serve"` in Vite's development server and `"build"` in the built app. A server entry uses it to listen only when it's built: `if (import.meta.env.COMMAND === "build") serve(handler);`.
+- `import.meta.env.ENVIRONMENT` is the name of the module's Vite environment: `"client"`, `"ssr"`, or the name that a platform's plugin gives its environment.
+
 `pages()` is the renderer's function, and it combines three plugins of `@bartokjs/pages/vite`: the renderer's registration, `fsRoutes()`, and `routes()`. Its options are those of `routes()`, `mode` of `fsRoutes()`, the renderer's own options, and `fsRoutes: false` for an app whose pages all come from another plugin.
 
 ## A page or a layout
@@ -211,6 +216,41 @@ The consequences:
 - A plugin that provides pages sets the mode in what it provides: `{ pattern, page, layouts, mode: "client", data: true }`.
 
 Not available yet: a mode for a page that only the server renders, something to show in the root element before the script has run (the app's own CSS can do that for now, with `#root:empty::before`), layouts that the server renders around a page that it doesn't render, and loads that run in the browser.
+
+## Prerendering pages
+
+`pages({ prerender })` writes pages as files when the app is built. Use it for a page that's the same for every reader, such as a home page or a pricing page.
+
+```ts
+// vite.config.ts
+pages({ prerender: ["/", "/pricing"] });
+```
+
+After the server and the client are built, the build starts the built server, requests each path and the page's data, writes the responses into the client build's directory, and stops the server:
+
+- `/` is written as `index.html`, `/pricing` as `pricing.html`, and a path with a trailing slash, such as `/docs/`, as `docs/index.html`.
+- A page's data is written to the path that the browser requests when a reader navigates to the page: `_app/data/pricing/data.json`. A page without server data has no data file.
+- A response that isn't an HTML document with the status 200 fails the build, and the error names the path and the status. A redirect fails the build too.
+- The build doesn't follow links. It writes the paths in the list and nothing else.
+
+The server is started with `node` and the server build's entry (`node dist/server/entry.server.js`), on a free port. The process has two more environment variables: `PORT`, which `serve()` reads when it's called without a `port`, and `BARTOK_PAGES_PRERENDER`, which is `"1"`. Pass an object to start the server another way:
+
+```ts
+pages({
+  prerender: {
+    paths: ["/", "/pricing"],
+    command: "bun dist/server/entry.server.js",
+    url: "http://localhost:4000",
+  },
+});
+```
+
+- `command` runs in a shell, in the app's root. It can be a package script or a platform's local server.
+- `url` is the address where the server responds, and `PORT` is its port. A command that doesn't read `PORT` needs its own port option, and `url` must have the same port.
+- `command: false` starts nothing. The build requests the pages from a server that's already running at `url`.
+- `timeout` is how long the build waits for the server's first response, in milliseconds. The default is 30 seconds.
+
+A prerendered file is served by whatever serves the client build's files before the app is asked: a platform's static assets, a CDN, or a reverse proxy. `serveStatic()` inside the app doesn't serve it. A page's route is more specific than the route of `serveStatic()`, so the app renders the page for each request.
 
 ## Server forms
 
@@ -500,6 +540,7 @@ Run `pnpm build` before the plugins' tests: `routes.ts` imports the built versio
   - `src/routes.client.gen.ts`, for the browser: the functions that import each page and its layouts, whether the page needs a request to the server (a level has hooks, a before-load function, or a load function), and `find`, which finds the page for a path. `find` is the code that Bartok's route compiler generates for the patterns, written out. So the browser matches a path as the server does, and no code is generated from a string there. A page's index in `routes` is the `id` that the server's file gives it.
   - `routes()` also removes `serverHooks`, `serverBeforeLoad`, and `serverLoad` from the pages and the layouts in the client build, along with what only they used. In the other direction, it removes `default` and `Boundary` from the server's copy of a level whose pages are all client-rendered. It leaves `Boundary` as `null` there, because whether a level has one is read for the head of a page that failed. And it sets the build ID, `import.meta.env.BARTOK_PAGES_BUILD_ID`: from the `buildId` option or the environment variable of that name, generated otherwise, and `"dev"` in development.
   - `routes()` includes `assets()`, and has the server's file import the assets of the browser entry (the `clientEntry` option, `src/entry.client.tsx` by default) and of every level. `clientEntry: false` is for pages that only the server renders: no script and no style.
+- `prerender.ts`: `prerender({ paths, command, url, timeout })` is the plugin behind the `prerender` option of `routes()`. It runs after every other plugin's `buildApp` hook, so a platform's plugin has finished its output by then.
 - `assets.ts`: `assets({ clientEntry, runtime })` resolves the imports that end with `?assets`. In development, the result is the CSS that the module reaches through its static imports (each module is transformed on the way, and the list is built again when one of them changes), each as `{ id, css }`: the ID that Vite's client knows the module by, and an import of its text (`?inline`). A page has them as `<style data-vite-dev-id>`, which Vite's client adopts, so there's no flash of unstyled content, and no style is there twice. The entry also has Vite's client and itself as scripts. In a build, the result is the module's part of the client's manifest: The plugin builds the server and then the client (`buildApp`), and writes the manifest next to the server's files (`bartok-pages-client-manifest.js`), which is where the server's import of it points. What a module only imports dynamically (`import()`) is left out in both cases.
 - `server-forms.ts`: server forms, mutations, and queries, for `routes()`. `findServerForms()` finds them in a module's code (a top-level `const` whose value is a call to `serverForm`, `serverMutation`, or `serverQuery`, as imported from the runtime), each with its `kind`. `formId(file, name, kind)` names one. A scanner finds those of every module under `source` (`src` by default) for the generated routes, which give each page the ones whose layouts it's under. Two plugins of `routes()` transform a module that has any. For the server, each one is given its name, and the module exports them by name (`__bartokPagesForms`). For the browser, a form becomes `{ id }`, and a mutation or a query becomes `mutation(id, prefix, under)` or `query(id, prefix, under)`, imported from the client entry. The original values are moved into one export, which `removeExports` then removes, along with what only they used. The server's generated routes have the mutations and the queries after the pages, with one `mutations()` or `queries()` for those of a kind behind the same layouts. `placeOfCall()` in `routes.ts` determines which layouts those are, which path they share, and, when that path has a parameter, which pages are behind them, both for the routes and for the browser's copy of the module. In development, that copy is generated again when the pages change in a way that changes the path or those pages (a page that's added before one of them shifts its index).
 - `renderer-plugins.ts`: `rendererPlugins(renderer, options)` is what a renderer's `pages()` returns. It registers the renderer (`{ renderer, package }`, where `package` is the renderer's package name, which Vite must bundle into the server build), and it adds `fsRoutes()` and `routes()`. `PagesOptions` is the type of its options, which a renderer extends with its own.

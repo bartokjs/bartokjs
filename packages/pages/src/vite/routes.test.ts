@@ -1201,6 +1201,33 @@ describe("in Vite", () => {
 			).toBeUndefined();
 		});
 
+		it("says the command and the environment to the app's code", async () => {
+			const built = await resolve();
+			expect(built.environments.client!.define).toMatchObject({
+				"import.meta.env.COMMAND": '"build"',
+				"import.meta.env.ENVIRONMENT": '"client"',
+			});
+			expect(built.environments.ssr!.define).toMatchObject({
+				"import.meta.env.COMMAND": '"build"',
+				"import.meta.env.ENVIRONMENT": '"ssr"',
+			});
+
+			const served = await resolveConfig(
+				{
+					root,
+					configFile: false,
+					logLevel: "silent",
+					plugins: [renderer(), fsRoutes(), routes()],
+					environments: { edge: {} },
+				},
+				"serve",
+			);
+			expect(served.environments.edge!.define).toMatchObject({
+				"import.meta.env.COMMAND": '"serve"',
+				"import.meta.env.ENVIRONMENT": '"edge"',
+			});
+		});
+
 		it("is what the app wrote where it wrote something", async () => {
 			const config = await resolve({
 				appType: "mpa",
