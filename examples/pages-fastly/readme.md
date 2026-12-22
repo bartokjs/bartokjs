@@ -39,7 +39,7 @@ pnpm preview
 
 `pnpm preview` runs the compiled service in Fastly's local server, on port 7676.
 
-The service sends each kind of file with its own `cache-control`: The files in `/_app/assets` are immutable, the prerendered home page and its data are revalidated on every request, and `robots.txt` is cached for an hour. The static publisher compresses every file with Brotli and gzip when it publishes.
+The service sends each kind of file with its own `cache-control`: The files in `/_app/assets` are immutable, the prerendered home page and its data are revalidated on every request, and `robots.txt` is cached for an hour. The static publisher compresses every file with Brotli and gzip when it publishes, and the service adds `vary: accept-encoding` to a file's response.
 
 ## Deploy
 
@@ -50,7 +50,7 @@ fastly compute deploy
 FASTLY_API_TOKEN=$(fastly auth token) pnpm exec compute-js-static-publish publish-content
 ```
 
-The first `fastly compute deploy` creates the service and the KV Store that `fastly.toml` declares. `publish-content` uploads the client build's files to that KV Store, and it needs a Fastly API token that can write to it. After a new build, deploy the service and publish the files again: The service names the client build's files by the hashes in their names.
+The first `fastly compute deploy` creates the service and the KV Store that `fastly.toml` declares. The service responds with a 500 until the files are published, so the availability check that ends the first deploy fails after some seconds. The service is deployed all the same, and `--status-check-off` skips the check. `publish-content` uploads the client build's files to that KV Store, and it needs a Fastly API token that can write to it. After a new build, deploy the service and publish the files again: The service names the client build's files by the hashes in their names.
 
 [The Bartok Pages readme](https://github.com/bartokjs/bartok/blob/main/packages/pages/readme.md) documents pages, layouts, and the plugin's options, and [Fastly Compute](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/fastly-compute.md) explains what a service can't do and what Fastly does to requests and responses.
 

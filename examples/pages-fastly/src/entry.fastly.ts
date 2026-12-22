@@ -54,6 +54,8 @@ if (command === "build") {
 								: // A file of the `public` folder.
 									"public, max-age=3600",
 					);
+					// The publisher sends a compressed copy to a client that accepts one.
+					file.headers.append("vary", "accept-encoding");
 					return file;
 				}),
 		);
