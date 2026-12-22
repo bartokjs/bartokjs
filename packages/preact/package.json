@@ -44,7 +44,6 @@
     "test:package": "publint"
   },
   "dependencies": {
-    "@preact/preset-vite": "^2.10.6",
     "preact-render-to-string": "^6.8.3"
   },
   "devDependencies": {

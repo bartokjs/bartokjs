@@ -4,7 +4,7 @@
 
 ```ts
 // vite.config.ts
-import { preactRenderer } from "@bartokjs/preact/vite";
+import { pages } from "@bartokjs/preact/vite";
 
 // A page or a component
 import { Link, useLocation } from "@bartokjs/preact";
@@ -21,7 +21,7 @@ import { Link, useLocation } from "@bartokjs/preact";
 
 - `@bartokjs/preact/server` and `/browser` are the two halves of the renderer, and each exports `renderer`. The generated routes import them. An app doesn't.
 - `@bartokjs/preact/server-suspense` is the server half for pages with parts that suspend. The generated routes import it instead of `/server` when the plugin's `suspense` option is set.
-- `@bartokjs/preact/vite` has `preactRenderer(options)`, which includes Preact's own Vite plugins and registers the two modules as the renderer named `"preact"`. Its options are those of Preact's plugin, and `suspense`.
+- `@bartokjs/preact/vite` has `pages(options)`, the Vite plugin of an app whose pages are rendered with Preact. It registers the two modules as the renderer named `"preact"`, and it includes the plugins of Bartok Pages. Its options are those of Bartok Pages, and `suspense`. It doesn't include Preact's own Vite preset: Add `@preact/preset-vite` to the app's dev dependencies and to its plugins, before `pages()`.
 
 ## Libraries that are written for React
 
@@ -59,7 +59,7 @@ Preact by itself can't suspend, and it renders a page synchronously, to a string
 
 ```ts
 // vite.config.ts
-plugins: [preactRenderer({ suspense: true }), /* ... */],
+plugins: [preact(), pages({ suspense: true }), /* ... */],
 ```
 
 The server then waits for every part (`renderToStringAsync`) and sends the page when it's complete, with Preact's markers around each part that suspended. When the browser hydrates the page, it keeps the server's HTML for a part until the part is ready in the browser too, so no fallback is shown during hydration. A fallback is shown when the page is reached by a navigation that doesn't load a document. Nothing is streamed. Without the option, a part that suspends on the server throws an error, and the error's message names the option.
@@ -67,7 +67,7 @@ The server then waits for every part (`renderToStringAsync`) and sends the page 
 - Each part needs a `<Suspense>` around it. The server works without one, because Preact waits for the part anyway. The browser doesn't: In development, Preact reports `Missing Suspense` there, and the page isn't hydrated.
 - A promise that's created during rendering is created again on every render. Create it outside the component, or in a component above the `<Suspense>`.
 
-The files in `src/` are `nest.ts` (the parts as one element), `server.ts` and `browser.ts` (the two halves, each exporting `renderer`), `server-suspense.ts` (the server half that waits for the parts that suspend), `context.ts`, `link.tsx`, and `link-container.tsx` (what a page imports through `index.ts`: `Link`, `useLocation()`, `useNavigate()`, `useNavigationBlocker(condition)`), and `vite.ts`, which has `preactRenderer()`. `browser.ts` puts an error boundary around each part of a page. The boundary tells Bartok Pages about an error that the part threw while it was rendered, and Bartok Pages then shows the level's `Boundary`.
+The files in `src/` are `nest.ts` (the parts as one element), `server.ts` and `browser.ts` (the two halves, each exporting `renderer`), `server-suspense.ts` (the server half that waits for the parts that suspend), `context.ts`, `link.tsx`, and `link-container.tsx` (what a page imports through `index.ts`: `Link`, `useLocation()`, `useNavigate()`, `useNavigationBlocker(condition)`), and `vite.ts`, which has `pages()`. `browser.ts` puts an error boundary around each part of a page. The boundary tells Bartok Pages about an error that the part threw while it was rendered, and Bartok Pages then shows the level's `Boundary`.
 
 The package is type-checked and tested against the core's source next to it, and not against its build, through `paths` in `tsconfig.json` (the build uses `tsconfig.build.json`, which doesn't have them) and aliases in `vitest.config.ts`. Preact and the core are peer dependencies, so an app has one copy of each. `Suspense` is still only in `preact/compat`, and nothing here imports it except the tests.
 

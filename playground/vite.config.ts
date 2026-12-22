@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
-import { fsRoutes, routes } from "@bartokjs/pages/vite";
-import { preactRenderer } from "@bartokjs/preact/vite";
+import { pages } from "@bartokjs/preact/vite";
+import preact from "@preact/preset-vite";
 import { vavite } from "vavite";
 import { defineConfig } from "vite";
 
@@ -20,7 +20,6 @@ const sources: [name: string, file: string][] = [
 ];
 
 export default defineConfig({
-	appType: "custom",
 	resolve: {
 		alias: sources.map(([name, file]) => ({
 			find: new RegExp(`^${name}$`),
@@ -29,28 +28,11 @@ export default defineConfig({
 			),
 		})),
 	},
-	environments: {
-		client: {
-			build: {
-				manifest: true,
-				outDir: "dist/client",
-				rolldownOptions: {
-					input: {
-						"entry.client": "/src/entry.client.tsx",
-					},
-				},
-			},
-		},
-		ssr: {
-			build: {
-				outDir: "dist/server",
-			},
-		},
-	},
 
-	// The pages of `src/routes`, written into `src/routes.gen.ts` and
-	// `src/routes.client.gen.ts`, and rendered with Preact. One of them has
-	// parts that wait (`src/routes/lazy`), which the server is told to wait
-	// for.
-	plugins: [preactRenderer({ suspense: true }), vavite(), fsRoutes(), routes()],
+	// Preact's own preset, the pages of `src/routes` rendered with Preact
+	// (written into `src/routes.gen.ts` and `src/routes.client.gen.ts`), and
+	// vavite, which runs the server's entry inside Vite's server. One of the
+	// pages has parts that wait (`src/routes/lazy`), which the server is told
+	// to wait for.
+	plugins: [preact(), pages({ suspense: true }), vavite()],
 });

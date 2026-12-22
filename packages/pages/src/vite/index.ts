@@ -22,5 +22,10 @@ export {
 	type RemoveExportsOptions,
 	type RemoveExportsResult,
 } from "./remove-exports.ts";
+export {
+	rendererPlugins,
+	type PagesOptions,
+	type RendererPlugin,
+} from "./renderer-plugins.ts";
 export { moduleId, type ModuleIdOptions } from "./module-id.ts";
 export type { SideFiles } from "./sides.ts";

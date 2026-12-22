@@ -7,6 +7,7 @@ import { generate } from "bartokjs/compiler";
 import {
 	normalizePath,
 	parseSync,
+	type BuildEnvironmentOptions,
 	type Plugin,
 	type ResolvedConfig,
 	type ViteDevServer,
@@ -105,8 +106,14 @@ export interface PagesApi {
 	watch?(changed: () => void, server: ViteDevServer): void;
 	/** Called with every plugin's pages, each time they were collected. */
 	routesResolved?(routes: readonly ResolvedRoute[]): void | Promise<void>;
-	/** A renderer for pages, the plugin's own or anybody's. */
-	renderer?: Renderer;
+	/**
+	 * A renderer for pages, the plugin's own or anybody's. Its `preamble`
+	 * may be a function of Vite's config, for one that depends on the other
+	 * plugins that are there.
+	 */
+	renderer?: Omit<Renderer, "preamble"> & {
+		preamble?: string | ((config: ResolvedConfig) => string | undefined);
+	};
 }
 
 export interface RoutesOptions {
@@ -256,6 +263,16 @@ const HINTS: Record<string, string> = {
 	metadata: "head",
 };
 
+// The input of a build, as either of its two names in Vite's config has it.
+function inputOf(build: BuildEnvironmentOptions | undefined): unknown {
+	return (
+		build?.rolldownOptions?.input ??
+		// An app's config may still have the older name.
+		// eslint-disable-next-line @typescript-eslint/no-deprecated
+		build?.rollupOptions?.input
+	);
+}
+
 /**
  * Collects the pages that the plugins give and writes two files from them.
  *
@@ -339,7 +356,16 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 				);
 			}
 
-			renderers.set(given.name, given);
+			const preamble =
+				typeof given.preamble === "function"
+					? given.preamble(config)
+					: given.preamble;
+			renderers.set(given.name, {
+				name: given.name,
+				server: given.server,
+				browser: given.browser,
+				...(preamble !== undefined && { preamble }),
+			});
 		}
 
 		const collected: ResolvedRoute[] = [];
@@ -456,8 +482,42 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	const collector: Plugin = {
 		name: "bartok-pages:routes",
 
-		config(_config, env) {
+		config(given, env) {
+			// What an app with pages would write every time, where it wrote
+			// nothing of it: what its own config says stands.
+			const client = given.environments?.client?.build;
+			const server = given.environments?.ssr?.build;
+			const entry = resolved.clientEntry;
+			const anywhere = given.build?.outDir !== undefined;
 			return {
+				// The app answers every request, and Vite serves no
+				// `index.html`.
+				...(given.appType === undefined && { appType: "custom" as const }),
+				environments: {
+					client: {
+						build: {
+							...(client?.outDir === undefined &&
+								!anywhere && { outDir: "dist/client" }),
+							// The browser's entry is what the client's build is of.
+							...(entry !== false &&
+								inputOf(client) === undefined &&
+								inputOf(given.build) === undefined && {
+									rolldownOptions: {
+										input: {
+											[posix.basename(entry, posix.extname(entry))]:
+												`/${entry}`,
+										},
+									},
+								}),
+						},
+					},
+					ssr: {
+						build: {
+							...(server?.outDir === undefined &&
+								!anywhere && { outDir: "dist/server" }),
+						},
+					},
+				},
 				// A part of what Vite builds for the server, and not left for
 				// Node to import: the build is named in it, below.
 				ssr: { noExternal: ["@bartokjs/pages"] },

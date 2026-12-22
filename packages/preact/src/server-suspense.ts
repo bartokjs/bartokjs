@@ -1,6 +1,6 @@
 // Preact on the server, for an app with parts that wait: the `Suspense`,
 // `lazy` and `use` of `preact/compat`. Every part is waited for, and the
-// page is sent when all of it is there. `preactRenderer({ suspense: true })`
+// page is sent when all of it is there. `pages({ suspense: true })`
 // names this in the place of `./server.ts`.
 import { renderToStringAsync } from "preact-render-to-string";
 import type { ServerRenderer } from "@bartokjs/pages/renderer";

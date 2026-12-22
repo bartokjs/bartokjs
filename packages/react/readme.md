@@ -4,7 +4,7 @@
 
 ```ts
 // vite.config.ts
-import { reactRenderer } from "@bartokjs/react/vite";
+import { pages } from "@bartokjs/react/vite";
 
 // A page or a component
 import { Link, useLocation } from "@bartokjs/react";
@@ -20,7 +20,9 @@ import { Link, useLocation } from "@bartokjs/react";
   There's nothing here for the head of a page: A page or a layout exports it (`head`, see the readme of Bartok Pages).
 
 - `@bartokjs/react/server` and `/browser` are the two halves of the renderer, and each exports `renderer`. The generated routes import them. An app doesn't.
-- `@bartokjs/react/vite` has `reactRenderer(options)`, which includes React's own Vite plugin and registers the two modules as the renderer named `"react"`.
+- `@bartokjs/react/vite` has `pages(options)`, the Vite plugin of an app whose pages are rendered with React. It registers the two modules as the renderer named `"react"`, and it includes the plugins of Bartok Pages. Its options are those of Bartok Pages, and `preamble`. It doesn't include React's own Vite plugin: Add `@vitejs/plugin-react` to the app's dev dependencies and to its plugins, before `pages()`. So an app upgrades Vite and React's plugin without waiting for a release of this package.
+
+  Fast refresh needs a module of React's plugin to run in the browser before any component, and the generated routes import it first. `pages()` finds React's plugin among the app's plugins and names that module: `@vitejs/plugin-react/preamble`, or `@vitejs/plugin-react-swc/preamble`. The `preamble` option names another module, and `preamble: false` imports none.
 
 ## What waits
 
@@ -49,7 +51,7 @@ A server that has React in its bundle (a worker, which has no `process`) has to 
 
 ## What is in `src/`
 
-`nest.ts` (the parts as one element), `server.ts` and `browser.ts` (the two halves, each exporting `renderer`), `context.ts`, `link.tsx`, and `link-container.tsx` (what a page imports through `index.ts`), and `vite.ts`, which has `reactRenderer()`. `reactRenderer()` also names the preamble of React's fast refresh (`@vitejs/plugin-react/preamble`) as the first import of the browser's generated routes.
+`nest.ts` (the parts as one element), `server.ts` and `browser.ts` (the two halves, each exporting `renderer`), `context.ts`, `link.tsx`, and `link-container.tsx` (what a page imports through `index.ts`), and `vite.ts`, which has `pages()`. `pages()` also names the preamble of React's fast refresh as the first import of the browser's generated routes. It reads the names of the app's plugins after Vite resolves the config, so it knows which of React's plugins the app has.
 
 In development, `browser.ts` also tells React's fast refresh not to invalidate a page or a layout because of its exports that aren't components (`common`, `head`, `boundaryHead`). It does that through `window.__getReactRefreshIgnoredExports`, which React's Vite plugin calls. Bartok Pages applies an edit of those exports to the screen itself.
 

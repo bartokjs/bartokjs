@@ -1,6 +1,8 @@
-import { fsRoutes, routes } from "@bartokjs/pages/vite";
-import { preactRenderer } from "@bartokjs/preact/vite";
-import { reactRenderer } from "@bartokjs/react/vite";
+import type { PagesOptions } from "@bartokjs/pages/vite";
+import { pages as preactPages } from "@bartokjs/preact/vite";
+import { pages as reactPages } from "@bartokjs/react/vite";
+import preact from "@preact/preset-vite";
+import react from "@vitejs/plugin-react";
 import { vavite } from "vavite";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { fastly } from "vite-plugin-fastly";
@@ -84,6 +86,32 @@ const customRoutes: Plugin = {
 			],
 		},
 	},
+};
+
+const pagesOptions: PagesOptions = {
+	file: `src/routes.${renderer}.gen.ts`,
+	clientFile: `src/routes.${renderer}.client.gen.ts`,
+	clientEntry: `src/entry.client.${renderer}.ts`,
+	context: { module: "src/shared.ts", export: "shared" },
+	// The pages of `src/routes/client` are the browser's to render:
+	// their documents are shells, those of `client/loaded` with the
+	// page's data and head. One file there is no page at all. And one
+	// of the pages with TanStack Query is the browser's too.
+	mode: (route) =>
+		route.pattern === "/client/none"
+			? "none"
+			: route.pattern.startsWith("/client/loaded") ||
+				  route.pattern === "/theme/loaded"
+				? { mode: "client", data: true }
+				: route.pattern.startsWith("/client") ||
+					  route.pattern === "/query/client" ||
+					  route.pattern === "/theme/client" ||
+					  // One of two pages at a path: the first of the one pair,
+					  // the second of the other.
+					  route.page.endsWith("(member)/shell.page.tsx") ||
+					  route.page.endsWith("(visitor)/back.page.tsx")
+					? "client"
+					: undefined,
 };
 
 export default defineConfig({
@@ -244,11 +272,14 @@ export default defineConfig({
 						}),
 					},
 	plugins: [
-		// The app has pages with parts that wait (`src/routes/stream`), which
-		// Preact on the server has to be told.
+		// The UI library's own plugin, which an app brings itself.
+		renderer === "preact" ? preact() : react(),
+		// The pages. The app has some with parts that wait
+		// (`src/routes/stream`), which Preact on the server has to be told.
 		renderer === "preact"
-			? preactRenderer({ suspense: true })
-			: reactRenderer(),
+			? preactPages({ ...pagesOptions, suspense: true })
+			: reactPages(pagesOptions),
+		customRoutes,
 		compute &&
 			fastly({
 				fastlyDevServerAddress: `127.0.0.1:${process.env.FASTLY_PORT ?? 7676}`,
@@ -294,33 +325,5 @@ export default defineConfig({
 							},
 				],
 			}),
-		fsRoutes({
-			// The pages of `src/routes/client` are the browser's to render:
-			// their documents are shells, those of `client/loaded` with the
-			// page's data and head. One file there is no page at all. And one
-			// of the pages with TanStack Query is the browser's too.
-			mode: (route) =>
-				route.pattern === "/client/none"
-					? "none"
-					: route.pattern.startsWith("/client/loaded") ||
-						  route.pattern === "/theme/loaded"
-						? { mode: "client", data: true }
-						: route.pattern.startsWith("/client") ||
-							  route.pattern === "/query/client" ||
-							  route.pattern === "/theme/client" ||
-							  // One of two pages at a path: the first of the one pair,
-							  // the second of the other.
-							  route.page.endsWith("(member)/shell.page.tsx") ||
-							  route.page.endsWith("(visitor)/back.page.tsx")
-							? "client"
-							: undefined,
-		}),
-		customRoutes,
-		routes({
-			file: `src/routes.${renderer}.gen.ts`,
-			clientFile: `src/routes.${renderer}.client.gen.ts`,
-			clientEntry: `src/entry.client.${renderer}.ts`,
-			context: { module: "src/shared.ts", export: "shared" },
-		}),
 	],
 });

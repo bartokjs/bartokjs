@@ -15,7 +15,7 @@ import { useLocation, within } from "./context.ts";
 import type { Component } from "./nest.ts";
 import { renderer as waiting } from "./server-suspense.ts";
 import { renderer } from "./server.ts";
-import { preactRenderer } from "./vite.ts";
+import { pages } from "./vite.ts";
 
 const NO_SCRIPTS: Scripts = { take: () => [] };
 
@@ -88,7 +88,7 @@ describe("Preact on the server", () => {
 
 		expect(() =>
 			renderer.render([part(withParts(promise))], reach(), {}, NO_SCRIPTS),
-		).toThrow(/waited: pass `suspense: true` to `preactRenderer\(\)`/);
+		).toThrow(/waited: pass `suspense: true` to `pages\(\)`/);
 	});
 
 	test("what a page throws is thrown as it is", () => {
@@ -188,7 +188,7 @@ describe("Preact on the server, for parts that wait", () => {
 });
 
 describe("Preact's plugin", () => {
-	const serverOf = (plugins: ReturnType<typeof preactRenderer>) =>
+	const serverOf = (plugins: ReturnType<typeof pages>) =>
 		(
 			plugins.find((plugin) => plugin.name === "bartok-pages:preact")!.api as {
 				bartokPages: { renderer: { server: string } };
@@ -196,11 +196,11 @@ describe("Preact's plugin", () => {
 		).bartokPages.renderer.server;
 
 	test("names the server's half that waits where it is told of parts that do", () => {
-		expect(serverOf(preactRenderer())).toBe("@bartokjs/preact/server");
-		expect(serverOf(preactRenderer({ suspense: false }))).toBe(
+		expect(serverOf(pages())).toBe("@bartokjs/preact/server");
+		expect(serverOf(pages({ suspense: false }))).toBe(
 			"@bartokjs/preact/server",
 		);
-		expect(serverOf(preactRenderer({ suspense: true }))).toBe(
+		expect(serverOf(pages({ suspense: true }))).toBe(
 			"@bartokjs/preact/server-suspense",
 		);
 	});

@@ -15,9 +15,15 @@ import { dirname, join } from "node:path";
 import { bartok } from "bartokjs";
 import { createFetchHandler } from "bartokjs/fetch";
 import { parse } from "devalue";
-import { createServer, resolveConfig, type Plugin } from "vite";
+import {
+	createServer,
+	resolveConfig,
+	type InlineConfig,
+	type Plugin,
+} from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fsRoutes, patternOf, routesOf } from "./fs-routes.ts";
+import { rendererPlugins } from "./renderer-plugins.ts";
 import { formId } from "./server-forms.ts";
 import {
 	exportsOf,
@@ -1056,6 +1062,205 @@ describe("in Vite", () => {
 			["bartok-pages:fs-routes", "/", ["src/routes/layout.tsx"]],
 			["bartok-pages:fs-routes", "/users/{id}", ["src/routes/layout.tsx"]],
 		]);
+	});
+
+	describe("the plugins of a renderer, as one", () => {
+		const given = (preamble?: string | ((config: unknown) => string)) => ({
+			renderer: { ...PREACT, ...(preamble !== undefined && { preamble }) },
+			package: "@test/preact",
+		});
+		const client = () =>
+			readFile(join(root, "src/routes.client.gen.ts"), "utf8");
+
+		it("write what the three plugins write, with the pages of files", async () => {
+			await resolveConfig(
+				{
+					root,
+					configFile: false,
+					logLevel: "silent",
+					plugins: [renderer(), fsRoutes(), routes()],
+				},
+				"build",
+			);
+			const [server, browser] = [await generated(), await client()];
+
+			const config = await resolveConfig(
+				{
+					root,
+					configFile: false,
+					logLevel: "silent",
+					plugins: [rendererPlugins(given())],
+				},
+				"build",
+			);
+			expect(await generated()).toBe(server);
+			expect(await client()).toBe(browser);
+			// The renderer's package is a part of what is built for the server.
+			expect(config.ssr.noExternal).toEqual(
+				expect.arrayContaining(["@test/preact", "@bartokjs/pages"]),
+			);
+		});
+
+		it("pass on who renders a page, and leave the files out when told", async () => {
+			await resolveConfig(
+				{
+					root,
+					configFile: false,
+					logLevel: "silent",
+					plugins: [
+						rendererPlugins(given(), {
+							mode: (route) =>
+								route.pattern === "/users/{id}" ? "none" : undefined,
+						}),
+					],
+				},
+				"build",
+			);
+			expect(await generated()).not.toContain(`pattern: "/users/{id}",`);
+			expect(await generated()).toContain(`pattern: "/",`);
+
+			await resolveConfig(
+				{
+					root,
+					configFile: false,
+					logLevel: "silent",
+					plugins: [
+						rendererPlugins(given(), { fsRoutes: false }),
+						{
+							name: "extra-pages",
+							api: {
+								bartokPages: {
+									routes: () => [
+										{ pattern: "/about", page: "src/extra/about.tsx" },
+									],
+								},
+							},
+						},
+					],
+				},
+				"build",
+			);
+			expect(await generated()).toContain(`pattern: "/about",`);
+			expect(await generated()).not.toContain(`pattern: "/",`);
+		});
+
+		it("ask a preamble that is a function, with Vite's config", async () => {
+			const plugins = (preamble: Parameters<typeof given>[0]) => ({
+				root,
+				configFile: false as const,
+				logLevel: "silent" as const,
+				plugins: [
+					{ name: "ui-library:refresh" },
+					rendererPlugins(given(preamble)),
+				],
+			});
+
+			await resolveConfig(
+				plugins((config) =>
+					(config as { plugins: Plugin[] }).plugins.some(
+						(plugin) => plugin.name === "ui-library:refresh",
+					)
+						? "@test/ui/preamble"
+						: "none",
+				),
+				"serve",
+			);
+			expect(await client()).toContain(`import "@test/ui/preamble";`);
+
+			await resolveConfig(plugins(undefined), "serve");
+			expect(await client()).not.toContain("preamble");
+		});
+	});
+
+	describe("what an app with pages would write in its config every time", () => {
+		const resolve = (config: InlineConfig = {}) =>
+			resolveConfig(
+				{
+					root,
+					configFile: false,
+					logLevel: "silent",
+					...config,
+					plugins: [renderer(), fsRoutes(), routes(), config.plugins],
+				},
+				"build",
+			);
+
+		it("is there where the app wrote nothing of it", async () => {
+			const config = await resolve();
+
+			expect(config.appType).toBe("custom");
+			expect(config.environments.client!.build.outDir).toBe("dist/client");
+			expect(config.environments.ssr!.build.outDir).toBe("dist/server");
+			expect(config.environments.client!.build.manifest).toBe(true);
+			expect(config.environments.client!.build.rolldownOptions.input).toEqual({
+				"entry.client": "/src/entry.client.tsx",
+			});
+			// The server's build has no input of the browser's.
+			expect(
+				config.environments.ssr!.build.rolldownOptions.input,
+			).toBeUndefined();
+		});
+
+		it("is what the app wrote where it wrote something", async () => {
+			const config = await resolve({
+				appType: "mpa",
+				environments: {
+					client: {
+						build: {
+							outDir: "out/browser",
+							rolldownOptions: { input: { main: "/src/main.ts" } },
+						},
+					},
+					ssr: { build: { outDir: "out/server" } },
+				},
+			});
+
+			expect(config.appType).toBe("mpa");
+			expect(config.environments.client!.build.outDir).toBe("out/browser");
+			expect(config.environments.ssr!.build.outDir).toBe("out/server");
+			expect(config.environments.client!.build.rolldownOptions.input).toEqual({
+				main: "/src/main.ts",
+			});
+		});
+
+		it("leaves a folder that the app has for every build", async () => {
+			const config = await resolve({ build: { outDir: "out" } });
+
+			expect(config.environments.client!.build.outDir).toBe("out");
+			expect(config.environments.ssr!.build.outDir).toBe("out");
+		});
+
+		it("has the browser's entry that the options name, and none for pages of the server alone", async () => {
+			const withEntry = await resolveConfig(
+				{
+					root,
+					configFile: false,
+					logLevel: "silent",
+					plugins: [
+						renderer(),
+						fsRoutes(),
+						routes({ clientEntry: "src/browser/start.ts" }),
+					],
+				},
+				"build",
+			);
+			expect(
+				withEntry.environments.client!.build.rolldownOptions.input,
+			).toEqual({ start: "/src/browser/start.ts" });
+
+			const without = await resolveConfig(
+				{
+					root,
+					configFile: false,
+					logLevel: "silent",
+					plugins: [renderer(), fsRoutes(), routes({ clientEntry: false })],
+				},
+				"build",
+			);
+			expect(
+				without.environments.client!.build.rolldownOptions.input,
+			).toBeUndefined();
+		});
 	});
 
 	it("gives each page the renderer that it names, or the only one there is", async () => {

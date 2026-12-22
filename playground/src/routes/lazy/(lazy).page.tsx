@@ -2,7 +2,7 @@ import type { HeadOf } from "@bartokjs/pages";
 import { lazy, Suspense, use } from "preact/compat";
 import { Counter } from "../../components/Counter.tsx";
 
-// Preact's own `Suspense`, which `preactRenderer({ suspense: true })` in
+// Preact's own `Suspense`, which `pages({ suspense: true })` in
 // vite.config.ts makes the server wait for: the document has both parts,
 // and the browser keeps what the server wrote until it has them too.
 const Late = lazy(() => import("../../components/Late.tsx"));

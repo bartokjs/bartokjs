@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
-import { fsRoutes, routes } from "@bartokjs/pages/vite";
-import { reactRenderer } from "@bartokjs/react/vite";
+import { pages } from "@bartokjs/react/vite";
+import react from "@vitejs/plugin-react";
 import { vavite } from "vavite";
 import { defineConfig } from "vite";
 
@@ -19,7 +19,6 @@ const sources: [name: string, file: string][] = [
 ];
 
 export default defineConfig({
-	appType: "custom",
 	resolve: {
 		alias: sources.map(([name, file]) => ({
 			find: new RegExp(`^${name}$`),
@@ -28,33 +27,15 @@ export default defineConfig({
 			),
 		})),
 	},
-	environments: {
-		client: {
-			build: {
-				manifest: true,
-				outDir: "dist/client",
-				rolldownOptions: {
-					input: {
-						"entry.client": "/src/entry.client.tsx",
-					},
-				},
-			},
-		},
-		ssr: {
-			build: {
-				outDir: "dist/server",
-			},
-		},
-	},
 
-	// The pages of `src/routes`, written into `src/routes.gen.ts` and
-	// `src/routes.client.gen.ts`, and rendered with React.
+	// React's own plugin, the pages of `src/routes` rendered with React
+	// (written into `src/routes.gen.ts` and `src/routes.client.gen.ts`), and
+	// vavite, which runs the server's entry inside Vite's server.
 	// What the server's entry uses before the pages is in the types of every
 	// page and layout: `context` names the chain.
 	plugins: [
-		reactRenderer(),
+		react(),
+		pages({ context: { module: "src/shared.ts", export: "shared" } }),
 		vavite(),
-		fsRoutes(),
-		routes({ context: { module: "src/shared.ts", export: "shared" } }),
 	],
 });

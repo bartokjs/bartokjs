@@ -1,34 +1,73 @@
-import react, { type Options } from "@vitejs/plugin-react";
-import type { Plugin } from "vite";
-import type { PagesApi } from "@bartokjs/pages/vite";
+import {
+	rendererPlugins,
+	type PagesOptions as SharedOptions,
+} from "@bartokjs/pages/vite";
+import type { Plugin, ResolvedConfig } from "vite";
+
+/** What `pages()` takes: the options of every renderer, and React's own. */
+export interface PagesOptions extends SharedOptions {
+	/**
+	 * The module that the browser runs before any page, in development: what
+	 * the fast refresh of React's plugin for Vite needs to be there first.
+	 * `false` for none.
+	 *
+	 * @default that of the plugin for React that the app has:
+	 *   `@vitejs/plugin-react/preamble` or
+	 *   `@vitejs/plugin-react-swc/preamble`, and none without either.
+	 */
+	preamble?: string | false;
+}
 
 /**
- * React as a renderer of pages: React's own plugins for Vite, and the two
- * modules that the written routes import, given under the name `"react"`.
+ * The pages of an app, rendered with React: the plugins of Bartok Pages for
+ * Vite, with React as the renderer.
  *
- * The package is a part of what Vite builds for the server, and not left
- * for Node to import: it has to be the same core that the app's pages
- * are given.
+ * ```ts
+ * import react from "@vitejs/plugin-react";
+ * import { pages } from "@bartokjs/react/vite";
+ *
+ * export default defineConfig({ plugins: [react(), pages()] });
+ * ```
+ *
+ * React's own plugin for Vite is the app's to add, and so is what runs the
+ * server (vavite, or a platform's plugin).
  */
-export function reactRenderer(options?: Options): Plugin[] {
-	const api: PagesApi = {
-		renderer: {
-			name: "react",
-			server: "@bartokjs/react/server",
-			browser: "@bartokjs/react/browser",
-			// What React's plugin needs in the browser before a component's
-			// module is run, in development: a module of its own, which is
-			// empty in a build.
-			preamble: "@vitejs/plugin-react/preamble",
-		},
-	};
+export function pages(options: PagesOptions = {}): Plugin[] {
+	const { preamble, ...rest } = options;
 
-	return [
-		...react(options),
+	return rendererPlugins(
 		{
-			name: "bartok-pages:react",
-			api: { bartokPages: api },
-			config: () => ({ ssr: { noExternal: ["@bartokjs/react"] } }),
+			renderer: {
+				name: "react",
+				server: "@bartokjs/react/server",
+				browser: "@bartokjs/react/browser",
+				preamble:
+					preamble === undefined
+						? preambleOf
+						: preamble === false
+							? undefined
+							: preamble,
+			},
+			package: "@bartokjs/react",
 		},
-	];
+		rest,
+	);
+}
+
+// The preamble of the plugin for React that is among the app's plugins, by
+// the names of its plugins: a module of the plugin's own, which is empty in
+// a build.
+function preambleOf(config: ResolvedConfig): string | undefined {
+	for (const { name } of config.plugins) {
+		if (name.startsWith("vite:react-swc")) {
+			return "@vitejs/plugin-react-swc/preamble";
+		}
+		if (
+			name === "vite:react-virtual-preamble" ||
+			name.startsWith("vite:react-refresh")
+		) {
+			return "@vitejs/plugin-react/preamble";
+		}
+	}
+	return undefined;
 }

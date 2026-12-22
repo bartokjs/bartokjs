@@ -1,9 +1,11 @@
-import preact, { type PreactPluginOptions } from "@preact/preset-vite";
+import {
+	rendererPlugins,
+	type PagesOptions as SharedOptions,
+} from "@bartokjs/pages/vite";
 import type { Plugin } from "vite";
-import type { PagesApi } from "@bartokjs/pages/vite";
 
-/** What `preactRenderer()` takes: the options of Preact's plugin, and its own. */
-export interface PreactRendererOptions extends PreactPluginOptions {
+/** What `pages()` takes: the options of every renderer, and Preact's own. */
+export interface PagesOptions extends SharedOptions {
 	/**
 	 * Whether the pages have parts that wait, with the `Suspense`, `lazy` or
 	 * `use` of `preact/compat`. The server then waits for every part and
@@ -14,33 +16,34 @@ export interface PreactRendererOptions extends PreactPluginOptions {
 }
 
 /**
- * Preact as a renderer of pages: Preact's own plugins for Vite, and the
- * two modules that the written routes import, given under the name
- * `"preact"`.
+ * The pages of an app, rendered with Preact: the plugins of Bartok Pages
+ * for Vite, with Preact as the renderer.
  *
- * The package is a part of what Vite builds for the server, and not left
- * for Node to import: it has to be the same core that the app's pages
- * are given.
+ * ```ts
+ * import preact from "@preact/preset-vite";
+ * import { pages } from "@bartokjs/preact/vite";
+ *
+ * export default defineConfig({ plugins: [preact(), pages()] });
+ * ```
+ *
+ * Preact's own preset for Vite is the app's to add, and so is what runs the
+ * server (vavite, or a platform's plugin).
  */
-export function preactRenderer(options: PreactRendererOptions = {}): Plugin[] {
-	const { suspense, ...preset } = options;
-	const api: PagesApi = {
-		renderer: {
-			name: "preact",
-			server:
-				suspense === true
-					? "@bartokjs/preact/server-suspense"
-					: "@bartokjs/preact/server",
-			browser: "@bartokjs/preact/browser",
-		},
-	};
+export function pages(options: PagesOptions = {}): Plugin[] {
+	const { suspense, ...rest } = options;
 
-	return [
-		...preact(preset),
+	return rendererPlugins(
 		{
-			name: "bartok-pages:preact",
-			api: { bartokPages: api },
-			config: () => ({ ssr: { noExternal: ["@bartokjs/preact"] } }),
+			renderer: {
+				name: "preact",
+				server:
+					suspense === true
+						? "@bartokjs/preact/server-suspense"
+						: "@bartokjs/preact/server",
+				browser: "@bartokjs/preact/browser",
+			},
+			package: "@bartokjs/preact",
 		},
-	];
+		rest,
+	);
 }
