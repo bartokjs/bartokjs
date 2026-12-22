@@ -182,10 +182,13 @@ function runSuite(suite: FetchAdapterSuite): void {
 			});
 			socket.on("close", () => resolve(answer));
 			socket.on("error", () => resolve(answer));
-			socket.write(Buffer.from(request, "latin1"));
-			if (closeAfter !== undefined) {
-				setTimeout(() => socket.destroy(), closeAfter);
-			}
+			// The time counts from when the request has gone out, and not
+			// from before there is a connection.
+			socket.write(Buffer.from(request, "latin1"), () => {
+				if (closeAfter !== undefined) {
+					setTimeout(() => socket.destroy(), closeAfter);
+				}
+			});
 		});
 	}
 
@@ -219,6 +222,23 @@ function runSuite(suite: FetchAdapterSuite): void {
 	async function seen() {
 		const response = await fetch(`${origin}/log`);
 		return (await response.json()) as { log: string[]; reported: string[] };
+	}
+
+	// What the app has logged, once `enough` says that it is all there: the
+	// app is asked until then (for three seconds at most), and not once
+	// after some time, which a busy machine may need more of.
+	async function seenWhen(
+		enough: (all: { log: string[]; reported: string[] }) => boolean,
+	) {
+		const all = { log: [] as string[], reported: [] as string[] };
+		for (let asked = 0; asked < 300; asked++) {
+			const more = await seen();
+			all.log.push(...more.log);
+			all.reported.push(...more.reported);
+			if (enough(all)) break;
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		return all;
 	}
 
 	const post = (
@@ -485,7 +505,6 @@ function runSuite(suite: FetchAdapterSuite): void {
 			const answer = await raw(
 				"GET /fails-later HTTP/1.1\r\nHost: example.com\r\n\r\n",
 			);
-			await new Promise((resolve) => setTimeout(resolve, 30));
 
 			// The status was sent, and the body is not ended as one that is
 			// whole would be.
@@ -494,9 +513,9 @@ function runSuite(suite: FetchAdapterSuite): void {
 			if (!suite.endsABrokenBody) {
 				expect(answer.endsWith("0\r\n\r\n")).toBe(false);
 			}
-			expect((await seen()).reported).toEqual([
-				"Error: failed after the first chunk",
-			]);
+			expect(
+				(await seenWhen(({ reported }) => reported.length >= 1)).reported,
+			).toEqual(["Error: failed after the first chunk"]);
 		});
 
 		test("a Fetch Response is passed on as it is", async () => {
@@ -980,9 +999,8 @@ function runSuite(suite: FetchAdapterSuite): void {
 		test("aborts the signal and sets the flag", async () => {
 			await seen();
 			await raw("GET /slow HTTP/1.1\r\nHost: example.com\r\n\r\n", 30);
-			await new Promise((resolve) => setTimeout(resolve, 300));
 
-			expect((await seen()).log).toEqual([
+			expect((await seenWhen(({ log }) => log.length >= 2)).log).toEqual([
 				"slow: abort event",
 				"slow: aborted = true, signal = true",
 			]);
@@ -994,17 +1012,17 @@ function runSuite(suite: FetchAdapterSuite): void {
 				"GET /slow-unwatched HTTP/1.1\r\nHost: example.com\r\n\r\n",
 				30,
 			);
-			await new Promise((resolve) => setTimeout(resolve, 300));
 
-			expect((await seen()).log).toEqual(["unwatched: aborted = true"]);
+			expect((await seenWhen(({ log }) => log.length >= 1)).log).toEqual([
+				"unwatched: aborted = true",
+			]);
 		});
 
 		test("ends a stream that was being sent", async () => {
 			await seen();
 			await raw("GET /endless HTTP/1.1\r\nHost: example.com\r\n\r\n", 80);
-			await new Promise((resolve) => setTimeout(resolve, 200));
 
-			expect((await seen()).log).toEqual([
+			expect((await seenWhen(({ log }) => log.length >= 1)).log).toEqual([
 				expect.stringMatching(/^endless stream ended after \d+ chunks$/),
 			]);
 		});
@@ -1015,9 +1033,10 @@ function runSuite(suite: FetchAdapterSuite): void {
 				"GET /endless-failing HTTP/1.1\r\nHost: example.com\r\n\r\n",
 				80,
 			);
-			await new Promise((resolve) => setTimeout(resolve, 200));
 
-			expect((await seen()).reported).toEqual(["Error: failed while stopping"]);
+			expect(
+				(await seenWhen(({ reported }) => reported.length >= 1)).reported,
+			).toEqual(["Error: failed while stopping"]);
 		});
 	});
 
@@ -1025,13 +1044,13 @@ function runSuite(suite: FetchAdapterSuite): void {
 		test("a rejection and an error that is reported reach the adapter's option", async () => {
 			await seen();
 			const response = await fetch(`${origin}/wait-until`, { method: "POST" });
-			await new Promise((resolve) => setTimeout(resolve, 20));
 
 			expect(response.status).toBe(204);
-			expect((await seen()).reported.sort()).toEqual([
-				"Error: background work failed",
-				"Error: reported by hand",
-			]);
+			expect(
+				(
+					await seenWhen(({ reported }) => reported.length >= 2)
+				).reported.sort(),
+			).toEqual(["Error: background work failed", "Error: reported by hand"]);
 		});
 	});
 
@@ -1072,13 +1091,13 @@ function runSuite(suite: FetchAdapterSuite): void {
 			const response = await fetch(`${origin}/outer-wait-until`, {
 				method: "POST",
 			});
-			await new Promise((resolve) => setTimeout(resolve, 20));
 
 			expect(response.status).toBe(204);
-			expect((await seen()).reported.sort()).toEqual([
-				"Error: background work failed",
-				"Error: reported by hand",
-			]);
+			expect(
+				(
+					await seenWhen(({ reported }) => reported.length >= 2)
+				).reported.sort(),
+			).toEqual(["Error: background work failed", "Error: reported by hand"]);
 		});
 	});
 

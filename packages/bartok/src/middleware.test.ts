@@ -522,12 +522,10 @@ describe("for a timeout", () => {
 
 	it("answers when the time is up, and the cleanups wait for the handler", async () => {
 		log.length = 0;
-		const started = performance.now();
 		const answer = await client(app).get("/slow");
-		const took = performance.now() - started;
 		expect(answer.status).toBe(503);
 		expect(answer.headers.get("access-control-allow-origin")).toBe("*");
-		expect(took).toBeLessThan(100);
+		// The handler has not ended: the log has no "handler done" yet.
 		expect(log).toEqual([
 			"connection taken",
 			"expired",

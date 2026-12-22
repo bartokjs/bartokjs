@@ -31,6 +31,9 @@ import {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// What the handler of `/slow` waits for, where a test says so.
+let held: Promise<void> | undefined;
+
 // What the checks need of a `serve()`, for an app of the library that
 // the program made itself: a server on a free port that can be closed, and
 // that says when it closes.
@@ -106,7 +109,7 @@ describe("what only uWebSockets.js has", () => {
 		const app = bartok()
 			.get("/socket", ({ request }) => webSocket(request))
 			.get("/slow", async ({ request }) => {
-				await sleep(100);
+				await (held ?? sleep(100));
 				return webSocket(request, {
 					onOpen: () => void opened.push("slow"),
 				});
@@ -215,9 +218,16 @@ describe("what only uWebSockets.js has", () => {
 			expect(opened).toEqual(["slow"]);
 
 			// One that leaves in the middle of it is not, and nothing is
-			// said of it: a client may leave.
+			// said of it: a client may leave. The handler waits until the
+			// client is gone and the server has had the time to hear of it,
+			// and not for a time that the client has to leave within.
+			let letGo!: () => void;
+			held = new Promise<void>((resolve) => (letGo = resolve));
 			expect(await ask(port, "/slow", 30)).toBe("");
-			await sleep(200);
+			await sleep(50);
+			letGo();
+			held = undefined;
+			await sleep(100);
 			expect(opened).toEqual(["slow"]);
 			expect(reported).toEqual([]);
 

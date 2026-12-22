@@ -16,6 +16,7 @@ import type { ServeFn } from "../serve/serve-interface.ts";
 import { memoryCacheStore } from "./memory-store.ts";
 import { redisCacheStore } from "./redis-store.ts";
 import { cache, type CacheOptions } from "./response-cache.ts";
+import type { CacheStore } from "./store.ts";
 import { webCacheStore } from "./web-cache-store.ts";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -53,14 +54,57 @@ const answers: Record<string, (n: number) => unknown> = {
 	},
 };
 
+// A store that says when it was written to. What is kept is written behind
+// the response, so a check waits for the write itself, and not for some
+// time: `written(n)` ends when the store has been written to `n` times,
+// whether it took the entry or failed.
+function watching(store: CacheStore) {
+	let settled = 0;
+	const waiting: (() => void)[] = [];
+	const done = () => {
+		settled++;
+		for (const next of waiting.splice(0)) next();
+	};
+	const watched: CacheStore = {
+		getItem: (key) => store.getItem(key),
+		setItem(key, value, ttl) {
+			let result;
+			try {
+				result = store.setItem(key, value, ttl);
+			} catch (error) {
+				done();
+				throw error;
+			}
+			return Promise.resolve(result).finally(done);
+		},
+	};
+	if (store.removeItem) watched.removeItem = (key) => store.removeItem!(key);
+
+	return {
+		store: watched,
+		async written(count: number): Promise<void> {
+			while (settled < count) {
+				await new Promise<void>((resolve) => waiting.push(resolve));
+			}
+			// And whoever wrote has seen how it went.
+			await sleep(1);
+		},
+	};
+}
+
 // A server with a cache before its routes, which count how often each was
 // asked, and a way to wait until what was to be kept is kept.
-async function serving(serve: ServeFn, options: Omit<CacheOptions, "ttl">) {
+async function serving(
+	serve: ServeFn,
+	options: Omit<CacheOptions, "ttl" | "storage"> & { storage: CacheStore },
+) {
 	const asked: Record<string, number> = {};
 	const reported: string[] = [];
+	const { store, written } = watching(options.storage);
+	let writes = 0;
 
 	const app = bartok()
-		.use(cache({ ttl: 60, ...options }))
+		.use(cache({ ttl: 60, ...options, storage: store }))
 		.get("/{kind}", (ctx) => {
 			const kind = ctx.params.kind;
 			asked[kind] = (asked[kind] ?? 0) + 1;
@@ -78,8 +122,9 @@ async function serving(serve: ServeFn, options: Omit<CacheOptions, "ttl">) {
 		asked,
 		reported,
 		get: (path: string, init?: RequestInit) => fetch(origin + path, init),
-		// What is kept is written behind the response.
-		kept: () => sleep(30),
+		// What a response was kept as is written behind it: once for each
+		// response that this is called after.
+		kept: () => written(++writes),
 		close: () => server.close({ force: true }),
 	};
 }
@@ -88,7 +133,7 @@ const kinds = ["text", "json", "generator", "stream", "fetch"];
 
 async function keepsAll(
 	serve: ServeFn,
-	options: Omit<CacheOptions, "ttl">,
+	options: { storage: CacheStore },
 ): Promise<void> {
 	const server = await serving(serve, options);
 	try {
@@ -225,19 +270,17 @@ const checks: Record<string, Check> = {
 			// What the handler behind the answer is told of its client.
 			const told: string[] = [];
 			const reported: string[] = [];
+			const { store, written } = watching(memoryCacheStore());
+			let makeAgain!: () => void;
+			const again = new Promise<void>((resolve) => (makeAgain = resolve));
 
 			const app = bartok()
-				.use(
-					cache({
-						storage: memoryCacheStore(),
-						ttl: 0.2,
-						swr: 60,
-					}),
-				)
+				.use(cache({ storage: store, ttl: 0.2, swr: 60 }))
 				.get("/made", async (ctx) => {
 					const n = ++asked;
 					const signal = ctx.request.abortSignal;
-					await sleep(150);
+					// The second time, until the check has the old answer.
+					await (n > 1 ? again : sleep(150));
 					if (n > 1) {
 						told.push(
 							`aborted: ${ctx.request.aborted}, signal: ${signal?.aborted}`,
@@ -263,19 +306,22 @@ const checks: Record<string, Check> = {
 
 			try {
 				assert.equal(await (await fetch(origin + "/made")).text(), "made 1");
+				await written(1);
 				await sleep(300);
 
-				const before = Date.now();
+				// The old one, at once: the route has been asked again, and
+				// answers nothing before this has its answer.
 				const old = await fetch(origin + "/made");
 				assert.equal(await old.text(), "made 1");
-				// Not the 150 ms that the route takes.
-				assert.ok(Date.now() - before < 100, `${Date.now() - before} ms`);
 				assert.equal(asked, 2);
+				makeAgain();
 
-				// A server that closes waits for what is made behind an answer.
-				await sleep(250);
-				assert.equal(await (await fetch(origin + "/made")).text(), "made 2");
+				// What was made behind the answer is kept. It is fresh for a
+				// fifth of a second, so it is asked for once it is there, and
+				// is what is given whether it is still fresh by then or not.
+				await written(2);
 				assert.equal(asked, 2);
+				assert.equal(await (await fetch(origin + "/made")).text(), "made 2");
 
 				// The client of the request has its answer, and the handler is
 				// not told that it left. But for Deno, whose signal is aborted

@@ -39,14 +39,19 @@ function more(streaming: boolean) {
 					const took = Date.now() - started;
 
 					if (streaming) {
-						expect(took).toBeLessThan(120);
+						// The response is here, and the work is not done.
 						expect((await seen()).reported).toEqual([]);
-						await new Promise((resolve) => setTimeout(resolve, 200));
 					} else {
 						expect(took).toBeGreaterThanOrEqual(140);
 					}
 
-					expect((await seen()).reported).toEqual(["the work is done"]);
+					// Until the work has said so, and not after some time.
+					let reported = (await seen()).reported;
+					for (let asked = 0; asked < 300 && reported.length === 0; asked++) {
+						await new Promise((resolve) => setTimeout(resolve, 10));
+						reported = (await seen()).reported;
+					}
+					expect(reported).toEqual(["the work is done"]);
 				},
 			);
 		});

@@ -59,8 +59,10 @@ function raw(port: number, request: string, closeAfter = 150): Promise<string> {
 		socket.on("data", (chunk) => (answer += chunk.toString("latin1")));
 		socket.on("close", () => resolve(answer));
 		socket.on("error", () => resolve(answer));
-		socket.write(Buffer.from(request, "latin1"));
-		setTimeout(() => socket.destroy(), closeAfter);
+		// The time counts from when the request has gone out.
+		socket.write(Buffer.from(request, "latin1"), () => {
+			setTimeout(() => socket.destroy(), closeAfter);
+		});
 	});
 }
 
@@ -531,7 +533,8 @@ describe("createUWebSocketsHandler()", () => {
 				"POST /upload HTTP/1.1\r\nHost: example.com\r\nContent-Length: 100\r\n\r\nabc",
 				30,
 			);
-			await sleep(50);
+			// Until the handler has said so, and not after some time.
+			for (let n = 0; n < 400 && log.length === 0; n++) await sleep(5);
 
 			expect(log).toEqual([
 				"upload: Error: The client went away before the body was read, aborted = true",

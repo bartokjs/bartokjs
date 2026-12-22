@@ -126,11 +126,17 @@ describeFetchAdapter({
 			test("the read of such a body fails as one that is too large", async () => {
 				await seen();
 				const answer = await chunkedPost("/read", "x".repeat(100_000));
-				await new Promise((resolve) => setTimeout(resolve, 30));
 
 				// Bun has answered by itself: what the handler says is not sent.
 				expect(statusOf(answer)).toBe(413);
-				expect(await seen()).toEqual({
+				// The handler's read fails behind that answer: the app is asked
+				// until it has said so, and not after some time.
+				let said = await seen();
+				for (let asked = 0; asked < 300 && said.log.length === 0; asked++) {
+					await new Promise((resolve) => setTimeout(resolve, 10));
+					said = await seen();
+				}
+				expect(said).toEqual({
 					log: ["read failed: RangeError: Max size exceeded"],
 					reported: [],
 				});

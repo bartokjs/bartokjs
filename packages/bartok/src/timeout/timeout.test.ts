@@ -140,9 +140,8 @@ describe("a request that takes too long", () => {
 		log.length = 0;
 		aborted = undefined;
 		const { get, reported } = client(app);
-		const started = performance.now();
 		const answer = await get("/slow");
-		expect(performance.now() - started).toBeLessThan(100);
+		// The handler has not ended: the log below has no "handler done".
 		expect([answer.status, answer.body]).toEqual([503, ""]);
 		expect(answer.headers.get("access-control-allow-origin")).toBe("*");
 		expect(log).toEqual([

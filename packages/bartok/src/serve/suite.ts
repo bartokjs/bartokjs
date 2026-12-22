@@ -99,6 +99,17 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 
 			// Starts a server and gives its origin, which is read from the line
 			// that the server logs.
+			// Until the server holds the request that was just sent to `/slow`
+			// or `/hang`: a signal after some time may come before a busy
+			// machine has let the request in.
+			async function held(origin: string): Promise<void> {
+				for (let asked = 0; asked < 400; asked++) {
+					const response = await fetch(`${origin}/held`);
+					if ((await response.text()) !== "0") return;
+					await sleep(5);
+				}
+			}
+
 			async function start(options: FixtureOptions): Promise<string> {
 				output = "";
 				const started = spawn(
@@ -179,7 +190,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 				const origin = await start({ gracefulShutdown: 5000 });
 
 				const answer = fetch(`${origin}/slow`).then((r) => r.text());
-				await sleep(100);
+				await held(origin);
 				child!.kill("SIGTERM");
 
 				expect(await answer).toBe("late");
@@ -193,7 +204,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 				const origin = await start({ gracefulShutdown: 1500 });
 
 				void fetch(`${origin}/hang`).catch(() => {});
-				await sleep(100);
+				await held(origin);
 				child!.kill("SIGINT");
 
 				expect(await endsWithin(3000)).toBe(0);
@@ -210,7 +221,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 					(r) => r.text(),
 					() => "cut off",
 				);
-				await sleep(100);
+				await held(origin);
 				child!.kill("SIGTERM");
 
 				expect(await answer).toBe("late");
@@ -234,7 +245,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 					() => "answered",
 					() => "cut off",
 				);
-				await sleep(100);
+				await held(origin);
 				child!.kill("SIGINT");
 				await sleep(300);
 				expect(child!.exitCode).toBe(null);
@@ -283,7 +294,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 					() => "answered",
 					() => "cut off",
 				);
-				await sleep(100);
+				await held(origin);
 				child!.kill("SIGTERM");
 
 				expect(await endsWithin(2000)).toBe(0);

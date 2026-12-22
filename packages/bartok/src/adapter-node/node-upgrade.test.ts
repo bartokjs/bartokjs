@@ -63,7 +63,8 @@ const shout: Upgrade = (request, response) => {
 
 const calls: string[] = [];
 const errors: unknown[] = [];
-let release = () => {};
+// Lets the handler of `/held` answer, once it holds a request.
+let release: (() => void) | undefined;
 
 const handler = chain()
 	.afterSerialization((response) => {
@@ -224,20 +225,26 @@ describe("createNodeUpgradeListener()", () => {
 		calls.length = 0;
 		errors.length = 0;
 
+		release = undefined;
+
+		// The client leaves once the handler holds its request, and the
+		// function is waited for: neither after some time, which a busy
+		// machine may need more of.
 		await new Promise<void>((resolve) => {
 			const socket = connect(port, "127.0.0.1", () => {
 				socket.write(
 					"GET /held HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
 				);
-				setTimeout(() => {
+				void (async () => {
+					for (let n = 0; n < 400 && !release; n++) await sleep(5);
 					socket.destroy();
 					resolve();
-				}, 30);
+				})();
 			});
 		});
 		await sleep(30);
-		release();
-		await sleep(30);
+		release!();
+		for (let n = 0; n < 400 && calls.length === 0; n++) await sleep(5);
 
 		expect(calls).toEqual(["node-http /held 101"]);
 		expect(errors).toEqual([]);

@@ -893,9 +893,12 @@ describe.each([
 	["with lazyAbort and a signal", true, true],
 ])("abort on a real server, %s", (_name, lazyAbort, useSignal) => {
 	// `run` is the client. It is told when the server has read the body,
-	// which is when the work of 60 ms starts.
+	// which is when the work starts: 60 ms, or with `untilClosed` until the
+	// client's connection is gone (two seconds at most), which is what the
+	// request is then asked about, however busy the machine is.
 	async function withServer(
 		run: (port: number, bodyRead: Promise<void>) => Promise<void>,
+		untilClosed = false,
 	): Promise<{ afterBody: boolean; afterWork: boolean; signal: boolean }> {
 		const seen = { afterBody: true, afterWork: false, signal: false };
 		let done!: () => void;
@@ -915,7 +918,16 @@ describe.each([
 				.then(() => {
 					seen.afterBody = request.aborted;
 					read();
-					return new Promise((resolve) => setTimeout(resolve, 60));
+					if (!untilClosed) {
+						return new Promise((resolve) => setTimeout(resolve, 60));
+					}
+					return (async () => {
+						for (let n = 0; n < 400 && !req.socket.destroyed; n++) {
+							await new Promise((resolve) => setTimeout(resolve, 5));
+						}
+						// And whoever listens to the connection has heard.
+						await new Promise((resolve) => setTimeout(resolve, 5));
+					})();
 				})
 				.then(() => {
 					seen.afterWork = request.aborted;
@@ -968,6 +980,7 @@ describe.each([
 					});
 					socket.once("close", () => resolve());
 				}),
+			true,
 		);
 		expect(seen).toEqual({
 			afterBody: false,

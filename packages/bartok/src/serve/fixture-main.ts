@@ -897,6 +897,8 @@ export interface FixtureOptions extends Omit<ServerOptions, "tls"> {
 	platform?: Record<string, unknown>;
 }
 
+let held = 0;
+
 // The app of `serve <options>`.
 const served = bartok()
 	.get("/info", ({ request }) =>
@@ -908,10 +910,18 @@ const served = bartok()
 		}),
 	)
 	.get("/slow", async () => {
+		held++;
 		await sleep(300);
+		held--;
 		return text("late");
 	})
-	.get("/hang", () => new Promise<never>(() => {}));
+	.get("/hang", () => {
+		held++;
+		return new Promise<never>(() => {});
+	})
+	// How many requests the two routes above hold, for a test that sends a
+	// signal once its request is here, and not after some time.
+	.get("/held", () => text(String(held)));
 
 /** Runs checks one by one, prints a line of JSON for each, and exits. */
 export async function runChecks(
