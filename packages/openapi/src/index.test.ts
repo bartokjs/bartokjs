@@ -219,6 +219,76 @@ suite("describeRoutes()", () => {
 		expect(declared["299"]).toEqual({ description: "Status 299" });
 	});
 
+	test("a response that is declared in full has its content types, headers and description", () => {
+		const document = documentOf(
+			bartok()
+				.use(responses({ 200: { headers: { "x-request-id": true } } }))
+				.get(
+					"/notes",
+					schema({
+						response: {
+							200: {
+								description: "The notes, as JSON or as CSV",
+								content: {
+									"application/json": z.array(Note),
+									"text/csv": z.string(),
+								},
+								headers: { "x-total-count": z.int() },
+							},
+							304: { description: "As before" },
+						},
+					}),
+					() => json([]),
+				)
+				.get(
+					"/notes/{id}.pdf",
+					responses({ 200: { content: { "application/pdf": true } } }),
+					() => text("a"),
+				),
+		);
+
+		const declared = document.paths["/notes"]!.get!.responses!;
+		expect(declared["200"]).toEqual({
+			description: "The notes, as JSON or as CSV",
+			headers: {
+				"x-request-id": { schema: { type: "string" } },
+				"x-total-count": {
+					schema: expect.objectContaining({ type: "integer" }),
+				},
+			},
+			content: {
+				"application/json": {
+					schema: expect.objectContaining({ type: "array" }),
+				},
+				"text/csv": { schema: { type: "string" } },
+			},
+		});
+		expect(declared["304"]).toEqual({ description: "As before" });
+		// A body that has no schema, such as a file.
+		expect(document.paths["/notes/{id}.pdf"]!.get!.responses!["200"]).toEqual({
+			description: "OK",
+			headers: { "x-request-id": { schema: { type: "string" } } },
+			content: { "application/pdf": {} },
+		});
+	});
+
+	test("a schema that is declared alone and for JSON in full is there once", () => {
+		const document = documentOf(
+			bartok()
+				.use(responses({ 400: Problem }))
+				.get(
+					"/a",
+					responses({ 400: { content: { "application/json": Problem } } }),
+					() => text("a"),
+				),
+		);
+		expect(
+			document.paths["/a"]!.get!.responses!["400"]!.content![
+				"application/json"
+			]!.schema,
+		).toEqual(expect.objectContaining({ required: ["error"] }));
+	});
+
 	test("a route that declares nothing has no responses", () => {
 		const document = documentOf(bartok().get("/a", () => text("a")));
 		expect(document.paths["/a"]!.get).toEqual({});
@@ -310,7 +380,10 @@ suite("describeRoutes()", () => {
 
 		// Without it, a schema that says nothing of itself has no schema.
 		const without = documentOf(app).paths["/a"]!.get!.responses!;
-		expect(without["200"]).toEqual({ description: "OK" });
+		expect(without["200"]).toEqual({
+			description: "OK",
+			content: { "application/json": {} },
+		});
 	});
 
 	test("names the route whose schema cannot be written", () => {
@@ -698,6 +771,17 @@ suite("the document", () => {
 					describe({ security: [{ bearer: [] }] }),
 					responses({ 204: true }),
 					() => empty(),
+				)
+				.get(
+					"/notes.csv",
+					responses({
+						200: {
+							description: "The notes, as CSV",
+							content: { "text/csv": z.string(), "application/pdf": true },
+							headers: { "x-total-count": z.int(), etag: true },
+						},
+					}),
+					() => text("a"),
 				)
 				.get(
 					"/authors",

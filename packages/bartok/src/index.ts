@@ -146,6 +146,7 @@ export { errorResponses, routeErrors, routeResponses } from "./declared.ts";
 
 export type {
 	AnsweredBy,
+	DeclaredResponse,
 	Declares,
 	Marker,
 	Raised,

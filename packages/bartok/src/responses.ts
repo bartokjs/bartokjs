@@ -25,9 +25,10 @@ type Unfit<Map, Result> = Exclude<
 >;
 
 /**
- * Declares what a chain answers with, by status: a schema for the body, or
- * `true` for the status alone. A guard has it in its own chain,
- * so the declaration is wherever the guard is used:
+ * Declares what a chain answers with, by status: a schema for a body of
+ * JSON, `true` for the status alone, or an object with the bodies by
+ * content type, the headers and a description (`DeclaredResponse`). A guard
+ * has it in its own chain, so the declaration is wherever the guard is used:
  *
  * ```ts
  * const membersOnly = chain()

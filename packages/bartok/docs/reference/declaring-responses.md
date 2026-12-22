@@ -20,11 +20,46 @@ const app = bartok().get(
 );
 ```
 
-The keys are statuses. A value is a schema for the body, or `true` to declare the status without a schema. Any library that implements [Standard Schema](https://standardschema.dev) works.
+The keys are statuses. A value is a schema for a JSON body, `true` to declare the status without a schema, or an object that declares [content types, headers, and a description](#content-types-headers-and-descriptions). Any library that implements [Standard Schema](https://standardschema.dev) works.
 
-- **The handler must return what's declared.** A status that isn't declared is a type error, and so is a body that the status's schema doesn't accept. The body's type is the schema's input type. The handler can also return an error by name (`fail()`), `NO_MATCH`, or a rewrite. It can't return a response that isn't typed, such as a file. To declare the responses of a route with such a handler, use `responses()`.
+- **The handler must return what's declared.** A status that isn't declared is a type error, and so is a body that the status's schema doesn't accept. A schema declares a JSON body, so a `text()` response with that status is a type error too. The body's type is the schema's input type. The handler can also return an error by name (`fail()`), `NO_MATCH`, or a rewrite. It can't return a response that isn't typed, such as a file. To declare the responses of a route with such a handler, use `responses()`.
 - **Nothing is validated at run time.** Only the type checker and tools use a declaration.
 - **The nearest declaration applies.** When both the app and a route have a `schema({ response })`, the handler must return what the route's own schema declares.
+
+## Content types, headers, and descriptions
+
+A schema alone declares a JSON body. To declare another content type, several content types, the response's headers, or a description, pass an object in place of the schema:
+
+```ts
+import { bartok, json, schema, text } from "bartokjs";
+
+const app = bartok().get(
+  "/notes",
+  schema({
+    response: {
+      200: {
+        description: "The notes, as JSON or as CSV",
+        content: { "application/json": z.array(Note), "text/csv": z.string() },
+        headers: { "x-total-count": z.string() },
+      },
+    },
+  }),
+  (ctx) => {
+    const notes = listNotes();
+    const headers = { "x-total-count": String(notes.length) };
+    return ctx.request.headers.get("accept") === "text/csv"
+      ? text(toCsv(notes), { contentType: "text/csv", headers })
+      : json(notes, { headers });
+  },
+);
+```
+
+- **`content`** maps a media type to a schema, or to `true` for a body without a schema, such as a file. A media type is written without parameters. A range (`image/*`, `*/*`) declares every media type that it covers. The type checker checks a typed response's content type and body against `content`. It ignores the content type's parameters, so `text/csv;charset=UTF-8` matches `text/csv`.
+- **`headers`** maps a header's name to a schema for its value, or to `true` for any string. Only tools read `headers`. A typed response's type doesn't include its headers, so the type checker can't check them.
+- **`description`** is for tools. `@bartokjs/openapi` writes it as the response's description.
+- **An object without `content`** declares the status as `true` does, with any body or none.
+
+`responses()` and an error map entry's declaration accept the same object.
 
 ## Declaring a hook's responses
 
@@ -162,7 +197,7 @@ A route's type includes every typed response that the route can return: the hand
 
 `schema({ response })`, `responses()`, and `raises()` store their declarations in the route's [meta](meta.md), in three entries:
 
-- **`routeResponses`** maps each status to a list of every schema (or `true`) that's declared for the status, in the chain's order.
+- **`routeResponses`** maps each status to a list of the declarations for the status, in the chain's order. Each declaration is an object with the optional keys `description`, `content`, and `headers`. A schema alone is stored as `{ content: { "application/json": schema } }`, and `true` is stored as an empty object.
 - **`routeErrors`** maps each error that the route raises to its status.
 - **`errorResponses`** maps each error's name to the responses that its error map entry declares, for the error maps before the route. It includes every such entry, whether or not the route raises the error.
 
@@ -174,15 +209,22 @@ import { chain, errorResponses, routeErrors, routeResponses } from "bartokjs";
 const describe = chain().onRoutesResolved(({ routes }) => {
   for (const route of routes) {
     const declared = routeResponses.get(route);
-    // For POST /notes: { 201: [Note], 401: [Problem] }
+    // For POST /notes:
+    // {
+    //   201: [{ content: { "application/json": Note } }],
+    //   401: [{ content: { "application/json": Problem } }],
+    // }
     const raised = routeErrors.get(route);
     // { unsupportedMediaType: 415, invalidJson: 400, payloadTooLarge: 413, schemaMismatch: 422 }
     const byError = errorResponses.get(route);
-    // { invalidJson: { 400: [Problem] }, schemaMismatch: { 422: [Problem] } }
+    // {
+    //   invalidJson: { 400: [{ content: { "application/json": Problem } }] },
+    //   schemaMismatch: { 422: [{ content: { "application/json": Problem } }] },
+    // }
   }
 });
 ```
 
 To list a route's responses, combine the three entries: the route's declared responses, and for each error that the route raises, the responses that the error's entry declares. If no entry declares a response for an error, the route returns an empty response with the error's status. [`@bartokjs/openapi`](https://github.com/bartokjs/bartok/tree/main/packages/openapi) builds its OpenAPI document this way.
 
-A declaration throws a `TypeError` if a status isn't an integer from 100 to 599.
+A declaration throws a `TypeError` if a status isn't an integer from 100 to 599, or if a key of `content` isn't a media type without parameters.

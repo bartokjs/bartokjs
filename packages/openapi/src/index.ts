@@ -7,6 +7,7 @@ import {
 	routeErrors,
 	routeResponses,
 	routeSchemas,
+	type DeclaredResponse,
 	type ResolvedRoute,
 	type StandardSchema,
 } from "bartokjs";
@@ -123,7 +124,8 @@ export interface OpenApiParameter {
 
 export interface OpenApiResponse {
 	description: string;
-	content?: Record<string, { schema: JsonSchema }>;
+	headers?: Record<string, { schema: JsonSchema }>;
+	content?: Record<string, { schema?: JsonSchema }>;
 }
 
 /** An OpenAPI document, of what this package writes of one. */
@@ -304,44 +306,68 @@ export function describeRoutes(
 		// What the route declared, and then what each error that it can
 		// raise is answered with: what the error map's entry declared, or
 		// else the error's own response, which has its status and no body.
-		const declared: Record<string, readonly (StandardSchema | true)[]> = {
+		const declared: Record<string, readonly DeclaredResponse[]> = {
 			...routeResponses.get(route),
 		};
-		const add = (status: string | number, schema: StandardSchema | true) => {
+		const add = (status: string | number, response: DeclaredResponse) => {
 			const list = declared[status] ?? [];
-			if (!list.includes(schema)) declared[status] = [...list, schema];
+			if (!list.includes(response)) declared[status] = [...list, response];
 		};
 		const answered = errorResponses.get(route);
 		for (const [name, own] of Object.entries(routeErrors.get(route))) {
 			const entry = answered[name];
 			if (entry === undefined) {
-				add(own, true);
+				add(own, {});
 				continue;
 			}
 			for (const [status, list] of Object.entries(entry)) {
-				for (const schema of list as readonly (StandardSchema | true)[]) {
-					add(status, schema);
+				for (const response of list as readonly DeclaredResponse[]) {
+					add(status, response);
 				}
 			}
 		}
 
 		const responses: Record<string, OpenApiResponse> = {};
 		for (const [status, list] of Object.entries(declared)) {
-			const bodies: JsonSchema[] = [];
-			for (const schema of list as readonly (StandardSchema | true)[]) {
-				if (schema === true) continue;
-				const written = jsonSchema(schema, `the ${status}`);
-				if (written) bodies.push(written);
+			// Of everything that was declared for the status: the first
+			// description, each header once, and for each content type every
+			// schema that it was declared with, once.
+			let description: string | undefined;
+			const headers: Record<string, { schema: JsonSchema }> = {};
+			const bodies: Record<string, Set<StandardSchema>> = {};
+			for (const one of list) {
+				description ??= one.description;
+				for (const [name, schema] of Object.entries(one.headers ?? {})) {
+					headers[name] ??= {
+						schema: (schema !== true &&
+							jsonSchema(schema, `the header ${name} of the ${status}`)) || {
+							type: "string",
+						},
+					};
+				}
+				for (const [type, schema] of Object.entries(one.content ?? {})) {
+					const schemas = (bodies[type] ??= new Set());
+					if (schema !== true) schemas.add(schema);
+				}
 			}
+
 			const response: OpenApiResponse = {
-				description: REASONS[Number(status)] ?? `Status ${status}`,
+				description:
+					description ?? REASONS[Number(status)] ?? `Status ${status}`,
 			};
-			if (bodies.length > 0) {
-				response.content = {
-					"application/json": {
-						schema: bodies.length === 1 ? bodies[0]! : { anyOf: bodies },
-					},
-				};
+			if (Object.keys(headers).length > 0) response.headers = headers;
+			for (const [type, schemas] of Object.entries(bodies)) {
+				const written: JsonSchema[] = [];
+				for (const schema of schemas) {
+					const one = jsonSchema(schema, `the ${status}`);
+					if (one) written.push(one);
+				}
+				(response.content ??= {})[type] =
+					written.length === 0
+						? {}
+						: {
+								schema: written.length === 1 ? written[0]! : { anyOf: written },
+							};
 			}
 			responses[status] = response;
 		}

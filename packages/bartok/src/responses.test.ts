@@ -36,6 +36,11 @@ function shape<T>(): StandardSchema<T, T> {
 	};
 }
 
+// A schema alone, as the meta has it.
+function asJson(schema: StandardSchema) {
+	return { content: { "application/json": schema } };
+}
+
 const Problem = shape<{ code: string }>();
 const Note = shape<{ id: number }>();
 
@@ -78,7 +83,7 @@ describe("responses(), as a chain", () => {
 			.createHandler();
 
 		expect(seen["GET /before"]).toEqual({});
-		expect(seen["GET /after"]).toEqual({ 401: [Problem] });
+		expect(seen["GET /after"]).toEqual({ 401: [asJson(Problem)] });
 	});
 
 	test("comes along with the chain that it is in", () => {
@@ -99,8 +104,8 @@ describe("responses(), as a chain", () => {
 			.createHandler();
 
 		expect(seen["GET /open"]).toEqual({});
-		expect(seen["GET /one"]).toEqual({ 401: [Problem] });
-		expect(seen["GET /members/me"]).toEqual({ 401: [Problem] });
+		expect(seen["GET /one"]).toEqual({ 401: [asJson(Problem)] });
+		expect(seen["GET /members/me"]).toEqual({ 401: [asJson(Problem)] });
 	});
 
 	test("adds to what was declared before, and says nothing twice", () => {
@@ -118,9 +123,9 @@ describe("responses(), as a chain", () => {
 			.createHandler();
 
 		expect(seen["GET /a"]).toEqual({
-			200: [Note],
-			401: [Problem, Other],
-			404: [true],
+			200: [asJson(Note)],
+			401: [asJson(Problem), asJson(Other)],
+			404: [{}],
 		});
 	});
 
@@ -189,8 +194,8 @@ describe("responses(), with a function", () => {
 			.createHandler();
 
 		expect(seen["GET /none"]).toEqual({});
-		expect(seen["GET /before"]).toEqual({ 401: [true] });
-		expect(seen["GET /derive"]).toEqual({ 401: [true], 403: [true] });
+		expect(seen["GET /before"]).toEqual({ 401: [{}] });
+		expect(seen["GET /derive"]).toEqual({ 401: [{}], 403: [{}] });
 		expect(Object.keys(seen["GET /error"]!)).toEqual(["401", "403", "409"]);
 		expect(Object.keys(seen["GET /after"]!)).toEqual([
 			"304",
@@ -238,9 +243,9 @@ describe("responses(), with a function", () => {
 			.get("/a", () => text("a"))
 			.createHandler();
 		expect(seen["GET /a"]).toEqual({
-			401: [true],
-			403: [true],
-			404: [Problem],
+			401: [{}],
+			403: [{}],
+			404: [asJson(Problem)],
 		});
 	});
 
@@ -310,7 +315,7 @@ describe("an entry of an error map that declares", () => {
 
 		expect(errors["GET /before"]).toEqual({});
 		expect(errors["GET /after"]).toEqual({
-			schemaMismatch: { 422: [Problem] },
+			schemaMismatch: { 422: [asJson(Problem)] },
 		});
 		// It says nothing of what the routes answer: a route that cannot
 		// raise the error does not answer with it.
@@ -343,10 +348,12 @@ describe("an entry of an error map that declares", () => {
 			.createHandler();
 
 		expect(errors["GET /first"]).toEqual({
-			schemaMismatch: { 422: [Problem] },
-			invalidJson: { 400: [true] },
+			schemaMismatch: { 422: [asJson(Problem)] },
+			invalidJson: { 400: [{}] },
 		});
-		expect(errors["GET /second"]).toEqual({ invalidJson: { 400: [Other] } });
+		expect(errors["GET /second"]).toEqual({
+			invalidJson: { 400: [asJson(Other)] },
+		});
 	});
 
 	test("a map that declares nothing sets no meta", () => {
@@ -388,7 +395,7 @@ describe("schema({ response })", () => {
 					ctx.params.id === "1" ? json({ id: 1 }) : empty({ status: 404 }),
 			)
 			.createHandler();
-		expect(seen["GET /notes/{id}"]).toEqual({ 200: [Note], 404: [true] });
+		expect(seen["GET /notes/{id}"]).toEqual({ 200: [asJson(Note)], 404: [{}] });
 	});
 
 	test("checks nothing when the program runs", async () => {
@@ -451,6 +458,111 @@ describe("schema({ response })", () => {
 		void both;
 		type Both = RouteTable<typeof both>["GET /a"]["status"];
 		expectTypeOf<Both>().toEqualTypeOf<200 | 422>();
+	});
+});
+
+describe("a response that is declared in full", () => {
+	const Csv = shape<string>();
+
+	test("is in the meta as it was declared", () => {
+		const full = {
+			description: "The notes, as JSON or as CSV",
+			content: { "application/json": Note, "text/csv": Csv },
+			headers: { "x-total-count": true },
+		} as const;
+		const { seen, hook } = watched();
+		bartok()
+			.use(hook)
+			.get(
+				"/notes",
+				responses({ 200: full, 304: { description: "As before" } }),
+				() => json({ id: 1 }),
+			)
+			.createHandler();
+
+		expect(seen["GET /notes"]).toEqual({
+			200: [full],
+			304: [{ description: "As before" }],
+		});
+		expect(seen["GET /notes"]![200]![0]).toBe(full);
+	});
+
+	test("refuses a media type with parameters, and what is none", () => {
+		expect(() =>
+			responses({ 200: { content: { "text/plain;charset=utf-8": Csv } } }),
+		).toThrow(
+			'A body is declared by its media type, without parameters, which "text/plain;charset=utf-8" for the status 200 is not',
+		);
+		expect(() => responses({ 200: { content: { json: Note } } })).toThrow(
+			TypeError,
+		);
+		expect(() =>
+			responses({ 200: { content: { "image/*": true, "*/*": true } } }),
+		).not.toThrow();
+	});
+
+	test("holds the handler to the content type and to its body", () => {
+		const declared = schema({
+			response: {
+				200: { content: { "application/json": Note, "text/csv": Csv } },
+				202: { content: { "text/*": true } },
+				304: { description: "As before" },
+			},
+		});
+
+		bartok()
+			.get("/a", declared, () => json({ id: 1 }))
+			.get("/b", declared, () => text("1", { contentType: "text/csv" }))
+			// The parameters of a content type are not asked for.
+			.get("/c", declared, () =>
+				text("1", { contentType: "text/csv;charset=UTF-8" }),
+			)
+			.get("/d", declared, () => text("anything", { status: 202 }))
+			.get("/e", declared, () => empty({ status: 304 }))
+			.get("/f", declared, () => text("as before", { status: 304 }))
+			// @ts-expect-error: plain text where JSON or CSV is declared
+			.get("/g", declared, () => text("1"))
+			// @ts-expect-error: the body of the JSON is not a note
+			.get("/h", declared, () => json({ id: "1" }))
+			// @ts-expect-error: JSON where a text type is declared
+			.get("/i", declared, () => json({ id: 1 }, { status: 202 }));
+	});
+
+	test("a schema alone is for JSON", () => {
+		const declared = schema({ response: { 200: Csv, 201: Note } });
+
+		bartok()
+			.get("/a", declared, () => json("a"))
+			.get("/b", declared, () =>
+				json(
+					{ id: 1 },
+					{ status: 201, contentType: "application/problem+json" },
+				),
+			)
+			// @ts-expect-error: text where JSON is declared
+			.get("/c", declared, () => text("a"));
+	});
+
+	test("a function is held to it as a handler is", () => {
+		responses({ 200: { content: { "text/csv": Csv } } }, () =>
+			text("1", { contentType: "text/csv" }),
+		);
+		const unfit = responses({ 200: { content: { "text/csv": Csv } } }, () =>
+			text("1"),
+		);
+		// @ts-expect-error: the function answers with what was not declared
+		chain().beforeHandler(unfit);
+	});
+
+	test("Undeclared has its status as declared", () => {
+		const app = bartok().get(
+			"/a",
+			schema({ response: { 200: { content: { "text/csv": Csv } } } }),
+			() => text("1", { contentType: "text/csv" }),
+		);
+		expectTypeOf<Undeclared<typeof app>>().toEqualTypeOf<{}>();
+		expectTypeOf<Documented<typeof app>>().toEqualTypeOf<true>();
+		expect(app).toBeDefined();
 	});
 });
 
@@ -734,7 +846,7 @@ describe("raises()", () => {
 			.use(hook)
 			.get("/in", chain().beforeHandler(guard), () => text("in"));
 		expect(raisedIn(app)).toEqual({ "GET /in": { unauthenticated: 401 } });
-		expect(seen["GET /in"]).toEqual({ 403: [true] });
+		expect(seen["GET /in"]).toEqual({ 403: [{}] });
 	});
 
 	test("the function is held to what was said", () => {

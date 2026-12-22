@@ -1,5 +1,5 @@
 import { defineMeta } from "./composer.ts";
-import type { TypedResponse } from "./response.ts";
+import type { JsonType, TypedResponse } from "./response.ts";
 import type { StandardSchema } from "./schema.ts";
 
 /**
@@ -59,44 +59,108 @@ export interface Raised<
 }
 
 /**
- * What is declared as answered, by status: a schema for the body, or
- * `true` for the status alone, which says nothing of a body.
+ * A response of one status, declared in full.
+ *
+ * @example
+ * ```ts
+ * responses({
+ * 	200: {
+ * 		description: "The links, as JSON or as CSV",
+ * 		content: { "application/json": Links, "text/csv": z.string() },
+ * 		headers: { "x-total-count": z.string() },
+ * 	},
+ * });
+ * ```
  */
-export interface ResponseSchemas {
-	readonly [status: number]: StandardSchema<any, any> | true;
+export interface DeclaredResponse {
+	/** For a tool that describes the app. */
+	readonly description?: string;
+	/**
+	 * The body, by media type without parameters (`text/csv`, or a range:
+	 * `image/*`, `*\/*`): a schema, or `true` for a body that has none,
+	 * such as a file. Without it, nothing is declared of a body.
+	 */
+	readonly content?: {
+		readonly [type: string]: StandardSchema<any, any> | true;
+	};
+	/**
+	 * The headers of the response, by name: a schema for the value, or
+	 * `true` for any string. For a tool that describes the app: no type
+	 * holds a response to them.
+	 */
+	readonly headers?: {
+		readonly [name: string]: StandardSchema<any, any> | true;
+	};
 }
 
 /**
+ * What is declared as answered, by status: a schema for a body of JSON,
+ * `true` for the status alone, which says nothing of a body, or a
+ * {@link DeclaredResponse} for another content type, more than one, the
+ * headers, or a description.
+ */
+export interface ResponseSchemas {
+	readonly [status: number]: StandardSchema<any, any> | true | DeclaredResponse;
+}
+
+// The content types that a declared media type has: itself with any
+// parameters, or every type of a range.
+type OfType<Type extends string> = Type extends "*/*"
+	? string
+	: Type extends `${infer Kind}/*`
+		? `${Kind}/${string}`
+		: Type | `${Type};${string}`;
+
+// The statuses of a map that are declared with a body, each with what its
+// bodies are by content type.
+type Bodies<Map> = {
+	[Status in keyof Map & number]: Map[Status] extends StandardSchema<
+		infer Input,
+		any
+	>
+		? TypedResponse<Input, Status, JsonType, unknown>
+		: Map[Status] extends { readonly content: infer Content }
+			? {
+					[Type in keyof Content & string]: TypedResponse<
+						Content[Type] extends StandardSchema<infer Input, any>
+							? Input
+							: unknown,
+						Status,
+						OfType<Type>,
+						unknown
+					>;
+				}[keyof Content & string]
+			: never;
+}[keyof Map & number];
+
+/**
  * The typed responses that a declaration has: any of a status that is
- * declared alone, and for each status with a schema one whose body is what
- * the schema takes.
+ * declared without a body, and for each status with one a response of each
+ * of its content types whose body is what the schema takes. A schema alone
+ * is for JSON.
  */
 export type AnsweredBy<Map> =
 	| TypedResponse<
 			unknown,
 			{
-				[Status in keyof Map & number]: Map[Status] extends true
-					? Status
-					: never;
+				[Status in keyof Map & number]: Map[Status] extends
+					StandardSchema<any, any> | { readonly content: object }
+					? never
+					: Status;
 			}[keyof Map & number],
 			string | undefined,
 			unknown
 	  >
-	| {
-			[Status in keyof Map & number]: Map[Status] extends StandardSchema<
-				infer Input,
-				any
-			>
-				? TypedResponse<Input, Status, string, unknown>
-				: never;
-	  }[keyof Map & number];
+	| Bodies<Map>;
 
 /**
  * What was declared for a route, by status: every declaration for the
- * status, in the order of the chain.
+ * status, in the order of the chain. A schema alone is there as the
+ * content of `application/json`, and a status alone as a declaration with
+ * nothing in it.
  */
 export interface RouteResponses {
-	readonly [status: number]: readonly (StandardSchema<any, any> | true)[];
+	readonly [status: number]: readonly DeclaredResponse[];
 }
 
 /**
@@ -143,11 +207,40 @@ export function raising(
 	return (current) => ({ ...current, ...map });
 }
 
+// A status alone, and a schema alone as what it is short for: one object
+// for each, so that what is declared twice is found to be there.
+const ALONE: DeclaredResponse = Object.freeze({});
+const asJson = new WeakMap<object, DeclaredResponse>();
+
+function inFull(
+	declared: StandardSchema<any, any> | true | DeclaredResponse,
+	status: number,
+): DeclaredResponse {
+	if (declared === true) return ALONE;
+	if ("~standard" in declared) {
+		let full = asJson.get(declared);
+		if (full === undefined) {
+			full = { content: { "application/json": declared } };
+			asJson.set(declared, full);
+		}
+		return full;
+	}
+
+	for (const type of Object.keys(declared.content ?? {})) {
+		if (!/^[^\s/;,]+\/[^\s/;,]+$/.test(type)) {
+			throw new TypeError(
+				`A body is declared by its media type, without parameters, which "${type}" for the status ${String(status)} is not`,
+			);
+		}
+	}
+	return declared;
+}
+
 /** What the meta is after a declaration, given what it was. */
 export function declaring(
 	map: ResponseSchemas,
 ): (current: RouteResponses) => RouteResponses {
-	const said: [number, StandardSchema<any, any> | true][] = [];
+	const said: [number, DeclaredResponse][] = [];
 	for (const key of Object.keys(map)) {
 		const status = Number(key);
 		if (!Number.isInteger(status) || status < 100 || status > 599) {
@@ -155,11 +248,11 @@ export function declaring(
 				`A response is declared by its status, which "${key}" is not`,
 			);
 		}
-		said.push([status, (map as any)[key]]);
+		said.push([status, inFull((map as any)[key], status)]);
 	}
 
 	return (current) => {
-		const next: Record<number, readonly (StandardSchema<any, any> | true)[]> = {
+		const next: Record<number, readonly DeclaredResponse[]> = {
 			...current,
 		};
 		for (const [status, schema] of said) {

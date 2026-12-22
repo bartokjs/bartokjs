@@ -86,11 +86,13 @@ export interface SchemaSlots<
 	 */
 	params?: Params;
 	/**
-	 * For what the route's handler returns, by status: a schema for the
-	 * body, or `true` for the status alone, with any body or none. The
-	 * handler is held to it by the types, with the body as the schema takes
-	 * it (its input type), and has to return one of these, an error by
-	 * name (`fail()`), or decline.
+	 * For what the route's handler returns, by status: a schema for a body
+	 * of JSON, `true` for the status alone, with any body or none, or an
+	 * object with the bodies by content type, the headers and a description
+	 * (`DeclaredResponse`). The handler is held to it by the types, with the
+	 * body as the schema takes it (its input type) and the content type,
+	 * and has to return one of these, an error by name (`fail()`), or
+	 * decline.
 	 * Nothing is checked when the program runs. The declaration is written
 	 * to `routeResponses`, as `responses()` writes one.
 	 */
