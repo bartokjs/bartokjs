@@ -149,7 +149,7 @@ export function prerender(options: PrerenderOptions): Plugin {
 				};
 
 				try {
-					await ready(url, child, options.timeout ?? 30_000).catch(
+					const at = await ready(url, child, options.timeout ?? 30_000).catch(
 						(error: unknown) => {
 							throw new Error(
 								`prerender: ${(error as Error).message}${
@@ -166,7 +166,7 @@ export function prerender(options: PrerenderOptions): Plugin {
 					const files: { file: string; body: Uint8Array }[] = [];
 					const wrong: string[] = [];
 					for (const path of options.paths) {
-						const page = await ask(new URL(path, url), "text/html");
+						const page = await ask(new URL(path, at), "text/html");
 						if (typeof page === "string") {
 							wrong.push(`${path}: ${page}`);
 							continue;
@@ -184,7 +184,7 @@ export function prerender(options: PrerenderOptions): Plugin {
 						// A page with nothing of the server's has no data there,
 						// and no browser asks for it.
 						const address = dataPath(path);
-						const data = await ask(new URL(address, url), "application/json");
+						const data = await ask(new URL(address, at), "application/json");
 						if (data === NOT_FOUND) continue;
 						if (typeof data === "string") {
 							wrong.push(`${address} (the data of ${path}): ${data}`);
@@ -242,12 +242,28 @@ async function ask(url: URL, type: string): Promise<Uint8Array | string> {
 	return said.startsWith(type) ? body : `the content type is ${said}`;
 }
 
-// Waits for any answer at all: the server is there.
+// Waits for any answer at all: the server is there. Gives back where it
+// answered, which is asked from then on.
+//
+// For `localhost` that may be one of its two addresses. A server that is
+// told `localhost` listens at one of them, and `fetch()` does not ask both
+// everywhere: on Linux with no IPv6 address but the loopback's (a
+// container, a runner of CI), Vite's servers listen at `::1` and `fetch()`
+// asks `127.0.0.1` alone.
 async function ready(
 	url: URL,
 	child: ChildProcess | undefined,
 	timeout: number,
-): Promise<void> {
+): Promise<URL> {
+	const places = [url];
+	if (url.hostname === "localhost") {
+		for (const host of ["127.0.0.1", "[::1]"]) {
+			const place = new URL(url);
+			place.hostname = host;
+			places.push(place);
+		}
+	}
+
 	const until = Date.now() + timeout;
 	for (;;) {
 		if (child && (child.exitCode !== null || child.signalCode !== null)) {
@@ -257,21 +273,24 @@ async function ready(
 				})`,
 			);
 		}
-		try {
-			const response = await fetch(url, {
-				redirect: "manual",
-				signal: AbortSignal.timeout(Math.max(timeout, 1000)),
-			});
-			await response.body?.cancel();
-			return;
-		} catch {
-			if (Date.now() > until) {
-				throw new Error(
-					`nothing answered at ${url.href} within ${timeout / 1000} seconds`,
-				);
+		for (const place of places) {
+			try {
+				const response = await fetch(place, {
+					redirect: "manual",
+					signal: AbortSignal.timeout(Math.max(timeout, 1000)),
+				});
+				await response.body?.cancel();
+				return place;
+			} catch {
+				// Not there, or not yet.
 			}
-			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
+		if (Date.now() > until) {
+			throw new Error(
+				`nothing answered at ${url.href} within ${timeout / 1000} seconds`,
+			);
+		}
+		await new Promise((resolve) => setTimeout(resolve, 100));
 	}
 }
 

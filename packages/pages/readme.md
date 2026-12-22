@@ -250,6 +250,7 @@ pages({
 - `command` runs in a shell, in the app's root. It can be a package script or a platform's local server.
 - With Cloudflare's Vite plugin, the command is `vite preview`, which runs the built worker in workerd: `command: "vite preview --port 4173 --strictPort"`, with `url: "http://localhost:4173"`. A worker doesn't have the process's environment variables, so it doesn't see `BARTOK_PAGES_PRERENDER`.
 - `url` is the address where the server responds, and `PORT` is its port. A command that doesn't read `PORT` needs its own port option, and `url` must have the same port.
+- A server that listens on `localhost` listens on one of its two addresses. When `url` has the host `localhost`, the build requests `127.0.0.1` and `[::1]` as well, and uses the address that responds.
 - `command: false` starts nothing. The build requests the pages from a server that's already running at `url`.
 - `timeout` is how long the build waits for the server's first response, in milliseconds. The default is 30 seconds.
 

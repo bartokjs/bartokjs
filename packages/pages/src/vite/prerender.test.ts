@@ -197,6 +197,39 @@ describe("pages written as files when the app is built", () => {
 			// It is not the plugin's to stop.
 			expect(server.listening).toBe(true);
 		});
+
+		// `localhost` is two addresses, and a server may listen at one
+		// alone: Vite's does. Where `fetch()` asks the other, the plugin
+		// asks both.
+		for (const host of ["127.0.0.1", "::1"]) {
+			it(`finds a server that listens at ${host} alone`, async (context) => {
+				const one = createServer((request, response) => {
+					response
+						.writeHead(request.url!.endsWith(".json") ? 404 : 200, {
+							"content-type": "text/html",
+						})
+						.end(`"at ${host}"`);
+				});
+				const listening = await new Promise<boolean>((resolve) => {
+					one.once("error", () => resolve(false));
+					one.listen(0, host, () => resolve(true));
+				});
+				// A machine without IPv6.
+				if (!listening) return context.skip();
+
+				try {
+					const { port } = one.address() as AddressInfo;
+					await build({
+						paths: ["/pricing"],
+						command: false,
+						url: `http://localhost:${port}`,
+					});
+					expect(await written("pricing.html")).toBe(`"at ${host}"`);
+				} finally {
+					one.close();
+				}
+			});
+		}
 	});
 
 	it("fails the build for a page that is not answered with a document, says which, and writes none", async () => {
