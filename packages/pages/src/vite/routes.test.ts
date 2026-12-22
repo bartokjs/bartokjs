@@ -1192,6 +1192,8 @@ describe("in Vite", () => {
 			expect(config.environments.client!.build.outDir).toBe("dist/client");
 			expect(config.environments.ssr!.build.outDir).toBe("dist/server");
 			expect(config.environments.client!.build.manifest).toBe(true);
+			expect(config.environments.client!.build.assetsDir).toBe("_app/assets");
+			expect(config.environments.ssr!.build.assetsDir).toBe("_app/assets");
 			expect(config.environments.client!.build.rolldownOptions.input).toEqual({
 				"entry.client": "/src/entry.client.tsx",
 			});
@@ -1231,6 +1233,7 @@ describe("in Vite", () => {
 		it("is what the app wrote where it wrote something", async () => {
 			const config = await resolve({
 				appType: "mpa",
+				build: { assetsDir: "static" },
 				environments: {
 					client: {
 						build: {
@@ -1243,6 +1246,8 @@ describe("in Vite", () => {
 			});
 
 			expect(config.appType).toBe("mpa");
+			expect(config.environments.client!.build.assetsDir).toBe("static");
+			expect(config.environments.ssr!.build.assetsDir).toBe("static");
 			expect(config.environments.client!.build.outDir).toBe("out/browser");
 			expect(config.environments.ssr!.build.outDir).toBe("out/server");
 			expect(config.environments.client!.build.rolldownOptions.input).toEqual({

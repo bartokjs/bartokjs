@@ -510,7 +510,7 @@ function suite(renderer: string, mode: Mode) {
 					expect(module).not.toContain("serverLoad");
 					expect(module).not.toContain("secret");
 				} else {
-					const folder = path.join(ROOT, clientFiles, "assets");
+					const folder = path.join(ROOT, clientFiles, "_app/assets");
 					const files = fs.readdirSync(folder);
 					expect(files.length).toBeGreaterThan(10);
 					for (const file of files) {
@@ -558,7 +558,7 @@ function suite(renderer: string, mode: Mode) {
 								return [file, fs.readFileSync(file, "utf8")];
 							});
 
-					const forBrowser = read(path.join(ROOT, clientFiles, "assets"));
+					const forBrowser = read(path.join(ROOT, clientFiles, "_app/assets"));
 					expect(forBrowser.length).toBeGreaterThan(10);
 					for (const [file, code] of forBrowser) {
 						expect(code, file).not.toContain(WORD);

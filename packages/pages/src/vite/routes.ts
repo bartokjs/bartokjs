@@ -505,6 +505,13 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 				// The app answers every request, and Vite serves no
 				// `index.html`.
 				...(given.appType === undefined && { appType: "custom" as const }),
+				// What Vite builds for the browser is beside the app's other
+				// addresses of its own (`/_app/data`, `/_app/fn`), and not in a
+				// folder that a page may want the name of. For both builds:
+				// the server's says where a file of the client's is.
+				...(given.build?.assetsDir === undefined && {
+					build: { assetsDir: "_app/assets" },
+				}),
 				environments: {
 					client: {
 						build: {

@@ -18,7 +18,7 @@ const handler = built
 					prescan: true,
 					// What Vite builds has its content in its name.
 					headers: (file) =>
-						file.path.includes("/assets/")
+						file.path.includes("/_app/assets/")
 							? { "cache-control": "public, max-age=31536000, immutable" }
 							: undefined,
 				}),
