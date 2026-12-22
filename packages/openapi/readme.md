@@ -67,6 +67,32 @@ A schema is written as its input type: what a client sends, and what a handler p
 
 If a library throws for a schema that JSON Schema can't express, such as a date, creating the handler throws an error that names the route.
 
+### Zod, Valibot, and ArkType
+
+- **Zod** needs no configuration. A schema with an `id` in its metadata becomes a component. Zod throws for a date.
+- **ArkType** needs no configuration. It writes a type from a scope inline at every use, so the document has no components for ArkType's types. It writes a `Date` as an empty schema, which accepts anything.
+- **Valibot** schemas don't implement Standard JSON Schema themselves. Either wrap each schema with `toStandardJsonSchema()` from `@valibot/to-json-schema`, or pass that package's `toJsonSchema()` in the option:
+
+```ts
+import { toJsonSchema } from "@valibot/to-json-schema";
+import * as v from "valibot";
+
+const Tag = v.object({ name: v.string() });
+
+openapi({
+  info,
+  toJsonSchema: (schema) =>
+    schema["~standard"].vendor === "valibot"
+      ? toJsonSchema(schema as v.GenericSchema, {
+          typeMode: "input",
+          definitions: { Tag },
+        })
+      : undefined,
+});
+```
+
+`definitions` names the schemas that become components. Valibot throws for a date.
+
 ### Named schemas become components
 
 A schema that has a name is written once, under the document's `components.schemas`, and every use of it is a `$ref` to that component. In Zod, a schema's name is the `id` in its metadata:

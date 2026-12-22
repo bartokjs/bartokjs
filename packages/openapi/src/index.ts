@@ -64,7 +64,9 @@ export interface OpenApiOptions {
 	 * do it themselves (Standard JSON Schema). Asked first for every schema.
 	 * `undefined` leaves a schema to its library.
 	 */
-	toJsonSchema?: (schema: StandardSchema<any, any>) => JsonSchema | undefined;
+	// An object of any type, and not `JsonSchema`: a library's own type for
+	// a JSON Schema is an interface, which has no index signature.
+	toJsonSchema?: (schema: StandardSchema<any, any>) => object | undefined;
 }
 
 /** What a route says about itself in words: `describe()` sets them. */
@@ -418,7 +420,7 @@ function toJsonSchema(
 	options: OpenApiOptions,
 ): JsonSchema | undefined {
 	const written =
-		options.toJsonSchema?.(schema) ??
+		(options.toJsonSchema?.(schema) as JsonSchema | undefined) ??
 		(schema as StandardJsonSchema)["~standard"].jsonSchema?.input({
 			target: "draft-2020-12",
 		});

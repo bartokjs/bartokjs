@@ -13,6 +13,7 @@
     "on-bun": "bun --bun vitest run --pool=threads"
   },
   "dependencies": {
+    "@bartokjs/openapi": "workspace:*",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/context-async-hooks": "^3.1.2",
     "@opentelemetry/core": "^2.12.1",
@@ -42,12 +43,15 @@
     "@types/morgan": "^1.9.10",
     "@types/node": "^22.20.5",
     "@types/serve-static": "^2.2.0",
+    "@valibot/to-json-schema": "^1.8.1",
+    "arktype": "^3.0.11",
     "aws4fetch": "^1.0.20",
     "eslint": "^10.15.0",
     "ioredis": "^6.2.0",
     "iovalkey": "^0.4.0",
     "redis": "^6.4.0",
     "typescript": "^6.0.3",
+    "valibot": "^1.6.0",
     "vitest": "^5.1.1",
     "zod": "^4.6.7"
   },
