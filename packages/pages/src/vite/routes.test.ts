@@ -1197,6 +1197,9 @@ describe("in Vite", () => {
 			expect(config.environments.client!.build.rolldownOptions.input).toEqual({
 				"entry.client": "/src/entry.client.tsx",
 			});
+			// The `public` folder is copied into the client's build alone.
+			expect(config.environments.client!.build.copyPublicDir).toBe(true);
+			expect(config.environments.ssr!.build.copyPublicDir).toBe(false);
 			// The server's build has no input of the browser's.
 			expect(
 				config.environments.ssr!.build.rolldownOptions.input,
@@ -1241,11 +1244,12 @@ describe("in Vite", () => {
 							rolldownOptions: { input: { main: "/src/main.ts" } },
 						},
 					},
-					ssr: { build: { outDir: "out/server" } },
+					ssr: { build: { outDir: "out/server", copyPublicDir: true } },
 				},
 			});
 
 			expect(config.appType).toBe("mpa");
+			expect(config.environments.ssr!.build.copyPublicDir).toBe(true);
 			expect(config.environments.client!.build.assetsDir).toBe("static");
 			expect(config.environments.ssr!.build.assetsDir).toBe("static");
 			expect(config.environments.client!.build.outDir).toBe("out/browser");

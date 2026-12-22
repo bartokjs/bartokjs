@@ -61,12 +61,13 @@ The package has five entries:
 
 The plugin sets `ssr.noExternal` for this package, so Vite bundles it into the server build, where it reads the build ID. Bartok is a peer dependency, so an app has one copy of it.
 
-`pages()` also sets five parts of Vite's config, each only when the app's own config doesn't set it:
+`pages()` also sets six parts of Vite's config, each only when the app's own config doesn't set it:
 
 - `appType` is `"custom"`: The app responds to every request, and Vite serves no `index.html`.
 - The client build's input is the browser entry, `src/entry.client.tsx`, or the file that the `clientEntry` option names.
 - `build.assetsDir` is `_app/assets`, so the built scripts and style sheets are under `/_app`, next to the app's data and server function addresses. A file in `/_app/assets` has a hash of its content in its name, so it can be cached forever.
 - The client build's `outDir` is `dist/client`, and the server build's `outDir` is `dist/server`. A `build.outDir` at the top of the app's config applies to both builds instead.
+- The server build's `build.copyPublicDir` is `false`. The `public` folder's files are in the client build, and the server build doesn't get a copy.
 
 `pages()` also defines two values for the app's code, in every environment. They have the names and the values that vavite defines, so an app can have both plugins:
 

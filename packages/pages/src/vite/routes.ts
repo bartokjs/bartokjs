@@ -546,6 +546,12 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 						build: {
 							...(server?.outDir === undefined &&
 								!anywhere && { outDir: "dist/server" }),
+							// The `public` folder is the browser's: the client's
+							// build has it, and the server's needs no copy.
+							...(server?.copyPublicDir === undefined &&
+								given.build?.copyPublicDir === undefined && {
+									copyPublicDir: false,
+								}),
 						},
 					},
 				},
