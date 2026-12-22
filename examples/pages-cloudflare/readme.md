@@ -33,7 +33,7 @@ npx cf deploy --prebuilt
 
 `pnpm build` builds the worker and the browser's files into `.cloudflare/output`. Then it prerenders the home page: It starts `vite preview` on port 4173, requests `/` and the page's data, and writes both into the static assets. Add a path to `prerender` in `vite.config.ts` to prerender another page.
 
-Cloudflare serves a static asset before it invokes the worker. So the home page, `robots.txt`, and the files in `/_app/assets` never reach the worker. `headersFile: true` in `vite.config.ts` writes a `_headers` file that makes the files in `/_app/assets` immutable, since each has a hash of its content in its name. Cloudflare sends the other assets with `cache-control: public, max-age=0, must-revalidate` and an `ETag`.
+Cloudflare serves a static asset before it invokes the worker. So the home page, `robots.txt`, and the files in `/_app/assets` never reach the worker. `headersFile: true` in `vite.config.ts` writes a `_headers` file that makes the files in `/_app/assets` immutable, since each has a hash of its content in its name. Cloudflare sends the other assets with `cache-control: public, max-age=0, must-revalidate` and an `ETag`. The home page is the exception: Cloudflare sends an HTML file without an `ETag`.
 
 [The Bartok Pages readme](https://github.com/bartokjs/bartok/blob/main/packages/pages/readme.md) documents pages, layouts, and the plugin's options, and [Cloudflare Workers](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/cloudflare-workers.md) explains bindings and what Cloudflare's network does to requests and responses.
 

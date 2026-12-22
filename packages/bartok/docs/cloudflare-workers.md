@@ -212,4 +212,4 @@ Cloudflare's network is in front of every deployed worker, and `cf dev` runs the
 - **Every request has a `cf-ray` header**, and one that the client sent is replaced. So `requestId({ from: "cf-ray" })` can't be given an ID from outside.
 - **The client's address can't be forged.** The adapter reads it from `cf-connecting-ip`, and Cloudflare answers a request that brings that header itself with a 403. An `X-Forwarded-For` header from the client reaches the worker as it was sent, so don't read the address from there.
 - **A WebSocket in the worker stays open while nothing is sent**, for 200 seconds at least.
-- **A static asset is sent with `cache-control: public, max-age=0, must-revalidate` and an `ETag`**, so a browser asks again every time and gets a 304 when nothing changed.
+- **A static asset is sent with `cache-control: public, max-age=0, must-revalidate` and an `ETag`**, so a browser asks again every time and gets a 304 when nothing changed. An HTML file is the exception: Cloudflare sends it without an `ETag`, so a browser downloads it again every time.
