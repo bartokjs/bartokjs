@@ -1,0 +1,28 @@
+{
+	"compilerOptions": {
+		"noEmit": true,
+
+		"checkJs": true,
+		"forceConsistentCasingInFileNames": true,
+		"skipLibCheck": true,
+
+		"strict": true,
+		"noImplicitOverride": true,
+		"noUncheckedIndexedAccess": true,
+
+		"module": "preserve",
+		"esModuleInterop": true,
+		"verbatimModuleSyntax": true,
+		"isolatedModules": true,
+		"moduleDetection": "force",
+		"resolveJsonModule": true,
+		"allowImportingTsExtensions": true,
+
+		"target": "es2022",
+		"lib": ["es2022", "dom", "dom.iterable"],
+		"types": ["vite/client", "@bartokjs/pages/env"],
+
+		"jsx": "react-jsx"
+	},
+	"exclude": ["node_modules", "dist", ".cloudflare"]
+}

@@ -2,7 +2,7 @@
 
 Bartok Pages adds pages to a [Bartok](../bartok) app. The pages have layouts. They're rendered on the server and hydrated in the browser, with data that's loaded on the server, and with their styles and scripts in the document. Each page and layout declares what it needs in the document's head, and navigating from one page to another happens in the browser, without a full page load. The package doesn't depend on any UI library. A renderer is a separate package, and there's one for [Preact](../preact) and one for [React](../react).
 
-It's a preliminary version. The [playground](../../playground) is the app that it's tried out in.
+It's a preliminary version. The [playground](../../playground) is the app that it's tried out in, and there's an example app to copy for [Node](../../examples/pages-node) and for [Cloudflare Workers](../../examples/pages-cloudflare).
 
 ## In an app
 

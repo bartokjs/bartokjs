@@ -60,7 +60,7 @@ The docs are in [`packages/bartok/docs`](packages/bartok/docs), and they're in t
 
 ## Also in the repository
 
-- **[`examples/notes`](examples/notes)** is a small API with users, validation, and errors, and **[`examples/graphql`](examples/graphql)** is GraphQL Yoga mounted in a Bartok app. Each is made to be copied out of the repository and run by itself.
+- **[`examples/notes`](examples/notes)** is a small API with users, validation, and errors, and **[`examples/graphql`](examples/graphql)** is GraphQL Yoga mounted in a Bartok app. **[`examples/pages-node`](examples/pages-node)** and **[`examples/pages-cloudflare`](examples/pages-cloudflare)** are the same app with pages, on Node and on Cloudflare Workers. Each is made to be copied out of the repository and run by itself.
 - **[`tests/speed`](tests/speed)** compares Bartok with other frameworks on three workloads.
 - **[`tests/realworld`](tests/realworld)** is the API of the RealWorld demo app (Conduit) on Bartok, and the same API on Fastify, Hono, and Elysia, which pass the same tests.
 - **[`tests/integrations`](tests/integrations)** has Bartok with the libraries that it's meant to be used with: Better Auth, Hono, GraphQL Yoga, Express, pino, and OpenTelemetry among them.
