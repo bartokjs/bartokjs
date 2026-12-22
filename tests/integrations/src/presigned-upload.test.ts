@@ -7,7 +7,8 @@
 // A bucket's signatures cannot be made up, so this runs against a service
 // that is named in `BARTOK_TEST_S3`, in the shape that the core's tests of
 // the storage take it in (the first of them), and is skipped without it. It
-// has been run against Versity Gateway 1.12.0 in Docker.
+// has been run against Versity Gateway 1.12.0 in Docker and against
+// Cloudflare R2.
 import { AwsClient } from "aws4fetch";
 import { bartok, BartokResponse, empty, json, parseJson } from "bartokjs";
 import { createFetchHandler } from "bartokjs/fetch";
