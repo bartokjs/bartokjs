@@ -22,5 +22,10 @@ export default defineConfig({
 	},
 	test: {
 		include: ["src/**/*.test.ts"],
+		// The tests that wait for Vite to see a file change have a limit of
+		// their own, of ten seconds for each change, and say what did not
+		// change. The test's limit is above it, so that it is theirs that
+		// is met on a slow machine.
+		testTimeout: 40_000,
 	},
 });
