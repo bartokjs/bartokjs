@@ -6,7 +6,7 @@ It's a preliminary version. The [playground](../../playground) is the app that i
 
 ## In an app
 
-An app is built with Vite, and it installs this package and a renderer. Its Vite config has three plugins: the UI library's own plugin, the renderer's `pages()`, and a plugin that runs the server entry. The playground uses [vavite](https://github.com/cyco130/vavite) for the server entry, which works on Node, Bun, and Deno. On Cloudflare Workers and Fastly Compute, the platform's own Vite plugin takes that place.
+An app is built with Vite, and it installs this package and a renderer. Its Vite config has three plugins: the UI library's own plugin, the renderer's `pages()`, and a plugin that runs the server entry. The playground uses [vavite](https://github.com/cyco130/vavite) for the server entry, which works on Node, Bun, and Deno. On Cloudflare Workers and Fastly Compute, the platform's own Vite plugin takes that place; see [On Cloudflare Workers](#on-cloudflare-workers).
 
 ```ts
 import { pages } from "@bartokjs/preact/vite";
@@ -292,6 +292,107 @@ staticFiles(new URL("../client", import.meta.url), {
 - `precompressed` is the option of `serveStatic()`.
 
 Where the platform serves the files, the app's headers don't apply to them. Cloudflare sends a worker's static assets with `cache-control: public, max-age=0, must-revalidate` and an `ETag`, which suits prerendered pages and the `public` folder. `pages({ headersFile: true })` writes a `_headers` file into the client build, with one rule that makes the files in `_app/assets` immutable. Cloudflare reads that file. When the app's `public` folder has a `_headers` file, the build keeps its content and adds the rule after it.
+
+## On Cloudflare Workers
+
+[Cloudflare's Vite plugin](https://developers.cloudflare.com/workers/vite-plugin/) runs the app as a worker in workerd, in development and in `vite preview`. It takes vavite's place in the Vite config, and the server entry is a worker:
+
+```ts
+// vite.config.ts
+import { pages } from "@bartokjs/react/vite";
+import { cloudflare } from "@cloudflare/vite-plugin";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [
+    react(),
+    pages({
+      prerender: {
+        paths: ["/"],
+        command: "vite preview --port 4173 --strictPort",
+        url: "http://localhost:4173",
+      },
+      headersFile: true,
+    }),
+    cloudflare({
+      config: (loaded) => ({
+        ...loaded,
+        worker: {
+          ...loaded.worker,
+          name: "my-app",
+          entrypoint: "src/entry.worker.ts",
+          compatibilityDate: "2026-12-01",
+        },
+      }),
+    }),
+  ],
+});
+```
+
+```ts
+// src/entry.worker.ts
+import { bartok } from "bartokjs";
+import { createCloudflareHandler } from "bartokjs/cloudflare";
+import { pages } from "./routes.gen.ts";
+
+export default {
+  fetch: createCloudflareHandler(bartok().use(pages).createHandler()),
+};
+```
+
+- **The worker's configuration** is in the plugin's `config` option here. Version 2 of the plugin also reads a `cloudflare.config.ts`. It doesn't read a `wrangler.jsonc`.
+- **The build goes to `.cloudflare/output`**, whatever `build.outDir` says. `vite preview` runs the built worker from there, and `cf deploy --prebuilt` deploys it.
+- **The client build's files are the worker's static assets.** Cloudflare serves a static asset before it invokes the worker, so the worker doesn't use `staticFiles()`. `headersFile: true` makes the files in `/_app/assets` immutable; see [Serving the client build's files](#serving-the-client-builds-files).
+- **Prerendering uses `vite preview`** as its command, as in the config above. [Prerendering pages](#prerendering-pages) describes the options.
+- **A worker that imports `node:async_hooks`**, for `AsyncLocalStorage`, needs the `nodejs_compat` compatibility flag: `compatibilityFlags: ["nodejs_compat"]` in the worker's configuration. Bartok Pages and its renderers don't import it.
+- **Name the dependencies that Vite finds late.** Cloudflare's plugin pre-bundles the worker's dependencies before the worker starts. Vite finds most of them by scanning the app's source, and it finds the others when the worker first runs (`new dependencies optimized` in Vite's log). The worker is reloaded then. A reload while the worker is still starting can load a package twice, and Vite exits with `error when starting dev server`. Dependencies that are named in `environments.ssr.optimizeDeps.include` are pre-bundled at the start. With Preact's preset, name `preact/debug`, `preact/devtools`, and `preact/jsx-dev-runtime`.
+
+[`examples/pages-cloudflare`](../../examples/pages-cloudflare) is an app with this setup.
+
+## Hot reloading on the server
+
+With `node --watch` or nodemon, an edit restarts the process, and every connection and every in-memory value starts over. Vite's development server keeps the process and replaces modules instead (hot module replacement, HMR). After an edit, Vite runs the edited module again, and every module that imports it, up to the server entry. The modules that the edited module imports aren't run again, and they keep their state.
+
+A module that creates a resource at its top level, such as a database connection pool, an in-memory store, or a timer, creates a new one each time it runs again. The old one stays open.
+
+**Create the resource in a module of its own**, and import it where it's used. Editing a page or a route doesn't run that module again:
+
+```ts
+// src/stores.ts
+import { memoryRateLimitStore } from "bartokjs/rate-limit";
+
+export const limits = memoryRateLimitStore();
+```
+
+Bartok's in-memory stores (`memoryRateLimitStore()`, `memoryCacheStore()`, `memoryStorage()`) are such resources. The server entry runs again after every edit to a page, so a store that's created there is empty after every edit.
+
+**Editing the resource's own module still runs it again.** To keep the resource across that edit, the module accepts its own updates, and it passes the resource to its next run in `import.meta.hot.data`:
+
+```ts
+// src/db.ts
+import { Pool } from "pg";
+
+export const db: Pool = import.meta.hot?.data.db ?? new Pool();
+
+if (import.meta.hot) {
+  import.meta.hot.accept();
+  import.meta.hot.dispose((data) => {
+    data.db = db;
+  });
+}
+```
+
+- **`dispose` runs before the module is replaced**, and only in a module that calls `import.meta.hot.accept()`. Without `accept()`, the module runs again, its `dispose` function isn't called, and `import.meta.hot.data` is empty.
+- **A resource that can't be passed on** is closed in `dispose` instead: `import.meta.hot.dispose(() => clearInterval(timer))`.
+- **`import.meta.hot` is `undefined` in the built app**, so the build removes these blocks.
+- **When the resource's configuration changes**, the module has to create the resource again. [vavite's readme](https://github.com/cyco130/vavite#cleaning-up-resources-on-hot-reload) shows how to compare the old configuration with the new one.
+
+Each platform's plugin runs the server's modules in its own way:
+
+- **With vavite**, the server entry accepts its own updates too: `if (import.meta.hot) import.meta.hot.accept();`.
+- **With Cloudflare's Vite plugin**, the modules run in workerd, and `accept()`, `dispose()`, and `import.meta.hot.data` work the same way there.
+- **With `vite-plugin-fastly`**, Fastly's local server runs every request in a new instance of the service, as Fastly Compute does. Module-level state only lasts for one request, so there's nothing to keep and nothing to close.
 
 ## Server forms
 
