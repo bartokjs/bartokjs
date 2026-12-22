@@ -63,7 +63,7 @@ The plugin sets `ssr.noExternal` for this package, so Vite bundles it into the s
 
 `pages()` also sets six parts of Vite's config, each only when the app's own config doesn't set it:
 
-- `appType` is `"custom"`: The app responds to every request, and Vite serves no `index.html`.
+- `appType` is `"custom"`: The app responds to every request, and Vite serves no `index.html`. Vite's `transformIndexHtml` hooks don't run for a page either, so a plugin that injects tags into an HTML file adds nothing to a page. A page's `head` export adds tags to its document.
 - The client build's input is the browser entry, `src/entry.client.tsx`, or the file that the `clientEntry` option names.
 - `build.assetsDir` is `_app/assets`, so the built scripts and style sheets are under `/_app`, next to the app's data and server function addresses. A file in `/_app/assets` has a hash of its content in its name, so it can be cached forever.
 - The client build's `outDir` is `dist/client`, and the server build's `outDir` is `dist/server`. A `build.outDir` at the top of the app's config applies to both builds instead.
