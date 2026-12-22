@@ -6,7 +6,7 @@ Bartok is a server framework for JavaScript and TypeScript. It's:
 
 - **Type-safe.** The type of an app has the parameters of every route, what each hook adds to the context, and every response that a route can return, with its status. A handler only sees what the hooks before it added, and [a client created from that type](docs/guide/the-typed-client.md) knows the responses of every route, the errors included. Nothing is generated, and there's no global type to declare.
 - **Secure by default.** A body has a size limit, and its content type is checked before it's parsed. Keys like `__proto__` are dropped from JSON. Cookies are `HttpOnly`, `Secure`, and `SameSite=Lax` unless you say otherwise, and no header of a proxy is believed until you say that there is one. [Security](docs/guide/security.md#what-you-already-have) lists what you get without setting anything.
-- **Performant.** The hooks of each route are put together once, when the app starts, so a request only pays for what its route uses. The request and response objects are thin wrappers around the platform's own APIs. In the benchmarks of [the repository](https://github.com/bartokjs/bartok/tree/main/tests/speed), it's on par with Fastify on Node.
+- **Performant.** The hooks of each route are put together once, when the app starts, so a request only pays for what its route uses. The request and response objects are thin wrappers around the platform's own APIs. In the benchmarks of [the repository](https://github.com/bartokjs/bartokjs/tree/main/tests/speed), it's on par with Fastify on Node.
 - **Runtime- and platform-agnostic.** The same app runs on Node, Bun, and Deno, on Cloudflare Workers, AWS Lambda, Fastly Compute, Vercel, and Netlify, on uWebSockets.js, and inside an Express app. Only [the entry](docs/deploying.md) differs.
 - **Batteries-included.** Cookies and sessions, CORS and CSRF, static files and uploads, server-sent events and WebSockets, a cache, rate limits, request logs, and tracing all come with it, each in an entry of its own, so a program only loads what it uses. The list is [below](#whats-in-it).
 
@@ -82,4 +82,4 @@ All of it is in the package as well: the pages under `docs/`, and `llms.txt` bes
 
 MIT license.
 
-- [Fatih Aygün](https://github.com/cyco130) and [contributors](https://github.com/bartokjs/bartok/graphs/contributors).
+- [Fatih Aygün](https://github.com/cyco130) and [contributors](https://github.com/bartokjs/bartokjs/graphs/contributors).

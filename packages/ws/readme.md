@@ -1,6 +1,6 @@
 # @bartokjs/ws
 
-WebSockets for a [Bartok](https://github.com/bartokjs/bartok) app, with the same API on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js. The API is modeled on the core's server-sent events (`bartokjs/sse`): a function for a single connection, and a hub for many.
+WebSockets for a [Bartok](https://github.com/bartokjs/bartokjs) app, with the same API on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js. The API is modeled on the core's server-sent events (`bartokjs/sse`): a function for a single connection, and a hub for many.
 
 ## Install
 
@@ -179,7 +179,7 @@ The platforms differ in these ways:
 - **The server has to know its origin**, or it rejects the pages of its own site with a 403. Behind a proxy that terminates TLS, the server assumes `http` unless you set `ORIGIN` or `TRUST_PROXY` for `serve()`.
 - **A proxy closes a connection that's idle for too long**, and nginx does after a minute. A `pingInterval` below that time keeps the connection open, on the platforms where a program can send a ping.
 
-[Behind a proxy](https://github.com/bartokjs/bartok/blob/main/packages/bartokjs/docs/behind-a-proxy.md#websockets) in the core's documentation has the nginx configuration.
+[Behind a proxy](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/behind-a-proxy.md#websockets) in the core's documentation has the nginx configuration.
 
 ## What is not there
 
@@ -193,4 +193,4 @@ The platforms differ in these ways:
 
 MIT license.
 
-- [Fatih Aygün](https://github.com/cyco130) and [contributors](https://github.com/bartokjs/bartok/graphs/contributors).
+- [Fatih Aygün](https://github.com/cyco130) and [contributors](https://github.com/bartokjs/bartokjs/graphs/contributors).

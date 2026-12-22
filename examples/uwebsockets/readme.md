@@ -24,6 +24,6 @@ curl -i localhost:3000/docs
 - `src/app.ts` is the app, and `src/links.ts` has its links.
 - `src/server.ts` starts the server. Its `serve()` comes from `@bartokjs/uwebsockets`, and it takes the same options as the `serve()` of `bartokjs/serve`.
 
-uWebSockets.js isn't on npm, so `package.json` installs it from GitHub, with the tag of a version. That version must have a binary for the Node version that runs it. See [the readme of `@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets) for the differences from Bartok's own server, and for WebSockets.
+uWebSockets.js isn't on npm, so `package.json` installs it from GitHub, with the tag of a version. That version must have a binary for the Node version that runs it. See [the readme of `@bartokjs/uwebsockets`](https://github.com/bartokjs/bartokjs/tree/main/packages/uwebsockets) for the differences from Bartok's own server, and for WebSockets.
 
 `pnpm test` type-checks the app.

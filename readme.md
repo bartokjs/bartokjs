@@ -75,4 +75,4 @@ The docs are in [`packages/bartokjs/docs`](packages/bartokjs/docs), and they're 
 
 [MIT license](LICENSE).
 
-- [Fatih Aygün](https://github.com/cyco130) and [contributors](https://github.com/bartokjs/bartok/graphs/contributors).
+- [Fatih Aygün](https://github.com/cyco130) and [contributors](https://github.com/bartokjs/bartokjs/graphs/contributors).

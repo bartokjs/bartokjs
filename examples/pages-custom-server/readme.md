@@ -67,6 +67,6 @@ The setup is the same with another server. Three things change:
 - **The commands in `package.json`**: `deno run -A npm:vite` and `deno run -A dist/server/entry.server.js` for Deno, and `vite` and `node dist/server/entry.server.js` for uWebSockets.js.
 - **The `command` of `prerender`** in `vite.config.ts`, which starts the built server.
 
-[The Bartok Pages readme](https://github.com/bartokjs/bartok/blob/main/packages/pages/readme.md) documents pages, layouts, and the plugin's options, and [The server](https://github.com/bartokjs/bartok/blob/main/packages/bartokjs/docs/server.md) explains the options of `serve()`.
+[The Bartok Pages readme](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md) documents pages, layouts, and the plugin's options, and [The server](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/server.md) explains the options of `serve()`.
 
 `bun run test` type-checks the app.

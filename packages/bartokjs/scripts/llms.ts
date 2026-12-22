@@ -28,7 +28,7 @@ Bartok differs from Express, Fastify, Hono, and Elysia in these ways:
 - A feature that an app adds has an entry of its own: \`bartokjs/serve\`, \`bartokjs/cors\`, \`bartokjs/cookie\`, \`bartokjs/session\`. The package is ESM only.
 `;
 
-const REPOSITORY = "https://github.com/bartokjs/bartok/tree/main";
+const REPOSITORY = "https://github.com/bartokjs/bartokjs/tree/main";
 
 const OTHER_PACKAGES = [
 	"- [`@bartokjs/ws`](packages/ws): WebSockets, on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js",

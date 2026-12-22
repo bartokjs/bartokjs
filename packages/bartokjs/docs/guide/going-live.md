@@ -103,7 +103,7 @@ Some things in this guide need a second look there. A store in memory, for sessi
 Two things that people look for, and what to do about them:
 
 - **Compression.** Bartok doesn't compress responses. Most proxies and every CDN do it, and they do it better, so check whether yours already does. On Node, the `compression` middleware from Express works around a Bartok app. So do `helmet`, `morgan`, and most other Express middleware, through the [`middleware` option](../reference/adapters.md#node-middleware-around-the-app) of Node's `serve`.
-- **OpenAPI.** [`@bartokjs/openapi`](https://github.com/bartokjs/bartok/tree/main/packages/openapi) makes an OpenAPI document from the schemas of each route and from the responses that the routes declare ([Declaring responses](../reference/declaring-responses.md)). [The typed client](the-typed-client.md) covers the case where both ends are TypeScript.
+- **OpenAPI.** [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree/main/packages/openapi) makes an OpenAPI document from the schemas of each route and from the responses that the routes declare ([Declaring responses](../reference/declaring-responses.md)). [The typed client](the-typed-client.md) covers the case where both ends are TypeScript.
 
 ## Summary
 

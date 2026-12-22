@@ -64,7 +64,7 @@ example.com {
 
 ## WebSockets
 
-Caddy proxies WebSocket connections without any configuration. nginx doesn't forward the two headers that request the upgrade, so the app receives an ordinary request, and [`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws) responds with a 426. Add the two headers to the configuration:
+Caddy proxies WebSocket connections without any configuration. nginx doesn't forward the two headers that request the upgrade, so the app receives an ordinary request, and [`@bartokjs/ws`](https://github.com/bartokjs/bartokjs/tree/main/packages/ws) responds with a 426. Add the two headers to the configuration:
 
 ```nginx
 map $http_upgrade $connection_upgrade {

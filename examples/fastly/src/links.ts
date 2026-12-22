@@ -6,6 +6,6 @@ export interface ShortLink {
 
 export const links: ShortLink[] = [
 	{ slug: "docs", url: "https://www.fastly.com/documentation/guides/compute/" },
-	{ slug: "bartok", url: "https://github.com/bartokjs/bartok" },
+	{ slug: "bartok", url: "https://github.com/bartokjs/bartokjs" },
 	{ slug: "mdn", url: "https://developer.mozilla.org/" },
 ];

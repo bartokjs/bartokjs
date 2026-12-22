@@ -798,4 +798,4 @@ Run `pnpm build` before the plugins' tests: `routes.ts` imports the built versio
 
 MIT license.
 
-- [Fatih Aygün](https://github.com/cyco130) and [contributors](https://github.com/bartokjs/bartok/graphs/contributors).
+- [Fatih Aygün](https://github.com/cyco130) and [contributors](https://github.com/bartokjs/bartokjs/graphs/contributors).

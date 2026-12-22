@@ -1,6 +1,6 @@
 # An API reference page with Scalar or Swagger UI
 
-FastAPI serves Swagger UI at `/docs`, Elysia's OpenAPI plugin serves Scalar, and Fastify has `@fastify/swagger-ui`. Each of them serves a small HTML page that loads a viewer and gives it the URL of the OpenAPI document. Bartok has no plugin for this, because you can write that page yourself in a few lines: [`@bartokjs/openapi`](https://github.com/bartokjs/bartok/tree/main/packages/openapi) serves the document, and the viewer loads from a CDN.
+FastAPI serves Swagger UI at `/docs`, Elysia's OpenAPI plugin serves Scalar, and Fastify has `@fastify/swagger-ui`. Each of them serves a small HTML page that loads a viewer and gives it the URL of the OpenAPI document. Bartok has no plugin for this, because you can write that page yourself in a few lines: [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree/main/packages/openapi) serves the document, and the viewer loads from a CDN.
 
 ## Scalar
 

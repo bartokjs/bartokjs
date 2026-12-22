@@ -23,7 +23,7 @@ Deno.serve({ port: 3000 }, createDenoHandler(app.createHandler()));
 
 An adapter by itself doesn't keep track of the promises that are given to `request.waitUntil()`. It passes each one to its `waitUntil` option, so that whoever runs the server can wait for them.
 
-**uWebSockets.js** has its adapter in a separate package, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets), because it needs the library installed. That package has its own `serve()` as well.
+**uWebSockets.js** has its adapter in a separate package, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartokjs/tree/main/packages/uwebsockets), because it needs the library installed. That package has its own `serve()` as well.
 
 **A body that fails while it's being sent.** A server sends the headers of a response together with the first part of its body. So when a body is an async iterable, an adapter asks it for its first chunk before it sends anything. If the body fails before it has produced anything, the client gets a bare 500. The same goes for a file that can't be opened when it's about to be sent. If the body fails later, its status has already been sent, so the adapter breaks the connection, and the client can't mistake what it received for the whole body. In both cases, the error goes to the adapter's `onUnhandledError`.
 

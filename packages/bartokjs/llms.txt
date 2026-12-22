@@ -117,8 +117,8 @@ Bartok differs from Express, Fastify, Hono, and Elysia in these ways:
 ## Optional
 
 - [Frequently asked questions](docs/faq.md)
-- [`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws): WebSockets, on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js
-- [`@bartokjs/openapi`](https://github.com/bartokjs/bartok/tree/main/packages/openapi): an OpenAPI document from what an app's routes declare
-- [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartok/tree/main/packages/uwebsockets): a Bartok app on uWebSockets.js
-- [`@bartokjs/pages`](https://github.com/bartokjs/bartok/tree/main/packages/pages): Bartok Pages, which adds pages with layouts, data from the server, and client-side navigation
-- [`@bartokjs/preact`](https://github.com/bartokjs/bartok/tree/main/packages/preact) and [`@bartokjs/react`](https://github.com/bartokjs/bartok/tree/main/packages/react): the renderers of Bartok Pages
+- [`@bartokjs/ws`](https://github.com/bartokjs/bartokjs/tree/main/packages/ws): WebSockets, on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js
+- [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree/main/packages/openapi): an OpenAPI document from what an app's routes declare
+- [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartokjs/tree/main/packages/uwebsockets): a Bartok app on uWebSockets.js
+- [`@bartokjs/pages`](https://github.com/bartokjs/bartokjs/tree/main/packages/pages): Bartok Pages, which adds pages with layouts, data from the server, and client-side navigation
+- [`@bartokjs/preact`](https://github.com/bartokjs/bartokjs/tree/main/packages/preact) and [`@bartokjs/react`](https://github.com/bartokjs/bartokjs/tree/main/packages/react): the renderers of Bartok Pages

@@ -31,9 +31,9 @@ The last one is answered with a 403, since the note is Alice's.
 
 - `src/app.ts` is the app. It has a request log that's written as a `wrap` hook, the errors, what's answered when no route matches (`onNoRoute`), the database in the context (`decorate`), and the notes under `/notes`.
 - `src/notes.ts` is the notes, an app of its own that requires a database in the context: `bartok<BaseContext & { db: Db }>()`. The routes after `.use(loggedIn)` are only for a user, and `ctx.user` is never `null` in them.
-- `src/auth.ts` has the two chains that do that. `session` derives `ctx.user` from the `Authorization` header, and `loggedIn` refines it, answering with a 401 when there's no user. [Context and types](https://github.com/bartokjs/bartok/blob/main/packages/bartokjs/docs/guide/context-and-types.md) explains both.
-- `src/errors.ts` is an `errorMap()`, which says what every error looks like: those of Bartok's parsers, and the app's own, which a handler returns with `fail()`. [Errors](https://github.com/bartokjs/bartok/blob/main/packages/bartokjs/docs/guide/errors.md) explains how the two work together.
+- `src/auth.ts` has the two chains that do that. `session` derives `ctx.user` from the `Authorization` header, and `loggedIn` refines it, answering with a 401 when there's no user. [Context and types](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/guide/context-and-types.md) explains both.
+- `src/errors.ts` is an `errorMap()`, which says what every error looks like: those of Bartok's parsers, and the app's own, which a handler returns with `fail()`. [Errors](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/guide/errors.md) explains how the two work together.
 - `src/db.ts` is the store in memory that stands in for a database.
-- `src/server.ts` starts the server, with [the compiled route matcher](https://github.com/bartokjs/bartok/blob/main/packages/bartokjs/docs/recipes/a-faster-route-matcher.md).
+- `src/server.ts` starts the server, with [the compiled route matcher](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/recipes/a-faster-route-matcher.md).
 
 `pnpm test` type-checks it.

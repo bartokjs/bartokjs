@@ -78,7 +78,7 @@ const app = bartok()
 - **Yoga is configured with the path where it's served** (`graphqlEndpoint`), and the mount leaves the path unchanged, so that the GraphiQL page sends its queries to the right URL. With `graphqlEndpoint: "/"`, the mount can strip the prefix instead.
 - **A subscription is sent as server-sent events**, each event as soon as it's produced.
 
-[examples/graphql](https://github.com/bartokjs/bartok/tree/main/examples/graphql) is a complete program that does the same.
+[examples/graphql](https://github.com/bartokjs/bartokjs/tree/main/examples/graphql) is a complete program that does the same.
 
 ## Creating the `Request` yourself
 

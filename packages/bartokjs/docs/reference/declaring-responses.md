@@ -1,6 +1,6 @@
 # Declaring responses
 
-A declaration lists the statuses that a route responds with, and optionally a schema for each body. Tools such as [`@bartokjs/openapi`](https://github.com/bartokjs/bartok/tree/main/packages/openapi) read the declarations to describe the app, and the `Undeclared` type lists the responses that aren't declared.
+A declaration lists the statuses that a route responds with, and optionally a schema for each body. Tools such as [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree/main/packages/openapi) read the declarations to describe the app, and the `Undeclared` type lists the responses that aren't declared.
 
 The `response` option of `schema()` declares the responses that a route's handler returns:
 
@@ -244,6 +244,6 @@ const describe = chain().onRoutesResolved(({ routes }) => {
 });
 ```
 
-To list a route's responses, combine the three entries: the route's declared responses, and for each error that the route failsWith, the responses that the error's entry declares. If no entry declares a response for an error, the route returns an empty response with the error's status. [`@bartokjs/openapi`](https://github.com/bartokjs/bartok/tree/main/packages/openapi) builds its OpenAPI document this way.
+To list a route's responses, combine the three entries: the route's declared responses, and for each error that the route failsWith, the responses that the error's entry declares. If no entry declares a response for an error, the route returns an empty response with the error's status. [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree/main/packages/openapi) builds its OpenAPI document this way.
 
 A declaration throws a `TypeError` if a status isn't an integer from 100 to 599, or if a key of `content` isn't a media type without parameters.

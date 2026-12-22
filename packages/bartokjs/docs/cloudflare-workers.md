@@ -90,7 +90,7 @@ A request for a file that exists never reaches the worker: None of the app's hoo
 
 ## WebSockets
 
-[`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws) creates WebSocket connections with a `WebSocketPair`, and the worker needs no configuration for it.
+[`@bartokjs/ws`](https://github.com/bartokjs/bartokjs/tree/main/packages/ws) creates WebSocket connections with a `WebSocketPair`, and the worker needs no configuration for it.
 
 In a worker, a connection belongs to the request that created it. Code that sends messages from one client to another, like a chat room, has to run in a Durable Object. The object's class extends Cloudflare's `DurableObject`. In its `fetch`, you call the function that `createCloudflareHandler(handler)` returns, as the worker's `fetch` does, and you pass it the object's `env` and its state (`this.env` and `this.ctx`) instead of the execution context. The package's readme has an example.
 

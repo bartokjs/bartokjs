@@ -1,6 +1,6 @@
 # WebSockets
 
-WebSockets are in a separate package, [`@bartokjs/ws`](https://github.com/bartokjs/bartok/tree/main/packages/ws), with the same shape as server-sent events: A route returns `webSocket(request, { onOpen, onMessage, onClose })`, and a `WebSocketHub` handles many clients. It runs on Node (with the `ws` library), Bun, Deno, Cloudflare Workers, and uWebSockets.js.
+WebSockets are in a separate package, [`@bartokjs/ws`](https://github.com/bartokjs/bartokjs/tree/main/packages/ws), with the same shape as server-sent events: A route returns `webSocket(request, { onOpen, onMessage, onClose })`, and a `WebSocketHub` handles many clients. It runs on Node (with the `ws` library), Bun, Deno, Cloudflare Workers, and uWebSockets.js.
 
 ```ts
 import { webSocket } from "@bartokjs/ws";

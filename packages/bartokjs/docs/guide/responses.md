@@ -46,7 +46,7 @@ If you need another content type of the same kind, like CSV, which is text, set 
 import { bartok, text } from "bartokjs";
 
 const app = bartok().get("/links.csv", () =>
-  text("slug,url\nbartok,https://github.com/bartokjs/bartok\n", {
+  text("slug,url\nbartok,https://github.com/bartokjs/bartokjs\n", {
     contentType: "text/csv",
   }),
 );

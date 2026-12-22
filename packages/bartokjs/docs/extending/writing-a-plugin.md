@@ -218,7 +218,7 @@ const apiErrors = errorMap({
 
 Document the name and the shape of the details, since that's what the entry is written against.
 
-`failsWith()` declares the errors that the function can return, each with its status, and the type checker verifies that the function returns only those errors. Tools that describe an app read the declaration: [`@bartokjs/openapi`](https://github.com/bartokjs/bartok/tree/main/packages/openapi) adds a 503 to every route behind your plugin, and an app that checks whether all of its responses are [declared](../reference/declaring-responses.md) doesn't report your plugin's 503 as undeclared. If your plugin fails with the error in more than one hook, call `failsWith({ maintenance: 503 })` without a function. It returns a chain that you `use()` once.
+`failsWith()` declares the errors that the function can return, each with its status, and the type checker verifies that the function returns only those errors. Tools that describe an app read the declaration: [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree/main/packages/openapi) adds a 503 to every route behind your plugin, and an app that checks whether all of its responses are [declared](../reference/declaring-responses.md) doesn't report your plugin's 503 as undeclared. If your plugin fails with the error in more than one hook, call `failsWith({ maintenance: 503 })` without a function. It returns a chain that you `use()` once.
 
 ## Knowing the routes
 

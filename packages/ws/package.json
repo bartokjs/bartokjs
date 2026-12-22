@@ -12,11 +12,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/bartokjs/bartok.git",
+    "url": "git+https://github.com/bartokjs/bartokjs.git",
     "directory": "packages/ws"
   },
-  "homepage": "https://github.com/bartokjs/bartok#readme",
-  "bugs": "https://github.com/bartokjs/bartok/issues",
+  "homepage": "https://github.com/bartokjs/bartokjs#readme",
+  "bugs": "https://github.com/bartokjs/bartokjs/issues",
   "files": [
     "dist"
   ],
