@@ -589,32 +589,58 @@ describe("Undeclared and Documented", () => {
 		expect(documented).toBe(true);
 	});
 
-	test("a declaring function that a handler calls declares nothing for the route", () => {
-		// The app's own way to answer that a note is not there. Given to
-		// nothing, it wrote no declaration, so the types have none either.
+	test("a declaring function is not called by its name", () => {
+		// Given to nothing, it wrote no declaration: a call of it would
+		// have the declaration in the types of what called it, and nowhere
+		// else.
 		const noNote = responses({ 404: Problem }, (id: string) =>
 			json({ code: `no note ${id}` }, { status: 404 }),
+		);
+		const guard = responses({ 401: Problem }, () =>
+			signedIn ? undefined : json({ code: "signed_out" }, { status: 401 }),
 		);
 		const { seen, hook } = watched();
 		const app = bartok()
 			.use(hook)
 			.get("/called/{id}", responses({ 200: true }), (ctx) =>
-				ctx.params.id === "1" ? json({ id: 1 }) : noNote(ctx.params.id),
+				ctx.params.id === "1"
+					? json({ id: 1 })
+					: // @ts-expect-error A handler calls it.
+						noNote(ctx.params.id),
 			)
-			.get(
-				"/said/{id}",
-				schema({ response: { 200: Note, 404: Problem } }),
-				(ctx) =>
-					ctx.params.id === "1" ? json({ id: 1 }) : noNote(ctx.params.id),
-			);
+			// @ts-expect-error Another hook's function calls it.
+			.beforeHandler(() => guard())
+			.get("/guarded", responses({ 200: true }), () => empty({ status: 200 }));
 		app.createHandler();
 		expect(Object.keys(seen["GET /called/{id}"]!)).toEqual(["200"]);
+		expect(Object.keys(seen["GET /guarded"]!)).toEqual(["200"]);
+
+		// Given to the hook, it declares.
+		const given = bartok()
+			.use(hook)
+			.beforeHandler(guard)
+			.get("/given", responses({ 200: true }), () => empty({ status: 200 }));
+		given.createHandler();
+		expect(Object.keys(seen["GET /given"]!)).toEqual(["200", "401"]);
+		expectTypeOf<Undeclared<typeof given>>().toEqualTypeOf<{}>();
+	});
+
+	test("a declaring function that is called all the same declares nothing for a handler's route", () => {
+		const noNote = responses({ 404: Problem }, (id: string) =>
+			json({ code: `no note ${id}` }, { status: 404 }),
+		);
+		const app = bartok().get("/called/{id}", responses({ 200: true }), (ctx) =>
+			ctx.params.id === "1"
+				? json({ id: 1 })
+				: noNote.call(undefined as never, ctx.params.id),
+		);
 		expectTypeOf<Undeclared<typeof app>>().toEqualTypeOf<{
 			"GET /called/{id}": 404;
 		}>();
 		// The client has the response all the same.
 		type Called = RouteTable<typeof app>["GET /called/{id}"]["status"];
 		expectTypeOf<Called>().toEqualTypeOf<200 | 404>();
+		expect(app).toBeDefined();
 	});
 
 	test("a declaring function cannot be a route's handler", () => {

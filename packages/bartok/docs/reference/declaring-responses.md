@@ -95,9 +95,8 @@ Only the function's typed responses are checked. The function can also return a 
 
 **A function that's declared this way must be passed to a hook or to an error map**, because the hook or the error map registers the declaration:
 
-- **If a handler calls the function**, nothing is declared for the route.
+- **A call to the function doesn't compile**, in a handler or in another hook's function. The function's type has a `this` that a plain call doesn't provide, so TypeScript reports the call's `this` context.
 - **If the function is a route's handler**, the route throws a `TypeError` when it's defined.
-- **If another hook's function calls it**, `Undeclared` treats the status as declared, but tools don't see the declaration.
 
 Like a hook, a declaration applies to the routes that come after it. A group doesn't pass the declaration on to the routes after the group, and a plugin does.
 

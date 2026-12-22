@@ -39,7 +39,8 @@ type Unfit<Map, Result> = Exclude<
  * With a function it returns that function, declared: a hook, or an entry
  * of an error map. What the function returns is then held to the
  * declaration by the types, and the declaration is where the function is
- * put.
+ * put. A call of the returned function does not compile: called, it would
+ * declare nothing.
  *
  * ```ts
  * chain().beforeHandler(
@@ -76,7 +77,7 @@ export function responses<
 // that reads its arguments would have `Result` inferred from where it is
 // given, before its own body is looked at.
 [Unfit<Map, Result>] extends [never]
-	? (...args: Args) => Result | Declares<keyof Map & number>
+	? (this: NotCalled, ...args: Args) => Result | Declares<keyof Map & number>
 	: {
 			"The function answers with what its declaration does not have": Unfit<
 				Map,
@@ -92,6 +93,14 @@ export function responses(map: ResponseSchemas, fn?: Bringing): unknown {
 	(fn[BRINGS_META] ??= []).push([routeResponses, declare]);
 	return fn;
 }
+
+// The `this` of a function that declares. A hook or an error map takes
+// the function whatever its `this` is, and a call of it by its name has no
+// `this` and does not compile, with these words in the error: such a call
+// would have the declaration in the types of whatever called it, and
+// nowhere else.
+type NotCalled =
+	"A function that declares is given to a hook or to an error map, and is not called";
 
 // A function with what it brings to the meta of the routes that it runs
 // for: pairs of an entry and what sets it, in the order they were said.
@@ -124,7 +133,8 @@ type UndeclaredBy<Map, Result> = Exclude<
  *
  * With a function it returns that function, with its errors declared: a
  * hook. The errors that the function returns are then held to the
- * declaration by the types.
+ * declaration by the types. A call of the returned function does not
+ * compile: called, it would declare nothing.
  *
  * ```ts
  * chain().beforeHandler(
@@ -153,7 +163,7 @@ export function failsWith<
 	map: Map,
 	fn: (...args: Args) => Result,
 ): [UndeclaredBy<Map, Result>] extends [never]
-	? (...args: Args) => Result | FailsWith<keyof Map & string>
+	? (this: NotCalled, ...args: Args) => Result | FailsWith<keyof Map & string>
 	: {
 			"The function fails with what was not declared, or with another status": UndeclaredBy<
 				Map,
