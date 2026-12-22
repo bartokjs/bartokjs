@@ -502,9 +502,11 @@ function suite(renderer: string, mode: Mode) {
 			});
 
 			test("a page that the build wrote is sent as a file, and taken over", async () => {
-				// Where the app sends the client's files itself. A worker's
-				// build has no such page.
-				const written = [
+				// Where the app sends the client's files itself, the server
+				// that the build started was told what it was started for. A
+				// worker is not: with Cloudflare's plugin the page is written
+				// all the same, and is one of the worker's static assets.
+				const told = [
 					"built",
 					"bun",
 					"deno",
@@ -512,10 +514,11 @@ function suite(renderer: string, mode: Mode) {
 					"lambda",
 					"lambda-streamed",
 				].includes(mode);
+				const written = told || mode === "cloudflare";
 
 				const response = await get("/prerendered");
 				const html = await response.text();
-				expect(html).toContain(written ? ">the build<" : ">a request<");
+				expect(html).toContain(told ? ">the build<" : ">a request<");
 
 				if (written) {
 					const file = (name: string) =>
@@ -524,6 +527,7 @@ function suite(renderer: string, mode: Mode) {
 					expect(response.headers.get("cache-control")).toBe(
 						"public, max-age=0, must-revalidate",
 					);
+					expect(response.headers.get("etag")).toBeTruthy();
 
 					// Its data too, where the browser asks for it.
 					const data = await get("/_app/data/prerendered/data.json");
@@ -532,6 +536,18 @@ function suite(renderer: string, mode: Mode) {
 					);
 					expect(data.headers.get("cache-control")).toBe(
 						"public, max-age=0, must-revalidate",
+					);
+
+					// And what Vite built is never asked for again: the app
+					// says so where it sends the files, a `_headers` file where
+					// Cloudflare does.
+					const [built] = fs
+						.readdirSync(path.join(ROOT, clientFiles, "_app/assets"))
+						.filter((name) => name.startsWith("entry.client"));
+					const asset = await get(`/_app/assets/${built}`);
+					await asset.arrayBuffer();
+					expect(asset.headers.get("cache-control")).toBe(
+						"public, max-age=31536000, immutable",
 					);
 				}
 

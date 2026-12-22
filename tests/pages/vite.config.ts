@@ -95,6 +95,17 @@ const pagesOptions: PagesOptions = {
 	context: { module: "src/shared.ts", export: "shared" },
 	// One page is written as a file by the build of the server, which the
 	// build starts for it: there are three entries, so it is told which.
+	// With Cloudflare's plugin the build is started by `vite preview`, in
+	// workerd, where the page is then one of the worker's static assets.
+	// Those have no headers of the app's: a `_headers` file says that what
+	// Vite built never changes.
+	...(cf && {
+		headersFile: true,
+		prerender: {
+			paths: ["/prerendered"],
+			command: "pnpm exec vite preview --port $PORT --strictPort",
+		},
+	}),
 	...(plain && {
 		prerender: {
 			paths: ["/prerendered"],
