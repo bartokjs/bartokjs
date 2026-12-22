@@ -1,0 +1,14 @@
+# This file describes a Fastly Compute package. To learn more visit:
+# https://www.fastly.com/documentation/reference/compute/fastly-toml
+
+authors = []
+description = "A small API on Bartok"
+language = "javascript"
+manifest_version = 3
+name = "bartok-example"
+service_id = ""
+
+# The Fastly CLI runs this for `fastly compute serve` and for
+# `fastly compute publish`.
+[scripts]
+build = "node build.ts && npx js-compute-runtime dist/service.js bin/main.wasm"

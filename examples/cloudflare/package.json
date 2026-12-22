@@ -1,0 +1,20 @@
+{
+  "name": "@bartokjs/example-cloudflare",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "test": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "bartokjs": "^0.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.0",
+    "cf": "^1.2.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.16"
+  }
+}

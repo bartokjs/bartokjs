@@ -1,0 +1,19 @@
+{
+  "name": "@bartokjs/example-fastly",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "fastly compute serve",
+    "deploy": "fastly compute publish",
+    "test": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "bartokjs": "^0.0.0"
+  },
+  "devDependencies": {
+    "@fastly/js-compute": "^4.4.2",
+    "@types/node": "^22.20.5",
+    "rolldown": "^1.4.0",
+    "typescript": "^6.0.3"
+  }
+}
