@@ -7,8 +7,6 @@
 import {
 	bartok,
 	BartokResponse,
-	cookie,
-	cors,
 	empty,
 	html,
 	json,
@@ -16,9 +14,11 @@ import {
 	parseQuery,
 	text,
 } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
+import { cors } from "bartokjs/cors";
 import { cache, memoryCacheStore } from "bartokjs/cache";
 import { selfFetch } from "bartokjs/fetch";
-import { parseFormData, readFormData } from "bartokjs/multipart";
+import { parseFormData, readFormData } from "bartokjs/forms";
 import {
 	EncryptedCookieStore,
 	session,

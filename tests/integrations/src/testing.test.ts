@@ -2,7 +2,8 @@
 // without a server, with a `Request` or with the typed client, an app that
 // needs something of the context is given a fake of it, and what a response
 // does not wait for is waited for.
-import { bartok, cookie, empty, json, text, type BaseContext } from "bartokjs";
+import { bartok, empty, json, text, type BaseContext } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 import { createClient } from "bartokjs/client";
 import { createFetchHandler } from "bartokjs/fetch";
 import { serve } from "bartokjs/serve";

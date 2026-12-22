@@ -3,8 +3,9 @@
 `csrf()` rejects a request that a page on another site made the visitor's browser send: a form there that posts to your site, or a script that calls `fetch`, with the cookies and other credentials that the visitor's browser keeps for your site.
 
 ```ts
-import { bartok, csrf } from "bartokjs";
-import { parseFormData } from "bartokjs/multipart";
+import { bartok } from "bartokjs";
+import { csrf } from "bartokjs/csrf";
+import { parseFormData } from "bartokjs/forms";
 
 const app = bartok()
   .use(csrf())

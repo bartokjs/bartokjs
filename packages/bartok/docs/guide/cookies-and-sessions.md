@@ -7,7 +7,8 @@ In Express, this starts with `cookie-parser` and `express-session`, and continue
 `cookie()` gives the routes after it a `ctx.cookie` to read and write cookies with:
 
 ```ts
-import { bartok, cookie, text } from "bartokjs";
+import { bartok, text } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 
 const app = bartok()
   .use(cookie())
@@ -38,7 +39,8 @@ You can change them for one cookie, in `set`, or for all of them, as in `cookie(
 A cookie is good for a value that the browser may know. For what it shouldn't know or change, like who the user is, you want a session: The data stays on the server, and the cookie only has the ID of the session. `session()` needs `cookie()` before it, and gives you `ctx.session`:
 
 ```ts
-import { bartok, cookie, text } from "bartokjs";
+import { bartok, text } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 import { session, UnsafeMemorySessionStore } from "bartokjs/session";
 
 const app = bartok()
@@ -75,7 +77,8 @@ The two cookie stores need no database, which is tempting. They have a price, th
 The cookie stores need keys, and you make them when the app starts. The signed one takes a secret from your environment:
 
 ```ts
-import { bartok, cookie, text } from "bartokjs";
+import { bartok, text } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 import { session, SignedCookieStore } from "bartokjs/session";
 
 const keys = await SignedCookieStore.generateKeysFromSecrets([
@@ -107,7 +110,8 @@ A store of your own is an object with three functions: `load`, `save`, and `dest
 With a session, signing in is a route that checks a password and stores who the user is in the session:
 
 ```ts
-import { bartok, cookie, empty, parseJson, text } from "bartokjs";
+import { bartok, empty, parseJson, text } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 import { session, UnsafeMemorySessionStore } from "bartokjs/session";
 import { z } from "zod";
 import { checkPassword } from "./users.ts";

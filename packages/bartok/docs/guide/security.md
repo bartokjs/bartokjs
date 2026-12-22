@@ -28,7 +28,8 @@ So if your frontend is on the same origin as your API, you don't need CORS at al
 `cors()` lets scripts on other origins use the routes that come after it:
 
 ```ts
-import { bartok, cors, empty, json } from "bartokjs";
+import { bartok, empty, json } from "bartokjs";
+import { cors } from "bartokjs/cors";
 import { authenticated } from "./auth.ts";
 
 const app = bartok()
@@ -50,7 +51,8 @@ That's also what the `onNoRoute()` is for. By default no hook runs for a request
 For a route that needs something else, `corsOptions` overrides the options of `cors()`:
 
 ```ts
-import { bartok, cors, corsOptions, json } from "bartokjs";
+import { bartok, json } from "bartokjs";
+import { cors, corsOptions } from "bartokjs/cors";
 
 const app = bartok()
   .use(cors({ origin: "https://app.example.com", credentials: true }))
@@ -66,8 +68,9 @@ const app = bartok()
 `csrf()` refuses requests that a page of another site made the browser send:
 
 ```ts
-import { bartok, csrf, text } from "bartokjs";
-import { parseFormData } from "bartokjs/multipart";
+import { bartok, text } from "bartokjs";
+import { csrf } from "bartokjs/csrf";
+import { parseFormData } from "bartokjs/forms";
 
 const app = bartok()
   .use(csrf())

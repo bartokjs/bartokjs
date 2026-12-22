@@ -3,7 +3,7 @@
 `parseFormData()` reads the form in a request's body, and puts it in the context as `body`. The body is a `FormData`, which is what form validation libraries take. `parseFormData()` reads `multipart/form-data`, with or without files, and `application/x-www-form-urlencoded`.
 
 ```ts
-import { parseFormData } from "bartokjs/multipart";
+import { parseFormData } from "bartokjs/forms";
 
 app.post("/articles", parseFormData(), ({ body }) => {
   const title = body.get("title"); // a string
@@ -40,7 +40,7 @@ A file's `type` is the content type of its part, in lower case, or `text/plain` 
 By default, a file is read into memory. The `storage` option stores each file somewhere else as it arrives, and the `files` option lists the fields that may contain a file.
 
 ```ts
-import { parseFormData, StoredFile } from "bartokjs/multipart";
+import { parseFormData, StoredFile } from "bartokjs/forms";
 import { diskStorage } from "bartokjs/disk-storage";
 
 const uploads = diskStorage({ directory: "./uploads" });
@@ -135,7 +135,7 @@ s3Storage({
 - **A request is retried when the service responds with a status of 500 or above, or when the request doesn't reach the service.** It's retried twice, unless `retries` sets another number. When the service rejects a request, an `S3Error` is thrown, with the `status` and the `code` that the service returned, such as `NoSuchKey`.
 - **The requests use path-style URLs.** The bucket is in the URL's path, and not in the host name: `https://s3.eu-central-1.amazonaws.com/my-app/…`. Set `endpoint` to use a service other than AWS.
 
-**`memoryStorage()`**, from `bartokjs/multipart`, keeps whole files in memory. It's meant for [testing](testing.md) code that accepts uploads. You can inspect its contents in the `temporary` and `kept` maps, which have the files by key.
+**`memoryStorage()`**, from `bartokjs/forms`, keeps whole files in memory. It's meant for [testing](testing.md) code that accepts uploads. You can inspect its contents in the `temporary` and `kept` maps, which have the files by key.
 
 ### Upload handlers
 
@@ -170,7 +170,7 @@ A client can send any string as a file's name: a path, a name that a file system
 `readFormData(request)` is a streaming parser for a `multipart/form-data` body. It yields the form's fields and files one by one, in the order that the client sent them, and it doesn't buffer them in memory.
 
 ```ts
-import { readFormData } from "bartokjs/multipart";
+import { readFormData } from "bartokjs/forms";
 import { writeFile } from "node:fs/promises";
 
 app.post("/projects/upload", async ({ request }) => {

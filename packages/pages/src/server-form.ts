@@ -12,7 +12,7 @@ import {
 	collectFormData,
 	FormDataLimitError,
 	MultipartError,
-} from "bartokjs/multipart";
+} from "bartokjs/forms";
 import {
 	ACTION,
 	type FormIssue,

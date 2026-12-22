@@ -3,7 +3,8 @@
 `session()` adds `ctx.session` to the routes after it. A session is data that's kept between the requests of one client: The data is in a store, and a cookie identifies it. `session()` requires `cookie()` before it.
 
 ```ts
-import { bartok, cookie, text } from "bartokjs";
+import { bartok, text } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 import { session, SignedCookieStore } from "bartokjs/session";
 
 const keys = await SignedCookieStore.generateKeysFromSecrets([

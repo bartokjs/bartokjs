@@ -46,7 +46,10 @@
 			"bartokjs/deno": ["../../packages/bartok/src/adapter-deno/index.ts"],
 			"bartokjs/fastly": ["../../packages/bartok/src/adapter-fastly/index.ts"],
 			"bartokjs/fetch": ["../../packages/bartok/src/adapter-fetch/index.ts"],
-			"bartokjs/multipart": ["../../packages/bartok/src/multipart/index.ts"],
+			"bartokjs/forms": ["../../packages/bartok/src/multipart/index.ts"],
+			"bartokjs/cookie": ["../../packages/bartok/src/cookie.ts"],
+			"bartokjs/cors": ["../../packages/bartok/src/cors.ts"],
+			"bartokjs/csrf": ["../../packages/bartok/src/csrf.ts"],
 			"bartokjs/node": ["../../packages/bartok/src/adapter-node/index.ts"],
 			"bartokjs/serve": ["../../packages/bartok/src/serve/serve-stub.ts"],
 			"bartokjs/server-base": [

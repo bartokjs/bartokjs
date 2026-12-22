@@ -3,7 +3,8 @@
 `cookie()` adds `ctx.cookie` to the routes after it. It's a cookie jar for the request: The cookies that you set or delete on it are sent as the response's `Set-Cookie` headers.
 
 ```ts
-import { bartok, cookie, text } from "bartokjs";
+import { bartok, text } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 
 const app = bartok()
   .use(cookie())

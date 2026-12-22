@@ -99,7 +99,8 @@ In a worker, a connection belongs to the request that created it. Code that send
 Most plugins need nothing special on a worker. A few are set up differently here, because a worker has no disk and its memory isn't persistent, and because Cloudflare already provides some of what they need. This app has four of them:
 
 ```ts
-import { bartok, cookie, json, text, type BaseContext } from "bartokjs";
+import { bartok, json, text, type BaseContext } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 import { cache, kvCacheStore, webCacheStore } from "bartokjs/cache";
 import { bindings } from "bartokjs/cloudflare";
 import { requestLog } from "bartokjs/log";

@@ -1,6 +1,7 @@
 // "Plugins on Workers" of the page, as it is there, but for `Env`, which
 // `wrangler types` wrote.
-import { bartok, cookie, json, text, type BaseContext } from "bartokjs";
+import { bartok, json, text, type BaseContext } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 import { cache, kvCacheStore, webCacheStore } from "bartokjs/cache";
 import { bindings } from "bartokjs/cloudflare";
 import { requestLog } from "bartokjs/log";

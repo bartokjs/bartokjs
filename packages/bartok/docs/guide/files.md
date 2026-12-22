@@ -1,6 +1,6 @@
 # Files
 
-In Express, files mean two more packages: `express.static` is built in, but uploads need `multer`. Fastify has a plugin for each, and Hono has a `serveStatic` for every runtime. Bartok has both in the box, in entries of their own so that you only load what you use: `bartokjs/static` for sending files, and `bartokjs/multipart` for receiving them.
+In Express, files mean two more packages: `express.static` is built in, but uploads need `multer`. Fastify has a plugin for each, and Hono has a `serveStatic` for every runtime. Bartok has both in the box, in entries of their own so that you only load what you use: `bartokjs/static` for sending files, and `bartokjs/forms` for receiving them.
 
 ## Sending a directory
 
@@ -62,7 +62,7 @@ A browser sends files in a form, and [`parseFormData`](reading-the-request.md#fo
 
 ```ts
 import { bartok, text } from "bartokjs";
-import { parseFormData } from "bartokjs/multipart";
+import { parseFormData } from "bartokjs/forms";
 
 const app = bartok().post(
   "/avatar",
@@ -79,7 +79,7 @@ const app = bartok().post(
 
 Everything has a limit: 4 MiB for a file and 16 files in a form, unless you say otherwise. A form that exceeds a limit gets a 413 as soon as it does, not after the whole form has arrived.
 
-The name and the type of a file are whatever the client says they are. A file called `photo.png` of type `image/png` can have anything in it. If you use the name for something, `safeFileName` from `bartokjs/multipart` takes the dangerous parts out of it.
+The name and the type of a file are whatever the client says they are. A file called `photo.png` of type `image/png` can have anything in it. If you use the name for something, `safeFileName` from `bartokjs/forms` takes the dangerous parts out of it.
 
 ## Files that don't fit in memory
 
@@ -88,7 +88,7 @@ That example keeps the whole file in memory, which is fine for an avatar and not
 ```ts
 import { bartok, json } from "bartokjs";
 import { diskStorage } from "bartokjs/disk-storage";
-import { parseFormData, StoredFile } from "bartokjs/multipart";
+import { parseFormData, StoredFile } from "bartokjs/forms";
 
 const uploads = diskStorage({ directory: "./uploads" });
 
@@ -140,7 +140,7 @@ A key that the storage didn't generate finds nothing, so it's safe to take one f
 | ----------------- | ----------------------- | ------------------------------------------------- |
 | `diskStorage()`   | `bartokjs/disk-storage` | A directory, on Node, Bun, and Deno               |
 | `s3Storage()`     | `bartokjs/s3-storage`   | S3, or anything that speaks its protocol, like R2 |
-| `memoryStorage()` | `bartokjs/multipart`    | Memory, for your tests                            |
+| `memoryStorage()` | `bartokjs/forms`        | Memory, for your tests                            |
 
 `s3Storage` has no SDK behind it. It signs its requests with Web Crypto and sends them with `fetch`, so it runs on the edge too. For files that are too large to pass through your server, see [Uploads that go straight to the bucket](../recipes/uploads-straight-to-the-bucket.md).
 

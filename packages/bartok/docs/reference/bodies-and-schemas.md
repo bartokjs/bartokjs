@@ -137,7 +137,7 @@ A request's body can only be read once, so a route has one parser. `parseBody()`
 
 ```ts
 import { bartok, json, parseBody, parseJson } from "bartokjs";
-import { parseFormData } from "bartokjs/multipart";
+import { parseFormData } from "bartokjs/forms";
 
 app.post(
   "/articles",

@@ -7,7 +7,7 @@
 // The rule knows the other modules of Node, and not this one.
 // eslint-disable-next-line import-x/no-nodejs-modules
 import { DatabaseSync } from "node:sqlite";
-import { memoryStorage } from "bartokjs/multipart";
+import { memoryStorage } from "bartokjs/forms";
 import {
 	memoryRateLimitStore,
 	slidingWindow,

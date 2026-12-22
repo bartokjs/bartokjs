@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { chain, cookie } from "bartokjs";
+import { chain } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 import { useState, type ReactNode } from "react";
 
 // A jar of cookies for the pages and the functions of this folder: the

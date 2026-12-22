@@ -1,4 +1,5 @@
-import { bartok, cookie, json, text } from "bartokjs";
+import { bartok, json, text } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 import { session, SignedCookieStore } from "bartokjs/session";
 import { timeout } from "bartokjs/timeout";
 

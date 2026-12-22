@@ -3,7 +3,8 @@
 `cors()` lets scripts from other origins use the routes that come after it. `corsOptions()` changes its options for a single route.
 
 ```ts
-import { bartok, cors, corsOptions, text } from "bartokjs";
+import { bartok, text } from "bartokjs";
+import { cors, corsOptions } from "bartokjs/cors";
 
 const app = bartok()
   .use(cors({ origin: "https://app.example.com", credentials: true }))

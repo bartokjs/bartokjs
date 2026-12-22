@@ -169,13 +169,13 @@ When a library wants a real `Request`, `ctx.request.toWebRequest()` makes one. A
 
 JSON isn't the only thing a client sends. Each of these is used like `parseJson`, and puts what it read in `ctx.body`:
 
-- **`parseFormData()`** reads what a `<form>` sends, with or without files, and gives you a `FormData`. It's imported from `bartokjs/multipart`. [Files](files.md) has more on uploads.
+- **`parseFormData()`** reads what a `<form>` sends, with or without files, and gives you a `FormData`. It's imported from `bartokjs/forms`. [Files](files.md) has more on uploads.
 - **`parseText()`** gives you the body as a string, and **`parseBytes()`** as a `Uint8Array`. That's what you need for a webhook whose signature is made from the exact bytes.
 - **`parseBody()`** takes several parsers and uses the one that fits the content type, for a route that accepts both JSON and a form.
 
 ```ts
 import { bartok, text } from "bartokjs";
-import { parseFormData } from "bartokjs/multipart";
+import { parseFormData } from "bartokjs/forms";
 
 const app = bartok().post("/links", parseFormData(), (ctx) => {
   const url = ctx.body.get("url");

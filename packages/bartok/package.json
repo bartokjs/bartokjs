@@ -36,6 +36,9 @@
     "./bun": "./dist/bun.js",
     "./cache": "./dist/cache.js",
     "./cloudflare": "./dist/cloudflare.js",
+    "./cookie": "./dist/cookie.js",
+    "./cors": "./dist/cors.js",
+    "./csrf": "./dist/csrf.js",
     "./deno": "./dist/deno.js",
     "./disk-storage": "./dist/disk-storage.js",
     "./etag": "./dist/etag.js",
@@ -47,8 +50,8 @@
       "workerd": "./dist/fetch-workerd.js",
       "default": "./dist/fetch.js"
     },
+    "./forms": "./dist/forms.js",
     "./log": "./dist/log.js",
-    "./multipart": "./dist/multipart.js",
     "./proxy": {
       "types": "./dist/proxy.d.ts",
       "bun": "./dist/proxy-bun.js",

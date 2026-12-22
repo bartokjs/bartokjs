@@ -56,13 +56,6 @@ export type { Negotiated, NegotiatedResponse } from "./accept.ts";
 export { vary } from "./vary.ts";
 export { parseHeaderList, parseHeaderValue } from "./header-value.ts";
 export type { ParsedHeaderValue } from "./header-value.ts";
-export { Cookie, cookie } from "./cookie.ts";
-export { cors, corsOptions } from "./cors.ts";
-export type { CorsOptions } from "./cors.ts";
-export { csrf } from "./csrf.ts";
-export type { CsrfOptions } from "./csrf.ts";
-
-export type { CookieAttributes } from "./cookie.ts";
 
 export { parseBody } from "./body-parser.ts";
 

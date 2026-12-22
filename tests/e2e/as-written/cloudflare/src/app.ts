@@ -1,7 +1,8 @@
 // What the page says besides its app of plugins: bindings, a cookie store
 // with a secret, WebSockets, work behind a response.
 import { env } from "cloudflare:workers";
-import { bartok, cookie, json, text, type BartokRequest } from "bartokjs";
+import { bartok, json, text, type BartokRequest } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 import { bindings } from "bartokjs/cloudflare";
 import { session, SignedCookieStore } from "bartokjs/session";
 import { webSocket, WebSocketHub } from "@bartokjs/ws";

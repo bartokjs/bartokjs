@@ -5,7 +5,8 @@
 //
 // It needs a database, named in `BARTOK_TEST_REDIS` as `host:port`, as for
 // the core, and is skipped without it.
-import { bartok, cookie, json, text } from "bartokjs";
+import { bartok, json, text } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 import { cache, redisCacheStore, type RedisClient } from "bartokjs/cache";
 import { createFetchHandler } from "bartokjs/fetch";
 import {

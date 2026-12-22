@@ -306,7 +306,8 @@ You'll find most of your hooks under another name, and [What's it called in Bart
 7. **Cleanup:** `onCleanup` hooks run in reverse order, and the response is sent.
 
 <!-- snippets
-import { bartok, chain, cors, json, text } from "bartokjs";
+import { bartok, chain, json, text } from "bartokjs";
+import { cors } from "bartokjs/cors";
 import { findUser } from "./users.ts";
 const logger = chain();
 const authentication = chain().derive(

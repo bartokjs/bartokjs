@@ -180,7 +180,8 @@ export default defineConfig({
 					include: [
 						"bartokjs",
 						"bartokjs/fastly",
-						"bartokjs/multipart",
+						"bartokjs/cookie",
+						"bartokjs/forms",
 						"@bartokjs/pages",
 						"@bartokjs/pages > devalue",
 						`@bartokjs/${renderer}`,

@@ -10,7 +10,8 @@ A session store has three methods. `load` finds a session by its id, `save` writ
 
 ```ts
 import { DatabaseSync } from "node:sqlite";
-import { bartok, cookie, text } from "bartokjs";
+import { bartok, text } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
 import { session, type SessionStore } from "bartokjs/session";
 
 export function sqliteSessionStore(db: DatabaseSync): SessionStore {
@@ -293,7 +294,7 @@ The checks are for a store that counts the way Bartok's own stores do: in window
 `fileStorageChecks` does the same for a [file storage](#a-file-storage). It takes a function that makes an empty storage and says how to count its files. This is the storage in memory, which passes:
 
 ```ts
-import { memoryStorage } from "bartokjs/multipart";
+import { memoryStorage } from "bartokjs/forms";
 import { fileStorageChecks } from "bartokjs/store-checks";
 import { test } from "vitest";
 

@@ -3,7 +3,8 @@
 `timeout(ms)` answers a request that takes too long: When the time is up, the client gets a 503, and the handler is notified.
 
 ```ts
-import { bartok, cors, json, meta } from "bartokjs";
+import { bartok, json, meta } from "bartokjs";
+import { cors } from "bartokjs/cors";
 import { timeLimit, timeout } from "bartokjs/timeout";
 
 const app = bartok()
