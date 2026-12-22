@@ -7,6 +7,7 @@ import "abortcontroller-polyfill/dist/abortcontroller-polyfill-only";
 import { createFastlyHandler, type FastlyFetchEvent } from "bartokjs/fastly";
 import { command } from "vite-plugin-fastly:environment";
 import { app } from "./app.ts";
+import { publishedFiles } from "./fastly-files.ts";
 import { pages } from "./routes.react.gen.ts";
 
 declare function addEventListener(
@@ -20,9 +21,15 @@ const handler = createFastlyHandler(app(pages).createHandler());
 // and wants the response back.
 export default handler;
 
-// Built, the service listens by itself.
+// Built, the service listens by itself, and sends the browser's files
+// too, from a KV Store: a file is looked for before the app is asked, as
+// `staticFiles()` is before the pages on a server.
 if (command === "build") {
+	const file = publishedFiles();
+
 	addEventListener("fetch", (event) => {
-		event.respondWith(handler(event));
+		event.respondWith(
+			file(event.request).then((found) => found ?? handler(event)),
+		);
 	});
 }
