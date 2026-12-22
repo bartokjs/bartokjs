@@ -2,11 +2,11 @@
 
 Bartok Pages adds pages to a [Bartok](../bartok) app. The pages have layouts. They're rendered on the server and hydrated in the browser, with data that's loaded on the server, and with their styles and scripts in the document. Each page and layout declares what it needs in the document's head, and navigating from one page to another happens in the browser, without a full page load. The package doesn't depend on any UI library. A renderer is a separate package, and there's one for [Preact](../preact) and one for [React](../react).
 
-It's a preliminary version. The [playground](../../playground) is the app that it's tried out in, and there's an example app to copy for [Node](../../examples/pages-node), for [Cloudflare Workers](../../examples/pages-cloudflare), and for [Fastly Compute](../../examples/pages-fastly).
+It's a preliminary version. The [playground](../../playground) is the app that it's tried out in, and there's an example app to copy for [Node](../../examples/pages-node), for [a custom server](../../examples/pages-custom-server) (Bun's, Deno's, or uWebSockets.js), for [Cloudflare Workers](../../examples/pages-cloudflare), and for [Fastly Compute](../../examples/pages-fastly).
 
 ## In an app
 
-An app is built with Vite, and it installs this package and a renderer. Its Vite config has three plugins: the UI library's own plugin, the renderer's `pages()`, and a plugin that runs the server entry. The playground uses [vavite](https://github.com/cyco130/vavite) for the server entry, which works on Node, Bun, and Deno. On Cloudflare Workers and Fastly Compute, the platform's own Vite plugin takes that place; see [On Cloudflare Workers](#on-cloudflare-workers) and [On Fastly Compute](#on-fastly-compute).
+An app is built with Vite, and it installs this package and a renderer. Its Vite config has three plugins: the UI library's own plugin, the renderer's `pages()`, and a plugin that runs the server entry. The playground uses [vavite](https://github.com/cyco130/vavite) for the server entry, which works on Node, Bun, and Deno. vavite puts the app into Vite's development server, or proxies to a server that the app starts itself; see [The runtime's own server in development](#the-runtimes-own-server-in-development). On Cloudflare Workers and Fastly Compute, the platform's own Vite plugin takes that place; see [On Cloudflare Workers](#on-cloudflare-workers) and [On Fastly Compute](#on-fastly-compute).
 
 ```ts
 import { pages } from "@bartokjs/preact/vite";
@@ -295,6 +295,47 @@ staticFiles(new URL("../client", import.meta.url), {
 
 Where the platform serves the files, the app's headers don't apply to them. Cloudflare sends a worker's static assets with `cache-control: public, max-age=0, must-revalidate` and an `ETag`, which suits a prerendered page's data and the `public` folder. An HTML file can arrive without the `ETag`: A `workers.dev` address sends none, and a zone setting that rewrites HTML can remove it on a custom domain. A browser then downloads a prerendered page again on every visit. `pages({ headersFile: true })` writes a `_headers` file into the client build, with one rule that makes the files in `_app/assets` immutable. Cloudflare reads that file. When the app's `public` folder has a `_headers` file, the build keeps its content and adds the rule after it.
 
+## The runtime's own server in development
+
+With `vavite()` and no options, the server entry exports a listener, and Vite's development server calls it for every request. That server is Node's `http` server, also when Bun or Deno runs Vite. To develop with Bun's server, Deno's server, or uWebSockets.js, the entry starts its server itself, and vavite's entry type `runnable-server` makes Vite's server proxy to it:
+
+```ts
+// vite.config.ts
+vavite({
+  entries: [
+    {
+      entry: "/src/entry.server.ts",
+      type: "runnable-server",
+      proxyOptions: { target: "http://localhost:3000" },
+    },
+  ],
+});
+```
+
+```ts
+// src/entry.server.ts
+import { bartok } from "bartokjs";
+import { serve } from "bartokjs/bun";
+import { pages } from "./routes.gen.ts";
+
+const last = import.meta.hot?.data.server as
+  ReturnType<typeof serve> | undefined;
+await last?.close({ force: true });
+
+const server = serve(bartok().use(pages).createHandler());
+
+if (import.meta.hot) {
+  import.meta.hot.data.server = server;
+  import.meta.hot.accept();
+}
+```
+
+- **The runtime runs Vite**: `bun --bun vite`, or `deno run -A npm:vite`. For uWebSockets.js, Node runs Vite, and `serve()` comes from `@bartokjs/uwebsockets`.
+- **The entry closes the server that its last run started.** After an edit, Vite runs the entry again in the same process, and the old server still has the port. The entry keeps its server in `import.meta.hot.data` and doesn't close it in `dispose`, because a full reload doesn't call `dispose`; see [Hot reloading on the server](#hot-reloading-on-the-server).
+- **`bartokjs/serve` needs a setting in development.** That entry selects the runtime's `serve()` by the package's export conditions, and Vite resolves a dependency of the server with Node's conditions. Name the runtime's condition in `ssr.resolve.externalConditions`: `["bun", "node"]`, or `["deno", "node"]`. An import of `bartokjs/bun` or `bartokjs/deno` needs no setting.
+
+[`examples/pages-custom-server`](../../examples/pages-custom-server) is an app with this setup, on Bun.
+
 ## On Cloudflare Workers
 
 [Cloudflare's Vite plugin](https://developers.cloudflare.com/workers/vite-plugin/) runs the app as a worker in workerd, in development and in `vite preview`. It takes vavite's place in the Vite config, and the server entry is a worker:
@@ -427,7 +468,7 @@ export const limits = memoryRateLimitStore();
 
 Bartok's in-memory stores (`memoryRateLimitStore()`, `memoryCacheStore()`, `memoryStorage()`) are such resources. The server entry runs again after every edit to a page, so a store that's created there is empty after every edit.
 
-**Editing the resource's own module still runs it again.** To keep the resource across that edit, the module accepts its own updates, and it passes the resource to its next run in `import.meta.hot.data`:
+**Editing the resource's own module still runs it again.** To keep the resource across that edit, the module accepts its own updates, and it keeps the resource for its next run in `import.meta.hot.data`:
 
 ```ts
 // src/db.ts
@@ -436,15 +477,15 @@ import { Pool } from "pg";
 export const db: Pool = import.meta.hot?.data.db ?? new Pool();
 
 if (import.meta.hot) {
+  import.meta.hot.data.db = db;
   import.meta.hot.accept();
-  import.meta.hot.dispose((data) => {
-    data.db = db;
-  });
 }
 ```
 
-- **`dispose` runs before the module is replaced**, and only in a module that calls `import.meta.hot.accept()`. Without `accept()`, the module runs again, its `dispose` function isn't called, and `import.meta.hot.data` is empty.
-- **A resource that can't be passed on** is closed in `dispose` instead: `import.meta.hot.dispose(() => clearInterval(timer))`.
+- **`import.meta.hot.accept()` makes Vite replace this module alone.** The modules that import it don't run again. Write the call out in full: Vite finds it by its text, and doesn't see `const hot = import.meta.hot; hot.accept()`.
+- **A full reload runs every module again.** Vite does one when no module accepts an edit, and sometimes when a file is deleted. `import.meta.hot.data` survives a full reload, so `db` above does too.
+- **`dispose` runs before a module is replaced, and a full reload doesn't call it.** So the module above stores the pool when it creates it, and not in `dispose`.
+- **A resource that can't be passed on** is closed in `dispose`: `import.meta.hot.dispose(() => clearInterval(timer))`. For a full reload, close it in a listener as well: `import.meta.hot.on("vite:beforeFullReload", () => clearInterval(timer))`.
 - **`import.meta.hot` is `undefined` in the built app**, so the build removes these blocks.
 - **When the resource's configuration changes**, the module has to create the resource again. [vavite's readme](https://github.com/cyco130/vavite#cleaning-up-resources-on-hot-reload) shows how to compare the old configuration with the new one.
 

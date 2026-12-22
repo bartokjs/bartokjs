@@ -1,0 +1,19 @@
+body {
+	font-family: system-ui, sans-serif;
+	max-width: 40rem;
+	margin: 2rem auto;
+	padding: 0 1rem;
+}
+
+nav {
+	display: flex;
+	gap: 1rem;
+}
+
+nav a[aria-current="page"] {
+	font-weight: bold;
+}
+
+time {
+	font-variant-numeric: tabular-nums;
+}
