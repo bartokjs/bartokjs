@@ -1,7 +1,7 @@
 // The Cloudflare adapter in workerd, with everything that the adapters for
 // runtimes with the Fetch API are tested with.
 import { expect, test } from "vitest";
-import { describeFetchAdapter } from "../../../../packages/bartok/src/adapter-fetch/suite.ts";
+import { describeFetchAdapter } from "../../../../packages/bartokjs/src/adapter-fetch/suite.ts";
 
 describeFetchAdapter({
 	title: "the Cloudflare adapter on workerd",

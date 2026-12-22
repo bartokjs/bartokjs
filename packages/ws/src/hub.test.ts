@@ -10,7 +10,7 @@ import { describe, expect, expectTypeOf, test } from "vitest";
 import {
 	createFetchHandler,
 	fetchHandler,
-} from "../../bartok/src/adapter-fetch/fetch-handler.ts";
+} from "../../bartokjs/src/adapter-fetch/fetch-handler.ts";
 import { webSocket, WebSocketHub } from "./index.ts";
 
 // What a client sends to ask for a WebSocket.

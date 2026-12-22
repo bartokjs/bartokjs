@@ -7,7 +7,7 @@ import {
 	app,
 	reported,
 	untilInputEnds,
-} from "../../bartok/src/adapter-fetch/fixture-app.ts";
+} from "../../bartokjs/src/adapter-fetch/fixture-app.ts";
 import { createUWebSocketsHandler } from "./uws-handler.ts";
 
 const withAdapter = app.get("/adapter", ({ request }) => {

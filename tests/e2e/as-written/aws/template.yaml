@@ -1,4 +1,4 @@
-# The template of `packages/bartok/docs/aws-lambda.md`, with what the page
+# The template of `packages/bartokjs/docs/aws-lambda.md`, with what the page
 # says of it besides: an HTTP API for the same function, and the function
 # that streams, which is the same template with `RESPONSE_STREAM`.
 AWSTemplateFormatVersion: "2010-09-09"

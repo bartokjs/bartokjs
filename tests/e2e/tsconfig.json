@@ -30,40 +30,42 @@
 		// what it runs is what was built: for the checker that is to be the
 		// same types, or a response of the one would be none of the other.
 		"paths": {
-			"bartokjs": ["../../packages/bartok/src/index.ts"],
-			"bartokjs/adapter": ["../../packages/bartok/src/adapter.ts"],
+			"bartokjs": ["../../packages/bartokjs/src/index.ts"],
+			"bartokjs/adapter": ["../../packages/bartokjs/src/adapter.ts"],
 			"@bartokjs/ws": ["../../packages/ws/src/index.ts"],
 			"bartokjs/aws-lambda": [
-				"../../packages/bartok/src/adapter-aws-lambda/index.ts"
+				"../../packages/bartokjs/src/adapter-aws-lambda/index.ts"
 			],
-			"bartokjs/bun": ["../../packages/bartok/src/adapter-bun/index.ts"],
-			"bartokjs/cache": ["../../packages/bartok/src/cache/index.ts"],
-			"bartokjs/client": ["../../packages/bartok/src/client-entry.ts"],
-			"bartokjs/compiler": ["../../packages/bartok/src/route-compiler.ts"],
+			"bartokjs/bun": ["../../packages/bartokjs/src/adapter-bun/index.ts"],
+			"bartokjs/cache": ["../../packages/bartokjs/src/cache/index.ts"],
+			"bartokjs/client": ["../../packages/bartokjs/src/client-entry.ts"],
+			"bartokjs/compiler": ["../../packages/bartokjs/src/route-compiler.ts"],
 			"bartokjs/cloudflare": [
-				"../../packages/bartok/src/adapter-cloudflare/index.ts"
+				"../../packages/bartokjs/src/adapter-cloudflare/index.ts"
 			],
-			"bartokjs/deno": ["../../packages/bartok/src/adapter-deno/index.ts"],
-			"bartokjs/fastly": ["../../packages/bartok/src/adapter-fastly/index.ts"],
-			"bartokjs/fetch": ["../../packages/bartok/src/adapter-fetch/index.ts"],
-			"bartokjs/forms": ["../../packages/bartok/src/multipart/index.ts"],
-			"bartokjs/cookie": ["../../packages/bartok/src/cookie.ts"],
-			"bartokjs/cors": ["../../packages/bartok/src/cors.ts"],
-			"bartokjs/csrf": ["../../packages/bartok/src/csrf.ts"],
-			"bartokjs/node": ["../../packages/bartok/src/adapter-node/index.ts"],
-			"bartokjs/serve": ["../../packages/bartok/src/serve/serve-stub.ts"],
+			"bartokjs/deno": ["../../packages/bartokjs/src/adapter-deno/index.ts"],
+			"bartokjs/fastly": [
+				"../../packages/bartokjs/src/adapter-fastly/index.ts"
+			],
+			"bartokjs/fetch": ["../../packages/bartokjs/src/adapter-fetch/index.ts"],
+			"bartokjs/forms": ["../../packages/bartokjs/src/multipart/index.ts"],
+			"bartokjs/cookie": ["../../packages/bartokjs/src/cookie.ts"],
+			"bartokjs/cors": ["../../packages/bartokjs/src/cors.ts"],
+			"bartokjs/csrf": ["../../packages/bartokjs/src/csrf.ts"],
+			"bartokjs/node": ["../../packages/bartokjs/src/adapter-node/index.ts"],
+			"bartokjs/serve": ["../../packages/bartokjs/src/serve/serve-stub.ts"],
 			"bartokjs/server-base": [
-				"../../packages/bartok/src/serve/server-base.ts"
+				"../../packages/bartokjs/src/serve/server-base.ts"
 			],
-			"bartokjs/session": ["../../packages/bartok/src/session/index.ts"],
-			"bartokjs/sse": ["../../packages/bartok/src/sse/index.ts"],
-			"bartokjs/static": ["../../packages/bartok/src/static/index.ts"],
+			"bartokjs/session": ["../../packages/bartokjs/src/session/index.ts"],
+			"bartokjs/sse": ["../../packages/bartokjs/src/sse/index.ts"],
+			"bartokjs/static": ["../../packages/bartokjs/src/static/index.ts"],
 			"@bartokjs/uwebsockets": ["../../packages/uwebsockets/src/index.ts"]
 		}
 	},
 	// The core's main entry is named: nothing here imports it, and a module
 	// that is only added to is not taken into the program for that.
-	"include": [".", "../../packages/bartok/src/index.ts"],
+	"include": [".", "../../packages/bartokjs/src/index.ts"],
 	"exclude": [
 		"node_modules",
 		"dist",

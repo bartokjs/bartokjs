@@ -35,6 +35,6 @@ npx cf deploy --prebuilt
 
 Cloudflare serves a static asset before it invokes the worker. So the home page, `robots.txt`, and the files in `/_app/assets` never reach the worker. `headersFile: true` in `vite.config.ts` writes a `_headers` file that makes the files in `/_app/assets` immutable, since each has a hash of its content in its name. Cloudflare sends the other assets with `cache-control: public, max-age=0, must-revalidate` and an `ETag`. The home page is the exception on a `workers.dev` address: Cloudflare sends an HTML file without an `ETag` there.
 
-[The Bartok Pages readme](https://github.com/bartokjs/bartok/blob/main/packages/pages/readme.md) documents pages, layouts, and the plugin's options, and [Cloudflare Workers](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/cloudflare-workers.md) explains bindings and what Cloudflare's network does to requests and responses.
+[The Bartok Pages readme](https://github.com/bartokjs/bartok/blob/main/packages/pages/readme.md) documents pages, layouts, and the plugin's options, and [Cloudflare Workers](https://github.com/bartokjs/bartok/blob/main/packages/bartokjs/docs/cloudflare-workers.md) explains bindings and what Cloudflare's network does to requests and responses.
 
 `pnpm test` type-checks the app.

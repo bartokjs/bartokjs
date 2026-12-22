@@ -1,5 +1,5 @@
 // What the recipe "Uploads that go straight to the bucket" says
-// (`packages/bartok/docs/recipes/uploads-straight-to-the-bucket.md`: correct
+// (`packages/bartokjs/docs/recipes/uploads-straight-to-the-bucket.md`: correct
 // it together with its page), as tests: a route signs an address with
 // aws4fetch, the file is sent to the bucket itself, and `s3Storage()` finds
 // it afterwards.

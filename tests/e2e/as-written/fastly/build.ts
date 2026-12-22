@@ -1,4 +1,4 @@
-// The script of `packages/bartok/docs/bundling.md`, with the options of
+// The script of `packages/bartokjs/docs/bundling.md`, with the options of
 // its row for Fastly Compute.
 import { rolldown } from "rolldown";
 

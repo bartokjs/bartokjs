@@ -41,6 +41,6 @@ sam delete --stack-name bartok-example
 
 `sam delete` removes the function again.
 
-[AWS Lambda](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/aws-lambda.md) explains HTTP APIs, a function that streams, files, uploads, and what AWS does to requests and responses.
+[AWS Lambda](https://github.com/bartokjs/bartok/blob/main/packages/bartokjs/docs/aws-lambda.md) explains HTTP APIs, a function that streams, files, uploads, and what AWS does to requests and responses.
 
 `pnpm test` type-checks the app.

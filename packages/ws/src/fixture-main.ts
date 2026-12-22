@@ -12,8 +12,8 @@ import {
 	within,
 	type Check,
 	type Runtime,
-} from "../../bartok/src/serve/fixture-main.ts";
-import type { ServeFn } from "../../bartok/src/serve/serve-interface.ts";
+} from "../../bartokjs/src/serve/fixture-main.ts";
+import type { ServeFn } from "../../bartokjs/src/serve/serve-interface.ts";
 import { webSocket, WebSocketHub, type WebSocketData } from "./index.ts";
 
 // The client of the runtime, with what it got in the order that it came.

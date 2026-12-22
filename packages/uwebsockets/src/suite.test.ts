@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { describeFetchAdapter } from "../../bartok/src/adapter-fetch/suite.ts";
+import { describeFetchAdapter } from "../../bartokjs/src/adapter-fetch/suite.ts";
 
 // What every adapter is tested with, on a server of uWebSockets.js that
 // runs in a process of its own.

@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
-import { hasRuntime } from "../../bartok/src/serve/fixture-runtime.ts";
+import { hasRuntime } from "../../bartokjs/src/serve/fixture-runtime.ts";
 import { CHECKS } from "./fixture-main.ts";
 
 const here = import.meta.dirname;

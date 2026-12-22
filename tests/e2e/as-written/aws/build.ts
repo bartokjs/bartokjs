@@ -1,4 +1,4 @@
-// The script of `packages/bartok/docs/bundling.md`, once for each function:
+// The script of `packages/bartokjs/docs/bundling.md`, once for each function:
 // "Bundle the entry file into that folder as `index.mjs`, with
 // `platform: "node"`". The site's files are copied beside the function that
 // serves them, as "Files" of the page says.

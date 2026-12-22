@@ -1,7 +1,7 @@
 // The fixture of `serve()`: what the core's own servers are checked with
-// (`packages/bartok/src/serve/fixture-main.ts`), and with `own`, what only
+// (`packages/bartokjs/src/serve/fixture-main.ts`), and with `own`, what only
 // this one has.
-import { main, runChecks } from "../../bartok/src/serve/fixture-main.ts";
+import { main, runChecks } from "../../bartokjs/src/serve/fixture-main.ts";
 import { own, serveFn } from "./fixture-serve-checks.ts";
 
 if (process.argv[2] === "own") {

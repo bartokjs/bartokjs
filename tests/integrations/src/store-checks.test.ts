@@ -1,6 +1,6 @@
 // The checks that the package has for a store of one's own
 // (`bartokjs/store-checks`), as a program has them: against the rate limit
-// store of "Writing a store" (`packages/bartok/docs/extending/writing-a-store.md`:
+// store of "Writing a store" (`packages/bartokjs/docs/extending/writing-a-store.md`:
 // correct it together with its page), with a clock that the test moves,
 // against the store in memory on the clock of this machine, and against the
 // storage in memory.

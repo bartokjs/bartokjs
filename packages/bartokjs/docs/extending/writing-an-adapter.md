@@ -323,7 +323,7 @@ Ours is correct and slow, and it has an easy platform. A real one has more to th
 - **Behind a proxy.** `createForwarding()` and `behindProxy()` give an adapter the `origin` and `proxy` options that [the others have](../guide/going-live.md#behind-a-proxy). `clientAddress()` takes the `::ffff:` off an IPv4 address that came through an IPv6 socket.
 - **A request that's a whole URL.** `stripAbsoluteForm()` makes the target of a request to a proxy into one that `parseRequestTarget()` takes.
 
-The adapters in `packages/bartok/src/` are the examples to read, and the one for AWS Lambda is the closest to ours: An event comes in, and a result goes out.
+The adapters in `packages/bartokjs/src/` are the examples to read, and the one for AWS Lambda is the closest to ours: An event comes in, and a result goes out.
 
 ## A `serve()` of your own
 

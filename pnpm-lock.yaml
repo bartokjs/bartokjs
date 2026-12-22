@@ -192,7 +192,7 @@ importers:
     dependencies:
       bartokjs:
         specifier: ^0.0.0
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -202,7 +202,7 @@ importers:
     dependencies:
       bartokjs:
         specifier: ^0.0.0
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -218,7 +218,7 @@ importers:
     dependencies:
       bartokjs:
         specifier: ^0.0.0
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
     devDependencies:
       '@cloudflare/vite-plugin':
         specifier: ^2.2.0
@@ -237,7 +237,7 @@ importers:
     dependencies:
       bartokjs:
         specifier: ^0.0.0
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
     devDependencies:
       '@fastly/js-compute':
         specifier: ^4.4.2
@@ -256,7 +256,7 @@ importers:
     dependencies:
       bartokjs:
         specifier: ^0.0.0
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
       graphql:
         specifier: ^17.1.0
         version: 17.1.0
@@ -275,7 +275,7 @@ importers:
     dependencies:
       bartokjs:
         specifier: ^0.0.0
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
     devDependencies:
       typescript:
         specifier: ^6.0.3
@@ -285,7 +285,7 @@ importers:
     dependencies:
       bartokjs:
         specifier: ^0.0.0
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
       zod:
         specifier: ^4.0.0
         version: 4.6.7
@@ -307,7 +307,7 @@ importers:
         version: link:../../packages/react
       bartokjs:
         specifier: ^0.0.0
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -344,7 +344,7 @@ importers:
         version: link:../../packages/react
       bartokjs:
         specifier: ^0.0.0
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
       cross-env:
         specifier: ^10.1.0
         version: 10.1.0
@@ -390,7 +390,7 @@ importers:
         version: 8.1.1(@fastly/js-compute@4.4.2(bare-buffer@3.7.4)(typescript@6.0.3))(hono@4.13.21)
       bartokjs:
         specifier: ^0.0.0
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -433,7 +433,7 @@ importers:
         version: link:../../packages/react
       bartokjs:
         specifier: ^0.0.0
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
       cross-env:
         specifier: ^10.1.0
         version: 10.1.0
@@ -473,7 +473,7 @@ importers:
         version: 3.12.2(@aws-sdk/credential-provider-web-identity@3.973.2)(ws@8.21.0)
       bartokjs:
         specifier: ^0.0.0
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -506,7 +506,7 @@ importers:
         specifier: ^5.1.1
         version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
 
-  packages/bartok:
+  packages/bartokjs:
     dependencies:
       es-cookie:
         specifier: ^1.5.0
@@ -553,7 +553,7 @@ importers:
         version: 22.20.5
       bartokjs:
         specifier: workspace:*
-        version: link:../bartok
+        version: link:../bartokjs
       eslint:
         specifier: ^10.15.0
         version: 10.15.0(supports-color@10.2.2)
@@ -593,7 +593,7 @@ importers:
         version: 22.20.5
       bartokjs:
         specifier: workspace:*
-        version: link:../bartok
+        version: link:../bartokjs
       eslint:
         specifier: ^10.15.0
         version: 10.15.0(supports-color@10.2.2)
@@ -711,7 +711,7 @@ importers:
         version: 22.20.5
       bartokjs:
         specifier: workspace:*
-        version: link:../bartok
+        version: link:../bartokjs
       eslint:
         specifier: ^10.15.0
         version: 10.15.0(supports-color@10.2.2)
@@ -748,7 +748,7 @@ importers:
         version: 8.18.2
       bartokjs:
         specifier: workspace:*
-        version: link:../bartok
+        version: link:../bartokjs
       eslint:
         specifier: ^10.15.0
         version: 10.15.0(supports-color@10.2.2)
@@ -775,7 +775,7 @@ importers:
         version: link:../packages/preact
       bartokjs:
         specifier: workspace:*
-        version: link:../packages/bartok
+        version: link:../packages/bartokjs
       preact:
         specifier: ^11.2.0
         version: 11.2.0(preact-render-to-string@6.8.3)
@@ -815,7 +815,7 @@ importers:
         version: link:../packages/react
       bartokjs:
         specifier: workspace:*
-        version: link:../packages/bartok
+        version: link:../packages/bartokjs
       cross-env:
         specifier: ^10.1.0
         version: 10.1.0
@@ -864,7 +864,7 @@ importers:
         version: link:../../packages/ws
       bartokjs:
         specifier: workspace:*
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
       uWebSockets.js:
         specifier: github:uNetworking/uWebSockets.js#v20.72.0
         version: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712
@@ -925,7 +925,7 @@ importers:
         version: 2.12.1(@opentelemetry/api@1.10.0)
       bartokjs:
         specifier: workspace:*
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
       better-auth:
         specifier: ^1.7.29
         version: 1.7.29(@opentelemetry/api@1.10.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.1(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)))
@@ -1046,7 +1046,7 @@ importers:
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
       bartokjs:
         specifier: workspace:*
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
       preact:
         specifier: ^11.2.0
         version: 11.2.0(preact-render-to-string@6.8.3)
@@ -1143,7 +1143,7 @@ importers:
         version: 0.9.1(hono@4.13.21)(zod@4.6.7)
       bartokjs:
         specifier: workspace:*
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
       elysia:
         specifier: ^1.4.28
         version: 1.4.32(@sinclair/typebox@0.34.52)(exact-mirror@0.2.9(@sinclair/typebox@0.34.52))(file-type@22.3.0(supports-color@10.2.2))(openapi-types@12.1.3)(typescript@6.0.3)
@@ -1204,7 +1204,7 @@ importers:
         version: link:../../packages/ws
       bartokjs:
         specifier: workspace:*
-        version: link:../../packages/bartok
+        version: link:../../packages/bartokjs
     devDependencies:
       '@cyco130/eslint-config':
         specifier: ^9.0.4

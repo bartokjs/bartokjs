@@ -1,4 +1,4 @@
-// The worker of `packages/bartok/docs/cloudflare-workers.md`, as "With
+// The worker of `packages/bartokjs/docs/cloudflare-workers.md`, as "With
 // Wrangler" there has it: Wrangler bundles `src/worker.ts` itself.
 {
 	"name": "bartok-as-written",

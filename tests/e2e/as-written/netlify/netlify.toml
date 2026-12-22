@@ -1,4 +1,4 @@
-# The site of `packages/bartok/docs/netlify.md`, as the page has it.
+# The site of `packages/bartokjs/docs/netlify.md`, as the page has it.
 [build]
 publish = "public"
 

@@ -14,13 +14,13 @@ import {
 	fakeAwsLambda,
 	FakeResponseStream,
 	PRELUDE_TYPE,
-} from "../../packages/bartok/src/adapter-aws-lambda/fixture-awslambda.ts";
+} from "../../packages/bartokjs/src/adapter-aws-lambda/fixture-awslambda.ts";
 import {
 	eventOf,
 	isPath,
 	sendResult,
 	sendStreamed,
-} from "../../packages/bartok/src/adapter-aws-lambda/fixture-function-url.ts";
+} from "../../packages/bartokjs/src/adapter-aws-lambda/fixture-function-url.ts";
 import type {
 	LambdaContext,
 	LambdaEvent,

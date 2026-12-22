@@ -1,11 +1,11 @@
 // The worker for the tests of the proxy in workerd. The server that it
 // asks is one of the tests, on a port that is known when they run: each
 // request names it in a header.
-import { createCloudflareHandler } from "../../../../packages/bartok/src/adapter-cloudflare/cloudflare-handler.ts";
-import { bartok } from "../../../../packages/bartok/src/http.ts";
-import type { Mount } from "../../../../packages/bartok/src/mount.ts";
-import { proxy } from "../../../../packages/bartok/src/proxy/proxy.ts";
-import { json } from "../../../../packages/bartok/src/response.ts";
+import { createCloudflareHandler } from "../../../../packages/bartokjs/src/adapter-cloudflare/cloudflare-handler.ts";
+import { bartok } from "../../../../packages/bartokjs/src/http.ts";
+import type { Mount } from "../../../../packages/bartokjs/src/mount.ts";
+import { proxy } from "../../../../packages/bartokjs/src/proxy/proxy.ts";
+import { json } from "../../../../packages/bartokjs/src/response.ts";
 
 const reported: string[] = [];
 const made = new Map<string, Mount>();

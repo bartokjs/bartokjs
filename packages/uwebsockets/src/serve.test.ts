@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { beforeAll, describe, expect, test } from "vitest";
-import { describeServe } from "../../bartok/src/serve/suite.ts";
+import { describeServe } from "../../bartokjs/src/serve/suite.ts";
 import { OWN_CHECKS } from "./fixture-serve-checks.ts";
 
 const args = [

@@ -1,5 +1,5 @@
 // What `cf init` wrote, with the worker of
-// `packages/bartok/docs/cloudflare-workers.md` in the place of its own: the
+// `packages/bartokjs/docs/cloudflare-workers.md` in the place of its own: the
 // entry, the bindings of the page's app, and the class of the Durable
 // Object.
 import { bindings, defineConfig, exports } from "cf/config";

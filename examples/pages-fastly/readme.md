@@ -54,6 +54,6 @@ The first `fastly compute deploy` creates the service and the KV Store that `fas
 
 The two steps aren't atomic. Between them, the new service names files that the KV Store doesn't have yet, so a page can load without its scripts and styles for a moment. The static publisher's collections close that gap: Publish each build to a collection of its own (`--collection-name`) before you deploy, and have the service read that collection (`setActiveCollectionName()`).
 
-[The Bartok Pages readme](https://github.com/bartokjs/bartok/blob/main/packages/pages/readme.md) documents pages, layouts, and the plugin's options, and [Fastly Compute](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/fastly-compute.md) explains what a service can't do and what Fastly does to requests and responses.
+[The Bartok Pages readme](https://github.com/bartokjs/bartok/blob/main/packages/pages/readme.md) documents pages, layouts, and the plugin's options, and [Fastly Compute](https://github.com/bartokjs/bartok/blob/main/packages/bartokjs/docs/fastly-compute.md) explains what a service can't do and what Fastly does to requests and responses.
 
 `pnpm test` type-checks the app.

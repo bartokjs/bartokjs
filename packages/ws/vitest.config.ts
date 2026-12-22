@@ -6,7 +6,7 @@ export default defineConfig({
 		alias: [
 			{
 				find: /^bartokjs$/,
-				replacement: new URL("../bartok/src/index.ts", import.meta.url)
+				replacement: new URL("../bartokjs/src/index.ts", import.meta.url)
 					.pathname,
 			},
 		],

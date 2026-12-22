@@ -17,8 +17,8 @@ import {
 } from "bartokjs";
 import { Validator } from "@seriousme/openapi-schema-validator";
 // Of the core as it is written, as `bartokjs` is here.
-import { parseFormData } from "../../bartok/src/multipart/index.ts";
-import { serverSentEvents } from "../../bartok/src/sse/index.ts";
+import { parseFormData } from "../../bartokjs/src/multipart/index.ts";
+import { serverSentEvents } from "../../bartokjs/src/sse/index.ts";
 import { describe as suite, expect, test } from "vitest";
 import { z } from "zod";
 import {

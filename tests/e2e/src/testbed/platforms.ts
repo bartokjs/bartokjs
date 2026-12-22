@@ -5,7 +5,7 @@
 // A platform with `start` is one that the tests start themselves. The others
 // are deployed by hand and tested where they are, by `TEST_HOST`, with
 // `TEST_PLATFORM` naming the platform: see the readme.
-import { hasRuntime } from "../../../../packages/bartok/src/serve/fixture-runtime.ts";
+import { hasRuntime } from "../../../../packages/bartokjs/src/serve/fixture-runtime.ts";
 import { fastlyTools, startInViceroy } from "../fastly/viceroy.ts";
 import { hasDocker, startInLambda } from "../lambda/docker.ts";
 import { here, spawned, type Target } from "./launch.ts";

@@ -36,6 +36,6 @@ pnpm start
 
 `staticFiles()` sends each kind of file with its own `cache-control`: The files in `/_app/assets` are immutable, the prerendered home page is revalidated on every request, and `robots.txt` is cached for an hour.
 
-[The Bartok Pages readme](https://github.com/bartokjs/bartok/blob/main/packages/pages/readme.md) documents pages, layouts, and the plugin's options, and [The server](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/server.md) explains the options of `serve()`.
+[The Bartok Pages readme](https://github.com/bartokjs/bartok/blob/main/packages/pages/readme.md) documents pages, layouts, and the plugin's options, and [The server](https://github.com/bartokjs/bartok/blob/main/packages/bartokjs/docs/server.md) explains the options of `serve()`.
 
 `pnpm test` type-checks the app.

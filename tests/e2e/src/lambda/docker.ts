@@ -21,17 +21,17 @@ import {
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PRELUDE_TYPE } from "../../../../packages/bartok/src/adapter-aws-lambda/fixture-awslambda.ts";
+import { PRELUDE_TYPE } from "../../../../packages/bartokjs/src/adapter-aws-lambda/fixture-awslambda.ts";
 import {
 	eventOf,
 	isPath,
 	sendResult,
 	sendStreamed,
-} from "../../../../packages/bartok/src/adapter-aws-lambda/fixture-function-url.ts";
+} from "../../../../packages/bartokjs/src/adapter-aws-lambda/fixture-function-url.ts";
 import type {
 	LambdaEvent,
 	LambdaResult,
-} from "../../../../packages/bartok/src/adapter-aws-lambda/lambda-event.ts";
+} from "../../../../packages/bartokjs/src/adapter-aws-lambda/lambda-event.ts";
 import { bundle } from "../bundle.ts";
 
 const IMAGE = "public.ecr.aws/lambda/nodejs:24";

@@ -1,16 +1,16 @@
 // The worker for the tests of the cache in workerd: routes behind
 // `cache()` with the store of the Web Cache API, which is the platform's
 // own there. `adapter-cloudflare/fixture-runner.ts` bundles it and runs it.
-import { createCloudflareHandler } from "../../../../packages/bartok/src/adapter-cloudflare/cloudflare-handler.ts";
-import { bartok } from "../../../../packages/bartok/src/http.ts";
+import { createCloudflareHandler } from "../../../../packages/bartokjs/src/adapter-cloudflare/cloudflare-handler.ts";
+import { bartok } from "../../../../packages/bartokjs/src/http.ts";
 import {
 	BartokResponse,
 	empty,
 	json,
 	text,
-} from "../../../../packages/bartok/src/response.ts";
-import { cache } from "../../../../packages/bartok/src/cache/response-cache.ts";
-import { webCacheStore } from "../../../../packages/bartok/src/cache/web-cache-store.ts";
+} from "../../../../packages/bartokjs/src/response.ts";
+import { cache } from "../../../../packages/bartokjs/src/cache/response-cache.ts";
+import { webCacheStore } from "../../../../packages/bartokjs/src/cache/web-cache-store.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const bytes = (text: string) => new TextEncoder().encode(text);

@@ -34,6 +34,6 @@ pnpm run deploy
 
 `cf deploy` builds the worker and deploys it to your Cloudflare account. It asks you to log in the first time.
 
-[Cloudflare Workers](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/cloudflare-workers.md) explains bindings, static assets, WebSockets, and what Cloudflare's network does to requests and responses.
+[Cloudflare Workers](https://github.com/bartokjs/bartok/blob/main/packages/bartokjs/docs/cloudflare-workers.md) explains bindings, static assets, WebSockets, and what Cloudflare's network does to requests and responses.
 
 `pnpm test` type-checks the app.

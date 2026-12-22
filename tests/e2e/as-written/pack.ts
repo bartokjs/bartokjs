@@ -31,7 +31,7 @@ const packed = (folder: string): string => {
 	return join(to, readdirSync(to)[0]!);
 };
 
-const core = packed("bartok");
+const core = packed("bartokjs");
 const ws = packed("ws");
 
 for (const entry of readdirSync(here, { withFileTypes: true })) {

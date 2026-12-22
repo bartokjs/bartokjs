@@ -34,6 +34,6 @@ npx vercel deploy --prod
 
 Deploy to production to try the app from outside. Vercel puts other deployments behind its own login, unless the project's settings say otherwise.
 
-[Vercel](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/vercel.md) explains files, uploads, and what Vercel does to requests and responses.
+[Vercel](https://github.com/bartokjs/bartok/blob/main/packages/bartokjs/docs/vercel.md) explains files, uploads, and what Vercel does to requests and responses.
 
 `pnpm test` type-checks the app.

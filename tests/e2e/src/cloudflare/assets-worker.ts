@@ -2,10 +2,10 @@
 // of its own, assets that a route gives behind a hook, and the assets for
 // what no route takes. `runner.ts` bundles it and runs it with the folder
 // `assets/` as the worker's assets.
-import { bindings } from "../../../../packages/bartok/src/adapter-cloudflare/bindings.ts";
-import { createCloudflareHandler } from "../../../../packages/bartok/src/adapter-cloudflare/cloudflare-handler.ts";
-import { bartok } from "../../../../packages/bartok/src/http.ts";
-import { json, text } from "../../../../packages/bartok/src/response.ts";
+import { bindings } from "../../../../packages/bartokjs/src/adapter-cloudflare/bindings.ts";
+import { createCloudflareHandler } from "../../../../packages/bartokjs/src/adapter-cloudflare/cloudflare-handler.ts";
+import { bartok } from "../../../../packages/bartokjs/src/http.ts";
+import { json, text } from "../../../../packages/bartokjs/src/response.ts";
 
 interface Env {
 	ASSETS: { fetch(request: Request | URL | string): Promise<Response> };

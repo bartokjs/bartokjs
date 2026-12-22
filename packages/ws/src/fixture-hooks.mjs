@@ -4,7 +4,7 @@
 // be one of the class that its adapters know.
 import { registerHooks } from "node:module";
 
-const index = new URL("../../bartok/src/index.ts", import.meta.url).href;
+const index = new URL("../../bartokjs/src/index.ts", import.meta.url).href;
 
 registerHooks({
 	resolve(specifier, context, nextResolve) {

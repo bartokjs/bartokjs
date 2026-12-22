@@ -1,6 +1,6 @@
 # The deployment pages, as they are written
 
-A project for each platform's page of the docs (`packages/bartok/docs/<platform>.md`), made of what the page shows and nothing else: its entry file, its configuration, its commands. The testbed beside this folder is built by a script of its own and asks what a platform does to a request. These ask whether somebody who follows a page gets an app that runs: the platform's own tool installs, bundles and deploys.
+A project for each platform's page of the docs (`packages/bartokjs/docs/<platform>.md`), made of what the page shows and nothing else: its entry file, its configuration, its commands. The testbed beside this folder is built by a script of its own and asks what a platform does to a request. These ask whether somebody who follows a page gets an app that runs: the platform's own tool installs, bundles and deploys.
 
 They are no members of the workspace. Each installs by itself, as a project outside this repository does, and has the packages as files while nothing is on npm:
 

@@ -20,7 +20,7 @@ import { describe, expect, test } from "vitest";
 import type {
 	ServeFn,
 	Server,
-} from "../../bartok/src/serve/serve-interface.ts";
+} from "../../bartokjs/src/serve/serve-interface.ts";
 import { checks } from "../../ws/src/fixture-main.ts";
 import { webSocket } from "../../ws/src/index.ts";
 import { serve } from "./serve.ts";

@@ -4,11 +4,11 @@
 
 Bartok is a server framework for JavaScript and TypeScript. It's:
 
-- **Type-safe.** The type of an app has the parameters of every route, what each hook adds to the context, and every response that a route can return, with its status. A handler only sees what the hooks before it added, and [a client created from that type](packages/bartok/docs/guide/the-typed-client.md) knows the responses of every route, the errors included. Nothing is generated, and there's no global type to declare.
-- **Secure by default.** A body has a size limit, and its content type is checked before it's parsed. Keys like `__proto__` are dropped from JSON. Cookies are `HttpOnly`, `Secure`, and `SameSite=Lax` unless you say otherwise, and no header of a proxy is believed until you say that there is one. [Security](packages/bartok/docs/guide/security.md#what-you-already-have) lists what you get without setting anything.
+- **Type-safe.** The type of an app has the parameters of every route, what each hook adds to the context, and every response that a route can return, with its status. A handler only sees what the hooks before it added, and [a client created from that type](packages/bartokjs/docs/guide/the-typed-client.md) knows the responses of every route, the errors included. Nothing is generated, and there's no global type to declare.
+- **Secure by default.** A body has a size limit, and its content type is checked before it's parsed. Keys like `__proto__` are dropped from JSON. Cookies are `HttpOnly`, `Secure`, and `SameSite=Lax` unless you say otherwise, and no header of a proxy is believed until you say that there is one. [Security](packages/bartokjs/docs/guide/security.md#what-you-already-have) lists what you get without setting anything.
 - **Performant.** The hooks of each route are put together once, when the app starts, so a request only pays for what its route uses. On Node, the request is Node's own, and no Fetch `Request` is created unless something asks for one. In the benchmarks of [the repository](tests/speed), it's on par with Fastify on Node.
-- **Runtime- and platform-agnostic.** The same app runs on Node, Bun, and Deno, on Cloudflare Workers, AWS Lambda, Fastly Compute, Vercel, and Netlify, on uWebSockets.js, and inside an Express app. Only [the entry](packages/bartok/docs/deploying.md) differs.
-- **Batteries-included.** Cookies and sessions, CORS and CSRF, static files and uploads, server-sent events and WebSockets, a cache, rate limits, request logs, and tracing all come with it, each in an entry of its own, so a program only loads what it uses. [The readme of the package](packages/bartok/readme.md#whats-in-it) has the list.
+- **Runtime- and platform-agnostic.** The same app runs on Node, Bun, and Deno, on Cloudflare Workers, AWS Lambda, Fastly Compute, Vercel, and Netlify, on uWebSockets.js, and inside an Express app. Only [the entry](packages/bartokjs/docs/deploying.md) differs.
+- **Batteries-included.** Cookies and sessions, CORS and CSRF, static files and uploads, server-sent events and WebSockets, a cache, rate limits, request logs, and tracing all come with it, each in an entry of its own, so a program only loads what it uses. [The readme of the package](packages/bartokjs/readme.md#whats-in-it) has the list.
 
 A small app looks like this:
 
@@ -35,11 +35,11 @@ serve(app);
 npm install bartokjs
 ```
 
-Bartok runs on Node 22, 24, and 26, on Bun from 1.5 on, and on Deno. [Getting started](packages/bartok/docs/guide/getting-started.md) is the first chapter of the guide.
+Bartok runs on Node 22, 24, and 26, on Bun from 1.5 on, and on Deno. [Getting started](packages/bartokjs/docs/guide/getting-started.md) is the first chapter of the guide.
 
 ## Packages
 
-- **[`bartokjs`](packages/bartok)** is the framework: routes, hooks, the typed client, the server, and the plugins. [Its readme](packages/bartok/readme.md#whats-in-it) lists what's in it.
+- **[`bartokjs`](packages/bartokjs)** is the framework: routes, hooks, the typed client, the server, and the plugins. [Its readme](packages/bartokjs/readme.md#whats-in-it) lists what's in it.
 - **[`@bartokjs/ws`](packages/ws)** is WebSockets for a Bartok app, on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js.
 - **[`@bartokjs/openapi`](packages/openapi)** makes an OpenAPI document of a Bartok app, from what its routes declare.
 - **[`@bartokjs/uwebsockets`](packages/uwebsockets)** runs a Bartok app on uWebSockets.js.
@@ -48,15 +48,15 @@ Bartok runs on Node 22, 24, and 26, on Bun from 1.5 on, and on Deno. [Getting st
 
 ## Documentation
 
-- **[The guide](packages/bartok/docs/README.md)** teaches one concept at a time, each chapter starting from what you know from Express, Fastify, Hono, or Elysia. Start with [Getting started](packages/bartok/docs/guide/getting-started.md).
-- **[What's it called in Bartok?](packages/bartok/docs/whats-it-called-in-bartok.md)** has the names you know from other frameworks, and what to look for here.
-- **[Recipes](packages/bartok/docs/README.md#recipes)** are for single tasks: mounting a Fetch handler, serving a single-page app, moving from Express a route at a time.
-- **[Deploying](packages/bartok/docs/deploying.md)** has a page for each platform.
-- **[Extending Bartok](packages/bartok/docs/README.md#extending-bartok)** is for writing a plugin, a parser, a store, or an adapter.
-- **[The reference](packages/bartok/docs/reference/README.md)** has every function, every option, and every caveat.
-- **[Frequently asked questions](packages/bartok/docs/faq.md)**
+- **[The guide](packages/bartokjs/docs/README.md)** teaches one concept at a time, each chapter starting from what you know from Express, Fastify, Hono, or Elysia. Start with [Getting started](packages/bartokjs/docs/guide/getting-started.md).
+- **[What's it called in Bartok?](packages/bartokjs/docs/whats-it-called-in-bartok.md)** has the names you know from other frameworks, and what to look for here.
+- **[Recipes](packages/bartokjs/docs/README.md#recipes)** are for single tasks: mounting a Fetch handler, serving a single-page app, moving from Express a route at a time.
+- **[Deploying](packages/bartokjs/docs/deploying.md)** has a page for each platform.
+- **[Extending Bartok](packages/bartokjs/docs/README.md#extending-bartok)** is for writing a plugin, a parser, a store, or an adapter.
+- **[The reference](packages/bartokjs/docs/reference/README.md)** has every function, every option, and every caveat.
+- **[Frequently asked questions](packages/bartokjs/docs/faq.md)**
 
-The docs are in [`packages/bartok/docs`](packages/bartok/docs), and they're in the package as well.
+The docs are in [`packages/bartokjs/docs`](packages/bartokjs/docs), and they're in the package as well.
 
 ## Also in the repository
 

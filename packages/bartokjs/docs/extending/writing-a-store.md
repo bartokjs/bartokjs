@@ -235,7 +235,7 @@ What ties them together is that **a file is temporary until `keep()` is called o
 
 Both `store` and `get` return a `StoredFile`, which you make from what the storage knows without reading the file (its key, name, type, and size) and from a few functions: `open(start, end)` to read a range of the content, `keep()` to make it stay, and `remove()`. The content isn't read until somebody asks for it.
 
-`memoryStorage()`, in `packages/bartok/src/multipart/memory-storage.ts`, is the whole contract in a hundred lines. Start from there.
+`memoryStorage()`, in `packages/bartokjs/src/multipart/memory-storage.ts`, is the whole contract in a hundred lines. Start from there.
 
 ## Running Bartok's checks on your store
 

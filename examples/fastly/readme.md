@@ -34,6 +34,6 @@ pnpm run deploy
 
 `fastly compute publish` builds the service and deploys it to your Fastly account. The first time, it creates the service, asks for its domain, and writes the service's ID into `fastly.toml`.
 
-[Fastly Compute](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/fastly-compute.md) explains files, uploads, the features that a service doesn't have, and what Fastly's edge does to requests and responses.
+[Fastly Compute](https://github.com/bartokjs/bartok/blob/main/packages/bartokjs/docs/fastly-compute.md) explains files, uploads, the features that a service doesn't have, and what Fastly's edge does to requests and responses.
 
 `pnpm test` type-checks the app.

@@ -33,6 +33,6 @@ npx netlify-cli deploy --prod
 
 `netlify deploy` asks you to log in and to create or choose a site the first time. Netlify bundles the function when it deploys.
 
-[Netlify](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/netlify.md) explains edge functions, files, uploads, and what Netlify does to requests and responses. One of those matters for a deployed function: Netlify takes a request's scheme from the client's `X-Forwarded-Proto` header, and the page shows the option that fixes it.
+[Netlify](https://github.com/bartokjs/bartok/blob/main/packages/bartokjs/docs/netlify.md) explains edge functions, files, uploads, and what Netlify does to requests and responses. One of those matters for a deployed function: Netlify takes a request's scheme from the client's `X-Forwarded-Proto` header, and the page shows the option that fixes it.
 
 `pnpm test` type-checks the app.

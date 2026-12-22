@@ -11,7 +11,7 @@ import {
 	sleep,
 	within,
 	type Check,
-} from "../../bartok/src/serve/fixture-main.ts";
+} from "../../bartokjs/src/serve/fixture-main.ts";
 import { serve } from "./serve.ts";
 
 // The checks give what every server takes, and none of what this one has

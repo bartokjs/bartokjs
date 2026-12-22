@@ -27,7 +27,7 @@
 		// The build takes the built package (tsconfig.build.json). Bun reads
 		// these when it runs the fixture.
 		"paths": {
-			"bartokjs": ["../bartok/src/index.ts"]
+			"bartokjs": ["../bartokjs/src/index.ts"]
 		}
 	},
 	"exclude": ["node_modules", "dist"]

@@ -5,24 +5,24 @@
 // A service is started anew for every request, so it cannot keep what it
 // saw for a test to ask about later: what is to be seen is printed, and the
 // test reads what Viceroy logs.
-import { bartok } from "../../../../packages/bartok/src/http.ts";
-import { parseJson } from "../../../../packages/bartok/src/parse-json.ts";
-import { proxy } from "../../../../packages/bartok/src/proxy/proxy.ts";
+import { bartok } from "../../../../packages/bartokjs/src/http.ts";
+import { parseJson } from "../../../../packages/bartokjs/src/parse-json.ts";
+import { proxy } from "../../../../packages/bartokjs/src/proxy/proxy.ts";
 import {
 	BartokResponse,
 	empty,
 	json,
 	text,
-} from "../../../../packages/bartok/src/response.ts";
+} from "../../../../packages/bartokjs/src/response.ts";
 import {
 	serverSentEvents,
 	ServerSentEventsSource,
-} from "../../../../packages/bartok/src/sse/sse.ts";
-import { timeout } from "../../../../packages/bartok/src/timeout/timeout.ts";
+} from "../../../../packages/bartokjs/src/sse/sse.ts";
+import { timeout } from "../../../../packages/bartokjs/src/timeout/timeout.ts";
 import {
 	createFastlyListener,
 	type FastlyFetchEvent,
-} from "../../../../packages/bartok/src/adapter-fastly/fastly-listener.ts";
+} from "../../../../packages/bartokjs/src/adapter-fastly/fastly-listener.ts";
 
 declare function addEventListener(
 	type: "fetch",
