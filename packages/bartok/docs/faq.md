@@ -1,8 +1,6 @@
 # Frequently asked questions
 
-<!-- TODO(fatih): The funny ones are yours. Yours from 2026-12-15 is the first entry, as you wrote it. The plain ones below are drafts, and three are marked as yours to answer. -->
-
-## You misspelled Bartók
+## Didn't you misspell Bartók?
 
 No, Béla Bartók is a great composer of folk-influenced modern classical music. Bartok is a great composer of type-safe servers.
 
@@ -64,12 +62,34 @@ There's [a page for that](whats-it-called-in-bartok.md).
 
 ## How is it different from Hono, Elysia, or Fastify?
 
-<!-- TODO(fatih): The pitch. Links to "Why Bartok?" when that exists. -->
+<!-- TODO(fatih): A draft, plain on purpose. The pitch is yours. There's no "Why Bartok?" page to link to yet. -->
+
+Bartok takes something from each: Fastify's hooks and its care with request bodies, Hono's range of runtimes and platforms, and Elysia's inferred types.
+
+Fastify runs on Node, and you declare the types of its decorators yourself. A Bartok app also runs on Bun, Deno, and serverless platforms, and [a handler's context only has what the hooks before it added](guide/context-and-types.md).
+
+Hono builds on the Fetch API's `Request` and `Response`, and a handler reads the body itself, whatever its size and content type. Bartok's request is a thin layer over the platform's own request, so Node doesn't create a Fetch `Request` unless you ask for one, and [a body parser checks the size and the content type](guide/reading-the-request.md) before it reads the body.
+
+Elysia infers an app's types like Bartok does, and it's built for Bun first. Bartok has the same `serve()` for Node, Bun, and Deno, and its defaults for cookies, bodies, and error responses are the secure ones. [Security](guide/security.md#what-you-already-have) lists them.
+
+[What's it called in Bartok?](whats-it-called-in-bartok.md) maps the names you know from each framework to Bartok's.
 
 ## Is it ready for production?
 
-<!-- TODO(fatih): Yours to say, with the version and what "stable" will mean. -->
+<!-- TODO(fatih): A draft. Yours to confirm: breaking changes in any release before 1.0, release notes that list them, and what 1.0 promises. -->
+
+That depends on how much change you can take. Bartok's version starts with a zero. Until 1.0, a release can have breaking changes, and the release notes list them, so pinning an exact version is the safe choice. From 1.0 on, the API only breaks in a major version.
+
+Bartok Pages and its renderers are preliminary versions, and their APIs will change more than the core's.
 
 ## What happened to Hattip and Rakkas?
 
-<!-- TODO(fatih): Yours. Bartok Pages has a page at pages/what-is-bartok-pages.md to link to. -->
+<!-- TODO(fatih): A draft. Yours to confirm: the last sentence, on what Hattip and Rakkas still get. -->
+
+Bartok is Hattip's successor, and [Bartok Pages](https://github.com/bartokjs/bartok/tree/main/packages/pages) is Rakkas's. They're by the same author.
+
+Hattip ran the same app on different JavaScript runtimes and platforms, and so does Bartok. Bartok adds types for the routes, the context, and the responses. Hattip gave every platform a Fetch `Request`, and Bartok doesn't: [Why it's not a Fetch `Request`](guide/reading-the-request.md#why-its-not-a-fetch-request) explains the change.
+
+Rakkas was a React framework on Vite. Bartok Pages has Rakkas's file-system routes, layouts, and server-side queries and mutations, and it works with Preact as well as React.
+
+Hattip and Rakkas won't get new features.
