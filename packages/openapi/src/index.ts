@@ -25,10 +25,33 @@ export interface OpenApiInfo {
 	license?: { name: string; identifier?: string; url?: string };
 }
 
+/** A way to authenticate: a security scheme of OpenAPI. */
+export type OpenApiSecurityScheme = { description?: string } & (
+	| { type: "http"; scheme: string; bearerFormat?: string }
+	| { type: "apiKey"; name: string; in: "header" | "query" | "cookie" }
+	| { type: "oauth2"; flows: Record<string, unknown> }
+	| { type: "openIdConnect"; openIdConnectUrl: string }
+	| { type: "mutualTLS" }
+);
+
+/**
+ * What a request must authenticate with: one object for each alternative,
+ * with the names of the schemes that it needs together, each with its
+ * scopes. An empty list is for a route that needs none.
+ */
+export type OpenApiSecurity = readonly Record<string, readonly string[]>[];
+
 export interface OpenApiOptions {
 	info: OpenApiInfo;
 	/** Where the API is, for a tool that sends requests to it. */
 	servers?: readonly { url: string; description?: string }[];
+	/** The tags that routes are grouped by, in order, with their descriptions. */
+	tags?: readonly { name: string; description?: string }[];
+	/**
+	 * The security schemes, by the names that `describe({ security })` uses
+	 * for them.
+	 */
+	securitySchemes?: Record<string, OpenApiSecurityScheme>;
 	/**
 	 * The path that `openapi()` answers with the document at, under the
 	 * prefix of where it is used. `/openapi.json` unless given, and `false`
@@ -50,6 +73,11 @@ export interface OperationWords {
 	tags?: readonly string[];
 	operationId?: string;
 	deprecated?: boolean;
+	/**
+	 * What a request must authenticate with, by the names of the options'
+	 * `securitySchemes`. `[]` for a route that needs nothing.
+	 */
+	security?: OpenApiSecurity;
 	/** Leaves the route out of the document. */
 	hidden?: boolean;
 }
@@ -77,6 +105,7 @@ export interface OpenApiOperation {
 	tags?: readonly string[];
 	operationId?: string;
 	deprecated?: boolean;
+	security?: OpenApiSecurity;
 	parameters?: OpenApiParameter[];
 	requestBody?: {
 		required: boolean;
@@ -102,9 +131,13 @@ export interface OpenApiDocument {
 	openapi: "3.1.0";
 	info: OpenApiInfo;
 	servers?: readonly { url: string; description?: string }[];
+	tags?: readonly { name: string; description?: string }[];
 	paths: Record<string, Record<string, OpenApiOperation>>;
-	/** The schemas that have a name, each written once. */
-	components?: { schemas: Record<string, JsonSchema> };
+	components?: {
+		/** The schemas that have a name, each written once. */
+		schemas?: Record<string, JsonSchema>;
+		securitySchemes?: Record<string, OpenApiSecurityScheme>;
+	};
 }
 
 // The methods that a path of OpenAPI 3.1 has operations for.
@@ -192,7 +225,9 @@ export function describeRoutes(
 					{ cause: error },
 				);
 			}
-			return written && named(written, components, firstIn, where, part);
+			return (
+				written && moveDefinitions(written, components, firstIn, where, part)
+			);
 		};
 
 		const schemas = routeSchemas.get(route);
@@ -239,6 +274,18 @@ export function describeRoutes(
 			operation.operationId = words.operationId;
 		}
 		if (words.deprecated) operation.deprecated = true;
+		if (words.security !== undefined) {
+			for (const alternative of words.security) {
+				for (const name of Object.keys(alternative)) {
+					if (!Object.hasOwn(options.securitySchemes ?? {}, name)) {
+						throw new Error(
+							`${where}: "${name}" is not one of the securitySchemes of the options`,
+						);
+					}
+				}
+			}
+			operation.security = words.security;
+		}
 		if (parameters.length > 0) operation.parameters = parameters;
 
 		// A body, by the content types that the route's parser takes. What
@@ -312,13 +359,20 @@ export function describeRoutes(
 		}
 	}
 
+	const named = Object.keys(components).length > 0;
 	return {
 		openapi: "3.1.0",
 		info: options.info,
 		...(options.servers && { servers: options.servers }),
+		...(options.tags && { tags: options.tags }),
 		paths,
-		...(Object.keys(components).length > 0 && {
-			components: { schemas: components },
+		...((named || options.securitySchemes) && {
+			components: {
+				...(named && { schemas: components }),
+				...(options.securitySchemes && {
+					securitySchemes: options.securitySchemes,
+				}),
+			},
 		}),
 	};
 }
@@ -371,7 +425,7 @@ const BY_NAME = new Set([
 // under the `$defs` of each schema that uses it, with a reference to there.
 // Those are the document's components: each is moved there once, and the
 // references follow.
-function named(
+function moveDefinitions(
 	schema: JsonSchema,
 	components: Record<string, JsonSchema>,
 	firstIn: Record<string, string>,

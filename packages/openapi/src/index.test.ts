@@ -434,7 +434,7 @@ suite("schemas that have a name", () => {
 				json({ name: "a", folders: [] }),
 			),
 		);
-		expect(document.components!.schemas.Folder).toEqual({
+		expect(document.components!.schemas!.Folder).toEqual({
 			type: "object",
 			properties: {
 				name: { type: "string" },
@@ -521,6 +521,63 @@ suite("schemas that have a name", () => {
 		});
 		// The option's own object is as it was.
 		expect(written.definitions).toEqual({ Word: { type: "string" } });
+	});
+});
+
+suite("security and tags", () => {
+	const securitySchemes = {
+		bearer: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
+		key: { type: "apiKey", name: "x-api-key", in: "header" },
+	} as const;
+
+	test("a route has what the chain before it says, and its own in its place", () => {
+		const signedIn = chain()
+			.use(describe({ security: [{ bearer: [] }, { key: [] }] }))
+			.use(responses({ 401: true }))
+			.beforeHandler(() => undefined);
+		const document = documentOf(
+			bartok()
+				.get("/public", () => text("a"))
+				.use(signedIn)
+				.get("/me", () => text("b"))
+				.get("/health", describe({ security: [] }), () => text("c")),
+			{ securitySchemes },
+		);
+
+		expect(document.components).toEqual({ securitySchemes });
+		expect(document.paths["/public"]!.get).not.toHaveProperty("security");
+		expect(document.paths["/me"]!.get!.security).toEqual([
+			{ bearer: [] },
+			{ key: [] },
+		]);
+		expect(document.paths["/health"]!.get!.security).toEqual([]);
+	});
+
+	test("a scheme that the options do not have is an error", () => {
+		const app = bartok().get(
+			"/me",
+			describe({ security: [{ session: [] }] }),
+			() => text("a"),
+		);
+		expect(() => documentOf(app, { securitySchemes })).toThrow(
+			'GET /me: "session" is not one of the securitySchemes of the options',
+		);
+		expect(() => documentOf(app)).toThrow(
+			'GET /me: "session" is not one of the securitySchemes of the options',
+		);
+	});
+
+	test("the document has the tags of the options", () => {
+		const tags = [
+			{ name: "notes", description: "Everything about notes" },
+			{ name: "users" },
+		];
+		const document = documentOf(
+			bartok().get("/notes", describe({ tags: ["notes"] }), () => text("a")),
+			{ tags },
+		);
+		expect(document.tags).toEqual(tags);
+		expect(document.paths["/notes"]!.get!.tags).toEqual(["notes"]);
 	});
 });
 
@@ -636,7 +693,12 @@ suite("the document", () => {
 					}),
 					(ctx) => fail(ctx, "noteNotFound", 404),
 				)
-				.delete("/notes/{id}", responses({ 204: true }), () => empty())
+				.delete(
+					"/notes/{id}",
+					describe({ security: [{ bearer: [] }] }),
+					responses({ 204: true }),
+					() => empty(),
+				)
 				.get(
 					"/authors",
 					schema({
@@ -651,7 +713,11 @@ suite("the document", () => {
 				.put("/files{+rest}", parseText(), () => text("a"))
 				// A route that says nothing at all.
 				.get("/plain", () => text("b")),
-			{ servers: [{ url: "https://api.example.com" }] },
+			{
+				servers: [{ url: "https://api.example.com" }],
+				tags: [{ name: "notes", description: "Notes" }],
+				securitySchemes: { bearer: { type: "http", scheme: "bearer" } },
+			},
 		);
 
 		const validator = new Validator();
@@ -661,7 +727,7 @@ suite("the document", () => {
 		);
 		expect(result.errors).toBeUndefined();
 		expect(result.valid).toBe(true);
-		expect(Object.keys(document.components!.schemas)).toEqual(["Author"]);
+		expect(Object.keys(document.components!.schemas!)).toEqual(["Author"]);
 		expect(validator.version).toBe("3.1");
 	});
 });

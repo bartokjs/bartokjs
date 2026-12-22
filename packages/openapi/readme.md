@@ -45,7 +45,7 @@ const app = bartok()
 - **The request body** has the content types that the route's body parser accepts, each with the parser's schema.
 - **Responses** are the ones that the route declares, with `schema({ response })` and `responses()`. [Declaring responses](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/reference/declaring-responses.md) describes those.
 - **Errors.** A route has a response for each error that it raises by name: the errors that Bartok's parsers and plugins raise, and the errors that a plugin of your own declares with `raises()`. The response is the one that the error map's entry declares. If the entry declares nothing, or there's no entry, the response is empty and has the error's status.
-- **Words.** `describe({ summary, description, tags, operationId, deprecated })` is a chain for one route, or for the routes after it. A later one replaces the fields that it gives. `describe({ hidden: true })` leaves a route out.
+- **Words.** `describe({ summary, description, tags, operationId, deprecated, security })` is a chain for one route, or for the routes after it. A later one replaces the fields that it gives. `describe({ hidden: true })` leaves a route out.
 
 ## Schemas
 
@@ -90,10 +90,46 @@ The response's schema is `{ "type": "array", "items": { "$ref": "#/components/sc
 - If two different schemas have the same name, creating the handler throws an error that names both routes.
 - A recursive schema must have a name. Without a name, its library writes a reference to the schema's own root (`"#"`), which isn't valid inside an OpenAPI document, and creating the handler throws an error.
 
+## Security schemes
+
+Declare the security schemes in the options, and name the schemes that a route requires with `describe({ security })`. A guard's chain can include it, and then every route behind the guard has it:
+
+```ts
+import { bartok, chain, empty, responses, text } from "bartokjs";
+import { describe, openapi } from "@bartokjs/openapi";
+
+const signedIn = chain()
+  .use(describe({ security: [{ bearer: [] }] }))
+  .beforeHandler(
+    responses({ 401: true }, (ctx) => {
+      if (!ctx.request.headers.has("authorization")) {
+        return empty({ status: 401 });
+      }
+    }),
+  );
+
+const app = bartok()
+  .use(
+    openapi({
+      info: { title: "Notes", version: "1.0.0" },
+      securitySchemes: { bearer: { type: "http", scheme: "bearer" } },
+    }),
+  )
+  .get("/health", () => text("ok"))
+  .use(signedIn)
+  .get("/me", () => text("me"));
+```
+
+`GET /me` has `security: [{ bearer: [] }]` and a 401 response, and `GET /health` has neither.
+
+`security` has the shape of OpenAPI's security requirements: a list of alternatives, each an object with the names of the schemes that it requires together and their scopes. `describe({ security: [] })` on a route behind the guard declares that the route requires no authentication. If a route names a scheme that isn't in `securitySchemes`, creating the handler throws an error that names the route.
+
 ## Options
 
 - **`info`** is the document's `info`: a `title` and a `version`, and optionally `summary`, `description`, `termsOfService`, `contact`, and `license`.
 - **`servers`** is the document's `servers`.
+- **`tags`** is the document's `tags`: each tag's `name` and `description`, in the order that a viewer lists them.
+- **`securitySchemes`** is the document's `components.securitySchemes`, by name.
 - **`path`** is where the document is served, under the prefix of the place where `openapi()` is used. The default is `/openapi.json`. `false` adds no route.
 - **`toJsonSchema`** is described above.
 
