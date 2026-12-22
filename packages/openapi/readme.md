@@ -67,6 +67,29 @@ A schema is written as its input type: what a client sends, and what a handler p
 
 If a library throws for a schema that JSON Schema can't express, such as a date, creating the handler throws an error that names the route.
 
+### Named schemas become components
+
+A schema that has a name is written once, under the document's `components.schemas`, and every use of it is a `$ref` to that component. In Zod, a schema's name is the `id` in its metadata:
+
+```ts
+const Note = z
+  .object({ id: z.number().int(), title: z.string() })
+  .meta({ id: "Note" });
+
+const app = bartok()
+  .use(openapi({ info }))
+  .get("/notes", schema({ response: { 200: z.array(Note) } }), listNotes);
+```
+
+The response's schema is `{ "type": "array", "items": { "$ref": "#/components/schemas/Note" } }`, and `components.schemas.Note` has the object. A client generator names its types after the components.
+
+`openapi()` doesn't read Zod's metadata. A library writes a named schema under `$defs`, and `openapi()` moves those definitions into the document's components. The same happens to the `$defs` or `definitions` of a schema that your `toJsonSchema` function returns.
+
+- A schema without a name is written inline, at every use.
+- A component's name can only have letters, digits, `.`, `-`, and `_`. Creating the handler throws an error for any other name.
+- If two different schemas have the same name, creating the handler throws an error that names both routes.
+- A recursive schema must have a name. Without a name, its library writes a reference to the schema's own root (`"#"`), which isn't valid inside an OpenAPI document, and creating the handler throws an error.
+
 ## Options
 
 - **`info`** is the document's `info`: a `title` and a `version`, and optionally `summary`, `description`, `termsOfService`, `contact`, and `license`.

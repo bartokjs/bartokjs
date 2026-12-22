@@ -325,6 +325,205 @@ suite("describeRoutes()", () => {
 	});
 });
 
+suite("schemas that have a name", () => {
+	const Tag = z.object({ name: z.string() }).meta({ id: "Tag" });
+	const Post = z
+		.object({ id: z.number().int(), tags: z.array(Tag) })
+		.meta({ id: "Post", description: "A post" });
+
+	test("are components, each once, and are referenced", () => {
+		const document = documentOf(
+			bartok()
+				.get("/posts", schema({ response: { 200: z.array(Post) } }), () =>
+					json([]),
+				)
+				.post(
+					"/posts",
+					parseJson(Post),
+					schema({ response: { 201: Post } }),
+					() => json({ id: 1, tags: [] }, { status: 201 }),
+				)
+				.get("/tags", schema({ response: { 200: z.array(Tag) } }), () =>
+					json([]),
+				),
+		);
+
+		expect(document.components).toEqual({
+			schemas: {
+				Post: {
+					type: "object",
+					description: "A post",
+					properties: {
+						id: expect.objectContaining({ type: "integer" }),
+						tags: {
+							type: "array",
+							items: { $ref: "#/components/schemas/Tag" },
+						},
+					},
+					required: ["id", "tags"],
+				},
+				Tag: {
+					type: "object",
+					properties: { name: { type: "string" } },
+					required: ["name"],
+				},
+			},
+		});
+
+		const list = document.paths["/posts"]!.get!.responses!["200"]!;
+		expect(list.content!["application/json"]!.schema).toEqual({
+			type: "array",
+			items: { $ref: "#/components/schemas/Post" },
+		});
+		const created = document.paths["/posts"]!.post!;
+		expect(created.requestBody!.content["application/json"]!.schema).toEqual({
+			$ref: "#/components/schemas/Post",
+		});
+		expect(
+			created.responses!["201"]!.content!["application/json"]!.schema,
+		).toEqual({ $ref: "#/components/schemas/Post" });
+	});
+
+	test("a document without one has no components", () => {
+		const document = documentOf(
+			bartok().get("/notes", schema({ response: { 200: Note } }), () =>
+				json({ id: 1, title: "a" }),
+			),
+		);
+		expect(document).not.toHaveProperty("components");
+	});
+
+	test("describe the parameters and the query as others do", () => {
+		const Id = z.object({ id: z.uuid() }).meta({ id: "PostId" });
+		const Page = z
+			.object({ limit: z.string(), after: z.string().optional() })
+			.meta({ id: "Page" });
+		const document = documentOf(
+			bartok().get("/posts/{id}", schema({ params: Id, query: Page }), () =>
+				text("a"),
+			),
+		);
+		expect(document.paths["/posts/{id}"]!.get!.parameters).toEqual([
+			{
+				name: "id",
+				in: "path",
+				required: true,
+				schema: expect.objectContaining({ type: "string", format: "uuid" }),
+			},
+			{
+				name: "limit",
+				in: "query",
+				required: true,
+				schema: { type: "string" },
+			},
+			{ name: "after", in: "query", schema: { type: "string" } },
+		]);
+	});
+
+	test("a schema that contains itself is a component by its name", () => {
+		const Folder: z.ZodType = z
+			.object({
+				name: z.string(),
+				get folders() {
+					return z.array(Folder);
+				},
+			})
+			.meta({ id: "Folder" });
+		const document = documentOf(
+			bartok().get("/folders", schema({ response: { 200: Folder } }), () =>
+				json({ name: "a", folders: [] }),
+			),
+		);
+		expect(document.components!.schemas.Folder).toEqual({
+			type: "object",
+			properties: {
+				name: { type: "string" },
+				folders: {
+					type: "array",
+					items: { $ref: "#/components/schemas/Folder" },
+				},
+			},
+			required: ["name", "folders"],
+		});
+	});
+
+	test("a schema that contains itself and has no name is an error", () => {
+		const Folder: z.ZodType = z.object({
+			name: z.string(),
+			get folders() {
+				return z.array(Folder);
+			},
+		});
+		const app = bartok().get(
+			"/folders",
+			schema({ response: { 200: Folder } }),
+			() => json({ name: "a", folders: [] }),
+		);
+		expect(() => documentOf(app)).toThrow(
+			'GET /folders: the schema of the 200 has the reference "#", which is not valid inside an OpenAPI document',
+		);
+	});
+
+	test("two schemas of one name that differ are an error", () => {
+		const One = z.object({ a: z.string() }).meta({ id: "Twice" });
+		const Other = z.object({ b: z.string() }).meta({ id: "Twice" });
+		const app = bartok()
+			.get("/one", schema({ response: { 200: One } }), () => json({ a: "" }))
+			.post("/other", parseJson(Other), () => text("a"));
+		expect(() => documentOf(app)).toThrow(
+			'POST /other: the schema of the body has a schema named "Twice" that differs from the "Twice" of GET /one (the 200)',
+		);
+	});
+
+	test("a name that OpenAPI has no component for is an error", () => {
+		const Spaced = z.object({ a: z.string() }).meta({ id: "A note" });
+		const app = bartok().get("/a", schema({ response: { 200: Spaced } }), () =>
+			json({ a: "" }),
+		);
+		expect(() => documentOf(app)).toThrow(
+			'GET /a: the schema of the 200 has a schema named "A note"',
+		);
+	});
+
+	test("the definitions that the option returns are components too", () => {
+		const own: StandardSchema<{ default: string }> = {
+			"~standard": {
+				version: 1,
+				vendor: "own",
+				validate: (value) => ({ value: value as { default: string } }),
+			},
+		};
+		const written = {
+			type: "object",
+			properties: {
+				// A property by the name of a keyword.
+				default: { $ref: "#/definitions/Word" },
+			},
+			default: { $ref: "#/definitions/Word" },
+			definitions: { Word: { type: "string" } },
+		};
+		const document = documentOf(
+			bartok().get("/a", responses({ 200: own }), () => text("a")),
+			{ toJsonSchema: (schema) => (schema === own ? written : undefined) },
+		);
+		expect(document.components).toEqual({
+			schemas: { Word: { type: "string" } },
+		});
+		expect(
+			document.paths["/a"]!.get!.responses!["200"]!.content![
+				"application/json"
+			]!.schema,
+		).toEqual({
+			type: "object",
+			properties: { default: { $ref: "#/components/schemas/Word" } },
+			// A value, and no reference.
+			default: { $ref: "#/definitions/Word" },
+		});
+		// The option's own object is as it was.
+		expect(written.definitions).toEqual({ Word: { type: "string" } });
+	});
+});
+
 suite("the errors of a route", () => {
 	test("an error that no map answers is its own status, without a body", () => {
 		const document = documentOf(
@@ -438,6 +637,17 @@ suite("the document", () => {
 					(ctx) => fail(ctx, "noteNotFound", 404),
 				)
 				.delete("/notes/{id}", responses({ 204: true }), () => empty())
+				.get(
+					"/authors",
+					schema({
+						response: {
+							200: z.array(
+								z.object({ name: z.string() }).meta({ id: "Author" }),
+							),
+						},
+					}),
+					() => json([]),
+				)
 				.put("/files{+rest}", parseText(), () => text("a"))
 				// A route that says nothing at all.
 				.get("/plain", () => text("b")),
@@ -451,6 +661,7 @@ suite("the document", () => {
 		);
 		expect(result.errors).toBeUndefined();
 		expect(result.valid).toBe(true);
+		expect(Object.keys(document.components!.schemas)).toEqual(["Author"]);
 		expect(validator.version).toBe("3.1");
 	});
 });

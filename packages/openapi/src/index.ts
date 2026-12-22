@@ -103,6 +103,8 @@ export interface OpenApiDocument {
 	info: OpenApiInfo;
 	servers?: readonly { url: string; description?: string }[];
 	paths: Record<string, Record<string, OpenApiOperation>>;
+	/** The schemas that have a name, each written once. */
+	components?: { schemas: Record<string, JsonSchema> };
 }
 
 // The methods that a path of OpenAPI 3.1 has operations for.
@@ -170,6 +172,9 @@ export function describeRoutes(
 	options: OpenApiOptions,
 ): OpenApiDocument {
 	const paths: OpenApiDocument["paths"] = {};
+	const components: Record<string, JsonSchema> = {};
+	// Where each component was first written, for the error of two that differ.
+	const firstIn: Record<string, string> = {};
 
 	for (const route of routes) {
 		if (route.generated || !METHODS.has(route.method)) continue;
@@ -178,14 +183,16 @@ export function describeRoutes(
 
 		const where = `${route.method} ${route.pattern}`;
 		const jsonSchema = (schema: StandardSchema<any, any>, part: string) => {
+			let written: JsonSchema | undefined;
 			try {
-				return toJsonSchema(schema, options);
+				written = toJsonSchema(schema, options);
 			} catch (error) {
 				throw new Error(
 					`${where}: the schema of ${part} cannot be written as JSON Schema`,
 					{ cause: error },
 				);
 			}
+			return written && named(written, components, firstIn, where, part);
 		};
 
 		const schemas = routeSchemas.get(route);
@@ -195,7 +202,7 @@ export function describeRoutes(
 		// parameters says of it, where it says something.
 		const ofParams =
 			schemas.params &&
-			properties(jsonSchema(schemas.params, "the parameters"));
+			properties(jsonSchema(schemas.params, "the parameters"), components);
 		const path = route.pattern.replace(/\{\+?([^}]+)\}/g, (_, name: string) => {
 			parameters.push({
 				name,
@@ -209,7 +216,8 @@ export function describeRoutes(
 		// A query is described where its schema is an object: a parameter
 		// for each of its keys.
 		const ofQuery =
-			schemas.query && properties(jsonSchema(schemas.query, "the query"));
+			schemas.query &&
+			properties(jsonSchema(schemas.query, "the query"), components);
 		if (ofQuery) {
 			for (const [name, schema] of Object.entries(ofQuery.properties)) {
 				parameters.push({
@@ -309,6 +317,9 @@ export function describeRoutes(
 		info: options.info,
 		...(options.servers && { servers: options.servers }),
 		paths,
+		...(Object.keys(components).length > 0 && {
+			components: { schemas: components },
+		}),
 	};
 }
 
@@ -339,9 +350,129 @@ function toJsonSchema(
 	return rest;
 }
 
+// A reference to one of a schema's own definitions, under either keyword.
+const OWN = /^#\/(?:\$defs|definitions)\//;
+const COMPONENT = "#/components/schemas/";
+// What OpenAPI allows as the name of a component.
+const NAME = /^[a-zA-Z0-9._-]+$/;
+// The keywords whose value is data, where a `$ref` is no reference.
+const DATA = new Set(["const", "default", "enum", "example", "examples"]);
+// The keywords whose value has a schema for each name, where a key is a
+// name and no keyword.
+const BY_NAME = new Set([
+	"properties",
+	"patternProperties",
+	"dependentSchemas",
+	"$defs",
+	"definitions",
+]);
+
+// A library writes a schema that has a name (an `id` in Zod's metadata)
+// under the `$defs` of each schema that uses it, with a reference to there.
+// Those are the document's components: each is moved there once, and the
+// references follow.
+function named(
+	schema: JsonSchema,
+	components: Record<string, JsonSchema>,
+	firstIn: Record<string, string>,
+	where: string,
+	part: string,
+): JsonSchema {
+	const { $defs, definitions, ...rest } = schema;
+	const of = `${where}: the schema of ${part}`;
+
+	for (const own of [$defs, definitions]) {
+		if (typeof own !== "object" || own === null) continue;
+		for (const [name, definition] of Object.entries(own)) {
+			if (!NAME.test(name)) {
+				throw new Error(
+					`${of} has a schema named "${name}". The name of a component can only have letters, digits, ".", "-" and "_"`,
+				);
+			}
+			const moved = references(definition, of) as JsonSchema;
+			const there = components[name];
+			if (there === undefined) {
+				components[name] = moved;
+				firstIn[name] = `${where} (${part})`;
+			} else if (!same(there, moved)) {
+				throw new Error(
+					`${of} has a schema named "${name}" that differs from the "${name}" of ${firstIn[name]}. Give each a name of its own`,
+				);
+			}
+		}
+	}
+
+	return references(rest, of) as JsonSchema;
+}
+
+// A copy in which the references to a schema's own definitions are
+// references to the document's components.
+function references(value: unknown, of: string, names = false): unknown {
+	if (Array.isArray(value)) return value.map((item) => references(item, of));
+	if (typeof value !== "object" || value === null) return value;
+
+	const copy: Record<string, unknown> = {};
+	for (const [key, own] of Object.entries(value)) {
+		if (names) {
+			copy[key] = references(own, of);
+		} else if (key === "$ref" && typeof own === "string") {
+			// Any other reference into the schema itself ("#", for a schema
+			// that contains itself) would be one into the document.
+			if (!OWN.test(own) && own.startsWith("#")) {
+				throw new Error(
+					`${of} has the reference "${own}", which is not valid inside an OpenAPI document. Give the schema a name in its library, so that it becomes a component`,
+				);
+			}
+			copy[key] = own.replace(OWN, COMPONENT);
+		} else {
+			copy[key] = DATA.has(key) ? own : references(own, of, BY_NAME.has(key));
+		}
+	}
+	return copy;
+}
+
+function same(a: unknown, b: unknown): boolean {
+	if (a === b) return true;
+	if (
+		typeof a !== "object" ||
+		typeof b !== "object" ||
+		a === null ||
+		b === null ||
+		Array.isArray(a) !== Array.isArray(b)
+	) {
+		return false;
+	}
+
+	const keys = Object.keys(a);
+	return (
+		keys.length === Object.keys(b).length &&
+		keys.every(
+			(key) =>
+				Object.hasOwn(b, key) &&
+				same(
+					(a as Record<string, unknown>)[key],
+					(b as Record<string, unknown>)[key],
+				),
+		)
+	);
+}
+
 function properties(
 	schema: JsonSchema | undefined,
+	components: Record<string, JsonSchema>,
 ): { properties: Record<string, JsonSchema>; required: string[] } | undefined {
+	// A schema that has a name is a reference to its component.
+	const followed = new Set<unknown>();
+	while (
+		schema !== undefined &&
+		typeof schema.$ref === "string" &&
+		schema.$ref.startsWith(COMPONENT) &&
+		!followed.has(schema)
+	) {
+		followed.add(schema);
+		schema = components[schema.$ref.slice(COMPONENT.length)];
+	}
+
 	if (
 		schema === undefined ||
 		typeof schema.properties !== "object" ||
