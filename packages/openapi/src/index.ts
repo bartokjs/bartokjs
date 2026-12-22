@@ -212,6 +212,8 @@ export function openapiDocument(
 	const components: Record<string, JsonSchema> = {};
 	// Where each component was first written, for the error of two that differ.
 	const firstIn: Record<string, string> = {};
+	// The route of each operation ID: OpenAPI has an ID once in a document.
+	const ids = new Map<string, string>();
 
 	for (const route of routes) {
 		if (route.generated || !METHODS.has(route.method)) continue;
@@ -382,6 +384,16 @@ export function openapiDocument(
 		const first = operations[method];
 		if (first === undefined) {
 			operations[method] = operation;
+			const id = operation.operationId;
+			if (id !== undefined) {
+				const other = ids.get(id);
+				if (other !== undefined) {
+					throw new Error(
+						`${where}: the operationId "${id}" is also that of ${other}. An operationId must be unique in a document`,
+					);
+				}
+				ids.set(id, where);
+			}
 		} else if (operation.responses) {
 			first.responses = { ...operation.responses, ...first.responses };
 		}

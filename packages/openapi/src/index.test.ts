@@ -319,6 +319,29 @@ suite("openapiDocument()", () => {
 		});
 	});
 
+	test("an operationId that two operations have is an error", () => {
+		const app = bartok()
+			.get("/notes", describe({ operationId: "listNotes" }), () => text("a"))
+			.use(describe({ operationId: "notes" }))
+			.get("/notes/{id}", () => text("b"))
+			.post("/notes", () => text("c"));
+		expect(() => documentOf(app)).toThrow(
+			'POST /notes: the operationId "notes" is also that of GET /notes/{id}. An operationId must be unique in a document',
+		);
+	});
+
+	test("the operationId of a second route of one method and pattern is not asked for", () => {
+		const document = documentOf(
+			bartok()
+				.get("/a", describe({ operationId: "a" }), () => text("a"))
+				.get("/a", describe({ operationId: "a" }), () => text("b"))
+				.get("/b", describe({ hidden: true, operationId: "a" }), () =>
+					text("c"),
+				),
+		);
+		expect(document.paths["/a"]!.get!.operationId).toBe("a");
+	});
+
 	test("two routes of one method and pattern are one operation", () => {
 		const document = documentOf(
 			bartok()

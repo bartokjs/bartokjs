@@ -45,7 +45,7 @@ const app = bartok()
 - **The request body** has the content types that the route's body parser accepts, each with the parser's schema.
 - **Responses** are the ones that the route declares, with `schema({ response })` and `responses()`. A schema alone is written as the response's `application/json` content. A response that's declared with an object has its content types, its headers, and its description. [Declaring responses](https://github.com/bartokjs/bartok/blob/main/packages/bartok/docs/reference/declaring-responses.md) describes those.
 - **Errors.** A route has a response for each error by name that it can fail with: the errors of Bartok's parsers and plugins, and the errors that a plugin of your own declares with `failsWith()`. The response is the one that the error map's entry declares. If the entry declares nothing, or there's no entry, the response is empty and has the error's status.
-- **Words.** `describe({ summary, description, tags, operationId, deprecated, security })` is a chain for one route, or for the routes after it. A later one replaces the fields that it gives. `describe({ hidden: true })` leaves a route out.
+- **Words.** `describe({ summary, description, tags, operationId, deprecated, security })` is a chain for one route, or for the routes after it. A later one replaces the fields that it gives. `describe({ hidden: true })` leaves a route out. An `operationId` must be unique in the document: If two operations have the same one, creating the handler throws an error that names both routes.
 
 ## Schemas
 
