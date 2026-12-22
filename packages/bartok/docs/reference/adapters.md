@@ -255,6 +255,20 @@ import { createFastlyListener } from "bartokjs/fastly";
 addEventListener("fetch", createFastlyListener(app.createHandler()));
 ```
 
+`createFastlyHandler()` returns the response for an event, and the service calls `event.respondWith()` itself. Use it when the service gets some of its responses from another source, such as a static file server. It takes the same options as `createFastlyListener()`.
+
+```ts
+import { createFastlyHandler } from "bartokjs/fastly";
+
+const respond = createFastlyHandler(app.createHandler());
+
+addEventListener("fetch", (event) => {
+  event.respondWith(
+    staticFile(event.request).then((file) => file ?? respond(event)),
+  );
+});
+```
+
 - **`request.waitUntil()` calls the `waitUntil` of the fetch event**, and the event is on the request's adapter: `ctx.request.adapter.event`, after you've checked that `adapter.name === "fastly"`. The event accepts a promise while it's active: while the response is being created, while its body is being sent, and while a promise that it was given earlier is pending. So a handler can call it after an `await`, and a body can call it while it's being sent. Code that outlived the response with nothing keeping the event active (a timer, a promise that wasn't given to anything) gets an exception, `FetchEvent#waitUntil called on inactive event`. That's the rule of a service worker's event. On a server, the same call is accepted, and in a Cloudflare worker, such code never runs.
 - **The client's address** comes from the event. **The scheme** is `https` for a client that connected with TLS, which the event reports as well, and the `scheme` option sets it when the event's value shouldn't be used. It's never taken from the URL: The platform builds the URL from the `Host` header and the request target as they were sent, and the adapter removes the header by its length, as on Deno.
 - **A request has no `abortSignal`, and `aborted` stays `false`.** The platform has no signals, and it doesn't notify a service when a client disconnects.

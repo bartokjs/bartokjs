@@ -378,24 +378,15 @@ export default defineConfig({
 ```ts
 // src/entry.fastly.ts
 import { bartok } from "bartokjs";
-import { createFastlyListener, type FastlyFetchEvent } from "bartokjs/fastly";
+import { createFastlyHandler } from "bartokjs/fastly";
 import { PublisherServer } from "@fastly/compute-js-static-publish";
 import { command } from "vite-plugin-fastly:environment";
 import rc from "../static-publish.rc.js";
 import { pages } from "./routes.gen.ts";
 
-const listener = createFastlyListener(bartok().use(pages).createHandler());
+const handler = createFastlyHandler(bartok().use(pages).createHandler());
 
-export default function handler(event: FastlyFetchEvent): Promise<Response> {
-  return new Promise((resolve) => {
-    listener({
-      request: event.request,
-      client: event.client,
-      waitUntil: (promise) => event.waitUntil(promise),
-      respondWith: (response) => resolve(response),
-    });
-  });
-}
+export default handler;
 
 if (command === "build") {
   const files = PublisherServer.fromStaticPublishRc(rc);
@@ -410,7 +401,7 @@ if (command === "build") {
 }
 ```
 
-- **The entry's default export returns the response.** In development, the plugin's module runner calls it for every request. `createFastlyListener()` makes a listener for Fastly's `fetch` event, which responds through the event, so the entry wraps it.
+- **The entry's default export returns the response.** In development, the plugin's module runner calls it for every request. `createFastlyHandler()` makes that function. `createFastlyListener()` makes a listener for Fastly's `fetch` event, which responds through the event.
 - **A service has no file system**, so `staticFiles()` doesn't work there. [Fastly's static publisher](https://github.com/fastly/compute-js-static-publish) puts the client build's files into a KV Store (`compute-js-static-publish publish-content`, after `vite build --app`), and its `PublisherServer` serves them. The service must look for a file before it runs the app: A prerendered page is a file, and its page's route would respond otherwise. In the publisher's config, `autoExt: [".html"]` serves `pricing.html` at `/pricing`, and `staticItems: ["/_app/assets/"]` gives Vite's files a long `max-age`. `PublisherServer` sends a compressed file without `vary: accept-encoding`, so add that header to its responses, as the example does.
 - **`fastly()` comes before `pages()` when the app prerenders.** The plugin then compiles the service before the build requests the pages. The prerender command publishes the files and starts the compiled service: `compute-js-static-publish publish-content --local && fastly compute serve --file dist/server/app.wasm --addr 127.0.0.1:4173`, with `url: "http://127.0.0.1:4173"`. Publish again after the build, so the KV Store has the prerendered pages.
 - **Fastly's local server gives a request 128 MB of memory.** In development, React is over that limit unless `keepProcessEnv` is `false`, which loads one of React's two builds, and the pre-bundled dependencies are minified. Both settings are in the config above.

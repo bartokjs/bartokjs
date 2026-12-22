@@ -86,6 +86,38 @@ export function createFastlyListener(
 	handler: Handler<BaseContext, SerializedResponse, any>,
 	options: FastlyListenerOptions = {},
 ): (event: FastlyFetchEvent) => void {
+	const respond = createFastlyHandler(handler, options);
+
+	return (event) => {
+		event.respondWith(respond(event));
+	};
+}
+
+/**
+ * Turns a handler into a function that returns the response for an event
+ * of Fastly Compute, and leaves `event.respondWith()` to the caller:
+ *
+ * ```ts
+ * const respond = createFastlyHandler(app.createHandler());
+ *
+ * addEventListener("fetch", (event) => {
+ * 	event.respondWith(
+ * 		fromSomewhereElse(event.request).then(
+ * 			(response) => response ?? respond(event),
+ * 		),
+ * 	);
+ * });
+ * ```
+ *
+ * For a service that answers some requests with something else, and for a
+ * tool that calls the service with an event and wants the response back.
+ * A request is what it is for `createFastlyListener`, which is this
+ * function with `event.respondWith()` around it.
+ */
+export function createFastlyHandler(
+	handler: Handler<BaseContext, SerializedResponse, any>,
+	options: FastlyListenerOptions = {},
+): (event: FastlyFetchEvent) => Response | Promise<Response> {
 	// An error goes to one place, as in every adapter: what goes wrong in a
 	// run to the handler's own `onUnhandledError`, and to the one here when
 	// the handler has none; what goes wrong here, and what a request
@@ -107,9 +139,7 @@ export function createFastlyListener(
 	// waits for the first request is paid for by every request here.
 	handler.prepare(["request"]);
 
-	return (event) => {
-		event.respondWith(respond(event));
-	};
+	return respond;
 
 	function respond(event: FastlyFetchEvent): Response | Promise<Response> {
 		const webRequest = event.request;

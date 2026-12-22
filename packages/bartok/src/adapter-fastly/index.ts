@@ -1,4 +1,7 @@
-export { createFastlyListener } from "./fastly-listener.ts";
+export {
+	createFastlyHandler,
+	createFastlyListener,
+} from "./fastly-listener.ts";
 
 export type {
 	FastlyAdapter,

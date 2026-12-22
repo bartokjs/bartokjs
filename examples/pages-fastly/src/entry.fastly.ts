@@ -1,5 +1,5 @@
 import { bartok } from "bartokjs";
-import { createFastlyListener, type FastlyFetchEvent } from "bartokjs/fastly";
+import { createFastlyHandler, type FastlyFetchEvent } from "bartokjs/fastly";
 import { PublisherServer } from "@fastly/compute-js-static-publish";
 import { command } from "vite-plugin-fastly:environment";
 import rc from "../static-publish.rc.js";
@@ -12,20 +12,11 @@ declare function addEventListener(
 
 // The pages are the files in `src/routes`. The plugin in `vite.config.ts`
 // generates `routes.gen.ts` from them.
-const listener = createFastlyListener(bartok().use(pages).createHandler());
+const handler = createFastlyHandler(bartok().use(pages).createHandler());
 
 // The app's response to an event. In development, the plugin's module
 // runner calls this function for every request.
-export default function handler(event: FastlyFetchEvent): Promise<Response> {
-	return new Promise((resolve) => {
-		listener({
-			request: event.request,
-			client: event.client,
-			waitUntil: (promise) => event.waitUntil(promise),
-			respondWith: (response) => resolve(response),
-		});
-	});
-}
+export default handler;
 
 // The built service has no file system. The client build's files are in a
 // KV Store, where `compute-js-static-publish` put them, and the service

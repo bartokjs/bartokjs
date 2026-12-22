@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest";
 import { bartok } from "../http.ts";
 import { empty, json, text } from "../response.ts";
 import {
+	createFastlyHandler,
 	createFastlyListener,
 	type FastlyFetchEvent,
 	type FastlyListenerOptions,
@@ -196,6 +197,30 @@ describe("the Fastly adapter", () => {
 			"Error: reported by hand",
 			"Error: background work failed",
 		]);
+	});
+
+	test("`createFastlyHandler` returns the response and leaves the event unanswered", async () => {
+		const respond = createFastlyHandler(app.createHandler());
+
+		const first = new Event(new Request("http://example.com/hello"));
+		const now = respond(first);
+		expect(now).toBeInstanceOf(Response);
+		expect(await (now as Response).text()).toBe("Hello");
+		expect(first.answer).toBeUndefined();
+
+		const second = new Event(
+			new Request("http://example.com/request", {
+				headers: { host: "example.com" },
+			}),
+			"TLSv1.3",
+		);
+		const later = await respond(second);
+		expect(await later.json()).toMatchObject({
+			scheme: "https",
+			remoteAddress: "203.0.113.7",
+			adapter: "fastly",
+		});
+		expect(second.answer).toBeUndefined();
 	});
 
 	test("a response that cannot be made is a bare 500, and reported", async () => {
