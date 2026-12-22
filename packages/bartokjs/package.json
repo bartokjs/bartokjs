@@ -22,7 +22,8 @@
   "bugs": "https://github.com/bartokjs/bartok/issues",
   "files": [
     "dist",
-    "docs"
+    "docs",
+    "llms.txt"
   ],
   "type": "module",
   "sideEffects": false,
@@ -87,11 +88,13 @@
     "build": "tsdown --clean",
     "dev": "tsdown --watch",
     "prepack": "pnpm build",
+    "llms": "node scripts/llms.ts",
     "test": "pnpm run /^test:/",
     "test:unit": "vitest run",
     "test:typecheck": "tsc -p tsconfig.json",
     "test:lint": "eslint . --max-warnings 0",
     "test:package": "publint",
+    "test:llms": "node scripts/llms.ts --check",
     "test:declarations": "tsc -p declarations/tsconfig.emit.json && tsc -p declarations/tsconfig.json"
   },
   "devDependencies": {
