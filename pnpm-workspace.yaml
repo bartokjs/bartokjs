@@ -11,6 +11,9 @@ linkWorkspacePackages: true
 
 minimumReleaseAgeExclude:
   - "@cyco130/eslint-config"
+  - kill-em-all
+  - vavite
+  - vite-plugin-fastly
 
 allowBuilds:
   esbuild: true

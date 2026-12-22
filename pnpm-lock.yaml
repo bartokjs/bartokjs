@@ -307,8 +307,8 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
       vavite:
-        specifier: 7.0.1
-        version: 7.0.1(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
+        specifier: 7.0.2
+        version: 7.0.2(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
       vite:
         specifier: ^8.0.16
         version: 8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)
@@ -630,8 +630,8 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
       vavite:
-        specifier: 7.0.1
-        version: 7.0.1(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
+        specifier: 7.0.2
+        version: 7.0.2(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
       vite:
         specifier: ^8.0.16
         version: 8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)
@@ -679,8 +679,8 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
       vavite:
-        specifier: 7.0.1
-        version: 7.0.1(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
+        specifier: 7.0.2
+        version: 7.0.2(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
       vite:
         specifier: ^8.0.16
         version: 8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)
@@ -931,14 +931,14 @@ importers:
         specifier: github:uNetworking/uWebSockets.js#v20.72.0
         version: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712
       vavite:
-        specifier: 7.0.1
-        version: 7.0.1(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
+        specifier: 7.0.2
+        version: 7.0.2(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
       vite:
         specifier: ^8.0.16
         version: 8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)
       vite-plugin-fastly:
-        specifier: 0.2.0
-        version: 0.2.0(@fastly/js-compute@4.4.2(bare-buffer@3.7.4)(typescript@6.0.3))(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
+        specifier: 0.3.0
+        version: 0.3.0(@fastly/js-compute@4.4.2(bare-buffer@3.7.4)(typescript@6.0.3))(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
       vitest:
         specifier: ^5.1.1
         version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
@@ -4967,6 +4967,10 @@ packages:
     resolution: {integrity: sha512-zm8JCrJUwB3Rn0HJypwwDraljDt7YbF+r7Gz0exDRlaT8Yimjs5VRfwug1GrhoasMna1DjwHeEs48+iKxCozyA==}
     engines: {node: '>=18'}
 
+  http-proxy-3@2.0.2:
+    resolution: {integrity: sha512-JUeHVBJl3JhVvnXBi3JEcXpQaeAteidEwdeMQlp32d2o76/6trHtIz/rByB7DHsDOtUqG4QPZlW6zV9nIGjgkg==}
+    engines: {node: '>=22'}
+
   http-proxy-middleware@4.2.2:
     resolution: {integrity: sha512-GHP6tbjWsdSZbWSyqYvwPwoR76ozJ2IccVYoBR702N9vfqO0KBIwJ9vkDRErxwbb5Z6ej2Wn+9D/YitlUTseSQ==}
     engines: {node: ^22.15.0 || ^24.0.0 || >=26.0.0}
@@ -5229,9 +5233,9 @@ packages:
     resolution: {integrity: sha512-JvXKfTcBBs2o3WOcJqMgbQMRdDtb9jjCYOQcuWIluzCJ81jY2OqnDfBgpWrfNNOTC4YvbgZ4DXnbtfCyxyr6Sw==}
     hasBin: true
 
-  kill-em-all@0.1.0:
-    resolution: {integrity: sha512-OChFzldavxW4T1bA3NUGLDABfIB0ETlLA/hKk47d1rIDx2Ca5o51/F9qiqijYIM+RZbJK0F5e9wpeTWidoKwrQ==}
-    engines: {node: 22 || 24 || 25 || 26}
+  kill-em-all@0.2.0:
+    resolution: {integrity: sha512-lXZbE/idSHC7NV5/cWKRKC8J/lrD6lQXnN58D2sNqCKgXFIPJcuF0x62ONyp+uzqa1N9ZbP6a4CnwLwQGSrBlg==}
+    engines: {node: 22 || 24 || 26}
     hasBin: true
 
   kleur@4.1.5:
@@ -6401,9 +6405,9 @@ packages:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
 
-  vavite@7.0.1:
-    resolution: {integrity: sha512-LitjOX6vEDrLND8psryP/CEqhxW0L0qJLDNGWDT60+kuoV5/Fs7gOqVi+MqAQwzSf6+FfHSgemQE3pkNLGJRRg==}
-    engines: {node: 22 || 24 || 25 || 26}
+  vavite@7.0.2:
+    resolution: {integrity: sha512-l1pm8QNmvoXoGHikYsBUQfAeGhm/zOioUtQmIoi/p3nzl8WgJrOfmzHMNjuf3bKe2JexUu8LSA9amx0aVRQfVA==}
+    engines: {node: 22 || 24 || 26}
     peerDependencies:
       vite: ~7.3 || 8
 
@@ -6411,11 +6415,11 @@ packages:
     resolution: {integrity: sha512-u4J1hr6Y+C/hit34GwL3eIcUf3wngT8TlYUjK7tk0jxydKLAq3sYvifjdTDA6U3KCKRcQCQDGf/srjxfZF3l7g==}
     engines: {node: '>=18.12.0'}
 
-  vite-plugin-fastly@0.2.0:
-    resolution: {integrity: sha512-Q4qe3PRrUNS0E3K9NKueFsen0CC3tLC1Y3qK6RIXZOHxun60csxqz1MyPn5WMI4W5/GuVUe7ApES8tqPybyy/Q==}
-    engines: {node: 22 || 24 || 25 || 26}
+  vite-plugin-fastly@0.3.0:
+    resolution: {integrity: sha512-P5+Rzl99qwshVzv8Q6R+gMXlHKIGomuDhMz8K57O2HX7HW3PhXTtuLmm+Asd7f9enUVDsdjq/JE607cKTXAzOQ==}
+    engines: {node: 22 || 24 || 26}
     peerDependencies:
-      '@fastly/js-compute': '3'
+      '@fastly/js-compute': 3 || 4
       vite: ~7.3 || 8
 
   vite-prerender-plugin@0.5.14:
@@ -10127,6 +10131,13 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  http-proxy-3@2.0.2(supports-color@10.2.2):
+    dependencies:
+      debug: 4.4.3(supports-color@10.2.2)
+      follow-redirects: 1.16.3(debug@4.4.3(supports-color@10.2.2))
+    transitivePeerDependencies:
+      - supports-color
+
   http-proxy-middleware@4.2.2(supports-color@10.2.2):
     dependencies:
       debug: 4.4.3(supports-color@10.2.2)
@@ -10388,7 +10399,7 @@ snapshots:
 
   kill-em-all@0.0.5: {}
 
-  kill-em-all@0.1.0: {}
+  kill-em-all@0.2.0: {}
 
   kleur@4.1.5: {}
 
@@ -11759,7 +11770,7 @@ snapshots:
 
   vary@1.1.2: {}
 
-  vavite@7.0.1(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)):
+  vavite@7.0.2(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)):
     dependencies:
       http-proxy-3: 1.23.3(supports-color@10.2.2)
       vite: 8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)
@@ -11768,11 +11779,11 @@ snapshots:
 
   verkit@0.5.0: {}
 
-  vite-plugin-fastly@0.2.0(@fastly/js-compute@4.4.2(bare-buffer@3.7.4)(typescript@6.0.3))(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)):
+  vite-plugin-fastly@0.3.0(@fastly/js-compute@4.4.2(bare-buffer@3.7.4)(typescript@6.0.3))(supports-color@10.2.2)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)):
     dependencies:
       '@fastly/js-compute': 4.4.2(bare-buffer@3.7.4)(typescript@6.0.3)
-      http-proxy-3: 1.23.3(supports-color@10.2.2)
-      kill-em-all: 0.1.0
+      http-proxy-3: 2.0.2(supports-color@10.2.2)
+      kill-em-all: 0.2.0
       vite: 8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)
     transitivePeerDependencies:
       - supports-color

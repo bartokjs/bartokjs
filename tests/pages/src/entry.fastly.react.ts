@@ -32,5 +32,5 @@ export default function handler(event: FastlyFetchEvent): Promise<Response> {
 	});
 }
 
-// Built, the service listens by itself. (Not tried: see `vite.config.ts`.)
+// Built, the service listens by itself.
 if (command === "build") addEventListener("fetch", listener);

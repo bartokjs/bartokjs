@@ -36,9 +36,9 @@ const runtime =
 // it. The plugin sees to the bundle (everything in it, the packages as they
 // are for Fastly).
 //
-// Development alone: a build stops, since the plugin compiles the service
-// when the server's files are written, and those import the manifest of the
-// browser's files, which the pages write after both.
+// Built, the plugin compiles the server's files into `app.wasm` beside
+// them, once everything is built and the pages have written the manifest
+// of the browser's files, which the server imports.
 const compute = process.env.TARGET === "fastly";
 
 // `TARGET=cloudflare` is the app as a Cloudflare Worker through Cloudflare's
@@ -320,18 +320,6 @@ export default defineConfig({
 				inspectorPort: false,
 				types: { generate: false },
 			}),
-		// vavite imports a server that listens by itself while Vite's server
-		// is still being set up, before Vite has started its own plugins
-		// (`buildStart`), of which the one for CSS makes there what it then
-		// reads for every style sheet. So a style sheet that the entry
-		// reaches without a dynamic import, as a layout's is, failed, and
-		// every page with it. Until vavite waits: they are started here.
-		plain &&
-			appPort !== undefined && {
-				name: "start-before-the-app",
-				configureServer: (server) =>
-					server.environments.client.pluginContainer.buildStart(),
-			},
 		plain &&
 			vavite({
 				entries: [

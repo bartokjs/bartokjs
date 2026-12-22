@@ -16,11 +16,16 @@
 // plugin for Vite, which runs the worker in workerd, in development
 // (`dev-cloudflare`) and what it built itself (`cloudflare`).
 //
+// What is built for Fastly Compute (`fastly`) is asked in Viceroy with
+// `fetch` alone, and is no run of the suite: the service sends none of the
+// browser's files yet, so no page of it is taken over in a browser.
+//
 // `TEST_RENDERERS` and `TEST_MODES` name what to run, with commas: all of
 // `react,preact` and the thirteen modes unless they say otherwise.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createServer } from "node:net";
+import os from "node:os";
 import path from "node:path";
 import {
 	chromium,
@@ -94,6 +99,40 @@ if (noFastly) {
 	);
 }
 
+// What was built for Fastly Compute runs in Viceroy, Fastly's local server,
+// which is not to be had from npm: on the PATH, or where the Fastly CLI
+// keeps the one that it downloads (as `tests/e2e` finds it).
+const FASTLY_BUILT =
+	!process.env.TEST_MODES ||
+	process.env.TEST_MODES.split(",").includes("fastly");
+const viceroy = !FASTLY_BUILT
+	? undefined
+	: has("viceroy")
+		? "viceroy"
+		: [
+				process.platform === "darwin"
+					? path.join(
+							os.homedir(),
+							"Library/Application Support/fastly/viceroy",
+						)
+					: process.platform === "win32"
+						? path.join(
+								process.env.APPDATA ?? os.homedir(),
+								"fastly/viceroy.exe",
+							)
+						: path.join(
+								process.env.XDG_CONFIG_HOME ??
+									path.join(os.homedir(), ".config"),
+								"fastly/viceroy",
+							),
+			].find((kept) => fs.existsSync(kept));
+if (FASTLY_BUILT && viceroy === undefined) {
+	console.warn(
+		"Skipping the tests of what is built for Fastly Compute: " +
+			"Viceroy was not found.",
+	);
+}
+
 // The browser is one that Playwright downloads, which installing the
 // package does not do. Without it there is nothing to run.
 const browser: Browser | undefined = await chromium.launch().catch(() => {
@@ -112,6 +151,7 @@ for (const renderer of RENDERERS) {
 	for (const mode of MODES) {
 		suite(renderer, mode);
 	}
+	if (FASTLY_BUILT) builtForFastly(renderer);
 }
 
 // Builds the app for a renderer, once for all that run what was built: a
@@ -2724,4 +2764,102 @@ function suite(renderer: string, mode: Mode) {
 			});
 		});
 	});
+}
+
+// The app built as a service of Fastly Compute: `vite-plugin-fastly`
+// compiles what Vite built, once, after the pages have written the manifest
+// of the browser's files beside the server's, which the server imports.
+function builtForFastly(renderer: string) {
+	describe.skipIf(viceroy === undefined)(
+		`${renderer}, built, on Fastly Compute`,
+		() => {
+			const dist = `dist/${renderer}-fastly`;
+			let host: string;
+			let server: ChildProcess | undefined;
+			let built: string;
+
+			beforeAll(async () => {
+				const building = run([VITE, "build", "--app"], {
+					RENDERER: renderer,
+					NODE_ENV: "production",
+					TARGET: "fastly",
+					// The plugin runs the compiler of `@fastly/js-compute` by its
+					// name.
+					PATH:
+						path.join(ROOT, "node_modules/.bin") +
+						path.delimiter +
+						(process.env.PATH ?? ""),
+				});
+				built = (await building.exited) === 0 ? building.output.join("") : "";
+				if (built === "") {
+					throw new Error("The build failed:\n" + building.output.join(""));
+				}
+
+				const port = await freePort();
+				host = `http://127.0.0.1:${port}`;
+				const started = run(
+					[
+						"serve",
+						path.join(ROOT, dist, "server/app.wasm"),
+						"--addr",
+						`127.0.0.1:${port}`,
+					],
+					{},
+					viceroy,
+				);
+				server = started.child;
+				let gone = false;
+				void started.exited.then(() => (gone = true));
+
+				for (;;) {
+					if (gone) {
+						throw new Error("Viceroy stopped:\n" + started.output.join(""));
+					}
+					const ready = await fetch(host + "/adapter")
+						.then((response) => response.status === 200)
+						.catch(() => false);
+					if (ready) break;
+					await sleep(250);
+				}
+			}, 300_000);
+
+			afterAll(() => {
+				server?.kill();
+			});
+
+			test("the service is compiled once", () => {
+				expect(built.match(/Building Fastly WASM module/g)).toHaveLength(1);
+			});
+
+			test("is asked through the adapter of Fastly Compute", async () => {
+				const response = await fetch(host + "/adapter");
+				expect(await response.text()).toBe("fastly");
+			});
+
+			test("renders a page that names the browser's files as they were built", async () => {
+				const response = await fetch(host + "/");
+				expect(response.status).toBe(200);
+				const html = await response.text();
+				expect(html).toContain("Hello world!");
+
+				// From the manifest, which was written after the server's
+				// files: the service was compiled with it.
+				const entry = /\/_app\/assets\/entry\.client-[^"]+\.js/.exec(html)?.[0];
+				expect(entry).toBeDefined();
+				expect(fs.existsSync(path.join(ROOT, dist, "client", entry!))).toBe(
+					true,
+				);
+			});
+
+			test("answers a page's data, and a path with no page with a 404", async () => {
+				const data = await fetch(host + "/_app/data/prerendered/data.json");
+				expect(data.status).toBe(200);
+				expect(data.headers.get("content-type")).toContain("application/json");
+
+				const none = await fetch(host + "/nowhere-at-all");
+				expect(none.status).toBe(404);
+				expect(await none.text()).toContain("<html");
+			});
+		},
+	);
 }
