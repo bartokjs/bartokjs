@@ -27,24 +27,18 @@ export function server(pages: typeof reactPages, entry: string) {
 	const handler = built ? withFiles(pages, entry) : app(pages).createHandler();
 
 	const port = built ? (process.env.PORT ?? "3000") : process.env.APP_PORT;
-	let listening: ReturnType<typeof serve> | undefined;
+	const listening =
+		port === undefined ? undefined : serve(handler, { port: Number(port) });
 
-	const running = {
+	return {
 		/** For vavite, where the app is put into Vite's server. */
 		listener: createNodeListener(handler),
-		/** Starts the server that listens by itself, unless it is there. */
-		listen() {
-			if (port !== undefined)
-				listening ??= serve(handler, { port: Number(port) });
-		},
-		/** Ends it, before an edited one starts. */
+		/**
+		 * Ends the server that listens by itself: the entry's next run does,
+		 * before it starts its own.
+		 */
 		async close() {
-			const server = listening;
-			listening = undefined;
-			await server?.close({ force: true });
+			await listening?.close({ force: true });
 		},
 	};
-
-	running.listen();
-	return running;
 }

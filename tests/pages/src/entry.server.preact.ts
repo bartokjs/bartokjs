@@ -1,18 +1,19 @@
 import { pages } from "./routes.preact.gen.ts";
 import { server } from "./server.ts";
 
+// Where the app listens by itself in development (`APP_PORT`), the server
+// that this module's last run started still has the port. It is closed
+// here, and not in a `dispose`: Vite runs every module again without
+// calling one when it reloads in full, and what is kept in
+// `import.meta.hot.data` is there after that too.
+const last = import.meta.hot?.data.app as ReturnType<typeof server> | undefined;
+await last?.close();
+
 const app = server(pages, import.meta.url);
 
 export default app.listener;
 
 if (import.meta.hot) {
-	// Two edits in a row (a new page is two: the page, and the routes that
-	// are written for it) can end the server of this module without the
-	// module being run again: Vite then calls with the module that it has,
-	// which is this one, and its server is started again. Without this the
-	// app that listens by itself (`APP_PORT`) is gone after such an edit.
-	import.meta.hot.accept((again) => {
-		if (again?.default === app.listener) app.listen();
-	});
-	import.meta.hot.dispose(() => app.close());
+	import.meta.hot.data.app = app;
+	import.meta.hot.accept();
 }
