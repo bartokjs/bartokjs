@@ -1,0 +1,3 @@
+# Line endings are LF on every system: the checks compare files byte for
+# byte (the format, llms.txt, the written routes).
+* text=auto eol=lf

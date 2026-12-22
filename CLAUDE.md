@@ -79,4 +79,5 @@ The core's own tests need nothing but a runtime: what needs a tool is in `tests/
 
 - **husky + lint-staged** run on pre-commit. If a commit is being blocked, fix the underlying lint/format issue rather than bypassing the hook.
 - **Renovate** config lives at [.github/renovate.json](.github/renovate.json).
+- **The workflows** have never run: the repository is not on GitHub yet (it is to be `bartokjs/bartokjs`). `cq.yml` runs the whole `pnpm test` on Linux for each version of Node, with Bun and Deno, Redis as a service, Versity Gateway started in Docker with its bucket made as a folder, Viceroy downloaded from its releases (in CI a missing runtime, Docker or Viceroy fails the tests that need it, where on a developer's machine they skip), and Chromium for the pages on the newest Node alone. `ci.yml` is started by hand and runs the packages' tests and `tests/integrations` on macOS and Windows. Nothing deploys, and the published numbers are not made there.
 - **VSCode** recommended extensions and settings live in `.vscode/`.
