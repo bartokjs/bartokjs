@@ -76,6 +76,6 @@ const reference = `<!doctype html>
 
 ## Who can open the page
 
-The page's route takes a guard like any other route: `.get("/docs", staffOnly, describe({ hidden: true }), …)`. The document's route runs the hooks that come before `openapi()`, so a guard that's used before `openapi()` protects the document, and every route after it.
+The page's route takes a guard like any other route: `.get("/docs", staffOnly, describe({ hidden: true }), …)`. To protect the document's route as well, pass the guard to `openapi()`: `openapi({ info, use: staffOnly })`. The guard then runs for the document's route only. A guard that you `use()` before `openapi()` runs for the document's route and for every route after it.
 
 If your app sends a `Content-Security-Policy` header, allow the CDN and the page's inline script in `script-src`. Scalar also needs `'unsafe-inline'` in `style-src`.

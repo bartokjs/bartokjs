@@ -157,6 +157,7 @@ const app = bartok()
 - **`tags`** is the document's `tags`: each tag's `name` and `description`, in the order that a viewer lists them.
 - **`securitySchemes`** is the document's `components.securitySchemes`, by name.
 - **`path`** is where the document is served, under the prefix of the place where `openapi()` is used. The default is `/openapi.json`. `false` adds no route.
+- **`use`** is a chain for the document's route only, such as a guard: `openapi({ info, use: staffOnly })`. The app's other routes don't run it. A guard that you `use()` before `openapi()` runs for the document's route and for every route after it.
 - **`toJsonSchema`** is described above.
 
 ## The document without a route

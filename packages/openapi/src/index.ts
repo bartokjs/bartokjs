@@ -7,6 +7,8 @@ import {
 	routeErrors,
 	routeResponses,
 	routeSchemas,
+	type BaseContext,
+	type Chain,
 	type DeclaredResponse,
 	type ResolvedRoute,
 	type StandardSchema,
@@ -42,7 +44,7 @@ export type OpenApiSecurityScheme = { description?: string } & (
  */
 export type OpenApiSecurity = readonly Record<string, readonly string[]>[];
 
-export interface OpenApiOptions {
+export interface OpenApiOptions<Requires extends object = any> {
 	info: OpenApiInfo;
 	/** Where the API is, for a tool that sends requests to it. */
 	servers?: readonly { url: string; description?: string }[];
@@ -59,6 +61,12 @@ export interface OpenApiOptions {
 	 * for no route.
 	 */
 	path?: string | false;
+	/**
+	 * A chain for the route that answers with the document, and for no
+	 * other route: a guard, for one. What the chain requires of the context,
+	 * `openapi()` requires where it is used.
+	 */
+	use?: Chain<any, Requires, any>;
 	/**
 	 * Writes a schema as JSON Schema, for a library whose schemas do not
 	 * do it themselves (Standard JSON Schema). Asked first for every schema.
@@ -596,16 +604,21 @@ function properties(
  * The document is made once, when the app's handler is created, and a
  * schema that cannot be written as JSON Schema is an error then.
  */
-export function openapi(options: OpenApiOptions) {
-	return chain().onRoutesResolved(({ routes, add, prefix }) => {
+export function openapi<Requires extends object = BaseContext>(
+	options: OpenApiOptions<Requires>,
+) {
+	return chain<Requires>().onRoutesResolved(({ routes, add, prefix }) => {
 		const path = options.path ?? "/openapi.json";
 		if (path === false) return;
 
 		const body = JSON.stringify(openapiDocument(routes, options));
-		add("GET", (prefix === "/" ? "" : prefix) + path, () => {
+		const pattern = (prefix === "/" ? "" : prefix) + path;
+		const answer = () => {
 			const response = new BartokResponse(body);
 			response.contentType = "application/json";
 			return response;
-		});
+		};
+		if (options.use === undefined) add("GET", pattern, answer);
+		else add("GET", pattern, options.use as Chain<any, any, any>, answer);
 	});
 }

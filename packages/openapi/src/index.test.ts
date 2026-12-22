@@ -871,6 +871,37 @@ suite("openapi()", () => {
 		expect((await handler(request("/openapi.json"))).status).toBe(404);
 	});
 
+	test("a chain for the document's route is for that route alone", async () => {
+		let staff = false;
+		const staffOnly = chain().beforeHandler(() =>
+			staff ? undefined : empty({ status: 401 }),
+		);
+		const handler = bartok()
+			.use(openapi({ info, use: staffOnly }))
+			.get("/a", () => text("a"))
+			.createHandler();
+
+		expect((await handler(request("/openapi.json"))).status).toBe(401);
+		expect((await handler(request("/a"))).status).toBe(200);
+
+		staff = true;
+		const response = await handler(request("/openapi.json"));
+		expect(response.status).toBe(200);
+		const document = JSON.parse(response.body as string) as OpenApiDocument;
+		expect(Object.keys(document.paths)).toEqual(["/a"]);
+	});
+
+	test("what the chain requires of the context, openapi() requires", () => {
+		const forUser = chain<BaseContext & { user: string }>().beforeHandler(
+			(ctx) => (ctx.user === "staff" ? undefined : empty({ status: 403 })),
+		);
+		const described = openapi({ info, use: forUser });
+
+		bartok().decorate("user", "staff").use(described);
+		// @ts-expect-error: the app has no `user`
+		bartok().use(described);
+	});
+
 	test("adds no route when it is told not to", async () => {
 		const handler = bartok()
 			.use(openapi({ info, path: false }))
