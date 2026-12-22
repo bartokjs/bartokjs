@@ -6,7 +6,7 @@ No, Béla Bartók is a great composer of folk-influenced modern classical music.
 
 ## Where does it run?
 
-On Node 22 and later, Bun, and Deno, with the same `serve()` and the same file. Without a server of your own, on Cloudflare Workers, AWS Lambda, Fastly Compute, and on platforms that take a Fetch API handler, like Netlify and Vercel. [Going live](guide/going-live.md#without-a-server-of-your-own) links to a page for each.
+On Node 22 and later, Bun, and Deno, with the same `serve()` and the same file. Without a server of your own, on Cloudflare Workers, AWS Lambda, Fastly Compute, and on platforms that take a Fetch API handler, like Netlify and Vercel. See [Going live](guide/going-live.md#without-a-server-of-your-own) for a link to each platform's page.
 
 ## Is it built on the Fetch API, like Hono?
 
@@ -14,7 +14,7 @@ You can return a Fetch `Response` from a handler and get a Fetch `Request` with 
 
 ## Why `/links/{id}` and not `/links/:id`?
 
-Because TypeScript can tell where a name ends when it's in braces, and it can't with a colon, and because it's the syntax of URI Templates and of OpenAPI. [Why braces instead of a colon?](guide/routes.md#why-braces-instead-of-a-colon) has the long answer. A pattern with a colon isn't an error, by the way. It's a route for a path that has a colon in it.
+Because TypeScript can tell where a name ends when it's in braces, and it can't with a colon, and because it's the syntax of URI Templates and of OpenAPI. See [Why braces instead of a colon?](guide/routes.md#why-braces-instead-of-a-colon) for the long answer. A pattern with a colon isn't an error, by the way. It's a route for a path that has a colon in it.
 
 ## Where's `req.body`? Where's `req.query`?
 
@@ -64,11 +64,11 @@ There's [a page for that](whats-it-called-in-bartok.md).
 
 Fastify is built for Node. The same Bartok app runs on Node, Bun, and Deno, and on platforms like Cloudflare Workers and AWS Lambda.
 
-Hono builds on the Fetch API's `Request` and `Response`, so on Node it needs an adapter that converts every request and response. Bartok uses Node's own request, which makes it faster there. Bartok's defaults are also safer: [Security](guide/security.md#what-you-already-have) lists them. And Bartok types the context more strictly. Hono asks you to declare the types of its `Variables` yourself, and in Bartok, [a handler's context only has what the hooks before it added](guide/context-and-types.md).
+Hono builds on the Fetch API's `Request` and `Response`, so on Node it needs an adapter that converts every request and response. Bartok uses Node's own request, which makes it faster there. Bartok's defaults are also safer. See [Security](guide/security.md#what-you-already-have) for the list. And Bartok types the context more strictly. Hono asks you to declare the types of its `Variables` yourself, and in Bartok, [a handler's context only has what the hooks before it added](guide/context-and-types.md).
 
 Elysia is more focused on Bun. Bartok has the same `serve()` on Node, Bun, and Deno.
 
-[What's it called in Bartok?](whats-it-called-in-bartok.md) maps the names you know from each framework to Bartok's.
+See [What's it called in Bartok?](whats-it-called-in-bartok.md) for the names you know from each framework, and what to look for in Bartok.
 
 ## Is it ready for production?
 
