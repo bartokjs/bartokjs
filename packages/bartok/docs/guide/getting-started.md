@@ -1,7 +1,5 @@
 # Getting started
 
-<!-- TODO(fatih): The opening is yours. What follows is only the mechanics: install it, write an app, run it, see what it answers. -->
-
 ## Install
 
 ```sh

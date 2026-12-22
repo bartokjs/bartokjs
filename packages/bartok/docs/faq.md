@@ -64,7 +64,7 @@ There's [a page for that](whats-it-called-in-bartok.md).
 
 Fastify is built for Node whereas Bartok runs on Node, Bun, and Deno, and on platforms like Cloudflare Workers and AWS Lambda. Bartok also types the context more strictly. In Fastify, you declare the type of a request decorator globally, so every handler has it, including the handlers of routes that the decorator's hook doesn't run for. In Bartok, [a handler's context only has what the hooks before it added](guide/context-and-types.md).
 
-Hono builds on the Fetch API's `Request` and `Response`, so on Node it needs an adapter that converts every request and response. Bartok uses Node's own request, which makes it faster there. Bartok's defaults are also safer. See [Security](guide/security.md#what-you-already-have) for the list. Hono's context is typed by declaration too: You write the types of its `Variables` yourself, and in Bartok, the hooks before a handler determine the types of its context.
+Hono builds on the Fetch API's `Request` and `Response`, so on Node it needs an adapter that converts every request and response. Bartok has a thinner layer over Node's own APIs, which makes it faster there. Bartok's defaults are also safer. See [Security](guide/security.md#what-you-already-have) for the list. Hono's context is typed by declaration too: You write the types of its `Variables` yourself, and in Bartok, the hooks before a handler determine the types of its context.
 
 Elysia is more focused on Bun. Bartok has the same `serve()` on Node, Bun, and Deno.
 
@@ -72,8 +72,4 @@ See [What's it called in Bartok?](whats-it-called-in-bartok.md) for the names yo
 
 ## Is it ready for production?
 
-<!-- TODO(fatih): A draft. Yours to confirm: breaking changes in any release before 1.0, release notes that list them, and what 1.0 promises. -->
-
-That depends on how much change you can take. Bartok's version starts with a zero. Until 1.0, a release can have breaking changes, and the release notes list them, so pinning an exact version is the safe choice. From 1.0 on, the API only breaks in a major version.
-
-Bartok Pages and its renderers are preliminary versions, and their APIs will change more than the core's.
+Only if you're feeling brave: Until we hit 1.0, expect breaking changes, missing features, and bugs.
