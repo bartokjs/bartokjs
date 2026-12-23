@@ -223,6 +223,39 @@ const app = bartok()
 
 We don't return anything for a 405 or a 400 here, which means that we're happy with the default response.
 
+### A catch-all route or `onNoRoute`?
+
+In Hono you can write `app.all("*", …)` for a 404, and in Express the 404 handler is a middleware after the routes. A catch-all route can respond to unmatched requests in Bartok too, but it isn't the same thing as `onNoRoute`:
+
+- **A catch-all route is a route.** It has a pattern and parameters, a more specific route wins over it, and it's in your app's types. Use one when every path under it has something: a proxy, a file server, or a page for every path.
+- **`onNoRoute` runs when no route matched.** It's told why (`miss.status` is 404, 405, or 400), and it can leave the 405s as they are. Use it to change the response for a path that has nothing.
+
+A catch-all route also changes the response for a wrong method, because every path under it has a route now:
+
+```ts
+const app = bartok()
+  .get("/links", () => text("The links"))
+  .get("{+rest}", () => text("No such page", { status: 404 }));
+```
+
+Here, `POST /nowhere` gets a 405 with `Allow: GET, HEAD` and not a 404, because the catch-all route has that path for `GET`. With `all` in place of the second `get`, `POST /links` gets the catch-all's 404 and not a 405, because the catch-all route takes every method.
+
+`onNoRoute` doesn't run for a request that a catch-all route takes. If the catch-all route should leave some requests to it, the route can return [`NO_MATCH`](#letting-another-route-respond):
+
+```ts
+import { bartok, json, NO_MATCH, text } from "bartokjs";
+
+const app = bartok()
+  .onNoRoute((miss) => json({ error: "Not found" }, { status: miss.status }))
+  .get("{+rest}", (ctx) =>
+    ctx.request.path.startsWith("/api/")
+      ? NO_MATCH
+      : text("No such page", { status: 404 }),
+  );
+```
+
+`GET /api/nowhere` gets the JSON response with a 404 here, and `GET /nowhere` gets the page.
+
 ## Middleware
 
 Sometimes a hook isn't enough, because what you need has to happen _inside_ a function that somebody else calls. `AsyncLocalStorage` is like that: The store only exists inside the function you give to `run`. So are database libraries that take a function for a transaction. No pair of hooks can do this, since the rest of the request has to run inside that call.

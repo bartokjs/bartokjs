@@ -162,7 +162,7 @@ Other than that, the match is exact. `/Links` isn't `/links`, and `/links//42` i
 
 If no route has the path, the client gets an empty 404. If the path exists but not for that method, it's a 405 with an `Allow` header that lists the methods it does have. Most frameworks send a 404 for both, so your client code may be in for a small surprise. Bartok follows HTTP here, because "there's no such thing" and "you can't `POST` to this" are different mistakes, and the second one is easier to fix when you're told which methods would have worked. And if a parameter can't be decoded, as in `/links/%ff`, it's a 400.
 
-These responses are empty, and your hooks don't run for them. [Hooks](hooks.md#when-no-route-matches) explains why, and how to change both with `onNoRoute`.
+These responses are empty, and your hooks don't run for them. [Hooks](hooks.md#when-no-route-matches) explains why, and how to change both with `onNoRoute`. A catch-all route isn't a replacement for it. See [A catch-all route or `onNoRoute`?](hooks.md#a-catch-all-route-or-onnoroute) for the difference.
 
 A pattern that Bartok can't read isn't one of these cases. It's an error that's thrown when you add the route, so you'll see it as soon as your app starts:
 
