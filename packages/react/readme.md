@@ -15,16 +15,16 @@ import { Link, useLocation } from "@bartokjs/react";
   - `LinkContainer`, a `<div>` in which links to the app's pages navigate without loading a document, no matter who wrote them. It's for HTML from a CMS or from Markdown, which you set with `dangerouslySetInnerHTML`. It takes `replace`, `scroll`, `prefetch` (`"hover"`, `"tap"`, or `"never"`), and `preload` as a `Link` does, and it handles a click by the same rules as a `Link`.
   - `useLocation()`. Its `current` is the URL of the page that the component is on, from the page's first render on, and its `pending` is the URL of the page that's being navigated to.
   - `useNavigate()` and `useNavigationBlocker(condition)`.
-  - `useForm(serverForm, options)` for a form that's submitted to a server form, and `useRefetch(options)` to fetch the page's data again. The readme of Bartok Pages describes both.
+  - `useForm(serverForm, options)` for a form that's submitted to a server form, and `useRefetch(options)` to fetch the page's data again. See [Server forms](../pages/readme.md#server-forms) and [Refetching a page's data](../pages/readme.md#refetching-a-pages-data) for the details.
 
-  There's nothing here for the head of a page: A page or a layout exports it (`head`, see the readme of Bartok Pages).
+  There's nothing here for the head of a page: A page or a layout exports it as `head`. See [Exports](../pages/readme.md#exports) in the readme of Bartok Pages.
 
 - `@bartokjs/react/server` and `/browser` are the two halves of the renderer, and each exports `renderer`. The generated routes import them. An app doesn't.
 - `@bartokjs/react/vite` has `pages(options)`, the Vite plugin of an app whose pages are rendered with React. It registers the two modules as the renderer named `"react"`, and it includes the plugins of Bartok Pages. Its options are those of Bartok Pages, and `preamble`. It doesn't include React's own Vite plugin: Add `@vitejs/plugin-react` to the app's dev dependencies and to its plugins, before `pages()`. So an app upgrades Vite and React's plugin without waiting for a release of this package.
 
   Fast refresh needs a module of React's plugin to run in the browser before any component, and the generated routes import it first. `pages()` finds React's plugin among the app's plugins and names that module: `@vitejs/plugin-react/preamble`, or `@vitejs/plugin-react-swc/preamble`. The `preamble` option names another module, and `preamble: false` imports none.
 
-## What waits
+## Streaming and Suspense
 
 A page is sent as a stream (`renderToReadableStream`).
 
@@ -49,15 +49,17 @@ The built server loads the React build that `NODE_ENV` selects when the server s
 
 A server that has React in its bundle (a worker, which has no `process`) has to be built with the value defined: `define: { "process.env.NODE_ENV": '"production"' }` for the server's environment in Vite's configuration, unless the platform's Vite plugin already does that.
 
-## What is in `src/`
+## Errors while a page is rendered in the browser
 
-`nest.ts` (the parts as one element), `server.ts` and `browser.ts` (the two halves, each exporting `renderer`), `context.ts`, `link.tsx`, and `link-container.tsx` (what a page imports through `index.ts`), and `vite.ts`, which has `pages()`. `pages()` also names the preamble of React's fast refresh as the first import of the browser's generated routes. It reads the names of the app's plugins after Vite resolves the config, so it knows which of React's plugins the app has.
+When a page or a layout throws while it's rendered in the browser, Bartok Pages shows the level's `Boundary`. React also logs such an error to the console, as it does for any error boundary, so the error appears there twice.
 
-In development, `browser.ts` also tells React's fast refresh not to invalidate a page or a layout because of its exports that aren't components (`common`, `head`, `boundaryHead`). It does that through `window.__getReactRefreshIgnoredExports`, which React's Vite plugin calls. Bartok Pages applies an edit of those exports to the screen itself.
+## Requirements
 
-`browser.ts` puts an error boundary around each part of a page. The boundary tells Bartok Pages about an error that the part threw while it was rendered, and Bartok Pages then shows the level's `Boundary`. React logs such an error to the console too, as it does for any error boundary, so the error appears there twice.
+React 19 is required, for `use()` and for `ref` as a prop of `Link`. React, React DOM, Bartok Pages, and Vite are peer dependencies, so an app has one copy of each.
 
-The package is type-checked and tested against the core's source next to it, and not against its build, through `paths` in `tsconfig.json` (the build uses `tsconfig.build.json`, which doesn't have them) and aliases in `vitest.config.ts`. React, React DOM, and the core are peer dependencies, so an app has one copy of each. It requires React 19, for `use()` and for `ref` as a prop of `Link`.
+## The package's source
+
+See [`src/readme.md`](src/readme.md) for a description of the modules, if you want to read or change the package's source.
 
 ## License and credits
 

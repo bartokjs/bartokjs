@@ -15,15 +15,15 @@ import { Link, useLocation } from "@bartokjs/preact";
   - `LinkContainer`, a `<div>` in which links to the app's pages navigate without loading a document, no matter who wrote them. It's for HTML from a CMS or from Markdown, which you set with `dangerouslySetInnerHTML`. It takes `replace`, `scroll`, `prefetch` (`"hover"`, `"tap"`, or `"never"`), and `preload` as a `Link` does, and it handles a click by the same rules as a `Link`.
   - `useLocation()`. Its `current` is the URL of the page that the component is on, from the page's first render on, and its `pending` is the URL of the page that's being navigated to.
   - `useNavigate()` and `useNavigationBlocker(condition)`.
-  - `useForm(serverForm, options)` for a form that's submitted to a server form, and `useRefetch(options)` to fetch the page's data again. The readme of Bartok Pages describes both.
+  - `useForm(serverForm, options)` for a form that's submitted to a server form, and `useRefetch(options)` to fetch the page's data again. See [Server forms](../pages/readme.md#server-forms) and [Refetching a page's data](../pages/readme.md#refetching-a-pages-data) for the details.
 
-  There's nothing here for the head of a page: A page or a layout exports it (`head`, see the readme of Bartok Pages).
+  There's nothing here for the head of a page: A page or a layout exports it as `head`. See [Exports](../pages/readme.md#exports) in the readme of Bartok Pages.
 
 - `@bartokjs/preact/server` and `/browser` are the two halves of the renderer, and each exports `renderer`. The generated routes import them. An app doesn't.
 - `@bartokjs/preact/server-suspense` is the server half for pages with parts that suspend. The generated routes import it instead of `/server` when the plugin's `suspense` option is set.
 - `@bartokjs/preact/vite` has `pages(options)`, the Vite plugin of an app whose pages are rendered with Preact. It registers the two modules as the renderer named `"preact"`, and it includes the plugins of Bartok Pages. Its options are those of Bartok Pages, and `suspense`. It doesn't include Preact's own Vite preset: Add `@preact/preset-vite` to the app's dev dependencies and to its plugins, before `pages()`.
 
-## Libraries that are written for React
+## Using libraries that are written for React
 
 A library that imports `react` has to get Preact instead, everywhere it's loaded: in the browser bundle, in the server bundle, and by the runtime itself when the bundler leaves the library external, as Vite does for a server's dependencies. A bundler alias, which Preact's Vite plugin sets, only affects what's bundled. A library that the runtime imports gets React itself, if React is installed, and its first hook fails with "Invalid hook call", because Preact is what renders.
 
@@ -53,7 +53,7 @@ export default defineConfig({
 
 That's one entry for each such library, and for each of the libraries that it brings with it.
 
-## Parts that wait
+## Suspense
 
 Preact by itself can't suspend, and it renders a page synchronously, to a string. An app that uses `Suspense`, `lazy`, or `use` from `preact/compat` has to set the `suspense` option:
 
@@ -67,9 +67,13 @@ The server then waits for every part (`renderToStringAsync`) and sends the page 
 - Each part needs a `<Suspense>` around it. The server works without one, because Preact waits for the part anyway. The browser doesn't: In development, Preact reports `Missing Suspense` there, and the page isn't hydrated.
 - A promise that's created during rendering is created again on every render. Create it outside the component, or in a component above the `<Suspense>`.
 
-The files in `src/` are `nest.ts` (the parts as one element), `server.ts` and `browser.ts` (the two halves, each exporting `renderer`), `server-suspense.ts` (the server half that waits for the parts that suspend), `context.ts`, `link.tsx`, and `link-container.tsx` (what a page imports through `index.ts`: `Link`, `useLocation()`, `useNavigate()`, `useNavigationBlocker(condition)`), and `vite.ts`, which has `pages()`. `browser.ts` puts an error boundary around each part of a page. The boundary tells Bartok Pages about an error that the part threw while it was rendered, and Bartok Pages then shows the level's `Boundary`.
+## Requirements
 
-The package is type-checked and tested against the core's source next to it, and not against its build, through `paths` in `tsconfig.json` (the build uses `tsconfig.build.json`, which doesn't have them) and aliases in `vitest.config.ts`. Preact and the core are peer dependencies, so an app has one copy of each. `Suspense` is still only in `preact/compat`, and nothing here imports it except the tests.
+Preact, Bartok Pages, and Vite are peer dependencies, so an app has one copy of each.
+
+## The package's source
+
+See [`src/readme.md`](src/readme.md) for a description of the modules, if you want to read or change the package's source.
 
 ## License and credits
 
