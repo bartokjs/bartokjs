@@ -8,7 +8,7 @@
     "test": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "bartokjs": "^0.0.2"
+    "bartokjs": "^0.1.0"
   },
   "devDependencies": {
     "@fastly/js-compute": "^4.4.2",

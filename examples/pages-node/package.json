@@ -9,9 +9,9 @@
     "test": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@bartokjs/pages": "^0.0.2",
-    "@bartokjs/react": "^0.0.2",
-    "bartokjs": "^0.0.2",
+    "@bartokjs/pages": "^0.1.0",
+    "@bartokjs/react": "^0.1.0",
+    "bartokjs": "^0.1.0",
     "cross-env": "^10.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
