@@ -1,6 +1,6 @@
 # Bartok
 
-> A great composer (of type-safe servers).
+> A great composer — of type-safe servers
 
 Bartok is a server framework for JavaScript and TypeScript. It's:
 
