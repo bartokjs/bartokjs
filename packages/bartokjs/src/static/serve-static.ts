@@ -7,8 +7,8 @@ import {
 	realpathSync,
 	statSync,
 } from "node:fs";
-import { stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { readdir, stat } from "node:fs/promises";
+import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NO_MATCH, type NoMatch } from "../composer.ts";
 import type { HeadersInit } from "../headers.ts";
@@ -210,6 +210,9 @@ export interface ServeStaticOptions {
  * goes on to the next route that matches it, and to `onNoRoute`. So is a
  * path that the directory cannot have: one with an empty segment, or with a
  * segment that stands for a slash, a backslash or a NUL once it is decoded.
+ * On Windows, so is a name that the system reads as another: one with a
+ * colon, one that ends with a dot or a space, the name of a device, and
+ * the short name of a file (`GITIGN~1`).
  * A path cannot leave the directory. A link in the directory is followed,
  * wherever it leads.
  *
@@ -294,6 +297,13 @@ export function serveStatic(
 		respond = async (rest, request) => {
 			const segments = toSegments(rest, dotfiles);
 			if (!segments) return NO_MATCH;
+			if (
+				WINDOWS &&
+				segments.some((name) => SHORT_NAME.test(name)) &&
+				!(await listed(directory, segments, cleanUrls))
+			) {
+				return NO_MATCH;
+			}
 			const path = join(directory, ...segments);
 			// Asked for as a directory: a file is not what was meant.
 			const slash = rest.endsWith("/");
@@ -634,6 +644,52 @@ function tagOf(path: string): string {
 	return `"${hash.digest("base64url").slice(0, 22)}"`;
 }
 
+// Windows reads some names as other names, so that a file would be sent
+// under a name that the checks of a path have not seen: a colon names a
+// stream of a file (`app.js::$DATA` is `app.js`), a dot or a space at the
+// end is dropped, and the name of a device is the device in every
+// directory. No file there has such a name.
+const WINDOWS = sep === "\\";
+const READ_AS_ANOTHER =
+	/:|[. ]$|^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i;
+// And a file there can have a second, short name (`GITIGN~1` for
+// `.gitignore`), which has no dot at its start.
+const SHORT_NAME = /~\d/;
+
+// Whether each name of a path that looks like a short name is the name that
+// its directory lists, and so the file's own.
+async function listed(
+	directory: string,
+	segments: string[],
+	cleanUrls: boolean,
+): Promise<boolean> {
+	let folder = directory;
+	for (const [at, name] of segments.entries()) {
+		if (SHORT_NAME.test(name)) {
+			let names: string[];
+			try {
+				names = await readdir(folder);
+			} catch {
+				return false;
+			}
+			// As the file system compares, more or less: a name that it
+			// takes for another one is refused, which is the safe side.
+			const lower = name.toLowerCase();
+			const html = cleanUrls && at === segments.length - 1;
+			if (
+				!names.some((own) => {
+					own = own.toLowerCase();
+					return own === lower || (html && own === `${lower}.html`);
+				})
+			) {
+				return false;
+			}
+		}
+		folder = join(folder, name);
+	}
+	return true;
+}
+
 // The names that the rest of a path has, one for each segment, or nothing
 // for a path that no directory has a file for.
 function toSegments(rest: string, dotfiles: boolean): string[] | undefined {
@@ -657,6 +713,7 @@ function toSegments(rest: string, dotfiles: boolean): string[] | undefined {
 			name === ".." ||
 			// What would be read as more than one name, or cut the name short.
 			/[/\\\0]/.test(name) ||
+			(WINDOWS && READ_AS_ANOTHER.test(name)) ||
 			(!dotfiles && name.startsWith("."))
 		) {
 			return undefined;
