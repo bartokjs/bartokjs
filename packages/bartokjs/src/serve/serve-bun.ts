@@ -166,7 +166,7 @@ function tlsOf(options: ServerOptions, platform: BunServerOptions): unknown {
 
 	if (typeof own !== "object" || Array.isArray(own)) {
 		throw new TypeError(
-			"serve(): tls is given twice, in the second argument and as a list in Bun's options: put all of it in the list",
+			"serve(): tls is set twice, in the second argument and as a list in Bun's options: put all of it in the list",
 		);
 	}
 	for (const key in shared) {
@@ -175,7 +175,7 @@ function tlsOf(options: ServerOptions, platform: BunServerOptions): unknown {
 			(own as Record<string, unknown>)[key] !== undefined
 		) {
 			throw new TypeError(
-				`serve(): ${key} is given twice, in tls and in the tls of Bun's options: give it in only one of them`,
+				`serve(): ${key} is set twice, in tls and in the tls of Bun's options: set it in only one of them`,
 			);
 		}
 	}

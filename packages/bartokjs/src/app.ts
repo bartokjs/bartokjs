@@ -706,7 +706,7 @@ export class App<
 			const plugin = args[i] as Composer<any, any, any, any, any, any>;
 			if (plugin instanceof App) {
 				throw new TypeError(
-					`Route ${method} ${pattern}: a chain that is given to a route cannot have routes of its own`,
+					`Route ${method} ${pattern}: a chain that is passed to a route cannot have routes of its own`,
 				);
 			}
 			// A route hook of the chain is for this route only.
@@ -1226,7 +1226,7 @@ export class App<
 	): Handler<Requires, Serialized, any> {
 		if (typeof options === "function") {
 			throw new TypeError(
-				"An app's createHandler() takes no handler: add routes, and use onNoRoute() for requests that match no route",
+				"An app's createHandler() does not accept a handler: add routes, and use onNoRoute() for requests that match no route",
 			);
 		}
 
@@ -1379,7 +1379,7 @@ export class App<
 							for (let i = 0; i < args.length - 1; i++) {
 								if (args[i] instanceof App) {
 									throw new TypeError(
-										`Route ${method} ${pattern}: a chain that is given to a route cannot have routes of its own`,
+										`Route ${method} ${pattern}: a chain that is passed to a route cannot have routes of its own`,
 									);
 								}
 								for (const added of hooksOf(args[i])) {

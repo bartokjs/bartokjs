@@ -100,7 +100,7 @@ export function responses(map: ResponseSchemas, fn?: Bringing): unknown {
 // would have the declaration in the types of whatever called it, and
 // nowhere else.
 type NotCalled =
-	"A function that declares is given to a hook or to an error map, and is not called";
+	"The result of responses() or failsWith() must be passed to a hook or to an error map, and cannot be called";
 
 // A function with what it brings to the meta of the routes that it runs
 // for: pairs of an entry and what sets it, in the order they were said.

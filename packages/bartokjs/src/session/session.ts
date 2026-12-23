@@ -160,7 +160,7 @@ export function session<Data, Ctx extends BaseContext = BaseContext>(
 	const maxAge = options.maxAge ?? 300;
 	if (!Number.isInteger(maxAge) || maxAge <= 0) {
 		throw new TypeError(
-			`The maxAge of a session has to be a whole number of seconds above zero, not ${maxAge}`,
+			`A session's maxAge must be a whole number of seconds above zero, not ${maxAge}`,
 		);
 	}
 

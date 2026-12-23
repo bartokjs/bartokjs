@@ -752,7 +752,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					// The written routes have the server forms of `source` alone.
 					if (named && !fromRoot.startsWith(resolved.source + "/")) {
 						this.warn(
-							`${fromRoot} has a function of the server (a form, a mutation, a query) and is not in ${resolved.source}, where they are looked for: the written routes have none of it. \`source\` of routes() says where they are.`,
+							`${fromRoot} has a server function (a form, a mutation, or a query) and is outside ${resolved.source}, so the generated routes do not include it. Server functions are only found under \`source\` of routes(): move the file, or change \`source\`.`,
 						);
 					}
 
@@ -839,14 +839,14 @@ function checkMode(route: Route): void {
 			`${route.page}: ` +
 				(mode === "server"
 					? `the mode "server" is not implemented yet`
-					: `there is no mode "${mode}"`) +
-				`. A page's mode is "hydrate" or "client"`,
+					: `invalid mode "${mode}"`) +
+				`. A page's mode must be "hydrate" or "client"`,
 		);
 	}
 
 	if (route.data !== undefined && mode !== "client") {
 		throw new Error(
-			`${route.page}: \`data\` only applies to a page whose mode is "client": it says whether the document includes the page's data`,
+			`${route.page}: \`data\` only applies to a page whose mode is "client": it sets whether the document includes the page's data`,
 		);
 	}
 }
@@ -862,7 +862,7 @@ function rendererOf(
 		const named = renderers.get(route.renderer);
 		if (named) return named;
 		throw new Error(
-			`${route.page}: there is no renderer named "${route.renderer}"` +
+			`${route.page}: unknown renderer "${route.renderer}"` +
 				(names ? `. Available: ${names}` : ""),
 		);
 	}

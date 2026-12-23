@@ -844,7 +844,7 @@ const checks: Record<string, Check> = {
 		const twice = (platform: object) =>
 			assert.throws(
 				() => serve(hello, { ...QUIET, tls }, platform),
-				/given twice/,
+				/set twice/,
 			);
 		if (runtime === "node") {
 			twice({ key: "another" });

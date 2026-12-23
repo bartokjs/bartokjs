@@ -172,14 +172,14 @@ export class Cookie {
 		// is closed, whatever was meant.
 		if (attributes?.maxAge != null && !Number.isInteger(attributes.maxAge)) {
 			throw new TypeError(
-				`The maxAge of a cookie has to be a whole number of seconds, not ${attributes.maxAge}`,
+				`A cookie's maxAge must be a whole number of seconds, not ${attributes.maxAge}`,
 			);
 		}
 		if (
 			attributes?.expires != null &&
 			Number.isNaN(new Date(attributes.expires).getTime())
 		) {
-			throw new TypeError("The expires of a cookie has to be a date");
+			throw new TypeError("A cookie's expires must be a Date");
 		}
 
 		// One by one, and not by spreading: an attribute that is given as

@@ -100,7 +100,7 @@ function prepare(options: CorsOptions): Policy {
 		// A browser that cannot read the header keeps the answer for as long
 		// as it does without one.
 		throw new TypeError(
-			`cors: maxAge has to be a whole number of seconds, 0 or more, not ${maxAge}`,
+			`cors: maxAge must be a whole number of seconds, 0 or more, not ${maxAge}`,
 		);
 	}
 

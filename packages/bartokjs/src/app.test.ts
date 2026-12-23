@@ -286,7 +286,7 @@ describe("a request that no route can answer", () => {
 		expect(() =>
 			// @ts-expect-error: that is for a chain
 			app.createHandler(() => text("nothing here", { status: 404 })),
-		).toThrow(/takes no handler/);
+		).toThrow(/does not accept a handler/);
 	});
 });
 
@@ -1078,7 +1078,7 @@ describe("plugins for one route", () => {
 			// @ts-expect-error: an app has routes of its own
 			bartok().get("/a", sub, () => text("a")),
 		).toThrow(
-			"Route GET /a: a chain that is given to a route cannot have routes of its own",
+			"Route GET /a: a chain that is passed to a route cannot have routes of its own",
 		);
 	});
 });

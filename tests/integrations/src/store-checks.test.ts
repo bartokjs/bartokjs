@@ -107,7 +107,7 @@ describe("the rate limit store in memory, on the clock of this machine", () => {
 				make: () => memoryRateLimitStore(),
 				forward: () => Promise.resolve(),
 			}),
-		).toThrow(/give both, or neither/);
+		).toThrow(/require both `goTo` and `forward`, or neither/);
 	});
 });
 

@@ -149,7 +149,7 @@ export function makeProxy<Ctx extends BaseContext = BaseContext>(
 	const url = new URL(target);
 	if (url.protocol !== "http:" && url.protocol !== "https:") {
 		throw new TypeError(
-			`proxy() only supports http: and https: targets, and was given ${url.protocol}`,
+			`proxy() only supports http: and https: targets, not ${url.protocol}`,
 		);
 	}
 

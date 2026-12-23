@@ -122,7 +122,7 @@ export function storeChecks(
 	const waits = !under.goTo && !under.forward;
 	if (!waits && !(under.goTo && under.forward)) {
 		throw new TypeError(
-			"The checks of a rate limit store move the time with `goTo` and `forward`: give both, or neither to have them wait on the clock.",
+			"The rate limit store checks require both `goTo` and `forward`, or neither. With both, the checks move the time. With neither, they wait on the clock.",
 		);
 	}
 

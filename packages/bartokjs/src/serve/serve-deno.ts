@@ -141,7 +141,7 @@ export function serve(
 	const own = platform as { key?: unknown; cert?: unknown };
 	if (tls && (own.key !== undefined || own.cert !== undefined)) {
 		throw new TypeError(
-			"serve(): the key and the certificate are given twice, in tls and in Deno's options: give them in only one of them",
+			"serve(): the key and the certificate are set twice, in tls and in Deno's options: set them in only one of them",
 		);
 	}
 

@@ -1323,9 +1323,7 @@ describe("in Vite", () => {
 		);
 		await expect(
 			build([renderer(), fsRoutes({ renderer: "solid" }), routes()]),
-		).rejects.toThrow(
-			/there is no renderer named "solid"\. Available: "preact"/,
-		);
+		).rejects.toThrow(/unknown renderer "solid"\. Available: "preact"/);
 		await expect(
 			build([renderer(), renderer(), fsRoutes(), routes()]),
 		).rejects.toThrow(
@@ -1400,10 +1398,10 @@ describe("in Vite", () => {
 		);
 
 		await expect(build({ mode: () => "server" as never })).rejects.toThrow(
-			/^src\/routes\/\S+: the mode "server" is not implemented yet\. A page's mode is "hydrate" or "client"/,
+			/^src\/routes\/\S+: the mode "server" is not implemented yet\. A page's mode must be "hydrate" or "client"/,
 		);
 		await expect(build({ mode: () => "spa" as never })).rejects.toThrow(
-			/there is no mode "spa"/,
+			/invalid mode "spa"/,
 		);
 		await expect(
 			build({ mode: () => ({ mode: "hydrate", data: true }) }),

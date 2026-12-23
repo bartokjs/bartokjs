@@ -151,7 +151,7 @@ class NodeServer extends AbstractServer {
 			for (const key of KEYS) {
 				if (tls[key] !== undefined && platform[key] !== undefined) {
 					throw new TypeError(
-						`serve(): ${key} is given twice, in tls and in Node's options: give it in only one of them`,
+						`serve(): ${key} is set twice, in tls and in Node's options: set it in only one of them`,
 					);
 				}
 			}

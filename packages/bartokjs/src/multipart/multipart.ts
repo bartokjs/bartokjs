@@ -221,7 +221,7 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 			// Not left to the first part, which a limit of 0 would refuse
 			// as too large, with every part after it.
 			throw new TypeError(
-				`maxHeaderSize has to be a whole number above 0, not ${maxHeaderSize}: a part's headers are buffered, so they need a limit`,
+				`maxHeaderSize must be a whole number above 0, not ${maxHeaderSize}: a part's headers are buffered, so they need a limit`,
 			);
 		}
 		this.#maxHeaderSize = maxHeaderSize;
