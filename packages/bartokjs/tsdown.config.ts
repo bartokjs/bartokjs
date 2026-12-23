@@ -42,6 +42,7 @@ export default defineConfig([
 			"store-checks": "./src/store-checks.ts",
 			timeout: "./src/timeout/index.ts",
 			tracing: "./src/tracing/index.ts",
+			"trailing-slash": "./src/trailing-slash.ts",
 		},
 		fixedExtension: false,
 		format: ["esm"],

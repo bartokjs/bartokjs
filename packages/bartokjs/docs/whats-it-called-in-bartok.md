@@ -98,6 +98,7 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 | `express-rate-limit`, `@fastify/rate-limit`                           | [`rateLimit()`](reference/rate-limit.md)                                                                |
 | `connect-timeout`, Hono's `timeout()`                                 | [`timeout()`](reference/timeout.md)                                                                     |
 | Hono's `etag()`, `@fastify/etag`                                      | [`etag()`](reference/etag.md)                                                                           |
+| Hono's `trimTrailingSlash()`, Fastify's `ignoreTrailingSlash`         | [`trailingSlash()`](reference/trailing-slash.md). Without it, trailing slashes are ignored              |
 | OpenTelemetry instrumentation, `@fastify/otel`                        | [`tracing()`](reference/tracing.md)                                                                     |
 | JWT, bearer tokens, `@fastify/jwt`, Hono's `jwt()`                    | No helper: [a guard that checks the token](reference/tokens.md)                                         |
 | OpenAPI                                                               | [`openapi()`](https://github.com/bartokjs/bartokjs/tree/main/packages/openapi) from `@bartokjs/openapi` |

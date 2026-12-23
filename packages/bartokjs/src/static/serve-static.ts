@@ -12,9 +12,10 @@ import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NO_MATCH, type NoMatch } from "../composer.ts";
 import type { HeadersInit } from "../headers.ts";
-import { bartok } from "../http.ts";
+import { bartok, meta } from "../http.ts";
 import type { BartokRequest } from "../request.ts";
 import { BartokResponse } from "../response.ts";
+import { trailingSlashPolicy } from "../trailing-slash.ts";
 import { contentTypeOf, file, type FileOptions } from "./file.ts";
 
 /** A file that `serveStatic()` is about to send. */
@@ -495,10 +496,12 @@ export function serveStatic(
 	// says which of the two is asked for. The app's type says the one
 	// route alone: a path of these is in no type.
 	let app = all as unknown as WithGet;
+	// `trailingSlash()` would send `/docs/` to `/docs`, and this back again.
+	const slashIsOurs = meta(trailingSlashPolicy, "ignore");
 	const bases = new Set(fixed.map((key) => key.replace(/\/$/, "")));
 	for (const base of bases) {
 		const pattern = base.split("/").map(encodeURIComponent).join("/") || "/";
-		app = app.get(pattern, (ctx) =>
+		app = app.get(pattern, slashIsOurs, (ctx) =>
 			byKey(ctx.request.path.endsWith("/") ? `${base}/` : base, ctx.request),
 		);
 	}
@@ -508,6 +511,7 @@ export function serveStatic(
 interface WithGet {
 	get(
 		pattern: string,
+		hooks: ReturnType<typeof meta>,
 		handler: (ctx: { request: BartokRequest }) => BartokResponse | NoMatch,
 	): WithGet;
 }

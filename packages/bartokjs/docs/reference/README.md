@@ -28,6 +28,7 @@ Every function, every option, and every caveat, with a page for each part. These
 
 - [Declining a request](declining-a-request.md): `NO_MATCH`
 - [Rewrites](rewrites.md): `rewrite()`
+- [Trailing slash](trailing-slash.md): `trailingSlash()`
 - [Calling your own app](calling-your-own-app.md): `selfFetch()` and `dispatch()`
 - [Mounting a Fetch handler](mounting-a-fetch-handler.md): `mount()`
 - [Proxy](proxy.md): `proxy()`

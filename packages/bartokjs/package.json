@@ -80,7 +80,8 @@
     "./static": "./dist/static.js",
     "./store-checks": "./dist/store-checks.js",
     "./timeout": "./dist/timeout.js",
-    "./tracing": "./dist/tracing.js"
+    "./tracing": "./dist/tracing.js",
+    "./trailing-slash": "./dist/trailing-slash.js"
   },
   "publishConfig": {
     "access": "public",

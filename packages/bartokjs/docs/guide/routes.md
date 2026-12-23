@@ -152,7 +152,7 @@ If you've used `app.all` as a kind of middleware in Express or Hono, that won't 
 
 Bartok cleans up the path before it looks for a route, so you don't have to add a route for every way of writing it:
 
-- **A trailing slash doesn't matter.** `/links/` goes to the same route as `/links`.
+- **A trailing slash doesn't matter.** `/links/` goes to the same route as `/links`. If you want a page to have a single URL, [`trailingSlash()`](../reference/trailing-slash.md) can redirect one to the other.
 - **Dots are resolved**, like a browser does: `/links/../bartok` is `/bartok`.
 - **The query string isn't a part of it.** `/links?page=2` is `/links`.
 
