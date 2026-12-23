@@ -1,6 +1,6 @@
 {
   "name": "bartokjs",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A type-safe server framework for JavaScript and TypeScript",
   "keywords": [
     "http",

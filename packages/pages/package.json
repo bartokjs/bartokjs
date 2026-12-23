@@ -1,6 +1,6 @@
 {
   "name": "@bartokjs/pages",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A metaframework built on top of Bartok and Vite: pages with layouts, data from the server, a head, and client-side navigation, with the UI library of your choice",
   "keywords": [
     "bartok",
