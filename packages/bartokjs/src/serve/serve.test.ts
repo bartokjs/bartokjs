@@ -16,7 +16,8 @@ const runtimes: ServeSuite[] = [
 	{
 		runtime: "deno",
 		command: "deno",
-		args: ["run", "-A", join(here, "fixture-deno.ts")],
+		// The flag is for `reusePort`, which Deno ends the process without.
+		args: ["run", "-A", "--unstable-net", join(here, "fixture-deno.ts")],
 	},
 ];
 

@@ -802,6 +802,37 @@ const checks: Record<string, Check> = {
 			}
 		},
 
+	"a port is shared with reusePort, on Linux": async (serve, runtime) => {
+		// The other systems refuse it or give the port to the last server
+		// alone. That of uWebSockets.js has a check of its own.
+		if (process.platform !== "linux" || runtime === "uwebsockets") return;
+
+		const free = serve(hello, QUIET);
+		await free.ready;
+		const port = free.address!.port;
+		await within(free.close(), 2000, "close()");
+
+		const named = (name: string) =>
+			serve(
+				bartok().get("/name", () => text(name)),
+				{ ...QUIET, port, reusePort: true },
+			);
+		const first = named("first");
+		await first.ready;
+		const second = named("second");
+		await second.ready;
+		assert.equal(second.address!.port, port);
+
+		// The kernel gives a connection to either. Without the first, the
+		// second has them all, so it was listening too.
+		const ask = async () =>
+			await (await fetch(`http://127.0.0.1:${port}/name`)).text();
+		assert.match(await ask(), /^(first|second)$/);
+		await within(first.close(), 2000, "close()");
+		assert.equal(await ask(), "second");
+		await within(second.close(), 2000, "close()");
+	},
+
 	"a key of tls is given in one place": async (serve, runtime) => {
 		if (runtime === "uwebsockets") return;
 
