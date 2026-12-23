@@ -212,6 +212,9 @@ function run(
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// The limit of a hook, as `vitest.config.ts` has it.
+const HOOK_TIMEOUT = 180_000;
+
 function suite(renderer: string, mode: Mode) {
 	const dev = mode.startsWith("dev");
 	// The runtime that is not Node, where it is another.
@@ -255,6 +258,7 @@ function suite(renderer: string, mode: Mode) {
 		let errors: string[] = [];
 
 		beforeAll(async () => {
+			const began = Date.now();
 			const port = await freePort();
 			// Where `serve()` and Vite listen unless they are told otherwise.
 			host = `http://localhost:${port}`;
@@ -420,19 +424,34 @@ function suite(renderer: string, mode: Mode) {
 			let gone = false;
 			void started.exited.then(() => (gone = true));
 
+			// Before the hook's own limit, which would say nothing of what
+			// the server did.
+			const until = began + HOOK_TIMEOUT - 10_000;
+			let last = "nothing";
 			for (;;) {
 				if (gone) {
 					throw new Error("The server stopped:\n" + started.output.join(""));
 				}
 
-				const ready = await fetch(host + "/")
-					.then(
-						async (response) =>
-							response.status === 200 &&
-							(await response.text()).includes("Hello world!"),
-					)
-					.catch(() => false);
+				const ready = await fetch(host + "/", {
+					signal: AbortSignal.timeout(20_000),
+				}).then(
+					async (response) => {
+						const body = await response.text();
+						last = `${response.status} ${body.slice(0, 300)}`;
+						return response.status === 200 && body.includes("Hello world!");
+					},
+					(error: unknown) => {
+						last = String(error);
+						return false;
+					},
+				);
 				if (ready) break;
+				if (Date.now() > until) {
+					throw new Error(
+						`The server did not answer in time. The last answer: ${last}\nWhat it printed:\n${started.output.join("")}`,
+					);
+				}
 				await sleep(250);
 			}
 
