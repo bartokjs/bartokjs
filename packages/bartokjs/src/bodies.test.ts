@@ -1148,7 +1148,7 @@ describe("a codec", () => {
 
 		expectTypeOf(response.status).toEqualTypeOf<202>();
 		expectTypeOf(response.contentType).toEqualTypeOf<"application/x-dated">();
-		expectTypeOf(response.$clientBody).toEqualTypeOf<
+		expectTypeOf(response["~clientBody"]).toEqualTypeOf<
 			{ at: Date } | undefined
 		>();
 		expect(response.status).toBe(202);

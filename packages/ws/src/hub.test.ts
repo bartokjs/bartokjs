@@ -164,7 +164,7 @@ describe("the type of a route of WebSockets", () => {
 			.get("/echo", ({ request }) => webSocket(request));
 		expectTypeOf<Undeclared<typeof app>>().toEqualTypeOf<{}>();
 		type Answer = Extract<
-			(typeof app)["$app"]["routes"],
+			(typeof app)["~app"]["routes"],
 			{ pattern: "/echo" }
 		>["response"];
 		expectTypeOf<Answer["status"]>().toEqualTypeOf<403>();

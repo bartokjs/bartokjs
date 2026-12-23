@@ -272,7 +272,7 @@ export interface TypedResponse<
 	 * is the body after a round trip through `JSON.stringify` and
 	 * `JSON.parse`.
 	 */
-	readonly $clientBody?: ClientBody;
+	readonly "~clientBody"?: ClientBody;
 	serialize(ctx: BaseContext): Awaitable<SerializedResponse>;
 }
 
@@ -327,7 +327,7 @@ export class JsonResponse<
 	}
 
 	declare readonly [TYPED_RESPONSE]: true;
-	declare readonly $clientBody?: JsonRoundtrip<Body>;
+	declare readonly "~clientBody"?: JsonRoundtrip<Body>;
 	declare contentType: ContentType;
 
 	typedBody: Body;
@@ -363,7 +363,7 @@ export class TextResponse<
 	}
 
 	declare readonly [TYPED_RESPONSE]: true;
-	declare readonly $clientBody?: string;
+	declare readonly "~clientBody"?: string;
 	declare contentType: ContentType;
 
 	typedBody: string;
@@ -395,7 +395,7 @@ export class EmptyResponse<const Status extends number = 204>
 	}
 
 	declare readonly [TYPED_RESPONSE]: true;
-	declare readonly $clientBody?: undefined;
+	declare readonly "~clientBody"?: undefined;
 	declare contentType: undefined;
 	declare readonly typedBody: null;
 

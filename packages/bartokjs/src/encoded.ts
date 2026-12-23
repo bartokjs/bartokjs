@@ -231,7 +231,7 @@ export class EncodedResponse<
 	}
 
 	declare readonly [TYPED_RESPONSE]: true;
-	declare readonly $clientBody?: Body;
+	declare readonly "~clientBody"?: Body;
 	declare contentType: ContentType;
 
 	typedBody: Body;

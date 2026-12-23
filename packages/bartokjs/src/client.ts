@@ -440,7 +440,7 @@ type Declared<R> = R extends Marker
 	: R extends {
 				readonly status: infer Status;
 				readonly contentType: infer ContentType;
-				readonly $clientBody?: infer Body;
+				readonly "~clientBody"?: infer Body;
 		  }
 		? {
 				status: Status;

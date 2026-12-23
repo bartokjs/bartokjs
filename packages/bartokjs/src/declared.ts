@@ -11,7 +11,7 @@ import type { StandardSchema } from "./schema.ts";
  * (`Extract<R, { status: 404 }>["typedBody"]`).
  */
 export interface Marker extends TypedResponse<never, never, never, never> {
-	readonly $clientBody: never;
+	readonly "~clientBody": never;
 }
 
 declare const DECLARES: unique symbol;

@@ -549,7 +549,7 @@ const BAD_PARAMETER: NoRoute = Object.freeze({ status: 400 });
 
 /**
  * The part of an app or a plugin that `use()` reads: the type of one
- * property, `$app`.
+ * property, `~app`.
  *
  * The overloads of `use()` for an app come before the overload for a
  * chain. If their parameter were an `App`, the type checker would infer its
@@ -557,7 +557,7 @@ const BAD_PARAMETER: NoRoute = Object.freeze({ status: 400 });
  * thousands of instantiations for every `use()` of a chain, and several
  * times as many for a chain whose type is written with an alias
  * (`Chain<…>`), because a reference through an alias counts as another
- * type for the checker's depth limit. A chain has no `$app`, so the checker
+ * type for the checker's depth limit. A chain has no `~app`, so the checker
  * has no members to compare.
  */
 export interface UsedApp<
@@ -625,11 +625,11 @@ export class App<
 	}
 
 	/** Type only, never set: the routes. Read it with `RoutesOf`. */
-	declare readonly $routes?: [Routes];
+	declare readonly "~routes"?: [Routes];
 	/** Type only, never set: whether this is a plugin or an app. */
-	declare readonly $isPlugin?: IsPlugin;
+	declare readonly "~isPlugin"?: IsPlugin;
 	/** Type only, never set: the part of an app that `use()` reads. */
-	declare readonly $app: UsedApp<
+	declare readonly "~app": UsedApp<
 		Requires,
 		Provides,
 		Typed,
@@ -859,7 +859,7 @@ export class App<
 	>;
 	override use<R extends object, P extends object, OP extends Typed, OR>(
 		other: {
-			readonly $app: UsedApp<R, P, Typed, Serialized, OP, OR, false>;
+			readonly "~app": UsedApp<R, P, Typed, Serialized, OP, OR, false>;
 		} & RequirementsMet<Context<Requires, Provides>, R>,
 	): App<
 		Requires,
@@ -873,7 +873,7 @@ export class App<
 	>;
 	override use<R extends object, P extends object, OP extends Typed, OR>(
 		other: {
-			readonly $app: UsedApp<R, P, Typed, Serialized, OP, OR, true>;
+			readonly "~app": UsedApp<R, P, Typed, Serialized, OP, OR, true>;
 		} & RequirementsMet<Context<Requires, Provides>, R>,
 	): App<
 		Requires,
@@ -907,7 +907,7 @@ export class App<
 	>(
 		prefix: Prefix,
 		other: {
-			readonly $app: UsedApp<R, P, Typed, Serialized, OP, OR, false>;
+			readonly "~app": UsedApp<R, P, Typed, Serialized, OP, OR, false>;
 		} & RequirementsMet<Context<Requires, Provides>, R>,
 	): App<
 		Requires,
@@ -929,7 +929,7 @@ export class App<
 	>(
 		prefix: Prefix,
 		other: {
-			readonly $app: UsedApp<R, P, Typed, Serialized, OP, OR, true>;
+			readonly "~app": UsedApp<R, P, Typed, Serialized, OP, OR, true>;
 		} & RequirementsMet<Context<Requires, Provides>, R>,
 	): App<
 		Requires,
@@ -946,17 +946,17 @@ export class App<
 		prefixOrOther:
 			| string
 			| Composer<any, any, Typed, Serialized, any, any>
-			| { readonly $app: unknown }
+			| { readonly "~app": unknown }
 			| ((...args: any[]) => unknown),
 		maybeOther?:
 			| Composer<any, any, Typed, Serialized, any, any>
-			| { readonly $app: unknown },
+			| { readonly "~app": unknown },
 	): any {
 		if (typeof prefixOrOther === "function") {
 			return super.use(prefixOrOther as any);
 		}
 		const prefixed = typeof prefixOrOther === "string";
-		// What has `$app` in its type is an app: see `UsedApp`.
+		// What has `~app` in its type is an app: see `UsedApp`.
 		const other = (prefixed ? maybeOther : prefixOrOther) as Composer<
 			any,
 			any,

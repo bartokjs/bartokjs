@@ -203,7 +203,7 @@ export class MetaKey<T, D extends T | undefined = undefined> {
 	 */
 	readonly description: string | undefined;
 	// Only so that `T` is part of the type.
-	declare readonly $type?: T;
+	declare readonly "~type"?: T;
 
 	constructor(defaultValue: D, description?: string) {
 		this.default = defaultValue;
@@ -460,7 +460,7 @@ export interface Handler<Requires, Serialized, Produced = never> {
 	 * Every typed response that the handler can return. Exists only in the
 	 * type, and is never set. Read it with `ProducedBy`.
 	 */
-	readonly $produced?: [Produced];
+	readonly "~produced"?: [Produced];
 }
 
 /** Every typed response a handler can return. */
