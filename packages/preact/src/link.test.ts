@@ -61,7 +61,7 @@ describe("Preact's Link", () => {
 
 	test("is nothing without a page around it", () => {
 		expect(() => renderToString(h(Link, { href: "/" }))).toThrow(
-			"There is no navigation here: not inside a page",
+			"useNavigation() was called outside a page",
 		);
 	});
 });
@@ -90,7 +90,7 @@ describe("Preact's LinkContainer", () => {
 
 	test("is nothing without a page around it", () => {
 		expect(() => renderToString(h(LinkContainer, {}))).toThrow(
-			"There is no navigation here: not inside a page",
+			"useNavigation() was called outside a page",
 		);
 	});
 });

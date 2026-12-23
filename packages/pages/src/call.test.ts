@@ -37,7 +37,7 @@ describe("the path of a function of the server", () => {
 
 	test("is none for a page without one of its parameters", () => {
 		expect(() => callPath("/orgs/{org}", "abc", { team: "1" })).toThrow(
-			/no `org` in its path/,
+			/path has no `org` parameter/,
 		);
 		expect(() => callPath("/orgs/{constructor}", "abc", {})).toThrow(
 			/no `constructor`/,
@@ -212,7 +212,7 @@ describe("a query in the browser", () => {
 		const { asked } = browser(() => says({ pages: "dev", ok: true }));
 
 		await expect(query("abc", "/teams/{team}")()).rejects.toThrow(
-			/no `team` in its path/,
+			/path has no `team` parameter/,
 		);
 		expect(asked).toEqual([]);
 	});
@@ -252,10 +252,10 @@ describe("the page that a function of the server is called for", () => {
 		// A page under `/teams/{org}`: it has an `org`, and not this one.
 		const asked = browser(3, { org: "red" });
 		await expect(mutation("abc", "/orgs/{org}", [1, 2])()).rejects.toThrow(
-			/from a page that is not under it.*fn\.at\(/,
+			/from a page that is not under \/orgs\/\{org\}.*fn\.at\(/,
 		);
 		await expect(query("abc", "/orgs/{org}", [1, 2])()).rejects.toThrow(
-			/from a page that is not under it/,
+			/from a page that is not under /,
 		);
 		expect(asked).toEqual([]);
 	});
@@ -286,11 +286,13 @@ describe("the page that a function of the server is called for", () => {
 		const rename = mutation("abc", "/orgs/{org}", [1, 2]);
 
 		await expect(rename.at("/teams/red")()).rejects.toThrow(
-			/called for \/teams\/red, which is no page under it/,
+			/called for \/teams\/red, which is not a page under /,
 		);
-		await expect(rename.at("/nowhere")()).rejects.toThrow(/no page under it/);
+		await expect(rename.at("/nowhere")()).rejects.toThrow(
+			/is not a page under /,
+		);
 		await expect(rename.at("https://example.com/orgs/a")()).rejects.toThrow(
-			/no address of this app/,
+			/not a URL of this app/,
 		);
 		expect(asked).toEqual([]);
 	});
@@ -535,14 +537,14 @@ describe("a mutation in the browser", () => {
 		const { asked } = browser(() => says({ pages: "dev", ok: true }));
 
 		await expect(mutation("abc", "/teams/{team}")()).rejects.toThrow(
-			/no `team` in its path/,
+			/path has no `team` parameter/,
 		);
 		expect(asked).toEqual([]);
 	});
 
 	test("asks nothing before the pages have started", async () => {
 		await expect(mutation("abc", "/")()).rejects.toThrow(
-			/before the pages of the browser started/,
+			/before `start\(\)` ran in the browser/,
 		);
 	});
 });

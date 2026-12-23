@@ -17,7 +17,7 @@ export const renderer: ServerRenderer<Component> = {
 				error.message.includes("renderToStringAsync")
 			) {
 				throw new Error(
-					"A component of the page waited: pass `suspense: true` to `pages()` of `@bartokjs/preact/vite` for pages that are waited for on the server",
+					"A component suspended while the server rendered the page. Pass `suspense: true` to `pages()` from `@bartokjs/preact/vite` to wait for suspended components on the server",
 					{ cause: error },
 				);
 			}

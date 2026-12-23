@@ -323,7 +323,7 @@ export function removeExportsFrom(
 									: undefined;
 							if (name !== undefined && selected(name)) {
 								throw new SyntaxError(
-									`${file}: the export \`${name}\` cannot be removed, since it is an enum or a namespace of TypeScript. Remove exports from what TypeScript has been taken out of`,
+									`${file}: the export \`${name}\` cannot be removed, since it is a TypeScript enum or namespace. Exports can only be removed from code whose TypeScript syntax was already removed`,
 								);
 							}
 							return alone();
@@ -473,7 +473,7 @@ export function removeExportsFrom(
 		if (going.length === 0) continue;
 		if (going.length < u.exported.length) {
 			throw new SyntaxError(
-				`${file}: the export \`${going[0]!}\` cannot be removed without \`${u.exported.find((name) => !selected(name))!}\`, which is declared with it in one pattern. Declare them apart`,
+				`${file}: the export \`${going[0]!}\` cannot be removed without \`${u.exported.find((name) => !selected(name))!}\`, which is declared in the same destructuring pattern. Declare them separately`,
 			);
 		}
 

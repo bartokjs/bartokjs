@@ -132,7 +132,7 @@ function make(
 ): Made {
 	const refuse = (): never => {
 		throw new Error(
-			`A ${kind} was called on the server. It is the browser's to call: what the server needs of it is a function of its own, which the ${kind} calls too.`,
+			`A ${kind} was called on the server, and only the browser can call one. Move what the server needs into a plain function, and call that function from the ${kind} too.`,
 		);
 	};
 	return Object.assign(

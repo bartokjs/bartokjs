@@ -375,7 +375,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			if (!given) continue;
 			if (renderers.has(given.name)) {
 				throw new Error(
-					`${name} gives a renderer named "${given.name}", and so does another plugin`,
+					`${name} provides a renderer named "${given.name}", and so does another plugin`,
 				);
 			}
 
@@ -841,15 +841,15 @@ function checkMode(route: Route): void {
 		throw new Error(
 			`${route.page}: ` +
 				(mode === "server"
-					? `the mode "server" is not built yet`
+					? `the mode "server" is not implemented yet`
 					: `there is no mode "${mode}"`) +
-				`. A page is "hydrate" or "client"`,
+				`. A page's mode is "hydrate" or "client"`,
 		);
 	}
 
 	if (route.data !== undefined && mode !== "client") {
 		throw new Error(
-			`${route.page}: \`data\` is said of a page whose mode is "client": whether its document has the page's data`,
+			`${route.page}: \`data\` only applies to a page whose mode is "client": it says whether the document includes the page's data`,
 		);
 	}
 }
@@ -866,15 +866,15 @@ function rendererOf(
 		if (named) return named;
 		throw new Error(
 			`${route.page}: there is no renderer named "${route.renderer}"` +
-				(names ? `. There is: ${names}` : ""),
+				(names ? `. Available: ${names}` : ""),
 		);
 	}
 
 	if (renderers.size === 1) return renderers.values().next().value!;
 	throw new Error(
 		renderers.size === 0
-			? `${route.page}: nothing renders the page. A plugin for a UI library gives a renderer (\`api.bartokPages.renderer\`)`
-			: `${route.page}: there is more than one renderer (${names}), so a page has to name its own`,
+			? `${route.page}: no renderer was found. A UI library's plugin provides one (\`api.bartokPages.renderer\`)`
+			: `${route.page}: there is more than one renderer (${names}), so each page must name its renderer`,
 	);
 }
 
@@ -910,7 +910,7 @@ export function exportsOf(code: string, file: string): Set<string> {
 		} else if (node.type === "ExportAllDeclaration") {
 			if (node.exportKind === "type") continue;
 			throw new Error(
-				`${file}: \`export *\` is not for a page or a layout, whose exports have to be known by name`,
+				`${file}: \`export *\` is not allowed in a page or a layout: their exports must be known by name`,
 			);
 		} else if (node.type === "ExportNamedDeclaration") {
 			if (node.exportKind === "type") continue;
@@ -920,7 +920,7 @@ export function exportsOf(code: string, file: string): Set<string> {
 				for (const declarator of declaration.declarations) {
 					if (declarator.id.type !== "Identifier") {
 						throw new Error(
-							`${file}: an export of a page or a layout is not taken apart: give each a name of its own`,
+							`${file}: a page's or a layout's export cannot be a destructuring pattern: declare each export by its name`,
 						);
 					}
 
@@ -1030,7 +1030,7 @@ export function generateRoutes(
 			)
 		) {
 			throw new Error(
-				`${before.page} and ${route.page} are pages at the same path, ${route.pattern}, and the second would never be reached: the first has nothing that can say \`NO_MATCH\` (${DATA_EXPORTS.join(", ")}, of its own or of a layout that the second is not in)`,
+				`${before.page} and ${route.page} are pages at the same path, ${route.pattern}, and the second would never be reached: the first has no export that can return \`NO_MATCH\` (${DATA_EXPORTS.join(", ")}), neither its own nor a layout's that the second is not in`,
 			);
 		}
 
@@ -1137,7 +1137,7 @@ export function generateRoutes(
 			const other = rendererOfLayout.get(module);
 			if (other !== undefined && other !== name) {
 				throw new Error(
-					`${module} is a layout of pages that "${other}" renders and of pages that "${name}" renders: a layout is rendered by one`,
+					`${module} is a layout of pages with the renderer "${other}" and of pages with the renderer "${name}": a layout can only have one renderer`,
 				);
 			}
 
@@ -1163,7 +1163,7 @@ export function generateRoutes(
 			if (layout) {
 				if (layout.parent !== parent) {
 					throw new Error(
-						`${module} is a layout under ${parent?.module ?? "no layout"} for ${route.page} and under ${layout.parent?.module ?? "no layout"} for another page: a layout has the same layouts outside it wherever it is used`,
+						`${module} is a layout under ${parent?.module ?? "no layout"} for ${route.page} and under ${layout.parent?.module ?? "no layout"} for another page: a layout must have the same parent layouts everywhere it is used`,
 					);
 				}
 			} else {
@@ -1313,7 +1313,7 @@ export function generateRoutes(
 		const exports = known(route.page, PAGE_EXPORTS, "page");
 		if (!exports.has("default")) {
 			throw new Error(
-				`${route.page}: a page has its component as its default export`,
+				`${route.page}: a page must have its component as its default export`,
 			);
 		}
 
@@ -1409,7 +1409,7 @@ export function generateRoutes(
 		// path.
 		if (made.kind === "query" && place.prefix.includes("{+")) {
 			throw new Error(
-				`${made.file}: \`${made.name}\` is a query in the module of a page whose path has a rest (${place.prefix}), where a query cannot have its address. In a module of its own it is behind the page's layouts`,
+				`${made.file}: \`${made.name}\` is a query in the module of a page whose path has a parameter for the rest of the path (${place.prefix}), and a query's URL cannot be under one. Move the query to a module of its own: it still runs behind the page's layouts`,
 			);
 		}
 
@@ -1574,7 +1574,7 @@ export function generateClientRoutes(
 	);
 	if (renderers.size > 1) {
 		throw new Error(
-			`Pages of more than one renderer (${[...renderers.keys()].join(", ")}): the browser's side of that is not built yet`,
+			`The pages have more than one renderer (${[...renderers.keys()].join(", ")}), which is not implemented for the browser yet`,
 		);
 	}
 	const [renderer] = renderers.values();

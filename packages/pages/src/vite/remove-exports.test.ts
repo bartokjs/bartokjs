@@ -401,7 +401,7 @@ describe("JSX and TypeScript, where they are still there", () => {
 	it("an enum that is to go is refused", () => {
 		expect(() =>
 			left(`export enum Kind { A }`, { remove: ["Kind"] }, "ts"),
-		).toThrow(/enum or a namespace/);
+		).toThrow(/TypeScript enum or namespace/);
 		expect(
 			left(
 				`export enum Kind { A }\nexport const a = 1;`,

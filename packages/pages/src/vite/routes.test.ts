@@ -101,7 +101,7 @@ describe("the pattern of a page's file", () => {
 			/can only be at the end of the page's name/,
 		);
 		expect(() => patternOf("files/x[...rest].page.tsx")).toThrow(
-			/is a whole name/,
+			/must be a whole name/,
 		);
 	});
 
@@ -226,7 +226,7 @@ describe("what a module exports", () => {
 		);
 		expect(() =>
 			exportsOf(`export const { serverLoad } = make();`, "x.page.ts"),
-		).toThrow(/taken apart/);
+		).toThrow(/cannot be a destructuring pattern/);
 	});
 
 	it("says where the syntax is wrong", () => {
@@ -528,7 +528,7 @@ describe("the file of the routes", () => {
 					OPTIONS,
 				),
 			).toThrow(
-				`src/routes/layout.tsx is a layout of pages that "preact" renders and of pages that "react" renders: a layout is rendered by one`,
+				`src/routes/layout.tsx is a layout of pages with the renderer "preact" and of pages with the renderer "react": a layout can only have one renderer`,
 			);
 		});
 
@@ -540,7 +540,7 @@ describe("the file of the routes", () => {
 					OPTIONS,
 				),
 			).toThrow(
-				"Pages of more than one renderer (preact, react): the browser's side of that is not built yet",
+				"The pages have more than one renderer (preact, react), which is not implemented for the browser yet",
 			);
 		});
 	});
@@ -711,7 +711,7 @@ describe("the file of the routes", () => {
 			generate([{ pattern: "/", page: "src/routes/a.page.tsx" }], {
 				"src/routes/a.page.tsx": ["serverLoad"],
 			}),
-		).toThrow(/a page has its component as its default export/);
+		).toThrow(/a page must have its component as its default export/);
 	});
 
 	it("refuses two pages at one path, however their files say it, where the first cannot say that it is not there", () => {
@@ -725,7 +725,7 @@ describe("the file of the routes", () => {
 			);
 
 		expect(both("a/b.page.tsx", "a--b.page.tsx")).toThrow(
-			"a--b.page.tsx and a/b.page.tsx are pages at the same path, /a/b, and the second would never be reached: the first has nothing that can say `NO_MATCH` (serverHooks, serverBeforeLoad, serverLoad, of its own or of a layout that the second is not in)",
+			"a--b.page.tsx and a/b.page.tsx are pages at the same path, /a/b, and the second would never be reached: the first has no export that can return `NO_MATCH` (serverHooks, serverBeforeLoad, serverLoad), neither its own nor a layout's that the second is not in",
 		);
 		// A parameter by another name.
 		expect(both("x/[id].page.tsx", "x/[slug].page.tsx")).toThrow(
@@ -1314,21 +1314,23 @@ describe("in Vite", () => {
 			);
 
 		await expect(build([fsRoutes(), routes()])).rejects.toThrow(
-			/^src\/routes\/\S+: nothing renders the page\. A plugin for a UI library gives a renderer/,
+			/^src\/routes\/\S+: no renderer was found\. A UI library's plugin provides one/,
 		);
 		await expect(
 			build([renderer(), renderer(REACT), fsRoutes(), routes()]),
 		).rejects.toThrow(
-			/there is more than one renderer \("preact", "react"\), so a page has to name its own/,
+			/there is more than one renderer \("preact", "react"\), so each page must name its renderer/,
 		);
 		await expect(
 			build([renderer(), fsRoutes({ renderer: "solid" }), routes()]),
 		).rejects.toThrow(
-			/there is no renderer named "solid"\. There is: "preact"/,
+			/there is no renderer named "solid"\. Available: "preact"/,
 		);
 		await expect(
 			build([renderer(), renderer(), fsRoutes(), routes()]),
-		).rejects.toThrow(/gives a renderer named "preact", and so does another/);
+		).rejects.toThrow(
+			/provides a renderer named "preact", and so does another/,
+		);
 
 		// A file is imported from where the written file is.
 		const inRoot = { ...PREACT, server: join(root, "lib/preact.server.ts") };
@@ -1398,14 +1400,14 @@ describe("in Vite", () => {
 		);
 
 		await expect(build({ mode: () => "server" as never })).rejects.toThrow(
-			/^src\/routes\/\S+: the mode "server" is not built yet\. A page is "hydrate" or "client"/,
+			/^src\/routes\/\S+: the mode "server" is not implemented yet\. A page's mode is "hydrate" or "client"/,
 		);
 		await expect(build({ mode: () => "spa" as never })).rejects.toThrow(
 			/there is no mode "spa"/,
 		);
 		await expect(
 			build({ mode: () => ({ mode: "hydrate", data: true }) }),
-		).rejects.toThrow(/`data` is said of a page whose mode is "client"/);
+		).rejects.toThrow(/`data` only applies to a page whose mode is "client"/);
 	});
 
 	it("leaves the components out of the server's module of a level that the browser renders every page of", async () => {

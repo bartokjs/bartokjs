@@ -61,7 +61,7 @@ describe("React's Link", () => {
 
 	test("is nothing without a page around it", () => {
 		expect(() => renderToString(createElement(Link, { href: "/" }))).toThrow(
-			"There is no navigation here: not inside a page",
+			"useNavigation() was called outside a page",
 		);
 	});
 });
@@ -90,7 +90,7 @@ describe("React's LinkContainer", () => {
 
 	test("is nothing without a page around it", () => {
 		expect(() => renderToString(createElement(LinkContainer, {}))).toThrow(
-			"There is no navigation here: not inside a page",
+			"useNavigation() was called outside a page",
 		);
 	});
 });

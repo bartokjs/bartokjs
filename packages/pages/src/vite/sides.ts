@@ -108,7 +108,7 @@ export function exportedNames(
 			if (node.exportKind === "type") continue;
 			if (!node.exported) {
 				throw new Error(
-					`${file}: \`export * from\` is not for a file that is one side's alone: the other side is given its names, which have to be written here`,
+					`${file}: \`export * from\` is not allowed in a \`.server\` or a \`.client\` file: the other side gets the file's export names, so they must be written out`,
 				);
 			}
 

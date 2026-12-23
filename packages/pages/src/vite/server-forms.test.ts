@@ -94,7 +94,9 @@ describe("the server forms of a module", () => {
 				"src/page.js",
 				RUNTIME,
 			),
-		).toThrow(/src\/page\.js: `serverForm\(\)` makes the value of a `const`/);
+		).toThrow(
+			/src\/page\.js: `serverForm\(\)` can only be called as the value of a `const`/,
+		);
 	});
 
 	it("refuses one that is no const with a name", () => {
@@ -104,7 +106,7 @@ describe("the server forms of a module", () => {
 				"src/page.js",
 				RUNTIME,
 			),
-		).toThrow(/a server form is the value of a `const` with a name/);
+		).toThrow(/a server form must be assigned to a `const` with a name/);
 	});
 });
 
@@ -150,7 +152,9 @@ describe("the mutations of a module", () => {
 				"page.js",
 				RUNTIME,
 			),
-		).toThrow(/`serverMutation\(\)` makes the value of a `const`/);
+		).toThrow(
+			/`serverMutation\(\)` can only be called as the value of a `const`/,
+		);
 		expect(() =>
 			findServerForms(
 				[
@@ -160,7 +164,7 @@ describe("the mutations of a module", () => {
 				"page.js",
 				RUNTIME,
 			),
-		).toThrow(/a mutation is the value of a `const` with a name/);
+		).toThrow(/a mutation must be assigned to a `const` with a name/);
 	});
 
 	it("are named for the server as server forms are", () => {
@@ -282,7 +286,7 @@ describe("the mutations of a module", () => {
 				"page.js",
 				RUNTIME,
 			),
-		).toThrow(/`serverQuery\(\)` makes the value of a `const`/);
+		).toThrow(/`serverQuery\(\)` can only be called as the value of a `const`/);
 	});
 
 	it("bring nothing into a module that has server forms alone", () => {
@@ -769,7 +773,7 @@ describe("the written routes of an app with server forms", () => {
 					{ file, name: "search", kind: "query", id: "0123456789" },
 				]),
 			).toThrow(
-				/^src\/routes\/docs\/\[\.\.\.rest\]\.page\.tsx: `search` is a query in the module of a page whose path has a rest \(\/docs\{\+rest\}\)/,
+				/^src\/routes\/docs\/\[\.\.\.rest\]\.page\.tsx: `search` is a query in the module of a page whose path has a parameter for the rest of the path \(\/docs\{\+rest\}\)/,
 			);
 		});
 

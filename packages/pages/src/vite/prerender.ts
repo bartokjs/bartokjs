@@ -51,13 +51,13 @@ export function prerender(options: PrerenderOptions): Plugin {
 	for (const path of options.paths) {
 		if (!path.startsWith("/") || /[?#]/.test(path)) {
 			throw new TypeError(
-				`prerender: ${JSON.stringify(path)} is no path of a page: it begins with a slash and has no query and no hash`,
+				`prerender: ${JSON.stringify(path)} is not a valid page path: a path must begin with a slash, and have no query string and no hash`,
 			);
 		}
 	}
 	if (options.command === false && options.url === undefined) {
 		throw new TypeError(
-			`prerender: without a command there is nothing to start, so url has to say where the server is`,
+			"prerender: `url` is required when `command` is false, since the plugin starts no server then",
 		);
 	}
 
@@ -104,7 +104,7 @@ export function prerender(options: PrerenderOptions): Plugin {
 					const [entry] = entries;
 					if (!ssr || entry === undefined || entries.length > 1) {
 						throw new Error(
-							`prerender: the server's build has ${entries.length} entries, so there is no one file to start with node: say how to start the server (prerender.command)`,
+							`prerender: the server's build has ${entries.length} entries, so the plugin cannot tell which one to run with node: set prerender.command to the command that starts the server`,
 						);
 					}
 					const file = normalizePath(
@@ -154,7 +154,7 @@ export function prerender(options: PrerenderOptions): Plugin {
 							throw new Error(
 								`prerender: ${(error as Error).message}${
 									options.command === undefined
-										? `. The server was started with ${JSON.stringify(command)}: say another command if that is not how it starts (prerender.command)`
+										? `. The server was started with ${JSON.stringify(command)}. If that is not the right command, set prerender.command`
 										: ""
 								}${said()}`,
 							);

@@ -2244,7 +2244,7 @@ function suite(renderer: string, mode: Mode) {
 				// call it with.
 				await open("/mutate");
 				expect(await call("elsewhere")).toContain(
-					"from a page that is not under it",
+					"from a page that is not under /mutate/{org}",
 				);
 			});
 
@@ -2253,7 +2253,7 @@ function suite(renderer: string, mode: Mode) {
 				// path: that is not the function's.
 				await open("/mutate/elsewhere/acme");
 				expect(await call("rename")).toContain(
-					"from a page that is not under it",
+					"from a page that is not under /mutate/{org}",
 				);
 
 				let said;
@@ -2270,7 +2270,7 @@ function suite(renderer: string, mode: Mode) {
 				// An address that is no page under the folder is none to call
 				// it for.
 				expect(await call("rename-nowhere")).toContain(
-					"which is no page under it",
+					"which is not a page under",
 				);
 				expect(errors).toEqual([]);
 			});

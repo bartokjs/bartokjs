@@ -181,7 +181,7 @@ export function findServerForms(
 			const kind = locals.get(call.callee.name)!;
 			if (declaration.kind !== "const" || declarator.id.type !== "Identifier") {
 				throw new Error(
-					`${file}: a ${WHAT[kind]} is the value of a \`const\` with a name`,
+					`${file}: a ${WHAT[kind]} must be assigned to a \`const\` with a name`,
 				);
 			}
 
@@ -224,7 +224,7 @@ export function findServerForms(
 		// Which of the calls it is, is not looked for: the last one's name
 		// says what kind of thing the module has.
 		throw new Error(
-			`${file}: \`${stray}()\` makes the value of a \`const\` at the top of a module, and is called nowhere else: the plugin names what it makes by that, and leaves the name alone to the browser`,
+			`${file}: \`${stray}()\` can only be called as the value of a \`const\` at the top level of a module: the plugin identifies the result by the name of the \`const\``,
 		);
 	}
 
@@ -493,7 +493,7 @@ export function serverFormScanner(
 			const other = byId.get(form.id);
 			if (other) {
 				throw new Error(
-					`\`${other.name}\` of ${other.file} and \`${form.name}\` of ${form.file} would have the same name for the server (${form.id}): one of the two has to be called something else`,
+					`\`${other.name}\` of ${other.file} and \`${form.name}\` of ${form.file} would have the same ID on the server (${form.id}): rename one of them`,
 				);
 			}
 

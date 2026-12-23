@@ -278,13 +278,13 @@ describe("pages written as files when the app is built", () => {
 
 	it("refuses what is no path, and no command without an address", () => {
 		expect(() => prerender({ paths: ["pricing"] })).toThrow(
-			'"pricing" is no path of a page',
+			'"pricing" is not a valid page path',
 		);
 		expect(() => prerender({ paths: ["/pricing?plan=a"] })).toThrow(
-			"is no path of a page",
+			"is not a valid page path",
 		);
 		expect(() => prerender({ paths: ["/"], command: false })).toThrow(
-			"url has to say where the server is",
+			"`url` is required when `command` is false",
 		);
 	});
 });

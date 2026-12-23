@@ -61,7 +61,7 @@ export function withNavigation(
 export function useNavigation(): Navigation {
 	const navigation = useContext(NavigationContext);
 	if (!navigation) {
-		throw new Error("There is no navigation here: not inside a page");
+		throw new Error("useNavigation() was called outside a page");
 	}
 
 	return navigation;
@@ -179,7 +179,7 @@ export function useForm<Data, Refusal>(
 ): UseFormResult<Data, Refusal> {
 	const forms = useContext(FormsContext);
 	if (!forms) {
-		throw new Error("There are no forms here: not inside a page");
+		throw new Error("useForm() was called outside a page");
 	}
 
 	const { current } = useLocation();
@@ -262,7 +262,7 @@ export interface UseRefetchResult {
 export function useRefetch(options: RefetchOptions = {}): UseRefetchResult {
 	const refetch = useContext(RefetchContext);
 	if (!refetch) {
-		throw new Error("There is nothing to refetch here: not inside a page");
+		throw new Error("useRefetch() was called outside a page");
 	}
 
 	const [state, setState] = useState(refetch.state());

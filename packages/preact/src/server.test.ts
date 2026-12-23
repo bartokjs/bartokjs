@@ -88,7 +88,7 @@ describe("Preact on the server", () => {
 
 		expect(() =>
 			renderer.render([part(withParts(promise))], reach(), {}, NO_SCRIPTS),
-		).toThrow(/waited: pass `suspense: true` to `pages\(\)`/);
+		).toThrow(/suspended.* Pass `suspense: true` to `pages\(\)`/);
 	});
 
 	test("what a page throws is thrown as it is", () => {

@@ -155,7 +155,7 @@ export function patternOf(file: string): string {
 
 		if (segment === "") {
 			throw new Error(
-				`${file}: two dashes are a slash in the path, and have a name on both sides`,
+				`${file}: "--" is a slash in the path, and must have a name on both sides`,
 			);
 		}
 
@@ -169,7 +169,7 @@ export function patternOf(file: string): string {
 		if (rest) {
 			if (index !== segments.length - 1) {
 				throw new Error(
-					`${file}: \`${segment}\` is the rest of a path, and can only be at the end of the page's name`,
+					`${file}: \`${segment}\` matches the rest of the path, and can only be at the end of the page's name`,
 				);
 			}
 
@@ -180,7 +180,7 @@ export function patternOf(file: string): string {
 
 		if (segment.includes("[...")) {
 			throw new Error(
-				`${file}: the rest of a path is a whole name, as in \`[...rest].page.tsx\``,
+				`${file}: a parameter for the rest of the path must be a whole name, as in \`[...rest].page.tsx\``,
 			);
 		}
 

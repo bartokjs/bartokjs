@@ -122,7 +122,7 @@ describe("the names that a module exports", () => {
 
 	it("are not known of `export * from`, which is refused", () => {
 		expect(() => names(`export * from "./all.js";`)).toThrow(
-			"m.js: `export * from` is not for a file that is one side's alone",
+			"m.js: `export * from` is not allowed in a `.server` or a `.client` file",
 		);
 	});
 

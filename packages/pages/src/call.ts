@@ -32,7 +32,7 @@ export function callPath(
 			const value = Object.hasOwn(params, name) ? params[name] : undefined;
 			if (value === undefined) {
 				throw new Error(
-					`A function of the server that is under ${prefix} was called for a page that has no \`${name}\` in its path`,
+					`A server function under ${prefix} was called for a page whose path has no \`${name}\` parameter`,
 				);
 			}
 
@@ -249,7 +249,7 @@ export function setCaller(next: Caller | undefined): void {
 function started(): Caller {
 	if (!caller) {
 		throw new Error(
-			"A function of the server was called before the pages of the browser started (`start()`)",
+			"A server function was called before `start()` ran in the browser",
 		);
 	}
 
@@ -328,7 +328,7 @@ function placeOf(
 		// folder's `[org]` is not this one's.
 		if (under && !under.includes(from.route() ?? -1)) {
 			throw new Error(
-				`A function of the server that is under ${prefix} was called from a page that is not under it: it takes its parameters from the page that is shown. From anywhere else, say the page that it is called for: \`fn.at("/…")(…)\``,
+				`A server function under ${prefix} was called from a page that is not under ${prefix}. It takes its parameters from the current page. To call it from another page, name the page that it is called for: \`fn.at("/…")(…)\``,
 			);
 		}
 
@@ -339,7 +339,7 @@ function placeOf(
 	const url = new URL(address, here);
 	if (url.origin !== new URL(here).origin) {
 		throw new Error(
-			`A function of the server was called for ${url.href}, which is no address of this app`,
+			`A server function was called for ${url.href}, which is not a URL of this app`,
 		);
 	}
 
@@ -351,7 +351,7 @@ function placeOf(
 	const found = from.find(url.pathname);
 	if (!found || !under.includes(found.route)) {
 		throw new Error(
-			`A function of the server that is under ${prefix} was called for ${url.pathname}, which is no page under it`,
+			`A server function under ${prefix} was called for ${url.pathname}, which is not a page under ${prefix}`,
 		);
 	}
 
@@ -424,7 +424,7 @@ export function query(
 			// The server would take it for what the query is called with.
 			if (search && new URLSearchParams(search).has(CALL_INPUT)) {
 				throw new Error(
-					`A query was called for an address with \`${CALL_INPUT}\` in its query string, which is where a query has what it is called with`,
+					`A query was called for a URL with \`${CALL_INPUT}\` in its query string. That parameter is reserved for the query's input`,
 				);
 			}
 

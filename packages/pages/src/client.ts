@@ -972,7 +972,7 @@ export function createClient(options: ClientOptions): Client {
 			typeof payload.route === "number" ? routes[payload.route] : undefined;
 		if (!route) {
 			throw new Error(
-				`The page was rendered for a route that the client does not have: ${String(payload.route)}`,
+				`The server rendered the page for a route that the browser's routes do not have: ${String(payload.route)}`,
 			);
 		}
 
