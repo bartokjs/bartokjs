@@ -14,6 +14,10 @@ Bartok differs from Express, Fastify, Hono, and Elysia in these ways:
 - A hook applies to the routes that come after it. A request that matches no route runs no hooks, unless the app has an `onNoRoute()`.
 - A feature that an app adds has an entry of its own: `bartokjs/serve`, `bartokjs/cors`, `bartokjs/cookie`, `bartokjs/session`. The package is ESM only.
 
+## Start here
+
+- [Bartok in five minutes](docs/in-five-minutes.md): a tour of routes, hooks, guards, and the typed client
+
 ## Guide
 
 - [Getting started](docs/guide/getting-started.md): installing Bartok, and your first app

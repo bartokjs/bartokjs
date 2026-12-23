@@ -1,5 +1,9 @@
 # Bartok's documentation
 
+## Start here
+
+- [Bartok in five minutes](in-five-minutes.md): a tour of routes, hooks, guards, and the typed client
+
 ## The guide
 
 One concept at a time, each starting from what you know from Express, Fastify, Hono, or Elysia. Read it in order the first time. Every chapter also stands alone.

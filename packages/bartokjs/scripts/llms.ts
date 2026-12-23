@@ -89,6 +89,7 @@ const and = contents.get("And") ?? [];
 
 const text = [
 	INTRO,
+	section("Start here", contents.get("Start here")),
 	section("Guide", contents.get("The guide")),
 	section(
 		"Coming from another framework",

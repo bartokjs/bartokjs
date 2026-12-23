@@ -29,6 +29,8 @@ const app = bartok()
 serve(app);
 ```
 
+[Bartok in five minutes](packages/bartokjs/docs/in-five-minutes.md) is a short tour of routes, hooks, guards, and the typed client.
+
 ## Getting started
 
 ```sh
@@ -50,6 +52,7 @@ This is an early version: Until we hit 1.0, expect breaking changes, missing fea
 
 ## Documentation
 
+- **[Bartok in five minutes](packages/bartokjs/docs/in-five-minutes.md)** is a short tour, if you'd like to see what it's like before you read anything else.
 - **[The guide](packages/bartokjs/docs/README.md)** teaches one concept at a time, each chapter starting from what you know from Express, Fastify, Hono, or Elysia. Start with [Getting started](packages/bartokjs/docs/guide/getting-started.md).
 - **[What's it called in Bartok?](packages/bartokjs/docs/whats-it-called-in-bartok.md)** has the names you know from other frameworks, and what to look for here.
 - **[Recipes](packages/bartokjs/docs/README.md#recipes)** are for single tasks: mounting a Fetch handler, serving a single-page app, moving from Express a route at a time.
