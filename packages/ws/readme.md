@@ -1,6 +1,6 @@
 # @bartokjs/ws
 
-WebSockets for a [Bartok](https://github.com/bartokjs/bartokjs) app, with the same API on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js. The API is modeled on the core's server-sent events (`bartokjs/sse`): a function for a single connection, and a hub for many.
+`@bartokjs/ws` adds WebSocket support to a [Bartok](https://github.com/bartokjs/bartokjs) app. It has the same API on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js. The API is modeled on the core's server-sent events (`bartokjs/sse`): a function for a single connection, and a hub for many.
 
 ## Install
 

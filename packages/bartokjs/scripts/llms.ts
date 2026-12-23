@@ -31,11 +31,11 @@ Bartok differs from Express, Fastify, Hono, and Elysia in these ways:
 const REPOSITORY = "https://github.com/bartokjs/bartokjs/tree/main";
 
 const OTHER_PACKAGES = [
-	"- [`@bartokjs/ws`](packages/ws): WebSockets, on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js",
-	"- [`@bartokjs/openapi`](packages/openapi): an OpenAPI document from what an app's routes declare",
-	"- [`@bartokjs/uwebsockets`](packages/uwebsockets): a Bartok app on uWebSockets.js",
-	"- [`@bartokjs/pages`](packages/pages): Bartok Pages, which adds pages with layouts, data from the server, and client-side navigation",
-	"- [`@bartokjs/preact`](packages/preact) and [`@bartokjs/react`](packages/react): the renderers of Bartok Pages",
+	"- [`@bartokjs/ws`](packages/ws): WebSocket support, on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js",
+	"- [`@bartokjs/openapi`](packages/openapi): generates an OpenAPI document from what an app's routes declare",
+	"- [`@bartokjs/uwebsockets`](packages/uwebsockets): runs a Bartok app on uWebSockets.js",
+	"- [`@bartokjs/pages`](packages/pages): Bartok Pages, a metaframework built on top of Bartok and Vite: pages with layouts, data from the server, and client-side navigation",
+	"- [`@bartokjs/preact`](packages/preact) and [`@bartokjs/react`](packages/react): the Preact and React renderers for Bartok Pages",
 ].map((line) => line.replaceAll("](packages/", `](${REPOSITORY}/packages/`));
 
 const read = (page: string): string =>

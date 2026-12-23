@@ -44,11 +44,11 @@ This is an early version: Until we hit 1.0, expect breaking changes, missing fea
 ## Packages
 
 - **[`bartokjs`](packages/bartokjs)** is the framework: routes, hooks, the typed client, the server, and the plugins. [Its readme](packages/bartokjs/readme.md#whats-in-it) lists what's in it.
-- **[`@bartokjs/ws`](packages/ws)** is WebSockets for a Bartok app, on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js.
-- **[`@bartokjs/openapi`](packages/openapi)** makes an OpenAPI document of a Bartok app, from what its routes declare.
+- **[`@bartokjs/ws`](packages/ws)** adds WebSocket support to a Bartok app, with the same API on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js.
+- **[`@bartokjs/openapi`](packages/openapi)** generates an OpenAPI document for a Bartok app from what its routes declare.
 - **[`@bartokjs/uwebsockets`](packages/uwebsockets)** runs a Bartok app on uWebSockets.js.
-- **[`@bartokjs/pages`](packages/pages)** is Bartok Pages: pages for a Bartok app, with layouts, data from the server, a head, and navigation without loading a document. It works with the UI library of your choice, through a renderer.
-- **[`@bartokjs/preact`](packages/preact)** and **[`@bartokjs/react`](packages/react)** are the renderers of Bartok Pages for Preact and for React.
+- **[`@bartokjs/pages`](packages/pages)** is Bartok Pages, a metaframework (think Next.js or React Router) built on top of Bartok and Vite: file-based pages with layouts, data from the server, a head, and client-side navigation. It works with the UI library of your choice, through a renderer.
+- **[`@bartokjs/preact`](packages/preact)** and **[`@bartokjs/react`](packages/react)** are the Preact and React renderers for Bartok Pages.
 
 ## Documentation
 

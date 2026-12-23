@@ -1,7 +1,7 @@
 {
   "name": "@bartokjs/ws",
   "version": "0.0.2",
-  "description": "WebSockets for a Bartok app, on Node, Bun, Deno, Cloudflare Workers and uWebSockets.js",
+  "description": "WebSocket support for Bartok apps on Node, Bun, Deno, Cloudflare Workers, and uWebSockets.js",
   "keywords": [
     "bartok",
     "websocket",

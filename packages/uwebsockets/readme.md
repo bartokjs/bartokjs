@@ -1,6 +1,6 @@
 # @bartokjs/uwebsockets
 
-Runs a [Bartok](https://github.com/bartokjs/bartokjs) app on [uWebSockets.js](https://github.com/uNetworking/uWebSockets.js), an HTTP server for Node that's written in C++.
+`@bartokjs/uwebsockets` runs a [Bartok](https://github.com/bartokjs/bartokjs) app on [uWebSockets.js](https://github.com/uNetworking/uWebSockets.js), an HTTP server for Node that's written in C++.
 
 ## Install
 

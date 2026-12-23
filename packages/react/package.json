@@ -1,7 +1,7 @@
 {
   "name": "@bartokjs/react",
   "version": "0.0.2",
-  "description": "React as the renderer of Bartok Pages",
+  "description": "The React renderer for Bartok Pages",
   "keywords": [
     "bartok",
     "pages",

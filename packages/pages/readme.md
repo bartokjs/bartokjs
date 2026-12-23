@@ -1,28 +1,109 @@
 # Bartok Pages
 
-Bartok Pages adds pages to a [Bartok](../bartokjs) app. The pages have layouts. They're rendered on the server and hydrated in the browser, with data that's loaded on the server, and with their styles and scripts in the document. Each page and layout declares what it needs in the document's head, and navigating from one page to another happens in the browser, without a full page load. The package doesn't depend on any UI library. A renderer is a separate package, and there's one for [Preact](../preact) and one for [React](../react).
+Bartok Pages is a metaframework (think Next.js, React Router, or TanStack Start) built on top of [Bartok](../bartokjs) and [Vite](https://vite.dev). It has:
 
-It's a preliminary version. The [playground](../../playgrounds/preact) is the app that it's tried out in, and there's an example app to copy for [Node](../../examples/pages-node), for [a custom server](../../examples/pages-custom-server) (Bun's, Deno's, or uWebSockets.js), for [Cloudflare Workers](../../examples/pages-cloudflare), and for [Fastly Compute](../../examples/pages-fastly).
+- **Pages and nested layouts.** File-system routing is the default, and a Vite plugin can provide the routes instead.
+- **A rendering mode for each page**: server-rendered and hydrated, client-rendered, or prerendered when the app is built. With React, a server-rendered page is streamed.
+- **Data loading** on the server (`serverLoad`), in the browser (`clientLoad`), or both, with types for each page's props.
+- **Server functions**: forms that work without JavaScript, mutations, and queries.
+- **Client-side navigation**, with prefetching and scroll restoration.
+- **A typed `head` export** for each page's title and tags.
+- **Bartok's hooks as guards.** A layout's `serverHooks` is a Bartok chain, so a Bartok plugin works for pages the same way it works for an API.
+- **A choice of UI library.** The package doesn't depend on one. A renderer is a separate package, and there's one for [React](../react) and one for [Preact](../preact).
+- **A choice of runtime**: Node, Bun, Deno, Cloudflare Workers, and Fastly Compute.
+
+It's a preliminary version. There's an example app to copy for [Node](../../examples/pages-node), for [a custom server](../../examples/pages-custom-server) (Bun's, Deno's, or uWebSockets.js), for [Cloudflare Workers](../../examples/pages-cloudflare), and for [Fastly Compute](../../examples/pages-fastly).
 
 ## Setup
 
-An app is built with Vite, and it installs this package and a renderer. Its Vite config has three plugins: the UI library's own plugin, the renderer's `pages()`, and a plugin that runs the server entry. The playground uses [vavite](https://github.com/cyco130/vavite) for the server entry, which works on Node, Bun, and Deno. vavite puts the app into Vite's development server, or proxies to a server that the app starts itself; see [The runtime's own server in development](#the-runtimes-own-server-in-development). On Cloudflare Workers and Fastly Compute, the platform's own Vite plugin takes that place; see [On Cloudflare Workers](#on-cloudflare-workers) and [On Fastly Compute](#on-fastly-compute).
+The quickest start is a copy of an example:
+
+```sh
+npx giget@latest gh:bartokjs/bartokjs/examples/pages-node my-app
+```
+
+To set an app up by hand, install Bartok Pages, a renderer, the UI library, and Vite with its plugins:
+
+```sh
+npm install bartokjs @bartokjs/pages @bartokjs/react react react-dom
+npm install -D vite @vitejs/plugin-react vavite
+```
+
+The Vite config has three plugins: the UI library's Vite plugin, the renderer's `pages()`, and a plugin that runs the server entry. [vavite](https://github.com/cyco130/vavite) runs the server entry on Node, Bun, and Deno. It runs the app inside Vite's development server, or it proxies to a server that the app starts itself; see [The runtime's own server in development](#the-runtimes-own-server-in-development). On Cloudflare Workers and Fastly Compute, the platform's Vite plugin replaces vavite; see [On Cloudflare Workers](#on-cloudflare-workers) and [On Fastly Compute](#on-fastly-compute).
 
 ```ts
-import { pages } from "@bartokjs/preact/vite";
-import preact from "@preact/preset-vite";
+// vite.config.ts
+import { pages } from "@bartokjs/react/vite";
+import react from "@vitejs/plugin-react";
 import { vavite } from "vavite";
+import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [preact(), pages(), vavite()],
+  plugins: [react(), pages(), vavite()],
 });
 ```
 
-`pages()` generates two files from the pages in `src/routes`, and both are committed. The server entry uses `src/routes.gen.ts` (`bartok().use(pages)`). The browser entry passes `src/routes.client.gen.ts` to `start()` from `@bartokjs/pages/client`. The app's `tsconfig.json` needs `"@bartokjs/pages/env"` in its `types`, for the imports in the server's file.
+The server entry adds the pages to a Bartok app:
+
+```ts
+// src/entry.server.ts
+import { bartok } from "bartokjs";
+import { createNodeListener, serve } from "bartokjs/node";
+import { staticFiles } from "@bartokjs/pages/static";
+import { pages } from "./routes.gen.ts";
+
+const built = import.meta.env.COMMAND === "build";
+
+// The built server serves the client build's files. In development, Vite's
+// server does that.
+const handler = built
+  ? bartok()
+      .use(staticFiles(new URL("../client", import.meta.url)))
+      .use(pages)
+      .createHandler()
+  : bartok().use(pages).createHandler();
+
+// vavite calls this listener in Vite's development server.
+export default createNodeListener(handler);
+
+// The built server listens on `PORT`, or on 3000.
+if (built) serve(handler);
+
+if (import.meta.hot) import.meta.hot.accept();
+```
+
+The browser entry starts the pages in the browser:
+
+```tsx
+// src/entry.client.tsx
+import { start } from "@bartokjs/pages/client";
+import { find, renderer, routes } from "./routes.client.gen.ts";
+
+void start({ routes, find, renderer });
+```
+
+With file-system routing, a page is a file in `src/routes`:
+
+```tsx
+// src/routes/(home).page.tsx
+import type { Levels } from "../routes.gen.ts";
+
+export function serverLoad() {
+  return { renderedAt: new Date().toISOString() };
+}
+
+export default function HomePage(props: Levels["(home).page"]["props"]) {
+  return <h1>Rendered at {props.renderedAt}</h1>;
+}
+```
+
+`vite` starts the development server. `vite build --app` builds the server and the client, and `node dist/server/entry.server.js` starts the built server.
+
+`pages()` generates two files from the app's pages: `src/routes.gen.ts`, which the server entry imports, and `src/routes.client.gen.ts`, which the browser entry imports. Commit both, so that the type checker can read them before Vite has run. The app's `tsconfig.json` needs `"@bartokjs/pages/env"` in its `types`, for the imports in `src/routes.gen.ts`.
 
 ### Render options
 
-A page has several levels: its layouts, and the page itself. Each level can export `renderOptions`, which controls how the page is rendered for a request. It's an object, or a function that takes the request's context and returns one, possibly as a promise. The levels' options are merged into one object, key by key, with an inner level overriding an outer one, and the page's renderer receives the result. Bartok Pages itself reads one option, `stream`. Set it to `false` for a page that must not be streamed. Such a page is sent in one piece, after all of it has been rendered, which is what a client that runs no scripts should get:
+A page has several levels: its layouts, and the page itself. Each level can export `renderOptions`, which controls how the page is rendered for a request. It's an object, or a function that takes the request's context and returns one, possibly as a promise. The levels' options are merged into one object, key by key, with an inner level overriding an outer one, and the page's renderer receives the result. Bartok Pages itself reads one option, `stream`. Set it to `false` for a page that must not be streamed. Such a page is sent in one piece, after all of it has been rendered. A client that runs no scripts, like a crawler, needs that:
 
 ```ts
 // src/routes/layout.tsx
@@ -38,7 +119,7 @@ export function renderOptions(ctx: Levels["layout"]["ctx"]): RenderOptions {
 
 ### The app's context in the pages' types
 
-Everything that the app adds to the context before the pages, like a session, is available to every level at run time. To have it in the levels' types as well, put those hooks in a chain that's exported from a module of its own, and tell `routes()` where the chain is:
+Everything that the app adds to the context before the pages, like a session, is available to every level at run time. To have it in the levels' types as well, put those hooks in a chain, export the chain from a separate module, and pass the module's path to `pages()`:
 
 ```ts
 // src/shared.ts
@@ -59,11 +140,11 @@ The generated routes import the type of that chain. Every level's context starts
 
 The package has five entries:
 
-- `@bartokjs/pages` is for the pages and layouts (`loaded()`, `redirect()`, `refused()`, `serverForm()`, `serverMutation()`, `serverQuery()`, the types), and for the generated routes.
-- `@bartokjs/pages/client` is for the browser entry.
-- `@bartokjs/pages/static` has `staticFiles()`, for a server that serves the client build's files itself.
-- `@bartokjs/pages/vite` has the Vite plugins.
-- `@bartokjs/pages/renderer` is for a renderer, which connects a UI library to all of this.
+- `@bartokjs/pages` exports the functions and the types that pages and layouts use (`loaded()`, `redirect()`, `refused()`, `serverForm()`, `serverMutation()`, `serverQuery()`), and the functions that the generated routes call.
+- `@bartokjs/pages/client` exports `start()`, which the browser entry calls.
+- `@bartokjs/pages/static` exports `staticFiles()`, which serves the client build's files on a server with a file system.
+- `@bartokjs/pages/vite` exports the Vite plugins.
+- `@bartokjs/pages/renderer` exports the types and the functions that a renderer package uses. A renderer connects a UI library to Bartok Pages.
 
 The plugin sets `ssr.noExternal` for this package, so Vite bundles it into the server build, where it reads the build ID. Bartok is a peer dependency, so an app has one copy of it.
 
@@ -82,7 +163,7 @@ The plugin sets `ssr.noExternal` for this package, so Vite bundles it into the s
 - `import.meta.env.COMMAND` is `"serve"` in Vite's development server and `"build"` in the built app. A server entry uses it to listen only when it's built: `if (import.meta.env.COMMAND === "build") serve(handler);`.
 - `import.meta.env.ENVIRONMENT` is the name of the module's Vite environment: `"client"`, `"ssr"`, or the name that a platform's plugin gives its environment.
 
-`pages()` is the renderer's function, and it combines three plugins of `@bartokjs/pages/vite`: the renderer's registration, `fsRoutes()`, and `routes()`. Its options are those of `routes()`, `mode` of `fsRoutes()`, the renderer's own options, and `fsRoutes: false` for an app whose pages all come from another plugin.
+The renderer package exports `pages()`. It combines three plugins from `@bartokjs/pages/vite`: one that registers the renderer, `fsRoutes()`, and `routes()`. It takes the options of `routes()`, the `mode` option of `fsRoutes()`, and the renderer's options. `fsRoutes: false` turns file-system routing off, for an app whose pages all come from another plugin.
 
 ## Pages and layouts
 
@@ -93,8 +174,8 @@ A file in `src/routes` is a page (`*.page.*`) or a layout (`layout.*`, or with a
 - `users/[id].page.tsx` is at `/users/{id}`, and `docs/[...rest].page.tsx` is a catch-all for the rest of a path under `/docs`.
 - A name in parentheses isn't part of the path: `(home).page.tsx` is the index page of its folder, and `(app)/settings.page.tsx` is at `/settings`.
 - Two dashes stand for a slash: `project--[id].page.tsx` is at `/project/{id}`, and it needs no folder. A path that has two dashes in it can't be written as a file name. Writing a dash as `%2D` would do it, because Bartok decodes a pattern as it decodes a path, where `%2D` is a dash, and the built app works that way. But Vite's development server doesn't serve a module with a `%` in its name to a browser. Such a page has to come from configuration, where it can have any pattern.
-- A name doesn't have to be ASCII: `ürün/[şehir].page.tsx` is at `/ürün/{şehir}`, and it also matches a request that has the path percent-encoded. A letter with a diacritic can be written as one character, or as the letter followed by a combining mark (Unicode's composed and decomposed forms, NFC and NFD), and a file system may store a name in the decomposed form without anybody having chosen that. So a file name is normalized to NFC for its path, which is what a browser sends for a URL that was typed or linked. A request's path isn't normalized: A request with a decomposed path doesn't match the page, and a parameter keeps the form that it was sent in.
-- Two pages at the same path are a conditional page and its fallback: `(member)/(home).page.tsx` and `(visitor)/(home).page.tsx` are both at `/`. The first page, in the order of the file names, can decline a request: Its `serverLoad`, its `serverBeforeLoad`, or one of its hooks returns Bartok's `NO_MATCH`, or a layout that only that page has returns it. The next page then responds, both for a document and for a navigation in the browser. The first page must have one of those in a level that the next page isn't behind as well. Otherwise the next page could never be reached, and the routes are rejected when they're generated. Either of the two pages can be client-rendered (see [Rendering modes](#rendering-modes)). If the first one is, its shell is the document for every visitor, because no code of a page runs for a shell, and the condition is evaluated when the page's data is requested. So the status of that document says nothing about who the page is for. File names can also express one path in two ways by mistake (`a/b.page.tsx` and `a--b.page.tsx`, or `[id].page.tsx` and `[slug].page.tsx` in one folder), and this rule is how such a mistake is caught.
+- A name doesn't have to be ASCII: `ürün/[şehir].page.tsx` is at `/ürün/{şehir}`, and it also matches a request that has the path percent-encoded. A letter with a diacritic can be written as one character, or as the letter followed by a combining mark (Unicode's composed and decomposed forms, NFC and NFD), and a file system may store a name in the decomposed form without anybody having chosen that. So a file name is normalized to NFC for its path, the form that a browser sends for a URL that was typed or linked. A request's path isn't normalized: A request with a decomposed path doesn't match the page, and a parameter keeps the form that it was sent in.
+- Two pages at the same path are a conditional page and its fallback: `(member)/(home).page.tsx` and `(visitor)/(home).page.tsx` are both at `/`. The first page, in the order of the file names, can decline a request: Its `serverLoad`, its `serverBeforeLoad`, or one of its hooks returns Bartok's `NO_MATCH`, or a layout that only that page has returns it. The next page then responds, both for a document and for a navigation in the browser. The first page must have one of those in a level that the next page isn't behind as well. Otherwise the next page could never be reached, and the routes are rejected when they're generated. Either of the two pages can be client-rendered (see [Rendering modes](#rendering-modes)). If the first one is, its shell is the document for every visitor, because no code of a page runs for a shell, and the condition is evaluated when the page's data is requested. So the status of that document says nothing about who the page is for. File names can also express one path in two ways by mistake (`a/b.page.tsx` and `a--b.page.tsx`, or `[id].page.tsx` and `[slug].page.tsx` in one folder), and this rule catches such a mistake.
 - A layout applies to the pages in its folder and in the folders inside it. The outermost layout comes first, and the layouts of one folder are ordered by name. Folders decide this, and paths don't: A group in parentheses can have a layout of its own, and `admin--stats.page.tsx` isn't behind the layout of the `admin` folder.
 
 ### Exports
@@ -106,20 +187,20 @@ A page or a layout can export:
 - `clientLoad(context)`: loads the level's data in the browser. Its return value replaces the server's data. See [Loading data in the browser](#loading-data-in-the-browser).
 - `clientBeforeLoad(context)` (layouts only): the browser's before-load function. It runs in the browser before the request to the server, and before any load function. See [Loading data in the browser](#loading-data-in-the-browser).
 - `serverBeforeLoad(ctx)` (layouts only): runs before the inner levels. Its return value is in their `ctx.locals`.
-- `serverHooks`: a Bartok chain for the routes of the pages under the level. A plugin that knows nothing about pages can be used as it is (`src/auth.ts`, which the members' layout uses). A hook's response is handled like this:
+- `serverHooks`: a Bartok chain for the routes of the pages under the level. A Bartok plugin that wasn't written for pages works here unchanged. A hook's response is handled like this:
   - A named error (`fail(ctx, "unauthenticated", 401, details)`) is a failure of the level. The level's `Boundary` receives the status and, as its data, `{ name, details }` (`NamedFailure`), both for a page and for its data. Both are sent to the browser, so the details have to be something that a visitor may see, and something that devalue can serialize. The error's headers are kept.
   - A redirect (a typed response with a status of 301, 302, 303, 307, or 308, and a `location`) is an ordinary redirect for a page. The data route reports it in its body and keeps the other headers, and the browser navigates there without a full page load.
-  - Anything else, like a 429 or a `Response`, is the hook's own response, for a page and for its data. The browser requested data and didn't get any, so it does a full page load, and receives the same response.
+  - Anything else, like a 429 or a `Response`, is sent unchanged, for a page and for its data. The browser requested data and didn't get any, so it does a full page load, and receives the same response.
   - An error map (`errorMap()`) in the hooks can replace the failure for a name with a response, for example with a redirect to a login page. That response is then handled as a redirect, as above.
   - A before-load function and a load function can return a response too, and it's handled the same way.
 - `renderOptions`: how the level's pages are rendered. See [Render options](#render-options). A level whose hooks, before-load function, or load function failed contributes no options, and neither do the levels inside it.
 - `common`: the values that the level reads from the common data, which any level's load function can set (`loaded(props, { common })`), with their defaults for when no level sets them. It isn't a component, so component refresh doesn't have to handle it: In development, an edit to it is shown without reloading the document, and an edit to the component next to it keeps the component's state (see `hot.ts` in [`src/readme.md`](src/readme.md)). The same is true of `head` and `boundaryHead`.
 - `Boundary`: the component that's rendered when the level refuses or fails, or when an inner level that has no `Boundary` of its own does.
   - **In the browser**, it's also the error boundary for a level that throws while it's rendered: its component, or anything inside it that none of the app's own error boundaries catches. The layouts outside the level stay as they are, the boundary receives the thrown value as `error` along with the status 500, and the level is rendered again when the page is shown again, by a navigation or after a form. The error is reported the way a browser reports an uncaught error (`reportError`), so the app's error tracking sees it. If a boundary throws too, the next boundary outward takes over, and after the last of them, the renderer's plain boundary.
-  - **On the server**, `Boundary` is used for such a level too, and the page is rendered again for it. Nothing tells the server which level threw, so the page is rendered again with the page's own level as failed. If that throws as well, it's rendered with the layout around it as failed, and so on outward, until a render succeeds. The status is 500, the boundary receives no `error` (the thrown value stays on the server, where it's reported once), and nothing of the inner levels is sent, as when a load function throws. A page that doesn't throw is rendered once.
+  - **On the server**, `Boundary` is used for such a level too, and the page is rendered again for it. Nothing tells the server which level threw, so the page is rendered again with the page's own level as failed. If that throws as well, it's rendered with the layout around it as failed, and so on outward, until a render succeeds. The status is 500, the boundary receives no `error` (the thrown value stays on the server, where it's reported once), and no data of the inner levels is sent, as when a load function throws. A page that doesn't throw is rendered once.
   - **An error inside a `<Suspense>` of a page that streams** isn't handled this way: The response has already started by then, and the browser renders that part.
-  - **In development, the browser is told what was thrown on the server**, and shows it over the page in the error overlay of Vite's client. It shows the message and the stack trace, with the locations in the original source files, for a hook, a before-load function, a load function, a component that the server renders, a server form, a mutation, and a query. (When Vite itself runs on Bun or on Deno, the stack trace has the lines of Vite's transformed code, unless Vite's module runner is told to map them itself: `sourcemapInterceptor: "prepareStackTrace"` in the `runnerOptions` of the server's environment. Otherwise the module runner leaves the mapping to the runtime, and those two don't do it.) The page under the overlay is the boundary, as it will be in the built app, where nothing of the thrown value leaves the server.
-- `head`: what the level adds to the document's head. It's an object (`{ title, description, canonical, "og:title", htmlAttributes, bodyAttributes, htmlClassNames, bodyClassNames, elements }`), or a function that returns one from the props of the level's component and from the page's location: `(props, { url, params }) => ({ title: props.name })`. It isn't a component, and it can't call hooks: The server and the browser both call it, with the same data, before anything is rendered. `Levels["…"]["head"]` is its type for a level, with the level's props and the parameters of its path. `HeadOf` is the type without them. An inner level's head overrides an outer level's, tag by tag. A script in its `elements` is written as it is, and before the style sheets if it has no `async`, `defer`, or `type`. See [Running a script before the first paint](#running-a-script-before-the-first-paint).
+  - **In development, the browser is told what was thrown on the server**, and shows it over the page in the error overlay of Vite's client. It shows the message and the stack trace, with the locations in the original source files, for a hook, a before-load function, a load function, a component that the server renders, a server form, a mutation, and a query. (When Vite itself runs on Bun or on Deno, the stack trace has the lines of Vite's transformed code, unless Vite's module runner is told to map them itself: `sourcemapInterceptor: "prepareStackTrace"` in the `runnerOptions` of the server's environment. Otherwise the module runner leaves the mapping to the runtime, and those two don't do it.) The page under the overlay is the boundary, as it will be in the built app, where the thrown value never leaves the server.
+- `head`: the title and the tags that the level adds to the document's head. It's an object (`{ title, description, canonical, "og:title", htmlAttributes, bodyAttributes, htmlClassNames, bodyClassNames, elements }`), or a function that returns one from the props of the level's component and from the page's location: `(props, { url, params }) => ({ title: props.name })`. It isn't a component, and it can't call hooks: The server and the browser both call it, with the same data, before anything is rendered. `Levels["…"]["head"]` is its type for a level, with the level's props and the parameters of its path. `HeadOf` is the type without them. An inner level's head overrides an outer level's, tag by tag. A script in its `elements` is written unchanged, and before the style sheets if it has no `async`, `defer`, or `type`. See [Running a script before the first paint](#running-a-script-before-the-first-paint).
 - `boundaryHead`: the same for the level's `Boundary`, while the boundary is shown. Its props are the boundary's (`{ status, data }`, and `error` for a value that was thrown in the browser). The levels outside the failed level add their `head` as usual, and the levels from the failed one inward add nothing. Its type is `BoundaryHead`.
 
 ## Running a script before the first paint
@@ -144,7 +225,7 @@ export const head: Levels["layout"]["head"] = {
 
 - **The script owns the class**, and the app's own code changes it afterwards (`classList.toggle("dark")` in a button's handler, which also writes the choice to `localStorage`). The head only adds and removes the class names that it was given in `htmlClassNames`, so the two don't conflict. Don't name `dark` in a `head` as well.
 - **Write it as an object**, and not as a function. The shell of a client-rendered page has the `head` of each level whose `head` is an object, so the script is there before the first paint for those pages too. A function waits for the page's data, which a shell doesn't have.
-- **It runs once per document.** The browser's head leaves the script that the server wrote as it is, and navigating between the pages under the layout doesn't run it again. When the browser's head adds the script (after a navigation from a page outside the layout), it runs at that point, like any script that's inserted into a document.
+- **It runs once per document.** The browser doesn't touch the script that the server wrote, and navigating between the pages under the layout doesn't run it again. When the browser's head adds the script (after a navigation from a page outside the layout), it runs at that point, like any script that's inserted into a document.
 - **With a `Content-Security-Policy`**, an inline script has to be allowed, as anywhere. This script never changes, so its hash in the policy is enough. The pages have no support for a nonce yet.
 - **A choice that's kept in a cookie** needs no script. A layout's `serverLoad` reads the cookie, and its `head` sets the class from the props (`(props) => ({ htmlClassNames: { dark: props.theme === "dark" } })`). The head owns the class in that case, and a shell without the page's data doesn't have it.
 
@@ -177,15 +258,15 @@ export default function Inbox(props: Level["props"]) {
 - **Its argument** (`Levels["…"]["client"]`) has `params`, `url`, a `signal` that's aborted when the page isn't going to be shown after all, `locals` (what the browser's before-load functions returned, see `clientBeforeLoad` below), `serverData()`, which returns a promise of what the level's `serverLoad` returned (with nothing in it for a level without one), and `served`, which is the same data when it's already in the browser.
 - **A load function for both sides** is a pair that calls the same function: `serverLoad` for a document, and a `clientLoad` that doesn't send a request to the server for a navigation. `served` keeps the pair from loading the same data twice. It's the level's server data for the page that the server rendered, for a shell that came with data, and after a form (whose response has the page's data). It's `undefined` for a navigation and for a refetch. For example: `clientLoad: (c) => c.served ?? getPosts(c.params.tag)`. When the `serverLoad` returned nothing, `served` is an empty object.
 - **The server gets one request** for all of a page's levels, as always. A `clientLoad` doesn't wait for that request unless it calls `serverData()`, so whatever it fetches itself is fetched in parallel, and the load functions of a page's levels run concurrently.
-- **The server gets no request at all** when every level of the page that has something on the server (hooks, a before-load function, or a load function) has a `clientLoad` too, and none of them calls `serverData()`. A load function that already has what it needs, in a cache of its own, shows the page without the server. The request is sent when the first of them calls `serverData()`. Nothing on the server runs for a navigation that sends no request, not even a hook that guards the page: A `clientLoad` on the layout that has the guard opts into that. When a level has something on the server and no `clientLoad`, the request is sent at once, as before.
-- **On the server**, the page is rendered with what `serverLoad` returned, and the browser hydrates it with the same data. `clientLoad` runs right after that, with `serverData()` resolved from the document, and the page is rendered again with what it returned (unless that's the server's data unchanged). So a level's props are one or the other, and their type says so: `Levels["…"]["props"]` is the server's data or the browser's, and a component has to read what only the browser adds as something that may be missing.
+- **The server gets no request at all** when every level of the page that has something on the server (hooks, a before-load function, or a load function) has a `clientLoad` too, and none of them calls `serverData()`. A load function that already has its data, in its own cache, shows the page without a request to the server. The request is sent when the first of them calls `serverData()`. Nothing on the server runs for a navigation that sends no request, not even a hook that guards the page: A `clientLoad` on the layout that has the guard opts into that. When a level has something on the server and no `clientLoad`, the request is sent at once, as before.
+- **On the server**, the page is rendered with what `serverLoad` returned, and the browser hydrates it with the same data. `clientLoad` runs right after that, with `serverData()` resolved from the document, and the page is rendered again with what it returned (unless that's the server's data unchanged). So a level's props are one or the other, and their type says so: `Levels["…"]["props"]` is the server's data or the browser's, and a component must treat a value that only the browser adds as optional.
 - **A client-rendered page** (see [Rendering modes](#rendering-modes)) has the `clientLoad`'s data from its first render, because there's nothing to hydrate.
 - **When the server responds with something else** (a redirect, a level that refused, another page), the browser does what the response says, and the `clientLoad`s' return values are discarded.
 - **A refetch** (`useRefetch()`) and a submitted form run `clientLoad` again, as they send a request to the server again.
-- **The server build doesn't have `clientLoad`**, or what only it imported, just as the browser build has no `serverLoad`.
-- **Not available in a `clientLoad`**: The options of `loaded()` (`common`, a status, headers) are for the server, and they aren't read from a `clientLoad`. `NO_MATCH` and `rewrite()` are server-only too.
+- **`clientLoad` is removed from the server build**, along with the imports that only it used, just as `serverLoad` is removed from the browser build.
+- **Not available in a `clientLoad`**: The options of `loaded()` (`common`, a status, headers) only apply on the server, and they aren't read from a `clientLoad`. `NO_MATCH` and `rewrite()` are server-only too.
 
-A layout's `clientBeforeLoad` is the browser's before-load function. It's for what the load functions under it share, and for what can be decided without the server:
+A layout's `clientBeforeLoad` is the browser's before-load function. Use it for values that the load functions under it share, and for decisions that don't need the server:
 
 ```tsx
 export function clientBeforeLoad({
@@ -222,17 +303,17 @@ fsRoutes({
 The function receives the page's `pattern`, its file (`page`), and its `layouts`. It runs where Vite's config runs, so the command and the environment are available. It can return:
 
 - `"hydrate"`, or nothing: The page is rendered on the server and hydrated.
-- `"client"`: The page's document is a shell, and it's the same for every visitor: an empty root element, the style sheets and the modules of the page's levels, and the browser entry. No code of the page runs for it: no hook, no before-load function, and no load function. Its head has what the levels declare without the page's data, which means a `head` that's an object. A `head` that's a function isn't in it. The browser calls that one when the page is loaded. So what an object declares is sent to every visitor, as the modules are. The browser finds the page by its path, as it does for a link, requests the page's data if a level has anything on the server, and renders. So a guard of the page responds to the request for the data, and not to the request for the document: A redirect is followed in the browser, a refusal shows the level's `Boundary` there, and the document's own status is 200.
+- `"client"`: The page's document is a shell, and it's the same for every visitor: an empty root element, the style sheets and the modules of the page's levels, and the browser entry. No code of the page runs for it: no hook, no before-load function, and no load function. Its head has the tags that the levels declare without the page's data, which means a `head` that's an object. A `head` that's a function isn't in it. The browser calls that one when the page is loaded. So the tags of a `head` object are sent to every visitor, as the modules are. The browser finds the page by its path, as it does for a link, requests the page's data if a level has anything on the server, and renders. So a guard of the page responds to the request for the data, and not to the request for the document: A redirect is followed in the browser, a refusal shows the level's `Boundary` there, and the document's own status is 200.
 - `{ mode: "client", data: true }`: a shell that has the page's data and its head in it. The hooks, the before-load functions, and the load functions run for the document, as they do for any page's. So the status and the headers are the page's, a redirect redirects the document, the head is in the response, and the browser doesn't request anything before it renders.
 - `"none"`: The file isn't a page of the app. This is mostly for pages that only exist in development.
 
 The consequences:
 
-- **The server build has no component of a client-rendered page**, and none of a layout whose pages are all client-rendered. `default` and `Boundary` are removed from the server's copy of the module, along with what only they used. So a client-rendered page can import things that only a browser can load, at the top of its module. A layout that also has a server-rendered page is complete on both sides.
+- **The server build has no component of a client-rendered page**, and none of a layout whose pages are all client-rendered. `default` and `Boundary` are removed from the server's copy of the module, along with the code that only they used. So a client-rendered page can import things that only a browser can load, at the top of its module. A layout that also has a server-rendered page is complete on both sides.
 - **A form on a client-rendered page** is submitted by the script, to the page's data URL. There's no form before the script runs, so the page accepts no form at its own URL.
 - **The browser doesn't reload the document for something that it can't show at the document's URL**, because it would get the same shell again. When the server responds to the data request with something that isn't page data (a hook's own 403, an error page of a hosting platform), the browser shows the renderer's plain boundary with that status, or with 500.
 - **A client-rendered page is found by its path.** If a hook of the app before the pages rewrites a request to a `client` page that has no server data, the rewrite isn't followed: The browser doesn't know any page for the path that it's at.
-- A plugin that provides pages sets the mode in what it provides: `{ pattern, page, layouts, mode: "client", data: true }`.
+- A plugin that provides pages sets the mode in each page's entry: `{ pattern, page, layouts, mode: "client", data: true }`.
 
 Not available yet: a mode for a page that only the server renders, something to show in the root element before the script has run (the app's own CSS can do that for now, with `#root:empty::before`), layouts that the server renders around a page that it doesn't render, and a single load function that runs on both sides (a `serverLoad` and a `clientLoad` that call the same function do that for now).
 
@@ -304,7 +385,7 @@ staticFiles(new URL("../client", import.meta.url), {
 ```
 
 - A value in `cacheControl` replaces the default for that kind, and `false` sends no `cache-control`.
-- A prerendered page is sent at its path (`pricing.html` at `/pricing`), and its data file at the path that the browser requests. Each of these files has a route of its own, so the page's route isn't asked for it.
+- A prerendered page is sent at its path (`pricing.html` at `/pricing`), and its data file at the path that the browser requests. Each of these files has a route of its own, so the page's route doesn't handle it.
 - A file of the `public` folder has a route of its own too. Without one, a page with a parameter in its path, such as `/[page]`, would handle `/robots.txt`.
 - `assetsDir` names the folder of the files that Vite built, for an app whose config sets `build.assetsDir`.
 - `precompressed` is the option of `serveStatic()`.
@@ -498,7 +579,7 @@ if (import.meta.hot) {
 }
 ```
 
-- **`import.meta.hot.accept()` makes Vite replace this module alone.** The modules that import it don't run again. Write the call out in full: Vite finds it by its text, and doesn't see `const hot = import.meta.hot; hot.accept()`.
+- **`import.meta.hot.accept()` makes Vite replace only this module.** The modules that import it don't run again. Write the call out in full: Vite finds it by its text, and doesn't see `const hot = import.meta.hot; hot.accept()`.
 - **A full reload runs every module again.** Vite does one when no module accepts an edit, and sometimes when a file is deleted. `import.meta.hot.data` survives a full reload, so `db` above does too.
 - **`dispose` runs before a module is replaced, and a full reload doesn't call it.** So the module above stores the pool when it creates it, and not in `dispose`.
 - **A resource that can't be passed on** is closed in `dispose`: `import.meta.hot.dispose(() => clearInterval(timer))`. For a full reload, close it in a listener as well: `import.meta.hot.on("vite:beforeFullReload", () => clearInterval(timer))`.
@@ -536,11 +617,11 @@ export default function Projects() {
 ```
 
 - **Where to write it.** A server form is the value of a `const` at the top level of a module, exported or not. The module can be a page, a layout, or a component's own file. The plugin finds it there. A call to `serverForm()` anywhere else (inside a component, or wrapped in a function of your own) is a build error, because the plugin couldn't give it a name. Don't export one from a page or a layout: The exports of a level have fixed names.
-- **The browser only gets the form's name.** The function, the schema if nothing else uses it, and what only they imported are removed from the browser's copy of the module, as a level's `serverLoad` is. The name is derived from the module's path and the variable's name, and it reveals neither.
+- **The browser only gets the form's name.** The function, the schema if nothing else uses it, and the imports that only they used are removed from the browser's copy of the module, as a level's `serverLoad` is. The name is derived from the module's path and the variable's name, and it reveals neither.
 - **The function receives** the request's context, as the layouts above the server form's module left it, and the form's data. That's a `FormData`, or with a schema (of any [Standard Schema](https://standardschema.dev) library), the schema's output. The schema is given the `FormData` itself, so it has to be a schema that accepts one. If the schema rejects the form, the function isn't called.
 - **Its return value** is the form's `data`. `redirect()` redirects the browser. `refused(status, data)` rejects the form: The page has that status, and the form has the data as its `error`. If the function throws, the error is reported, and the form fails with a 500.
-- **When it runs**: after the hooks and the before-load functions of the layouts above the server form's module, before those of the inner levels, and before the page's load functions. So the page in the response shows what the function changed. What the hooks created before the function ran (`ctx.user`) stays as it was, so a form that changes something that a hook reads has to redirect.
-- **Only the layouts above the server form's module guard it**, whichever page it's submitted from. A form can be submitted from any page under those layouts, and their hooks and before-load functions run before it. Those of an inner level don't: A condition that makes such a level refuse the page doesn't keep the form out. A server form in a page's module belongs to that page alone, and it's behind everything that the page is behind. A module outside the pages folder counts as a module of that folder itself, so its server forms are only behind the root layout, and they can be submitted from every page.
+- **When it runs**: after the hooks and the before-load functions of the layouts above the server form's module, before those of the inner levels, and before the page's load functions. So the page in the response shows what the function changed. A value that a hook created before the function ran (`ctx.user`) isn't updated, so a form that changes something that a hook reads has to redirect.
+- **Only the layouts above the server form's module guard it**, whichever page it's submitted from. A form can be submitted from any page under those layouts, and their hooks and before-load functions run before it. Those of an inner level don't: A condition that makes such a level refuse the page doesn't keep the form out. A server form in a page's module belongs only to that page, and it's behind everything that the page is behind. A module outside the pages folder counts as a module of that folder itself, so its server forms are only behind the root layout, and they can be submitted from every page.
 - **A form for signing in again**, on a page whose visitor is no longer signed in, is therefore a server form outside the folder that requires a session. The page learns that the session ended (`useRefetch()`, see [Refetching a page's data](#refetching-a-pages-data)) and stays, the form is submitted from it, and the function runs before the folder's layout refuses the request. The function redirects to the page, which is then requested again with the new cookie. With `useForm(signIn, { stay: true })`, a wrong password leaves the page as it is too. Without `stay`, the page is shown as it came back after the form, which is the folder's refusal.
 - **How it's submitted.** The form is posted to the page's own URL, with the form's name in the query string (`?_action=...`). Without a script, the response is the page, rendered again, or the redirect. With a script, the same form is posted to the page's data URL, and the response has the page's data as it is after the form, along with the form's result: one request for both. When a document is the response to a form, the name is removed from its URL once the browser's script runs.
 - **The renderer's `useForm(serverForm, { stay })`** returns `props` for the `<form>`, `pending`, `data`, `error` (`{ status, data, issues }`, where `issues` is what the schema reported), and `values` (see below). A form's result is available until another page is shown. With `stay`, a form that a script submitted leaves the page as it is, except for the form's result, when the page itself is refused or fails after the form. A redirect is followed either way.
@@ -574,17 +655,17 @@ export function RenameButton(props: { id: string }) {
 ```
 
 - **Where to write it**: like a server form, as the value of a `const` at the top level of a module, exported or not. The plugin finds it there, and a call to `serverMutation()` anywhere else is a build error.
-- **The browser gets a function that sends a request to the server**, and nothing of the server function itself: Its code, the schema if nothing else uses it, and what only they imported are removed. The code that sends the request is only imported by a module that has a mutation, so an app without one doesn't include it.
+- **The browser gets a function that sends a request to the server**, and none of the server function's code: The function, the schema if nothing else uses it, and the imports that only they used are removed. The code that sends the request is only imported by a module that has a mutation, so an app without one doesn't include it.
 - **Its argument** is a single value, and only with a schema (of any [Standard Schema](https://standardschema.dev) library). The call takes the schema's input, and the function receives the schema's output. Without a schema, the call takes no argument, and the function only receives the context: A value that comes over the network has no type until something has validated it. The value is serialized with devalue in both directions, as a page's data is, so a `Date`, a `Map`, and a `Set` arrive as they were sent.
 - **Its result** is the function's return value, as the value of the promise. Anything else rejects the call with a `ServerCallError`. The error has `status`, and `data` (what the function refused with, `refused(status, data)`, or the name and the details of a named error, `fail()`), `issues` (what the schema reported), or `redirect`. A call that got no response has the status 0, and the reason as its `cause`. If the function throws, the error is reported on the server, and the status is 500.
-- **Only the layouts above its module guard it**, whichever page calls it. Their hooks and before-load functions run before it, and its context is what they left (a layout's `ctx` in `Levels` is its type). A mutation in a page's module is behind everything that the page is behind, and a module outside the pages folder counts as a module of that folder itself.
+- **Only the layouts above its module guard it**, whichever page calls it. Their hooks and before-load functions run before it, and it receives the context that they produced (its type is the layout's `ctx` in `Levels`). A mutation in a page's module is behind everything that the page is behind, and a module outside the pages folder counts as a module of that folder itself.
 - **Its URL** is `/_app/fn`, then the path that the pages under those layouts share, then its name (which is derived from the module's path and the variable's name, and reveals neither). A mutation behind `orgs/[org]/layout.tsx` is at `/_app/fn/orgs/{org}/<name>`, so the layouts' hooks have `ctx.params.org`, as they do for a page.
-- **Its parameters are those of the current page.** So a mutation under a folder with a parameter is called from a page under that folder, which is a page behind the same layouts. From any other page, the call is rejected before a request is sent. That includes a page in another folder with a parameter of the same name (`teams/[org]` isn't `orgs/[org]`). A mutation with no parameter above it can be called from anywhere.
+- **Its path parameters come from the current page.** So a mutation under a folder with a parameter is called from a page under that folder, which is a page behind the same layouts. From any other page, the call is rejected before a request is sent. That includes a page in another folder with a parameter of the same name (`teams/[org]` isn't `orgs/[org]`). A mutation with no parameter above it can be called from anywhere.
 - **From anywhere else, `at()` names the page**: `rename.at("/orgs/acme")(input)` calls the mutation for the page at that URL, which has to be a page under the mutation's folder (anything else is rejected, again before a request is sent). The URL is resolved as a link on the current page is, so `"../other"` works too.
 - **The page's query string isn't sent.** The hooks before the function see the path's parameters, and no `?tab=2`: A query string changes with what a visitor does on a page, and a query would have a different URL for each one. A hook or a before-load function that reads the query string (for an invitation, or a preview) gets it through `at()`. The query string of the URL that `at()` is given is sent with the call: `rename.at("/orgs/acme?invite=…")(input)`.
 - **A redirect**, from a layout whose visitor is no longer signed in or from the function itself, navigates the browser to its target, and rejects the call. With `rename(input, { stay: true })`, the browser stays, and the error says where the redirect pointed. `signal`, in the same options, aborts the request.
 - **The page's data isn't refetched automatically.** After a mutation that changed what the page shows, call `await refetch()` of `useRefetch()`.
-- **It can't be called on the server**: It throws there. When the server needs the same logic too (a load function that reads what the mutation writes), put it in a function of the app's own that both call.
+- **It can't be called on the server**: It throws there. When the server needs the same logic too (a load function that reads what the mutation writes), put it in a plain function that both call.
 - **A request from another site** has to be rejected by the app: Use Bartok's `csrf()` before the pages. A body that isn't sent as `application/json` isn't read, and a form on another site can't send that content type.
 - **Not available yet**: a typed refusal (the `data` of a `ServerCallError` is `unknown`), and a limit of your own for the size of the request body (it's 1 MiB).
 
@@ -613,9 +694,9 @@ The difference is how the request is sent:
 - **Called for a URL with a query string** (`search.at("/orgs/acme?invite=…")`), the query has that query string after its own, and so a URL of its own for each: `…/<key>.json?_input=<the value>&invite=…`. `_input` is reserved for the query, and a URL that has one is rejected.
 - **When the URL would be longer than 2000 characters, the call is posted** to the same path, with the value as the body. Such a call can't be cached, and it can't be a static file.
 - **So a query must not change anything**: It may be requested again, by a cache or by anybody who has its URL, or not at all.
-- **It can't be called on the server**, like a mutation. A `serverLoad` calls the app's own function, which the query calls too. A `clientLoad` can call the query, and use the server's data when it's already there: `(c) => c.served ?? search({ text: "" })`.
+- **It can't be called on the server**, like a mutation. A `serverLoad` calls a plain function, and the query calls the same function. A `clientLoad` can call the query, and use the server's data when it's already there: `(c) => c.served ?? search({ text: "" })`.
 - **A query can't be in the module of a page whose path has a catch-all** (`[...rest].page.tsx`), because only literal text can follow a catch-all in a path. That's a build error. Put the query in a module of its own next to the page, where it's behind the page's layouts.
-- **Not available yet**: headers for the response (to say how long a cache may keep it), a cache in the browser, which the app has to bring (a query library takes these functions as they are, see [Using a query library](#using-a-query-library)), and calls from the server, which need a way for the app to send a request to itself.
+- **Not available yet**: headers for the response (to say how long a cache may keep it), a cache in the browser, which the app has to add (a query library takes these functions as they are, see [Using a query library](#using-a-query-library)), and calls from the server, which need a way for the app to send a request to itself.
 
 ## Using a query library
 
@@ -665,10 +746,10 @@ export default function ProjectsPage(props: Level["props"]) {
 }
 ```
 
-- **Call a server function inside a function that you give the library, and don't give it to the library directly.** The library calls its functions with arguments of its own, which aren't what the server function takes, and the types reject it (`queryFn: listProjects`, `mutationFn: addProject`). Pass the signal that the library gives a query on to the call. The request of a query that nobody is waiting for any more is then aborted.
+- **Call a server function inside a function that you give the library, and don't give it to the library directly.** The library calls its functions with its own arguments, which aren't the server function's arguments, and the types reject it (`queryFn: listProjects`, `mutationFn: addProject`). Pass the signal that the library gives a query on to the call. The request of a query that nobody is waiting for any more is then aborted.
 - **The server renders with its own data, and the browser's client starts with it.** There are two ways to do that. One is shown above, where the return value of a `serverLoad` is the query's `initialData`. The other is the library's own way: The `serverLoad` fills a client of its own (`await client.query({ queryKey, queryFn: () => projectsOf(ctx) })`) and returns `dehydrate(client)`, which is page data like any other, and the page gives it to a `<HydrationBoundary state={props.state}>` around the components that use the queries. Either way, the browser sends no request when it hydrates the page, as long as the data isn't stale. The library's `staleTime` decides that. It's zero unless you set it, and with zero the browser sends a request at once.
 - **No request is sent on the server.** A `useQuery` only fetches in the browser. A `useSuspenseQuery` fetches while it's rendered, on the server too, and a server function can't be called there (it throws). So on a server-rendered page, use it for a query that the page's `serverLoad` has put into the client, in the library's way above. The query has its data then, and it fetches nothing. On a client-rendered page (`mode: "client"`), it works as it does anywhere.
-- **On Fastly Compute, the app has to bring an `AbortController`.** The library creates one for each query that it runs, also in a `serverLoad` that fills a client, and Fastly's runtime doesn't have one (`@fastly/js-compute` 4.4). A polyfill that the service's entry imports before anything else is enough (`import "abortcontroller-polyfill/dist/abortcontroller-polyfill-only"`, which is what the tests use). The polyfill can't abort any of the platform's own requests, because Fastly's `fetch` doesn't accept a signal. It only lets code that's written for any platform run.
+- **On Fastly Compute, the app has to bring an `AbortController`.** The library creates one for each query that it runs, also in a `serverLoad` that fills a client, and Fastly's runtime doesn't have one (`@fastly/js-compute` 4.4). A polyfill that the service's entry imports before anything else is enough (`import "abortcontroller-polyfill/dist/abortcontroller-polyfill-only"`). The polyfill can't abort any of the platform's own requests, because Fastly's `fetch` doesn't accept a signal. It only lets code that's written for any platform run.
 - **A rejected call is the library's error**: a `ServerCallError`, with the status, the data that the function refused with, and the issues that a schema reported (`mutation.error.issues`). A redirect before the function (from a layout whose visitor is no longer signed in) navigates the browser to its target, as for any call, unless the call has `stay`.
 - **You write the query keys yourself**, as the library expects. A query's argument belongs in its key (`["found", word]`).
 - **With Preact**, the library is one that's written for React. The readme of `@bartokjs/preact` shows how to make it use Preact (`"react": "npm:@preact/compat"` in `package.json`).
@@ -724,7 +805,7 @@ export function projectsOf(org: string) {
 
 - **The other side gets the file's export names, and nothing else.** Every export of `projects.server.ts` is `undefined` in the browser, whatever imports the file there. The file's code and its imports (the database, its password) aren't in any file that's built for the browser, and Vite's development server doesn't send them either. A `*.client.*` file is treated the same way for the server: None of it runs or is built there, so it can use `window` at its top level, and import things that only a browser can load.
 - **Nothing checks that the names aren't used.** A component that calls `projectsOf()` in the browser calls `undefined`, and TypeScript doesn't complain, because the file looks the same to it on both sides. This feature ensures that no server code reaches a browser because an import was left somewhere. Removing `serverLoad` from a page doesn't ensure that by itself: A module that isn't a page keeps everything that it has.
-- **A mutation, a query, and a server form work as they do in any module**, in a `*.server.*` file too: The browser gets the code that sends the request for them. So a file can have the app's own function, which a `serverLoad` calls, next to the query that the browser calls.
+- **A mutation, a query, and a server form work as they do in any module**, in a `*.server.*` file too: The browser gets the code that sends the request for them. So a file can have a plain function, which a `serverLoad` calls, next to the query that the browser calls.
 - **Only the app's own source is affected**: a script under `src` (the `source` option of `routes()`), and never a file of a package, where such a name may mean anything. A folder's name doesn't count either (`src/routes/client/` is a path of pages). Only the file's own name does.
 - **Pages and layouts are excluded**: Their exports decide what's server-only in them.
 - **`export * from` is rejected in such a file**: The other side gets the names, so they have to be written out there.
@@ -754,7 +835,7 @@ More of either may be added, so an app must not have a page under `/_app`, or a 
 
 ## The package's source
 
-See [`src/readme.md`](src/readme.md) for a description of each module, if you want to read or change the package's source.
+See [`src/readme.md`](src/readme.md) for a description of each module, if you want to read or change the package's source. The [playground](../../playgrounds/preact) is the app that new features are tried in.
 
 ## License and credits
 

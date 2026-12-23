@@ -151,7 +151,7 @@ See [Errors](guide/errors.md) and [The typed client](guide/the-typed-client.md) 
 - **Tests without a port.** An app's Fetch handler is a function that takes a `Request` and returns a `Response`, so a test calls it without a server. See [Testing](guide/testing.md) for an example.
 - **Splitting up.** An app can `use` another app under a prefix, a chain of hooks, or a plugin with both. A route can also declare something about itself for a hook to read, such as a body limit or a cache time. That's called meta. See [Splitting up your app](guide/splitting-up-your-app.md) for both.
 
-Beside the core, [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree/main/packages/openapi) makes an OpenAPI document from what the routes declare, [`@bartokjs/ws`](https://github.com/bartokjs/bartokjs/tree/main/packages/ws) adds WebSockets, and [Bartok Pages](https://github.com/bartokjs/bartokjs/tree/main/packages/pages) adds pages with React or Preact.
+Beside the core, [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree/main/packages/openapi) makes an OpenAPI document from what the routes declare, [`@bartokjs/ws`](https://github.com/bartokjs/bartokjs/tree/main/packages/ws) adds WebSockets, and [Bartok Pages](https://github.com/bartokjs/bartokjs/tree/main/packages/pages) is a metaframework built on top of Bartok and Vite, with React or Preact.
 
 ## Where to go next
 

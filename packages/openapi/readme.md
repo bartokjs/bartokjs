@@ -1,6 +1,6 @@
 # @bartokjs/openapi
 
-An OpenAPI document of a [Bartok](https://github.com/bartokjs/bartokjs) app, made from what the app's routes declare: their patterns, their schemas, and their responses.
+`@bartokjs/openapi` generates an OpenAPI document for a [Bartok](https://github.com/bartokjs/bartokjs) app from what the app's routes declare: their patterns, their schemas, and their responses.
 
 ## Install
 

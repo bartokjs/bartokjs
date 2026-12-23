@@ -1,6 +1,11 @@
 # Bartok Pages for React
 
-[React](https://react.dev) as the renderer of [Bartok Pages](../pages). This package renders the pages on the server and hydrates them in the browser, and it has what a React page imports.
+`@bartokjs/react` is the [React](https://react.dev) renderer for [Bartok Pages](../pages), a metaframework built on top of Bartok and Vite. It renders the pages on the server as a stream, hydrates them in the browser, and exports the components and the hooks that pages use.
+
+```sh
+npm install bartokjs @bartokjs/pages @bartokjs/react react react-dom
+npm install -D vite @vitejs/plugin-react
+```
 
 ```ts
 // vite.config.ts
@@ -10,32 +15,50 @@ import { pages } from "@bartokjs/react/vite";
 import { Link, useLocation } from "@bartokjs/react";
 ```
 
-- `@bartokjs/react` has what a page or a component imports:
-  - `Link`.
-  - `LinkContainer`, a `<div>` in which links to the app's pages navigate without loading a document, no matter who wrote them. It's for HTML from a CMS or from Markdown, which you set with `dangerouslySetInnerHTML`. It takes `replace`, `scroll`, `prefetch` (`"hover"`, `"tap"`, or `"never"`), and `preload` as a `Link` does, and it handles a click by the same rules as a `Link`.
-  - `useLocation()`. Its `current` is the URL of the page that the component is on, from the page's first render on, and its `pending` is the URL of the page that's being navigated to.
-  - `useNavigate()` and `useNavigationBlocker(condition)`.
-  - `useForm(serverForm, options)` for a form that's submitted to a server form, and `useRefetch(options)` to fetch the page's data again. See [Server forms](../pages/readme.md#server-forms) and [Refetching a page's data](../pages/readme.md#refetching-a-pages-data) for the details.
+See [Setup](../pages/readme.md#setup) in the readme of Bartok Pages for a complete app.
 
-  There's nothing here for the head of a page: A page or a layout exports it as `head`. See [Exports](../pages/readme.md#exports) in the readme of Bartok Pages.
+## Components and hooks
 
-- `@bartokjs/react/server` and `/browser` are the two halves of the renderer, and each exports `renderer`. The generated routes import them. An app doesn't.
-- `@bartokjs/react/vite` has `pages(options)`, the Vite plugin of an app whose pages are rendered with React. It registers the two modules as the renderer named `"react"`, and it includes the plugins of Bartok Pages. Its options are those of Bartok Pages, and `preamble`. It doesn't include React's own Vite plugin: Add `@vitejs/plugin-react` to the app's dev dependencies and to its plugins, before `pages()`. So an app upgrades Vite and React's plugin without waiting for a release of this package.
+`@bartokjs/react` exports:
 
-  Fast refresh needs a module of React's plugin to run in the browser before any component, and the generated routes import it first. `pages()` finds React's plugin among the app's plugins and names that module: `@vitejs/plugin-react/preamble`, or `@vitejs/plugin-react-swc/preamble`. The `preamble` option names another module, and `preamble: false` imports none.
+- `Link` is a link that navigates to a page of the app without a full page load. It renders an `<a>` and takes the props of an `<a>`, and these:
+  - `replace` and `scroll`, the navigation's options.
+  - `prefetch`: when the page's modules are prefetched, before a click. The default is `"hover"`.
+  - `preload`: whether the page's data is prefetched at the same time.
+
+  It sets `aria-current="page"` when it links to the page that's shown, and `data-pending` while the page that it links to is being navigated to.
+
+- `LinkContainer` is a `<div>` for HTML that isn't written with `Link`, such as HTML from a CMS or from Markdown that you set with `dangerouslySetInnerHTML`. Inside it, a plain link to one of the app's pages navigates without a full page load, by the same rules as a `Link`. It takes `replace`, `scroll`, `prefetch` (`"hover"`, `"tap"`, or `"never"`), and `preload`.
+- `useLocation()` returns `current`, the URL of the component's page, and `pending`, the URL of the page that's being navigated to. `current` is the page's own URL from the page's first render on.
+- `useNavigate()` returns a function that navigates to a URL, like a clicked `Link`.
+- `useNavigationBlocker(condition)` holds back navigations to another page while `condition` is true, for a page with changes that would be lost. It returns `isBlocking`, `leave()`, and `stay()`, so that the component can ask the visitor.
+- `useForm(serverForm, options)` returns the props that submit a `<form>` to a server form, and the form's state. See [Server forms](../pages/readme.md#server-forms) for the details.
+- `useRefetch(options)` fetches the page's data again. See [Refetching a page's data](../pages/readme.md#refetching-a-pages-data) for the details.
+
+The package has no component or hook for the document's head. A page or a layout sets its title and its tags with its `head` export. See [Exports](../pages/readme.md#exports) for the details.
+
+## The Vite plugin
+
+`pages(options)` from `@bartokjs/react/vite` is the Vite plugin for an app that renders its pages with React. It registers this package as the renderer named `"react"`, and it includes the Vite plugins of Bartok Pages. It takes the options of Bartok Pages, and `preamble`.
+
+`pages()` doesn't include React's Vite plugin. Add `@vitejs/plugin-react` to the app's dev dependencies and to its plugins, before `pages()`. So an app can upgrade Vite and React's plugin without waiting for a release of this package.
+
+Fast refresh needs a module of React's plugin to run in the browser before any component, so the generated routes import it first. `pages()` finds React's plugin among the app's plugins and imports that plugin's module: `@vitejs/plugin-react/preamble`, or `@vitejs/plugin-react-swc/preamble`. Set the `preamble` option to a module's name to import another module, or to `false` to import none.
+
+The package has two more entries, `@bartokjs/react/server` and `@bartokjs/react/browser`. They're the renderer's server half and its browser half, and each exports `renderer`. The generated routes import them, so an app's own code doesn't.
 
 ## Streaming and Suspense
 
-A page is sent as a stream (`renderToReadableStream`).
+The server sends a page as a stream (`renderToReadableStream`).
 
 - The server waits for everything that's outside every `<Suspense>`. The document is sent when that part is ready, with its status, and a page that throws there is a server error.
 - A part inside a `<Suspense>` is sent when it's ready, after its fallback. The document's head is complete before that, because it's made from the page's data, and not from anything that's rendered. An error that's thrown inside a `<Suspense>` is logged on the server, and the browser renders that part itself.
 - The browser hydrates what's outside every `<Suspense>` as soon as it arrives, without waiting for the rest. A button there works while another part of the page is still on its way, and it keeps its state when that part arrives. (This is `bootstrapModules`: React writes the script of the browser's entry after the first part.)
 - In the browser, a navigation is a transition. A page that suspends outside every `<Suspense>` leaves the previous page on the screen until it's ready, and the link to it has `data-pending` in the meantime.
 
-A page that must not be streamed (`stream: false` in the `renderOptions` that a page or a layout exports, for a crawler) is sent when all of it is ready (`allReady`). Nothing in it is pending, and no script moves a part into its place. An error inside a `<Suspense>` is handled as it is in a stream: It's logged on the server, and the fallback is sent in that place, so that the browser renders the part itself. A client that runs no scripts gets the fallback there. With `failOnSuspenseError: true` next to `stream: false`, such an error fails the whole page as a server error, so that no client is left with a fallback. `failOnSuspenseError` is in this package's `RenderOptions`, in addition to the options that Bartok Pages has.
+A page that must not be streamed (`stream: false` in the `renderOptions` that a page or a layout exports, for a crawler) is sent when all of it is ready (`allReady`). Nothing in it is pending, and no script moves a part into its place. An error inside a `<Suspense>` is handled as it is in a stream: It's logged on the server, and the fallback is sent in that place, so that the browser renders the part itself. A client that runs no scripts gets the fallback there. With `failOnSuspenseError: true` next to `stream: false`, such an error fails the whole page as a server error, so that no client is left with a fallback. `failOnSuspenseError` is an option of this package's `RenderOptions`, which extends the `RenderOptions` of Bartok Pages.
 
-React sends no fallback for a `<Suspense>` that has no element around it, and it holds the page back until the content is ready. A layout that has an element of its own is enough to avoid that.
+React sends no fallback for a `<Suspense>` that has no element around it, and it holds the page back until the content is ready. To avoid that, give the layout an element around its children.
 
 The built server loads the React build that `NODE_ENV` selects when the server starts. Without `NODE_ENV=production`, that's the development build, which is slower and logs more. So set it in the command that starts the server, with `cross-env` if the command also has to run in Windows shells:
 

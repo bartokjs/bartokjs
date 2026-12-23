@@ -1,7 +1,7 @@
 {
   "name": "@bartokjs/openapi",
   "version": "0.0.2",
-  "description": "An OpenAPI document of a Bartok app, made from what its routes declare",
+  "description": "Generates an OpenAPI document for a Bartok app from what its routes declare",
   "keywords": [
     "bartok",
     "openapi",
