@@ -14,19 +14,20 @@ import { StoredFile } from "../multipart/stored-file.ts";
 
 export interface DiskStorageOptions {
 	/**
-	 * The directory that the files are kept in. It is made when it is not
-	 * there. It is the storage's own: nothing else is to put files in it.
+	 * The directory of the kept files. It is created when the first file is
+	 * stored. It is reserved for the storage, and nothing else must put files
+	 * in it.
 	 */
 	directory: string;
 	/**
-	 * The directory that a file is in until it is kept. `.tmp` in
-	 * `directory`, unless told. It has to be on the same file system as
-	 * `directory`: keeping a file is a rename from the one to the other.
+	 * The directory that holds a file until it is kept. By default, `.tmp`
+	 * in `directory`. It must be on the same file system as `directory`,
+	 * because keeping a file renames it from one to the other.
 	 */
 	temporaryDirectory?: string;
 	/**
-	 * Is told what went wrong where there is nobody to throw it to: what was
-	 * left of a file whose stream failed could not be removed. Defaults to
+	 * Reports an error that cannot be thrown to a caller, such as a failure
+	 * to remove the part of a file whose stream failed. By default,
 	 * `console.error`.
 	 */
 	onUnhandledError?: (error: unknown) => void;
@@ -40,7 +41,7 @@ const HOUR = 60 * 60 * 1000;
 const READ_SIZE = 64 * 1024;
 
 /**
- * A storage of files in a directory of a disk.
+ * Creates a storage that stores files in a directory on disk.
  *
  * ```ts
  * const uploads = diskStorage({ directory: "./uploads" });
@@ -58,14 +59,14 @@ const READ_SIZE = 64 * 1024;
  * ```
  *
  * A file is written to the temporary directory under a key that the storage
- * makes, a UUID, and `keep()` moves it to `directory`, where it is a file
- * with the key as its name and the content as it came. Its name and its
- * type are in a file beside it, `<key>.json`, which is written when the file
- * is kept. The name that the client gave is never the name of a file here.
+ * generates, a UUID. `keep()` moves it to `directory`, where its file name
+ * is the key and its content is unchanged. The file's name and type are in
+ * `<key>.json` next to it, which is written when the file is kept. The
+ * storage never uses the name that the client sent as a file name.
  *
- * What a program that died left in the temporary directory stays there
- * until `sweep()` is called: call it when the program starts, and from time
- * to time.
+ * Files that a crashed program left in the temporary directory stay there
+ * until `sweep()` is called. Call it when the program starts, and
+ * periodically after that.
  *
  * ```ts
  * setInterval(() => void uploads.sweep(), 60 * 60 * 1000).unref();

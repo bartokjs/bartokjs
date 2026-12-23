@@ -14,61 +14,65 @@ export interface S3StorageOptions {
 	/** The name of the bucket. */
 	bucket: string;
 	/**
-	 * The region that requests are signed for: the bucket's on AWS, `auto`
-	 * on Cloudflare R2, and what the server was told elsewhere (`us-east-1`
-	 * on MinIO, unless told).
+	 * The region that requests are signed for: the bucket's region on AWS,
+	 * `auto` on Cloudflare R2, and the server's configured region elsewhere
+	 * (by default, `us-east-1` on MinIO).
 	 */
 	region: string;
 	/**
-	 * Where the service is, without the bucket: `http://localhost:9000`, or
-	 * `https://<account>.r2.cloudflarestorage.com`. Left out, it is that of
-	 * AWS for the region. The bucket is the first name of the path of every
-	 * request.
+	 * The service's URL, without the bucket, such as `http://localhost:9000`
+	 * or `https://<account>.r2.cloudflarestorage.com`. By default, the AWS
+	 * endpoint for the region. The bucket is the first segment of every
+	 * request's path.
 	 */
 	endpoint?: string;
 	/**
-	 * What requests are signed with, or a function that gives it, which is
-	 * asked for each request: for credentials that change, as those of a
-	 * role do.
+	 * The credentials that requests are signed with, or a function that
+	 * returns them. The function is called for each request, for credentials
+	 * that change, such as a role's temporary credentials.
 	 */
 	credentials: S3Credentials | (() => Awaitable<S3Credentials>);
 	/**
-	 * What the keys of the bucket begin with for the files that are kept,
-	 * such as `uploads/`. Nothing, unless told.
+	 * The prefix of the kept files' object keys, such as `uploads/`. By
+	 * default, none.
 	 */
 	prefix?: string;
 	/**
-	 * What they begin with for a file until it is kept. `tmp/` after
-	 * `prefix`, unless told.
+	 * The prefix of a file's object key until the file is kept. By default,
+	 * `tmp/` after `prefix`.
 	 */
 	temporaryPrefix?: string;
 	/**
-	 * The size of the pieces that a large file is sent in, in bytes, which
-	 * is also how much of a file is in memory while it is stored. 8 MiB
-	 * unless told, and no less than 5 MiB, which is the least that S3
-	 * takes. A file that is smaller is sent in one request.
+	 * Size of the parts of a multipart upload, in bytes, which is also how
+	 * much of a file is in memory while it is stored. By default, 8 MiB.
+	 * Must be at least 5 MiB, the minimum part size of S3. A file that is
+	 * not larger is sent in a single request.
 	 */
 	partSize?: number;
 	/**
-	 * How many more times a request is made after the service answered it
-	 * with a status from 500 up, or could not be reached. 2 unless told.
+	 * Number of times that a request is retried after the service responds
+	 * with a status code of 500 or above, or cannot be reached. By default,
+	 * 2.
 	 */
 	retries?: number;
-	/** The `fetch` that requests are made with. The runtime's, unless told. */
+	/**
+	 * The `fetch` function that sends the requests. By default, the
+	 * runtime's `fetch`.
+	 */
 	fetch?: (url: string, init: RequestInit) => Promise<Response>;
 	/**
-	 * Is told what went wrong where there is nobody to throw it to: what
-	 * was left of a file whose stream failed, or the temporary copy of a
-	 * file that was kept, could not be removed. Defaults to `console.error`.
+	 * Reports an error that cannot be thrown to a caller: a failure to remove
+	 * the part of a file whose stream failed, or the temporary copy of a kept
+	 * file. By default, `console.error`.
 	 */
 	onUnhandledError?: (error: unknown) => void;
 }
 
-/** What the service answered when it refused a request. */
+/** Error for a request that the service rejected. */
 export class S3Error extends Error {
-	/** The status of the answer. */
+	/** The response's status code. */
 	readonly status: number;
-	/** The code that the service gave, such as `NoSuchKey`. */
+	/** The error code that the service returned, such as `NoSuchKey`. */
 	readonly code: string | undefined;
 
 	constructor(
@@ -104,9 +108,9 @@ const MAX_TYPE_BYTES = 255;
 const LONE_SURROGATE = /[\ud800-\udfff]/gu;
 
 /**
- * A storage of files in a bucket of S3, or of a service that speaks its
- * protocol (Cloudflare R2, MinIO and others). It needs `fetch` and the Web
- * Crypto API, and nothing else.
+ * Creates a storage that stores files in an S3 bucket, or in a bucket of an
+ * S3-compatible service, such as Cloudflare R2 or MinIO. It requires only
+ * `fetch` and the Web Crypto API.
  *
  * ```ts
  * const uploads = s3Storage({
@@ -117,15 +121,15 @@ const LONE_SURROGATE = /[\ud800-\udfff]/gu;
  * });
  * ```
  *
- * A file is stored under the temporary prefix with a key that the storage
- * makes, a UUID, and `keep()` copies it to the prefix of the kept ones and
- * removes the temporary one: S3 cannot rename. The name and the type of a
- * file are in its metadata.
+ * A file is stored under the temporary prefix, with a key that the storage
+ * generates, a UUID. `keep()` copies the object to `prefix` and deletes the
+ * temporary one, because S3 cannot rename an object. A file's name and type
+ * are in its object's metadata.
  *
- * What a program that died left under the temporary prefix is removed by
- * `sweep()`, or by the bucket itself: give it a lifecycle rule that expires
- * what is under the temporary prefix after a day, and aborts multipart
- * uploads that were not completed.
+ * `sweep()` removes the files that a crashed program left under the
+ * temporary prefix. The bucket can do the same instead, with a lifecycle
+ * rule that expires the objects under the temporary prefix after a day,
+ * and aborts incomplete multipart uploads.
  */
 export function s3Storage(options: S3StorageOptions): FileStorage {
 	const {

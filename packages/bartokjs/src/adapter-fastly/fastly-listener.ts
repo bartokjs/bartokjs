@@ -12,29 +12,34 @@ import {
 import type { SerializedResponse } from "../response.ts";
 
 /**
- * The event that Fastly Compute gives a service for each request, as far as
- * it is used here. The `FetchEvent` of `@fastly/js-compute` fits.
+ * Fetch event that Fastly Compute passes to a service for each request, as
+ * far as the adapter uses it. The `FetchEvent` of `@fastly/js-compute` is
+ * compatible with it.
  */
 export interface FastlyFetchEvent {
 	readonly request: Request;
 	readonly client: {
 		readonly address: string;
-		/** The version of TLS that the client came with, or `null`. */
+		/**
+		 * TLS version that the client connected with, or `null` without TLS.
+		 */
 		readonly tlsProtocol?: string | null;
 	};
 	respondWith(response: Response | PromiseLike<Response>): void;
 	waitUntil(promise: Promise<unknown>): void;
 }
 
-/** What a request of the Fastly adapter has as its `adapter`. */
+/** The `adapter` of a request of the Fastly adapter. */
 export interface FastlyAdapter {
 	readonly name: "fastly";
 	/**
-	 * The request of the event. Reading its body takes the body away from
+	 * The event's request. Reading its body takes the body away from
 	 * Bartok.
 	 */
 	readonly request: Request;
-	/** The event of this request: its `waitUntil` is the request's own. */
+	/**
+	 * Fetch event of this request. Its `waitUntil` belongs to this request.
+	 */
 	readonly event: FastlyFetchEvent;
 }
 
@@ -47,40 +52,44 @@ declare module "bartokjs" {
 
 export interface FastlyListenerOptions {
 	/**
-	 * What a request has as its `scheme`. Without it, `"https"` for a client
-	 * that came with TLS, as the event says, and `"http"` otherwise.
+	 * Scheme of every request. By default, the scheme is `"https"` for a
+	 * client that connected with TLS, as the event reports, and `"http"`
+	 * otherwise.
 	 */
 	scheme?: "http" | "https";
 	/**
-	 * Receives an error that left no response to send, such as a header that
-	 * the platform refused, and the errors that are reported for a request,
-	 * with the context of the request.
+	 * Receives the errors that happen while a response is being sent, such
+	 * as a header that the platform rejected, and the errors that a request
+	 * reports, with the request context.
 	 *
-	 * Without it they go to the `onUnhandledError` that the handler was made
-	 * with, and are printed with `console.error` when it has none. And when
-	 * the handler has none, this one is given what goes wrong in a run as
-	 * well: so one of the two is enough to hear of everything.
+	 * Without this option, those errors go to the handler's
+	 * `onUnhandledError`, and are printed with `console.error` if the handler
+	 * has none. If the handler has no `onUnhandledError`, this function also
+	 * receives the errors that happen while the handler runs. Setting one of
+	 * the two is enough to receive every error.
 	 */
 	onUnhandledError?: (error: unknown, ctx: BaseContext) => void;
 }
 
 /**
- * Turns a handler into the listener of a service on Fastly Compute:
+ * Creates the fetch event listener of a Fastly Compute service from a
+ * handler:
  *
  * ```ts
  * addEventListener("fetch", createFastlyListener(app.createHandler()));
  * ```
  *
- * - The address of the client is the one that the event says.
- * - `request.waitUntil()` is the `waitUntil` of the event.
- * - The event is on the request's `adapter`, as `event`.
- * - A request has no `abortSignal`, and its `aborted` stays `false`: the
- *   platform has no signal, and tells nothing of a client that goes away.
+ * - The client's address comes from the event.
+ * - `request.waitUntil()` calls the event's `waitUntil`.
+ * - The request's `adapter` has the event as `event`.
+ * - A request has no `abortSignal`, and its `aborted` stays `false`. The
+ *   platform has no signals, and does not notify a service when the client
+ *   disconnects.
  * - There is no `closingSignal`.
  *
- * A service is started anew for every request, from what its module was
- * when it was built: what the app keeps at the top of a module is what it
- * was then, for each request.
+ * A service starts from scratch for every request, from a snapshot of its
+ * modules that is taken when it is built. Module-level state is reset to
+ * that snapshot for each request.
  */
 export function createFastlyListener(
 	handler: Handler<BaseContext, SerializedResponse, any>,
@@ -94,8 +103,9 @@ export function createFastlyListener(
 }
 
 /**
- * Turns a handler into a function that returns the response for an event
- * of Fastly Compute, and leaves `event.respondWith()` to the caller:
+ * Creates a function from a handler that returns the response for a
+ * Fastly Compute fetch event, and leaves `event.respondWith()` to the
+ * caller:
  *
  * ```ts
  * const respond = createFastlyHandler(app.createHandler());
@@ -109,10 +119,10 @@ export function createFastlyListener(
  * });
  * ```
  *
- * For a service that answers some requests with something else, and for a
- * tool that calls the service with an event and wants the response back.
- * A request is what it is for `createFastlyListener`, which is this
- * function with `event.respondWith()` around it.
+ * Use it in a service that gets some of its responses from another
+ * source, and in a tool that calls the service with an event and needs the
+ * response. Requests are the same as with `createFastlyListener()`, which
+ * passes this function's result to `event.respondWith()`.
  */
 export function createFastlyHandler(
 	handler: Handler<BaseContext, SerializedResponse, any>,

@@ -5,58 +5,60 @@
 // It is a `File` to everything that uses a file through its methods. What
 // reads the memory behind a `File` instead finds none: see `StoredFile`.
 
-/** What a stored file is made of. A storage gives these. */
+/** Options of the `StoredFile` constructor, which a storage passes. */
 export interface StoredFileInit {
 	/**
-	 * What the storage knows the file by, which is what a program keeps to
-	 * find the file again. Empty when it is left out.
+	 * The key that identifies the file in the storage. A program saves it to
+	 * get the file again. An empty string when it is not given.
 	 */
 	key?: string;
-	/** The name of the file. */
+	/** The file's name. */
 	name: string;
-	/** Its media type. Empty when it is left out. */
+	/** The file's media type. An empty string when it is not given. */
 	type?: string;
-	/** Its size in bytes, which the storage knows without reading it. */
+	/** The file's size in bytes, as the storage records it. */
 	size: number;
-	/** When it was last changed, in milliseconds. Now, when it is left out. */
+	/**
+	 * The time of the file's last change, in milliseconds since the epoch. By
+	 * default, the current time.
+	 */
 	lastModified?: number;
 	/**
-	 * Opens a range of the content: the bytes from `start` up to, and
-	 * without, `end`. It is called each time the content is read, and not
-	 * before.
+	 * Opens a range of the content, from `start` (inclusive) to `end`
+	 * (exclusive). Called each time the content is read, and not before.
 	 */
 	open(start: number, end: number): AsyncIterable<Uint8Array>;
 	/**
-	 * Makes the file one that stays, for `keep()`: what a storage does
-	 * for that to a file that it stored as a temporary one, such as moving
-	 * it to where the others are. A storage whose files stay as they are
-	 * leaves it out.
+	 * Keeps a temporary file, for `keep()`. A storage moves the file out of
+	 * its temporary location here, for example. A storage whose files need no
+	 * change to be kept leaves it out.
 	 */
 	keep?(): unknown;
 	/**
-	 * Whether the file is one that stays already, as one that a storage
-	 * gives by its key is. `keep()` then has nothing to do.
+	 * Whether the file is already kept, as a file that a storage returns by
+	 * its key is. For a kept file, `keep()` does nothing.
 	 */
 	kept?: boolean;
-	/** Removes the file from where it is stored, for `remove()`. */
+	/** Removes the file from the storage, for `remove()`. */
 	remove?(): unknown;
 }
 
 type Open = StoredFileInit["open"];
 
 /**
- * A `File` whose content is in a storage, and is read from there when it is
- * asked for: by `stream()`, `bytes()`, `arrayBuffer()` and `text()`, and by
- * those of a `slice()` of it, which reads its own range alone.
+ * A `File` whose content stays in a storage. `stream()`, `bytes()`,
+ * `arrayBuffer()`, and `text()` read the content from the storage when they
+ * are called. So do the same methods of a `slice()`, which reads only its
+ * own range.
  *
- * It passes for a `File` where a file is used through these methods and its
- * `name`, `type` and `size`, as the libraries that validate forms do. What
- * reads the memory behind a `File` finds an empty one: `new Blob([file])`
- * and `structuredClone(file)`, and on Bun also `new Response(file)` and a
- * `FormData` that is sent as a body. For a response, give `file.stream()`.
+ * It works as a `File` for code that uses these methods and its `name`,
+ * `type`, and `size`, as form validation libraries do. Code that reads the
+ * memory behind a `File` finds it empty: `new Blob([file])` and
+ * `structuredClone(file)`, and on Bun also `new Response(file)` and a
+ * `FormData` that is sent as a body. For a response, pass `file.stream()`.
  *
- * A file that came with a form is temporary until `keep()` is called: what
- * read the form removes it when the request is done, unless it was kept.
+ * A file from a form is temporary until `keep()` is called. Unless it is
+ * kept, the form parser removes it when the request ends.
  */
 export class StoredFile extends File {
 	#open: Open;
@@ -94,19 +96,20 @@ export class StoredFile extends File {
 	}
 
 	/**
-	 * The file as a stored one: the same object, with the type. It is for
-	 * where the types say `File`, as what a schema gives that the browser
-	 * uses too, and for what a form gives.
+	 * Narrows a `File` to a `StoredFile`, and returns the same object. For
+	 * the places where the type is `File`, such as the output of a schema
+	 * that the browser uses too, or a value of the form.
 	 *
 	 * ```ts
 	 * const cover = StoredFile.from(submission.value.cover);
 	 * await cover.keep();
 	 * ```
 	 *
-	 * Called on a class that extends this one, it gives and asks for that.
+	 * Called on a subclass, it checks for an instance of that subclass, and
+	 * returns that type.
 	 *
-	 * @throws {TypeError} If it is not a file of the class, such as one that
-	 * was read into memory.
+	 * @throws {TypeError} If the value is not an instance of the class, such
+	 * as a file that was read into memory.
 	 */
 	static from<T extends typeof StoredFile>(
 		this: T,
@@ -119,17 +122,18 @@ export class StoredFile extends File {
 	}
 
 	/**
-	 * What the storage knows the file by: what to keep, in a database, to
-	 * ask the storage for the file again. It stays the same when the file is
-	 * kept. Empty for a file that was made without one.
+	 * The key that identifies the file in the storage. Save it, in a database
+	 * for example, to get the file from the storage later. The key does not
+	 * change when the file is kept. An empty string for a file that was
+	 * created without a key.
 	 */
 	get key(): string {
 		return this.#key;
 	}
 
 	/**
-	 * Whether the file stays: `keep()` was called and did what it was to
-	 * do, or the file was one that stays when it was made.
+	 * Whether the file is kept. A file is kept after `keep()` succeeded, or
+	 * when it was created with `kept: true`.
 	 */
 	get kept(): boolean {
 		return this.#kept;
@@ -157,13 +161,13 @@ export class StoredFile extends File {
 	}
 
 	/**
-	 * Says that the file is to stay where it is stored, and has the storage
-	 * do what that takes. A file that came with a form is removed when the
-	 * request is done unless this was called, and waited for: it is not
-	 * kept when this fails. The storage is asked once, also by two calls at
-	 * a time, and again after it failed.
+	 * Marks the file as kept, and calls the `keep` function that the file
+	 * was created with. A file from a form is removed when the request ends,
+	 * unless `keep()` was called and awaited. A `keep()` that fails does not
+	 * keep the file. The `keep` function is called once, even by two
+	 * concurrent calls, and again after it failed.
 	 *
-	 * @throws {TypeError} For a file that was removed.
+	 * @throws {TypeError} If the file was removed.
 	 */
 	keep(): Promise<void> {
 		if (this.#kept) return Promise.resolve();
@@ -191,8 +195,8 @@ export class StoredFile extends File {
 	}
 
 	/**
-	 * Removes the file from where it is stored, if its storage said how,
-	 * also one that was kept. The object is of no use afterwards. A second
+	 * Removes the file from the storage, kept or not, if the file was created
+	 * with a `remove` function. The object is of no use afterwards. A second
 	 * call does nothing.
 	 */
 	async remove(): Promise<void> {

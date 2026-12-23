@@ -17,32 +17,35 @@ import {
 import { BartokResponse, type SerializedResponse } from "../response.ts";
 
 /**
- * The context that Cloudflare gives a worker with each request, as far as
- * it is used here. The `ExecutionContext` of Cloudflare's own types fits,
- * and so does the state of a Durable Object, for a handler that is called
- * in one.
+ * Execution context that Cloudflare passes to a worker with each request,
+ * as far as the adapter uses it. The `ExecutionContext` of Cloudflare's own
+ * types is compatible with it, and so is a Durable Object's state, for a
+ * handler that is called in a Durable Object.
  */
 export interface CloudflareExecutionContext {
 	waitUntil(promise: Promise<unknown>): void;
-	/** A Durable Object has none. */
+	/** Not available in a Durable Object. */
 	passThroughOnException?(): void;
 }
 
-/** What a request of the Cloudflare adapter has as its `adapter`. */
+/** The `adapter` of a request of the Cloudflare adapter. */
 export interface CloudflareAdapter {
 	readonly name: "cloudflare";
 	/**
-	 * The request that the worker was given, with Cloudflare's `cf` on it.
-	 * Reading its body takes the body away from Bartok.
+	 * The worker's own request, with Cloudflare's `cf` property. Reading its
+	 * body takes the body away from Bartok.
 	 */
 	readonly request: Request;
 	/**
-	 * The bindings of the worker: its variables, secrets, and the stores
-	 * and services that it was given. Their types are the program's to say
-	 * (`adapter.env as Env`), with the `Env` that `wrangler types` writes.
+	 * The worker's bindings: its variables, secrets, stores, and services. The
+	 * program declares their types (`adapter.env as Env`), such as with the
+	 * `Env` that `cf workers types` generates.
 	 */
 	readonly env: unknown;
-	/** The context of this request: its `waitUntil` is the request's own. */
+	/**
+	 * Execution context of this request. Its `waitUntil` belongs to this
+	 * request.
+	 */
 	readonly ctx: CloudflareExecutionContext;
 }
 
@@ -55,9 +58,9 @@ declare module "bartokjs" {
 
 export interface CloudflareHandlerOptions<Env = unknown> {
 	/**
-	 * Where a request goes that no route takes, in place of the plain 404,
-	 * 405 or 400 that the app would answer with by itself: to the static
-	 * assets of the worker, or to an origin behind it.
+	 * Passes on a request that no route handles, in place of the plain 404,
+	 * 405, or 400 that the app sends by default: to the worker's static
+	 * assets, or to an origin behind the worker.
 	 *
 	 * ```ts
 	 * createCloudflareHandler(app.createHandler(), {
@@ -65,13 +68,14 @@ export interface CloudflareHandlerOptions<Env = unknown> {
 	 * });
 	 * ```
 	 *
-	 * It is given what the worker was given: the request as it came, with
-	 * its body unread unless a hook of the app read it, the bindings and the
-	 * context. A worker has to answer, so it returns a `Response`.
+	 * Receives the worker's own arguments: the original request, the
+	 * bindings, and the execution context. The request's body is unread,
+	 * unless one of the app's hooks read it. Must return a `Response`,
+	 * because a worker must respond.
 	 *
-	 * The last thing that it is given is that plain answer, for when the
-	 * assets have nothing either. The app's 405 with its `allow`, for a
-	 * method that a path's routes do not have, is kept so:
+	 * The last argument is the plain response, for when the assets have no
+	 * file either. This keeps the app's 405 with its `allow` header, for a
+	 * method that the path's routes do not handle:
 	 *
 	 * ```ts
 	 * onNoRoute: async (request, env: Env, _ctx, plain) => {
@@ -80,9 +84,9 @@ export interface CloudflareHandlerOptions<Env = unknown> {
 	 * },
 	 * ```
 	 *
-	 * It is not asked for what a route answers, whatever its status, nor
-	 * for what the app's own `onNoRoute` answers. What it throws is a bare
-	 * 500, and is reported.
+	 * Not called for a route's response, whatever its status, or for the
+	 * response of the app's own `onNoRoute`. An error that it throws is
+	 * reported, and the client gets a bare 500.
 	 */
 	onNoRoute?: (
 		request: Request,
@@ -91,20 +95,21 @@ export interface CloudflareHandlerOptions<Env = unknown> {
 		plain: Response,
 	) => Awaitable<Response>;
 	/**
-	 * Receives an error that left no response to send, such as a header that
-	 * the platform refused, and the errors that are reported for a request,
-	 * with the context of the request.
+	 * Receives the errors that happen while a response is being sent, such
+	 * as a header that the platform rejected, and the errors that a request
+	 * reports, with the request context.
 	 *
-	 * Without it they go to the `onUnhandledError` that the handler was made
-	 * with, and are printed with `console.error` when it has none. And when
-	 * the handler has none, this one is given what goes wrong in a run as
-	 * well: so one of the two is enough to hear of everything.
+	 * Without this option, those errors go to the handler's
+	 * `onUnhandledError`, and are printed with `console.error` if the handler
+	 * has none. If the handler has no `onUnhandledError`, this function also
+	 * receives the errors that happen while the handler runs. Setting one of
+	 * the two is enough to receive every error.
 	 */
 	onUnhandledError?: (error: unknown, ctx: BaseContext) => void;
 }
 
 /**
- * Turns a handler into the `fetch` of a Cloudflare Worker:
+ * Creates the `fetch` handler of a Cloudflare Worker from a handler:
  *
  * ```ts
  * export default {
@@ -112,16 +117,17 @@ export interface CloudflareHandlerOptions<Env = unknown> {
  * };
  * ```
  *
- * - The address of the client is the header `cf-connecting-ip`, which
- *   Cloudflare sets, and `null` where it is missing.
- * - The scheme is that of the request's URL, which Cloudflare makes.
- * - `request.waitUntil()` is the `waitUntil` of the context of the request:
- *   the response is not held back, and Cloudflare lets the work go on for
- *   as long as it lets a worker.
- * - The bindings and the context are on the request's `adapter`, as `env`
- *   and `ctx`.
- * - There is no `closingSignal`: nothing tells a worker that it is about to
- *   be stopped.
+ * - The client's address is the `cf-connecting-ip` header, which
+ *   Cloudflare sets, or `null` if the header is missing.
+ * - The scheme is the scheme of the request's URL, which Cloudflare
+ *   creates.
+ * - `request.waitUntil()` calls the `waitUntil` of the request's execution
+ *   context. The response is not delayed, and the work continues for as
+ *   long as Cloudflare lets a worker run.
+ * - The request's `adapter` has the bindings as `env`, and the execution
+ *   context as `ctx`.
+ * - There is no `closingSignal`. Cloudflare does not notify a worker
+ *   before it stops the worker.
  */
 export function createCloudflareHandler<Env = unknown>(
 	handler: Handler<BaseContext, SerializedResponse, any>,

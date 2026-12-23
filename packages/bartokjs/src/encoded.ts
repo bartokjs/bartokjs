@@ -23,26 +23,26 @@ export interface ParseEncodedOptions<
 		StandardSchema<any, any> | undefined,
 > {
 	/**
-	 * The largest body to accept, in bytes. A larger one is answered with a
-	 * 413. The default is 1 MiB.
+	 * Maximum body size, in bytes. A larger body gets a 413 response. The
+	 * default is 1 MiB.
 	 *
-	 * `0` is no limit of the parser's own. What the platform or its adapter
-	 * lets through is then all that holds a body back.
+	 * `0` disables the parser's own limit. With `0`, only the limits of the
+	 * platform or its adapter apply.
 	 */
 	maxSize?: number;
 	/**
-	 * A schema to check the body against. What the schema gives back is put
-	 * in the context in place of what was read, with the schema's type. A
-	 * body that does not fit is answered with a 422.
+	 * Schema to validate the body with. `ctx.body` is the schema's output in
+	 * place of the decoded body, with the schema's type. A body that does not
+	 * match the schema gets a 422 response.
 	 */
 	schema?: Schema;
 }
 
 /**
- * What {@link parseEncoded} answers with when it cannot give a body: the
- * body is not what the codec reads (400), it is over the limit (413), or
- * its content type is not the codec's (415). An error map can say what
- * these look like.
+ * Errors that {@link parseEncoded} responds with when it cannot read a
+ * body: the codec cannot decode the body (400), the body is over the size
+ * limit (413), or its content type is not the codec's (415). An error map
+ * can define their responses.
  */
 export type ParseEncodedError = BuiltinErrors[
 	"invalidBody" | "payloadTooLarge" | "unsupportedMediaType"];
@@ -51,7 +51,7 @@ const DEFAULT_MAX_SIZE = 1024 * 1024;
 
 /**
  * Reads the request body with a codec and puts it in the context as
- * `body`: what `parseJson` does, for another notation.
+ * `body`. Works as `parseJson()` does, for another serialization format.
  *
  * ```ts
  * app.post("/events", parseEncoded(msgpack, NewEvent), (ctx) =>
@@ -59,29 +59,28 @@ const DEFAULT_MAX_SIZE = 1024 * 1024;
  * );
  * ```
  *
- * - The body is read with a size limit, and its content type has to be the
+ * - The body is read with a size limit, and its content type must be the
  *   codec's.
- * - A request without a body gives `undefined`, whatever its content type,
- *   unless its method is `POST`.
- * - What comes out is `unknown`, unless a schema is given, as the second
- *   argument or as the option `schema`. Then the body is checked against
- *   it, and what comes out is what the schema gives back. A request without
- *   a body is checked too, as `undefined`.
+ * - A request without a body results in `undefined`, whatever its content
+ *   type, unless its method is `POST`.
+ * - The body is `unknown`, unless a schema is given, as the second argument
+ *   or as the option `schema`. With a schema, the body is validated, and
+ *   `ctx.body` is the schema's output. A request without a body is
+ *   validated too, as `undefined`.
  *
- * When it cannot give a body, it answers with the errors `invalidBody`
- * (400, for whatever the codec throws), `payloadTooLarge` (413) or
- * `unsupportedMediaType` (415), and for a body that does not fit its schema
- * with `schemaMismatch` (422).
+ * When it cannot read a body, it responds with the error `invalidBody`
+ * (400, for anything that the codec throws), `payloadTooLarge` (413), or
+ * `unsupportedMediaType` (415). A body that does not match the schema gets
+ * the error `schemaMismatch` (422).
  *
- * What the codec gives is taken as it is: keys that could change an
- * object's prototype are a codec's own to leave out, as `parseJson` does
- * for JSON.
+ * The codec's output is used as it is. Dropping the keys that could cause
+ * prototype pollution is the codec's job, as `parseJson()` does for JSON.
  *
- * A route with this parser has what it takes in its type, for a typed
- * client: the schema's input type, or `unknown` without a schema, as the
- * codec's content type. The client has to be given the codec to send it.
+ * For a typed client, the route's type has the body that the route
+ * accepts: the schema's input type, or `unknown` without a schema, under
+ * the codec's content type. The client requires the codec to send the body.
  *
- * To take JSON as well, give both parsers to `parseBody()`.
+ * To accept JSON as well, pass both parsers to `parseBody()`.
  */
 export function parseEncoded<
 	Type extends string,
@@ -215,8 +214,9 @@ type SchemaInput<Schema> =
 	Schema extends StandardSchema<infer Input, any> ? Input : never;
 
 /**
- * A response whose body is written by a codec. It is typed and serialized
- * in one object: `serialize()` fills in its own body and returns itself.
+ * A response whose body a codec encodes. It is a typed response and a
+ * serialized response in one object. `serialize()` sets its body and
+ * returns the same object.
  */
 export class EncodedResponse<
 	Body,
@@ -265,16 +265,16 @@ export class EncodedResponse<
 }
 
 /**
- * Creates a response whose body a codec writes, with the codec's content
- * type: what `json` is for JSON.
+ * Creates a typed response whose body a codec encodes, with the codec's
+ * content type. Works as `json()` does, for another serialization format.
  *
  * ```ts
  * app.get("/events/{id}", (ctx) => encoded(msgpack, find(ctx.params.id)));
  * ```
  *
- * For a typed client the body has the type that it is given with, as it
- * is: what a notation does to a value (JSON makes a string of a `Date`) is
- * not known of a codec. The client has to be given the codec to read it.
+ * For a typed client, the body has the given value's type, unchanged.
+ * Bartok cannot know how a codec's format changes a value, as JSON turns a
+ * `Date` into a string. The client requires the codec to read the body.
  */
 export function encoded<
 	Body,

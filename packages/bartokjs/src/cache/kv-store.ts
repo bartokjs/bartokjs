@@ -4,8 +4,8 @@ import type { CacheSerializationOptions, CacheStore } from "./store.ts";
 
 export interface KvCacheStoreOptions {
 	/**
-	 * What every key has before it in the namespace, so that a cache does
-	 * not meet what else is kept there, or another cache.
+	 * The prefix of every key in the namespace, so that the cache's keys do
+	 * not collide with other data there, or with another cache's.
 	 * @default "cache:"
 	 */
 	prefix?: string;
@@ -26,19 +26,20 @@ function fits(key: string): boolean {
 }
 
 /**
- * Keeps what a cache has in a key-value store with the interface of
+ * Creates a cache store in a key-value store with the interface of
  * Cloudflare Workers KV.
  *
- * A namespace is a binding, which comes with each request, so the store
- * is made for each request: `storage: (ctx) => kvCacheStore(ctx.env.CACHE)`.
+ * A namespace is a binding, which is available on each request, so the
+ * store is created for each request:
+ * `storage: (ctx) => kvCacheStore(ctx.env.CACHE)`.
  *
- * - KV keeps a key for 60 seconds at least, so a value with less stays
- *   that long in the namespace. The cache knows by itself until when it is
- *   good.
- * - What was written or removed is seen everywhere only after a while (up
- *   to a minute, as Cloudflare has it), so `removeItem` does not take a
- *   value away from every place at once.
- * - A key of more than 512 bytes with its prefix is not kept.
+ * - KV keeps a key for at least 60 seconds, so a value with a shorter time
+ *   stays that long in the namespace. The cache entry records its own
+ *   expiry time.
+ * - A write or a removal takes a while to reach every location (up to a
+ *   minute, according to Cloudflare), so `removeItem` does not remove a
+ *   value from every location at once.
+ * - A key longer than 512 bytes, including its prefix, is not stored.
  */
 export function kvCacheStore(
 	namespace: KvNamespace,

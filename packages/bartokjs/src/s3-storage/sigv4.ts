@@ -4,28 +4,31 @@
 //
 // https://docs.aws.amazon.com/AmazonS3/latest/API/sig-v4-header-based-auth.html
 
-/** What a request is signed with. */
+/** Credentials that requests are signed with. */
 export interface S3Credentials {
 	accessKeyId: string;
 	secretAccessKey: string;
-	/** For temporary credentials, as those of a role are. */
+	/** The session token of temporary credentials, such as a role's. */
 	sessionToken?: string;
 }
 
 export interface SignedRequest {
 	method: string;
-	/** As in the URL: `host` or `host:port`. */
+	/** The host as in the URL: `host` or `host:port`. */
 	host: string;
-	/** The path as it is sent, each of its names encoded by `encodePath`. */
+	/** The path as it is sent, with each segment encoded by `encodePath()`. */
 	path: string;
-	/** The query as it is sent, made by `encodeQuery`. Empty for none. */
+	/**
+	 * The query string as it is sent, created by `encodeQuery()`. An empty
+	 * string for no query.
+	 */
 	query: string;
 	/**
-	 * The headers that are sent and signed, with their names in small
-	 * letters. The ones that the signature needs are added to it.
+	 * The headers that are sent and signed, with lowercase names. `sign()`
+	 * returns them with the headers that the signature requires.
 	 */
 	headers: Record<string, string>;
-	/** The SHA-256 of the body in hex, which `sha256Hex` gives. */
+	/** The body's SHA-256 hash in hex, as `sha256Hex()` returns it. */
 	payloadHash: string;
 	credentials: S3Credentials;
 	region: string;
@@ -37,7 +40,7 @@ const encoder = new TextEncoder();
 const ALGORITHM = "AWS4-HMAC-SHA256";
 const SERVICE = "s3";
 
-/** The SHA-256 of nothing, which is the payload of most requests. */
+/** The SHA-256 hash of an empty payload, which most requests have. */
 export const EMPTY_HASH =
 	"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
@@ -84,14 +87,15 @@ function encode(text: string): string {
 	);
 }
 
-/** A path of the names between slashes, each encoded for the signature. */
+/** Encodes each segment of a path for the signature. */
 export function encodePath(path: string): string {
 	return path.split("/").map(encode).join("/");
 }
 
 /**
- * A query of pairs, in the order and the encoding that the signature
- * takes. What is made is what is sent, so the two cannot differ.
+ * Creates a query string from name-value pairs, in the order and the
+ * encoding that the signature requires. The same string is sent and signed,
+ * so the two cannot differ.
  */
 export function encodeQuery(pairs: readonly (readonly [string, string])[]) {
 	return pairs
@@ -139,9 +143,9 @@ function signingKey(
 }
 
 /**
- * Signs a request: adds `host`, `x-amz-date`, `x-amz-content-sha256`, the
- * session token when there is one, and `authorization` to its headers, and
- * gives them. Every header that it is given is signed.
+ * Signs a request, and returns its headers with `host`, `x-amz-date`,
+ * `x-amz-content-sha256`, the session token if there is one, and
+ * `authorization` added. Every given header is signed.
  */
 export async function sign(
 	request: SignedRequest,

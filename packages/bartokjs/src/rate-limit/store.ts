@@ -1,70 +1,75 @@
 import type { Awaitable } from "../composer.ts";
 
-/** What a store is asked: how much to count, against what. */
+/** A request to a rate limit store: the amount to count, and the limit. */
 export interface RateLimitHit {
-	/** How much may be counted in a window. */
+	/** The maximum count in a window. */
 	limit: number;
-	/** How long a window is, in seconds. */
+	/** The window's length, in seconds. */
 	window: number;
 	/**
-	 * How much to count. With `0` nothing is counted, and the answer says
-	 * whether one more would pass.
+	 * The amount to count. With `0`, nothing is counted, and the answer
+	 * reports whether one more would pass.
 	 */
 	cost: number;
 }
 
-/** What a store answers. */
+/** A rate limit store's answer. */
 export interface RateLimitAnswer {
 	/**
-	 * Whether there was room for the cost, which was counted then. What is
-	 * refused is not counted: a client that goes on asking is let in again
-	 * when the others would be.
+	 * Whether there was room for the cost, which was then counted. A refused
+	 * hit is not counted, so a client that keeps sending requests is let in
+	 * again at the same time as a client that waited.
 	 */
 	allowed: boolean;
-	/** How much is left now, as a whole number. */
+	/** The remaining count, as an integer. */
 	remaining: number;
 	/**
-	 * In how many seconds the same would pass, if nothing else is counted
-	 * meanwhile: `0` for what passed. `Infinity` for a cost that is above the
-	 * limit, which never passes.
+	 * Seconds until the same hit would pass, if nothing else is counted in
+	 * the meantime. `0` for a hit that passed. `Infinity` for a cost above
+	 * the limit, which never passes.
 	 */
 	retryAfter: number;
-	/** In how many seconds nothing will be counted any more. */
+	/** Seconds until the count is back at zero. */
 	reset: number;
 }
 
 /**
- * Where a limiter counts: one method, which counts and answers in one step.
- * How it counts is the store's own business, and so is what it has to be
- * for the limit to hold: a store counts once for everybody who shares it,
- * so one in the memory of a process is the limit of that process.
+ * A store that a rate limiter counts in. Its one method counts and answers
+ * in one step. The store decides how it counts, and how the limit holds. A
+ * store counts once for all of its users, so a store in a process's memory
+ * limits that process.
  *
- * A key is what is limited (a client) with the name of its limit before
- * it. A store is not asked with two windows for one key.
+ * A key is the limited client, prefixed with the limit's name. A store is
+ * never called with two windows for one key.
  */
 export interface RateLimitStore {
 	hit(key: string, hit: RateLimitHit): Awaitable<RateLimitAnswer>;
-	/** Forgets what was counted under `key`. A store that cannot leaves it out. */
+	/**
+	 * Clears the count under `key`. A store that cannot clear a count leaves
+	 * this method out.
+	 */
 	reset?(key: string): Awaitable<unknown>;
 }
 
 /**
- * What is counted in two windows next to each other, at a time, and what
- * that means for a cost: the arithmetic of a sliding window that is counted
- * in two fixed ones, for a store that keeps those two numbers.
+ * Returns a store's answer for a hit, from the counts of two adjacent fixed
+ * windows and the time: the arithmetic of a sliding window that is counted
+ * in two fixed windows, for a store that keeps those two counts.
  *
- * What the window before counted is taken to have come evenly, so of it
- * the part counts that the window of the length that ends now still
- * covers. So no more than the limit passes at once, where a fixed window
- * lets twice the limit through, at its end and at the beginning of the
- * next. What passes in any stretch of the length of a window can still be
- * more than the limit, when the window before had it all at its end.
+ * The previous window's count is treated as spread evenly over that
+ * window, and only the part that a window ending now still covers counts.
+ * So no more than the limit passes at once, where a fixed window lets
+ * twice the limit through, at its end and at the beginning of the next.
+ * The requests that pass in any span of one window's length can still
+ * exceed the limit, when the previous window had all of its count at its
+ * end.
  *
- * @param previous What the window before this one counted.
- * @param current What this one has counted.
- * @param elapsed How much of this window is over, from 0 to 1.
- * @param decided Whether there was room, for a store that decided it
- * where it counts, by the same rule: the two must not differ by a hair.
+ * @param previous The previous window's count.
+ * @param current The current window's count.
+ * @param elapsed The elapsed part of the current window, from 0 to 1.
+ * @param decided Whether there was room, for a store that decided it where
+ * it counts, by the same rule. The store's decision must match this
+ * function's rule exactly.
  */
 export function slidingWindow(
 	previous: number,

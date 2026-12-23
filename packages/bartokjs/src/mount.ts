@@ -10,10 +10,10 @@ import {
 } from "./response.ts";
 
 /**
- * A handler of the Fetch API, as an authentication library, tRPC, GraphQL
- * Yoga or another framework has one: it is given a `Request` and answers
- * with a `Response`. Here it is also given the context of the route, for
- * what it needs of it.
+ * A Fetch API handler, such as the one of an authentication library, tRPC,
+ * GraphQL Yoga, or another framework. It takes a `Request` and returns a
+ * `Response`. `mount()` also passes it the route's context, as its second
+ * argument.
  */
 export type FetchHandler<Ctx = BaseContext> = (
 	request: Request,
@@ -22,27 +22,27 @@ export type FetchHandler<Ctx = BaseContext> = (
 
 export interface MountOptions {
 	/**
-	 * Whether the handler is given its paths without the prefix that the
-	 * route was put under, which is what most of them expect: used under
-	 * `/api`, it sees `/users` for `/api/users`, and `/` for `/api`.
+	 * Whether the handler receives its paths without the prefix that the
+	 * route is mounted under, which is what most handlers expect. Under
+	 * `/api`, the handler sees `/users` for `/api/users`, and `/` for `/api`.
 	 * Defaults to `true`.
 	 *
-	 * `false` is for a handler that is told its whole path itself, as
-	 * Better Auth is with its `basePath`.
+	 * Use `false` for a handler that is configured with the path where it is
+	 * served, such as Better Auth with its `basePath`.
 	 */
 	stripPrefix?: boolean;
 	/**
-	 * Makes the `Request` that the handler is given, in place of
-	 * `request.toWebRequest(path)`. `path` is the path that the handler is
-	 * to see: the one that the request was routed by, without the prefix
-	 * unless `stripPrefix` is `false`. The URL of what is returned should
-	 * have it.
+	 * Creates the `Request` that the handler receives, in place of
+	 * `request.toWebRequest(path)`. `path` is the path that the handler
+	 * should see: the path that the request was routed by, without the
+	 * prefix unless `stripPrefix` is `false`. The returned request's URL
+	 * should have that path.
 	 *
-	 * It is for a `Request` that costs less than the platform's own, where
-	 * that matters: on Node, making one is the largest part of what a mount
-	 * costs, and there are objects that pass for one and are made of
-	 * Node's request when something asks. What such an object cannot do
-	 * that a `Request` can is between it and the handler.
+	 * Use it for a `Request` that costs less than the platform's own, where
+	 * that matters. On Node, creating the `Request` is the largest part of a
+	 * mount's cost. Some objects are compatible with `Request` and only read
+	 * Node's request when something accesses them. Whatever such an object
+	 * cannot do that a `Request` can is between the object and the handler.
 	 *
 	 * ```ts
 	 * mount(handler, {
@@ -60,8 +60,9 @@ export interface MountOptions {
 type Mounted<Ctx> = Ctx & { route: ResolvedRoute };
 
 /**
- * What `mount` returns: an app with one route, for every method and every
- * path, and the handler of that route for the routes of other apps.
+ * App that `mount()` returns, with a single route that matches every method
+ * and every path. Its `handler` is that route's handler, for use in the
+ * routes of other apps.
  */
 export type Mount<Ctx = BaseContext> = App<
 	Ctx,
@@ -74,13 +75,13 @@ export type Mount<Ctx = BaseContext> = App<
 	HttpKind
 > & {
 	/**
-	 * The handler for a route of an ordinary app, where the routes of what
-	 * is mounted are said one by one.
+	 * Handler for a route of an ordinary app, which declares the mounted
+	 * handler's routes one by one.
 	 */
 	handler: (ctx: Mounted<Ctx>) => Promise<Response>;
 	/**
-	 * The same handler, with a claim of what the route answers, for the
-	 * typed client. It is trusted and not checked.
+	 * Returns the same handler, with a claim about the route's responses for
+	 * the typed client. The claim is trusted and not verified.
 	 */
 	answers<Responses extends TypedResponse>(): (
 		ctx: Mounted<Ctx>,
@@ -88,8 +89,8 @@ export type Mount<Ctx = BaseContext> = App<
 };
 
 /**
- * Mounts a handler of the Fetch API: gives an app that hands every request
- * under the place where it is used to the handler, as a `Request`, and
+ * Mounts a Fetch API handler. Returns an app that passes every request
+ * under the path where it is used to the handler, as a `Request`, and
  * answers with the handler's `Response`.
  *
  * ```ts
@@ -98,15 +99,15 @@ export type Mount<Ctx = BaseContext> = App<
  * 	.use("/graphql", mount(yoga.fetch));
  * ```
  *
- * It is an app with one route, for every method and every path, so the
- * hooks that the using app has before the `use` apply to it, and a route
- * of the using app with a more exact pattern is asked first.
+ * The returned app has a single route that matches every method and every
+ * path. The outer app's hooks before the `use` run for that route, and a
+ * route of the outer app with a more specific pattern matches first.
  *
- * **With routes.** An app cannot know the routes of such a handler. Where
- * they are known, they can be said: `handler` of what `mount` returns is
- * the handler for a route of an ordinary app, which can then have what any
- * route has (chains of its own, meta, the options of CORS), is found by the
- * route hooks, and answers a wrong method with a 405:
+ * **With routes.** An app cannot know a mounted handler's routes, but they
+ * can be declared. The returned `handler` is a handler for a route of an
+ * ordinary app. Such a route can have everything that a route can have (its
+ * own chain, meta, CORS options), the route hooks receive it, and a method
+ * that is not declared gets a 405:
  *
  * ```ts
  * const hono = mount(honoApp.fetch);
@@ -118,11 +119,11 @@ export type Mount<Ctx = BaseContext> = App<
  * app.use("/api", api);
  * ```
  *
- * **With types.** `answers<Responses>()` is the same handler with a claim
- * of what the route answers, and the chain `takes<Body>()` says what a
- * client has to send. The typed client believes both. Nothing checks them,
- * and the `afterHandler` hooks do not run for such a route: what is
- * answered is a `Response`, whatever the type says.
+ * **With types.** `answers<Responses>()` returns the same handler with a
+ * claim about the route's responses, and the chain `takes<Body>()` declares
+ * what a client has to send. The typed client trusts both claims. Nothing
+ * verifies them. The `afterHandler` hooks do not run for such a route,
+ * because the handler returns a `Response`, whatever the type declares.
  *
  * ```ts
  * bartok().post(
@@ -132,12 +133,12 @@ export type Mount<Ctx = BaseContext> = App<
  * );
  * ```
  *
- * **The request** is made of what Bartok's request says of itself: its
- * scheme, its host, the path that it was routed by (without the prefix,
- * unless told), its query string, its headers, and its body, which the
- * handler is the one to read: a mount comes before any parser of bodies.
- * A request whose `Host` is no host is answered with a 400, since there
- * is no URL to give. `toRequest` makes the `Request` another way.
+ * **The request** is created from Bartok's request: its scheme, its host,
+ * the path that it was routed by (without the prefix, unless `stripPrefix`
+ * is `false`), its query string, its headers, and its body. The handler
+ * reads the body, so a mount must come before any body parser. A request
+ * whose `Host` header is not a valid host has no URL, and gets a 400.
+ * `toRequest` creates the `Request` another way.
  */
 export function mount<Ctx extends BaseContext = BaseContext>(
 	fetchHandler: FetchHandler<Ctx>,

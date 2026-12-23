@@ -53,13 +53,13 @@ function fromBase64(text: string): Uint8Array {
 }
 
 /**
- * Writes a value as a string, as `JSON.stringify` does, but for bytes (a
- * `Uint8Array`), which `parseCached` gives back as bytes. Bytes that are
- * text in UTF-8, as most bodies are, are written as that text, and any
- * others in Base64.
+ * Serializes a value as a string, as `JSON.stringify()` does, except for
+ * bytes (a `Uint8Array`), which `parseCached()` returns as bytes. Bytes
+ * that are valid UTF-8 text, as most bodies are, are written as that text,
+ * and any other bytes in Base64.
  *
- * An object that has one of the keys `$bartok:utf8` and `$bartok:base64`
- * with a string under it is read back as bytes.
+ * An object with a string under the key `$bartok:utf8` or `$bartok:base64`
+ * is parsed back as bytes.
  */
 export function stringifyCached(value: unknown): string {
 	return JSON.stringify(value, function (this: unknown, key, value: unknown) {
@@ -79,7 +79,7 @@ export function stringifyCached(value: unknown): string {
 	});
 }
 
-/** Reads what `stringifyCached` wrote. */
+/** Parses a string that `stringifyCached()` wrote. */
 export function parseCached(text: string): unknown {
 	return JSON.parse(text, (_key, value: unknown) => {
 		if (typeof value !== "object" || value === null) return value;

@@ -4,36 +4,37 @@ import { failingWith, routeErrors } from "../declared.ts";
 import { chain, type Next } from "../http.ts";
 import type { ResponseBody, SerializedResponse } from "../response.ts";
 
-/** What a request has of its timeout, as `ctx.timeout`. */
+/** The request's time limit, as `ctx.timeout`. */
 export interface RequestTimeout {
 	/**
-	 * The time that the request has, in milliseconds: what `timeout()` was
-	 * given, or what the route says (`timeLimit`). `Infinity` for none.
+	 * The request's time limit, in milliseconds: the value given to
+	 * `timeout()`, or the route's own (`timeLimit`). `Infinity` for no limit.
 	 */
 	readonly ms: number;
-	/** Whether the time is up, and the client was answered. */
+	/** Whether the time is up and the client received the response. */
 	readonly expired: boolean;
 	/**
-	 * A signal that aborts when the time is up, for what can be stopped: a
-	 * `fetch()`, a query. Its reason is a `DOMException` named
-	 * `TimeoutError`, as that of `AbortSignal.timeout()` is.
+	 * An `AbortSignal` that aborts when the time is up, for anything that can
+	 * be cancelled, such as a `fetch()` or a database query. Its reason is a
+	 * `DOMException` named `TimeoutError`, like the one of
+	 * `AbortSignal.timeout()`.
 	 *
-	 * It is made when it is first read, so a request that does not read it
-	 * pays nothing for it. One that reads it after the time is up gets a
-	 * signal that has aborted.
+	 * The signal is created when it is first read, so a request that does
+	 * not read it pays nothing for it. Read after the time is up, it is
+	 * already aborted.
 	 */
 	readonly signal: AbortSignal;
 }
 
 /**
- * The time that a route has, for a route to say another than `timeout()`
- * was given: a longer one for an upload, `Infinity` for none.
+ * A route's own time limit in milliseconds, in place of the one given to
+ * `timeout()`: a longer one for an upload, or `Infinity` for no limit.
  *
  * ```ts
  * app.post("/files", meta(timeLimit, 60_000), upload);
  * ```
  *
- * It says nothing by itself: a `timeout()` before the route reads it.
+ * Only takes effect with a `timeout()` before the route, which reads it.
  */
 export const timeLimit = defineMeta<number>(undefined, "timeLimit");
 
@@ -71,9 +72,9 @@ const reason = (ms: number): DOMException =>
 	new DOMException(`The request took longer than ${ms} ms`, "TimeoutError");
 
 /**
- * Answers a request that takes too long: when the time is up, the client
- * gets the failure `timeout`, a 503 unless the error map says otherwise
- * (its entry is given `{ ms }`).
+ * Answers a request that takes too long. When the time is up, the client
+ * gets the failure `timeout`, a 503 unless the error map defines another
+ * response (its entry is given `{ ms }`).
  *
  * ```ts
  * const app = bartok()
@@ -84,29 +85,30 @@ const reason = (ms: number): DOMException =>
  * 	);
  * ```
  *
- * It is a middleware, and what it times is what comes after it: the hooks
- * on the way in, the handler, and the way back, until there is a response.
- * A body that is streamed is not timed, so a stream, server-sent events
- * and a WebSocket are not cut.
+ * `timeout()` is a middleware, and the time limit covers everything after
+ * it: the hooks before the handler, the handler, and the hooks after it,
+ * until there is a response. A streamed body is not timed, so a stream,
+ * server-sent events, and a WebSocket are not cut off.
  *
  * Nothing stops a handler that is running. When the time is up:
  *
- * - The hooks before the timeout see the 503 and finish: put before it
- *   what every response needs (the headers of CORS, the log).
- * - The handler and the hooks after the timeout run on, for a response
- *   that nobody is sent; a body of it is closed. `ctx.timeout.signal`
- *   tells them, and `ctx.timeout.expired`: what is given the signal stops
- *   by itself and throws, and so a transaction that was added after the
- *   timeout rolls back instead of committing late.
- * - The cleanups of the request wait until the handler has ended.
+ * - The hooks before the timeout get the 503 and finish. Put the hooks
+ *   that every response needs (CORS headers, the log) before `timeout()`.
+ * - The handler and the hooks after the timeout keep running. Their
+ *   response is not sent to anybody, and its body is closed.
+ *   `ctx.timeout.signal` and `ctx.timeout.expired` notify them. Anything
+ *   that is given the signal stops by itself and throws, so a transaction
+ *   that was added after the timeout rolls back instead of committing late.
+ * - The request's cleanups wait until the handler has ended.
  *
- * The time counts from where what follows first waits for something: what
- * runs before that could not be interrupted anyway, and a request that
- * never waits gets no timer. A request that goes on to another route
- * (`NO_MATCH`, a rewrite) has the time again for that route.
+ * The timer starts when the code after `timeout()` first awaits something.
+ * The code that runs before that point could not be interrupted anyway,
+ * and a request that never awaits gets no timer. A request that continues
+ * to another route (`NO_MATCH`, a rewrite) gets the full time again for
+ * that route.
  *
- * @param ms The time in milliseconds. `Infinity` for none, where only the
- * routes that say a time of their own (`timeLimit`) are to have one.
+ * @param ms The time limit in milliseconds. `Infinity` for no limit, where
+ * only the routes with a time limit of their own (`timeLimit`) have one.
  */
 export function timeout(ms: number) {
 	if (typeof ms !== "number" || !(ms > 0)) {

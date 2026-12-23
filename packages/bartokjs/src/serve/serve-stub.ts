@@ -15,7 +15,7 @@ export type {
 
 /**
  * Starts a server for an app or a handler, on the runtime that the program
- * runs on: Node, Bun or Deno.
+ * runs on: Node, Bun, or Deno.
  *
  * ```ts
  * import { serve } from "bartokjs/serve";
@@ -23,8 +23,9 @@ export type {
  * const server = serve(app, { port: 3000 });
  * ```
  *
- * `bartokjs/node`, `bartokjs/bun` and `bartokjs/deno` each export the
- * `serve` of one runtime, which also takes that runtime's own options.
+ * `bartokjs/node`, `bartokjs/bun`, and `bartokjs/deno` each export a
+ * `serve()` for a single runtime, which also takes that runtime's own
+ * options.
  */
 export const serve: ServeFn = () => {
 	throw new Error(

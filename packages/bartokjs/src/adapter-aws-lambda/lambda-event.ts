@@ -4,34 +4,34 @@
 // of `@types/aws-lambda` for the same things fit them.
 
 /**
- * An event of payload format 2.0: what a function URL and an HTTP API of
- * API Gateway invoke a function with.
+ * Event of payload format 2.0. Function URLs and HTTP APIs of API Gateway
+ * invoke a function with this event.
  */
 export interface LambdaEvent {
 	/** `"2.0"`. */
 	version: string;
 	/**
-	 * The path. A function URL gives it as the client sent it; an HTTP API
-	 * gives it decoded.
+	 * Request path. A function URL sends the path as the client sent it. An
+	 * HTTP API sends it decoded.
 	 */
 	rawPath: string;
-	/** The query string as it was sent, without its `?`. */
+	/** Query string as the client sent it, without the leading `?`. */
 	rawQueryString: string;
-	/** The cookies of the request, each as `name=value`. */
+	/** The request's cookies, each as `name=value`. */
 	cookies?: string[];
 	/**
-	 * The headers, their names in lower case, one that came more than once
-	 * joined with commas.
+	 * Request headers, with lowercase names. The values of a header that
+	 * the request has more than once are joined with commas.
 	 */
 	headers: Record<string, string | undefined>;
 	requestContext: {
-		/** The host of the function URL or of the API. */
+		/** Host name of the function URL or the API. */
 		domainName?: string;
 		http: {
 			method: string;
 			path?: string;
 			protocol?: string;
-			/** The address of what connected to AWS. */
+			/** IP address of the peer that connected to AWS. */
 			sourceIp?: string;
 			userAgent?: string;
 		};
@@ -39,13 +39,13 @@ export interface LambdaEvent {
 		stage?: string;
 		timeEpoch?: number;
 	};
-	/** The body, when the request has one. */
+	/** Request body, if the request has one. */
 	body?: string;
-	/** Whether `body` is in base64. */
+	/** Whether `body` is Base64-encoded. */
 	isBase64Encoded?: boolean;
 }
 
-/** What a function is given beside its event. */
+/** Context object that Lambda passes to a function with its event. */
 export interface LambdaContext {
 	awsRequestId: string;
 	functionName: string;
@@ -54,24 +54,24 @@ export interface LambdaContext {
 	memoryLimitInMB: string;
 	logGroupName: string;
 	logStreamName: string;
-	/** How long the function still has for this event. */
+	/** Returns the milliseconds that remain before the invocation times out. */
 	getRemainingTimeInMillis(): number;
 }
 
-/** What a function answers an event of payload format 2.0 with. */
+/** Result that a function returns for an event of payload format 2.0. */
 export interface LambdaResult {
 	statusCode: number;
 	headers: Record<string, string>;
-	/** Each cookie that the response sets, as a `Set-Cookie` header has it. */
+	/** Cookies that the response sets, each as a `Set-Cookie` value. */
 	cookies?: string[];
 	body: string;
 	isBase64Encoded: boolean;
 }
 
 /**
- * The stream that a function with a streamed response writes to. It has
- * what a `Writable` of Node has for writing; this is what the adapter
- * uses of it.
+ * Response stream of a function that streams its response. It has the
+ * writing methods of Node's `Writable`. Only the methods that the adapter
+ * uses are declared here.
  */
 export interface LambdaResponseStream {
 	write(chunk: string | Uint8Array): boolean;

@@ -2,15 +2,16 @@ import type { RequestHeaders } from "../request.ts";
 import { BartokResponse, type SerializedResponse } from "../response.ts";
 
 /**
- * Whether a request has what it asks for already, by what it says of its
- * copy: the tag (`If-None-Match`), or the time (`If-Modified-Since`).
+ * Returns whether the client's copy is current, by the request's tags
+ * (`If-None-Match`) or its date (`If-Modified-Since`).
  *
- * A tag says more than a date, so the date is only asked where the request
- * has no tag.
+ * A tag is more precise than a date, so the date is only compared when the
+ * request has no `If-None-Match`.
  *
- * @param etag The tag of what would be sent, as its `ETag` header has it.
- * @param modified When that was last changed, in milliseconds, of a whole
- * second: a date of HTTP has no more.
+ * @param etag The tag of the response that would be sent, as the value of
+ * its `ETag` header.
+ * @param modified The response's last modification time, in milliseconds.
+ * Must be a whole second, since an HTTP date has no finer precision.
  */
 export function unchanged(
 	asked: RequestHeaders,
@@ -68,7 +69,10 @@ const OF_THE_BODY = new Set([
 	"transfer-encoding",
 ]);
 
-/** The headers of the 304 that stands for a response with these headers. */
+/**
+ * Returns the headers of the 304 that replaces a response with these
+ * headers, without the headers that describe the body.
+ */
 export function headersOfNotModified(
 	headers: Iterable<readonly [string, string]>,
 ): [string, string][] {
@@ -80,9 +84,10 @@ export function headersOfNotModified(
 }
 
 /**
- * The 304 that stands for a response: its headers without those that are
- * about the body, and no body. A response of Bartok's own is changed into
- * it. What becomes of the body of the response is the caller's to see to.
+ * Returns the 304 that replaces a response: the response's headers without
+ * those that describe the body, and no body. A `BartokResponse` is changed
+ * into the 304 in place. The caller must discard the response's original
+ * body.
  */
 export function notModified(response: SerializedResponse): SerializedResponse {
 	if (response instanceof BartokResponse) {

@@ -5,11 +5,12 @@ import {
 } from "./store.ts";
 
 /**
- * What the store needs of a client for Redis or Valkey: `del`, and a way to
- * run a script, which the clients spell in two ways. `ioredis` and
- * `iovalkey` take the keys and the arguments one after the other, and
- * `redis` (node-redis, version 4 and later) takes them in an object. Which
- * one a client is, is told by how it spells `EVALSHA`, which is not used.
+ * The part of a Redis or Valkey client that `redisRateLimitStore()` uses:
+ * `del`, and a method that runs a script, which the clients call in two
+ * ways. `ioredis` and `iovalkey` take the keys and the arguments one after
+ * the other, and `redis` (node-redis, version 4 and later) takes them in an
+ * object. The store tells the two apart by the spelling of the client's
+ * `evalsha` method, which it does not call.
  */
 export type RedisScriptClient = {
 	del(key: string): PromiseLike<unknown>;
@@ -33,8 +34,8 @@ export type RedisScriptClient = {
 
 export interface RedisRateLimitStoreOptions {
 	/**
-	 * What every key has before it in the database, so that a limiter does
-	 * not meet what else is kept there.
+	 * The prefix of every key in the database, so that the limiter's keys do
+	 * not collide with other data there.
 	 * @default "rate:"
 	 */
 	prefix?: string;
@@ -82,14 +83,14 @@ return { allowed, string.format('%.17g', previous), string.format('%.17g', curre
 `;
 
 /**
- * Counts in Redis or Valkey, so that every server which asks the same
- * database counts together: the limit holds for all of them.
+ * Creates a rate limit store in Redis or Valkey. All the servers that use
+ * the same database count together, so the limit applies to all of them.
  *
  * The client is `ioredis`, `iovalkey`, or `redis` (node-redis, version 4
- * and later), connected. It is asked once for each request, with a script
- * (`EVAL`), since reading a count and adding to it have to be one step:
- * what is refused is not counted. The windows are by the clock of the
- * database.
+ * and later), and must be connected. The store makes one call for each
+ * request, with a script (`EVAL`), because reading a count and adding to
+ * it must be one atomic step: a refused request is not counted. The
+ * windows follow the database's clock.
  */
 export function redisRateLimitStore(
 	client: RedisScriptClient,

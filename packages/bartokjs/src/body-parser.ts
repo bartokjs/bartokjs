@@ -11,31 +11,35 @@ import {
 import type { TAKES_BODY, TakesBody } from "./takes.ts";
 
 /**
- * What a body parser needs to find: a request, and no `body` in the context
- * yet.
+ * Context that a body parser requires: a request, and no `body` in the
+ * context yet.
  *
- * A body can be read once. A second parser for the same request (one for
- * many routes, and another on one of them) cannot work, and this makes it a
- * type error where it is written. The types cannot see everything, a body
- * read by hand for one, so the parser also says so when it runs.
+ * A body can only be read once. A second parser for the same request (one
+ * for many routes, and another on one of them) does not work, and this type
+ * makes it a type error where the second parser is added. Types do not
+ * catch every case, such as a body that was read by hand, so the parser
+ * also throws when it runs.
  */
 export type UnreadBody = BaseContext & { body?: undefined };
 
 // What a body parser says of itself, for `parseBody()` and for the meta of
 // its routes.
 export interface BodyReader {
-	/** The content types that it takes, as its option has them. */
+	/** Content types that the parser accepts, as its option lists them. */
 	contentTypes: readonly string[];
-	/** Whether a `Content-Type` header is one of them. */
+	/** Returns whether a `Content-Type` header is one of the accepted types. */
 	accepts(header: string | null): boolean;
-	/** What it checks the body with. */
+	/** Schema that the parser validates the body with. */
 	schema: StandardSchema<any, any> | undefined;
 	/**
-	 * The errors that its hook fails with by name, each with its status, but
-	 * for the one of a schema.
+	 * Errors that the parser's hook fails with by name, with their status
+	 * codes, except the schema's error.
 	 */
 	failsWith: Readonly<Record<string, number>>;
-	/** Whether its hook gives `{ value, onCleanup }`, as `wrapDerive` takes it. */
+	/**
+	 * Whether the parser's hook returns `{ value, onCleanup }`, as
+	 * `wrapDerive()` expects.
+	 */
 	wraps: boolean;
 }
 
@@ -151,8 +155,8 @@ type Merged<Types> = (
 	: never;
 
 /**
- * Reads the body with the one of several parsers that takes its content
- * type, for a route that takes more than one kind of body:
+ * Reads the body with whichever of several body parsers accepts its
+ * content type, for a route that accepts more than one content type:
  *
  * ```ts
  * app.post(
@@ -165,23 +169,26 @@ type Merged<Types> = (
  * );
  * ```
  *
- * - Each parser keeps its own options, its own limits and its own schema.
- * - `ctx.body` is what any of them gives. Two schemas that give the same
- *   thing leave a handler that need not know what was sent. Otherwise it
- *   is told apart by what it is (`ctx.body instanceof FormData`), or by
- *   what the schemas put in it.
- * - A content type that two of them take is read by the first.
- * - A request whose content type none of them takes is left to the first:
- *   it answers as it does alone, with the error `unsupportedMediaType`
- *   (415), which names the content types of all of them, or with what it
- *   makes of a request without a body.
+ * - Each parser keeps its own options, limits, and schema.
+ * - The type of `ctx.body` is the union of the parsers' outputs. When two
+ *   schemas have the same output, the handler does not need to know which
+ *   format was sent. Otherwise, distinguish the bodies by their class
+ *   (`ctx.body instanceof FormData`) or by a property that the schemas add.
+ * - When two parsers accept the same content type, the first one reads the
+ *   body.
+ * - The first parser also handles a request whose content type none of the
+ *   parsers accepts. It responds as it does alone: with the error
+ *   `unsupportedMediaType` (415), which names the content types of all the
+ *   parsers, or with its own result for a request without a body.
  *
- * A typed client is given what each of them takes, by content type.
+ * For a typed client, the route's type has the body that each parser
+ * accepts, by content type.
  *
- * **A parser that takes a form gives up what a JSON parser alone has**: a
- * form on another site cannot send `application/json`, but it can send a
- * form, with the cookies of the visitor. A route that takes both is as open
- * to that as a route that takes a form. `csrf()` before it closes both.
+ * **A route that accepts a form is open to forms on other sites.** A form
+ * on another site cannot send `application/json`, but it can send a form,
+ * with the visitor's cookies. A route that accepts both JSON and a form is
+ * as open as a route that accepts a form. `csrf()` before `parseBody()`
+ * protects both.
  */
 export function parseBody<
 	const Parsers extends readonly [AnyParser, ...AnyParser[]],

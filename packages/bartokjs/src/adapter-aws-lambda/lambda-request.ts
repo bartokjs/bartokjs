@@ -14,17 +14,17 @@ import type {
 	LambdaResponseStream,
 } from "./lambda-event.ts";
 
-/** What a request of this adapter has as its `adapter`. */
+/** The `adapter` of a request of the AWS Lambda adapter. */
 export interface AwsLambdaAdapter {
 	readonly name: "aws-lambda";
-	/** The event that the function was invoked with. */
+	/** Event that the function was invoked with. */
 	readonly event: LambdaEvent;
-	/** What the function was given beside the event. */
+	/** Context object that Lambda passed to the function with the event. */
 	readonly context: LambdaContext;
 	/**
-	 * The stream of a function with a streamed response, and `undefined`
-	 * otherwise. Writing to it takes the response away from Bartok, which
-	 * will still try to write its own.
+	 * Response stream of a function that streams its response, or
+	 * `undefined` for a function that does not. Writing to the stream takes
+	 * the response away from Bartok, which still tries to write its own.
 	 */
 	readonly responseStream: LambdaResponseStream | undefined;
 }
@@ -41,23 +41,23 @@ declare module "bartokjs" {
 // package's interface.
 
 /**
- * What the request was given with `waitUntil()`, as one promise that never
- * rejects, or `undefined` when it was given nothing. What is given while
- * it is waited for is waited for as well.
+ * Returns a promise for the work that was passed to the request's
+ * `waitUntil()`, or `undefined` if there was none. The promise never
+ * rejects. It also waits for the work that is passed while it is pending.
  */
 export let settled: (request: LambdaRequest) => Promise<void> | undefined;
 
 /**
- * A request made of an event of payload format 2.0, which is in memory:
- * nothing of it is read from a connection.
- */
-/**
- * What the handler has for all its requests: where their errors go, and the
- * handler itself. A request waits for its own work, so there is no
- * `waitUntil` here.
+ * Object that the adapter shares with all its requests: the function that
+ * receives their errors, and the handler. It has no `waitUntil`, because a
+ * request waits for its own work.
  */
 export type LambdaOwner = Pick<RequestOwner, "reportError" | "handler">;
 
+/**
+ * Request created from an event of payload format 2.0. The event is in
+ * memory, and nothing is read from a connection.
+ */
 export class LambdaRequest implements BartokRequest {
 	static {
 		settled = (request) => {
@@ -316,15 +316,16 @@ async function* chunkOf(
 }
 
 /**
- * The headers of an event, read from its own object, which has the names
- * in lower case and a header that came more than once joined with commas.
+ * Request headers, read from the event's `headers` object. That object has
+ * lowercase names, and joins the values of a repeated header with commas.
  *
- * The cookies of a request are in a field of their own, and an HTTP API
- * leaves the `Cookie` header out of the headers: it is made of them here.
+ * The event has the request's cookies in a field of their own, and an HTTP
+ * API leaves the `Cookie` header out of `headers`. This class creates the
+ * `Cookie` header from that field.
  *
- * The object is a plain one, so it also answers to the names of what every
- * object has, `constructor` and `__proto__`, with what is no header: a
- * header is a string.
+ * The event's `headers` is a plain object, so names such as `constructor`
+ * and `__proto__` find properties that every object inherits. Only a
+ * string value is treated as a header.
  */
 export class LambdaRequestHeaders implements RequestHeaders {
 	#headers: Record<string, string | undefined>;

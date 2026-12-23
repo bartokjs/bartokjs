@@ -18,11 +18,12 @@ import type { SerializedResponse } from "../response.ts";
 import { DENO_WAYS } from "./ways.ts";
 
 /**
- * What the adapter uses of the second argument of a `Deno.serve` handler.
+ * Members of the second argument of a `Deno.serve` handler, as far as the
+ * adapter uses them.
  *
- * It is not Deno's own type on purpose, as with the Bun adapter: a program
- * that only names this adapter should not need Deno's types. A program that
- * runs on Deno can have Deno's type in its place, with one line:
+ * This is deliberately not Deno's own type, as with the Bun adapter. A
+ * program that only imports this adapter should not require Deno's types.
+ * A program that runs on Deno can replace this type with Deno's:
  *
  * ```ts
  * declare module "bartokjs/deno" {
@@ -31,19 +32,22 @@ import { DENO_WAYS } from "./ways.ts";
  * ```
  */
 export interface DenoServeInfo {
-	/** The address of the client: one with a `hostname` for TCP. */
+	/** The client's address, which has a `hostname` for TCP. */
 	readonly remoteAddr: { readonly hostname?: string };
-	/** Settles when the request is over. */
+	/** Promise that settles when the request is complete. */
 	readonly completed: Promise<void>;
 }
 
-/** What a request of the Deno adapter has as its `adapter`. */
+/** The `adapter` of a request of the Deno adapter. */
 export interface DenoAdapter {
 	readonly name: "deno";
-	/** What the handler of `Deno.serve` was given beside the request. */
+	/**
+	 * Second argument that the `Deno.serve` handler received with the
+	 * request.
+	 */
 	readonly info: DenoServeInfo;
 	/**
-	 * Deno's own request, for what needs it, such as
+	 * Deno's own request, for APIs that require it, such as
 	 * `Deno.upgradeWebSocket()`. Reading its body takes the body away from
 	 * Bartok.
 	 */
@@ -59,79 +63,83 @@ declare module "bartokjs" {
 
 export interface DenoHandlerOptions extends ListenerForwardingOptions {
 	/**
-	 * How the server listens: `"https"` for one that was given a
-	 * certificate. The default is `"http"`. Deno tells a handler nothing
-	 * about it, and what the URL of a request says is the client's to
-	 * choose, so it is not learned. `serve()` gives this itself.
+	 * Scheme that the server listens with: `"https"` for a server with a
+	 * certificate. Defaults to `"http"`. Deno does not pass the scheme to a
+	 * handler, and the client controls what a request's URL says, so the
+	 * adapter does not read it from there. `serve()` sets this option
+	 * itself.
 	 */
 	scheme?: "http" | "https";
 	/**
-	 * Whether the signal of a request is left alone until the program reads
-	 * it. Defaults to `true`.
+	 * Whether the adapter leaves a request's signal unread until the program
+	 * reads it. Defaults to `true`.
 	 *
-	 * Deno makes the signal of a request when it is first read, and one that
-	 * is made after the client went away says so a moment later, not at
-	 * once. So by default the first look at `aborted` says `false` for a
-	 * client that left before anything looked. A look after the next
-	 * `await` is right, and so is a listener on `abortSignal`, which is
-	 * called then. A handler that decides by one look reads `abortSignal`
-	 * or `aborted` when it starts.
+	 * Deno creates a request's signal when it is first read. A signal that
+	 * is created after the client disconnected reports it a moment later,
+	 * not immediately. By default, the first read of `aborted` therefore
+	 * returns `false` for a client that disconnected before anything read
+	 * the signal. A read after the next `await` is correct, and a listener
+	 * on `abortSignal` is called at that point. A handler that decides with
+	 * a single check should read `abortSignal` or `aborted` when it starts.
 	 *
-	 * With `false` the adapter reads the signal for every request, and
-	 * `aborted` is right whenever it is asked. That costs about 6 µs for
-	 * each request on Deno 2.9, a third of a small one, and Deno prints its
-	 * notice about the signal at the first request.
+	 * With `false`, the adapter reads the signal for every request, and
+	 * `aborted` is correct whenever it is read. That costs about 6 µs per
+	 * request on Deno 2.9, a third of the time of a small request. Deno then
+	 * prints its notice about the signal at the first request.
 	 */
 	lazyAbort?: boolean;
 	/**
-	 * Receives an error that left no response to send, such as a header that
-	 * the platform refused or a body that failed while it was sent, and the
-	 * errors that are reported for a request. Defaults to `console.error`.
+	 * Receives the errors that happen while a response is being sent, such
+	 * as a header that the platform rejected or a body that failed, and the
+	 * errors that a request reports, with the request context.
 	 *
-	 * Deno is told of a body that fails as well, and gives the error to the
-	 * `onError` of `Deno.serve`, which prints it unless it is given. That is
-	 * also the one place that hears of the error of a web stream that a
-	 * handler made its body, which Deno reads itself. `serve()` gives an
-	 * `onError` that brings those here, and each error once.
+	 * Deno also receives the error of a body that fails, and passes it to
+	 * the `onError` of `Deno.serve`, which prints it by default. That
+	 * `onError` is also the only place that receives the error of a web
+	 * stream that a handler returned as the body, since Deno reads such a
+	 * stream itself. `serve()` sets an `onError` that passes those errors to
+	 * this function, each error once.
 	 *
-	 * Without it they go to the `onUnhandledError` that the handler was made
-	 * with, and are printed with `console.error` when it has none. And when
-	 * the handler has none, this one is given what goes wrong in a run as
-	 * well: so one of the two is enough to hear of everything.
+	 * Without this option, those errors go to the handler's
+	 * `onUnhandledError`, and are printed with `console.error` if the handler
+	 * has none. If the handler has no `onUnhandledError`, this function also
+	 * receives the errors that happen while the handler runs. Setting one of
+	 * the two is enough to receive every error.
 	 */
 	onUnhandledError?: (error: unknown, ctx: BaseContext) => void;
 	/**
-	 * Receives each promise that a request is given with `waitUntil()`, so
-	 * that who runs the server can wait for them before it ends. They never
-	 * reject. Without it nobody keeps track of them. `serve()` gives this
-	 * itself.
+	 * Receives each promise that is passed to a request's `waitUntil()`, so
+	 * that the program that runs the server can wait for them before it
+	 * exits. The promises never reject. Without this option, nothing keeps
+	 * track of them. `serve()` sets this option itself.
 	 */
 	waitUntil?: (promise: Promise<unknown>) => void;
 	/**
-	 * What a request has as its `closingSignal`: a signal that is aborted
-	 * when the server starts to close. `serve()` gives this itself.
+	 * Signal that requests have as their `closingSignal`, aborted when the
+	 * server starts to close. `serve()` sets this option itself.
 	 */
 	closingSignal?: AbortSignal;
 }
 
 /**
- * Turns a handler into the handler of `Deno.serve`:
+ * Creates the handler of `Deno.serve` from a handler:
  *
  * ```ts
  * Deno.serve(createDenoHandler(app.createHandler()));
  * ```
  *
- * Deno has no limit of its own for the body of a request: the limit of a
- * body parser is the only one.
+ * Deno has no request body limit of its own. The body parser's limit is
+ * the only limit.
  *
- * The signal of a request (`abortSignal`, `aborted`) is Deno's. Unless
- * Deno runs with `--unstable-no-legacy-abort`, it is also aborted when a
- * response has been sent, and Deno says so once when the signal is first
- * read. The adapter does not read it unless told to (see the option
- * `lazyAbort`).
+ * A request's signal (`abortSignal`, `aborted`) is Deno's own. Unless Deno
+ * runs with `--unstable-no-legacy-abort`, the signal is also aborted when
+ * a response has been sent, and Deno prints a notice when the signal is
+ * first read. The adapter does not read the signal unless `lazyAbort` is
+ * `false`.
  *
- * The promises of `waitUntil` go to the option of that name, and to nobody
- * without it. `serve()` starts the server as well, and keeps track of them.
+ * The promises that are passed to `waitUntil()` go to the `waitUntil`
+ * option, and nowhere without it. `serve()` also starts the server, and
+ * keeps track of those promises.
  */
 export function createDenoHandler(
 	handler: Handler<BaseContext, SerializedResponse, any>,

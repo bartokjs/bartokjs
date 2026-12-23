@@ -1,10 +1,10 @@
 /**
- * Makes the check of a body parser's `contentTypes`: whether a request's
- * `Content-Type` header is one of the types that the parser accepts.
+ * Creates the check of a body parser's `contentTypes`. The check returns
+ * whether a request's `Content-Type` header is one of the accepted types.
  *
- * A type in the list is a media type without parameters and in lower case
- * (`text/plain`), every subtype of a type (`text/*`), or `*` for anything
- * at all, which also takes a request that does not say what it sends.
+ * An accepted type is a lowercase media type without parameters
+ * (`text/plain`), a type with any subtype (`text/*`), or `*` for any type.
+ * `*` also accepts a request without a `Content-Type` header.
  */
 export function contentTypeCheck(
 	accepted: readonly string[],

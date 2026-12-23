@@ -10,29 +10,29 @@ import {
 	type Node,
 } from "./route-matcher.ts";
 
-/** What {@link compileRouteMatcher} can be told. */
+/** Options of {@link compileRouteMatcher}. */
 export interface CompileOptions {
 	/**
-	 * How long the code of one generated function may get, in characters,
-	 * before parts of it are moved into functions of their own. An engine
-	 * stops optimizing a function that is too large, so the code for many
-	 * routes must not be one function. The default suits the engines that
-	 * were measured; there should be no need to change it.
+	 * Maximum length of a generated function's code, in characters, before
+	 * parts of it are moved into separate functions. An engine stops
+	 * optimizing a function that is too large, so the code for many routes
+	 * must not be a single function. The default suits the engines that were
+	 * measured. There should be no need to change it.
 	 */
 	functionSize?: number;
 }
 
 /**
- * Turns the routes of a matcher into generated code that finds a route as
- * `matcher.find` does, with the same results, and faster.
+ * Compiles a matcher's routes into generated code that finds a route as
+ * `matcher.find()` does, with the same results, and faster.
  *
- * The function is a picture of the routes at the time of the call: routes
- * that are added later are not in it.
+ * The returned function is a snapshot of the routes at the time of the call.
+ * Routes that are added later are not in it.
  *
- * This is the compiled variant of the engine. It needs `new Function`, so it
- * cannot be used where code may not be generated from strings (Cloudflare
- * Workers, a strict Content-Security-Policy). `RouteMatcher` itself works
- * everywhere.
+ * This is the compiled variant of the engine. It requires `new Function`, so
+ * it does not work where generating code from strings is not allowed
+ * (Cloudflare Workers, a strict Content-Security-Policy). `RouteMatcher`
+ * itself works everywhere.
  */
 export function compileRouteMatcher<T>(
 	matcher: RouteMatcher<T>,
@@ -52,11 +52,11 @@ export function compileRouteMatcher<T>(
 	) => FindResult<T>;
 }
 
-/** What {@link writeRouteMatcher} can be told. */
+/** Options of {@link writeRouteMatcher}. */
 export interface WriteOptions extends CompileOptions {
 	/**
-	 * What the written module imports its other half from
-	 * ({@link writtenRouteMatcher}). `"bartokjs/compiler"`, unless said.
+	 * Module that the written module imports {@link writtenRouteMatcher}
+	 * from. Defaults to `"bartokjs/compiler"`.
 	 */
 	runtime?: string;
 }
@@ -72,9 +72,9 @@ interface HasRoutes {
 }
 
 /**
- * Writes the routes of an app as a module: the code that
+ * Writes an app's routes as a module: the code that
  * {@link compileRouteMatcher} would generate when the program starts, as
- * the text of a file, to be written when the program is built.
+ * the text of a file to write when the program is built.
  *
  * ```ts
  * // When the app is built:
@@ -85,19 +85,19 @@ interface HasRoutes {
  * const handler = app.createHandler({ compileMatcher: matcher });
  * ```
  *
- * It is for where code may not be made from a string when the program runs
+ * Use it where generating code from strings at run time is not allowed
  * (Cloudflare Workers, a strict Content-Security-Policy), and where such
- * code runs slowly (a program that was compiled ahead of time, whose code
- * from strings is interpreted). Elsewhere `compileRouteMatcher` gives the
- * same function with nothing to write.
+ * code runs slowly (a program that was compiled ahead of time, which
+ * interprets code from strings). Elsewhere, `compileRouteMatcher()` creates
+ * the same function without a file.
  *
- * What the module exports is given the matcher when the handler is made,
- * and throws if the routes are no longer the ones that it was written for:
- * it is written again whenever a route changes.
+ * The module's default export receives the matcher when the handler is
+ * created, and throws if the routes differ from the routes that the module
+ * was written for. Write the module again whenever a route changes.
  *
  * @param app The app, with all of its routes, or a matcher.
- * @returns The text of the module. It is JavaScript, and TypeScript that is
- * not checked, so the file can be either.
+ * @returns The module's text. The text is JavaScript, and also TypeScript
+ * that is not type-checked, so the file can be a `.js` or a `.ts` file.
  */
 export function writeRouteMatcher(
 	app: HasRoutes | RouteMatcher<any>,
@@ -143,19 +143,20 @@ export function writeRouteMatcher(
 }
 
 /**
- * The other half of a module that {@link writeRouteMatcher} wrote: makes
- * what `compileMatcher` of an app's handler takes, from the code in the
- * module. Nothing is made from a string.
+ * Creates the function that `createHandler()` takes as `compileMatcher`,
+ * from the code of a module that {@link writeRouteMatcher} wrote. No code is
+ * generated from a string.
  *
- * The module has the code and none of the routes' data: that is the
- * matcher's own, which this is given when the handler is made. The routes
- * are checked then against the ones that the module was written for, by
- * generating the code again and comparing a mark of it, which takes as
- * long as `compileRouteMatcher` takes to generate, once.
+ * The module has the code and none of the routes' data. The data comes from
+ * the matcher, which the returned function receives when the handler is
+ * created. At that time, the routes are compared with the routes that the
+ * module was written for. The code is generated again, and a hash of it is
+ * compared with the module's hash. That takes as long as one code
+ * generation of `compileRouteMatcher()`.
  *
- * @throws {Error} When the handler is made, if the routes are not the ones
- * that the module was written for, or if this version of Bartok would
- * write them otherwise.
+ * @throws {Error} When the handler is created, if the routes differ from the
+ * routes that the module was written for, or if this version of Bartok
+ * would write different code for them.
  */
 export function writtenRouteMatcher(
 	make: (
@@ -233,9 +234,10 @@ interface Piece {
 }
 
 /**
- * The generated code, as the body of a function that takes `NOT_FOUND`,
- * `BAD`, `decode`, `allow` and `constants` and returns the finder, and the
- * values that it refers to. Exported for tests and for looking at.
+ * Generates the code for a matcher's routes, as the body of a function that
+ * takes `NOT_FOUND`, `BAD`, `decode`, `allow`, and `constants` and returns
+ * the finder. Also returns the values that the code refers to. Exported for
+ * tests and for inspection.
  */
 export function generate<T>(
 	matcher: RouteMatcher<T>,

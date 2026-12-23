@@ -2,9 +2,9 @@ import type { ResponseHeaders } from "./headers.ts";
 import { responseProtocol, type SerializedResponse } from "./response.ts";
 
 /**
- * Says that a response depends on headers of the request, by adding their
- * names to its `Vary` header. A cache then keeps the response for requests
- * that have the same values in those headers, and for no others.
+ * Declares that a response depends on request headers, by adding their
+ * names to the response's `Vary` header. A cache then serves the cached
+ * response only to requests with the same values in those headers.
  *
  * ```ts
  * const greeting = acceptLanguage(ctx.request.headers.get("accept-language"), {
@@ -15,12 +15,13 @@ import { responseProtocol, type SerializedResponse } from "./response.ts";
  * return vary(text(greeting), "Accept-Language");
  * ```
  *
- * A name that the header has already is not added again, in either case of
- * its letters, and nothing is added to a `Vary: *`, which says everything.
+ * A name that the `Vary` header already has, in any letter case, is not
+ * added again. Nothing is added to `Vary: *`, which already covers every
+ * header.
  *
- * The response is given back. It is the same object, but for a response of
- * the Fetch API whose headers cannot be changed (a redirect, what `fetch()`
- * gave): that one is made again, with the same body.
+ * Returns the same response object, except for a Fetch API response whose
+ * headers cannot be changed (a redirect, or a response that `fetch()`
+ * returned). Such a response is created again, with the same body.
  */
 export function vary<R extends { readonly headers: ResponseHeaders }>(
 	response: R,

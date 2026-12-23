@@ -58,30 +58,30 @@ type Without<Type, Keys extends PropertyKey> = Type extends unknown
 	: never;
 
 /**
- * Those options of `serve()` on Bun that Bartok reads as well, or takes a
- * part of. They are the same in a program without Bun's types.
+ * Options of `serve()` on Bun that Bartok also reads, or uses a part of.
+ * Their types are the same in a program without Bun's types.
  */
 export interface BunOwnServerOptions {
 	/**
-	 * The largest body of a request that the server lets through. The
-	 * default is Bun's own, 128 MiB. Both Bun and the adapter are told, so a
-	 * body parser that takes this much reads with Bun's own reader: see
-	 * `createBunHandler`.
+	 * Largest request body, in bytes, that the server accepts. By default,
+	 * Bun's default, 128 MiB. Bun and the adapter both receive it, so a body
+	 * parser whose limit is at least this size reads with Bun's own reader.
+	 * See `createBunHandler`.
 	 */
 	maxRequestBodySize?: number;
 	/**
-	 * How many seconds a connection may be silent before Bun closes it: 10
-	 * by default, 255 at most, and `0` for no limit. A response that is sent
-	 * slowly needs more than the default. For a stream of server-sent
-	 * events Bartok turns it off.
+	 * Seconds that a connection can be idle before Bun closes it. 10 by
+	 * default, 255 at most, and `0` for no limit. A response that is sent
+	 * slowly needs more than the default. Bartok disables the timeout for a
+	 * stream of server-sent events.
 	 */
 	idleTimeout?: number;
 	/**
-	 * Bun's limits for the WebSockets of the server, which it has for all
-	 * of them together: `maxPayloadLength`, `idleTimeout`,
-	 * `backpressureLimit`, `closeOnBackpressureLimit`, `sendPings`,
-	 * `perMessageDeflate`, and what else `Bun.serve` takes in its
-	 * `websocket`. Its functions are Bartok's own: `serve()` throws for one.
+	 * Bun's limits for the server's WebSockets, which apply to all of them
+	 * together: `maxPayloadLength`, `idleTimeout`, `backpressureLimit`,
+	 * `closeOnBackpressureLimit`, `sendPings`, `perMessageDeflate`, and the
+	 * other options of `websocket` in `Bun.serve`. Its functions are
+	 * Bartok's own, and `serve()` throws if one is given.
 	 */
 	websocket?: [OptionsOfBun] extends [{ websocket?: infer WebSocket }]
 		? Omit<NonNullable<WebSocket>, (typeof EVENTS)[number]>
@@ -97,19 +97,19 @@ export interface BunOwnServerOptions {
 }
 
 /**
- * The options of `serve()` that Bun alone has: the third argument of the
- * `serve()` of `bartokjs/bun`.
+ * Options of `serve()` that only Bun supports, in the third argument of
+ * the `serve()` of `bartokjs/bun`.
  *
- * It is what `Bun.serve` takes (`development`, `id`, `http3`, …), by Bun's
- * own types where the program has them (`@types/bun`), and anything where
- * it has not.
+ * These are the options of `Bun.serve` (`development`, `id`, `http3`, …),
+ * typed by Bun's own types when the program has them (`@types/bun`), and
+ * accepting anything when it does not.
  *
- * What `serve()` says itself is not among them, and `serve()` throws for
- * it: where the server listens, what handles a request and an error, and
- * `routes`, which would answer in place of the app. `tls` can be given here
- * in the form that Bun alone takes, with what `tls` of `serve()` does not
- * have (`serverName`, a file of Bun for a key): each key of it in one of
- * the two places.
+ * The options that `serve()` sets itself are not among them, and `serve()`
+ * throws if one is given: the address to listen on, the request and error
+ * handlers, and `routes`, which would respond instead of the app. `tls`
+ * can be given here in the form that only Bun accepts, with what the `tls`
+ * of `serve()` does not support (`serverName`, a Bun file for a key). Each
+ * of its keys must be given in only one of the two places.
  */
 export type BunServerOptions = BunOwnServerOptions &
 	([OptionsOfBun] extends [never]
@@ -135,8 +135,8 @@ const EVENTS = ["message", "open", "close", "drain", "ping", "pong"] as const;
 /**
  * Starts a server on `Bun.serve` for an app or a handler.
  *
- * The third argument has what Bun alone takes: see `BunServerOptions`. The
- * server of Bun is `server.bun`.
+ * The third argument has the options that only Bun supports. See
+ * `BunServerOptions`. Bun's own server is `server.bun`.
  */
 export function serve(
 	app: Servable,
@@ -267,7 +267,7 @@ class BunServerImpl extends AbstractServer {
 		});
 	}
 
-	/** The server that `Bun.serve` returned. */
+	/** Server that `Bun.serve` returned. */
 	get bun(): ServerOfBun {
 		if (!this.#server) {
 			throw new Error(

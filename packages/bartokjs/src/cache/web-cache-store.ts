@@ -1,8 +1,8 @@
 import type { CachedResponse, CacheEntry, CacheStore } from "./store.ts";
 
 /**
- * What the store asks of a cache of the Web Cache API: the three methods,
- * given a URL.
+ * The part of a Web Cache API cache that `webCacheStore()` uses: three
+ * methods, which it calls with a URL.
  */
 export interface WebCache {
 	match(request: string): Promise<Response | undefined>;
@@ -18,19 +18,19 @@ interface WebCaches {
 
 export interface WebCacheStoreOptions {
 	/**
-	 * The name of the cache, for `caches.open()`. Without it, the store is
-	 * `caches.default` where there is one, which is on Cloudflare, and the
+	 * The cache's name, for `caches.open()`. By default, the store uses
+	 * `caches.default` where it exists, which is on Cloudflare, and the
 	 * cache named `"bartok"` elsewhere.
 	 */
 	name?: string;
 	/**
-	 * The cache itself, in place of one of `caches`: for where the platform
-	 * gives it by another way.
+	 * The cache itself, in place of one from `caches`, for a platform that
+	 * provides its cache another way.
 	 */
 	cache?: WebCache;
 	/**
-	 * What every key has before it, so that two caches of responses can be
-	 * kept in one cache of the platform.
+	 * The prefix of every key, so that two response caches can share one
+	 * platform cache.
 	 * @default ""
 	 */
 	prefix?: string;
@@ -51,22 +51,23 @@ const DELTA = "x-bartok-delta";
 const UNTIL = "x-bartok-until";
 
 /**
- * Keeps the responses of `cache()` in a cache of the Web Cache API
- * (`caches`), where the platform has one: Cloudflare Workers, the functions
- * of Netlify, Deno. It keeps responses and nothing else, so it is no store
- * for `computeCached`.
+ * Creates a store for the responses of `cache()` in the platform's Web
+ * Cache API cache (`caches`): on Cloudflare Workers, Netlify's functions,
+ * and Deno. It only stores responses, so it does not work with
+ * `computeCached()`.
  *
- * - **The platform says where and for how long.** On Cloudflare and on
- *   Netlify a cache is that of one data center or region, and so is what
- *   `removeItem` takes away. The platform is told for how long to keep a
- *   response and may drop it sooner. Deno does not drop what is too old:
- *   the store does when such a response is asked for, and what nobody asks
- *   for again stays, on a disk.
- * - **A response is kept as the platform keeps one**, body and all, so a
- *   body is not read into memory when it is found: it is given on as a
- *   stream.
- * - **What the platform refuses is not kept**, and the refusal is reported:
- *   a body that is too large for it, more writes than a function may make.
+ * - **The platform decides where and for how long.** On Cloudflare and on
+ *   Netlify, a cache is local to one data center or region, and
+ *   `removeItem` only removes an entry from that one. The store passes the
+ *   time to keep a response, and the platform can drop it sooner. Deno
+ *   keeps the cache on a disk and never evicts an expired response. The
+ *   store deletes such a response when it is requested, and a response
+ *   that nobody requests again stays.
+ * - **A response is stored as a platform response**, with its body, so a
+ *   cached body is not read into memory. It is passed on as a stream.
+ * - **A write that the platform refuses is not stored**, and the error is
+ *   reported, such as for a body that is too large, or for more writes than
+ *   a function is allowed.
  */
 export function webCacheStore(
 	options: WebCacheStoreOptions = {},

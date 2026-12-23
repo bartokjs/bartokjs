@@ -23,9 +23,10 @@ export const NOT_PASSED = new Set([
 ]);
 
 /**
- * Whether a request has a body to pass on. One is there when the request
- * says so. A request of HTTP/2 need not say: what may have one is read, and
- * ends at once when it has none.
+ * Returns whether a request has a body to forward, which is when its
+ * headers declare one. An HTTP/2 request is not required to declare it, so
+ * a request whose method can have a body is treated as having one, and
+ * that body ends immediately when it is empty.
  */
 export function hasBody(request: BartokRequest): boolean {
 	const length = request.headers.get("content-length");
@@ -37,63 +38,66 @@ export function hasBody(request: BartokRequest): boolean {
 
 /**
  * Headers that a proxy sets for the other server, by name: a string to
- * send, `null` to take the header of the request out, `undefined` to leave
- * it as the request has it.
+ * send, `null` to remove the request's header, or `undefined` to keep the
+ * request's value.
  */
 export type ProxyHeaders = Record<string, string | null | undefined>;
 
-/** The options of `proxy()`. */
+/** Options of `proxy()`. */
 export interface ProxyOptions<Ctx = BaseContext> {
 	/**
-	 * Whether the other server is asked for the path without the prefix
-	 * that the proxy was put under: used under `/api`, it is asked for
-	 * `/users` when the request is for `/api/users`. Defaults to `true`, as
-	 * for `mount()`.
+	 * Removes the proxy's prefix from the path that the other server
+	 * receives. Under `/api`, a request for `/api/users` is forwarded as
+	 * `/users`. Defaults to `true`, as for `mount()`.
 	 */
 	stripPrefix?: boolean;
 	/**
-	 * Whether the other server is told who asked and for what, in
-	 * `x-forwarded-for`, `x-forwarded-host` and `x-forwarded-proto`. They
-	 * are what the request says of itself (`remoteAddress`, `rawHost`,
-	 * `scheme`), so they are as much to be believed as this server is: what
-	 * the client sent under those names, and as `forwarded`, is not passed
-	 * on. Defaults to `true`.
+	 * Sends the client's address, the host, and the scheme to the other
+	 * server, in `x-forwarded-for`, `x-forwarded-host`, and
+	 * `x-forwarded-proto`. Their values are the request's own
+	 * `remoteAddress`, `rawHost`, and `scheme`, so the other server can
+	 * trust them as far as it trusts this server. The headers that the
+	 * client sent under those names, and its `forwarded` header, are not
+	 * forwarded. Defaults to `true`.
 	 *
-	 * With `false` nothing is set, and what the client sent is passed on as
-	 * any other header.
+	 * With `false`, none of the headers is set, and the client's headers of
+	 * those names are forwarded like any other header.
 	 */
 	forwarded?: boolean;
 	/**
-	 * Headers for the other server, which come over those of the request: a
-	 * key that it wants, a `host` that is not its own. A string is sent in
-	 * place of what the request has under that name, and `null` takes the
-	 * header out. `undefined` says nothing: the request's own is passed on.
+	 * Headers for the other server, which override the request's headers,
+	 * such as a key that the other server requires, or a `host` other than
+	 * the target's. A string replaces the request's value, and `null`
+	 * removes the header. With `undefined`, the request's own value is
+	 * forwarded.
 	 *
-	 * A function is called for each request with the context, for what
-	 * the request decides: `(ctx) => ({ "x-user": ctx.user?.id ?? null })`.
-	 * Without the `?? null` there, a client that is no user would be passed
-	 * on with the `x-user` that it sent itself.
+	 * A function is called for each request with the context, for headers
+	 * that depend on the request:
+	 * `(ctx) => ({ "x-user": ctx.user?.id ?? null })`. Without the `?? null`
+	 * there, a request without a user would be forwarded with the `x-user`
+	 * header that the client sent itself.
 	 */
 	headers?:
 		ProxyHeaders | ((ctx: Ctx & { route: ResolvedRoute }) => ProxyHeaders);
 	/**
-	 * How long the other server has to begin its answer, in milliseconds.
-	 * After that the client is answered with a 504. A body that has begun
-	 * may take as long as it likes. Without it nothing is waited out.
+	 * Milliseconds that the other server has to start its response. After
+	 * that, the client gets a 504. A body that has started can take as long
+	 * as it needs. Without this option, there is no time limit.
 	 */
 	timeout?: number;
 	/**
-	 * What asks the other server, in place of the means of the runtime:
-	 * the `fetch` of a binding to another worker, one that names a backend,
-	 * one of a test. It is given a URL and what `fetch` takes, with
-	 * `redirect: "manual"`. Its answer is taken for one whose body was
-	 * decoded, as `fetch` does it.
+	 * Sends the request to the other server, instead of the runtime's own
+	 * way: the `fetch` of a binding to another worker, a `fetch` that names
+	 * a backend, or a test's `fetch`. It receives a URL and the options of
+	 * `fetch`, with `redirect: "manual"`. Its response is treated as one
+	 * whose body was decoded, as `fetch` does.
 	 */
 	fetch?: (url: string, init: RequestInit) => Promise<Response>;
 	/**
-	 * Answers when the other server could not be asked or did not begin
-	 * its answer, in place of the empty 502 or 504, with what a handler may
-	 * answer with. The error is then not reported.
+	 * Responds instead of the empty 502 or 504, when the request to the
+	 * other server failed or its response did not start in time. Can return
+	 * any response that a handler can return. The error is then not
+	 * reported.
 	 */
 	onError?: (
 		error: unknown,
@@ -101,7 +105,7 @@ export interface ProxyOptions<Ctx = BaseContext> {
 	) => Awaitable<Response | BartokResponse | TypedResponse>;
 }
 
-/** The headers that say something, with their names in lower case. */
+/** Returns the headers that are not `undefined`, with lowercase names. */
 function lowerCased(headers: ProxyHeaders): [string, string | null][] {
 	const result: [string, string | null][] = [];
 	for (const name in headers) {
@@ -112,8 +116,8 @@ function lowerCased(headers: ProxyHeaders): [string, string | null][] {
 }
 
 /**
- * What asks another server through `node:http`: the entry for Node has
- * it, and gives it to the proxy that it makes.
+ * Function that sends a request to another server through `node:http`.
+ * Node's entry defines it, and passes it to the proxy that it creates.
  */
 export type AskNode = (
 	request: BartokRequest,
@@ -126,14 +130,15 @@ export type AskNode = (
 ) => Promise<BartokResponse>;
 
 /**
- * `proxy()` of an entry. Which runtime this is, is said by the entry that
- * the package's conditions chose, and asked nowhere: `proxy.ts`,
- * `proxy-bun.ts`, `proxy-node.ts`.
+ * Creates the `proxy()` of an entry (`proxy.ts`, `proxy-bun.ts`,
+ * `proxy-node.ts`). The package's export conditions choose the entry, and
+ * so the runtime. Nothing checks the runtime at run time.
  *
- * @param askNode What asks through `node:http`, in Node's entry. With it
- * a request is asked so unless the options have a `fetch`.
- * @param asSent Whether the runtime's `fetch` gives a body as it was
- * sent when it is told `decompress: false`, as Bun's does.
+ * @param askNode Function that sends a request through `node:http`, in
+ * Node's entry. With it, requests go through `node:http` unless the
+ * options have a `fetch`.
+ * @param asSent Whether the runtime's `fetch` returns a body as it was
+ * sent when it is given `decompress: false`, as Bun's does.
  */
 export function makeProxy<Ctx extends BaseContext = BaseContext>(
 	target: string | URL,

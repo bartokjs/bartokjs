@@ -9,27 +9,29 @@ import {
 } from "../response.ts";
 
 /**
- * Turns a response of a handler into the `Response` that a runtime with the
- * Fetch API wants.
+ * Converts a handler's response into the `Response` that a runtime with
+ * the Fetch API expects.
  *
- * It throws what `new Response` throws, for a status or a header that the
- * platform refuses, and for a response of Bartok that was given to an
- * adapter before. The caller answers that with a bare 500.
+ * Throws what `new Response` throws, for a status or a header that the
+ * platform rejects, and throws for a Bartok response that was already
+ * passed to an adapter. The caller responds to those errors with a bare
+ * 500.
  *
- * A body that is an async iterable is asked for its first chunk before the
- * `Response` is made, which is why a promise may come back: a body that
- * fails before it has given anything is answered with a bare 500, and once
- * there is a `Response` its status is said. Nothing is sent later for it:
- * a server sends the headers of a response with the first of its body. The
- * promise never rejects. What fails is given to `report`, with `ctx`, which
- * is whatever the caller has to say which request it was, also when it is
- * a later chunk, where all that is left is to break the connection.
+ * For a body that is an async iterable, the function reads the first chunk
+ * before it creates the `Response`, so it can return a promise. A body
+ * that fails before it produces anything gets a bare 500. Once the
+ * `Response` is created, its status is final, because a server sends a
+ * response's headers with the first part of its body. The promise never
+ * rejects. Errors go to `report`, with `ctx`, which identifies the request
+ * for the caller. That includes an error in a later chunk, after which the
+ * connection is broken.
  *
- * A web stream that the handler made is given to the platform as it is,
- * which is the fastest way for it: what it does when it fails is the
- * platform's.
+ * A web stream that the handler created is passed to the platform
+ * unchanged, which is the fastest way to send it. The platform handles the
+ * stream's failure.
  *
- * @param own What the runtime has of its own, from its adapter.
+ * @param own The runtime's own ways of sending a response, from its
+ * adapter.
  */
 export function toWebResponse<Ctx>(
 	response: SerializedResponse,
@@ -163,8 +165,8 @@ function discard(body: AsyncIterable<Uint8Array>): void {
 }
 
 /**
- * A bare 500 in place of a response that could not be made, with the error
- * reported.
+ * Reports the error, and returns a bare 500 in place of a response that
+ * could not be created.
  */
 export function fail<Ctx>(
 	error: unknown,
@@ -181,8 +183,8 @@ export function fail<Ctx>(
 }
 
 /**
- * The errors of bodies that were reported here and that the platform is
- * told as well, for a server that hears of them again from the platform.
+ * Errors of response bodies that were reported here and also passed to the
+ * platform, for a server that receives them again from the platform.
  */
 export const reportedErrors: WeakSet<object> = new WeakSet();
 
@@ -289,11 +291,11 @@ function toStream(
 }
 
 /**
- * Asks an `onNoRoute` of an adapter about a request that no route took,
- * with the plain answer that it is asked in place of, and gives what it
- * says as the function of the adapter returns it: a promise that rejects
- * is a bare 500, and reported. What is thrown here is the caller's to
- * catch, as what `toWebResponse` throws is.
+ * Calls an adapter's `onNoRoute` for a request that no route matched, with
+ * the plain response that it replaces, and returns the result as the
+ * adapter's function returns it. A promise that rejects becomes a bare 500,
+ * and its error is reported. The caller must catch what this function
+ * throws, as with `toWebResponse()`.
  */
 export function handOn<T, Ctx>(
 	response: SerializedResponse,

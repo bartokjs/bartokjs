@@ -2,10 +2,10 @@ import type { Awaitable } from "../composer.ts";
 import type { SessionStore } from "./session.ts";
 
 /**
- * Keeps sessions in the memory of the process. **For development and for
- * tests**: what it keeps is gone when the process stops, is not shared with
- * another process, and a session that nobody asks for again is never taken
- * out, so it grows for as long as the server runs.
+ * Keeps sessions in the process's memory. **For development and tests.**
+ * The sessions are lost when the process exits, and are not shared between
+ * processes. A session that is never requested again is never removed, so
+ * the store grows for as long as the server runs.
  */
 export class UnsafeMemorySessionStore implements SessionStore {
 	readonly #generateId: () => Awaitable<string>;

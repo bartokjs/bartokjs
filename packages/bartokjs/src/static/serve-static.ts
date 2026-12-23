@@ -17,32 +17,32 @@ import type { BartokRequest } from "../request.ts";
 import { BartokResponse } from "../response.ts";
 import { contentTypeOf, file, type FileOptions } from "./file.ts";
 
-/** A file that `serveStatic` is about to send. */
+/** A file that `serveStatic()` is about to send. */
 export interface StaticFile {
-	/** Its path in the file system. */
+	/** The file's path in the file system. */
 	readonly path: string;
-	/** Its size in bytes. */
+	/** The file's size in bytes. */
 	readonly size: number;
 	/**
-	 * When it was last changed, in milliseconds. Not there for a file of a
-	 * manifest that has a tag in its place.
+	 * The time of the file's last change, in milliseconds since the epoch.
+	 * `undefined` for a manifest's file that has an entity tag instead.
 	 */
 	readonly lastModified: number | undefined;
-	/** Its entity tag, where a manifest has one. */
+	/** The file's entity tag, if the manifest has one. */
 	readonly etag: string | undefined;
 }
 
 /**
- * What a directory has, as `scanStatic` finds it: something that can be
- * written down as JSON when an app is built, and given to `serveStatic`
- * when it runs.
+ * A directory's files, as `scanStatic()` lists them. A build can serialize
+ * the manifest as JSON, and the app passes it to `serveStatic()` at run
+ * time.
  */
 export interface StaticManifest {
-	/** The version of this form, which is 1. */
+	/** The manifest format's version, which is 1. */
 	readonly version: number;
 	/**
-	 * The files, each by its path under the directory, with a slash at its
-	 * start and between its names: `/css/site.css`.
+	 * The files, each by its path relative to the directory, with a leading
+	 * slash and slashes between the segments, such as `/css/site.css`.
 	 */
 	readonly files: Readonly<Record<string, StaticManifestFile>>;
 }
@@ -52,29 +52,33 @@ export interface StaticManifestFile {
 	readonly size: number;
 	/** The entity tag, with its quotes. */
 	readonly etag?: string;
-	/** When the file was last changed, in milliseconds. */
+	/**
+	 * The time of the file's last change, in milliseconds since the epoch.
+	 */
 	readonly lastModified?: number;
 }
 
 export interface ScanStaticOptions {
 	/**
-	 * Whether files and directories whose names start with a dot are taken.
+	 * Whether the manifest includes files and directories whose names start
+	 * with a dot.
 	 *
 	 * @default false
 	 */
 	dotfiles?: boolean;
 	/**
-	 * Whether each file is read, and gets an entity tag made of what is in
-	 * it: one that stays the same when the file is built again unchanged,
-	 * on another machine too. Without it a file has the time of its last
-	 * change, and its tag is made of that and the size.
+	 * Whether each file is read, and gets an entity tag that is a hash of its
+	 * content. The tag stays the same when the file is built again
+	 * unchanged, even on another machine. With `false`, a file has the time
+	 * of its last change instead, and its tag is created from that time and
+	 * the size.
 	 *
 	 * @default true
 	 */
 	hash?: boolean;
 }
 
-/** An encoding that a file may have been compressed with before. */
+/** An encoding of a precompressed file. */
 export type StaticEncoding = "br" | "gzip" | "zstd";
 
 // The end of the name of a file that was compressed with each.
@@ -86,34 +90,34 @@ const ENDS: Record<StaticEncoding, string> = {
 
 export interface ServeStaticOptions {
 	/**
-	 * Whether the directory is read once, when `serveStatic` is called,
-	 * and a request is answered from what was found then, without asking
-	 * the file system. It is faster, and for a directory that does not
-	 * change while the server runs: a file that is added or removed
-	 * afterwards is not seen, and one that is changed is sent with the size
-	 * it had. A directory that is not there is then an error at the start.
-	 * Without it the file system is asked for every request.
+	 * Whether the directory is read once, when `serveStatic()` is called.
+	 * Requests are then handled from that list, without querying the file
+	 * system. This is faster, and is meant for a directory that does not
+	 * change while the server runs. A file that is added or removed
+	 * afterwards is not seen, and a changed file is sent with the size that
+	 * it had. With `prescan`, a missing directory is an error at startup. By
+	 * default, the file system is queried on every request.
 	 *
 	 * @default false
 	 */
 	prescan?: boolean;
 	/**
-	 * What the directory has, as `scanStatic` found it before, such as
-	 * when the app was built. A request is answered from it, and the
-	 * directory is not read at the start: `prescan` and `dotfiles` say
-	 * nothing then. A file that the manifest lacks is not sent.
+	 * The directory's manifest, as `scanStatic()` created it earlier, such as
+	 * when the app was built. Requests are handled from it, and the directory
+	 * is not read at startup. With a manifest, `prescan` and `dotfiles` are
+	 * ignored. A file that is not in the manifest is not sent.
 	 */
 	manifest?: StaticManifest;
 	/**
-	 * The file that is sent for a directory, or `false` for none. A
-	 * directory that is asked for without a slash at its end is answered
-	 * with a redirect to the path with one, so that the links of the page
-	 * are read against the right path. For a request that was rewritten,
-	 * it is the path that came (`originalPath`) that the redirect is to,
-	 * and whose slash counts.
+	 * The file that is sent for a directory, or `false` to disable index
+	 * files. A request for a directory without a trailing slash is
+	 * redirected to the path with one, so that the page's relative links
+	 * resolve against the right path. For a rewritten request, the redirect
+	 * goes to the path that the client sent (`originalPath`), and that
+	 * path's trailing slash is the one that counts.
 	 *
-	 * A name that starts with a dot is a file as the others are: it is sent
-	 * with `dotfiles` only.
+	 * An index file whose name starts with a dot is treated as any other
+	 * dotfile, and is only sent with `dotfiles`.
 	 *
 	 * @default "index.html"
 	 */
@@ -125,63 +129,66 @@ export interface ServeStaticOptions {
 	 */
 	dotfiles?: boolean;
 	/**
-	 * Whether a file is sent as it was compressed before, to a client that
-	 * takes that: for `/app.js`, the file `/app.js.br` or `/app.js.gz`
-	 * beside it, with `Content-Encoding` and `Vary: Accept-Encoding`. The
-	 * files are those that a build writes; nothing is compressed here, and
-	 * nothing checks that the two are the same file.
+	 * Whether a precompressed copy of a file is sent to a client that accepts
+	 * its encoding. For `/app.js`, that is the file `/app.js.br` or
+	 * `/app.js.gz` next to it, with `Content-Encoding` and
+	 * `Vary: Accept-Encoding`. A build writes these files. `serveStatic()`
+	 * does not compress anything, and does not check that a copy matches its
+	 * original.
 	 *
-	 * `true` is `["br", "gzip"]`. A list names the encodings, the one that
-	 * is rather sent first: `"br"` (`.br`), `"gzip"` (`.gz`), `"zstd"`
-	 * (`.zst`). What the client takes is read from its `Accept-Encoding`,
-	 * and among those the order of the list decides, not the client's.
+	 * `true` means `["br", "gzip"]`. A list names the encodings in the order
+	 * of preference: `"br"` (`.br`), `"gzip"` (`.gz`), and `"zstd"`
+	 * (`.zst`). The encodings that the client accepts are read from its
+	 * `Accept-Encoding`, and among those the list's order decides, not the
+	 * client's.
 	 *
-	 * Which files have such a file beside them is found when the directory
-	 * is read: so it needs `prescan` or a `manifest`, and is an error
-	 * without one of them.
+	 * The precompressed copies are found when the directory is read, so
+	 * `precompressed` requires `prescan` or a `manifest`. `serveStatic()`
+	 * throws without one of them.
 	 *
 	 * @default false
 	 */
 	precompressed?: boolean | readonly StaticEncoding[];
 	/**
-	 * The content type of a file, where it is not what the end of its name
-	 * says. Returning nothing leaves it to the name. Called for every
-	 * request, and with `prescan` or a manifest once for a file.
+	 * Returns a file's content type, for a type that its extension does not
+	 * give. Returning `undefined` leaves the type to the extension. Called on
+	 * every request, or, with `prescan` or a manifest, once for each file.
 	 */
 	contentType?: (file: StaticFile) => string | undefined;
 	/**
-	 * More headers, such as `cache-control`: the same for every file, or
-	 * from a function that is given the file. The function is called for
-	 * every request, and with `prescan` or a manifest once for a file.
+	 * Additional response headers, such as `cache-control`, either the same
+	 * for every file, or returned by a function that receives the file. The
+	 * function is called on every request, or, with `prescan` or a manifest,
+	 * once for each file.
 	 */
 	headers?: HeadersInit | ((file: StaticFile) => HeadersInit | undefined);
 	/**
-	 * Whether an HTML file is also sent for its path without `.html`:
-	 * `pricing.html` for `/pricing`. The path with `.html` is still its
-	 * own. Where a directory of that name has an index file as well,
-	 * `/pricing` is the file and `/pricing/` the directory's index. A file
-	 * that is named without `.html` comes first.
+	 * Whether an HTML file is also served at its path without `.html`, such
+	 * as `pricing.html` at `/pricing`. The path with `.html` still works. If
+	 * a directory of the same name has an index file, `/pricing` is the file
+	 * and `/pricing/` is the directory's index. A file that is named
+	 * `pricing`, without `.html`, takes precedence over `pricing.html`.
 	 *
-	 * Without `prescan` or a manifest it is one more question to the file
-	 * system for a path that has no file.
+	 * Without `prescan` or a manifest, a path that has no file costs one
+	 * more call to the file system.
 	 *
 	 * @default false
 	 */
 	cleanUrls?: boolean;
 	/**
-	 * The files that are routes of their own, each with its path as it is,
-	 * beside the one route for everything: all of them (`true`), or those
-	 * that a function says, which is asked once for a file. A fixed path
-	 * comes before a pattern, so such a file is sent where a route of the
-	 * app with a parameter would take its path, and where a route with the
-	 * same path is added after this. It is for the files whose paths the
-	 * app's own routes match too, such as pages that were written when the
-	 * app was built. A file of a directory with many files is better left
-	 * to the one route: every route of its own is something more for the
-	 * router to look through.
+	 * Files that get routes of their own, each at its fixed path, in
+	 * addition to the single route for every path: all files (`true`), or
+	 * the files that a function selects. The function is called once for
+	 * each file. A fixed path wins over a pattern, so such a file is sent
+	 * even where an app's route with a parameter matches its path, or where
+	 * a route with the same path is added later. Use it for the files whose
+	 * paths the app's own routes also match, such as pages that a build
+	 * wrote. Leave a directory of many files to the single route: finding a
+	 * route takes the same time with thousands of these routes, but each one
+	 * adds to the startup time and to the memory.
 	 *
-	 * It needs `prescan` or a `manifest`, and is an error without one of
-	 * them.
+	 * `exact` requires `prescan` or a `manifest`. `serveStatic()` throws
+	 * without one of them.
 	 *
 	 * @default false
 	 */
@@ -189,9 +196,9 @@ export interface ServeStaticOptions {
 }
 
 /**
- * An app that sends the files of a directory. It has one route, for
- * everything under the place where it is used (and with `exact` a route
- * more for each file that is one of its own):
+ * Creates an app that serves the files of a directory. The app has a single
+ * route for every path under its mount point, and with `exact`, one more
+ * route for each selected file:
  *
  * ```ts
  * const app = bartok()
@@ -199,25 +206,26 @@ export interface ServeStaticOptions {
  * 	.use(serveStatic("public"));
  * ```
  *
- * The file system is asked for every request, so files that are added,
- * changed or removed while the server runs are seen. With `prescan` the
- * directory is read once instead, when this is called, and a request is
- * answered from what was found then: for a directory that does not change.
- * With `manifest` it is not read at all, and what `scanStatic` found
- * before is used. In every case a file is sent as `file()` sends one.
+ * By default, the file system is queried on every request, so files that
+ * are added, changed, or removed while the server runs are seen. With
+ * `prescan`, the directory is read once instead, when `serveStatic()` is
+ * called, and requests are handled from that list. That is meant for a
+ * directory that does not change. With `manifest`, the directory is not
+ * read at all, and the manifest that `scanStatic()` created earlier is
+ * used. In every case, a file is sent as `file()` sends it.
  *
- * Where there is no such file, the route returns `NO_MATCH`: the request
- * goes on to the next route that matches it, and to `onNoRoute`. So is a
- * path that the directory cannot have: one with an empty segment, or with a
- * segment that stands for a slash, a backslash or a NUL once it is decoded.
- * On Windows, so is a name that the system reads as another: one with a
- * colon, one that ends with a dot or a space, the name of a device, and
- * the short name of a file (`GITIGN~1`).
- * A path cannot leave the directory. A link in the directory is followed,
- * wherever it leads.
+ * When there is no file for a path, the route returns `NO_MATCH`. The
+ * request then continues to the next route that matches it, and to
+ * `onNoRoute`. A path that cannot name a file in the directory also gets
+ * `NO_MATCH`: a path with an empty segment, or with a segment that contains
+ * a slash, a backslash, or a NUL once it is decoded. On Windows, so does a
+ * name that Windows reads as a different name: a name with a colon, a name
+ * that ends with a dot or a space, a device name, or a file's short name
+ * (`GITIGN~1`). A path cannot leave the directory. A symbolic link in the
+ * directory is followed, wherever it points.
  *
- * The directory is a path, read against the directory that the program
- * runs in, or a `file:` URL.
+ * The directory is a path, which is resolved against the program's working
+ * directory, or a `file:` URL.
  */
 export function serveStatic(
 	root: string | URL,
@@ -509,7 +517,7 @@ const REDIRECT = Symbol("redirect");
 interface Known {
 	path: string;
 	told: FileOptions & { size: number };
-	/** The file as it was compressed before, the one rather sent first. */
+	/** The file's precompressed copies, in the order of preference. */
 	encoded: Encoded[] | undefined;
 }
 
@@ -568,19 +576,19 @@ function firstTaken(encoded: Encoded[], header: string): Encoded | undefined {
 }
 
 /**
- * Reads a directory and says what it has, as a manifest: for a script that
- * builds an app to write down as JSON, and for `serveStatic` to be given
- * when the app runs, so that the directory is not read then.
+ * Reads a directory and returns a manifest of its files. An app's build
+ * script serializes the manifest as JSON, and the app passes it to
+ * `serveStatic()` at run time, so that the directory is not read then.
  *
  * ```ts
  * const manifest = scanStatic("dist/client");
  * writeFileSync("dist/static.json", JSON.stringify(manifest));
  * ```
  *
- * Each file is read and gets an entity tag made of what is in it, unless
- * `hash` is `false`. A link is followed; a link to a directory that it
- * is in is left out, and so is a link that leads nowhere. A directory that
- * is not there is an error.
+ * By default, each file is read, and gets an entity tag that is a hash of
+ * its content. With `hash: false`, the files are not read. Symbolic links
+ * are followed. A link to a directory that contains it is left out, and so
+ * is a broken link. A missing directory throws an error.
  */
 export function scanStatic(
 	root: string | URL,

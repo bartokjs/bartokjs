@@ -19,32 +19,32 @@ import {
 } from "./multipart.ts";
 import { StoredFile } from "./stored-file.ts";
 
-/** A file of a form as it comes, for an {@link UploadHandler}. */
+/** A form's file as it arrives, which an {@link UploadHandler} receives. */
 export interface FileUpload extends FormDataPart {
-	/** The name of the file as the client sent it. Not made safe. */
+	/** The file name that the client sent. It is not sanitized. */
 	readonly filename: string;
 }
 
 /**
- * Says what becomes of a file of a form while it comes: it reads the file,
- * from `file.stream` for one that is to go somewhere as it comes, and
- * returns what is to be in the form for it.
+ * A function that handles each file of a form as it arrives. It reads the
+ * file, from `file.stream` to store it as it arrives, and returns the
+ * form's value for the file:
  *
- * - A `File`, which is a `StoredFile` for one that was stored. Such a
- *   file is temporary: it is removed when the request is done, unless
- *   `keep()` was called on it by then.
- * - A string, such as the key that it was stored under. Nothing is known of
- *   what it names, so nothing removes that.
- * - Nothing, for a file that is not wanted: it is skipped, unread. This is
- *   the answer for a file in a field that is not expected, which would
- *   otherwise be stored for every request that sends one.
+ * - A `File`, which is a `StoredFile` for a stored file. A `StoredFile` is
+ *   temporary. It is removed when the request ends, unless `keep()` was
+ *   called on it by then.
+ * - A string, such as the key that the file was stored under. The string
+ *   goes into the form as it is, and nothing is ever removed for it.
+ * - Nothing, to reject the file, which is then skipped without being read.
+ *   Return nothing for a file in an unexpected field. Otherwise, such a
+ *   file is stored for every request that sends one.
  *
- * The form has the fields and the files that came before this one. The file
- * cannot be read any more once the handler has returned: a read that is
- * still going then fails with a `TypeError`, so the handler waits for what
- * reads the file before it returns. A file over
- * `maxFileSize` fails while it is read, with a `FormDataLimitError`, and
- * what the handler had begun to store is for it to take away.
+ * The `form` has the fields and the files that came before this file. The
+ * file can no longer be read once the handler has returned. A read that is
+ * still in progress then fails with a `TypeError`, so the handler must
+ * await its reads before it returns. A file over `maxFileSize` fails while
+ * it is read, with a `FormDataLimitError`. The handler must remove the part
+ * of the file that it had already stored.
  */
 export type UploadHandler = (
 	file: FileUpload,
@@ -52,68 +52,72 @@ export type UploadHandler = (
 ) => Awaitable<File | string | undefined | void>;
 
 /**
- * The limits hold while the body is read. `0` is no limit.
+ * Options of `parseFormData()` and `collectFormData()`. The limits are
+ * enforced while the body is read. A limit of `0` disables that limit.
  *
- * A form that is `application/x-www-form-urlencoded` has no parts to tell
- * apart while it comes, and is read whole: `maxSize` and `maxParts` are the
- * limits that hold for it.
+ * An `application/x-www-form-urlencoded` form cannot be split into parts as
+ * it arrives, and is read as a whole. Only `maxSize` and `maxParts` apply
+ * to it.
  */
 export interface FormDataOptions {
 	/**
-	 * The content types that are taken, of the two that a form has. The
-	 * default is both. A form of the other one is refused as a body that is
-	 * no form is.
+	 * The form content types to accept. By default, both. A form of the other
+	 * content type is rejected in the same way as a body that is not a form.
 	 *
-	 * A form that is `application/x-www-form-urlencoded` has no files, so
-	 * `files`, `storage` and `upload` are not taken with that type alone.
+	 * An `application/x-www-form-urlencoded` form has no files, so `files`,
+	 * `storage`, and `upload` require `multipart/form-data` in the list.
 	 */
 	contentTypes?: readonly FormContentType[];
 	/**
-	 * The largest body, in bytes, with all that is in it: also a file that
-	 * is skipped. The default is 1 MiB for a form that is not multipart,
-	 * which is held in memory whole. For one that is multipart there is none
-	 * by default: the other limits say how much of it is kept.
+	 * Maximum size of the whole body, in bytes, including the files that are
+	 * skipped. By default, 1 MiB for an `application/x-www-form-urlencoded`
+	 * form, which is held in memory as a whole. By default, a multipart form
+	 * has no such limit, because the other limits bound how much of it is
+	 * kept.
 	 */
 	maxSize?: number;
 	/**
-	 * The fields that may have files. A file in another field is skipped,
-	 * unread: it is not in the form, not stored and not counted as a file.
-	 * Without it a file is taken in any field, which lets a client have a
-	 * file stored for every request by sending it in a field that nobody
-	 * looks at: so a `storage` is not taken without it.
+	 * Fields that can contain a file. A file in another field is skipped
+	 * without being read. It is not in the form, it is not stored, and it
+	 * does not count toward `maxFiles`. Without this option, a file is
+	 * accepted in any field. A client could then make the server store a
+	 * file on every request, by sending it in a field that the app never
+	 * reads. So `storage` requires `files`.
 	 */
 	files?: readonly string[];
 	/**
-	 * Where the files go, each as it comes: the form has a `StoredFile` for
-	 * each, which is temporary until `keep()` is called on it. Without it,
-	 * and without `upload`, a file is read into memory, as a plain `File`.
+	 * The storage that stores each file as it arrives. The form has a
+	 * `StoredFile` for each file, which is temporary until `keep()` is called
+	 * on it. Without `storage` and `upload`, a file is read into memory as a
+	 * plain `File`.
 	 *
-	 * **It is given with `files`**, and a `TypeError` is thrown without:
-	 * what is stored is what was asked for by name. A form whose fields with
-	 * files are not known beforehand has an `upload` handler.
+	 * **`storage` requires `files`**. Without `files`, the call throws a
+	 * `TypeError`. Only the files of the listed fields are stored. If a
+	 * form's file fields are not known in advance, use an `upload` handler.
 	 */
 	storage?: FileStorage;
 	/**
-	 * What becomes of a file, for what `storage` does not say: it is given
-	 * each file as it comes. It is given in place of `storage`, and not
-	 * with it.
+	 * A function that handles each file as it arrives, for the cases that a
+	 * storage does not cover. It is used instead of `storage`, and cannot be
+	 * combined with it.
 	 */
 	upload?: UploadHandler;
-	/** The largest file, in bytes. The default is 4 MiB. */
+	/** Maximum size of a file, in bytes. By default, 4 MiB. */
 	maxFileSize?: number;
-	/** How many files at most. The default is 16. */
+	/** Maximum number of files. By default, 16. */
 	maxFiles?: number;
-	/** The largest value of a field, in bytes. The default is 64 KiB. */
+	/** Maximum size of a field's value, in bytes. By default, 64 KiB. */
 	maxFieldSize?: number;
 	/**
-	 * The largest sum of the values of all fields, in bytes, and of what is
-	 * kept beside them: the names of the fields and of the files. The
-	 * default is 1 MiB.
+	 * Maximum total size of the fields' values, in bytes, including the field
+	 * names and the file names, which are kept in memory too. By default,
+	 * 1 MiB.
 	 */
 	maxFieldsSize?: number;
 	/**
-	 * How many fields and files at most. The default is 1024. For a form
-	 * that is not multipart, how many pairs of a name and a value.
+	 * Maximum number of fields and files. By default, 1024. For an
+	 * `application/x-www-form-urlencoded` form, the maximum number of
+	 * name-value pairs.
 	 */
 	maxParts?: number;
 }
@@ -167,9 +171,12 @@ function refuseOptions(options: FormDataOptions): void {
 	}
 }
 
-/** A limit of {@link FormDataOptions} that a form is over. */
+/** Error for a form that exceeds a limit of {@link FormDataOptions}. */
 export class FormDataLimitError extends RangeError {
-	/** The option that says the limit, or `maxHeaderSize` of the reader. */
+	/**
+	 * The option that sets the exceeded limit, or the reader's
+	 * `maxHeaderSize`.
+	 */
 	readonly limit:
 		| "maxSize"
 		| "maxFileSize"
@@ -178,7 +185,7 @@ export class FormDataLimitError extends RangeError {
 		| "maxFieldsSize"
 		| "maxParts"
 		| "maxHeaderSize";
-	/** What the limit is. */
+	/** The limit's value. */
 	readonly max: number;
 
 	constructor(limit: FormDataLimitError["limit"], max: number) {
@@ -198,43 +205,45 @@ const ACCEPTED: readonly string[] = [MULTIPART, URL_ENCODED];
 
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
-/** What {@link collectFormData} gives. */
+/** The result of {@link collectFormData}. */
 export interface CollectedFormData {
 	form: FormData;
 	/**
-	 * Removes every `StoredFile` that an upload handler returned and that
-	 * was not kept by then. **It is the caller's to call**, when the request
-	 * is done, however it ends. A second call does nothing.
+	 * Removes every `StoredFile` of the form that was not kept by then. **The
+	 * caller must call it** when the request ends, however it ends. A second
+	 * call does nothing.
 	 *
-	 * It tries them all, and then throws what a removal threw: the error, or
-	 * an `AggregateError` of them when there are several.
+	 * It attempts every removal, and then throws the error of the removal
+	 * that failed, or an `AggregateError` when several failed.
 	 */
 	cleanup(): Promise<void>;
 }
 
 /**
- * Reads the form that a request has as its body into a `FormData`: one
- * that is `multipart/form-data`, with or without files, or one that is
+ * Reads a request's form body into a `FormData`. The body can be
+ * `multipart/form-data`, with or without files, or
  * `application/x-www-form-urlencoded`.
  *
- * **Use `parseFormData` unless you know why not.** That is this as a plugin,
- * and it does what this leaves to the caller: the stored files of a form
- * are temporary, and `cleanup()` is what removes the ones that were not
- * kept. A caller that does not call it, on every way out, leaves a file
- * behind for each upload that nobody kept: when validation refuses the form,
- * when the code after it throws, and when a file came in a field that
- * nobody looks at.
+ * **Use `parseFormData()` unless there is a reason not to.** It is the
+ * plugin version of this function, and it does the cleanup that this
+ * function leaves to the caller. A form's stored files are temporary, and
+ * `cleanup()` removes the ones that were not kept. A caller that does not
+ * call it on every code path leaves a file behind for each upload that was
+ * not kept: when validation rejects the form, when the code after it
+ * throws, and when a file arrives in a field that the app never reads.
  *
- * The limits hold while the body is read, so a file that is too large is
- * refused when it passes the limit, and not after it was stored. When the
- * form fails while it is read, by a limit or because the body ends early,
- * the files that were stored by then are removed here, but for one that its
- * upload handler kept, and there is nothing to clean up. The error of the form is thrown without waiting for that:
- * the removals are given to `request.waitUntil()`, and what one of them
- * throws is reported as that reports it.
+ * The limits are enforced while the body is read, so a file that is too
+ * large is rejected when it exceeds the limit, and not after it was stored.
+ * If reading the form fails, because of a limit or because the body ends
+ * early, `collectFormData()` removes the files that were stored up to that
+ * point, except those that their upload handler kept. There is then
+ * nothing to clean up. The error is thrown without waiting for the
+ * removals. They are passed to `request.waitUntil()`, which reports an
+ * error that a removal throws.
  *
- * @throws {MultipartError} For a body that is not a form or not a whole one.
- * @throws {FormDataLimitError} For a form over a limit.
+ * @throws {MultipartError} For a body that is not a form, or not a complete
+ * one.
+ * @throws {FormDataLimitError} For a form that exceeds a limit.
  */
 export async function collectFormData(
 	request: BartokRequest,
@@ -629,15 +638,15 @@ class LimitedUpload implements FileUpload {
 }
 
 /**
- * What {@link parseFormData} answers with when it cannot give a form: the
- * body is not a form or not a whole one (400), it is over a limit (413), or
- * its content type is not that of a form (415). An error map can say what
- * these look like.
+ * Errors that {@link parseFormData} responds with when it cannot read a
+ * form: a body that is not a complete, well-formed form (400), a form that
+ * exceeds a limit (413), or a content type that is not a form's (415). An
+ * error map defines the responses of these errors.
  */
 export type ParseFormDataError = BuiltinErrors[
 	"invalidFormData" | "payloadTooLarge" | "unsupportedMediaType"];
 
-/** The options of {@link parseFormData}: those of a form, and a schema. */
+/** Options of {@link parseFormData}: the form options, and a schema. */
 export interface ParseFormDataOptions<
 	Schema extends StandardSchema<any, any> | undefined =
 		StandardSchema<any, any> | undefined,
@@ -645,18 +654,18 @@ export interface ParseFormDataOptions<
 > extends FormDataOptions {
 	contentTypes?: Types;
 	/**
-	 * A schema to check the form against. **It is given the `FormData`**, so
-	 * it is one that takes a form: of a library that validates forms, or one
-	 * of your own. What it gives back is put in the context in place of the
-	 * form, with the schema's type. A form that does not fit is answered
-	 * with a 422, and the files that were stored for it are removed.
+	 * A schema that validates the form. **The schema receives the
+	 * `FormData`**, so it must be a schema that takes a form, from a form
+	 * validation library or a custom one. The schema's output replaces the
+	 * form in the context, with the schema's type. A form that does not match
+	 * gets a 422, and the files that were stored for it are removed.
 	 */
 	schema?: Schema;
 }
 
 /**
- * Reads the form that a request has as its body and puts it in the context
- * as `body`, a `FormData`: what a library that validates forms takes.
+ * Reads a request's form body, and puts it in the context as `body`. The
+ * body is a `FormData`, which form validation libraries take.
  *
  * ```ts
  * app.post("/articles", parseFormData(), (ctx) => {
@@ -666,12 +675,14 @@ export interface ParseFormDataOptions<
  * });
  * ```
  *
- * It takes `multipart/form-data` and `application/x-www-form-urlencoded`.
- * A multipart body is read as it comes, and the limits of the options hold
- * while it is: see {@link FormDataOptions}. One that is not is read whole,
- * and `maxSize` and `maxParts` are the limits that hold for it.
+ * Accepts `multipart/form-data` and `application/x-www-form-urlencoded`. A
+ * multipart body is parsed as it arrives, and the limits of the options are
+ * enforced during parsing (see {@link FormDataOptions}). An
+ * `application/x-www-form-urlencoded` body is read as a whole, and only
+ * `maxSize` and `maxParts` apply to it.
  *
- * Files are read into memory unless `storage` says where they go:
+ * By default, files are read into memory. `storage` stores them somewhere
+ * else:
  *
  * ```ts
  * parseFormData({
@@ -681,23 +692,22 @@ export interface ParseFormDataOptions<
  * });
  * ```
  *
- * `files` says which fields may have one, and a file in another field is
- * skipped, unread. `upload` is for what a storage does not say: a function
- * that is given each file as it comes.
+ * `files` lists the fields that can contain a file. A file in another field
+ * is skipped without being read. `upload` is a function that handles each
+ * file as it arrives, for the cases that a storage does not cover.
  *
- * A `StoredFile`, which a storage gives, is temporary: it is removed
- * when the run of the chain is done (in `onCleanup`), however that ends,
- * unless `keep()` was called on it. So a file is not left behind when the
- * form is refused later, when the handler throws, or when nobody looks at
- * the field that it came in. A file that is not kept cannot be read once
- * the handler has returned: not by a response that streams it either.
+ * A `StoredFile`, which a storage returns, is temporary. Unless `keep()` was
+ * called on it, it is removed when the chain's run ends (in `onCleanup`),
+ * however it ends. So no file is left behind when the form is rejected
+ * later, when the handler throws, or when the app never reads the file's
+ * field. A file that was not kept cannot be read after the handler returns,
+ * not even by a response that streams it.
  *
- * The response does not wait for the removals: they are given to
- * `request.waitUntil()`, and what one of them throws is reported as that
- * reports it.
+ * The response does not wait for the removals. They are passed to
+ * `request.waitUntil()`, which reports an error that a removal throws.
  *
- * With a schema, as the only argument or as the option `schema`, the form
- * is checked against it, and what comes out is what the schema gives back:
+ * With a schema, as the only argument or as the `schema` option, the form
+ * is validated, and `ctx.body` is the schema's output:
  *
  * ```ts
  * app.post("/articles", parseFormData(NewArticleForm), (ctx) =>
@@ -705,21 +715,21 @@ export interface ParseFormDataOptions<
  * );
  * ```
  *
- * The schema is given the `FormData` itself. Making an object of a form
- * (which fields are numbers, which come more than once, what an empty one
- * means) is left to it.
+ * The schema receives the `FormData` itself. Converting the form into an
+ * object (which fields are numbers, which fields can occur more than once,
+ * what an empty field means) is the schema's job.
  *
- * When it cannot give a form, it answers with the errors `invalidFormData`
- * (400), `payloadTooLarge` (413) or `unsupportedMediaType` (415), and for
- * a form that does not fit its schema with `schemaMismatch` (422). What an
- * upload handler throws is not caught.
+ * When it cannot read a form, it responds with the error `invalidFormData`
+ * (400), `payloadTooLarge` (413), or `unsupportedMediaType` (415). A form
+ * that does not match the schema gets `schemaMismatch` (422). An error that
+ * an upload handler throws is not caught.
  *
- * A route with this parser has what it takes in its type, for a typed
- * client: a `FormData`, which is sent as `multipart/form-data`, or a
- * `URLSearchParams`, which is sent as `application/x-www-form-urlencoded`.
+ * For the typed client, a route with this parser accepts a `FormData`,
+ * which is sent as `multipart/form-data`, or a `URLSearchParams`, which is
+ * sent as `application/x-www-form-urlencoded`.
  *
- * `collectFormData(request, options)` is the same without the plugin, and
- * leaves the cleanup to the caller.
+ * `collectFormData(request, options)` does the same as a plain function,
+ * and leaves the cleanup to the caller.
  */
 export function parseFormData<Schema extends StandardSchema<any, any>>(
 	schema: Schema,

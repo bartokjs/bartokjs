@@ -7,7 +7,7 @@ import {
 	type createFetchHandler as CreateFetchHandler,
 } from "./fetch-handler.ts";
 
-/** `createFetchHandler()`, as `fetch-handler.ts` says it, in workerd. */
+/** `createFetchHandler()` in workerd, as documented in `fetch-handler.ts`. */
 export const createFetchHandler = ((handler, options = {}) =>
 	fetchHandler(handler, options, {
 		runtime: "workerd",

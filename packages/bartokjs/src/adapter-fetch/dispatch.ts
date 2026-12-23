@@ -23,8 +23,8 @@ const DEEPEST = 10;
 const MOST_REDIRECTS = 20;
 
 /**
- * Sends a request into the app that is handling this one, and gives its
- * response:
+ * Sends a request into the app that is handling the current request, and
+ * returns the response:
  *
  * ```ts
  * .get("/report", async (ctx) => {
@@ -33,22 +33,22 @@ const MOST_REDIRECTS = 20;
  * })
  * ```
  *
- * Nothing goes over the network. The request is a request of its own, with
- * a context of its own: every hook of the app runs for it as for one that a
- * client sent, and what the app would answer a client is what comes back, a
- * 404 for a path that it does not have. It is made of the `Request` alone,
- * so it has the headers and the body that the `Request` has and nothing of
- * the request that it is sent from: `selfFetch()` is what copies the
- * reader's cookies. Its host is its `Host` header, or the host of its URL.
+ * Nothing goes over the network. The new request has its own context, and
+ * every hook of the app runs for it as for a request that a client sent.
+ * The response is the one that the app would send to a client, such as a
+ * 404 for a path that the app does not have. The request is created from
+ * the `Request` alone. It has the headers and the body of the `Request`,
+ * and nothing of the current request. `selfFetch()` copies the user's
+ * cookies. The host is the `Host` header, or the host of the URL.
  *
- * What the platform knows comes from the request that it is sent from: its
- * `adapter`, the address of the client, `waitUntil()`, `reportError()` and
- * the signal for a server that closes. It is aborted when its own signal
- * is, or that of the request that it is sent from. `parentOf()` tells such
- * a request from one that a client sent.
+ * The platform features come from the current request: its `adapter`, the
+ * client's address, `waitUntil()`, `reportError()`, and the
+ * `closingSignal`. The new request is aborted when its own signal or the
+ * current request's signal is aborted. `parentOf()` distinguishes such a
+ * request from a request that a client sent.
  *
- * A request inside a request inside a request, and so on, is refused at ten
- * deep: `dispatch` throws there.
+ * Nested requests are limited to a depth of ten. `dispatch()` throws at
+ * that depth.
  */
 export function dispatch(
 	ctx: BaseContext,
@@ -58,20 +58,20 @@ export function dispatch(
 }
 
 /**
- * The request that a request was sent from with `dispatch()` or
- * `selfFetch()`, and `undefined` for one that a client sent.
+ * Returns the request that a request was sent from with `dispatch()` or
+ * `selfFetch()`, or `undefined` for a request that a client sent.
  */
 export function parentOf(request: BartokRequest): BartokRequest | undefined {
 	return request instanceof SubRequest ? request.parent : undefined;
 }
 
-/** What {@link selfFetch} can be told. */
+/** Options of {@link selfFetch}. */
 export interface SelfFetchOptions {
 	/**
-	 * Where a request goes that no route of the app takes, in place of the
-	 * plain 404 or 405 of the app. It is given the request and that plain
-	 * answer, and what it returns is the response. For an app whose
-	 * platform serves files that the app does not know of:
+	 * Handles a request that no route of the app matches, in place of the
+	 * app's plain 404 or 405. Receives the request and the plain response,
+	 * and returns the response. Use it for an app whose platform serves
+	 * files that the app does not know about:
 	 *
 	 * ```ts
 	 * selfFetch(ctx, { onNoRoute: (request) => fetch(request) })
@@ -81,8 +81,9 @@ export interface SelfFetchOptions {
 }
 
 /**
- * A `fetch` for the server that asks the app itself without the network,
- * on behalf of the reader whose request is being handled:
+ * Returns a `fetch` function that sends requests to the app itself,
+ * without the network, on behalf of the user whose request is being
+ * handled:
  *
  * ```ts
  * .get("/dashboard", async (ctx) => {
@@ -92,22 +93,25 @@ export interface SelfFetchOptions {
  * })
  * ```
  *
- * It takes what `fetch` takes. An address without an origin is one of this
- * app, as it is in a browser on one of its pages. A request to the origin
- * of the request that is being handled is sent into the app with
- * `dispatch()`; one to anywhere else goes to the real `fetch` as it is.
+ * Takes the same arguments as `fetch`. A URL without an origin belongs to
+ * this app, as in a browser on one of the app's pages. A request to the
+ * origin of the request that is being handled is sent into the app with
+ * `dispatch()`. A request to any other origin goes to the real `fetch`
+ * unchanged.
  *
- * As a browser would send them, a request into the app has the `Cookie` and
- * the `Authorization` of the request that is being handled, unless it has
- * its own or says `credentials: "omit"`, and its `Accept-Language`. A
- * redirect is followed as `fetch` follows one, into the app or over the
- * network by where it leads, unless `redirect` says otherwise.
+ * As from a browser, a request into the app has the `Cookie` and
+ * `Authorization` headers of the request that is being handled, unless it
+ * has its own or sets `credentials: "omit"`. It also has the
+ * `Accept-Language` header. A redirect is followed as `fetch` follows one,
+ * into the app or over the network depending on where it leads, unless
+ * `redirect` is set otherwise.
  *
- * Two things differ from a `fetch` over the network: the response has no
- * `url` and is never `redirected`, and what the app answers is not checked
- * as a server's response is (a `Set-Cookie` can be read).
+ * Two things differ from a `fetch` over the network. The response has no
+ * `url`, and its `redirected` is never `true`. The app's response is not
+ * filtered as a server's response is, so a `Set-Cookie` header can be
+ * read.
  *
- * The typed client takes it as its `fetch`.
+ * The typed client accepts it as its `fetch`.
  */
 export function selfFetch(
 	ctx: BaseContext,

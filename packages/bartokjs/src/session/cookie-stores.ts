@@ -13,7 +13,10 @@ import {
 } from "./crypto.ts";
 import type { SessionStore } from "./session.ts";
 
-/** How the stores write the data of a session as a string, and read it. */
+/**
+ * Options of a store for serializing a session's data as a string, and
+ * parsing it back.
+ */
 export interface SessionSerializationOptions {
 	/** @default JSON.stringify */
 	stringify?: (data: unknown) => string;
@@ -22,12 +25,12 @@ export interface SessionSerializationOptions {
 }
 
 /**
- * Keeps the data of a session in its cookie, as it is. **The client can
- * read it and change it**: it is for what does not matter, such as a
- * language or a colour scheme, and never for who the user is. Give a
- * `parse` that checks what it reads.
+ * Keeps a session's data in its cookie, unprotected. **The client can read
+ * and change it.** Use it for data that does not matter, such as a
+ * language or a colour scheme, and never for the user's identity. Pass a
+ * `parse` function that validates the data.
  *
- * A cookie holds about 4 KB, with its name and its attributes.
+ * A cookie holds about 4 KB, including its name and its attributes.
  */
 export class SimpleCookieStore implements SessionStore {
 	readonly #stringify: (data: unknown) => string;
@@ -55,12 +58,12 @@ export class SimpleCookieStore implements SessionStore {
 }
 
 /**
- * Keeps the data of a session in its cookie, signed. **The client can read
- * it** and cannot change it. Do not keep secrets in it.
+ * Keeps a session's data in its cookie, signed. **The client can read it**,
+ * but cannot change it. Do not keep secrets in it.
  *
- * Every key is tried when a cookie is read, and the first signs: a new key
- * is put first, and the old ones stay for as long as their cookies are
- * good.
+ * The first key signs, and every key is tried when a cookie is read. To
+ * rotate a key, put the new key first, and keep the old ones for as long
+ * as their cookies are valid.
  */
 export class SignedCookieStore implements SessionStore {
 	readonly #keys: readonly SessionKey[];
@@ -77,11 +80,11 @@ export class SignedCookieStore implements SessionStore {
 	}
 
 	/**
-	 * Keys from secrets that are written as text. Use long random ones, such
-	 * as `openssl rand -base64 32` prints: a secret that can be guessed can
-	 * be found by trying, and whoever has it can sign a session of their own.
-	 * One of fewer than 32 characters is refused: the promise is rejected
-	 * with a `TypeError`.
+	 * Creates keys from secrets that are strings. Use long random secrets,
+	 * such as the output of `openssl rand -base64 32`. A secret that can be
+	 * guessed can be brute-forced, and whoever has it can forge a session.
+	 * A secret shorter than 32 characters is refused, and the promise is
+	 * rejected with a `TypeError`.
 	 */
 	static generateKeysFromSecrets(
 		secrets: readonly [string, ...string[]],
@@ -101,7 +104,7 @@ export class SignedCookieStore implements SessionStore {
 		>;
 	}
 
-	/** Keys from what {@link exportKey} gave. */
+	/** Creates keys from the strings that {@link exportKey} returned. */
 	static generateKeysFromBase64(
 		base64: readonly [string, ...string[]],
 	): Promise<[SessionKey, ...SessionKey[]]> {
@@ -110,12 +113,12 @@ export class SignedCookieStore implements SessionStore {
 		>;
 	}
 
-	/** A new random key. */
+	/** Creates a random key. */
 	static generateKey(): Promise<SessionKey> {
 		return generateSignatureKey();
 	}
 
-	/** A key as text, to be kept where secrets are kept. */
+	/** Exports a key as a string, to be stored as a secret. */
 	static exportKey(key: SessionKey): Promise<string> {
 		return exportKey(key);
 	}
@@ -140,13 +143,13 @@ export class SignedCookieStore implements SessionStore {
 }
 
 /**
- * Keeps the data of a session in its cookie, encrypted. The client can
- * neither read it nor change it.
+ * Keeps a session's data in its cookie, encrypted. The client can neither
+ * read nor change it.
  *
- * Such a session cannot be taken back: a cookie that was copied is good
- * until its time is over. So it is for a short time (minutes to hours).
+ * Such a session cannot be revoked. A cookie that was copied stays valid
+ * until it expires, so use a short `maxAge` (minutes to hours).
  *
- * Every key is tried when a cookie is read, and the first encrypts.
+ * The first key encrypts, and every key is tried when a cookie is read.
  */
 export class EncryptedCookieStore implements SessionStore {
 	readonly #keys: readonly SessionKey[];
@@ -162,7 +165,7 @@ export class EncryptedCookieStore implements SessionStore {
 		this.#parse = serialization.parse ?? JSON.parse;
 	}
 
-	/** Keys from what {@link exportKey} gave. */
+	/** Creates keys from the strings that {@link exportKey} returned. */
 	static generateKeysFromBase64(
 		base64: readonly [string, ...string[]],
 	): Promise<[SessionKey, ...SessionKey[]]> {
@@ -171,12 +174,12 @@ export class EncryptedCookieStore implements SessionStore {
 		>;
 	}
 
-	/** A new random key. */
+	/** Creates a random key. */
 	static generateKey(): Promise<SessionKey> {
 		return generateEncryptionKey();
 	}
 
-	/** A key as text, to be kept where secrets are kept. */
+	/** Exports a key as a string, to be stored as a secret. */
 	static exportKey(key: SessionKey): Promise<string> {
 		return exportKey(key);
 	}

@@ -12,16 +12,16 @@ import { parseHeaderValue } from "../header-value.ts";
 
 export interface MultipartOptions {
 	/**
-	 * The largest headers of one part to accept, in bytes. They are what the
-	 * reader keeps of a part by itself: a body is handed on as it comes. The
-	 * default is 8 KiB. A whole number above 0: what is kept has a limit,
-	 * and `0` does not say that there is none, as it does for `maxSize`.
+	 * Maximum size of a part's headers, in bytes. By default, 8 KiB. The
+	 * reader buffers the headers, and passes a part's body on as it arrives.
+	 * Must be a positive integer, because the buffer needs a limit. Unlike
+	 * for `maxSize`, `0` does not disable the limit.
 	 */
 	maxHeaderSize?: number;
 	/**
-	 * The largest input to accept, in bytes, with everything in it: the
-	 * bodies that are read, those that are skipped, and what is between
-	 * them. `0`, the default, is no limit.
+	 * Maximum size of the whole input, in bytes, including the bodies that
+	 * are read, the bodies that are skipped, and the bytes between them. By
+	 * default, `0`, which disables the limit.
 	 */
 	maxSize?: number;
 }
@@ -29,29 +29,29 @@ export interface MultipartOptions {
 /** One part of a multipart body. */
 export interface MultipartPart {
 	/**
-	 * The headers of the part, with their names in lower case. A header that
-	 * comes more than once has its values joined with a comma.
+	 * The part's headers, with lowercase names. A header that occurs more
+	 * than once has its values joined with a comma.
 	 */
 	readonly headers: ReadonlyMap<string, string>;
 
-	/** Whether the body of the part has been read. */
+	/** Whether the part's body has been read. */
 	readonly bodyUsed: boolean;
 
 	/**
-	 * The body as a stream of byte chunks. A chunk can be a view of what the
-	 * input gave: copy what is kept and changed.
+	 * The body as a stream of byte chunks. A chunk can be a view of the
+	 * input's chunk. To keep a chunk and modify it, copy it first.
 	 *
-	 * Reading it fails with a `TypeError` once the reader has gone on to the
-	 * next part, also for a read that had begun.
+	 * Reading the stream fails with a `TypeError` once the reader has moved
+	 * on to the next part, even for a read that was already in progress.
 	 */
 	readonly stream: AsyncIterable<Uint8Array>;
 
 	/**
 	 * Reads the whole body into a byte array.
 	 *
-	 * @param maxSize The largest body to accept, in bytes. `0` means no limit.
-	 * @throws {TypeError} If the body has already been read, or the reader
-	 * has gone on to the next part: also when it does while this waits.
+	 * @param maxSize Maximum body size, in bytes. `0` disables the limit.
+	 * @throws {TypeError} If the body has already been read, or if the reader
+	 * has moved on to the next part, also while `bytes()` waits.
 	 * @throws {RangeError} If the body is larger than `maxSize`. The parts
 	 * that follow can still be read.
 	 */
@@ -60,9 +60,9 @@ export interface MultipartPart {
 	/**
 	 * Reads the whole body and decodes it as UTF-8.
 	 *
-	 * @param maxSize The largest body to accept, in bytes. `0` means no limit.
-	 * @throws {TypeError} If the body has already been read, or the reader
-	 * has gone on to the next part.
+	 * @param maxSize Maximum body size, in bytes. `0` disables the limit.
+	 * @throws {TypeError} If the body has already been read, or if the reader
+	 * has moved on to the next part.
 	 * @throws {RangeError} If the body is larger than `maxSize`. The parts
 	 * that follow can still be read.
 	 */
@@ -70,15 +70,15 @@ export interface MultipartPart {
 }
 
 /**
- * What a multipart body is refused with:
+ * Error for an invalid multipart body, with a `code`:
  *
- * - `contentType`: the content type is not the one that was asked for, or
- *   it has no usable boundary.
- * - `malformed`: the body does not follow the format.
- * - `truncated`: the body ends before its closing delimiter, as an upload
- *   that was cut off does.
+ * - `contentType`: the content type is not the expected one, or it has no
+ *   valid boundary.
+ * - `malformed`: the body does not follow the multipart format.
+ * - `truncated`: the body ends before its closing delimiter, as an
+ *   interrupted upload does.
  *
- * A limit that is exceeded is a `RangeError`, as it is for a request's body.
+ * An exceeded limit throws a `RangeError` instead, as for a request's body.
  */
 export class MultipartError extends Error {
 	readonly code: "contentType" | "malformed" | "truncated";
@@ -91,7 +91,7 @@ export class MultipartError extends Error {
 }
 
 /**
- * Reads a multipart body: gives its parts one by one, as they come.
+ * Reads a multipart body, and yields its parts one by one, as they arrive.
  *
  * ```ts
  * for await (const part of readMultipart(stream, boundary)) {
@@ -99,20 +99,20 @@ export class MultipartError extends Error {
  * }
  * ```
  *
- * A part is to be read before the next one is asked for: what is left of
- * its body then is skipped, and the part cannot be read any more. So the
- * memory that is used does not grow with the body, unless the caller keeps
- * what it reads. A read that is still going when the next part is asked
- * for, because nothing waited for it, fails with a `TypeError` and does
- * not end as if the body were whole.
+ * Read a part before requesting the next one. When the next part is
+ * requested, the rest of the current part's body is skipped, and that part
+ * can no longer be read. So memory use does not grow with the body, unless
+ * the caller keeps what it reads. A read that is still in progress when the
+ * next part is requested, because it was not awaited, fails with a
+ * `TypeError`. It does not end as if the body were complete.
  *
- * The input is read to its end, also after the closing delimiter, unless
- * the loop is left early.
+ * The input is read to its end, including after the closing delimiter,
+ * unless the loop exits early.
  *
- * @param input The bytes of the body.
- * @param boundary The boundary, as the `boundary` parameter of the content
- * type has it. `multipartBoundary` gets it from a header.
- * @throws {TypeError} For what cannot be a boundary.
+ * @param input The body's bytes.
+ * @param boundary The boundary, as in the content type's `boundary`
+ * parameter. `multipartBoundary()` extracts it from a header.
+ * @throws {TypeError} If `boundary` is not a valid boundary.
  */
 export function readMultipart(
 	input: AsyncIterable<Uint8Array>,
@@ -129,8 +129,8 @@ export function readMultipart(
 }
 
 /**
- * `readMultipart` with the search that it is given, for the tests to try
- * each one with.
+ * `readMultipart()` with a given search function, so that the tests can run
+ * each search.
  */
 export function readMultipartWith(
 	search: CreateSearch,
@@ -505,12 +505,13 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 	}
 
 	/**
-	 * For a part: the next bytes of its body, `null` at its end, or
-	 * `undefined` when `fill()` has to be waited for first.
+	 * Returns the next bytes of a part's body, `null` at its end, or
+	 * `undefined` when `fill()` must be awaited first.
 	 *
-	 * It throws for a part that the reader has left behind. A part does not
-	 * ask again after the end of its body, so this is a read that was begun
-	 * and is still going: it must not end as if the body were whole.
+	 * Throws for a part that the reader has moved past. A part does not
+	 * request more after its body's end, so such a call comes from a read
+	 * that is still in progress. That read must not end as if the body were
+	 * complete.
 	 */
 	take(part: Part): Uint8Array | null | undefined {
 		if (this.#current !== part) {
@@ -524,7 +525,7 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 		return piece;
 	}
 
-	/** Asks the input for more of the body of a part. */
+	/** Reads more of a part's body from the input. */
 	async fill(): Promise<void> {
 		const filling = this.#need();
 		this.#filling = filling;
@@ -538,7 +539,7 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 		}
 	}
 
-	/** Whether the body of this part can still be read from. */
+	/** Whether this part's body can still be read. */
 	has(part: Part): boolean {
 		return this.#current === part;
 	}
@@ -702,13 +703,13 @@ function parseHeaders(bytes: Uint8Array): Map<string, string> {
 const isBlank = (code: number) => code === SPACE || code === TAB;
 
 /**
- * The boundary that a content type gives for a multipart body, or
- * `undefined` when it is not multipart, or not of the subtype that is asked
- * for, or has no boundary that can be one.
+ * Extracts the boundary of a multipart content type. Returns `undefined`
+ * when the content type is not multipart, has a subtype other than
+ * `subtype`, or has no valid boundary.
  *
  * @param contentType The value of the `Content-Type` header.
- * @param subtype The subtype to accept, such as `"form-data"`. Any, when it
- * is left out.
+ * @param subtype The subtype to accept, such as `"form-data"`. By default,
+ * any subtype.
  */
 export function multipartBoundary(
 	contentType: string | null | undefined,

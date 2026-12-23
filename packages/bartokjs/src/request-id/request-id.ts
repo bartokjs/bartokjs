@@ -1,34 +1,34 @@
 import { chain } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 
-/** Where `requestId()` has the ID of a request from. */
+/** Options of `requestId()`. */
 export interface RequestIdOptions {
 	/**
-	 * Where an ID that the request came with is found, to be used again:
-	 * the name of a header (`"cf-ray"` behind Cloudflare), a list of names,
-	 * of which the first that the request has counts, or a function for what
-	 * is in no header (on AWS Lambda, the `awsRequestId` of the context
-	 * that the request's `adapter` has).
+	 * Source of an ID that the request arrived with, to be reused: the name
+	 * of a header (`"cf-ray"` behind Cloudflare), a list of names, where the
+	 * first header that the request has is used, or a function for an ID
+	 * that is not in a header (on AWS Lambda,
+	 * `ctx.request.adapter.context.awsRequestId`).
 	 *
-	 * Where the request has none, one is made up. Without this option one
-	 * is made up for every request.
+	 * A request without such an ID gets a generated one. Without this
+	 * option, every request gets a generated ID.
 	 *
-	 * A header is the client's text, unless a proxy that is trusted writes
-	 * it: it is cut at 128 characters, and one with anything in it but the
-	 * visible characters of ASCII is not taken. What a function returns is
-	 * taken as it is.
+	 * A header's value is written by the client, unless a trusted proxy sets
+	 * the header. The value is cut at 128 characters, and a value with
+	 * anything but visible ASCII characters is ignored. The function's
+	 * return value is used as it is.
 	 */
 	from?:
 		| string
 		| readonly string[]
 		| ((ctx: BaseContext) => string | null | undefined);
 	/**
-	 * Makes an ID up. Without it, `crypto.randomUUID()`.
+	 * Generates an ID. By default, `crypto.randomUUID()`.
 	 */
 	generate?: (ctx: BaseContext) => string;
 	/**
-	 * Says the ID in a header of the response too: `true` for
-	 * `x-request-id`, or the name of another. Without it no response is
+	 * Sends the ID in a response header too: `true` for `x-request-id`, or
+	 * the name of another header. Without this option, responses are not
 	 * changed.
 	 */
 	header?: boolean | string;
@@ -42,8 +42,8 @@ const LONGEST = 128;
 const VISIBLE = /^[\x21-\x7e]+$/;
 
 /**
- * Gives every request an ID, as `ctx.requestId`: one that the request came
- * with, from a proxy or a platform, or one that is made up.
+ * Gives every request an ID, as `ctx.requestId`: the ID that the request
+ * arrived with, from a proxy or a platform, or a generated one.
  *
  * ```ts
  * const app = bartok()
@@ -51,10 +51,10 @@ const VISIBLE = /^[\x21-\x7e]+$/;
  * 	.get("/", (ctx) => text(ctx.requestId));
  * ```
  *
- * It is for telling the lines of one request apart in a log, and for
- * giving to what the request asks in turn. It is no secret and proves
- * nothing: an ID from a header is whatever was sent, unless the header is
- * written by a proxy that every request comes through.
+ * Use the ID to tell the log lines of one request apart, and to pass it on
+ * to the services that the request calls. The ID is not a secret and
+ * proves nothing. An ID from a header is whatever the client sent, unless
+ * a proxy that every request comes through sets the header.
  */
 export function requestId(options: RequestIdOptions = {}) {
 	const { from, generate, header } = options;

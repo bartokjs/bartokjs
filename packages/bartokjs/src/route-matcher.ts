@@ -1,21 +1,22 @@
 import { parsePattern } from "./route-pattern.ts";
 
-/** What {@link RouteMatcher.find} returns. */
+/** Result of {@link RouteMatcher.find}. */
 export type FindResult<T> = RouteMatch<T> | RouteMiss;
 
-/** A route was found for the method and the path. */
+/** Result of a lookup that found a route for the method and the path. */
 export interface RouteMatch<T> {
 	found: true;
-	/** What the route was added with. */
+	/** Data that the route was added with. */
 	data: T;
 	/**
-	 * The parameters. A `{name}` is percent-decoded; a `{+name}` is the rest of
-	 * the path as it is. The object must not be changed.
+	 * The route's parameters. A `{name}` value is percent-decoded. A
+	 * `{+name}` value is the rest of the path, unchanged. The object must not
+	 * be modified.
 	 */
 	params: Readonly<Record<string, string>>;
 }
 
-/** No route can answer the request. */
+/** Result of a lookup that found no route for the request. */
 export interface RouteMiss {
 	found: false;
 	/**
@@ -25,7 +26,7 @@ export interface RouteMiss {
 	 *   UTF-8.
 	 */
 	status: 400 | 404 | 405;
-	/** For a 405: the methods that routes with this path do have. */
+	/** Methods that the routes with this path have, for a 405. */
 	allow: string[] | undefined;
 }
 
@@ -51,20 +52,21 @@ export interface Entry<T> {
 }
 
 /**
- * The routes that end at one place in the tree, by method. The empty string
+ * Routes that end at the same node of the tree, by method. The empty string
  * stands for every method.
  *
- * A `GET` route is also there under `HEAD`, after the `HEAD` routes. So a
- * `HEAD` is answered by its own route, else by the `GET` route, else by a
- * route for every method, and the methods of a 405 name it.
+ * A `GET` route is also stored under `HEAD`, after the `HEAD` routes. So a
+ * `HEAD` request is answered by a `HEAD` route, else by the `GET` route,
+ * else by a route for every method, and the methods of a 405 include `HEAD`.
  *
- * A method has its first route here. The others follow it through `next`,
- * and only a lookup that goes on after a route declined reads them.
+ * The bucket holds a method's first route. The method's other routes follow
+ * it through `next`, and only a lookup that continues after a route declined
+ * reads them.
  */
 export type Bucket<T> = Map<string, Entry<T>>;
 
 /**
- * The routes that end at one place in the tree with a `{+name}` and the same
+ * Routes that end at the same node of the tree with a `{+name}` and the same
  * literal text after it.
  */
 export interface Suffixed<T> {
@@ -73,7 +75,7 @@ export interface Suffixed<T> {
 }
 
 /**
- * The routes are kept in a radix tree. A node stands for some text of the
+ * Node of the radix tree that holds the routes. A node matches a part of the
  * path: literal text (`prefix`), or, for a dynamic node, everything from the
  * first token of a segment to the end of that segment.
  */
@@ -122,42 +124,46 @@ export const BAD_PARAMETER: RouteMiss = Object.freeze({
 });
 
 /**
- * The tree of a matcher, for the compiled variant. Set from inside the class,
- * which alone can reach it.
+ * Returns a matcher's tree, for the compiled variant. Set from inside the
+ * class, because only the class can access the tree.
  */
 export let rootOf: <T>(matcher: RouteMatcher<T>) => Node<T>;
 
 /**
- * Finds the route for a method and a path.
+ * Matcher that finds the route for a method and a path.
  *
  * How routes are matched:
  *
- * - The path must be in canonical form, as `parseRequestTarget` gives it.
+ * - The path must be in canonical form, as `parseRequestTarget()` returns
+ *   it.
  * - Literal text wins over a parameter, and a parameter wins over a
- *   `{+name}`. Among segments with parameters, the one with more literal text
- *   is tried first. The order in which routes were added plays no part,
- *   except between two segments with the same amount of literal text.
+ *   `{+name}`. Among segments with parameters, the one with more literal
+ *   text is tried first. The order in which routes were added does not
+ *   matter, except between two segments with the same amount of literal
+ *   text.
  * - Among routes with a `{+name}`, the one with more of the path before the
  *   token wins, and then the one with more text after it: `/a/b{+rest}`
  *   before `/a{+rest}/c.json` before `/a{+rest}.json` before `/a{+rest}`.
- * - Text after a `{+name}` is what the path ends with, and it does not start
- *   inside a percent-escape. A parameter in the segment before the token has
- *   taken that segment whole: `/u/{id}{+rest}.json` is not `/u/7.json`.
- * - The path decides first, then the method. If the best route for a path
- *   has no handler for the method, the next best route is tried. So a miss is
- *   a 405 only when routes match the path and none of them has the method.
- * - A parameter needs at least one character and never crosses a slash.
- * - Literal text between two parameters is taken where it occurs first, and
- *   literal text is never found inside a percent-escape: with
- *   `/convert/{from}2{to}`, the `2` of `/convert/new%20york2boston` is
- *   the one after `york`.
- * - Slashes at the end of the path are ignored, except by a `{+name}` that
- *   the pattern ends in.
- * - The result for a route without parameters is one object, the same for
- *   every lookup, and it is frozen.
+ * - Text after a `{+name}` must be at the end of the path, and must not
+ *   start inside a percent-escape. A parameter in the segment before the
+ *   token takes the whole segment, so `/u/{id}{+rest}.json` does not match
+ *   `/u/7.json`.
+ * - The path is matched first, then the method. If the best route for a
+ *   path has no handler for the method, the next best route is tried. So a
+ *   miss is a 405 only when routes match the path and none of them has the
+ *   method.
+ * - A parameter requires at least one character and never crosses a slash.
+ * - Literal text between two parameters matches at its first occurrence,
+ *   and literal text never matches inside a percent-escape. With
+ *   `/convert/{from}2{to}`, the `2` of `/convert/new%20york2boston` is the
+ *   one after `york`.
+ * - Trailing slashes are ignored, except by a `{+name}` at the end of the
+ *   pattern.
+ * - For a route without parameters, every lookup returns the same frozen
+ *   object.
  *
- * This is the plain variant: it walks the tree for every request, and it
- * needs nothing that a platform might forbid.
+ * This is the plain variant of the engine. It walks the tree for every
+ * request, and it works on every platform.
  */
 export class RouteMatcher<T> {
 	#root = new Node<T>("", NO_INNER, "");
@@ -171,15 +177,15 @@ export class RouteMatcher<T> {
 	 *
 	 * @param method The method in upper case, or the empty string for every
 	 * method. A route for a method wins over a route for every method.
-	 * @param pattern The route pattern; see `PathParams` for the syntax.
+	 * @param pattern The route pattern. See `PathParams` for the syntax.
 	 * @throws {TypeError} for a malformed pattern.
 	 *
-	 * A second route with the same method and the same pattern (the names of
-	 * the parameters do not count) is kept behind the first. `find` never
-	 * gives it; `findNext` does once the first has declined.
+	 * A second route with the same method and the same pattern (parameter
+	 * names are ignored) is kept behind the first. `find()` never returns it.
+	 * `findNext()` returns it once the first route has declined.
 	 *
-	 * @returns The data of the first route that was there with the same
-	 * method and pattern, and `undefined` when this is the only one.
+	 * @returns The data of the existing first route with the same method and
+	 * pattern, or `undefined` when this route is the only one.
 	 */
 	add(method: string, pattern: string, data: T): T | undefined {
 		const parsed = parsePattern(pattern);
@@ -254,7 +260,7 @@ export class RouteMatcher<T> {
 	 * Finds the route for a request.
 	 *
 	 * @param method The method as sent. Methods are case-sensitive. A `HEAD`
-	 * finds the `GET` route of a path that has no `HEAD` route.
+	 * request matches the `GET` route of a path that has no `HEAD` route.
 	 * @param path The canonical path, without the query string.
 	 */
 	find(method: string, path: string): FindResult<T> {
@@ -295,10 +301,10 @@ export class RouteMatcher<T> {
 	}
 
 	/**
-	 * Finds the route for a request as `find` does, as if the routes in
-	 * `declined` were not there. For going on after a route has declined.
+	 * Finds the route for a request as `find()` does, ignoring the routes in
+	 * `declined`. Used to continue a lookup after a route has declined.
 	 *
-	 * @param declined The data of the routes to leave out.
+	 * @param declined The data of the routes to skip.
 	 */
 	findNext(
 		method: string,

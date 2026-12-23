@@ -20,27 +20,26 @@ const awaited = new Set<object>();
 let exiting = false;
 
 /**
- * The options that every server has, whatever it takes for `tls`: the
- * base only looks whether there is one. A server that cannot take the keys
- * and the certificates themselves, as one of uWebSockets.js cannot, has
- * its own there.
+ * Options that every server supports, with any type for `tls`. The base
+ * only checks whether `tls` is given. A server that cannot accept the keys
+ * and certificates themselves, such as one on uWebSockets.js, has its own
+ * type there.
  */
 export type AbstractServerOptions = Omit<ServerOptions, "tls"> & {
 	tls?: object;
 };
 
 /**
- * What the servers of the runtimes share: the states, the order of closing,
- * the lines that are logged, and the signals.
+ * Base class of the runtimes' servers: the states, the order of closing,
+ * the log lines, and the signal handling.
  *
- * It uses `node:process`, which Bun and Deno have as well.
+ * Uses `node:process`, which Bun and Deno also have.
  *
- * A server of a runtime starts its own server, calls `onNativeListening`,
- * `onNativeError` and `onNativeClose` when that one says so, and says how
- * to close it.
+ * A runtime's server starts the runtime's own server, calls
+ * `onNativeListening`, `onNativeError`, and `onNativeClose` when that
+ * server reports those events, and implements how to close it.
  *
- * For a `serve()` on another server it is exported, as
- * `bartokjs/server-base`.
+ * Exported as `bartokjs/server-base`, for a `serve()` on another server.
  */
 export abstract class AbstractServer<
 	Options extends AbstractServerOptions = ServerOptions,
@@ -88,8 +87,8 @@ export abstract class AbstractServer<
 	#waitUntilAbort: (() => void) | null = null;
 
 	/**
-	 * `secure` is for a server whose keys are not in `tls` of the options,
-	 * but among the options of its platform.
+	 * `secure` is for a server whose keys are in its platform's options
+	 * instead of in `tls`.
 	 */
 	constructor(app: Servable, options: Options, secure = !!options.tls) {
 		this.handler = typeof app === "function" ? app : app.createHandler();
@@ -133,9 +132,10 @@ export abstract class AbstractServer<
 	}
 
 	/**
-	 * What the adapter is given for `request.waitUntil()`. A server that
-	 * closes waits for these before it is `"closed"`, unless it is forced.
-	 * The promises never reject: the request sees to that.
+	 * Receives the promises of `request.waitUntil()`, and is passed to the
+	 * adapter. A closing server waits for them before it is `"closed"`,
+	 * unless it is forced. The request ensures that the promises never
+	 * reject.
 	 */
 	waitUntil(promise: Promise<unknown>): void {
 		this.#pendingPromises.add(promise);
@@ -146,7 +146,7 @@ export abstract class AbstractServer<
 
 	// --- What the server of a runtime calls ---
 
-	/** The runtime's server listens. */
+	/** Called when the runtime's server is listening. */
 	protected onNativeListening(address: ServerAddress): void {
 		this.address = address;
 		this.state = "listening";
@@ -169,7 +169,7 @@ export abstract class AbstractServer<
 		this.#dispatchListening(address);
 	}
 
-	/** The runtime's server could not listen. */
+	/** Called when the runtime's server could not listen. */
 	protected onNativeError(error: unknown): void {
 		if (this.state !== "starting") return;
 		this.state = "closed";
@@ -179,11 +179,11 @@ export abstract class AbstractServer<
 	}
 
 	/**
-	 * The runtime's server could not listen, and `again` tries once more.
-	 * For a server on a Unix domain socket whose file was there: a file
-	 * that is a socket and that nobody answers on was left by a server that
-	 * ended without closing, so it is removed and `again` is called, once.
-	 * Anything else is as `onNativeError`.
+	 * Called when the runtime's server could not listen, with `again` to try
+	 * once more. On a Unix domain socket whose file exists, a socket file
+	 * that no server accepts connections on was left behind by a server that
+	 * ended without closing. That file is removed, and `again` is called,
+	 * once. Every other error is handled as by `onNativeError`.
 	 */
 	protected onNativeListenError(error: unknown, again: () => void): void {
 		const path = this.options.unix;
@@ -217,7 +217,7 @@ export abstract class AbstractServer<
 		}, 0);
 	}
 
-	/** The runtime's server has closed. */
+	/** Called when the runtime's server has closed. */
 	protected onNativeClose(): void {
 		if (this.state === "closed") return;
 
@@ -259,15 +259,15 @@ export abstract class AbstractServer<
 	// --- What the server of a runtime says ---
 
 	/**
-	 * Stops the runtime's server from taking connections. With `force` it
-	 * closes the open ones as well, and `forceCloseConnections` is not
+	 * Stops the runtime's server from accepting connections. With `force`,
+	 * also closes the open connections, and `forceCloseConnections` is not
 	 * called afterwards.
 	 */
 	protected abstract closeNative(force: boolean): void;
 
 	/**
 	 * Closes the connections that are still open after a `closeNative`
-	 * without force: for a second `close()`, a second signal, or when the
+	 * without force: on a second `close()`, on a second signal, or when the
 	 * time is up.
 	 */
 	protected abstract forceCloseConnections(): void;
@@ -442,9 +442,9 @@ export abstract class AbstractServer<
 	// --- The signals ---
 
 	/**
-	 * The server of a runtime calls this before its own server listens, so
-	 * that no signal comes between the two. It listens for SIGINT and SIGTERM
-	 * if `gracefulShutdown` says so.
+	 * Listens for SIGINT and SIGTERM when `gracefulShutdown` enables it. A
+	 * runtime's server calls this before the runtime's own server listens,
+	 * so that no signal arrives between the two.
 	 */
 	protected installGracefulShutdown(): void {
 		const cfg = this.options.gracefulShutdown ?? true;
@@ -524,10 +524,10 @@ export abstract class AbstractServer<
 }
 
 /**
- * The port that was asked for, or `PORT` of the environment, or 3000.
+ * Returns the requested port, or the `PORT` environment variable, or 3000.
  *
- * @throws {RangeError} For a `PORT` that is no port. A server that listened
- *   on 3000 then would listen where nobody looks for it, with nothing said.
+ * @throws {RangeError} For an invalid `PORT`. Otherwise, the server would
+ *   listen on 3000, where nobody expects it, without an error.
  */
 export function portOf(port: number | undefined): number {
 	if (port !== undefined) return port;
@@ -546,13 +546,13 @@ export function portOf(port: number | undefined): number {
 }
 
 /**
- * The `origin` and the `proxy` that were asked for, and for one that was
- * not, what the environment has as `ORIGIN` and as `TRUST_PROXY`: a number
- * of proxies, or addresses and ranges with commas between them.
+ * Returns the requested `origin` and `proxy`. For each one that is not
+ * given, reads the `ORIGIN` or the `TRUST_PROXY` environment variable: a
+ * number of proxies, or a comma-separated list of addresses and ranges.
  *
- * @throws {TypeError} For either that is not what it is to be, whoever said
- *   it: a server that believed nothing then would answer as if all were
- *   well, with the wrong addresses.
+ * @throws {TypeError} For an invalid value of either, in the options or in
+ *   the environment. Otherwise, a server that trusts no proxy would
+ *   respond with the wrong addresses, without an error.
  */
 export function forwardingOf(options: ForwardingOptions): ForwardingOptions {
 	let origin = options.origin;
@@ -581,11 +581,12 @@ export function forwardingOf(options: ForwardingOptions): ForwardingOptions {
 }
 
 /**
- * The path of the Unix domain socket that the options ask for, and
+ * Returns the path of the Unix domain socket that the options request, or
  * `undefined` for a server on a host and a port.
  *
- * @throws {TypeError} For a path that is none, for `unixMode` without it,
- *   and for what a host and a port alone have.
+ * @throws {TypeError} For an invalid path, for `unixMode` without `unix`,
+ *   and for the options of a host and a port (`port`, `hostname`,
+ *   `reusePort`, `ipv6Only`) with `unix`.
  */
 export function unixOf(options: AbstractServerOptions): string | undefined {
 	const unix = options.unix;
@@ -614,9 +615,9 @@ export function unixOf(options: AbstractServerOptions): string | undefined {
 }
 
 /**
- * Removes the file of a Unix domain socket that nobody listens on, and
- * says whether it did. A file that is no socket is left alone, and so is
- * one where somebody answers, or where that cannot be told.
+ * Removes a Unix domain socket file that no server listens on, and returns
+ * whether it did. Leaves a file that is not a socket, a socket that a
+ * server accepts the connection on, and a socket that cannot be checked.
  */
 export async function removeStaleSocket(path: string): Promise<boolean> {
 	try {
@@ -656,10 +657,11 @@ function isAddressInUse(error: unknown): boolean {
 }
 
 /**
- * Throws for an option of a platform (the third argument of its `serve()`)
- * that `serve()` says itself. `owned` has, for each such name, where it goes
- * or why it cannot be given. A type cannot do this alone: the options of a
- * platform take anything where the types of the platform are not installed.
+ * Throws for a platform option (in the third argument of the platform's
+ * `serve()`) that `serve()` sets itself. `owned` maps each such option to
+ * where it belongs, or to why it cannot be given. The types alone cannot
+ * prevent it: the platform options accept anything when the platform's
+ * types are not installed.
  */
 export function refuseOwned(
 	platform: object,
@@ -675,7 +677,7 @@ export function refuseOwned(
 	}
 }
 
-/** What `refuseOwned` says of an option that every `serve()` has. */
+/** Message of `refuseOwned` for an option that every `serve()` has. */
 export const IN_SECOND =
 	"it is an option of serve() itself, in the second argument";
 

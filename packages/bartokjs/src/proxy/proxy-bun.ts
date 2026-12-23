@@ -7,7 +7,10 @@ import { makeProxy, type ProxyOptions } from "./base.ts";
 
 export type { ProxyHeaders, ProxyOptions } from "./base.ts";
 
-/** `proxy()`, as `proxy.ts` says it, with a body as it was sent. */
+/**
+ * `proxy()` as `proxy.ts` documents it, which forwards a response body as
+ * the other server sent it.
+ */
 export function proxy<Ctx extends BaseContext = BaseContext>(
 	target: string | URL,
 	options: ProxyOptions<Ctx> = {},

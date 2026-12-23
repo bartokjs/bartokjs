@@ -79,7 +79,7 @@ export class Cookie {
 	 *   Parsing is deferred until the first call to {@link get}.
 	 * @param defaultAttributes - Default attributes applied to every cookie
 	 *   set through this jar. Individual {@link set} calls can override them.
-	 *   Sensible, secure defaults are used for any attribute not specified:
+	 *   Secure defaults are used for any attribute that is not specified:
 	 *   `path: "/"`, `sameSite: "lax"`, `secure: true`,
 	 *   `httpOnly: true`, `partitioned: false`.
 	 * @throws {TypeError} If the defaults have `sameSite: "none"` with
@@ -150,15 +150,15 @@ export class Cookie {
 	 * recorded and will be included in the output of {@link serialize}.
 	 * Passing `null` is equivalent to calling {@link delete}.
 	 *
-	 * An attribute that is left out, or given as `undefined`, has the
+	 * An attribute that is left out, or given as `undefined`, keeps the
 	 * jar's default.
 	 *
 	 * A cookie that is set with a `maxAge` of zero or less, or with an
-	 * `expires` that is past, is one that is deleted: `get` gives `null`
-	 * for it from then on.
+	 * `expires` in the past, is treated as deleted. From then on,
+	 * {@link get} returns `null` for it.
 	 *
 	 * @throws {TypeError} If both `expires` and `maxAge` are specified, if
-	 *   `maxAge` is not a whole number or `expires` is not a date, if
+	 *   `maxAge` is not an integer or `expires` is not a valid date, if
 	 *   `sameSite` is `"none"` with `secure: false`, if `path` or `domain`
 	 *   has a `;` or a control character, or if the cookie name prefix
 	 *   conflicts with the resolved attributes.
@@ -224,7 +224,7 @@ export class Cookie {
 	}
 
 	/**
-	 * Returns an array of `Set-Cookie` header values — one for every
+	 * Returns an array of `Set-Cookie` header values, one for every
 	 * cookie name that was set or deleted on this jar. If the same name
 	 * is mutated more than once, only the most recent change is emitted.
 	 */
@@ -243,10 +243,10 @@ export class Cookie {
 /**
  * Parses a `Cookie` header string into a map of name-value pairs.
  *
- * The pairs are parted by `;`, with or without blanks around it: a browser
- * writes `; `, and other clients do not always. A value loses the quotes
- * around it, and what is percent-encoded in a name or a value is decoded,
- * where it can be: what is not encoded well stays as it came.
+ * Pairs are separated by `;`, with or without spaces around it. Browsers
+ * write `; `, and other clients do not always. Quotes around a value are
+ * removed. Percent-encoded names and values are decoded, and invalid
+ * percent-encoding is kept as it was sent.
  */
 function parseCookieHeader(cookie: string | null): Map<string, string> {
 	const map = new Map<string, string>();
@@ -338,11 +338,11 @@ function validateSameSiteSecure(attrs: CookieAttributes): void {
 }
 
 /**
- * Throws if `path` or `domain` has a `;` or a control character. They
- * are written into the header as they are: a `;` would end the attribute
- * and start another one (`/app; Domain=evil.example`), and a line break
- * another header. A `;` is fine in the path of a request, so the path of
- * the request at hand is enough to bring one.
+ * Throws if `path` or `domain` has a `;` or a control character. Both are
+ * written into the header unescaped. A `;` would end the attribute and
+ * start another one (`/app; Domain=evil.example`), and a line break would
+ * start another header. A request's path can contain a `;`, so a cookie
+ * path that is taken from the current request's path can bring one in.
  */
 function validateScope(attrs: CookieAttributes): void {
 	for (const key of ["path", "domain"] as const) {
@@ -424,9 +424,9 @@ function enforcePrefix(
 }
 
 /**
- * Gives the routes after it `ctx.cookie`, a {@link Cookie} jar for the
- * request, and sends what was set or deleted on it as `Set-Cookie` headers
- * of the response.
+ * Adds `ctx.cookie`, a {@link Cookie} jar for the request, to the routes
+ * after it. Sends the cookies that were set or deleted on the jar as the
+ * response's `Set-Cookie` headers.
  *
  * ```ts
  * const app = bartok()
@@ -438,12 +438,12 @@ function enforcePrefix(
  * 	});
  * ```
  *
- * The jar is for one run of the hooks. When a route returns `NO_MATCH` or a
- * rewrite, what it had set is dropped, and the route that the request goes
- * on to gets a jar of its own.
+ * A jar lasts for one run of the hooks. When a route returns `NO_MATCH` or
+ * a rewrite, the cookies that it had set are dropped, and the route that
+ * the request continues with gets its own jar.
  *
  * @param defaultAttributes - Default attributes for every cookie set
- *   through the jar; see the constructor of {@link Cookie}.
+ *   through the jar. See the constructor of {@link Cookie}.
  * @throws {TypeError} If the defaults have `sameSite: "none"` with
  *   `secure: false`, or a `path` or a `domain` with a `;` or a control
  *   character.

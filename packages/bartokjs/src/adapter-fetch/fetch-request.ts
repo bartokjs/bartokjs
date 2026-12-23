@@ -28,17 +28,17 @@ export interface FetchTarget {
 }
 
 /**
- * Takes the path and the query string out of a `request.url` whose host the
- * runtime has checked: Bun and Cloudflare Workers build the URL from a host
- * that they parsed, so the first slash after the scheme is where the path
- * starts. (A runtime that puts the `Host` header into the URL as it came,
- * as Deno and Fastly do, needs another reading: there a header of
- * `evil/admin?` would move the path.)
+ * Extracts the path and the query string from a `request.url` whose host
+ * the runtime has validated. Bun and Cloudflare Workers build the URL from
+ * a host that they parsed, so the path starts at the first slash after the
+ * scheme. (A runtime that puts the `Host` header into the URL unchanged, as
+ * Deno and Fastly do, requires {@link targetOfRawUrl}: there a header such
+ * as `evil/admin?` would change the path.)
  *
- * Returns `undefined` for what must be answered with a 400: a URL without a
+ * Returns `undefined` for a request that must get a 400: a URL without a
  * path, such as the `example.com:443` of a `CONNECT`, and a path that
- * `parseRequestTarget` refuses. The runtime may have resolved dot segments
- * already; the canonical form is Bartok's own in any case.
+ * `parseRequestTarget` rejects. The runtime may have resolved dot segments
+ * already. The canonical form is Bartok's own in either case.
  */
 export function targetOfCheckedUrl(url: string): FetchTarget | undefined {
 	let scheme: FetchTarget["scheme"];
@@ -68,30 +68,30 @@ export function targetOfCheckedUrl(url: string): FetchTarget | undefined {
 }
 
 /**
- * Takes the path and the query string out of a `request.url` that the
- * runtime made by putting the `Host` header before the target, each as it
- * came: Deno does. There the first slash after the scheme may be the
- * header's (`Host: evil/admin?`), so the header is what is cut off, by
- * its length.
+ * Extracts the path and the query string from a `request.url` that the
+ * runtime built by putting the `Host` header in front of the request
+ * target, both unchanged, as Deno does. In such a URL, the first slash
+ * after the scheme can belong to the header (`Host: evil/admin?`), so the
+ * function removes the header by its length.
  *
- * Where the URL does not start with the header, the target was a whole URL
- * by itself, or the request had no `Host` and the runtime put its own in.
- * The path then starts at the first slash.
+ * If the URL does not start with the header, the request target was an
+ * absolute URL, or the request had no `Host` header and the runtime added
+ * its own. The path then starts at the first slash.
  *
- * The scheme is never given. A target that is a whole URL is the URL by
- * itself, with the scheme that the client wrote, and when its host is the
- * header's, the URL is to the character what an ordinary request gives on
- * a server of the other scheme. So the URL does not say how the server
- * listens.
+ * The returned scheme is always `undefined`. A request target in absolute
+ * form becomes the URL itself, with the scheme that the client wrote. If
+ * its host is the `Host` header, the URL is identical, character for
+ * character, to the URL of an ordinary request on a server with the other
+ * scheme. The URL therefore does not show how the server listens.
  *
- * A header with a byte above ASCII cannot be cut off, and is refused. Deno
- * reads such a header as UTF-8 for the URL and gives it as Latin-1 as a
- * header, so the URL does not start with what the header is here, and the
- * first slash would be the header's again (`Host: é/admin?`). No host has
- * such a byte, and a `Host` that is none is to be answered with a 400
- * (RFC 9112, 3.2).
+ * A header with a non-ASCII byte cannot be removed, and is rejected. Deno
+ * decodes such a header as UTF-8 for the URL and as Latin-1 for the
+ * header, so the URL does not start with the header's value, and the first
+ * slash could belong to the header again (`Host: é/admin?`). No host name
+ * has such a byte, and a request with an invalid `Host` header must get a
+ * 400 (RFC 9112, 3.2).
  *
- * Returns `undefined` for what must be answered with a 400, as
+ * Returns `undefined` for a request that must get a 400, as
  * `targetOfCheckedUrl` does.
  */
 export function targetOfRawUrl(
@@ -141,9 +141,9 @@ export function targetOfRawUrl(
 const NOT_ASCII = /[^\x00-\x7f]/;
 
 /**
- * The host of a `request.url`, for a request that has no `Host` header:
- * one that a program made, and not a server. Empty for a URL that is a
- * path alone.
+ * Returns the host of a `request.url`, for a request without a `Host`
+ * header, such as a request that a program created rather than a server.
+ * Returns an empty string for a URL that is only a path.
  */
 export function hostOfUrl(url: string): string {
 	if (url.charCodeAt(0) === 47 /* / */) return "";
@@ -154,9 +154,10 @@ export function hostOfUrl(url: string): string {
 }
 
 /**
- * A request of a runtime with the Fetch API. An adapter has a class of its
- * own on top of it, for what only its platform knows: its `adapter` object,
- * the address of the client, and the scheme where the URL does not say.
+ * A request of a runtime with the Fetch API. Each adapter extends it with a
+ * class of its own, for what only its platform provides: the `adapter`
+ * object, the client's address, and the scheme when the URL does not show
+ * it.
  */
 export abstract class FetchRequest implements BartokRequest {
 	readonly method: string;
@@ -183,10 +184,10 @@ export abstract class FetchRequest implements BartokRequest {
 	#consumed = false;
 
 	/**
-	 * @param platformLimit The largest body that the platform itself lets
-	 * through, when the adapter knows it. A read whose own limit is at least
-	 * that is left to the platform, as one without a limit is: the platform
-	 * refuses a larger body first.
+	 * @param platformLimit The largest body, in bytes, that the platform
+	 * itself accepts, if the adapter knows it. A read whose limit is at least
+	 * this size is left to the platform, as is a read without a limit,
+	 * because the platform rejects a larger body first.
 	 */
 	constructor(
 		request: Request,
@@ -297,10 +298,10 @@ export abstract class FetchRequest implements BartokRequest {
 	}
 
 	/**
-	 * Reads a body to its end, counting, and rejects with a `RangeError` when
-	 * it goes over the limit. For a body without a length that can be gone
-	 * by. An adapter whose runtime has a faster way than a web reader gives
-	 * its own.
+	 * Reads a body to its end while counting its bytes, and rejects with a
+	 * `RangeError` when the body exceeds the limit. For a body without a
+	 * usable `Content-Length`. An adapter whose runtime has a faster reader
+	 * than a web stream's reader overrides it.
 	 */
 	protected collect(
 		body: ReadableStream<Uint8Array>,
@@ -342,9 +343,10 @@ export abstract class FetchRequest implements BartokRequest {
 	}
 
 	/**
-	 * Hands a promise that never rejects to whoever waits for the work of a
-	 * request: the adapter's own `waitUntil`, one for all its requests. An
-	 * adapter whose platform has one for each request gives that.
+	 * Passes a promise that never rejects to the code that waits for a
+	 * request's work: by default, the adapter's `waitUntil`, which is shared
+	 * by all its requests. An adapter whose platform has a `waitUntil` for
+	 * each request overrides it.
 	 */
 	protected keep(promise: Promise<unknown>): void {
 		this.#owner.waitUntil(promise);

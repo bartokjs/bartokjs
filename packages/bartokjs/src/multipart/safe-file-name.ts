@@ -21,11 +21,11 @@ const RESERVED = /[<>:"|?*]/g;
 const DEVICE = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i;
 
 /**
- * Makes of the name that a client gave a file one that can be the name of a
- * file on any file system, and in a header: the last part of a path, without
- * characters that are not seen or that a file system refuses, not hidden,
- * not the name of a device, and at most 255 bytes long with its extension
- * kept.
+ * Turns a file name that a client sent into one that is valid on any file
+ * system and in a header. Returns the last segment of a path, without
+ * invisible characters, and with `_` in place of the characters that a file
+ * system rejects. The result is not a hidden file, is not a device name,
+ * and is at most 255 bytes long, with its extension preserved.
  *
  * ```ts
  * safeFileName("../../etc/passwd"); // "passwd"
@@ -34,14 +34,16 @@ const DEVICE = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i;
  * safeFileName(""); // "file"
  * ```
  *
- * The storages do not need it: they make keys of their own, and keep the
- * name as it came. It is for a program that uses the name itself.
+ * The storages do not use the file name. They generate their own keys, and
+ * keep the name unchanged. `safeFileName()` is for a program that uses the
+ * name itself.
  *
- * It does not say what the file is: `evil.php` stays `evil.php`. Two names
- * can give the same one, so it is not a key.
+ * It does not check the file's type: `evil.php` stays `evil.php`. Two
+ * different names can produce the same result, so the result cannot be used
+ * as a unique key.
  *
- * @param fallback What is given for a name of which nothing is left. It is
- * not made safe.
+ * @param fallback The result for a name of which nothing is left. It is not
+ * sanitized.
  */
 export function safeFileName(name: string, fallback = "file"): string {
 	name = name.normalize("NFC");

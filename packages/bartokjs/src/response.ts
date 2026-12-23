@@ -10,30 +10,30 @@ export type ResponseBody =
 	string | Uint8Array | AsyncIterable<Uint8Array> | null;
 
 /**
- * Marks a body that is a file, or a part of one. Such a body is an async
- * iterable like any other, which opens the file when it is first read. So
+ * Marks a body that is a file, or a part of a file. Such a body is an async
+ * iterable like any other, which opens the file when it is first read, so
  * a hook reads it as it reads any stream. An adapter that finds the mark
- * may send the file the way its platform is best at, without reading it
- * here. Made with `Symbol.for`, so it also works across two copies of the
- * package.
+ * can send the file with its platform's own way of sending files, without
+ * reading it through the iterable. Created with `Symbol.for`, so it also
+ * works across two copies of the package.
  */
 export const FILE: unique symbol = Symbol.for("bartok.file");
 
-/** What the mark of a body that is a file says. */
+/** Value of the `FILE` mark: the file and the bytes to send. */
 export interface FileSource {
-	/** The path of the file in the file system. */
+	/** Path of the file in the file system. */
 	readonly path: string;
 	/**
-	 * The first and the last byte to send. The response has said how many
-	 * bytes come, so no byte after `end` is to be sent, also when the file
-	 * has more by then.
+	 * Offsets of the first and the last byte to send, inclusive. The
+	 * response has already declared its length, so an adapter must not send
+	 * a byte after `end`, even if the file has grown since.
 	 */
 	readonly start: number;
 	readonly end: number;
 	/**
-	 * Whether that was the whole file when the response was made. An adapter
-	 * may then give the file to its platform as a file, where the platform
-	 * itself sees to it that the length and the bytes agree.
+	 * Whether the range was the whole file when the response was created. If
+	 * so, an adapter can pass the file to its platform as a file, and the
+	 * platform makes sure that the length and the bytes match.
 	 */
 	readonly whole: boolean;
 }
@@ -44,30 +44,29 @@ export interface FileBody extends AsyncIterable<Uint8Array> {
 }
 
 /**
- * Marks a body that takes the connection over for another protocol, which
- * is how a WebSocket starts. An adapter that finds the mark sends nothing
- * of the response: it calls the function that the mark has, and that does
- * what the platform has for it, with what the request's `adapter` gives.
- * So the response has passed every hook as any other, and its headers are
- * the function's to send along. Made with `Symbol.for`, so it also works
- * across two copies of the package.
+ * Marks a body that takes over the connection for another protocol, as a
+ * WebSocket does. An adapter that finds the mark does not send the
+ * response. It calls the mark's function, which takes over the connection
+ * with the platform's own API, through the request's `adapter`. The
+ * response passes through every hook like any other, and the function is
+ * responsible for sending its headers. Created with `Symbol.for`, so it
+ * also works across two copies of the package.
  *
- * The body is an async iterable like any other, and an empty one: that is
- * what a hook that reads it finds, and what an adapter that does not know
- * the mark sends.
+ * The body is an empty async iterable. A hook that reads it gets no bytes,
+ * and an adapter that does not support the mark sends an empty body.
  */
 export const UPGRADE: unique symbol = Symbol.for("bartok.upgrade");
 
 /**
- * What the mark of a body that takes the connection over has: a function
- * that an adapter calls in place of sending the response, with the request
- * and the response.
+ * Value of the `UPGRADE` mark: a function that an adapter calls with the
+ * request and the response, in place of sending the response.
  *
- * What it returns is for the adapter. One for a platform of the Fetch API
- * gives it to the platform as its own answer: the platform's response to an
- * upgrade, or nothing where the platform has taken the connection by then,
- * as Bun has. The others do nothing with it, but for a promise that
- * rejects, which they report as they report what the function throws.
+ * The adapter decides what to do with the return value. An adapter for a
+ * Fetch API platform returns it to the platform as the response: the
+ * platform's upgrade response, or nothing on a platform that has already
+ * taken over the connection, such as Bun. Other adapters ignore the return
+ * value, except for a rejected promise, which they report as they report an
+ * error that the function throws.
  */
 export type Upgrade = (
 	request: BartokRequest,
@@ -96,16 +95,17 @@ export interface SerializedResponse {
 /**
  * Marks Bartok's own responses. A hook that defines a context key (`derive`
  * and the like) treats a returned value as a response when it carries this
- * mark or is a Fetch API `Response`, and never because of its shape: an
- * object that merely has a `serialize` method or a `status` stays a value.
- * Made with `Symbol.for`, so it also works across two copies of the package.
+ * mark or is a Fetch API `Response`, and never because of its shape. An
+ * object that only has a `serialize` method or a `status` stays a value.
+ * Created with `Symbol.for`, so it also works across two copies of the
+ * package.
  *
- * A known gap: a Fetch `Response` returned from `derive` ends the chain, so
- * one that is meant as a value has to be wrapped in an object.
+ * Known limitation: a Fetch `Response` that `derive` returns ends the
+ * chain. To use a `Response` as a value, wrap it in an object.
  */
 export const RESPONSE: unique symbol = Symbol.for("bartok.response");
 
-/** Marks a response whose type the client can see. */
+/** Marks a typed response, whose type reaches the typed client. */
 export const TYPED_RESPONSE: unique symbol = Symbol.for(
 	"bartok.typed-response",
 );
@@ -117,13 +117,12 @@ export interface ResponseOptions<Status extends number> {
 }
 
 /**
- * The headers that a typed response can be given: any but `content-type`.
- * The content type is part of the response's type, so it has one source,
- * which is the helper and its `contentType` option where it has one.
+ * Headers that a typed response accepts: any header except `content-type`.
+ * The content type is part of the response's type, so only the helper sets
+ * it, with its `contentType` option where it has one.
  *
- * In an object that is written in place, the two usual spellings of the name
- * are refused by the type. In any other form, the response throws when it is
- * created.
+ * In an object literal, the type rejects the two usual spellings of the
+ * name. In any other form, creating the response throws.
  */
 export type OtherHeadersInit =
 	| (Record<string, string> & {
@@ -146,19 +145,19 @@ export interface ContentTypeOptions<
 	ContentType extends string,
 > extends TypedResponseOptions<Status> {
 	/**
-	 * The content type, in place of the usual one. It is part of the
+	 * Content type in place of the helper's default. It is part of the
 	 * response's type.
 	 */
 	contentType?: ContentType;
 }
 
-/** A content type that is text, which `text()` can be given. */
+/** A text content type, which `text()` accepts. */
 export type TextType = `text/${string}`;
 
 /**
- * A content type that is JSON, by that name or another, which `json()` can
- * be given. A client reads the first by itself, and another with a codec
- * (`jsonCodec()`).
+ * A JSON content type, `application/json` or a `+json` type, which `json()`
+ * accepts. The typed client parses `application/json` by itself, and
+ * another JSON type with a codec (`jsonCodec()`).
  */
 export type JsonType =
 	| "application/json"
@@ -191,28 +190,29 @@ export class BartokResponse<
 	contentType: string | undefined;
 	/**
 	 * Whether an adapter has taken the response to send it. A response is
-	 * for one request, as a Fetch `Response` with a body is: an adapter
-	 * answers with a bare 500 when it is given one for the second time, and
-	 * reports it. A hook may have written one client's headers into it.
+	 * for a single request, as a Fetch `Response` with a body is. An adapter
+	 * that receives a used response answers with an empty 500 and reports
+	 * the error. A hook may have written one client's headers into the
+	 * response.
 	 */
 	used: boolean;
 	/**
-	 * Whether this is the plain answer to a request that no route took: the
-	 * empty 404, 405 or 400 that an app gives by itself. An adapter that has
-	 * somewhere else to send such a request looks at it, as the middleware
-	 * for Express does. What a route or a hook answered is never one,
-	 * whatever its status.
+	 * Whether the response is the app's own empty response to a request that
+	 * matches no route: a 404, 405, or 400. An adapter that can pass such a
+	 * request on reads it, as the Express middleware does. A response that a
+	 * route or a hook returns is never a `noRoute` response, whatever its
+	 * status.
 	 */
 	declare noRoute: boolean;
 	/**
-	 * Whether this is the plain answer to an error that nothing handled: the
-	 * empty 500 that is given when something was thrown and no `onError`
-	 * hook answered. `thrown` is what was thrown. An adapter that has
-	 * somebody else to give such an error to looks at it, as the middleware
-	 * for Express does. What an `onError` hook answered is never one.
+	 * Whether the response is the empty 500 for an unhandled error, when
+	 * something was thrown and no `onError` hook handled it. `thrown` is the
+	 * thrown value. An adapter that can pass such an error on reads it, as
+	 * the Express middleware does. A response that an `onError` hook returns
+	 * is never an `unhandled` response.
 	 */
 	declare unhandled: boolean;
-	/** What was thrown, for a response that is `unhandled`. */
+	/** The thrown value, for an `unhandled` response. */
 	declare thrown: unknown;
 
 	#headers: BartokHeaders | undefined;
@@ -227,7 +227,7 @@ export class BartokResponse<
 		this.#headersInit = options?.headers;
 	}
 
-	/** The headers. The object is created the first time this is read. */
+	/** Response headers. The object is created when `headers` is first read. */
 	get headers(): BartokHeaders {
 		let headers = this.#headers;
 		if (!headers) {
@@ -242,8 +242,8 @@ export class BartokResponse<
 	}
 
 	/**
-	 * For adapters: the headers if the response has any beyond its content
-	 * type, without creating the object when it does not.
+	 * Returns the headers if the response has any besides its content type,
+	 * without creating the object otherwise. For adapters.
 	 */
 	peekHeaders(): BartokHeaders | undefined {
 		if (this.#headers) return this.#headers;
@@ -252,8 +252,8 @@ export class BartokResponse<
 }
 
 /**
- * A response whose body type, status and content type are part of its type,
- * so that they can reach a type-safe client.
+ * A response whose body type, status, and content type are part of its
+ * type, so that they reach the typed client.
  */
 export interface TypedResponse<
 	Body = unknown,
@@ -268,8 +268,9 @@ export interface TypedResponse<
 	readonly headers: ResponseHeaders;
 	readonly typedBody: Body;
 	/**
-	 * Type only, never set: what a client receives as the body. For JSON it is
-	 * the body after a round trip through `JSON.stringify` and `JSON.parse`.
+	 * Body that the typed client receives. Type only, never set. For JSON, it
+	 * is the body after a round trip through `JSON.stringify` and
+	 * `JSON.parse`.
 	 */
 	readonly $clientBody?: ClientBody;
 	serialize(ctx: BaseContext): Awaitable<SerializedResponse>;
@@ -280,12 +281,13 @@ const TEXT_TYPE = "text/plain;charset=UTF-8";
 const HTML_TYPE = "text/html;charset=UTF-8";
 
 /**
- * Gives a typed response its content type, and refuses one among the
- * headers it was given: the type would not know about it.
+ * Sets a typed response's content type. Throws if the given headers have a
+ * `content-type`, because the response's type would not include it.
  *
- * To look, the headers are created here and not when they are first read,
- * so the error comes from where the response is made. Nothing is lost by
- * that: an adapter creates the headers of a response that was given any.
+ * To check the headers, `own()` creates the headers object now, and not
+ * when the headers are first read, so the error is thrown where the
+ * response is created. This costs nothing, because an adapter creates the
+ * headers object of any response that was given headers.
  */
 export function own<ContentType extends string | undefined>(
 	response: BartokResponse,
@@ -309,8 +311,8 @@ export function own<ContentType extends string | undefined>(
 }
 
 /**
- * A JSON response. It is typed and serialized in one object: `serialize()`
- * fills in its own body and returns itself.
+ * A JSON response that is both typed and serialized. `serialize()` fills in
+ * the response's body and returns the response.
  */
 export class JsonResponse<
 	Body,
@@ -470,7 +472,10 @@ export function html<const Status extends number = 200>(
 	return new TextResponse(body, HTML_TYPE, options);
 }
 
-/** Creates a response with a status and no body. The status is 204 unless given. */
+/**
+ * Creates a response with a status and no body. By default, the status is
+ * 204.
+ */
 export function empty<const Status extends number = 204>(
 	options?: TypedResponseOptions<Status>,
 ): TypedResponse<null, NoInfer<Status>, undefined, undefined> {
@@ -478,8 +483,8 @@ export function empty<const Status extends number = 204>(
 }
 
 /**
- * What a value becomes after `JSON.stringify` and `JSON.parse`: a `Date` is a
- * string, functions and `undefined` properties are gone, and so on.
+ * Type of a value after `JSON.stringify` and `JSON.parse`: a `Date` becomes
+ * a string, functions and `undefined` properties are dropped, and so on.
  */
 export type JsonRoundtrip<T> = unknown extends T
 	? unknown
@@ -519,7 +524,10 @@ function hasMark(value: unknown, mark: symbol): boolean {
 	);
 }
 
-/** How the composer tells Bartok's responses apart and serializes them. */
+/**
+ * The composer's protocol for recognizing and serializing Bartok's
+ * responses.
+ */
 export const responseProtocol: ResponseProtocol<
 	TypedResponse,
 	SerializedResponse

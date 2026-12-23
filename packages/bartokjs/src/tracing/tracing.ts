@@ -3,13 +3,13 @@ import { chain } from "../http.ts";
 import type { BaseContext, RequestHeaders } from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
 
-/** What an attribute of a span may be. */
+/** Attributes of a span, by name. */
 export type TracingAttributes = Record<
 	string,
 	string | number | boolean | undefined
 >;
 
-/** What is used of a span of OpenTelemetry. */
+/** The part of an OpenTelemetry span that `tracing()` uses. */
 export interface TracingSpan {
 	setAttribute(key: string, value: string | number | boolean): unknown;
 	setStatus(status: { code: number; message?: string }): unknown;
@@ -18,7 +18,7 @@ export interface TracingSpan {
 	end(): void;
 }
 
-/** What is used of a tracer of OpenTelemetry. */
+/** The part of an OpenTelemetry tracer that `tracing()` uses. */
 export interface TracingTracer {
 	startSpan(
 		name: string,
@@ -28,7 +28,8 @@ export interface TracingTracer {
 }
 
 /**
- * What is used of the API of OpenTelemetry: the module itself is one.
+ * The part of the OpenTelemetry API that `tracing()` uses. The API's
+ * module implements it:
  *
  * ```ts
  * import * as api from "@opentelemetry/api";
@@ -58,24 +59,24 @@ export interface TracingApi {
 
 export interface TracingOptions<Ctx extends BaseContext = BaseContext> {
 	/**
-	 * Whether a request has a span of its own.
+	 * Whether `tracing()` creates a span for each request.
 	 *
-	 * - `"auto"`: only where no span is the active one. Where one is, it is
-	 *   taken for the span that the platform made for the request, as the
-	 *   instrumentation of `node:http` and Deno do, and it is named after
-	 *   the route.
-	 * - `"new"`: always, under the span that is the active one, if any.
+	 * - `"auto"`: only when no span is active. An active span is treated as
+	 *   the span that the platform created for the request, as the
+	 *   `node:http` instrumentation and Deno do, and is renamed after the
+	 *   route.
+	 * - `"new"`: always, as a child of the active span, if any.
 	 * @default "auto"
 	 */
 	span?: "auto" | "new";
 	/**
-	 * The tracer that makes the spans.
+	 * The tracer that creates the spans.
 	 * @default `api.trace.getTracer("bartokjs")`
 	 */
 	tracer?: TracingTracer;
 	/**
-	 * More attributes for the span of a request: who asked, which tenant,
-	 * the query string. Called when the request arrives.
+	 * Returns more attributes for a request's span, such as the user, the
+	 * tenant, or the query string. Called when the request arrives.
 	 */
 	attributes?: (ctx: Ctx) => TracingAttributes | undefined;
 }
@@ -104,9 +105,9 @@ const getter = {
 };
 
 /**
- * A span of OpenTelemetry for every request of the routes after it, which
- * is the active one while the request is handled: the spans that are
- * started meanwhile (a query, a `fetch`) are under it.
+ * Creates an OpenTelemetry span for every request of the routes after it.
+ * The span is the active span while the request is handled, so the spans
+ * that start in the meantime (a query, a `fetch`) are its children.
  *
  * ```ts
  * import * as api from "@opentelemetry/api";
@@ -116,25 +117,26 @@ const getter = {
  * 	.get("/books/{id}", (ctx) => json(db.book(ctx.params.id)));
  * ```
  *
- * It is given the API and imports nothing: setting OpenTelemetry up (a
- * provider, an exporter, a context manager, a propagator) is the app's,
- * before the first request.
+ * `tracing()` takes the OpenTelemetry API as its argument, and imports
+ * nothing. The app must set OpenTelemetry up (a provider, an exporter, a
+ * context manager, a propagator) before the first request.
  *
  * - The span is named after the route, `GET /books/{id}`, and not after
- *   the path, which is another for every request.
- * - It goes on the trace of the caller, by the `traceparent` of the
- *   request, where a propagator is set up.
- * - It has the attributes that the conventions for HTTP ask of a server
- *   (the method, the path, the scheme, the route, the status), and the
- *   client's `user-agent`. The query string is left out: it is where
- *   secrets are, and `attributes` adds it for who wants it.
- * - A status from 500 makes it an error, and what was thrown and not
- *   answered is recorded as its exception.
- * - **It ends when there is a response**, not when the response has been
- *   sent: the time that a body which is a stream takes is not in it, and
- *   what such a body starts is not under it.
+ *   the path, which is different for every request.
+ * - The span joins the caller's trace, through the request's
+ *   `traceparent` header, if a propagator is set up.
+ * - The span has the attributes that the HTTP semantic conventions define
+ *   for a server (the method, the path, the scheme, the route, the status
+ *   code), and the client's `user-agent`. The query string is left out,
+ *   because that is where secrets end up. `attributes` can add it.
+ * - A status code from 500 up sets the span's status to error. An
+ *   unhandled error is recorded as the span's exception.
+ * - **The span ends when the response exists**, not when it has been sent.
+ *   The time that a streamed body takes is not in the span, and the spans
+ *   that such a body starts are not its children.
  *
- * Where a span is the active one already, none is made: see `span`.
+ * By default, if a span is already active, `tracing()` creates none. See
+ * `span`.
  */
 export function tracing<Ctx extends BaseContext = BaseContext>(
 	api: TracingApi,

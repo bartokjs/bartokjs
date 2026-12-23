@@ -13,24 +13,25 @@ const HEX = Array.from(
 const encoder = new TextEncoder();
 
 /**
- * An entity tag for a body, as an `ETag` header has it: a weak one, of the
- * length of the body and 64 bits of a hash of it.
+ * Computes a weak entity tag for a body, as the value of an `ETag` header:
+ * the body's length and 64 bits of its MurmurHash3.
  *
  * ```ts
  * weakTag("hello"); // W/"5-2b2444a0db91def7"
  * ```
  *
- * A string and the bytes of its UTF-8 have the same tag.
+ * A string and its UTF-8 bytes have the same tag.
  *
- * The hash is no cryptographic one, and need not be: a tag tells two
- * versions of what one URL gives apart, and by chance two of them have the
- * same tag once in 2^64 times. Someone who writes both versions can make
- * them collide, and gains that a client keeps the older of the two. For a
- * tag that has to hold against that, make it of a hash that does, and give
- * `etag()` or `cache()` the function.
+ * The hash is not cryptographic, and does not have to be. A tag
+ * distinguishes two versions of the response for one URL, and two versions
+ * get the same tag by chance once in 2^64 times. Someone who writes both
+ * versions can make them collide, and the gain is that a client keeps the
+ * older of the two. Where that matters, compute the tag from a
+ * collision-resistant hash, and pass the function to `etag()` or `cache()`.
  *
- * It is weak because the same body may be sent in more than one way,
- * compressed or not, and only a weak tag may stay the same for those.
+ * The tag is weak because the same body can be sent in more than one
+ * encoding, compressed or not, and only a weak tag can stay the same for
+ * all of them.
  */
 export function weakTag(body: string | Uint8Array): string {
 	let bytes = typeof body === "string" ? encoder.encode(body) : body;

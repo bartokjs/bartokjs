@@ -6,32 +6,34 @@
 import assert from "node:assert/strict";
 import type { RateLimitStore } from "./store.ts";
 
-/** A store of a rate limiter for the checks, and the clock that it counts by. */
+/**
+ * A rate limit store under test, and the clock that the store counts by.
+ */
 export interface StoreUnderTest {
 	/**
-	 * A store that has counted nothing. Each check asks for its own, so
-	 * the checks can run at the same time where two of them do not count
-	 * under the same keys.
+	 * Creates a store that has counted nothing. Each check creates its own
+	 * store, so the checks can run concurrently, as long as no two of them
+	 * count under the same keys.
 	 */
 	make(): RateLimitStore;
 	/**
-	 * Has the time go on to `seconds` after the beginning of the next window
-	 * of `window` seconds. Without it, and without `forward`, the checks
-	 * wait on the clock of this machine, with windows of a second.
+	 * Moves the clock to `seconds` after the start of the next window of
+	 * `window` seconds. Without `goTo` and `forward`, the checks wait for
+	 * this machine's clock, with windows of one second.
 	 */
 	goTo?(window: number, seconds: number): Promise<void>;
-	/** Has the time go on by `seconds`. */
+	/** Moves the clock forward by `seconds`. */
 	forward?(seconds: number): Promise<void>;
 	/**
-	 * How long the windows of the checks are, in seconds: long for a clock
-	 * that a test moves, short for one that has to be waited for.
-	 * @default 10, or 1 for the clock that is waited on
+	 * The length of the checks' windows, in seconds: long for a clock that
+	 * a test moves, short for a clock that the checks wait for.
+	 * @default 10, or 1 for a clock that the checks wait for
 	 */
 	window?: number;
 	/**
-	 * How far apart two times may be that are meant to be the same, as a
-	 * part of a window.
-	 * @default 0.0001, or 0.03 for the clock that is waited on
+	 * The tolerance for two times that should be equal, as a fraction of a
+	 * window.
+	 * @default 0.0001, or 0.03 for a clock that the checks wait for
 	 */
 	slack?: number;
 }
@@ -95,12 +97,12 @@ function scaled(under: Clocked) {
 }
 
 /**
- * What a store of a rate limiter is to do, as checks by name: each is a
- * function that rejects with an `AssertionError` of `node:assert` when
- * the store does something else. They are for a store that counts as the
- * stores of the package do, with `slidingWindow()` over windows that
- * begin at whole multiples of their length: a store that counts another
- * way lets other requests through, and fails them.
+ * Returns the checks of a rate limit store, by name. Each check is a
+ * function that rejects with an `AssertionError` of `node:assert` when the
+ * store does not behave as required. The checks are for a store that
+ * counts as the package's stores do, with `slidingWindow()` over windows
+ * that begin at integer multiples of their length. A store that counts
+ * another way lets other requests through, and fails the checks.
  *
  * ```ts
  * for (const [name, check] of Object.entries(
@@ -110,9 +112,9 @@ function scaled(under: Clocked) {
  * }
  * ```
  *
- * By themselves they wait on the clock of this machine, some seconds each.
- * A store that reads the clock that a test can move (`Date.now()`) is
- * checked at once with a `goTo` and a `forward` that move it.
+ * By default, the checks wait for this machine's clock, a few seconds
+ * each. A store that reads a clock that a test can move (`Date.now()`) is
+ * checked at once, with `goTo` and `forward` functions that move it.
  */
 export function storeChecks(
 	under: StoreUnderTest,

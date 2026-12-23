@@ -19,103 +19,105 @@ import type { CachedResponse, CacheEntry, CacheStore } from "./store.ts";
 
 type Entry = CacheEntry<CachedResponse>;
 
-/** What `onResponse` is told of a response. */
+/** Information that `onResponse` receives about a response. */
 export interface CacheInfo {
-	/** Whether the response is one that was kept. */
+	/** Whether the response came from the cache. */
 	hit: boolean;
-	/** Whether it is one that is no longer fresh, given within `swr`. */
+	/** Whether the response is stale, and was served within `swr`. */
 	stale: boolean;
 }
 
 export interface CacheOptions<Ctx extends BaseContext = BaseContext> {
 	/**
-	 * Where the responses are kept, or a function that says it for a
-	 * request, for a store that comes with the request, as a binding of a
-	 * worker does.
+	 * The store that keeps the responses, or a function that returns the
+	 * store for a request, for a store that comes with the request, such as
+	 * a worker's binding.
 	 */
 	storage:
 		| CacheStore<CacheEntry<CachedResponse>>
 		| ((ctx: Ctx) => Awaitable<CacheStore<CacheEntry<CachedResponse>>>);
-	/** For how many seconds a response is fresh. */
+	/** Seconds that a response is fresh. */
 	ttl: number;
 	/**
-	 * For how many more seconds a response that is no longer fresh is still
-	 * given. The first request that finds it so has a new one made, behind
-	 * its answer: see `background`.
+	 * Seconds after `ttl` during which a stale response is still served.
+	 * The first request that finds it stale has a new response computed,
+	 * after its own response. See `background`.
 	 * @default 0
 	 */
 	swr?: number;
 	/**
-	 * Has a response made again a little before it stops being fresh, by a
-	 * draw at each request: see `computeCached`. The request that draws it
-	 * is the one that has the new one made, behind its answer: see
-	 * `background`.
+	 * Computes a response again shortly before it becomes stale, by a
+	 * random draw at each request (see `computeCached()`). The request whose
+	 * draw triggers it has the new response computed, after its own
+	 * response. See `background`.
 	 */
 	xfetchBeta?: number;
 	/**
-	 * Whether a response is made again behind an answer, so that nobody
-	 * waits for it: the request that has it made (the first that finds one
-	 * no longer fresh within `swr`, or that draws the lot of `xfetchBeta`)
-	 * is answered with the one that is kept, as everybody else is, and what
-	 * the rest of the chain then makes for it is kept and sent to nobody.
+	 * Refreshes a response in the background, so that nobody waits for it.
+	 * The request that triggers the refresh (the first that finds the
+	 * response stale within `swr`, or whose `xfetchBeta` draw picks it) is
+	 * answered with the cached response, like every other request. The
+	 * response that the rest of the chain then computes for it is cached,
+	 * and not sent to anybody.
 	 *
-	 * With `false` that request waits for the new one and is answered with
-	 * it. The cache is a hook then, and not a middleware, which costs a
-	 * request that goes through it a little less. It is a hook too where
-	 * there is neither `swr` nor `xfetchBeta`, and so nothing to make again.
+	 * With `false`, that request waits for the new response, and is
+	 * answered with it. The cache is then a hook instead of a middleware,
+	 * which costs a request that passes through it a little less. The cache
+	 * is also a hook when there is neither `swr` nor `xfetchBeta`, because
+	 * nothing is refreshed.
 	 * @default true
 	 */
 	background?: boolean;
 	/**
-	 * What a response is kept under.
-	 * @default The path and the query string of the request.
+	 * Returns the key that a response is cached under.
+	 * @default The request's path and query string.
 	 */
 	key?: (ctx: Ctx) => string;
 	/**
-	 * The headers of a request that a response depends on, such as
-	 * `"accept-language"`: their values are a part of what the response is
-	 * kept under. A response whose `Vary` names a header that is not among
-	 * them is not kept.
+	 * Request headers that a response depends on, such as
+	 * `"accept-language"`. Their values become part of the key. A response
+	 * whose `Vary` names a header that is not in this list is not cached.
 	 */
 	vary?: readonly string[];
 	/**
-	 * Which responses are kept, in place of those with the status 200. What
-	 * is never kept stays so: see `cache`.
+	 * Returns whether a response is cached, in place of the check for the
+	 * status 200. The responses that are never cached stay uncached (see
+	 * `cache()`).
 	 */
 	shouldCache?: (response: SerializedResponse, ctx: Ctx) => boolean;
 	/**
-	 * How large a body may be for its response to be kept, in bytes (for a
-	 * string, in characters). Of a body that is a stream, this much is held
-	 * in memory while it is sent.
+	 * Maximum size of a cached response's body, in bytes (for a string, in
+	 * characters). For a streamed body, up to this many bytes are held in
+	 * memory while it is sent.
 	 * @default 1048576 (1 MiB)
 	 */
 	maxSize?: number;
 	/**
-	 * Whether requests for what is not kept wait for the one that is
-	 * making it, in place of making it each.
+	 * Whether concurrent requests for an entry that is not cached wait for
+	 * the request that is computing it, instead of each computing it.
 	 * @default true
 	 */
 	coalesce?: boolean;
 	/**
-	 * Whether a request that has what is kept already is answered with a
-	 * 304, which has no body: a response with the status 200 is kept with
-	 * an `ETag` made of its body (`weakTag`), unless it has one, and what
-	 * a request says of its copy (`If-None-Match`, or `If-Modified-Since`
-	 * for a response that has a `Last-Modified`) is held against that.
+	 * Whether a request that already has the cached response is answered
+	 * with a 304, which has no body. A response with the status 200 is
+	 * cached with an `ETag` computed from its body (`weakTag()`), unless it
+	 * already has one. The request's `If-None-Match` is compared with that
+	 * tag, or its `If-Modified-Since` with the response's `Last-Modified`.
 	 *
-	 * A function makes the tag in place of `weakTag`: what it returns is
-	 * the header, with its quotes. With `false` nothing is given a tag and
-	 * no request is asked what it has, also not for a tag that a route
-	 * set.
+	 * A function computes the tag in place of `weakTag()`, and returns the
+	 * header's value, including its quotes. With `false`, no tag is
+	 * computed, and no request is checked, not even against a tag that a
+	 * route set.
 	 * @default true
 	 */
 	etag?: boolean | ((body: string | Uint8Array) => string);
 	/**
-	 * Sees every response that goes through the cache, with whether it was
-	 * kept: for a header that says so, a count. It may change the response
-	 * or return another. What it does is for this one request: a response
-	 * is kept as it was before. A 304 that is given in the place of a
-	 * response (`etag`) is what it sees then.
+	 * Called with every response that passes through the cache, and whether
+	 * it came from the cache, to add a header that reports it, or to count.
+	 * It can change the response or return another one. Its changes apply
+	 * to this request only, and are not cached. When a 304 replaces the
+	 * response (`etag`), `onResponse` receives the 304.
 	 */
 	onResponse?: (
 		response: SerializedResponse,
@@ -134,44 +136,46 @@ const RECORDING_LIMIT = 30_000;
 const XFETCH_PADDING_FACTOR = 5;
 
 /**
- * Keeps the responses of the routes after it, and answers with what was
- * kept:
+ * Caches the responses of the routes after it, and serves them from the
+ * cache:
  *
  * ```ts
  * const app = bartok()
  * 	.use(cache({ storage: memoryCacheStore(), ttl: 60, swr: 600 }))
- * 	.get("/books/:id", (ctx) => json(db.book(ctx.params.id)));
+ * 	.get("/books/{id}", (ctx) => json(db.book(ctx.params.id)));
  * ```
  *
- * **What is before it in the chain runs for every request, and what is
- * after it does not run for one that is answered from the cache.** So a
- * guard belongs before it, and what makes a response differ from one
- * client to the next belongs in the key.
+ * **The hooks before `cache()` in the chain run for every request. The
+ * hooks and the handler after it do not run for a request that is answered
+ * from the cache.** So an authentication check belongs before it, and the
+ * key must include everything that makes a response differ from one client
+ * to the next.
  *
- * What is kept:
+ * Cached responses:
  *
- * - The answers to `GET`. A `HEAD` is answered from what a `GET` left, and
- *   leaves nothing itself. Every other method goes through untouched.
- * - Those with the status 200, or which `shouldCache` says. Never a part
- *   (206) or a 304.
- * - Never a response that sets a cookie, and never one whose
- *   `Cache-Control` says `no-store` or `private`.
- * - Never one whose `Vary` names a header that the `vary` option does not.
- * - Never a file, and no body that is larger than `maxSize`.
+ * - Responses to `GET`. A `HEAD` request is answered from the entry that a
+ *   `GET` stored, and stores nothing itself. Every other method passes
+ *   through untouched.
+ * - Responses with the status 200, or those that `shouldCache` accepts.
+ *   Never a partial response (206) or a 304.
+ * - Never a response that sets a cookie, or a response whose
+ *   `Cache-Control` has `no-store` or `private`.
+ * - Never a response whose `Vary` names a header that is not in `vary`.
+ * - Never a file, or a body that is larger than `maxSize`.
  *
- * A body that is a stream is kept while it is sent: the client reads it,
- * and what it reads is put aside. Nothing is kept when the client leaves
- * before the end.
+ * A streamed body is cached while it is sent. The client reads the body,
+ * and the cache keeps a copy of the chunks that the client reads. Nothing
+ * is cached when the client disconnects before the end.
  *
- * A store that fails does not fail a request: one that cannot be read is
- * taken to have nothing, and both that and a failed write are reported.
+ * A store that fails does not fail a request. If a read fails, the cache
+ * treats the entry as missing. Both a failed read and a failed write are
+ * reported.
  *
- * A request that has what is kept already gets a 304 in its place: see
- * `etag`. Only for what is kept: `etag()` does it for the responses of
- * routes that have no cache.
+ * A request that already has the cached response gets a 304 instead (see
+ * `etag`). This only applies to cached responses. `etag()` does the same
+ * for the responses of routes that have no cache.
  *
- * To take a response out before its time, ask the store:
- * `storage.removeItem(key)`.
+ * `storage.removeItem(key)` removes a response before it expires.
  */
 export function cache<Ctx extends BaseContext = BaseContext>(
 	options: CacheOptions<Ctx>,
@@ -648,9 +652,9 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 // A response that was kept, for the request that has a new one made
 // behind it, with the hooks that keep that one.
 interface Behind {
-	/** The answer of what is kept. */
+	/** Returns the response from the cache. */
 	give(): Awaitable<SerializedResponse>;
-	/** Lets what is kept know that it will not be given after all. */
+	/** Discards the cached body, which will not be sent after all. */
 	drop(): void;
 	hooks: Made;
 }
@@ -744,14 +748,14 @@ function kept(
 // in memory gives the same object each time, and the headers are read once
 // for it: reading them for each answer was most of what an answer cost.
 interface Note {
-	/** When the response was made, by its `Date`, or `NaN`. */
+	/** The time the response was created, from its `Date`, or `NaN`. */
 	made: number;
 	tag: string | undefined;
-	/** Its `Last-Modified`, in milliseconds. */
+	/** The response's `Last-Modified`, in milliseconds. */
 	modified: number | undefined;
-	/** Whether a request can be asked whether it has this already. */
+	/** Whether a conditional request can be checked against the response. */
 	compared: boolean;
-	/** The headers of the 304 that stands for it, once one was given. */
+	/** The headers of the 304 that replaces the response, once one was sent. */
 	lean: [string, string][] | undefined;
 }
 

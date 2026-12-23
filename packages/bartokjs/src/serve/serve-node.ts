@@ -38,51 +38,52 @@ import type {
 } from "./serve-interface.ts";
 
 /**
- * The options of `serve()` that Node alone has: the third argument of the
- * `serve()` of `bartokjs/node`.
+ * Options of `serve()` that only Node supports, in the third argument of
+ * the `serve()` of `bartokjs/node`.
  *
- * Beside the three of Bartok's own, it is what Node takes: the options of
- * `createServer()` of `node:http` (`keepAliveTimeout`, `requestTimeout`,
+ * Besides Bartok's three own options, these are Node's options: those of
+ * `createServer()` from `node:http` (`keepAliveTimeout`, `requestTimeout`,
  * `maxHeaderSize`, …), with `tls` or `http2` those of `node:https` and
  * `node:tls` (`minVersion`, `ciphers`, `SNICallback`, …), and `backlog`
  * and `exclusive` of `listen()`.
  *
- * What `serve()` says itself is not among them, and `serve()` throws for
- * it: where the server listens, and which requests are upgrades. The keys
- * of TLS (`key`, `cert`, `ca`, `passphrase`, `pfx`) can be given here
- * in the forms that Node alone takes, in place of those in `tls`: each of
- * them in one of the two places.
+ * The options that `serve()` sets itself are not among them, and `serve()`
+ * throws if one is given: the address to listen on, and which requests are
+ * upgrade requests. The TLS keys (`key`, `cert`, `ca`, `passphrase`,
+ * `pfx`) can be given here, in the forms that only Node accepts, instead
+ * of in `tls`. Each of them must be given in only one of the two places.
  */
 export interface NodeServerOptions
 	extends
 		Omit<ServerOptionsOfHttps, "shouldUpgradeCallback">,
 		Pick<ListenOptions, "backlog" | "exclusive"> {
 	/**
-	 * When the server closes, also closes the connections on which nothing
-	 * was ever sent. A browser opens such connections ahead of time, and
-	 * `node:http` waits for them when it closes, as long as the time of
-	 * `gracefulShutdown` allows. With `tls` the handshake is not counted:
-	 * a connection that has done it and sent nothing else is closed too.
+	 * Also closes the connections on which the client never sent anything,
+	 * when the server closes. Browsers open such connections in advance,
+	 * and `node:http` waits for them when it closes, as long as the time of
+	 * `gracefulShutdown` allows. With `tls`, the handshake does not count. A
+	 * connection that completed the handshake and sent nothing else is
+	 * closed too.
 	 *
-	 * Off by default: it costs a listener for each connection, 1 to 3 percent
-	 * under load when it was measured. Worth it for a server that browsers
-	 * talk to directly.
+	 * Disabled by default, because it adds a listener to each connection,
+	 * which cost 1 to 3 percent under load when it was measured. Worth it
+	 * for a server that browsers connect to directly.
 	 *
-	 * Only before Node 26.4: from there on Node closes these connections
-	 * itself when the server closes (nodejs/node#63470), and the option has
-	 * nothing left to do. Node 22 and 24 do not have the change.
+	 * Only needed before Node 26.4. From Node 26.4, Node closes these
+	 * connections itself when the server closes (nodejs/node#63470), and the
+	 * option does nothing. Node 22 and 24 do not have the change.
 	 *
-	 * When this server runs on Bun, it needs Bun 1.5: before that a
-	 * connection said that it had read nothing while its request was being
-	 * answered (oven-sh/bun#28709), and would be closed with it.
+	 * When this server runs on Bun, the option requires Bun 1.5. Before Bun
+	 * 1.5, a connection reported that it had read nothing while its request
+	 * was in progress (oven-sh/bun#28709), and the option closed it.
 	 */
 	dropPreRequestSockets?: boolean;
-	/** The adapter's option of the same name: see `createNodeListener`. */
+	/** The adapter's option of the same name. See `createNodeListener`. */
 	lazyAbort?: boolean;
 	/**
-	 * Middleware of Node around the app, as Connect and Express have them:
-	 * a list that runs before it, or `{ before, after }`. The adapter's
-	 * option of the same name: see `createNodeListener`.
+	 * Node middleware around the app, as in Connect and Express: a list that
+	 * runs before the app, or `{ before, after }`. The adapter's option of
+	 * the same name. See `createNodeListener`.
 	 */
 	middleware?: NodeListenerOptions["middleware"];
 }
@@ -91,10 +92,10 @@ type NativeServer = HttpServer | HttpsServer | Http2Server | Http2SecureServer;
 
 /**
  * Starts a server on `node:http` for an app or a handler, or on
- * `node:https` or `node:http2` if the options say so.
+ * `node:https` or `node:http2` when the options request it.
  *
- * The third argument has what Node alone takes: see `NodeServerOptions`.
- * The server of Node is `server.node`.
+ * The third argument has the options that only Node supports. See
+ * `NodeServerOptions`. Node's own server is `server.node`.
  */
 export function serve(
 	app: Servable,

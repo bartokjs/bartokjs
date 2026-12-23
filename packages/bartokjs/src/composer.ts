@@ -1,19 +1,19 @@
 import type { ResolvedRoutes } from "./app.ts";
 
 /**
- * What a hook or a handler may return: a value, or a promise of one.
+ * A value or a promise of a value, as a hook or a handler returns it.
  *
- * The run waits for anything that has a `then`, as `await` does: a
- * `Promise`, a promise of another realm (such as one that the platform made
- * and that is returned as it is inside the sandbox of a test runner), and
- * an object that is none and can be waited for, such as the builder of a
- * query. So an object with a `then` cannot be a value of the context as it
- * is: a `derive` that is to give the builder itself gives it inside another
+ * Bartok awaits anything that has a `then` method, as `await` does: a
+ * `Promise`, a promise from another realm (such as one that the platform
+ * created and that a function returns unchanged inside a test runner's
+ * sandbox), and a thenable that is not a promise, such as a query builder.
+ * An object with a `then` method therefore cannot be a context value as it
+ * is. A `derive` that provides the builder itself must wrap it in another
  * object.
  *
- * The types ask for a `Promise` where a hook answers, and take the value
- * of a `derive` through `Awaited`, which looks into whatever has a
- * `then`, as the run does.
+ * The types require a `Promise` where a hook returns a response. The type
+ * of a `derive`'s value goes through `Awaited`, which unwraps anything that
+ * has a `then` method, as the run does.
  */
 export type Awaitable<T> = T | Promise<T>;
 
@@ -36,17 +36,18 @@ class Rerouted {
 }
 
 /**
- * What a hook or a handler returns to say that its route is not the one for
- * this request, where it could have returned a response. The request then
- * goes to the next route that matches it, as if this one were not there, and
- * to what answers when no route does if there is none.
+ * The value that a hook or a handler returns, in place of a response, to
+ * decline the request. The request goes to the next route that matches it,
+ * as if the declining route did not exist. When no route is left, the
+ * request gets the response for a request that matches no route.
  *
- * Nothing of the route that declined runs after that: no `afterHandler`,
- * `onError` or `afterSerialization` hook, also not of the hooks that had
- * already run. What they did stays done (a body that was read is read), so a
- * route should decline as early as it can.
+ * None of the declining route's `afterHandler`, `onError`, and
+ * `afterSerialization` hooks run, not even those of the hooks that had
+ * already run. The effects of the hooks stay (a body that was read stays
+ * read), so a route should decline as early as it can.
  *
- * Only a hook on the way to the handler can decline, and the handler itself.
+ * Only the hooks that run before the handler, and the handler itself, can
+ * decline.
  */
 export const NO_MATCH: NoMatch = Object.freeze(
 	new Rerouted(undefined),
@@ -61,26 +62,28 @@ export interface NoMatch {
 }
 
 /**
- * What a hook or a handler returns to send the request to the route of
- * another path, where it could have returned a response:
+ * Rewrites the request to another path. A hook or a handler returns the
+ * result in place of a response:
  *
  * ```ts
  * app.get("/", () => rewrite("/index.html"));
  * ```
  *
- * The request is routed again from the start as a request for that path:
- * `request.path` is the new one, and `request.originalPath` is the one that
- * came. The client is not told (that would be a redirect). The method, the
- * query string, the headers and the body stay as they are.
+ * The request is routed again from the start, with the new path.
+ * `request.path` is the new path, and `request.originalPath` is the path
+ * that the request arrived with. The client is not informed (that would be
+ * a redirect). The method, the query string, the headers, and the body stay
+ * the same.
  *
- * As with `NO_MATCH`, nothing of the route that returned it runs after
- * that, and the route of the new path starts with a context of its own. A
- * hook that runs for both sees the request twice, so one that rewrites every
- * request must tell apart the ones it has rewritten: a request that is
- * rewritten too many times is answered as an unhandled error.
+ * As with `NO_MATCH`, none of the rewriting route's return-path hooks run,
+ * and the new path's route starts with its own context. A hook that runs
+ * for both routes runs twice for the request. A hook that rewrites every
+ * request must therefore recognize the requests that it already rewrote. A
+ * request that is rewritten more than 10 times is reported as an unhandled
+ * error.
  *
- * @param path The new path, without a query string. It is brought to
- * canonical form like the path of a request.
+ * @param path The new path, without a query string. It is normalized as a
+ * request's path is.
  */
 export function rewrite(path: string): Rewrite {
 	return new Rerouted(path) as unknown as Rewrite;
@@ -91,37 +94,39 @@ export interface Rewrite {
 	readonly [REWRITE_BRAND]: true;
 }
 
-/** What sends a request on to other routes. */
+/** `NO_MATCH` or a rewrite: a value that sends the request to other routes. */
 export type Reroute = NoMatch | Rewrite;
 
 /**
- * How a composer tells responses apart and turns a typed response into a
- * serialized one. The composer itself knows nothing about HTTP.
+ * Functions that a composer uses to tell responses apart and to serialize a
+ * typed response. The composer itself has no code that is specific to HTTP.
  *
- * A typed response may also be a serialized one: `serialize` may fill in the
- * response it was given and return the same object. So a value that passes
- * `isTyped` is treated as typed, whatever `isSerialized` says about it.
+ * A typed response can also be a serialized response. `serialize` is
+ * allowed to fill in the response that it receives and return the same
+ * object. A value that passes `isTyped` is therefore treated as typed,
+ * whatever `isSerialized` returns for it.
  *
- * The other direction must not hold for the types: a response that is only
- * serialized must not be assignable to `Typed`. The composer collects the
- * typed responses a chain can return by keeping what is assignable to
- * `Typed`.
+ * The reverse must not hold for the types. A response that is only
+ * serialized must not be assignable to `Typed`, because the composer
+ * collects the typed responses that a chain can return by keeping the types
+ * that are assignable to `Typed`.
  */
 export interface ResponseProtocol<Typed, Serialized> {
 	isTyped(value: unknown): value is Typed;
 	isSerialized(value: unknown): value is Serialized;
 	serialize(response: Typed, ctx: any): Awaitable<Serialized>;
 	/**
-	 * The response sent when an error reaches the end of the chain with
-	 * nothing having turned it into a response. It is given the error, which
-	 * was reported already.
+	 * Creates the response for an error that reaches the end of the chain
+	 * without becoming a response. Receives the error, which was already
+	 * reported.
 	 */
 	createErrorResponse(error: unknown): Serialized;
 	/**
-	 * The response in a form that a hook may change, which is the response
-	 * itself where it is one already. It is asked before a hook is given a
-	 * serialized response that no hook was given before, and not where no
-	 * hook is. Left out, a response is given as it is. It must not throw.
+	 * Returns the response in a form that a hook can change, which is the
+	 * response itself if a hook can already change it. Called before a hook
+	 * receives a serialized response that no hook received before, and never
+	 * when no hook receives the response. Without this function, hooks
+	 * receive a response unchanged. Must not throw.
 	 */
 	changeable?(response: Serialized): Serialized;
 }
@@ -131,19 +136,22 @@ export interface ResponseProtocol<Typed, Serialized> {
 type Prettify<T> = { [K in keyof T]: T[K] } & {};
 
 /**
- * A route as the handler has it: what `ctx.route` is for a request, and
- * what `onRoutesResolved` shows.
+ * A route as the handler has it: the type of `ctx.route`, and of the routes
+ * that `onRoutesResolved` receives.
  */
 export interface ResolvedRoute {
-	/** Empty for a route that is for every method. */
+	/** The method. Empty for a route that matches every method. */
 	readonly method: string;
-	/** As the handler will match it: with every prefix it was put under. */
+	/**
+	 * The pattern as the handler matches it, with every prefix that the
+	 * route was put under.
+	 */
 	readonly pattern: string;
 	/**
-	 * What the route was put under: the part of the pattern that was not
-	 * written where the route was, from the prefixes of the groups and the
-	 * apps that it is in. `/` for a route that is under none, and for one
-	 * that a hook added.
+	 * The prefix that the route was put under: the part of the pattern that
+	 * comes from the prefixes of the route's groups and apps, and not from
+	 * where the route was written. `/` for a route without a prefix, and for
+	 * a route that a route hook added.
 	 */
 	readonly prefix: string;
 	/** Whether an `onRoutesResolved` hook added it. */
@@ -151,8 +159,8 @@ export interface ResolvedRoute {
 }
 
 /**
- * What a chain provides after another one was used in it: a key of the
- * other replaces the one that was there.
+ * The keys that a chain provides after it uses another chain. A key of the
+ * other chain replaces a key with the same name.
  */
 // An alias, and not written where it is used: of `Omit<Provides, keyof P>`
 // in the return type of a method with a type parameter `P`, a declaration
@@ -168,11 +176,11 @@ export type Define<Provides, K extends string, V> = K extends keyof Provides
 	: Provides & { [key in K]: V };
 
 /**
- * The property under which a hook's function brings entries of the meta:
- * a list of pairs, each an entry and what sets it. A chain that is given
- * such a function sets the entries where it puts the function. It is how a
- * function says something about the routes that it runs for
- * (`responses(map, fn)`, `failsWith(map, fn)`).
+ * The property of a hook's function that lists meta entries to set: a list
+ * of pairs, each of an entry and the value or function that `meta()` would
+ * take for it. A chain that receives such a function sets the entries at the
+ * function's position. `responses(map, fn)` and `failsWith(map, fn)` use it
+ * to declare something about the routes that the function runs for.
  */
 export const BRINGS_META: unique symbol = Symbol.for("bartok.brings-meta");
 
@@ -182,16 +190,16 @@ export const BRINGS_META: unique symbol = Symbol.for("bartok.brings-meta");
 const META_OF = Symbol("meta");
 
 /**
- * An entry of the meta of routes: the type of its value, and the value
- * where nothing has set one. Made with `defineMeta`.
+ * A meta entry: the type of its value, and its default value. Created with
+ * `defineMeta()`.
  */
 export class MetaKey<T, D extends T | undefined = undefined> {
-	/** The value of the entry for a route where nothing has set it. */
+	/** The entry's value for a route on which nothing set the entry. */
 	readonly default: D;
 	/**
-	 * What the entry is for, in a few words, if it was given any: for tools
-	 * that list meta, as the description of a `Symbol` is. It need not be
-	 * unique.
+	 * A short description of the entry, if one was given, for tools that
+	 * list meta. Works like a `Symbol`'s description, and does not have to
+	 * be unique.
 	 */
 	readonly description: string | undefined;
 	// Only so that `T` is part of the type.
@@ -203,9 +211,9 @@ export class MetaKey<T, D extends T | undefined = undefined> {
 	}
 
 	/**
-	 * The value of this entry for the route that a context is for, or the
-	 * default where nothing has set it. A route as `onRoutesResolved` shows
-	 * it can be given in place of a context.
+	 * Returns the entry's value for the route of a context, or the default if
+	 * nothing set the entry. Also accepts a route that `onRoutesResolved`
+	 * received, in place of a context.
 	 */
 	get(ctx: object): T | D {
 		const values = (ctx as { [META_OF]?: Map<unknown, unknown> })[META_OF];
@@ -216,9 +224,9 @@ export class MetaKey<T, D extends T | undefined = undefined> {
 }
 
 /**
- * Defines an entry of the meta of routes. Meta is what is known about a
- * route when the app is put together, not when a request comes: a hook can
- * read what a route that is added after it says about itself.
+ * Defines a meta entry. Meta is what a route declares about itself when the
+ * app is put together, not when a request arrives. A hook can read the meta
+ * of a route that is added after the hook.
  *
  * ```ts
  * const bodyLimit = defineMeta(1_000_000);
@@ -229,15 +237,16 @@ export class MetaKey<T, D extends T | undefined = undefined> {
  * 	.post("/files", meta(bodyLimit, 50_000_000), () => …);
  * ```
  *
- * The entry is the object that this returns: whoever defines one decides,
- * by exporting it or not, who can read and set it.
+ * The returned object is the entry. Whoever defines an entry decides who
+ * can read and set it, by exporting it or not.
  *
- * @param defaultValue The value for a route where nothing has set the
- * entry. Without it, reading gives `undefined` there, and the type says so.
- * An object is frozen, since every such route gets the same one.
- * @param description What the entry is for, for tools that list meta, as
- * the description of a `Symbol` is. Nothing finds an entry by it: two with
- * the same description are two entries.
+ * @param defaultValue The value for a route on which nothing set the entry.
+ * Without it, `get()` returns `undefined` for such a route, and the type
+ * includes `undefined`. An object is frozen, because every such route gets
+ * the same object.
+ * @param description A short description of the entry, for tools that list
+ * meta. Works like a `Symbol`'s description. Nothing looks an entry up by
+ * it, and two entries with the same description are still two entries.
  */
 export function defineMeta<T>(): MetaKey<T>;
 export function defineMeta<T>(
@@ -258,27 +267,30 @@ export function defineMeta<T>(
 	return new MetaKey<T, T | undefined>(defaultValue, description);
 }
 
-/** The context a hook sees: what the host gives plus what the chain added. */
+/**
+ * The context that a hook receives: the host's context, with the keys that
+ * the chain added.
+ */
 export type Context<Requires, Provides> = Prettify<
 	Omit<Requires, keyof Provides> & Provides
 >;
 
-/** Return-path hooks returned from a `wrap*` hook. They take no `ctx`. */
+/** Return-path hooks that a `wrap*` hook returns. They receive no `ctx`. */
 export interface WrapHooks<Typed, Serialized> {
 	afterHandler?: (response: Typed) => Awaitable<Typed | Serialized | void>;
 	onError?: (error: unknown) => Awaitable<Typed | Serialized | void>;
 	afterSerialization?: (response: Serialized) => Awaitable<Serialized | void>;
 	/**
-	 * Runs last, and always: also when the other three do not, because a
-	 * later hook or the handler returned `NO_MATCH` or a rewrite. See
-	 * `onCleanup`.
+	 * Always runs, and runs last, even when the other three hooks do not run
+	 * because a later hook or the handler returned `NO_MATCH` or a rewrite.
+	 * See `onCleanup()`.
 	 */
 	onCleanup?: () => Awaitable<void>;
 }
 
 /**
- * What a `wrapDerive` or `wrapRefine` hook returns: the value for its key,
- * and return-path hooks that share state with it through the closure.
+ * The return value of a `wrapDerive` or `wrapRefine` hook: the value for its
+ * key, and return-path hooks that share its variables through the closure.
  */
 export interface WrapValueHooks<V, Typed, Serialized> extends WrapHooks<
 	Typed,
@@ -321,16 +333,16 @@ export type WithoutRoutes<Other> = Other extends { route: unknown }
 	: unknown;
 
 /**
- * What the methods of a builder return, as a function of the builder's new
- * type arguments. The composer's own kind gives a composer back; a class
- * built on the composer has a kind that gives that class back, and so gets
- * every hook method with the right return type.
+ * The return type of a builder's methods, as a function of the builder's new
+ * type arguments. The composer's own kind returns a composer. A class built
+ * on the composer has a kind that returns that class, so that every hook
+ * method has the right return type.
  *
- * The fields are `unknown` so that intersecting them with the real types
- * gives the real types back. For the same reason the classes put no
- * constraints on these type parameters: a constraint would have to be
- * restated here with a conditional type, and the result would no longer be
- * the same type as the one a subclass writes down.
+ * The fields are `unknown`, so that intersecting them with the real types
+ * gives the real types. For the same reason, the classes have no
+ * constraints on these type parameters. A constraint would have to be
+ * repeated here with a conditional type, and the result would no longer be
+ * the same type as the one that a subclass writes.
  */
 export interface Kind {
 	requires: unknown;
@@ -351,9 +363,9 @@ export type Builder<K extends Kind, Requires, Provides, Produced> = (K & {
 })["type"];
 
 /**
- * The `next` of a middleware: it runs what follows and gives the response
- * as it will be sent. With a type argument it is the `next` of a middleware
- * that defines a key (`useDerive`), and takes the value.
+ * The type of a middleware's `next`, which runs what follows and returns the
+ * response as it will be sent. With a type argument, it is the `next` of a
+ * middleware that defines a key (`useDerive`), and takes the key's value.
  */
 export type MiddlewareNext<Serialized, Value = never> = [Value] extends [never]
 	? () => Awaitable<Given<Serialized>>
@@ -362,20 +374,21 @@ export type MiddlewareNext<Serialized, Value = never> = [Value] extends [never]
 declare const GIVEN: unique symbol;
 
 /**
- * What the `next` of a middleware gives: the response as it will be sent.
- * The mark is in the type alone. It keeps a response of the middleware's
- * own apart: a typed response is a serialized one by its shape, so one that
- * is returned beside what `next` gave (`fail(…)` in one place, the
- * response in another) would be taken for the same by TypeScript, and
- * would be lost from the responses of the routes.
+ * The return type of a middleware's `next`: the response as it will be
+ * sent, with a mark that exists only in the type. The mark keeps the
+ * middleware's own responses apart from it. A typed response has the shape
+ * of a serialized response. Without the mark, TypeScript would merge a typed
+ * response that the middleware returns in one place (`fail(…)`) with the
+ * response from `next` that it returns in another, and the typed response
+ * would be missing from the routes' responses.
  */
 export type Given<Serialized> = Serialized & { readonly [GIVEN]?: true };
 
 /**
- * What becomes of the typed responses that one step adds to a chain, given
- * the context at that step. The composer's own kind leaves them as they are.
- * A kind can replace them: Bartok's HTTP layer turns the built-in errors
- * into what the error map in the context makes of them.
+ * The typed responses that one step adds to a chain, as the kind resolves
+ * them with the context at that step. The composer's own kind leaves them
+ * unchanged. A kind can replace them. Bartok's HTTP kind replaces the
+ * built-in errors with the responses of the error map in the context.
  */
 export type Resolved<K extends Kind, Ctx, Added> = (K & {
 	context: Ctx;
@@ -396,16 +409,17 @@ export interface ComposerKind<Typed, Serialized> extends Kind {
 
 export interface CreateHandlerOptions<Requires> {
 	/**
-	 * The keys of the context the host passes in. When given, the handler is
-	 * prepared at creation; otherwise on the first request, from the keys of
-	 * the context it receives. A host that calls `prepare()` says them
-	 * itself, so an app seldom has to.
+	 * The keys of the context that the host passes in. With this option, the
+	 * handler is prepared when it is created. Without it, the handler is
+	 * prepared on the first request, from the keys of the context that it
+	 * receives. A host that calls `prepare()` passes the keys itself, so an
+	 * app rarely needs this option.
 	 */
 	baseKeys?: readonly (keyof Requires & string)[];
 	/**
-	 * Receives every error that nothing turned into a response. Without it
-	 * they go to the `onUnhandledError` of the adapter or of `serve()`, and
-	 * are printed with `console.error` where there is none either.
+	 * Receives every error that did not become a response. Without this
+	 * option, those errors go to the `onUnhandledError` of the adapter or of
+	 * `serve()`. Without either, they are printed with `console.error`.
 	 */
 	onUnhandledError?: (error: unknown, ctx: Requires) => void;
 }
@@ -416,34 +430,35 @@ export interface Handler<Requires, Serialized, Produced = never> {
 	/**
 	 * Creates a context with every key already in place, each holding
 	 * `undefined`. The host sets its own keys by name and passes the object to
-	 * `run()`. This is the fastest way in. The handler has to know the
-	 * host's keys for it: from `prepare()`, or from the `baseKeys` option.
+	 * `run()`. This is the fastest way to run the handler. Requires the
+	 * host's keys, from `prepare()` or from the `baseKeys` option, and throws
+	 * without them.
 	 */
 	createContext(): Requires;
 	/**
-	 * Tells the handler which keys the host passes in, so that
-	 * `createContext()` can be used. An adapter calls this once, before the
-	 * first request. It does nothing when the handler knows its keys already.
+	 * Sets the keys of the context that the host passes in, so that
+	 * `createContext()` can be used. An adapter calls it once, before the
+	 * first request. Does nothing if the handler was already prepared.
 	 */
 	prepare(baseKeys: readonly (keyof Requires & string)[]): void;
 	/**
-	 * Runs the chain on a context made by `createContext()`. An adapter
-	 * gives its own `onUnhandledError` as well, if it has one: the errors
-	 * of the run go there when the handler was made without one.
+	 * Runs the chain on a context that `createContext()` created. An adapter
+	 * also passes its own `onUnhandledError`, if it has one. The run's errors
+	 * go to it when the handler was created without one.
 	 */
 	run(
 		ctx: Requires,
 		onUnhandledError?: (error: unknown, ctx: Requires) => void,
 	): Awaitable<Serialized>;
 	/**
-	 * The `onUnhandledError` that the handler was made with, if any. An
-	 * adapter that has none of its own reports to it.
+	 * The `onUnhandledError` that the handler was created with, if any. An
+	 * adapter without its own reports errors to it.
 	 */
 	readonly onUnhandledError:
 		((error: unknown, ctx: Requires) => void) | undefined;
 	/**
-	 * Type only, never set: every typed response the handler can return.
-	 * Read it with `ProducedBy`.
+	 * Every typed response that the handler can return. Exists only in the
+	 * type, and is never set. Read it with `ProducedBy`.
 	 */
 	readonly $produced?: [Produced];
 }
@@ -456,12 +471,12 @@ export type ProducedBy<H> =
 // classes that are built on the composer; not part of the package's
 // interface.
 
-/** The hooks of a chain. The array is the chain's own. */
+/** A chain's hooks. The array is the chain's own, not a copy. */
 export let hooksOf: (
 	composer: Composer<any, any, any, any, any, any>,
 ) => Hook[];
 
-/** The response protocol that a chain was made with. */
+/** The response protocol that a chain was created with. */
 export let protocolOf: <Typed, Serialized>(
 	composer: Composer<any, any, Typed, Serialized, any, any>,
 ) => ResponseProtocol<Typed, Serialized>;
@@ -482,7 +497,10 @@ export class Composer<
 		this.#protocol = protocol;
 	}
 
-	/** Runs before the handler. Returning a response skips the rest. */
+	/**
+	 * Runs before the handler. Returning a response skips the later hooks
+	 * before the handler, and the handler itself.
+	 */
 	beforeHandler<R extends Awaitable<Typed | Serialized | Reroute | void>>(
 		fn: (ctx: Context<Requires, Provides>) => R,
 	): Builder<
@@ -497,7 +515,10 @@ export class Composer<
 		return this as any;
 	}
 
-	/** Adds a key whose value is known when the chain is built. */
+	/**
+	 * Adds a key to the context, with a value that is the same for every
+	 * request.
+	 */
 	decorate<K extends string, V>(
 		key: K,
 		value: V,
@@ -506,19 +527,6 @@ export class Composer<
 		return this as any;
 	}
 
-	/**
-	 * Sets an entry of the meta of the routes that come after it. See
-	 * `defineMeta`.
-	 *
-	 * Where the entry is set more than once for a route, the last one counts.
-	 * A function in place of a value is given what the entry is at that
-	 * point (its default when nothing has set it) and returns what it is to
-	 * be. So an entry whose value is itself a function is set with a function
-	 * that returns it.
-	 *
-	 * What a route's meta is, is fixed when the handler is made. A request
-	 * for a route without meta pays nothing for it.
-	 */
 	// A function that brings an entry of the meta has it set here, before
 	// the function's own hook. Looked for once, when the chain is built.
 	#brought(fn: unknown): void {
@@ -530,6 +538,19 @@ export class Composer<
 		}
 	}
 
+	/**
+	 * Sets a meta entry for the routes that come after it. See
+	 * `defineMeta()`.
+	 *
+	 * When the entry is set more than once for a route, the last value wins.
+	 * A function in place of a value receives the entry's current value (its
+	 * default if nothing set the entry) and returns the new value. An entry
+	 * whose value is itself a function must therefore be set with a function
+	 * that returns it.
+	 *
+	 * A route's meta is fixed when the handler is created. A request to a
+	 * route without meta pays nothing for the feature.
+	 */
 	meta<T, D extends T | undefined>(
 		key: MetaKey<T, D>,
 		value: NoInfer<T> | ((current: NoInfer<T> | D) => NoInfer<T>),
@@ -544,24 +565,25 @@ export class Composer<
 	}
 
 	/**
-	 * Runs once when the handler of an app is made, with the routes that
-	 * come after it: the routes that a `beforeHandler` in the same place
-	 * would run for. So in an app it is given the routes added after it, in
-	 * a group or an app that is used in another only routes of that group or
-	 * app, from a plugin the routes after the place where the plugin is
-	 * used, and in a chain that is given to one route that route.
+	 * Runs once when an app's handler is created, with the routes that come
+	 * after it, which are the routes that a `beforeHandler` in the same
+	 * position would run for. In an app, the hook receives the routes that
+	 * were added after it. In a group, or in an app that is used in another
+	 * app, it receives only routes of that group or app. In a plugin, it
+	 * receives the routes after the place where the plugin is used. In a
+	 * chain that is given to a single route, it receives that route.
 	 *
-	 * The hook is given one object, `ResolvedRoutes`: the `routes`, each with
-	 * its method and its pattern; `add`, which adds routes; and the `prefix`
-	 * that the place is under. An entry of the meta reads its value for a
-	 * route: `entry.get(route)`. The hook is not shown the routes that it
-	 * adds. The hooks that were added before it are, since they run later:
-	 * the last one added runs first.
+	 * The hook receives one object, `ResolvedRoutes`, with `routes` (each with
+	 * its method and its pattern), `add`, which adds routes, and `prefix`, the
+	 * prefix of the hook's position. A meta entry reads its value for a route
+	 * with `entry.get(route)`. The hook does not receive the routes that it
+	 * adds. The hooks that were added before it receive them, because the
+	 * hook that was added last runs first.
 	 *
-	 * It cannot wait for anything: the handler is made at once. An error
-	 * from it is thrown by `createHandler`. A hook that has no routes after
-	 * it runs as well, and is given none. One in a chain that is made a
-	 * handler by itself, without an app, does not run.
+	 * The hook must be synchronous, because the handler is created at once.
+	 * `createHandler()` throws an error that the hook throws. A hook with no
+	 * routes after it also runs, and receives no routes. A hook in a chain
+	 * that is turned into a handler by itself, without an app, does not run.
 	 */
 	onRoutesResolved(
 		fn: (
@@ -578,8 +600,9 @@ export class Composer<
 	}
 
 	/**
-	 * Adds a key whose value is resolved for each request. Returning a
-	 * response skips the rest.
+	 * Adds a key to the context, with a value that is computed for each
+	 * request. Returning a response skips the later hooks before the handler,
+	 * and the handler itself.
 	 */
 	derive<K extends string, V>(
 		key: K,
@@ -597,8 +620,9 @@ export class Composer<
 	}
 
 	/**
-	 * Narrows the type of an existing key. Unlike `derive`, it can never give
-	 * the key an unrelated type, so it never needs a new context.
+	 * Narrows the type of a key that is already in the context. Unlike
+	 * `derive()`, `refine()` cannot give the key an unrelated type, so it
+	 * never requires a new context object.
 	 */
 	refine<
 		K extends keyof Context<Requires, Provides> & string,
@@ -621,7 +645,8 @@ export class Composer<
 	}
 
 	/**
-	 * Runs after the handler, innermost first. May replace the response.
+	 * Runs after the handler, on the typed response. The hook that was added
+	 * last runs first. Can replace the response.
 	 */
 	afterHandler<R extends Awaitable<Typed | Serialized | void>>(
 		fn: (response: Typed, ctx: Context<Requires, Provides>) => R,
@@ -638,9 +663,10 @@ export class Composer<
 	}
 
 	/**
-	 * Catches an error thrown by anything registered after it, up to and
-	 * including `afterHandler` hooks. Returning a response recovers; returning
-	 * nothing leaves the error for the next `onError`.
+	 * Catches an error that anything added after it throws, up to and
+	 * including the `afterHandler` hooks. A response that it returns replaces
+	 * the error. When it returns nothing, the error goes to the next
+	 * `onError` hook.
 	 */
 	onError<R extends Awaitable<Typed | Serialized | void>>(
 		fn: (error: unknown, ctx: Context<Requires, Provides>) => R,
@@ -656,7 +682,10 @@ export class Composer<
 		return this as any;
 	}
 
-	/** Runs on the serialized response, innermost first. May replace it. */
+	/**
+	 * Runs on the serialized response. The hook that was added last runs
+	 * first. Can replace the response.
+	 */
 	afterSerialization(
 		fn: (
 			response: Serialized,
@@ -673,20 +702,20 @@ export class Composer<
 	}
 
 	/**
-	 * Runs when this run of the chain is over, whatever way it ended: with a
-	 * response, with an error, or with `NO_MATCH` or a rewrite from a later
-	 * hook or the handler, after which no other hook of the return path
-	 * runs. It is where to give back what a hook took, and it is not told how
-	 * the run ended.
+	 * Runs when a run of the chain ends, however it ends: with a response,
+	 * with an error, or with `NO_MATCH` or a rewrite from a later hook or the
+	 * handler, after which no other return-path hook runs. It is the place to
+	 * release what a hook acquired. It does not receive how the run ended.
 	 *
-	 * It runs once for each run that got as far as the place where it was
-	 * added, after every `afterSerialization` hook, the last one added
-	 * first. A request that goes on to another route runs the chain again,
-	 * and that route starts when the cleanup is done. So the hook is about a
-	 * run of the chain, not about the request: what is kept for the whole
-	 * request must not be given back here.
+	 * It runs once for each run that reached its position, after every
+	 * `afterSerialization` hook. The hook that was added last runs first. A
+	 * request that moves on to another route runs the chain again, and that
+	 * route starts when the cleanups are done. The hook therefore belongs to
+	 * one run of the chain, not to the request. Do not release here what is
+	 * kept for the whole request.
 	 *
-	 * An error from it is reported as unhandled and changes nothing else.
+	 * An error that it throws is reported as an unhandled error, and changes
+	 * nothing else.
 	 */
 	onCleanup(fn: (ctx: Context<Requires, Provides>) => Awaitable<void>): this {
 		this.#hooks.push({ type: ON_CLEANUP, fn, key: "", value: undefined });
@@ -694,8 +723,10 @@ export class Composer<
 	}
 
 	/**
-	 * Wraps the rest of the chain. May return a response to skip the rest, or
-	 * return-path hooks that share state with it through the closure.
+	 * Wraps the rest of the chain. Runs before the handler, and returns the
+	 * return-path hooks, which share its variables through the closure. Can
+	 * return a response instead, which skips the later hooks before the
+	 * handler, and the handler itself.
 	 */
 	wrap<
 		R extends Awaitable<
@@ -720,10 +751,10 @@ export class Composer<
 	}
 
 	/**
-	 * A `derive` that also returns return-path hooks: the resolver returns
-	 * `{ value, ...hooks }`, or a response to skip the rest. The hooks reach
-	 * the context through the closure, which is the context as it was before
-	 * the key was defined.
+	 * Adds a key, as `derive()` does, with return-path hooks. The resolver
+	 * returns `{ value, ...hooks }`, or a response, which skips the later
+	 * hooks before the handler, and the handler itself. Through the closure,
+	 * the hooks have the context as it was before the key was defined.
 	 */
 	wrapDerive<
 		K extends string,
@@ -755,8 +786,9 @@ export class Composer<
 	}
 
 	/**
-	 * A `refine` that also returns return-path hooks: the refiner returns
-	 * `{ value, ...hooks }`, or a response to skip the rest.
+	 * Narrows the type of a key, as `refine()` does, with return-path hooks.
+	 * The refiner returns `{ value, ...hooks }`, or a response, which skips
+	 * the later hooks before the handler, and the handler itself.
 	 */
 	wrapRefine<
 		K extends keyof Context<Requires, Provides> & string,
@@ -791,27 +823,29 @@ export class Composer<
 	}
 
 	/**
-	 * A middleware: a function around what follows, for what has to be done
-	 * inside a function of somebody else (a transaction, a span, a store of
-	 * `AsyncLocalStorage`). Where a hook will do, a hook costs less.
+	 * Adds a middleware: a function that wraps everything that comes after
+	 * it, for work that has to happen inside another library's callback (a
+	 * transaction, a span, an `AsyncLocalStorage` store). Where a hook is
+	 * enough, a hook costs less.
 	 *
-	 * `next()` runs what follows: the later hooks on the way in, the
-	 * handler, every `afterHandler` and `onError` of the chain,
-	 * serialization, and the `afterSerialization` hooks after this place.
-	 * It gives the response as it will be sent, and a promise only where
-	 * something in there gave one. What the function returns goes on to the
-	 * `afterSerialization` hooks before this place: what `next()` gave, or
-	 * a response of its own. Without a call to `next()`, what it returns is
-	 * the answer, as it is for `beforeHandler`.
+	 * `next()` runs what follows: the later hooks that run before the
+	 * handler, the handler, every `afterHandler` and `onError` hook of the
+	 * chain, serialization, and the `afterSerialization` hooks that were
+	 * added after the middleware. It returns the response as it will be
+	 * sent, and only returns a promise when something that it ran returned
+	 * one. The middleware's return value goes on to the `afterSerialization`
+	 * hooks that were added before it. It can be the response that `next()`
+	 * returned, or another response. If the middleware does not call
+	 * `next()`, its return value is the response, as with `beforeHandler`.
 	 *
-	 * A middleware that has a value for the context is given to
+	 * A middleware that has a value for the context is passed to
 	 * `useDerive`.
 	 *
-	 * Where the route declines (`NO_MATCH`, `rewrite()`), `next()` rejects
-	 * with `DECLINED`, and the request goes on to another route when the
-	 * function has ended, whatever it returns or throws. `current()` gives
-	 * the context as it is where the run has got to, with what later hooks
-	 * added.
+	 * When the route declines (`NO_MATCH`, `rewrite()`), `next()` rejects
+	 * with `DECLINED`. The request moves on to another route when the
+	 * middleware has returned, whatever it returns or throws. `current()`
+	 * returns the context at the point that the run has reached, with what
+	 * later hooks added to it.
 	 */
 	use<R extends Awaitable<Typed | Serialized>>(
 		middleware: (
@@ -830,10 +864,11 @@ export class Composer<
 	 * Appends another chain's hooks as they are now. Changing `other`
 	 * afterwards does not affect this chain.
 	 *
-	 * The other chain is one without routes too. An app or a plugin is a
-	 * type error and throws: its routes would be lost here, and so would
-	 * what tells its hooks apart from the hooks of the chain that uses it.
-	 * Use it in an app or in a plugin.
+	 * The other chain must also be a chain without routes. An app or a
+	 * plugin is a type error, and throws, because its routes would be lost
+	 * here, and so would the separation between its hooks and the hooks of
+	 * the chain that uses it. Use an app or a plugin in an app or in a
+	 * plugin.
 	 */
 	use<
 		R extends object,
@@ -881,9 +916,10 @@ export class Composer<
 	}
 
 	/**
-	 * A `derive` by a middleware (see `use`), for a value that there is
-	 * only inside a function of somebody else: the middleware gives it to
-	 * `next`, and what follows has it under the key.
+	 * Adds a key to the context with a middleware (see `use`), for a value
+	 * that only exists inside another library's callback. The middleware
+	 * passes the value to `next`, and everything that follows has it under
+	 * the key.
 	 *
 	 * ```ts
 	 * app.useDerive("tx", (ctx, next: Next<Tx>) =>
@@ -891,14 +927,14 @@ export class Composer<
 	 * );
 	 * ```
 	 *
-	 * The type of the value is said on `next`, or as type arguments
-	 * (`useDerive<"tx", Tx>(…)`): it is not found from the call. Everything
-	 * else is as for a middleware of `use`.
+	 * The value's type must be given on `next`, or as type arguments
+	 * (`useDerive<"tx", Tx>(…)`), because TypeScript cannot infer it from the
+	 * call. Everything else is as for a middleware of `use`.
 	 *
-	 * It is a middleware and a `derive` after it, which is given what `next`
-	 * was. So the value is taken as what a `derive` returns: a key that is
-	 * there is defined again, a promise is waited for, and a response is the
-	 * answer.
+	 * It is a middleware followed by a `derive` that returns the value that
+	 * `next` received. The value is therefore treated as a `derive`'s return
+	 * value: a key that already exists is defined again, a promise is
+	 * awaited, and a response skips the handler, as it does from a `derive`.
 	 */
 	useDerive<
 		K extends string,
@@ -1022,20 +1058,21 @@ export class Composer<
 // What follows up to `defineComposer` is for classes that are built on the
 // composer. It is not part of the package's interface.
 
-/** A handler as the last hook of a chain. */
+/** Creates the hook that runs a handler, as the last hook of a chain. */
 export function handlerHook(handler: (ctx: any) => unknown): Hook {
 	return { type: BEFORE_HANDLER, fn: handler, key: "", value: undefined };
 }
 
 /**
- * Binds a response protocol, returning the function that starts a chain:
+ * Returns the function that starts a chain with a response protocol:
  *
  * ```ts
  * const chain = defineComposer(protocol);
  * const withUser = chain<{ request: Request }>().derive(...);
  * ```
  *
- * `Base` is what a chain needs when it is started without saying so.
+ * `Base` is the context that a chain requires when it is started without a
+ * type argument.
  */
 export function defineComposer<
 	Typed,
@@ -1078,9 +1115,9 @@ const WRAP_REFINE = 12;
 const MIDDLEWARE = 13;
 
 /**
- * What `next()` of a middleware rejects with when the route declined. The
- * request goes on to another route once the middleware has ended, whatever
- * it does with this.
+ * The error that a middleware's `next()` rejects with when the route
+ * declines. The request moves on to another route when the middleware has
+ * returned, whatever the middleware does with the error.
  */
 export const DECLINED: Error = new Error(
 	"The route declined: the request goes on to another route",
@@ -1103,7 +1140,10 @@ function notAResponse(value: unknown): string {
 	return `A handler returned ${what}, which is not a response. To send a value as JSON, return json(value).`;
 }
 
-/** A hook as registered. Every hook has the same shape, whatever its type. */
+/**
+ * A hook as a chain stores it. Every hook has the same shape, whatever its
+ * type.
+ */
 export interface Hook {
 	type: number;
 	fn: ((...args: any[]) => any) | undefined;
@@ -1154,7 +1194,10 @@ function metaOf(hooks: Hook[]): Map<MetaKey<any, any>, unknown> | undefined {
 	return meta;
 }
 
-/** A route as a route hook is shown it: an entry of the meta can read it. */
+/**
+ * Creates a route as a route hook receives it, with the route's meta, so
+ * that a meta entry can read it.
+ */
 export function resolvedRoute(
 	method: string,
 	pattern: string,
@@ -1271,13 +1314,13 @@ interface MiddlewareState {
 	late: PromiseLike<unknown> | undefined;
 }
 
-/** What an error goes to that nobody asked for. */
+/** Prints an error with `console.error`: the default `onUnhandledError`. */
 export const printError = (error: unknown): void => {
 	console.error(error);
 };
 
 /**
- * Runs a plan on a context that was made from its template. Stays
+ * Runs a plan on a context that was created from its template. Stays
  * synchronous until a hook returns a promise.
  */
 export function run<Typed, Serialized>(

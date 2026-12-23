@@ -15,81 +15,88 @@ export type AnyResponse = SerializedResponse | TypedResponse;
 /** A server-sent event. */
 export interface ServerSentEvent {
 	/**
-	 * The ID of the event. A client that connects again says the last one
-	 * that it saw in the `Last-Event-ID` header; nothing here keeps track of
-	 * that, and honoring it is up to the program.
+	 * ID of the event. A client that reconnects sends the last ID that it
+	 * received in the `Last-Event-ID` header. Bartok does not track the IDs,
+	 * and handling the header is up to the program.
 	 */
 	id?: string;
-	/** The name of the event: without one a client takes it as `message`. */
+	/**
+	 * Name of the event. Without a name, a client treats the event as a
+	 * `message` event.
+	 */
 	event?: string;
 	/**
-	 * The data. Each of its lines is sent as a line of its own. An event
-	 * without data is sent, and a browser's `EventSource` gives it to nobody:
-	 * what a page is to see has data, if only an empty text.
+	 * Data of the event. Each of its lines is sent as a separate `data` line.
+	 * An event without data is still sent, but a browser's `EventSource`
+	 * does not dispatch it. An event that a page should receive needs data,
+	 * even an empty string.
 	 */
 	data?: string;
 	/**
-	 * How many milliseconds the client should wait before it connects again
-	 * after the connection is lost.
+	 * Milliseconds that the client should wait before it reconnects after
+	 * the connection is lost.
 	 */
 	retry?: number;
 }
 
 /**
- * What a source of server-sent events is made of. There is one for all the
- * connections; what belongs to one connection is on its peer.
+ * Options of a `ServerSentEventsSource`. A source has one set of options
+ * for all of its connections. The state of a single connection is on its
+ * peer.
  */
 export interface ServerSentEventsHandler<
 	T = undefined,
 	Ctx extends BaseContext = BaseContext,
 > {
 	/**
-	 * Called for each request, before there is a stream. What it returns is
-	 * the peer's `data`, unless it is a response, which is then the answer:
-	 * a 401 for a client that may not listen, a 204 for one that should stop
-	 * asking. A client does not connect again after an answer that is not a
-	 * 200.
+	 * Called for each request, before the stream exists. Its return value
+	 * becomes the peer's `data`. A response that it returns is sent instead
+	 * of the stream, such as a 401 for a client that is not allowed to
+	 * listen, or a 204 for a client that should stop reconnecting. A client
+	 * does not reconnect after a response with a status other than 200.
 	 */
 	upgrade?(ctx: Ctx): Awaitable<T | AnyResponse>;
 
 	/**
-	 * Called when the stream starts to be sent. What it sends is the first
-	 * that the client gets.
+	 * Called when the stream starts to be sent. The events that it sends are
+	 * the first that the client receives.
 	 */
 	open?(peer: ServerSentEventsPeer<T>): void;
 
-	/** Called when the stream is over, whichever side ended it. */
+	/** Called when the stream ends, whichever side ended it. */
 	close?(peer: ServerSentEventsPeer<T>): void;
 
 	/**
 	 * Called for each open peer when the server starts to close
-	 * (`request.closingSignal`), for a last event. The peer is closed when
-	 * this is done, also when it throws: the error is reported. A stream
-	 * that starts when the server has begun to close is opened, gets this,
-	 * and is closed.
+	 * (`request.closingSignal`), to send a last event. The peer is closed
+	 * when the call is done, also when it throws, and the error is reported.
+	 * A stream that starts after the server has begun to close is opened,
+	 * gets the same call, and is closed.
 	 */
 	shutdown?(peer: ServerSentEventsPeer<T>): void | Promise<void>;
 
-	/** Headers for the response, beside the ones that it has by itself. */
+	/** Headers for the response, in addition to its own headers. */
 	headers?: HeadersInit;
 
 	/**
-	 * How many bytes may wait for one client that does not read them. A
-	 * client that would be further behind is closed, so the most that a
-	 * source holds for each client is this, or one event that is larger,
-	 * which is taken when nothing waits before it. The default is 65,536
-	 * (64 KiB).
+	 * Bytes that can be buffered for a client that does not read them. A
+	 * client that would fall further behind is closed. So a source buffers at
+	 * most this many bytes for each client, or a single larger event, which
+	 * is accepted when the buffer is empty. By default, 65,536 (64 KiB).
 	 */
 	maxBufferBytesPerClient?: number;
 
 	/**
-	 * Sends a comment to each peer this often, in milliseconds, for what
-	 * closes a connection that is silent for long: a proxy, or Bun's server.
+	 * Sends a comment to each peer at this interval, in milliseconds, for a
+	 * proxy or a server (Bun's) that closes idle connections.
 	 */
 	pingInterval?: number;
 }
 
-/** One connection: the `data` that `upgrade` gave, and what sends to it. */
+/**
+ * A single connection: the `data` that `upgrade` returned, and the methods
+ * that send to the client.
+ */
 export interface ServerSentEventsPeer<T = undefined> {
 	readonly closed: boolean;
 	data: T;
@@ -97,23 +104,26 @@ export interface ServerSentEventsPeer<T = undefined> {
 	/**
 	 * Sends an event.
 	 *
-	 * @throws {Error} For an ID or a name with a line break in it, for an ID
-	 * with a NUL, and for a `retry` that is not a whole number from 0.
+	 * @throws {Error} For an ID or a name with a line break, for an ID with a
+	 * NUL, and for a `retry` that is not a non-negative integer.
 	 */
 	send(event: ServerSentEvent): void;
-	/** Sends an event that has data and nothing else. */
+	/** Sends an event that has only data. */
 	sendMessage(message: string): void;
-	/** Sends text as it is: it has to be in the format itself. */
+	/**
+	 * Sends text as it is. The text must already be in the event stream
+	 * format.
+	 */
 	sendRaw(text: string): void;
-	/** Sends a comment, which a client ignores. */
+	/** Sends a comment, which clients ignore. */
 	ping(): void;
-	/** Ends the stream. What was sent before still reaches the client. */
+	/** Ends the stream. The client still receives what was sent before. */
 	close(): void;
 }
 
-/** The options of `serverSentEvents()`. */
+/** Options of `serverSentEvents()`. */
 export interface ServerSentEventsInit {
-	/** Headers for the response, beside the ones that it has by itself. */
+	/** Headers for the response, in addition to its own headers. */
 	headers?: HeadersInit;
 	/** See {@link ServerSentEventsHandler.maxBufferBytesPerClient}. */
 	maxBufferBytesPerClient?: number;
@@ -121,18 +131,18 @@ export interface ServerSentEventsInit {
 	pingInterval?: number;
 	/** Called when the stream starts to be sent. */
 	onOpen?: (peer: ServerSentEventsPeer) => void;
-	/** Called when the stream is over, whichever side ended it. */
+	/** Called when the stream ends, whichever side ended it. */
 	onClose?: (peer: ServerSentEventsPeer) => void;
 	/** See {@link ServerSentEventsHandler.shutdown}. */
 	onShutdown?: (peer: ServerSentEventsPeer) => void | Promise<void>;
 }
 
 /**
- * The events of one response, as `serverSentEvents()` takes them: an async
- * iterable, or a function that makes one, which an async generator function
- * is. The function is given a signal that is aborted when the stream is
- * over: the client went away, the server started to close, or the events
- * ended.
+ * Events of a single response, as `serverSentEvents()` accepts them: an
+ * async iterable, or a function that returns one, such as an async
+ * generator function. The function receives a signal that is aborted when
+ * the stream ends: the client disconnected, the server started to close,
+ * or the events ended.
  */
 export type ServerSentEventsIterable =
 	| AsyncIterable<ServerSentEvent>
@@ -145,7 +155,7 @@ const DONE: IteratorResult<Uint8Array> = { done: true, value: undefined };
 
 const DEFAULT_MAX_BUFFER = 64 * 1024;
 
-/** The text of an event, as it is sent. Empty for an event with nothing. */
+/** Returns an event's text, as it is sent. Empty for an empty event. */
 function format(event: ServerSentEvent): string {
 	const { id, event: name, data, retry } = event;
 
@@ -179,13 +189,13 @@ function format(event: ServerSentEvent): string {
 }
 
 /**
- * A peer, which is also the body of its response: an async iterable of
- * the chunks that wait for the client, which every adapter knows how to
- * send and how to give up on.
+ * A peer, which is also its response's body: an async iterable of the
+ * chunks that are buffered for the client, which every adapter can send
+ * and cancel.
  *
- * It starts when it is first read, which is when the response is being
- * sent. A response that never gets that far (a hook put another in its
- * place, the request was a HEAD) leaves nothing behind.
+ * The peer starts when it is first read, which is when the response is
+ * being sent. A response that is never sent (a hook replaced it, or the
+ * request was a HEAD) leaves nothing behind.
  */
 class Peer<T>
 	implements ServerSentEventsPeer<T>, AsyncIterableIterator<Uint8Array>
@@ -261,7 +271,8 @@ class Peer<T>
 	// --- For the source ---
 
 	/**
-	 * The signal of the server that the peer is counted for, once it is open.
+	 * Closing signal of the server that the peer is counted for, once the
+	 * peer is open.
 	 *
 	 * @internal
 	 */
@@ -273,8 +284,7 @@ class Peer<T>
 	}
 
 	/**
-	 * Gives the peer a chunk, which may be one that other peers are given
-	 * too.
+	 * Pushes a chunk to the peer. Other peers can receive the same chunk.
 	 *
 	 * @internal
 	 */
@@ -360,13 +370,13 @@ class Peer<T>
 }
 
 /**
- * The body of a response whose events come from an iterable. Unlike a peer
- * it holds nothing: the iterable is asked for an event when the client can
- * take one, so a client that is slow slows its iterable down, and nothing
- * is dropped.
+ * The body of a response whose events come from an iterable. Unlike a
+ * peer, it buffers nothing. It requests an event from the iterable when the
+ * client can receive one, so a slow client slows its iterable down, and no
+ * event is dropped.
  *
- * Like a peer it starts when it is first read: a response that nobody
- * reads has called no function and started no generator.
+ * Like a peer, it starts when it is first read. A response that is never
+ * read has called no function and started no generator.
  */
 class Iterated implements AsyncIterableIterator<Uint8Array> {
 	#request: BartokRequest;
@@ -672,9 +682,9 @@ function eventStream(
  * events.broadcast({ event: "tick", data: String(Date.now()) });
  * ```
  *
- * `T` is the type of a peer's `data`, which `upgrade` returns. `Ctx` is
- * what `upgrade` needs of the context: a route whose context has at least
- * that can use the source.
+ * `T` is the type of a peer's `data`, which `upgrade` returns. `Ctx`
+ * declares what `upgrade` needs from the context. A route whose context has
+ * at least that can use the source.
  */
 export class ServerSentEventsSource<
 	T = undefined,
@@ -693,20 +703,20 @@ export class ServerSentEventsSource<
 		this.#handler = handler;
 	}
 
-	/** The source as the handler of a route: `app.get("/events", s.handler)`. */
+	/** The source as a route handler: `app.get("/events", s.handler)`. */
 	readonly handler = (ctx: Ctx): Awaitable<AnyResponse> => this.respond(ctx);
 
 	/**
-	 * The peers that are open. To send to all of them, `broadcast` is better:
-	 * it is not disturbed by a peer that closes meanwhile.
+	 * Open peers. To send to all of them, use `broadcast()`, which iterates
+	 * over a copy, so a peer that closes in the meantime does not affect it.
 	 */
 	get peers(): ReadonlySet<ServerSentEventsPeer<T>> {
 		return this.#peers;
 	}
 
 	/**
-	 * Sends an event to every open peer, or to those that `filter` lets
-	 * through. The event is made into bytes once for all of them.
+	 * Sends an event to every open peer, or to the peers that `filter`
+	 * accepts. The event is encoded once for all of them.
 	 */
 	broadcast(
 		event: ServerSentEvent,
@@ -723,8 +733,8 @@ export class ServerSentEventsSource<
 	}
 
 	/**
-	 * The response for a request: the stream, or what `upgrade` answered in
-	 * its place.
+	 * Returns the response for a request: the stream, or the response that
+	 * `upgrade` returned instead.
 	 */
 	respond(ctx: Ctx): Awaitable<AnyResponse> {
 		const upgrade = this.#handler.upgrade;
@@ -755,7 +765,8 @@ export class ServerSentEventsSource<
 	}
 
 	/**
-	 * A peer's stream starts to be sent. Gives the interval of its pings.
+	 * Called when a peer's stream starts to be sent. Returns the interval of
+	 * its pings.
 	 *
 	 * @internal
 	 */
@@ -812,7 +823,7 @@ export class ServerSentEventsSource<
 	}
 
 	/**
-	 * A peer that was open is closed.
+	 * Called when a peer that was open is closed.
 	 *
 	 * @internal
 	 */
@@ -870,7 +881,8 @@ function isResponse(value: unknown): value is AnyResponse {
 }
 
 /**
- * A response that is a stream of server-sent events, for one request:
+ * Creates a response that is a stream of server-sent events, for a single
+ * request:
  *
  * ```ts
  * app.get("/clock", ({ request }) => {
@@ -886,8 +898,8 @@ function isResponse(value: unknown): value is AnyResponse {
  * });
  * ```
  *
- * Or the events of an async generator, which is asked for the next when
- * the client has taken the last:
+ * Or with the events of an async generator, which advances when the client
+ * has received the previous event:
  *
  * ```ts
  * app.get("/clock", ({ request }) =>
@@ -900,14 +912,15 @@ function isResponse(value: unknown): value is AnyResponse {
  * );
  * ```
  *
- * The signal is aborted when the stream is over. When the client goes away
- * or the server starts to close, the response ends at once and the
- * generator is told with `return()`, so its `finally` blocks run: at
- * once when it waits at a `yield`, and when it next yields otherwise,
- * which the signal is there to bring about. When the generator ends, so
- * does the response, and a client connects again: an answer that is not a
- * 200 is what stops it. What the generator throws breaks the connection
- * and is reported.
+ * The signal is aborted when the stream ends. When the client disconnects
+ * or the server starts to close, the response ends immediately, and the
+ * generator's `return()` is called, which runs its `finally` blocks. That
+ * happens immediately if the generator is suspended at a `yield`, and at
+ * its next `yield` otherwise. The signal lets the generator cancel what it
+ * awaits in the meantime. When the generator finishes, the response ends,
+ * and the client reconnects. A response with a status other than 200 stops
+ * the client from reconnecting. An error that the generator throws breaks
+ * the connection and is reported.
  *
  * For events that go to many clients, see {@link ServerSentEventsSource}.
  */

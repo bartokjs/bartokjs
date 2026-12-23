@@ -7,21 +7,27 @@ import {
 
 export interface MemoryRateLimitStoreOptions {
 	/**
-	 * How many keys are counted at most. When there are more, those whose
-	 * windows began longest ago are forgotten, a sixteenth of all at a time,
-	 * and so can start again.
+	 * Maximum number of keys. Beyond that, the keys whose windows began
+	 * longest ago are dropped, a sixteenth of all keys at a time, and their
+	 * counts start again.
 	 * @default 100000
 	 */
 	maxKeys?: number;
 }
 
-/** A store in memory, and what can be asked of it beside what a limiter asks. */
+/**
+ * A rate limit store in memory, with methods beyond those that a limiter
+ * calls.
+ */
 export interface MemoryRateLimitStore extends RateLimitStore {
 	hit(key: string, hit: RateLimitHit): RateLimitAnswer;
 	reset(key: string): void;
-	/** How many keys are kept, with those that count nothing any more. */
+	/**
+	 * Number of keys in the store, including those whose counts have
+	 * expired.
+	 */
 	readonly count: number;
-	/** Forgets everything. */
+	/** Clears every count. */
 	clear(): void;
 }
 
@@ -35,16 +41,16 @@ interface Counted {
 }
 
 /**
- * A store in the memory of the process: a sliding window, counted in two
- * fixed ones (see `slidingWindow`).
+ * Creates a rate limit store in the process's memory: a sliding window,
+ * counted in two fixed windows (see `slidingWindow()`).
  *
- * It is the store for one process, and for tests. **Each process has its
- * own**, so behind a balancer every server lets the whole limit through,
- * and so does every isolate of a worker; a limit that is to hold for all
- * of them needs a store that they share.
+ * The store is for a single process, and for tests. **Each process has its
+ * own store.** Behind a load balancer, every server lets the whole limit
+ * through, and so does every isolate of a worker. A limit that applies to
+ * all of them requires a store that they share.
  *
- * It answers at once, without a promise, and starts no timer: what counts
- * nothing any more is forgotten when new keys come.
+ * The store returns its results synchronously, without a promise, and
+ * starts no timer. Expired counts are dropped when new keys arrive.
  */
 export function memoryRateLimitStore(
 	options: MemoryRateLimitStoreOptions = {},

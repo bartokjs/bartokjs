@@ -4,9 +4,9 @@ import type { FileSource, SerializedResponse } from "./response.ts";
 /**
  * An incoming HTTP request, the same on every platform Bartok runs on.
  *
- * It is modeled on the Fetch API's `Request` but is not one. Where a member
- * has a Fetch name it behaves the same or more strictly; anything that
- * behaves differently has a different name.
+ * It is modeled on the Fetch API's `Request` but is not one. A member with
+ * a Fetch API name behaves the same or more strictly. A member that behaves
+ * differently has a different name.
  *
  * The body readers are low-level and single-use. Prefer a body parser plugin
  * over reading the body directly.
@@ -15,18 +15,18 @@ export interface BartokRequest {
 	// --- Platform ---
 
 	/**
-	 * The adapter that created this request, with what only its platform
-	 * has: the objects that the platform itself handed over for this request.
-	 * Its `name` tells which it is, and the type follows:
+	 * The adapter that created the request, with its platform-specific
+	 * objects: those that the platform passed for this request. Its `name`
+	 * identifies the adapter and narrows the type:
 	 *
 	 * ```ts
 	 * const adapter = ctx.request.adapter;
 	 * if (adapter.name === "node-http") adapter.req.socket.setNoDelay(true);
 	 * ```
 	 *
-	 * Code that uses it runs on that platform alone. The type knows the
-	 * adapters whose modules the program imports, so for an adapter that is
-	 * only named here, import its types (`import type {} from
+	 * Code that uses `adapter` runs only on that adapter's platform. The type
+	 * includes the adapters whose modules the program imports. For an adapter
+	 * that the program does not import, import its types (`import type {} from
 	 * "bartokjs/node"`).
 	 */
 	readonly adapter: Adapter;
@@ -43,35 +43,35 @@ export interface BartokRequest {
 
 	/**
 	 * The path in canonical form, without the query string. It always starts
-	 * with `/`. Dot segments are resolved and percent-encoding has one spelling
-	 * (see `parseRequestTarget`), so this is the form to route and to look up
-	 * files with. It is still percent-encoded.
+	 * with `/`. Dot segments are resolved, and percent-encoding has a single
+	 * spelling (see `parseRequestTarget`), so this is the form to route by
+	 * and to look up files with. It is still percent-encoded.
 	 *
-	 * It is not one string for each route: the router does not look at
-	 * slashes at the end, and they are kept here, so `/admin`, `/admin/` and
-	 * `/admin//` reach the same route with three paths. What is to be the
-	 * same for every request of a route is `ctx.route.pattern`.
+	 * Requests that match the same route can have different paths. The
+	 * router ignores trailing slashes and `path` keeps them, so `/admin`,
+	 * `/admin/`, and `/admin//` match the same route with three paths.
+	 * `ctx.route.pattern` is the same for every request that matches a route.
 	 */
 	readonly path: string;
 
 	/**
-	 * The path that came with the request, in the same form. It is `path`
-	 * unless the request was rewritten.
+	 * The path that the request was sent with, in the same form. Equals
+	 * `path` unless the request was rewritten.
 	 */
 	readonly originalPath: string;
 
 	/**
-	 * Makes another path the path of this request, in place: `path` and
-	 * `toURL()` have the new one from then on, and `originalPath` keeps the
-	 * one that came. The query string stays.
+	 * Replaces the request's path in place. From then on, `path` and
+	 * `toURL()` have the new path, and `originalPath` keeps the original
+	 * path. The query string does not change.
 	 *
-	 * It does not route the request again, so it is not what a hook or a
-	 * handler of a route is after: return `rewrite(path)` there, which does
-	 * both. This is for what has the request before it is routed.
+	 * Does not route the request again. In a route's hook or handler, return
+	 * `rewrite(path)` instead, which also routes the request again.
+	 * `request.rewrite()` is for code that runs before the request is routed.
 	 *
-	 * @param path The new path, without a query string. It is brought to
+	 * @param path The new path, without a query string. It is converted to
 	 * canonical form.
-	 * @throws {TypeError} for what cannot be the path of a request.
+	 * @throws {TypeError} If `path` is not a valid request path.
 	 */
 	rewrite(path: string): void;
 
@@ -82,23 +82,24 @@ export interface BartokRequest {
 	readonly queryString: string;
 
 	/**
-	 * The scheme of the connection, without a colon. It comes from the server
-	 * and never from what the client claims.
+	 * The connection's scheme, without a colon. It comes from the server,
+	 * never from what the client claims.
 	 *
-	 * For a server that was told where it stands (the options `origin` and
-	 * `proxy` of an adapter and of `serve()`), it is the scheme that the
-	 * public came by: that of the origin, or what a proxy that is believed
-	 * says.
+	 * When the server is configured with its public origin or its trusted
+	 * proxies (the `origin` and `proxy` options of an adapter and of
+	 * `serve()`), it is the public scheme: the origin's scheme, or the scheme
+	 * that a trusted proxy reports.
 	 */
 	readonly scheme: "http" | "https";
 
 	/**
-	 * The host the client asked for, with the port if it sent one, exactly as
-	 * sent. It is not validated or normalized and may be empty: check it
-	 * before trusting it, or use `toURL()`.
+	 * The host that the client requested, with the port if it sent one,
+	 * exactly as sent. It is not validated or normalized and can be empty.
+	 * Check it before trusting it, or use `toURL()`.
 	 *
-	 * For a server that was told where it stands, it is the host of the
-	 * `origin`, or what a proxy says that is believed for the host.
+	 * When the server is configured with its public origin or its trusted
+	 * proxies, it is the `origin`'s host, or the host that a trusted proxy
+	 * reports.
 	 */
 	readonly rawHost: string;
 
@@ -110,30 +111,30 @@ export interface BartokRequest {
 	toURL(): URL | null;
 
 	/**
-	 * The address of what connected: the client, or the proxy in front of the
-	 * server when there is one. An IP address without a port, or `null` when
-	 * the platform does not say (a Unix socket has none). It comes from the
-	 * platform and never from a header that a client can set.
+	 * The address of the peer: the client, or the proxy in front of the
+	 * server if there is one. An IP address without a port, or `null` when
+	 * the platform does not provide one (a Unix socket has none). It comes
+	 * from the platform, never from a header that a client can set.
 	 *
-	 * For a server that was told which proxies to believe (the option
-	 * `proxy`), it is the address of the client as they say it: the nearest
-	 * one that is no proxy of those. What connected is then asked of the
-	 * platform, through `adapter`.
+	 * When the server is configured with trusted proxies (the `proxy`
+	 * option), it is the client's address as the proxies report it: the
+	 * nearest address that is not a trusted proxy. The peer's address is then
+	 * available from the platform, through `adapter`.
 	 */
 	readonly remoteAddress: string | null;
 
 	// --- Lifecycle ---
 
 	/**
-	 * Whether the client went away before the response was finished. Always
-	 * `false` on a platform that cannot tell.
+	 * Whether the client disconnected before the response was finished.
+	 * Always `false` on a platform that does not report disconnects.
 	 */
 	readonly aborted: boolean;
 
 	/**
-	 * Aborts when the client goes away before the response is finished.
-	 * `undefined` on a platform that cannot tell, which `fetch` and the like
-	 * take for "no signal".
+	 * Aborts when the client disconnects before the response is finished.
+	 * `undefined` on a platform that does not report disconnects, which
+	 * `fetch()` and similar APIs treat as no signal.
 	 */
 	readonly abortSignal: AbortSignal | undefined;
 
@@ -143,9 +144,9 @@ export interface BartokRequest {
 	readonly bodyUsed: boolean;
 
 	/**
-	 * The body as a stream of byte chunks. Reading it uses the body, as
-	 * `bytes()` and `text()` do: they throw after it. Once one of them or
-	 * `toWebRequest()` has read the body, reading the stream fails with a
+	 * The body as a stream of byte chunks. Reading the stream uses the body,
+	 * as `bytes()` and `text()` do, and they throw after it. Once one of them
+	 * or `toWebRequest()` has read the body, reading the stream fails with a
 	 * `TypeError`.
 	 */
 	readonly stream: AsyncIterable<Uint8Array>;
@@ -154,11 +155,11 @@ export interface BartokRequest {
 	 * Reads the whole body into a byte array.
 	 *
 	 * @param maxSize The largest body to accept, in bytes. `0` means no limit.
-	 * It applies while reading from the stream: a body that was already
-	 * buffered is returned as it is.
+	 * The limit applies while reading from the stream. A body that was
+	 * already buffered is returned as it is.
 	 * @throws {TypeError} If the body has already been read.
-	 * @throws {RangeError} If the body is larger than `maxSize`. The request
-	 * stays usable for answering: a response, such as a 413, can still be sent.
+	 * @throws {RangeError} If the body is larger than `maxSize`. A response,
+	 * such as a 413, can still be sent to the request.
 	 */
 	bytes(maxSize: number): Awaitable<Uint8Array>;
 
@@ -166,32 +167,31 @@ export interface BartokRequest {
 	 * Reads the whole body and decodes it as UTF-8.
 	 *
 	 * @param maxSize The largest body to accept, in bytes. `0` means no limit.
-	 * It applies while reading from the stream: a body that was already
-	 * buffered is returned as it is.
+	 * The limit applies while reading from the stream. A body that was
+	 * already buffered is returned as it is.
 	 * @throws {TypeError} If the body has already been read.
-	 * @throws {RangeError} If the body is larger than `maxSize`. The request
-	 * stays usable for answering: a response, such as a 413, can still be sent.
+	 * @throws {RangeError} If the body is larger than `maxSize`. A response,
+	 * such as a 413, can still be sent to the request.
 	 */
 	text(maxSize: number): Awaitable<string>;
 
 	/**
-	 * Converts this request into a Fetch API `Request`. This reads the body.
+	 * Converts the request into a Fetch API `Request`, and reads the body.
 	 *
-	 * With a path, the URL of the `Request` is made of what this request
-	 * says of itself, with that path in place of its own: `scheme`,
-	 * `rawHost`, the path, `queryString`. It is for what answers under a
-	 * prefix and wants its paths without it, and for what must see the path
-	 * that the request was routed by: give it `path`. The path is taken as
-	 * it is, so it has to be in canonical form, as `path` and a part of it
-	 * are.
+	 * With a path, the `Request`'s URL is built from `scheme`, `rawHost`, the
+	 * given path, and `queryString`. Pass a path for a handler that is
+	 * mounted under a prefix and expects its paths without the prefix, or
+	 * pass `path` for a handler that needs the path that the request was
+	 * routed by. The path is used as it is, so it must be in canonical form,
+	 * as `path` and any part of it are.
 	 *
-	 * Without one, a runtime with the Fetch API gives its own request, with
-	 * the URL as the runtime made it, which is not always the one that the
-	 * request was routed by (after a rewrite, and on Deno for a `Host`
-	 * header that is no host).
+	 * Without a path, a runtime with the Fetch API returns its own request,
+	 * with the runtime's URL. That URL can differ from the path that the
+	 * request was routed by: after a rewrite, and on Deno for a `Host` header
+	 * that is not a valid host.
 	 *
 	 * @throws {TypeError} If the body has already been read, if `rawHost` is
-	 * not a valid host, or if the method is one the Fetch API refuses.
+	 * not a valid host, or if the Fetch API rejects the method.
 	 */
 	toWebRequest(path?: string): Request;
 
@@ -201,33 +201,33 @@ export interface BartokRequest {
 	 * Keeps the server alive until `promise` settles, for work that outlives
 	 * the response. A rejection is passed to `reportError`.
 	 *
-	 * Call it while the request is being answered (in a handler or a hook,
-	 * or from a body while it is sent) or while a promise that it was given
-	 * before is pending. What calls it later (a timer after the response)
-	 * is not kept alive on every platform: a worker of Cloudflare has
-	 * stopped by then, and the event of Fastly Compute throws.
+	 * Call it while the request is being handled (in a handler or a hook, or
+	 * from a body while it is sent), or while a promise that it was given
+	 * earlier is pending. A later call, such as from a timer after the
+	 * response, does not work on every platform. A Cloudflare worker has
+	 * stopped by then, and Fastly Compute's event throws.
 	 */
 	waitUntil(promise: Promise<unknown>): void;
 
 	/**
-	 * Reports an error that was caught and survived, so that it reaches the
-	 * same place as errors nothing handled.
+	 * Reports an error that was caught and recovered from, so that it goes
+	 * where unhandled errors go.
 	 */
 	reportError(error: unknown): void;
 
 	/**
 	 * Aborts when the server starts to close, before it waits for the
-	 * requests that are being answered. What answers for a long time
-	 * (server-sent events, a long poll) ends by itself when it does.
-	 * `undefined` where nothing tells: `serve()` does, and an adapter that is
-	 * given a `closingSignal`.
+	 * requests in progress. A long-running response (server-sent events, a
+	 * long poll) ends itself when the signal aborts. `undefined` when nothing
+	 * provides the signal. `serve()` provides it, and so does an adapter that
+	 * is given a `closingSignal`.
 	 */
 	readonly closingSignal: AbortSignal | undefined;
 }
 
 /**
  * Request headers. The Fetch API's `Headers` satisfies this interface, which
- * leaves out everything that changes them.
+ * leaves out the methods that change headers.
  */
 export interface RequestHeaders {
 	/** The value of a header, or `null`. Names are case-insensitive. */
@@ -241,32 +241,32 @@ export interface RequestHeaders {
 }
 
 /**
- * What each adapter gives a request as its `adapter`, by the adapter's
- * name. The module of an adapter adds its entry, so a program has the types
- * of the adapters that it imports and of no others: nobody needs the types
- * of a platform that they do not run on.
+ * Values of `request.adapter`, by the adapter's name. An adapter's module
+ * adds its entry, so a program has the types of the adapters that it
+ * imports and no others. A program does not need the types of a platform
+ * that it does not run on.
  *
- * An entry has `name`, the same as its key. It identifies the adapter, not
- * the runtime: `"node-http"` is the adapter for the `node:http` API, which
- * also runs on Bun and Deno.
+ * Each entry has a `name` that equals its key. The name identifies the
+ * adapter, not the runtime. `"node-http"` is the adapter for the
+ * `node:http` API, which also runs on Bun and Deno.
  */
 export interface Adapters {}
 
 /**
- * The adapter of a request: one of the entries of {@link Adapters}, told
- * apart by `name`. In a program that imports no adapter, a name and nothing
- * else.
+ * A request's adapter: one of the entries of {@link Adapters}, distinguished
+ * by `name`. In a program that imports no adapter, an object with only a
+ * `name`.
  */
 export type Adapter = [keyof Adapters] extends [never]
 	? { readonly name: string }
 	: Adapters[keyof Adapters];
 
 /**
- * The address of a client as an adapter gives it. A client that came over
- * IPv4 to a server that takes IPv6 as well has its address from the
- * system as `::ffff:203.0.113.7`; it is given as `203.0.113.7`, which is
- * what the same client has on a server of IPv4, and what a list of
- * addresses is written with.
+ * Returns a client's address in the form that an adapter reports. The
+ * system reports the address of an IPv4 client of a dual-stack server as
+ * `::ffff:203.0.113.7`. `clientAddress()` returns `203.0.113.7`, which is
+ * the address that the same client has on an IPv4 server, and the form in
+ * which address lists are written.
  */
 export function clientAddress(address: string): string {
 	return address.startsWith("::ffff:") && address.includes(".", 7)
@@ -275,70 +275,78 @@ export function clientAddress(address: string): string {
 }
 
 /**
- * What a runtime has of its own for a response of the Fetch API. The
- * adapter of the runtime says it, or the entry that the package's
- * conditions chose: nothing asks at run time which runtime this is.
+ * A runtime's own ways of creating a Fetch API response. The runtime's
+ * adapter provides them, or the entry that the package's export conditions
+ * select. No code checks at run time which runtime it is on.
  */
 export interface OwnWays {
 	/**
-	 * Which runtime this is, for what has to know and is no part of the
-	 * core: a request of the handler for any runtime with the Fetch API
-	 * says it in its `adapter`.
+	 * The runtime's name, for code outside the core that needs it. A request
+	 * of the handler for any runtime with the Fetch API reports it in its
+	 * `adapter`.
 	 */
 	runtime?: "bun" | "deno" | "workerd";
 	/**
-	 * A response for a body that is a file, where the runtime has a better
-	 * way to send one than as a stream of its chunks. `undefined` for a
-	 * file that it has none for, which is then streamed. It throws what
-	 * `new Response` throws, with nothing left open.
+	 * Creates a response for a file body, on a runtime that sends files
+	 * better than as a stream of chunks. Returns `undefined` for a file that
+	 * the runtime cannot send this way, and the file is then streamed.
+	 * Throws what `new Response` throws, without leaving anything open.
 	 */
 	file?: (source: FileSource, init: ResponseInit) => Response | undefined;
 	/**
-	 * Whether a stream whose body failed is ended with no error: for a
-	 * runtime that prints an error that a stream ends with and gives it to
-	 * nobody. Otherwise the stream ends with the error.
+	 * Whether a stream whose body failed ends without an error. For a
+	 * runtime that prints the error that a stream ends with and does not
+	 * pass it on. Otherwise, the stream ends with the error.
 	 */
 	endsQuietly?: boolean;
 }
 
 /**
- * What an adapter provides, internally, for the requests it creates. The
- * request's own `waitUntil()` and `reportError()` are the public way in.
+ * Internal services that an adapter provides for the requests that it
+ * creates. The request's own `waitUntil()` and `reportError()` are the
+ * public API.
  */
 export interface RequestOwner {
-	/** Keeps the server alive until `promise` settles. It never rejects. */
+	/**
+	 * Keeps the server alive until `promise` settles. The given promise
+	 * never rejects.
+	 */
 	waitUntil(promise: Promise<unknown>): void;
 	/** Receives the errors reported for a request. */
 	reportError(error: unknown, request: BartokRequest): void;
-	/** Aborts when the server starts to close, if anything tells. */
+	/**
+	 * Aborts when the server starts to close. `undefined` when nothing
+	 * provides the signal.
+	 */
 	closingSignal?: AbortSignal;
 	/**
-	 * The handler that the requests are given to. It is where a request goes
-	 * that is sent into the app from inside it (`dispatch()`), and a request
-	 * says it under {@link HANDLER}.
+	 * The handler that handles the requests. A request that is sent into the
+	 * app from inside it (`dispatch()`) goes to this handler. A request
+	 * exposes the handler under {@link HANDLER}.
 	 */
 	handler?: Handler<BaseContext, SerializedResponse, any>;
 	/**
-	 * What the runtime has of its own for a response, for a request that
-	 * is sent into the app from inside it: its answer is made as the
-	 * adapter makes its own. A request says it under {@link OWN_WAYS}.
+	 * The runtime's own ways of creating a response, for a request that is
+	 * sent into the app from inside it, so that its response is created as
+	 * the adapter creates its own. A request exposes them under
+	 * {@link OWN_WAYS}.
 	 */
 	own?: OwnWays;
 }
 
 /**
- * The name under which a request of an adapter for the Fetch API says
- * what its runtime has of its own for a response. As {@link HANDLER}, it
- * is for adapters.
+ * Key under which a request of a Fetch API adapter exposes its runtime's
+ * own ways of creating a response (`OwnWays`). For adapters, as
+ * {@link HANDLER} is.
  */
 export const OWN_WAYS: unique symbol = Symbol.for("bartok.ownWays");
 
 /**
- * The name under which a request says the handler that it was given to, so
- * that another request can be sent into the same app from inside it
- * (`dispatch()`). The request classes of the adapters have a getter of this
- * name; one that has none cannot send such a request. It is for adapters,
- * and no part of what a program uses.
+ * Key under which a request exposes the handler that handles it, so that
+ * another request can be sent into the same app from inside it
+ * (`dispatch()`). The adapters' request classes have a getter with this
+ * key. A request without the getter cannot send such a request. For
+ * adapters, and not part of a program's API.
  */
 export const HANDLER: unique symbol = Symbol.for("bartok.handler");
 

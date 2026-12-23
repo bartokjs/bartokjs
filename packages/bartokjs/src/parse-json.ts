@@ -18,34 +18,35 @@ export interface ParseJsonOptions<
 	Types extends readonly string[] = readonly string[],
 > {
 	/**
-	 * The largest body to accept, in bytes. A larger one is answered with a
-	 * 413. The default is 1 MiB.
+	 * Maximum body size, in bytes. A larger body gets a 413. The default is
+	 * 1 MiB.
 	 *
-	 * `0` is no limit of the parser's own. What the platform or its adapter
-	 * lets through is then all that holds a body back.
+	 * With `0`, the parser has no limit of its own, and only the limits of
+	 * the platform and its adapter apply.
 	 */
 	maxSize?: number;
 	/**
-	 * The content types to accept, without parameters and in lower case.
-	 * Another one is answered with a 415. The default is `application/json`
-	 * alone.
+	 * Content types to accept, without parameters and in lower case. A
+	 * request with another content type gets a 415. The default is
+	 * `application/json` alone.
 	 *
-	 * `text/*` is every subtype of `text`, and `*` is anything, also a
-	 * request that does not say what it sends.
+	 * `text/*` matches every subtype of `text`. `*` matches any content type,
+	 * including a request without a `Content-Type` header.
 	 */
 	contentTypes?: Types;
 	/**
-	 * A schema to check the body against. What the schema gives back is put
-	 * in the context in place of what was parsed, with the schema's type. A
-	 * body that does not fit is answered with a 422.
+	 * Schema to validate the body against. The schema's output replaces the
+	 * parsed body in the context, with the schema's type. A body that does
+	 * not match the schema gets a 422.
 	 */
 	schema?: Schema;
 }
 
 /**
- * What {@link parseJson} answers with when it cannot give a body: the body is
- * not JSON (400), it is over the limit (413), or its content type is not
- * one that is accepted (415). An error map can say what these look like.
+ * Errors that {@link parseJson} responds with when it cannot read a body: the
+ * body is not valid JSON (400), it exceeds the size limit (413), or its
+ * content type is not accepted (415). An error map can define their
+ * responses.
  */
 export type ParseJsonError = BuiltinErrors[
 	"invalidJson" | "payloadTooLarge" | "unsupportedMediaType"];
@@ -57,37 +58,37 @@ const DEFAULT_CONTENT_TYPES: readonly string[] = ["application/json"];
  * Reads the request body as JSON and puts it in the context as `body`.
  *
  * - The body is read with a size limit, and its content type is checked.
- *   Checking the type keeps a form on another site from posting a body here:
- *   a form cannot send `application/json`.
- * - Keys that could change an object's prototype (`__proto__`, and a
+ *   The content type check keeps forms on other sites from posting a body
+ *   here, because a form cannot send `application/json`.
+ * - Keys that could cause prototype pollution (`__proto__`, and a
  *   `constructor` that has a `prototype`) are dropped.
- * - A request without a body gives `undefined`, whatever its content type,
- *   unless its method is `POST`: a `POST` always has to say that it sends
- *   JSON.
+ * - A request without a body results in `undefined`, whatever its content
+ *   type, unless its method is `POST`. A `POST` must always declare that it
+ *   sends JSON.
  *
- * What comes out is `unknown`, unless a schema is given, as the only
- * argument or as the option `schema`. Then the body is checked against it,
- * and what comes out is what the schema gives back:
+ * By default, `ctx.body` is `unknown`. With a schema, as the only argument
+ * or as the `schema` option, the body is validated against the schema, and
+ * `ctx.body` is the schema's output:
  *
  * ```ts
  * app.post("/users", parseJson(NewUser), (ctx) => json(create(ctx.body)));
  * app.post("/users", parseJson({ schema: NewUser, maxSize: 4096 }), ...);
  * ```
  *
- * A request without a body is checked too, as `undefined`, so the schema
- * says whether a body can be left out.
+ * A request without a body is validated too, as `undefined`, so the schema
+ * determines whether the body is optional.
  *
- * When it cannot give a body, it answers with the errors `invalidJson`
- * (400), `payloadTooLarge` (413) or `unsupportedMediaType` (415), and for
- * a body that does not fit its schema with `schemaMismatch` (422).
+ * When `parseJson()` cannot read a body, it responds with the errors
+ * `invalidJson` (400), `payloadTooLarge` (413), or `unsupportedMediaType`
+ * (415). A body that does not match the schema gets `schemaMismatch` (422).
  *
- * A route with this parser has what it takes in its type, for a typed
- * client: the schema's input type, or `unknown` without a schema, as each
- * of the content types that are accepted.
+ * The route's type has the body that the route accepts, for the typed
+ * client: the schema's input type, or `unknown` without a schema, for each
+ * accepted content type.
  *
- * A request's body can be read once, so one parser can run for a request.
- * Where a parser is used for many routes, a route checks its body with
- * `schema({ body })`, not with a parser of its own.
+ * A request's body can only be read once, so only one body parser can run
+ * for a request. When a parser is used for many routes, a route validates
+ * its body with `schema({ body })`, not with a parser of its own.
  */
 export function parseJson<Schema extends StandardSchema<any, any>>(
 	schema: Schema,

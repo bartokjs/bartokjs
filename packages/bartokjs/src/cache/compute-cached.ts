@@ -4,42 +4,44 @@ import type { CacheEntry, CacheStore } from "./store.ts";
 
 export interface ComputeCachedOptions<T> {
 	/**
-	 * The context of the request that this is for, or `null` outside one. It
-	 * has to be said, so that it is not left out by mistake: with it, work
-	 * that goes on after the value was given is the request's
-	 * (`request.waitUntil()`), and what goes wrong with the store is
-	 * reported as the request's. Without it, the work is nobody's to wait
-	 * for, and what goes wrong is printed.
+	 * The request's context, or `null` outside of a request. Required, so
+	 * that it is not left out by mistake. With a context, the work that
+	 * continues after the value was returned is passed to
+	 * `request.waitUntil()`, and the store's errors are reported through
+	 * the request. With `null`, nothing waits for that work, and errors are
+	 * printed.
 	 */
 	ctx: { request: Pick<BartokRequest, "waitUntil" | "reportError"> } | null;
-	/** Where the value is kept. */
+	/** The store that keeps the value. */
 	storage: CacheStore<CacheEntry<T>>;
-	/** What the value is kept under. */
+	/** The key that the value is stored under. */
 	key: string;
-	/** Makes the value, when the store has none that is good. */
+	/** Computes the value, when the store has no valid value. */
 	compute: () => Awaitable<T>;
-	/** For how many seconds a value is fresh. */
+	/** Seconds that a value is fresh. */
 	ttl: number;
 	/**
-	 * For how many more seconds a value that is no longer fresh is still
-	 * given, while a new one is made behind it ("stale while revalidate").
-	 * So nobody waits for a value that is asked for often enough.
+	 * Seconds after `ttl` during which a stale value is still returned,
+	 * while a new value is computed in the background ("stale while
+	 * revalidate"). So nobody waits for a value that is requested often
+	 * enough.
 	 * @default 0
 	 */
 	swr?: number;
 	/**
-	 * Has a value made again a little before it stops being fresh, by a
-	 * draw at each read whose odds rise as the end comes near and with the
-	 * time that the value took to make ("X-Fetch"). So a value that many
-	 * ask for does not run out for all of them at once. `1` is the usual
-	 * setting; more starts earlier. The one who draws it is given the value
-	 * that is there, and the new one is made behind them.
+	 * Computes a value again shortly before it becomes stale ("X-Fetch").
+	 * Each read draws at random, and the probability rises as the expiry
+	 * comes near, and with the time that the value took to compute. So a
+	 * value that many callers request does not expire for all of them at
+	 * once. `1` is the usual setting, and a higher value starts earlier.
+	 * The caller whose draw triggers it gets the current value, and the new
+	 * value is computed in the background.
 	 */
 	xfetchBeta?: number;
 	/**
-	 * A map that is kept between the calls (at the top of a module), by
-	 * which calls for the same key at the same time share one `compute`. It
-	 * empties itself.
+	 * A `Map` that is kept between the calls (at the top level of a module),
+	 * with which concurrent calls for the same key share one `compute`. An
+	 * entry is removed when its `compute` settles.
 	 */
 	inflightMap?: Map<string, Promise<unknown>>;
 }
@@ -50,8 +52,8 @@ export interface ComputeCachedOptions<T> {
 const XFETCH_PADDING_FACTOR = 5;
 
 /**
- * Gives the value that a store has under a key, and makes it first when
- * the store has none that is good:
+ * Returns the value that a store has under a key, and computes it first
+ * when the store has no valid value:
  *
  * ```ts
  * const stats = await computeCached({
@@ -64,12 +66,13 @@ const XFETCH_PADDING_FACTOR = 5;
  * });
  * ```
  *
- * A store that fails does not fail the call: one that cannot be read is
- * taken to have nothing, one that cannot be written is left without the
- * value, and both are reported. What `compute` throws is thrown.
+ * A store that fails does not fail the call. If a read fails, the value is
+ * treated as missing. If a write fails, the store is left without the
+ * value. Both errors are reported. An error that `compute` throws is
+ * thrown to the caller.
  *
- * The type of the value is that of `compute`. It is a claim about what
- * the store gives back, which is not checked.
+ * The value's type is the return type of `compute`. The type is a claim
+ * about what the store returns, and it is not checked.
  */
 export async function computeCached<T>(
 	options: ComputeCachedOptions<T>,

@@ -8,16 +8,17 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { hasRuntime } from "../serve/fixture-runtime.ts";
 
 export interface FetchAdapterSuite {
-	/** What the suite is called, and what a request has as its adapter. */
+	/** The suite's title, and the `name` of the requests' `adapter`. */
 	title: string;
 	adapter: string;
 	/** The command that runs the fixture, and its arguments. */
 	command: string;
 	args: string[];
 	/**
-	 * What the platform answers with a 400 of its own, before the adapter is
-	 * asked. The tests of what an adapter makes of such a request expect the
-	 * 400 then: the request did not move anything, since it reached nothing.
+	 * Requests that the platform rejects with a 400 of its own, before the
+	 * adapter receives them. The tests of such a request then expect that
+	 * 400. The request cannot change the path, because it never reaches the
+	 * adapter.
 	 */
 	refuses?: readonly (
 		| "an absolute target"
@@ -26,63 +27,68 @@ export interface FetchAdapterSuite {
 		| "a Host header that is no host"
 	)[];
 	/**
-	 * The status of that answer, when it is not a 400: a server in front of
-	 * the adapter that fails on such a request, as the one of a local
-	 * emulator can.
+	 * Status of the platform's rejection, when it is not a 400: for a server
+	 * in front of the adapter that fails on such a request, as a local
+	 * emulator's server can.
 	 */
 	refusesWith?: number;
 	/**
-	 * What the platform takes out of a request before the adapter is asked,
-	 * where an adapter that saw it would answer with a 400.
+	 * Parts of a request that the platform removes before the adapter
+	 * receives it, where an adapter that received them would respond with a
+	 * 400.
 	 */
 	takes?: readonly "a fragment in the target"[];
 	/**
-	 * For a server in front of the adapter that ends a body that failed as
-	 * it ends one that is whole, and closes the connection behind it.
+	 * For a server in front of the adapter that ends a failed body as it
+	 * ends a complete body, and then closes the connection.
 	 */
 	endsABrokenBody?: boolean;
 	/**
-	 * For a platform that is given a response whole: a body that fails
-	 * after its first chunk is then answered as one that fails before it,
-	 * with a bare 500.
+	 * For a platform that receives the complete response at once. A body
+	 * that fails after its first chunk then gets a bare 500, as a body that
+	 * fails before its first chunk does.
 	 */
 	buffersResponses?: boolean;
 	/**
-	 * The scheme that a request has, when it is not that of the connection
-	 * to the fixture: for a platform that takes nothing but HTTPS.
+	 * Scheme of the requests, when it differs from the scheme of the
+	 * connection to the fixture: for a platform that only accepts HTTPS.
 	 */
 	scheme?: "http" | "https";
 	/**
-	 * For a server that closes the connection of a `CONNECT` without an
-	 * answer, as Node's does when nothing listens for one.
+	 * For a server that closes the connection of a `CONNECT` request without
+	 * a response, as Node's server does without a listener for `connect`.
 	 */
 	dropsConnect?: boolean;
-	/** For a platform that has no `Request` of its own to give. */
+	/** For a platform without a `Request` of its own. */
 	noRequestOfItsOwn?: boolean;
 	/**
-	 * For a platform without a file system: the tests of files and of
-	 * directories of them are left out.
+	 * For a platform without a file system. The tests of files and
+	 * directories are skipped.
 	 */
 	noFiles?: boolean;
 	/**
-	 * For a platform where nothing tells of a client that goes away: the
-	 * tests of that are left out.
+	 * For a platform that does not report when the client disconnects. The
+	 * tests of disconnecting clients are skipped.
 	 */
 	noAbort?: boolean;
 	/**
-	 * For a server that keeps a connection that the client asked it to
-	 * close. An answer is then over when it is whole by what its headers
-	 * say, and not when the connection is closed.
+	 * For a server that keeps a connection open after the client requested
+	 * to close it. A response is then complete when its headers say so
+	 * (`Content-Length` or chunked encoding), and not when the connection
+	 * closes.
 	 */
 	keepsConnections?: boolean;
-	/** Tests of what only this adapter has. */
+	/** Tests of this adapter's own features. */
 	more?(helpers: FetchAdapterHelpers): void;
 }
 
 export interface FetchAdapterHelpers {
-	/** Where the server is, once it has started. */
+	/** Returns the server's origin, once the server has started. */
 	origin(): string;
-	/** One request as raw bytes on a connection of its own. */
+	/**
+	 * Sends one request as raw bytes on a new connection, and returns
+	 * everything that the server sent back.
+	 */
 	raw(request: string, closeAfter?: number): Promise<string>;
 	post(
 		path: string,
@@ -92,7 +98,10 @@ export interface FetchAdapterHelpers {
 	chunkedPost(path: string, body: string): Promise<string>;
 	statusOf(answer: string): number;
 	bodyOf(answer: string): string;
-	/** What the handlers logged and what was reported since the last call. */
+	/**
+	 * Returns the lines that the handlers logged and the errors that were
+	 * reported since the last call.
+	 */
 	seen(): Promise<{ log: string[]; reported: string[] }>;
 }
 

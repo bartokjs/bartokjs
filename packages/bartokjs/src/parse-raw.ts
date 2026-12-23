@@ -10,19 +10,20 @@ export interface ParseTextOptions<
 	Types extends readonly string[] = readonly string[],
 > {
 	/**
-	 * The largest body to accept, in bytes. A larger one is answered with a
-	 * 413. The default is 1 MiB.
+	 * Maximum body size, in bytes. A larger body gets a 413. The default is
+	 * 1 MiB.
 	 *
-	 * `0` is no limit of the parser's own. What the platform or its adapter
-	 * lets through is then all that holds a body back.
+	 * With `0`, the parser has no limit of its own, and only the limits of
+	 * the platform and its adapter apply.
 	 */
 	maxSize?: number;
 	/**
-	 * The content types to accept, without parameters and in lower case.
-	 * Another one is answered with a 415. The default is `text/plain` alone.
+	 * Content types to accept, without parameters and in lower case. A
+	 * request with another content type gets a 415. The default is
+	 * `text/plain` alone.
 	 *
-	 * `text/*` is every subtype of `text`, and `*` is anything, also a
-	 * request that does not say what it sends.
+	 * `text/*` matches every subtype of `text`. `*` matches any content type,
+	 * including a request without a `Content-Type` header.
 	 */
 	contentTypes?: Types;
 }
@@ -31,36 +32,36 @@ export interface ParseBytesOptions<
 	Types extends readonly string[] = readonly string[],
 > {
 	/**
-	 * The largest body to accept, in bytes. A larger one is answered with a
-	 * 413. The default is 1 MiB.
+	 * Maximum body size, in bytes. A larger body gets a 413. The default is
+	 * 1 MiB.
 	 *
-	 * `0` is no limit of the parser's own. What the platform or its adapter
-	 * lets through is then all that holds a body back.
+	 * With `0`, the parser has no limit of its own, and only the limits of
+	 * the platform and its adapter apply.
 	 */
 	maxSize?: number;
 	/**
-	 * The content types to accept, without parameters and in lower case.
-	 * Another one is answered with a 415. The default is
+	 * Content types to accept, without parameters and in lower case. A
+	 * request with another content type gets a 415. The default is
 	 * `application/octet-stream` alone.
 	 *
-	 * `image/*` is every subtype of `image`, and `*` is anything, also a
-	 * request that does not say what it sends.
+	 * `image/*` matches every subtype of `image`. `*` matches any content
+	 * type, including a request without a `Content-Type` header.
 	 */
 	contentTypes?: Types;
 }
 
 /**
- * What {@link parseText} answers with when it cannot give a body: the body
- * is over the limit (413), or its content type is not one that is accepted
- * (415). An error map can say what these look like.
+ * Errors that {@link parseText} responds with when it cannot read a body: the
+ * body exceeds the size limit (413), or its content type is not accepted
+ * (415). An error map can define their responses.
  */
 export type ParseTextError = BuiltinErrors[
 	"payloadTooLarge" | "unsupportedMediaType"];
 
 /**
- * What {@link parseBytes} answers with when it cannot give a body: the body
- * is over the limit (413), or its content type is not one that is accepted
- * (415). An error map can say what these look like.
+ * Errors that {@link parseBytes} responds with when it cannot read a body: the
+ * body exceeds the size limit (413), or its content type is not accepted
+ * (415). An error map can define their responses.
  */
 export type ParseBytesError = BuiltinErrors[
 	"payloadTooLarge" | "unsupportedMediaType"];
@@ -72,17 +73,19 @@ const DEFAULT_MAX_SIZE = 1024 * 1024;
  * string.
  *
  * - The body is read with a size limit, and its content type is checked.
- * - It is decoded as UTF-8, whatever `charset` its content type has. Bytes
- *   that are not UTF-8 become U+FFFD, and a byte order mark is left out.
- * - A request without a body gives `""`, whatever its content type, unless
- *   its method is `POST`: a `POST` always has to say what it sends.
+ * - The body is decoded as UTF-8, whatever `charset` its content type
+ *   names. Invalid UTF-8 bytes become U+FFFD, and a byte order mark is
+ *   removed.
+ * - A request without a body results in `""`, whatever its content type,
+ *   unless its method is `POST`. A `POST` must always have an accepted
+ *   content type.
  *
  * ```ts
  * app.post("/notes", parseText(), (ctx) => json(save(ctx.body)));
  * ```
  *
- * It is also the way to a body as it was sent, for what has to be checked
- * before it is parsed, such as the signature of a webhook:
+ * `parseText()` also reads a body as it was sent, for a check that must run
+ * before the body is parsed, such as a webhook's signature:
  *
  * ```ts
  * app.post(
@@ -98,19 +101,21 @@ const DEFAULT_MAX_SIZE = 1024 * 1024;
  * );
  * ```
  *
- * When it cannot give a body, it answers with the errors `payloadTooLarge`
- * (413) or `unsupportedMediaType` (415).
+ * When `parseText()` cannot read a body, it responds with the errors
+ * `payloadTooLarge` (413) or `unsupportedMediaType` (415).
  *
- * Checking the type does not keep a form on another site from posting here,
- * as it does for JSON: a form can send `text/plain`.
+ * Unlike the check of `parseJson()`, the content type check does not keep
+ * forms on other sites from posting here, because a form can send
+ * `text/plain`.
  *
- * A route with this parser has what it takes in its type, for a typed
- * client: a string or bytes, as each of the content types that are
- * accepted. As `application/json` it is bytes alone (a `Blob`, what a
- * `TextEncoder` gives), since the client writes a string of that type as
+ * The route's type has the body that the route accepts, for the typed
+ * client: a string or bytes, for each accepted content type. For
+ * `application/json`, the body must be bytes (a `Blob`, or the output of a
+ * `TextEncoder`), because the client serializes a string of that type as
  * JSON, with quotes around it.
  *
- * A request's body can be read once, so one parser can run for a request.
+ * A request's body can only be read once, so only one body parser can run
+ * for a request.
  */
 export function parseText<
 	const Types extends readonly string[] = readonly ["text/plain"],
@@ -143,9 +148,9 @@ const DEFAULT_TEXT_TYPES: readonly string[] = ["text/plain"];
  * a `Uint8Array`.
  *
  * - The body is read with a size limit, and its content type is checked.
- * - A request without a body gives an empty array, whatever its content
- *   type, unless its method is `POST`: a `POST` always has to say what it
- *   sends.
+ * - A request without a body results in an empty array, whatever its
+ *   content type, unless its method is `POST`. A `POST` must always have an
+ *   accepted content type.
  *
  * ```ts
  * app.put(
@@ -155,17 +160,18 @@ const DEFAULT_TEXT_TYPES: readonly string[] = ["text/plain"];
  * );
  * ```
  *
- * When it cannot give a body, it answers with the errors `payloadTooLarge`
- * (413) or `unsupportedMediaType` (415).
+ * When `parseBytes()` cannot read a body, it responds with the errors
+ * `payloadTooLarge` (413) or `unsupportedMediaType` (415).
  *
- * A body that should not be in memory is read from `request.stream`, with
- * no parser.
+ * A body that must not be read into memory can be read from
+ * `request.stream`, without a parser.
  *
- * A route with this parser has what it takes in its type, for a typed
- * client: bytes as `fetch` sends them (an `ArrayBuffer`, a view of one, or
- * a `Blob`), as each of the content types that are accepted.
+ * The route's type has the body that the route accepts, for the typed
+ * client: bytes in a form that `fetch` sends (an `ArrayBuffer`, a view of
+ * one, or a `Blob`), for each accepted content type.
  *
- * A request's body can be read once, so one parser can run for a request.
+ * A request's body can only be read once, so only one body parser can run
+ * for a request.
  */
 export function parseBytes<
 	const Types extends readonly string[] = readonly ["application/octet-stream"],

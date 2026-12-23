@@ -38,12 +38,12 @@ import {
 } from "./node-request.ts";
 
 /**
- * Turns a handler into a listener for `node:http`, `node:https` and
- * `node:http2` servers.
+ * Creates a request listener for `node:http`, `node:https`, and
+ * `node:http2` servers from a handler.
  *
- * It has no server of its own: `serve()` has, with a way to close it. Here
- * the promises of `waitUntil` go to the option of that name, and to nobody
- * without it.
+ * The listener does not create a server. `serve()` does, and also closes
+ * it. The promises that are passed to `waitUntil()` go to the `waitUntil`
+ * option, and nowhere without it.
  */
 export function createNodeListener(
 	handler: Handler<BaseContext, SerializedResponse, any>,
@@ -138,8 +138,9 @@ export function createNodeListener(
 }
 
 /**
- * Turns a handler into a middleware for Express, Connect and what takes
- * theirs: a listener with a third argument, `next`.
+ * Creates a middleware for Express, Connect, and anything else that accepts
+ * their middleware, from a handler. The middleware is a listener with a
+ * third argument, `next`.
  *
  * ```ts
  * const server = express();
@@ -147,17 +148,18 @@ export function createNodeListener(
  * server.use(express.static("public"));
  * ```
  *
- * **A request that no route takes goes to `next()`**, where the listener
- * would answer with the plain 404, 405 or 400. What a route answers is
- * sent, whatever its status, and so is what `onNoRoute` answers: only
- * the answer that the app gives by itself is handed on.
+ * **A request that no route handles goes to `next()`**, where the
+ * listener would respond with the plain 404, 405, or 400. A route's
+ * response is sent, whatever its status, and so is the response of
+ * `onNoRoute`. Only the plain response that the app sends by default is
+ * passed on.
  *
- * **An error that nothing handled goes to `next(error)`**, where the
- * listener would answer with the plain 500: what was thrown and answered
- * by no `onError` hook. So the error handlers of Express hear of it, and
- * the development server of Vite shows it. It is not printed here as
- * well; an `onUnhandledError` that was given, here or to the handler,
- * is still told.
+ * **An unhandled error goes to `next(error)`**, where the listener would
+ * respond with the plain 500: an error that was thrown and that no
+ * `onError` hook responded to. Express's error handlers receive it, and
+ * Vite's development server shows it. The middleware does not print it as
+ * well. An `onUnhandledError` that was given, to the middleware or to the
+ * handler, is still called.
  *
  * Everything else is as in {@link createNodeListener}.
  */
@@ -311,10 +313,10 @@ function nodeMiddleware(
 }
 
 /**
- * Turns a handler into a listener for the `upgrade` event of a
- * `node:http` or `node:https` server, which is where Node sends a request
- * that asks for another protocol, such as a WebSocket, when somebody
- * listens there:
+ * Creates a listener for the `upgrade` event of a `node:http` or
+ * `node:https` server from a handler. Node sends a request for another
+ * protocol, such as a WebSocket, to that event when the event has a
+ * listener:
  *
  * ```ts
  * const handler = app.createHandler();
@@ -328,24 +330,26 @@ function nodeMiddleware(
  * server.on("upgrade", createNodeUpgradeListener(handler));
  * ```
  *
- * The request runs as any other, with the adapter of any other. Node has
- * no response for it, so one is made here: what the handler answers is
- * written as it always is, and the connection is closed after it. The
- * exception is a response whose body is marked with `UPGRADE`: nothing of
- * it is written, and the function of the mark is called, which finds the
- * connection in the `upgrade` of the request's `adapter`.
+ * The request runs like any other request, with the same adapter. Node
+ * has no response object for it, so the listener creates one. The
+ * handler's response is written as usual, and the connection is closed
+ * after it. The exception is a response whose body is marked with
+ * `UPGRADE`. None of that response is written, and the mark's function is
+ * called. That function finds the connection in the `upgrade` property of
+ * the request's `adapter`.
  *
  * Nothing reads the connection while the handler runs, so a client that
- * leaves meanwhile is not seen to: the request is not aborted, and who
- * takes the connection finds it gone.
+ * disconnects meanwhile is not detected. The request is not aborted, and
+ * the code that takes over the connection finds it closed.
  *
- * Without `shouldUpgradeCallback` every request that asks for an upgrade
- * comes here, and not only those for a WebSocket: one with a body, which
- * some clients send when they ask for HTTP/2, comes without it. `serve()`
- * does both.
+ * Without `shouldUpgradeCallback`, every request that asks for an upgrade
+ * comes to this listener, and not only WebSocket requests. A request with
+ * a body, which some clients send when they request HTTP/2, then arrives
+ * without its body. `serve()` sets `shouldUpgradeCallback` and adds this
+ * listener itself.
  *
- * The options are those of {@link createNodeListener}, and should be the
- * same.
+ * The options are those of {@link createNodeListener}, and should have the
+ * same values.
  */
 export function createNodeUpgradeListener(
 	handler: Handler<BaseContext, SerializedResponse, any>,
@@ -519,77 +523,81 @@ function fail404(res: ServerResponse): void {
 
 export interface NodeListenerOptions extends ListenerForwardingOptions {
 	/**
-	 * Middleware of Node, as Connect and Express have them, around the app:
-	 * a list that runs before it, or `{ before, after }`.
+	 * Node middleware, as Connect and Express have it, around the app: a
+	 * list that runs before the app, or `{ before, after }`.
 	 *
 	 * ```ts
 	 * serve(app, { middleware: [compression()] });
 	 * ```
 	 *
-	 * - **Before the app**, each is called in turn with Node's request and
-	 *   response and a `next`. One that answers ends the request there,
-	 *   and the app is not asked. One that wraps the response, as what
-	 *   compresses does, sees everything that the app writes.
-	 * - **After the app** come the requests that no route takes, in place
-	 *   of the app's plain 404, 405 or 400: for a server of static files,
-	 *   say. That plain answer is sent when they all call `next` too.
-	 * - **An error** of a middleware (what it throws, what a promise of it
-	 *   rejects with, what it gives to `next`) goes to the next middleware
-	 *   for errors, in either list: one with four parameters, given through
-	 *   `errorMiddleware()`. The app is passed by. Without one that takes it, it is reported as an error
-	 *   that left no response (`onUnhandledError`) and answered with a bare
-	 *   500. What goes wrong in the app is the app's, as without
-	 *   middleware: no middleware for errors hears of it.
+	 * - **Before the app**, each middleware is called in turn with Node's
+	 *   request and response and a `next`. A middleware that responds ends
+	 *   the request there, and the app is not called. A middleware that
+	 *   wraps the response, such as a compression middleware, sees
+	 *   everything that the app writes.
+	 * - **After the app**, the middleware, such as a static file server,
+	 *   gets the requests that no route handles, in place of the app's plain
+	 *   404, 405, or 400. The plain response is sent when every middleware
+	 *   calls `next` as well.
+	 * - **An error** of a middleware (one that it throws, one that its
+	 *   promise rejects with, or one that it passes to `next`) goes to the
+	 *   next error middleware, in either list. An error middleware has four
+	 *   parameters, and is added through `errorMiddleware()`. The app is
+	 *   skipped. If no error middleware handles the error, it goes to
+	 *   `onUnhandledError`, and the client gets a bare 500. Errors in the
+	 *   app are handled by the app, as without middleware. No error
+	 *   middleware receives them.
 	 *
-	 * What a middleware leaves on Node's request is to be found there:
-	 * `ctx.request.adapter.req`. One that reads the body takes it from the
-	 * app's parsers. A response that has a `flush()`, which what compresses
-	 * gives it, is flushed after every piece of a body that comes in
-	 * pieces, so that an event reaches its client when it is sent.
+	 * A property that a middleware adds to Node's request is on
+	 * `ctx.request.adapter.req`. A middleware that reads the body takes it
+	 * away from the app's body parsers. A response that has a `flush()`
+	 * method, which compression middleware adds, is flushed after every
+	 * piece of a body that is sent in pieces, so that an event reaches the
+	 * client when it is sent.
 	 *
-	 * A request for an upgrade, such as a WebSocket's, does not pass
-	 * through them. On an HTTP/2 server they get what Node has there in
-	 * place of a request and a response of HTTP/1, which not every
-	 * middleware takes.
+	 * Upgrade requests, such as WebSocket requests, do not pass through the
+	 * middleware. On an HTTP/2 server, the middleware gets Node's HTTP/2
+	 * request and response objects in place of the HTTP/1 ones, which not
+	 * every middleware supports.
 	 *
-	 * Without the option, the listener is the one that knows nothing of it.
+	 * Without this option, the listener has no code for middleware.
 	 */
 	middleware?: NodeMiddlewareOption;
 	/**
-	 * Attaches no listeners to notice a client going away. `request.aborted`
-	 * is then read from the response's state, and the listeners are attached
-	 * only when `request.abortSignal` is first read. This saved about 2
-	 * percent under load in measurements.
+	 * Attaches no listeners that detect a disconnecting client.
+	 * `request.aborted` is then read from the response's state, and the
+	 * listeners are attached only when `request.abortSignal` is first read.
+	 * This saved about 2 percent under load in measurements.
 	 *
-	 * The cost: a signal that is first read after the client went away has
-	 * the default reason, not the original error. Off by default.
+	 * In exchange, a signal that is first read after the client disconnected
+	 * has the default reason, not the original error. Off by default.
 	 *
-	 * A client that leaves after the response was ended is not an abort, with
-	 * the option or without it.
+	 * A client that disconnects after the response ended does not abort the
+	 * request, with or without this option.
 	 */
 	lazyAbort?: boolean;
 	/**
-	 * Receives an error that left no response to send, such as a header that
-	 * the platform refused or a body that failed while it was sent, and the
-	 * errors that are reported for a request, with the context of the
-	 * request.
+	 * Receives the errors that happen while a response is being sent, such
+	 * as a header that the platform rejected or a body that failed, and the
+	 * errors that a request reports, with the request context.
 	 *
-	 * Without it they go to the `onUnhandledError` that the handler was made
-	 * with, and are printed with `console.error` when it has none. And when
-	 * the handler has none, this one is given what goes wrong in a run as
-	 * well: so one of the two is enough to hear of everything.
+	 * Without this option, those errors go to the handler's
+	 * `onUnhandledError`, and are printed with `console.error` if the handler
+	 * has none. If the handler has no `onUnhandledError`, this function also
+	 * receives the errors that happen while the handler runs. Setting one of
+	 * the two is enough to receive every error.
 	 */
 	onUnhandledError?: (error: unknown, ctx: BaseContext) => void;
 	/**
-	 * Receives each promise that a request is given with `waitUntil()`, so
-	 * that who runs the server can wait for them before it ends. They never
-	 * reject. Without it nobody keeps track of them. `serve()` gives this
-	 * itself.
+	 * Receives each promise that is passed to a request's `waitUntil()`, so
+	 * that the program that runs the server can wait for them before it
+	 * exits. The promises never reject. Without this option, nothing keeps
+	 * track of them. `serve()` sets this option itself.
 	 */
 	waitUntil?: (promise: Promise<unknown>) => void;
 	/**
-	 * What a request has as its `closingSignal`: a signal that is aborted
-	 * when the server starts to close. `serve()` gives this itself.
+	 * Signal that requests have as their `closingSignal`, aborted when the
+	 * server starts to close. `serve()` sets this option itself.
 	 */
 	closingSignal?: AbortSignal;
 }

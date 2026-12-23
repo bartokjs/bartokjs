@@ -1,45 +1,48 @@
 import type { Awaitable } from "../composer.ts";
 import type { RateLimitAnswer, RateLimitStore } from "./store.ts";
 
-/** What a limiter says of a key: the store's answer, and whose it is. */
+/**
+ * A limiter's state for a key: the store's answer, with the limit and its
+ * name.
+ */
 export interface RateLimitState extends RateLimitAnswer {
-	/** How much may be counted in a window. */
+	/** The maximum count in a window. */
 	limit: number;
-	/** The name of the limit, or `""` for one without. */
+	/** The limit's name, or `""` for a limit without one. */
 	name: string;
 }
 
 export interface RateLimiterOptions {
-	/** Where it counts. */
+	/** The store that counts. */
 	storage: RateLimitStore;
-	/** How much may be counted in a window. */
+	/** The maximum count in a window. */
 	limit: number;
-	/** How long a window is, in seconds. */
+	/** The window's length, in seconds. */
 	window: number;
 	/**
-	 * What every key has before it in the store, so that two limiters on
-	 * one store count apart.
+	 * The limit's name, which prefixes every key in the store, so that two
+	 * limiters that share a store count separately.
 	 */
 	name?: string;
 }
 
-/** A limit, to count against by hand. */
+/** A rate limit that a handler counts against itself. */
 export interface RateLimiter {
 	/**
-	 * Counts against the limit of `key`, 1 unless said, and says whether
-	 * there was room. What is refused is not counted.
+	 * Counts `cost` against the limit of `key`, 1 by default, and returns
+	 * whether there was room. A refused hit is not counted.
 	 */
 	hit(key: string, cost?: number): Awaitable<RateLimitState>;
-	/** Counts nothing, and says whether one more would pass. */
+	/** Counts nothing, and returns whether one more hit would pass. */
 	check(key: string): Awaitable<RateLimitState>;
-	/** Forgets what was counted for `key`, where the store can. */
+	/** Clears the count of `key`, if the store supports it. */
 	reset(key: string): Awaitable<unknown>;
 }
 
 /**
- * A limit for what is not one count for one request, to ask in a handler:
- * the logins that failed for an account, the mails that were sent to an
- * address, what a request cost once that is known.
+ * Creates a rate limiter for a handler to call, for counts that are not one
+ * per request: the failed logins of an account, the emails sent to an
+ * address, or the cost of a request once it is known.
  *
  * ```ts
  * const failedLogins = rateLimiter({ storage, limit: 5, window: 900 });
@@ -58,8 +61,9 @@ export interface RateLimiter {
  * });
  * ```
  *
- * Unlike `rateLimit()`, it does not look away when the store fails: what
- * the store throws is thrown here, for the handler to decide.
+ * Unlike `rateLimit()`, `rateLimiter()` does not ignore a failing store. An
+ * error that the store throws is thrown to the caller, and the handler
+ * decides what it means.
  */
 export function rateLimiter(options: RateLimiterOptions): RateLimiter {
 	const { storage, limit, window, name = "" } = options;

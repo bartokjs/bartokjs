@@ -8,23 +8,23 @@ import {
 	type LogLevel,
 } from "./logger.ts";
 
-/** What `requestLog()` writes, and through what. */
+/** Options of `requestLog()`. */
 export interface RequestLogOptions extends ConsoleLoggerOptions {
 	/**
-	 * The logger to write through: one of pino, or anything of its shape
-	 * (`Logger`). Without it, a simple one that writes to the console
-	 * (`consoleLogger()`), which `level` and `format` are for. Another
-	 * logger has its own.
+	 * Logger to write through: a pino logger, or any object of its shape
+	 * (`Logger`). By default, a simple logger that writes to the console
+	 * (`consoleLogger()`), which `level` and `format` configure. Another
+	 * logger has its own configuration.
 	 */
 	logger?: Logger;
 	/**
-	 * More fields for the line of a request: who asked, which tenant. It
-	 * is called when the response is there, with the context as it is
-	 * then, so with what the hooks after the log added; the type cannot
-	 * know those keys.
+	 * Returns more fields for a request's line, such as the user or the
+	 * tenant. Called when the response exists, with the context at that
+	 * point, so the context has the values that the hooks after the log
+	 * added. The type cannot know their keys.
 	 *
-	 * Nothing of a request is written unasked that could be private: no
-	 * header and no query.
+	 * By default, nothing that could be private is logged: no headers and no
+	 * query string.
 	 */
 	fields?: (ctx: BaseContext & { [key: string]: unknown }) => object;
 }
@@ -34,23 +34,23 @@ export interface RequestLogOptions extends ConsoleLoggerOptions {
 const options = defineMeta<false | LogLevel>(undefined, "log");
 
 /**
- * What a route says about its line in the log, for a route to be given
- * (or the routes after it, with `use`): `false` for no line, or the level
- * of the line where the request went well, in place of `"info"`.
+ * Configures a route's log line, for the route that it is given to (or
+ * the routes after it, with `use`): `false` for no line, or the level of
+ * the line for a request that succeeded, instead of `"info"`.
  *
  * ```ts
  * app.get("/health", logOptions(false), () => text("ok"));
  * ```
  *
- * A request that failed is written at its level all the same, unless the
- * route has no line.
+ * A request that failed is still logged at the level of its status, unless
+ * the route has no line.
  */
 export function logOptions(option: false | LogLevel) {
 	return meta(options, option);
 }
 
 /**
- * Writes a line for every request, and gives the handlers a logger,
+ * Writes a log line for every request, and gives the handlers a logger,
  * `ctx.log`.
  *
  * ```ts
@@ -63,15 +63,17 @@ export function logOptions(option: false | LogLevel) {
  * 	});
  * ```
  *
- * The line has the method, the path, the pattern of the route, the status
- * and the time in milliseconds. Its level is by the status: `error` from
- * 500, `warn` from 400, `info` below. With a `requestId()` before it, the
- * line and everything that is written through `ctx.log` has the ID.
+ * The line has the method, the path, the route's pattern, the status, and
+ * the duration in milliseconds. Its level depends on the status: `error`
+ * from 500, `warn` from 400, and `info` below that. With a `requestId()`
+ * before it, the line and every line that is written through `ctx.log`
+ * have the ID.
  *
- * It is written when the response is there, not when it has been sent: for
- * a body that is streamed, the time is the time until its headers. Put it
- * before whatever may answer in the place of a handler (a timeout), so
- * that the line has the answer that the client gets.
+ * The line is written when the response exists, not when it has been
+ * sent. For a streamed body, the duration is the time until the headers.
+ * Put `requestLog()` before any hook that can respond instead of a handler
+ * (such as a timeout), so that the line has the response that the client
+ * gets.
  */
 export function requestLog(given: RequestLogOptions = {}) {
 	const base = given.logger ?? consoleLogger(given);
@@ -133,10 +135,11 @@ export function requestLog(given: RequestLogOptions = {}) {
 }
 
 /**
- * A function for `onUnhandledError`, of `serve()` or of
- * `app.createHandler()`: what was thrown and nobody answered is written as
- * an `error`, through the logger of its request where the request has one
- * (so with its ID), and through the one that is given here otherwise.
+ * Returns a function for the `onUnhandledError` of `serve()` or of
+ * `app.createHandler()`. The function writes an unhandled error as an
+ * `error` line, through the logger of the error's request when the request
+ * has one (so the line has its ID), and through the given logger
+ * otherwise.
  *
  * ```ts
  * const logger = consoleLogger();

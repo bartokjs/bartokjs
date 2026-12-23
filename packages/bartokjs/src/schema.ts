@@ -15,12 +15,12 @@ import type { BaseContext } from "./request.ts";
 import type { Answers, ChecksBody, TakesQuery } from "./takes.ts";
 
 /**
- * A schema of any library that follows the Standard Schema specification
- * (https://standardschema.dev), such as Zod, Valibot or ArkType.
+ * Schema of any library that implements the Standard Schema specification
+ * (https://standardschema.dev), such as Zod, Valibot, or ArkType.
  *
- * This is the part of the specification's type that is used here, written
- * out so that it needs no package. A schema of such a library fits it as it
- * is.
+ * This type is the part of the specification's type that Bartok uses,
+ * written out so that it requires no package. A schema of such a library is
+ * assignable to it as it is.
  */
 export interface StandardSchema<Input = unknown, Output = Input> {
 	readonly "~standard": {
@@ -37,28 +37,31 @@ type SchemaResult<Output> =
 	| { readonly value: Output; readonly issues?: undefined }
 	| { readonly issues: readonly SchemaIssue[] };
 
-/** One thing that a schema found wrong. */
+/** Issue that a schema reports for a value. */
 export interface SchemaIssue {
 	readonly message: string;
-	/** Where in the value, as keys from the outside in. */
+	/** Location of the issue in the value, as keys from the outermost in. */
 	readonly path?: readonly (PropertyKey | { readonly key: PropertyKey })[];
 }
 
-/** What a request's part did not fit, as {@link schema} answers it. */
+/**
+ * Details of the `schemaMismatch` error of {@link schema}: the part of the
+ * request that did not match its schema, and the schema's issues.
+ */
 export interface SchemaMismatch {
-	/** The part of the request that did not fit. */
+	/** Part of the request that did not match its schema. */
 	input: "body" | "query" | "params";
 	issues: readonly SchemaIssue[];
 }
 
 /**
- * What {@link schema} answers with: the error `schemaMismatch`, a 422. An
- * error map can say what it looks like, from which part did not fit and
- * what the schema found.
+ * Error that {@link schema} responds with: `schemaMismatch`, a 422. An error
+ * map can define its response from the part that did not match and the
+ * schema's issues.
  */
 export type SchemaMismatchResponse = BuiltinErrors["schemaMismatch"];
 
-/** The parts of a request that {@link schema} can check. */
+/** Parts of a request that {@link schema} can validate. */
 export interface SchemaSlots<
 	Body extends StandardSchema<any, any> | undefined,
 	Query extends StandardSchema<any, any> | undefined,
@@ -66,35 +69,34 @@ export interface SchemaSlots<
 	Response extends ResponseSchemas | undefined = undefined,
 > {
 	/**
-	 * For `ctx.body`, which a body parser such as `parseJson` has to provide
-	 * first. The checked value replaces it.
+	 * Schema for `ctx.body`, which requires a body parser such as
+	 * `parseJson()` before it. The schema's output replaces `ctx.body`.
 	 */
 	body?: Body;
 	/**
-	 * For the query string. The schema is given what the query parser of
-	 * the route makes of it: by default the object of `parseQuery`, with a
-	 * string for a key that comes once and an array for one that comes more
-	 * than once. `queryParser()` names another parser. The result is put in
-	 * the context as `query`.
+	 * Schema for the query string. The schema validates the output of the
+	 * route's query parser. By default, that output is the object of
+	 * `parseQuery()`, with a string for a key that occurs once and an array
+	 * for a key that occurs more than once. `queryParser()` sets another
+	 * parser. The schema's output is in the context as `query`.
 	 */
 	query?: Query;
 	/**
-	 * For `ctx.params`, the parameters of the route's pattern, which are all
-	 * strings. The checked value replaces them, so a schema can turn an id
-	 * into a number. Only for a single route, since only a route has
-	 * parameters.
+	 * Schema for `ctx.params`, the parameters of the route's pattern, which
+	 * are all strings. The schema's output replaces `ctx.params`, so a schema
+	 * can convert an id to a number. Only works for a single route, because
+	 * only a route has parameters.
 	 */
 	params?: Params;
 	/**
-	 * For what the route's handler returns, by status: a schema for a body
-	 * of JSON, `true` for the status alone, with any body or none, or an
-	 * object with the bodies by content type, the headers and a description
-	 * (`DeclaredResponse`). The handler is held to it by the types, with the
-	 * body as the schema takes it (its input type) and the content type,
-	 * and has to return one of these, an error by name (`fail()`), or
-	 * decline.
-	 * Nothing is checked when the program runs. The declaration is written
-	 * to `routeResponses`, as `responses()` writes one.
+	 * Responses that the route's handler returns, by status: a schema for a
+	 * JSON body, `true` for the status alone (with any body or none), or an
+	 * object with the bodies by content type, the headers, and a description
+	 * (`DeclaredResponse`). The types require the handler to return one of
+	 * these responses (with the schema's input type as the body, and the
+	 * declared content type), an error by name (`fail()`), or to decline.
+	 * Nothing is validated at run time. The declaration is written to
+	 * `routeResponses`, as `responses()` writes one.
 	 */
 	response?: Response;
 }
@@ -133,9 +135,35 @@ type Refuses<Body, Query, Params> = [Body, Query, Params] extends [
 // What a slot needs to find in the context.
 type Needs<S, Required> = S extends StandardSchema<any, any> ? Required : {};
 
+/** Schemas that a route's input is validated with. */
+export interface RouteSchemas {
+	/**
+	 * Schema that `schema({ body })` validates the body with, whatever its
+	 * content type, after the body parser and the parser's own schema.
+	 */
+	body?: StandardSchema<any, any>;
+	/**
+	 * Content types that the route's body parser accepts, as its
+	 * `contentTypes` lists them (`application/json`, `text/*`). Each has the
+	 * schema that the parser validates a body of that type with, or
+	 * `undefined` for a type that the parser does not validate.
+	 */
+	bodyTypes?: Record<string, StandardSchema<any, any> | undefined>;
+	query?: StandardSchema<any, any>;
+	params?: StandardSchema<any, any>;
+}
+
 /**
- * Checks parts of the request against schemas, and replaces them in the
- * context by what the schemas give back, with the schemas' types.
+ * Route meta entry with the schemas that the route's input is validated
+ * with. `schema()` and the body parsers write it, for tools that describe
+ * an app. Validation does not read it, so setting it by hand validates
+ * nothing.
+ */
+export const routeSchemas = defineMeta<RouteSchemas>({}, "schemas");
+
+/**
+ * Validates parts of the request against schemas, and replaces them in the
+ * context with the schemas' outputs, with the schemas' types.
  *
  * ```ts
  * app.post(
@@ -146,36 +174,10 @@ type Needs<S, Required> = S extends StandardSchema<any, any> ? Required : {};
  * );
  * ```
  *
- * A part that does not fit is answered with the error `schemaMismatch`: a
- * 422 without a body, unless the app's error map says what to answer. The
- * entry there is given which part did not fit and what the schema found.
+ * A part that does not match its schema gets the error `schemaMismatch`, an
+ * empty 422 unless the app's error map defines its response. The error
+ * map's entry receives the part that did not match and the schema's issues.
  */
-/** The schemas that the input of a route is checked with. */
-export interface RouteSchemas {
-	/**
-	 * What `schema({ body })` checks the body with, whatever its content
-	 * type, after the parser and what that checked it with.
-	 */
-	body?: StandardSchema<any, any>;
-	/**
-	 * The content types that the route's body parser takes, as its
-	 * `contentTypes` has them (`application/json`, `text/*`), each with the
-	 * schema that the parser checks a body of that type with: `undefined`
-	 * for a type that it does not check.
-	 */
-	bodyTypes?: Record<string, StandardSchema<any, any> | undefined>;
-	query?: StandardSchema<any, any>;
-	params?: StandardSchema<any, any>;
-}
-
-/**
- * The entry of a route's meta that has the schemas its input is checked
- * with. `schema()` and the body parsers write it, for tools that describe
- * an app. Nothing reads it to decide what to check: setting it by hand
- * checks nothing.
- */
-export const routeSchemas = defineMeta<RouteSchemas>({}, "schemas");
-
 export function schema<
 	Body extends StandardSchema<any, any> | undefined = undefined,
 	Query extends StandardSchema<any, any> | undefined = undefined,

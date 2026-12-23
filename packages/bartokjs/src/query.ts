@@ -1,31 +1,35 @@
 import { defineMeta } from "./composer.ts";
 import { chain } from "./http.ts";
 
-/** What `parseQuery` makes of a query string. */
+/** Object that `parseQuery()` returns for a query string. */
 export type Query = Record<string, string | string[]>;
 
-/** What makes of a query string the value that a schema is given. */
+/**
+ * Function that parses a query string into the value that a query schema
+ * validates.
+ */
 export type QueryParser = (queryString: string) => unknown;
 
 /**
- * Makes an object of a query string: a key that comes once has its value as
- * a string, and one that comes more than once has its values as an array,
- * in the order that they came.
+ * Parses a query string into an object. A key that occurs once has its value
+ * as a string, and a key that occurs more than once has its values as an
+ * array, in the order that they were sent.
  *
  * ```ts
  * parseQuery("tag=a&limit=5"); // { tag: "a", limit: "5" }
  * parseQuery("tag=a&tag=b"); // { tag: ["a", "b"] }
  * ```
  *
- * It is the one form that a form of a browser, `URLSearchParams` and
- * OpenAPI (the style `form`, exploded) all write. Brackets and dots in a
- * key are part of the key. Keys and values are decoded as `URLSearchParams`
- * decodes them. A key of `__proto__` is left out.
+ * Browser forms, `URLSearchParams`, and OpenAPI (the `form` style,
+ * exploded) all write the query in this format, and it is the only format
+ * that they agree on. Brackets and dots in a key are part of the key. Keys
+ * and values are decoded as `URLSearchParams` decodes them. A `__proto__`
+ * key is dropped.
  *
- * It is what `schema({ query })` gives a schema unless `queryParser()`
- * names another.
+ * By default, `schema({ query })` validates the output of `parseQuery()`.
+ * `queryParser()` sets another parser.
  *
- * @param queryString The query string, with its `?` or without.
+ * @param queryString The query string, with or without its leading `?`.
  */
 export function parseQuery(queryString: string): Query {
 	const result: Query = {};
@@ -55,10 +59,11 @@ export function parseQuery(queryString: string): Query {
 const parserOfRoute = defineMeta<QueryParser>(parseQuery, "queryParser");
 
 /**
- * Names what makes of a query string the value that `schema({ query })`
- * gives its schema, for the routes that come after it: in an app, the
- * routes of the app; in a group, those of the group; in the chain of one
- * route, that route. The last one counts.
+ * Sets the parser that turns a query string into the value that
+ * `schema({ query })` validates. The parser applies to the routes that come
+ * after `queryParser()`: in an app to the app's routes, in a group to the
+ * group's routes, and in a route's own chain to that route. The last one
+ * wins.
  *
  * ```ts
  * import { parse } from "qs";
@@ -70,15 +75,16 @@ const parserOfRoute = defineMeta<QueryParser>(parseQuery, "queryParser");
  * 	.get("/search", queryParser((raw) => raw), schema({ query: Raw }), …);
  * ```
  *
- * @param parse Is given the query string without its `?`, the empty string
- * where there is none. What it throws is an error like that of any hook.
+ * @param parse Receives the query string without its `?`, or the empty
+ * string when there is no query string. An error that it throws is handled
+ * as an error that a hook throws.
  */
 export function queryParser(parse: QueryParser) {
 	return chain().meta(parserOfRoute, () => parse);
 }
 
 /**
- * The query of a request, as the parser of its route makes it. For
+ * Returns the request's query, parsed by the route's query parser. For
  * `schema()`.
  */
 export function queryOf(ctx: {

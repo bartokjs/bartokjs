@@ -1,11 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 /**
- * A middleware of Node, as Connect and Express have them: it answers the
- * request, or calls `next()` for what comes after it, or `next(error)`.
+ * Node middleware, as Connect and Express have it. A middleware responds
+ * to the request, calls `next()` to pass the request on, or calls
+ * `next(error)`.
  *
- * (Written as a method, which lets a middleware be given whose types are
- * those of Express: its request and response are Node's with more.)
+ * (Declared as a method, so that a middleware with Express's types is
+ * accepted: Express's request and response extend Node's.)
  */
 export type NodeMiddleware = {
 	middleware(
@@ -16,10 +17,9 @@ export type NodeMiddleware = {
 }["middleware"];
 
 /**
- * A middleware for errors, told from the other kind as Connect and Express
- * tell it: by its four parameters. It is called for an error of a
- * middleware before it, and for nothing else. In a list it is given
- * through {@link errorMiddleware}.
+ * Error middleware, which Connect and Express distinguish from other
+ * middleware by its four parameters. It is called only for an error of a
+ * middleware before it. In a list, add it through {@link errorMiddleware}.
  */
 export type NodeErrorMiddleware = {
 	middleware(
@@ -34,7 +34,7 @@ export type NodeErrorMiddleware = {
 export type NodeMiddlewareList = readonly NodeMiddleware[];
 
 /**
- * A middleware for errors as a member of a list.
+ * Adds an error middleware to a list of middleware.
  *
  * ```ts
  * serve(app, {
@@ -48,10 +48,10 @@ export type NodeMiddlewareList = readonly NodeMiddleware[];
  * });
  * ```
  *
- * It is for the types alone, which could not say what a function written
- * in a list takes if a list had both kinds: the function is returned as it
- * is, and is known for what it is by its four parameters. So all four have
- * to be written, also one that is not used.
+ * Only exists for the types. In a list of both kinds, TypeScript could not
+ * infer the parameter types of a function that is written inline. The
+ * function is returned unchanged, and is recognized by its four
+ * parameters. All four must be declared, even an unused one.
  */
 export function errorMiddleware(
 	middleware: NodeErrorMiddleware,
@@ -60,22 +60,23 @@ export function errorMiddleware(
 }
 
 /**
- * The middleware of a server: a list that runs before the app, or one for
- * before it and one for after it.
+ * Middleware of a server: a list that runs before the app, or a list for
+ * before the app and a list for after it.
  */
 export type NodeMiddlewareOption =
 	| NodeMiddlewareList
 	| { before?: NodeMiddlewareList; after?: NodeMiddlewareList };
 
 /**
- * Runs a list of middleware for a request, starting with an error or
- * without one, and calls `done` when the last has called `next`: with the
- * error that nothing took, if there is one.
+ * Runs a list of middleware for a request, starting with or without an
+ * error, and calls `done` when the last middleware has called `next`. `done`
+ * receives the error that no middleware handled, if there is one.
  *
- * A middleware for errors is passed by while there is no error, and the
- * others while there is one. What a middleware throws, and a promise of it
- * that rejects, is an error as what it gives to `next` is. A second call of
- * `next` does nothing; an error that comes with it is given to `late`.
+ * Error middleware is skipped while there is no error, and other middleware
+ * while there is one. An error that a middleware throws, or that its
+ * promise rejects with, counts as an error that it passes to `next`. A
+ * second call of `next` does nothing. An error that comes with it goes to
+ * `late`.
  */
 export function runMiddleware(
 	list: NodeMiddlewareList,

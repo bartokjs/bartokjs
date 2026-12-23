@@ -24,68 +24,69 @@ import type {
 import { LambdaRequest, settled, type LambdaOwner } from "./lambda-request.ts";
 
 /**
- * The options of {@link createLambdaHandler} and of
- * {@link createStreamingLambdaHandler}. `origin` and `proxy` are for a
- * function with something in front of it that the public comes by, such as
- * CloudFront in front of a function URL.
+ * Options of {@link createLambdaHandler} and
+ * {@link createStreamingLambdaHandler}. `origin` and `proxy` configure a
+ * function that clients reach through a proxy, such as CloudFront in front
+ * of a function URL.
  */
 export interface LambdaHandlerOptions extends ForwardingOptions {
 	/**
-	 * Whether the path of an event is as the client sent it, with its
-	 * percent-encoding (`true`), or decoded (`false`). A function URL gives
-	 * the first and an HTTP API of API Gateway the second, in events of one
-	 * shape.
+	 * Whether an event's path is as the client sent it, with its
+	 * percent-encoding (`true`), or decoded (`false`). Function URLs send
+	 * encoded paths, and HTTP APIs of API Gateway send decoded paths, in
+	 * events of the same shape.
 	 *
-	 * Without it, an event whose domain name is that of a function URL
-	 * (`….lambda-url.….on.aws`) is taken for the first, and every other for
-	 * the second. Say it for what the adapter cannot know: something else
-	 * that makes events of this shape.
+	 * By default, an event with a function URL's domain name
+	 * (`….lambda-url.….on.aws`) is treated as encoded, and every other event
+	 * as decoded. Set this option for other sources of events of this shape,
+	 * which the adapter cannot recognize.
 	 *
-	 * A path that came decoded is encoded again, so that nothing in it is
-	 * decoded twice. What decoding lost stays lost: a `%2F` that an HTTP
-	 * API made a slash of is a slash.
+	 * The adapter encodes a decoded path again, so that nothing in it is
+	 * decoded twice. Decoding cannot be undone: a `%2F` that an HTTP API
+	 * decoded stays a slash.
 	 */
 	encodedPath?: boolean;
 	/**
-	 * Receives an error that left no response to send, such as a header that
-	 * cannot be sent or a body that failed, and the errors that are reported
-	 * for a request, with the context of the request.
+	 * Receives the errors that happen while a response is being sent, such
+	 * as a header that cannot be sent or a body that fails, and the errors
+	 * that a request reports, with the request context.
 	 *
-	 * Without it they go to the `onUnhandledError` that the handler was made
-	 * with, and are printed with `console.error` when it has none. And when
-	 * the handler has none, this one is given what goes wrong in a run as
-	 * well: so one of the two is enough to hear of everything.
+	 * Without this option, those errors go to the handler's
+	 * `onUnhandledError`, and are printed with `console.error` if the handler
+	 * has none. If the handler has no `onUnhandledError`, this function also
+	 * receives the errors that happen while the handler runs. Setting one of
+	 * the two is enough to receive every error.
 	 */
 	onUnhandledError?: (error: unknown, ctx: BaseContext) => void;
 }
 
 /**
- * Turns a handler into the handler of a function on AWS Lambda that is
- * invoked by a function URL or by an HTTP API of API Gateway (payload
- * format 2.0), and answers with a response that is whole:
+ * Creates the handler of an AWS Lambda function that is invoked by a
+ * function URL or by an HTTP API of API Gateway (payload format 2.0), and
+ * that returns a complete response:
  *
  * ```ts
  * export const handler = createLambdaHandler(app.createHandler());
  * ```
  *
- * - The request is made of the event, which is in memory: its body is
- *   there whole, and a limit is held for what an app is given of it.
- * - A body of a response that comes over time is read to its end before
- *   anything is sent. Lambda takes 6 MB; a stream that is to reach the
- *   client as it is made needs {@link createStreamingLambdaHandler}.
- * - **What a request is given with `waitUntil()` holds the response back**:
- *   a function is stopped when it returns, so it does not return before
- *   that work is done. The streaming handler sends the response first.
- * - The address of the client is the one that the event says, and the
- *   scheme is `https`.
- * - A request has no `abortSignal`, and its `aborted` stays `false`:
- *   nothing tells a function of a client that goes away. There is no
- *   `closingSignal`.
- * - The event and what the function was given beside it are on the
- *   request's `adapter`, as `event` and `context`.
+ * - The request is created from the event, which is in memory. The whole
+ *   body is in the event, and the body limit applies to what the app
+ *   receives of it.
+ * - A streamed response body is read to its end before anything is sent.
+ *   Lambda accepts up to 6 MB. To send a stream to the client as it is
+ *   produced, use {@link createStreamingLambdaHandler}.
+ * - **`waitUntil()` delays the response**: Lambda suspends a function when
+ *   it returns, so the function does not return until that work is done.
+ *   The streaming handler sends the response first.
+ * - The client's address comes from the event, and the scheme is `https`.
+ * - A request has no `abortSignal`, and its `aborted` stays `false`.
+ *   Lambda does not notify a function when the client disconnects. There is
+ *   no `closingSignal`.
+ * - The request's `adapter` has the event as `event`, and the context
+ *   object that came with it as `context`.
  *
- * An event of another shape is not answered: the function fails, with an
- * error that says what the adapter is for.
+ * The function fails for an event of another shape, with an error that
+ * names the events that the adapter supports.
  */
 export function createLambdaHandler(
 	handler: Handler<BaseContext, SerializedResponse, any>,
@@ -124,33 +125,30 @@ export function createLambdaHandler(
 }
 
 /**
- * Turns a handler into the handler of a function on AWS Lambda whose
- * response is streamed: one behind a function URL with the invoke mode
- * `RESPONSE_STREAM`.
+ * Creates the handler of an AWS Lambda function that streams its response,
+ * behind a function URL with the invoke mode `RESPONSE_STREAM`.
  *
  * ```ts
  * export const handler = createStreamingLambdaHandler(app.createHandler());
  * ```
  *
- * It is as {@link createLambdaHandler}, but for the response:
+ * Works as {@link createLambdaHandler}, except for the response:
  *
- * - A body that comes over time is sent as it comes, and waits when the
- *   client is slower.
- * - **What a request is given with `waitUntil()` does not hold the
- *   response back**: the response is ended first, and the function
- *   returns when that work is done.
- * - A body that fails after its first chunk fails the function, once the
- *   work above is done, which is all that a function can do to say that
- *   what was sent is not the whole. A function URL ends the response for
- *   the client as it ends a whole one all the same. The error is reported
- *   before.
- * - The stream of the response is on the request's `adapter`, as
- *   `responseStream`.
+ * - A streamed body is sent as it is produced, and waits when the client
+ *   reads more slowly.
+ * - **`waitUntil()` does not delay the response**: the response ends
+ *   first, and the function returns when that work is done.
+ * - A body that fails after its first chunk makes the function fail, after
+ *   the `waitUntil()` work is done. A failed invocation is the only way for
+ *   a function to report an incomplete response. A function URL still ends
+ *   the response for the client as it ends a complete one. The error is
+ *   reported before that.
+ * - The request's `adapter` has the response stream as `responseStream`.
  *
- * It needs the global `awslambda` of Lambda's runtime for Node.js, and
- * throws where there is none. A function that is made with it answers
- * nothing useful to an invocation that is not streamed, as that of an HTTP
- * API is: use {@link createLambdaHandler} there.
+ * Requires the global `awslambda` of Lambda's runtime for Node.js, and
+ * throws without it. A function that it creates does not return a usable
+ * response to an invocation that is not a streaming one, such as an HTTP
+ * API's. Use {@link createLambdaHandler} there.
  *
  * @throws {TypeError} outside of Lambda's runtime for Node.js.
  */

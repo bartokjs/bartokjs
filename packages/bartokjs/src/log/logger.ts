@@ -1,18 +1,18 @@
-/** The levels of a log, from the least to the most. */
+/** Log levels, from the lowest to the highest. */
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
-/** Writes a line: a message, or fields and a message. */
+/** Writes a log line, with a message, or with fields and a message. */
 export interface LogMethod {
 	(message: string): void;
 	(fields: object, message?: string): void;
 }
 
 /**
- * A logger: what `requestLog()` writes through, and what a handler has as
- * `ctx.log`. It is the part of pino's logger that any logger can be: a
- * logger of pino is one as it is.
+ * A logger, which `requestLog()` writes through, and which handlers have
+ * as `ctx.log`. It is the part of pino's logger that any logger can
+ * implement, so a pino logger is a `Logger` as it is.
  *
- * Something that was thrown is given as a field, by pino's name for it:
+ * Pass a caught error as a field, with pino's name for it:
  * `log.error({ err: error }, "The mail was not sent")`.
  */
 export interface Logger {
@@ -20,20 +20,20 @@ export interface Logger {
 	info: LogMethod;
 	warn: LogMethod;
 	error: LogMethod;
-	/** A logger that writes these fields with every line. */
+	/** Returns a logger that adds these fields to every line. */
 	child(fields: object): Logger;
 }
 
-/** How `consoleLogger()` writes. */
+/** Options of `consoleLogger()`. */
 export interface ConsoleLoggerOptions {
-	/** The lowest level that is written. Without it, `"info"`. */
+	/** Lowest level that is written. By default, `"info"`. */
 	level?: LogLevel;
 	/**
-	 * A line of JSON (`"json"`), or a line to read (`"text"`). Without it,
-	 * a line to read where the output is a terminal, and JSON where it is
-	 * not: in a container, under a process manager, on a platform that
-	 * collects what is written. A runtime that cannot tell (Cloudflare
-	 * Workers) writes JSON.
+	 * Format of a line: JSON (`"json"`) or readable text (`"text"`). By
+	 * default, text when the output is a terminal, and JSON when it is not:
+	 * in a container, under a process manager, or on a platform that
+	 * collects the output. A runtime that cannot tell whether its output is
+	 * a terminal (Cloudflare Workers) writes JSON.
 	 */
 	format?: "json" | "text";
 }
@@ -51,14 +51,14 @@ const out = (
 ).process;
 
 /**
- * A simple logger that writes to the console, for where that is enough or
- * all there is: a line for each call, through the method of `console` that
- * its level has (`console.info`, `console.warn`…), which is what a
- * platform tells the levels by.
+ * Creates a simple logger that writes to the console, for when that is
+ * enough or is the only option. It writes a line for each call, through
+ * the `console` method of the line's level (`console.info`,
+ * `console.warn`…), because platforms tell the levels apart by the method.
  *
- * It has a lowest level and two forms, and nothing else: nothing is taken
- * out of what it is given, and nothing is sent anywhere. Who needs more
- * gives `requestLog()` another logger.
+ * It has a lowest level and two formats, and nothing else. It does not
+ * remove anything from the fields that it is given, and does not send
+ * anything anywhere. For more, pass another logger to `requestLog()`.
  */
 export function consoleLogger(options: ConsoleLoggerOptions = {}): Logger {
 	const level = options.level ?? "info";

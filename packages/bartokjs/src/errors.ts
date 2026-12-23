@@ -10,23 +10,23 @@ import {
 import type { SchemaMismatch } from "./schema.ts";
 
 /**
- * What the framework and its plugins answer with when something is wrong
- * with a request, unless the app has said otherwise in its error map: an
- * empty response with a status, which also carries the error's name and what
- * is known about it.
+ * An error by name: an empty response with a status, which also has the
+ * error's name and details. Bartok and its plugins respond with it when
+ * something is wrong with a request, unless the app's error map defines
+ * another response for the name.
  *
  * In a type, it stands for the error by name. Where it enters a chain, it is
- * replaced by what the error map in the context at that place returns for
- * that name; without an entry there, it stays.
+ * replaced by the return type of the error map's entry for the name in that
+ * place's context. Without an entry, it stays.
  */
 export class ErrorResponse<
 	Name extends string,
 	const Status extends number,
 	Details,
 > extends EmptyResponse<Status> {
-	/** The name of the error, which is also its key in the error map. */
+	/** The error's name, which is also its key in the error map. */
 	readonly error: Name;
-	/** What is known about this occurrence. */
+	/** Details of this occurrence of the error. */
 	readonly details: Details;
 
 	constructor(
@@ -42,33 +42,36 @@ export class ErrorResponse<
 }
 
 /**
- * The errors that the plugins that Bartok ships can fail with.
+ * Errors that the plugins shipped with Bartok can fail with.
  *
- * What the router answers when no route does is not among them: see
- * `onNoRoute`.
+ * The router's response to a request that matches no route is not one of
+ * them. See `onNoRoute`.
  */
 export interface BuiltinErrors {
 	/** The body is not JSON. */
 	invalidJson: ErrorResponse<"invalidJson", 400, undefined>;
-	/** The body is not what its codec reads: `contentType` is the codec's. */
+	/**
+	 * The codec cannot decode the body. `contentType` is the codec's content
+	 * type.
+	 */
 	invalidBody: ErrorResponse<"invalidBody", 400, { contentType: string }>;
-	/** The body is not a form, or not a whole one. */
+	/** The body is not a valid form, or the form is truncated. */
 	invalidFormData: ErrorResponse<
 		"invalidFormData",
 		400,
 		{ reason: "malformed" | "truncated" }
 	>;
 	/**
-	 * The body is over a limit. Where there is more than one, as for a form,
-	 * `limit` names the one, and `maxSize` is what it is, which for some is
-	 * a count.
+	 * The body is over a limit. When a parser has several limits, as the
+	 * form parser does, `limit` names the limit that was exceeded. `maxSize`
+	 * is the limit's value, which is a count for some limits.
 	 */
 	payloadTooLarge: ErrorResponse<
 		"payloadTooLarge",
 		413,
 		{ maxSize: number; limit?: string }
 	>;
-	/** The client takes none of the media types that a route offers. */
+	/** The client accepts none of the media types that a route offers. */
 	notAcceptable: ErrorResponse<
 		"notAcceptable",
 		406,
@@ -80,28 +83,32 @@ export interface BuiltinErrors {
 		415,
 		{ accepted: readonly string[] }
 	>;
-	/** A part of the request does not fit its schema. */
+	/** A part of the request does not match its schema. */
 	schemaMismatch: ErrorResponse<"schemaMismatch", 422, SchemaMismatch>;
 	/**
-	 * A page of another site made the browser send the request (`csrf()`).
-	 * `site` is what `Sec-Fetch-Site` said and `origin` what `Origin`
-	 * did, each `null` where the request had none. `own` is the origin
-	 * that the request was made to, when `origin` was compared with it:
-	 * `null` when `site` settled it, and for a request without a host
-	 * that is one.
+	 * A page on another site made the browser send the request (`csrf()`).
+	 * `site` is the value of `Sec-Fetch-Site`, and `origin` the value of
+	 * `Origin`. Each is `null` when the request does not have the header.
+	 * `own` is the origin that the request was sent to, when `origin` was
+	 * compared with it. `own` is `null` for a request with
+	 * `Sec-Fetch-Site`, and for a request without a valid host.
 	 */
 	crossSiteRequest: ErrorResponse<
 		"crossSiteRequest",
 		403,
 		{ site: string | null; origin: string | null; own: string | null }
 	>;
-	/** The request took longer than it has (`timeout()`): `ms` is its time. */
+	/**
+	 * The request took longer than its time limit (`timeout()`). `ms` is the
+	 * limit, in milliseconds.
+	 */
 	timeout: ErrorResponse<"timeout", 503, { ms: number }>;
 	/**
-	 * The client asked more often than it may (`rateLimit()`). `limit` is
-	 * what passes in a window, of the limit that is named `name` (`""` for
-	 * the limiter's own), and `retryAfter` in how many seconds a request
-	 * would pass again, as the `Retry-After` of the answer says.
+	 * The client sent more requests than a limit allows (`rateLimit()`).
+	 * `name` is the limit's name (`""` for the limiter's own limit), and
+	 * `limit` is the limit's value for a window. `retryAfter` is the number
+	 * of seconds until a request would pass again, as in the response's
+	 * `Retry-After` header.
 	 */
 	tooManyRequests: ErrorResponse<
 		"tooManyRequests",
@@ -111,8 +118,8 @@ export interface BuiltinErrors {
 }
 
 /**
- * An entry of an error map: what to answer for one error. It gets what is
- * known about the occurrence, and the context of the request.
+ * An error map entry: a function that creates the response for an error.
+ * It receives the error's details and the request context.
  */
 export type ErrorHandler<Details> = (
 	details: Details,
@@ -120,8 +127,9 @@ export type ErrorHandler<Details> = (
 ) => Awaitable<TypedResponse | SerializedResponse>;
 
 /**
- * An error map: entries by error name. A built-in name has to fit that
- * error's details; any other name is an error of the app or of a plugin.
+ * An error map: entries by error name. An entry for a built-in name must
+ * accept that error's details. Any other name is an app's or a plugin's
+ * error.
  */
 export type ErrorHandlers<Map> = {
 	[Name in keyof Map]: Name extends keyof BuiltinErrors
@@ -153,10 +161,10 @@ type Named<Entry, Name extends string> = Entry extends (
 	: Entry;
 
 /**
- * What a typed response becomes in a context: an error is replaced by what
- * the error map in that context returns for its name, if it has an entry.
- * An entry that returns a response without a type takes the error out of the
- * types.
+ * Resolves a typed response's type in a context. An error is replaced by
+ * the return type of the context's error map entry for its name, if there
+ * is one. An entry that returns a response that is not typed removes the
+ * error from the types.
  */
 export type ResolveErrors<Response, Ctx> =
 	Response extends ErrorResponse<infer Name, any, any>
@@ -168,10 +176,10 @@ export type ResolveErrors<Response, Ctx> =
 		: Response;
 
 /**
- * What can be given to {@link fail} as the details of an error, by the
- * context that the failure is in: what the entry for that name in the error
- * map there takes. For a name without an entry there, it is what the
- * built-in error of that name has, and for a name that is neither, anything.
+ * Details that {@link fail} accepts for an error name, in the context of
+ * the failure: the parameter type of the context's error map entry for the
+ * name. For a name without an entry, the details of the built-in error of
+ * that name. For any other name, anything.
  */
 export type DetailsIn<
 	Ctx,
@@ -185,21 +193,22 @@ export type DetailsIn<
 		: unknown;
 
 /**
- * Answers with an error by name: with what the error map in the context
- * says for it, or else with an empty response of the given status. So the
- * status is what the answer has when no entry says otherwise: an entry's
- * response has its own.
+ * Responds with an error by name. Returns the response of the context's
+ * error map entry for the name, or else an empty response with the given
+ * status. An entry's response has its own status, and the given status
+ * only applies without an entry.
  *
- * For code that does not know the app's responses: the framework's own
- * errors go through this, and a plugin's should. The app's error map then
- * decides what such an answer looks like. An app returns its own errors as
- * responses, from functions of its own, which its map's entries can call.
+ * Meant for code that cannot call the app's response functions. Bartok's
+ * own errors use `fail()`, and a plugin's errors should too. The app's
+ * error map defines their responses. An app returns its own errors as
+ * responses, from its own functions, which its error map entries can call.
  *
- * The details have to be what the entry for the name takes, where the
- * context has one: see {@link DetailsIn}. The name is not checked: one
- * that no map has an entry for is an empty response of the given status.
+ * The details must match the parameter of the context's entry for the
+ * name, if there is one. See {@link DetailsIn}. The name is not checked. A
+ * name without an entry in any map results in an empty response with the
+ * given status.
  *
- * An error that has nothing to say beyond its name leaves the details out:
+ * An error that has no details beyond its name leaves them out:
  * `fail(ctx, "maintenance", 503)`.
  */
 export function fail<

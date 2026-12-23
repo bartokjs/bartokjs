@@ -1,26 +1,29 @@
 // The values of headers, taken apart: one value with its parameters, and a
 // list of them.
 
-/** A header's value with parameters, such as a content type, taken apart. */
+/** A parsed header value with parameters, such as a content type. */
 export interface ParsedHeaderValue {
-	/** What is before the first `;`, in lower case. */
+	/** The part before the first `;`, in lowercase. */
 	value: string;
-	/** The parameters, with their names in lower case. The first one wins. */
+	/**
+	 * The parameters, with lowercase names. Of two parameters with the same
+	 * name, the first one wins.
+	 */
 	parameters: Map<string, string>;
 }
 
 /**
- * Takes apart a header's value that has parameters: `Content-Type` and
+ * Parses a header value that has parameters, such as `Content-Type` and
  * `Content-Disposition`.
  *
- * A value in quotes ends at the next quote, as the Fetch standard reads the
- * names of a form: a backslash escapes nothing.
+ * A quoted value ends at the next quote, as in the Fetch standard's parsing
+ * of form field names. A backslash does not escape anything.
  *
- * It takes what it can of a value that is not well formed. With `strict`
- * it gives `undefined` for one that another reader could take apart in
- * another way: a parameter that comes twice, text between a closing quote
- * and the next `;`, a quote in a value that does not start with one, a
- * quote that is not closed, and what is between two `;` without a `=`.
+ * Parses as much as it can of a malformed value. With `strict`, returns
+ * `undefined` for a value that another parser could read differently: a
+ * duplicate parameter, text between a closing quote and the next `;`, a
+ * quote in an unquoted value, an unclosed quote, and text between two `;`
+ * without a `=`.
  */
 export function parseHeaderValue(
 	header: string,
@@ -84,10 +87,9 @@ export function parseHeaderValue(
 }
 
 /**
- * Takes apart a header's value that is a list, as `Accept` and
- * `Accept-Language` are: the items between the commas that are not in
- * quotes, each as `parseHeaderValue` gives it. An item with nothing in it
- * is left out.
+ * Parses a header value that is a list, such as `Accept` and
+ * `Accept-Language`. Returns the items between the commas outside quotes,
+ * each parsed by `parseHeaderValue()`. Empty items are left out.
  *
  * ```ts
  * parseHeaderList("text/html, application/json;q=0.9");

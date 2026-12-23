@@ -3,12 +3,12 @@ import type { JsonType, TypedResponse } from "./response.ts";
 import type { StandardSchema } from "./schema.ts";
 
 /**
- * What the declarations in a chain's responses are made of: a typed
- * response by its shape, so that it goes where the typed responses of a
- * chain go (through `use()`, to the routes after a hook, through an error
- * map), and one of no status, of no content type and of no body, so that
- * a property that is read of the responses of one status
- * (`Extract<R, { status: 404 }>["typedBody"]`) has nothing of it.
+ * Base type of the declarations among a chain's responses. A declaration
+ * is a typed response by its shape, so it travels where a chain's typed
+ * responses travel: through `use()`, to the routes after a hook, and
+ * through an error map. It has no status, content type, or body, so it
+ * adds nothing to a property that is read from the responses of one status
+ * (`Extract<R, { status: 404 }>["typedBody"]`).
  */
 export interface Marker extends TypedResponse<never, never, never, never> {
 	readonly $clientBody: never;
@@ -17,14 +17,14 @@ export interface Marker extends TypedResponse<never, never, never, never> {
 declare const DECLARES: unique symbol;
 
 /**
- * Among the responses of a chain or of a route: the statuses that were
- * declared for it, with `responses()` or `schema({ response })`. Type only:
- * no response is ever one.
+ * Declaration of the statuses that `responses()` or `schema({ response })`
+ * declares for a chain or a route, among its responses. Exists only in the
+ * types: no response has this type at run time.
  *
- * It is a typed response by its shape, of no status, so that it goes where
- * the typed responses of a chain go: through `use()`, to the routes after a
- * hook, and through an error map. `Undeclared` reads it there, and a typed
- * client passes it over.
+ * `Declares` is a typed response by its shape, with no status, so it
+ * travels where a chain's typed responses travel: through `use()`, to the
+ * routes after a hook, and through an error map. `Undeclared` reads it, and
+ * the typed client ignores it.
  */
 export interface Declares<Status extends number> extends Marker {
 	readonly [DECLARES]: Status;
@@ -33,9 +33,9 @@ export interface Declares<Status extends number> extends Marker {
 declare const RAISES: unique symbol;
 
 /**
- * Among the responses of a chain or of a route: the names of the errors
- * that were declared there, with `failsWith()`. Type only, and a
- * typed response by its shape, as {@link Declares} is.
+ * Declaration of the errors by name that `failsWith()` declares for a chain
+ * or a route, among its responses. Exists only in the types, and is a typed
+ * response by its shape, as {@link Declares} is.
  */
 export interface FailsWith<Name extends string> extends Marker {
 	readonly [RAISES]: Name;
@@ -44,12 +44,11 @@ export interface FailsWith<Name extends string> extends Marker {
 declare const RAISED: unique symbol;
 
 /**
- * Among the responses of a route: an error that the route fails with and that
- * an entry of the error map answers, by its name, with the statuses that
- * the entry declared for it (`responses(map, fn)`). Type only, as
- * {@link Declares} is. The statuses are declared for the route where the
- * route declares the error (`failsWith()`): `Undeclared` sees to
- * that.
+ * Declaration of an error by name that a route fails with and that an error
+ * map entry handles, with the statuses that the entry declares
+ * (`responses(map, fn)`), among the route's responses. Exists only in the
+ * types, as {@link Declares} does. `Undeclared` counts the statuses as
+ * declared only for a route that declares the error (`failsWith()`).
  */
 export interface MappedError<
 	Name extends string,
@@ -73,20 +72,21 @@ export interface MappedError<
  * ```
  */
 export interface DeclaredResponse {
-	/** For a tool that describes the app. */
+	/** Description of the response, for tools that describe the app. */
 	readonly description?: string;
 	/**
-	 * The body, by media type without parameters (`text/csv`, or a range:
-	 * `image/*`, `*\/*`): a schema, or `true` for a body that has none,
-	 * such as a file. Without it, nothing is declared of a body.
+	 * Response body by media type, without parameters (`text/csv`, or a
+	 * range such as `image/*` or `*\/*`). A value is a schema, or `true` for
+	 * a body without a schema, such as a file. Without `content`, the body is
+	 * not declared.
 	 */
 	readonly content?: {
 		readonly [type: string]: StandardSchema<any, any> | true;
 	};
 	/**
-	 * The headers of the response, by name: a schema for the value, or
-	 * `true` for any string. For a tool that describes the app: no type
-	 * holds a response to them.
+	 * Response headers by name. A value is a schema for the header's value,
+	 * or `true` for any string. Only tools that describe the app read
+	 * `headers`. The type checker does not check a response's headers.
 	 */
 	readonly headers?: {
 		readonly [name: string]: StandardSchema<any, any> | true;
@@ -94,10 +94,10 @@ export interface DeclaredResponse {
 }
 
 /**
- * What is declared as answered, by status: a schema for a body of JSON,
- * `true` for the status alone, which says nothing of a body, or a
- * {@link DeclaredResponse} for another content type, more than one, the
- * headers, or a description.
+ * Declared responses by status. A value is a schema for a JSON body, `true`
+ * to declare the status without its body, or a {@link DeclaredResponse} to
+ * declare another content type, several content types, the headers, or a
+ * description.
  */
 export interface ResponseSchemas {
 	readonly [status: number]: StandardSchema<any, any> | true | DeclaredResponse;
@@ -134,10 +134,11 @@ type Bodies<Map> = {
 }[keyof Map & number];
 
 /**
- * The typed responses that a declaration has: any of a status that is
- * declared without a body, and for each status with one a response of each
- * of its content types whose body is what the schema takes. A schema alone
- * is for JSON.
+ * Typed responses that a declaration allows. A status that is declared
+ * without a body allows any typed response with that status. A status that
+ * is declared with a body allows, for each of its content types, a response
+ * whose body is the schema's input type. A schema alone declares a JSON
+ * body.
  */
 export type AnsweredBy<Map> =
 	| TypedResponse<
@@ -154,44 +155,46 @@ export type AnsweredBy<Map> =
 	| Bodies<Map>;
 
 /**
- * What was declared for a route, by status: every declaration for the
- * status, in the order of the chain. A schema alone is there as the
- * content of `application/json`, and a status alone as a declaration with
- * nothing in it.
+ * A route's declared responses by status. Each status has a list of its
+ * declarations, in the chain's order. A schema alone is stored as the
+ * content for `application/json`, and a status alone as an empty
+ * declaration.
  */
 export interface RouteResponses {
 	readonly [status: number]: readonly DeclaredResponse[];
 }
 
 /**
- * The entry of a route's meta that has what its chains declared that the
- * route answers with: `responses()` and `schema({ response })` write it,
- * for tools that describe an app. Nothing reads it to decide what to send.
+ * Meta entry with the responses that a route's chains declare.
+ * `responses()` and `schema({ response })` write it. Tools that describe an
+ * app read it, and so does `checkResponses()`.
  */
 export const routeResponses = defineMeta<RouteResponses>({}, "responses");
 
 /**
- * The entry of a route's meta that has what the entries of the error maps
- * before the route declared, by the name of the error. An entry of an error
- * map that declares nothing has no entry here.
+ * Meta entry with the responses that the error map entries before a route
+ * declare, by the error's name. An error map entry that declares no
+ * response has no entry here.
  */
 export const errorResponses = defineMeta<
 	Readonly<Record<string, RouteResponses>>
 >({}, "errorResponses");
 
 /**
- * The entry of a route's meta that has the errors that the route can fail with
- * by name, each with the status that it has when no error map answers it.
- * `failsWith()` writes it, and so does everything of Bartok's own that fails with
- * an error. For tools that describe an app: nothing reads it to decide what
- * to send.
+ * Meta entry with the errors by name that a route can fail with, each with
+ * its status when no error map entry handles it. `failsWith()` writes it,
+ * and so do Bartok's own parsers and plugins that fail with an error. Tools
+ * that describe an app read it, and so does `checkResponses()`.
  */
 export const routeErrors = defineMeta<Readonly<Record<string, number>>>(
 	{},
 	"errors",
 );
 
-/** What the meta is after errors were declared, given what it was. */
+/**
+ * Returns a function that takes the value of `routeErrors` and returns it
+ * with the declared errors added.
+ */
 export function failingWith(
 	map: Readonly<Record<string, number>>,
 ): (current: Readonly<Record<string, number>>) => Record<string, number> {
@@ -236,7 +239,10 @@ function inFull(
 	return declared;
 }
 
-/** What the meta is after a declaration, given what it was. */
+/**
+ * Returns a function that takes the value of `routeResponses` and returns
+ * it with the declaration added.
+ */
 export function declaring(
 	map: ResponseSchemas,
 ): (current: RouteResponses) => RouteResponses {

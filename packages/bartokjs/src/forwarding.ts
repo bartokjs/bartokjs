@@ -6,67 +6,69 @@ import {
 import { isValidHost } from "./request-target.ts";
 
 /**
- * Which proxies are believed:
+ * Trusted proxies:
  *
- * - a number: that many, counted from the server. `1` is one nginx, or the
- *   router of a hosting platform, in front of it.
+ * - a number: that many proxies, counted from the server. `1` is a single
+ *   nginx, or a hosting platform's router, in front of the server.
  * - a list of addresses and ranges (`"10.0.0.0/8"`, `"127.0.0.1"`,
- *   `"fd00::/8"`): whatever connects from one of them, and whatever one of
- *   them says came through another of them.
- * - a function, for anything else. It is given an address, and how many
- *   proxies it is away from the server: `0` is what connected.
+ *   `"fd00::/8"`): the peer that connected, if it is in the list, and then
+ *   the header's entries from the end, as long as each one is in the list.
+ * - a function, for any other case. It receives an address, and its number
+ *   of hops from the server: `0` is the peer that connected.
  *
- * There is no `true`: a proxy adds to what the client sent, so the far end of
- * what it says is the client's to write.
+ * There is no `true`. A proxy appends to the header that the client sent, so
+ * the start of the header is what the client wrote.
  */
 export type ProxyTrust =
 	number | readonly string[] | ((address: string, hop: number) => boolean);
 
-/** What a proxy in front of the server is believed, and where it says it. */
+/**
+ * Options for the proxies in front of the server: which ones are trusted,
+ * and which headers are read.
+ */
 export interface ProxyOptions {
-	/** Which proxies are believed. */
+	/** Trusted proxies. */
 	trust: ProxyTrust;
 	/**
-	 * The header that has the address of the client. The default is
-	 * `"x-forwarded-for"`. `"forwarded"` is the header of RFC 7239. A proxy
-	 * that has a header of its own with the one address (`"x-real-ip"`,
-	 * `"cf-connecting-ip"`) is named the same way. `false`: none is believed,
-	 * and `remoteAddress` stays the address of what connected.
+	 * The header that has the client's address. The default is
+	 * `"x-forwarded-for"`. `"forwarded"` is the header of RFC 7239. A proxy's
+	 * own header with a single address (`"x-real-ip"`, `"cf-connecting-ip"`)
+	 * is named the same way. With `false`, no header is trusted, and
+	 * `remoteAddress` stays the address of the peer that connected.
 	 */
 	address?: string | false;
 	/**
-	 * The header that has the scheme that the client came by. The default is
-	 * `"x-forwarded-proto"`; `"forwarded"` is the header of RFC 7239. `false`:
-	 * none is believed.
+	 * The header that has the scheme that the client used. The default is
+	 * `"x-forwarded-proto"`. `"forwarded"` is the header of RFC 7239. With
+	 * `false`, no header is trusted.
 	 */
 	scheme?: string | false;
 	/**
-	 * The header that has the host that the client asked for, such as
-	 * `"x-forwarded-host"`, or `"forwarded"`. **The default is `false`**: a
-	 * proxy that adds the client's address does not by that take a host
-	 * away that the client wrote into this header itself, so it is believed
+	 * The header that has the host that the client requested, such as
+	 * `"x-forwarded-host"` or `"forwarded"`. **The default is `false`.** A
+	 * proxy that adds the client's address does not necessarily remove a
+	 * host that the client wrote into this header itself. Name the header
 	 * only when the proxy is known to set it.
 	 */
 	host?: string | false;
 }
 
 /**
- * What an adapter is told of where its server stands. With either of them
- * `scheme`, `rawHost` and `remoteAddress` of a request say what the public
- * sees, and so do `toURL()` and `toWebRequest()`.
+ * Options of an adapter for a server behind a proxy, or with a single
+ * public address. With either option, a request's `scheme`, `rawHost`, and
+ * `remoteAddress` have the public values, and so do `toURL()` and
+ * `toWebRequest()`.
  */
 export interface ForwardingOptions {
 	/**
-	 * The scheme and the host that the public reaches the server by, such as
-	 * `"https://example.com"`, for a server that has one address. Every
-	 * request has them as its `scheme` and `rawHost` then, and no header is
-	 * believed for either.
+	 * The server's public scheme and host, such as `"https://example.com"`,
+	 * for a server with a single public address. Every request has them as
+	 * its `scheme` and `rawHost`, and no header is trusted for either.
 	 */
 	origin?: string;
 	/**
-	 * What a proxy in front of the server is believed: see
-	 * {@link ProxyOptions}. `proxy: 1` and the like are short for
-	 * `proxy: { trust: 1 }`.
+	 * Trusted proxies in front of the server. See {@link ProxyOptions}.
+	 * `proxy: 1` and the like are short for `proxy: { trust: 1 }`.
 	 */
 	proxy?: ProxyTrust | ProxyOptions;
 }
@@ -77,18 +79,18 @@ export interface ForwardingOptions {
  */
 export interface ListenerForwardingOptions extends ForwardingOptions {
 	/**
-	 * The server listens on a Unix domain socket: what connects has no
-	 * address, and is believed as the first proxy whatever `proxy` lists,
-	 * since it is a program on the same machine that may write to the
-	 * socket's file. `serve()` says it for a server that was given `unix`.
-	 * Nothing is believed without `proxy`.
+	 * Whether the server listens on a Unix domain socket. A peer that
+	 * connects to the socket has no address, and is trusted as the first
+	 * proxy, whatever `proxy` lists, because it is a process on the same
+	 * machine with write permission on the socket file. `serve()` sets this
+	 * option for a server with `unix`. Without `proxy`, no proxy is trusted.
 	 */
 	unixSocket?: boolean;
 }
 
 /**
- * The options of {@link ForwardingOptions}, checked and made ready, for an
- * adapter: see {@link behindProxy}.
+ * {@link ForwardingOptions}, validated and prepared for an adapter. See
+ * {@link behindProxy}.
  */
 export interface Forwarding {
 	/** The scheme of the `origin`, when there is one. */
@@ -96,16 +98,16 @@ export interface Forwarding {
 	/** The host of the `origin`, when there is one. */
 	readonly host: string | undefined;
 	/**
-	 * The address of the client, as the proxies that are believed say it,
-	 * given the headers of a request and the address of what connected.
-	 * `undefined` when no address is asked for.
+	 * Returns the client's address that the trusted proxies report, from a
+	 * request's headers and the peer's address. `undefined` when `address`
+	 * is `false`.
 	 */
 	readonly addressOf:
 		| ((headers: RequestHeaders, peer: string | null) => string | null)
 		| undefined;
 	/**
-	 * The scheme that the client came by, or `undefined` when nothing that
-	 * is believed says it.
+	 * Returns the scheme that the client used, or `undefined` when no
+	 * trusted proxy reports it.
 	 */
 	readonly schemeOf:
 		| ((
@@ -113,18 +115,23 @@ export interface Forwarding {
 				peer: string | null,
 		  ) => "http" | "https" | undefined)
 		| undefined;
-	/** The host that the client asked for, or `undefined` likewise. */
+	/**
+	 * Returns the host that the client requested, or `undefined` when no
+	 * trusted proxy reports it.
+	 */
 	readonly hostOf:
 		| ((headers: RequestHeaders, peer: string | null) => string | undefined)
 		| undefined;
 }
 
 /**
- * Checks the options and makes them ready. Returns `undefined` when they
- * ask for nothing, so that an adapter can leave its requests as they are.
+ * Validates and prepares the options. Returns `undefined` when the options
+ * configure nothing, so that an adapter can leave its requests unchanged.
  *
- * @throws {TypeError} for an `origin` that is none, a `trust` that is
- * neither of the three, and a list with what is no address or range.
+ * @throws {TypeError} for an invalid `origin`, a `trust` that is not a
+ * non-negative integer, a list, or a function, a list entry that is not an
+ * IP address or a range, and a header option that is not a header name or
+ * `false`.
  */
 export function createForwarding(
 	options: ListenerForwardingOptions,
@@ -543,17 +550,18 @@ interface ConnectionSide extends BartokRequest {
 }
 
 /**
- * Makes of the class of an adapter's requests one whose requests say what
- * the public sees: `scheme`, `rawHost` and `remoteAddress` as the `origin`
- * has them and as the proxies that are believed say, and `toURL()` and
- * `toWebRequest()` with them. What the connection itself says is what the
- * class that is given says, and is asked only where it is needed.
+ * Extends an adapter's request class so that its requests have the public
+ * values: `scheme`, `rawHost`, and `remoteAddress` from the `origin` and
+ * from the trusted proxies, and `toURL()` and `toWebRequest()` with those
+ * values. The connection's own values come from the given class, which is
+ * only read where they are needed.
  *
- * An adapter makes the class once, when it is given the options, and only
- * when {@link createForwarding} returns something: so a server that is not
- * told of a proxy has the requests that it had.
+ * An adapter creates the class once, when it receives the options, and only
+ * when {@link createForwarding} returns a value. So a server without a
+ * configured proxy or origin keeps its requests unchanged.
  *
- * The three have to be accessors of the class that is given, not fields.
+ * `scheme`, `rawHost`, and `remoteAddress` must be accessors of the given
+ * class, not fields.
  */
 export function behindProxy<
 	Base extends abstract new (...args: any[]) => ConnectionSide,

@@ -31,18 +31,19 @@ export interface FakeS3 {
 	credentials: { accessKeyId: string; secretAccessKey: string };
 	objects: Map<string, FakeObject>;
 	uploads: Map<string, FakeUpload>;
-	/** Every request that came: `PUT /bucket/key?query`. */
+	/** Every request that the fake received, as `PUT /bucket/key?query`. */
 	requests: string[];
-	/** The headers of each of them. */
+	/** The headers of each request. */
 	seen: IncomingHttpHeaders[];
 	/**
-	 * What the next requests are answered with instead, one for each: a
-	 * status, or `copy` for a copy that says 200 and then that it failed.
-	 * `match` says which requests it is for.
+	 * Failures that the next requests get instead of their responses, one
+	 * for each request: a status code, or `copy` for a copy that responds
+	 * with 200 and then reports that it failed. `match` selects the requests
+	 * that they apply to.
 	 */
 	failing: (number | "copy")[];
 	match: (request: string) => boolean;
-	/** How many keys or uploads a list has at most. */
+	/** Maximum number of keys or uploads in a page of a list. */
 	pageSize: number;
 	close(): Promise<void>;
 }

@@ -22,7 +22,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { CHECKS, type FixtureOptions, type Runtime } from "./fixture-main.ts";
 import { hasRuntime } from "./fixture-runtime.ts";
 
-/** A `serve()` to test: what it runs on, and how its fixture is started. */
+/** A `serve()` under test: its runtime, and how to start its fixture. */
 export interface ServeSuite {
 	runtime: Runtime;
 	command: string;

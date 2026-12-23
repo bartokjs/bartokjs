@@ -12,50 +12,53 @@ import { weakTag } from "./tag.ts";
 
 export interface EtagOptions {
 	/**
-	 * Whether a response that has no tag is given one, made of its body.
-	 * With `false` only the tags and the dates that the routes set are
-	 * compared. A function makes the tag in place of `weakTag`: what it
-	 * returns is the header, with its quotes.
+	 * Computes an `ETag` from the body for a response that has none. With
+	 * `false`, only the tags and the dates that the routes set are compared.
+	 * A function computes the tag in place of `weakTag()`, and returns the
+	 * header's value, including its quotes.
 	 * @default true
 	 */
 	tag?: boolean | ((body: string | Uint8Array) => string);
 	/**
-	 * Up to how many bytes of a body that is a stream are held back, so
-	 * that it can be given a tag: the client gets nothing of it until it
-	 * has ended. A body that turns out larger is sent on without a tag,
-	 * from where it was. Never a stream of events (`text/event-stream`), a
-	 * file, or a connection that is taken over.
-	 * @default 0, which leaves every stream alone
+	 * Maximum size in bytes of a streamed body that is buffered to compute
+	 * its tag. The client receives none of a buffered body until the stream
+	 * ends. A stream that turns out to be larger is sent on from the point
+	 * that it reached, without a tag. Event streams (`text/event-stream`),
+	 * files, and upgraded connections are never buffered.
+	 * @default 0, which buffers no stream
 	 */
 	collect?: number;
 }
 
 /**
- * Answers a request that has what it asks for already with a 304, which
- * has no body:
+ * Adds an `ETag` to the responses of the routes after it, and answers a
+ * conditional request with a 304, which has no body, when the client's copy
+ * is current:
  *
  * ```ts
  * const app = bartok()
  * 	.use(etag())
- * 	.get("/books/:id", (ctx) => json(db.book(ctx.params.id)));
+ * 	.get("/books/{id}", (ctx) => json(db.book(ctx.params.id)));
  * ```
  *
- * A response with the status 200 to a `GET` or a `HEAD` is given an `ETag`
- * made of its body (`weakTag`), unless it has one. Then its tag is looked
- * for in the `If-None-Match` of the request, or, for a request without
- * one, its `Last-Modified` is held against `If-Modified-Since`.
+ * A response with the status 200 to a `GET` or a `HEAD` gets an `ETag`
+ * computed from its body (`weakTag()`), unless it already has one.
+ * `etag()` then looks for the tag in the request's `If-None-Match`. If the
+ * request has no `If-None-Match`, `etag()` compares the response's
+ * `Last-Modified` with the request's `If-Modified-Since`.
  *
- * **It saves what is sent, not what is done**: the handler has run and the
- * body is made by the time there is something to compare. A handler that
- * knows a version of what it gives before it makes it (a row's time of
- * change) saves the work as well by asking itself.
+ * **It saves bandwidth, not work.** By the time there is a tag to compare,
+ * the handler has run and the body exists. A handler that knows the
+ * version of its data before it creates the response (such as a row's
+ * modification time) can save the work too, by checking the request itself.
  *
- * A body that is a stream has no tag made unless `collect` says so. A tag
- * that its route set is compared all the same.
+ * A streamed body gets no computed tag unless `collect` is set. A tag that
+ * the route set for a streamed body is still compared.
  *
- * `cache()` does this by itself for what it keeps. With both, this one
- * belongs before the cache: after it, a 304 would be made where the cache
- * looks for a response to keep, and it keeps no 304.
+ * `cache()` does the same for the responses that it caches. With both,
+ * `etag()` belongs before the cache. After the cache, `etag()` would turn a
+ * response into a 304 before the cache could store it, and the cache never
+ * stores a 304.
  */
 export function etag(options: EtagOptions = {}) {
 	const make =
@@ -164,7 +167,7 @@ async function collected(
 
 interface Source {
 	next(): Promise<IteratorResult<Uint8Array, unknown>>;
-	/** For a body that will not be read on. */
+	/** Cancels a body that will not be read further. */
 	stop(): unknown;
 }
 

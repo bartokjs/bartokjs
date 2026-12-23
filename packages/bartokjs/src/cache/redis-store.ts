@@ -4,9 +4,9 @@ import type { CacheSerializationOptions, CacheStore } from "./store.ts";
 
 export interface RedisCacheStoreOptions {
 	/**
-	 * What every key has before it in the database, so that a cache does
-	 * not meet what else is kept there, or another cache. Two stores on one
-	 * client with two prefixes are two caches.
+	 * The prefix of every key in the database, so that the cache's keys do
+	 * not collide with other data there, or with another cache's. Two stores
+	 * on one client with two prefixes are two caches.
 	 * @default "cache:"
 	 */
 	prefix?: string;
@@ -14,13 +14,13 @@ export interface RedisCacheStoreOptions {
 }
 
 /**
- * Keeps what a cache has in Redis or Valkey, each value with the time
- * after which the database forgets it.
+ * Creates a cache store in Redis or Valkey, where each value has an
+ * expiration time, after which the database deletes it.
  *
- * The client is the one that the session store takes: `ioredis`,
- * `iovalkey`, or `redis` (node-redis, version 4 and later), connected. The
- * database counts in seconds, so a value is kept for up to a second
- * longer than asked.
+ * The client is one that the session store takes: `ioredis`, `iovalkey`,
+ * or `redis` (node-redis, version 4 and later), and must be connected. The
+ * database counts in seconds, so a value is kept for up to a second longer
+ * than requested.
  */
 export function redisCacheStore(
 	client: RedisClient,

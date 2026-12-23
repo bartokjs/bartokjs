@@ -17,26 +17,25 @@ export interface ResponseHeaders extends RequestHeaders {
 	getSetCookie(): string[];
 }
 
-/** What headers can be created from. */
+/** Initial headers, as a record or as name-value pairs. */
 export type HeadersInit =
 	Record<string, string> | Iterable<readonly [string, string]>;
 
 const SET_COOKIE = "set-cookie";
 
 /**
- * Bartok's own headers. They behave like the Fetch API's `Headers`, with one
- * difference: names and values are not checked here. An invalid one is
- * refused when the response is written, which is where the platform checks
- * anyway.
+ * Bartok's own headers. Behaves like the Fetch API's `Headers`, except that
+ * it does not validate names and values. The platform rejects an invalid
+ * name or value when the response is written.
  *
- * A Fetch `Headers` costs several times as much to create and fill, on every
- * runtime, and a server does that for each response.
+ * Creating and filling a Fetch `Headers` is several times slower on every
+ * runtime, and a server does it for each response.
  */
 export class BartokHeaders implements ResponseHeaders {
 	/**
-	 * For adapters: names and values alternating, with names in lower case.
-	 * `set-cookie` may appear more than once. Not sorted, and not to be
-	 * changed from outside.
+	 * Names and values, alternating, for adapters. Names are lowercase.
+	 * `set-cookie` can appear more than once. The entries are not sorted,
+	 * and must not be changed from outside.
 	 */
 	readonly flat: string[] = [];
 

@@ -35,8 +35,7 @@ export function toBase64Url(input: Uint8Array): string {
 }
 
 /**
- * A key of the Web Crypto API, by the name that the types of the runtime
- * have for it (`CryptoKey`).
+ * A Web Crypto API key, by the runtime's own type for it (`CryptoKey`).
  */
 export type SessionKey = Parameters<typeof crypto.subtle.exportKey>[1];
 
@@ -71,7 +70,7 @@ export function generateSignatureKey(): Promise<SessionKey> {
 	]) as Promise<SessionKey>;
 }
 
-/** Signs `data`, which is good for `maxAge` milliseconds. */
+/** Signs `data`, which stays valid for `maxAge` milliseconds. */
 export async function sign(
 	data: string,
 	key: SessionKey,
@@ -89,8 +88,8 @@ export async function sign(
 }
 
 /**
- * What was signed, when one of the keys signed it and its time is not over,
- * and `null` otherwise.
+ * Returns the signed data if one of the keys signed it and it has not
+ * expired, and `null` otherwise.
  */
 export async function verify(
 	signed: string,
@@ -134,7 +133,7 @@ export function importEncryptionKey(key: string): Promise<SessionKey> {
 	);
 }
 
-/** Encrypts `data`, which is good for `maxAge` milliseconds. */
+/** Encrypts `data`, which stays valid for `maxAge` milliseconds. */
 export async function encrypt(
 	data: string,
 	key: SessionKey,
@@ -154,8 +153,8 @@ export async function encrypt(
 }
 
 /**
- * What was encrypted, when one of the keys did it and its time is not over,
- * and `null` otherwise.
+ * Returns the decrypted data if one of the keys encrypted it and it has
+ * not expired, and `null` otherwise.
  */
 export async function decrypt(
 	encrypted: string,

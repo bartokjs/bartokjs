@@ -21,38 +21,40 @@ export type NodeIncoming = IncomingMessage | Http2ServerRequest;
 
 export type NodeOutgoing = ServerResponse | Http2ServerResponse;
 
-/** What a request of the Node adapter has as its `adapter`. */
+/** The `adapter` of a request of the Node adapter. */
 export interface NodeAdapter {
 	readonly name: "node-http";
 	/**
 	 * Node's own request. Its `url` is the request target exactly as the
-	 * client sent it, before anything was made of it.
+	 * client sent it, before any parsing.
 	 */
 	readonly req: NodeIncoming;
 	/**
 	 * Node's own response. Writing to it takes the response away from
-	 * Bartok, which will still try to write its own.
+	 * Bartok, which still tries to write its own.
 	 */
 	readonly res: NodeOutgoing;
 	/**
-	 * The connection, for a request that asks for another protocol and came
-	 * by the server's `upgrade` event (`createNodeUpgradeListener`), and
-	 * what was read from it beyond the request. A body that is marked with
-	 * `UPGRADE` is given the request for these.
+	 * Connection of an upgrade request that came through the server's
+	 * `upgrade` event (`createNodeUpgradeListener()`), and the bytes that
+	 * were read from it after the request. A body that is marked with
+	 * `UPGRADE` receives the request, and gets these from it.
 	 */
 	readonly upgrade?: NodeUpgrade;
 }
 
-/** What Node gives a listener of `upgrade` beside the request. */
+/**
+ * Arguments that Node passes to a listener for `upgrade` with the request.
+ */
 export interface NodeUpgrade {
 	readonly socket: Duplex;
 	readonly head: Buffer;
 }
 
 /**
- * The connection of each request that came by the `upgrade` event, by its
- * response. Kept here and not on the request, where every request would
- * have a place for it.
+ * Connection of each request that came through the `upgrade` event, keyed
+ * by the request's response. Kept here and not on the request, so that
+ * other requests do not need a field for it.
  *
  * @internal
  */
@@ -74,10 +76,10 @@ export class NodeRequest implements BartokRequest {
 	 * absolute-form target that does not agree with the `Host` header, or an
 	 * HTTP/2 `:scheme` other than `http` and `https`.
 	 *
-	 * With `lazyAbort`, no listener is attached to notice the client going
-	 * away until `abortSignal` is read (see `NodeListenerOptions`).
+	 * With `lazyAbort`, no listener that detects a disconnecting client is
+	 * attached until `abortSignal` is read (see `NodeListenerOptions`).
 	 *
-	 * The request is one of the class that this is called on.
+	 * The request is an instance of the class that this method is called on.
 	 */
 	static create(
 		this: typeof NodeRequest,

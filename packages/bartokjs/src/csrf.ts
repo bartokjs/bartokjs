@@ -4,19 +4,19 @@ import { failingWith, routeErrors } from "./declared.ts";
 import { chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
 
-/** Whose requests `csrf()` lets through besides the site's own. */
+/** Options of `csrf()`. */
 export interface CsrfOptions {
 	/**
-	 * Other origins whose requests are taken as the site's own: one origin,
-	 * a list of them, or a function that says whether an origin is one. An
-	 * origin is written as the browser sends it: `https://app.example.com`,
-	 * without a slash at its end.
+	 * Other origins whose requests are treated as the site's own: a single
+	 * origin, a list of origins, or a function that returns whether an
+	 * origin is one of them. Write an origin as browsers send it, such as
+	 * `https://app.example.com`, without a trailing slash.
 	 *
-	 * Without it, a request that a page of another origin made the browser
-	 * send is refused, also from a subdomain beside this one.
+	 * By default, `csrf()` rejects a request that a page of another origin
+	 * made the browser send, even from a sibling subdomain.
 	 *
-	 * A function is asked only for a request that would be refused, and
-	 * never for the origin `null`, which is nobody's.
+	 * The function is only called for a request that would be rejected, and
+	 * never for the origin `null`, which is an opaque origin.
 	 */
 	origins?:
 		| string
@@ -25,9 +25,10 @@ export interface CsrfOptions {
 }
 
 /**
- * Refuses a request that a page of another site made a browser send, with
- * what the browser keeps for this one (cookies, HTTP authentication): a
- * form of another site that posts here, a script of it that fetches.
+ * Rejects a request that a page on another site made a browser send with
+ * its credentials for this site (cookies, HTTP authentication), such as a
+ * form on another site that posts here, or a script there that calls
+ * `fetch`.
  *
  * ```ts
  * const app = bartok()
@@ -35,28 +36,31 @@ export interface CsrfOptions {
  * 	.post("/transfer", parseBody(), (ctx) => transfer(ctx.body));
  * ```
  *
- * There is no token to put into a form, and nothing is kept. It goes by
- * what the browser says of the request, which a page cannot change:
+ * There is no token to put into a form, and nothing is stored. `csrf()`
+ * relies on the headers that the browser sets on the request, which a page
+ * cannot change:
  *
- * - **A `GET`, a `HEAD` and an `OPTIONS` pass.** They are what a link, an
- *   image and a preflight send, so a route for them should change nothing.
+ * - **`GET`, `HEAD`, and `OPTIONS` requests pass.** They are what a link,
+ *   an image, and a preflight send, so a route for them should not change
+ *   anything.
  * - **With `Sec-Fetch-Site`**, which every current browser sends over
- *   HTTPS and to `localhost`: `same-origin` passes, and so does `none`,
- *   which is what the visitor did themselves. Everything else is refused.
- * - **Without it, with `Origin`**: the origin has to be the one that the
- *   request was made to, scheme, host and port. That is what the request
- *   says of itself (`request.toURL()`), so behind a proxy that ends TLS
- *   the server has to be told so: see the options `origin` and `proxy` of
- *   `serve()`.
- * - **With neither**, the request passes: it is not from a browser, or
- *   from one so old that it says nothing.
+ *   HTTPS and to `localhost`, `same-origin` passes. `none` passes too,
+ *   which means that the visitor started the request. Every other value is
+ *   rejected.
+ * - **Without `Sec-Fetch-Site`**, the `Origin` header must be the origin
+ *   that the request was sent to: scheme, host, and port, as
+ *   `request.toURL()` returns them. So a server behind a proxy that
+ *   terminates TLS must be configured with its origin. See the options
+ *   `origin` and `proxy` of `serve()`.
+ * - **With neither header**, the request passes. It does not come from a
+ *   browser, or it comes from a browser that is too old to send either
+ *   header.
  *
- * What is refused is answered with the error `crossSiteRequest` (403),
- * whose details say what was looked at. An error map can say what it
- * looks like.
+ * A rejected request gets the error `crossSiteRequest` (403), whose
+ * details say what was checked. An error map can define its response.
  *
- * It belongs before whatever reads the body, and before the routes that
- * it is for.
+ * Use it before anything that reads the body, and before the routes that
+ * it protects.
  */
 export function csrf(options: CsrfOptions = {}) {
 	const origins = options.origins;

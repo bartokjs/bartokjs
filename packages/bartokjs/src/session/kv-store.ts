@@ -4,8 +4,8 @@ import type { SessionSerializationOptions } from "./cookie-stores.ts";
 import type { SessionStore } from "./session.ts";
 
 /**
- * What the store needs of a key-value store: the part of a namespace of
- * Cloudflare Workers KV that is used here, which fits as it is.
+ * The part of a key-value store that `KvSessionStore` uses. A Cloudflare
+ * Workers KV namespace implements it as it is.
  */
 export interface KvNamespace {
 	get(key: string): Awaitable<string | null>;
@@ -19,15 +19,15 @@ export interface KvNamespace {
 
 export interface KvSessionStoreOptions<Ctx extends BaseContext = BaseContext> {
 	/**
-	 * Gives the namespace, for the request: on Cloudflare it is a binding,
-	 * which comes with each request.
+	 * Returns the namespace for the request. On Cloudflare Workers, the
+	 * namespace is a binding, which is available on each request.
 	 */
 	getStore(ctx: Ctx): Awaitable<KvNamespace>;
 	/** @default A random UUID after `session:` */
 	generateId?(): Awaitable<string>;
 	/**
-	 * Whether an id is one of this store's. One that is not is not looked
-	 * up, so that a client cannot ask for other keys of the namespace.
+	 * Returns whether an ID belongs to this store. Other IDs are not looked
+	 * up, so that a client cannot request other keys of the namespace.
 	 * @default Whether it starts with `session:`
 	 */
 	validateId?(id: string): Awaitable<boolean>;
@@ -36,13 +36,14 @@ export interface KvSessionStoreOptions<Ctx extends BaseContext = BaseContext> {
 
 /**
  * Keeps sessions in a key-value store with the interface of Cloudflare
- * Workers KV, under the id that the cookie has.
+ * Workers KV, under the ID in the cookie.
  *
- * KV keeps a key for 60 seconds at least, so a session with a shorter
- * `maxAge` stays that long.
+ * KV keeps a key for at least 60 seconds, so a session with a shorter
+ * `maxAge` is kept for 60 seconds.
  *
- * The type parameter is the context that `getStore` reads, where it needs
- * more than every request has, and `session()` then needs it of the app:
+ * The type parameter is the context that `getStore` reads, when it
+ * requires more than every request has. `session()` then requires that
+ * context from the app:
  *
  * ```ts
  * new KvSessionStore<BaseContext & { env: Env }>({

@@ -4,10 +4,11 @@ import type { SessionSerializationOptions } from "./cookie-stores.ts";
 import type { SessionStore } from "./session.ts";
 
 /**
- * What the store needs of a client for Redis or Valkey: `get`, `del`, and
- * a way to set a value for a number of seconds, which the clients spell in
- * two ways. `ioredis` and `iovalkey` have `setex`, and `redis` (node-redis,
- * version 4 and later) has `setEx`. Either will do.
+ * The part of a Redis or Valkey client that `RedisSessionStore` uses:
+ * `get`, `del`, and a method that sets a value for a number of seconds,
+ * which the clients spell in two ways. `ioredis` and `iovalkey` have
+ * `setex`, and `redis` (node-redis, version 4 and later) has `setEx`.
+ * Either works.
  */
 export type RedisClient = {
 	get(key: string): PromiseLike<string | null>;
@@ -18,13 +19,13 @@ export type RedisClient = {
 );
 
 export interface RedisSessionStoreOptions {
-	/** Gives the client, which is to be connected. */
+	/** Returns the client, which must be connected. */
 	getClient(ctx: BaseContext): Awaitable<RedisClient>;
 	/** @default A random UUID after `session:` */
 	generateId?(): Awaitable<string>;
 	/**
-	 * Whether an id is one of this store's. One that is not is not looked
-	 * up, so that a client cannot ask for other keys of the database.
+	 * Returns whether an ID belongs to this store. Other IDs are not looked
+	 * up, so that a client cannot request other keys of the database.
 	 * @default Whether it starts with `session:`
 	 */
 	validateId?(id: string): Awaitable<boolean>;
@@ -32,8 +33,8 @@ export interface RedisSessionStoreOptions {
 }
 
 /**
- * Keeps sessions in Redis or Valkey, under the id that the cookie has, each
- * with the time after which the database forgets it.
+ * Keeps sessions in Redis or Valkey, under the ID in the cookie, each with
+ * an expiration time, after which the database deletes it.
  */
 export class RedisSessionStore implements SessionStore {
 	readonly #getClient: (ctx: BaseContext) => Awaitable<RedisClient>;

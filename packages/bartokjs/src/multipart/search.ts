@@ -7,8 +7,9 @@
 // one: the same tests run against each.
 
 /**
- * Finds what it was made for in `haystack`, whole, at `from` or after it.
- * Gives where it starts, or -1.
+ * Finds the needle that the search was created for in `haystack`, at
+ * `from` or after it. Returns the index where the whole needle starts, or
+ * -1.
  */
 export type Search = (haystack: Uint8Array, from: number) => number;
 
@@ -44,9 +45,10 @@ function horspool(
 }
 
 /**
- * A search in JavaScript. It runs everywhere, and about as fast everywhere.
+ * Creates a search in JavaScript, which runs on every runtime at about the
+ * same speed.
  *
- * @param needle What to find: 1 to 255 bytes.
+ * @param needle The bytes to find, from 1 to 255 bytes long.
  */
 export const createPortableSearch: CreateSearch = (needle) => {
 	const search = horspool(needle);
@@ -64,15 +66,16 @@ const bufferIndexOf = (
 const NEAR = 256;
 
 /**
- * The search of `Buffer`, where there is a `Buffer`: `undefined` elsewhere.
- * It is asked for what is not found close by, which is looked for in
- * JavaScript first: a call of it costs too much for a body of small parts.
+ * Creates a search with `Buffer`'s `indexOf()`, or is `undefined` on a
+ * runtime without `Buffer`. The first 256 bytes after `from` are searched
+ * in JavaScript, and `indexOf()` is only called when the needle is not
+ * found there, because a call costs too much for a body of small parts.
  *
- * Measured with a delimiter of 42 bytes: in a large file it is twice as
- * fast as the portable one on Bun, about as fast on Node, and some twenty
- * times slower on Deno. So having a `Buffer` is no reason to use it.
+ * With a delimiter of 42 bytes, in a large file, it measured twice as fast
+ * as the portable search on Bun, about as fast on Node, and about twenty
+ * times slower on Deno. So the presence of `Buffer` is no reason to use it.
  *
- * @param needle What to find: 1 to 255 bytes.
+ * @param needle The bytes to find, from 1 to 255 bytes long.
  */
 export const createBufferSearch: CreateSearch | undefined =
 	bufferIndexOf &&
@@ -92,7 +95,7 @@ export const createBufferSearch: CreateSearch | undefined =
 		};
 	});
 
-/** The search for the runtime that this runs on. */
+/** The search that is used on the current runtime. */
 export const createSearch: CreateSearch =
 	(createBufferSearch !== undefined && "Bun" in globalThis
 		? createBufferSearch

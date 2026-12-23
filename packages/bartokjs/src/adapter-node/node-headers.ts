@@ -8,9 +8,9 @@ import type { RequestHeaders } from "../request.ts";
  *
  * HTTP/2 pseudo-headers (`:path` and the like) are hidden.
  *
- * Node's object is a plain one, so it also answers to the names of what
- * every object has, `constructor` and `__proto__`, with what is no header:
- * a header is a string, or a list of them.
+ * Node's header object is a plain object, so names such as `constructor`
+ * and `__proto__` find properties that every object inherits. Only a
+ * string or a list of strings is treated as a header.
  */
 export class NodeRequestHeaders implements RequestHeaders {
 	#headers: IncomingHttpHeaders;

@@ -4,11 +4,11 @@ export interface RequestTarget {
 	 * The path in canonical form. It always starts with `/`.
 	 *
 	 * - Dot segments are resolved, including percent-encoded ones.
-	 * - A percent-encoded letter, digit, `-`, `.`, `_` or `~` is decoded. Nothing
-	 *   else is, so `%2F` never becomes a segment boundary.
+	 * - A percent-encoded letter, digit, `-`, `.`, `_`, or `~` is decoded.
+	 *   Nothing else is decoded, so `%2F` never becomes a segment boundary.
 	 * - Percent-encodings use upper-case hex digits.
-	 * - Characters that are not allowed in a path are percent-encoded, and so is
-	 *   a `%` that does not start a valid encoding.
+	 * - Characters that are not allowed in a path are percent-encoded, and so
+	 *   is a `%` that does not start a valid encoding.
 	 */
 	path: string;
 	/**
@@ -19,15 +19,15 @@ export interface RequestTarget {
 }
 
 /**
- * Splits an origin-form request target into its path and query string and
- * brings the path to canonical form.
+ * Splits an origin-form request target into its path and query string, and
+ * canonicalizes the path.
  *
- * Returns `undefined` for a target that must be answered with a 400: one that
+ * Returns `undefined` for an invalid target, which gets a 400: a target that
  * does not start with `/`, or that contains `#`, a backslash, a space, a
- * control character or an unpaired surrogate.
+ * control character, or an unpaired surrogate.
  *
- * The same function must be applied to route patterns, so that a request and
- * a route that mean the same path are the same string.
+ * Route patterns must be canonicalized with the same function, so that a
+ * request and a route for the same path have the same string.
  */
 export function parseRequestTarget(target: string): RequestTarget | undefined {
 	if (target.charCodeAt(0) !== 47 /* / */) return undefined;
@@ -119,10 +119,10 @@ function hexValue(c: number): number {
 // Exported for route patterns, whose literal text must end up spelled the
 // same way as the path of a request.
 /**
- * The canonical form of a path that a request is rewritten to.
+ * Returns the canonical form of a path that a request is rewritten to.
  *
- * @throws {TypeError} for what cannot be the path of a request, and for a
- * path with a query string.
+ * @throws {TypeError} for an invalid request path, and for a path with a
+ * query string.
  */
 export function parseRewriteTarget(path: string): string {
 	const parsed = parseRequestTarget(path);
@@ -228,13 +228,14 @@ function resolveDotSegments(path: string): string {
 }
 
 /**
- * Turns an absolute-form request target (`http://host/path?query`) into the
+ * Converts an absolute-form request target (`http://host/path?query`) into the
  * origin form (`/path?query`).
  *
  * Returns `undefined` unless the scheme is `http` or `https` and the
  * authority is the same as the `Host` header, ignoring case. A conforming
- * client always sends them identical, so after this the request cannot carry
- * two different hosts, and the scheme the client claims is never used.
+ * client always sends the same value in both. After this conversion, the
+ * request cannot have two different hosts, and the scheme that the client
+ * sends is never used.
  */
 export function stripAbsoluteForm(
 	target: string,
@@ -271,10 +272,11 @@ export function stripAbsoluteForm(
 const VALID_HOST = /^(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{0,5})?$/;
 
 /**
- * Whether a `Host` value can be joined into a URL without changing the URL's
- * structure. A malformed host does not make `new URL` throw: `example.com?x`
- * moves the path into the query, and an empty host turns the first path
- * segment into the host. So this must be checked before joining.
+ * Returns whether a `Host` value can be joined into a URL without changing
+ * the URL's structure. A malformed host does not make `new URL` throw.
+ * `example.com?x` moves the path into the query, and an empty host turns
+ * the first path segment into the host. A host must be checked before it
+ * is joined.
  */
 export function isValidHost(rawHost: string): boolean {
 	return VALID_HOST.test(rawHost);

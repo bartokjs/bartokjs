@@ -18,12 +18,13 @@ import type { SerializedResponse } from "../response.ts";
 import { BUN_WAYS } from "./ways.ts";
 
 /**
- * What the adapter uses of the server that `Bun.serve` returns.
+ * Members of the server that `Bun.serve` returns, as far as the adapter
+ * uses them.
  *
- * It is not Bun's own type on purpose: that type differs from one version
- * of Bun's types to the next, and a program that only names this adapter
- * should not need them. A program that runs on Bun can have Bun's type in
- * its place, with one line:
+ * This is deliberately not Bun's own type. Bun's type differs from one
+ * version of Bun's types to the next, and a program that only imports this
+ * adapter should not require them. A program that runs on Bun can replace
+ * this type with Bun's:
  *
  * ```ts
  * declare module "bartokjs/bun" {
@@ -37,8 +38,8 @@ export interface BunServer {
 }
 
 /**
- * What `Bun.serve` takes as its `websocket`, for a server whose app has
- * WebSockets:
+ * WebSocket handlers for the `websocket` option of `Bun.serve`, for a
+ * server whose app uses WebSockets:
  *
  * ```ts
  * Bun.serve({
@@ -47,14 +48,15 @@ export interface BunServer {
  * });
  * ```
  *
- * Bun has one set of these functions for a whole server, and upgrades no
- * request on a server without one. This one hands each event to the
- * function of the same name in the `data` that the connection was upgraded
- * with (`server.upgrade(request, { data })`), which is how a body that is
- * marked with `UPGRADE` gets them. `serve()` gives this itself.
+ * Bun has one set of these handlers for the whole server, and does not
+ * upgrade a request on a server without them. `bunWebSocket` passes each
+ * event to the function of the same name in the `data` that the connection
+ * was upgraded with (`server.upgrade(request, { data })`). A body that is
+ * marked with `UPGRADE` receives the events that way. `serve()` sets this
+ * option itself.
  *
- * Bun's limits are for the whole server too, and go beside the functions:
- * `{ ...bunWebSocket, maxPayloadLength: 64 * 1024 }`.
+ * Bun's WebSocket limits also apply to the whole server, and go next to
+ * the handlers: `{ ...bunWebSocket, maxPayloadLength: 64 * 1024 }`.
  */
 export const bunWebSocket: BunWebSocketEvents<BunWebSocket> = {
 	open(ws) {
@@ -71,7 +73,10 @@ export const bunWebSocket: BunWebSocketEvents<BunWebSocket> = {
 	},
 };
 
-/** The events of a WebSocket on Bun, as `Bun.serve` and `bunWebSocket` have them. */
+/**
+ * Handlers of a WebSocket's events on Bun, as `Bun.serve` and
+ * `bunWebSocket` have them.
+ */
 export interface BunWebSocketEvents<Socket> {
 	open?(ws: Socket): void;
 	message?(ws: Socket, message: string | Uint8Array): void;
@@ -80,21 +85,21 @@ export interface BunWebSocketEvents<Socket> {
 }
 
 /**
- * What `bunWebSocket` uses of a WebSocket of Bun's: its `data`, which has
- * the functions for its events. They are given the socket as Bun made it.
+ * Member of Bun's WebSocket that `bunWebSocket` uses: its `data`, which has
+ * the handlers of its events. They receive Bun's own socket.
  */
 export interface BunWebSocket {
 	readonly data: BunWebSocketEvents<any>;
 }
 
-/** What a request of the Bun adapter has as its `adapter`. */
+/** The `adapter` of a request of the Bun adapter. */
 export interface BunAdapter {
 	readonly name: "bun";
-	/** The server that `Bun.serve` returned. */
+	/** Server that `Bun.serve` returned. */
 	readonly server: BunServer;
 	/**
-	 * Bun's own request, for what needs it, such as `server.upgrade()`.
-	 * Reading its body takes the body away from Bartok.
+	 * Bun's own request, for APIs that require it, such as
+	 * `server.upgrade()`. Reading its body takes the body away from Bartok.
 	 */
 	readonly request: Request;
 }
@@ -108,16 +113,17 @@ declare module "bartokjs" {
 
 export interface BunHandlerOptions extends ListenerForwardingOptions {
 	/**
-	 * What `Bun.serve` is given as `maxRequestBodySize`: the largest body
-	 * that the server lets through. The default is Bun's own, 128 MiB.
+	 * The `maxRequestBodySize` that `Bun.serve` was given: the largest body,
+	 * in bytes, that the server accepts. Defaults to Bun's own default,
+	 * 128 MiB.
 	 *
-	 * A body parser that takes at least this much, or that has no limit of
-	 * its own (`maxSize: 0`), leaves the limit to Bun: it reads with Bun's own
-	 * reader at once, without looking at the request first, and Bun refuses
-	 * a body that is too large by itself. A parser with a smaller limit
-	 * looks at the length that a body says, and has to count a body that says
-	 * none while it reads. So a server whose limit is that of its parsers
-	 * reads every body the fastest way:
+	 * A body parser whose limit is at least this size, or that has no limit
+	 * (`maxSize: 0`), leaves the limit to Bun. It reads the body with Bun's
+	 * own reader at once, without checking the request first, and Bun
+	 * rejects a body that is too large. A parser with a smaller limit checks
+	 * the body's `Content-Length`, and counts the bytes of a body without
+	 * one while it reads. A server with the same limit as its parsers reads
+	 * every body the fastest way:
 	 *
 	 * ```ts
 	 * const maxRequestBodySize = 1024 * 1024;
@@ -127,55 +133,57 @@ export interface BunHandlerOptions extends ListenerForwardingOptions {
 	 * });
 	 * ```
 	 *
-	 * It has to be what the server has: with a number that is lower than
-	 * the server's, a parser that takes that much reads a body up to the
-	 * server's.
+	 * Must be the server's value. With a lower value than the server's, a
+	 * parser whose limit is at least that value reads a body up to the
+	 * server's limit.
 	 */
 	maxRequestBodySize?: number;
 	/**
-	 * Receives an error that left no response to send, such as a header that
-	 * the platform refused or a body that failed while it was sent, and the
-	 * errors that are reported for a request, with the context of the
-	 * request.
+	 * Receives the errors that happen while a response is being sent, such
+	 * as a header that the platform rejected or a body that failed, and the
+	 * errors that a request reports, with the request context.
 	 *
-	 * Not the error of a web stream that a handler made its body: Bun reads
-	 * that itself, prints the error and tells nobody.
+	 * Does not receive the error of a web stream that a handler returned as
+	 * the body. Bun reads such a stream itself, prints its error, and
+	 * notifies nobody.
 	 *
-	 * Without it they go to the `onUnhandledError` that the handler was made
-	 * with, and are printed with `console.error` when it has none. And when
-	 * the handler has none, this one is given what goes wrong in a run as
-	 * well: so one of the two is enough to hear of everything.
+	 * Without this option, those errors go to the handler's
+	 * `onUnhandledError`, and are printed with `console.error` if the handler
+	 * has none. If the handler has no `onUnhandledError`, this function also
+	 * receives the errors that happen while the handler runs. Setting one of
+	 * the two is enough to receive every error.
 	 */
 	onUnhandledError?: (error: unknown, ctx: BaseContext) => void;
 	/**
-	 * Receives each promise that a request is given with `waitUntil()`, so
-	 * that who runs the server can wait for them before it ends. They never
-	 * reject. Without it nobody keeps track of them. `serve()` gives this
-	 * itself.
+	 * Receives each promise that is passed to a request's `waitUntil()`, so
+	 * that the program that runs the server can wait for them before it
+	 * exits. The promises never reject. Without this option, nothing keeps
+	 * track of them. `serve()` sets this option itself.
 	 */
 	waitUntil?: (promise: Promise<unknown>) => void;
 	/**
-	 * What a request has as its `closingSignal`: a signal that is aborted
-	 * when the server starts to close. `serve()` gives this itself.
+	 * Signal that requests have as their `closingSignal`, aborted when the
+	 * server starts to close. `serve()` sets this option itself.
 	 */
 	closingSignal?: AbortSignal;
 }
 
 /**
- * Turns a handler into the `fetch` function of `Bun.serve`:
+ * Creates the `fetch` function of `Bun.serve` from a handler:
  *
  * ```ts
  * Bun.serve({ fetch: createBunHandler(app.createHandler()) });
  * ```
  *
- * The promises of `waitUntil` go to the option of that name, and to nobody
- * without it. `serve()` starts the server as well, and keeps track of them.
+ * The promises that are passed to `waitUntil()` go to the `waitUntil`
+ * option, and nowhere without it. `serve()` also starts the server, and
+ * keeps track of those promises.
  *
- * Bun opens a file when it sends it. For one that it cannot open it asks
- * the `error` function of `Bun.serve`, and without one it answers with a
- * page of its own, which says where the file is unless Bun is told that it
- * runs in production. `serve()` gives that function. A program that calls
- * `Bun.serve` itself is better off with one:
+ * Bun opens a file when it sends it. If it cannot open the file, it calls
+ * the `error` function of `Bun.serve`. Without that function, Bun responds
+ * with an error page of its own, which shows the file's path unless Bun
+ * runs in production mode. `serve()` provides that function. A program
+ * that calls `Bun.serve` itself should provide one too:
  *
  * ```ts
  * Bun.serve({

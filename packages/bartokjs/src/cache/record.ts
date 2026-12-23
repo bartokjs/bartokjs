@@ -4,25 +4,25 @@
 // no `clone()` and no `tee()`, whose two sides are equals.
 
 export interface Recording {
-	/** The body to send in place of the one that was given. */
+	/** The body to send in place of the original body. */
 	body: AsyncIterable<Uint8Array>;
 	/**
-	 * The bytes of the body, once it was read to its end. `undefined` when
-	 * it was not, or was larger than the limit: the client went away, the
-	 * body failed, or nobody is going to read it. It does not reject. It
-	 * does not settle for a body that is neither read nor told that it will
-	 * not be.
+	 * The body's bytes, once the body was read to its end. `undefined` when
+	 * the body was not read to its end (the client disconnected, the body
+	 * failed, or nobody will read it), or was larger than the limit. Never
+	 * rejects. Never settles for a body that is neither read nor cancelled.
 	 */
 	recorded: Promise<Uint8Array | undefined>;
 }
 
 /**
- * Keeps what is read of a body, up to `limit` bytes.
+ * Records the chunks of a body as they are read, up to `limit` bytes.
  *
- * A `ReadableStream` stays one, so that an adapter sends it as it sends
- * any, and its source hears at once when the client goes away. Anything
- * else is read by its iterator. The chunks are not copied as they pass: a
- * source that writes into a chunk that it has given changes what is kept.
+ * A `ReadableStream` stays a `ReadableStream`, so that an adapter sends it
+ * as it sends any other, and its source is notified at once when the
+ * client disconnects. Any other body is read through its iterator. The
+ * chunks are not copied. A source that writes into a chunk after yielding
+ * it changes the recorded bytes.
  */
 export function record(
 	body: AsyncIterable<Uint8Array>,

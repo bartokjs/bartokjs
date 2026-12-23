@@ -4,140 +4,143 @@ import type { BaseContext } from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
 
 /**
- * What `serve()` takes: a handler, or what makes one without being told
- * anything, which an app is.
+ * Values that `serve()` accepts: a handler, or an object whose
+ * `createHandler()` takes no arguments, such as an app.
  */
 export type Servable =
 	| Handler<BaseContext, SerializedResponse, any>
 	| { createHandler(): Handler<BaseContext, SerializedResponse, any> };
 
 /**
- * The options of `serve()` that every runtime has.
+ * Options of `serve()` that every runtime supports.
  *
- * `origin` and `proxy` say where the server stands, for one that has a
- * proxy in front of it. Without `origin` it is the `ORIGIN` environment
- * variable, and without `proxy` it is `TRUST_PROXY`: a number of proxies
- * (`1`), or addresses and ranges with commas between them
- * (`10.0.0.0/8, 127.0.0.1`). One that is not what it is to be is an error,
- * which `serve()` throws. `proxy: 0` believes none, whatever the
- * environment says.
+ * `origin` and `proxy` configure a server behind a proxy. Without `origin`,
+ * `serve()` reads the `ORIGIN` environment variable. Without `proxy`, it
+ * reads `TRUST_PROXY`: a number of proxies (`1`), or a comma-separated list
+ * of addresses and ranges (`10.0.0.0/8, 127.0.0.1`). `serve()` throws for
+ * an invalid value. `proxy: 0` trusts no proxy, whatever the environment
+ * variable says.
  */
 export interface ServerOptions extends ForwardingOptions {
-	/** A key and a certificate make the server one for HTTPS. */
+	/** Key and certificate for an HTTPS server. */
 	tls?: TlsOptions;
 	/**
-	 * An HTTP/2 server, for Node and Bun: Deno takes HTTP/2 by itself.
+	 * Starts an HTTP/2 server, on Node and Bun. Deno accepts HTTP/2 without
+	 * this option.
 	 *
-	 * - Node: with `tls` it also takes HTTP/1.1, and without `tls` HTTP/2
-	 *   alone, from a client that begins with it.
-	 * - Bun: it takes HTTP/1.1 as well, with `tls` and without. Bun says
-	 *   that its HTTP/2 server is experimental.
+	 * - Node: with `tls`, also accepts HTTP/1.1. Without `tls`, accepts only
+	 *   HTTP/2, from clients that start with it.
+	 * - Bun: also accepts HTTP/1.1, with and without `tls`. Bun's
+	 *   documentation calls its HTTP/2 server experimental.
 	 */
 	http2?: boolean;
 
-	/** Where to listen. The default is the runtime's own. */
+	/** Hostname to listen on. By default, the runtime's own default. */
 	hostname?: string;
 	/**
-	 * The port. Without it the `PORT` environment variable, and without that
-	 * 3000. `0` asks the system for a free one: read it from `address`. A
-	 * `PORT` that is no port is an error, which `serve()` throws.
+	 * Port to listen on. By default, the `PORT` environment variable, or 3000
+	 * if it is not set. With `0`, the system picks a free port, which
+	 * `address` reports. `serve()` throws for an invalid `PORT`.
 	 */
 	port?: number;
 	/**
-	 * Lets other servers listen on the same port, for a system that shares
-	 * the connections among them: Linux does, and others may refuse it.
-	 * Where it is refused, `ready` rejects. Deno wants the flag
-	 * `--unstable-net` for it, and ends the process without.
+	 * Allows other servers to listen on the same port, on a system that
+	 * distributes the connections among them. Linux supports it, and other
+	 * systems can refuse it. If the system refuses it, `ready` rejects. Deno
+	 * requires the `--unstable-net` flag for it, and ends the process without
+	 * the flag.
 	 */
 	reusePort?: boolean;
 	/**
-	 * Node and Bun: with a hostname of IPv6 such as `::`, takes no
-	 * connections of IPv4. Without it the system decides, and most take
-	 * both. Deno takes both.
+	 * Refuses IPv4 connections on an IPv6 hostname such as `::`, on Node and
+	 * Bun. Without this option, the system decides, and most systems accept
+	 * both. Deno ignores it and accepts both.
 	 */
 	ipv6Only?: boolean;
 
 	/**
-	 * The path of a Unix domain socket to listen on, in place of a host and
-	 * a port: for a server behind a reverse proxy on the same machine.
-	 * `port`, `hostname`, `reusePort` and `ipv6Only` are not taken with it,
-	 * and the `PORT` of the environment is not read. Deno has no TLS on
-	 * one, and does not take `tls` with it.
+	 * Path of a Unix domain socket to listen on, instead of a host and a
+	 * port, for a server behind a reverse proxy on the same machine.
+	 * `serve()` throws if `port`, `hostname`, `reusePort`, or `ipv6Only` is
+	 * given with it, and does not read the `PORT` environment variable. Deno
+	 * does not support TLS on a Unix domain socket, and `serve()` throws there
+	 * if `tls` is given with `unix`.
 	 *
-	 * A file that is there already and that nobody listens on (a server
-	 * that ended without closing leaves one) is removed first. Where a
-	 * server answers, or the file is no socket, `ready` rejects. The file
-	 * is removed when the server closes.
+	 * If the file exists, is a socket, and no server listens on it, `serve()`
+	 * removes it first. A server that ends without closing leaves such a file
+	 * behind. If a server accepts the connection, or if the file is not a
+	 * socket, `ready` rejects. The file is removed when the server closes.
 	 *
-	 * What connects has no address, so `remoteAddress` of a request is
-	 * `null` unless `proxy` says where the client's address is. With
-	 * `proxy`, what connects is believed, whatever the option lists: only a
-	 * program on this machine that may write to the file can connect.
+	 * A connection on the socket has no address, so `request.remoteAddress`
+	 * is `null` unless `proxy` is given. With `proxy`, the peer that connects
+	 * on the socket is trusted, whatever the option lists. Only a process on
+	 * the same machine with write permission on the file can connect.
 	 */
 	unix?: string;
 	/**
-	 * The mode of the file of `unix`, as `chmod` takes it: `0o660` lets the
-	 * file's group connect. It is set once the server listens, before
-	 * `ready` resolves. Without it the file has what the process's umask
-	 * leaves, with which another user cannot connect on most systems.
+	 * Mode of the `unix` socket file, as `chmod` takes it. `0o660` lets the
+	 * file's group connect. The mode is set after the server starts to
+	 * listen, before `ready` resolves. Without this option, the file has the
+	 * permissions that the process's umask allows, and on most systems
+	 * another user cannot connect.
 	 */
 	unixMode?: number;
-	/**
-	 * Called once the server listens, in place of the line that is logged
-	 * otherwise.
-	 */
+	/** Called when the server starts to listen, in place of the log line. */
 	onListening?(address: ServerAddress): void;
 	/**
-	 * Called when the server starts to close, in place of the countdown that
-	 * is logged otherwise. `closingReason` and `closingTimeoutMs` of the server
-	 * say why and for how long, and can change while it closes. What it
-	 * throws is reported (`onUnhandledError`), and the server closes.
+	 * Called when the server starts to close, in place of the countdown in
+	 * the log. The server's `closingReason` and `closingTimeoutMs` report why
+	 * and for how long, and can change while it closes. An error that it
+	 * throws is reported to `onUnhandledError`, and the server still closes.
 	 */
 	onClosing?(): void;
 	/**
-	 * Called when the server has closed, in place of the line that is logged
-	 * otherwise: the place to close what the handlers used, such as a
-	 * database. A promise that it returns is waited for before the process
-	 * ends after a signal (`gracefulShutdown`): until it is settled, for no
-	 * longer than the connections were given (10 seconds unless
-	 * `gracefulShutdown` says a number), and a signal ends the wait at once.
-	 * `close()` and `closed` do not wait for it. What it throws, or what its
-	 * promise is rejected with, is reported (`onUnhandledError`).
+	 * Called when the server has closed, in place of the log line. Closes
+	 * what the handlers used, such as a database connection.
+	 *
+	 * After a signal (`gracefulShutdown`), the process waits for a promise
+	 * that it returns before it exits. The wait ends when the promise
+	 * settles, when the time that the connections were given is up (10
+	 * seconds unless `gracefulShutdown` is a number), or on another signal.
+	 * `close()` and `closed` do not wait for the promise. An error that it
+	 * throws, or that its promise rejects with, is reported to
+	 * `onUnhandledError`.
 	 */
 	onClosed?(): unknown;
-	/** Logs nothing. The callbacks are still called. */
+	/** Disables the log lines. The callbacks are still called. */
 	silent?: boolean;
 
 	/**
-	 * Closes the server on SIGINT and SIGTERM, lets the requests that are
-	 * being answered finish, and then ends the process with `process.exit(0)`.
+	 * Closes the server on SIGINT and SIGTERM, lets the requests in progress
+	 * finish, and then ends the process with `process.exit(0)`.
 	 *
-	 * - `false`: the signals are left alone.
-	 * - `true`: connections that are still open after 10 seconds are closed.
-	 * - a number: that many milliseconds instead.
+	 * - `false`: does not handle the signals.
+	 * - `true`: closes the connections that are still open after 10 seconds.
+	 * - a number: the milliseconds to wait instead of 10 seconds. 0 does not
+	 *   handle the signals, like `false`.
 	 *
-	 * A second signal closes them at once (one within 100 ms of the first is
-	 * taken for the same press of a key).
+	 * A second signal closes the connections immediately. A signal within
+	 * 100 ms of the first counts as the same key press.
 	 *
-	 * The default is `true`, in a test and in CI too: a server that is
-	 * started there and is to leave the signals alone says `false`. For
-	 * anything else (other signals, work before the end, no exit), listen for
-	 * the signal yourself and call `close()`.
+	 * The default is `true`, including in tests and in CI. A server in a test
+	 * that must leave the signals alone sets `false`. For anything else
+	 * (other signals, work before the exit, no exit), listen for the signal
+	 * and call `close()`.
 	 */
 	gracefulShutdown?: boolean | number;
 
 	/**
-	 * Receives an error that left no response to send, such as a body that
-	 * failed while it was sent, and the errors that are reported for a
-	 * request, with the context of the request. Where nothing says which
-	 * request it was, or there was none, the context is `undefined`: what
-	 * `onClosing` throws, a file that Bun cannot open, a web stream that
-	 * fails on Deno.
+	 * Receives the errors that leave no response to send, such as a response
+	 * body that fails while it is sent, and the errors that are reported for
+	 * a request, with the request context. The context is `undefined` when
+	 * the error has no known request: an error that `onClosing` throws, a
+	 * file that Bun cannot open, or a web stream that fails on Deno.
 	 *
-	 * It is given what goes wrong in a run as well when the handler was made
-	 * without an `onUnhandledError` of its own, as that of `serve(app)` is.
-	 * Without it, what belongs to a request goes to the handler's, and all is
-	 * printed with `console.error` where there is neither.
+	 * Also receives the errors of the handler's run of a request when the
+	 * handler was created without its own `onUnhandledError`, as the handler
+	 * of `serve(app)` is. Without this option, the errors of a request go to
+	 * the handler's `onUnhandledError`, and every error is printed with
+	 * `console.error` when neither is given.
 	 */
 	onUnhandledError?: (error: unknown, ctx: BaseContext | undefined) => void;
 }
@@ -152,101 +155,105 @@ export interface TlsOptions {
 }
 
 /**
- * A server that `serve()` started. It is returned at once, in the
- * `"starting"` state, and listens when `ready` resolves. No request reaches
- * a handler before that.
+ * Server that `serve()` started. `serve()` returns it immediately, in the
+ * `"starting"` state, and it is listening when `ready` resolves. No request
+ * reaches a handler before that.
  */
 export interface Server {
 	/**
-	 * Where the server listens: `null` until `ready` resolves. The port is the
-	 * real one, also when `0` was asked for. A server that was given `unix`
-	 * has the path of its socket as `unix`, an empty `hostname` and the
-	 * port `0`.
+	 * Address that the server listens on, or `null` until `ready` resolves.
+	 * The port is the actual port, also when `0` was requested. A server on
+	 * a Unix domain socket has the socket's path as `unix`, an empty
+	 * `hostname`, and `0` as the `port`.
 	 */
 	readonly address: ServerAddress | null;
 
 	/** Whether the server was given `tls`. */
 	readonly isSecure: boolean;
 
-	/** Which of the servers this is. */
+	/** Runtime of the server. */
 	readonly runtime: "node" | "bun" | "deno";
 
 	/**
-	 * Aborted when the server starts to close, before it waits for the
-	 * requests that are being answered. A handler that answers for a long
-	 * time (server-sent events, a long poll) listens to it beside the
+	 * Signal that is aborted when the server starts to close, before it
+	 * waits for the requests in progress. A handler that responds for a long
+	 * time (server-sent events, a long poll) listens to it besides the
 	 * request's own signal, and ends by itself instead of being cut off when
-	 * the time is up. It is aborted once: not while starting, and not when the
-	 * server could not listen.
+	 * the time is up. The signal is aborted once, and not while the server
+	 * starts or when it could not listen.
 	 */
 	readonly closingSignal: AbortSignal;
 
 	/**
 	 * - `"starting"`: not listening yet.
-	 * - `"listening"`: takes connections.
-	 * - `"closing"`: takes none, and waits for the requests in flight.
-	 * - `"closed"`: over, also when the server could not listen.
+	 * - `"listening"`: accepts connections.
+	 * - `"closing"`: accepts no connections, and waits for the requests in
+	 *   progress.
+	 * - `"closed"`: closed, also when the server could not listen.
 	 */
 	readonly state: "starting" | "listening" | "closing" | "closed";
 
 	/**
-	 * Why the server is closing: `null` before it does. `"close"` for a call
-	 * of `close()`, which becomes `"signal"` when a signal arrives meanwhile.
+	 * Reason that the server is closing, or `null` before it closes.
+	 * `"close"` for a call to `close()`, which becomes `"signal"` when a
+	 * signal arrives while the server closes.
 	 */
 	readonly closingReason: ClosingReason | null;
 
 	/**
-	 * How many milliseconds the requests in flight are given before their
-	 * connections are closed. `0` is no limit.
+	 * Milliseconds that the requests in progress are given before their
+	 * connections are closed. `0` means no limit.
 	 */
 	readonly closingTimeoutMs: number;
 
 	/**
-	 * Resolves when the server listens. Rejects when it cannot (the port is
-	 * taken, for one): the server is then `"closed"`, and `closed` resolves.
+	 * Resolves when the server is listening. Rejects when it cannot listen,
+	 * for example because the port is in use. The server is then
+	 * `"closed"`, and `closed` resolves.
 	 *
-	 * A program that has not read this by then is not left to end as if all
-	 * were well: the error is printed, and `process.exitCode` is set to 1.
-	 * One that has read it is told by the rejection, and nothing else is
-	 * done.
+	 * If the program has not read `ready` by then, the error is printed and
+	 * `process.exitCode` is set to 1, so that the program does not end as if
+	 * it had succeeded. A program that has read `ready` only gets the
+	 * rejection.
 	 */
 	readonly ready: Promise<void>;
 
-	/** Resolves when the server has closed. It never rejects. */
+	/** Resolves when the server has closed. Never rejects. */
 	readonly closed: Promise<void>;
 
 	/**
-	 * Stops taking connections, and waits for the requests in flight and for
-	 * the promises given to `request.waitUntil()`. With `force` the open
-	 * connections are closed at once and the promises are not waited for.
+	 * Stops accepting connections, and waits for the requests in progress
+	 * and for the promises given to `request.waitUntil()`. With `force`, the
+	 * open connections are closed immediately, and the promises are not
+	 * waited for.
 	 *
-	 * Called while starting, it waits for `ready` first. Resolves when the
-	 * server has closed.
+	 * Called while the server starts, waits for `ready` first. Resolves when
+	 * the server has closed.
 	 */
 	close(options?: { force?: boolean }): Promise<void>;
 
-	/** For `await using server = serve(app)`: the same as `close()`. */
+	/** The same as `close()`, for `await using server = serve(app)`. */
 	[Symbol.asyncDispose](): Promise<void>;
 }
 
-/** Where a server listens. */
+/** Address that a server listens on. */
 export interface ServerAddress {
 	/** Empty for a server on a Unix domain socket. */
 	hostname: string;
 	/** `0` for a server on a Unix domain socket. */
 	port: number;
 	/**
-	 * The path of the Unix domain socket, for a server that was given
-	 * `unix`: such a server has no host and no port.
+	 * Path of the Unix domain socket, for a server that was given `unix`.
+	 * Such a server has no host and no port.
 	 */
 	unix?: string;
 }
 
 /**
- * What a `serve()` is. That of `bartokjs/serve` takes the options
- * that every runtime has, and no more. The `serve()` of one runtime
- * (`bartokjs/node`, `/bun`, `/deno`) takes a third argument, with
- * the options of that runtime alone: `ServeFn<Platform>` is such a one.
+ * Type of a `serve()` function. The `serve()` of `bartokjs/serve` takes
+ * only the options that every runtime supports. The `serve()` of a single
+ * runtime (`bartokjs/node`, `/bun`, `/deno`) takes a third argument with
+ * that runtime's own options, and its type is `ServeFn<Platform>`.
  */
 export type ServeFn<Platform extends object = never> = (
 	app: Servable,

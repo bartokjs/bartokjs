@@ -32,27 +32,27 @@ import { parsePattern, type PathParams } from "./route-pattern.ts";
 import type { Marker } from "./declared.ts";
 import type { Held, Taken } from "./takes.ts";
 
-/**
- * What an app needs to know about requests and responses to route them. The
- * app itself knows nothing about HTTP.
- */
 // How many times one request can be rewritten. More than that is a loop.
 const MAX_REWRITES = 10;
 
+/**
+ * Functions that an app uses to route requests and to respond when no route
+ * matches. The app itself has no code that is specific to HTTP.
+ */
 export interface RoutingProtocol<Typed, Serialized> {
-	/** The method of the request that a context is for. */
+	/** Returns the method of the context's request. */
 	method(ctx: any): string;
-	/** The path of that request, in canonical form. */
+	/** Returns the normalized path of the context's request. */
 	path(ctx: any): string;
 	/**
-	 * Makes another path the path of that request, for a rewrite. Throws for
-	 * what cannot be a path.
+	 * Replaces the path of the context's request, for a rewrite. Throws for
+	 * an invalid path.
 	 */
 	rewrite(ctx: any, path: string): void;
 	/**
-	 * The response when no route can answer: 404 when none has the path, 405
-	 * when routes have the path but not the method (`allow` lists the methods
-	 * they do have), 400 when a parameter cannot be decoded.
+	 * Creates the response when no route matches: 404 when no route has the
+	 * path, 405 when routes have the path but not the method (`allow` lists
+	 * their methods), and 400 when a parameter cannot be decoded.
 	 */
 	createMissResponse(
 		ctx: any,
@@ -62,11 +62,11 @@ export interface RoutingProtocol<Typed, Serialized> {
 }
 
 /**
- * Why no route answers a request, as `onNoRoute` is told:
+ * The reason that no route matches a request, as `onNoRoute` receives it:
  *
  * - 404: no route has the path.
  * - 405: routes have the path, but none of them for the method. `allow`
- *   lists the methods that they do have.
+ *   lists the routes' methods.
  * - 400: a route has the path, but a parameter in it cannot be decoded.
  */
 export type NoRoute =
@@ -83,17 +83,18 @@ export interface RouteDef<
 > {
 	method: Method;
 	pattern: Pattern;
-	/** Every typed response that the route can give. */
+	/** Every typed response that the route can return. */
 	response: R;
 	/**
-	 * What the route takes, next to the parameters of its pattern: `body`
-	 * when a body parser of its chain says what a request has to send,
-	 * `query` when a schema is given for it, and nothing otherwise.
+	 * The input that the route takes in addition to its pattern's
+	 * parameters: `body` when a body parser of its chain declares the
+	 * request body, `query` when a schema is given for the query, and
+	 * nothing otherwise.
 	 */
 	takes: Takes;
 }
 
-/** The kind of an app: its methods give an app back. */
+/** The kind of an app, whose methods return an app. */
 export interface AppKind<
 	Typed,
 	Serialized,
@@ -290,26 +291,27 @@ function checkMethod(method: string, pattern: string): void {
 	);
 }
 
-/** What an `onRoutesResolved` hook is given. */
+/** The object that an `onRoutesResolved` hook receives. */
 export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
-	/** The routes that come after the place where the hook was added. */
+	/** The routes that come after the hook's position. */
 	readonly routes: readonly ResolvedRoute[];
 	/**
-	 * The prefix that the place is under: `/`, or what the group, the app
-	 * or the plugin that the hook was added in was put under.
+	 * The prefix of the hook's position: `/`, or the prefix that the group,
+	 * the app, or the plugin that the hook was added in was put under.
 	 */
 	readonly prefix: string;
 	/**
-	 * Adds a route, as `route` does on an app, with chains for it before
-	 * its handler if it has any. The route is as if it had been added where
-	 * the hook was: the hooks before that place apply to it, and the ones
-	 * after it do not. The pattern is taken as it is, without the prefix.
+	 * Adds a route, as `route` does on an app, with chains for the route
+	 * before its handler, if it has any. The route behaves as if it had been
+	 * added at the hook's position. The hooks before that position apply to
+	 * it, and the hooks after it do not. The pattern is used as it is,
+	 * without the prefix.
 	 *
-	 * The route comes after every route that was written out, so such a
-	 * route for the same requests is tried first. It is not in the type of
-	 * the app. A chain with a route hook of its own is refused: that hook
-	 * would come after the one that is running, and never run. It can only
-	 * be called while the hook runs.
+	 * The route comes after every route that was written out, so a route
+	 * that was written out for the same requests is tried first. The added
+	 * route is not in the app's type. Throws for a chain with its own route
+	 * hook, because that hook would come after the running hook, and never
+	 * run. Can only be called while the hook runs.
 	 */
 	readonly add: <
 		Pattern extends string,
@@ -329,17 +331,18 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 		]
 	) => void;
 	/**
-	 * Uses a chain for one of the routes, as if it had been used where the
-	 * hook was, for that route only: its hooks run after the ones before
-	 * that place and before the ones after it. So what the hook has found
-	 * out about a route when the handler is made, a request for it can be
-	 * given: as meta that the chain sets, or by a hook of the chain.
+	 * Uses a chain for one of the routes, as if it had been used at the
+	 * hook's position, for that route only. The chain's hooks run after the
+	 * hooks before that position, and before the hooks after it. This is how
+	 * a hook gives a request what it computed for the request's route when
+	 * the handler was created, as meta that the chain sets or through a hook
+	 * of the chain.
 	 *
-	 * Only that route pays for it. The type of the route does not change:
-	 * what the chain defines is not known to the route's handler. A chain
-	 * with a route hook of its own is refused, as `add` refuses it. It can
-	 * only be called while the hook runs, and with a route that the hook was
-	 * given.
+	 * Only that route pays for it. The route's type does not change, so the
+	 * keys that the chain defines are missing from the type of the handler's
+	 * context. Throws for a chain with its own route hook, as `add` does. Can
+	 * only be called while the hook runs, and with a route that the hook
+	 * received.
 	 */
 	readonly use: <R extends object>(
 		route: ResolvedRoute,
@@ -351,19 +354,18 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 			>,
 	) => void;
 	/**
-	 * Says which route a request with this method and this path goes to:
-	 * the first one that the handler tries for it, or `undefined` when no
-	 * route has the path for the method. It is for what the hook leaves
-	 * behind, a handler that it adds or a chain that it uses, to ask while
-	 * a request is answered: it throws while the hook runs, when the routes
-	 * are not all there yet.
+	 * Returns the route that a request with this method and this path goes
+	 * to first, or `undefined` when no route has the path for the method.
+	 * Meant to be called while a request is handled, by what the hook leaves
+	 * behind: a handler that it adds, or a chain that it uses. Throws while
+	 * the hook runs, because not all routes are there yet.
 	 *
-	 * The path is one as a request has it (`ctx.request.path`). Every route
-	 * of the handler is looked at, not only the ones that the hook was
-	 * given. A `HEAD` finds the `GET` route of a path that has no route for
-	 * `HEAD`. A route that would decline the request with `NO_MATCH` is
-	 * still the one that is found. The route is the object that such a
-	 * request has as `ctx.route`, so an entry of the meta can read it.
+	 * The path is a request's path, as in `ctx.request.path`. `find`
+	 * searches every route of the handler, not only the routes that the hook
+	 * received. A `HEAD` finds the `GET` route of a path that has no route
+	 * for `HEAD`. A route that would decline the request with `NO_MATCH` is
+	 * still the route that is found. The route is the object that such a
+	 * request has as `ctx.route`, so a meta entry can read it.
 	 */
 	readonly find: (method: string, path: string) => ResolvedRoute | undefined;
 }
@@ -427,22 +429,23 @@ export interface AppHandlerOptions<
 > extends CreateHandlerOptions<Requires> {
 	/**
 	 * Turns the matcher into a faster function. Pass `compileRouteMatcher`
-	 * where code may be generated from strings, or what a module exports
-	 * that `writeRouteMatcher` wrote when the program was built, where it
-	 * may not. Without it the routes are matched by walking a tree, which
-	 * works everywhere.
+	 * where code can be generated from strings. Where it cannot, pass the
+	 * export of a module that `writeRouteMatcher` wrote when the program was
+	 * built. Without this option, routes are matched by walking a tree,
+	 * which works on every platform.
 	 */
 	compileMatcher?: <T>(
 		matcher: RouteMatcher<T>,
 	) => (method: string, path: string) => FindResult<T>;
 
 	/**
-	 * Makes a second route with the same method and pattern an error.
+	 * Rejects a second route with the same method and pattern: creating the
+	 * handler throws.
 	 *
-	 * Without it the second route is kept: it answers when the first one
-	 * declines with `NO_MATCH`, and never when the first one cannot. An app
-	 * that has no route that declines can turn this on to be told of a route
-	 * that was added twice by mistake.
+	 * By default, the second route is kept. It responds when the first route
+	 * declines with `NO_MATCH`, and never when the first route cannot
+	 * decline. An app without declining routes can enable this option to
+	 * detect a route that was added twice by mistake.
 	 */
 	rejectDuplicateRoutes?: boolean;
 }
@@ -545,16 +548,17 @@ const NOT_FOUND: NoRoute = Object.freeze({ status: 404 });
 const BAD_PARAMETER: NoRoute = Object.freeze({ status: 400 });
 
 /**
- * What `use()` reads of an app or a plugin that it is given: the type of
- * one property, `$app`.
+ * The part of an app or a plugin that `use()` reads: the type of one
+ * property, `$app`.
  *
- * The overloads of `use()` for an app come before the one for a chain. Were
- * their parameter an `App`, the type checker would infer its type arguments
- * from a chain by going through the members of both, which is thousands of
- * instantiations for every `use()` of a chain, and several times that for a
- * chain whose type is written with an alias (`Chain<…>`): a reference
- * through an alias counts as another type where the checker limits how deep
- * it goes. A chain has no `$app`, so there is nothing to go through.
+ * The overloads of `use()` for an app come before the overload for a
+ * chain. If their parameter were an `App`, the type checker would infer its
+ * type arguments from a chain by comparing the members of both. That costs
+ * thousands of instantiations for every `use()` of a chain, and several
+ * times as many for a chain whose type is written with an alias
+ * (`Chain<…>`), because a reference through an alias counts as another
+ * type for the checker's depth limit. A chain has no `$app`, so the checker
+ * has no members to compare.
  */
 export interface UsedApp<
 	Requires,
@@ -582,14 +586,14 @@ export interface UsedApp<
  * It comes in two kinds, which differ only in what happens when another app
  * uses them:
  *
- * - A **plugin** is taken as if its calls were written in that place: its
- *   routes are added, and its hooks go on applying to what follows.
- * - An **app** gives its routes and nothing else. Its hooks apply to its own
- *   routes only.
+ * - A **plugin** behaves as if its calls were written in that place: its
+ *   routes are added, and its hooks keep applying to what follows.
+ * - An **app** adds its routes and nothing else. Its hooks only apply to its
+ *   own routes.
  *
- * In both cases the hooks that the using app had before the `use` apply to
- * the routes that come in. Hooks apply forward only: one that is added after
- * a route does not touch it.
+ * In both cases, the hooks that the using app had before the `use` apply to
+ * the added routes. Hooks only apply forward: a hook that is added after a
+ * route does not apply to it.
  */
 export class App<
 	Requires,
@@ -622,9 +626,9 @@ export class App<
 
 	/** Type only, never set: the routes. Read it with `RoutesOf`. */
 	declare readonly $routes?: [Routes];
-	/** Type only, never set: tells a plugin from an app. */
+	/** Type only, never set: whether this is a plugin or an app. */
 	declare readonly $isPlugin?: IsPlugin;
-	/** Type only, never set: what `use()` reads of an app that it is given. */
+	/** Type only, never set: the part of an app that `use()` reads. */
 	declare readonly $app: UsedApp<
 		Requires,
 		Provides,
@@ -636,18 +640,18 @@ export class App<
 	>;
 
 	/**
-	 * Adds a route for any method. An empty method stands for every method.
-	 * A method is written as a request has it, in capitals: `"get"` is an
-	 * error, and so is what is no method of HTTP at all.
-	 * The handler's context has the parameters of the pattern as `params`.
+	 * Adds a route for any method. An empty method matches every method. A
+	 * method must be written as it is in a request, in capitals. `"get"`
+	 * throws, and so does a string that is not a valid HTTP method. The
+	 * handler's context has the pattern's parameters as `params`.
 	 *
-	 * A route for `GET` answers a `HEAD` too, unless the path has a route
-	 * for `HEAD`: the handler runs as for a `GET`, with `ctx.request.method`
-	 * saying `HEAD`, and the response goes out without its body.
+	 * A `GET` route also answers a `HEAD` request, unless the path has a
+	 * `HEAD` route. The handler runs as for a `GET`, with `ctx.request.method`
+	 * set to `HEAD`, and the response is sent without its body.
 	 *
-	 * Chains of hooks can stand between the pattern and the
-	 * handler. They apply to this route only, in the order given, after the
-	 * hooks of the chain: `post("/users", parseJson(), auth, handler)`.
+	 * Chains of hooks can go between the pattern and the handler. They apply
+	 * to this route only, in the order given, after the chain's hooks:
+	 * `post("/users", parseJson(), auth, handler)`.
 	 */
 	route<
 		Method extends string,
@@ -775,9 +779,9 @@ export class App<
 		E
 	>;
 	/**
-	 * Adds a route for `HEAD`. Seldom needed: a `GET` route answers a `HEAD`
-	 * too, with the same headers and without the body, unless the path has a
-	 * `HEAD` route of its own.
+	 * Adds a route for `HEAD`. Rarely needed, because a `GET` route also
+	 * answers a `HEAD` request, with the same headers and without the body,
+	 * unless the path has its own `HEAD` route.
 	 */
 	declare head: RouteMethod<
 		"HEAD",
@@ -818,23 +822,23 @@ export class App<
 	>;
 
 	/**
-	 * Takes in another chain as it is now.
+	 * Uses another chain, as it is at this moment.
 	 *
-	 * - An app gives its routes. Its hooks stay with them.
-	 * - A plugin gives its routes, and its hooks go on in this chain.
-	 * - A chain without routes gives its hooks.
+	 * - An app adds its routes. Its hooks only apply to its own routes.
+	 * - A plugin adds its routes, and its hooks keep applying in this chain.
+	 * - A chain without routes adds its hooks.
 	 *
-	 * With a prefix, the routes that come in are put under it:
-	 * `use("/api", users)` makes the route `/users/{id}` of `users` the route
-	 * `/api/users/{id}`, and its route `/` the route `/api`. A prefix is
-	 * literal text in whole segments, without a slash at its end. It is for
-	 * routes, so what is used has to be an app or a plugin; hooks have no
-	 * paths, and a plugin's hooks go on in this chain as they do without one.
+	 * With a prefix, the added routes are put under the prefix.
+	 * `use("/api", users)` turns the route `/users/{id}` of `users` into
+	 * `/api/users/{id}`, and its route `/` into `/api`. A prefix must be
+	 * literal text in whole segments, without a trailing slash. A prefix
+	 * requires an app or a plugin, because hooks have no paths. A plugin's
+	 * hooks keep applying in this chain, as they do without a prefix.
 	 *
-	 * A function is a middleware, around what follows: see `use` of a chain.
-	 * It runs where a hook at its place would, so for the requests that a
-	 * route after it takes, and for what no route takes only where an
-	 * `onNoRoute` comes after it.
+	 * A function is a middleware, which wraps what follows: see `use` of a
+	 * chain. It runs where a hook in its position would run. That means for
+	 * requests to the routes after it, and for a request that matches no
+	 * route only when an `onNoRoute` comes after it.
 	 */
 	override use<R extends Awaitable<Typed | Serialized>>(
 		middleware: (
@@ -1028,13 +1032,14 @@ export class App<
 	}
 
 	/**
-	 * Adds routes with hooks of their own, written in place. The callback
-	 * gets an app that starts with this chain's hooks; the routes it adds
-	 * become routes of this chain, and the hooks it adds stay with them.
+	 * Adds routes with their own hooks, written in place. The callback
+	 * receives an app that starts with this chain's hooks. The routes that
+	 * the callback adds become routes of this chain, and the hooks that it
+	 * adds only apply to those routes.
 	 *
-	 * With a prefix, the routes of the group are put under it, as with `use`:
-	 * in `useGroup("/admin", (admin) => admin.get("/users", ...))` the route
-	 * is `/admin/users`.
+	 * With a prefix, the group's routes are put under the prefix, as with
+	 * `use`. In `useGroup("/admin", (admin) => admin.get("/users", ...))`,
+	 * the route is `/admin/users`.
 	 */
 	useGroup<GroupRoutes>(
 		build: GroupBuilder<
@@ -1130,10 +1135,10 @@ export class App<
 	}
 
 	/**
-	 * Says what to answer when no route does: for a path that no route has
-	 * (404), for a method that the routes of a path do not have (405), and
-	 * for a parameter that cannot be decoded (400). The handler is told
-	 * which, and for a 405 the methods that would do:
+	 * Handles the requests that no route matches: a path that no route has
+	 * (404), a method that the path's routes do not have (405), and a
+	 * parameter that cannot be decoded (400). The handler receives the
+	 * status, and for a 405 the path's methods:
 	 *
 	 * ```ts
 	 * app.onNoRoute((miss, ctx) =>
@@ -1143,17 +1148,17 @@ export class App<
 	 * );
 	 * ```
 	 *
-	 * Without it, such a request gets an empty response with that status,
-	 * and no hook runs for it. With it, the handler runs inside the hooks
-	 * that the chain has at this point, as a route added here would. A
-	 * handler that returns nothing leaves the request to the empty response,
-	 * and so does `onNoRoute()` without a handler, which is for the hooks
-	 * alone.
+	 * Without `onNoRoute`, such a request gets an empty response with that
+	 * status, and no hook runs for it. With `onNoRoute`, the handler runs
+	 * inside the hooks that the chain has at this point, as a route that is
+	 * added here would. When the handler returns nothing, the request gets
+	 * the empty response. `onNoRoute()` without a handler does the same, and
+	 * only applies the hooks.
 	 *
-	 * It answers where its app answers: an app that is used under a prefix
-	 * answers for the paths under that prefix, and where several could, the
-	 * one with the longest prefix does. Two for the same place are reported
-	 * when the handler is made.
+	 * It handles the requests for its app's paths. An app that is used under
+	 * a prefix handles the paths under that prefix. When several apply to a
+	 * path, the one with the longest prefix handles the request. Creating
+	 * the handler throws if `onNoRoute` was called twice for one prefix.
 	 */
 	onNoRoute<H extends Awaitable<Typed | Serialized | Rewrite | void>>(
 		handler?: (miss: NoRoute, ctx: Context<Requires, Provides>) => H,
@@ -1195,22 +1200,22 @@ export class App<
 	}
 
 	/**
-	 * Makes the function that an adapter calls: it finds the route for a
+	 * Creates the function that an adapter calls, which finds the route for a
 	 * request and runs it inside its hooks.
 	 *
-	 * A request that no route can answer gets an empty 404, 405 or 400, and
-	 * no hook runs for it, unless `onNoRoute` says what to answer.
+	 * A request that no route matches gets an empty 404, 405, or 400, and no
+	 * hook runs for it, unless `onNoRoute` handles it.
 	 *
-	 * An app has no handler of its own to give here, as a chain has: its
-	 * routes are its handlers.
+	 * Unlike a chain, an app takes no handler here, because its routes are
+	 * its handlers.
 	 */
 	override createHandler(
 		options?: AppHandlerOptions<Requires>,
 	): Handler<Requires, Serialized, Extract<ResponsesOf<Routes>, Typed>>;
 	/**
-	 * Not for an app: it takes no handler. Add routes, and `onNoRoute` for
-	 * what no route answers. (The signature is here so that an app can still
-	 * stand where a chain is expected.)
+	 * Throws: an app's `createHandler` does not take a handler. Add routes,
+	 * and `onNoRoute` for the requests that no route matches. (The signature
+	 * exists so that an app can still be used where a chain is expected.)
 	 */
 	override createHandler(
 		handler: never,
@@ -1726,9 +1731,9 @@ export type RoutesOf<A> =
 	A extends App<any, any, any, any, any, infer Routes, any> ? Routes : never;
 
 /**
- * Binds a response protocol and a routing protocol, returning the functions
- * that start an app and a plugin. `Base` is what they need when they are
- * started without saying so.
+ * Returns the functions that start an app and a plugin with a response
+ * protocol and a routing protocol. `Base` is the context that they require
+ * when they are started without a type argument.
  */
 export function defineApp<
 	Typed,

@@ -10,9 +10,9 @@ import type { BaseContext } from "./request.ts";
 import { JsonResponse, type TypedResponse } from "./response.ts";
 import type { SchemaIssue, StandardSchema } from "./schema.ts";
 
-/** A response that is not what was declared for its route. */
+/** A response that does not match its route's declaration. */
 export interface ResponseMismatch {
-	/** The route's method, empty for a route for every method. */
+	/** The route's method. Empty for an `all` route. */
 	readonly method: string;
 	/** The route's pattern. */
 	readonly pattern: string;
@@ -20,14 +20,16 @@ export interface ResponseMismatch {
 	/** The response's content type, with its parameters. */
 	readonly contentType: string | undefined;
 	/**
-	 * What each schema that was declared for the status and the content
-	 * type found wrong with the body. Empty when the content type is not
-	 * among the declared ones.
+	 * Issues that the schemas declared for the status and the content type
+	 * report for the body. Empty when the content type is not declared.
 	 */
 	readonly issues: readonly SchemaIssue[];
 }
 
-/** Thrown by {@link checkResponses} for a response that was not declared. */
+/**
+ * Error that {@link checkResponses} throws for a response that does not
+ * match its declaration.
+ */
 export class ResponseMismatchError extends Error {
 	override name = "ResponseMismatchError";
 	readonly mismatch: ResponseMismatch;
@@ -54,19 +56,19 @@ function at(issue: SchemaIssue): string {
 		.join(".")}: `;
 }
 
-/** The options of {@link checkResponses}. */
+/** Options of {@link checkResponses}. */
 export interface CheckResponsesOptions {
 	/**
-	 * Sends what the schema returns in the place of a JSON response's body.
-	 * With a schema that drops the keys that it does not have, as an object
-	 * of Zod does, a field that was not declared is not sent. With a schema
-	 * that transforms, what is sent is not what the schema was declared to
-	 * take. `false` unless given.
+	 * Sends the schema's output in place of a JSON response's body. With a
+	 * schema that drops unknown keys, as a Zod object does, a field that is
+	 * not declared is not sent. With a schema that transforms its input, the
+	 * response body is the transformed value, which the declaration does not
+	 * describe. Defaults to `false`.
 	 */
 	sendOutput?: boolean;
 	/**
-	 * Called for a response that is not what was declared, in place of
-	 * throwing. The response is sent as it is.
+	 * Called in place of throwing, for a response that does not match its
+	 * declaration. The response is sent unchanged.
 	 */
 	onMismatch?: (mismatch: ResponseMismatch, ctx: BaseContext) => void;
 }
@@ -148,12 +150,12 @@ function check(
 }
 
 /**
- * Checks the typed responses of the routes after it against what the
- * routes declare, with `schema({ response })` and `responses()`: a body
- * against the schemas that are declared for its status and its content
- * type. Throws a {@link ResponseMismatchError} for a body that no schema
- * takes, and for a content type that is not among the declared ones, which
- * is an unhandled error: a 500.
+ * Validates the typed responses of the routes that come after it against
+ * the routes' declarations, from `schema({ response })` and `responses()`.
+ * Validates a body with the schemas that are declared for its status and
+ * content type. Throws a {@link ResponseMismatchError} when no schema
+ * accepts the body, or when the content type is not declared. The error is
+ * an unhandled error, so the client gets a 500.
  *
  * ```ts
  * const app = bartok()
@@ -161,9 +163,10 @@ function check(
  * 	.get("/notes/{id}", schema({ response: { 200: Note } }), getNote);
  * ```
  *
- * Not checked: a status that nothing declares, a status that is declared
- * without a body, the status of an error by name whose entry of the error
- * map declares nothing, and a response without a type (a file, a stream).
+ * Does not validate a status that nothing declares, a status that is
+ * declared without a body, the status of an error by name whose error map
+ * entry declares no response, or a response that is not typed (a file, a
+ * stream).
  */
 export function checkResponses(
 	options: CheckResponsesOptions = {},

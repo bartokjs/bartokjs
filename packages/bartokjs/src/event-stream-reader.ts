@@ -2,43 +2,51 @@
 // nothing but types, and a program that does not name it does not get it.
 import type { ClientRequest, ClientRequestInit } from "./client.ts";
 
-/** An event as a client reads it from a stream of server-sent events. */
+/** An event that a client reads from a stream of server-sent events. */
 export interface EventStreamMessage {
-	/** The name of the event: `message` for one that was sent without. */
+	/**
+	 * The event's type: `message` for an event that was sent without a
+	 * name.
+	 */
 	event: string;
-	/** The data, with a line break between what was sent as several lines. */
+	/**
+	 * The event's data. Lines of data that were sent separately are joined
+	 * with line breaks.
+	 */
 	data: string;
 	/**
-	 * The last ID that the stream has said, by this event or by one before
-	 * it, and empty when none has: a client that asks again says it in the
-	 * `Last-Event-ID` header.
+	 * The last ID that the stream has sent, with this event or an earlier
+	 * one. Empty when the stream has sent no ID. A client that reconnects
+	 * sends it in the `Last-Event-ID` header.
 	 */
 	lastEventId: string;
 }
 
-/** What {@link eventStreamReader} gives as the body of a response. */
+/** The body of a response that {@link eventStreamReader} reads. */
 export type EventStream = AsyncGenerator<EventStreamMessage, void, undefined>;
 
-/** The options of {@link eventStreamReader}. */
+/** Options of {@link eventStreamReader}. */
 export interface EventStreamReaderOptions {
 	/**
-	 * Asks again when the stream ends or breaks, as a browser's `EventSource`
-	 * does: with the same request, and the last ID that the stream said in
-	 * the `Last-Event-ID` header. It goes on until the server answers with a
-	 * 204, until the program stops reading, or until the signal of the call
-	 * is aborted. Without it the events end where the response ends.
+	 * Reconnects when the stream ends or breaks, as a browser's
+	 * `EventSource` does. Sends the same request again, with the stream's
+	 * last ID in the `Last-Event-ID` header. Keeps reconnecting until the
+	 * server responds with a 204, the program stops reading, or the call's
+	 * signal is aborted. Throws when the response to a reconnection is not a
+	 * 200 with `text/event-stream`. By default, the events end where the
+	 * response ends.
 	 */
 	reconnect?: boolean;
 	/**
-	 * How many milliseconds to wait before asking again, until the stream
-	 * says otherwise (`retry`). The default is 3,000.
+	 * Milliseconds to wait before reconnecting, until the stream sets
+	 * another delay with `retry`. The default is 3,000.
 	 */
 	retry?: number;
 }
 
 /**
- * A reader for the client that reads a response as server-sent events, by
- * the rules that a browser's `EventSource` reads them with:
+ * Creates a reader for the client that reads a response as server-sent
+ * events, by the rules of a browser's `EventSource`:
  *
  * ```ts
  * const options = {
@@ -53,9 +61,9 @@ export interface EventStreamReaderOptions {
  * }
  * ```
  *
- * Leaving the loop lets go of the connection, and so does the signal of the
- * call. An event that has no data is not given, as a browser gives none:
- * the name alone says nothing to a client.
+ * Leaving the loop closes the connection, and so does the call's signal.
+ * An event without data is not delivered, as browsers do not deliver one
+ * either.
  */
 export function eventStreamReader(
 	options: EventStreamReaderOptions = {},

@@ -4,8 +4,8 @@ import type { BaseContext } from "../request.ts";
 import type {} from "./cloudflare-handler.ts";
 
 /**
- * Puts the bindings of the worker into the context as `env`, with the type
- * that the program says they have:
+ * Makes the worker's bindings available on `ctx.env`, with the type that
+ * the program declares:
  *
  * ```ts
  * const app = bartok()
@@ -13,8 +13,8 @@ import type {} from "./cloudflare-handler.ts";
  * 	.get("/greeting", (ctx) => text(ctx.env.GREETING));
  * ```
  *
- * `Env` is the program's to say, as the interface that `wrangler types`
- * writes. Nothing checks it: it is what the worker was given as its
+ * The program provides `Env`, such as the interface that
+ * `cf workers types` generates. Nothing checks it. The value is the worker's
  * second argument.
  *
  * @throws For a request that did not come through

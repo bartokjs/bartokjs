@@ -18,7 +18,7 @@ import {
 
 export type { ProxyHeaders, ProxyOptions } from "./base.ts";
 
-/** `proxy()`, as `proxy.ts` says it, with `node:http`. */
+/** `proxy()` as `proxy.ts` documents it, on `node:http`. */
 export function proxy<Ctx extends BaseContext = BaseContext>(
 	target: string | URL,
 	options: ProxyOptions<Ctx> = {},

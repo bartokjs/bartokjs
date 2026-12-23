@@ -1,25 +1,26 @@
 import type { StoredFile } from "./stored-file.ts";
 
-/** What is known of a file when it is stored. */
+/** Name and media type of a file that `store()` stores. */
 export interface StoreInfo {
 	/**
-	 * The name of the file, which the stored file has as its `name`. It is
-	 * kept as it is and names nothing in the storage: the storage makes a key
-	 * of its own.
+	 * The file's name, which the stored file has as its `name`. The storage
+	 * keeps it unchanged and does not use it to identify the file. The
+	 * storage generates a key of its own.
 	 */
 	name: string;
-	/** Its media type. Empty when it is left out. */
+	/** The file's media type. An empty string when it is not given. */
 	type?: string;
 }
 
 /**
- * Where files are stored: a directory, a bucket. It is what `parseFormData`
- * takes as `storage`, and can be used without a form.
+ * A place where files are stored, such as a directory or a bucket.
+ * `parseFormData()` takes one as its `storage` option. A storage also works
+ * without a form.
  *
- * A file is **temporary** when it is stored, and stays when `keep()` was
- * called on it. That is a fact in the storage, and not in the program alone,
- * so that what a program left behind when it died can be found: `sweep()`
- * removes it.
+ * A stored file is **temporary** until `keep()` is called on it. The storage
+ * itself records which files are temporary, not only the program, so that
+ * the files that a crashed program left behind can be found. `sweep()`
+ * removes them.
  *
  * ```ts
  * const file = await storage.store(stream, { name: "cover.png" });
@@ -31,34 +32,36 @@ export interface StoreInfo {
  */
 export interface FileStorage {
 	/**
-	 * Stores what `content` gives, as a temporary file, under a key that the
-	 * storage makes: the file has it as its `key`.
+	 * Stores the bytes of `content` as a temporary file, under a key that the
+	 * storage generates. The returned file has that key as its `key`.
 	 *
-	 * When `content` fails halfway, what was stored of it is removed, and
-	 * what `content` threw is thrown.
+	 * If `content` throws halfway, the part that was already stored is
+	 * removed, and `store()` throws the same error.
 	 */
 	store(
 		content: AsyncIterable<Uint8Array>,
 		info: StoreInfo,
 	): Promise<StoredFile>;
 	/**
-	 * A file that was kept, by its key, with the name and the type that it
-	 * was stored with. Nothing for a key that names no kept file, which a
-	 * temporary one is not: so a key can come from outside as it is.
+	 * Returns a kept file by its key, with the name and the type that it was
+	 * stored with. Returns `undefined` for a key that matches no kept file,
+	 * including the key of a temporary file. A key from the request can be
+	 * passed without validation.
 	 */
 	get(key: string): Promise<StoredFile | undefined>;
 	/**
-	 * Removes a file that was kept, by its key. A key that names none is not
-	 * an error.
+	 * Removes a kept file by its key. A key that matches no file is not an
+	 * error.
 	 */
 	remove(key: string): Promise<void>;
 	/**
 	 * Removes the temporary files that are older than `olderThan`
-	 * milliseconds, an hour unless told: what a program stored and neither
-	 * kept nor removed, because it died. It gives how many it removed.
+	 * milliseconds, and returns how many it removed. By default, `olderThan`
+	 * is an hour. Such files were stored and neither kept nor removed,
+	 * because the program crashed.
 	 *
-	 * The age has to be more than the longest that a request may take from
-	 * storing a file to keeping it.
+	 * `olderThan` must be longer than the longest time that a request can
+	 * take from storing a file to keeping it.
 	 */
 	sweep(olderThan?: number): Promise<number>;
 }

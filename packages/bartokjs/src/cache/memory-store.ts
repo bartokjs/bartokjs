@@ -2,33 +2,36 @@ import type { CacheStore } from "./store.ts";
 
 export interface MemoryCacheStoreOptions {
 	/**
-	 * How many values are kept at most.
+	 * Maximum number of values.
 	 * @default 1000
 	 */
 	maxEntries?: number;
 	/**
-	 * How large the values may be together, about, by what `sizeOf` says of
-	 * each. A value that is larger than this by itself is not kept.
+	 * Approximate maximum size of all values together, by the sizes that
+	 * `sizeOf` returns. A value that alone is larger than this is not
+	 * stored.
 	 * @default 67108864 (64 MiB)
 	 */
 	maxSize?: number;
 	/**
-	 * Says how large a value is. Without it, the strings and the bytes in
-	 * the value are counted (a string by its length, which is its size in
-	 * memory when it is plain ASCII and half of it otherwise), and a little
-	 * for each other thing in it.
+	 * Returns a value's size. By default, the size counts the strings and
+	 * the bytes in the value (a string by its length, which is its size in
+	 * memory for plain ASCII and half of it otherwise), and a little for
+	 * everything else in it.
 	 */
 	sizeOf?: (value: unknown) => number;
 }
 
-/** A store in memory, and what can be asked of it beside what a cache asks. */
+/**
+ * A cache store in memory, with methods beyond those that a cache calls.
+ */
 export interface MemoryCacheStore extends CacheStore {
 	removeItem(key: string): void;
-	/** How many values are kept, with those that are no longer good. */
+	/** Number of values in the store, including expired ones. */
 	readonly count: number;
-	/** How large they are together, about. */
+	/** Approximate size of all values together. */
 	readonly size: number;
-	/** Forgets everything. */
+	/** Removes every value. */
 	clear(): void;
 }
 
@@ -39,17 +42,18 @@ interface Kept {
 }
 
 /**
- * A store in the memory of the process, which keeps no more than it is told
- * to: when there are too many values, or when they are too large together,
- * the one that was asked for longest ago goes first.
+ * Creates a cache store in the process's memory, with a maximum number of
+ * values and a maximum total size. When there are too many values, or they
+ * are too large together, the least recently used value is evicted first.
  *
- * It is the store for one process, for tests, and for a cache in front of a
- * slower one. Each process has its own, so several servers behind a
- * balancer do not share what they keep, and `removeItem` reaches one of
- * them.
+ * The store is for a single process, for tests, and for a cache in front of
+ * a slower cache. Each process has its own store, so the servers behind a
+ * load balancer do not share their entries, and `removeItem` only removes
+ * an entry from one of them.
  *
- * What is kept is the value itself and not a copy: who changes what they
- * got from the cache changes what the next one gets.
+ * The store keeps the value itself, not a copy. A caller that changes the
+ * value that it got from the cache changes the value that the next caller
+ * gets.
  */
 export function memoryCacheStore(
 	options: MemoryCacheStoreOptions = {},

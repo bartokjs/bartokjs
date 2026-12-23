@@ -13,33 +13,36 @@ import type { RateLimitAnswer, RateLimitStore } from "./store.ts";
 
 export interface RateLimitOptions<Ctx extends BaseContext = BaseContext> {
 	/**
-	 * Where it counts, or a function that says it for a request, for a
-	 * store that comes with the request, as a binding of a worker does.
+	 * The store that counts the requests, or a function that returns the
+	 * store for a request, for a store that comes with the request, such as
+	 * a worker's binding.
 	 */
 	storage: RateLimitStore | ((ctx: Ctx) => Awaitable<RateLimitStore>);
 	/**
-	 * How many requests of one client pass in a window, or a function that
-	 * says it for a request: more for who pays more.
+	 * Number of requests that one client can send in a window, or a
+	 * function that returns the number for a request, such as a higher
+	 * limit for a paid plan.
 	 */
 	limit: number | ((ctx: Ctx) => number);
-	/** How long a window is, in seconds. */
+	/** The window's length, in seconds. */
 	window: number;
 	/**
-	 * Who is asking, as what the requests are counted under. One that gets
-	 * `null` or `undefined` is not counted and passes.
-	 * @default `byAddress`: the address of the client, of which an IPv6
-	 * address counts with its network.
+	 * Returns the client's identity, the key that its requests are counted
+	 * under. A request whose key is `null` or `undefined` is not counted,
+	 * and passes.
+	 * @default `byAddress`: the client's address, where an IPv6 address is
+	 * counted by its network.
 	 */
 	key?: (ctx: Ctx) => string | null | undefined;
 	/**
-	 * A name for the limit, which every key has before it in the store. Two
-	 * limiters on one store need it to count apart.
+	 * The limit's name, which prefixes every key in the store. Two limiters
+	 * that share a store require a name each to count separately.
 	 */
 	name?: string;
 	/**
-	 * Sees every response of a request that was counted or refused, with
-	 * what the limiter knows: for headers that tell the client. What it does
-	 * to the response is sent.
+	 * Called with every response to a request that was counted or refused,
+	 * and the limiter's state, to add the headers that the clients read.
+	 * Changes to the response are sent.
 	 */
 	onResponse?: (
 		response: SerializedResponse,
@@ -49,23 +52,23 @@ export interface RateLimitOptions<Ctx extends BaseContext = BaseContext> {
 }
 
 /**
- * What a route says about its limit: how much a request of it costs, or a
- * limit of its own, which has a name and is counted apart.
+ * A route's rate limit options: the cost of a request, or a limit of the
+ * route's own, which has a name and is counted separately.
  */
 export type RouteRateLimit =
 	| {
-			/** How much a request counts, in place of 1. */
+			/** The amount that a request counts, in place of 1. */
 			cost: number;
 			name?: undefined;
 			limit?: undefined;
 			window?: undefined;
 	  }
 	| {
-			/** The name of the limit: it is counted apart, under this. */
+			/** The limit's name, under which it is counted separately. */
 			name: string;
-			/** Its limit, where that is not the limiter's. */
+			/** The limit, if it differs from the limiter's. */
 			limit?: number;
-			/** Its window in seconds, where that is not the limiter's. */
+			/** The window in seconds, if it differs from the limiter's. */
 			window?: number;
 			cost?: number;
 	  };
@@ -73,9 +76,9 @@ export type RouteRateLimit =
 const options = defineMeta<false | RouteRateLimit>(undefined, "rateLimit");
 
 /**
- * What a route says about its limit, for a route to be given (or the routes
- * after it, with `use`): `false` for none, what a request of it costs, or a
- * limit of its own.
+ * Overrides the rate limit options for a route (or for the routes after
+ * it, with `use`): `false` for no limit, the cost of a request, or a limit
+ * of the route's own.
  *
  * ```ts
  * app
@@ -88,8 +91,9 @@ const options = defineMeta<false | RouteRateLimit>(undefined, "rateLimit");
  * 	);
  * ```
  *
- * A limit of its own has a name, under which it is counted: apart from the
- * limiter's own, and together with the other routes that say the same name.
+ * A route's own limit has a name, under which it is counted separately
+ * from the limiter's limit, and together with the other routes that use the
+ * same name.
  */
 export function rateLimitOptions(option: false | RouteRateLimit) {
 	if (option !== false) {
@@ -116,17 +120,18 @@ export function rateLimitOptions(option: false | RouteRateLimit) {
 }
 
 /**
- * The address of the client, as what its requests are counted under: the
- * `key` of `rateLimit()` unless another is given, and for a key that falls
- * back on it (`(ctx) => ctx.user?.id ?? byAddress(ctx)`).
+ * Returns the client's address as the key that its requests are counted
+ * under. It is the default `key` of `rateLimit()`, and a key function can
+ * fall back on it (`(ctx) => ctx.user?.id ?? byAddress(ctx)`).
  *
- * An IPv4 address is counted by itself. An IPv6 address is counted with
- * its network, the first 64 bits: a subscriber is given at least that many
- * addresses, and could come from another one with every request. `null`
- * where the platform says no address.
+ * An IPv4 address is counted by itself. An IPv6 address is counted by its
+ * network, the first 64 bits, because a subscriber has at least that many
+ * addresses, and could send every request from another one. Returns `null`
+ * when the platform reports no address.
  *
- * It is `request.remoteAddress`: behind a proxy it is the proxy's, and
- * everybody is one client, unless the server was told of its proxies.
+ * The address is `request.remoteAddress`. Behind a proxy, it is the
+ * proxy's, and all clients count as one, until the server is configured
+ * with its trusted proxies.
  */
 export function byAddress(ctx: BaseContext): string | null {
 	const address = ctx.request.remoteAddress;
@@ -192,8 +197,9 @@ const isThenable = <T>(value: Awaitable<T>): value is Promise<T> =>
 const PASSED: Hooks = { value: undefined };
 
 /**
- * Lets a client ask the routes after it only so often: `limit` requests in
- * `window` seconds, and a 429 for what is over.
+ * Limits how often a client can send requests to the routes after it:
+ * `limit` requests in `window` seconds, and a 429 for a request over the
+ * limit.
  *
  * ```ts
  * const app = bartok()
@@ -201,16 +207,17 @@ const PASSED: Hooks = { value: undefined };
  * 	.get("/articles", listArticles);
  * ```
  *
- * - A client is its address (`byAddress`), or what `key` says.
- * - The answer to what is over is the failure `tooManyRequests`, a 429
- *   with `Retry-After`, which an entry of the error map can give a body.
- * - The handlers have `ctx.rateLimit`: what is left, and when it is whole
- *   again. It is `undefined` for a request that was not counted.
- * - A route says otherwise with `rateLimitOptions()`.
- * - A store that fails lets the request pass, and is reported as an
- *   unhandled error.
+ * - A client is identified by its address (`byAddress`), or by `key`.
+ * - A request over the limit gets the failure `tooManyRequests`, a 429
+ *   with `Retry-After`. An entry in the error map can give it a body.
+ * - The handlers have `ctx.rateLimit`, with the remaining count and the
+ *   time until the count is back at zero. It is `undefined` for a request
+ *   that was not counted.
+ * - `rateLimitOptions()` overrides the options for a route.
+ * - When the store fails, the request passes, and the error is reported as
+ *   an unhandled error.
  *
- * A request that no route takes runs no hooks, and so is not counted: see
+ * A request that no route matches runs no hooks, so it is not counted. See
  * `onNoRoute`.
  */
 export function rateLimit<Ctx extends BaseContext = BaseContext>(

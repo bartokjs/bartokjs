@@ -3,40 +3,45 @@ import type { Cookie, CookieAttributes } from "../cookie.ts";
 import { chain, type Chain } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 
-/** What a route after {@link session} has as `ctx.session`. */
+/** The client's session, as `ctx.session` after {@link session}. */
 export interface Session<Data> {
 	/**
-	 * What the session keeps. It can be changed in place or replaced, and is
-	 * saved after the handler when it is no longer what it was.
+	 * The session's data. It can be changed in place or replaced, and is
+	 * saved after the handler if it changed.
 	 */
 	data: Data;
-	/** Whether the session was made for this request: nothing was kept. */
+	/**
+	 * Whether the session was created for this request, because the store
+	 * had no data for the client.
+	 */
 	readonly isFresh: boolean;
 	/**
-	 * Has the session saved under a new id, and what the old one kept
-	 * forgotten. To be called when what the session may do changes, as
-	 * when a user logs in, so that an id that somebody else knew is worth
-	 * nothing.
+	 * Saves the session under a new ID, and deletes the data under the old
+	 * one. Call it when the session's privileges change, such as when a user
+	 * logs in, so that an ID that somebody else knew becomes worthless.
 	 */
 	regenerate(): void;
-	/** Has the session forgotten, and its cookie deleted. */
+	/** Deletes the session and its cookie. */
 	destroy(): void;
 }
 
 /**
- * Where sessions are kept. A store that keeps the data somewhere else gives
- * out an id for it; one that keeps it in the cookie gives the data itself,
- * written as a string, in place of an id.
+ * A store of sessions. A store that keeps the data elsewhere returns an ID
+ * for it. A store that keeps the data in the cookie returns the data
+ * itself, serialized as a string, in place of an ID.
  */
 // `Ctx` is what the store needs of the context: one that takes what it
 // keeps the sessions in from there (a binding of a worker) says so, and
 // `session()` then needs it of the app.
 export interface SessionStore<Ctx extends BaseContext = BaseContext> {
-	/** What was saved under `id`, or `null` when there is nothing, or no longer. */
+	/**
+	 * Returns the data saved under `id`, or `null` if there is none or it
+	 * expired.
+	 */
 	load(id: string, ctx: Ctx): Awaitable<unknown>;
 	/**
-	 * Saves `data` for `maxAge` milliseconds, under `id`, or under a new id
-	 * when `id` is `null`. Gives the id that it is under.
+	 * Saves `data` for `maxAge` milliseconds under `id`, or under a new ID
+	 * when `id` is `null`. Returns the ID that the data is saved under.
 	 */
 	save(
 		id: string | null,
@@ -44,22 +49,22 @@ export interface SessionStore<Ctx extends BaseContext = BaseContext> {
 		maxAge: number,
 		ctx: Ctx,
 	): Awaitable<string>;
-	/** Forgets what is under `id`. */
+	/** Deletes the data under `id`. */
 	destroy(id: string, ctx: Ctx): Awaitable<void>;
 }
 
 export interface SessionOptions<Data, Ctx extends BaseContext = BaseContext> {
-	/** Where the sessions are kept. */
+	/** The store that keeps the sessions. */
 	store: SessionStore<Ctx>;
 	/**
-	 * What a session has when it is made, or a function that gives it. An
-	 * object is copied one level deep for each session; give a function for
-	 * what has objects in it.
+	 * A new session's data, or a function that returns it. An object is
+	 * copied one level deep for each session. Use a function for data that
+	 * contains objects.
 	 */
 	defaultData: Data | ((ctx: BaseContext) => Awaitable<Data>);
 	/**
-	 * For how many seconds a session is kept after it was last saved, in the
-	 * store and by the browser.
+	 * Seconds that a session is kept after it was last saved, in the store
+	 * and by the browser.
 	 * @default 300
 	 */
 	maxAge?: number;
@@ -68,12 +73,11 @@ export interface SessionOptions<Data, Ctx extends BaseContext = BaseContext> {
 	 * @default "session"
 	 */
 	cookieName?: string;
-	/** Attributes of the session's cookie, over those of the jar. */
+	/** Attributes of the session's cookie, which override the jar's. */
 	cookieAttributes?: Omit<CookieAttributes, "maxAge" | "expires">;
 	/**
-	 * Says what the data is, so that it can be seen whether it has changed:
-	 * the session is saved when this gives something else after the handler
-	 * than before it.
+	 * Hashes the data to detect a change. The session is saved when the
+	 * hash after the handler differs from the hash before it.
 	 * @default JSON.stringify
 	 */
 	hash?: (data: Data) => Awaitable<unknown>;
@@ -116,8 +120,8 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
 	typeof (value as { then?: unknown } | null)?.then === "function";
 
 /**
- * Gives the routes after it `ctx.session`: data that is kept between the
- * requests of one client, in a store, and found again by a cookie. It needs
+ * Adds `ctx.session` to the routes after it: data that is kept between the
+ * requests of one client, in a store, and identified by a cookie. Requires
  * `cookie()` before it.
  *
  * ```ts
@@ -133,16 +137,16 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
  * 	.get("/", (ctx) => text(`Visit ${++ctx.session.data.visits}`));
  * ```
  *
- * The session is loaded before the handler and saved after it, when its
- * data is no longer what it was. A session that nothing was put in is not
- * saved, and sets no cookie.
+ * The session is loaded before the handler, and saved after it if its data
+ * changed. A session that nothing was written to is not saved, and sets no
+ * cookie.
  *
- * The type of the data is that of `defaultData`, or the type parameter. It
- * is a claim: what a store gives back is not checked against it.
+ * The data's type is the type of `defaultData`, or the type parameter. The
+ * type is a claim. The data that a store returns is not checked against it.
  *
- * A store that needs something of the context says so in its type
- * (`new KvSessionStore<BaseContext & { env: Env }>(...)`), and the session
- * then needs it where it is used.
+ * A store that requires something of the context declares it in its type
+ * (`new KvSessionStore<BaseContext & { env: Env }>(...)`), and `session()`
+ * then requires that context where it is used.
  */
 export function session<Data, Ctx extends BaseContext = BaseContext>(
 	options: SessionOptions<Data, Ctx>,

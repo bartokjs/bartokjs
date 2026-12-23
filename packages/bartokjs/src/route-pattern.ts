@@ -1,22 +1,23 @@
 import { canonicalizeEncoding } from "./request-target.ts";
 
 /**
- * The parameters of a route pattern, from the pattern's type.
+ * Parameters of a route pattern, inferred from the pattern's type.
  *
  * A pattern is a path with tokens in braces, in the syntax of RFC 6570:
  *
- * - `{name}` matches one or more characters inside one segment. A segment may
- *   have several, with literal text between them: `/map/{lat}-{lng}`.
+ * - `{name}` matches one or more characters inside one segment. A segment
+ *   can have several parameters, with literal text between them:
+ *   `/map/{lat}-{lng}`.
  * - `{+name}` matches the rest of the path, slashes included:
- *   `/files{+rest}`. Its value is empty or starts with a slash. Nothing but
- *   literal text can follow it, which the path then has to end with:
+ *   `/files{+rest}`. Its value is empty or starts with a slash. Only literal
+ *   text can follow it, and the path must end with that text:
  *   `/files{+path}.json`, `/docs{+page}/edit`.
  *
- * Every parameter is a string. A pattern that is not known exactly (a plain
- * `string`) gives a record of strings.
+ * Every parameter is a string. For a pattern whose type is a plain
+ * `string`, the parameters are a record of strings.
  *
- * The type reads the names and nothing more. It does not check the pattern:
- * a malformed one is rejected when the route is registered.
+ * The type only extracts the names, and does not validate the pattern. A
+ * malformed pattern is rejected when the route is registered.
  *
  * @example
  * type P = PathParams<"/users/{id}/files{+rest}">;
@@ -31,32 +32,38 @@ type ParamNames<Pattern extends string> =
 		? (Token extends `+${infer Name}` ? Name : Token) | ParamNames<Rest>
 		: never;
 
-/** A route pattern taken apart, with its literal text in canonical form. */
+/** Parsed route pattern, with its literal text in canonical form. */
 export interface ParsedPattern {
 	/**
-	 * What has to be matched, in order. A string is literal text, which may
-	 * contain slashes. A {@link DynamicPart} is everything from the first token
-	 * of a segment to the end of that segment.
+	 * Parts that a path must match, in order. A string is literal text, which
+	 * can contain slashes. A {@link DynamicPart} is everything from the first
+	 * token of a segment to the end of that segment.
 	 */
 	parts: readonly (string | DynamicPart)[];
-	/** The names of the parameters, in order. A `{+name}` is the last one. */
+	/**
+	 * Parameter names, in order. The name of a `{+name}` token is the last
+	 * one.
+	 */
 	names: readonly string[];
 	/** Whether the pattern has a `{+name}` token, after everything in `parts`. */
 	rest: boolean;
 	/**
-	 * The literal text after the `{+name}`, which a path has to end with.
-	 * Empty where the pattern ends in the token, and without one.
+	 * Literal text after the `{+name}`, which a path must end with. Empty when
+	 * the pattern ends with the token, or has no `{+name}` token.
 	 */
 	suffix: string;
 }
 
 /**
- * The part of a segment that starts with its first token: one or more
- * tokens, with literal text between them and possibly after the last one.
- * Literal text before the first token is not part of it.
+ * Part of a segment from its first token to its end: one or more tokens,
+ * with literal text between them and possibly after the last one. Literal
+ * text before the first token is not included.
  */
 export interface DynamicPart {
-	/** The literal text between the tokens: one less than there are tokens. */
+	/**
+	 * Literal text between the tokens, with one entry fewer than the number
+	 * of tokens.
+	 */
 	inner: readonly string[];
 	/** The literal text after the last token, up to the end of the segment. */
 	suffix: string;
@@ -66,13 +73,13 @@ const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const DOT_SEGMENT = /\/\.\.?(?:\/|$)/;
 
 /**
- * Takes a route pattern apart and checks it.
+ * Parses and validates a route pattern.
  *
- * Literal text is brought to the same canonical form as the path of a
- * request, so `/café` and `/caf%c3%a9` are the same pattern.
+ * Literal text is canonicalized as a request's path is, so `/café` and
+ * `/caf%c3%a9` are the same pattern.
  *
- * @throws {TypeError} for a malformed pattern, with a message that says
- * what is wrong.
+ * @throws {TypeError} for a malformed pattern, with a message that
+ * describes the problem.
  */
 export function parsePattern(pattern: string): ParsedPattern {
 	const parts: (string | DynamicPart)[] = [];

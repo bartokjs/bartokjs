@@ -7,26 +7,26 @@ import assert from "node:assert/strict";
 import type { FileStorage } from "./file-storage.ts";
 import { StoredFile } from "./stored-file.ts";
 
-/** A storage of files for the checks, and a look into what it has. */
+/** A file storage under test, with counts of its files. */
 export interface StorageUnderTest {
-	/** A storage with no files, of which no check before has stored any. */
+	/** An empty storage, in which no earlier check has stored a file. */
 	storage: FileStorage;
-	/** How many temporary files there are, with what is half stored. */
+	/** Returns the number of temporary files, including partly stored ones. */
 	temporary(): Promise<number>;
-	/** How many files that were kept. */
+	/** Returns the number of kept files. */
 	kept(): Promise<number>;
 }
 
-/** What the checks of a storage are told of it. */
+/** Options of `storageChecks()`, which describe the storage. */
 export interface StorageChecksOptions {
 	/**
-	 * The size of a file that is large for the storage: more than it takes
-	 * in one piece.
+	 * Size of a large file for the storage, in bytes, larger than the storage
+	 * stores in a single piece. By default, 300,000.
 	 */
 	largeSize?: number;
 	/**
-	 * Whether the age of a file is counted in whole seconds, as by a server
-	 * that says when a file was changed without the fractions.
+	 * Whether the storage counts a file's age in whole seconds, as a server
+	 * does that reports modification times without fractions of a second.
 	 */
 	coarseClock?: boolean;
 }
@@ -62,7 +62,7 @@ function same(a: Uint8Array, b: Uint8Array, what: string): void {
 const sleep = (ms: number) =>
 	new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** A key that no storage made. */
+/** Keys that no storage generates. */
 export const FOREIGN_KEYS: readonly string[] = [
 	"",
 	".",
@@ -84,11 +84,11 @@ export const FOREIGN_KEYS: readonly string[] = [
 ];
 
 /**
- * What a storage of files is to do, as checks by name: each is a function
- * that rejects with an `AssertionError` of `node:assert` when the storage
- * does something else. Each asks `make` for a storage of its own, which
- * has to be empty, with a count of its temporary files and of those that
- * were kept.
+ * Returns the checks that a file storage must pass, by name. Each check is
+ * a function that rejects with an `AssertionError` from `node:assert` when
+ * the storage behaves differently. Each check calls `make` for a storage of
+ * its own, which must be empty, with functions that count its temporary
+ * and its kept files.
  *
  * ```ts
  * for (const [name, check] of Object.entries(

@@ -11,50 +11,58 @@ import {
 	type ResponseBody,
 } from "../response.ts";
 
-/** What `file` can be told about a file, in place of asking for it. */
+/** Options of `file()`. */
 export interface FileOptions {
 	/**
-	 * The size of the file in bytes. With it the file system is not asked
-	 * about the file, and the response is there at once, not as a promise.
-	 * Without `lastModified` or `etag` beside it, the response has nothing
-	 * to say whether a copy is still good.
+	 * The file's size in bytes. With `size`, `file()` does not query the
+	 * file system, and returns the response directly instead of a promise.
+	 * Without `lastModified` or `etag` next to it, the response has neither
+	 * `etag` nor `last-modified`, so a cached copy cannot be revalidated.
 	 */
 	size?: number;
-	/** When the file was last changed, as a date or in milliseconds. */
+	/**
+	 * The time of the file's last change, as a `Date` or in milliseconds
+	 * since the epoch.
+	 */
 	lastModified?: Date | number;
 	/**
-	 * The entity tag, with its quotes: `'"5d41402a"'`. Without it one is
-	 * made of the size and the time of the last change, as a weak tag.
+	 * The entity tag, with its quotes, such as `'"5d41402a"'`. By default, a
+	 * weak tag created from the size and the time of the last change.
 	 */
 	etag?: string;
 	/**
-	 * The content type. Without it, it follows from the end of the name,
-	 * and is `application/octet-stream` for a name that says nothing.
+	 * The content type. By default, it is derived from the file extension,
+	 * and is `application/octet-stream` for an unknown extension.
 	 */
 	contentType?: string;
-	/** More headers, such as `cache-control`. */
+	/**
+	 * Additional response headers, such as `cache-control`. A 416 response
+	 * does not get them.
+	 */
 	headers?: HeadersInit;
 }
 
 /**
- * A response that sends a file. Its body is a stream of the file that is
- * opened when it is first read, and that says that it is a file: an adapter
- * sends it the way that is best where it runs, which on Bun is as a file of
- * Bun's. A hook that reads the body reads it as any stream.
+ * Creates a response that sends a file. The body is a stream that is marked
+ * as a file, and the file is only opened when the body is first read. An
+ * adapter sends the file in the most efficient way that its runtime has,
+ * which on Bun is a `Bun.file`. A hook that reads the body reads it like
+ * any other stream.
  *
  * ```ts
  * app.get("/robots.txt", (ctx) => file(ctx.request, "public/robots.txt"));
  * ```
  *
- * It answers as a file server does. A request that has a copy which is
- * still good (`If-None-Match`, `If-Modified-Since`) gets a 304 without the
- * file. A request for a part (`Range`, one range) gets that part with a
- * 206, or a 416 when the file has no such part. A `HEAD` gets the headers
- * and the file is not opened.
+ * It responds as a file server does. A conditional request whose copy is
+ * still fresh (`If-None-Match`, `If-Modified-Since`) gets a 304 without the
+ * file. A range request (`Range` with a single range) gets that part with a
+ * 206, or a 416 when the range is outside of the file. A `HEAD` request
+ * gets the headers, and the file is not opened.
  *
- * The path is taken as it is: what a request says must not become part of
- * it unchecked. A file that is not there, or a path that is no file,
- * rejects with the error of the file system.
+ * The path is used as it is. A value from the request must not become part
+ * of it without validation. Without `size`, a missing file rejects with the
+ * file system's error, and a path that is not a file rejects with an
+ * `Error`.
  */
 export function file(
 	request: Pick<BartokRequest, "method" | "headers">,
@@ -274,8 +282,8 @@ const TYPES: Record<string, string> = {
 };
 
 /**
- * The content type that the end of a file's name says, for the usual types
- * of what a web server sends, and `application/octet-stream` for the rest.
+ * Returns the content type for a file's extension, for the types that web
+ * servers commonly send, and `application/octet-stream` for the others.
  */
 export function contentTypeOf(path: string): string {
 	const dot = path.lastIndexOf(".");

@@ -8,17 +8,16 @@ import type { BaseContext } from "./request.ts";
 import { vary } from "./vary.ts";
 
 /**
- * What a negotiation gives: one of the values that were offered, or
- * `undefined` when the client takes none of them and nothing was offered
- * for that case under `"*"`.
+ * Result of a negotiation: one of the offered values, or `undefined` when
+ * the client accepts none of them and nothing is offered under `"*"`.
  */
 export type Negotiated<Offered extends Record<string, unknown>> =
 	| Offered[keyof Offered]
 	| (Offered extends { "*": unknown } ? never : undefined);
 
 /**
- * Chooses among media types by the `Accept` header of a request: the one
- * that the client wants most of those that are offered.
+ * Returns the offered value for the media type that the client prefers, by
+ * the request's `Accept` header.
  *
  * ```ts
  * app.get("/notes/{id}", (ctx) => {
@@ -32,21 +31,22 @@ export type Negotiated<Offered extends Record<string, unknown>> =
  * });
  * ```
  *
- * - Each offered type has the quality of the most exact range of the header
- *   that it matches: `text/html` before `text/*` before the range for every type. A range with
- *   `q=0` says that the client does not take what it matches.
- * - The type with the highest quality is chosen, and among equals the one
- *   that was offered first: so the order of what is offered is the server's
- *   own preference.
- * - Without a header every type is as good as another, and the first is
- *   chosen.
- * - `"*"` is not a type: it is what is given when the client takes none of
- *   the types.
+ * - An offered type gets the quality of the most specific range that it
+ *   matches in the header: `text/html`, then `text/*`, then the range that
+ *   matches every type. A range with `q=0` excludes the types that it
+ *   matches.
+ * - The type with the highest quality wins. Among equal qualities, the type
+ *   that was offered first wins, so the order of the offers is the server's
+ *   preference.
+ * - Without the header, all types have the same quality, and the first one
+ *   wins.
+ * - `"*"` is not a media type. Its value is returned when the client
+ *   accepts none of the types.
  *
- * A response that depends on this says `vary: accept`.
+ * A response that depends on the result must declare `vary: accept`.
  *
- * @param header The value of the `Accept` header.
- * @param offered What there is for each media type, and for `"*"`.
+ * @param header Value of the `Accept` header.
+ * @param offered Values by media type, and a value for `"*"`.
  */
 export function accept<const Offered extends Record<string, unknown>>(
 	header: string | null | undefined,
@@ -56,7 +56,8 @@ export function accept<const Offered extends Record<string, unknown>>(
 }
 
 /**
- * Chooses among languages by the `Accept-Language` header of a request.
+ * Returns the offered value for the language that the client prefers, by
+ * the request's `Accept-Language` header.
  *
  * ```ts
  * const greeting = acceptLanguage(ctx.request.headers.get("accept-language"), {
@@ -67,19 +68,21 @@ export function accept<const Offered extends Record<string, unknown>>(
  * });
  * ```
  *
- * A range of the header matches an offered language when it is that
- * language, or begins it: `en` matches `en-US`. A language is also chosen
- * for a range that is more exact than it, when nothing better is offered:
- * `pt` for a client that asks for `pt-BR` alone. Letters are the same in
- * either case. The rest is as for `accept`: the most exact range gives an
- * offered language its quality, `q=0` refuses, the highest quality is
- * chosen and the first that was offered among equals, and `"*"` is what is
- * given when the client takes none.
+ * A language range matches the offered tags that equal it or start with it:
+ * `en` matches `en-US`. An offered language also matches a range that is
+ * more specific than its tag, when no better match is offered: `pt` for a
+ * client that requests `pt-BR` alone. The comparison is case-insensitive.
  *
- * A response that depends on this says `vary: accept-language`.
+ * The other rules are those of `accept()`. The most specific range sets an
+ * offered language's quality, and `q=0` excludes. The highest quality wins,
+ * and the first offered language among equal qualities. The value under
+ * `"*"` is returned when the client accepts none of the languages.
  *
- * @param header The value of the `Accept-Language` header.
- * @param offered What there is for each language, and for `"*"`.
+ * A response that depends on the result must declare
+ * `vary: accept-language`.
+ *
+ * @param header Value of the `Accept-Language` header.
+ * @param offered Values by language, and a value for `"*"`.
  */
 export function acceptLanguage<const Offered extends Record<string, unknown>>(
 	header: string | null | undefined,
@@ -89,17 +92,18 @@ export function acceptLanguage<const Offered extends Record<string, unknown>>(
 }
 
 /**
- * What `negotiate` answers with: what one of the functions that were
- * offered returns, or the error `notAcceptable` when the client takes none
- * of them and nothing was offered for that case under `"*"`.
+ * Result of `negotiate()`: the return value of one of the offered
+ * functions, or the error `notAcceptable` when the client accepts none of
+ * them and no function is offered under `"*"`.
  */
 export type NegotiatedResponse<Offered extends Record<string, () => unknown>> =
 	| ReturnType<Offered[keyof Offered]>
 	| (Offered extends { "*": unknown } ? never : BuiltinErrors["notAcceptable"]);
 
 /**
- * Answers with the form of something that the client would rather have, by
- * the `Accept` header of the request: `accept()`, and the HTTP around it.
+ * Responds with the representation that the client prefers, by the
+ * request's `Accept` header. Chooses with `accept()`, and adds the HTTP
+ * around it.
  *
  * ```ts
  * app.get("/notes/{id}", (ctx) => {
@@ -111,20 +115,21 @@ export type NegotiatedResponse<Offered extends Record<string, () => unknown>> =
  * });
  * ```
  *
- * - What is offered is a function for each media type, which makes the
- *   response. The one that `accept()` chooses is called, and no other.
- * - The response says `Vary: Accept`, whichever it is: the one under `"*"`
- *   and the error as well. See `vary()`.
- * - When the client takes none of the types, the function under `"*"` is
- *   called. Without one the answer is the error `notAcceptable` (406),
- *   whose details are the types that were `offered`, and which an error
- *   map can say the look of.
+ * - The offers are a function for each media type, which creates the
+ *   response. Only the function that `accept()` chooses is called.
+ * - The response has `Vary: Accept`, whichever function created it,
+ *   including the one under `"*"` and the error. See `vary()`.
+ * - When the client accepts none of the types, the function under `"*"` is
+ *   called. Without that function, the result is the error `notAcceptable`
+ *   (406). Its details are the `offered` types, and an error map can define
+ *   its response.
  *
- * A function may return a promise of its response. What is no response (a
- * rewrite, `NO_MATCH`) is returned as it is.
+ * A function can return a promise of its response. A value that is not a
+ * response (a rewrite, `NO_MATCH`) is returned as it is.
  *
- * @param ctx The context of the request.
- * @param offered What makes the response for each media type, and for `"*"`.
+ * @param ctx The request context.
+ * @param offered Functions that create the response, by media type, and a
+ * function for `"*"`.
  */
 export function negotiate<const Offered extends Record<string, () => unknown>>(
 	ctx: BaseContext,

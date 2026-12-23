@@ -7,10 +7,10 @@ import type { PathParams } from "./route-pattern.ts";
 import type { SentBytes } from "./takes.ts";
 
 /**
- * Another notation for what JSON is the usual one for: MessagePack, CBOR,
- * a notation that keeps a `Date` a `Date`. One object says how a value is
- * written and how it is read, for the server and for the client alike: it
- * is made in a file that both import.
+ * A serialization format in place of JSON, such as MessagePack, CBOR, or a
+ * format that keeps a `Date` a `Date`. One object defines how a value is
+ * encoded and decoded, for both the server and the client, so it is
+ * created in a file that both import.
  *
  * ```ts
  * export const msgpack = defineCodec({
@@ -20,40 +20,39 @@ import type { SentBytes } from "./takes.ts";
  * });
  * ```
  *
- * On the server `parseEncoded(msgpack, schema)` reads a body with it, and
- * `encoded(msgpack, value)` answers with one. A client that is given it
- * (`codecs`) reads such a response, and sends a body with it when a call
- * names its content type.
+ * On the server, `parseEncoded(msgpack, schema)` parses a request body with
+ * the codec, and `encoded(msgpack, value)` creates a response with it. A
+ * client that has the codec (`codecs`) decodes such responses, and encodes
+ * a body with it when a call sets its content type.
  *
- * Either half can be left out by a program that only reads or only writes.
+ * A program that only decodes or only encodes can leave out the other half.
  */
 export interface Codec<ContentType extends string = string> {
 	/** The media type, without parameters and in lower case. */
 	readonly contentType: ContentType;
-	/** Writes a value as a body: a text, which is sent as UTF-8, or bytes. */
+	/** Encodes a value as a body: a string, sent as UTF-8, or bytes. */
 	encode?(value: unknown): string | Uint8Array;
 	/**
-	 * Reads a body. What it throws for a body that it cannot read is, on the
-	 * server, answered with a 400.
+	 * Decodes a body. On the server, an error that it throws for a body that
+	 * it cannot decode results in a 400.
 	 */
 	decode?(body: Uint8Array): unknown;
 }
 
 /**
- * Gives a {@link Codec} back as it is, with its content type in its type,
- * which is what a route's type and a call of the client go by, and with
- * which of its halves it has: a client reads the responses of a content
- * type whose codec has `decode`, and the type of their `body` says so.
+ * Returns a {@link Codec} unchanged, with its content type and its halves
+ * in its type. A route's type and a client's call use the content type. A
+ * client decodes the responses of a content type whose codec has `decode`,
+ * and the type of their `body` reflects that.
  */
 export function defineCodec<const C extends Codec>(codec: C): C {
 	return codec;
 }
 
 /**
- * A codec for a content type that is JSON by another name, such as
- * `application/problem+json`. The client reads `application/json` by
- * itself and no other type, so a client that is to read such a response is
- * given this:
+ * Creates a codec for JSON under another content type, such as
+ * `application/problem+json`. The client parses only `application/json` by
+ * itself, so a client that reads such responses needs this codec:
  *
  * ```ts
  * const options = {
@@ -61,8 +60,8 @@ export function defineCodec<const C extends Codec>(codec: C): C {
  * } satisfies ClientOptions;
  * ```
  *
- * The body keeps the type that the route says. On the server it is a codec
- * like any other, for `parseEncoded()` and `encoded()`.
+ * The body keeps the type that the route declares. On the server, it is a
+ * codec like any other, for `parseEncoded()` and `encoded()`.
  */
 export function jsonCodec<const ContentType extends string>(
 	contentType: ContentType,
@@ -74,21 +73,28 @@ export function jsonCodec<const ContentType extends string>(
 	};
 }
 
-/** The request that a response answers, as a {@link ResponseReader} is given it. */
+/**
+ * The request that a response answers, as a {@link ResponseReader} receives
+ * it.
+ */
 export interface ClientRequest {
 	url: string;
 	init: ClientRequestInit;
-	/** What the client sends requests with: its `fetch` option, or the global one. */
+	/**
+	 * The function that the client sends requests with: its `fetch` option,
+	 * or the global `fetch`.
+	 */
 	fetch: (url: string, init: ClientRequestInit) => Promise<Response>;
 }
 
 /**
- * Reads a response of one content type for the client, in place of the
- * client's own way. What it returns, or what that resolves to, is the
- * `body` of the result, and its type is the type of that body.
+ * Reads the responses of one content type for the client, in place of the
+ * client's own parsing. The reader's return value, or the value that it
+ * resolves to, is the result's `body`, and its type is the body's type.
  *
- * It is given the response unread, and the request that it answers: one
- * that reads a stream of events can ask again where the stream broke off.
+ * Receives the unread response and the request that it answers, so a
+ * reader of an event stream can send the request again from where the
+ * stream broke off.
  */
 export type ResponseReader = (
 	response: Response,
@@ -97,14 +103,14 @@ export type ResponseReader = (
 
 export interface ClientOptions {
 	/**
-	 * What is put before every path: an origin (`https://api.example.com`),
-	 * with a path if the app is served under one. Without it the paths are
+	 * Prefix of every path: an origin (`https://api.example.com`), with a
+	 * path if the app is served under one. Without `baseUrl`, the paths are
 	 * sent as they are, which works in a browser for its own origin.
 	 */
 	baseUrl?: string;
 	/**
 	 * Headers for every request, such as a token. A function is called for
-	 * every request, so what it gives can change.
+	 * every request, so its headers can change.
 	 */
 	headers?:
 		| Record<string, string>
@@ -112,25 +118,26 @@ export interface ClientOptions {
 	/** Sends the request, in place of the global `fetch`. */
 	fetch?: (url: string, init: ClientRequestInit) => Promise<Response>;
 	/**
-	 * Writes a query that is given as an object, in place of the client's
-	 * own way, and gives the query string without its `?`. For a server
-	 * whose routes read the query with a parser of their own
-	 * (`queryParser()`): what is named here has to write what that one
-	 * reads, as `stringify` of `qs` does for its `parse`.
+	 * Serializes a query that is given as an object, in place of the
+	 * client's own serialization, and returns the query string without its
+	 * `?`. For a server whose routes parse the query with their own parser
+	 * (`queryParser()`). The serializer must write what that parser reads,
+	 * as `qs`'s `stringify` does for its `parse`.
 	 */
 	querySerializer?: (query: Record<string, unknown>) => string;
 	/**
-	 * The notations that the client knows beside JSON, by their content
-	 * types. A response of such a type is read with its codec, and a body is
-	 * written with it when the call names its type (`contentType`).
+	 * Serialization formats that the client supports besides JSON, by
+	 * content type. The client decodes a response of such a type with its
+	 * codec, and encodes a body with it when the call sets its type
+	 * (`contentType`).
 	 *
-	 * As with `readers`, the type of the options is given second: what the
-	 * client reads is in the type of every `body`.
+	 * As with `readers`, pass the options' type as the second type argument,
+	 * because the codecs determine the type of every `body`.
 	 */
 	codecs?: readonly Codec[];
 	/**
-	 * Functions that read a response of a content type, in place of the
-	 * client's own way and before the codecs: the key is the media type
+	 * Functions that read the responses of a content type, in place of the
+	 * client's own parsing and before the codecs. The key is the media type,
 	 * without parameters and in lower case.
 	 *
 	 * ```ts
@@ -144,11 +151,11 @@ export interface ClientOptions {
 	 * const client = createClient<typeof api, typeof options>(options);
 	 * ```
 	 *
-	 * The type of the options is given second, so that a response of such a
-	 * type has what its reader returns as the type of its `body`. Readers
-	 * and codecs are not taken without it: what the client reads is in the
-	 * type of every `body`, which is `undefined` for a content type that
-	 * nothing reads.
+	 * Pass the options' type as the second type argument, so that the `body`
+	 * of such a response has the reader's return type. Without that type
+	 * argument, `createClient()` does not accept readers or codecs, because
+	 * they determine the type of every `body`, which is `undefined` for a
+	 * content type that nothing reads.
 	 */
 	readers?: Record<string, ResponseReader>;
 }
@@ -157,13 +164,13 @@ export interface ClientOptions {
 // for it where they have one.
 type SentBody = NonNullable<RequestInit["body"]>;
 
-/** What the client gives `fetch` with the URL. */
+/** Options that the client passes to `fetch` with the URL. */
 export interface ClientRequestInit {
 	method: string;
 	headers: Headers;
 	/**
-	 * The body, as `fetch` takes it: a text for JSON, what a codec wrote,
-	 * and what was given where the client sends it as it is.
+	 * Request body, as `fetch` accepts it: a string for JSON, a codec's
+	 * output, or the given body where the client sends it as it is.
 	 */
 	body?: SentBody;
 	signal?: AbortSignal;
@@ -209,9 +216,10 @@ function isRecord(
 }
 
 /**
- * What a query string can be given as: what `URLSearchParams` takes, and
- * an object as the server's `parseQuery` gives it, with an array for a
- * key that is to come more than once. A key without a value is left out.
+ * Forms that a query can be given in: anything that the `URLSearchParams`
+ * constructor accepts, or an object in the shape that the server's
+ * `parseQuery` returns, with an array for a repeated key. A key without a
+ * value is omitted.
  */
 export type QueryInit =
 	| string
@@ -221,7 +229,7 @@ export type QueryInit =
 
 // What a call takes beside the pattern, whatever the route.
 interface CommonOptions {
-	/** Headers for this request, over those of the client. */
+	/** Headers for this request, which override the client's headers. */
 	headers?: Record<string, string>;
 	signal?: AbortSignal;
 }
@@ -304,8 +312,8 @@ type WrittenAs<T, Otherwise> = unknown extends T
 					: Otherwise;
 
 /**
- * The query of a call, from the input type of the route's schema for it.
- * The keys stay, and so does which of them can be left out.
+ * Type of a call's query, from the input type of the route's query schema.
+ * It keeps the schema's keys, and which of them are optional.
  */
 export type QueryOf<Input> = unknown extends Input
 	? QueryInit
@@ -321,35 +329,35 @@ type QueryOption<Takes> = Takes extends { query: infer Input }
 	? {} extends QueryOf<Input>
 		? {
 				/**
-				 * The query, as the route's schema takes it. An array is written
-				 * as a key that comes once for each of its values, which is what
-				 * the server's parser reads as an array, and a key without a value
-				 * is left out.
+				 * The query, as the route's query schema accepts it. An array
+				 * is written as a key that is repeated for each of its values,
+				 * which the server's parser reads as an array. A key without a
+				 * value is omitted.
 				 */
 				query?: QueryOf<Input>;
 			}
 		: {
 				/**
-				 * The query, as the route's schema takes it. An array is written
-				 * as a key that comes once for each of its values, which is what
-				 * the server's parser reads as an array, and a key without a value
-				 * is left out.
+				 * The query, as the route's query schema accepts it. An array
+				 * is written as a key that is repeated for each of its values,
+				 * which the server's parser reads as an array. A key without a
+				 * value is omitted.
 				 */
 				query: QueryOf<Input>;
 			}
 	: {
 			/**
-			 * The query string. The route has no schema for it, so it is
-			 * anything that can be written as one. An array is written as a key
-			 * that comes once for each of its values, which is what the server's
-			 * parser reads as an array.
+			 * The query string. The route has no query schema, so the query can
+			 * be anything that can be written as a query string. An array is
+			 * written as a key that is repeated for each of its values, which
+			 * the server's parser reads as an array.
 			 */
 			query?: QueryInit;
 		};
 
 type Flat<T> = { [K in keyof T]: T[K] } & {};
 
-/** What a call of a route takes beside the pattern. */
+/** Options of a route's call, besides the pattern. */
 export type CallOptions<Pattern extends string, Takes> = Flat<
 	ParamsOption<Pattern> & BodyOption<Takes> & QueryOption<Takes> & CommonOptions
 >;
@@ -473,9 +481,9 @@ type CodecsOf<Options, Sure extends boolean> = Options extends {
 	: never;
 
 /**
- * What a client reads beside `application/json`, as the type of its
- * options says it: its readers by content type, the content types that its
- * codecs read, and those that a codec may read.
+ * Content types that a client reads besides `application/json`, from the
+ * type of its options: its readers by content type, the content types that
+ * its codecs decode, and those that a codec might decode.
  */
 export interface ClientReads<Options = {}> {
 	readers: ReadersOf<Options>;
@@ -568,9 +576,10 @@ type BodyRead<ContentType, Body, Reads extends ClientReads> = [
 type StatusOf<R> = R extends { readonly status: infer Status } ? Status : never;
 
 /**
- * A response that the route's type does not have: an error of the server
- * (500), an answer of something between the client and the server (502), a
- * path or a method that no route has (404, 405). Its body is whatever came.
+ * A response that is not in the route's type: a server error (500), a
+ * response from something between the client and the server (502), or a
+ * path or a method that no route matches (404, 405). Its body is whatever
+ * the response contained.
  */
 export interface UndeclaredResult<Status extends number = number> {
 	status: Status;
@@ -580,21 +589,22 @@ export interface UndeclaredResult<Status extends number = number> {
 }
 
 /**
- * What a call gives: one of the responses in the route's type, told apart
- * by `status`, or one that the type does not have.
+ * Result of a call: one of the responses in the route's type, distinguished
+ * by `status`, or a response that the type does not include.
  *
  * - `body` is the parsed body of an `application/json` response, and
- *   `undefined` when the client read nothing: a response without a body,
- *   or one of another type. A client that was given codecs or readers
- *   reads the content types of those too. A `null` is one that the
- *   server sent as JSON.
- * - `response` is the response itself. Its body is unread when `body` is
- *   `undefined`: a type that the client does not read is read from here.
+ *   `undefined` when the client did not read the body: a response without
+ *   a body, or a response of another content type. A client with codecs or
+ *   readers also reads their content types. A `null` body is a `null` that
+ *   the server sent as JSON.
+ * - `response` is the `Response` itself. Its body is unread when `body` is
+ *   `undefined`, so a content type that the client does not read can be
+ *   read from `response`.
  *
- * The statuses that the route does not declare are in the type too, with
- * an `unknown` body. So a branch for one status has the type of that
- * response, and what is left when the declared ones are dealt with is
- * `unknown`, not the last of them.
+ * The type also includes the statuses that the route does not declare,
+ * with an `unknown` body. A branch for one status has that response's type,
+ * and the branch that remains after the declared statuses is `unknown`, not
+ * the last declared response.
  */
 export type CallResult<Route> =
 	Route extends RouteDef<any, any, infer R, any>
@@ -606,23 +616,23 @@ export type CallResult<Route> =
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
 
 /**
- * The calls that a client of an app can make: for each, under its method
- * and its pattern (`"GET /articles/{slug}"`), what it takes and what it
- * gives. A route for every method is there under each of those that the
- * client has a function for.
+ * Calls that a client of an app can make, each under its method and
+ * pattern (`"GET /articles/{slug}"`), with its arguments and its result. An
+ * `all` route is listed under each method that the client has a function
+ * for.
  *
- * A client can be made from the app's type alone. For an app with many
- * routes, give its table a name first, as an interface:
+ * A client can be created from the app's type alone. For an app with many
+ * routes, name its route table first, as an interface:
  *
  * ```ts
  * interface Api extends RouteTable<typeof api> {}
  * const client = createClient<Api>();
  * ```
  *
- * It is the same client, and it is checked faster: TypeScript goes through
- * every route of a type that is inferred the first time each route is
- * called, which adds up when hundreds of routes are called. An interface it
- * takes as it is.
+ * The client is the same, and TypeScript checks it faster. With an
+ * inferred type, TypeScript goes through every route the first time each
+ * route is called, which adds up when hundreds of routes are called.
+ * TypeScript uses a named interface as it is.
  */
 export type RouteTable<A> = {
 	[
@@ -731,10 +741,10 @@ type ResultAs<
 		: never;
 
 /**
- * A client for the calls of a {@link RouteTable}: one function for each
+ * A client for the calls of a {@link RouteTable}: a function for each
  * method, and `request` for a method that is given as a string. `Reads`
- * is what it reads beside JSON, which the type of every body depends on:
- * `ClientReads<typeof options>`.
+ * lists what the client reads besides JSON, which determines the type of
+ * every body: `ClientReads<typeof options>`.
  */
 export interface Client<Table, Reads extends ClientReads = ClientReads> {
 	get: Call<Table, "GET", Reads>;
@@ -743,10 +753,10 @@ export interface Client<Table, Reads extends ClientReads = ClientReads> {
 	patch: Call<Table, "PATCH", Reads>;
 	delete: Call<Table, "DELETE", Reads>;
 	/**
-	 * Sends a `HEAD`, which is answered as a `GET` is, without the body: to
-	 * the route for `HEAD` of a path, or else to what answers a `GET` there.
-	 * The `body` of the result is `undefined`, whatever content type the
-	 * response says, and its headers are in `response`.
+	 * Sends a `HEAD` request, which the server answers as a `GET` without
+	 * the body: with the path's `HEAD` route, or else with its `GET` route.
+	 * The result's `body` is `undefined`, whatever the response's content
+	 * type, and its headers are in `response`.
 	 */
 	head: <Pattern extends PatternsAs<Table, "HEAD">>(
 		pattern: Pattern,
@@ -754,9 +764,9 @@ export interface Client<Table, Reads extends ClientReads = ClientReads> {
 	) => Promise<ResultAs<Table, "HEAD", Pattern, Reads>>;
 	options: Call<Table, "OPTIONS", Reads>;
 	/**
-	 * Calls a route with the method as a string: for a method that the
-	 * client has no function for, as a route has it that was added with
-	 * `route(method, …)`, and for a program that has the method as a value.
+	 * Calls a route with the method given as a string: a method that the
+	 * client has no function for, such as the method of a route that was
+	 * added with `route(method, …)`, or a method in a variable.
 	 *
 	 * ```ts
 	 * await client.request("PURGE", "/cache/{key}", { params: { key } });
@@ -770,7 +780,7 @@ export interface Client<Table, Reads extends ClientReads = ClientReads> {
 }
 
 /**
- * Makes a client for an app, from the app's type:
+ * Creates a client for an app, from the app's type:
  *
  * ```ts
  * import type { api } from "./server.ts";
@@ -783,23 +793,24 @@ export interface Client<Table, Reads extends ClientReads = ClientReads> {
  * else throw new Error(`Unexpected response: ${result.status}`);
  * ```
  *
- * A route is called by its method and its pattern, as it was added. The
- * parameters of the pattern, and the body when the route has a body parser,
- * are typed from the route; the result is typed from what the route can
- * answer. There is a function for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`,
- * `HEAD` and `OPTIONS`, and `request(method, pattern, options)` for any
- * other method.
+ * A call names a route by its method and its pattern, as the route was
+ * added. The pattern's parameters, and the body when the route has a body
+ * parser, are typed from the route. The result is typed from the route's
+ * responses. The client has a function for `GET`, `POST`, `PUT`, `PATCH`,
+ * `DELETE`, `HEAD`, and `OPTIONS`, and `request(method, pattern, options)`
+ * for any other method.
  *
- * A body is sent as what it is:
+ * The client sends a body by its kind:
  *
  * - A `FormData` as `multipart/form-data`, and a `URLSearchParams` as
  *   `application/x-www-form-urlencoded`.
  * - Bytes (an `ArrayBuffer`, a view of one, a `Blob`) as they are, as
- *   `application/octet-stream` unless a `Blob` says its type.
- * - Anything else as JSON, a string too.
+ *   `application/octet-stream` unless a `Blob` has its own type.
+ * - Anything else as JSON, including a string.
  *
- * `contentType` in a call says otherwise, and the types ask for it where
- * the route takes a body that would not be sent right without it:
+ * `contentType` in a call overrides the default, and the types require it
+ * where the route accepts a body that would not be sent correctly without
+ * it:
  *
  * ```ts
  * await client.post("/notes", { body: "Hello", contentType: "text/plain" });
@@ -807,27 +818,28 @@ export interface Client<Table, Reads extends ClientReads = ClientReads> {
  * await client.post("/events", { body: event, contentType: "application/msgpack" });
  * ```
  *
- * A string is then sent as it is, and a value is written by the codec of
- * that type, which the client has to have been given (`codecs`). For a
- * route that takes more than one kind of body (`parseBody()`), each kind is
- * checked against what the route takes as that.
+ * With `contentType`, a string is sent as it is, and a value is encoded by
+ * the codec of that type, which the client must have (`codecs`). For a
+ * route that accepts more than one kind of body (`parseBody()`), each kind
+ * is checked against what the route accepts for that kind.
  *
- * The type to give is the app's, or a {@link RouteTable} of it that has
- * been given a name, which is checked faster for an app with many routes.
+ * The type argument is the app's type, or a named {@link RouteTable} of the
+ * app, which TypeScript checks faster for an app with many routes.
  *
- * A response is read when it is `application/json`, and left unread
- * otherwise, with `undefined` as its `body` and the `response` there to
- * read it from. What else the client reads is given to it: `codecs` for
- * other notations (`jsonCodec()` for JSON by another name), and `readers`
- * for anything (`readText`, `readBytes`, `eventStreamReader()`).
+ * The client parses an `application/json` response, and leaves any other
+ * response unread, with `undefined` as its `body` and the `Response` in
+ * `response`. Options add other content types: `codecs` for other
+ * serialization formats (`jsonCodec()` for JSON under another content
+ * type), and `readers` for anything (`readText`, `readBytes`,
+ * `eventStreamReader()`).
  *
- * The client has the routes as types only: when it runs, it knows nothing
- * about them. It sends what it is told to, and reads the response by its
- * content type. It cannot check that a response is one that the route
- * declares. A status that the route does not declare has an `unknown` body
- * in the types, but a response with a declared status that did not come
- * from the route (another version of the server, a proxy) is given with the
- * route's type all the same.
+ * The client has the routes only as types. At run time, it sends the
+ * request that the call describes, and reads the response by its content
+ * type. It does not check that a response is one that the route declares.
+ * A status that the route does not declare has an `unknown` body in the
+ * types, but a response with a declared status that did not come from the
+ * route (from another version of the server, or a proxy) still gets the
+ * route's type.
  *
  * A request that gets no response at all rejects, as `fetch` does.
  */

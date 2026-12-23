@@ -1,58 +1,66 @@
 import type { Awaitable } from "../composer.ts";
 
 /**
- * Where a cache keeps what it has: three methods, by the names that the
- * Web Storage API and [unstorage](https://unstorage.unjs.io) have for them.
+ * A store that a cache keeps its entries in: three methods, with the names
+ * that the Web Storage API and [unstorage](https://unstorage.unjs.io) use.
  *
- * A store is told for how long to keep a value, and may forget it sooner: a
- * cache asks again. It need not forget it in time either, since what is
- * kept says itself until when it is good.
+ * A store receives the time to keep a value, and can drop the value sooner,
+ * in which case the cache computes it again. A store can also keep a value
+ * longer, because every cache entry records its own expiry time.
  *
- * The type parameter is what the store can keep. Most keep anything; the
- * one of the Web Cache API keeps responses only.
+ * The type parameter is the type of the values that the store can keep.
+ * Most stores keep any value. The Web Cache API store only keeps
+ * responses.
  */
 export interface CacheStore<Value = any> {
-	/** What is kept under `key`, or `null` or `undefined` for nothing. */
+	/**
+	 * Returns the value under `key`, or `null` or `undefined` if there is
+	 * none.
+	 */
 	getItem(key: string): Awaitable<Value | null | undefined>;
 	/**
-	 * Keeps `value` under `key`.
-	 * @param ttl For how many milliseconds, at least.
+	 * Stores `value` under `key`.
+	 * @param ttl The minimum time to keep the value, in milliseconds.
 	 */
 	setItem(key: string, value: Value, ttl: number): Awaitable<unknown>;
-	/** Forgets what is under `key`. A store that cannot leaves it out. */
+	/**
+	 * Removes the value under `key`. A store that cannot remove a value
+	 * leaves this method out.
+	 */
 	removeItem?(key: string): Awaitable<unknown>;
 }
 
-/** What a cache keeps of a value: the value, and what says how good it is. */
+/** A cache entry: the value, and the times that decide its freshness. */
 export interface CacheEntry<T> {
 	value: T;
-	/** Until when the value is fresh, in milliseconds since the epoch. */
+	/** The value's expiry time, in milliseconds since the epoch. */
 	expiry: number;
 	/**
-	 * How many milliseconds the value took to make, for a cache that makes
-	 * it again early (`xfetchBeta`).
+	 * The milliseconds that computing the value took, for a cache that
+	 * computes it again early (`xfetchBeta`).
 	 */
 	delta?: number;
 }
 
 /**
- * A response as a cache keeps it.
+ * A response as a cache stores it.
  *
- * What `cache()` gives a store has a body that is whole. A store may give
- * back one that is a stream, for one request to read, as the store of the
- * Web Cache API does.
+ * The responses that `cache()` passes to a store have complete bodies. A
+ * store can return a response with a streamed body, for one request to
+ * read, as the Web Cache API store does.
  */
 export interface CachedResponse {
 	status: number;
 	statusText: string;
-	/** The headers, each name in lower case. There is no `set-cookie`. */
+	/** The headers, with lowercase names. Never has a `set-cookie`. */
 	headers: [name: string, value: string][];
 	body: string | Uint8Array | AsyncIterable<Uint8Array> | null;
 }
 
 /**
- * How a store that keeps strings writes a value as one, and reads it back.
- * Without it, that is JSON in which bytes are kept: see `stringifyCached`.
+ * Functions that a store of strings serializes a value with and parses it
+ * back with. By default, the store uses JSON that preserves bytes (see
+ * `stringifyCached()`).
  */
 export interface CacheSerializationOptions {
 	stringify(value: unknown): string;

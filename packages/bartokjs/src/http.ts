@@ -28,9 +28,9 @@ import {
 } from "./response.ts";
 
 /**
- * The kind of Bartok's chains for HTTP. Where a step adds typed responses
- * to a chain, the built-in errors among them are replaced by what the error
- * map in the context at that step makes of them.
+ * The kind of Bartok's HTTP chains. When a step adds typed responses to a
+ * chain, the built-in errors among them are replaced by the responses of
+ * the error map in the context at that step.
  */
 export interface HttpKind extends Kind {
 	type: Composer<
@@ -45,7 +45,7 @@ export interface HttpKind extends Kind {
 }
 
 /**
- * Starts a chain of hooks for HTTP:
+ * Starts a chain of HTTP hooks:
  *
  * ```ts
  * const handler = chain()
@@ -54,7 +54,7 @@ export interface HttpKind extends Kind {
  * ```
  *
  * A chain has no routes. It can be finished with a handler, used by an app
- * or a plugin for its hooks, or given to one route.
+ * or a plugin for its hooks, or given to a single route.
  */
 export const chain = defineComposer<
 	TypedResponse,
@@ -64,16 +64,16 @@ export const chain = defineComposer<
 >(responseProtocol);
 
 /**
- * A chain that sets an entry of the meta and does nothing else, to give to
- * one route or to `use`:
+ * Creates a chain that sets a meta entry and does nothing else, for a
+ * single route or for `use`:
  *
  * ```ts
  * app.post("/files", meta(bodyLimit, 50_000_000), () => …);
  * ```
  *
- * It is `chain().meta(key, value)`, and takes what that takes: a value,
- * or a function that is given what the entry is at that point and returns
- * what it is to be. See `defineMeta`.
+ * The same as `chain().meta(key, value)`. Takes a value, or a function that
+ * receives the entry's current value and returns the new value. See
+ * `defineMeta`.
  */
 export function meta<T, D extends T | undefined>(
 	key: MetaKey<T, D>,
@@ -83,9 +83,9 @@ export function meta<T, D extends T | undefined>(
 }
 
 /**
- * A chain of hooks for HTTP, by what it adds to the context, what it needs
- * to find there, and what it can answer with. This is the type to give a
- * function that returns a chain:
+ * The type of an HTTP chain, by the keys that it adds to the context, the
+ * context that it requires, and the typed responses that it can return. Use
+ * it as the return type of a function that returns a chain:
  *
  * ```ts
  * function locale(fallback: string): Chain<{ locale: string }> {
@@ -96,9 +96,10 @@ export function meta<T, D extends T | undefined>(
  * }
  * ```
  *
- * What it needs is the context of every request unless it is said, which
- * is what `chain()` makes: `Chain<{ user: User }, BaseContext & { session: Session }>`
- * for one that is made with `chain<BaseContext & { session: Session }>()`.
+ * By default, the required context is `BaseContext`, as for `chain()`. A
+ * chain that is created with `chain<BaseContext & { session: Session }>()`
+ * has the type
+ * `Chain<{ user: User }, BaseContext & { session: Session }>`.
  */
 export type Chain<
 	Provides = {},
@@ -114,9 +115,9 @@ export type Chain<
 >;
 
 /**
- * The `next` of a middleware for HTTP, for where its type is written. With
- * a type argument it is the `next` of `useDerive`, which takes the value of
- * the key:
+ * The type of an HTTP middleware's `next`, for where the type is written
+ * out. With a type argument, it is the `next` of `useDerive`, which takes
+ * the key's value:
  *
  * ```ts
  * app.useDerive("tx", (ctx, next: Next<Tx>) =>
@@ -127,17 +128,17 @@ export type Chain<
 export type Next<Value = never> = MiddlewareNext<SerializedResponse, Value>;
 
 /**
- * Says what body the routes after it take, for the typed client, where no
- * parser says it: a handler that reads the body itself, or a mounted
- * handler of the Fetch API.
+ * Declares the request body of the routes after it, for the typed client,
+ * where no body parser declares it: for a handler that reads the body
+ * itself, or a mounted Fetch API handler.
  *
  * ```ts
  * app.post("/users", takes<NewUser>(), hono.handler);
  * ```
  *
- * It is a claim in the types and nothing else: no hook runs, and nothing
- * is checked. The client sends the body as JSON, unless another content
- * type is named:
+ * It is only a claim in the types. No hook runs, and nothing is validated.
+ * The typed client sends the body as JSON, unless another content type is
+ * given:
  *
  * ```ts
  * app.put("/avatar", takes<SentBytes, "image/*">(), (ctx) => ...);
@@ -150,7 +151,10 @@ export function takes<Body, Type extends string = "application/json">(): Chain<
 	return chain() as any;
 }
 
-/** How an app finds the method and the path, and answers when no route can. */
+/**
+ * Functions that an app uses to read a request's method and path, and to
+ * create the response when no route matches.
+ */
 export const routingProtocol: RoutingProtocol<
 	TypedResponse,
 	SerializedResponse
@@ -187,22 +191,23 @@ const starters = defineApp<
  * const handler = app.createHandler();
  * ```
  *
- * When another app uses it, it gives its routes and keeps its hooks to
- * them. See `plugin` for the other kind.
+ * When another app uses this app, its routes are added, and its hooks only
+ * apply to its own routes. See `plugin` for the other kind.
  */
 export const bartok = starters.app;
 
 /**
- * Starts a plugin: like an app, but when an app uses it, its hooks go on
- * applying to what follows, as if its calls were written in that place.
+ * Starts a plugin: a chain of hooks with routes, like an app. When an app
+ * uses a plugin, the plugin's routes are added, and its hooks keep applying
+ * to what follows, as if its calls were written in that place.
  *
- * For hooks alone, a chain is enough.
+ * For hooks without routes, a chain is enough.
  */
 export const plugin = starters.plugin;
 
 /**
- * Says what to answer for errors, by name, in place of an empty response
- * with a status:
+ * Defines the responses for errors by name, in place of an empty response
+ * with the error's status:
  *
  * ```ts
  * app.use(
@@ -213,18 +218,17 @@ export const plugin = starters.plugin;
  * );
  * ```
  *
- * It applies to what comes after it in the chain, like a hook. An app that
- * is used, or a group, can give entries of its own for the names it wants
- * to answer differently; the others stay as they are. The types of a
- * route's responses follow: where an error can occur, the route has the
- * type of what the entry returns.
+ * Like a hook, it applies to what comes after it in the chain. A subapp or
+ * a group can add its own entries, to change the responses for some names.
+ * The other entries still apply. A route that can fail with an error has
+ * the entry's response among its response types.
  *
  * See `BuiltinErrors` for the names that Bartok itself fails with. Other
- * names are a plugin's or an app's own, given to `fail`.
+ * names belong to plugins or apps, which pass them to `fail`.
  *
- * What the router answers when no route does (404, 405, 400) is not among
- * them: no hook runs for such a request, so no map is there. See
- * `onNoRoute`.
+ * The error map does not handle the router's responses to a request that
+ * matches no route (404, 405, 400), because no hook runs for such a
+ * request. See `onNoRoute`.
  */
 export function errorMap<const Map extends ErrorHandlers<Map>>(
 	map: Map,

@@ -10,17 +10,18 @@ interface Entry {
 	storedAt: number;
 }
 
-/** A {@link FileStorage} in memory, with what it holds in the open. */
+/** A {@link FileStorage} in memory, whose contents can be inspected. */
 export interface MemoryStorage extends FileStorage {
-	/** The files that were stored and not kept yet, by their keys. */
+	/** The files that are stored and not kept yet, by key. */
 	readonly temporary: Map<string, Entry>;
-	/** The files that were kept, by their keys. */
+	/** The kept files, by key. */
 	readonly kept: Map<string, Entry>;
 }
 
 /**
- * A storage in memory, **for the tests** of what takes uploads: it holds
- * every file whole, and nothing of it outlasts the program.
+ * Creates a storage in memory, **for testing** code that accepts uploads.
+ * It keeps every file whole in memory, and its files are lost when the
+ * program ends.
  *
  * ```ts
  * const uploads = memoryStorage();

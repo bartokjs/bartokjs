@@ -8,35 +8,40 @@ import {
 	type MultipartPart,
 } from "./multipart.ts";
 
-/** One part of a `multipart/form-data` body: a field or a file of a form. */
+/** A part of a `multipart/form-data` body: a form's field or file. */
 export interface FormDataPart extends MultipartPart {
-	/** The name of the form's control. */
+	/** The form control's name. */
 	readonly name: string;
 	/**
-	 * The name of the file as the client sent it, or `undefined` for a part
-	 * that is not a file. It is not made safe in any way: it can have a path
-	 * in it, and anything else.
+	 * The file name that the client sent, or `undefined` for a part that is
+	 * not a file. The name is not sanitized. It can contain a path, or
+	 * anything else.
 	 *
-	 * It is read in the ways that clients write it, where the name of a
-	 * field is read in the one way of the standard: `%22` for a quote, as
-	 * browsers write it; a backslash before a quote or before another
-	 * backslash, as Go and Ruby write them; and a `filename*` beside the
-	 * `filename`, as .NET writes it, which is then the name. So another
-	 * reader of the same bytes may have another name for the file, and never
-	 * another field or a field for a file.
+	 * The file name is decoded in each of the ways that clients encode it.
+	 * A field's name is only decoded in the standard way, with `%22` for a
+	 * quote, as browsers write it. A file name can also have a backslash
+	 * before a quote or before another backslash, as Go and Ruby write them,
+	 * or a `filename*` next to the `filename`, as .NET writes it. When both
+	 * are present, the `filename*` is the name. So another parser of the same
+	 * bytes can read a different file name. It never reads a different
+	 * field, or a field where this parser reads a file.
 	 *
-	 * A file input that was left empty is sent too, as a part with the file
-	 * name `""` and no content.
+	 * An empty file input is also sent, as a part with the file name `""`
+	 * and no content.
 	 */
 	readonly filename: string | undefined;
-	/** The content type of the part as the client sent it, if it sent one. */
+	/**
+	 * The part's content type as the client sent it, or `undefined` if the
+	 * client sent none.
+	 */
 	readonly contentType: string | undefined;
 }
 
 /**
- * Reads a request's body as `multipart/form-data`: gives the fields and the
- * files of a form one by one, as they come, in the order that the client
- * sent them, which for a browser is the order of the form's controls.
+ * Reads a request's `multipart/form-data` body, and yields the form's
+ * fields and files one by one, as they arrive. They come in the order that
+ * the client sent them. A browser sends them in the order of the form's
+ * controls.
  *
  * ```ts
  * const fields: Record<string, string> = {};
@@ -49,15 +54,18 @@ export interface FormDataPart extends MultipartPart {
  * }
  * ```
  *
- * A part is to be read before the next one is asked for: what is left of
- * its body then is skipped. Nothing is kept in memory but the headers of
- * the part at hand, and nothing is limited but their size, and the size of
- * the whole body if `maxSize` is given: how many parts, how large a field
- * or a file, and which types are for the caller to say, which sees them all.
+ * Read a part before requesting the next one. When the next part is
+ * requested, the rest of the current part's body is skipped. Only the
+ * current part's headers are kept in memory. The only limits are on their
+ * size, and on the whole body's size if `maxSize` is given. The caller sees
+ * every part, and enforces the limits on the number of parts, on the size
+ * of a field or a file, and on the content types.
  *
- * @throws {MultipartError} With the code `contentType` if the request does
- * not say that it has such a body. While reading: `malformed`, `truncated`.
- * @throws {RangeError} While reading, for what is over a limit.
+ * @throws {MultipartError} With the code `contentType` if the request's
+ * content type is not `multipart/form-data` with a boundary. While reading,
+ * with the code `malformed` or `truncated`.
+ * @throws {RangeError} While reading, if a part's headers or the body
+ * exceed a limit.
  */
 export function readFormData(
 	request: BartokRequest,

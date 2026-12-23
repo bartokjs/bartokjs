@@ -25,10 +25,11 @@ type Unfit<Map, Result> = Exclude<
 >;
 
 /**
- * Declares what a chain answers with, by status: a schema for a body of
- * JSON, `true` for the status alone, or an object with the bodies by
- * content type, the headers and a description (`DeclaredResponse`). A guard
- * has it in its own chain, so the declaration is wherever the guard is used:
+ * Declares a chain's responses by status. A value is a schema for a JSON
+ * body, `true` for the status alone, or a `DeclaredResponse` with the
+ * bodies by content type, the headers, and a description. A guard that
+ * uses `responses()` in its own chain carries the declaration wherever the
+ * guard is used:
  *
  * ```ts
  * const membersOnly = chain()
@@ -36,11 +37,11 @@ type Unfit<Map, Result> = Exclude<
  * 	.beforeHandler((ctx) => (signedIn(ctx) ? undefined : notSignedIn()));
  * ```
  *
- * With a function it returns that function, declared: a hook, or an entry
- * of an error map. What the function returns is then held to the
- * declaration by the types, and the declaration is where the function is
- * put. A call of the returned function does not compile: called, it would
- * declare nothing.
+ * With a function as the second argument, declares the responses on the
+ * function and returns it, for a hook or an error map entry. The type
+ * checker checks the function's return type against the declaration. The
+ * declaration applies where the function is passed. A call to the returned
+ * function does not compile, because a call would declare nothing.
  *
  * ```ts
  * chain().beforeHandler(
@@ -56,12 +57,11 @@ type Unfit<Map, Result> = Exclude<
  * });
  * ```
  *
- * It checks no response when the program runs. It writes `routeResponses`, the
- * entry of the meta that tools which describe an app read, and it says the
- * statuses in the types, where `Undeclared` compares them with what the
- * routes answer.
+ * Does not validate responses at run time. Writes the `routeResponses` meta
+ * entry, which tools that describe an app read. Adds the statuses to the
+ * types, where `Undeclared` compares them with the routes' responses.
  *
- * A route says what its own handler returns with `schema({ response })`.
+ * A route declares its own handler's responses with `schema({ response })`.
  */
 export function responses<const Map extends ResponseSchemas>(
 	map: Map,
@@ -108,7 +108,7 @@ type Bringing = ((...args: any[]) => unknown) & {
 	[BRINGS_META]?: [unknown, unknown][];
 };
 
-/** The errors that are declared with `failsWith()`: each name with its status. */
+/** Errors that `failsWith()` declares, each name with its status. */
 export type Failures = Readonly<Record<string, number>>;
 
 // The errors that a function fails with and that were not declared, or
@@ -121,9 +121,10 @@ type UndeclaredBy<Map, Result> = Exclude<
 >;
 
 /**
- * Declares the errors that a chain fails with by name, each with the
- * status that `fail()` is given for it. A guard has it in its own chain,
- * and a route whose handler fails with an error has it before the handler:
+ * Declares the errors by name that a chain fails with, each with the status
+ * that `fail()` is called with. A guard uses `failsWith()` in its own
+ * chain, and a route whose handler fails with an error uses it before the
+ * handler:
  *
  * ```ts
  * app.get("/notes/{id}", failsWith({ noteNotFound: 404 }), (ctx) =>
@@ -131,10 +132,11 @@ type UndeclaredBy<Map, Result> = Exclude<
  * );
  * ```
  *
- * With a function it returns that function, with its errors declared: a
- * hook. The errors that the function returns are then held to the
- * declaration by the types. A call of the returned function does not
- * compile: called, it would declare nothing.
+ * With a function as the second argument, declares the errors on the
+ * function and returns it, for a hook. The type checker checks the errors
+ * that the function returns against the declaration. A call to the
+ * returned function does not compile, because a call would declare
+ * nothing.
  *
  * ```ts
  * chain().beforeHandler(
@@ -144,11 +146,11 @@ type UndeclaredBy<Map, Result> = Exclude<
  * );
  * ```
  *
- * It changes nothing of what is sent. It writes `routeErrors`, the entry
- * of the meta that tools which describe an app read: such a tool has what
- * an error map answers for an error only for the routes that fail with it.
- * And it has the names in the types, where `Undeclared` compares them with
- * the errors that the routes fail with.
+ * Does not change what is sent. Writes the `routeErrors` meta entry, which
+ * tools that describe an app read. Such a tool adds an error map entry's
+ * response only to the routes that fail with the error. Adds the names to
+ * the types, where `Undeclared` compares them with the errors that the
+ * routes fail with.
  *
  * Bartok's own parsers and plugins declare their errors themselves.
  */
@@ -223,27 +225,30 @@ type MissingIn<R, Declared, Said> =
 	| Unsaid<R, Declared, Said>;
 
 /**
- * The routes of an app that answer with a status that nothing declared, or
- * fail with an error by name that nothing declared, each with those statuses and
- * names, under its method and its pattern:
+ * Routes of an app that return an undeclared status or fail with an
+ * undeclared error by name, each with those statuses and names, keyed by
+ * its method and pattern:
  *
  * ```ts
  * type Missing = Undeclared<typeof app>;
  * // { "GET /notes/{id}": 404; "POST /notes": 401 | "noteNotFound" }
  * ```
  *
- * A route's type has every typed response that the route can give: what
- * its handler returns, what the hooks before it answer, and what the app's
- * error map makes of an error. This compares their statuses with those
- * that `responses()` and `schema({ response })` declared for the route.
+ * A route's type includes every typed response that the route can return:
+ * the handler's responses, the responses of the hooks before it, and the
+ * error map's responses for its errors. `Undeclared` compares their
+ * statuses with the statuses that `responses()` and `schema({ response })`
+ * declare for the route.
  *
- * An error is asked for by its name (`failsWith()`) when no error map answers
- * it, in which case its own status is not asked for as well, and when the
- * entry that answers it declares what it answers with. What Bartok's own
- * parsers and plugins fail with is not asked for: they declare it themselves.
+ * `Undeclared` also accepts an error by name that is declared with
+ * `failsWith()`, in two cases: when no error map entry handles the error,
+ * and when the entry that handles it declares its response. In the first
+ * case, `Undeclared` lists the error by its name and not by its status.
+ * Bartok's own parsers and plugins declare their errors themselves, so
+ * `Undeclared` does not list them.
  *
- * It does not have a response without a type (a `Response` that a handler
- * returns), nor what the router answers when no route does.
+ * Does not list responses that are not typed (a `Response` that a handler
+ * returns), or the router's responses to requests that match no route.
  */
 export type Undeclared<A> = {
 	[
@@ -259,15 +264,16 @@ export type Undeclared<A> = {
 };
 
 /**
- * `true` when every status that the routes of an app answer with is
- * declared, to be written where the app is, so that the app does not
- * compile otherwise:
+ * `true` when every status that an app's routes return is declared.
+ * Assigning `true` to a constant of this type next to the app makes the app
+ * fail to compile until every response is declared:
  *
  * ```ts
  * const documented: Documented<typeof app> = true;
  * ```
  *
- * The error names what is missing, as `Undeclared` has it.
+ * The type error names the undeclared responses, as `Undeclared` lists
+ * them.
  */
 export type Documented<A> = keyof Undeclared<A> extends never
 	? true

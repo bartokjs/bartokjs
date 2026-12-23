@@ -64,24 +64,24 @@ type Without<Type, Keys extends PropertyKey> = Type extends unknown
 	? Omit<Type, Keys>
 	: never;
 
-/** The option of `serve()` on Deno that is Bartok's own. */
+/** Bartok's own option of `serve()` on Deno. */
 export interface DenoOwnServerOptions {
-	/** The adapter's option of the same name: see `createDenoHandler`. */
+	/** The adapter's option of the same name. See `createDenoHandler`. */
 	lazyAbort?: boolean;
 }
 
 /**
- * The options of `serve()` that Deno alone has: the third argument of the
- * `serve()` of `bartokjs/deno`.
+ * Options of `serve()` that only Deno supports, in the third argument of
+ * the `serve()` of `bartokjs/deno`.
  *
- * Beside the one of Bartok's own, it is what `Deno.serve` takes
- * (`tcpBacklog`, `keyFormat`, …), by Deno's own types where the program
- * has them, and anything where it has not.
+ * Besides Bartok's own option, these are the options of `Deno.serve`
+ * (`tcpBacklog`, `keyFormat`, …), typed by Deno's own types when the
+ * program has them, and accepting anything when it does not.
  *
- * What `serve()` says itself is not among them, and `serve()` throws for
- * it: where the server listens, what handles a request and an error, and
- * the signal that ends the server. `key` and `cert` can be given here in
- * place of those in `tls`: each of them in one of the two places.
+ * The options that `serve()` sets itself are not among them, and `serve()`
+ * throws if one is given: the address to listen on, the request and error
+ * handlers, and the signal that stops the server. `key` and `cert` can be
+ * given here instead of in `tls`, but not in both places.
  */
 export type DenoServerOptions = DenoOwnServerOptions &
 	([OptionsOfDeno] extends [never]
@@ -105,11 +105,12 @@ const OWNED = {
 /**
  * Starts a server on `Deno.serve` for an app or a handler.
  *
- * Of the `tls` options Deno takes one key and one certificate: `serve()`
- * throws for `ca`, for `passphrase`, and for more than one of either.
+ * Deno supports a single key and a single certificate in `tls`. `serve()`
+ * throws for `ca`, for `passphrase`, and for more than one key or
+ * certificate.
  *
- * The third argument has what Deno alone takes: see `DenoServerOptions`.
- * The server of Deno is `server.deno`.
+ * The third argument has the options that only Deno supports. See
+ * `DenoServerOptions`. Deno's own server is `server.deno`.
  */
 export function serve(
 	app: Servable,
@@ -258,7 +259,7 @@ class DenoServer extends AbstractServer {
 		);
 	}
 
-	/** The server that `Deno.serve` returned. */
+	/** Server that `Deno.serve` returned. */
 	get deno(): ServerOfDeno {
 		if (!this.#server) {
 			throw new Error(
