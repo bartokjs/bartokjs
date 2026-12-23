@@ -3,7 +3,7 @@
 Bartok Pages is a metaframework (think Next.js, React Router, or TanStack Start) built on top of [Bartok](https://github.com/bartokjs/bartokjs/tree/main/packages/bartokjs) and [Vite](https://vite.dev). It has:
 
 - **Pages and nested layouts.** File-system routing is the default, and a Vite plugin can provide the routes instead.
-- **A rendering mode for each page**: server-rendered and hydrated, client-rendered, or prerendered when the app is built. With React, a server-rendered page is streamed.
+- **A rendering mode for each page**: server-rendered and hydrated, client-rendered, or prerendered when the app is built. With React, a server-rendered page is streamed. An app can also be a single-page app, with no server at all.
 - **Data loading** on the server (`serverLoad`), in the browser (`clientLoad`), or both, with types for each page's props.
 - **Server functions**: forms that work without JavaScript, mutations, and queries.
 - **Client-side navigation**, with prefetching and scroll restoration.
@@ -12,7 +12,7 @@ Bartok Pages is a metaframework (think Next.js, React Router, or TanStack Start)
 - **A choice of UI library.** The package doesn't depend on one. A renderer is a separate package, and there's one for [React](https://github.com/bartokjs/bartokjs/tree/main/packages/react) and one for [Preact](https://github.com/bartokjs/bartokjs/tree/main/packages/preact).
 - **A choice of runtime**: Node, Bun, Deno, Cloudflare Workers, and Fastly Compute.
 
-It's a preliminary version. There's an example app to copy for [Node](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-node), for [a custom server](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-custom-server) (Bun's, Deno's, or uWebSockets.js), for [Cloudflare Workers](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-cloudflare), and for [Fastly Compute](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-fastly).
+It's a preliminary version. There's an example app to copy for [Node](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-node), for [a custom server](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-custom-server) (Bun's, Deno's, or uWebSockets.js), for [Cloudflare Workers](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-cloudflare), for [Fastly Compute](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-fastly), and for [a single-page app](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-spa) with no server.
 
 ## Setup
 
@@ -166,7 +166,7 @@ The plugin sets `ssr.noExternal` for this package, so Vite bundles it into the s
 
 ### Vite config defaults
 
-`pages()` sets six parts of Vite's config, each only when the app's own config doesn't set it:
+`pages()` sets six parts of Vite's config, each only when the app's own config doesn't set it (a single-page app has fewer; see [Single-page apps](#single-page-apps)):
 
 - `appType` is `"custom"`: The app responds to every request, and Vite serves no `index.html`. Vite's `transformIndexHtml` hooks don't run for a page either, so a plugin that injects tags into an HTML file adds nothing to a page. A page's `head` export adds tags to its document.
 - The client build's input is the browser entry, `src/entry.client.tsx`, or the file that the `clientEntry` option names.
@@ -400,7 +400,49 @@ pages({
 - **With client-rendered pages, `404.html` is a shell,** and the browser renders the page that matches the URL that it's at: the catch-all page, or a page with a parameter (`/links/nope` matches `links/[slug].page.tsx`). That page must have nothing on the server in any of its levels, such as a `serverLoad`. A URL without a file has no data file either, so the browser can't get the page's data, and it shows the renderer's plain boundary with the status 404. A page with a parameter that loads its data in a `clientLoad` must handle a value that doesn't exist.
 - **`dist/client/.vite/manifest.json` is Vite's manifest of the client build.** The site doesn't request it, so you can delete it before you deploy.
 
-Not available yet: a build that needs no server entry, and a check that every page is in `paths`.
+An app whose pages need no server at all can be built without a server entry; see [Single-page apps](#single-page-apps). Not available yet: a check that every page is in `paths`.
+
+## Single-page apps
+
+`pages({ spa: true })` builds the app as a single-page app (SPA), with no server. Vite's own `index.html` is the document of every page, as in any Vite app, and the browser renders every page. The build is a folder of files for a static file host. There's no server entry, and no plugin that runs one:
+
+```ts
+// vite.config.ts
+import { pages } from "@bartokjs/react/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [react(), pages({ spa: true })],
+});
+```
+
+```html
+<!-- index.html -->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>My app</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/entry.client.tsx"></script>
+  </body>
+</html>
+```
+
+The packages are those of [Setup](#setup), without vavite, and so is the browser entry. See [the `pages-spa` example](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-spa) for a whole app. `vite` starts Vite's development server, and `vite build` writes the site to `dist`.
+
+- **Every page is client-rendered.** A level loads its data in `clientLoad`, and a layout guards its pages in `clientBeforeLoad`; see [Loading data in the browser](#loading-data-in-the-browser). The build fails for anything that needs a server: `serverLoad`, `serverBeforeLoad`, `serverHooks`, or `renderOptions` in a page or a layout, a server form, a mutation, or a query, and a `mode` that's anything but `"client"` or `"none"`.
+- **Every page has the same document.** The browser finds the page by its path, runs its load functions, renders it, and then updates the head to what the page's levels declare.
+- **The head of `index.html` is the page's head.** The plugin adds the head's end marker (`<meta name="bartok-pages-head-end">`) at the end of the head that `index.html` has, so the title and the tags there are part of the managed head: A page's `title` replaces the title of `index.html`. A tag that's after the marker, like what Vite adds for the build, is left alone. Vite's `transformIndexHtml` hooks run for `index.html`, so a plugin that adds tags to it works.
+- **A script that must run before the first paint**, like the dark mode script of [Running a script before the first paint](#running-a-script-before-the-first-paint), goes into the head of `index.html`.
+- **The host must send `index.html` for every path that has no file.** This is called a fallback or a rewrite. Vite's development server and `vite preview` do it. On Cloudflare Workers, set the static assets' `not_found_handling` to `"single-page-application"`; see [Single Page Application (SPA)](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/) for the configuration. On Netlify, add the line `/* /index.html 200` to a `_redirects` file in the `public` folder; see [History pushState and single-page apps](https://docs.netlify.com/routing/redirects/rewrites-proxies/#history-pushstate-and-single-page-apps). Without a fallback, only `/` has a page, and a reload anywhere else gets the host's 404.
+- **A path that no page matches** shows the catch-all page, if the app has one (`[...notFound].page.tsx`), and the renderer's plain boundary with the status 404 otherwise. The document's own status is the host's, which is 200 with a fallback.
+- **`src/routes.gen.ts` is still generated**, because the pages and the layouts import their types from it (`Levels`). Nothing imports it at run time, so it isn't in the build.
+- **`pages()` sets less of Vite's config.** It sets `appType` to `"spa"`, which makes Vite serve `index.html`, and `build.assetsDir` to `_app/assets`. It sets no input and no output folder: Vite builds `index.html` into `dist`, as usual. `spa` doesn't support `prerender` and `clientEntry`.
 
 ## Serving the client build's files
 

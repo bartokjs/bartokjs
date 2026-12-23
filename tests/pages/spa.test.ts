@@ -1,0 +1,254 @@
+// An app without a server (`spa/`, `pages({ spa: true })`), for each
+// renderer: in Vite's development server, and built and sent by
+// `vite preview`, which answers every path that has no file with
+// `index.html`, as a static host told to do so does. No server of the app
+// runs in either.
+//
+// `TEST_RENDERERS` names the renderers, as for `ci.test.ts`.
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import { createServer } from "node:net";
+import path from "node:path";
+import {
+	chromium,
+	type Browser,
+	type BrowserContext,
+	type Page,
+} from "playwright";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+
+const ROOT = path.join(import.meta.dirname, "spa");
+const VITE = path.join(import.meta.dirname, "node_modules/vite/bin/vite.js");
+
+const listed = (value: string | undefined, all: string[]) =>
+	value ? value.split(",").filter((name) => all.includes(name)) : all;
+const RENDERERS = listed(process.env.TEST_RENDERERS, ["react", "preact"]);
+
+const browser: Browser | undefined = await chromium.launch().catch(() => {
+	console.warn(
+		"Skipping the tests of the app without a server: Playwright has no browser. " +
+			"`pnpm exec playwright install --only-shell chromium` gets one.",
+	);
+	return undefined;
+});
+
+afterAll(async () => {
+	await browser?.close();
+});
+
+function freePort(): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const server = createServer();
+		server.on("error", reject);
+		server.listen(0, "localhost", () => {
+			const { port } = server.address() as { port: number };
+			server.close(() => resolve(port));
+		});
+	});
+}
+
+// Runs Vite in the app's folder. What it writes is kept, for when
+// something goes wrong.
+function vite(args: string[], env: Record<string, string>) {
+	const output: string[] = [];
+	const child = spawn(process.execPath, [VITE, ...args], {
+		cwd: ROOT,
+		env: { ...process.env, ...env },
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	child.stdout.on("data", (chunk: Buffer) => output.push(String(chunk)));
+	child.stderr.on("data", (chunk: Buffer) => output.push(String(chunk)));
+	const exited = new Promise<number | null>((resolve) =>
+		child.on("exit", resolve),
+	);
+	return { child, output, exited };
+}
+
+for (const renderer of RENDERERS) {
+	for (const dev of [true, false]) {
+		suite(renderer, dev);
+	}
+}
+
+function suite(renderer: string, dev: boolean) {
+	const title = `${renderer}, an app without a server, ${dev ? "in development" : "built"}`;
+	describe.skipIf(!browser)(title, () => {
+		let host: string;
+		let server: ChildProcess | undefined;
+		let context: BrowserContext;
+		let page: Page;
+		let errors: string[] = [];
+		// What the browser asked for besides the app's modules.
+		let asked: string[] = [];
+
+		beforeAll(async () => {
+			const port = await freePort();
+			host = `http://localhost:${port}`;
+			const env = {
+				RENDERER: renderer,
+				NODE_ENV: dev ? "development" : "production",
+			};
+			const listen = ["--port", String(port), "--strictPort"];
+
+			if (!dev) {
+				fs.rmSync(path.join(ROOT, `dist/${renderer}`), {
+					recursive: true,
+					force: true,
+				});
+				const building = vite(["build"], env);
+				if ((await building.exited) !== 0) {
+					throw new Error("The build failed:\n" + building.output.join(""));
+				}
+			}
+
+			const started = vite(
+				dev ? ["serve", ...listen] : ["preview", ...listen],
+				env,
+			);
+			server = started.child;
+			const until = Date.now() + 60_000;
+			for (;;) {
+				const answered = await fetch(host).then(
+					(response) => response.ok,
+					() => false,
+				);
+				if (answered) break;
+				if (Date.now() > until || started.child.exitCode !== null) {
+					throw new Error("Vite did not start:\n" + started.output.join(""));
+				}
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
+
+			context = await browser!.newContext();
+			page = await context.newPage();
+			page.on("console", (message) => {
+				if (message.type() === "error") errors.push(message.text());
+			});
+			page.on("pageerror", (error) => errors.push(error.message));
+			page.on("request", (request) => {
+				const { pathname } = new URL(request.url());
+				if (
+					pathname.startsWith("/_app/data") ||
+					pathname.startsWith("/_app/fn")
+				) {
+					asked.push(pathname);
+				}
+			});
+		});
+
+		afterAll(async () => {
+			await context?.close();
+			server?.kill();
+		});
+
+		async function open(url: string) {
+			errors = [];
+			asked = [];
+			await page.goto(host + url);
+		}
+
+		test("has nothing of a server in what was built", () => {
+			if (dev) return;
+			const built = fs.readdirSync(path.join(ROOT, `dist/${renderer}`));
+			expect(built.sort()).toEqual(["_app", "index.html"]);
+		});
+
+		test("answers every path with the same document, which has no page in it", async () => {
+			const documents = await Promise.all(
+				["/", "/users/7", "/no/such/page"].map((at) =>
+					fetch(host + at, { headers: { accept: "text/html" } }).then(
+						async (response) => ({
+							status: response.status,
+							html: await response.text(),
+						}),
+					),
+				),
+			);
+
+			for (const { status, html } of documents) {
+				expect(status).toBe(200);
+				expect(html).toContain(`<!-- The browser renders the pages here. -->`);
+				expect(html).toContain(`<title>The app without a server</title>`);
+				expect(html).toContain(
+					`<meta name="bartok-pages-head-end" content="">`,
+				);
+				expect(html).not.toContain("bartok-pages-data");
+			}
+			expect(new Set(documents.map(({ html }) => html)).size).toBe(1);
+		});
+
+		test("renders the page of the address, with the data of its load and its head", async () => {
+			await open("/users/7");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("User: Ada");
+			expect(await page.title()).toBe("User 7: Ada");
+			// The head took the document's own title, and added none.
+			expect(await page.locator("title").count()).toBe(1);
+			expect(await page.locator("#layout").getAttribute("data-born-in")).toBe(
+				"text/html",
+			);
+			expect(asked).toEqual([]);
+			expect(errors).toEqual([]);
+		});
+
+		test("navigates without loading a document", async () => {
+			await open("/");
+			await expect.poll(() => page.locator("h1").textContent()).toBe("Home");
+			expect(await page.title()).toBe("Home");
+			await page.evaluate(() => {
+				(window as { kept?: boolean }).kept = true;
+			});
+
+			await page.click("#to-user");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("User: Ada");
+			expect(new URL(page.url()).pathname).toBe("/users/7");
+			expect(await page.title()).toBe("User 7: Ada");
+
+			await page.click("#to-nowhere");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("Not found");
+			expect(await page.title()).toBe("Not found");
+
+			await page.goBack();
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("User: Ada");
+			expect(
+				await page.evaluate(() => (window as { kept?: boolean }).kept),
+			).toBe(true);
+			expect(asked).toEqual([]);
+			expect(errors).toEqual([]);
+		});
+
+		test("shows the catch-all page at an address that has no other page", async () => {
+			await open("/no/such/page");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("Not found");
+			expect(errors).toEqual([]);
+		});
+
+		test("follows a redirect of a before-load of the browser, at the start and on a navigation", async () => {
+			await open("/private");
+			await expect.poll(() => page.locator("h1").textContent()).toBe("Home");
+			expect(page.url()).toBe(host + "/?from=private");
+
+			await page.evaluate(() => localStorage.setItem("signed-in", "yes"));
+			await page.click("#to-private");
+			await expect.poll(() => page.locator("h1").textContent()).toBe("Private");
+			expect(new URL(page.url()).pathname).toBe("/private");
+
+			await page.evaluate(() => localStorage.removeItem("signed-in"));
+			await page.click("#to-home");
+			await expect.poll(() => page.locator("h1").textContent()).toBe("Home");
+			await page.click("#to-private");
+			await expect.poll(() => page.url()).toBe(host + "/?from=private");
+			expect(asked).toEqual([]);
+			expect(errors).toEqual([]);
+		});
+	});
+}

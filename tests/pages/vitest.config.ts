@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 // start Vite themselves, as a program of its own.
 export default defineConfig({
 	test: {
-		include: ["ci.test.ts"],
+		include: ["ci.test.ts", "spa.test.ts"],
 		testTimeout: 30_000,
 		hookTimeout: 180_000,
 	},

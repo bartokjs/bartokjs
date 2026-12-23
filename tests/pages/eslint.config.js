@@ -4,7 +4,7 @@ import config from "@cyco130/eslint-config/react";
 export default [
 	...config,
 	{
-		ignores: ["dist/", ".cloudflare/", "node_modules/"],
+		ignores: ["dist/", "spa/dist/", ".cloudflare/", "node_modules/"],
 	},
 	{
 		languageOptions: {

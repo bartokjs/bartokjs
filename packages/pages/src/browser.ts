@@ -84,7 +84,13 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	const root = document.getElementById("root")!;
 	// A shell has nothing in its root. So has a page of which the server
 	// rendered nothing at all, where there is nothing to take over either.
-	const rendered = root.hasChildNodes();
+	// The `index.html` of a single-page app may have a line break or a
+	// comment in its root, which the server never writes.
+	const rendered = [...root.childNodes].some(
+		(node) =>
+			node.nodeType === Node.ELEMENT_NODE ||
+			(node.nodeType === Node.TEXT_NODE && node.textContent!.trim() !== ""),
+	);
 	// Whether the page is the server's still: its own loads (`clientLoad`)
 	// run once it is taken over, and not before, so that what is taken
 	// over is what the server rendered.

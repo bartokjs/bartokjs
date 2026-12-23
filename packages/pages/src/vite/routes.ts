@@ -12,6 +12,7 @@ import {
 	type ResolvedConfig,
 	type ViteDevServer,
 } from "vite";
+import { HEAD_END_NAME } from "../head.ts";
 import { hotCode } from "../hot.ts";
 import { assets } from "./assets.ts";
 import { headersFile } from "./headers-file.ts";
@@ -208,6 +209,22 @@ export interface RoutesOptions {
 	 * @default false
 	 */
 	headersFile?: boolean;
+	/**
+	 * Builds the app as a single-page app, without a server. Vite's own
+	 * `index.html` is the document of every page, in the development server
+	 * and in the build, and Vite builds the client alone (into `dist`, by
+	 * default). `index.html` loads the browser entry, and has an element with
+	 * the ID `root`. The plugin adds the head's end marker to it.
+	 *
+	 * Every page is client-rendered. The build fails for a page with another
+	 * mode, for a level with a server-only export (`serverLoad`,
+	 * `serverBeforeLoad`, `serverHooks`, `renderOptions`), and for a server
+	 * form, a mutation, or a query under `source`. Does not support
+	 * `prerender` or `clientEntry`.
+	 *
+	 * @default false
+	 */
+	spa?: boolean;
 }
 
 interface Resolved {
@@ -313,6 +330,18 @@ function inputOf(build: BuildEnvironmentOptions | undefined): unknown {
  * browser entry and for every level.
  */
 export function routes(options: RoutesOptions = {}): Plugin[] {
+	const spa = options.spa === true;
+	if (spa && options.prerender !== undefined) {
+		throw new Error(
+			"`spa` does not support `prerender`. Prerendering requests each page from the built server, and a single-page app has no server",
+		);
+	}
+	if (spa && options.clientEntry !== undefined) {
+		throw new Error(
+			"`spa` does not support `clientEntry`. The browser entry is the script that `index.html` loads",
+		);
+	}
+
 	const resolved: Resolved = {
 		// Known when Vite's config is.
 		root: "",
@@ -322,7 +351,10 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		source: options.source ?? posix.dirname(options.dir ?? "src/routes"),
 		runtime: options.runtime ?? "@bartokjs/pages",
 		clientRuntime: options.clientRuntime ?? "@bartokjs/pages/client",
-		clientEntry: options.clientEntry ?? "src/entry.client.tsx",
+		// Without a server, no document imports what a level needs: Vite
+		// writes the entry's into `index.html`, and a level's come with its
+		// module.
+		clientEntry: spa ? false : (options.clientEntry ?? "src/entry.client.tsx"),
 		context:
 			options.context === undefined
 				? undefined
@@ -393,8 +425,15 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		for (const { name, api } of apis) {
 			for (const route of (await api.routes?.(config)) ?? []) {
 				checkMode(route);
+				if (spa && (route.mode === "hydrate" || route.data !== undefined)) {
+					throw new Error(
+						`${route.page}: \`spa\` requires every page to be client-rendered, without data in its document. Remove the page's mode, or set it to "client"`,
+					);
+				}
+
 				collected.push({
 					...route,
+					...(spa && { mode: "client" as const }),
 					layouts: route.layouts ?? [],
 					renderer: rendererOf(route, renderers),
 					plugin: name,
@@ -420,6 +459,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		// Both are made before either is written: a page that is refused
 		// leaves the two files of before.
 		const scanned = scanner.scan();
+		if (spa) withoutServer(collected, exportsOfModule, scanned);
 		const server = generateRoutes(
 			collected,
 			exportsOfModule,
@@ -511,6 +551,28 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			const server = given.environments?.ssr?.build;
 			const entry = resolved.clientEntry;
 			const anywhere = given.build?.outDir !== undefined;
+			const define = {
+				"import.meta.env.BARTOK_PAGES_BUILD_ID": JSON.stringify(
+					env.command === "build" ? (options.buildId ?? madeUpId()) : "dev",
+				),
+				// Whether the browser is told what was thrown on the server
+				// (`thrown.ts`): in the development server alone.
+				"import.meta.env.BARTOK_PAGES_DEV": JSON.stringify(
+					env.command === "serve" && !env.isPreview,
+				),
+			};
+			if (spa) {
+				// Vite's own: `index.html` for every path, and a build of it
+				// alone, where Vite builds one.
+				return {
+					...(given.appType === undefined && { appType: "spa" as const }),
+					...(given.build?.assetsDir === undefined && {
+						build: { assetsDir: "_app/assets" },
+					}),
+					define,
+				};
+			}
+
 			return {
 				// The app answers every request, and Vite serves no
 				// `index.html`.
@@ -556,17 +618,30 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 				// A part of what Vite builds for the server, and not left for
 				// Node to import: the build is named in it, below.
 				ssr: { noExternal: ["@bartokjs/pages"] },
-				define: {
-					"import.meta.env.BARTOK_PAGES_BUILD_ID": JSON.stringify(
-						env.command === "build" ? (options.buildId ?? madeUpId()) : "dev",
-					),
-					// Whether the browser is told what was thrown on the server
-					// (`thrown.ts`): in the development server alone.
-					"import.meta.env.BARTOK_PAGES_DEV": JSON.stringify(
-						env.command === "serve" && !env.isPreview,
-					),
-				},
+				define,
 			};
+		},
+
+		// The document of every page, where there is no server to write one:
+		// what is before the mark is the head's to change.
+		transformIndexHtml: {
+			order: "pre",
+			handler(html) {
+				if (!spa) return;
+				if (!/\bid\s*=\s*["']?root\b/.test(html)) {
+					config.logger.warn(
+						"index.html has no element with the ID `root`. The browser entry renders the pages into it",
+					);
+				}
+				if (html.includes(HEAD_END_NAME)) return;
+				return [
+					{
+						tag: "meta",
+						attrs: { name: HEAD_END_NAME, content: "" },
+						injectTo: "head",
+					},
+				];
+			},
 		},
 
 		// What an app's own code asks Vite about and Vite does not say: whether
@@ -848,6 +923,49 @@ function checkMode(route: Route): void {
 	if (route.data !== undefined && mode !== "client") {
 		throw new Error(
 			`${route.page}: \`data\` only applies to a page whose mode is "client": it sets whether the document includes the page's data`,
+		);
+	}
+}
+
+// What to write in the place of an export of the server, in an app
+// that has none.
+const IN_THE_BROWSER: Record<string, string> = {
+	serverLoad: "Load the level's data in `clientLoad` instead",
+	serverBeforeLoad: "Use `clientBeforeLoad` instead",
+	serverHooks: "Guard the pages with `clientBeforeLoad` instead",
+	renderOptions: "Remove it: no page is rendered on a server",
+};
+
+// Refuses what an app without a server has nothing to run: an export of
+// the server in a level, and a function of the server anywhere in the
+// source.
+function withoutServer(
+	routes: readonly ResolvedRoute[],
+	exportsOfModule: (module: string) => ReadonlySet<string>,
+	scanned: readonly ScannedForm[],
+): void {
+	for (const module of new Set(
+		routes.flatMap((route) => [...route.layouts, route.page]),
+	)) {
+		const names = exportsOfModule(module);
+		for (const name of SERVER_EXPORTS) {
+			if (!names.has(name)) continue;
+			throw new Error(
+				`${module} exports \`${name}\`, which \`spa\` does not support: a single-page app has no server. ${IN_THE_BROWSER[name]}`,
+			);
+		}
+	}
+
+	const [first] = scanned;
+	if (first) {
+		const what =
+			first.kind === "form"
+				? "a server form"
+				: first.kind === "query"
+					? "a query"
+					: "a mutation";
+		throw new Error(
+			`${first.file}: \`${first.name}\` is ${what}, which \`spa\` does not support: a single-page app has no server`,
 		);
 	}
 }
