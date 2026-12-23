@@ -1,63 +1,65 @@
 import type { BartokRequest } from "bartokjs";
 
-/** What is sent and what arrives: a text, or bytes. */
+/** A WebSocket message: a string, or bytes. */
 export type WebSocketData = string | Uint8Array;
 
 /**
- * What a peer needs of its connection, whichever platform made it. None of
- * it is called once the connection has said that it is closed.
+ * A platform's connection, as a peer uses it. None of its methods is
+ * called after the connection called `~closed`.
  */
 export interface Connection {
 	/**
-	 * A text that goes to many comes with `once`, the same one for each of
-	 * them: where a platform can send a text as bytes, the bytes are made
-	 * for the first and kept there for the rest.
+	 * Sends a message. A text that is sent to many connections comes with
+	 * the same `once` for each of them. A platform that can send a text as
+	 * bytes encodes it for the first connection, and stores the bytes in
+	 * `once` for the others.
 	 */
 	send(data: WebSocketData, once?: Once): void;
-	/** Sends a ping, where the platform lets a program send one. */
+	/** Sends a ping, on platforms that support sending one. */
 	ping(): void;
-	/** Starts to close: the other side is told, and answers. */
+	/** Starts the closing handshake, which the other side answers. */
 	close(code: number, reason: string): void;
 	/** Closes without waiting for the other side, where the platform can. */
 	terminate(): void;
-	/** How many bytes wait for a client that does not read them. */
+	/** Number of bytes buffered for a client that has not read them yet. */
 	readonly buffered: number;
 }
 
-/** What is made of a text once, for all that it is sent to. */
+/** A text's encoding, created once for every connection that it is sent to. */
 export interface Once {
 	bytes?: Uint8Array;
 }
 
-/** What a connection tells of itself: a peer is this. */
+/** Receiver of a connection's events, implemented by a peer. */
 export interface Listener {
 	"~opened"(connection: Connection): void;
 	"~message"(data: WebSocketData): void;
 	"~closed"(code: number, reason: string): void;
 }
 
-/** What a platform is given to make a connection of a request. */
+/** Values that a driver receives to upgrade a request to a connection. */
 export interface Handshake {
 	readonly request: BartokRequest;
 	/**
-	 * The headers of the response, for the answer to the handshake: without
-	 * the ones that the handshake itself is made of.
+	 * Headers of the handshake response, other than the headers of the
+	 * WebSocket handshake itself.
 	 */
 	readonly headers: [string, string][];
-	/** The subprotocol that was chosen, of those that the client offered. */
+	/** The selected subprotocol, from those that the client offered. */
 	readonly protocol: string | undefined;
-	/** A message that is larger closes the connection (1009). */
+	/** Maximum message size. A larger message closes the connection (1009). */
 	readonly maxMessageBytes: number;
 	readonly listener: Listener;
 }
 
 /**
- * Makes the connection, with what the request's adapter has for it. What
- * it returns is what the adapter is given: see `Upgrade` in the core.
+ * Creates the connection from the values that the request's adapter
+ * provides. The adapter receives the driver's return value. See `Upgrade`
+ * in the core.
  */
 export type Driver = (handshake: Handshake) => unknown;
 
-/** The size of a message, as the limits count it: a text by its length. */
+/** Returns a message's size, as the limits count it: a text by its length. */
 export function sizeOf(data: WebSocketData): number {
 	return typeof data === "string" ? data.length : data.byteLength;
 }

@@ -14,10 +14,10 @@ import {
 	type StandardSchema,
 } from "bartokjs";
 
-/** A JSON Schema, as a schema library writes it. */
+/** A JSON Schema, as a schema library generates it. */
 export type JsonSchema = Record<string, unknown>;
 
-/** What a document says about itself: the `info` of OpenAPI. */
+/** Metadata of the API: the document's `info` object. */
 export interface OpenApiInfo {
 	title: string;
 	version: string;
@@ -28,7 +28,7 @@ export interface OpenApiInfo {
 	license?: { name: string; identifier?: string; url?: string };
 }
 
-/** A way to authenticate: a security scheme of OpenAPI. */
+/** An OpenAPI security scheme, which describes a method of authentication. */
 export type OpenApiSecurityScheme = { description?: string } & (
 	| { type: "http"; scheme: string; bearerFormat?: string }
 	| { type: "apiKey"; name: string; in: "header" | "query" | "cookie" }
@@ -38,46 +38,43 @@ export type OpenApiSecurityScheme = { description?: string } & (
 );
 
 /**
- * What a request must authenticate with: one object for each alternative,
- * with the names of the schemes that it needs together, each with its
- * scopes. An empty list is for a route that needs none.
+ * OpenAPI security requirements: a list of alternatives. Each alternative
+ * is an object that maps the schemes that it requires together to their
+ * scopes. An empty list declares that no authentication is required.
  */
 export type OpenApiSecurity = readonly Record<string, readonly string[]>[];
 
 export interface OpenApiOptions<Requires extends object = any> {
 	info: OpenApiInfo;
-	/** Where the API is, for a tool that sends requests to it. */
+	/** Servers of the API, for tools that send requests to it. */
 	servers?: readonly { url: string; description?: string }[];
-	/** The tags that routes are grouped by, in order, with their descriptions. */
+	/** Tags that group the routes, with their descriptions, in order. */
 	tags?: readonly { name: string; description?: string }[];
-	/**
-	 * The security schemes, by the names that `describe({ security })` uses
-	 * for them.
-	 */
+	/** Security schemes, by the names that `describe({ security })` uses. */
 	securitySchemes?: Record<string, OpenApiSecurityScheme>;
 	/**
-	 * The path that `openapi()` answers with the document at, under the
-	 * prefix of where it is used. `/openapi.json` unless given, and `false`
-	 * for no route.
+	 * Path of the document's route, under the prefix where `openapi()` is
+	 * used. By default, the path is `/openapi.json`. With `false`,
+	 * `openapi()` adds no route.
 	 */
 	path?: string | false;
 	/**
-	 * A chain for the route that answers with the document, and for no
-	 * other route: a guard, for one. What the chain requires of the context,
-	 * `openapi()` requires where it is used.
+	 * Chain for the document's route only, such as a guard. The app's other
+	 * routes do not run it. `openapi()` requires what the chain requires of
+	 * the request context.
 	 */
 	use?: Chain<any, Requires, any>;
 	/**
-	 * Writes a schema as JSON Schema, for a library whose schemas do not
-	 * do it themselves (Standard JSON Schema). Asked first for every schema.
-	 * `undefined` leaves a schema to its library.
+	 * Converts a schema to JSON Schema, for libraries whose schemas do not
+	 * implement Standard JSON Schema. Called first for every schema. When it
+	 * returns `undefined`, the schema's own library converts the schema.
 	 */
 	// An object of any type, and not `JsonSchema`: a library's own type for
 	// a JSON Schema is an interface, which has no index signature.
 	toJsonSchema?: (schema: StandardSchema<any, any>) => object | undefined;
 }
 
-/** What a route says about itself in words: `describe()` sets them. */
+/** Descriptive fields of a route's operation, set by `describe()`. */
 export interface OperationWords {
 	summary?: string;
 	description?: string;
@@ -85,21 +82,22 @@ export interface OperationWords {
 	operationId?: string;
 	deprecated?: boolean;
 	/**
-	 * What a request must authenticate with, by the names of the options'
-	 * `securitySchemes`. `[]` for a route that needs nothing.
+	 * Security requirements of the route, by the names in the
+	 * `securitySchemes` option. `[]` declares that the route requires no
+	 * authentication.
 	 */
 	security?: OpenApiSecurity;
 	/** Leaves the route out of the document. */
 	hidden?: boolean;
 }
 
-/** The entry of a route's meta that has what `describe()` said. */
+/** The route meta entry that `describe()` sets. */
 export const operationWords = defineMeta<OperationWords>({}, "openapi");
 
 /**
- * Says what a route is, in words, for the document: a chain for one route,
- * or for the routes after it. What is said later replaces what was said
- * before, field by field.
+ * Describes a route's operation in the document. Returns a chain for one
+ * route, or for the routes after it. A later `describe()` replaces the
+ * fields that it gives.
  *
  * ```ts
  * app.get("/notes/{id}", describe({ summary: "A note", tags: ["notes"] }), getNote);
@@ -138,7 +136,7 @@ export interface OpenApiResponse {
 	content?: Record<string, { schema?: JsonSchema }>;
 }
 
-/** An OpenAPI document, of what this package writes of one. */
+/** An OpenAPI document, with the fields that this package writes. */
 export interface OpenApiDocument {
 	openapi: "3.1.0";
 	info: OpenApiInfo;
@@ -146,7 +144,7 @@ export interface OpenApiDocument {
 	tags?: readonly { name: string; description?: string }[];
 	paths: Record<string, Record<string, OpenApiOperation>>;
 	components?: {
-		/** The schemas that have a name, each written once. */
+		/** Named schemas, each written once. */
 		schemas?: Record<string, JsonSchema>;
 		securitySchemes?: Record<string, OpenApiSecurityScheme>;
 	};
@@ -196,15 +194,15 @@ const REASONS: Record<number, string> = {
 };
 
 /**
- * The OpenAPI document of routes, as an `onRoutesResolved` hook receives
- * them, from what the routes declare: their patterns, the schemas of
- * `schema()` and of the body parsers, the responses of
- * `schema({ response })` and `responses()`, the errors that the routes
- * fail with (`failsWith()`, and Bartok's own) as the error map's entries declare
- * them, and the words of `describe()`.
+ * Returns the OpenAPI document of the routes that an `onRoutesResolved`
+ * hook receives. The document is created from what the routes declare:
+ * their patterns, the schemas of `schema()` and the body parsers, the
+ * responses of `schema({ response })` and `responses()`, the errors that
+ * the routes can fail with (`failsWith()` and Bartok's own errors) as the
+ * error map's entries declare them, and the fields of `describe()`.
  *
- * A route for every method, and one for a method that OpenAPI has no
- * operation for, is left out. So is a route that a route hook added.
+ * Leaves out `all` routes, routes for a method that OpenAPI has no
+ * operation for, and routes that a route hook added.
  *
  * ```ts
  * chain().onRoutesResolved(({ routes }) => {
@@ -598,7 +596,7 @@ function properties(
 }
 
 /**
- * Describes the routes after it as an OpenAPI document, and answers with
+ * Creates an OpenAPI document of the routes that come after it, and serves
  * the document at `/openapi.json`:
  *
  * ```ts
@@ -607,8 +605,9 @@ function properties(
  * 	.get("/notes/{id}", schema({ response: { 200: Note } }), getNote);
  * ```
  *
- * The document is made once, when the app's handler is created, and a
- * schema that cannot be converted to JSON Schema is an error then.
+ * The document is created once, when the app's handler is created.
+ * Creating the handler throws if a schema cannot be converted to JSON
+ * Schema.
  */
 export function openapi<Requires extends object = BaseContext>(
 	options: OpenApiOptions<Requires>,

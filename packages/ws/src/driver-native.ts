@@ -21,7 +21,7 @@ interface BunSocket {
 	getBufferedAmount(): number;
 }
 
-/** On Bun, with `server.upgrade()`. */
+/** Upgrades a request on Bun, with `server.upgrade()`. */
 export function upgradeBun(handshake: Handshake): Response | undefined {
 	const request = handshake.request;
 	const adapter = request.adapter as unknown as {
@@ -124,7 +124,7 @@ const decoder = new TextDecoder();
 const DROPPED_BY_BUN = 0;
 const DROPPED_BY_UWS = 2;
 
-/** On uWebSockets.js, with the `upgrade()` of its response. */
+/** Upgrades a request on uWebSockets.js, with the response's `upgrade()`. */
 export function upgradeUWebSockets(handshake: Handshake): void {
 	const adapter = handshake.request.adapter as unknown as UwsAdapter;
 	const listener = handshake.listener;

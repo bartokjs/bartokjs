@@ -14,52 +14,51 @@ import { formatAddress } from "./address.ts";
 import { Body } from "./body.ts";
 import { FlatRequestHeaders, valueOf } from "./headers.ts";
 
-/** What a request of this adapter has as its `adapter`. */
+/** Type of `request.adapter` for the requests of this adapter. */
 export interface UWebSocketsAdapter {
 	readonly name: "uwebsockets";
 	/**
-	 * The response of uWebSockets.js. It must not be touched once the
-	 * response was sent or the client went away, which the library answers
-	 * by throwing. Writing to it takes the response away from Bartok, which
-	 * will still try to write its own.
+	 * The uWebSockets.js response. The library throws if it is used after
+	 * the response was sent or after the client disconnected. Writing to it
+	 * takes the response away from Bartok, which still tries to write its
+	 * own response.
 	 */
 	readonly res: HttpResponse;
 	/**
-	 * The request of uWebSockets.js. It is good until the handler first
-	 * waits for something, and no longer: the library keeps it for the time
-	 * of its own call alone. Everything that it says is on the request of
-	 * Bartok, which copies it.
+	 * The uWebSockets.js request. It is only valid until the handler's first
+	 * `await`, because the library only keeps it for the duration of its own
+	 * call. Bartok's request has a copy of everything in it.
 	 */
 	readonly req: HttpRequest;
 	/**
-	 * For a request that asks for a WebSocket and came by the `upgrade` of
-	 * the behavior that `createUWebSocketsBehavior` makes: what the
-	 * `upgrade()` of the library's response is given beside what the
-	 * connection is to carry. A body that is marked with `UPGRADE` is given
-	 * the request for these.
+	 * Arguments of the `upgrade()` of the library's response, other than the
+	 * connection's user data. Only set for an upgrade request that arrived
+	 * through the `upgrade` of a behavior from `createUWebSocketsBehavior()`.
+	 * A body that is marked with `UPGRADE` reads them from the request that
+	 * it receives.
 	 */
 	readonly upgrade?: UWebSocketsUpgrade;
 }
 
 /**
- * What the library's `upgrade()` wants of the request that asked: taken
- * from it while it could be read.
+ * Values of an upgrade request that the library's `upgrade()` requires,
+ * copied while the request could still be read.
  */
 export interface UWebSocketsUpgrade {
 	/** The `Sec-WebSocket-Key` header. */
 	readonly key: string;
-	/** The `Sec-WebSocket-Protocol` header: what the client offers. */
+	/** The `Sec-WebSocket-Protocol` header: the client's subprotocols. */
 	readonly protocol: string;
 	/** The `Sec-WebSocket-Extensions` header. */
 	readonly extensions: string;
-	/** What the library gave the behavior's `upgrade` as its third argument. */
+	/** The library's third argument to the behavior's `upgrade`. */
 	readonly context: us_socket_context_t;
 }
 
 /**
- * What each request that came by a behavior's `upgrade` has for it, by
- * its response. Kept here and not on the request, where every request
- * would have a place for it.
+ * Upgrade values of each request that arrived through a behavior's
+ * `upgrade`, by the request's response. Stored here and not on the
+ * request, so that other requests do not need a field for them.
  *
  * @internal
  */
@@ -67,10 +66,11 @@ export const upgrades: WeakMap<HttpResponse, UWebSocketsUpgrade> =
 	new WeakMap();
 
 /**
- * What a server that closes waits for, which `serve()` gives the handler
- * and nothing else does: how many requests have left the library's call
- * with their response still to come or still going out, and whom to tell
- * when the last of them is over. The library has no count of its own.
+ * Count of the requests in flight, which a closing server waits for. Only
+ * `serve()` passes one to the handler. `count` is the number of requests
+ * that left the library's call with a response that has not started or is
+ * still being sent. `onNone` is called when the last of them ends. The
+ * library has no count of its own.
  *
  * @internal
  */
@@ -80,7 +80,7 @@ export interface InFlight {
 }
 
 /**
- * Whom the requests of a handler belong to.
+ * Owner of a handler's requests.
  *
  * @internal
  */
@@ -99,34 +99,41 @@ declare module "bartokjs" {
 // package's interface.
 
 /**
- * The call of uWebSockets.js is about to return with the response still to
- * come: from here the library has to be told what to do when the client
- * goes away, and a body is taken in before it is lost.
+ * Prepares for the return of the uWebSockets.js call before the response
+ * is sent. Registers the library's handler for a client disconnect, and
+ * starts buffering the body, which would otherwise be lost.
  */
 export let leave: (request: UWebSocketsRequest) => void;
 
-/** Whether the response can no longer be written: sent, or the client gone. */
+/**
+ * Whether the response can no longer be written, because it was sent or
+ * the client disconnected.
+ */
 export let isOver: (request: UWebSocketsRequest) => boolean;
 
 /**
- * The response is about to be ended. A body that was told to wait is let
- * go first: the connection would stay as it is for the next request.
+ * Prepares for the end of the response. Resumes a paused request body first.
+ * Otherwise, the connection would stay paused for the next request.
  */
 export let finish: (request: UWebSocketsRequest) => void;
 
 /**
- * As `finish`, for a response whose last piece the library may not take
- * whole: it is still in flight for a server that closes, until `settle`.
+ * Same as `finish`, for a response whose last chunk the library might not
+ * accept whole. The request stays in flight for a closing server until
+ * `settle`.
  */
 export let finishLast: (request: UWebSocketsRequest) => void;
 
-/** All of the response went out, after a `finishLast`. */
+/** Reports that the whole response was sent, after a `finishLast`. */
 export let settle: (request: UWebSocketsRequest) => void;
 
-/** Whether a server counts the requests in flight: see `InFlight`. */
+/** Whether the server counts the requests in flight. See `InFlight`. */
 export let isCounted: (request: UWebSocketsRequest) => boolean;
 
-/** Calls back once, when the client goes away before the response is over. */
+/**
+ * Registers a callback that is called once, if the client disconnects
+ * before the response ends.
+ */
 export let whenGone: (
 	request: UWebSocketsRequest,
 	callback: () => void,
@@ -194,8 +201,8 @@ export class UWebSocketsRequest implements BartokRequest {
 	#body: Body | undefined;
 
 	/**
-	 * To be made inside the call of uWebSockets.js, where its request can be
-	 * read: the method and the headers are copied here.
+	 * Must be created inside the uWebSockets.js call, while the library's
+	 * request can be read. Copies the method and the headers.
 	 */
 	constructor(
 		res: HttpResponse,

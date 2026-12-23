@@ -15,7 +15,7 @@ const servers = new Map<number, WebSocketServer>();
 // are for.
 const handshakes = new WeakMap<IncomingMessage, Handshake>();
 
-/** On `node:http`, with the `ws` library. */
+/** Upgrades a request on `node:http`, with the `ws` library. */
 export function upgradeNode(handshake: Handshake): void | Promise<void> {
 	const server = servers.get(handshake.maxMessageBytes);
 	if (server) {

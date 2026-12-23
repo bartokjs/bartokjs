@@ -40,43 +40,43 @@ import {
 } from "./uws-request.ts";
 
 /**
- * The options of {@link createUWebSocketsHandler}. `origin` and `proxy`
- * are for a server with a proxy in front of it, as with the adapters of
- * Bartok itself.
+ * Options of {@link createUWebSocketsHandler}. `origin` and `proxy`
+ * configure a server behind a proxy, as in Bartok's own adapters.
  */
 export interface UWebSocketsHandlerOptions extends ListenerForwardingOptions {
 	/**
-	 * The scheme of every request: `"https"` for an `SSLApp`. The library
-	 * does not say which of the two an app is, so this has to. `"http"`
-	 * without it.
+	 * Scheme of every request: `"https"` for an `SSLApp`. The library does
+	 * not report which of the two an app is, so this option must set it. By
+	 * default, the scheme is `"http"`.
 	 */
 	scheme?: "http" | "https";
 	/**
-	 * Receives an error that left no response to send, such as a header that
-	 * cannot be sent or a body that failed while it was sent, and the
-	 * errors that are reported for a request, with the context of the
-	 * request.
+	 * Receives the errors that leave no response to send, such as a header
+	 * that cannot be sent or a body that fails while it is sent, and the
+	 * errors that are reported for a request. Each error comes with the
+	 * request context.
 	 *
-	 * Without it they go to the `onUnhandledError` that the handler was made
-	 * with, and are printed with `console.error` when it has none. And when
-	 * the handler has none, this one is given what goes wrong in a run as
-	 * well: so one of the two is enough to hear of everything.
+	 * Without this option, these errors go to the handler's own
+	 * `onUnhandledError`, and are printed with `console.error` if the
+	 * handler has none. If the handler has no `onUnhandledError`, this
+	 * function also receives the errors during a run. Either of the two is
+	 * enough to receive every error.
 	 */
 	onUnhandledError?: (error: unknown, ctx: BaseContext) => void;
 	/**
 	 * Receives the promises given to `request.waitUntil()`. They never
-	 * reject. Without it nothing keeps track of them.
+	 * reject. Without this option, nothing tracks them.
 	 */
 	waitUntil?: (promise: Promise<unknown>) => void;
 	/**
-	 * What a request has as its `closingSignal`: a signal that is aborted
-	 * when the server starts to close.
+	 * The requests' `closingSignal`: a signal that is aborted when the
+	 * server starts to close.
 	 */
 	closingSignal?: AbortSignal;
 }
 
 /**
- * Turns a handler into a route handler of uWebSockets.js:
+ * Converts a handler into a uWebSockets.js route handler:
  *
  * ```ts
  * import { App } from "uWebSockets.js";
@@ -86,8 +86,8 @@ export interface UWebSocketsHandlerOptions extends ListenerForwardingOptions {
  * 	.listen(3000, () => {});
  * ```
  *
- * The app of uWebSockets.js is the program's own: its other routes, its
- * WebSockets and how it listens stay with it.
+ * The uWebSockets.js app belongs to the program. The program manages the
+ * app's other routes, its WebSockets, and how it listens.
  */
 export function createUWebSocketsHandler(
 	handler: Handler<BaseContext, SerializedResponse, any>,
@@ -97,8 +97,8 @@ export function createUWebSocketsHandler(
 }
 
 /**
- * What `createUWebSocketsHandler` makes, for `serve()`: with a count of
- * the requests in flight, which a server that closes waits for.
+ * Creates the handler of `createUWebSocketsHandler()` for `serve()`, with
+ * a count of the requests in flight, which a closing server waits for.
  *
  * @internal
  */
@@ -197,9 +197,10 @@ export function createCountingHandler(
 }
 
 /**
- * What a connection carries from its upgrade on, with the behavior of
- * {@link createUWebSocketsBehavior}: the functions for its events, which
- * are given the WebSocket of the library and what the library gives.
+ * User data of a connection that the behavior of
+ * {@link createUWebSocketsBehavior} upgraded: the functions for the
+ * connection's events. Each function receives the library's WebSocket and
+ * the library's arguments for the event.
  */
 export interface UWebSocketsEvents {
 	open?(ws: WebSocket<UWebSocketsEvents>): void;
@@ -217,8 +218,8 @@ export interface UWebSocketsEvents {
 }
 
 /**
- * Makes what `ws()` of uWebSockets.js takes, for an app that has
- * WebSockets, of the route handler that `createUWebSocketsHandler` made:
+ * Creates a behavior for the `ws()` of uWebSockets.js, for an app that has
+ * WebSockets, from a route handler of `createUWebSocketsHandler()`:
  *
  * ```ts
  * const handle = createUWebSocketsHandler(app.createHandler());
@@ -229,18 +230,18 @@ export interface UWebSocketsEvents {
  * 	.listen(3000, () => {});
  * ```
  *
- * A request that asks for a WebSocket goes to the behavior, which runs it
- * as the route would. What the handler answers is written as it always
- * is. The exception is a response whose body is marked with `UPGRADE`:
- * nothing of it is written, and the function of the mark is called, which
- * finds what the library's `upgrade()` wants in the `upgrade` of the
- * request's `adapter`. Each event of a connection is then handed to the
- * function of the same name in what the connection was upgraded with.
+ * An upgrade request goes to the behavior, which runs it as the route
+ * would. The handler's response is written as usual, except for a response
+ * whose body is marked with `UPGRADE`. Such a response is not written.
+ * Instead, the behavior calls the body's `UPGRADE` function, which reads
+ * the arguments of the library's `upgrade()` from `request.adapter.upgrade`.
+ * The behavior then passes each event of the connection to the function of
+ * the same name in the connection's user data.
  *
- * The limits of the library are the behavior's, so they are the same for
- * every connection that it takes: `maxPayloadLength` (16 KiB unless
- * told), `idleTimeout`, `maxBackpressure`, `compression` and the rest go
- * in the second argument.
+ * The library's limits belong to the behavior, so they are the same for
+ * every connection that it accepts. They go in the second argument:
+ * `maxPayloadLength` (16 KiB by default), `idleTimeout`, `maxBackpressure`,
+ * `compression`, and the rest.
  */
 export function createUWebSocketsBehavior(
 	handle: (res: HttpResponse, req: HttpRequest) => void,
@@ -585,7 +586,7 @@ function hasNoBody(status: number): boolean {
 interface Source {
 	next(): Promise<IteratorResult<Uint8Array>>;
 	cancel(): void;
-	/** How many bytes come, when the body itself knows. */
+	/** Length of the body in bytes, when it is known in advance. */
 	length?: number;
 }
 

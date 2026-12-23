@@ -24,27 +24,27 @@ import {
 import type { InFlight } from "./uws-request.ts";
 
 /**
- * The options of {@link serve}: those of the `serve()` of Bartok, without
- * the ones that the library has nothing for (`http2`, `ipv6Only`), and with
- * its own `tls`.
+ * Options of {@link serve}: the options of Bartok's `serve()`, without the
+ * ones that uWebSockets.js does not support (`http2`, `ipv6Only`), and with
+ * the library's own `tls`.
  */
 export interface UWebSocketsServerOptions extends Omit<
 	ServerOptions,
 	"tls" | "http2" | "ipv6Only"
 > {
 	/**
-	 * Makes it an HTTPS server: what `SSLApp()` of the library takes. The
-	 * library reads the key and the certificate from files itself, so
-	 * these are the names of files (`key_file_name`, `cert_file_name`,
-	 * `ca_file_name`, `passphrase` and the rest), and not what is in them,
-	 * as it is for the other servers.
+	 * Options of the library's `SSLApp()`, which make the server an HTTPS
+	 * server. The library reads the key and the certificate from files
+	 * itself. So these options are file names (`key_file_name`,
+	 * `cert_file_name`, `ca_file_name`, `passphrase`, and the rest), and not
+	 * the contents of the files, as they are for the other servers.
 	 */
 	tls?: AppOptions;
 	/**
-	 * The library's limits for the WebSockets of the server, which are the
-	 * same for all of them: `maxPayloadLength` (16 KiB unless told),
-	 * `idleTimeout`, `maxBackpressure`, `compression` and the rest, as
-	 * `ws()` of the library takes them.
+	 * The library's limits for the server's WebSockets, which are the same
+	 * for every connection: `maxPayloadLength` (16 KiB by default),
+	 * `idleTimeout`, `maxBackpressure`, `compression`, and the rest, as the
+	 * library's `ws()` takes them.
 	 */
 	webSocket?: Omit<
 		WebSocketBehavior<UWebSocketsEvents>,
@@ -52,20 +52,20 @@ export interface UWebSocketsServerOptions extends Omit<
 	>;
 }
 
-/** A server of {@link serve}. */
+/** A server that {@link serve} returns. */
 export interface UWebSocketsServer extends Server {
 	/**
-	 * The app of the library that serves: for what only it has, such as
-	 * `publish()`, more server names, or a route of the program's own. A
-	 * request that such a route answers is not one that a server that
-	 * closes waits for.
+	 * The library's app that serves the requests, for the features that only
+	 * the library has, such as `publish()`, more server names, or a route of
+	 * the program's own. A closing server does not wait for the requests
+	 * that such a route handles.
 	 */
 	readonly app: TemplatedApp;
 }
 
 /**
- * Starts a server of uWebSockets.js for an app or a handler, as `serve()`
- * of `bartokjs/serve` does on the server of the runtime:
+ * Starts a uWebSockets.js server for an app or a handler, as the `serve()`
+ * of `bartokjs/serve` does on the runtime's server:
  *
  * ```ts
  * import { serve } from "@bartokjs/uwebsockets";
@@ -73,15 +73,16 @@ export interface UWebSocketsServer extends Server {
  * const server = serve(app, { port: 3000 });
  * ```
  *
- * Requests for a WebSocket are taken as well.
+ * Also accepts upgrade requests for WebSockets.
  *
- * When it closes, it waits for the requests whose response is still to
- * come or still going out, for the open WebSockets, and for the promises
- * of `waitUntil()`, and closes every connection that is left then. The
- * library does not say which connections are between two requests, so this
- * is counted here, and it is a little less than what the server of Node
- * knows: a response of less than 64 KiB that a client has not taken yet,
- * because it reads slowly or not at all, is cut off.
+ * When the server closes, it waits for the requests whose response has not
+ * started or is still being sent, for the open WebSockets, and for the
+ * promises given to `waitUntil()`. Then it closes every remaining
+ * connection. The library does not report which connections are idle
+ * between two requests, so the server counts what is in progress. That
+ * count misses a case that Node's server handles: A response of less than
+ * 64 KiB that its client has not received yet, because the client reads
+ * slowly or not at all, is cut off.
  */
 export function serve(
 	app: Servable,

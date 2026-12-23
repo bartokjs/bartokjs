@@ -18,13 +18,14 @@ const DROP = (): void => {};
 const DONE: IteratorResult<Uint8Array> = { done: true, value: undefined };
 
 /**
- * The body of a request as uWebSockets.js gives it: in pieces, to a
- * function that has to be given inside the library's own call, and each
- * piece in memory that is the library's again once that function returns.
+ * A request body from uWebSockets.js. The library passes the body in
+ * chunks to a callback, which must be registered during the library's own
+ * call. The memory of each chunk belongs to the library again once the
+ * callback returns.
  *
- * So it is made as soon as the body is asked for, or when the call returns
- * with the response still to come, and it keeps what comes until a reader
- * takes it.
+ * A `Body` is therefore created when a reader first requests the body, or
+ * when the library's call returns before the response is sent. It buffers
+ * the chunks until a reader consumes them.
  */
 export class Body {
 	#res: HttpResponse;
@@ -77,12 +78,13 @@ export class Body {
 	}
 
 	/**
-	 * The response is about to be ended, after which the library's response
-	 * is not to be touched. A client that was told to wait is let go first:
-	 * the connection would wait for ever, and the next request with it.
+	 * Prepares for the end of the response, after which the library's
+	 * response must not be used. Resumes a paused client first. Otherwise,
+	 * the connection would stall forever, and so would the next request on
+	 * it.
 	 *
-	 * What has not come of the body by now is not kept: the library lets it
-	 * through, and whoever still reads is told that it is too late.
+	 * Chunks of the body that arrive after this are dropped, and a reader
+	 * that is still reading is rejected with a `TypeError`.
 	 */
 	release(): void {
 		this.#resume();
@@ -96,7 +98,7 @@ export class Body {
 		}
 	}
 
-	/** The client went away: whoever reads is told. */
+	/** Rejects the body's readers with `error` when the client disconnects. */
 	fail(error: unknown): void {
 		this.#live = false;
 		if (!this.#ended) this.#break(error);
@@ -116,10 +118,11 @@ export class Body {
 	}
 
 	/**
-	 * The whole body, as what `finish` makes of it. `borrowed` says that the
-	 * bytes are the library's own, good until `finish` returns and no
-	 * longer. A body larger than `maxSize` rejects with a `RangeError`, and
-	 * what is left of it is let through unread.
+	 * Reads the whole body, and resolves with what `finish` returns for it.
+	 * `borrowed` is `true` when the bytes belong to the library, which makes
+	 * them valid only until `finish` returns. A body larger than `maxSize`
+	 * rejects with a `RangeError`, and the rest of the body is dropped
+	 * unread.
 	 */
 	collect<T>(
 		maxSize: number,
@@ -222,7 +225,7 @@ export class Body {
 		});
 	}
 
-	/** The body piece by piece. A reader that is slow makes the client wait. */
+	/** Iterates over the body's chunks. A slow reader pauses the client. */
 	iterate(): AsyncIterator<Uint8Array> {
 		let pending:
 			| {

@@ -1,9 +1,9 @@
 import type { RequestHeaders } from "bartokjs";
 
 /**
- * The value of a header in a list of names and values in turn, with the
- * names in lower case. One that came more than once is joined, as the
- * Fetch API and Node join it.
+ * Returns the value of a header from a flat list of alternating names and
+ * values, with the names in lower case. Joins the values of a repeated
+ * header as the Fetch API and Node do.
  */
 export function valueOf(flat: readonly string[], name: string): string | null {
 	let result: string | null = null;
@@ -20,9 +20,9 @@ export function valueOf(flat: readonly string[], name: string): string | null {
 }
 
 /**
- * Request headers over the list that was copied from uWebSockets.js, which
- * is not made into anything else: most requests are asked for a header or
- * two.
+ * Request headers that read the flat list copied from uWebSockets.js,
+ * without converting it to another structure. Most handlers only read a
+ * header or two.
  */
 export class FlatRequestHeaders implements RequestHeaders {
 	#flat: readonly string[];

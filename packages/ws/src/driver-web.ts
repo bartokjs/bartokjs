@@ -42,7 +42,7 @@ declare const WebSocketPair: new () => {
 const OPEN = 1;
 const ABNORMAL = 1006;
 
-/** On Deno, with `Deno.upgradeWebSocket()`. */
+/** Upgrades a request on Deno, with `Deno.upgradeWebSocket()`. */
 export function upgradeDeno(handshake: Handshake): Response {
 	const adapter = handshake.request.adapter as unknown as { request: Request };
 	const protocol = handshake.protocol;
@@ -60,8 +60,9 @@ export function upgradeDeno(handshake: Handshake): Response {
 }
 
 /**
- * On Cloudflare Workers, with a `WebSocketPair`: one end is the client's,
- * given to the platform in a response, and the other is spoken to here.
+ * Upgrades a request on Cloudflare Workers, with a `WebSocketPair`. The
+ * client's end goes to the platform in the response, and the driver uses
+ * the server's end.
  */
 export function upgradeCloudflare(handshake: Handshake): Response {
 	const pair = new WebSocketPair();

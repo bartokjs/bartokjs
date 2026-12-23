@@ -1,11 +1,13 @@
 /**
- * An address as text, of the 4 or the 16 bytes that uWebSockets.js gives
- * for it, in the form that Node and the other runtimes give: an address of
- * IPv6 in its short form (RFC 5952), and one of IPv4 that came to a server
- * of both as one of IPv4. `null` for what is neither, as a Unix socket has.
+ * Formats the 4 or 16 bytes of an address from uWebSockets.js as text, in
+ * the form that Node and the other runtimes use. An IPv6 address is in its
+ * short form (RFC 5952). An IPv4-mapped IPv6 address, as a dual-stack
+ * server receives from an IPv4 client, is formatted as an IPv4 address.
+ * Returns `null` for any other length, such as the address of a Unix
+ * socket.
  *
- * The library's own text has every group of an address of IPv6 written
- * out (`0000:0000:…:0001`), which nothing else writes.
+ * The library's own text writes out every group of an IPv6 address
+ * (`0000:0000:…:0001`), unlike any other runtime.
  */
 export function formatAddress(bytes: Uint8Array): string | null {
 	if (bytes.length === 4) {

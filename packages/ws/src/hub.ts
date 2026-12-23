@@ -36,58 +36,66 @@ export type AnyResponse = SerializedResponse | TypedResponse;
 type Answer = SerializedResponse | BuiltinErrors["crossSiteRequest"];
 
 /**
- * What a hub of WebSockets is made of. There is one for all the
- * connections; what belongs to one connection is on its peer.
+ * Callbacks and options of a `WebSocketHub`, shared by all of its
+ * connections. The state of a single connection belongs on its peer.
  */
 export interface WebSocketHandler<
 	T = undefined,
 	Ctx extends BaseContext = BaseContext,
 > {
 	/**
-	 * Called for each request that asks for a WebSocket, before there is a
-	 * connection. What it returns is the peer's `data`, unless it is a
-	 * response, which is then the answer: a 401 for a client that may not
-	 * connect.
+	 * Called for each upgrade request, before the connection is made. The
+	 * return value becomes the peer's `data`, unless it is a response. A
+	 * response is sent to the client in place of the connection, such as a
+	 * 401 for a client that is not allowed to connect.
 	 */
 	upgrade?(ctx: Ctx): Awaitable<T | AnyResponse>;
 
-	/** Called when the connection is made. What it sends is the first. */
+	/**
+	 * Called when the connection is made. The messages that it sends are the
+	 * connection's first messages.
+	 */
 	open?(peer: WebSocketPeer<T>): void;
 
 	/**
-	 * Called for each message: a string for a text, and bytes otherwise.
-	 * What it throws, or a promise of it that rejects, is reported, and
-	 * closes the connection (1011).
+	 * Called for each message, with a string for a text message and bytes
+	 * for a binary message. An error that it throws, or a rejection of the
+	 * promise that it returns, is reported, and closes the connection
+	 * (1011).
 	 */
 	message?(peer: WebSocketPeer<T>, data: WebSocketData): void | Promise<void>;
 
 	/**
-	 * Called when the connection is over, whichever side ended it, with
-	 * the code and the reason that it ended with: what the client said, or
-	 * what `peer.close()` was told, and 1006 for a connection that broke.
+	 * Called when the connection ends, whichever side closed it. Receives
+	 * the code and the reason that the client sent, or the ones that
+	 * `peer.close()` was called with. The code is 1006 for a connection
+	 * that broke.
 	 */
 	close?(peer: WebSocketPeer<T>, code: number, reason: string): void;
 
 	/**
 	 * Called for each open peer when the server starts to close
-	 * (`request.closingSignal`), for a last message. The peer is closed
-	 * (1001) when this is done, also when it throws: the error is reported.
+	 * (`request.closingSignal`), to send a last message. The peer is closed
+	 * (1001) when the call is done, even if it throws. The error is
+	 * reported.
 	 */
 	shutdown?(peer: WebSocketPeer<T>): void | Promise<void>;
 
-	/** Headers for the answer to the handshake. */
+	/** Headers for the handshake response. */
 	headers?: HeadersInit;
 
 	/**
-	 * Other origins whose pages may connect: one origin, a list of them, or
-	 * a function that says whether an origin is one. An origin is written
-	 * as the browser sends it: `https://app.example.com`.
+	 * Other origins whose pages are allowed to connect: a single origin, a
+	 * list of origins, or a function that returns whether an origin is
+	 * allowed. Write an origin as browsers send it, such as
+	 * `https://app.example.com`.
 	 *
-	 * Without it, a page of another origin is refused (403), also one of a
-	 * subdomain beside this one. A browser sends the cookies of this site
-	 * with a handshake whoever's page asked for it, and nothing but this
-	 * keeps another site's page from speaking as the visitor. A request
-	 * without an `Origin` is not from a browser, and passes.
+	 * By default, a page from another origin is rejected (403), including a
+	 * page from a sibling subdomain. Browsers send the site's cookies with a
+	 * handshake no matter which site's page started it, and only this check
+	 * keeps another site's page from acting as the visitor. A request
+	 * without an `Origin` header does not come from a browser, and is
+	 * accepted.
 	 */
 	origins?:
 		| string
@@ -95,66 +103,71 @@ export interface WebSocketHandler<
 		| ((origin: string, ctx: Ctx) => Awaitable<boolean>);
 
 	/**
-	 * The subprotocols that the hub speaks. The first that the client
-	 * offers and that is among these is chosen, and is the peer's
-	 * `protocol`. A client that offers none of them connects without one.
+	 * Subprotocols that the hub supports. The hub selects the first
+	 * subprotocol that the client offers and that is in this list, as the
+	 * peer's `protocol`. A client that offers none of them connects without
+	 * a subprotocol.
 	 */
 	protocols?: readonly string[];
 
 	/**
-	 * The largest message that is taken, in bytes: a client that sends a
-	 * larger one is closed (1009). The default is 1,048,576 (1 MiB).
+	 * Maximum size of an incoming message, in bytes. A client that sends a
+	 * larger message is closed (1009). The default is 1,048,576 (1 MiB).
 	 *
-	 * On Node the message is not read beyond this. Bun and uWebSockets.js
-	 * have a limit for the whole server, which a message has passed when it
-	 * is counted here: so this can only be a lower one there, and on Deno
-	 * and on Cloudflare Workers the platform's own is what keeps a message
-	 * out of the memory.
+	 * On Node, a larger message is not read. Bun and uWebSockets.js have a
+	 * limit of their own for the whole server, which a message has already
+	 * passed when this limit is checked. So this option can only lower
+	 * their limit. On Deno and Cloudflare Workers, only the platform's own
+	 * limit keeps a message out of memory.
 	 */
 	maxMessageBytes?: number;
 
 	/**
-	 * How many bytes may wait for one client that does not read them. A
-	 * client that would be further behind is closed, so the most that a
-	 * hub holds for each client is this, or one message that is larger,
-	 * which is taken when nothing waits before it. The default is 1,048,576
-	 * (1 MiB). A text is counted by its length.
+	 * Maximum number of bytes buffered for a client that does not read
+	 * them. A client that would fall further behind is closed. So a hub
+	 * buffers at most this many bytes for each client, or a single larger
+	 * message, which is accepted when nothing is buffered before it. The
+	 * default is 1,048,576 (1 MiB). A text is counted by its length.
 	 *
-	 * Bun and uWebSockets.js have a limit of their own for it, so this can
-	 * only be a lower one there: uWebSockets.js has 64 KiB unless its
-	 * behavior is told otherwise (`maxBackpressure`).
+	 * Bun and uWebSockets.js have a limit of their own, so this option can
+	 * only lower their limit. By default, the limit of uWebSockets.js is
+	 * 64 KiB (the behavior's `maxBackpressure`).
 	 */
 	maxBufferBytesPerClient?: number;
 
 	/**
-	 * Sends a ping to each peer this often, in milliseconds, for what
-	 * closes a connection that is silent for long. Not on Deno and on
-	 * Cloudflare Workers, where a program cannot send one.
+	 * Interval between the pings to each peer, in milliseconds. Pings keep
+	 * a connection open through anything that closes idle connections. Does
+	 * nothing on Deno and Cloudflare Workers, where a program cannot send a
+	 * ping.
 	 */
 	pingInterval?: number;
 }
 
-/** One connection: the `data` that `upgrade` gave, and what sends to it. */
+/**
+ * A single connection, with the `data` that `upgrade` returned and the
+ * methods that send to it.
+ */
 export interface WebSocketPeer<T = undefined> {
-	/** Whether the connection is over, or was told to close. */
+	/** Whether the connection ended or is closing. */
 	readonly closed: boolean;
 	data: T;
-	/** The subprotocol that was chosen, or the empty string. */
+	/** The selected subprotocol, or the empty string. */
 	readonly protocol: string;
 
-	/** Sends a message: a string as a text, bytes as they are. */
+	/** Sends a string as a text message, and bytes as a binary message. */
 	send(data: WebSocketData): void;
 	/** Sends a ping. */
 	ping(): void;
 	/**
-	 * Closes the connection, with a code (1000 without one) and a reason.
-	 * Nothing is sent to the peer after it; `close` is called when the
-	 * client has answered.
+	 * Closes the connection with a code and a reason. By default, the code
+	 * is 1000. Nothing is sent to the peer after this call. The hub's
+	 * `close` is called when the client has answered.
 	 */
 	close(code?: number, reason?: string): void;
 }
 
-/** The options of `webSocket()`. */
+/** Options of `webSocket()`. */
 export interface WebSocketInit extends Pick<
 	WebSocketHandler,
 	| "headers"
@@ -171,7 +184,7 @@ export interface WebSocketInit extends Pick<
 		peer: WebSocketPeer,
 		data: WebSocketData,
 	) => void | Promise<void>;
-	/** Called when the connection is over, whichever side ended it. */
+	/** Called when the connection ends, whichever side closed it. */
 	onClose?: (peer: WebSocketPeer, code: number, reason: string) => void;
 	/** See {@link WebSocketHandler.shutdown}. */
 	onShutdown?: (peer: WebSocketPeer) => void | Promise<void>;
@@ -227,7 +240,7 @@ function driverOf(request: BartokRequest): Driver | undefined {
 	return undefined;
 }
 
-/** A peer, which is also what its connection tells what happens. */
+/** A peer, which also listens to its connection's events. */
 class Peer<T> implements WebSocketPeer<T>, Listener {
 	data: T;
 	readonly protocol: string;
@@ -245,7 +258,7 @@ class Peer<T> implements WebSocketPeer<T>, Listener {
 	#said: [code: number, reason: string] | undefined;
 
 	/**
-	 * The signal of the server that the peer is counted for.
+	 * Closing signal of the server that the peer is counted for.
 	 *
 	 * @internal
 	 */
@@ -274,7 +287,7 @@ class Peer<T> implements WebSocketPeer<T>, Listener {
 	}
 
 	/**
-	 * Sends what was measured already.
+	 * Sends a message whose size was already measured.
 	 *
 	 * @internal
 	 */
@@ -386,13 +399,13 @@ const NOTHING: AsyncIterator<Uint8Array> = {
  * ```
  *
  * `T` is the type of a peer's `data`, which `upgrade` returns. `Ctx` is
- * what `upgrade` needs of the context: a route whose context has at least
- * that can use the hub.
+ * the request context that `upgrade` requires. A route whose context has
+ * at least that type can use the hub.
  *
- * The answer to a request that the hub takes is a response with the
- * status 101, which passes the hooks of the chain as any other, and whose
- * headers are sent with the answer to the handshake. The connection is
- * made when the adapter would send that response.
+ * The hub responds to a request that it accepts with a 101 response, which
+ * goes through the chain's hooks like any other response. Its headers are
+ * sent with the handshake response. The connection is made at the point
+ * where the adapter would send that response.
  */
 export class WebSocketHub<
 	T = undefined,
@@ -440,20 +453,20 @@ export class WebSocketHub<
 		}
 	}
 
-	/** The hub as the handler of a route: `app.get("/chat", s.handler)`. */
+	/** The hub as a route handler: `app.get("/chat", s.handler)`. */
 	readonly handler = (ctx: Ctx): Awaitable<Answer> => this.respond(ctx);
 
 	/**
-	 * The peers that are open. To send to all of them, `broadcast` is better:
-	 * it is not disturbed by a peer that closes meanwhile.
+	 * The open peers. To send to all of them, use `broadcast()`, which is not
+	 * affected by a peer that closes during the loop.
 	 */
 	get peers(): ReadonlySet<WebSocketPeer<T>> {
 		return this.#peers;
 	}
 
 	/**
-	 * Sends a message to every open peer, or to those that `filter` lets
-	 * through.
+	 * Sends a message to every open peer, or to the peers for which
+	 * `filter` returns `true`.
 	 */
 	broadcast(
 		data: WebSocketData,
@@ -470,11 +483,12 @@ export class WebSocketHub<
 	}
 
 	/**
-	 * The response for a request: the one that makes the connection, or
-	 * what is answered in its place. That is a 426 for a request that asks
-	 * for no WebSocket, a 501 on a platform that has none, a 403 (the error
-	 * `crossSiteRequest`, as `csrf()` has it) for a page of another origin,
-	 * and what `upgrade` answered.
+	 * Returns the response for a request: the response that creates the
+	 * connection, or another response in its place. The other responses are
+	 * a 426 for a request that is not an upgrade request, a 501 on a
+	 * platform without WebSockets, a 403 (the `crossSiteRequest` error, as
+	 * in `csrf()`) for a page from another origin, and the response that
+	 * `upgrade` returned.
 	 */
 	respond(ctx: Ctx): Awaitable<Answer> {
 		const request = ctx.request;
@@ -598,7 +612,7 @@ export class WebSocketHub<
 	}
 
 	/**
-	 * A peer's connection is made.
+	 * Called when a peer's connection is made.
 	 *
 	 * @internal
 	 */
@@ -645,7 +659,7 @@ export class WebSocketHub<
 	}
 
 	/**
-	 * A message came for a peer.
+	 * Called when a message arrives for a peer.
 	 *
 	 * @internal
 	 */
@@ -667,7 +681,7 @@ export class WebSocketHub<
 	}
 
 	/**
-	 * A peer's connection is over.
+	 * Called when a peer's connection ends.
 	 *
 	 * @internal
 	 */
@@ -734,7 +748,7 @@ function isResponse(value: unknown): value is SerializedResponse {
 }
 
 /**
- * A response that makes a WebSocket of one request:
+ * Returns a response that upgrades a single request to a WebSocket:
  *
  * ```ts
  * app.get("/echo", ({ request }) =>
@@ -746,9 +760,10 @@ function isResponse(value: unknown): value is SerializedResponse {
  * );
  * ```
  *
- * What the handler knows of the request by then (the user that a hook
- * found, a parameter of the path) is what the functions close over. A
- * handler that refuses a client returns another response in its place.
+ * The callbacks are closures, so they can use what the handler knows about
+ * the request, such as the user that a hook found or a path parameter. To
+ * reject a client, a handler returns another response in place of this
+ * one.
  *
  * For messages that go to many clients, see {@link WebSocketHub}.
  */
