@@ -28,6 +28,7 @@ env:
   BARTOK_TEST_S3: >-
     [{"name":"versitygw","endpoint":"http://127.0.0.1:7070","region":"us-east-1","bucket":"bartok-test","accessKeyId":"bartok","secretAccessKey":"bartok-secret"}]
   VICEROY_VERSION: 0.23.0
+  FASTLY_CLI_VERSION: 18.0.0
   VERSITYGW_VERSION: v1.12.0
 
 jobs:
@@ -72,9 +73,11 @@ jobs:
       - name: Install Deno
         uses: denoland/setup-deno@v2
 
-      # Fastly's local server, for the tests of Fastly Compute. It is not on
-      # npm, and in CI those tests fail without it.
+      # Fastly's local server, for the tests of Fastly Compute in `tests/e2e`,
+      # which the newest Node alone runs. It is not on npm, and in CI those
+      # tests fail without it.
       - name: Install Viceroy
+        if: matrix.node_version == 26
         run: |
           mkdir -p "$HOME/.local/bin"
           curl -fsSL "https://github.com/fastly/Viceroy/releases/download/v${VICEROY_VERSION}/viceroy_v${VICEROY_VERSION}_linux-amd64.tar.gz" \
@@ -99,31 +102,99 @@ jobs:
       - name: Build
         run: pnpm run build
 
-      # The pages are tested in a browser, which is a download of its own.
-      # Without it those tests are skipped, so one version of Node has it:
-      # they are the slowest part.
-      - name: Install Chromium for the tests of the pages
-        if: matrix.node_version == 26
-        run: pnpm --filter @bartokjs/tests-pages exec playwright install --with-deps --only-shell chromium
-
-      - name: Disable AppArmor's restriction of user namespaces, for Chromium's sandbox
-        if: matrix.node_version == 26
-        run: echo 0 | sudo tee /proc/sys/kernel/apparmor_restrict_unprivileged_userns
-
       - name: Check the format
         run: pnpm run test:format
 
-      # Everything else: the checks of the types, the lint, the packages'
-      # tests, the adapters in workerd, the functions of AWS Lambda in
-      # Docker, the service of Fastly Compute in Viceroy. One package at a
-      # time: a runner has four cores, and with four packages at once the
-      # tests that wait for Vite to see a file change run out of time. And
-      # to the end, so that one run shows every package that fails: without
-      # an order too, since pnpm leaves out what depends on a package that
-      # failed.
+      # Everything else: the checks of the types, the lint and the packages'
+      # tests. One package at a time: a runner has four cores, and with four
+      # packages at once the tests that wait for Vite to see a file change
+      # run out of time. And to the end, so that one run shows every package
+      # that fails: without an order too, since pnpm leaves out what depends
+      # on a package that failed. The pages in a browser have a job of their
+      # own, below.
       - name: Run code quality checks and tests
-        run: pnpm -r --filter "!@bartokjs/template-*" --workspace-concurrency=1 --no-sort --no-bail --stream run test
+        if: matrix.node_version != 26
+        run: >-
+          pnpm -r --filter "!@bartokjs/template-*" --filter "!@bartokjs/tests-pages"
+          --filter "!@bartokjs/tests-e2e" --filter "!@bartokjs/tests-realworld"
+          --workspace-concurrency=1 --no-sort --no-bail --stream run test
+
+      # The newest Node also runs what does not depend on the version of
+      # Node: the adapters in workerd, the functions of AWS Lambda in Docker
+      # and the service of Fastly Compute in Viceroy (`tests/e2e`), and the
+      # RealWorld API with its copies on three other frameworks
+      # (`tests/realworld`).
+      - name: Run code quality checks and tests, with the end-to-end tests
+        if: matrix.node_version == 26
+        run: >-
+          pnpm -r --filter "!@bartokjs/template-*" --filter "!@bartokjs/tests-pages"
+          --workspace-concurrency=1 --no-sort --no-bail --stream run test
 
       - name: What Versity Gateway printed
         if: failure()
         run: docker logs versitygw
+
+  # The pages in a browser: one app in every setup, for each renderer. They
+  # are the slowest part, so each renderer has a job of its own, beside the
+  # others.
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        renderer: [react, preact]
+      fail-fast: false
+    name: "The pages in a browser, with ${{ matrix.renderer }}"
+    env:
+      TEST_RENDERERS: ${{ matrix.renderer }}
+      # The Fastly CLI runs the Viceroy that is installed below, and
+      # downloads none.
+      FASTLY_VICEROY_USE_PATH: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set node version to 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          check-latest: true
+          cache: "pnpm"
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install Deno
+        uses: denoland/setup-deno@v2
+
+      # What was built for Fastly Compute runs in Viceroy, and in development
+      # the plugin for Vite starts Fastly's local server through the Fastly
+      # CLI, which needs no login for that.
+      - name: Install Viceroy and the Fastly CLI
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/fastly/Viceroy/releases/download/v${VICEROY_VERSION}/viceroy_v${VICEROY_VERSION}_linux-amd64.tar.gz" \
+            | tar -xz -C "$HOME/.local/bin" viceroy
+          curl -fsSL "https://github.com/fastly/cli/releases/download/v${FASTLY_CLI_VERSION}/fastly_v${FASTLY_CLI_VERSION}_linux-amd64.tar.gz" \
+            | tar -xz -C "$HOME/.local/bin" fastly
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/viceroy" --version
+          "$HOME/.local/bin/fastly" version
+
+      - name: Install
+        run: pnpm install
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Install Chromium
+        run: pnpm --filter @bartokjs/tests-pages exec playwright install --with-deps --only-shell chromium
+
+      - name: Disable AppArmor's restriction of user namespaces, for Chromium's sandbox
+        run: echo 0 | sudo tee /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+
+      - name: Run the tests of the pages
+        run: pnpm --filter @bartokjs/tests-pages run test
