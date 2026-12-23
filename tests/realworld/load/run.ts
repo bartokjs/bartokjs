@@ -57,6 +57,18 @@ const AN_ANSWER = /^\d{3} /;
 
 // The CPU time that a process has used, in seconds.
 async function cpuSeconds(pid: number): Promise<number> {
+	// On Linux `ps` rounds it to whole seconds, so it is read from the
+	// kernel's own file there, which has it in ticks.
+	if (process.platform === "linux") {
+		const { stdout: ticks } = await exec("getconf", ["CLK_TCK"]);
+		// The process's name is in parentheses and may have spaces. After it
+		// come the state, ten other fields, and then the time in user mode
+		// and the time in the kernel.
+		const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+		const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+		return (Number(fields[11]) + Number(fields[12])) / Number(ticks);
+	}
+
 	const { stdout } = await exec("ps", ["-o", "time=", "-p", String(pid)]);
 	const parts = stdout.trim().split(":").map(Number);
 	return parts.reduce((total, part) => total * 60 + part, 0);
@@ -162,6 +174,16 @@ for (const variant of VARIANTS) {
 	const all = rounds.get(variant)!;
 	console.log(
 		`| ${variant.title} | ${Math.round(median(all.map((r) => r.rate)))} | ${median(all.map((r) => r.cpu)).toFixed(1)} | ${median(all.map((r) => r.p50)).toFixed(2)} | ${median(all.map((r) => r.p99)).toFixed(2)} | ${spread(all.map((r) => r.rate))} |`,
+	);
+}
+
+// Every round by itself. A round in which the machine was busy is slow for
+// every server, so two servers are compared round by round.
+console.log("\nBy round, requests a second / CPU for a request, µs:\n");
+for (const variant of VARIANTS) {
+	const all = rounds.get(variant)!;
+	console.log(
+		`- ${variant.title}: ${all.map((r) => `${Math.round(r.rate)} / ${r.cpu.toFixed(1)}`).join(", ")}`,
 	);
 }
 

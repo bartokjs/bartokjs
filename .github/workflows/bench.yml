@@ -1,0 +1,109 @@
+name: Load benchmark
+
+# The RealWorld API under load (`tests/realworld/load/run.ts`), on one of
+# GitHub's own runners. By hand alone:
+#
+#   gh workflow run bench.yml
+#   gh workflow run bench.yml -f rounds=3 -f only=bartok-plain,fastify
+#
+# A runner is a shared machine with four cores, which the load and the server
+# share, and its processor is not the same from one run to the next. So the
+# requests a second of two runs do not compare. The servers of one run do,
+# with each other, and several runs say whether their ratios hold.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: The servers, by their names in tests/realworld/load/servers.ts
+        default: bartok-plain,fastify,fastify-plain-json,hono,hono-fast-jwt,elysia,elysia-fast-jwt
+      rounds:
+        description: Rounds, of which the medians are reported
+        default: "5"
+      requests:
+        description: Requests that count, in each round
+        default: "200000"
+      warm:
+        description: Requests before those, which do not count
+        default: "20000"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: .
+
+env:
+  VEGETA_VERSION: 12.13.0
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    name: The RealWorld API under load
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set node version to 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          check-latest: true
+          cache: "pnpm"
+
+      # For the servers that run on them, when `only` names any.
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install Deno
+        uses: denoland/setup-deno@v2
+
+      - name: Install Vegeta
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/tsenart/vegeta/releases/download/v${VEGETA_VERSION}/vegeta_${VEGETA_VERSION}_linux_amd64.tar.gz" \
+            | tar -xz -C "$HOME/.local/bin" vegeta
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/vegeta" --version
+
+      - name: Install
+        run: pnpm install
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Say what the machine is
+        run: |
+          lscpu
+          lscpu -e
+          uname -r
+          free -m
+
+      # With `bash` named, a step fails when the script before the pipe does.
+      - name: Run the load
+        shell: bash
+        working-directory: tests/realworld
+        env:
+          ONLY: ${{ inputs.only }}
+          ROUNDS: ${{ inputs.rounds }}
+          REQUESTS: ${{ inputs.requests }}
+          WARM: ${{ inputs.warm }}
+        run: >-
+          node load/run.ts --only "$ONLY" --rounds "$ROUNDS"
+          --requests "$REQUESTS" --warm "$WARM"
+          | tee "$RUNNER_TEMP/load.md"
+
+      - name: Write the report to the run's summary
+        if: always()
+        run: |
+          {
+            echo "## The RealWorld API under load"
+            echo
+            echo "$(lscpu | sed -n 's/^Model name: *//p'), $(nproc) cores, Linux $(uname -r), at ${GITHUB_SHA}."
+            echo
+            cat "$RUNNER_TEMP/load.md"
+          } >> "$GITHUB_STEP_SUMMARY"
