@@ -217,8 +217,10 @@ class BunServerImpl extends AbstractServer {
 					: { hostname: "", port: 0, unix },
 			);
 		};
-		start();
+		// Before the server listens: a signal that comes between the two
+		// would end the process as a signal does.
 		this.installGracefulShutdown();
+		start();
 	}
 
 	#listen(

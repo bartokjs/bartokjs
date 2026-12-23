@@ -218,8 +218,10 @@ class NodeServer extends AbstractServer {
 					: { path: unix, backlog, exclusive },
 			);
 		this.#wireEvents(listen);
-		listen();
+		// Before the server listens: a signal that comes between the two
+		// would end the process as a signal does.
 		this.installGracefulShutdown();
+		listen();
 	}
 
 	protected override closeNative(force: boolean): void {

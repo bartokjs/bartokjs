@@ -442,8 +442,9 @@ export abstract class AbstractServer<
 	// --- The signals ---
 
 	/**
-	 * The server of a runtime calls this once its own server is started. It
-	 * listens for SIGINT and SIGTERM if `gracefulShutdown` says so.
+	 * The server of a runtime calls this before its own server listens, so
+	 * that no signal comes between the two. It listens for SIGINT and SIGTERM
+	 * if `gracefulShutdown` says so.
 	 */
 	protected installGracefulShutdown(): void {
 		const cfg = this.options.gracefulShutdown ?? true;

@@ -193,8 +193,10 @@ class DenoServer extends AbstractServer {
 			const onFinished = () => this.onNativeClose();
 			void server.finished.then(onFinished, onFinished);
 		};
-		start();
+		// Before the server listens: a signal that comes between the two
+		// would end the process as a signal does.
 		this.installGracefulShutdown();
+		start();
 	}
 
 	#listen(
