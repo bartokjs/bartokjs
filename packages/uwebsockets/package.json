@@ -1,6 +1,6 @@
 {
   "name": "@bartokjs/uwebsockets",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Runs a Bartok app on uWebSockets.js",
   "keywords": [
     "bartok",

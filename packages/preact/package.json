@@ -1,6 +1,6 @@
 {
   "name": "@bartokjs/preact",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Preact as the renderer of Bartok Pages",
   "keywords": [
     "bartok",
