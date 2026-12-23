@@ -89,7 +89,7 @@ function prepare(options: CorsOptions): Policy {
 	const origin = options.origin ?? "*";
 	if (options.credentials && origin === "*") {
 		throw new TypeError(
-			'cors: with credentials the origins have to be named, "*" is not accepted by browsers',
+			'cors: `credentials` requires specific origins: browsers do not accept "*" with credentials',
 		);
 	}
 	const maxAge = options.maxAge;
@@ -204,7 +204,7 @@ export function cors(options: CorsOptions = {}) {
 						// It would be left out without a word, and a preflight
 						// for one of them refused.
 						throw new TypeError(
-							`cors: ${route.method} ${route.pattern} is given \`methods\`, which says what a route for every method answers. Give it to such a route alone: .all(pattern, corsOptions({ methods }), handler)`,
+							`cors: ${route.method} ${route.pattern} has \`methods\` in its corsOptions(), which only a route for every method can have: .all(pattern, corsOptions({ methods }), handler)`,
 						);
 					}
 					let path = paths.get(route.pattern);

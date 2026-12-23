@@ -119,7 +119,7 @@ export function writeRouteMatcher(
 
 	if (!matcher) {
 		throw new TypeError(
-			"The routes cannot be written: making a handler of this gave no matcher",
+			"The route matcher cannot be written: createHandler() compiled no matcher for this app",
 		);
 	}
 
@@ -174,7 +174,7 @@ export function writtenRouteMatcher(
 		const { source, constants } = generate(matcher, options);
 		if (markOf(source, constants) !== mark) {
 			throw new Error(
-				"The routes are not the ones that this matcher was written for: write it again (`writeRouteMatcher()`), as whenever a route changes or Bartok is updated",
+				"The written route matcher is out of date: it was written for other routes. Run `writeRouteMatcher()` again whenever a route changes or Bartok is updated",
 			);
 		}
 

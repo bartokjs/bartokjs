@@ -285,8 +285,8 @@ function checkMethod(method: string, pattern: string): void {
 	const capitals = method.toUpperCase();
 	throw new TypeError(
 		METHOD.test(capitals)
-			? `Route ${method} ${pattern}: a method is written in capitals, as a request has it: "${capitals}"`
-			: `Route ${JSON.stringify(method)} ${pattern}: this is no method of HTTP`,
+			? `Route ${method} ${pattern}: HTTP methods are case-sensitive: use "${capitals}"`
+			: `Route ${JSON.stringify(method)} ${pattern}: not a valid HTTP method`,
 	);
 }
 
@@ -539,7 +539,7 @@ interface HookPlace {
 // A route hook of such a chain would come after the one that is running,
 // and the order of the hooks is settled before the first of them runs.
 const LATE_ROUTE_HOOK =
-	"a chain that a route hook gives to a route cannot have a route hook of its own, which would never run";
+	"a chain that an onRoutesResolved hook gives to a route cannot have an onRoutesResolved hook of its own: it would never run";
 
 const NOT_FOUND: NoRoute = Object.freeze({ status: 404 });
 const BAD_PARAMETER: NoRoute = Object.freeze({ status: 400 });
@@ -702,7 +702,7 @@ export class App<
 			const plugin = args[i] as Composer<any, any, any, any, any, any>;
 			if (plugin instanceof App) {
 				throw new TypeError(
-					`Route ${method} ${pattern}: only a chain without routes can be given to one route`,
+					`Route ${method} ${pattern}: a chain that is given to a route cannot have routes of its own`,
 				);
 			}
 			// A route hook of the chain is for this route only.
@@ -1221,7 +1221,7 @@ export class App<
 	): Handler<Requires, Serialized, any> {
 		if (typeof options === "function") {
 			throw new TypeError(
-				"An app's createHandler() takes no handler: add routes, and onNoRoute() for what no route answers",
+				"An app's createHandler() takes no handler: add routes, and use onNoRoute() for requests that match no route",
 			);
 		}
 
@@ -1241,8 +1241,8 @@ export class App<
 			if (seen.has(prefix)) {
 				throw new TypeError(
 					prefix === "/"
-						? "onNoRoute() is given twice"
-						: `onNoRoute() is given twice for what is under "${prefix}"`,
+						? "onNoRoute() was called twice"
+						: `onNoRoute() was called twice for the prefix "${prefix}"`,
 				);
 			}
 			seen.add(prefix);
@@ -1340,12 +1340,12 @@ export class App<
 							const index = seen.get(resolved);
 							if (index === undefined) {
 								throw new TypeError(
-									"A chain can only be used for a route that the hook was given",
+									"A chain can only be used for a route that was passed to the hook",
 								);
 							}
 							if (chain instanceof App) {
 								throw new TypeError(
-									"Only a chain without routes can be used for one route",
+									"A chain that is used for a route cannot have routes of its own",
 								);
 							}
 							const route = routes[index]!;
@@ -1374,7 +1374,7 @@ export class App<
 							for (let i = 0; i < args.length - 1; i++) {
 								if (args[i] instanceof App) {
 									throw new TypeError(
-										`Route ${method} ${pattern}: only a chain without routes can be given to one route`,
+										`Route ${method} ${pattern}: a chain that is given to a route cannot have routes of its own`,
 									);
 								}
 								for (const added of hooksOf(args[i])) {
@@ -1394,7 +1394,7 @@ export class App<
 						find: (method: string, path: string) => {
 							if (!asked.find) {
 								throw new Error(
-									"A route can only be looked for when the handler is made: while a request is answered, not while the onRoutesResolved hook runs",
+									"find() can only be called while a request is handled, not while the onRoutesResolved hook runs",
 								);
 							}
 							return asked.find(method, path);

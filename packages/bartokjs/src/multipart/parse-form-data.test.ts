@@ -1148,12 +1148,12 @@ describe("parseFormData", () => {
 
 		test("refuses none, another type, and files for a form that has none", () => {
 			expect(() => parseFormData({ contentTypes: [] })).toThrow(
-				"`contentTypes` with nothing in it",
+				"`contentTypes` is empty",
 			);
 			expect(() =>
 				// @ts-expect-error No content type of a form.
 				parseFormData({ contentTypes: ["application/json"] }),
-			).toThrow('the content type "application/json"');
+			).toThrow('"application/json" is not a form\'s content type');
 			for (const options of [
 				{ files: ["cover"] },
 				{ upload: () => undefined },
@@ -1161,7 +1161,7 @@ describe("parseFormData", () => {
 			]) {
 				expect(() =>
 					parseFormData({ contentTypes: [URL_ENCODED], ...options }),
-				).toThrow("alone has no files");
+				).toThrow("require `multipart/form-data` in `contentTypes`");
 			}
 		});
 	});
@@ -1452,7 +1452,7 @@ describe("with a storage", () => {
 		};
 		await expect(
 			collectFormData(await requestWith(sent()), both),
-		).rejects.toThrow(/both `storage` and `upload`/);
+		).rejects.toThrow(/`storage` and `upload` cannot be used together/);
 		// The plugin says so when it is made.
 		expect(() => parseFormData(both)).toThrow(TypeError);
 	});
@@ -1461,7 +1461,7 @@ describe("with a storage", () => {
 		const storage = memoryStorage();
 		await expect(
 			collectFormData(await requestWith(sent()), { storage }),
-		).rejects.toThrow(/`storage` without `files`/);
+		).rejects.toThrow(/`storage` requires `files`/);
 		expect(() => parseFormData({ storage })).toThrow(TypeError);
 		expect(storage.temporary.size).toBe(0);
 

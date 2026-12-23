@@ -131,7 +131,7 @@ describe("responses(), as a chain", () => {
 
 	test("refuses what is no status", () => {
 		expect(() => responses({ 99: true })).toThrow(
-			'A response is declared by its status, which "99" is not',
+			'Invalid status code "99": a response is declared by a whole number from 100 to 599',
 		);
 		expect(() => responses({ 600: true })).toThrow(TypeError);
 		expect(() => responses({ 200.5: true })).toThrow(TypeError);
@@ -491,7 +491,7 @@ describe("a response that is declared in full", () => {
 		expect(() =>
 			responses({ 200: { content: { "text/plain;charset=utf-8": Csv } } }),
 		).toThrow(
-			'A body is declared by its media type, without parameters, which "text/plain;charset=utf-8" for the status 200 is not',
+			'Invalid media type "text/plain;charset=utf-8" for the status 200: a body is declared by its media type without parameters, such as "application/json"',
 		);
 		expect(() => responses({ 200: { content: { json: Note } } })).toThrow(
 			TypeError,
@@ -839,7 +839,7 @@ describe("failsWith()", () => {
 
 	test("refuses what is no status", () => {
 		expect(() => failsWith({ gone: 99 })).toThrow(
-			'An error is said with the status that it has, which 99 for "gone" is not',
+			'Invalid status code 99 for the error "gone": it must be a whole number from 100 to 599',
 		);
 	});
 

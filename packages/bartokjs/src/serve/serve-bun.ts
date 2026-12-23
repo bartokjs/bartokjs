@@ -166,7 +166,7 @@ function tlsOf(options: ServerOptions, platform: BunServerOptions): unknown {
 
 	if (typeof own !== "object" || Array.isArray(own)) {
 		throw new TypeError(
-			"serve(): tls is given twice, in the second argument and among the options of Bun, where it is a list: give all of it there",
+			"serve(): tls is given twice, in the second argument and as a list in Bun's options: put all of it in the list",
 		);
 	}
 	for (const key in shared) {
@@ -175,7 +175,7 @@ function tlsOf(options: ServerOptions, platform: BunServerOptions): unknown {
 			(own as Record<string, unknown>)[key] !== undefined
 		) {
 			throw new TypeError(
-				`serve(): ${key} is given twice, in tls and in the tls of the options of Bun: give it in one of the two`,
+				`serve(): ${key} is given twice, in tls and in the tls of Bun's options: give it in only one of them`,
 			);
 		}
 	}
@@ -269,7 +269,7 @@ class BunServerImpl extends AbstractServer {
 	get bun(): ServerOfBun {
 		if (!this.#server) {
 			throw new Error(
-				"There is no server of Bun: it could not be started, as ready says",
+				"Bun's server does not exist, because it failed to start: `ready` is rejected with the reason",
 			);
 		}
 		return this.#server as ServerOfBun;

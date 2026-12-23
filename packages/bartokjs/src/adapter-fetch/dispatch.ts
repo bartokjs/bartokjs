@@ -165,7 +165,7 @@ export function selfFetch(
 
 			if (mode === "error") {
 				throw new TypeError(
-					`${request.method} ${url} was redirected, and the request says that it must not be`,
+					`${request.method} ${url} was redirected, and the request's redirect mode is "error"`,
 				);
 			}
 			if (followed === MOST_REDIRECTS) {
@@ -253,7 +253,7 @@ function send(
 	const handler = (parent as { [HANDLER]?: RequestOwner["handler"] })[HANDLER];
 	if (!handler) {
 		throw new TypeError(
-			"The adapter of this request does not say which handler it was given to, so no request can be sent into the app from it",
+			"This request's adapter did not record the app's handler, so a request cannot be sent into the app from it",
 		);
 	}
 
@@ -264,7 +264,7 @@ function send(
 	const depth = parent instanceof SubRequest ? parent.depth + 1 : 1;
 	if (depth > DEEPEST) {
 		throw new Error(
-			`A request was sent into the app from a request that was sent into the app, ${DEEPEST} deep: ${webRequest.method} ${webRequest.url}`,
+			`Requests that are sent into the app are nested more than ${DEEPEST} deep: ${webRequest.method} ${webRequest.url}`,
 		);
 	}
 

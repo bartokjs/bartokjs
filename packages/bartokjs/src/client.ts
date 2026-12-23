@@ -189,7 +189,7 @@ function queryString(query: QueryInit): string {
 		} else if (value !== undefined) {
 			// An object in an object is a dialect, and every parser has its own.
 			throw new TypeError(
-				`The query has neither a string nor an array as "${key}": the client writes those alone, unless it is given a querySerializer`,
+				`The query parameter "${key}" is neither a string nor an array. The client only serializes those: pass a querySerializer for other values`,
 			);
 		}
 	}
@@ -990,7 +990,7 @@ function write(
 		usual = "application/json";
 	} else {
 		throw new TypeError(
-			`The client cannot send this body as ${essence}: it is neither a string nor bytes, and the client was given no codec that writes that type (the option "codecs")`,
+			`The client cannot send this body as ${essence}: it is neither a string nor bytes, and the "codecs" option has no codec that encodes that type`,
 		);
 	}
 
@@ -1021,7 +1021,7 @@ function expand(
 		if (plus) {
 			if (value !== "" && !value.startsWith("/")) {
 				throw new TypeError(
-					`The parameter "${name}" of the route ${pattern} is the rest of a path: it has to be empty or start with a slash`,
+					`The parameter "${name}" of the route ${pattern} matches the rest of the path: its value must be empty or start with a slash`,
 				);
 			}
 			// These two would end the path.
@@ -1040,7 +1040,7 @@ function expand(
 	// is written, and the request would go to another route.
 	if (DOT_SEGMENT.test(path)) {
 		throw new TypeError(
-			`The route ${pattern} cannot be called with these parameters: the path ${path} has a segment of dots, which does not reach a server`,
+			`The route ${pattern} cannot be called with these parameters: the path ${path} has a "." or ".." segment, which is removed before the request is sent`,
 		);
 	}
 

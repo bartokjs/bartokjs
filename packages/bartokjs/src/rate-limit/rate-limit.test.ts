@@ -398,8 +398,12 @@ describe("what a route says", () => {
 	});
 
 	it("has to be something", () => {
-		expect(() => rateLimitOptions({ limit: 5 } as never)).toThrow(/a name/);
-		expect(() => rateLimitOptions({ window: 5 } as never)).toThrow(/a name/);
+		expect(() => rateLimitOptions({ limit: 5 } as never)).toThrow(
+			/`name` is required/,
+		);
+		expect(() => rateLimitOptions({ window: 5 } as never)).toThrow(
+			/`name` is required/,
+		);
 		expect(() => rateLimitOptions({ name: "a", limit: 0 })).toThrow(/a limit/);
 		expect(() => rateLimitOptions({ name: "a", window: -1 })).toThrow(
 			/a window/,
@@ -528,10 +532,10 @@ describe("what it is given", () => {
 	it("has to be a limit and a window", () => {
 		const storage = memoryRateLimitStore();
 		expect(() => rateLimit({ storage, limit: 0, window: 60 })).toThrow(
-			"rateLimit: a limit is a number above zero, not 0",
+			"rateLimit: a limit must be a number above zero, not 0",
 		);
 		expect(() => rateLimit({ storage, limit: 5, window: NaN })).toThrow(
-			"rateLimit: a window is a number of seconds above zero, not NaN",
+			"rateLimit: a window must be a number of seconds above zero, not NaN",
 		);
 		expect(() =>
 			rateLimit({ storage, limit: 5 } as unknown as Parameters<
@@ -649,7 +653,7 @@ describe("rateLimiter", () => {
 	it("has to be given a limit and a window", () => {
 		const storage = memoryRateLimitStore();
 		expect(() => rateLimiter({ storage, limit: -1, window: 60 })).toThrow(
-			"rateLimiter: a limit is a number above zero, not -1",
+			"rateLimiter: a limit must be a number above zero, not -1",
 		);
 		expect(() => rateLimiter({ storage, limit: 1, window: 0 })).toThrow(
 			/a window/,

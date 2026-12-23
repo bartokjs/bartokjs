@@ -119,7 +119,7 @@ export function parseEncoded(
 ): Chain<any, UnreadBody, any> {
 	if (!codec.decode) {
 		throw new TypeError(
-			`parseEncoded() needs a codec that reads: the one for ${codec.contentType} has no decode()`,
+			`parseEncoded() requires a codec that can decode: the codec for ${codec.contentType} has no decode()`,
 		);
 	}
 
@@ -244,7 +244,7 @@ export class EncodedResponse<
 	) {
 		if (!codec.encode) {
 			throw new TypeError(
-				`encoded() needs a codec that writes: the one for ${codec.contentType} has no encode()`,
+				`encoded() requires a codec that can encode: the codec for ${codec.contentType} has no encode()`,
 			);
 		}
 

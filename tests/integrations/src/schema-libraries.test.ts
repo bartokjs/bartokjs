@@ -360,12 +360,12 @@ describe("what differs between the libraries", () => {
 			);
 
 		await expect(failing(z.object({ at: z.date() }))).rejects.toThrow(
-			"GET /a: the schema of the 200 cannot be written as JSON Schema",
+			"GET /a: the schema of the 200 cannot be converted to JSON Schema",
 		);
 		await expect(
 			failing(toStandardJsonSchema(v.object({ at: v.date() }))),
 		).rejects.toThrow(
-			"GET /a: the schema of the 200 cannot be written as JSON Schema",
+			"GET /a: the schema of the 200 cannot be converted to JSON Schema",
 		);
 
 		const document = await failing(type({ at: "Date" }));

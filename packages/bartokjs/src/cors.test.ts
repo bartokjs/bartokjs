@@ -245,13 +245,15 @@ describe("a request that is not a preflight", () => {
 	});
 
 	test("credentials for every origin are refused when it is written", () => {
-		expect(() => cors({ credentials: true })).toThrow("have to be named");
+		expect(() => cors({ credentials: true })).toThrow(
+			"requires specific origins",
+		);
 		expect(() => cors({ origin: "*", credentials: true })).toThrow(TypeError);
 		// For one route, when the handler is made.
 		const app = bartok()
 			.use(cors({ origin: APP, credentials: true }))
 			.get("/a", corsOptions({ origin: "*" }), ok);
-		expect(() => app.createHandler()).toThrow("have to be named");
+		expect(() => app.createHandler()).toThrow("requires specific origins");
 	});
 
 	test("a route before it has nothing of it", async () => {
@@ -1052,7 +1054,7 @@ describe("a path that answers OPTIONS itself", () => {
 			const app = make();
 			expect(() => app.createHandler()).toThrow(TypeError);
 			expect(() => app.createHandler()).toThrow(
-				/ \/items is given `methods`.*a route for every method/,
+				/ \/items has `methods` in its corsOptions\(\).*a route for every method/,
 			);
 		},
 	);

@@ -844,7 +844,7 @@ describe("a client and the bodies of an app", () => {
 				body: { name: "Launch", at: new Date() },
 				contentType: "application/x-dated",
 			}),
-		).rejects.toThrow(/no codec that writes that type/);
+		).rejects.toThrow(/no codec that encodes that type/);
 		expect(sent.length).toBe(before);
 
 		// And it has nothing to read such a response with.

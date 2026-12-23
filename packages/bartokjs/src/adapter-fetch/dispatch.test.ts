@@ -422,7 +422,7 @@ describe("dispatch()", () => {
 	test("a request of an adapter that does not say its handler cannot send one", () => {
 		const ctx = { request: {} } as BaseContext;
 		expect(() => dispatch(ctx, new Request(ORIGIN + "/"))).toThrow(
-			"does not say which handler",
+			"did not record the app's handler",
 		);
 	});
 

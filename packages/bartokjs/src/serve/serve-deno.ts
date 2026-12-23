@@ -99,7 +99,7 @@ const OWNED = {
 	onError: "serve() handles the errors itself, with onUnhandledError",
 	onListen: "serve() has onListening, in the second argument",
 	signal: "serve() closes the server itself, with server.close()",
-	path: "serve() has it as unix, in the second argument",
+	path: "serve() takes it as unix, in the second argument",
 };
 
 /**
@@ -120,19 +120,19 @@ export function serve(
 	if (tls) {
 		if (tls.ca !== undefined) {
 			throw new Error(
-				"Deno does not take the ca option of tls (certificates of clients)",
+				"Deno does not support the ca option of tls (client certificates)",
 			);
 		}
 		if (tls.passphrase !== undefined) {
 			throw new Error(
-				"Deno does not take the passphrase option of tls: decrypt the key first",
+				"Deno does not support the passphrase option of tls: decrypt the key first",
 			);
 		}
 		if (Array.isArray(tls.key) && tls.key.length !== 1) {
-			throw new Error("Deno takes one key: give a single one");
+			throw new Error("Deno only supports a single key");
 		}
 		if (Array.isArray(tls.cert) && tls.cert.length !== 1) {
-			throw new Error("Deno takes one certificate: give a single one");
+			throw new Error("Deno only supports a single certificate");
 		}
 	}
 
@@ -140,7 +140,7 @@ export function serve(
 	const own = platform as { key?: unknown; cert?: unknown };
 	if (tls && (own.key !== undefined || own.cert !== undefined)) {
 		throw new TypeError(
-			"serve(): the key and the certificate are given twice, in tls and among the options of Deno: give them in one of the two",
+			"serve(): the key and the certificate are given twice, in tls and in Deno's options: give them in only one of them",
 		);
 	}
 
@@ -150,7 +150,7 @@ export function serve(
 		(tls || own.key !== undefined || own.cert !== undefined)
 	) {
 		throw new Error(
-			"Deno has no TLS on a Unix domain socket: remove tls, or unix",
+			"Deno does not support TLS on a Unix domain socket: remove tls or unix",
 		);
 	}
 
@@ -260,7 +260,7 @@ class DenoServer extends AbstractServer {
 	get deno(): ServerOfDeno {
 		if (!this.#server) {
 			throw new Error(
-				"There is no server of Deno: it could not be started, as ready says",
+				"Deno's server does not exist, because it failed to start: `ready` is rejected with the reason",
 			);
 		}
 		return this.#server as ServerOfDeno;

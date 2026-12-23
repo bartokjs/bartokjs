@@ -81,7 +81,7 @@ export function csrf(options: CsrfOptions = {}) {
 			// host to a URL, and a pattern to whoever wrote it.
 			if (written !== origin || origin.includes("*")) {
 				throw new TypeError(
-					`csrf: an origin is written as a browser sends it, as "https://app.example.com", not "${origin}". For more than a list, give a function`,
+					`csrf: "${origin}" is not a valid origin. Write an origin as browsers send it, such as "https://app.example.com". For other rules, pass a function`,
 				);
 			}
 		}

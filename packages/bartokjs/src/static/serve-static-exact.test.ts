@@ -242,6 +242,6 @@ describe.each([
 
 test("files of their own need the files to be known at the start", () => {
 	expect(() => serveStatic(dir, { exact: true })).toThrow(
-		"`exact` needs `prescan` or a `manifest`",
+		"`exact` requires `prescan` or a `manifest`",
 	);
 });

@@ -52,7 +52,7 @@ export function toWebResponse<Ctx>(
 	if (response instanceof BartokResponse) {
 		if (response.used) {
 			throw new TypeError(
-				"The response was sent before. A response is for one request: make one each time.",
+				"The response was already sent. A response can only be sent once: create a new one for each request.",
 			);
 		}
 		response.used = true;

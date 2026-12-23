@@ -111,7 +111,9 @@ describe("the origin and the proxies of the environment", () => {
 			delete process.env.ORIGIN;
 			process.env.TRUST_PROXY = value;
 			expect(() => forwardingOf({})).toThrow(TypeError);
-			expect(() => forwardingOf({})).toThrow("TRUST_PROXY of the environment");
+			expect(() => forwardingOf({})).toThrow(
+				"The environment variable TRUST_PROXY",
+			);
 			// The option is what counts where there is one.
 			expect(forwardingOf({ proxy: 1 }).proxy).toBe(1);
 		},
@@ -120,7 +122,7 @@ describe("the origin and the proxies of the environment", () => {
 	test("an ORIGIN that is none is an error", () => {
 		delete process.env.TRUST_PROXY;
 		process.env.ORIGIN = "example.com";
-		expect(() => forwardingOf({})).toThrow("ORIGIN of the environment");
+		expect(() => forwardingOf({})).toThrow("The environment variable ORIGIN");
 		expect(forwardingOf({ origin: "https://example.com" }).origin).toBe(
 			"https://example.com",
 		);
@@ -130,7 +132,7 @@ describe("the origin and the proxies of the environment", () => {
 		delete process.env.ORIGIN;
 		delete process.env.TRUST_PROXY;
 		expect(() => forwardingOf({ proxy: true as never })).toThrow(
-			/^The proxies that are believed/,
+			/^`trust` must be the number of trusted proxies/,
 		);
 	});
 });
@@ -183,7 +185,7 @@ describe("the port", () => {
 		process.env.PORT = value;
 		expect(() => portOf(undefined)).toThrow(RangeError);
 		expect(() => portOf(undefined)).toThrow(
-			`PORT of the environment is "${value}"`,
+			`The environment variable PORT is "${value}"`,
 		);
 		// The option is what counts where there is one.
 		expect(portOf(8080)).toBe(8080);

@@ -199,7 +199,7 @@ export function failingWith(
 		const status = map[name]!;
 		if (!Number.isInteger(status) || status < 100 || status > 599) {
 			throw new TypeError(
-				`An error is said with the status that it has, which ${String(status)} for "${name}" is not`,
+				`Invalid status code ${String(status)} for the error "${name}": it must be a whole number from 100 to 599`,
 			);
 		}
 	}
@@ -229,7 +229,7 @@ function inFull(
 	for (const type of Object.keys(declared.content ?? {})) {
 		if (!/^[^\s/;,]+\/[^\s/;,]+$/.test(type)) {
 			throw new TypeError(
-				`A body is declared by its media type, without parameters, which "${type}" for the status ${String(status)} is not`,
+				`Invalid media type "${type}" for the status ${String(status)}: a body is declared by its media type without parameters, such as "application/json"`,
 			);
 		}
 	}
@@ -245,7 +245,7 @@ export function declaring(
 		const status = Number(key);
 		if (!Number.isInteger(status) || status < 100 || status > 599) {
 			throw new TypeError(
-				`A response is declared by its status, which "${key}" is not`,
+				`Invalid status code "${key}": a response is declared by a whole number from 100 to 599`,
 			);
 		}
 		said.push([status, inFull((map as any)[key], status)]);

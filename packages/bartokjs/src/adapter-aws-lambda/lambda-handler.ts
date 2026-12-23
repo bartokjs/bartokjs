@@ -168,7 +168,7 @@ export function createStreamingLambdaHandler(
 		typeof lambda.HttpResponseStream?.from !== "function"
 	) {
 		throw new TypeError(
-			"A response is streamed inside the Node.js runtime of AWS Lambda, which has the global `awslambda`, and there is none here",
+			"Response streaming requires the Node.js runtime of AWS Lambda: the global `awslambda` is not defined here",
 		);
 	}
 
@@ -279,10 +279,10 @@ function setUp(
 		begin(event, context, responseStream) {
 			if (event.version !== "2.0") {
 				throw new TypeError(
-					"This function takes events of payload format 2.0, which a function URL and an HTTP API of API Gateway send, and was invoked with " +
+					"The handler only supports events in payload format 2.0, which Lambda function URLs and API Gateway HTTP APIs send. It was invoked with " +
 						(typeof event.version === "string"
-							? `one of version ${event.version}`
-							: "something else"),
+							? `an event of version ${event.version}`
+							: "an event without a version"),
 				);
 			}
 
@@ -357,7 +357,7 @@ function headOf(
 	const statusCode = response.status;
 	if (!Number.isInteger(statusCode) || statusCode < 100 || statusCode > 599) {
 		throw new RangeError(
-			`The status of a response on AWS Lambda is a whole number from 100 to 599, and this is ${statusCode}`,
+			`Invalid status code ${statusCode}: AWS Lambda requires a whole number from 100 to 599`,
 		);
 	}
 
@@ -424,13 +424,11 @@ const INVALID_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
 function checkHeader(name: string, value: string): void {
 	if (!VALID_NAME.test(name)) {
 		throw new TypeError(
-			`The name of a header has a character that cannot be sent: ${JSON.stringify(name)}`,
+			`Invalid character in a header name: ${JSON.stringify(name)}`,
 		);
 	}
 	if (INVALID_VALUE.test(value)) {
-		throw new TypeError(
-			`The header ${name} has a character in its value that cannot be sent`,
-		);
+		throw new TypeError(`Invalid character in the value of the header ${name}`);
 	}
 }
 
@@ -438,7 +436,7 @@ function lengthOf(value: string): number {
 	const length = Number(value);
 	if (!Number.isSafeInteger(length) || length < 0 || value.trim() === "") {
 		throw new TypeError(
-			`The content-length of a response is no length: ${JSON.stringify(value)}`,
+			`Invalid content-length header of a response: ${JSON.stringify(value)}`,
 		);
 	}
 	return length;
@@ -461,7 +459,7 @@ function claim(response: SerializedResponse): boolean {
 	if (own) {
 		if (response.used) {
 			throw new TypeError(
-				"The response was sent before. A response is for one request: make one each time.",
+				"The response was already sent. A response can only be sent once: create a new one for each request.",
 			);
 		}
 		response.used = true;
@@ -568,7 +566,7 @@ function result(
 
 const endedEarly = (sent: number, total: number): Error =>
 	new Error(
-		`The body ended after ${sent} of the ${total} bytes that its response says`,
+		`The response body ended after ${sent} bytes, and its content-length is ${total}`,
 	);
 
 // What is read of a body that comes over time, and how many bytes come
@@ -744,7 +742,9 @@ function until(out: LambdaResponseStream, event: string): Promise<void> {
 		const onClose = (): void => {
 			done();
 			reject(
-				new Error("The stream of the response was closed before it was sent"),
+				new Error(
+					"The response stream was closed before the response was sent",
+				),
 			);
 		};
 		out.once(event, onEvent);

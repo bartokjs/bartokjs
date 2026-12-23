@@ -28,6 +28,6 @@ export type {
  */
 export const serve: ServeFn = () => {
 	throw new Error(
-		'bartokjs/serve only supports Node, Bun and Deno. If this is one of them, the module was resolved without the "node", "bun" or "deno" export condition: add the runtime\'s condition to the bundler\'s or the loader\'s configuration.',
+		'bartokjs/serve only supports Node, Bun, and Deno. If this is one of them, the module was resolved without the "node", "bun", or "deno" export condition: add the runtime\'s condition to the bundler\'s or the loader\'s configuration.',
 	);
 };

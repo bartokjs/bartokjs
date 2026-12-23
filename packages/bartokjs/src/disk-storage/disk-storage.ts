@@ -123,7 +123,7 @@ export function diskStorage(options: DiskStorageOptions): FileStorage {
 					await unlinkIfThere(keptPath + ".json").catch(report);
 					if (codeOf(error) === "EXDEV") {
 						throw new Error(
-							`The temporary directory of a disk storage (${temporary}) is not on the file system of its directory (${directory}), so a file cannot be moved from the one to the other`,
+							`The disk storage's temporary directory (${temporary}) and its directory (${directory}) are on different file systems, so a file cannot be moved from one to the other`,
 							{ cause: error },
 						);
 					}

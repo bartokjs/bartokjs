@@ -52,7 +52,7 @@ export function memoryRateLimitStore(
 	const { maxKeys = 100_000 } = options;
 	if (!(maxKeys >= 1)) {
 		throw new TypeError(
-			`memoryRateLimitStore: maxKeys is a number from 1, not ${String(maxKeys)}`,
+			`memoryRateLimitStore: maxKeys must be a number, 1 or more, not ${String(maxKeys)}`,
 		);
 	}
 

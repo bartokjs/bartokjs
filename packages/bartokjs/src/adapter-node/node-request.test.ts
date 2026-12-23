@@ -550,7 +550,7 @@ describe("reading a body after the client went away", () => {
 		)!;
 		(res as unknown as { destroyed: boolean }).destroyed = true;
 		await expect(Promise.resolve().then(() => request.text(0))).rejects.toThrow(
-			"The client went away",
+			"The client disconnected",
 		);
 	});
 });

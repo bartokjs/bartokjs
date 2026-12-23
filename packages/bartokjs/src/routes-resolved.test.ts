@@ -396,10 +396,10 @@ describe("a route that a hook adds", () => {
 				.onRoutesResolved(({ add }) => add(method, "/a", ok))
 				.get("/b", ok);
 		expect(() => build("options").createHandler()).toThrow(
-			'Route options /a: a method is written in capitals, as a request has it: "OPTIONS"',
+			'Route options /a: HTTP methods are case-sensitive: use "OPTIONS"',
 		);
 		expect(() => build("GET /a").createHandler()).toThrow(
-			'Route "GET /a" /a: this is no method of HTTP',
+			'Route "GET /a" /a: not a valid HTTP method',
 		);
 		expect(() => build("").createHandler()).not.toThrow();
 	});
@@ -470,7 +470,7 @@ describe("a route that a hook adds", () => {
 			})
 			.get("/a", ok);
 		expect(() => app.createHandler()).toThrow(
-			"Route GET /made: a chain that a route hook gives to a route cannot have a route hook of its own",
+			"Route GET /made: a chain that an onRoutesResolved hook gives to a route cannot have an onRoutesResolved hook of its own",
 		);
 		expect(ran).toBe(0);
 	});
@@ -481,7 +481,7 @@ describe("a route that a hook adds", () => {
 				add("GET", "/made", bartok() as never, ok);
 			})
 			.get("/a", ok);
-		expect(() => app.createHandler()).toThrow("only a chain without routes");
+		expect(() => app.createHandler()).toThrow("cannot have routes of its own");
 	});
 
 	test("cannot be added when the hook has returned", () => {
@@ -633,7 +633,7 @@ describe("a chain that a hook uses for one route", () => {
 				use(foreign!, chain());
 			})
 			.get("/b", ok);
-		expect(() => app.createHandler()).toThrow("that the hook was given");
+		expect(() => app.createHandler()).toThrow("that was passed to the hook");
 		expect(late).toThrow("while the onRoutesResolved hook runs");
 
 		const withApp = bartok()
@@ -642,7 +642,7 @@ describe("a chain that a hook uses for one route", () => {
 			})
 			.get("/a", ok);
 		expect(() => withApp.createHandler()).toThrow(
-			"Only a chain without routes",
+			"A chain that is used for a route cannot have routes of its own",
 		);
 	});
 
@@ -657,7 +657,7 @@ describe("a chain that a hook uses for one route", () => {
 			})
 			.get("/a", ok);
 		expect(() => app.createHandler()).toThrow(
-			"Route GET /a: a chain that a route hook gives to a route cannot have a route hook of its own",
+			"Route GET /a: a chain that an onRoutesResolved hook gives to a route cannot have an onRoutesResolved hook of its own",
 		);
 		expect(ran).toBe(0);
 	});
@@ -745,7 +745,7 @@ describe("a route that a hook looks for at a request", () => {
 			.onRoutesResolved(({ find }) => void find("GET", "/a"))
 			.get("/a", ok);
 		expect(() => app.createHandler()).toThrow(
-			/only be looked for when the handler is made/,
+			/find\(\) can only be called while a request is handled/,
 		);
 	});
 

@@ -284,9 +284,7 @@ describe("the option `origins` of csrf", () => {
 			"null",
 			[SIBLING, "https://*.example.com"],
 		]) {
-			expect(() => csrf({ origins })).toThrow(
-				/an origin is written as a browser sends it/,
-			);
+			expect(() => csrf({ origins })).toThrow(/is not a valid origin/);
 		}
 	});
 });

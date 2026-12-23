@@ -191,7 +191,7 @@ async function* read(
 		) {
 			response.body?.cancel().catch(() => {});
 			throw new Error(
-				`Asked for the event stream again and got ${response.status} ${type}`,
+				`Reconnecting to the event stream failed: the server responded with ${response.status} ${type}`,
 				{ cause: response },
 			);
 		}

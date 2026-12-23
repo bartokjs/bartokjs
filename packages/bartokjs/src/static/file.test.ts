@@ -233,7 +233,7 @@ describe("a file that cannot be opened when it is to be sent", () => {
 		expect(received).not.toContain("content-range");
 		expect(received.endsWith("\r\n\r\nPONG")).toBe(true);
 		expect(reported).toHaveLength(1);
-		expect(String(reported[0])).toMatch(/ended before the 3 bytes/);
+		expect(String(reported[0])).toMatch(/ended before all 3 bytes/);
 	});
 });
 
@@ -258,7 +258,7 @@ describe("a file that is not as long as the response says", () => {
 		// No second response, which would be read as the rest of the first.
 		expect(received.endsWith(`\r\n\r\n${LETTERS}`)).toBe(true);
 		expect(reported).toHaveLength(1);
-		expect(String(reported[0])).toMatch(/ended before the 30 bytes/);
+		expect(String(reported[0])).toMatch(/ended before all 30 bytes/);
 	});
 
 	test("a part of it too", async () => {
@@ -269,7 +269,7 @@ describe("a file that is not as long as the response says", () => {
 		expect(received).toContain("HTTP/1.1 206 ");
 		expect(received.endsWith("\r\n\r\nuvwxyz")).toBe(true);
 		expect(reported).toHaveLength(1);
-		expect(String(reported[0])).toMatch(/ended before the 10 bytes/);
+		expect(String(reported[0])).toMatch(/ended before all 10 bytes/);
 	});
 
 	test("read as a stream, it is the same", async () => {
@@ -283,14 +283,14 @@ describe("a file that is not as long as the response says", () => {
 		};
 
 		expect(await read(4)).toBe("abcd");
-		await expect(read(30)).rejects.toThrow(/ended before the 30 bytes/);
+		await expect(read(30)).rejects.toThrow(/ended before all 30 bytes/);
 
 		// And so for a hook that reads the body.
 		expect(await (await get("/read/grown")).text()).toBe("ABCD");
 		reported.length = 0;
 		expect((await get("/read/shrunk")).status).toBe(500);
 		expect(reported).toHaveLength(1);
-		expect(String(reported[0])).toMatch(/ended before the 30 bytes/);
+		expect(String(reported[0])).toMatch(/ended before all 30 bytes/);
 	});
 });
 

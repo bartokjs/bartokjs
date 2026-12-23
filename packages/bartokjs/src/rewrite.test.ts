@@ -199,7 +199,7 @@ describe("who can rewrite", () => {
 		const response = await handler(request("GET", "/"));
 		expect(response.status).toBe(500);
 		expect(String(onUnhandledError.mock.calls[0]![0])).toContain(
-			"rewrite() was returned where there are no routes to go on to",
+			"rewrite() was returned where there are no other routes to try",
 		);
 	});
 });

@@ -133,21 +133,21 @@ function refuseOptions(options: FormDataOptions): void {
 	if (contentTypes) {
 		if (contentTypes.length === 0) {
 			throw new TypeError(
-				"A form was given `contentTypes` with nothing in it. Leave the option out for both content types of a form",
+				"parseFormData(): `contentTypes` is empty. Omit the option to accept both of a form's content types",
 			);
 		}
 
 		for (const type of contentTypes) {
 			if (!ACCEPTED.includes(type)) {
 				throw new TypeError(
-					`A form was given the content type "${type}". A form is "multipart/form-data" or "application/x-www-form-urlencoded"`,
+					`parseFormData(): "${type}" is not a form's content type. \`contentTypes\` takes "multipart/form-data" and "application/x-www-form-urlencoded"`,
 				);
 			}
 		}
 
 		if (!contentTypes.includes(MULTIPART) && (storage || upload || files)) {
 			throw new TypeError(
-				"A form that is `application/x-www-form-urlencoded` alone has no files: `files`, `storage` and `upload` are for one that is `multipart/form-data`",
+				"parseFormData(): `files`, `storage`, and `upload` require `multipart/form-data` in `contentTypes`. A form that is `application/x-www-form-urlencoded` has no files",
 			);
 		}
 	}
@@ -156,13 +156,13 @@ function refuseOptions(options: FormDataOptions): void {
 
 	if (upload) {
 		throw new TypeError(
-			"A form was given both `storage` and `upload`. An upload handler stores a file itself: `storage.store(file.stream, { name: file.filename })`",
+			"parseFormData(): `storage` and `upload` cannot be used together. An upload handler stores a file itself: `storage.store(file.stream, { name: file.filename })`",
 		);
 	}
 
 	if (!files) {
 		throw new TypeError(
-			'A form was given `storage` without `files`. Name the fields that may have a file, as in `files: ["cover"]`: a file in another field is skipped, and not stored. For a form whose fields with files are not known beforehand, give `upload` in place of `storage`',
+			'parseFormData(): `storage` requires `files`. List the fields that can have a file, as in `files: ["cover"]`: a file in any other field is skipped and not stored. If the fields with files are not known in advance, use `upload` instead of `storage`',
 		);
 	}
 }
@@ -182,7 +182,7 @@ export class FormDataLimitError extends RangeError {
 	readonly max: number;
 
 	constructor(limit: FormDataLimitError["limit"], max: number) {
-		super(`The form is over the limit ${limit}, which is ${max}`);
+		super(`The form exceeds the ${limit} limit of ${max}`);
 		this.name = "FormDataLimitError";
 		this.limit = limit;
 		this.max = max;

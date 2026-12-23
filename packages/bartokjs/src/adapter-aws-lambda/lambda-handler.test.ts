@@ -298,12 +298,12 @@ describe("the path of an event", () => {
 		await expect(
 			handle({ ...eventOf("GET", "/"), version: "1.0" }, context),
 		).rejects.toThrow(
-			"This function takes events of payload format 2.0, which a function URL and an HTTP API of API Gateway send, and was invoked with one of version 1.0",
+			"The handler only supports events in payload format 2.0, which Lambda function URLs and API Gateway HTTP APIs send. It was invoked with an event of version 1.0",
 		);
 
 		await expect(
 			handle({ Records: [] } as unknown as LambdaEvent, context),
-		).rejects.toThrow("and was invoked with something else");
+		).rejects.toThrow("It was invoked with an event without a version");
 	});
 });
 
@@ -670,7 +670,7 @@ describe("a response that is whole", () => {
 			isBase64Encoded: false,
 		});
 		expect(String(reported.mock.calls[0]![0])).toBe(
-			"Error: The body ended after 3 of the 7 bytes that its response says",
+			"Error: The response body ended after 3 bytes, and its content-length is 7",
 		);
 	});
 
@@ -724,7 +724,7 @@ describe("a response that is whole", () => {
 			isBase64Encoded: false,
 		});
 		expect(String(reported.mock.calls[0]![0])).toBe(
-			"RangeError: The status of a response on AWS Lambda is a whole number from 100 to 599, and this is 600",
+			"RangeError: Invalid status code 600: AWS Lambda requires a whole number from 100 to 599",
 		);
 	});
 
@@ -732,7 +732,7 @@ describe("a response that is whole", () => {
 		expect((await get("/twice")).body).toBe("once");
 		expect((await get("/twice")).statusCode).toBe(500);
 		expect(String(reported.mock.calls[0]![0])).toContain(
-			"The response was sent before",
+			"The response was already sent",
 		);
 	});
 });
@@ -957,7 +957,7 @@ describe("a response that is streamed", () => {
 		delete (globalThis as { awslambda?: unknown }).awslambda;
 
 		expect(() => createStreamingLambdaHandler(app.createHandler())).toThrow(
-			"A response is streamed inside the Node.js runtime of AWS Lambda, which has the global `awslambda`, and there is none here",
+			"Response streaming requires the Node.js runtime of AWS Lambda: the global `awslambda` is not defined here",
 		);
 	});
 
@@ -1060,7 +1060,7 @@ describe("a response that is streamed", () => {
 		await expect(
 			handle(eventOf("GET", "/stream/large"), stream, context),
 		).rejects.toThrow(
-			"The stream of the response was closed before it was sent",
+			"The response stream was closed before the response was sent",
 		);
 		expect(reported).toHaveBeenCalledTimes(1);
 		await sleep(5);
@@ -1081,7 +1081,7 @@ describe("a response that is streamed", () => {
 		expect(short.body).toBe("one");
 		expect(short.ended).toBe(false);
 		expect(String(short.thrown)).toBe(
-			"Error: The body ended after 3 of the 7 bytes that its response says",
+			"Error: The response body ended after 3 bytes, and its content-length is 7",
 		);
 	});
 

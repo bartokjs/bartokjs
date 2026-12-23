@@ -108,14 +108,14 @@ export function serve(
 const OWNED = {
 	port: IN_SECOND,
 	hostname: IN_SECOND,
-	host: "serve() has it as hostname, in the second argument",
+	host: "serve() takes it as hostname, in the second argument",
 	reusePort: IN_SECOND,
 	ipv6Only: IN_SECOND,
 	tls: IN_SECOND,
 	http2: IN_SECOND,
-	path: "serve() has it as unix, in the second argument",
+	path: "serve() takes it as unix, in the second argument",
 	signal: "serve() closes the server itself, with server.close()",
-	shouldUpgradeCallback: "serve() says which requests are upgrades",
+	shouldUpgradeCallback: "serve() decides which requests are upgrades",
 };
 
 const KEYS = ["key", "cert", "ca", "passphrase"] as const;
@@ -150,7 +150,7 @@ class NodeServer extends AbstractServer {
 			for (const key of KEYS) {
 				if (tls[key] !== undefined && platform[key] !== undefined) {
 					throw new TypeError(
-						`serve(): ${key} is given twice, in tls and among the options of Node: give it in one of the two`,
+						`serve(): ${key} is given twice, in tls and in Node's options: give it in only one of them`,
 					);
 				}
 			}

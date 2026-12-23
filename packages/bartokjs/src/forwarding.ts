@@ -136,7 +136,7 @@ export function createForwarding(
 		const match = /^(https?):\/\/([^/?#]+)\/?$/i.exec(options.origin);
 		if (!match || !isValidHost(match[2]!)) {
 			throw new TypeError(
-				`The origin is ${JSON.stringify(options.origin)}, which is none: a scheme and a host, such as "https://example.com"`,
+				`Invalid origin ${JSON.stringify(options.origin)}: an origin is a scheme and a host, such as "https://example.com"`,
 			);
 		}
 
@@ -288,7 +288,7 @@ function proxyOf(
 	if (typeof trust === "number") {
 		if (!Number.isInteger(trust) || trust < 0) {
 			throw new TypeError(
-				`The number of proxies that are believed is ${trust}: a whole number, 0 for none`,
+				`Invalid number of trusted proxies, ${trust}: \`trust\` must be a whole number, 0 for none`,
 			);
 		}
 
@@ -303,7 +303,7 @@ function proxyOf(
 		trusts = (address, hop) => address !== null && trust(address, hop);
 	} else {
 		throw new TypeError(
-			"The proxies that are believed are a number of them, a list of addresses and ranges, or a function. There is no `true`: say how many there are",
+			"`trust` must be the number of trusted proxies, a list of their addresses and ranges, or a function. `true` is not accepted: give the number of proxies",
 		);
 	}
 
@@ -333,7 +333,7 @@ function headerOf(
 
 	if (typeof name !== "string" || name === "") {
 		throw new TypeError(
-			"A header that a proxy is believed for is named, or `false` for none",
+			"A forwarding header's option must be the header's name, or `false` to ignore the header",
 		);
 	}
 
@@ -362,7 +362,7 @@ function rangeOf(given: string): Range {
 
 	if (!bytes || bits < 0 || bits > bytes.length * 8) {
 		throw new TypeError(
-			`${JSON.stringify(text)} is in the list of proxies that are believed, and is neither an address nor a range of them, such as "10.0.0.0/8"`,
+			`Invalid entry in the list of trusted proxies: ${JSON.stringify(text)}. An entry is an IP address or a range of them, such as "10.0.0.0/8"`,
 		);
 	}
 

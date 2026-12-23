@@ -188,10 +188,10 @@ export function parsePattern(pattern: string): ParsedPattern {
 		}
 	}
 
-	if (shape.charCodeAt(0) !== 47 /* / */) fail("a pattern starts with /");
+	if (shape.charCodeAt(0) !== 47 /* / */) fail("a pattern must start with /");
 	if (shape.includes("//")) fail("an empty segment");
 	if (shape.length > 1 && shape.endsWith("/")) {
-		fail("a pattern does not end with a slash");
+		fail("a pattern cannot end with a slash");
 	}
 	if (DOT_SEGMENT.test(shape)) fail("a . or .. segment");
 

@@ -131,7 +131,7 @@ export function parseRewriteTarget(path: string): string {
 	}
 	if (parsed.queryString !== "") {
 		throw new TypeError(
-			`A request is rewritten to a path, without a query string: ${path}`,
+			`A request can only be rewritten to a path without a query string: ${path}`,
 		);
 	}
 	return parsed.path;

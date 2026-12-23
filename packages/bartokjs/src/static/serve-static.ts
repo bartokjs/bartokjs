@@ -245,13 +245,13 @@ export function serveStatic(
 			: options.precompressed || [];
 	if (encodings.length !== 0 && !prescan && !manifest) {
 		throw new Error(
-			"serveStatic: `precompressed` needs `prescan` or a `manifest`, since which files were compressed before is found when the directory is read",
+			"serveStatic: `precompressed` requires `prescan` or a `manifest`: the precompressed files are found when the directory is scanned",
 		);
 	}
 
 	if (exact !== false && !prescan && !manifest) {
 		throw new Error(
-			"serveStatic: `exact` needs `prescan` or a `manifest`, since a file is a route of its own only when the files are known at the start",
+			"serveStatic: `exact` requires `prescan` or a `manifest`: a file can only be a route of its own if the files are known at startup",
 		);
 	}
 
@@ -364,7 +364,7 @@ export function serveStatic(
 		const known = manifest ?? scanStatic(directory, { dotfiles, hash: false });
 		if (known.version !== 1) {
 			throw new Error(
-				`serveStatic: a manifest of version ${known.version}, where 1 is known`,
+				`serveStatic: unsupported manifest version ${known.version}. This version of Bartok reads version 1`,
 			);
 		}
 

@@ -141,5 +141,5 @@ export function runMiddleware(
 function asError(thrown: unknown): unknown {
 	return thrown != null
 		? thrown
-		: new Error("A middleware threw nothing", { cause: thrown });
+		: new Error("A middleware threw null or undefined", { cause: thrown });
 }

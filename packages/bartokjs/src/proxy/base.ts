@@ -144,13 +144,13 @@ export function makeProxy<Ctx extends BaseContext = BaseContext>(
 	const url = new URL(target);
 	if (url.protocol !== "http:" && url.protocol !== "https:") {
 		throw new TypeError(
-			`proxy() asks servers of http: and https:, and was given ${url.protocol}`,
+			`proxy() only supports http: and https: targets, and was given ${url.protocol}`,
 		);
 	}
 
 	if (url.search || url.hash || url.username || url.password) {
 		throw new TypeError(
-			"The target of proxy() is an origin with a path at most: it has no query, no fragment and no user. What the other server wants in a header is in `headers`.",
+			"The target of proxy() must be an origin, optionally with a path: no query string, fragment, or credentials. Use `headers` for what the target server needs in a header.",
 		);
 	}
 
@@ -237,7 +237,7 @@ export function makeProxy<Ctx extends BaseContext = BaseContext>(
 		}
 
 		const late = new Error(
-			`The server that proxy() asked did not begin its answer in ${String(timeout)} ms`,
+			`The target server of proxy() did not start its response within ${String(timeout)} ms`,
 		);
 
 		try {

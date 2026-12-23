@@ -201,7 +201,10 @@ const checks: Record<string, Check> = {
 			assert.equal(said.remoteAddress, "127.0.0.1");
 
 			process.env.TRUST_PROXY = "yes";
-			assert.throws(() => serve(app, QUIET), /TRUST_PROXY of the environment/);
+			assert.throws(
+				() => serve(app, QUIET),
+				/The environment variable TRUST_PROXY/,
+			);
 		} finally {
 			delete process.env.TRUST_PROXY;
 			delete process.env.ORIGIN;
@@ -777,28 +780,28 @@ const checks: Record<string, Check> = {
 
 			const refused = (platform: object, what: RegExp) =>
 				assert.throws(() => serve(hello, QUIET, platform), what);
-			refused({ port: 3000 }, /port cannot be among the options of/);
-			refused({ hostname: "::1" }, /hostname cannot be among/);
-			refused({ reusePort: true }, /reusePort cannot be among/);
-			refused({ http2: true }, /http2 cannot be among/);
+			refused({ port: 3000 }, /port cannot be set in /);
+			refused({ hostname: "::1" }, /hostname cannot be set in /);
+			refused({ reusePort: true }, /reusePort cannot be set in /);
+			refused({ http2: true }, /http2 cannot be set in /);
 			if (runtime === "node") {
-				refused({ host: "::1" }, /has it as hostname/);
-				refused({ tls: {} }, /tls cannot be among/);
-				refused({ path: "/tmp/socket" }, /has it as unix/);
+				refused({ host: "::1" }, /takes it as hostname/);
+				refused({ tls: {} }, /tls cannot be set in /);
+				refused({ path: "/tmp/socket" }, /takes it as unix/);
 				refused({ signal: new AbortController().signal }, /server\.close/);
 				refused({ shouldUpgradeCallback: () => true }, /upgrades/);
 			} else if (runtime === "bun") {
-				refused({ fetch: () => new Response() }, /fetch cannot be among/);
+				refused({ fetch: () => new Response() }, /fetch cannot be set in /);
 				refused({ error: () => new Response() }, /onUnhandledError/);
 				refused({ routes: {} }, /in place of the app/);
-				refused({ unix: "/tmp/socket" }, /unix cannot be among/);
-				refused({ websocket: { message() {} } }, /message cannot be among/);
+				refused({ unix: "/tmp/socket" }, /unix cannot be set in /);
+				refused({ websocket: { message() {} } }, /message cannot be set in /);
 			} else {
-				refused({ handler: () => new Response() }, /handler cannot be among/);
+				refused({ handler: () => new Response() }, /handler cannot be set in /);
 				refused({ onError: () => new Response() }, /onUnhandledError/);
 				refused({ onListen() {} }, /onListening/);
 				refused({ signal: new AbortController().signal }, /server\.close/);
-				refused({ path: "/tmp/socket" }, /has it as unix/);
+				refused({ path: "/tmp/socket" }, /takes it as unix/);
 			}
 		},
 
@@ -922,11 +925,11 @@ const checks: Record<string, Check> = {
 		const unix = socketPath();
 		assert.throws(
 			() => serve(hello, { ...UNIX, unix, tls }),
-			/no TLS on a Unix domain socket/,
+			/does not support TLS on a Unix domain socket/,
 		);
 		assert.throws(
 			() => serve(hello, { ...UNIX, unix }, tls),
-			/no TLS on a Unix domain socket/,
+			/does not support TLS on a Unix domain socket/,
 		);
 		assert.equal(existsSync(unix), false);
 	},
@@ -1054,7 +1057,7 @@ const checks: Record<string, Check> = {
 		refused({ unix, ipv6Only: true }, /ipv6Only/);
 		refused({ unix: "" }, /the path of a Unix domain socket/);
 		refused({ unix: 3000 as never }, /the path of a Unix domain socket/);
-		refused({ unixMode: 0o660 }, /unixMode is the mode of the file of unix/);
+		refused({ unixMode: 0o660 }, /unixMode requires unix/);
 	},
 
 	"behind a proxy, what connects on a Unix domain socket is believed": async (

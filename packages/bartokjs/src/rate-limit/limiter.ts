@@ -80,7 +80,7 @@ export function rateLimiter(options: RateLimiterOptions): RateLimiter {
 		hit(key, cost = 1) {
 			if (!(cost >= 0)) {
 				throw new TypeError(
-					`rateLimiter: a cost is a number from 0, not ${String(cost)}`,
+					`rateLimiter: a cost must be a number, 0 or more, not ${String(cost)}`,
 				);
 			}
 
@@ -114,8 +114,8 @@ export function checkAboveZero(
 	if (!(Number.isFinite(value) && (value as number) > 0)) {
 		throw new TypeError(
 			what === "limit"
-				? `${who}: a limit is a number above zero, not ${String(value)}`
-				: `${who}: a window is a number of seconds above zero, not ${String(value)}`,
+				? `${who}: a limit must be a number above zero, not ${String(value)}`
+				: `${who}: a window must be a number of seconds above zero, not ${String(value)}`,
 		);
 	}
 }

@@ -367,7 +367,7 @@ const checks: Record<string, Check> = {
 					await server.kept();
 				}
 				assert.equal(server.reported.length, 4);
-				assert.match(server.reported[0]!, /no Web Cache API/);
+				assert.match(server.reported[0]!, /requires the Web Cache API/);
 			} finally {
 				await server.close();
 			}

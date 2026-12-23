@@ -277,7 +277,7 @@ describe("writeRouteMatcher", () => {
 		const more = some();
 		more.add("GET", "/more", 4);
 		expect(() => written(more)).toThrow(
-			"The routes are not the ones that this matcher was written for",
+			"The written route matcher is out of date",
 		);
 
 		// The same patterns, as other routes: which is which is a part of
@@ -287,7 +287,7 @@ describe("writeRouteMatcher", () => {
 		other.add("GET", "/users/{id}", 2);
 		other.add("POST", "/users", 1);
 		other.add("GET", "/files{+rest}.json", 3);
-		expect(() => written(other)).toThrow("write it again");
+		expect(() => written(other)).toThrow("Run `writeRouteMatcher()` again");
 
 		// And another method.
 		const put = new RouteMatcher<number>();
@@ -295,7 +295,7 @@ describe("writeRouteMatcher", () => {
 		put.add("GET", "/users/{id}", 1);
 		put.add("PUT", "/users", 2);
 		put.add("GET", "/files{+rest}.json", 3);
-		expect(() => written(put)).toThrow("write it again");
+		expect(() => written(put)).toThrow("Run `writeRouteMatcher()` again");
 	});
 
 	test("keeps how large a function may get", () => {
@@ -348,6 +348,6 @@ describe("writeRouteMatcher", () => {
 			make()
 				.get("/new", () => text("new"))
 				.createHandler({ compileMatcher: written }),
-		).toThrow("The routes are not the ones that this matcher was written for");
+		).toThrow("The written route matcher is out of date");
 	});
 });

@@ -285,7 +285,7 @@ describe("an error of a middleware", () => {
 
 		expect((await fetch(origin + "/")).status).toBe(500);
 		expect((reported[0]![0] as Error).message).toBe(
-			"A middleware threw nothing",
+			"A middleware threw null or undefined",
 		);
 	});
 

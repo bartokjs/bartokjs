@@ -64,7 +64,7 @@ export function consoleLogger(options: ConsoleLoggerOptions = {}): Logger {
 	const level = options.level ?? "info";
 	if (!(level in RANK)) {
 		throw new TypeError(
-			`consoleLogger: the level is "debug", "info", "warn" or "error", not ${JSON.stringify(level)}`,
+			`consoleLogger: the level must be "debug", "info", "warn", or "error", not ${JSON.stringify(level)}`,
 		);
 	}
 
@@ -72,7 +72,7 @@ export function consoleLogger(options: ConsoleLoggerOptions = {}): Logger {
 	const format = options.format ?? (terminal ? "text" : "json");
 	if (format !== "json" && format !== "text") {
 		throw new TypeError(
-			`consoleLogger: the format is "json" or "text", not ${JSON.stringify(format)}`,
+			`consoleLogger: the format must be "json" or "text", not ${JSON.stringify(format)}`,
 		);
 	}
 

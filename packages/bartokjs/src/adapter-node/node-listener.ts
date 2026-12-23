@@ -620,7 +620,7 @@ function write(
 	if (response instanceof BartokResponse) {
 		if (response.used) {
 			throw new TypeError(
-				"The response was sent before. A response is for one request: make one each time.",
+				"The response was already sent. A response can only be sent once: create a new one for each request.",
 			);
 		}
 		response.used = true;
@@ -743,7 +743,7 @@ function handOver(
 		res.end();
 		tell(
 			new Error(
-				'A request for an upgrade was not answered: the server has no listener for it. Add server.on("upgrade", createNodeUpgradeListener(handler)), or use serve().',
+				'An upgrade request was not handled: the server has no "upgrade" listener. Add server.on("upgrade", createNodeUpgradeListener(handler)), or use serve().',
 			),
 		);
 		return;
@@ -995,7 +995,7 @@ function writeStream(
 		bodyFailed(
 			res,
 			readable.errored ??
-				new Error("The body of the response was destroyed before it was sent"),
+				new Error("The response body was destroyed before it was sent"),
 			report,
 		);
 		return;
@@ -1163,7 +1163,7 @@ function writeFile(
 			}
 
 			throw new Error(
-				`The file ended before the ${length} bytes that its response says: ${path}`,
+				`The file ended before all ${length} bytes of its response were read: ${path}`,
 			);
 		})
 		.catch((error: NodeJS.ErrnoException) => {

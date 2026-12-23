@@ -221,7 +221,7 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 			// Not left to the first part, which a limit of 0 would refuse
 			// as too large, with every part after it.
 			throw new TypeError(
-				`maxHeaderSize has to be a whole number above 0, not ${maxHeaderSize}: the headers of a part are kept, so there is no reading them without a limit`,
+				`maxHeaderSize has to be a whole number above 0, not ${maxHeaderSize}: a part's headers are buffered, so they need a limit`,
 			);
 		}
 		this.#maxHeaderSize = maxHeaderSize;
@@ -493,7 +493,7 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 			} else {
 				throw new MultipartError(
 					"malformed",
-					"A multipart delimiter is followed by what does not belong there",
+					"A multipart delimiter is followed by unexpected bytes",
 				);
 			}
 		}
@@ -515,7 +515,7 @@ class Reader implements AsyncIterableIterator<MultipartPart> {
 	take(part: Part): Uint8Array | null | undefined {
 		if (this.#current !== part) {
 			throw new TypeError(
-				"The body of a part cannot be read on after the next part was asked for, or the reader was left: wait for the read first",
+				"A part's body cannot be read after the next part was requested or the reader was closed: await the read first",
 			);
 		}
 
@@ -564,7 +564,7 @@ class Part implements MultipartPart {
 		if (this.#used) throw new TypeError("Body already used");
 		if (!this.#reader.has(this)) {
 			throw new TypeError(
-				"The body of a part cannot be read after the next part was asked for",
+				"A part's body cannot be read after the next part was requested",
 			);
 		}
 

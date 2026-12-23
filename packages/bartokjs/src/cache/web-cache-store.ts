@@ -82,7 +82,7 @@ export function webCacheStore(
 		const caches = (globalThis as { caches?: WebCaches }).caches;
 		if (!caches) {
 			throw new TypeError(
-				"There is no Web Cache API here (no `caches`): `webCacheStore()` is for Cloudflare Workers, Netlify and Deno. Give it a `cache`, or take another store",
+				"`webCacheStore()` requires the Web Cache API, and the global `caches` is not defined here. Cloudflare Workers, Netlify, and Deno have it. Pass a `cache`, or use another store",
 			);
 		}
 
@@ -160,7 +160,7 @@ export function webCacheStore(
 				!(body instanceof Uint8Array)
 			) {
 				throw new TypeError(
-					"A response whose body is a stream cannot be kept: `cache()` gives a store one that is whole",
+					"`webCacheStore()` cannot store a response whose body is a stream: `cache()` gives a store buffered responses",
 				);
 			}
 

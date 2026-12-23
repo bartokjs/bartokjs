@@ -283,7 +283,7 @@ describe("the stores that keep a session in its cookie", () => {
 			SignedCookieStore.generateKeysFromSecrets(["short"]),
 		).rejects.toThrow(
 			new TypeError(
-				"SignedCookieStore.generateKeysFromSecrets: a secret is at least 32 characters long, and this one has 5. A short one can be found by trying, and whoever has it can sign a session of their own. `openssl rand -base64 32` prints one that is long enough.",
+				"SignedCookieStore.generateKeysFromSecrets: a secret must be at least 32 characters long, and this one has 5. A short secret can be brute-forced, and whoever has it can forge a session. `openssl rand -base64 32` prints one that is long enough.",
 			),
 		);
 		// One of two is enough, and so is a variable of the environment that

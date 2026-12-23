@@ -147,12 +147,12 @@ describe("parsePattern", () => {
 	});
 
 	test.each([
-		["", "starts with /"],
-		["users", "starts with /"],
-		["x{+rest}", "starts with /"],
-		["/users/", "does not end with a slash"],
+		["", "must start with /"],
+		["users", "must start with /"],
+		["x{+rest}", "must start with /"],
+		["/users/", "cannot end with a slash"],
 		["/users//posts", "empty segment"],
-		["/users/{id}/", "does not end with a slash"],
+		["/users/{id}/", "cannot end with a slash"],
 		["/a/./b", ". or .. segment"],
 		["/a/..", ". or .. segment"],
 		["/a/%2e%2E/b", ". or .. segment"],
@@ -178,7 +178,7 @@ describe("parsePattern", () => {
 		["/api{+rest}/{id}", "only literal text can follow {+rest}"],
 		["/api{+rest}{id}", "only literal text can follow {+rest}"],
 		["/api{+a}/x{+b}", "only literal text can follow {+a}"],
-		["/api{+rest}/", "does not end with a slash"],
+		["/api{+rest}/", "cannot end with a slash"],
 		["/api{+rest}//x", "an empty segment"],
 		["/api{+rest}/../x", "a . or .. segment"],
 		["/api{+rest}/.", "a . or .. segment"],

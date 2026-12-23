@@ -153,7 +153,7 @@ describe("the Node adapter behind a proxy", () => {
 		const handler = app.createHandler();
 
 		expect(() => createNodeListener(handler, { proxy: true as never })).toThrow(
-			/There is no `true`/,
+			/`true` is not accepted/,
 		);
 		expect(() =>
 			createNodeListener(handler, { origin: "example.com" }),

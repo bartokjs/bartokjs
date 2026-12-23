@@ -298,7 +298,7 @@ export function own<ContentType extends string | undefined>(
 			throw new TypeError(
 				contentType === undefined
 					? "A response without a body cannot have a content-type header"
-					: "The content type of a typed response cannot be among its headers: use the contentType option, or html()",
+					: "A typed response's content type cannot be set in its headers: use the contentType option, or html()",
 			);
 		}
 

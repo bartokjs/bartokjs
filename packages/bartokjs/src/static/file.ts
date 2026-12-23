@@ -187,7 +187,7 @@ class FileStream implements FileBody {
 		const length = end - start + 1;
 		if (stream.bytesRead !== length) {
 			throw new Error(
-				`The file ended before the ${length} bytes that its response says: ${path}`,
+				`The file ended before all ${length} bytes of its response were read: ${path}`,
 			);
 		}
 	}

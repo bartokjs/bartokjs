@@ -538,7 +538,7 @@ export function portOf(port: number | undefined): number {
 	const n = /^\d+$/.test(env) ? Number(env) : NaN;
 	if (!(n <= 65535)) {
 		throw new RangeError(
-			`PORT of the environment is ${JSON.stringify(env)}, which is no port: a whole number from 0 to 65535`,
+			`The environment variable PORT is ${JSON.stringify(env)}, which is not a valid port: it must be a whole number from 0 to 65535`,
 		);
 	}
 	return n;
@@ -591,7 +591,7 @@ export function unixOf(options: AbstractServerOptions): string | undefined {
 	if (unix === undefined) {
 		if (options.unixMode !== undefined) {
 			throw new TypeError(
-				"serve(): unixMode is the mode of the file of unix, which is not given",
+				"serve(): unixMode requires unix: it is the mode of the socket's file",
 			);
 		}
 		return undefined;
@@ -599,7 +599,7 @@ export function unixOf(options: AbstractServerOptions): string | undefined {
 
 	if (typeof unix !== "string" || unix === "") {
 		throw new TypeError(
-			"serve(): unix is the path of a Unix domain socket, such as /run/app.sock",
+			"serve(): unix must be the path of a Unix domain socket, such as /run/app.sock",
 		);
 	}
 	for (const name of ["port", "hostname", "reusePort", "ipv6Only"] as const) {
@@ -668,7 +668,7 @@ export function refuseOwned(
 	for (const key in owned) {
 		if ((platform as Record<string, unknown>)[key] !== undefined) {
 			throw new TypeError(
-				`serve(): ${key} cannot be among the options of ${name}: ${owned[key]}`,
+				`serve(): ${key} cannot be set in ${name}'s options: ${owned[key]}`,
 			);
 		}
 	}
@@ -683,7 +683,7 @@ function checkEnv(name: string, options: ForwardingOptions): void {
 		createForwarding(options);
 	} catch (error) {
 		throw new TypeError(
-			`${name} of the environment: ${(error as Error).message}`,
+			`The environment variable ${name}: ${(error as Error).message}`,
 			{ cause: error },
 		);
 	}

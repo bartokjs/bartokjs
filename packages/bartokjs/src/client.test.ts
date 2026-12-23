@@ -777,7 +777,7 @@ describe("a client", () => {
 
 		await expect(
 			client.get("/filtered", { query: { filter: { status: "open" } } }),
-		).rejects.toThrow('neither a string nor an array as "filter"');
+		).rejects.toThrow('"filter" is neither a string nor an array');
 		expect(sent.length).toBe(before);
 	});
 
@@ -1105,8 +1105,8 @@ describe("a client", () => {
 	test.each([
 		["a missing parameter", {}, 'needs the parameter "slug"'],
 		["an empty parameter", { slug: "" }, "cannot be empty"],
-		["a segment of dots", { slug: ".." }, "segment of dots"],
-		["a segment of one dot", { slug: "." }, "segment of dots"],
+		["a segment of dots", { slug: ".." }, 'has a "." or ".." segment'],
+		["a segment of one dot", { slug: "." }, 'has a "." or ".." segment'],
 	])("%s is refused before anything is sent", async (_, params, message) => {
 		const before = sent.length;
 
@@ -1124,7 +1124,7 @@ describe("a client", () => {
 		).rejects.toThrow("start with a slash");
 		await expect(
 			client.get("/files{+rest}", { params: { rest: "/a/%2E%2e/b" } }),
-		).rejects.toThrow("segment of dots");
+		).rejects.toThrow('has a "." or ".." segment');
 	});
 
 	test("a request that gets no response rejects", async () => {

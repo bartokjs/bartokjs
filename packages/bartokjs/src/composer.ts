@@ -1087,7 +1087,7 @@ export const DECLINED: Error = new Error(
 );
 
 const NO_VALUE = "wrapDerive and wrapRefine must return a value or a response";
-const NOWHERE = " was returned where there are no routes to go on to";
+const NOWHERE = " was returned where there are no other routes to try";
 
 function notAResponse(value: unknown): string {
 	const what =
@@ -1100,7 +1100,7 @@ function notAResponse(value: unknown): string {
 					: typeof value === "function"
 						? "a function"
 						: `a ${typeof value}`;
-	return `A handler returned ${what}, which is not a response. Return one: json(value) makes a response of a value.`;
+	return `A handler returned ${what}, which is not a response. To send a value as JSON, return json(value).`;
 }
 
 /** A hook as registered. Every hook has the same shape, whatever its type. */

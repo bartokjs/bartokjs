@@ -416,7 +416,7 @@ describe("with reconnect", () => {
 
 		expect(error).toBeInstanceOf(Error);
 		expect((error as Error).message).toBe(
-			"Asked for the event stream again and got 401 application/json",
+			"Reconnecting to the event stream failed: the server responded with 401 application/json",
 		);
 		expect((error as Error).cause).toBe(refused);
 	});
@@ -428,7 +428,7 @@ describe("with reconnect", () => {
 		const events = reconnecting()(responseOf([]), requestOf(fetch));
 
 		await expect(all(events)).rejects.toThrow(
-			"Asked for the event stream again and got 200 text/html",
+			"Reconnecting to the event stream failed: the server responded with 200 text/html",
 		);
 	});
 

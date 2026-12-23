@@ -101,13 +101,13 @@ export function rateLimitOptions(option: false | RouteRateLimit) {
 
 		if ((limit !== undefined || window !== undefined) && !name) {
 			throw new TypeError(
-				"rateLimitOptions: a route with a limit or a window of its own says a name, under which it is counted apart",
+				"rateLimitOptions: `name` is required with `limit` or `window`: a route with a limit of its own is counted separately, under that name",
 			);
 		}
 
 		if (cost !== undefined && !(Number.isFinite(cost) && cost > 0)) {
 			throw new TypeError(
-				`rateLimitOptions: a cost is a number above zero, not ${String(cost)}`,
+				`rateLimitOptions: a cost must be a number above zero, not ${String(cost)}`,
 			);
 		}
 	}

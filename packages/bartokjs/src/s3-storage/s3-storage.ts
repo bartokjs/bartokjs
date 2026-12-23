@@ -139,7 +139,7 @@ export function s3Storage(options: S3StorageOptions): FileStorage {
 
 	if (partSize < MIN_PART_SIZE) {
 		throw new RangeError(
-			`The part size of an S3 storage is ${partSize}, and S3 takes no part under ${MIN_PART_SIZE} bytes but the last`,
+			`The S3 storage's partSize is ${partSize}, and S3 requires every part except the last to be at least ${MIN_PART_SIZE} bytes`,
 		);
 	}
 
@@ -406,7 +406,7 @@ export function s3Storage(options: S3StorageOptions): FileStorage {
 				}
 				if (etags.length === MAX_PARTS) {
 					throw new RangeError(
-						`A file is more than ${MAX_PARTS} parts of ${partSize} bytes, which is the most that S3 takes: give the S3 storage a larger partSize`,
+						`The file is larger than ${MAX_PARTS} parts of ${partSize} bytes, and S3 accepts no more parts: give the S3 storage a larger partSize`,
 					);
 				}
 

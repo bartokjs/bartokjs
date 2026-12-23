@@ -420,7 +420,9 @@ describe("the store in a cache of the Web Cache API", () => {
 			// Without `caches`, as on Node and Bun.
 			vi.stubGlobal("caches", undefined);
 			const nowhere = webCacheStore();
-			await expect(nowhere.getItem("a")).rejects.toThrow(/no Web Cache API/);
+			await expect(nowhere.getItem("a")).rejects.toThrow(
+				/requires the Web Cache API/,
+			);
 
 			vi.stubGlobal("caches", { open });
 			const named = webCacheStore();

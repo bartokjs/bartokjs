@@ -248,7 +248,7 @@ describe("who can decline", () => {
 		expect(response.status).toBe(500);
 		expect(onUnhandledError).toHaveBeenCalledOnce();
 		expect(String(onUnhandledError.mock.calls[0]![0])).toContain(
-			"NO_MATCH was returned where there are no routes to go on to",
+			"NO_MATCH was returned where there are no other routes to try",
 		);
 	});
 });

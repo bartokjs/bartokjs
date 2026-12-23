@@ -212,7 +212,7 @@ export class NodeRequest implements BartokRequest {
 		if (this.aborted) {
 			return Promise.reject(
 				this.#abortReason ??
-					new Error("The client went away before the body was read"),
+					new Error("The client disconnected before the request body was read"),
 			);
 		}
 

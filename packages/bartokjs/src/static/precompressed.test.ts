@@ -314,7 +314,7 @@ describe.each([
 describe("precompressed without a directory that was read", () => {
 	test("is an error when the app is made", () => {
 		expect(() => serveStatic(dir, { precompressed: true })).toThrow(
-			/needs `prescan` or a `manifest`/,
+			/requires `prescan` or a `manifest`/,
 		);
 		expect(() => serveStatic(dir, { precompressed: ["br"] })).toThrow();
 	});

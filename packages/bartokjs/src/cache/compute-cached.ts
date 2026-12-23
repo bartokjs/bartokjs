@@ -80,7 +80,7 @@ export async function computeCached<T>(
 
 	if (!(ttl > 0) || !(swr >= 0)) {
 		throw new TypeError(
-			`A value is fresh for a number of seconds above zero, and given for a number of seconds after that: not for ${options.ttl} and ${options.swr}`,
+			`Invalid cache times: ttl must be a number of seconds above 0, and swr a number of seconds from 0. Got ttl ${options.ttl} and swr ${options.swr}`,
 		);
 	}
 

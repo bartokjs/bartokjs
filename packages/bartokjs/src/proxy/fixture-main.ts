@@ -649,7 +649,10 @@ const checks: Record<string, Check> = {
 			assert.equal(answer.status, 504);
 			assert.ok(performance.now() - start < 500);
 			assert.equal(reported.length, 1);
-			assert.match(String(reported[0]), /did not begin its answer in 100 ms/);
+			assert.match(
+				String(reported[0]),
+				/did not start its response within 100 ms/,
+			);
 
 			// A body that has begun may take longer than that.
 			const slow = await ask(front, "/api/slow");
@@ -673,7 +676,10 @@ const checks: Record<string, Check> = {
 				assert.equal(answer.status, 504);
 				assert.ok(performance.now() - start < 500);
 				assert.equal(reported.length, 1);
-				assert.match(String(reported[0]), /did not begin its answer in 100 ms/);
+				assert.match(
+					String(reported[0]),
+					/did not start its response within 100 ms/,
+				);
 			},
 		),
 

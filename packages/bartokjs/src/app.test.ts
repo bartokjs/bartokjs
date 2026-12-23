@@ -108,7 +108,7 @@ describe("routes", () => {
 				TypeError,
 			);
 			expect(() => bartok().route(method, "/a", () => text("x"))).toThrow(
-				`Route ${method} /a: a method is written in capitals, as a request has it: "${method.toUpperCase()}"`,
+				`Route ${method} /a: HTTP methods are case-sensitive: use "${method.toUpperCase()}"`,
 			);
 		},
 	);
@@ -117,7 +117,7 @@ describe("routes", () => {
 		"what is no method is reported where it is written: %j",
 		(method) => {
 			expect(() => bartok().route(method, "/a", () => text("x"))).toThrow(
-				`Route ${JSON.stringify(method)} /a: this is no method of HTTP`,
+				`Route ${JSON.stringify(method)} /a: not a valid HTTP method`,
 			);
 		},
 	);
@@ -523,12 +523,12 @@ describe("onNoRoute", () => {
 		const nothing = () => text("nothing", { status: 404 });
 		expect(() =>
 			bartok().onNoRoute(nothing).onNoRoute(nothing).createHandler(),
-		).toThrow("onNoRoute() is given twice");
+		).toThrow("onNoRoute() was called twice");
 
 		const api = bartok().onNoRoute(nothing);
 		expect(() =>
 			bartok().use("/api", api).use("/api", api).createHandler(),
-		).toThrow('onNoRoute() is given twice for what is under "/api"');
+		).toThrow('onNoRoute() was called twice for the prefix "/api"');
 		// Not the same place.
 		bartok()
 			.onNoRoute(nothing)
@@ -539,7 +539,7 @@ describe("onNoRoute", () => {
 		// Also with another place of the same length between the two.
 		expect(() =>
 			bartok().use("/a", api).use("/b", api).use("/a", api).createHandler(),
-		).toThrow('onNoRoute() is given twice for what is under "/a"');
+		).toThrow('onNoRoute() was called twice for the prefix "/a"');
 	});
 
 	test("a copy has it too, and the handler is taken as the chain is then", async () => {
@@ -1078,7 +1078,7 @@ describe("plugins for one route", () => {
 			// @ts-expect-error: an app has routes of its own
 			bartok().get("/a", sub, () => text("a")),
 		).toThrow(
-			"Route GET /a: only a chain without routes can be given to one route",
+			"Route GET /a: a chain that is given to a route cannot have routes of its own",
 		);
 	});
 });

@@ -1157,7 +1157,7 @@ test("a response of Bartok that is returned for a second request is a bare 500, 
 		expect(second.status).toBe(500);
 		expect(await second.text()).toBe("");
 		expect(errors.map(String)).toEqual([
-			"TypeError: The response was sent before. A response is for one request: make one each time.",
+			"TypeError: The response was already sent. A response can only be sent once: create a new one for each request.",
 		]);
 	} finally {
 		server.close();

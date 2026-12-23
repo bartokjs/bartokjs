@@ -114,7 +114,7 @@ export class StoredFile extends File {
 	): InstanceType<T> {
 		if (file instanceof this) return file as InstanceType<T>;
 		throw new TypeError(
-			`${this.name}.from() was given what is not a ${this.name}. A file of a form is one when an upload handler returned it`,
+			`${this.name}.from() was given a value that is not a ${this.name}. A form's file is a ${this.name} only if an upload handler returned one`,
 		);
 	}
 
@@ -301,7 +301,7 @@ function streamOf(
 				if (done ? given !== end - start : given > end - start) {
 					if (!done) await iterator.return?.();
 					throw new Error(
-						`A stored file did not give the ${end - start} bytes that were asked for`,
+						`The storage returned fewer than the ${end - start} bytes that were requested from a stored file`,
 					);
 				}
 
@@ -337,7 +337,7 @@ async function bytesOf(
 	// that what is stored has changed.
 	if (offset !== bytes.length) {
 		throw new Error(
-			`A stored file did not give the ${bytes.length} bytes that were asked for`,
+			`The storage returned fewer than the ${bytes.length} bytes that were requested from a stored file`,
 		);
 	}
 

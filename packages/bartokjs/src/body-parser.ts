@@ -86,7 +86,7 @@ function withTypes(
 }
 
 const NOT_A_PARSER =
-	"parseBody() takes body parsers as they are made: what parseJson(), parseFormData(), parseText(), parseBytes() and parseEncoded() return, with nothing added to it";
+	"parseBody() only takes body parsers as parseJson(), parseFormData(), parseText(), parseBytes(), and parseEncoded() return them, with nothing added";
 
 function readerOf(parser: object): { read: Read; reader: BodyReader } {
 	let found: { read: Read; reader: BodyReader } | undefined;

@@ -182,7 +182,7 @@ class FormPart implements FormDataPart {
 		) {
 			throw new MultipartError(
 				"malformed",
-				"A part of the form has no Content-Disposition header that names its field, or one that can be read in more than one way",
+				"A part of the form has no Content-Disposition header with a field name, or has an ambiguous one",
 			);
 		}
 

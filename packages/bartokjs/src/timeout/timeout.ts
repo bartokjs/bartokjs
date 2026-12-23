@@ -111,7 +111,7 @@ const reason = (ms: number): DOMException =>
 export function timeout(ms: number) {
 	if (typeof ms !== "number" || !(ms > 0)) {
 		throw new TypeError(
-			`timeout: the time is a number of milliseconds above 0, or Infinity for none, not ${String(ms)}`,
+			`timeout: the time must be a number of milliseconds above 0, or Infinity for no timeout, not ${String(ms)}`,
 		);
 	}
 

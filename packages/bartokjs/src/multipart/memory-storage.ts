@@ -44,12 +44,12 @@ export function memoryStorage(): MemoryStorage {
 			kept: isKept,
 			async *open(start, end) {
 				const now = kept.get(key) ?? temporary.get(key);
-				if (!now) throw new Error(`The file ${key} is not there any more`);
+				if (!now) throw new Error(`The file ${key} no longer exists`);
 				yield await Promise.resolve(now.bytes.slice(start, end));
 			},
 			keep() {
 				const now = temporary.get(key);
-				if (!now) throw new Error(`The file ${key} is not there any more`);
+				if (!now) throw new Error(`The file ${key} no longer exists`);
 				temporary.delete(key);
 				kept.set(key, now);
 			},

@@ -71,7 +71,7 @@ describe("the options", () => {
 			"",
 		]) {
 			expect(() => createForwarding({ proxy: [entry] }), entry).toThrow(
-				/neither an address nor a range/,
+				/An entry is an IP address or a range/,
 			);
 		}
 
