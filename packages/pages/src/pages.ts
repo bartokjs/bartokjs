@@ -12,6 +12,7 @@ import {
 	type PathParams,
 	type Rewrite,
 } from "bartokjs";
+import { trailingSlash } from "bartokjs/trailing-slash";
 import { stringify } from "devalue";
 import { renderAssets, type Assets, type RenderedAssets } from "./assets.ts";
 import { renderDocument } from "./document.ts";
@@ -31,10 +32,12 @@ import {
 	DATA_SUFFIX,
 	dataPath,
 	pagePathOf,
+	TRAILING_SLASH,
 	type Failure,
 	type NamedFailure,
 	type PagePayload,
 	type RedirectPayload,
+	type TrailingSlash,
 } from "./payload.ts";
 import {
 	CALL_PREFIX,
@@ -233,6 +236,11 @@ export interface PageOptions<Component = unknown> {
 	 * headers, head, and data, and a redirect redirects the document.
 	 */
 	load?: boolean;
+	/**
+	 * What a request for the page's document gets when its path ends with a
+	 * slash. By default, what the routes plugin was given.
+	 */
+	trailingSlash?: TrailingSlash;
 }
 
 type Mode = "page" | "data";
@@ -516,10 +524,20 @@ export function page<Component>(
 	let routes: any = plugin();
 	const between = options.chain === undefined ? [] : [options.chain];
 	const client = options.mode === "client";
+	// Before anything of the page: a redirect needs none of it. Without the
+	// option the app may have the plugin itself, whose policy stays.
+	const slash = options.trailingSlash ?? TRAILING_SLASH;
+	const before = slash === undefined ? [] : [trailingSlash(slash)];
 	routes =
 		client && !options.load
-			? routes.get(pattern, (ctx: any) => shell(options, ctx))
-			: routes.get(pattern, front("page"), ...between, handler("page"));
+			? routes.get(pattern, ...before, (ctx: any) => shell(options, ctx))
+			: routes.get(
+					pattern,
+					...before,
+					front("page"),
+					...between,
+					handler("page"),
+				);
 	if (forms && !client) {
 		// The form is read when its server form is to run: one that is
 		// refused before that is not read.

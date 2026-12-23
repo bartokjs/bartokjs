@@ -1282,6 +1282,29 @@ describe("in Vite", () => {
 			});
 		});
 
+		it("says what a slash at the end of a page's path is for", async () => {
+			const name = "import.meta.env.BARTOK_PAGES_TRAILING_SLASH";
+			for (const [options, value] of [
+				[{}, "null"],
+				[{ trailingSlash: "redirect" }, '"redirect"'],
+			] as const) {
+				const config = await resolveConfig(
+					{
+						root,
+						configFile: false,
+						logLevel: "silent",
+						plugins: [renderer(), fsRoutes(), routes(options)],
+					},
+					"build",
+				);
+				for (const environment of ["client", "ssr"]) {
+					expect(config.environments[environment]!.define).toMatchObject({
+						[name]: value,
+					});
+				}
+			}
+		});
+
 		it("is what the app wrote where it wrote something", async () => {
 			const config = await resolve({
 				appType: "mpa",

@@ -224,6 +224,26 @@ function suite(renderer: string, dev: boolean) {
 			expect(errors).toEqual([]);
 		});
 
+		test("takes a slash off the end of a page's path, at the start and on a navigation", async () => {
+			await open("/users/7/?a=1");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("User: Ada");
+			expect(page.url()).toBe(host + "/users/7?a=1");
+
+			await page.click("#to-home");
+			await expect.poll(() => page.locator("h1").textContent()).toBe("Home");
+			await page.locator("#to-user").evaluate((link) => {
+				(link as HTMLAnchorElement).href = "/users/7/";
+			});
+			await page.click("#to-user");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("User: Ada");
+			expect(page.url()).toBe(host + "/users/7");
+			expect(errors).toEqual([]);
+		});
+
 		test("shows the catch-all page at an address that has no other page", async () => {
 			await open("/no/such/page");
 			await expect

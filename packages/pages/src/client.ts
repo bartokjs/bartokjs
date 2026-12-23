@@ -9,8 +9,10 @@ import {
 	dataPath,
 	isPayload,
 	payloadWithoutData,
+	TRAILING_SLASH,
 	type PagePayload,
 	type Payload,
+	type TrailingSlash,
 } from "./payload.ts";
 
 /** Exports of a layout's or a page's module that the client reads. */
@@ -218,6 +220,12 @@ export interface ClientOptions {
 	fetch?: (url: string, init: RequestInit) => Promise<Response>;
 	/** The client's build ID. By default, the ID of this build. */
 	buildId?: string;
+	/**
+	 * With `"redirect"`, a page's URL that ends with a slash becomes the URL
+	 * without the slash (`addressOf()`). By default, what the routes plugin
+	 * was given.
+	 */
+	trailingSlash?: TrailingSlash;
 	/** Returns the current time in milliseconds. By default, `Date.now`. */
 	now?: () => number;
 	/** Receives what a `clientLoad` threw. By default, `console.error`. */
@@ -369,6 +377,13 @@ export interface Client {
 	 */
 	has(url: string | URL): boolean;
 	/**
+	 * Returns the URL that a page has in the address bar: the given URL, or
+	 * the one without the slash at the end of its path, when the app has
+	 * `trailingSlash: "redirect"`. A URL that is not a page's is returned as
+	 * it is.
+	 */
+	addressOf(url: URL): URL;
+	/**
 	 * Imports the modules of a URL's page before the page is requested.
 	 * With `data`, also requests the page's data, and keeps it for the next
 	 * `prepare()` of that URL, for ten seconds. The client keeps one URL's
@@ -427,6 +442,7 @@ export function createClient(options: ClientOptions): Client {
 	const ask = options.fetch ?? ((url, init) => fetch(url, init));
 	const buildId = options.buildId ?? BUILD_ID;
 	const now = options.now ?? Date.now;
+	const slash = options.trailingSlash ?? TRAILING_SLASH;
 
 	let shown: Shown | undefined;
 	// What was asked for early, with its data.
@@ -713,7 +729,43 @@ export function createClient(options: ClientOptions): Client {
 		}
 	}
 
-	const resolve = (to: string | URL) => new URL(to, shown?.url ?? origin);
+	// As the server redirects it. A page whose pattern ends with a `{+rest}`
+	// has the slash in its parameter, and is left alone: the routes here have
+	// no patterns, but the parameter is another one without the slash.
+	function addressOf(url: URL): URL {
+		const { pathname } = url;
+		if (
+			slash !== "redirect" ||
+			url.origin !== origin ||
+			!pathname.endsWith("/") ||
+			pathname === "/"
+		) {
+			return url;
+		}
+
+		const path = pathname.replace(/\/+$/, "") || "/";
+		if (path.startsWith("//")) return url;
+
+		const found = find("GET", pathname);
+		const without = find("GET", path);
+		if (
+			!found.found ||
+			!without.found ||
+			found.data !== without.data ||
+			Object.keys(found.params).some(
+				(name) => found.params[name] !== without.params[name],
+			)
+		) {
+			return url;
+		}
+
+		const address = new URL(url);
+		address.pathname = path;
+		return address;
+	}
+
+	const resolve = (to: string | URL) =>
+		addressOf(new URL(to, shown?.url ?? origin));
 
 	const routeOf = (url: URL) => {
 		if (url.origin !== origin) return undefined;
@@ -751,6 +803,8 @@ export function createClient(options: ClientOptions): Client {
 
 		for (let hops = 0; hops <= MAX_REDIRECTS; hops++) {
 			if (url.origin !== origin) return leave();
+			// Where a redirect led to as well.
+			url = addressOf(url);
 
 			const found = find("GET", url.pathname);
 			const route = found.found ? routes[found.data] : undefined;
@@ -1000,6 +1054,8 @@ export function createClient(options: ClientOptions): Client {
 			);
 		}
 
+		// A host of files may have the document at the URL with a slash.
+		url = addressOf(new URL(url)).href;
 		const [layouts, page] = await modulesOf(route);
 		let adopted: Shown = { url, layouts, page, payload };
 		if (!rendered && !payload.failure) {
@@ -1031,6 +1087,7 @@ export function createClient(options: ClientOptions): Client {
 		show,
 		prepare,
 		has: (url) => routeOf(resolve(url)) !== undefined,
+		addressOf,
 
 		async load(to, signal) {
 			const result = await prepare(to, signal);
@@ -1165,7 +1222,7 @@ export function createClient(options: ClientOptions): Client {
 		},
 
 		async begin(url) {
-			const from = new URL(url);
+			const from = addressOf(new URL(url));
 			let result = (await fresh(from, undefined))!;
 			if ("leave" in result) {
 				// Another address, which the server may have something at.

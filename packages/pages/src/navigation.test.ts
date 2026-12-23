@@ -11,6 +11,7 @@ import {
 	type Host,
 	type Scroll,
 } from "./navigation.ts";
+import type { TrailingSlash } from "./payload.ts";
 
 const ORIGIN = "http://app.test";
 
@@ -93,7 +94,11 @@ function browser(start = "/a", storage = new Map<string, string>()) {
 
 // Pages `/a`, `/b` (which need nothing of the server) and `/data/…` (which
 // do), and a server whose answers a test can hold back.
-function app(start = "/a", storage?: Map<string, string>) {
+function app(
+	start = "/a",
+	storage?: Map<string, string>,
+	trailingSlash?: TrailingSlash,
+) {
 	const routes: ClientRoute[] = [
 		{ layouts: [], page: () => Promise.resolve({ default: "A" }), data: false },
 		{ layouts: [], page: () => Promise.resolve({ default: "B" }), data: false },
@@ -103,7 +108,8 @@ function app(start = "/a", storage?: Map<string, string>) {
 			data: true,
 		},
 	];
-	const find: Find = (_method, path) => {
+	const find: Find = (_method, given) => {
+		const path = given.replace(/\/+$/, "") || "/";
 		const place =
 			path === "/a"
 				? 0
@@ -127,6 +133,7 @@ function app(start = "/a", storage?: Map<string, string>) {
 		find,
 		origin: ORIGIN,
 		buildId: "test",
+		...(trailingSlash && { trailingSlash }),
 		reload: () => {},
 		now: () => time,
 		async fetch(url) {
@@ -136,7 +143,11 @@ function app(start = "/a", storage?: Map<string, string>) {
 			}
 
 			const body = url.includes("moved")
-				? stringify({ pages: "test", redirect: "/b", status: 302 })
+				? stringify({
+						pages: "test",
+						redirect: url.includes("slash") ? "/b/" : "/b",
+						status: 302,
+					})
 				: url.includes("broken")
 					? "<html>"
 					: stringify({
@@ -679,5 +690,41 @@ describe("on the server", () => {
 		still.prefetch("/b", true);
 		still.block(() => {})();
 		still.subscribe(() => {})();
+	});
+});
+
+describe("a slash at the end of a page's path", () => {
+	test("is not in the address, at any time, nor in what is on its way", async () => {
+		const { navigation, entries, hydrated } = app("/a", undefined, "redirect");
+		hydrated();
+		const going = navigation.navigate("/data/slow/?x=1#part");
+		const to = ORIGIN + "/data/slow?x=1#part";
+		expect(entries.map(({ url }) => url)).toEqual([ORIGIN + "/a", to]);
+		expect(navigation.location().pending).toBe(to);
+		void navigation.navigate("/b/");
+		expect(await going).toBe(false);
+		await settled();
+		expect(navigation.location().current).toBe(ORIGIN + "/b");
+	});
+
+	test("makes no second entry for the page that is shown", async () => {
+		const { navigation, entries, hydrated } = app("/a", undefined, "redirect");
+		hydrated();
+		expect(await navigation.navigate("/a/")).toBe(true);
+		expect(entries.map(({ url }) => url)).toEqual([ORIGIN + "/a"]);
+	});
+
+	test("is not there after a redirect to it", async () => {
+		const { navigation, entries, hydrated } = app("/a", undefined, "redirect");
+		hydrated();
+		await navigation.navigate("/data/moved-slash");
+		expect(entries.at(-1)!.url).toBe(ORIGIN + "/b");
+	});
+
+	test("stays without the option", async () => {
+		const { navigation, entries, hydrated } = app();
+		hydrated();
+		await navigation.navigate("/b/");
+		expect(entries.at(-1)!.url).toBe(ORIGIN + "/b/");
 	});
 });

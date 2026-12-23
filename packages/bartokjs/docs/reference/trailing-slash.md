@@ -35,6 +35,6 @@ const app = bartok()
   The routes that `serveStatic()` adds with [`exact`](files.md) have the policy `"ignore"`, because a directory's `index.html` is served at the path with the slash.
 
 - **Put it after `cors()`**, so that the redirect has the CORS headers. Without them, a script on another origin can't follow it.
-- **In Bartok Pages**, the plugin applies to the requests for documents. When the browser navigates to `/about/` without loading a document, the slash stays in the address bar.
+- **In Bartok Pages**, set the option `trailingSlash` of the Vite plugin instead: `pages({ trailingSlash: "redirect" })`. It uses this plugin for the pages' documents, and it also applies when the browser navigates without loading a document. See [Trailing slashes](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#trailing-slashes) for the details.
 
 There's no policy that adds a slash, and `/about` and `/about/` can't be two routes. A pattern can't end with a slash. A handler that has to tell them apart can read `ctx.request.path`, which keeps the slash.

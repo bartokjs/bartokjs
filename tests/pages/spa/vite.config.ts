@@ -35,6 +35,7 @@ export default defineConfig({
 		renderer === "preact" ? preact() : react(),
 		(renderer === "preact" ? preactPages : reactPages)({
 			spa: true,
+			trailingSlash: "redirect",
 			file: `src/routes.${renderer}.gen.ts`,
 			clientFile: `src/routes.${renderer}.client.gen.ts`,
 		}),

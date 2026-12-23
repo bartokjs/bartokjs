@@ -1296,6 +1296,32 @@ function suite(renderer: string, mode: Mode) {
 			});
 		});
 
+		describe("a slash at the end of a page's path", () => {
+			test("is redirected in a document's URL", async () => {
+				const response = await get("/redirect/target/?a=1", {
+					redirect: "manual",
+				});
+				expect(response.status).toBe(308);
+				expect(response.headers.get("location")).toBe("/redirect/target?a=1");
+				// A catch-all has the slash in its parameter.
+				expect((await get("/page-params/spread/a/")).url).toBe(
+					host + "/page-params/spread/a/",
+				);
+			});
+
+			test("does not reach the address bar on a navigation", async () => {
+				await open("/redirect/links");
+				await mark();
+				await page.locator("main a").evaluate((link) => {
+					(link as HTMLAnchorElement).href = "/redirect/target/?a=1";
+				});
+				await page.locator("main a").click();
+				await sees("Redirected");
+				expect(page.url()).toBe(host + "/redirect/target?a=1");
+				expect(await marked()).toBe(true);
+			});
+		});
+
 		describe("a page that is not there", () => {
 			test("handles 404", async () => {
 				const response = await get("/not-found");

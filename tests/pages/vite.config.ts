@@ -93,6 +93,7 @@ const pagesOptions: PagesOptions = {
 	clientFile: `src/routes.${renderer}.client.gen.ts`,
 	clientEntry: `src/entry.client.${renderer}.ts`,
 	context: { module: "src/shared.ts", export: "shared" },
+	trailingSlash: "redirect",
 	// One page is written as a file by the build of the server, which the
 	// build starts for it: there are three entries, so it is told which.
 	// With Cloudflare's plugin the build is started by `vite preview`, in

@@ -14,6 +14,7 @@ import {
 } from "vite";
 import { HEAD_END_NAME } from "../head.ts";
 import { hotCode } from "../hot.ts";
+import type { TrailingSlash } from "../payload.ts";
 import { assets } from "./assets.ts";
 import { headersFile } from "./headers-file.ts";
 import { prerender, type PrerenderOptions } from "./prerender.ts";
@@ -225,6 +226,20 @@ export interface RoutesOptions {
 	 * @default false
 	 */
 	spa?: boolean;
+	/**
+	 * Gives every page a single URL, without a slash at the end. `/about/`
+	 * matches the page `/about` either way.
+	 *
+	 * With `"redirect"`, the server redirects a request for the page's document
+	 * at `/about/` to `/about`, and a navigation in the browser to `/about/`
+	 * goes to `/about`. With `"canonical"`, the document at `/about/` has
+	 * `/about` as its canonical URL, in a `Link` header, and the browser does
+	 * nothing. The server uses `trailingSlash()` of `bartokjs/trailing-slash`.
+	 *
+	 * A page whose path ends with a catch-all (`[...rest]`) is left alone: the
+	 * slash is a part of its parameter.
+	 */
+	trailingSlash?: TrailingSlash;
 }
 
 interface Resolved {
@@ -559,6 +574,10 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 				// (`thrown.ts`): in the development server alone.
 				"import.meta.env.BARTOK_PAGES_DEV": JSON.stringify(
 					env.command === "serve" && !env.isPreview,
+				),
+				// For the server's documents and for the browser's navigation.
+				"import.meta.env.BARTOK_PAGES_TRAILING_SLASH": JSON.stringify(
+					options.trailingSlash ?? null,
 				),
 			};
 			if (spa) {

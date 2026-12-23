@@ -14,6 +14,17 @@ import type { Thrown } from "./thrown.ts";
 export const BUILD_ID: string =
 	(import.meta.env?.BARTOK_PAGES_BUILD_ID as string | undefined) ?? "dev";
 
+/**
+ * What an app does with a page's URL that ends with a slash, as the option
+ * `trailingSlash` of the routes plugin sets it: see `RoutesOptions`.
+ */
+export type TrailingSlash = "redirect" | "canonical";
+
+/** The app's `trailingSlash`, which the routes plugin defines. */
+export const TRAILING_SLASH: TrailingSlash | undefined =
+	(import.meta.env?.BARTOK_PAGES_TRAILING_SLASH as
+		TrailingSlash | null | undefined) ?? undefined;
+
 /** A level that has no data, and the boundary that is shown in its place. */
 export interface Failure {
 	/** The level in whose place a boundary is shown. */

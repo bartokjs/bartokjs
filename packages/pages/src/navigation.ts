@@ -479,7 +479,7 @@ export function createNavigation(
 		to: string | URL,
 		navigateOptions: NavigateOptions = {},
 	): Promise<boolean> {
-		const url = new URL(to, rendered.url);
+		const url = client.addressOf(new URL(to, rendered.url));
 
 		// A fragment of the page that is shown: there is nothing to ask for,
 		// and nothing of the page is lost.

@@ -10,6 +10,7 @@ import {
 	type BaseContext,
 } from "bartokjs";
 import { createFetchHandler } from "bartokjs/fetch";
+import { trailingSlash } from "bartokjs/trailing-slash";
 import { parse } from "devalue";
 import { h } from "preact";
 import { describe, expect, expectTypeOf, test } from "vitest";
@@ -2064,5 +2065,55 @@ describe("a renderer", () => {
 		// What it threw for the page, and what it threw for its own
 		// boundary by itself, after every level had been tried.
 		expect(reported).toEqual([new Error("no render"), new Error("no render")]);
+	});
+});
+
+describe("a slash at the end of the path", () => {
+	const about: PageModule = { default: () => h("p", null, "About") };
+	const of = (options: Partial<PageOptions>) =>
+		app(
+			{ pattern: "/about", page: about, ...options },
+			{ pattern: "/files{+rest}", page: about, ...options },
+		);
+
+	test.each([
+		["a hydrated page", {}],
+		["a shell", { mode: "client" as const }],
+		["a shell with data", { mode: "client" as const, load: true }],
+	])("%s is redirected, or has a canonical URL", async (_, options) => {
+		const redirecting = of({ ...options, trailingSlash: "redirect" });
+		const response = await redirecting.ask("/about/?a=1");
+		expect(response.status).toBe(308);
+		expect(response.headers.get("location")).toBe("/about?a=1");
+		expect((await redirecting.ask("/about")).status).toBe(200);
+		// The slash is in the parameter.
+		expect((await redirecting.ask("/files/a/")).status).toBe(200);
+
+		const canonical = of({ ...options, trailingSlash: "canonical" });
+		const named = await canonical.ask("/about/");
+		expect(named.status).toBe(200);
+		expect(named.headers.get("link")).toBe('</about>; rel="canonical"');
+	});
+
+	test("nothing runs for a redirect, and without the option it is the page", async () => {
+		let loads = 0;
+		const page: PageModule = { ...about, serverLoad: () => ({ n: ++loads }) };
+		await of({ page, trailingSlash: "redirect" }).ask("/about/");
+		expect(loads).toBe(0);
+		const response = await of({ page }).ask("/about/");
+		expect(response.status).toBe(200);
+		expect(response.headers.get("link")).toBeNull();
+		expect(loads).toBe(1);
+	});
+
+	test("without the option, the app's own policy is the pages' too", async () => {
+		const handle = createFetchHandler(
+			(bartok() as any)
+				.use(trailingSlash("redirect"))
+				.use(page({ renderer, pattern: "/about", page: about }))
+				.createHandler(),
+		);
+		const response = await handle(new Request("http://localhost/about/"));
+		expect(response.headers.get("location")).toBe("/about");
 	});
 });

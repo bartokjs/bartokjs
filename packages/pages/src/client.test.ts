@@ -1362,3 +1362,55 @@ describe("a level's load of the browser", () => {
 		expect(client.current()!.payload.failure).toMatchObject({ status: 401 });
 	});
 });
+
+describe("a slash at the end of a page's path", () => {
+	const redirecting = (headers?: Record<string, string>) =>
+		client(headers, { trailingSlash: "redirect" });
+	const address = (made: ReturnType<typeof client>["client"], path: string) =>
+		made.addressOf(new URL(ORIGIN + path)).href.slice(ORIGIN.length);
+
+	test.each([
+		["/admin/acme/", "/admin/acme"],
+		["/admin/acme//?tab=1#top", "/admin/acme?tab=1#top"],
+		["/admin/a%2F/", "/admin/a%2F"],
+		["//", "/"],
+		["/", "/"],
+		["/admin/acme", "/admin/acme"],
+		// The catch-all's parameter has the slash.
+		["/nothing/here/", "/nothing/here/"],
+		// Another host, where the server would write it.
+		["//evil.test/", "//evil.test/"],
+	])("with a redirect, %s is at %s", (path, expected) => {
+		expect(address(redirecting().client, path)).toBe(expected);
+	});
+
+	test("without one, and on another origin, a URL is as it is", () => {
+		const url = "/admin/acme/";
+		expect(address(client().client, url)).toBe(url);
+		expect(
+			address(client({}, { trailingSlash: "canonical" }).client, url),
+		).toBe(url);
+		const other = new URL("https://other.test/admin/acme/");
+		expect(redirecting().client.addressOf(other)).toBe(other);
+	});
+
+	test("a page is loaded, begun and adopted at the URL without it", async () => {
+		const { client: made } = redirecting(ADA);
+		expect((await made.load("/admin/acme/?tab=1"))!.url).toBe(
+			ORIGIN + "/admin/acme?tab=1",
+		);
+		expect(await made.begin(ORIGIN + "/admin/acme/")).toMatchObject({
+			url: ORIGIN + "/admin/acme",
+		});
+		const { payload } = await served("/admin/acme", ADA);
+		const adopted = await made.adopt(payload, ORIGIN + "/admin/acme/#part");
+		expect(adopted.url).toBe(ORIGIN + "/admin/acme#part");
+	});
+
+	test("what was asked for early with the slash is used without it", async () => {
+		const { client: made, asked } = redirecting(ADA);
+		made.prefetch("/admin/acme/", true);
+		await made.load("/admin/acme");
+		expect(asked).toEqual([dataOf("/admin/acme")]);
+	});
+});
