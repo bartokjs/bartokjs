@@ -1,5 +1,6 @@
-// What `bartokjs/serve` is where none of the conditions `bun`,
-// `deno` and `node` holds, and where its types come from everywhere.
+// `bartokjs/serve` when it is resolved without the export condition `bun`,
+// `deno` or `node`: a `serve()` that throws. The entry's types are built
+// from this file for every runtime.
 import type { ServeFn } from "./serve-interface.ts";
 
 export type {
@@ -22,11 +23,11 @@ export type {
  * const server = serve(app, { port: 3000 });
  * ```
  *
- * `serve` of `bartokjs/node`, `/bun` and `/deno` is the same for one
- * runtime, with the options that only that one has.
+ * `bartokjs/node`, `bartokjs/bun` and `bartokjs/deno` each export the
+ * `serve` of one runtime, which also takes that runtime's own options.
  */
 export const serve: ServeFn = () => {
 	throw new Error(
-		'bartokjs/serve is for Node, Bun and Deno. On one of them, see that what loads or bundles the program uses the condition "node", "bun" or "deno".',
+		'bartokjs/serve only supports Node, Bun and Deno. If this is one of them, the module was resolved without the "node", "bun" or "deno" export condition: add the runtime\'s condition to the bundler\'s or the loader\'s configuration.',
 	);
 };
