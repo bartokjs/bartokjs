@@ -16,6 +16,7 @@ import {
 	createBuilder,
 	createServer,
 	isRunnableDevEnvironment,
+	normalizePath,
 	type ViteDevServer,
 } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -93,7 +94,9 @@ describe("in the development server", () => {
 	};
 
 	const names = (found: Assets) =>
-		(found.styles ?? []).map((style) => relative(root, style.id));
+		(found.styles ?? []).map((style) =>
+			normalizePath(relative(root, style.id)),
+		);
 
 	// Waits for what a change does to be there.
 	async function eventually<T>(

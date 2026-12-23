@@ -106,7 +106,12 @@ export const own: Record<string, Check> = {
 			let closed = false;
 			const closing = server.close().then(() => (closed = true));
 			await sleep(100);
-			assert.equal(closed, false, `${path}: closed with the body under way`);
+			// On Windows the server has closed by then: the system seems to
+			// take a write of any size at once. What is left to check there
+			// is that the client gets the whole body.
+			if (process.platform !== "win32") {
+				assert.equal(closed, false, `${path}: closed with the body under way`);
+			}
 
 			socket.resume();
 			await within(closing, 5000, `${path}: close()`);

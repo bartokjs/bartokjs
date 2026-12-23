@@ -17,6 +17,7 @@ import { createFetchHandler } from "bartokjs/fetch";
 import { parse } from "devalue";
 import {
 	createServer,
+	normalizePath,
 	resolveConfig,
 	type InlineConfig,
 	type Plugin,
@@ -859,7 +860,7 @@ describe("the fixture's routes", () => {
 	it("are what the generator writes", async () => {
 		const files = await readdir(DIR, { recursive: true });
 		const code = generateRoutes(
-			routesOf(files, DIR).map((route) => ({
+			routesOf(files.map(normalizePath), DIR).map((route) => ({
 				...route,
 				layouts: route.layouts ?? [],
 				renderer: PACKAGE,
@@ -873,7 +874,7 @@ describe("the fixture's routes", () => {
 		await expect(code).toMatchFileSnapshot("./fixture/routes.gen.ts");
 
 		const client = generateClientRoutes(
-			routesOf(files, DIR).map((route) => ({
+			routesOf(files.map(normalizePath), DIR).map((route) => ({
 				...route,
 				layouts: route.layouts ?? [],
 				renderer: PACKAGE,

@@ -1,10 +1,17 @@
+import { resolve } from "node:path";
+import { normalizePath } from "vite";
 import { describe, expect, it } from "vitest";
 import { formId, serverOnlyForBrowser } from "./server-forms.ts";
 import { exportedNames, namesAlone, sideFilter } from "./sides.ts";
 
 describe("whether a file is one side's alone", () => {
-	const serverOnly = (files?: Parameters<typeof sideFilter>[0]) =>
-		sideFilter(files, "**/*.server.*", "/app", "/app/src");
+	// The root as Vite has it on this system: with a drive on Windows, where
+	// a pattern is read against it.
+	const ROOT = normalizePath(resolve("/app"));
+	const serverOnly = (files?: Parameters<typeof sideFilter>[0]) => {
+		const filter = sideFilter(files, "**/*.server.*", ROOT, `${ROOT}/src`);
+		return (file: string) => filter(file.replace(/^\/app\//, `${ROOT}/`));
+	};
 
 	it("is said by its name, for a script of the app's source", () => {
 		const filter = serverOnly();

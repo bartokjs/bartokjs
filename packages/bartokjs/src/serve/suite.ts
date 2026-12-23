@@ -552,7 +552,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 					{ name: "with tls and http2", options: { tls, http2: true } },
 				];
 
-				test.skipIf(!hasTls).each(kinds || noSignals)(
+				test.skipIf(!hasTls || noSignals).each(kinds)(
 					"a connection that sent no request does not keep the server ($name)",
 					async ({ options }) => {
 						const origin = await start({
@@ -570,7 +570,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 					},
 				);
 
-				test.skipIf(!hasTls).each(kinds || noSignals)(
+				test.skipIf(!hasTls || noSignals).each(kinds)(
 					"a connection with half a request on it is left to send the rest ($name)",
 					async ({ options }) => {
 						const origin = await start({
