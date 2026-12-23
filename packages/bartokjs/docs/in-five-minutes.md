@@ -49,7 +49,7 @@ const app = bartok()
 
 - **`decorate` adds a value that's the same for every request.** `derive` adds one that's computed for each request, and it can be `async`.
 - **The context's type follows the chain.** After `derive("user", …)`, every later hook and handler has `ctx.user`, with the type that the function returns. There's no global type to declare.
-- **A hook applies to the routes that come after it.** A route above the `derive` has no `ctx.user`, and it doesn't compile if it reads one.
+- **A hook applies to the routes that come after it.** A route above the `derive` has no `ctx.user`, and it doesn't compile if it reads one. The next part shows how to limit a hook to a group of routes.
 
 Hooks run after the handler too. `afterHandler` gets the response while its body is still your object. `afterSerialization` gets the response as it's sent. `onError` gets what was thrown, and `onCleanup` always runs. When one hook needs both sides of the handler, `wrap` runs before it and returns the hooks that run after it, so they share its variables:
 
@@ -71,7 +71,7 @@ There's no `next()` to call or to forget. See [Hooks](guide/hooks.md) and [Conte
 ## 3. A guard narrows a type
 
 ```ts
-import { bartok, chain, empty, json } from "bartokjs";
+import { bartok, chain, empty, json, text } from "bartokjs";
 import { createDb } from "./db.ts";
 import { findUser, type User } from "./users.ts";
 
@@ -83,20 +83,30 @@ const loggedIn = chain<{ user: User | null }>().refine(
 export const app = bartok()
   .decorate("db", createDb())
   .derive("user", (ctx) => findUser(ctx.request))
-  .use(loggedIn)
-  .delete("/links/{id}", async (ctx) => {
-    const removed = await ctx.db.links.remove(ctx.params.id, ctx.user.name);
+  .useGroup((group) =>
+    group
+      .use(loggedIn)
+      .get("/links", async (ctx) =>
+        json(await ctx.db.links.list(ctx.user.name)),
+      )
+      .delete("/links/{id}", async (ctx) => {
+        const removed = await ctx.db.links.remove(ctx.params.id, ctx.user.name);
 
-    return removed
-      ? empty()
-      : json({ error: "link_not_found" }, { status: 404 });
-  });
+        return removed
+          ? empty()
+          : json({ error: "link_not_found" }, { status: 404 });
+      }),
+  )
+  .get("/", (ctx) => text(ctx.user ? `Hello, ${ctx.user.name}` : "Hello"));
 ```
 
-- **`refine` gives a key a narrower type, or it responds instead.** After `loggedIn`, `ctx.user` is a `User`, and the handler reads `ctx.user.name` without a check.
-- **A route that's moved above its guard stops compiling**, because `ctx.user` can be `null` there. A guard that only returns a 401 from a `beforeHandler` hook would leave that route open, and everything would compile.
+- **`refine` gives a key a narrower type, or it responds instead.** After `loggedIn`, `ctx.user` is a `User`, and the handlers read `ctx.user.name` without a check.
+- **`useGroup` limits hooks to a group of routes.** The group starts with the app's context, so `loggedIn` finds its `user`. The guard stays in the group. The `/` route comes after the group, and it's open to everyone.
+- **A route that's moved out of the group stops compiling**, because `ctx.user` can be `null` there. A guard that only returns a 401 from a `beforeHandler` hook would leave that route open, and everything would compile.
 - **A chain declares what it needs in its type argument**, and `use` checks it. Using `loggedIn` in an app that has no `user` is a type error.
 - **The guard's 401 is in the type of every route behind it.**
+
+A group isn't the only way to choose a guard's routes. `useGroup("/admin", …)` gives the group's routes a prefix. A single route takes a chain between its pattern and its handler, as in `.get("/links", loggedIn, handler)`. A group that's large enough for a file of its own is another app, with its own hooks, and the main app adds it with `use("/links", links)`.
 
 See [Narrowing with `refine`](guide/context-and-types.md#narrowing-with-refine) and [Splitting up your app](guide/splitting-up-your-app.md) for the details.
 
