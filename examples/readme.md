@@ -3,7 +3,7 @@
 Each folder is a small app that depends on the published packages, so you can copy one out of the repository and start from it:
 
 ```sh
-npx degit bartokjs/bartokjs/examples/notes my-app
+npx giget@latest gh:bartokjs/bartokjs/examples/notes my-app
 cd my-app
 pnpm install
 pnpm start

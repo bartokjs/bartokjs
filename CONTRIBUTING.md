@@ -15,7 +15,7 @@ Concrete pins live in `engines.node` (`package.json`, the published support rang
 ## Layout
 
 - `packages/*` — published libraries.
-- `examples/*` — degit-cloneable consumer demos.
+- `examples/*` — consumer demos that can be copied out with giget.
 - `packages/_template/` and `examples/_template/` — scaffolds; copy from these when adding new packages.
 
 ## Common commands
