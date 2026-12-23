@@ -37,6 +37,8 @@ npm install bartokjs
 
 It runs on Node 22, 24, and 26, on Bun from 1.5 on, and on Deno. It's ESM only.
 
+This is an early version: Until we hit 1.0, expect breaking changes, missing features, and bugs.
+
 The example above also needs `zod`, or any other library that follows [Standard Schema](https://standardschema.dev). Put it in `app.ts` and run it with the runtime you have:
 
 ```sh

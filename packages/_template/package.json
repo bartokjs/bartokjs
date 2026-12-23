@@ -5,6 +5,7 @@
   "description": "TODO: one-line package description",
   "keywords": [],
   "license": "MIT",
+  "author": "Fatih Aygün",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/bartokjs/bartokjs.git",
@@ -21,7 +22,8 @@
     ".": "./dist/index.js"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
     "build": "tsdown --clean",

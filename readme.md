@@ -37,6 +37,8 @@ npm install bartokjs
 
 Bartok runs on Node 22, 24, and 26, on Bun from 1.5 on, and on Deno. [Getting started](packages/bartokjs/docs/guide/getting-started.md) is the first chapter of the guide.
 
+This is an early version: Until we hit 1.0, expect breaking changes, missing features, and bugs.
+
 ## Packages
 
 - **[`bartokjs`](packages/bartokjs)** is the framework: routes, hooks, the typed client, the server, and the plugins. [Its readme](packages/bartokjs/readme.md#whats-in-it) lists what's in it.
