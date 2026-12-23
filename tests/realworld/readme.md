@@ -82,7 +82,7 @@ node load/run.ts            # --requests 200000 --warm 20000 --rounds 3 --worker
 node load/run.ts --only bartok-plain,fastify,fastify-plain-json
 ```
 
-It starts a server with a filled store for the app on Bartok with each of its two route engines, for the app on Fastify, for the app on Hono and for the app on Elysia, in turn. Every server is started with `NODE_ENV=production`, as one that is deployed is: Elysia looks at it, and so does Bun's server. It says how many requests a second each answers and how much CPU time a request takes, and which statuses each answered with.
+It starts a server with a filled store for the app on Bartok with each of its two route engines, for the app on Fastify, for the app on Hono and for the app on Elysia, in turn. Every server is started with `NODE_ENV=production`, as one that is deployed is: Elysia looks at it, and so does Bun's server. It says how many requests a second each answers and how much CPU time a request takes, as medians and for every round, and which statuses each answered with.
 
 Every server is given the same requests, and the same number of them, as fast as it takes them. The load has writes in it, so a run for a fixed time would give a faster server more requests, a larger store to answer from, and with that a lower number than it earned. Since the requests are the same, the answers have to be: the run fails when a server answers with a 5xx, when the load tool could not reach it, or when its count of a status is more than half a percent of the requests away from the first server's. (The apps on Bartok and on Elysia take a path with a slash at its end, and the one on Bartok says 405 where the others say 404; that is 0.4% of the load.) The servers take turns in another order in each round. `fastify-plain-json` is the app on Fastify without its response schemas, so that it writes JSON with `JSON.stringify` like the app on Bartok; it runs only when asked for.
 
@@ -93,6 +93,17 @@ And four on Deno, which has to be on the `PATH`: `bartok-deno` is the app on Bar
 - `load/server.ts`, `load/server-fastify.ts`, `load/server-hono.ts`, `load/server-elysia.ts`: the four servers, with the same store, the same secret and the same stand-ins for the pages.
 - `load/servers.ts`: the list of servers and how one is started, for the two runners.
 - `load/variants.ts`: what makes the three variants, for the servers of the load and for the API tests.
+
+### On a GitHub runner
+
+```sh
+gh workflow run bench.yml
+gh workflow run bench.yml -f rounds=3 -f only=bartok-plain,fastify
+```
+
+The workflow `bench.yml` runs `load/run.ts` on one of GitHub's hosted runners and writes the report to the run's summary. It's started by hand only. Its defaults are five rounds of the servers on Node, with `fastify-plain-json`, `hono-fast-jwt`, and `elysia-fast-jwt`.
+
+A runner has four virtual CPUs, which the server and Vegeta share, and its processor model changes from run to run. Requests a second from two runs can't be compared. Compare the servers within one run, and start several runs to see how far the ratios between them move.
 
 ### Memory
 
