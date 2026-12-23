@@ -5,6 +5,7 @@ import { chain, plugin, type PathParams } from "bartokjs";
 import {
 	forms,
 	page,
+	reserved,
 	type CtxOf,
 	type DataOf,
 	type HeadOf,
@@ -106,6 +107,7 @@ const f1 = forms(
 
 /** The pages' routes, for the server. */
 export const pages = plugin<Outside>()
+	.use(reserved())
 	.use(
 		page({
 			pattern: "/",

@@ -36,7 +36,12 @@ import {
 	type PagePayload,
 	type RedirectPayload,
 } from "./payload.ts";
-import { callPattern, QUERY_SUFFIX, type CallResult } from "./call.ts";
+import {
+	CALL_PREFIX,
+	callPattern,
+	QUERY_SUFFIX,
+	type CallResult,
+} from "./call.ts";
 import { stillForms, withoutAction, type FormResult } from "./form.ts";
 import { stillNavigation } from "./navigation.ts";
 import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
@@ -551,6 +556,21 @@ export function page<Component>(
 	}
 
 	return routes;
+}
+
+/**
+ * Creates the routes for the paths under `/_app/data` and `/_app/fn` that no
+ * page and no server function has. They respond with a 404 for every method.
+ * A catch-all page would match these paths otherwise, and respond with its
+ * document where the browser or a build expects data.
+ */
+export function reserved(): ReturnType<typeof plugin> {
+	const missing = () => empty({ status: 404 });
+	// The routes are not in the type, as a page's are not.
+	const routes: any = plugin();
+	return routes
+		.all(DATA_PREFIX + "{+rest}", missing)
+		.all(CALL_PREFIX + "{+rest}", missing);
 }
 
 /**

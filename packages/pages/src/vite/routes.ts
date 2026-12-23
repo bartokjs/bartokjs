@@ -189,7 +189,8 @@ export interface RoutesOptions {
 	clientOnly?: SideFiles | false;
 	/**
 	 * The pages to write as files when the app is built: their paths, or
-	 * `PrerenderOptions` with the paths and how to start the built server. The
+	 * `PrerenderOptions` with the paths, whether to write `404.html`, and how
+	 * to start the built server. The
 	 * build starts the server, requests each page, and stops the server. By
 	 * default, the server is started with `node` and the server build's entry,
 	 * on a free port, which it gets as `PORT`.
@@ -979,7 +980,7 @@ export function generateRoutes(
 				`${module}: a ${what} cannot export \`${name}\`` +
 					(hint && allowed.includes(hint)
 						? `. Did you mean \`${hint}\`?`
-						: "") +
+						: ".") +
 					` What it can export: ${allowed.join(", ")}, and types`,
 			);
 		}
@@ -1234,20 +1235,34 @@ export function generateRoutes(
 	}
 
 	const levels: string[] = [];
+	// The levels that the server renders: the pages that are not
+	// client-rendered, and their layouts.
+	const rendered = new Set<string>();
+	for (const route of sorted) {
+		if (route.mode === "client") continue;
+		rendered.add(route.page);
+		for (const layout of route.layouts) rendered.add(layout);
+	}
+
 	const propsOf = (
 		parent: Layout | undefined,
 		name: string,
 		exports: ReadonlySet<string>,
+		module: string,
 	) => {
 		// A level with a load of the browser has the server's data when
-		// the server renders it, and what that load gave from then on.
+		// the server renders it, and what that load gave from then on. A
+		// level that only the browser renders has what that load gave from
+		// its first render.
 		const server = exports.has("serverLoad")
 			? `DataOf<typeof ${name}.serverLoad>`
 			: undefined;
 		const parts = [
 			parent ? `Levels[${key(parent.module)}]["props"]` : undefined,
 			exports.has("clientLoad")
-				? `(${server ?? "{}"} | DataOf<typeof ${name}.clientLoad>)`
+				? rendered.has(module)
+					? `(${server ?? "{}"} | DataOf<typeof ${name}.clientLoad>)`
+					: `DataOf<typeof ${name}.clientLoad>`
 				: server,
 			exports.has("common") ? `typeof ${name}.common` : undefined,
 		].filter((part) => part !== undefined);
@@ -1288,7 +1303,7 @@ export function generateRoutes(
 			`\t${key(layout.module)}: {`,
 			`\t\tbefore: CtxOf<typeof ${layout.before}> & ${params};`,
 			`\t\tctx: CtxOf<typeof ${layout.chain}> & ${params};`,
-			`\t\tprops: ${propsOf(layout.parent, layout.name, layout.exports)};`,
+			`\t\tprops: ${propsOf(layout.parent, layout.name, layout.exports, layout.module)};`,
 			...(layout.exports.has("clientBeforeLoad")
 				? [
 						`\t\tclientBefore: ClientBeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, ${localsOf(layout.parent)}>;`,
@@ -1341,7 +1356,7 @@ export function generateRoutes(
 		levels.push(
 			`\t${key(route.page)}: {`,
 			`\t\tctx: CtxOf<typeof ${chain}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
-			`\t\tprops: ${propsOf(parent, name, exports)};`,
+			`\t\tprops: ${propsOf(parent, name, exports, route.page)};`,
 			...clientOf(name, exports, route.pattern, parent),
 			`\t\thead: HeadOf<Levels[${key(route.page)}]["props"], PathParams<${JSON.stringify(route.pattern)}>>;`,
 			`\t};`,
@@ -1494,7 +1509,7 @@ export function generateRoutes(
 					` */`,
 				]
 			: [`/** The pages' routes, for the server. */`]),
-		`export const pages = plugin${context ? "<Outside>" : ""}()${pages.length > 0 ? "\n" + pages.join("\n") : ""};`,
+		`export const pages = plugin${context ? "<Outside>" : ""}()${pages.length > 0 ? "\n\t.use(reserved())\n" + pages.join("\n") : ""};`,
 		``,
 	].join("\n");
 
@@ -1517,6 +1532,7 @@ export function generateRoutes(
 		"mutations",
 		"page",
 		"queries",
+		"reserved",
 		"type ClientBeforeLoadContext",
 		"type ClientLoadContext",
 		"type CtxOf",

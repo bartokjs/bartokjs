@@ -9,6 +9,7 @@ import {
 	mutations,
 	page,
 	queries,
+	reserved,
 	type ClientBeforeLoadContext,
 	type ClientLoadContext,
 	type CtxOf,
@@ -348,13 +349,13 @@ export interface Levels {
 	};
 	"client/loaded/stored.page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/client/loaded/stored"> };
-		props: Levels["client/layout"]["props"] & (DataOf<typeof p12.serverLoad> | DataOf<typeof p12.clientLoad>);
+		props: Levels["client/layout"]["props"] & DataOf<typeof p12.clientLoad>;
 		client: ClientLoadContext<PathParams<"/client/loaded/stored">, DataOf<typeof p12.serverLoad>, {}>;
 		head: HeadOf<Levels["client/loaded/stored.page"]["props"], PathParams<"/client/loaded/stored">>;
 	};
 	"client/stored.page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/client/stored"> };
-		props: Levels["client/layout"]["props"] & ({} | DataOf<typeof p13.clientLoad>);
+		props: Levels["client/layout"]["props"] & DataOf<typeof p13.clientLoad>;
 		client: ClientLoadContext<PathParams<"/client/stored">, {}, {}>;
 		head: HeadOf<Levels["client/stored.page"]["props"], PathParams<"/client/stored">>;
 	};
@@ -707,6 +708,7 @@ const f2 = forms(
  * its module.
  */
 export const pages = plugin<Outside>()
+	.use(reserved())
 	.use(
 		page({
 			pattern: "/",

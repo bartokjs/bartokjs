@@ -20,6 +20,7 @@ export {
 	page,
 	queries,
 	pagePathOf,
+	reserved,
 	type BoundaryHead,
 	type BoundaryProps,
 	type CtxOf,

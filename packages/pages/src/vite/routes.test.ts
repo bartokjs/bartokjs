@@ -634,6 +634,53 @@ describe("the file of the routes", () => {
 		);
 	});
 
+	it("gives a level that only the browser renders the props of its clientLoad alone", () => {
+		const code = generate(
+			[
+				{
+					pattern: "/songs/{slug}",
+					page: "src/routes/app/song.page.tsx",
+					layouts: ["src/routes/app/layout.tsx"],
+					mode: "client",
+				},
+				{
+					pattern: "/",
+					page: "src/routes/(home).page.tsx",
+					layouts: ["src/routes/layout.tsx"],
+				},
+				{
+					pattern: "/inbox",
+					page: "src/routes/inbox.page.tsx",
+					layouts: ["src/routes/layout.tsx"],
+					mode: "client",
+				},
+			],
+			{
+				"src/routes/layout.tsx": ["default", "clientLoad"],
+				"src/routes/app/layout.tsx": ["default", "serverLoad", "clientLoad"],
+				"src/routes/app/song.page.tsx": ["default", "clientLoad"],
+				"src/routes/(home).page.tsx": ["default", "clientLoad"],
+				"src/routes/inbox.page.tsx": ["default", "serverLoad", "clientLoad"],
+			},
+		);
+
+		// A layout with a page that the server renders has both.
+		expect(code).toContain(`\t\tprops: ({} | DataOf<typeof l0.clientLoad>);`);
+		// A layout whose pages are all the browser's has its clientLoad's.
+		expect(code).toContain(`\t\tprops: DataOf<typeof l1.clientLoad>;`);
+		expect(code).toContain(
+			`\t\tprops: Levels["app/layout"]["props"] & DataOf<typeof p`,
+		);
+		// The page that the server renders, under the first layout.
+		expect(code).toMatch(
+			/"\(home\)\.page": \{\n.*\n\t\tprops: Levels\["layout"\]\["props"\] & \(\{\} \| DataOf<typeof p\d\.clientLoad>\);/,
+		);
+		// A client-rendered page with a serverLoad too.
+		expect(code).toMatch(
+			/"inbox\.page": \{\n.*\n\t\tprops: Levels\["layout"\]\["props"\] & DataOf<typeof p\d\.clientLoad>;/,
+		);
+	});
+
 	it("names a module outside the folder of pages by its whole path", () => {
 		const code = generate([{ pattern: "/x", page: "plugins/x.page.tsx" }], {
 			"plugins/x.page.tsx": ["default"],
@@ -685,7 +732,7 @@ describe("the file of the routes", () => {
 			generate([{ pattern: "/", page: "src/routes/a.page.tsx" }], {
 				"src/routes/a.page.tsx": ["default", "serverBeforeLoad"],
 			}),
-		).toThrow(/a page cannot export `serverBeforeLoad` What it can export/);
+		).toThrow(/a page cannot export `serverBeforeLoad`\. What it can export/);
 
 		expect(() =>
 			generate(

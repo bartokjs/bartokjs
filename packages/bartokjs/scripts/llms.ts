@@ -36,6 +36,7 @@ const OTHER_PACKAGES = [
 	"- [`@bartokjs/uwebsockets`](packages/uwebsockets): runs a Bartok app on uWebSockets.js",
 	"- [`@bartokjs/pages`](packages/pages): Bartok Pages, a metaframework built on top of Bartok and Vite: pages with layouts, data from the server, and client-side navigation",
 	"- [`@bartokjs/preact`](packages/preact) and [`@bartokjs/react`](packages/react): the Preact and React renderers for Bartok Pages",
+	"- Each of these packages has a `readme.md` with its documentation, so an installed package has it in `node_modules`, as `node_modules/@bartokjs/pages/readme.md`",
 ].map((line) => line.replaceAll("](packages/", `](${REPOSITORY}/packages/`));
 
 const read = (page: string): string =>

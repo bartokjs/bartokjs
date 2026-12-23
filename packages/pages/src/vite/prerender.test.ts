@@ -29,7 +29,11 @@ const FILES: Record<string, string> = {
 		createServer((request, response) => {
 			const path = request.url!;
 			const type = request.headers.accept;
-			if (path === "/moved") {
+			if (path === "/404" || path === "/lost") {
+				response
+					.writeHead(path === "/404" ? 404 : 200, { "content-type": "text/html" })
+					.end(html("not found at " + path));
+			} else if (path === "/moved") {
 				response.writeHead(302, { location: "/pricing" }).end();
 			} else if (path === "/text") {
 				response.writeHead(200, { "content-type": "text/plain" }).end("text");
@@ -230,6 +234,30 @@ describe("pages written as files when the app is built", () => {
 				}
 			});
 		}
+	});
+
+	it("writes 404.html from a page that says 404, or from the path that it is told", async () => {
+		await build({ paths: ["/pricing"], notFound: true });
+		expect(await written("404.html")).toContain("not found at /404");
+		expect(await written("pricing.html")).toContain("/pricing");
+		// The not-found page has no data of its own to write.
+		await expect(written("_app/data/404/data.json")).rejects.toThrow();
+
+		// A page that the browser renders says 200, and no other page is needed.
+		await build({ paths: [], notFound: "/lost" });
+		expect(await written("404.html")).toContain("not found at /lost");
+
+		// Anything that is no document fails the build, as for a page.
+		const failed = build({ paths: [], notFound: "/gone" });
+		await expect(failed).rejects.toThrow(
+			"/gone (the not-found page): the content type is nothing",
+		);
+		await expect(build({ paths: [], notFound: "/moved" })).rejects.toThrow(
+			"/moved (the not-found page): status 302, to /pricing",
+		);
+		expect(() => prerender({ paths: [], notFound: "404" })).toThrow(
+			'"404" is not a valid page path',
+		);
 	});
 
 	it("fails the build for a page that is not answered with a document, says which, and writes none", async () => {

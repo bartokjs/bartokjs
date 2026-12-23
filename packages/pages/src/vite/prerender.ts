@@ -16,6 +16,16 @@ export interface PrerenderOptions {
 	 */
 	paths: readonly string[];
 	/**
+	 * Writes `404.html` into the client build, for a static file host that
+	 * sends that file for a path without a file. The build requests this path
+	 * for it, `/404` when the option is `true`, and expects an HTML document
+	 * with the status 404 or 200. A catch-all page responds at a path that no
+	 * other page has.
+	 *
+	 * @default false
+	 */
+	notFound?: boolean | string | undefined;
+	/**
 	 * The command that starts the built server. It runs in the app's root after
 	 * the build, and is stopped when the pages are written. Its environment has
 	 * `PORT` (the port of `url`) and `BARTOK_PAGES_PRERENDER` (`"1"`). `false`
@@ -48,7 +58,12 @@ export interface PrerenderOptions {
  * from what runs in production: a runtime, or a platform's local server.
  */
 export function prerender(options: PrerenderOptions): Plugin {
-	for (const path of options.paths) {
+	const notFound =
+		options.notFound === true ? "/404" : options.notFound || undefined;
+	for (const path of [
+		...options.paths,
+		...(notFound === undefined ? [] : [notFound]),
+	]) {
 		if (!path.startsWith("/") || /[?#]/.test(path)) {
 			throw new TypeError(
 				`prerender: ${JSON.stringify(path)} is not a valid page path: a path must begin with a slash, and have no query string and no hash`,
@@ -89,7 +104,8 @@ export function prerender(options: PrerenderOptions): Plugin {
 			order: "post",
 			async handler(builder) {
 				const { client, ssr } = builder.environments;
-				if (!client || options.paths.length === 0) return;
+				if (!client) return;
+				if (options.paths.length === 0 && notFound === undefined) return;
 				const root = config.root;
 
 				// What no other plugin has built yet, the server first: Vite
@@ -192,6 +208,17 @@ export function prerender(options: PrerenderOptions): Plugin {
 						}
 						files.push({ file: address.slice(1), body: data });
 					}
+					// What a host of files sends for a path without a file. A
+					// page that says 404 is right here, and so is the shell of
+					// a page that the browser renders, which says 200.
+					if (notFound !== undefined) {
+						const page = await ask(new URL(notFound, at), "text/html", true);
+						if (typeof page === "string") {
+							wrong.push(`${notFound} (the not-found page): ${page}`);
+						} else {
+							files.push({ file: "404.html", body: page });
+						}
+					}
 					if (wrong.length > 0) {
 						throw new Error(
 							`prerender: the server did not answer with a page for\n${wrong
@@ -221,7 +248,12 @@ export function prerender(options: PrerenderOptions): Plugin {
 const NOT_FOUND = "status 404";
 
 // The body of a page or of its data, or what was wrong with the answer.
-async function ask(url: URL, type: string): Promise<Uint8Array | string> {
+// A not-found page may say 404, and has to be a document all the same.
+async function ask(
+	url: URL,
+	type: string,
+	notFound = false,
+): Promise<Uint8Array | string> {
 	let response: Response;
 	try {
 		response = await fetch(url, {
@@ -232,7 +264,7 @@ async function ask(url: URL, type: string): Promise<Uint8Array | string> {
 		return `no answer (${(error as Error).message})`;
 	}
 	const body = new Uint8Array(await response.arrayBuffer());
-	if (response.status !== 200) {
+	if (response.status !== 200 && !(notFound && response.status === 404)) {
 		const to = response.headers.get("location");
 		return response.status === 404
 			? NOT_FOUND

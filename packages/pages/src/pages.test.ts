@@ -27,6 +27,7 @@ import {
 	first,
 	further,
 	page,
+	reserved,
 	type CtxOf,
 	type LayoutModule as AnyLayoutModule,
 	type PageModule as AnyPageModule,
@@ -1292,6 +1293,70 @@ describe("a page whose pattern ends in a rest", () => {
 		// Nothing left is a path of the page too.
 		const none = await ask(dataPath("/files"));
 		expect(parse(await none.text()).data).toEqual([{ path: "", before: "" }]);
+	});
+});
+
+describe("the paths under /_app that no page and no function has", () => {
+	const asking = (...pages: PageOptions[]) => {
+		let routes: any = bartok().use(reserved());
+		for (const options of pages) {
+			routes = routes.use(page({ renderer, ...options }));
+		}
+		const handle = createFetchHandler(routes.createHandler());
+		return (path: string, method = "GET") =>
+			handle(new Request("http://localhost" + path, { method }));
+	};
+	const component = () => h("main", null, "Not found");
+
+	test("are a 404, and not the document of a catch-all page", async () => {
+		const ask = asking({
+			pattern: "{+notFound}",
+			page: { default: component },
+			data: false,
+		});
+
+		expect(await (await ask("/nowhere")).text()).toContain("Not found");
+		for (const path of [
+			"/_app/data/data.json",
+			"/_app/data/nowhere/data.json",
+			"/_app/data",
+			"/_app/fn/a1b2c3",
+			"/_app/fn/orgs/acme/a1b2c3/0abc.json",
+		]) {
+			const response = await ask(path);
+			expect([path, response.status]).toEqual([path, 404]);
+			expect(await response.text()).toBe("");
+		}
+
+		expect((await ask("/_app/fn/a1b2c3", "POST")).status).toBe(404);
+		expect((await ask("/_app/data/data.json", "POST")).status).toBe(404);
+	});
+
+	test("leave a catch-all page its own data, and every other page", async () => {
+		const ask = asking(
+			{
+				pattern: "{+notFound}",
+				page: {
+					default: component,
+					serverLoad: (ctx) => ({ path: ctx.params.notFound }),
+				},
+			},
+			{
+				pattern: "/users/{id}",
+				page: {
+					default: component,
+					serverLoad: (ctx) => ({ id: ctx.params.id }),
+				},
+			},
+		);
+
+		const lost = await ask(dataPath("/a/b"));
+		expect(parse(await lost.text()).data).toEqual([{ path: "/a/b" }]);
+		const user = await ask(dataPath("/users/7"));
+		expect(parse(await user.text()).data).toEqual([{ id: "7" }]);
+
+		// A path under the prefix that is not a page's data is still a 404.
+		expect((await ask("/_app/data/a/b")).status).toBe(404);
 	});
 });
 

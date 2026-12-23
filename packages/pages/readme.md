@@ -1,6 +1,6 @@
 # Bartok Pages
 
-Bartok Pages is a metaframework (think Next.js, React Router, or TanStack Start) built on top of [Bartok](../bartokjs) and [Vite](https://vite.dev). It has:
+Bartok Pages is a metaframework (think Next.js, React Router, or TanStack Start) built on top of [Bartok](https://github.com/bartokjs/bartokjs/tree/main/packages/bartokjs) and [Vite](https://vite.dev). It has:
 
 - **Pages and nested layouts.** File-system routing is the default, and a Vite plugin can provide the routes instead.
 - **A rendering mode for each page**: server-rendered and hydrated, client-rendered, or prerendered when the app is built. With React, a server-rendered page is streamed.
@@ -9,10 +9,10 @@ Bartok Pages is a metaframework (think Next.js, React Router, or TanStack Start)
 - **Client-side navigation**, with prefetching and scroll restoration.
 - **A typed `head` export** for each page's title and tags.
 - **Bartok's hooks as guards.** A layout's `serverHooks` is a Bartok chain, so a Bartok plugin works for pages the same way it works for an API.
-- **A choice of UI library.** The package doesn't depend on one. A renderer is a separate package, and there's one for [React](../react) and one for [Preact](../preact).
+- **A choice of UI library.** The package doesn't depend on one. A renderer is a separate package, and there's one for [React](https://github.com/bartokjs/bartokjs/tree/main/packages/react) and one for [Preact](https://github.com/bartokjs/bartokjs/tree/main/packages/preact).
 - **A choice of runtime**: Node, Bun, Deno, Cloudflare Workers, and Fastly Compute.
 
-It's a preliminary version. There's an example app to copy for [Node](../../examples/pages-node), for [a custom server](../../examples/pages-custom-server) (Bun's, Deno's, or uWebSockets.js), for [Cloudflare Workers](../../examples/pages-cloudflare), and for [Fastly Compute](../../examples/pages-fastly).
+It's a preliminary version. There's an example app to copy for [Node](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-node), for [a custom server](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-custom-server) (Bun's, Deno's, or uWebSockets.js), for [Cloudflare Workers](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-cloudflare), and for [Fastly Compute](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-fastly).
 
 ## Setup
 
@@ -99,7 +99,23 @@ export default function HomePage(props: Levels["(home).page"]["props"]) {
 
 `vite` starts the development server. `vite build --app` builds the server and the client, and `node dist/server/entry.server.js` starts the built server.
 
-`pages()` generates two files from the app's pages: `src/routes.gen.ts`, which the server entry imports, and `src/routes.client.gen.ts`, which the browser entry imports. Commit both, so that the type checker can read them before Vite has run. The app's `tsconfig.json` needs `"@bartokjs/pages/env"` in its `types`, for the imports in `src/routes.gen.ts`.
+`pages()` generates two files from the app's pages: `src/routes.gen.ts`, which the server entry imports, and `src/routes.client.gen.ts`, which the browser entry imports. Vite writes them when it starts and when the pages change, so run `vite` or `vite build --app` once before the first type check. Commit both files, so that the type checker can read them in a fresh checkout. Add `*.gen.ts` to the app's `.prettierignore`, because Prettier would format them differently.
+
+The app's `tsconfig.json` needs these options:
+
+```json
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": ["vite/client", "@bartokjs/pages/env"],
+    "jsx": "react-jsx"
+  }
+}
+```
+
+- `allowImportingTsExtensions` allows an import path that ends with `.ts` or `.tsx`. The generated files import the pages that way, and so does an import of `./routes.gen.ts`. TypeScript only accepts the option together with `noEmit` or `emitDeclarationOnly`.
+- `"@bartokjs/pages/env"` has the types of the `?assets` imports in `src/routes.gen.ts`.
 
 ### Render options
 
@@ -180,6 +196,8 @@ A file in `src/routes` is a page (`*.page.*`) or a layout (`layout.*`, or with a
 
 ### Exports
 
+A page or a layout can only export the names in this list, and types. Any other export fails the build, and the error lists the names that the file can export. Move a value that another module needs, such as a constant or a helper function, into a module of its own.
+
 A page or a layout can export:
 
 - `default`: the component. A layout's component is optional, and it receives `children`.
@@ -194,7 +212,7 @@ A page or a layout can export:
   - An error map (`errorMap()`) in the hooks can replace the failure for a name with a response, for example with a redirect to a login page. That response is then handled as a redirect, as above.
   - A before-load function and a load function can return a response too, and it's handled the same way.
 - `renderOptions`: how the level's pages are rendered. See [Render options](#render-options). A level whose hooks, before-load function, or load function failed contributes no options, and neither do the levels inside it.
-- `common`: the values that the level reads from the common data, which any level's load function can set (`loaded(props, { common })`), with their defaults for when no level sets them. It isn't a component, so component refresh doesn't have to handle it: In development, an edit to it is shown without reloading the document, and an edit to the component next to it keeps the component's state (see `hot.ts` in [`src/readme.md`](src/readme.md)). The same is true of `head` and `boundaryHead`.
+- `common`: the values that the level reads from the common data, which any level's load function can set (`loaded(props, { common })`), with their defaults for when no level sets them. It isn't a component, so component refresh doesn't have to handle it: In development, an edit to it is shown without reloading the document, and an edit to the component next to it keeps the component's state (see `hot.ts` in [`src/readme.md`](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/src/readme.md)). The same is true of `head` and `boundaryHead`.
 - `Boundary`: the component that's rendered when the level refuses or fails, or when an inner level that has no `Boundary` of its own does.
   - **In the browser**, it's also the error boundary for a level that throws while it's rendered: its component, or anything inside it that none of the app's own error boundaries catches. The layouts outside the level stay as they are, the boundary receives the thrown value as `error` along with the status 500, and the level is rendered again when the page is shown again, by a navigation or after a form. The error is reported the way a browser reports an uncaught error (`reportError`), so the app's error tracking sees it. If a boundary throws too, the next boundary outward takes over, and after the last of them, the renderer's plain boundary.
   - **On the server**, `Boundary` is used for such a level too, and the page is rendered again for it. Nothing tells the server which level threw, so the page is rendered again with the page's own level as failed. If that throws as well, it's rendered with the layout around it as failed, and so on outward, until a render succeeds. The status is 500, the boundary receives no `error` (the thrown value stays on the server, where it's reported once), and no data of the inner levels is sent, as when a load function throws. A page that doesn't throw is rendered once.
@@ -260,7 +278,7 @@ export default function Inbox(props: Level["props"]) {
 - **The server gets one request** for all of a page's levels, as always. A `clientLoad` doesn't wait for that request unless it calls `serverData()`, so whatever it fetches itself is fetched in parallel, and the load functions of a page's levels run concurrently.
 - **The server gets no request at all** when every level of the page that has something on the server (hooks, a before-load function, or a load function) has a `clientLoad` too, and none of them calls `serverData()`. A load function that already has its data, in its own cache, shows the page without a request to the server. The request is sent when the first of them calls `serverData()`. Nothing on the server runs for a navigation that sends no request, not even a hook that guards the page: A `clientLoad` on the layout that has the guard opts into that. When a level has something on the server and no `clientLoad`, the request is sent at once, as before.
 - **On the server**, the page is rendered with what `serverLoad` returned, and the browser hydrates it with the same data. `clientLoad` runs right after that, with `serverData()` resolved from the document, and the page is rendered again with what it returned (unless that's the server's data unchanged). So a level's props are one or the other, and their type says so: `Levels["…"]["props"]` is the server's data or the browser's, and a component must treat a value that only the browser adds as optional.
-- **A client-rendered page** (see [Rendering modes](#rendering-modes)) has the `clientLoad`'s data from its first render, because there's nothing to hydrate.
+- **A client-rendered page** (see [Rendering modes](#rendering-modes)) has the `clientLoad`'s data from its first render, because there's nothing to hydrate. Its `props` type is the type of the `clientLoad`'s data alone.
 - **When the server responds with something else** (a redirect, a level that refused, another page), the browser does what the response says, and the `clientLoad`s' return values are discarded.
 - **A refetch** (`useRefetch()`) and a submitted form run `clientLoad` again, as they send a request to the server again.
 - **`clientLoad` is removed from the server build**, along with the imports that only it used, just as `serverLoad` is removed from the browser build.
@@ -286,10 +304,11 @@ export function clientBeforeLoad({
 
 ## Rendering modes
 
-The server renders a page and the browser hydrates it, unless the page's mode is `"client"`, which makes it a client-rendered page. You set the mode with a function that you give to `fsRoutes()`. It's called for each page when the routes are collected:
+The server renders a page and the browser hydrates it, unless the page's mode is `"client"`, which makes it a client-rendered page. You set the mode with the `mode` option of `pages()`, a function that's called for each page when the routes are collected:
 
 ```ts
-fsRoutes({
+// vite.config.ts
+pages({
   mode: (route) =>
     route.pattern.startsWith("/app")
       ? "client"
@@ -299,6 +318,8 @@ fsRoutes({
         : undefined,
 });
 ```
+
+`mode: () => "client"` makes every page client-rendered. An app that uses the plugins of `@bartokjs/pages/vite` directly gives the same option to `fsRoutes()`.
 
 The function receives the page's `pattern`, its file (`page`), and its `layouts`. It runs where Vite's config runs, so the command and the environment are available. It can return:
 
@@ -332,6 +353,7 @@ After the server and the client are built, the build starts the built server, re
 - A page's data is written to the path that the browser requests when a reader navigates to the page: `_app/data/pricing/data.json`. A page without server data has no data file.
 - A response that isn't an HTML document with the status 200 fails the build, and the error names the path and the status. A redirect fails the build too.
 - The build doesn't follow links. It writes the paths in the list and nothing else.
+- A path in the list can't have a query string or a hash. A prerendered file is the same for every query string, and its content is what the server rendered for the path alone. A page that depends on the query string must read it in the browser, in a `clientLoad`. If the page has nothing worth showing before the `clientLoad` has run, make it client-rendered; see [Rendering modes](#rendering-modes).
 
 The server is started with `node` and the server build's entry (`node dist/server/entry.server.js`), on a free port. The process has two more environment variables: `PORT`, which `serve()` reads when it's called without a `port`, and `BARTOK_PAGES_PRERENDER`, which is `"1"`. Pass an object to start the server another way:
 
@@ -351,8 +373,34 @@ pages({
 - A server that listens on `localhost` listens on one of its two addresses. When `url` has the host `localhost`, the build requests `127.0.0.1` and `[::1]` as well, and uses the address that responds.
 - `command: false` starts nothing. The build requests the pages from a server that's already running at `url`.
 - `timeout` is how long the build waits for the server's first response, in milliseconds. The default is 30 seconds.
+- `notFound: true` writes `404.html`, for a static file host; see [Static sites](#static-sites).
 
 On a server with a file system, `staticFiles()` serves the prerendered files; see [Serving the client build's files](#serving-the-client-builds-files). A worker on Cloudflare doesn't need anything: Cloudflare serves a static asset before it invokes the worker, and it serves `pricing.html` at `/pricing`. It redirects `/pricing.html` and `/pricing/` to `/pricing`.
+
+## Static sites
+
+An app whose pages are all prerendered can be deployed to a static file host, with no server at run time. `dist/client` is the complete site: the prerendered pages, their data files, the scripts and style sheets, and the `public` folder's files.
+
+```ts
+// vite.config.ts
+pages({
+  prerender: {
+    paths: ["/", "/pricing", ...slugs.map((slug) => `/links/${slug}`)],
+    notFound: true,
+  },
+});
+```
+
+- **The app still needs a server entry.** The build starts the built server to request the pages, and nothing runs the server after the build. The server entry from [Setup](#setup) works unchanged. `staticFiles()` is optional in it, because the host serves the files.
+- **Every page must be in `paths`,** and a page with a parameter in its path must be there once for each value. A path that isn't in the list has no file, so the host can't serve the page at its URL. Vite's config can import the module that has the values, as `slugs` above.
+- **A `serverLoad` runs when the app is built.** Its data is in the page's file and in the page's data file. Server forms, mutations, and queries need a server, so they don't work on a static site.
+- **Pages can be hydrated or client-rendered.** By default, a page's file has the HTML that the server rendered. With `mode: () => "client"`, every file is a shell, and the browser renders the page; see [Rendering modes](#rendering-modes).
+- **`notFound: true` writes `404.html`.** The build requests `/404` and writes the response as `404.html`. The response must be an HTML document, with the status 404 or 200. Add a catch-all page at the root, `[...notFound].page.tsx`, to respond at that path, or name a page's path with `notFound: "/not-found"`. Hosts such as [Cloudflare Pages](https://developers.cloudflare.com/pages/configuration/serving-pages/) and [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-custom-404-page-for-your-github-pages-site) send `404.html` for a path that has no file.
+- **With hydrated pages, `404.html` has the catch-all page as the server rendered it.** Every URL without a file shows that page.
+- **With client-rendered pages, `404.html` is a shell,** and the browser renders the page that matches the URL that it's at: the catch-all page, or a page with a parameter (`/links/nope` matches `links/[slug].page.tsx`). That page must have nothing on the server in any of its levels, such as a `serverLoad`. A URL without a file has no data file either, so the browser can't get the page's data, and it shows the renderer's plain boundary with the status 404. A page with a parameter that loads its data in a `clientLoad` must handle a value that doesn't exist.
+- **`dist/client/.vite/manifest.json` is Vite's manifest of the client build.** The site doesn't request it, so you can delete it before you deploy.
+
+Not available yet: a build that needs no server entry, and a check that every page is in `paths`.
 
 ## Serving the client build's files
 
@@ -431,7 +479,7 @@ if (import.meta.hot) {
 - **The entry closes the server that its last run started.** After an edit, Vite runs the entry again in the same process, and the old server still has the port. The entry keeps its server in `import.meta.hot.data` and doesn't close it in `dispose`, because a full reload doesn't call `dispose`; see [Hot reloading on the server](#hot-reloading-on-the-server).
 - **`bartokjs/serve` needs a setting in development.** That entry selects the runtime's `serve()` by the package's export conditions, and Vite resolves a dependency of the server with Node's conditions. Name the runtime's condition in `ssr.resolve.externalConditions`: `["bun", "node"]`, or `["deno", "node"]`. An import of `bartokjs/bun` or `bartokjs/deno` needs no setting.
 
-[`examples/pages-custom-server`](../../examples/pages-custom-server) is an app with this setup, on Bun.
+[`examples/pages-custom-server`](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-custom-server) is an app with this setup, on Bun.
 
 ## On Cloudflare Workers
 
@@ -488,7 +536,7 @@ export default {
 - **A worker that imports `node:async_hooks`**, for `AsyncLocalStorage`, needs the `nodejs_compat` compatibility flag: `compatibilityFlags: ["nodejs_compat"]` in the worker's configuration. Bartok Pages and its renderers don't import it.
 - **Name the dependencies that Vite finds late.** Cloudflare's plugin pre-bundles the worker's dependencies before the worker starts. Vite finds most of them by scanning the app's source, and it finds the others when the worker first runs (`new dependencies optimized` in Vite's log). The worker is reloaded then. A reload while the worker is still starting can load a package twice, and Vite exits with `error when starting dev server`. Dependencies that are named in `environments.ssr.optimizeDeps.include` are pre-bundled at the start. With Preact's preset, name `preact/debug`, `preact/devtools`, and `preact/jsx-dev-runtime`.
 
-[`examples/pages-cloudflare`](../../examples/pages-cloudflare) is an app with this setup.
+[`examples/pages-cloudflare`](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-cloudflare) is an app with this setup.
 
 ## On Fastly Compute
 
@@ -543,10 +591,10 @@ if (command === "build") {
 - **A service has no file system**, so `staticFiles()` doesn't work there. [Fastly's static publisher](https://github.com/fastly/compute-js-static-publish) puts the client build's files into a KV Store (`compute-js-static-publish publish-content`, after `vite build --app`), and its `PublisherServer` serves them. The service must look for a file before it runs the app: A prerendered page is a file, and its page's route would respond otherwise. In the publisher's config, `autoExt: [".html"]` serves `pricing.html` at `/pricing`, and `staticItems: ["/_app/assets/"]` gives Vite's files a long `max-age`. `PublisherServer` sends a compressed file without `vary: accept-encoding`, so add that header to its responses, as the example does.
 - **`fastly()` comes before `pages()` when the app prerenders.** The plugin then compiles the service before the build requests the pages. The prerender command publishes the files and starts the compiled service: `compute-js-static-publish publish-content --local && fastly compute serve --file dist/server/app.wasm --addr 127.0.0.1:4173`, with `url: "http://127.0.0.1:4173"`. Publish again after the build, so the KV Store has the prerendered pages.
 - **Fastly's local server gives a request 128 MB of memory.** In development, React is over that limit unless `keepProcessEnv` is `false`, which loads one of React's two builds, and the pre-bundled dependencies are minified. Both settings are in the config above.
-- **Every request runs in its own instance of the service.** Module-level state lasts for one request, so an in-memory store is empty for every request. Keep such state in one of Fastly's stores, like a KV Store. [Fastly Compute](../bartokjs/docs/fastly-compute.md) describes this limit and the platform's other limits.
+- **Every request runs in its own instance of the service.** Module-level state lasts for one request, so an in-memory store is empty for every request. Keep such state in one of Fastly's stores, like a KV Store. [Fastly Compute](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/fastly-compute.md) describes this limit and the platform's other limits.
 - **A service has no `AsyncLocalStorage`.** A module that imports `node:async_hooks` doesn't run there.
 
-[`examples/pages-fastly`](../../examples/pages-fastly) is an app with this setup, with a prerendered page and the publisher's configuration.
+[`examples/pages-fastly`](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-fastly) is an app with this setup, with a prerendered page and the publisher's configuration.
 
 ## Hot reloading on the server
 
@@ -827,6 +875,8 @@ Bartok Pages reserves two things, and the app is free to name everything else:
 - **Paths under `/_app`.**
   - `/_app/data<the page's path>/data.json`: a page's data, which the browser requests when it navigates to the page, with the page's query string. For `/orgs/acme?tab=2`, it's at `/_app/data/orgs/acme/data.json?tab=2`. A hook that depends on the path should call `pagePathOf(ctx.request)`, which returns the page's path for both requests.
   - `/_app/fn/…`: the mutations and the queries, each under the path that the pages behind its layouts share.
+  - `/_app/assets/…`: the scripts and the style sheets that Vite built.
+  - A path under `/_app/data` or `/_app/fn` that no page and no server function has gets an empty 404 response, for every method. A catch-all page doesn't handle these paths.
 - **Query parameters whose names begin with an underscore.**
   - `_action`, on a page's own URL and on its data URL: the name of the server form that's submitted there. It's removed from the URL that the visitor ends up at.
   - `_input`, on a query's URL: the query's argument, as devalue serialized it.
@@ -835,7 +885,7 @@ More of either may be added, so an app must not have a page under `/_app`, or a 
 
 ## The package's source
 
-See [`src/readme.md`](src/readme.md) for a description of each module, if you want to read or change the package's source. The [playground](../../playgrounds/preact) is the app that new features are tried in.
+See [`src/readme.md`](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/src/readme.md) for a description of each module, if you want to read or change the package's source. The [playground](https://github.com/bartokjs/bartokjs/tree/main/playgrounds/preact) is the app that new features are tried in.
 
 ## License and credits
 

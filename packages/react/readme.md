@@ -1,10 +1,10 @@
 # Bartok Pages for React
 
-`@bartokjs/react` is the [React](https://react.dev) renderer for [Bartok Pages](../pages), a metaframework built on top of Bartok and Vite. It renders the pages on the server as a stream, hydrates them in the browser, and exports the components and the hooks that pages use.
+`@bartokjs/react` is the [React](https://react.dev) renderer for [Bartok Pages](https://github.com/bartokjs/bartokjs/tree/main/packages/pages), a metaframework built on top of Bartok and Vite. It renders the pages on the server as a stream, hydrates them in the browser, and exports the components and the hooks that pages use.
 
 ```sh
 npm install bartokjs @bartokjs/pages @bartokjs/react react react-dom
-npm install -D vite @vitejs/plugin-react
+npm install -D vite @vitejs/plugin-react vavite
 ```
 
 ```ts
@@ -15,7 +15,7 @@ import { pages } from "@bartokjs/react/vite";
 import { Link, useLocation } from "@bartokjs/react";
 ```
 
-See [Setup](../pages/readme.md#setup) in the readme of Bartok Pages for a complete app.
+See [Setup](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#setup) in the readme of Bartok Pages for a complete app.
 
 ## Components and hooks
 
@@ -24,7 +24,15 @@ See [Setup](../pages/readme.md#setup) in the readme of Bartok Pages for a comple
 - `Link` is a link that navigates to a page of the app without a full page load. It renders an `<a>` and takes the props of an `<a>`, and these:
   - `replace` and `scroll`, the navigation's options.
   - `prefetch`: when the page's modules are prefetched, before a click. The default is `"hover"`.
-  - `preload`: whether the page's data is prefetched at the same time.
+    - `"eager"`: as soon as the link is in the document.
+    - `"viewport"`: when the link first enters the viewport.
+    - `"idle"`: when the link is in the viewport and the browser is idle. It falls back to `"hover"` in a browser without `requestIdleCallback()`.
+    - `"hover"`: when the pointer enters the link, when the link is touched, or when it receives the focus.
+    - `"tap"`: when a click or a touch begins.
+    - `"never"`: not before the click.
+  - `preload`: whether the page's data is requested from the server at the same time. The default is `false`. The data is kept for ten seconds, and for one URL at a time. A `clientLoad` doesn't run before the navigation.
+
+  A navigation to a page whose modules are already loaded only sends a request if the page has data on the server. So a page without server data that was prefetched opens without a network connection.
 
   It sets `aria-current="page"` when it links to the page that's shown, and `data-pending` while the page that it links to is being navigated to.
 
@@ -32,10 +40,10 @@ See [Setup](../pages/readme.md#setup) in the readme of Bartok Pages for a comple
 - `useLocation()` returns `current`, the URL of the component's page, and `pending`, the URL of the page that's being navigated to. `current` is the page's own URL from the page's first render on.
 - `useNavigate()` returns a function that navigates to a URL, like a clicked `Link`.
 - `useNavigationBlocker(condition)` holds back navigations to another page while `condition` is true, for a page with changes that would be lost. It returns `isBlocking`, `leave()`, and `stay()`, so that the component can ask the visitor.
-- `useForm(serverForm, options)` returns the props that submit a `<form>` to a server form, and the form's state. See [Server forms](../pages/readme.md#server-forms) for the details.
-- `useRefetch(options)` fetches the page's data again. See [Refetching a page's data](../pages/readme.md#refetching-a-pages-data) for the details.
+- `useForm(serverForm, options)` returns the props that submit a `<form>` to a server form, and the form's state. See [Server forms](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#server-forms) for the details.
+- `useRefetch(options)` fetches the page's data again. See [Refetching a page's data](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#refetching-a-pages-data) for the details.
 
-The package has no component or hook for the document's head. A page or a layout sets its title and its tags with its `head` export. See [Exports](../pages/readme.md#exports) for the details.
+The package has no component or hook for the document's head. A page or a layout sets its title and its tags with its `head` export. See [Exports](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#exports) for the details.
 
 ## The Vite plugin
 
@@ -82,7 +90,7 @@ React 19 is required, for `use()` and for `ref` as a prop of `Link`. React, Reac
 
 ## The package's source
 
-See [`src/readme.md`](src/readme.md) for a description of the modules, if you want to read or change the package's source.
+See [`src/readme.md`](https://github.com/bartokjs/bartokjs/blob/main/packages/react/src/readme.md) for a description of the modules, if you want to read or change the package's source.
 
 ## License and credits
 
