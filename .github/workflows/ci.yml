@@ -1,14 +1,31 @@
-name: Tests on macOS and Windows
+name: Full tests
 
-# The packages' own tests on the systems that the code quality checks do not
-# run on. Started by hand: what needs Docker, Viceroy or a browser runs on
-# Linux alone, in the code quality checks.
+# Everything that the code quality checks leave out: the packages' tests on
+# every version of Node, with Bun, Deno, Redis and a service of S3's
+# protocol, the tests that span packages, and the pages in a browser. For a
+# pull request, every night that follows a day with a commit, and by hand:
+#
+#   gh workflow run ci.yml
+#   gh workflow run ci.yml -f linux=false -f os='["windows-latest"]'
 on:
   workflow_dispatch:
     inputs:
+      linux:
+        description: Run the tests on Linux
+        type: boolean
+        default: true
       os:
-        description: The systems to run on, as a JSON array
-        default: '["macos-latest", "windows-latest"]'
+        description: 'Other systems to run the packages'' tests on, as a JSON array: ["macos-latest", "windows-latest"]'
+        default: "[]"
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *"
+
+# A newer run for the same branch or pull request replaces the one that is
+# still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -17,13 +34,226 @@ defaults:
   run:
     working-directory: .
 
+env:
+  VICEROY_VERSION: 0.23.0
+  FASTLY_CLI_VERSION: 18.0.0
+  VERSITYGW_VERSION: v1.12.0
+
 jobs:
+  # Whether there is anything to test on Linux: at night, only after a day
+  # with a commit.
+  wanted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    name: Whether to run
+    outputs:
+      linux: ${{ steps.say.outputs.linux }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Say whether the tests on Linux run
+        id: say
+        env:
+          EVENT: ${{ github.event_name }}
+          LINUX: ${{ inputs.linux }}
+        run: |
+          if [ "$EVENT" = "schedule" ]; then
+            if [ -n "$(git log -1 --since='25 hours ago' --format=%H)" ]; then
+              echo "linux=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "linux=false" >> "$GITHUB_OUTPUT"
+            fi
+          elif [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "linux=$LINUX" >> "$GITHUB_OUTPUT"
+          else
+            echo "linux=true" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
+    needs: wanted
+    if: needs.wanted.outputs.linux == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+        node_version: [22, 24, 26]
+      fail-fast: false
+    name: "Tests on node-${{ matrix.node_version }}, ${{ matrix.os }}"
+    env:
+      # The tests that need a service are skipped without these. Here they
+      # run: the store of the rate limiter against Redis, and the S3 storage
+      # against Versity Gateway, both started below.
+      BARTOK_TEST_REDIS: 127.0.0.1:6379
+      BARTOK_TEST_S3: >-
+        [{"name":"versitygw","endpoint":"http://127.0.0.1:7070","region":"us-east-1","bucket":"bartok-test","accessKeyId":"bartok","secretAccessKey":"bartok-secret"}]
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set node version to ${{ matrix.node_version }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node_version }}
+          check-latest: true
+          cache: "pnpm"
+
+      # The suites that run a server on Bun and on Deno fail in CI when
+      # the runtime is missing, where on a developer's machine they skip.
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install Deno
+        uses: denoland/setup-deno@v2
+
+      # Fastly's local server, for the tests of Fastly Compute in `tests/e2e`,
+      # which the newest Node alone runs. It is not on npm, and in CI those
+      # tests fail without it.
+      - name: Install Viceroy
+        if: matrix.node_version == 26
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/fastly/Viceroy/releases/download/v${VICEROY_VERSION}/viceroy_v${VICEROY_VERSION}_linux-amd64.tar.gz" \
+            | tar -xz -C "$HOME/.local/bin" viceroy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/viceroy" --version
+
+      # A service of S3's protocol. It is started here and not as a service
+      # container, which cannot be given the arguments that it needs. A
+      # bucket of its `posix` backend is a folder.
+      - name: Start Versity Gateway
+        run: |
+          docker run -d --name versitygw -p 127.0.0.1:7070:7070 \
+            -e ROOT_ACCESS_KEY=bartok -e ROOT_SECRET_KEY=bartok-secret \
+            "versity/versitygw:${VERSITYGW_VERSION}" posix /tmp
+          sleep 2
+          docker exec versitygw mkdir /tmp/bartok-test
+
+      - name: Install
+        run: pnpm install
+
+      - name: Build
+        run: pnpm run build
+
+      # The checks of the types, the lint and the tests of every package. One
+      # package at a time: a runner has four cores, and with four packages at
+      # once the tests that wait for Vite to see a file change run out of
+      # time. And to the end, so that one run shows every package that fails:
+      # without an order too, since pnpm leaves out what depends on a package
+      # that failed. The pages in a browser have a job of their own, below.
+      - name: Run the tests
+        if: matrix.node_version != 26
+        run: >-
+          pnpm -r --filter "!@bartokjs/template-*" --filter "!@bartokjs/tests-pages"
+          --filter "!@bartokjs/tests-e2e" --filter "!@bartokjs/tests-realworld"
+          --workspace-concurrency=1 --no-sort --no-bail --stream run test
+
+      # The newest Node also runs what does not depend on the version of
+      # Node: the adapters in workerd, the functions of AWS Lambda in Docker
+      # and the service of Fastly Compute in Viceroy (`tests/e2e`), and the
+      # RealWorld API with its copies on three other frameworks
+      # (`tests/realworld`).
+      - name: Run the tests, with the end-to-end tests
+        if: matrix.node_version == 26
+        run: >-
+          pnpm -r --filter "!@bartokjs/template-*" --filter "!@bartokjs/tests-pages"
+          --workspace-concurrency=1 --no-sort --no-bail --stream run test
+
+      - name: What Versity Gateway printed
+        if: failure()
+        run: docker logs versitygw
+
+  # The pages in a browser: one app in every setup, for each renderer. They
+  # are the slowest part, so each renderer has a job of its own, beside the
+  # others.
+  pages:
+    needs: wanted
+    if: needs.wanted.outputs.linux == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        renderer: [react, preact]
+      fail-fast: false
+    name: "The pages in a browser, with ${{ matrix.renderer }}"
+    env:
+      TEST_RENDERERS: ${{ matrix.renderer }}
+      # The Fastly CLI runs the Viceroy that is installed below, and
+      # downloads none.
+      FASTLY_VICEROY_USE_PATH: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set node version to 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          check-latest: true
+          cache: "pnpm"
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install Deno
+        uses: denoland/setup-deno@v2
+
+      # What was built for Fastly Compute runs in Viceroy, and in development
+      # the plugin for Vite starts Fastly's local server through the Fastly
+      # CLI, which needs no login for that.
+      - name: Install Viceroy and the Fastly CLI
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/fastly/Viceroy/releases/download/v${VICEROY_VERSION}/viceroy_v${VICEROY_VERSION}_linux-amd64.tar.gz" \
+            | tar -xz -C "$HOME/.local/bin" viceroy
+          curl -fsSL "https://github.com/fastly/cli/releases/download/v${FASTLY_CLI_VERSION}/fastly_v${FASTLY_CLI_VERSION}_linux-amd64.tar.gz" \
+            | tar -xz -C "$HOME/.local/bin" fastly
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/viceroy" --version
+          "$HOME/.local/bin/fastly" version
+
+      - name: Install
+        run: pnpm install
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Install Chromium
+        run: pnpm --filter @bartokjs/tests-pages exec playwright install --with-deps --only-shell chromium
+
+      - name: Disable AppArmor's restriction of user namespaces, for Chromium's sandbox
+        run: echo 0 | sudo tee /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+
+      - name: Run the tests of the pages
+        run: pnpm --filter @bartokjs/tests-pages run test
+
+  # The packages' own tests on the systems that the others do not run on,
+  # when a run that was started by hand names any: what needs Docker, Viceroy
+  # or a browser runs on Linux alone.
+  other-systems:
+    if: github.event_name == 'workflow_dispatch' && inputs.os != '[]'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       matrix:
-        os: ${{ fromJSON(inputs.os) }}
+        os: ${{ fromJSON(inputs.os || '[]') }}
         node_version: [26]
       fail-fast: false
     name: "Tests on node-${{ matrix.node_version }}, ${{ matrix.os }}"
@@ -55,7 +285,6 @@ jobs:
       - name: Build
         run: pnpm run build
 
-      # One package at a time, without an order and to the end, as in the
-      # code quality checks.
+      # One package at a time, without an order and to the end, as on Linux.
       - name: Run the packages' tests
         run: pnpm -r --filter "./packages/*" --filter "./tests/integrations" --filter "!@bartokjs/template-*" --workspace-concurrency=1 --no-sort --no-bail --stream run test
