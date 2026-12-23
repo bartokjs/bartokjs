@@ -6,6 +6,8 @@ All 19 routes of the API are there, and the API tests pass.
 
 The same API is here three times more, each written the way its framework is meant to be used: on [Fastify](https://fastify.dev) in `fastify/`, on [Hono](https://hono.dev) in `hono/`, and on [Elysia](https://elysiajs.com) in `elysia/`. They use the same store and pass the same tests, so that the four can be read side by side and measured under the same load.
 
+See [Results under load](results.md) for how the four compare on Node.
+
 ```sh
 pnpm build                                   # the app imports the built package
 pnpm --filter @bartokjs/tests-realworld test
@@ -103,7 +105,7 @@ gh workflow run bench.yml -f rounds=3 -f only=bartok-plain,fastify
 
 The workflow `bench.yml` runs `load/run.ts` on one of GitHub's hosted runners and writes the report to the run's summary. It's started by hand only. Its defaults are five rounds of the servers on Node, with `fastify-plain-json`, `hono-fast-jwt`, and `elysia-fast-jwt`.
 
-A runner has four virtual CPUs, which the server and Vegeta share, and its processor model changes from run to run. Requests a second from two runs can't be compared. Compare the servers within one run, and start several runs to see how far the ratios between them move.
+A runner has four virtual CPUs, which the server and Vegeta share, and its processor model changes from run to run. Requests a second from two runs can't be compared. Compare the servers within one run, and start several runs to see how far the ratios between them move. See [Results under load](results.md) for six runs of 2026-12-23.
 
 ### Memory
 
