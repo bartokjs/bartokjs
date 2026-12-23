@@ -561,7 +561,7 @@ describe("the written routes of an app with server forms", () => {
 		);
 		expect(code).not.toContain("forms");
 		expect(code).not.toContain("mutations");
-		expect(code).toContain(`/** The routes of the pages, for the server. */`);
+		expect(code).toContain(`/** The pages' routes, for the server. */`);
 	});
 
 	describe("and with mutations", () => {
@@ -714,7 +714,7 @@ describe("the written routes of an app with server forms", () => {
 				/\tfurther,\n\tmutations,\n\tpage,|\tforms,\n\tmutations,\n\tpage,/,
 			);
 			expect(code).toContain(
-				` * The routes of the pages, for the server, and those of the functions`,
+				` * The pages' routes, for the server, and the routes of the server functions`,
 			);
 			// A mutation is in no page's table of forms.
 			expect(code).toContain(`"${send.id}": () => import`);

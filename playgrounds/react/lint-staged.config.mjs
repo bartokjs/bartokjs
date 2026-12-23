@@ -6,5 +6,5 @@ export default {
 	// The list of what is not formatted is the root's: Prettier would look
 	// for one in this folder, where it is run. The written routes
 	// (`*.gen.ts`) are in it.
-	"*": "prettier --ignore-unknown --write --ignore-path ../.prettierignore",
+	"*": "prettier --ignore-unknown --write --ignore-path ../../.prettierignore",
 };
