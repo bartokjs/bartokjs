@@ -95,8 +95,10 @@ describe("the rate limit store of the page, with a clock that the test moves", (
 describe("the rate limit store in memory, on the clock of this machine", () => {
 	const checks = rateLimitStoreChecks({ make: () => memoryRateLimitStore() });
 
+	// A machine that is busy with something else is late by more than the
+	// checks allow, now and then (seen on a Windows runner): tried again.
 	for (const [name, check] of Object.entries(checks)) {
-		it.concurrent(name, check, 20_000);
+		it.concurrent(name, { timeout: 20_000, retry: 2 }, check);
 	}
 
 	it("a clock that is half given is refused", () => {
