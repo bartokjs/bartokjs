@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "@vercel/functions": "^3.12.2",
-    "bartokjs": "^0.1.1"
+    "bartokjs": "^0.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
