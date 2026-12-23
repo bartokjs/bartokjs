@@ -118,9 +118,11 @@ jobs:
       # Docker, the service of Fastly Compute in Viceroy. One package at a
       # time: a runner has four cores, and with four packages at once the
       # tests that wait for Vite to see a file change run out of time. And
-      # to the end, so that one run shows every package that fails.
+      # to the end, so that one run shows every package that fails: without
+      # an order too, since pnpm leaves out what depends on a package that
+      # failed.
       - name: Run code quality checks and tests
-        run: pnpm -r --filter "!@bartokjs/template-*" --workspace-concurrency=1 --no-bail --stream run test
+        run: pnpm -r --filter "!@bartokjs/template-*" --workspace-concurrency=1 --no-sort --no-bail --stream run test
 
       - name: What Versity Gateway printed
         if: failure()

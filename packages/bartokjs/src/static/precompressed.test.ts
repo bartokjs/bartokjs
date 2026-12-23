@@ -96,7 +96,8 @@ describe.each([
 						found.path.endsWith(".js") ? "text/x-script" : undefined,
 					headers: (found) => ({
 						vary: "origin",
-						"x-asked": found.path.slice(dir.length),
+						// The path is the file system's: Windows has `\`.
+						"x-asked": found.path.slice(dir.length).replaceAll("\\", "/"),
 					}),
 				}),
 			)

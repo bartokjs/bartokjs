@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 // The core as it is written, as in tsconfig.json.
@@ -12,7 +13,7 @@ export default defineConfig({
 	resolve: {
 		alias: sources.map(([name, file]) => ({
 			find: new RegExp(`^${name}$`),
-			replacement: new URL(file, import.meta.url).pathname,
+			replacement: fileURLToPath(new URL(file, import.meta.url)),
 		})),
 	},
 	test: {

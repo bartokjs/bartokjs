@@ -1,6 +1,7 @@
 import { createServer, request as nodeRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
 import {
 	afterAll,
 	afterEach,
@@ -311,7 +312,7 @@ describe("what is not kept", () => {
 
 		expect(
 			await keptAfter((_n, ctx) =>
-				file(ctx.request, new URL(import.meta.url).pathname),
+				file(ctx.request, fileURLToPath(import.meta.url)),
 			),
 		).toBe(false);
 	});

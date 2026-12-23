@@ -2,13 +2,14 @@
 // URL that runs in a process of its own: once with the handler that
 // answers with a response that is whole, and once with the one that
 // streams.
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import {
 	describeFetchAdapter,
 	type FetchAdapterHelpers,
 } from "../adapter-fetch/suite.ts";
 
-const fixture = new URL("fixture.ts", import.meta.url).pathname;
+const fixture = fileURLToPath(new URL("fixture.ts", import.meta.url));
 
 function more(streaming: boolean) {
 	return ({ origin, seen }: FetchAdapterHelpers): void => {

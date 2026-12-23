@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 // The core as it is written, as in tsconfig.json.
@@ -6,20 +7,21 @@ export default defineConfig({
 		alias: [
 			{
 				find: /^bartokjs$/,
-				replacement: new URL("../bartokjs/src/index.ts", import.meta.url)
-					.pathname,
+				replacement: fileURLToPath(
+					new URL("../bartokjs/src/index.ts", import.meta.url),
+				),
 			},
 			{
 				find: /^bartokjs\/adapter$/,
-				replacement: new URL("../bartokjs/src/adapter.ts", import.meta.url)
-					.pathname,
+				replacement: fileURLToPath(
+					new URL("../bartokjs/src/adapter.ts", import.meta.url),
+				),
 			},
 			{
 				find: /^bartokjs\/server-base$/,
-				replacement: new URL(
-					"../bartokjs/src/serve/server-base.ts",
-					import.meta.url,
-				).pathname,
+				replacement: fileURLToPath(
+					new URL("../bartokjs/src/serve/server-base.ts", import.meta.url),
+				),
 			},
 		],
 	},

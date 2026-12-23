@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { describeFetchAdapter } from "../../bartokjs/src/adapter-fetch/suite.ts";
 
@@ -10,7 +11,7 @@ describeFetchAdapter({
 	args: [
 		"--import",
 		new URL("fixture-hooks.mjs", import.meta.url).href,
-		new URL("fixture.ts", import.meta.url).pathname,
+		fileURLToPath(new URL("fixture.ts", import.meta.url)),
 	],
 	// The library answers these by itself, and the handler is not asked.
 	refuses: [

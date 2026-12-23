@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { describeFetchAdapter } from "../adapter-fetch/suite.ts";
 import { chain } from "../http.ts";
@@ -129,7 +130,7 @@ describeFetchAdapter({
 	title: "on Deno",
 	adapter: "deno",
 	command: "deno",
-	args: ["run", "-A", new URL("fixture.ts", import.meta.url).pathname],
+	args: ["run", "-A", fileURLToPath(new URL("fixture.ts", import.meta.url))],
 	more({ origin, raw, chunkedPost, statusOf, bodyOf, seen }) {
 		describe("what only Deno has", () => {
 			// Deno has such a header in two forms, so it cannot be cut off

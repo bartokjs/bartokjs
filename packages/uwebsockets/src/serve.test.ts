@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, test } from "vitest";
 import { describeServe } from "../../bartokjs/src/serve/suite.ts";
 import { OWN_CHECKS } from "./fixture-serve-checks.ts";
@@ -6,7 +7,7 @@ import { OWN_CHECKS } from "./fixture-serve-checks.ts";
 const args = [
 	"--import",
 	new URL("fixture-hooks.mjs", import.meta.url).href,
-	new URL("fixture-serve.ts", import.meta.url).pathname,
+	fileURLToPath(new URL("fixture-serve.ts", import.meta.url)),
 ];
 
 // What every `serve()` of the core is tested with, on the one of this

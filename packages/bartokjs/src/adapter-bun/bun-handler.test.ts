@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { describeFetchAdapter } from "../adapter-fetch/suite.ts";
 import { chain } from "../http.ts";
@@ -78,7 +79,7 @@ describeFetchAdapter({
 	title: "on Bun",
 	adapter: "bun",
 	command: "bun",
-	args: [new URL("fixture.ts", import.meta.url).pathname],
+	args: [fileURLToPath(new URL("fixture.ts", import.meta.url))],
 	more({ origin, raw, post, chunkedPost, statusOf, bodyOf, seen }) {
 		describe("what only Bun has", () => {
 			test("its adapter has Bun's server and Bun's request", async () => {

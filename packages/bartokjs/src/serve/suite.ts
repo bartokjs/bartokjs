@@ -59,6 +59,11 @@ afterAll(() => {
 	rmSync(tlsDir, { recursive: true });
 });
 
+// Windows has no signals: `kill()` ends a process there at once, whatever
+// it listens for, so what a server does when one comes cannot be asked.
+const noSignals = process.platform === "win32";
+const signalled = test.skipIf(noSignals);
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function describeServe({ runtime, command, args }: ServeSuite): void {
@@ -189,59 +194,71 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 				expect(await response.json()).toMatchObject({ scheme: "http" });
 			});
 
-			test("a signal lets a request in flight finish, and ends the process", async () => {
-				const origin = await start({ gracefulShutdown: 5000 });
+			signalled(
+				"a signal lets a request in flight finish, and ends the process",
+				async () => {
+					const origin = await start({ gracefulShutdown: 5000 });
 
-				const answer = fetch(`${origin}/slow`).then((r) => r.text());
-				await held(origin);
-				child!.kill("SIGTERM");
+					const answer = fetch(`${origin}/slow`).then((r) => r.text());
+					await held(origin);
+					child!.kill("SIGTERM");
 
-				expect(await answer).toBe("late");
-				expect(await endsWithin(2000)).toBe(0);
-				// Nobody can press a key for a SIGTERM.
-				expect(output).toContain("Shutting down in 5 seconds...\n");
-				expect(output).toContain("Server closed.");
-			});
+					expect(await answer).toBe("late");
+					expect(await endsWithin(2000)).toBe(0);
+					// Nobody can press a key for a SIGTERM.
+					expect(output).toContain("Shutting down in 5 seconds...\n");
+					expect(output).toContain("Server closed.");
+				},
+			);
 
-			test("the countdown is one line where the output is no terminal", async () => {
-				const origin = await start({ gracefulShutdown: 1500 });
+			signalled(
+				"the countdown is one line where the output is no terminal",
+				async () => {
+					const origin = await start({ gracefulShutdown: 1500 });
 
-				void fetch(`${origin}/hang`).catch(() => {});
-				await held(origin);
-				child!.kill("SIGINT");
+					void fetch(`${origin}/hang`).catch(() => {});
+					await held(origin);
+					child!.kill("SIGINT");
 
-				expect(await endsWithin(3000)).toBe(0);
-				expect(output.match(/Shutting down.*/g)).toEqual([
-					"Shutting down in 2 seconds... Press Ctrl+C again to force.",
-				]);
-			});
+					expect(await endsWithin(3000)).toBe(0);
+					expect(output.match(/Shutting down.*/g)).toEqual([
+						"Shutting down in 2 seconds... Press Ctrl+C again to force.",
+					]);
+				},
+			);
 
-			test("a signal ends the process when every server has closed, not the first", async () => {
-				const origin = await start({ gracefulShutdown: 5000, idle: true });
+			signalled(
+				"a signal ends the process when every server has closed, not the first",
+				async () => {
+					const origin = await start({ gracefulShutdown: 5000, idle: true });
 
-				// The other server has nothing to wait for, and is closed at once.
-				const answer = fetch(`${origin}/slow`).then(
-					(r) => r.text(),
-					() => "cut off",
-				);
-				await held(origin);
-				child!.kill("SIGTERM");
+					// The other server has nothing to wait for, and is closed at once.
+					const answer = fetch(`${origin}/slow`).then(
+						(r) => r.text(),
+						() => "cut off",
+					);
+					await held(origin);
+					child!.kill("SIGTERM");
 
-				expect(await answer).toBe("late");
-				expect(await endsWithin(2000)).toBe(0);
-			});
+					expect(await answer).toBe("late");
+					expect(await endsWithin(2000)).toBe(0);
+				},
+			);
 
-			test("a connection that is kept alive does not keep the server", async () => {
-				const origin = await start({ gracefulShutdown: 5000 });
+			signalled(
+				"a connection that is kept alive does not keep the server",
+				async () => {
+					const origin = await start({ gracefulShutdown: 5000 });
 
-				// `fetch` keeps the connection for the next request.
-				await (await fetch(`${origin}/info`)).text();
-				child!.kill("SIGTERM");
+					// `fetch` keeps the connection for the next request.
+					await (await fetch(`${origin}/info`)).text();
+					child!.kill("SIGTERM");
 
-				expect(await endsWithin(2000)).toBe(0);
-			});
+					expect(await endsWithin(2000)).toBe(0);
+				},
+			);
 
-			test("a second signal does not wait", async () => {
+			signalled("a second signal does not wait", async () => {
 				const origin = await start({ gracefulShutdown: 5000 });
 
 				const answer = fetch(`${origin}/hang`).then(
@@ -258,39 +275,54 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 				expect(await answer).toBe("cut off");
 			});
 
-			test("after a signal, what onClosed returns is waited for", async () => {
-				const origin = await start({ gracefulShutdown: 5000, closes: 300 });
-				// The line that was read may come before the signals are
-				// listened for: an answer does not.
-				await (await fetch(`${origin}/info`)).text();
-				child!.kill("SIGTERM");
+			signalled(
+				"after a signal, what onClosed returns is waited for",
+				async () => {
+					const origin = await start({ gracefulShutdown: 5000, closes: 300 });
+					// The line that was read may come before the signals are
+					// listened for: an answer does not.
+					await (await fetch(`${origin}/info`)).text();
+					child!.kill("SIGTERM");
 
-				expect(await endsWithin(3000)).toBe(0);
-				expect(output).toContain("closing the rest\nthe rest is closed\n");
-			});
+					expect(await endsWithin(3000)).toBe(0);
+					expect(output).toContain("closing the rest\nthe rest is closed\n");
+				},
+			);
 
-			test("a second signal ends the wait for what onClosed returns", async () => {
-				const origin = await start({ gracefulShutdown: 5000, closes: "never" });
-				await (await fetch(`${origin}/info`)).text();
-				child!.kill("SIGINT");
-				await sleep(300);
-				expect(output).toContain("closing the rest");
-				expect(child!.exitCode).toBe(null);
-				child!.kill("SIGINT");
+			signalled(
+				"a second signal ends the wait for what onClosed returns",
+				async () => {
+					const origin = await start({
+						gracefulShutdown: 5000,
+						closes: "never",
+					});
+					await (await fetch(`${origin}/info`)).text();
+					child!.kill("SIGINT");
+					await sleep(300);
+					expect(output).toContain("closing the rest");
+					expect(child!.exitCode).toBe(null);
+					child!.kill("SIGINT");
 
-				expect(await endsWithin(2000)).toBe(0);
-			});
+					expect(await endsWithin(2000)).toBe(0);
+				},
+			);
 
-			test("and so does the time that the connections were given", async () => {
-				const origin = await start({ gracefulShutdown: 300, closes: "never" });
-				await (await fetch(`${origin}/info`)).text();
-				child!.kill("SIGTERM");
+			signalled(
+				"and so does the time that the connections were given",
+				async () => {
+					const origin = await start({
+						gracefulShutdown: 300,
+						closes: "never",
+					});
+					await (await fetch(`${origin}/info`)).text();
+					child!.kill("SIGTERM");
 
-				expect(await endsWithin(2000)).toBe(0);
-				expect(output).toContain("closing the rest");
-			});
+					expect(await endsWithin(2000)).toBe(0);
+					expect(output).toContain("closing the rest");
+				},
+			);
 
-			test("the time that is given runs out", async () => {
+			signalled("the time that is given runs out", async () => {
 				const origin = await start({ gracefulShutdown: 300 });
 
 				const answer = fetch(`${origin}/hang`).then(
@@ -312,7 +344,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 				expect(output).not.toContain("Shutting down");
 			});
 
-			test("is quiet with silent", async () => {
+			signalled("is quiet with silent", async () => {
 				output = "";
 				// It does not say where it listens, or that it does: it is
 				// given a port, which is asked until something is there. A
@@ -520,7 +552,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 					{ name: "with tls and http2", options: { tls, http2: true } },
 				];
 
-				test.skipIf(!hasTls).each(kinds)(
+				test.skipIf(!hasTls).each(kinds || noSignals)(
 					"a connection that sent no request does not keep the server ($name)",
 					async ({ options }) => {
 						const origin = await start({
@@ -538,7 +570,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 					},
 				);
 
-				test.skipIf(!hasTls).each(kinds)(
+				test.skipIf(!hasTls).each(kinds || noSignals)(
 					"a connection with half a request on it is left to send the rest ($name)",
 					async ({ options }) => {
 						const origin = await start({
@@ -626,7 +658,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 				});
 			});
 
-			test.skipIf(!hasTls || noHttp2)(
+			test.skipIf(!hasTls || noHttp2 || noSignals)(
 				"a signal ends an HTTP/2 server with a session that is open",
 				async () => {
 					const origin = await start({
@@ -642,7 +674,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 				},
 			);
 
-			test.skipIf(!hasTls || noHttp2)(
+			test.skipIf(!hasTls || noHttp2 || noSignals)(
 				"a signal ends an HTTP/2 server with an HTTP/1.1 connection that is kept alive",
 				async () => {
 					const origin = await start({
@@ -666,7 +698,7 @@ export function describeServe({ runtime, command, args }: ServeSuite): void {
 				},
 			);
 
-			test.skipIf(!hasTls || noHttp2)(
+			test.skipIf(!hasTls || noHttp2 || noSignals)(
 				"a second signal ends an HTTP/2 server with a request in flight",
 				async () => {
 					const origin = await start({

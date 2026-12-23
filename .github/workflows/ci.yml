@@ -55,6 +55,7 @@ jobs:
       - name: Build
         run: pnpm run build
 
-      # One package at a time and to the end, as in the code quality checks.
+      # One package at a time, without an order and to the end, as in the
+      # code quality checks.
       - name: Run the packages' tests
-        run: pnpm -r --filter "./packages/*" --filter "./tests/integrations" --filter "!@bartokjs/template-*" --workspace-concurrency=1 --no-bail --stream run test
+        run: pnpm -r --filter "./packages/*" --filter "./tests/integrations" --filter "!@bartokjs/template-*" --workspace-concurrency=1 --no-sort --no-bail --stream run test
