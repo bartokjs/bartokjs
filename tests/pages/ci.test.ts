@@ -817,6 +817,9 @@ function suite(renderer: string, mode: Mode) {
 						{ timeout: 15_000 },
 					);
 				} finally {
+					// The watcher drops a change of a file that comes within
+					// 50 milliseconds of the last one.
+					await sleep(100);
 					fs.writeFileSync(home, before);
 				}
 

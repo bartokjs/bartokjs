@@ -32,3 +32,12 @@ export async function watching(
 		await rm(canary, { force: true });
 	}
 }
+
+/**
+ * For the tests: waits until the watcher reports another change of a file
+ * that has just changed. It lets one change of a file through in 50
+ * milliseconds and drops the others, so a file that is written twice in a
+ * row can stay as the first made it, for all that Vite knows.
+ */
+export const changeable = (): Promise<void> =>
+	new Promise((resolve) => setTimeout(resolve, 100));

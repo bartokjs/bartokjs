@@ -22,7 +22,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Assets } from "../assets.ts";
 import { assets } from "./assets.ts";
-import { watching } from "./fixture-watching.ts";
+import { changeable, watching } from "./fixture-watching.ts";
 
 const FILES: Record<string, string> = {
 	"package.json": `{ "type": "module" }\n`,
@@ -186,6 +186,7 @@ describe("in the development server", () => {
 			"src/more.css",
 		]);
 
+		await changeable();
 		await writeFile(join(root, "src/part.ts"), FILES["src/part.ts"]!);
 		expect(await eventually(read, (found) => found.length === 2)).toEqual([
 			"src/page.module.css",

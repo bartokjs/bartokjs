@@ -23,7 +23,7 @@ import {
 	type Plugin,
 } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { watching } from "./fixture-watching.ts";
+import { changeable, watching } from "./fixture-watching.ts";
 import { fsRoutes, patternOf, routesOf } from "./fs-routes.ts";
 import { rendererPlugins } from "./renderer-plugins.ts";
 import { formId } from "./server-forms.ts";
@@ -1765,6 +1765,7 @@ describe("in Vite", () => {
 				/new\.page\.tsx"\),\n\t\t\tassets: .*\n\t\t\tdata: false/,
 			);
 
+			await changeable();
 			await writeFile(
 				page,
 				`export function serverLoad() {}\nexport default function New() {}\n`,
