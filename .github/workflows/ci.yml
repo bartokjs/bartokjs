@@ -5,6 +5,10 @@ name: Tests on macOS and Windows
 # Linux alone, in the code quality checks.
 on:
   workflow_dispatch:
+    inputs:
+      os:
+        description: The systems to run on, as a JSON array
+        default: '["macos-latest", "windows-latest"]'
 
 permissions:
   contents: read
@@ -19,7 +23,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJSON(inputs.os) }}
         node_version: [26]
       fail-fast: false
     name: "Tests on node-${{ matrix.node_version }}, ${{ matrix.os }}"
@@ -51,5 +55,6 @@ jobs:
       - name: Build
         run: pnpm run build
 
+      # One package at a time and to the end, as in the code quality checks.
       - name: Run the packages' tests
-        run: pnpm -r --filter "./packages/*" --filter "./tests/integrations" --filter "!@bartokjs/template-*" --stream run test
+        run: pnpm -r --filter "./packages/*" --filter "./tests/integrations" --filter "!@bartokjs/template-*" --workspace-concurrency=1 --no-bail --stream run test
