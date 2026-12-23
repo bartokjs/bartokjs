@@ -38,4 +38,6 @@ These four are one app, built with [Bartok Pages](../packages/pages) and React, 
 - [`pages-cloudflare`](pages-cloudflare) runs as a Cloudflare Worker. Cloudflare's Vite plugin builds it and runs it in development.
 - [`pages-fastly`](pages-fastly) runs as a Fastly Compute service, with vite-plugin-fastly. It needs the Fastly CLI.
 
+[`pages-spa`](pages-spa) is the same app as a single-page app, with no server: The browser renders every page and loads its data, and the build is a folder of files for a static file host.
+
 `_template` is the scaffold that a new example starts from.
