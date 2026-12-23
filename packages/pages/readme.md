@@ -922,7 +922,7 @@ pages({ trailingSlash: "redirect" });
 - **With `"redirect"`, the server redirects a request for the document** at `/about/` to `/about`, with a 308. None of the page's hooks and load functions run for the redirect.
 - **The browser does the same without a request.** A link or a `navigate()` to `/about/` goes to `/about`, and so does a redirect of a load function. If a document is loaded at `/about/` from a static file host or as [a single-page app](#single-page-apps), the browser removes the slash from the address bar.
 - **With `"canonical"`, `/about/` still gets the page.** Its document has the header `Link: </about>; rel="canonical"`, and the browser changes nothing.
-- **A page whose path ends with a catch-all is left alone**, such as `docs/[...path].page.tsx`. The slash is a part of the parameter there.
+- **The parameter of a catch-all page never has the slash**, with or without the option: For `docs/[...path].page.tsx`, `path` is `/intro` at both `/docs/intro` and `/docs/intro/`, and it's empty at `/docs/`. So the option applies to catch-all pages too.
 - **The option is for pages only.** For the app's other routes, use Bartok's [`trailingSlash()`](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/trailing-slash.md), which the pages use on the server. When only the app has the plugin, it applies to the pages' documents too, but the browser keeps the slash on a navigation.
 - **With `"redirect"`, write the paths in [`prerender`](#prerendering-pages) without a trailing slash.** A redirect fails the build. Don't use the option on a host that adds a slash to every path.
 

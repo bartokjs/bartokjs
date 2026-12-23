@@ -2086,8 +2086,8 @@ describe("a slash at the end of the path", () => {
 		expect(response.status).toBe(308);
 		expect(response.headers.get("location")).toBe("/about?a=1");
 		expect((await redirecting.ask("/about")).status).toBe(200);
-		// The slash is in the parameter.
-		expect((await redirecting.ask("/files/a/")).status).toBe(200);
+		const file = await redirecting.ask("/files/a/");
+		expect(file.headers.get("location")).toBe("/files/a");
 
 		const canonical = of({ ...options, trailingSlash: "canonical" });
 		const named = await canonical.ask("/about/");
@@ -2104,6 +2104,22 @@ describe("a slash at the end of the path", () => {
 		expect(response.status).toBe(200);
 		expect(response.headers.get("link")).toBeNull();
 		expect(loads).toBe(1);
+	});
+
+	test("a catch-all's parameter does not have it, for a document, its data, and a form", async () => {
+		const seen: string[] = [];
+		const page: PageModule = {
+			...about,
+			serverLoad: (ctx) => void seen.push(ctx.params.rest),
+		};
+		const { ask } = app({ pattern: "{+rest}", page });
+		for (const path of ["/a", "/a/", "/a//", "/a%2F/", "/", "//"]) {
+			await ask(path);
+			await ask(dataPath(path));
+		}
+		expect(seen).toEqual(
+			["/a", "/a", "/a", "/a%2F", "", ""].flatMap((rest) => [rest, rest]),
+		);
 	});
 
 	test("without the option, the app's own policy is the pages' too", async () => {

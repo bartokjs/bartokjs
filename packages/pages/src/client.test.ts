@@ -1376,8 +1376,7 @@ describe("a slash at the end of a page's path", () => {
 		["//", "/"],
 		["/", "/"],
 		["/admin/acme", "/admin/acme"],
-		// The catch-all's parameter has the slash.
-		["/nothing/here/", "/nothing/here/"],
+		["/nothing/here/", "/nothing/here"],
 		// Another host, where the server would write it.
 		["//evil.test/", "//evil.test/"],
 	])("with a redirect, %s is at %s", (path, expected) => {
@@ -1405,6 +1404,16 @@ describe("a slash at the end of a page's path", () => {
 		const { payload } = await served("/admin/acme", ADA);
 		const adopted = await made.adopt(payload, ORIGIN + "/admin/acme/#part");
 		expect(adopted.url).toBe(ORIGIN + "/admin/acme#part");
+	});
+
+	test("a catch-all's parameter does not have it, on either side", async () => {
+		for (const path of ["/nothing/here", "/nothing/here/", "/nothing/here//"]) {
+			const expected = { rest: "/nothing/here" };
+			expect((await served(path)).payload.params).toEqual(expected);
+			expect(find("GET", path)).toMatchObject({ params: expected });
+			const shown = await client().client.load(path);
+			expect(shown!.payload.params).toEqual(expected);
+		}
 	});
 
 	test("what was asked for early with the slash is used without it", async () => {

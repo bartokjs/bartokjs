@@ -397,7 +397,8 @@ describe("a form that a script sends", () => {
 
 		await post("/_app/data/docs/a/b/data.json?_action=note", fields({}));
 		await post("/docs/a/b?_action=note", fields({}));
-		expect(seen).toEqual(["/a/b", "/a/b"]);
+		await post("/docs/a/b/?_action=note", fields({}));
+		expect(seen).toEqual(["/a/b", "/a/b", "/a/b"]);
 	});
 });
 

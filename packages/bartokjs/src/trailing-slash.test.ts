@@ -167,6 +167,35 @@ test('"ignore" does nothing, but for a route that says otherwise', async () => {
 	expect(redirected.headers.get("location")).toBe("/a");
 });
 
+test("a route that takes the rest of the path is redirected where it says so", async () => {
+	const handle = createFetchHandler(
+		bartok()
+			.use(trailingSlash("redirect"))
+			.get("/docs{+path}", meta(trailingSlashPolicy, "redirect"), (ctx) =>
+				text(ctx.params.path),
+			)
+			.createHandler(),
+	);
+	const response = await handle(new Request("http://localhost/docs/a/"));
+	expect(response.headers.get("location")).toBe("/docs/a");
+});
+
+test("the innermost trailingSlash() decides", async () => {
+	const handle = createFetchHandler(
+		bartok()
+			.use(trailingSlash("redirect"))
+			.use(
+				"/api",
+				bartok()
+					.use(trailingSlash("ignore"))
+					.get("/a", () => text("a")),
+			)
+			.createHandler(),
+	);
+	const response = await handle(new Request("http://localhost/api/a/"));
+	expect(response.status).toBe(200);
+});
+
 test("a directory of serveStatic() keeps its slash, with `exact` and without", async () => {
 	for (const exact of [false, true]) {
 		const handle = createFetchHandler(

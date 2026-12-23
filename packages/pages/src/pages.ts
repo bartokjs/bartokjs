@@ -4,6 +4,7 @@ import {
 	empty,
 	ErrorResponse,
 	html,
+	meta,
 	plugin,
 	responseProtocol,
 	rewrite,
@@ -12,7 +13,7 @@ import {
 	type PathParams,
 	type Rewrite,
 } from "bartokjs";
-import { trailingSlash } from "bartokjs/trailing-slash";
+import { trailingSlash, trailingSlashPolicy } from "bartokjs/trailing-slash";
 import { stringify } from "devalue";
 import { renderAssets, type Assets, type RenderedAssets } from "./assets.ts";
 import { renderDocument } from "./document.ts";
@@ -33,6 +34,7 @@ import {
 	dataPath,
 	pagePathOf,
 	TRAILING_SLASH,
+	withoutTrailingSlash,
 	type Failure,
 	type NamedFailure,
 	type PagePayload,
@@ -527,7 +529,15 @@ export function page<Component>(
 	// Before anything of the page: a redirect needs none of it. Without the
 	// option the app may have the plugin itself, whose policy stays.
 	const slash = options.trailingSlash ?? TRAILING_SLASH;
-	const before = slash === undefined ? [] : [trailingSlash(slash)];
+	const before: unknown[] =
+		slash === undefined
+			? []
+			: // The second for a catch-all, which the plugin leaves alone.
+				[trailingSlash(slash), meta(trailingSlashPolicy, slash)];
+	// A page is the same with a slash at the end and without. A catch-all has
+	// the slash in its parameter, and its data is asked for without.
+	const catchAll = CATCH_ALL.exec(pattern)?.[1];
+	if (catchAll !== undefined) before.push(withoutSlashIn(catchAll));
 	routes =
 		client && !options.load
 			? routes.get(pattern, ...before, (ctx: any) => shell(options, ctx))
@@ -541,7 +551,13 @@ export function page<Component>(
 	if (forms && !client) {
 		// The form is read when its server form is to run: one that is
 		// refused before that is not read.
-		routes = routes.post(pattern, sent("page"), ...between, submitted("page"));
+		routes = routes.post(
+			pattern,
+			...before,
+			sent("page"),
+			...between,
+			submitted("page"),
+		);
 	}
 
 	// A page without data of the server has its forms sent to where its
@@ -574,6 +590,18 @@ export function page<Component>(
 	}
 
 	return routes;
+}
+
+const CATCH_ALL = /\{\+([^}]+)\}$/;
+
+function withoutSlashIn(name: string) {
+	return chain<BaseContext & { params: Record<string, string> }>().derive(
+		"params",
+		({ params }) => ({
+			...params,
+			[name]: withoutTrailingSlash(params[name]!),
+		}),
+	);
 }
 
 /**

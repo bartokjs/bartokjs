@@ -235,9 +235,6 @@ export interface RoutesOptions {
 	 * goes to `/about`. With `"canonical"`, the document at `/about/` has
 	 * `/about` as its canonical URL, in a `Link` header, and the browser does
 	 * nothing. The server uses `trailingSlash()` of `bartokjs/trailing-slash`.
-	 *
-	 * A page whose path ends with a catch-all (`[...rest]`) is left alone: the
-	 * slash is a part of its parameter.
 	 */
 	trailingSlash?: TrailingSlash;
 }

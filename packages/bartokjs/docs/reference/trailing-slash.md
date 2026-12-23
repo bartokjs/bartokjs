@@ -17,7 +17,7 @@ const app = bartok()
 - **`"ignore"`** does nothing. It's for an app where only some routes have a policy.
 - **Both keep the query string**, and both remove every slash at the end: `/about//?page=2` becomes `/about?page=2`. For a [rewritten](rewrites.md) request, they use the path that the client sent.
 - **Only `GET` and `HEAD` requests are affected**, and only for the routes after `trailingSlash()`. A request that no route matches still gets its 404. A request with an `Upgrade` header is handled as it is, because WebSocket clients don't follow redirects.
-- **A route whose pattern ends with `{+name}` is left alone.** The slash is a part of the parameter's value there, and the handler may need it. That includes `serveStatic()`, `mount()`, and `proxy()`.
+- **A route whose pattern ends with `{+name}` is left alone.** The slash is a part of the parameter's value there, and the handler may need it. That includes `serveStatic()`, `mount()`, and `proxy()`. If the slash means nothing to such a route, give the route a policy of its own, as described below.
 - **A path that starts with two slashes is left alone.** In a `Location` header, `//example.com/about` is a URL on another host, so such a redirect would be an open redirect.
 - **A route's own policy** is in its [meta](meta.md):
 

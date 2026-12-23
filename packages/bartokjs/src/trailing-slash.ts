@@ -21,13 +21,18 @@ export type TrailingSlashPolicy = "redirect" | "canonical" | "ignore";
  * ```
  *
  * Only takes effect with a `trailingSlash()` before the route, which reads
- * it. The routes that `serveStatic()` adds with `exact` have `"ignore"`: a
- * directory's index file is served at the path with the slash.
+ * it. It also applies to a route whose pattern ends with `{+name}`, which
+ * `trailingSlash()` leaves alone otherwise. The routes that `serveStatic()`
+ * adds with `exact` have `"ignore"`: a directory's index file is served at
+ * the path with the slash.
  */
 export const trailingSlashPolicy = defineMeta<TrailingSlashPolicy>(
-	"ignore",
+	undefined,
 	"trailingSlashPolicy",
 );
+
+// What the last `trailingSlash()` before a route was given.
+const policyOfPlugin = defineMeta<TrailingSlashPolicy>("ignore");
 
 // A pattern whose value has the slashes at the end of the path.
 const TAKES_THE_REST = /\{\+[^}]*\}$/;
@@ -58,7 +63,7 @@ const HAS_CANONICAL = /;\s*rel\s*=\s*"?[^",;]*\bcanonical\b/i;
  * - a request with an `Upgrade` header, since a WebSocket client does not
  *   follow a redirect
  * - a request for a route whose pattern ends with `{+name}`, which has the
- *   slash in the parameter's value
+ *   slash in the parameter's value, unless the route has a policy of its own
  * - a request whose path starts with two slashes, which would be the
  *   address of another host in the response
  *
@@ -67,12 +72,10 @@ const HAS_CANONICAL = /;\s*rel\s*=\s*"?[^",;]*\bcanonical\b/i;
 export function trailingSlash(policy: TrailingSlashPolicy) {
 	// The route is not there for `onNoRoute`, whose hooks run as well.
 	return chain<BaseContext & { route?: ResolvedRoute }>()
-		.meta(trailingSlashPolicy, policy)
+		.meta(policyOfPlugin, policy)
 		.beforeHandler((ctx) => {
 			const to = withoutSlash(ctx.request, ctx.route);
-			if (to === undefined || trailingSlashPolicy.get(ctx) !== "redirect") {
-				return;
-			}
+			if (to === undefined || policyFor(ctx.route!) !== "redirect") return;
 
 			// Not a typed response: the typed client never asks for a path with
 			// a slash at the end, so a route's types do not say this.
@@ -85,9 +88,7 @@ export function trailingSlash(policy: TrailingSlashPolicy) {
 			if (response.status !== 200) return;
 
 			const to = withoutSlash(ctx.request, ctx.route);
-			if (to === undefined || trailingSlashPolicy.get(ctx) !== "canonical") {
-				return;
-			}
+			if (to === undefined || policyFor(ctx.route!) !== "canonical") return;
 
 			const links = response.headers.get("link");
 			if (links !== null && HAS_CANONICAL.test(links)) return;
@@ -97,6 +98,13 @@ export function trailingSlash(policy: TrailingSlashPolicy) {
 			const address = to.replaceAll(">", "%3E");
 			response.headers.append("link", `<${address}>; rel="canonical"`);
 		});
+}
+
+function policyFor(route: ResolvedRoute): TrailingSlashPolicy {
+	return (
+		trailingSlashPolicy.get(route) ??
+		(TAKES_THE_REST.test(route.pattern) ? "ignore" : policyOfPlugin.get(route))
+	);
 }
 
 // The address without the slashes at the end of its path, or nothing for a
@@ -118,7 +126,6 @@ function withoutSlash(
 	// where it is an address.
 	if (end > 1 && path.charCodeAt(1) === 47) return undefined;
 
-	if (TAKES_THE_REST.test(route.pattern)) return undefined;
 	if (request.headers.has("upgrade")) return undefined;
 
 	return path.slice(0, end) + request.queryString;

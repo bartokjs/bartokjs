@@ -1303,9 +1303,9 @@ function suite(renderer: string, mode: Mode) {
 				});
 				expect(response.status).toBe(308);
 				expect(response.headers.get("location")).toBe("/redirect/target?a=1");
-				// A catch-all has the slash in its parameter.
+				// A catch-all page too.
 				expect((await get("/page-params/spread/a/")).url).toBe(
-					host + "/page-params/spread/a/",
+					host + "/page-params/spread/a",
 				);
 			});
 

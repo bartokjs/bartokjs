@@ -10,6 +10,7 @@ import {
 	isPayload,
 	payloadWithoutData,
 	TRAILING_SLASH,
+	withoutTrailingSlash,
 	type PagePayload,
 	type Payload,
 	type TrailingSlash,
@@ -159,7 +160,9 @@ const BAD_PARAMETER = Object.freeze({
 /**
  * Creates the generated routes' matcher from the code that Bartok's route
  * compiler generated for the pages' patterns. The server matches with the
- * same code, so the browser finds the page that the server would.
+ * same code, so the browser finds the page that the server would. A slash at
+ * the end of the path is ignored, for a catch-all page too, whose parameter
+ * does not have it on either side.
  *
  * The code is part of the generated routes, so no code is generated from a
  * string at run time.
@@ -174,7 +177,21 @@ export function matcher(
 	) => unknown,
 	constants: readonly unknown[],
 ): Find {
-	return make(NOT_FOUND, BAD_PARAMETER, decode, allow, constants) as Find;
+	const find = make(NOT_FOUND, BAD_PARAMETER, decode, allow, constants) as Find;
+
+	return (method, path) => {
+		const bare = withoutTrailingSlash(path);
+		const found = find(method, bare || "/");
+		// The home page has no parameters, so what has one at `/` is a
+		// catch-all at the root, whose parameter is then the slash.
+		if (bare === "" && found.found) {
+			for (const name in found.params) {
+				return { ...found, params: { [name]: "" } };
+			}
+		}
+
+		return found;
+	};
 }
 
 function decode(value: string): string | undefined {
@@ -729,9 +746,7 @@ export function createClient(options: ClientOptions): Client {
 		}
 	}
 
-	// As the server redirects it. A page whose pattern ends with a `{+rest}`
-	// has the slash in its parameter, and is left alone: the routes here have
-	// no patterns, but the parameter is another one without the slash.
+	// As the server redirects it.
 	function addressOf(url: URL): URL {
 		const { pathname } = url;
 		if (
@@ -743,21 +758,12 @@ export function createClient(options: ClientOptions): Client {
 			return url;
 		}
 
-		const path = pathname.replace(/\/+$/, "") || "/";
+		const path = withoutTrailingSlash(pathname) || "/";
+		// The server leaves such a path alone: in a `Location` it is a host.
 		if (path.startsWith("//")) return url;
 
-		const found = find("GET", pathname);
-		const without = find("GET", path);
-		if (
-			!found.found ||
-			!without.found ||
-			found.data !== without.data ||
-			Object.keys(found.params).some(
-				(name) => found.params[name] !== without.params[name],
-			)
-		) {
-			return url;
-		}
+		const found = find("GET", path);
+		if (!found.found || !routes[found.data]) return url;
 
 		const address = new URL(url);
 		address.pathname = path;

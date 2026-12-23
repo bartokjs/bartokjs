@@ -111,9 +111,14 @@ export const DATA_SUFFIX = "/data.json";
  * Trailing slashes are removed from the page's path.
  */
 export function dataPath(pathname: string): string {
-	let end = pathname.length;
-	while (end > 0 && pathname[end - 1] === "/") end--;
-	return DATA_PREFIX + pathname.slice(0, end) + DATA_SUFFIX;
+	return DATA_PREFIX + withoutTrailingSlash(pathname) + DATA_SUFFIX;
+}
+
+/** Returns a path without the slashes at its end: `""` for `/`. */
+export function withoutTrailingSlash(path: string): string {
+	let end = path.length;
+	while (end > 0 && path[end - 1] === "/") end--;
+	return path.slice(0, end);
 }
 
 /**
