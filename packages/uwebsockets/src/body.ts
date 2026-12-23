@@ -90,7 +90,7 @@ export class Body {
 		if (!this.#ended) {
 			this.#break(
 				new TypeError(
-					"The body of the request was not read before its response was sent",
+					"The request body cannot be read after its response was sent",
 				),
 			);
 		}

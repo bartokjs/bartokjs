@@ -92,12 +92,12 @@ export function serve(
 	const others = options as ServerOptions;
 	if (others.http2) {
 		throw new Error(
-			"uWebSockets.js has no HTTP/2 server: remove the http2 option, or use serve() of bartokjs/serve",
+			"uWebSockets.js does not support HTTP/2: remove the http2 option, or use serve() from bartokjs/serve",
 		);
 	}
 	if (others.ipv6Only !== undefined) {
 		throw new Error(
-			"uWebSockets.js has nothing for ipv6Only: remove the option, and give a hostname of IPv6 or of IPv4",
+			"uWebSockets.js does not support ipv6Only: remove the option, and use an IPv6 or an IPv4 hostname",
 		);
 	}
 
@@ -145,7 +145,7 @@ class UWebSocketsServerImpl
 			} catch (error) {
 				// All that the library says is that it failed.
 				throw new Error(
-					"uWebSockets.js could not make an HTTPS server of the tls option. It does not say why: most often a file is missing, or is not what its option says.",
+					"uWebSockets.js could not create an HTTPS server from the tls option, and reports no reason. Usually a file is missing, or does not contain what its option expects.",
 					{ cause: error },
 				);
 			}
@@ -191,8 +191,8 @@ class UWebSocketsServerImpl
 				this.onNativeError(
 					new Error(
 						unix === undefined
-							? `uWebSockets.js could not listen on ${hostname ?? "*"}:${port}. It does not say why: most often the port is in use.`
-							: `uWebSockets.js could not listen on the Unix domain socket ${unix}. It does not say why: most often its folder is missing, or may not be written to.`,
+							? `uWebSockets.js could not listen on ${hostname ?? "*"}:${port}. It reports no reason. Usually the port is in use.`
+							: `uWebSockets.js could not listen on the Unix domain socket ${unix}. It reports no reason. Usually the socket's directory is missing or not writable.`,
 					),
 				);
 				return;

@@ -25,7 +25,7 @@ describe("a hub", () => {
 	test("refuses an origin that is not written as a browser sends it", () => {
 		expect(
 			() => new WebSocketHub({ origins: ["https://app.example.com/"] }),
-		).toThrow(/as a browser sends it/);
+		).toThrow(/is not a valid origin/);
 		expect(() => new WebSocketHub({ origins: "app.example.com" })).toThrow(
 			TypeError,
 		);

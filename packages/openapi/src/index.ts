@@ -240,7 +240,7 @@ export function openapiDocument(
 				written = toJsonSchema(schema, options);
 			} catch (error) {
 				throw new Error(
-					`${where}: the schema of ${part} cannot be written as JSON Schema`,
+					`${where}: the schema of ${part} cannot be converted to JSON Schema`,
 					{ cause: error },
 				);
 			}
@@ -299,7 +299,7 @@ export function openapiDocument(
 				for (const name of Object.keys(alternative)) {
 					if (!Object.hasOwn(options.securitySchemes ?? {}, name)) {
 						throw new Error(
-							`${where}: "${name}" is not one of the securitySchemes of the options`,
+							`${where}: "${name}" is not in the securitySchemes option`,
 						);
 					}
 				}
@@ -608,7 +608,7 @@ function properties(
  * ```
  *
  * The document is made once, when the app's handler is created, and a
- * schema that cannot be written as JSON Schema is an error then.
+ * schema that cannot be converted to JSON Schema is an error then.
  */
 export function openapi<Requires extends object = BaseContext>(
 	options: OpenApiOptions<Requires>,

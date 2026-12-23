@@ -234,7 +234,7 @@ export class UWebSocketsRequest implements BartokRequest {
 			if (this.#counted) this.#settle();
 			this.#abortController?.abort();
 			this.#body?.fail(
-				new Error("The client went away before the body was read"),
+				new Error("The client disconnected before the request body was read"),
 			);
 			const onGone = this.#onGone;
 			this.#onGone = undefined;
@@ -346,7 +346,7 @@ export class UWebSocketsRequest implements BartokRequest {
 		if (!body) {
 			if (!this.#open || this.#left) {
 				throw new TypeError(
-					"The body of the request was not read before its response was sent",
+					"The request body cannot be read after its response was sent",
 				);
 			}
 			body = this.#body = new Body(this.#res);
@@ -361,7 +361,7 @@ export class UWebSocketsRequest implements BartokRequest {
 	): Promise<T> {
 		if (this.#aborted) {
 			return Promise.reject(
-				new Error("The client went away before the body was read"),
+				new Error("The client disconnected before the request body was read"),
 			);
 		}
 

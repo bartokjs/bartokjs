@@ -482,7 +482,7 @@ suite("openapiDocument()", () => {
 					() => text("a"),
 				),
 			),
-		).toThrow("POST /links: the schema of the body cannot be written");
+		).toThrow("POST /links: the schema of the body cannot be converted");
 	});
 
 	test("an event stream has what its route declares", () => {
@@ -515,7 +515,7 @@ suite("openapiDocument()", () => {
 			() => text("a"),
 		);
 		expect(() => documentOf(app)).toThrow(
-			"GET /notes: the schema of the query cannot be written as JSON Schema",
+			"GET /notes: the schema of the query cannot be converted to JSON Schema",
 		);
 	});
 });
@@ -755,10 +755,10 @@ suite("security and tags", () => {
 			() => text("a"),
 		);
 		expect(() => documentOf(app, { securitySchemes })).toThrow(
-			'GET /me: "session" is not one of the securitySchemes of the options',
+			'GET /me: "session" is not in the securitySchemes option',
 		);
 		expect(() => documentOf(app)).toThrow(
-			'GET /me: "session" is not one of the securitySchemes of the options',
+			'GET /me: "session" is not in the securitySchemes option',
 		);
 	});
 

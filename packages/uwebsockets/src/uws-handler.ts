@@ -302,7 +302,7 @@ function write(
 	if (own) {
 		if (response.used) {
 			throw new TypeError(
-				"The response was sent before. A response is for one request: make one each time.",
+				"The response was already sent. A response can only be sent once: create a new one for each request.",
 			);
 		}
 		response.used = true;
@@ -434,7 +434,7 @@ function handOver(
 		res.writeStatus(NOT_IMPLEMENTED).end();
 		tell(
 			new Error(
-				'A request for an upgrade was not answered: it came by a route. Add app.ws("/*", createUWebSocketsBehavior(handle)) beside the route.',
+				'An upgrade request was not handled: it arrived at an HTTP route. Add app.ws("/*", createUWebSocketsBehavior(handle)) beside the route.',
 			),
 		);
 		return;
@@ -523,7 +523,7 @@ function writeHead(
 
 const endedEarly = (sent: number, total: number): Error =>
 	new Error(
-		`The body ended after ${sent} of the ${total} bytes that its response says`,
+		`The response body ended after ${sent} bytes, and its content-length is ${total}`,
 	);
 
 // The status lines that were made, by status: the reason is looked up and
@@ -533,14 +533,14 @@ const STATUS_LINES: (string | undefined)[] = [];
 function statusLine(status: number, statusText: string): string {
 	if (!Number.isInteger(status) || status < 100 || status > 999) {
 		throw new RangeError(
-			`The status of a response is a whole number from 100 to 999, and this is ${status}`,
+			`Invalid status code ${status}: it must be a whole number from 100 to 999`,
 		);
 	}
 
 	if (statusText) {
 		if (INVALID_VALUE.test(statusText)) {
 			throw new TypeError(
-				`The status text of a response has a character that cannot be sent: ${JSON.stringify(statusText)}`,
+				`Invalid character in a response's status text: ${JSON.stringify(statusText)}`,
 			);
 		}
 		return status + " " + statusText;
@@ -558,13 +558,11 @@ const INVALID_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
 function checkHeader(name: string, value: string): void {
 	if (!VALID_NAME.test(name)) {
 		throw new TypeError(
-			`The name of a header has a character that cannot be sent: ${JSON.stringify(name)}`,
+			`Invalid character in a header name: ${JSON.stringify(name)}`,
 		);
 	}
 	if (INVALID_VALUE.test(value)) {
-		throw new TypeError(
-			`The header ${name} has a character in its value that cannot be sent`,
-		);
+		throw new TypeError(`Invalid character in the value of the header ${name}`);
 	}
 }
 
@@ -572,7 +570,7 @@ function lengthOf(value: string): number {
 	const length = Number(value);
 	if (!Number.isSafeInteger(length) || length < 0 || value.trim() === "") {
 		throw new TypeError(
-			`The content-length of a response is no length: ${JSON.stringify(value)}`,
+			`Invalid content-length header of a response: ${JSON.stringify(value)}`,
 		);
 	}
 	return length;

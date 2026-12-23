@@ -431,7 +431,7 @@ export class WebSocketHub<
 				// and the mistake would show as clients that are refused.
 				if (written !== origin) {
 					throw new TypeError(
-						`An origin is written as a browser sends it, as "https://app.example.com", not "${origin}". For more than a list, give a function`,
+						`"${origin}" is not a valid origin. Write an origin as browsers send it, such as "https://app.example.com". For other rules, pass a function`,
 					);
 				}
 			}

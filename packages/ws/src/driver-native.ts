@@ -86,7 +86,7 @@ export function upgradeBun(handshake: Handshake): Response | undefined {
 
 	request.reportError(
 		new Error(
-			"Bun did not upgrade a request to a WebSocket. A server needs the functions for it: Bun.serve({ websocket: bunWebSocket, ... }), from bartokjs/bun. serve() gives them itself.",
+			"Bun did not upgrade a request to a WebSocket. Bun.serve() needs the WebSocket handlers for it: Bun.serve({ websocket: bunWebSocket, ... }), with bunWebSocket from bartokjs/bun. serve() adds them by itself.",
 		),
 	);
 	return new Response(null, { status: 500 });

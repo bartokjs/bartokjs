@@ -383,7 +383,7 @@ describe("createUWebSocketsHandler()", () => {
 			expect(await first.text()).toBe("for one request");
 			expect(second.status).toBe(500);
 			expect(reported).toEqual([
-				"TypeError: The response was sent before. A response is for one request: make one each time.",
+				"TypeError: The response was already sent. A response can only be sent once: create a new one for each request.",
 			]);
 		});
 	});
@@ -462,7 +462,7 @@ describe("createUWebSocketsHandler()", () => {
 
 			expect(result).toBeInstanceOf(Error);
 			expect(reported).toEqual([
-				"Error: The body ended after 8 of the 12 bytes that its response says",
+				"Error: The response body ended after 8 bytes, and its content-length is 12",
 			]);
 		});
 
@@ -472,7 +472,7 @@ describe("createUWebSocketsHandler()", () => {
 
 			expect(answer).toMatch(/^HTTP\/1\.1 500 /);
 			expect(reported).toEqual([
-				"Error: The body ended after 0 of the 12 bytes that its response says",
+				"Error: The response body ended after 0 bytes, and its content-length is 12",
 			]);
 		});
 	});
@@ -504,7 +504,7 @@ describe("createUWebSocketsHandler()", () => {
 			await sleep(50);
 
 			expect(log).toEqual([
-				"too late: TypeError: The body of the request was not read before its response was sent",
+				"too late: TypeError: The request body cannot be read after its response was sent",
 			]);
 		});
 
@@ -537,7 +537,7 @@ describe("createUWebSocketsHandler()", () => {
 			for (let n = 0; n < 400 && log.length === 0; n++) await sleep(5);
 
 			expect(log).toEqual([
-				"upload: Error: The client went away before the body was read, aborted = true",
+				"upload: Error: The client disconnected before the request body was read, aborted = true",
 			]);
 		});
 	});
@@ -581,7 +581,9 @@ describe("where an error goes", () => {
 	}
 
 	const thrown = "thrown by a route (/throw)";
-	const refused = expect.stringMatching(/cannot be sent \(\/bad-header\)$/);
+	const refused = expect.stringMatching(
+		/^Invalid character in .* \(\/bad-header\)$/,
+	);
 
 	test("with both, each hears of its own", async () => {
 		expect(await heard(true, true)).toEqual({
