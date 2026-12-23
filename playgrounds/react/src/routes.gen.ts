@@ -43,7 +43,7 @@ const ap6 = () => import("./routes/[...notFound].page.tsx?assets");
  * is.
  */
 export interface Levels {
-	"layout": {
+	layout: {
 		before: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: typeof l0.common;
@@ -57,7 +57,10 @@ export interface Levels {
 	"broken/(broken).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/broken"> };
 		props: Levels["layout"]["props"];
-		head: HeadOf<Levels["broken/(broken).page"]["props"], PathParams<"/broken">>;
+		head: HeadOf<
+			Levels["broken/(broken).page"]["props"],
+			PathParams<"/broken">
+		>;
 	};
 	"crash/(crash).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/crash"> };
@@ -67,7 +70,10 @@ export interface Levels {
 	"guestbook/(guestbook).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/guestbook"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p3.serverLoad>;
-		head: HeadOf<Levels["guestbook/(guestbook).page"]["props"], PathParams<"/guestbook">>;
+		head: HeadOf<
+			Levels["guestbook/(guestbook).page"]["props"],
+			PathParams<"/guestbook">
+		>;
 	};
 	"held/(held).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/held"> };
@@ -82,7 +88,10 @@ export interface Levels {
 	"[...notFound].page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p6.serverLoad>;
-		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
+		head: HeadOf<
+			Levels["[...notFound].page"]["props"],
+			PathParams<"{+notFound}">
+		>;
 	};
 }
 

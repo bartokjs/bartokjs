@@ -27,13 +27,15 @@
 
 		// The two packages as they are written, as in vite.config.ts.
 		"paths": {
-			"@bartokjs/pages": ["../packages/pages/src/index.ts"],
-			"@bartokjs/pages/client": ["../packages/pages/src/entry-client.ts"],
-			"@bartokjs/pages/renderer": ["../packages/pages/src/entry-renderer.ts"],
-			"@bartokjs/pages/static": ["../packages/pages/src/static.ts"],
-			"@bartokjs/react": ["../packages/react/src/index.ts"],
-			"@bartokjs/react/server": ["../packages/react/src/server.ts"],
-			"@bartokjs/react/browser": ["../packages/react/src/browser.ts"]
+			"@bartokjs/pages": ["../../packages/pages/src/index.ts"],
+			"@bartokjs/pages/client": ["../../packages/pages/src/entry-client.ts"],
+			"@bartokjs/pages/renderer": [
+				"../../packages/pages/src/entry-renderer.ts"
+			],
+			"@bartokjs/pages/static": ["../../packages/pages/src/static.ts"],
+			"@bartokjs/react": ["../../packages/react/src/index.ts"],
+			"@bartokjs/react/server": ["../../packages/react/src/server.ts"],
+			"@bartokjs/react/browser": ["../../packages/react/src/browser.ts"]
 		}
 	},
 	"exclude": ["node_modules", "dist"]

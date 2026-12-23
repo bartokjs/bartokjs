@@ -23,7 +23,9 @@ import type * as p4 from "./routes/[...notFound].page.tsx";
 // The hooks and the before-loads of each level, after those of the
 // levels outside it.
 const base = chain();
-const hl1 = chain<Within<"/members">>().beforeHandler(entering(1)).use(l1.serverHooks);
+const hl1 = chain<Within<"/members">>()
+	.beforeHandler(entering(1))
+	.use(l1.serverHooks);
 const cl1 = hl1.derive("locals", first(1, l1.serverBeforeLoad));
 
 // What the entry of the browser and each level need in a document.
@@ -42,7 +44,7 @@ const ap4 = () => import("./routes/[...notFound].page.tsx?assets");
  * is.
  */
 export interface Levels {
-	"layout": {
+	layout: {
 		before: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: typeof l0.common;
@@ -67,7 +69,10 @@ export interface Levels {
 	"members/(members).page": {
 		ctx: CtxOf<typeof cl1> & { params: PathParams<"/members"> };
 		props: Levels["members/layout"]["props"] & DataOf<typeof p2.serverLoad>;
-		head: HeadOf<Levels["members/(members).page"]["props"], PathParams<"/members">>;
+		head: HeadOf<
+			Levels["members/(members).page"]["props"],
+			PathParams<"/members">
+		>;
 	};
 	"todo/(todo).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/todo"> };
@@ -77,7 +82,10 @@ export interface Levels {
 	"[...notFound].page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p4.serverLoad>;
-		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
+		head: HeadOf<
+			Levels["[...notFound].page"]["props"],
+			PathParams<"{+notFound}">
+		>;
 	};
 }
 

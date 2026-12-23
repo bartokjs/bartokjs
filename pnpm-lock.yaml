@@ -784,17 +784,17 @@ importers:
         specifier: ^5.1.1
         version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1))
 
-  playground:
+  playgrounds/preact:
     dependencies:
       '@bartokjs/pages':
         specifier: workspace:*
-        version: link:../packages/pages
+        version: link:../../packages/pages
       '@bartokjs/preact':
         specifier: workspace:*
-        version: link:../packages/preact
+        version: link:../../packages/preact
       bartokjs:
         specifier: workspace:*
-        version: link:../packages/bartokjs
+        version: link:../../packages/bartokjs
       preact:
         specifier: ^11.2.0
         version: 11.2.0(preact-render-to-string@6.8.3)
@@ -824,17 +824,17 @@ importers:
         specifier: ^8.0.16
         version: 8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(yaml@2.9.1)
 
-  playground-react:
+  playgrounds/react:
     dependencies:
       '@bartokjs/pages':
         specifier: workspace:*
-        version: link:../packages/pages
+        version: link:../../packages/pages
       '@bartokjs/react':
         specifier: workspace:*
-        version: link:../packages/react
+        version: link:../../packages/react
       bartokjs:
         specifier: workspace:*
-        version: link:../packages/bartokjs
+        version: link:../../packages/bartokjs
       cross-env:
         specifier: ^10.1.0
         version: 10.1.0

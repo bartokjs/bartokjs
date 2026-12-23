@@ -24,7 +24,7 @@ export default defineConfig({
 		alias: sources.map(([name, file]) => ({
 			find: new RegExp(`^${name}$`),
 			replacement: fileURLToPath(
-				new URL(`../packages/${file}`, import.meta.url),
+				new URL(`../../packages/${file}`, import.meta.url),
 			),
 		})),
 	},

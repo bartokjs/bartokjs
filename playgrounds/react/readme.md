@@ -1,6 +1,6 @@
 # Playground for React
 
-The app that the renderer of [Bartok Pages](../packages/pages) for [React](../packages/react) is tried in, as the [playground](../playground) is for Preact's. It is small on purpose: what it has is what React does differently.
+The app that the renderer of [Bartok Pages](../../packages/pages) for [React](../../packages/react) is tried in, as the [playground](../preact) is for Preact's. It is small on purpose: what it has is what React does differently.
 
 ```sh
 pnpm build                                         # the app imports the built packages
