@@ -1,6 +1,5 @@
 {
   "name": "@bartokjs/pages",
-  "private": true,
   "version": "0.0.0",
   "description": "Pages for a Bartok app: layouts, data from the server, a head, and navigation without loading a document, with the UI library of your choice",
   "keywords": [
