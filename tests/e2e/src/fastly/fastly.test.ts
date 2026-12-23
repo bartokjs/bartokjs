@@ -256,7 +256,7 @@ describe.skipIf(!tools)("the Fastly adapter in Viceroy", () => {
 				// The limit is 300 ms, and the other server takes 1500.
 				expect(Date.now() - began).toBeLessThan(1200);
 			}
-			expect((await seen()).join("\n")).toContain("did not begin its answer");
+			expect((await seen()).join("\n")).toContain("did not start its response");
 		});
 	});
 
