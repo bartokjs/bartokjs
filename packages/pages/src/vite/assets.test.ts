@@ -21,6 +21,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Assets } from "../assets.ts";
 import { assets } from "./assets.ts";
+import { watching } from "./fixture-watching.ts";
 
 const FILES: Record<string, string> = {
 	"package.json": `{ "type": "module" }\n`,
@@ -123,10 +124,7 @@ describe("in the development server", () => {
 		});
 
 		// The watcher has to have seen the folder before a file changes.
-		await new Promise<void>((resolve) => {
-			server.watcher.on("ready", resolve);
-			setTimeout(resolve, 1000);
-		});
+		await watching(server, join(root, "src"));
 	});
 
 	afterAll(async () => {

@@ -22,6 +22,7 @@ import {
 	type Plugin,
 } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { watching } from "./fixture-watching.ts";
 import { fsRoutes, patternOf, routesOf } from "./fs-routes.ts";
 import { rendererPlugins } from "./renderer-plugins.ts";
 import { formId } from "./server-forms.ts";
@@ -1599,10 +1600,7 @@ describe("in Vite", () => {
 			expect(browser?.code).not.toContain("only-on-the-server");
 			expect(browser?.code).not.toContain("serverMutation");
 
-			await new Promise<void>((resolve) => {
-				server.watcher.on("ready", resolve);
-				setTimeout(resolve, 1000);
-			});
+			await watching(server, join(root, "src/routes"));
 
 			// A page comes before it: the place of its own is another, and
 			// the browser's copy of its module is made again with that.
@@ -1756,10 +1754,7 @@ describe("in Vite", () => {
 		try {
 			expect(await generated()).not.toContain("/about");
 			// The watcher has to have seen the folder before a file comes.
-			await new Promise<void>((resolve) => {
-				server.watcher.on("ready", resolve);
-				setTimeout(resolve, 1000);
-			});
+			await watching(server, join(root, "src/routes"));
 
 			const page = join(root, "src/routes/new.page.tsx");
 			await writeFile(page, `export default function New() {}\n`);
