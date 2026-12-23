@@ -13,7 +13,7 @@ import {
 	type Payload,
 } from "./payload.ts";
 
-/** What is read here of a layout's or a page's module. */
+/** Exports of a layout's or a page's module that the client reads. */
 export interface LevelModule {
 	readonly default?: unknown;
 	readonly Boundary?: unknown;
@@ -25,111 +25,117 @@ export interface LevelModule {
 }
 
 /**
- * What a level's `clientLoad` is given: the load of the browser, which
- * runs there whenever the page is put together, and for the page that the
- * server rendered once the browser has taken it over.
+ * Argument of a level's `clientLoad`, the browser's load function. The
+ * function runs in the browser whenever a page is loaded, and, for the
+ * page that the server rendered, once the browser has hydrated the page.
  *
- * What it returns is the level's data in the place of the server's, so a
- * level without one is a level whose `clientLoad` returns `serverData()`.
- * It can return `redirect()` and `refused()` as a `serverLoad` can.
+ * The `clientLoad`'s return value replaces the server's data as the
+ * level's data, so a level without a `clientLoad` behaves like a level
+ * whose `clientLoad` returns `serverData()`. A `clientLoad` can return
+ * `redirect()` and `refused()`, as a `serverLoad` can.
  */
 export interface ClientLoadContext<
 	Params = Readonly<Record<string, string>>,
 	ServerData = object,
 	Locals = object,
 > {
-	/** The parameters of the page's path. */
+	/** The page's path parameters. */
 	params: Params;
-	/** The URL of the page. */
+	/** The page's URL. */
 	url: URL;
-	/** Aborted when the page is not going to be shown after all. */
+	/** Signal that is aborted when the page is not going to be shown. */
 	signal: AbortSignal;
 	/**
-	 * What the before-loads of the browser gave (`clientBeforeLoad`): the
-	 * level's own, and those of the layouts outside it.
+	 * Values that the browser's before-load functions (`clientBeforeLoad`)
+	 * returned: the level's own, and those of the layouts outside it.
 	 */
 	locals: Locals;
 	/**
-	 * What the level's `serverLoad` gave, where that is here already and
-	 * nothing has to be asked for: for the page that the server rendered,
-	 * for a shell that came with the page's data, and after a form, whose
-	 * answer has the page's data. Nothing (`undefined`) for a navigation
-	 * and when the page's data is asked for again.
+	 * Data that the level's `serverLoad` returned, when the data is already
+	 * in the browser and no request is needed: for the page that the server
+	 * rendered, for a shell that came with the page's data, and after a
+	 * form, whose response has the page's data. `undefined` for a
+	 * navigation and for a refetch.
 	 *
-	 * So a load that would make what the server made returns this where
-	 * there is any: `served ?? fetchIt()`. It is an object with nothing in
-	 * it for a level whose `serverLoad` returned nothing, or that has none.
+	 * A load function that would load the same data as the server returns
+	 * `served` when it is there: `served ?? fetchIt()`. For a level whose
+	 * `serverLoad` returned nothing, or that has no `serverLoad`, `served`
+	 * is an empty object.
 	 */
 	served: ServerData | undefined;
 	/**
-	 * What the level's `serverLoad` gave: nothing in it for a level without
-	 * one. The server is asked once for all of a page's levels, and a load
-	 * that does not wait for this runs beside that request. For the page
-	 * that the server rendered it is what the document came with.
+	 * Returns the data that the level's `serverLoad` returned, or an empty
+	 * object for a level without a `serverLoad`. The browser sends one
+	 * request to the server for all of a page's levels, and a load function
+	 * that does not wait for `serverData()` runs in parallel with that
+	 * request. For the page that the server rendered, the data comes from
+	 * the document.
 	 *
-	 * Where every level of the page that has something of the server has a
-	 * `clientLoad`, the server is asked when the first of them calls this,
-	 * and not at all when none does: its hooks and before-loads do not run
-	 * for the page then.
+	 * When every level of the page that has something on the server has a
+	 * `clientLoad`, the request is sent when the first of them calls
+	 * `serverData()`, and not at all when none does. The page's hooks and
+	 * before-load functions on the server do not run in that case.
 	 *
-	 * It does not settle with data when the server answers with something
-	 * else (a redirect, a level that refused): what the load made is not
-	 * used then, and the signal is aborted.
+	 * When the server responds with something other than data (a redirect,
+	 * a level that refused), the promise rejects, the load function's
+	 * return value is not used, and the signal is aborted.
 	 */
 	serverData(): Promise<ServerData>;
 }
 
 /**
- * What a layout's `clientBeforeLoad` is given: the before-load of the
- * browser, which runs there whenever a page under the layout is put
- * together, before the server is asked and before any load, after those of
- * the layouts outside. For the page that the server rendered it runs once
- * the browser has taken the page over.
+ * Argument of a layout's `clientBeforeLoad`, the browser's before-load
+ * function. The function runs in the browser whenever a page under the
+ * layout is loaded, before the request to the server and before any load
+ * function, and after the `clientBeforeLoad`s of the outer layouts. For
+ * the page that the server rendered, it runs once the browser has
+ * hydrated the page.
  *
- * What it returns is in the `locals` of the layouts further in and of
- * every load of the browser from its own level inward. It can return
- * `redirect()`, for which the server is not asked, and `refused()`, which
- * is a failure of its level.
+ * The function's return value is in the `locals` of the layouts further
+ * in, and of every `clientLoad` from its own level inward. It can return
+ * `redirect()`, which sends no request to the server, and `refused()`,
+ * which is a failure of its level.
  */
 export interface ClientBeforeLoadContext<
 	Params = Readonly<Record<string, string>>,
 	Locals = object,
 > {
-	/** The parameters of the page's path. */
+	/** The page's path parameters. */
 	params: Params;
-	/** The URL of the page. */
+	/** The page's URL. */
 	url: URL;
-	/** Aborted when the page is not going to be shown after all. */
+	/** Signal that is aborted when the page is not going to be shown. */
 	signal: AbortSignal;
-	/** What the before-loads of the layouts outside gave. */
+	/** Values that the `clientBeforeLoad`s of the outer layouts returned. */
 	locals: Locals;
 }
 
-/** A page, as the written routes of the browser have it. */
+/** A page in the browser's generated routes. */
 export interface ClientRoute {
 	/**
-	 * What imports the modules of the page's layouts, the outermost first.
-	 * Each gives a `LevelModule`. The type does not say so: a module may
-	 * have nothing of what is read here (a layout that is hooks and a
-	 * before-load alone has nothing for the browser at all), and would not
-	 * be taken for one.
+	 * Functions that import the modules of the page's layouts, the
+	 * outermost first. Each resolves to a `LevelModule`, but the type does
+	 * not declare that. A module can have none of the exports that the
+	 * client reads (a layout with only hooks and a before-load function has
+	 * nothing for the browser), and TypeScript would reject it as a
+	 * `LevelModule`.
 	 */
 	readonly layouts: readonly (() => Promise<object>)[];
-	/** What imports the page's module. */
+	/** Function that imports the page's module. */
 	readonly page: () => Promise<object>;
 	/**
-	 * Whether the server has to be asked before the page is shown: a level
-	 * has hooks, a before-load or a load. `"asked"` where every such level
-	 * has a load of the browser too (`clientLoad`): then the server is
-	 * asked when one of those asks for its data (`serverData()`), and not
-	 * at all when none does. `"waits"` where a layout has a before-load of
-	 * the browser (`clientBeforeLoad`): the server is asked when those have
-	 * let the page be.
+	 * Whether the browser must send a request to the server before the
+	 * page is shown, because a level has hooks, a before-load function, or
+	 * a load function. `"asked"` when every such level also has a
+	 * `clientLoad`. The request is then sent when one of them calls
+	 * `serverData()`, and not at all when none does. `"waits"` when a layout
+	 * has a `clientBeforeLoad`. The request is then sent after the
+	 * `clientBeforeLoad`s have let the page continue.
 	 */
 	readonly data: boolean | "asked" | "waits";
 }
 
-/** Finds the page of a path: its place among the routes, and its parameters. */
+/** Finds the page for a path: its index in the routes, and its parameters. */
 export type Find = (
 	method: string,
 	path: string,
@@ -149,12 +155,12 @@ const BAD_PARAMETER = Object.freeze({
 });
 
 /**
- * Makes the finder of the written routes, from the code that Bartok's route
- * compiler generated for the patterns of the pages. It is what the server
- * matches with, so the browser finds the page that the server would.
+ * Creates the generated routes' matcher from the code that Bartok's route
+ * compiler generated for the pages' patterns. The server matches with the
+ * same code, so the browser finds the page that the server would.
  *
- * The code is written into the file when the app is built, so nothing is
- * made from a string here.
+ * The code is part of the generated routes, so no code is generated from a
+ * string at run time.
  */
 export function matcher(
 	make: (
@@ -183,11 +189,14 @@ function allow(known: string[] | undefined, methods: string[]): string[] {
 	return known === undefined ? methods : [...new Set([...known, ...methods])];
 }
 
-/** A page that can be shown: its modules and what they are rendered with. */
+/**
+ * A page that can be shown: its modules, and the payload that they are
+ * rendered with.
+ */
 export interface Shown {
 	/**
-	 * The URL of the page. After a redirect it is where the redirect led,
-	 * and not what was asked for.
+	 * The page's URL. After a redirect, the URL is the redirect's target,
+	 * and not the requested URL.
 	 */
 	url: string;
 	layouts: readonly LevelModule[];
@@ -198,102 +207,108 @@ export interface Shown {
 export interface ClientOptions {
 	routes: readonly ClientRoute[];
 	find: Find;
-	/** The origin of the app: a URL of another one is not a page of it. */
+	/** The app's origin. A URL with another origin is not a page of the app. */
 	origin: string;
 	/**
-	 * Loads a URL in full, as a link without a script does. It is what is
-	 * done whenever the page cannot be put together here.
+	 * Loads a URL with a full page load, as a link does without a script.
+	 * The client calls it whenever it cannot load the page itself.
 	 */
 	reload: (url: string) => void;
-	/** `fetch`, unless another is given. */
+	/** Function that sends the requests. By default, the global `fetch`. */
 	fetch?: (url: string, init: RequestInit) => Promise<Response>;
-	/** The build of the client. Its own, unless another is given. */
+	/** The client's build ID. By default, the ID of this build. */
 	buildId?: string;
-	/** The time in milliseconds. `Date.now`, unless another is given. */
+	/** Returns the current time in milliseconds. By default, `Date.now`. */
 	now?: () => number;
-	/** Told what a `clientLoad` threw. `console.error`, unless given. */
+	/** Receives what a `clientLoad` threw. By default, `console.error`. */
 	report?: (error: unknown) => void;
 	/**
-	 * For development: the module that took the place of one that was
-	 * imported, or the module itself. An import gives the one that was
-	 * imported first however often it is asked.
+	 * Development only: returns the module that replaced an imported
+	 * module, or the module itself. An import returns the module that was
+	 * imported first, however many times it runs.
 	 */
 	latest?: (module: LevelModule) => LevelModule;
 }
 
-/** A URL that the client cannot make a page of: it is to be loaded in full. */
+/**
+ * Result for a URL that the client cannot load as a page, and that
+ * requires a full page load.
+ */
 export interface Leave {
 	leave: string;
 	/**
-	 * Where the server answered the request for the page's data with
-	 * something that is no data: the status of that, or 0 when nothing came.
+	 * Status of the response when the server responded to the data request
+	 * with something other than data, or 0 when no response arrived.
 	 */
 	status?: number;
-	/** The server redirected more often than anything is followed. */
+	/** Set when the server redirected more times than the client follows. */
 	circle?: boolean;
 }
 
-/** What became of a form that was sent: see `Client.submit`. */
+/** Result of a submitted form (see `Client.submit()`). */
 export type Sent =
-	/** The page as it is after the form, which says what became of it. */
+	/** The page after the form, with the form's result. */
 	| { shown: Shown }
-	/** Where the server form redirected to. */
+	/** URL that the server form redirected to. */
 	| { redirect: string }
 	/**
-	 * Nothing that the client understands came back: the status of what
-	 * did, or 0 when nothing did.
+	 * Status of the response when nothing that the client can read came
+	 * back, or 0 when no response arrived.
 	 */
 	| { failed: number };
 
 /**
- * What became of asking for a page's data again: the page has it, or the
- * page is as it was, with what came in the place of data. (What is shown
- * in the page's place, where it is not to stay, is said with `undefined`.)
+ * Result of a refetch: the page has the new data, or the page stays as it
+ * was, with what came back in place of data. When something else is shown
+ * in the page's place, because the page does not stay, `refetch()`
+ * returns `undefined` instead.
  */
 export type Refetched =
 	| { ok: true }
 	| {
 			ok: false;
 			/**
-			 * The status of what came: of a level that refused or failed, of
-			 * a redirect, or of an answer that is no data. 0 when nothing came.
+			 * Status of what came back: of a level that refused or failed, of
+			 * a redirect, or of a response that is not page data. 0 when no
+			 * response arrived.
 			 */
 			status: number;
-			/** What a level refused with. */
+			/** Data that a level refused with. */
 			data?: unknown;
 			/**
-			 * Where the server redirected to. It is not gone to here: that is
-			 * the caller's to do, where the page is not to stay.
+			 * URL that the server redirected to. The client does not navigate
+			 * there. The caller does, when the page does not stay.
 			 */
 			redirect?: string;
 	  };
 
 export interface Client {
-	/** What is shown. */
+	/** Returns the page that is shown. */
 	current(): Shown | undefined;
 	/**
-	 * Shows a page, and tells the listeners.
+	 * Shows a page, and notifies the listeners.
 	 *
-	 * @param again Whether it is the page that is shown, with other data.
+	 * @param again Whether the page is the one that is shown, with new data.
 	 */
 	show(shown: Shown, again?: boolean): void;
 	/**
-	 * Calls a function whenever a page is shown: another one, or the same
-	 * with its data asked for again (`again`). Returns what ends it.
+	 * Calls `listener` whenever a page is shown: another page, or the same
+	 * page with refetched data (`again`). Returns a function that removes
+	 * the listener.
 	 */
 	subscribe(listener: (shown: Shown, again: boolean) => void): () => void;
 	/**
-	 * Takes the page that the server rendered, from the payload in the
-	 * document: imports its modules and shows it, with the server's data.
-	 * The loads of the browser (`clientLoad`) are for `complete()` to run,
-	 * once the renderer has taken the page over: what it takes over was
-	 * rendered without them.
+	 * Adopts the page that the server rendered, from the document's
+	 * payload: imports the page's modules, and shows the page with the
+	 * server's data. The browser's load functions (`clientLoad`) run later,
+	 * in `complete()`, once the renderer has hydrated the page, because the
+	 * server rendered the page without them.
 	 *
-	 * @param rendered Whether the document has the page. Where it has not
-	 * (a shell with the page's data) there is nothing to take over, so the
-	 * loads of the browser run before the page is shown, and one of them
-	 * may redirect: then the answer is the page that it led to, or a URL to
-	 * load in full.
+	 * @param rendered Whether the document has the rendered page. When it
+	 * does not (a shell with the page's data), there is nothing to hydrate,
+	 * so the browser's load functions run before the page is shown. One of
+	 * them can redirect, and the result is then the page at the redirect's
+	 * target, or a URL for a full page load.
 	 */
 	adopt(payload: PagePayload, url: string, rendered?: true): Promise<Shown>;
 	adopt(
@@ -302,93 +317,100 @@ export interface Client {
 		rendered: boolean,
 	): Promise<Shown | Leave>;
 	/**
-	 * Runs the loads of the browser for the page that is shown, with the
-	 * data that it has: for the page that the server rendered, whose data
-	 * is the server's. The page is shown again with what they gave, unless
-	 * that is what it had, or another page is shown by then.
+	 * Runs the browser's load functions for the page that is shown, with
+	 * the page's current data: for the page that the server rendered, whose
+	 * data is the server's. The page is shown again with the data that they
+	 * returned, unless the data is unchanged, or another page is shown by
+	 * then.
 	 *
-	 * Gives where a load redirected to, which is not followed here.
+	 * Returns the URL that a load function redirected to, without following
+	 * it.
 	 */
 	complete(): Promise<{ redirect: string } | undefined>;
 	/**
-	 * Puts the page of a document together that the server left no payload
-	 * in, and shows it: a page that is the browser's to render (the mode
-	 * `client`), whose document is a shell. The page is found as a
-	 * navigation to the document's own address finds it: by the path, with
-	 * its data asked for where it has any, and a redirect followed, so the
-	 * page that is shown may be at another URL than the document's.
+	 * Loads and shows the page of a document without a payload: a
+	 * client-rendered page (the mode `client`), whose document is a shell.
+	 * The page is found as a navigation to the document's URL finds it: by
+	 * its path, with its data requested when it has any, and with redirects
+	 * followed. So the page that is shown can be at a different URL than the
+	 * document.
 	 *
-	 * Gives a URL to load in full where the server redirected to something
-	 * that is no page of the app. What cannot be shown at the document's
-	 * own address is not loaded again, since the same shell would come: a
-	 * failure outside every level is shown in its place, which is the
-	 * renderer's plain boundary, with the status of what the server
-	 * answered where it has one that says so, 404 where the browser knows
-	 * no page of the path, and 500 otherwise.
+	 * Returns a URL for a full page load when the server redirected to
+	 * something that is not a page of the app. Something that cannot be
+	 * shown at the document's own URL is not loaded again, because the same
+	 * shell would arrive. A failure outside every level is shown in its
+	 * place, which is the renderer's plain boundary. The failure's status is
+	 * the status of the server's response when that is 400 or above, 404
+	 * when the browser has no page for the path, and 500 otherwise.
 	 */
 	begin(url: string): Promise<Shown | Leave>;
 	/**
-	 * Puts the page of a URL together: its modules, and its data when the
-	 * page needs the server. It does not show it.
+	 * Loads the page of a URL: its modules, and its data when the page
+	 * needs the server. Does not show the page.
 	 *
-	 * Gives `undefined` when there is nothing to show: the signal was
-	 * aborted, or the URL is being loaded in full (`reload` was called),
-	 * which is what happens for whatever this cannot do itself.
+	 * Returns `undefined` when there is nothing to show: the signal was
+	 * aborted, or the URL gets a full page load (`reload` was called),
+	 * which happens for everything that `load()` cannot handle itself.
 	 */
 	load(url: string | URL, signal?: AbortSignal): Promise<Shown | undefined>;
 	/**
-	 * As `load`, but what cannot be done here is said and not done: the
-	 * answer is the page, or the URL to load in full, or `undefined` when
-	 * the signal was aborted. What `prefetch` kept for the URL is used, once.
+	 * Works like `load()`, but returns what it cannot handle instead of
+	 * handling it. Returns the page, a URL for a full page load, or
+	 * `undefined` when the signal was aborted. Uses the data that
+	 * `prefetch()` kept for the URL, once.
 	 */
 	prepare(
 		url: string | URL,
 		signal?: AbortSignal,
 	): Promise<Shown | Leave | undefined>;
-	/** Whether a page of the app has the URL, as far as the browser knows. */
+	/**
+	 * Returns whether the URL is a page of the app, as far as the browser
+	 * knows.
+	 */
 	has(url: string | URL): boolean;
 	/**
-	 * Imports the modules of a URL's page before it is asked for. With
-	 * `data` its data is asked for as well, and kept for the next `prepare`
-	 * of that URL, for a short time. One URL's data is kept: asking for
-	 * another's lets go of it. Nothing is loaded in full by this.
+	 * Imports the modules of a URL's page before the page is requested.
+	 * With `data`, also requests the page's data, and keeps it for the next
+	 * `prepare()` of that URL, for ten seconds. The client keeps one URL's
+	 * data, and prefetching another URL's data discards it. Never causes a
+	 * full page load.
 	 */
 	prefetch(url: string | URL, data?: boolean): void;
 	/**
-	 * Sends a form to a server form, at the page that is shown: a POST to
-	 * where the page's data is. The answer is the page's data as it is
-	 * after the form, with what became of the form, and the page is shown
-	 * with it, unless another page is shown by then. A redirect is said and
+	 * Submits a form to a server form, from the page that is shown, with a
+	 * POST to the page's data URL. The response has the page's data after
+	 * the form, along with the form's result, and the page is shown with
+	 * it, unless another page is shown by then. A redirect is returned, and
 	 * not followed.
 	 *
-	 * Nothing is loaded in full by this, and nothing is sent again: a form
-	 * that was sent twice may have been taken twice.
+	 * Never causes a full page load, and never retries, because a form that
+	 * is sent twice may be processed twice.
 	 *
-	 * @param stay Only data takes the place of the page's data: where a
-	 * level refused or failed after the form, or another page answered, the
-	 * page is shown as it was, with what became of the form. A form that
-	 * did not get as far as its server form is one that failed, with the
-	 * status of what refused it.
+	 * @param stay Only data replaces the page's data. When a level refused
+	 * or failed after the form, or another page responded, the page is
+	 * shown as it was, with the form's result. A form that did not reach
+	 * its server form counts as failed, with the status of the refusal.
 	 */
 	submit(id: string, body: FormData, stay?: boolean): Promise<Sent>;
 	/**
-	 * Asks for the data of the page that is shown again, and shows the
-	 * page with it. One request at a time: asked while one is on its way,
-	 * it gives that one's answer.
+	 * Requests the data of the page that is shown again, and shows the page
+	 * with it. Only one request is in flight at a time. A call while a
+	 * request is in flight returns that request's result.
 	 *
-	 * What comes in the place of data is shown as a navigation to the page
-	 * would show it: a level that refused or failed, with its boundary, and
-	 * another page that answered. A redirect is said and not followed, and
-	 * so is an answer that is nothing of the pages (or none at all): the
-	 * page is as it was then, and nothing is loaded in full.
+	 * Something that arrives in place of data is shown as a navigation to
+	 * the page would show it: a level that refused or failed, with its
+	 * boundary, or another page that responded. A redirect is reported and
+	 * not followed, and so is a response that does not come from the pages
+	 * (or no response at all). In those cases, the page stays as it was,
+	 * and there is no full page load.
 	 *
-	 * Gives `undefined` when something else is shown by the time that this
-	 * is over (another page, or what came in the place of data), or when no
-	 * page is shown.
+	 * Returns `undefined` when something else is shown by the time that the
+	 * refetch ends (another page, or what came in place of data), or when
+	 * no page is shown.
 	 *
-	 * @param stay Only data takes the place of data: for anything else that
-	 * comes the page stays as it is, and what came is said. What became of
-	 * a form that was sent stays known.
+	 * @param stay Only data replaces data. For anything else, the page
+	 * stays as it is, and the result describes what came back. The result
+	 * of a submitted form stays available.
 	 */
 	refetch(stay?: boolean): Promise<Refetched | undefined>;
 }
@@ -558,19 +580,21 @@ export function createClient(options: ClientOptions): Client {
 			drop,
 			needs,
 			/**
-			 * Whether the before-loads let the page be: not when one sent
-			 * the browser elsewhere, for which nothing is asked of the
-			 * server.
+			 * Whether the before-load functions let the page continue. Not
+			 * when one of them redirected, in which case no request is sent
+			 * to the server.
 			 */
 			passed: before.then((began) => !("redirect" in began)),
 			/**
-			 * The page's payload with the data that the loads gave, or the
-			 * same payload when they gave what it had. A redirect, when a
-			 * before-load or a load said so. Nothing when the signal was
+			 * Returns the page's payload with the data that the load
+			 * functions returned, or the same payload when the data is
+			 * unchanged. Returns a redirect when a before-load function or a
+			 * load function redirected, and `undefined` when the signal was
 			 * aborted.
 			 *
-			 * A level that the server refused is shown as the server has
-			 * it, unless a before-load here refused one further out.
+			 * A level that the server refused is shown as the server
+			 * reported it, unless a before-load function in the browser
+			 * refused a level further out.
 			 */
 			async settle(
 				payload: PagePayload,

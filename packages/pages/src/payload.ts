@@ -4,69 +4,71 @@ import type { FormResult } from "./form.ts";
 import type { Thrown } from "./thrown.ts";
 
 /**
- * Which build this is. A server and a client of different builds do not
- * understand each other, and the client then loads the page in full.
+ * ID of the build. A server and a client of different builds are
+ * incompatible, so the client then does a full page load.
  *
- * The plugin for the routes defines it. Where it is not defined (a test, a
- * program that uses the library without the plugin) it is `"dev"`.
+ * The routes plugin defines the ID. Where the plugin does not define it (in
+ * a test, or in a program that uses the library without the plugin), the
+ * ID is `"dev"`.
  */
 export const BUILD_ID: string =
 	(import.meta.env?.BARTOK_PAGES_BUILD_ID as string | undefined) ?? "dev";
 
-/** A level that has no data, and what is shown in its place. */
+/** A level that has no data, and the boundary that is shown in its place. */
 export interface Failure {
 	/** The level in whose place a boundary is shown. */
 	level: number;
 	status: number;
 	data: unknown;
 	/**
-	 * In the browser alone: what a part of the page threw while it was
-	 * rendered there. The server sends none.
+	 * The value that a part of the page threw while the browser rendered it.
+	 * Only in the browser. The server never sends one.
 	 */
 	error?: unknown;
 	/**
-	 * In development alone: what was thrown on the server, where the
-	 * failure is that something was. The browser shows it over the page. A
-	 * boundary is not given it, since an app that was built has none.
+	 * The value thrown on the server, when the failure is a thrown value.
+	 * Only in development. The browser shows it over the page. A boundary
+	 * does not receive it, since a built app does not have it.
 	 */
 	thrown?: Thrown;
 }
 
 /**
- * The `data` of a failure that was an error with a name: something of the
- * level returned `fail(ctx, name, status, details)`. The browser is given
- * both, so the details are what a visitor may see.
+ * The `data` of a failure that was a named error, which a hook, a
+ * before-load function, or a load function of the level returned with
+ * `fail(ctx, name, status, details)`. The browser receives the name and the
+ * details, so the details must be safe for a visitor to see.
  */
 export interface NamedFailure {
 	name: string;
 	details: unknown;
 }
 
-/** The data of a page, for every level that was loaded. */
+/** A page's data, for every level that was loaded. */
 export interface PagePayload {
 	/**
-	 * The build that answered. That the key is there is also how the answer
-	 * of a data route is told from anything else that may come in its place:
-	 * a header cannot say it, since a static host sets none.
+	 * ID of the build that responded. The key also distinguishes a data
+	 * route's response from any other response that can arrive in its place.
+	 * A header cannot do that, since a static file host sets none.
 	 */
 	pages: string;
 	/**
-	 * The page that was rendered. It is not always the one that the path
-	 * matches first: a level may have declined or rewritten.
+	 * The page that was rendered. It is not always the first page that the
+	 * path matches, since a level can decline or rewrite the request.
 	 */
 	route: string | number;
-	/** The parameters of that page's path. */
+	/** The parameters of the rendered page's path. */
 	params: Readonly<Record<string, string>>;
 	/** The data of each level, from the outermost. */
 	data: object[];
-	/** The common part, as the levels left it. */
+	/** The common data, as the levels left it. */
 	common: object;
 	failure?: Failure;
-	/** What became of a form that the request sent, if it sent one. */
+	/** Result of the form that the request submitted, if any. */
 	form?: FormResult;
 }
 
-/** A redirect, in the place of the data of a page. */
+/** A redirect, in place of a page's data. */
 export interface RedirectPayload {
 	pages: string;
 	redirect: string;
@@ -75,7 +77,7 @@ export interface RedirectPayload {
 
 export type Payload = PagePayload | RedirectPayload;
 
-/** Whether a value is what a data route answers with. */
+/** Returns whether a value is a payload, the response of a data route. */
 export function isPayload(value: unknown): value is Payload {
 	return (
 		typeof value === "object" &&
@@ -84,17 +86,18 @@ export function isPayload(value: unknown): value is Payload {
 	);
 }
 
-/** What the path of a data route begins and ends with. */
+/** Prefix and suffix of a data route's path. */
 export const DATA_PREFIX = "/_app/data";
 export const DATA_SUFFIX = "/data.json";
 
 /**
- * Where the data of a page is, from the page's path in a URL (not from its
- * pattern): `/foo` has it at `/_app/data/foo/data.json`, and `/` at
- * `/_app/data/data.json`. A name of its own and `.json` at its end, so that
- * it can also be a file next to the data of `/foo/bar`.
+ * Returns the path of a page's data, from the page's path in a URL (not
+ * from its pattern): `/foo` has its data at `/_app/data/foo/data.json`, and
+ * `/` at `/_app/data/data.json`. The path ends with a file name of its own
+ * and `.json`, so that the data can also be a file next to the data of
+ * `/foo/bar`.
  *
- * Slashes at the end of the path are dropped.
+ * Trailing slashes are removed from the page's path.
  */
 export function dataPath(pathname: string): string {
 	let end = pathname.length;
@@ -103,17 +106,16 @@ export function dataPath(pathname: string): string {
 }
 
 /**
- * The path of the page that a request is for: the request's own, or, where
- * the browser asks for a page's data on its way to the page, the page's.
- * For a hook that goes by the path, in a layout's chain or in the app's
- * before the pages: the data of `/admin/users` is asked for at another
- * path than the page's, and what guards one should guard the other.
+ * Returns the path of the page that a request is for: the request's own
+ * path, or the page's path for a request for the page's data. Use it in a
+ * hook that depends on the path, in a layout's chain or in the app's chain
+ * before the pages. The data of `/admin/users` is requested at another path
+ * than the page's path, and a guard of the page should guard its data too.
  *
- * A hook of a layout guards both without asking: it runs for the pages
- * under the layout, and for their data.
+ * A layout's hook guards both without checking the path, because it runs
+ * for the pages under the layout and for their data.
  *
- * @param request The request, of which the path is read as it is now
- * (after a rewrite).
+ * @param request The request. Its current path is read (after a rewrite).
  */
 export function pagePathOf(request: { readonly path: string }): string {
 	const { path } = request;
@@ -125,8 +127,8 @@ export function pagePathOf(request: { readonly path: string }): string {
 }
 
 /**
- * The props of a level: the common part, and the data of the level and of
- * the levels outside it.
+ * Returns a level's props: the common data, and the data of the level and
+ * of the levels outside it.
  */
 export function propsAt(payload: PagePayload, level: number): object {
 	return Object.assign(
@@ -137,12 +139,12 @@ export function propsAt(payload: PagePayload, level: number): object {
 }
 
 /**
- * The payload of a page that nothing of the server gives data to: every
- * level has none, and the common part is what the levels say it is when
- * nobody sets it.
+ * Returns the payload of a page that gets no data from the server. Every
+ * level has empty data, and the common data has the defaults that the
+ * levels' `common` exports declare.
  *
- * @param levels The modules of the layouts, from the outermost, and the
- * page's.
+ * @param levels The layouts' modules, from the outermost, and the page's
+ * module.
  */
 export function payloadWithoutData(
 	route: string | number,

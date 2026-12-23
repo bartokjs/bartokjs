@@ -8,34 +8,35 @@ import {
 	type Plugin,
 } from "vite";
 
-/** Which exports go: the ones that are named, or all but those. */
+/** Exports to remove: the named ones, or all except the named ones. */
 export type ExportSelection =
 	| { remove: readonly string[]; keep?: undefined }
 	| { keep: readonly string[]; remove?: undefined };
 
 export type RemoveExportsOptions = ExportSelection & {
 	/**
-	 * The modules whose exports are removed: a pattern, or a function that
-	 * is asked for each file. There is no default: nobody means every
-	 * module.
+	 * Modules whose exports are removed: a pattern, or a function that is
+	 * called for each file. There is no default, since removing exports from
+	 * every module is never intended.
 	 */
 	include: FilterPattern | ((file: string) => boolean);
-	/** The modules that are left alone among those. */
+	/** Modules among those that are left unchanged. */
 	exclude?: FilterPattern;
 };
 
 /**
- * Removes exports from modules, with what only they used: the page that the
- * browser gets has no `load`, and none of what `load` imported.
+ * Removes exports from modules, along with the code that only they used. For
+ * example, the browser's copy of a page then has no `load`, and none of what
+ * only `load` imported.
  *
  * ```ts
  * removeExports({ include: /\.page\.tsx$/, remove: ["load"] });
  * removeExports({ include: /\.page\.tsx$/, keep: ["default"] });
  * ```
  *
- * It runs after the other plugins, on what they made of a module, which is
- * JavaScript by then. Which environment it is for is said where it is
- * used, with `applyToEnvironment`.
+ * Runs after the other plugins, on their output, which is JavaScript by then.
+ * The caller sets the environment that it applies to, with
+ * `applyToEnvironment`.
  *
  * See {@link removeExportsFrom} for what is removed.
  */
@@ -74,31 +75,31 @@ export interface RemoveExportsResult {
 }
 
 /**
- * Removes exports from the code of a module, or gives nothing when there is
+ * Removes exports from a module's code. Returns `undefined` when there is
  * nothing to remove.
  *
- * - **An export that is removed** is a declaration (`export function`,
- *   `export const`, `export class`, `export default`), a name in a list
- *   (`export { a, b as c }`, with `from` or without), or `export * as`.
- *   `export * from` has no names: it stays when exports are named to be
- *   removed, and goes when they are named to be kept.
- * - **What only the removed exports used goes with them**: imports,
- *   functions, classes and variables at the top of the module, also when
- *   they use one another. An import whose names are all gone is removed
- *   whole, so the module that it named is not loaded for what it does.
- *   A variable goes with what it was made of: `const db = connect()` is
- *   not run where nothing uses `db` any more.
- * - **What is still used stays**, without its `export`.
- * - **What nothing used before stays as it was**: it was not there for an
- *   export.
- * - A name is told from another of the same name in a function inside.
+ * - **Removable exports** are declarations (`export function`, `export const`,
+ *   `export class`, `export default`), names in a list (`export { a, b as c }`,
+ *   with or without `from`), and `export * as`. `export * from` has no names.
+ *   It stays with `remove`, and is removed with `keep`.
+ * - **Top-level code that only the removed exports used is removed with them**:
+ *   imports, functions, classes, and variables, also when they use one another.
+ *   An import whose names are all removed is removed entirely, so its module is
+ *   not loaded for its side effects. A variable is removed with its
+ *   initializer: `const db = connect()` does not run when nothing uses `db` any
+ *   more.
+ * - **A removed export that is still used stays**, without its `export`.
+ * - **Code that was already unused stays as it was**, because it did not serve
+ *   an export.
+ * - A top-level name is distinguished from a name in an inner function that
+ *   shadows it.
  *
- * Types are left alone. An `enum` or a `namespace` that is to be removed is
- * refused: this is for what TypeScript has been taken out of.
+ * Types stay as they are. Removing an `enum` or a `namespace` throws, since the
+ * function is for code whose TypeScript syntax was already removed.
  *
- * @param file The name of the module, for the map and the errors, and for
- *   what its code is when `lang` does not say.
- * @throws {SyntaxError} For code that cannot be read.
+ * @param file The module's file name, for the source map and the errors, and
+ * for the code's language when `lang` is not given.
+ * @throws {SyntaxError} For code that cannot be parsed.
  */
 export function removeExportsFrom(
 	code: string,
@@ -506,13 +507,13 @@ interface Top {
 interface Unit {
 	start: number;
 	end: number;
-	/** What it declares at the top of the module. */
+	/** Names that it declares at the top level. */
 	declared: string[];
-	/** What it exports. */
+	/** Names that it exports. */
 	exported: string[];
-	/** What of the top of the module it refers to. */
+	/** Top-level names that it refers to. */
 	refs: Set<string>;
-	/** Whether it stays whatever refers to it. */
+	/** Whether it stays regardless of what refers to it. */
 	root: boolean;
 	/** Whether its export is removed. */
 	unexported: boolean;
@@ -522,7 +523,7 @@ function nameOf(node: ESTree.ModuleExportName): string {
 	return node.type === "Literal" ? node.value : node.name;
 }
 
-/** The names that a pattern declares. */
+/** Returns the names that a binding pattern declares. */
 function namesOf(
 	pattern: ESTree.BindingPattern | ESTree.BindingRestElement,
 ): string[] {

@@ -10,73 +10,84 @@ export const ACTION = "_action";
 declare const DATA: unique symbol;
 
 /**
- * A function of the server that a form is sent to: what `serverForm()`
- * returns. In the browser it is its name and nothing else.
+ * A server form, as `serverForm()` returns it: a server function that a
+ * form is submitted to. In the browser, a server form only has its name.
  *
- * `Data` is what the function returns, and `Refusal` what it refuses with.
+ * `Data` is the function's return value, and `Refusal` is the data that it
+ * refuses with.
  */
 export interface ServerForm<Data = unknown, Refusal = unknown> {
 	/**
-	 * Which form it is. The plugin for the routes says it, from the module
-	 * and the name of the variable, on the server and in the browser.
+	 * The server form's name. The routes plugin sets it from the module's
+	 * path and the variable's name, on the server and in the browser.
 	 */
 	id: string;
 	readonly [DATA]?: [Data, Refusal];
 }
 
-/** One thing that a server form's schema found wrong with a form. */
+/** An issue that a server form's schema reported for a form. */
 export interface FormIssue {
 	readonly message: string;
-	/** Where in the form, as keys from the outside in. */
+	/** The issue's location in the form, as keys from the outermost inward. */
 	readonly path?: readonly (string | number)[];
 }
 
 /**
- * What became of a form that was sent, as the page is told: in its payload,
- * so a page that the server renders after a form has it, and the browser
- * that takes the page over has the same.
+ * Result of a submitted form, in the page's payload. A page that the server
+ * renders after a form has the result, and the browser that hydrates the
+ * page has the same result.
  */
 export interface FormResult {
-	/** The server form that it was sent to. */
+	/** The name of the server form that the form was submitted to. */
 	id: string;
 	/** Whether the function returned. */
 	ok: boolean;
-	/** The status of a form that was refused. 200 for one that was not. */
+	/**
+	 * The status code of a form that was rejected or failed, and 200 for an
+	 * accepted form.
+	 */
 	status: number;
-	/** What the function returned, or what it refused with. */
+	/** The function's return value, or the data that it refused with. */
 	data?: unknown;
-	/** What the schema found wrong, where it was that. */
+	/** The issues that the schema reported, when it rejected the form. */
 	issues?: readonly FormIssue[];
 	/**
-	 * In development alone: what the function threw, which the browser shows
-	 * over the page.
+	 * The value that the function threw, which the browser shows over the
+	 * page. Only in development.
 	 */
 	thrown?: Thrown;
 	/**
-	 * What the form had in its fields of text, in a document that answers a
-	 * form which was not taken: those that its server form says are kept
-	 * (`keepValues`), in the order that they came. For the fields of the
-	 * form that is rendered again, which would be empty otherwise.
+	 * Values of the form's text fields, in a document that responds to a
+	 * form that was rejected or failed. Only the fields that the server form
+	 * keeps (`keepValues`) are included, in the order that they were sent.
+	 * The form that is rendered again uses them for its fields, which are
+	 * empty otherwise.
 	 */
 	values?: readonly (readonly [name: string, value: string])[];
 }
 
 /**
- * What a form had in its fields when it was sent and not taken, for the
- * form that is shown after it: `defaultValue={values.get("email")}`.
+ * Field values of a form that was rejected or failed, for the form that is
+ * shown after it: `defaultValue={values.get("email")}`.
  */
 export interface FormValues {
-	/** The value of a field, or of the first one of that name. */
+	/**
+	 * Returns the value of the field with the name, or of the first one when
+	 * several fields have the name.
+	 */
 	get(name: string): string | undefined;
-	/** The values of every field of a name: boxes that were ticked. */
+	/**
+	 * Returns the values of every field with the name, such as the checked
+	 * checkboxes.
+	 */
 	getAll(name: string): string[];
 }
 
 const NO_VALUES: FormValues = { get: () => undefined, getAll: () => [] };
 
 /**
- * The values of a form's result, to read by name. Of a form that was
- * taken, and of none, there are no values.
+ * Returns the field values of a form's result, to read by name. Without a
+ * result, and for an accepted form, there are no values.
  */
 export function formValues(result: FormResult | undefined): FormValues {
 	const values = result?.values;
@@ -90,29 +101,32 @@ export function formValues(result: FormResult | undefined): FormValues {
 }
 
 /**
- * How the components of a page reach the forms: what became of the one
- * that was sent last, and the way to send one without loading a document.
+ * The forms of a page, as its components reach them: the result of the
+ * last submitted form, and a way to submit a form without a full page load.
  */
 export interface Forms {
-	/** What became of the form that was sent last on this page, if one was. */
+	/** Returns the result of the last form submitted on this page, if any. */
 	result(): FormResult | undefined;
-	/** Whether a form is on its way to the server form of this name. */
+	/** Returns whether a form is being submitted to the named server form. */
 	pending(id: string): boolean;
-	/** Calls the listener when either changes. Returns what ends it. */
+	/**
+	 * Calls the listener when the result or a pending submission changes.
+	 * Returns a function that unsubscribes.
+	 */
 	subscribe(listener: () => void): () => void;
 	/**
-	 * Sends a form to a server form, at the page that is shown. The page is
-	 * shown again with what its loads give after it, or the browser goes
-	 * where the function redirected to.
+	 * Submits a form to a server form, from the page that is shown. The page
+	 * is then shown again with the data that its load functions return, or
+	 * the browser navigates to where the function redirected.
 	 *
-	 * @param stay The page is as it was, but for what became of the form,
-	 * where what comes back is not its data: a level that refused or failed
+	 * @param stay Keeps the page as it is, except for the form's result, when
+	 * the response is not the page's data: a level that refused or failed
 	 * after the form.
 	 */
 	submit(id: string, body: FormData, stay?: boolean): Promise<void>;
 }
 
-/** Forms that are sent nowhere: what the server renders a page with. */
+/** Returns forms that submit nothing, for the server to render a page with. */
 export function stillForms(result: FormResult | undefined): Forms {
 	return {
 		result: () => result,
@@ -123,9 +137,9 @@ export function stillForms(result: FormResult | undefined): Forms {
 }
 
 /**
- * A URL without the name of a server form in its query: where a page is
- * that answered a form. The same on both sides, so that a page that the
- * browser takes over is where the server rendered it.
+ * Returns the URL without a server form's name in its query string, which
+ * is the URL of a page that responded to a form. Both sides use it, so that
+ * the browser hydrates a page at the URL that the server rendered it for.
  */
 export function withoutAction(url: string | URL): string {
 	const next = new URL(url);
@@ -135,8 +149,8 @@ export function withoutAction(url: string | URL): string {
 }
 
 /**
- * The address that a form for a server form posts to, from where the page
- * is: the page's own, with the name of the server form in its query.
+ * Returns the URL that a form posts to for a server form, from the page's
+ * URL: the page's path and query string, with the server form's name added.
  */
 export function actionOf(url: string | URL, id: string): string {
 	const next = new URL(url);

@@ -3,23 +3,26 @@ import type { RenderedHead } from "./head.ts";
 import type { Rendered } from "./renderer.ts";
 
 /**
- * The document of a page: what was rendered, the data it was rendered
- * with, as a block that does not run, and what the page's levels need
- * (styles and modules to fetch early in the head, scripts at the end).
+ * Renders a page's document: the rendered HTML, the page's data in a
+ * script that does not run, and the assets of the page's levels (styles
+ * and preloads in the head, scripts at the end of the body).
  *
- * What was rendered may be a stream. Then the document is one too: what
- * comes before the root is sent first, and the rest when the stream ends.
- * The data is before the root then, and not after it: what takes the page
- * over while it is still coming reads it. When the reader of the document
- * leaves, the renderer's stream is cancelled with an `AbortError`.
+ * When the rendered HTML is a stream, the document is a stream too. The
+ * part before the root element is sent first, and the rest when the stream
+ * ends. The data then comes before the root element instead of after it,
+ * for the code that hydrates the page while the rest is still arriving.
+ * When the client disconnects, the renderer's stream is cancelled with an
+ * `AbortError`.
  *
- * The head has what the page's components said of it, and after that
- * what the assets need.
+ * The head has the tags that the page's levels declare, followed by the
+ * assets' tags.
  *
- * @param data What `stringify` of devalue gave, which has no `<` in it.
- * A document without any has no block: the browser asks for the data.
- * @param early Whether the data is before the root: for a stream, and
- * where something in the root may run before the document has ended.
+ * @param data The page's data, serialized by devalue's `stringify()`, which
+ * has no `<` in it. Without data, the document has no data script, and the
+ * browser requests the data.
+ * @param early Whether the data comes before the root element. By default,
+ * only for a stream. Also needed where something in the root element can
+ * run before the document ends.
  */
 export function renderDocument(
 	root: Rendered,

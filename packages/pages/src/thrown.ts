@@ -2,10 +2,13 @@
 // alone: a page whose level failed shows its boundary, as it will when the
 // app is built, and what the terminal says is over it.
 
-/** What was thrown on the server, as the browser is told in development. */
+/** A value thrown on the server, as the browser receives it in development. */
 export interface Thrown {
 	message: string;
-	/** As the runtime wrote it, and after it that of each cause. */
+	/**
+	 * The stack trace as the runtime formatted it, followed by the stack
+	 * trace of each cause.
+	 */
 	stack: string;
 }
 
@@ -13,11 +16,10 @@ export interface Thrown {
 const DEEPEST = 5;
 
 /**
- * What the browser is told of something that was thrown on the server:
- * nothing, unless this is Vite's development server. The plugin for the
- * routes says that it is (`import.meta.env.BARTOK_PAGES_DEV`), so an app
- * that was built tells nobody, and neither does a program without the
- * plugin.
+ * Returns what the browser receives about a value thrown on the server.
+ * Returns `undefined` outside Vite's development server. The routes plugin
+ * sets `import.meta.env.BARTOK_PAGES_DEV` in the development server, so a
+ * built app sends nothing, and neither does a program without the plugin.
  */
 export function thrownOf(error: unknown): Thrown | undefined {
 	if (!import.meta.env?.BARTOK_PAGES_DEV) return undefined;
@@ -52,10 +54,10 @@ export function thrownOf(error: unknown): Thrown | undefined {
 const OVERLAY = "vite-error-overlay";
 
 /**
- * Shows what was thrown on the server, in the browser: in the overlay of
- * Vite's client, which is an element that the client defines. It is over
- * the page and no part of it, goes when it is clicked away, and Vite loads
- * the document again when a module is edited while it is there.
+ * Shows a value thrown on the server in Vite's error overlay, a custom
+ * element that Vite's client defines. The overlay covers the page and is
+ * not part of it. A click dismisses it. While the overlay is open, Vite
+ * reloads the document when a module is edited.
  */
 export function showThrown(thrown: Thrown): void {
 	if (typeof customElements === "undefined") return;

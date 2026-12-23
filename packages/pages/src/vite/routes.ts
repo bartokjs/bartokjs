@@ -33,60 +33,56 @@ import {
 	type SideFiles,
 } from "./sides.ts";
 
-/** A page, as a plugin gives it. */
+/** A page, as a plugin provides it. */
 export interface Route {
 	/** The pattern of the page's route, in Bartok's notation. */
 	pattern: string;
-	/** The page's module: its path from Vite's root, with forward slashes. */
+	/** The path of the page's module from Vite's root, with forward slashes. */
 	page: string;
 	/** The modules of the page's layouts, the outermost first. */
 	layouts?: readonly string[];
 	/**
-	 * The name of what renders the page. It can be left out when the
-	 * plugins give one renderer between them.
+	 * The name of the page's renderer. Optional when the plugins provide only
+	 * one renderer.
 	 */
 	renderer?: string;
 	/**
-	 * Who renders the page. `"hydrate"`, unless something else is given:
-	 * the server renders it and the browser takes it over. `"client"`: the
-	 * browser renders it, and the server sends a document with an empty
-	 * root. The server's build then has no component of the page, and none
-	 * of a layout whose pages are all such: what only a browser can import
-	 * may be imported for them.
+	 * The page's rendering mode. By default, `"hydrate"`: the server renders
+	 * the page, and the browser hydrates it. With `"client"`, the browser
+	 * renders the page, and the server sends a document with an empty root
+	 * element. The server build then has no component of the page, and none of
+	 * a layout whose pages are all client-rendered, so those modules can import
+	 * what only a browser can load.
 	 */
 	mode?: "hydrate" | "client";
 	/**
-	 * For a `client` page, whether its document has the page's data and
-	 * head. Without it nothing of the page runs for the document, and the
-	 * browser asks for the data: see `load` of `PageOptions`.
+	 * Whether a `client` page's document has the page's data and head. Without
+	 * this option, none of the page's code runs for the document, and the
+	 * browser requests the data. See `load` of `PageOptions`.
 	 */
 	data?: boolean;
 }
 
 /**
- * A UI library that renders pages, as a plugin gives it: two modules that
- * each export `renderer`, a `ServerRenderer` and a `BrowserRenderer`.
+ * A renderer, as a plugin provides it: two modules that each export `renderer`,
+ * a `ServerRenderer` and a `BrowserRenderer`.
  */
 export interface Renderer {
-	/** What a page names it by. */
+	/** The name that a page uses for the renderer. */
 	name: string;
-	/**
-	 * The module for the server: the absolute path of a file, or what a
-	 * package is imported by.
-	 */
+	/** The server's module: an absolute file path, or a package specifier. */
 	server: string;
-	/** The module for the browser, said in the same way. */
+	/** The browser's module, in the same form. */
 	browser: string;
 	/**
-	 * A module that the browser is to run before any page or layout, said
-	 * in the same way: what a library's tools need to be there first, as
-	 * React's fast refresh does. It is imported for what it does, and
-	 * exports nothing.
+	 * A module that the browser runs before any page or layout, in the same
+	 * form, for a library's tooling that must load first, such as React's fast
+	 * refresh. It is imported for its side effects, and exports nothing.
 	 */
 	preamble?: string;
 }
 
-/** A page with its renderer and the name of the plugin that gave it. */
+/** A page with its renderer and the name of the plugin that provided it. */
 export interface ResolvedRoute extends Omit<Route, "renderer"> {
 	layouts: readonly string[];
 	renderer: Renderer;
@@ -94,24 +90,27 @@ export interface ResolvedRoute extends Omit<Route, "renderer"> {
 }
 
 /**
- * What a plugin for Vite has as `api.bartokPages` to take part: to give pages,
- * and to hear of all of them.
+ * The API that a Vite plugin exposes as `api.bartokPages`, to provide pages or
+ * a renderer, and to be notified of all pages.
  */
 export interface PagesApi {
-	/** The plugin's pages. Asked at the start, and again after `changed()`. */
+	/**
+	 * Returns the plugin's pages. Called at the start, and again after
+	 * `changed()`.
+	 */
 	routes?(config: ResolvedConfig): readonly Route[] | Promise<readonly Route[]>;
 	/**
-	 * Called once, in development alone: call `changed` whenever the
-	 * plugin's pages may be others than they were, or what their modules
-	 * export. Every plugin is then asked again, a moment later.
+	 * Called once, in development only. The plugin calls `changed` whenever its
+	 * pages, or their modules' exports, may have changed. Every plugin's
+	 * `routes()` is then called again, shortly after.
 	 */
 	watch?(changed: () => void, server: ViteDevServer): void;
-	/** Called with every plugin's pages, each time they were collected. */
+	/** Called with every plugin's pages, each time the pages are collected. */
 	routesResolved?(routes: readonly ResolvedRoute[]): void | Promise<void>;
 	/**
-	 * A renderer for pages, the plugin's own or anybody's. Its `preamble`
-	 * may be a function of Vite's config, for one that depends on the other
-	 * plugins that are there.
+	 * A renderer for the pages, the plugin's own or another package's. Its
+	 * `preamble` can be a function of Vite's resolved config, for a preamble
+	 * that depends on the app's other plugins.
 	 */
 	renderer?: Omit<Renderer, "preamble"> & {
 		preamble?: string | ((config: ResolvedConfig) => string | undefined);
@@ -119,94 +118,91 @@ export interface PagesApi {
 }
 
 export interface RoutesOptions {
-	/** The file that is written for the server, from Vite's root. */
+	/** The server's generated file, as a path from Vite's root. */
 	file?: string;
-	/** The file that is written for the browser, from Vite's root. */
+	/** The browser's generated file, as a path from Vite's root. */
 	clientFile?: string;
 	/**
-	 * The folder of the pages. A module in it is named in `Levels` by its
-	 * path from there, without its extension.
+	 * The pages folder. `Levels` names each module in it by its path from the
+	 * folder, without its extension.
 	 */
 	dir?: string;
 	/**
-	 * The folder whose modules may have server forms (`serverForm()`), with
-	 * the folders inside it. The folder that the folder of the pages is in
-	 * (`src`), unless another is given.
+	 * The folder whose modules, and those of the folders inside it, can have
+	 * server forms (`serverForm()`). By default, the folder that contains the
+	 * pages folder (`src`).
 	 */
 	source?: string;
-	/** What the server's file imports the library from. */
+	/** The specifier that the server's file imports the library from. */
 	runtime?: string;
-	/** What the browser's file imports the library from. */
+	/** The specifier that the browser's file imports the library from. */
 	clientRuntime?: string;
 	/**
-	 * The module that the browser runs, from Vite's root. Every page has a
-	 * script for it. `false` for pages that are the server's alone: then
-	 * nothing is written for what a page needs in its document, no style
-	 * either.
+	 * The browser entry, as a path from Vite's root. Every page has a script
+	 * for it. `false` is for pages that only the server renders: their
+	 * documents then get no assets, not even styles.
 	 */
 	clientEntry?: string | false;
 	/**
-	 * A chain that the app uses before the pages (`bartok().use(shared)
-	 * .use(pages)`), as the module that exports it, from Vite's root: its
-	 * default export, or the export that is named. Every level of every
-	 * page has what that chain puts into the context, in its types, and the
-	 * written `pages` requires it: an app that uses the pages without it
-	 * before them does not compile.
+	 * A chain that the app uses before the pages
+	 * (`bartok().use(shared).use(pages)`), as the path of the module that
+	 * exports it, from Vite's root, with its default export or the named
+	 * export. The types of every level have what the chain adds to the context.
+	 * The generated `pages` requires the chain: an app that uses the pages
+	 * without the chain before them does not compile.
 	 *
-	 * Only the type of the chain is imported, and the module must not
-	 * import the written routes. Without this, a level knows nothing of
-	 * what the app's own hooks gave.
+	 * Only the chain's type is imported, and the module must not import the
+	 * generated routes. Without this option, the levels' types have nothing
+	 * that the app's own hooks added.
 	 */
 	context?: string | { module: string; export?: string };
 	/**
-	 * A name for the build, which a server and a client must share to
-	 * understand each other: a client of another build loads its pages in
-	 * full. Unless this is given it is the environment variable
-	 * `BARTOK_PAGES_BUILD_ID`, and one is made up when that is not set either.
-	 * A server and a client that are built apart need to be given one. In
-	 * development it is always `"dev"`.
+	 * The build ID, which the server and the client must share. A client of
+	 * another build loads its pages with a full page load. By default, the ID
+	 * is the environment variable `BARTOK_PAGES_BUILD_ID`, or a generated one
+	 * when that is not set. A server and a client that are built separately
+	 * must be given the same ID. In development, the ID is always `"dev"`.
 	 */
 	buildId?: string;
 	/**
-	 * The files of the app's source that are the server's alone: the
-	 * browser is given the names that such a file exports and nothing of
-	 * it. Every export is `undefined` there, but for a mutation, a query or
-	 * a server form, which are the browser's to use and are what they are
-	 * in any module. So what such a file has and imports is in no build for
-	 * the browser, whatever imports the file.
+	 * The server-only files of the app's source. The browser gets the export
+	 * names of such a file, and none of its code. Every export is `undefined`
+	 * there, except a mutation, a query, or a server form, which the browser
+	 * uses and which works as in any module. So no browser build has the file's
+	 * code or its imports, whatever imports the file.
 	 *
-	 * A file is one by its name, in the folder of the source (`source`): a
-	 * file of a package is never one. Pages and layouts are not: what is
-	 * the server's of those is said by their exports. `exclude` leaves a
-	 * file as it is, `include` says other names, and `false` turns it off.
+	 * A file is server-only by its name, in the source folder (`source`). A
+	 * file in a package never is. Pages and layouts are not either, since their
+	 * exports declare what is server-only in them. `exclude` keeps a file as it
+	 * is, `include` sets other names, and `false` disables the feature.
 	 *
 	 * @default a script with `.server.` in its name: `**\/*.server.*`
 	 */
 	serverOnly?: SideFiles | false;
 	/**
-	 * The same for the browser: the server is given the names of such a
-	 * file, all of them `undefined`, and nothing of it is run or built
-	 * there.
+	 * The client-only files, by the same rules. The server gets the export
+	 * names of such a file, all of them `undefined`, and none of the file's
+	 * code runs or is built there.
 	 *
 	 * @default a script with `.client.` in its name: `**\/*.client.*`
 	 */
 	clientOnly?: SideFiles | false;
 	/**
-	 * The pages that are written as files when the app is built, by their
-	 * paths, or those with how the server that was built is started: see
-	 * `PrerenderOptions`. The build starts the server, asks it for each
-	 * page and stops it. Unless a command is given it is started with
-	 * `node` and the entry of the server's build, on a port that is free,
-	 * which it is told as `PORT`.
+	 * The pages to write as files when the app is built: their paths, or
+	 * `PrerenderOptions` with the paths and how to start the built server. The
+	 * build starts the server, requests each page, and stops the server. By
+	 * default, the server is started with `node` and the server build's entry,
+	 * on a free port, which it gets as `PORT`.
 	 */
 	prerender?: readonly string[] | PrerenderOptions;
 	/**
-	 * Whether a `_headers` file is written into the client's build, which
-	 * says that what Vite built never changes: for a host that sends the
-	 * client's files itself and reads such a file, as Cloudflare does for a
-	 * worker's static assets. A `_headers` file of the app's `public` folder
-	 * is kept, with the rule after it. On a server with a file system,
-	 * `staticFiles()` of `@bartokjs/pages/static` says it.
+	 * Writes a `_headers` file into the client build, with a rule that makes
+	 * the files that Vite built immutable. Use it for a host that serves the
+	 * client build's files itself and reads such a file, as Cloudflare does for
+	 * a worker's static assets. The content of a `_headers` file in the app's
+	 * `public` folder is kept, and the rule comes after it. On a server with a
+	 * file system, `staticFiles()` of `@bartokjs/pages/static` sends the same
+	 * `cache-control`.
 	 *
 	 * @default false
 	 */
@@ -243,7 +239,7 @@ const LAYOUT_EXPORTS = [
 	"clientBeforeLoad",
 ];
 
-/** The exports that are the server's alone: the browser's build has none. */
+/** The server-only exports of a level. The client build has none of them. */
 export const SERVER_EXPORTS: readonly string[] = [
 	"serverHooks",
 	"serverBeforeLoad",
@@ -252,8 +248,8 @@ export const SERVER_EXPORTS: readonly string[] = [
 ];
 
 /**
- * The exports that are the browser's alone: the server's build has none,
- * and nothing of what only they imported.
+ * The client-only exports of a level. The server build has none of them, and
+ * nothing of what only they imported.
  */
 export const CLIENT_EXPORTS: readonly string[] = [
 	"clientLoad",
@@ -261,8 +257,8 @@ export const CLIENT_EXPORTS: readonly string[] = [
 ];
 
 /**
- * The exports that the server has no use for where the browser renders
- * every page of a module: its build has none of them there.
+ * The exports that the server build does not have for a level whose pages are
+ * all client-rendered.
  */
 export const BROWSER_EXPORTS: readonly string[] = ["default", "Boundary"];
 
@@ -296,23 +292,24 @@ function inputOf(build: BuildEnvironmentOptions | undefined): unknown {
 }
 
 /**
- * Collects the pages that the plugins give and writes two files from them.
+ * Collects the pages that the plugins provide, and generates two files from
+ * them.
  *
- * - The routes of the server, in a file that TypeScript reads as well: the
- *   types of what a page and a layout are given come from it.
- * - The routes of the browser: what imports each page and its layouts,
- *   whether the server has to be asked for the page, and what finds the
- *   page of a path.
+ * - The server's routes, in a file that TypeScript reads too. The types of what
+ *   pages and layouts receive come from it.
+ * - The browser's routes: the functions that import each page and its layouts,
+ *   whether a page needs a request to the server, and the function that finds
+ *   the page for a path.
  *
- * What renders a page is given by a plugin too (`api.bartokPages.renderer`),
- * and both files import it: the server's for each page, the browser's
+ * A plugin also provides the renderer (`api.bartokPages.renderer`), and both
+ * files import it: the server's file for each page, and the browser's file
  * once.
  *
- * It also takes the exports of the server out of the pages and the layouts
- * where they are built for the browser, names the build
- * (`import.meta.env.BARTOK_PAGES_BUILD_ID`), and brings the plugin that answers
- * the imports of what a module needs in a document (`?assets`), which the
- * server's file has for the entry of the browser and for every level.
+ * `routes()` also removes the server-only exports from the pages and the
+ * layouts in the client build, sets the build ID
+ * (`import.meta.env.BARTOK_PAGES_BUILD_ID`), and includes the plugin that
+ * resolves the `?assets` imports. The server's file has such an import for the
+ * browser entry and for every level.
  */
 export function routes(options: RoutesOptions = {}): Plugin[] {
 	const resolved: Resolved = {
@@ -896,7 +893,9 @@ function madeUpId(): string {
 	return (process.env.BARTOK_PAGES_BUILD_ID ??= randomUUID().slice(0, 8));
 }
 
-/** The names that a module exports as values. Types are left out. */
+/**
+ * Returns the names that a module exports as values. Type exports are left out.
+ */
 export function exportsOf(code: string, file: string): Set<string> {
 	const parsed = parseSync(file, code, { sourceType: "module" });
 	if (parsed.errors.length > 0) {
@@ -947,11 +946,11 @@ export function exportsOf(code: string, file: string): Set<string> {
 }
 
 /**
- * The file of the routes: the chain of each layout, the type of what each
- * page and layout is given, and a plugin with the routes of every page.
+ * Generates the server's routes file: each layout's chain, the types of what
+ * each page and layout receives, and a plugin with every page's routes.
  *
- * @param exportsOfModule The names that a module exports. A name that a
- * page or a layout does not have is refused here.
+ * @param exportsOfModule Returns the names that a module exports. Throws for a
+ * name that is not a known export of a page or a layout.
  */
 export function generateRoutes(
 	routes: readonly ResolvedRoute[],
@@ -1548,12 +1547,12 @@ export function generateRoutes(
 }
 
 /**
- * The file of the routes for the browser: what imports each page and its
- * layouts, whether the server has to be asked for the page, and what finds
- * the page of a path.
+ * Generates the browser's routes file: the functions that import each page and
+ * its layouts, whether a page needs a request to the server, and the function
+ * that finds the page for a path.
  *
- * A page is at the place in `routes` that the server's file gives it as its
- * `id`, which is how the two speak of a page.
+ * A page's index in `routes` is the `id` that the server's file gives it, so
+ * both files identify a page by the same number.
  */
 export function generateClientRoutes(
 	routes: readonly ResolvedRoute[],
@@ -1650,21 +1649,20 @@ export function generateClientRoutes(
 }
 
 /**
- * Where a function of the server that the browser calls is: the page
- * whose module it is in, or the innermost layout above its module, and
- * the path that it is under, as a pattern. That is the page's own, or
- * what the pages under the layout have in common.
+ * Returns the place of a server function that the browser calls: the page whose
+ * module has it, or the innermost layout above its module, and the path pattern
+ * that it is under. That path is the page's own pattern, or the path that the
+ * pages under the layout share.
  *
- * A module outside the folder of the pages counts as one of that folder
+ * A module outside the pages folder counts as a module of the pages folder
  * itself.
  *
- * Where the path has a parameter, `under` has the pages that the function
- * is behind, each by its place among the routes of the browser: the
- * parameter is taken from the page that the function is called for, which
- * is to be one of those.
+ * When the path has a parameter, `under` has the pages that the function is
+ * behind, each by its index in the browser's routes. The parameter comes from
+ * the page that the function is called for, which must be one of those pages.
  *
- * @param file The function's module, from Vite's root.
- * @param dir The folder of the pages.
+ * @param file The function's module, as a path from Vite's root.
+ * @param dir The pages folder.
  */
 export function placeOfCall(
 	file: string,

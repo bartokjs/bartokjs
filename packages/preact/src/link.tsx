@@ -15,11 +15,11 @@ import { useLocation, useNavigation } from "./context.ts";
 export interface LinkProps
 	extends LooseAnchorHTMLAttributes<HTMLAnchorElement>, NavigateOptions {
 	/**
-	 * When the modules of the link's page are imported before the click.
-	 * `"hover"` unless said.
+	 * When the modules of the link's page are prefetched, before a click. The
+	 * default is `"hover"`.
 	 */
 	prefetch?: PrefetchWhen;
-	/** Whether the page's data is asked for at that time too. */
+	/** Whether the page's data is prefetched at the same time. */
 	preload?: boolean;
 }
 
@@ -28,13 +28,13 @@ const samePage = (a: URL, b: URL) =>
 	a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
 
 /**
- * A link that goes to a page of the app without loading a document. It is
- * an `<a>`, and takes what an `<a>` takes.
+ * A link that navigates to a page of the app without a full page load. Renders
+ * an `<a>`, and takes the props of an `<a>`.
  *
- * It says of itself what a style sheet may want to know:
+ * Sets two attributes for style sheets:
  *
- * - `aria-current="page"` when it leads to the page that is shown.
- * - `data-pending` while the page that it leads to is on its way.
+ * - `aria-current="page"` when it links to the page that is shown.
+ * - `data-pending` while the page that it links to is being navigated to.
  */
 export function Link(props: LinkProps): VNode<any> {
 	const {

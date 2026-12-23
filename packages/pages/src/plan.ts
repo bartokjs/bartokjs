@@ -6,25 +6,28 @@
 import type { HeadInfo, HeadOf, HeadProps } from "./head.ts";
 import { propsAt, type Failure, type PagePayload } from "./payload.ts";
 
-/** What a `Boundary` is given: the status, and the data of a refusal. */
+/** Props of a `Boundary`: the status code, and the data of a refusal. */
 export interface BoundaryProps {
 	status: number;
 	data: unknown;
 	/**
-	 * What was thrown, where the boundary stands for something that threw
-	 * while it was rendered in the browser. The status is 500 then.
+	 * The thrown value, when the boundary replaces a part that threw while
+	 * the browser rendered it. The status code is then 500.
 	 */
 	error?: unknown;
 }
 
 /**
- * The `boundaryHead` that a page or a layout exports: the head of the
- * page while the level's `Boundary` is shown, as `head` is that of the
+ * Type of the `boundaryHead` export of a page or a layout: the page's head
+ * while the level's `Boundary` is shown, as `head` is the head of the
  * level's component.
  */
 export type BoundaryHead = HeadOf<BoundaryProps>;
 
-/** What is read here of a layout's or a page's module. */
+/**
+ * Exports of a layout's or a page's module that `plan()` and `headOf()`
+ * read.
+ */
 export interface Level<Component = unknown> {
 	readonly default?: Component;
 	readonly Boundary?: Component;
@@ -32,22 +35,23 @@ export interface Level<Component = unknown> {
 	readonly boundaryHead?: BoundaryHead;
 }
 
-/** A component and what it is rendered with. */
+/** A component and the props that it is rendered with. */
 export interface Part<Component = unknown> {
 	readonly component: Component;
 	readonly props: object;
 }
 
 /**
- * The page and its layouts from the outside in, each with its props: every
- * part is rendered inside the one before it.
+ * Returns the parts of a page: its layouts and then the page, from the
+ * outside in, each with its props. Every part is rendered inside the part
+ * before it.
  *
- * Where a level failed, the nearest `Boundary` from that level outward is
+ * When a level failed, the nearest `Boundary` from that level outward is
  * the last part, inside the layouts outside the level.
  *
- * @param page The page's module. It may be missing when a level failed
+ * @param page The page's module. It can be missing when a level failed
  * before the page was needed.
- * @param fallback The boundary where the app has none: the renderer's.
+ * @param fallback The renderer's boundary, for when the app has none.
  */
 export function plan<Component>(
 	layouts: readonly Level<Component>[],
@@ -95,16 +99,17 @@ export function plan<Component>(
 }
 
 /**
- * The failure that a part is which threw while it was rendered: the level
- * of the part failed, with the status 500, as a level whose load threw
- * does on the server.
+ * Returns the failure for a part that threw while it was rendered. The
+ * part's level fails with the status code 500, as a level whose load
+ * function throws does on the server.
  *
- * Where the part is a boundary itself, the level outside the boundary's
- * own failed: the next boundary outward is shown, in that level's place.
- * Outside the outermost level there is the plain boundary and no layout.
- * When that one threw there is nothing left to show, and no failure.
+ * When the part is itself a boundary, the level outside the boundary's own
+ * level fails, and the next boundary outward is shown in that level's place.
+ * Outside the outermost level, there is only the plain boundary and no
+ * layout. When the plain boundary throws, there is nothing left to show,
+ * and `thrownAt()` returns `undefined`.
  *
- * @param index Which of the parts that `plan()` gives for the same page.
+ * @param index The part's index in what `plan()` returns for the same page.
  */
 export function thrownAt(
 	layouts: readonly Level[],
@@ -141,15 +146,15 @@ export function thrownAt(
 }
 
 /**
- * What the levels of a page say of the document's head, from the outside
- * in: the `head` of each level that is shown, which is given the props of
- * the level's component. A level without a component has one all the same.
+ * Returns the head declarations of a page's levels, from the outside in:
+ * the `head` of each level that is shown, called with the props of the
+ * level's component. A level without a component contributes its `head`
+ * too.
  *
- * Where a level failed, the levels outside it say theirs, and then the
- * `boundaryHead` of the level whose `Boundary` is shown.
+ * When a level failed, the levels outside it contribute their `head`,
+ * followed by the `boundaryHead` of the level whose `Boundary` is shown.
  *
- * @param url The URL of the page. A level is given it without its
- * fragment.
+ * @param url The page's URL. A level receives it without its fragment.
  */
 export function headOf(
 	layouts: readonly Level[],

@@ -49,26 +49,27 @@ interface Made extends ServerForm<any, any> {
 	readonly keepValues: true | readonly string[] | undefined;
 }
 
-/** What a server form can be told. */
+/** Options of `serverForm()`. */
 export interface ServerFormOptions {
 	/**
-	 * Which fields of a form that was not taken are given back to the page
-	 * that answers it, so that the form which is rendered again has what was
-	 * typed (`useForm()`'s `values`): all of them, or those of these names.
-	 * Fields of text alone: a file is not sent back.
+	 * Fields of a rejected or failed form that the page in the response gets
+	 * back, so that the form that is rendered again has what was typed
+	 * (`useForm()`'s `values`): `true` for all fields, or a list of field
+	 * names. Only text fields are kept. A file is not sent back.
 	 *
-	 * None, unless this says so: what is given back is written into the
-	 * document, where a password has no place.
+	 * By default, no field is kept. The kept values are written into the
+	 * document, so they must not include a password.
 	 *
-	 * It is for a form that the browser sent by itself. One that a script
-	 * sent is still on the screen as it was filled in, and is given none.
+	 * Only applies to a form that the browser submitted without a script. A
+	 * form that a script submitted is still on the screen as it was filled
+	 * in, and gets no values.
 	 */
 	keepValues?: boolean | readonly string[] | undefined;
 }
 
 /**
- * Makes a server form: a function of the server that a form of a page is
- * sent to, with or without scripts in the browser.
+ * Creates a server form: a server function that a page's form is submitted
+ * to, with or without a script in the browser.
  *
  * ```ts
  * const createProject = serverForm(NewProject, async (ctx, input) => {
@@ -77,32 +78,33 @@ export interface ServerFormOptions {
  * });
  * ```
  *
- * It is the value of a `const` at the top of a module, any module of the
- * app: the plugin for the routes finds it there, names it, and leaves only
- * the name in what the browser is given. A component takes it with the
- * `useForm()` of its renderer, for what a `<form>` needs.
+ * A server form must be the value of a `const` at the top level of a
+ * module, in any module of the app. The routes plugin finds it there and
+ * names it, and the browser's copy of the module only has the name. A
+ * component passes it to the renderer's `useForm()`, which returns the
+ * props of the `<form>`.
  *
- * The function is given the context of the request, as the layouts above
- * the server form's module made it, and the form: a `FormData`, or what
- * the schema made of it. A schema (of Standard Schema) is given the `FormData`
- * itself, so it is one that takes a form. A form that it finds something
- * wrong with does not reach the function, and the page is told what was
- * found (`issues`).
+ * The function receives the request context, as the layouts above the
+ * server form's module left it, and the form: a `FormData`, or the
+ * schema's output. The schema (of any Standard Schema library) receives the
+ * `FormData` itself, so it must accept a `FormData`. When the schema rejects
+ * the form, the function is not called, and the page gets the schema's
+ * issues (`issues`).
  *
- * The function runs after the hooks and the before-loads of the layouts
- * above its module, before those of the levels further in, and before the
- * page's loads: so the page that is shown afterwards is made of what the
- * function left. What it returns is the form's `data`. `redirect()`
- * sends the browser on, which is what follows a form that changed
- * something. `refused(status, data)` is a form that was not taken: the
- * page has that status, and the form the data as its `error`.
+ * The function runs after the hooks and the before-load functions of the
+ * layouts above its module, before those of the levels further in, and
+ * before the page's load functions. So the page in the response shows what
+ * the function changed. The function's return value is the form's `data`.
+ * `redirect()` redirects the browser, which is the usual response to a form
+ * that changed something. `refused(status, data)` rejects the form. The
+ * page then has that status, and the form has the data as its `error`.
  *
- * A form can be sent from a page that is under the layouts above the
- * module of the server form, and what guards it is those layouts, whichever
- * of their pages it is sent from: a level further in, which may refuse the
- * page, has not run when the function does. A server form in a page's own
- * module is behind everything that the page is. A module outside the
- * folder of the pages counts as one of that folder itself.
+ * A form can be submitted from any page under the layouts above the server
+ * form's module. Only those layouts guard the server form, whichever of
+ * their pages it is submitted from. A level further in, which can refuse
+ * the page, has not run when the function runs. A server form in a page's
+ * own module is behind everything that the page is behind. A module outside
+ * the pages folder counts as a module of that folder itself.
  */
 export function serverForm<Ctx, R>(
 	handler: (ctx: Ctx, form: FormData) => R,
@@ -130,29 +132,29 @@ export function serverForm(
 }
 
 /**
- * The export that the plugin for the routes adds to a module with server
- * forms, on the server: each of them by its name.
+ * Name of the export that the routes plugin adds to a module with server
+ * forms, on the server. The export has each server form by its name.
  */
 export const FORMS_EXPORT = "__bartokPagesForms";
 
-/** The server forms that a page's forms can be sent to. */
+/** Server forms that a page's forms can be submitted to. */
 export interface FormTable {
-	/** What imports the module of a server form, by the form's name. */
+	/** Functions that import a server form's module, by the form's name. */
 	readonly load: Readonly<Record<string, () => Promise<unknown>>>;
 	/**
-	 * The level of the page before which a server form runs, by the form's
-	 * name: after the hooks and the before-loads of the levels outside that
-	 * one. A form that is not named runs after those of every level, the
-	 * page's own too.
+	 * The page's level before which a server form runs, by the form's name.
+	 * The server form runs after the hooks and the before-load functions of
+	 * the levels outside that level. A server form that is not listed runs
+	 * after those of every level, including the page's own.
 	 */
 	readonly levels: Readonly<Record<string, number>>;
 }
 
 /**
- * The server forms of a page, for `page()`: what imports the module of
- * each, by its name. The written routes give every page the ones that it
- * is under the layouts of, each with the number of those layouts as its
- * level.
+ * Creates the table of a page's server forms, for `page()`: a function that
+ * imports each server form's module, by its name. The generated routes give
+ * every page the server forms whose layouts it is under, each with the
+ * number of those layouts as its level.
  */
 export function forms(
 	load: Readonly<Record<string, () => Promise<unknown>>>,
@@ -162,9 +164,9 @@ export function forms(
 }
 
 /**
- * The level before which the server form that a request names runs, or
- * `Infinity` for one that runs after every level, as a name that the table
- * does not have does (it is not found there).
+ * Returns the level before which the server form that a request names runs.
+ * Returns `Infinity` for a server form that runs after every level, and for
+ * a request without a name or with a name that is not in the table.
  */
 export function levelOf(table: FormTable, id: string | null): number {
 	// Not one of the object's own: a name like `constructor` is no form.
@@ -179,9 +181,9 @@ const ACCEPTED: readonly string[] = [
 ];
 
 /**
- * Reads the form that a request has as its body, as `parseFormData()` of
- * Bartok does, with its limits: the form, or the error by name that the
- * plugin answers with (a body that is no form, or too large a one).
+ * Reads a request's form body, as Bartok's `parseFormData()` does, with its
+ * limits. Returns the form, or the named error that the plugin responds
+ * with (for a body that is not a form, or that is too large).
  */
 export async function readForm(ctx: BaseContext): Promise<unknown> {
 	try {
@@ -204,7 +206,7 @@ export async function readForm(ctx: BaseContext): Promise<unknown> {
 	}
 }
 
-/** What became of a request for a server form. */
+/** Result of a request for a server form. */
 export type Submitted =
 	// The page goes on, and is told.
 	| { form: FormResult }
@@ -215,14 +217,15 @@ export type Submitted =
 	| { answer: unknown };
 
 /**
- * Runs the server form that a request names, with the form that the
- * request has.
+ * Runs the server form that a request names, with the request's form.
  *
- * @param read Reads the form (`readForm()`). What it gives that is no
- * `FormData` is the answer.
- * @param report Told what the function threw.
- * @param document Whether a document answers: then a form that was not
- * taken has the values that its server form keeps (`keepValues`).
+ * @param read Reads the form (`readForm()`). A response that it returns in
+ * place of a `FormData` is the result's `answer`.
+ * @param report Called with the error when the function or its module
+ * throws.
+ * @param document Whether the response is a document. A form that was
+ * rejected or failed then gets the values that its server form keeps
+ * (`keepValues`).
  */
 export async function submit(
 	table: FormTable,
@@ -330,7 +333,7 @@ async function run(
 	}
 }
 
-/** The name of the server form that a request is for, if it names one. */
+/** Returns the name of the server form that a request names, or `null`. */
 export function actionOfRequest(ctx: {
 	request: { queryString: string };
 }): string | null {

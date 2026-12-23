@@ -4,30 +4,33 @@ import { normalizePath, type Plugin } from "vite";
 import type { PagesApi, Route } from "./routes.ts";
 
 export interface FsRoutesOptions {
-	/** The folder of the pages, from Vite's root. */
+	/**
+	 * The pages folder, as a path from Vite's root. By default, `src/routes`.
+	 */
 	dir?: string;
 	/**
-	 * The name of what renders these pages, where more than one renderer
-	 * is there to choose from.
+	 * The name of the renderer of these pages, when the app has more than one.
 	 */
 	renderer?: string;
 	/**
-	 * Says who renders each page, from what is known of it when the routes
-	 * are collected: its pattern, its file and its layouts. It runs where
-	 * Vite's config does, so the command and the environment are at hand.
+	 * Function that returns each page's rendering mode when the routes are
+	 * collected. It receives the page's pattern, its file, and its layouts. It
+	 * runs where Vite's config runs, so the command and the environment are
+	 * available.
 	 *
-	 * - `"hydrate"`, or nothing: the server renders the page and the
-	 *   browser takes it over.
-	 * - `"client"`: the browser renders it, and its document is an empty
-	 *   shell. Nothing of the page runs on the server for the document.
-	 * - `{ mode: "client", data: true }`: the same, with the page's data
-	 *   and head in the document: its hooks and loads run for it.
-	 * - `"none"`: the page is not a page of the app at all.
+	 * - `"hydrate"`, or `undefined`: the server renders the page, and the
+	 *   browser hydrates it.
+	 * - `"client"`: the browser renders the page, and its document is an empty
+	 *   shell. None of the page's code runs on the server for the document.
+	 * - `{ mode: "client", data: true }`: a client-rendered page whose shell
+	 *   has the page's data and head. The page's hooks and load functions run
+	 *   for the document.
+	 * - `"none"`: the file is not a page of the app.
 	 */
 	mode?: (route: Route) => FsRouteMode | undefined;
 }
 
-/** What `mode` of `fsRoutes()` says of a page. */
+/** A page's rendering mode, as `mode` of `fsRoutes()` returns it. */
 export type FsRouteMode =
 	| "hydrate"
 	| "client"
@@ -39,18 +42,19 @@ const PAGE = /(?:^|\/)[^/]+\.page\.[cm]?[jt]sx?$/;
 const LAYOUT = /(?:^|\/)(?:[^/]+\.)?layout\.[cm]?[jt]sx?$/;
 
 /**
- * Pages from the names of files: `*.page.*` is a page, at the path that its
- * folders and its name make, and `*.layout.*` or `layout.*` is a layout of
- * the pages in its folder and in the folders inside that.
+ * Provides the pages of a folder by their file names. A `*.page.*` file is a
+ * page, at the path that its folders and its name make. A `*.layout.*` or
+ * `layout.*` file is a layout of the pages in its folder and in the folders
+ * inside it.
  *
- * - `[id]` is a parameter, and `[...rest]`, as the last part, the rest of
- *   the path.
- * - A folder or a name in parentheses is not in the path: `(home).page.tsx`
- *   is the page of its folder.
- * - Two dashes in a name are a slash in the path: `project--[id].page.tsx`
- *   is at `/project/{id}`, without a folder for it. A layout is still one
- *   of its folder: the dashes say nothing of which layouts a page has.
- * - The layouts of a folder are used in the order of their names.
+ * - `[id]` is a parameter, and `[...rest]`, at the end, is a catch-all for the
+ *   rest of the path.
+ * - A folder or a name in parentheses is not part of the path:
+ *   `(home).page.tsx` is the index page of its folder.
+ * - Two dashes in a name are a slash in the path: `project--[id].page.tsx` is
+ *   at `/project/{id}`, without a folder. The dashes do not change a page's
+ *   layouts, which still come from its folders.
+ * - The layouts of one folder are applied in the order of their names.
  */
 export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
 	const dir = options.dir ?? "src/routes";
@@ -104,10 +108,10 @@ export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
 }
 
 /**
- * The pages among the files of a folder.
+ * Returns the routes of the pages among a folder's files.
  *
- * @param files Their paths from the folder, with forward slashes.
- * @param dir The folder, from Vite's root.
+ * @param files The files' paths from the folder, with forward slashes.
+ * @param dir The folder, as a path from Vite's root.
  */
 export function routesOf(files: readonly string[], dir: string): Route[] {
 	const layouts = files.filter((file) => LAYOUT.test(file));
@@ -137,7 +141,10 @@ export function routesOf(files: readonly string[], dir: string): Route[] {
 		});
 }
 
-/** The pattern of a page's route, from its path in the folder of pages. */
+/**
+ * Returns the pattern of a page's route, from the page's path in the pages
+ * folder.
+ */
 export function patternOf(file: string): string {
 	// A name is composed (NFC), as what a browser sends nearly always is:
 	// a file system may have it decomposed without anybody having chosen

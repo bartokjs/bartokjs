@@ -5,22 +5,23 @@ import { parse, stringify } from "devalue";
 import type { FormIssue } from "./form.ts";
 import { showThrown, type Thrown } from "./thrown.ts";
 
-/** What the path of a function of the server begins with. */
+/** Prefix of every server function's path. */
 export const CALL_PREFIX = "/_app/fn";
 
 /**
- * The pattern of the route of a function of the server: under the path
- * that the pages behind the same layouts have in common, with the
- * parameters of that path, and the function's name at its end.
+ * Returns the pattern of a server function's route. The pattern is
+ * `/_app/fn`, then `prefix`, which is the path that the pages behind the
+ * same layouts share, with its parameters, and then the function's name.
  */
 export function callPattern(prefix: string, id: string): string {
 	return CALL_PREFIX + (prefix === "/" ? "" : prefix) + "/" + id;
 }
 
 /**
- * The path of a function of the server, for a page with these parameters.
+ * Returns the path of a server function for a page with the given
+ * parameters.
  *
- * @throws {Error} For a parameter that the page does not have.
+ * @throws {Error} If `prefix` has a parameter that the page does not have.
  */
 export function callPath(
 	prefix: string,
@@ -44,20 +45,22 @@ export function callPath(
 }
 
 /**
- * The query parameter that has what a query is called with. As every
- * parameter of the pages' own, its name begins with an underscore, which
- * leaves the others to the app.
+ * Query parameter that carries a query's argument. Its name begins with
+ * an underscore, like every query parameter that the pages reserve, which
+ * leaves the other names to the app.
  */
 export const CALL_INPUT = "_input";
 
 /**
- * A name for what a query is called with, as devalue wrote it: what the
- * path of the call ends with, so that the answer can be a file that a
- * host of files gives, which does not look at a query string. Letters of
- * one case and digits, and always as long: a name for a file anywhere.
+ * Returns a key for a query's argument, as devalue serialized it. The
+ * call's path ends with the key, so that the response can be a file of a
+ * static file host, which ignores the query string. The key has 14
+ * lowercase letters and digits, whatever the value, so it is a valid file
+ * name anywhere.
  *
- * It is no secret and keeps nothing out. Two values of one name would be
- * given the same file, which 64 bits make unlikely enough.
+ * The key is not a secret, and does not protect anything. Two values with
+ * the same key would get the same file, which a 64-bit hash makes
+ * unlikely enough.
  */
 export function callKey(text: string): string {
 	// Two numbers of 32 bits, each stirred with every character in a way
@@ -80,65 +83,66 @@ export function callKey(text: string): string {
 	);
 }
 
-/** What the path of a query has after the query's own: the key's place. */
+/** Extension at the end of a query's path, after the key. */
 export const QUERY_SUFFIX = ".json";
 
-/** What became of a call. */
+/** Result of a call to a server function. */
 export type CallResult =
 	| {
 			ok: true;
-			/** What the function returned. */
+			/** The function's return value. */
 			data?: unknown;
 	  }
 	| {
 			ok: false;
 			status: number;
-			/** What the function refused with, or an error with a name. */
+			/** Data that the function refused with, or a named error. */
 			data?: unknown;
-			/** What the schema found wrong, where it was that. */
+			/** Issues that the schema reported, if it rejected the argument. */
 			issues?: readonly FormIssue[];
 			/**
-			 * In development alone: what the function threw, or something
-			 * before it, which the browser shows over the page.
+			 * Development only: the error that the function or a hook before
+			 * it threw, which the browser shows over the page.
 			 */
 			thrown?: Thrown;
 	  };
 
 /**
- * What the server answers a call with: what became of it, and the build
- * that answered, which is also what tells the answer from anything else
- * that may come in its place (see `PagePayload`).
+ * The server's response to a call: the call's result, and the ID of the
+ * build that responded. The build ID also distinguishes the response from
+ * any other response that can arrive in its place (see `PagePayload`).
  */
 export type CallPayload = CallResult & { pages: string };
 
-/** What a call can be told. */
+/** Options of a call to a server function. */
 export interface CallOptions {
 	/**
-	 * The browser stays where it is when the server redirects, as a layout
-	 * does for a reader who is no longer signed in. The call is rejected
-	 * either way, and its error says where to (`redirect`).
+	 * Keeps the browser on the page when the server redirects (as a layout
+	 * does for a visitor who is no longer signed in). The call is rejected
+	 * either way, and its error has the redirect's target (`redirect`).
 	 */
 	stay?: boolean;
-	/** Ends the request. The call is then rejected with what ended it. */
+	/** Aborts the request. The call is then rejected with the abort reason. */
 	signal?: AbortSignal;
 }
 
 /**
- * What a call of a function of the server is rejected with, when the
- * function did not return: it refused, its schema did not take what it was
- * given, something before it refused or redirected, or nothing came back.
+ * Error that a call to a server function is rejected with when the
+ * function did not return: the function refused, its schema rejected the
+ * argument, a layout before it refused or redirected, or no response
+ * arrived.
  */
 export class ServerCallError extends Error {
-	/** The status of the answer, or 0 where there was none. */
+	/** Status code of the response, or 0 when there was no response. */
 	readonly status: number;
 	/**
-	 * What the function refused with (`refused(status, data)`), or the name
-	 * and the details of an error with a name (`fail()`).
+	 * Data that the function refused with (`refused(status, data)`), or the
+	 * name and the details of a named error (`fail()`).
 	 */
 	readonly data: unknown;
-	/** What the schema found wrong with what the function was given. */
+	/** Issues that the schema reported for the function's argument. */
 	readonly issues: readonly FormIssue[] | undefined;
-	/** Where the server redirected to, as a URL. */
+	/** URL that the server redirected to. */
 	readonly redirect: string | undefined;
 
 	constructor(
@@ -172,29 +176,30 @@ type CallArgs<Input> = [undefined] extends [Input]
 	: [input: Input, options?: CallOptions];
 
 /**
- * A function of the server that changes something, and that the browser
- * calls: what `serverMutation()` returns. In the browser it asks the
- * server. On the server it is not to be called.
+ * A server function that changes something, and that the browser calls.
+ * `serverMutation()` returns one. In the browser, a call sends a request
+ * to the server. On the server, it must not be called.
  *
- * `Input` is what it is called with (what its schema takes), and `Data`
- * what it gives (what the function returns).
+ * `Input` is the call's argument (the schema's input), and `Data` is the
+ * call's result (the function's return value).
  */
 export interface ServerMutation<Input = undefined, Data = unknown> {
 	(...args: CallArgs<Input>): Promise<Data>;
 	/**
-	 * The same function, called for the page at an address and not for the
-	 * page that is shown: `rename.at("/orgs/acme")({ name })`.
+	 * Returns the same function, called for the page at `address` instead
+	 * of the current page: `rename.at("/orgs/acme")({ name })`.
 	 *
 	 * A function whose module is under a folder with a parameter
 	 * (`orgs/[org]`) takes the parameter from the page that it is called
-	 * for, and so is called from a page under that folder: from anywhere
-	 * else the call throws. This says the page, from anywhere. The address
-	 * is one of a page under the function's folder, and may be written from
-	 * the page that is shown (`"../other"`).
+	 * for. Without `at()`, it must be called from a page under that folder,
+	 * and a call from any other page is rejected. `at()` names the page,
+	 * and works from any page. The address must be the URL of a page under
+	 * the function's folder, and can be relative to the current page
+	 * (`"../other"`).
 	 *
-	 * What the address has as a query string is sent with the call, for
-	 * whatever before the function reads one. A call without `at()` sends
-	 * nothing of the query string of the page that is shown.
+	 * The address's query string is sent with the call, for the hooks and
+	 * the before-load functions that read one. A call without `at()` does
+	 * not send the current page's query string.
 	 */
 	at(address: string): (...args: CallArgs<Input>) => Promise<Data>;
 }
@@ -202,44 +207,47 @@ export interface ServerMutation<Input = undefined, Data = unknown> {
 declare const QUERY: unique symbol;
 
 /**
- * A function of the server that reads something, and that the browser
- * calls: what `serverQuery()` returns. As a `ServerMutation` is, but for
- * how the server is asked: with a GET, so that the answer can be kept.
+ * A server function that reads something, and that the browser calls.
+ * `serverQuery()` returns one. It works like a `ServerMutation`, except
+ * for the request, which is a GET, so that the response can be cached.
  */
 export interface ServerQuery<Input = undefined, Data = unknown> {
 	(...args: CallArgs<Input>): Promise<Data>;
 	/**
-	 * The same function, called for the page at an address: see
-	 * `ServerMutation`. A query that is asked with a query string of the
-	 * address has an address of its own for each such string.
+	 * Returns the same function, called for the page at `address` (see
+	 * `ServerMutation`). A query that is called with the address's query
+	 * string has a URL of its own for each query string.
 	 */
 	at(address: string): (...args: CallArgs<Input>) => Promise<Data>;
 	readonly [QUERY]?: true;
 }
 
-/** What the calls of the browser are made with: the page that is shown. */
+/**
+ * The current page, and the functions that the browser's calls to server
+ * functions use.
+ */
 export interface Caller {
-	/** The parameters of the page that is shown. */
+	/** Returns the current page's path parameters. */
 	params(): Readonly<Record<string, string>>;
-	/** The place of that page among the routes, where a page is shown. */
+	/** Returns the current page's index in the routes, when a page is shown. */
 	route(): number | undefined;
-	/** The page of a path: its place among the routes, and its parameters. */
+	/** Finds a path's page: its index in the routes, and its parameters. */
 	find(
 		path: string,
 	): { route: number; params: Readonly<Record<string, string>> } | undefined;
-	/** The address of that page, which a redirect is read from. */
+	/** Returns the current page's URL, which a redirect is resolved against. */
 	url(): string;
-	/** Sends the browser to where the server redirected a call to. */
+	/** Navigates the browser to the target of a call's redirect. */
 	go(url: string): void;
-	/** `fetch`, unless something else is given. */
+	/** Function that sends the requests. By default, the global `fetch`. */
 	fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
 let caller: Caller | undefined;
 
 /**
- * Says what the calls of the browser are made with. The browser's entry
- * does, once its pages have started (`start()`).
+ * Sets the `Caller` that the browser's calls to server functions use. The
+ * browser entry sets it once its pages have started (`start()`).
  */
 export function setCaller(next: Caller | undefined): void {
 	caller = next;
@@ -359,16 +367,16 @@ function placeOf(
 }
 
 /**
- * The browser's half of a mutation: what the plugin for the routes puts
- * in the place of `serverMutation()` in what the browser is given.
+ * Creates the browser's half of a mutation. The routes plugin puts it in
+ * place of `serverMutation()` in the browser's copy of a module.
  *
- * @param id The name of the function.
- * @param prefix The path that it is under, as a pattern: it is filled in
- * with the parameters of the page that is shown, or of the one that
- * `at()` says.
- * @param under Where that path has a parameter: the places among the
- * routes of the pages that the function is behind, which are those that
- * it can be called for.
+ * @param id The function's name.
+ * @param prefix Pattern of the path that the function is under. The
+ * parameters of the current page, or of the page that `at()` names, fill
+ * it in.
+ * @param under Indexes in the routes of the pages that the function is
+ * behind, which are the pages that it can be called for. Only given when
+ * `prefix` has a parameter.
  */
 export function mutation(
 	id: string,
@@ -396,18 +404,18 @@ export function mutation(
 	});
 }
 
-/** The longest address that a query is asked at with a GET. */
+/** Maximum length of a URL that a query sends a GET to. */
 const LONGEST = 2000;
 
 /**
- * The browser's half of a query: what the plugin for the routes puts in
- * the place of `serverQuery()` in what the browser is given.
+ * Creates the browser's half of a query. The routes plugin puts it in
+ * place of `serverQuery()` in the browser's copy of a module.
  *
- * The server is asked with a GET, at a path that ends with a name for
- * what the query is called with (`callKey()`) and with that in the query
- * string: one address for one answer, which a cache can keep and a host
- * of files can have as a file. What would make too long an address is
- * posted to the same path.
+ * The request is a GET, at a path that ends with a key of the query's
+ * argument (`callKey()`), with the argument in the query string. So one
+ * URL has one response, which a cache can store and a static file host
+ * can serve as a file. When the URL would be longer than 2000 characters,
+ * the call is posted to the same path.
  */
 export function query(
 	id: string,

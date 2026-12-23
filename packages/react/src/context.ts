@@ -34,9 +34,10 @@ const RefetchContext = createContext<Refetch | undefined>(undefined);
 const PageContext = createContext<string | undefined>(undefined);
 
 /**
- * An element with what a page's components reach around it.
+ * Wraps an element in the contexts that a page's components use: the
+ * navigation, the forms, the refetching, and the page's URL.
  *
- * @param page The URL of the page that the element is, in the browser.
+ * @param page The URL of the page that the element renders, in the browser.
  */
 export function within(
 	reach: Reach,
@@ -57,7 +58,7 @@ export function within(
 	);
 }
 
-/** An element with the navigation around it. */
+/** Wraps an element in the navigation's context. */
 export function withNavigation(
 	navigation: Navigation,
 	children: ReactElement,
@@ -69,7 +70,7 @@ export function withNavigation(
 	);
 }
 
-/** The navigation of the page that the component is on. */
+/** Returns the navigation of the component's page. */
 export function useNavigation(): Navigation {
 	const navigation = useContext(NavigationContext);
 	if (!navigation) {
@@ -79,23 +80,24 @@ export function useNavigation(): Navigation {
 	return navigation;
 }
 
-/** Where the app is, and where it is going. */
+/** Result of `useLocation()`. */
 export interface UseLocationResult {
 	/**
-	 * The URL of the page that the component is on: its own page's from its
-	 * first render, also while the page before it is still on the screen.
+	 * The URL of the component's page. From the page's first render on, it is
+	 * the component's own page, even while the previous page is still on the
+	 * screen.
 	 */
 	current: URL;
 	/**
-	 * The URL of the page that is on its way, when one is. To that page's
-	 * own components nothing is on its way.
+	 * The URL of the page that is being navigated to, if any. For the
+	 * components of that page itself, `pending` is `undefined`.
 	 */
 	pending: URL | undefined;
 }
 
 /**
- * The URL of the page that the component is on, and of the one that is on
- * its way. The component is rendered again when either changes.
+ * Returns the URL of the component's page, and the URL of the page that is
+ * being navigated to. The component is rendered again when either changes.
  */
 export function useLocation(): UseLocationResult {
 	const navigation = useNavigation();
@@ -117,8 +119,9 @@ export function useLocation(): UseLocationResult {
 }
 
 /**
- * Goes to a URL, as a `Link` does when it is clicked: a page of the app
- * without loading a document, and anything else by loading it.
+ * Returns a function that navigates to a URL, as a clicked `Link` does. A page
+ * of the app is shown without a full page load, and any other URL is loaded as
+ * a new document.
  */
 export function useNavigate(): (
 	to: string | URL,
@@ -127,26 +130,28 @@ export function useNavigate(): (
 	return useNavigation().navigate;
 }
 
-/** What `useForm` gives. */
+/** Result of `useForm()`. */
 export interface UseFormResult<Data, Refusal> {
 	/**
-	 * What the form is given: `<form {...form.props}>`. With them the form
-	 * is sent to the server form, by the browser itself where no script
-	 * runs, and without loading a document where one does.
+	 * Props of the `<form>` element: `<form {...form.props}>`. They submit the
+	 * form to the server form. Without a script, the browser submits the form
+	 * itself. With a script, the form is submitted without a full page load.
 	 */
 	props: {
 		method: "post";
 		action: string;
 		onSubmit(event: SyntheticEvent<HTMLFormElement, SubmitEvent>): void;
 	};
-	/** Whether the form is on its way. */
+	/** Whether the form is being submitted. */
 	pending: boolean;
-	/** What the function returned, after a form that it took. */
+	/**
+	 * Return value of the server form's function, after it accepted the form.
+	 */
 	data: Data | undefined;
 	/**
-	 * A form that was not taken: the status, and what the function refused
-	 * with (`data`) or what the server form's schema found wrong (`issues`).
-	 * A status of 0 is a form that the server did not answer.
+	 * Error of a rejected form: its status, and the data that the function
+	 * refused with (`data`) or the issues that the server form's schema
+	 * reported (`issues`). The status is 0 when the server did not respond.
 	 */
 	error:
 		| {
@@ -156,34 +161,34 @@ export interface UseFormResult<Data, Refusal> {
 		  }
 		| undefined;
 	/**
-	 * What the form had in its fields when it was sent and not taken, where
-	 * the browser sent it by itself and the page is a new document: for
-	 * `defaultValue={form.values.get("email")}`, so that what was typed is
-	 * there again. It has the fields that the server form keeps
-	 * (`serverForm(schema, fn, { keepValues })`), and none otherwise.
+	 * Field values of a rejected form that the browser submitted itself, and
+	 * that came back as a new document. They are the fields' initial values, as
+	 * in `defaultValue={form.values.get("email")}`, so that the fields keep
+	 * what was typed. Only has the fields that the server form keeps
+	 * (`serverForm(schema, fn, { keepValues })`), and is empty otherwise.
 	 */
 	values: FormValues;
 }
 
-/** What `useForm` can be told. */
+/** Options of `useForm()`. */
 export interface UseFormOptions {
 	/**
-	 * The page stays as it is after a form that a script sent, but for what
-	 * became of the form, where the page itself is refused or fails after
-	 * it: a form to sign in again, on a page whose reader is signed out,
-	 * that was given the wrong password. Without it the page is shown as
-	 * it came back, with its boundary. A redirect is followed either way.
+	 * Keeps the page as it is, except for the form's result, when the page
+	 * itself is refused or fails after a form that a script submitted. An
+	 * example is a form to sign in again, on a page whose visitor is signed
+	 * out, after a wrong password. Without `stay`, the page is shown as it came
+	 * back, with its boundary. A redirect is followed either way.
 	 */
 	stay?: boolean | undefined;
 }
 
 /**
- * What a `<form>` needs to be sent to a server form (`serverForm()`), and
- * what became of the one that was sent. The component is rendered again
- * when that changes.
+ * Returns the props that submit a `<form>` to a server form (`serverForm()`),
+ * and the result of the last submission. The component is rendered again when
+ * the result changes.
  *
- * What became of a form is known until another page is shown, and to the
- * forms of that server form alone.
+ * A form's result is available until another page is shown, and only to the
+ * forms of the same server form.
  */
 export function useForm<Data, Refusal>(
 	form: ServerForm<Data, Refusal>,
@@ -237,39 +242,39 @@ export function useForm<Data, Refusal>(
 	};
 }
 
-/** What `useRefetch` gives. */
+/** Result of `useRefetch()`. */
 export interface UseRefetchResult {
 	/**
-	 * Asks for the page's data again, all of its levels', and shows the
-	 * page with it. Resolves to what came where that was not data (the
-	 * `error` below), and to nothing otherwise.
+	 * Requests the data of all the page's levels again, and shows the page with
+	 * it. Resolves to `error` (below) when the response is not page data, and
+	 * to `undefined` otherwise.
 	 */
 	refetch(): Promise<RefetchError | undefined>;
-	/** Whether the data is being asked for. */
+	/** Whether the data is being requested. */
 	refetching: boolean;
 	/**
-	 * What came the last time, where it was not data and the page is as it
-	 * was: the status (0 when nothing came), and for a page that stays
-	 * (`stay`) what a level refused with and where the server redirected
-	 * to. What to do is the component's: a session that ended can be a
-	 * dialog over the page.
+	 * Last response that was not page data, when the page stayed as it was: its
+	 * status (0 when no response came), and, with `stay`, the data that a level
+	 * refused with and the redirect's target. The component handles it, for
+	 * example with a dialog over the page when the session ended.
 	 */
 	error: RefetchError | undefined;
 }
 
 /**
- * The page's data, asked for again: by the function that this gives, and
- * by itself when the options say so (every so often, when the document is
- * looked at again, when the network is back). The component is rendered
+ * Refetches the page's data: when the returned `refetch()` is called, and
+ * automatically when the options ask for it (at an interval, when the visitor
+ * returns to the tab, when the network is back). The component is rendered
  * again when the state changes.
  *
- * It is the page's and not the component's: every component that asks is
- * given the same state, and one request is on its way at a time.
+ * The state belongs to the page, and not to the component. Every component that
+ * calls `useRefetch()` gets the same state, and only one request is in flight
+ * at a time.
  *
- * What comes in the place of data is what a navigation to the page would
- * show: a redirect is followed, and a level that refused or failed has its
- * boundary. With `stay` only data takes the place of data: after anything
- * else the page is as it was, and `error` says what came.
+ * A response that is not page data is shown as a navigation to the page would
+ * show it: a redirect is followed, and a level that refused or failed shows its
+ * boundary. With `stay`, only data replaces data. After any other response, the
+ * page stays as it was, and `error` describes the response.
  */
 export function useRefetch(options: RefetchOptions = {}): UseRefetchResult {
 	const refetch = useContext(RefetchContext);
@@ -298,26 +303,32 @@ export function useRefetch(options: RefetchOptions = {}): UseRefetchResult {
 	};
 }
 
-/** What `useNavigationBlocker` gives. */
+/** Result of `useNavigationBlocker()`. */
 export type NavigationBlocker =
 	| { isBlocking: false; leave?: undefined; stay?: undefined }
 	| {
-			/** A navigation is held back, and waits for one of the two. */
+			/**
+			 * `true` while a navigation is held back and waits for `leave()` or
+			 * `stay()`.
+			 */
 			isBlocking: true;
-			/** Lets it go on. The blocking is over then. */
+			/**
+			 * Lets the held navigation continue, and sets `isBlocking` to
+			 * `false`.
+			 */
 			leave(): void;
 			/** Stays on the page. */
 			stay(): void;
 	  };
 
 /**
- * Holds navigations to another page back while the condition is true, for
- * a page with something on it that would be lost. When one is held, the
- * component is rendered again with `isBlocking`, to ask its reader, and
- * `leave` or `stay` is what the answer calls.
+ * Holds back navigations to another page while `condition` is true, for a page
+ * with changes that would be lost. When a navigation is held, the component is
+ * rendered again with `isBlocking: true`, so that it can ask the visitor. The
+ * visitor's answer calls `leave()` or `stay()`.
  *
- * While the condition is true the browser asks before the document is
- * left as well, in its own words.
+ * While `condition` is true, the browser also shows its own confirmation dialog
+ * before the document is unloaded.
  */
 export function useNavigationBlocker(condition: boolean): NavigationBlocker {
 	const navigation = useNavigation();

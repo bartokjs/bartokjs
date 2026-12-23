@@ -4,100 +4,114 @@
 import type { Client } from "./client.ts";
 
 /**
- * What came when a page's data was asked for again and was not data, where
- * the page is as it was: for a page that stays (`stay`) whatever came, and
- * otherwise an answer that is nothing of the pages, or none.
+ * Result of a refetch that got something other than data, while the page
+ * stays as it is: any such response when the page stays (`stay`), and
+ * otherwise a response that does not come from the pages, or no response.
  */
 export interface RefetchError {
 	/**
-	 * The status of what came: of a level that refused or failed (a session
-	 * that ended), of a redirect, or of an answer that is no data. 0 when
-	 * nothing came.
+	 * The response's status code: of a level that refused or failed (when a
+	 * session ended), of a redirect, or of a response that is not page data.
+	 * 0 when no response arrived.
 	 */
 	status: number;
-	/** What a level refused with. */
+	/** The data that a level refused with. */
 	data?: unknown;
-	/** Where the server redirected to. Nothing went there. */
+	/**
+	 * The URL that the server redirected to. The browser did not follow the
+	 * redirect.
+	 */
 	redirect?: string;
 }
 
-/** When a page's data is asked for again by itself. */
+/**
+ * Options of automatic refetching: when a page's data is refetched, and
+ * whether the page stays.
+ */
 export interface RefetchOptions {
 	/**
-	 * Every so many milliseconds after the data came, while the document
-	 * can be seen. A document that is seen again after that long is asked
-	 * for at once.
+	 * Refetches this many milliseconds after the data arrived, while the
+	 * document is visible. When the document becomes visible again after
+	 * that long, the data is refetched at once.
 	 */
 	interval?: number | undefined;
-	/** When the document is looked at again: its tab, or its window. */
+	/** Refetches when the visitor returns to the document's tab or window. */
 	onFocus?: boolean | undefined;
-	/** When the browser is on the network again. */
+	/** Refetches when the browser is back online. */
 	onReconnect?: boolean | undefined;
 	/**
-	 * Data that is younger than so many milliseconds is not asked for again
-	 * because the document is looked at or the network is back. A second,
-	 * unless something else is given.
+	 * Minimum age of the data, in milliseconds, for `onFocus` and
+	 * `onReconnect` to refetch it. By default, one second.
 	 */
 	minAge?: number | undefined;
 	/**
-	 * The page stays whatever comes: only data takes the place of data, and
-	 * what else came is said (`error`). Without it a redirect is followed
-	 * and a level that refused or failed is shown, as when the page is
-	 * navigated to.
+	 * Keeps the page whatever the response is. Only data replaces data, and
+	 * any other response is reported in `error`. Without `stay`, a redirect
+	 * is followed and a level that refused or failed is shown, as in a
+	 * navigation to the page.
 	 *
-	 * It is the page's: it counts for whoever asks, while a component that
-	 * says so is there.
+	 * The option belongs to the page. It applies to every refetch, whichever
+	 * component starts it, while a component that sets it is mounted.
 	 */
 	stay?: boolean | undefined;
 }
 
 export interface RefetchState {
-	/** Whether the data is being asked for. */
+	/** Whether the data is being refetched. */
 	readonly refetching: boolean;
 	/**
-	 * What came the last time, where it was not data. Nothing again once
-	 * data comes, or another page is shown.
+	 * The last refetch's result, when it was not data. Cleared when data
+	 * arrives or another page is shown.
 	 */
 	readonly error: RefetchError | undefined;
 }
 
 /**
- * How the components of a page reach the asking: its state, the way to
- * ask, and the way to say when to ask.
+ * Refetching, as a page's components reach it: its state, a way to refetch,
+ * and a way to set when to refetch.
  */
 export interface Refetch {
-	/** The same object until it changes. */
+	/** Returns the state. Returns the same object until the state changes. */
 	state(): RefetchState;
-	/** Calls the listener when the state changes. Returns what ends it. */
+	/**
+	 * Calls the listener when the state changes. Returns a function that
+	 * unsubscribes.
+	 */
 	subscribe(listener: () => void): () => void;
 	/**
-	 * Asks for the data of the page that is shown, all of its levels', and
-	 * shows the page with it. One request at a time.
+	 * Requests the data of every level of the page that is shown, and shows
+	 * the page with the data. Only one request is in flight at a time.
 	 *
-	 * @returns What came, where it was not data and the page is as it was,
-	 * as the state's `error` has it. Nothing for data, and when something
-	 * else is shown by then.
+	 * @returns The state's `error`, when the result was not data and the
+	 * page stays as it is. `undefined` when data arrived, and when another
+	 * page is shown by then.
 	 */
 	refetch(): Promise<RefetchError | undefined>;
 	/**
-	 * Has the data asked for by itself, or says that the page stays, until
-	 * what this returns is called. Where more than one says when, each is
-	 * heeded, and the shortest interval counts.
+	 * Refetches the data automatically, or keeps the page with `stay`, until
+	 * the returned function is called. When several calls are active, the
+	 * options of each apply, and the shortest interval is used.
 	 */
 	watch(options: RefetchOptions): () => void;
 }
 
-/** What the asking needs of a browser. */
+/** The browser APIs that refetching uses. */
 export interface RefetchHost {
-	/** The time in milliseconds. */
+	/** Returns the current time in milliseconds. */
 	now(): number;
-	/** Whether the document can be seen. */
+	/** Returns whether the document is visible. */
 	visible(): boolean;
-	/** Calls the listener when the document is looked at again. */
+	/**
+	 * Calls the listener when the document gets the focus or becomes visible
+	 * again.
+	 */
 	onFocus(listener: () => void): void;
-	/** Calls the listener when the browser is on the network again. */
+	/** Calls the listener when the browser is back online. */
 	onOnline(listener: () => void): void;
-	/** Calls a function once, after a time. Returns what calls it off. */
+	/**
+	 * Calls a function once, after `ms` milliseconds. Returns a function that
+	 * cancels the call.
+	 */
 	timer(run: () => void, ms: number): () => void;
 }
 
@@ -114,7 +128,7 @@ const STILL: Refetch = {
 	watch: () => () => {},
 };
 
-/** An asking that asks nothing: what the server renders a page with. */
+/** Returns a refetch that does nothing, for the server to render with. */
 export function stillRefetch(): Refetch {
 	return STILL;
 }
@@ -123,8 +137,8 @@ export interface RefetchSetup {
 	client: Client;
 	host: RefetchHost;
 	/**
-	 * Goes where the server redirected to, for a page that does not stay.
-	 * Settles when that is over.
+	 * Navigates to where the server redirected, for a page that does not
+	 * stay. Settles when the navigation finishes.
 	 */
 	go(url: string): Promise<unknown>;
 }

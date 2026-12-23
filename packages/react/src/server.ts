@@ -8,23 +8,24 @@ import { within } from "./context.ts";
 import { Boundary, nest, type Component } from "./nest.ts";
 
 /**
- * How a page is to be rendered for a request: what a page or a layout
- * exports as `renderOptions`. What the pages know of it, and what this
- * renderer reads besides.
+ * Options for rendering a page for a request, which a page or a layout exports
+ * as `renderOptions`. Has the options of Bartok Pages, and the options that
+ * this renderer reads.
  */
 export interface RenderOptions extends PagesRenderOptions {
 	/**
-	 * For a page that may not be a stream (`stream: false`): `true` has
-	 * what throws inside a `<Suspense>` fail the page, as what throws
-	 * outside one does. An error of the server, so nobody is sent the
-	 * fallback in the place of that part.
+	 * Fails the whole page as a server error when a part inside a `<Suspense>`
+	 * throws, as an error outside every `<Suspense>` does. Only applies to a
+	 * page that is not streamed (`stream: false`). No client then gets the
+	 * fallback in that part's place.
 	 *
-	 * Without it such a page is as a stream is: the fallback is sent there,
-	 * the server logs what went wrong, and React in the browser renders the
-	 * part itself. A reader that runs no scripts has the fallback.
+	 * Without this option, such a page handles the error as a stream does: the
+	 * fallback is sent in that place, the server logs the error, and React
+	 * renders the part in the browser. A client that runs no scripts gets the
+	 * fallback.
 	 *
-	 * A page that is a stream has been begun when its parts are rendered,
-	 * so this says nothing of one.
+	 * Does not apply to a streamed page, whose response has already started
+	 * when its parts inside a `<Suspense>` are rendered.
 	 */
 	readonly failOnSuspenseError?: boolean | undefined;
 }

@@ -16,28 +16,30 @@ import { useNavigation } from "./context.ts";
 
 export interface LinkContainerProps
 	extends HTMLAttributes<HTMLDivElement>, NavigateOptions {
-	/** The element, as every component of React 19 takes it. */
+	/**
+	 * Ref to the element, which every component accepts as a prop in React 19.
+	 */
 	ref?: Ref<HTMLDivElement>;
 	/**
-	 * When the modules of a link's page are imported before the click.
-	 * `"hover"` unless said.
+	 * When the modules of a link's page are prefetched, before a click. The
+	 * default is `"hover"`.
 	 */
 	prefetch?: PrefetchLinksWhen;
-	/** Whether the page's data is asked for at that time too. */
+	/** Whether the page's data is prefetched at the same time. */
 	preload?: boolean;
 }
 
 /**
- * A `<div>` whose links go to the pages of the app without loading a
- * document, whoever wrote them: for HTML that comes as it is, from a CMS
- * or from Markdown (`dangerouslySetInnerHTML`), where no `Link` can be.
- * It takes what a `<div>` takes.
+ * A `<div>` in which links to the app's pages navigate without a full page
+ * load, whoever wrote the links. Use it for HTML from a CMS or from Markdown
+ * (`dangerouslySetInnerHTML`), which cannot contain a `Link`. Takes the props
+ * of a `<div>`.
  *
- * Which clicks it follows is as for a `Link`: a link with a `target`, a
- * `download` or `rel="external"` is the browser's, and so is one to what
- * is no page of the app. It listens once, on the `<div>`, so the links may
- * come and go. They are told nothing of where the app is (`aria-current`
- * and `data-pending` are a `Link`'s).
+ * Handles a click by the same rules as a `Link`. The browser handles a link
+ * with `target`, `download`, or `rel="external"`, and a link to a URL that is
+ * not a page of the app. One listener on the `<div>` handles every link, so
+ * links can be added and removed. The links get no `aria-current` or
+ * `data-pending`, which only a `Link` sets.
  */
 export function LinkContainer(props: LinkContainerProps): ReactElement {
 	const {

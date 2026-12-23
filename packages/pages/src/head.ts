@@ -4,36 +4,37 @@
 // written), and nothing here knows a UI library or the DOM: the browser's
 // document is behind a `HeadHost`.
 
-/** The value of an attribute. `true` is the attribute alone. */
+/**
+ * An attribute's value. `true` writes the attribute without a value.
+ */
 export type AttributeValue = string | number | boolean | null | undefined;
 
 /**
- * Attributes of `<html>` or of `<body>`. A later call's value is over an
- * earlier one's, and `false` or `null` takes the attribute away.
+ * Attributes of `<html>` or `<body>`. A later declaration's value overrides
+ * an earlier one's, and `false` or `null` removes the attribute.
  *
- * `class` is not among them: its names are said by themselves
- * (`htmlClassNames`, `bodyClassNames`), since the class of these two is
- * seldom the head's alone.
+ * Does not include `class`. Class names are declared separately
+ * (`htmlClassNames`, `bodyClassNames`), because other code often sets the
+ * class of these two elements too.
  */
 export type Attributes = Readonly<Record<string, AttributeValue>> & {
 	readonly class?: never;
 };
 
 /**
- * Names in the class of `<html>` or of `<body>`. The names of all calls
- * are there together, and `false` or `null` takes away a name that an
- * earlier call gave. A name that something else put there is not the
- * head's, and stays.
+ * Class names of `<html>` or `<body>`. The names of all declarations are
+ * combined, and `false` or `null` removes a name that an earlier
+ * declaration added. The head leaves alone the names that other code added.
  */
 export type ClassNames = Readonly<Record<string, boolean | null | undefined>>;
 
 /**
- * A `<meta>`. One with a `name` takes the place of an earlier one of that
- * name, unless it has a key of its own.
+ * A `<meta>` element. A `<meta>` with a `name` replaces an earlier one with
+ * the same name, unless it has a key of its own.
  */
 export interface MetaElement {
 	tagName?: "meta";
-	/** Tags of one key are one tag: the later takes the earlier's place. */
+	/** The tag's key. A tag replaces an earlier tag with the same key. */
 	key?: string;
 	[attribute: string]: AttributeValue;
 }
@@ -52,7 +53,10 @@ export interface StyleElement {
 	[attribute: string]: AttributeValue;
 }
 
-/** A script. What `textContent` has is written so that it cannot end it. */
+/**
+ * A `<script>` element. `textContent` is escaped so that it cannot end the
+ * element.
+ */
 export interface ScriptElement {
 	tagName: "script";
 	textContent?: string;
@@ -66,7 +70,7 @@ export interface NoscriptElement {
 	children: readonly (MetaElement | LinkElement | StyleElement)[];
 }
 
-/** Takes away the tag of a key that an earlier call gave. */
+/** An element that removes the tag with `key` from earlier declarations. */
 export interface RemovedElement {
 	key: string;
 	remove: true;
@@ -81,14 +85,18 @@ export type HeadElement =
 	| RemovedElement;
 
 /**
- * What a level says of the head. Each of the named ones is a tag with a
- * key of that name, and `null` takes away what an earlier call gave.
+ * A level's head declaration. Each property from `title` to
+ * `twitter:image` is a tag whose key is the property's name, and `null`
+ * removes the tag that an earlier declaration added.
  *
- * There is no `<base>`: the navigation has it.
+ * There is no property for `<base>`, because the navigation manages it.
  */
 export interface HeadProps {
 	title?: string | null;
-	/** `<meta name="viewport">`. There is one unless it is taken away. */
+	/**
+	 * `<meta name="viewport">`. The head has a default viewport, unless a
+	 * declaration removes it with `null`.
+	 */
 	viewport?: string | null;
 	description?: string | null;
 	/** `<link rel="canonical">`. */
@@ -110,44 +118,51 @@ export interface HeadProps {
 	elements?: readonly HeadElement[];
 }
 
-/** Where the page is: what a level's `head` is given beside the props. */
+/**
+ * The page's location, which a level's `head` function receives in
+ * addition to the props.
+ */
 export interface HeadInfo<Params = Readonly<Record<string, string>>> {
-	/** The URL of the page, without a fragment. */
+	/** The page's URL, without a fragment. */
 	readonly url: URL;
-	/** The parameters of the page's path. */
+	/** The page's path parameters. */
 	readonly params: Params;
 }
 
 /**
- * The `head` that a page or a layout exports: what the head has, or a
- * function that says it from the props of the level's component. It is no
- * component and calls no hooks: the server and the browser both call it,
- * before anything is rendered.
+ * The `head` that a page or a layout exports: a head declaration, or a
+ * function that returns one from the props of the level's component. The
+ * function is not a component, and cannot call hooks. The server and the
+ * browser both call it, before anything is rendered.
  */
 export type HeadOf<Props = any, Params = Readonly<Record<string, string>>> =
 	HeadProps | ((props: Props, info: HeadInfo<Params>) => HeadProps);
 
-/** A tag of the head, as it is written and as it is in a document. */
+/** A tag of the head, as it is written into a document and read from one. */
 export interface Tag {
 	readonly name: string;
 	readonly key: string | undefined;
-	/** By name in lower case. An empty value is the attribute alone. */
+	/**
+	 * Attributes by lowercase name. An empty value writes the attribute
+	 * without a value.
+	 */
 	readonly attributes: Readonly<Record<string, string>>;
 	/**
-	 * What is inside. Of a title it is the text. Of a style, a script and a
-	 * `noscript` it is the source, as a document has it.
+	 * The element's content. For a title, the content is the text. For a
+	 * style, a script, and a `noscript`, the content is the source, as the
+	 * document has it.
 	 */
 	readonly text: string | undefined;
 }
 
-/** What the calls come to. */
+/** Result of merging head declarations (`mergeHead()`). */
 export interface MergedHead {
 	html: Record<string, string>;
 	body: Record<string, string>;
-	/** The names in the class of each, in the order they were first said. */
+	/** Class names of each element, in the order of their first declaration. */
 	htmlClassNames: string[];
 	bodyClassNames: string[];
-	/** In the order they are written in. */
+	/** Tags in the order that they are written in. */
 	tags: Tag[];
 }
 
@@ -189,19 +204,20 @@ const NOT_ATTRIBUTES = new Set([
 	"remove",
 ]);
 
-/** What is in a head that no level has said anything of. */
+/** Head of a page whose levels declare nothing. */
 export const DEFAULT_HEAD: HeadProps = {
 	viewport: "width=device-width, initial-scale=1",
 	elements: [{ charset: "utf-8" }],
 };
 
 /**
- * Makes one head of the calls, the later over the earlier.
+ * Merges head declarations into one head, with a later declaration
+ * overriding an earlier one.
  *
- * A tag with a key takes the place of the tag of that key, where the
- * earlier one was. Tags without a key are all there, and those that are
- * written the same are one, where the first was: two levels that ask for
- * one stylesheet.
+ * A tag with a key replaces the earlier tag with that key, in the earlier
+ * tag's place. Tags without a key are all included, and identical tags are
+ * included once, in the place of the first, such as a stylesheet that two
+ * levels declare.
  */
 export function mergeHead(calls: Iterable<HeadProps>): MergedHead {
 	const html: Record<string, string> = {};
@@ -335,7 +351,7 @@ function tagOf(raw: Raw): Tag | undefined {
 	return { name, key, attributes, text };
 }
 
-/** The key that a tag has without being given one. */
+/** Returns the default key of a tag that has no key of its own. */
 export function keyOf(
 	name: string,
 	attributes: Readonly<Record<string, string>>,
@@ -424,23 +440,26 @@ function rank(tag: Tag, asyncModule: boolean): number {
 	}
 }
 
-/** The mark after the head's own tags, for the browser to find them by. */
+/**
+ * Name of the `<meta>` that marks the end of the head's own tags, so that
+ * the browser can find them.
+ */
 export const HEAD_END_NAME = "bartok-pages-head-end";
 
-/** A head as it is written into a document. */
+/** A head, written as HTML for a document. */
 export interface RenderedHead {
-	/** The attributes of `<html>`, with a space before each. */
+	/** Attributes of `<html>`, each with a leading space. */
 	html: string;
-	/** The attributes of `<body>`. */
+	/** Attributes of `<body>`, each with a leading space. */
 	body: string;
-	/** The tags, with the mark at their end. */
+	/** The tags, followed by the end marker (`HEAD_END_NAME`). */
 	tags: string;
 }
 
 /**
- * Writes a head. After its tags comes a `<meta>` that says that they end
- * there: a comment or an attribute on each would say it too, but there
- * are tools that take the one away and tools that mind the other.
+ * Renders a head as HTML. A `<meta>` follows the tags and marks their end.
+ * A comment, or an attribute on each tag, would mark them as well, but
+ * some tools remove comments, and some tools flag unknown attributes.
  */
 export function renderHead(head: MergedHead): RenderedHead {
 	let tags = "";
@@ -484,7 +503,7 @@ function escape(text: string): string {
 		.replace(/"/g, "&quot;");
 }
 
-/** Whether two tags are written the same. The key is not a part of that. */
+/** Returns whether two tags are written identically, ignoring their keys. */
 export function sameTag(a: Tag, b: Tag): boolean {
 	if (a.name !== b.name || a.text !== b.text) return false;
 
@@ -494,31 +513,34 @@ export function sameTag(a: Tag, b: Tag): boolean {
 }
 
 /**
- * A document's head, as the head needs it. `Element` is whatever the host
- * has for an element.
+ * A document's head, in the form that `createHead()` uses. `Element` is the
+ * host's type of an element.
  */
 export interface HeadHost<Element = unknown> {
 	/**
-	 * The tags that are before the mark, with their elements, in the order
-	 * they are in. Asked once, for what the server wrote.
+	 * Returns the tags before the end marker, with their elements, in
+	 * document order. Called once, for the tags that the server wrote.
 	 */
 	read(): { tag: Tag; element: Element }[];
-	/** Makes an element, which is not in the document yet. */
+	/** Creates an element without inserting it into the document. */
 	create(tag: Tag): Element;
-	/** Makes an element that was one tag another, of the same name. */
+	/** Changes an element from one tag to another tag with the same name. */
 	update(element: Element, from: Tag, to: Tag): void;
-	/** Puts an element before another, or before the mark. */
+	/**
+	 * Inserts or moves an element before another element, or before the end
+	 * marker.
+	 */
 	place(element: Element, before: Element | undefined): void;
 	remove(element: Element): void;
-	/** Sets attributes of `<html>` or of `<body>`, and takes some away. */
+	/** Sets and removes attributes of `<html>` or `<body>`. */
 	attributes(
 		of: "html" | "body",
 		set: Readonly<Record<string, string>>,
 		remove: readonly string[],
 	): void;
 	/**
-	 * Adds names to the class of `<html>` or of `<body>`, and takes some
-	 * away. The other names that are there stay.
+	 * Adds and removes class names of `<html>` or `<body>`. Other class names
+	 * stay as they are.
 	 */
 	classNames(
 		of: "html" | "body",
@@ -527,24 +549,28 @@ export interface HeadHost<Element = unknown> {
 	): void;
 }
 
-/** The head of a document that stays, and changes with its pages. */
+/**
+ * Head of a document that persists across navigations, and changes with
+ * its pages.
+ */
 export interface LiveHead {
-	/** Makes the document's head what the calls come to, now. */
+	/** Updates the document's head to the merge of `calls`, at once. */
 	show(calls: Iterable<HeadProps>): void;
 }
 
 /**
- * The head of a document in the browser.
+ * Creates the head of a document in the browser.
  *
- * It changes what it knows to be its own: the elements that the server
- * wrote which are tags that the calls say (by key, or by being the same),
- * and what it adds itself. Anything else in the head is somebody else's
- * and is left where it is. So are the attributes of `<html>` and of
- * `<body>` that no call has named, and the names in their classes that no
- * call has said.
+ * The head only changes the elements that it owns: the elements that the
+ * server wrote which match tags of the declarations (by key, or by being
+ * identical), and the elements that it adds itself. Other elements in the
+ * head belong to other code, and stay where they are. The same applies to
+ * the attributes of `<html>` and `<body>` that no declaration names, and to
+ * the class names that no declaration added.
  *
- * The first calls are those of the page that the server wrote, made from
- * the same data: what they say is there already, and nothing is changed.
+ * The first declarations are those of the page that the server wrote,
+ * made from the same data. Their tags are already in the document, so the
+ * first `show()` changes nothing.
  */
 export function createHead<Element>(host: HeadHost<Element>): LiveHead {
 	// What is before the mark, in the order it is in: the head's own, and

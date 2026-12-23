@@ -61,50 +61,63 @@ export {
 };
 
 /**
- * A module with a layout. Everything in it is optional.
+ * A layout's module. Every export is optional.
  *
- * `Component` is what the page's renderer takes for a component.
+ * `Component` is the type of a component for the page's renderer.
  */
 export interface LayoutModule<Component = unknown> {
-	/** The component. Without one the level is there for its data alone. */
+	/** The component. Without a component, the level only provides data. */
 	readonly default?: Component;
-	/** Shown in the place of a level that failed, this one or one inside. */
+	/**
+	 * Component that is shown in place of a failed level: this level, or a
+	 * level inside it.
+	 */
 	readonly Boundary?: Component;
-	/** What the level says of the document's head. */
+	/** The level's declaration for the document's head. */
 	readonly head?: HeadOf<any, any>;
-	/** The same, while the level's `Boundary` is shown. */
+	/** The level's head declaration while its `Boundary` is shown. */
 	readonly boundaryHead?: BoundaryHead;
-	/** What the level reads from below, with what it is when nobody says. */
+	/**
+	 * Values that the level reads from the common data of the levels
+	 * further in, with defaults for the values that no level sets.
+	 */
 	readonly common?: object;
-	/** Hooks for the pages under the layout: a chain. */
+	/** Chain of hooks for the pages under the layout. */
 	readonly serverHooks?: unknown;
-	/** How the pages under the layout are rendered: see `RenderOptionsOf`. */
+	/** Options for rendering the pages under the layout (`RenderOptionsOf`). */
 	readonly renderOptions?: RenderOptionsOf;
-	/** Runs before the loads, after those of the levels outside. */
+	/**
+	 * Before-load function, which runs before the load functions, and after
+	 * the before-load functions of the outer levels.
+	 */
 	readonly serverBeforeLoad?: (ctx: any) => unknown;
-	/** Gives the level's data. The loads of a page's levels run together. */
+	/**
+	 * Load function that returns the level's data. The load functions of a
+	 * page's levels run concurrently.
+	 */
 	readonly serverLoad?: (ctx: any) => unknown;
 	/**
-	 * The load of the browser, which gives the level's data there in the
-	 * place of the server's (`ClientLoadContext`). The server reads nothing
-	 * of it: it renders with what `serverLoad` gave.
+	 * The browser's load function, which returns the level's data in the
+	 * browser, in place of the server's data (`ClientLoadContext`). The
+	 * server does not use it, and renders with the data that `serverLoad`
+	 * returned.
 	 */
 	readonly clientLoad?: (context: any) => unknown;
 	/**
-	 * The before-load of the browser, which runs there before the server
-	 * is asked and before the loads (`ClientBeforeLoadContext`). The server
-	 * reads nothing of it.
+	 * The browser's before-load function, which runs in the browser before
+	 * the request to the server and before the load functions
+	 * (`ClientBeforeLoadContext`). The server does not use it.
 	 */
 	readonly clientBeforeLoad?: (context: any) => unknown;
 }
 
-/** A module with a page: its default export is the page's component. */
+/** A page's module. Its default export is the page's component. */
 export interface PageModule<Component = unknown> {
 	readonly default: Component;
 	readonly Boundary?: Component;
 	readonly head?: HeadOf<any, any>;
 	readonly boundaryHead?: BoundaryHead;
-	/** A fixed value for the common part, for a page without a load. */
+	/** Fixed values for the common data, for a page without a load function. */
 	readonly common?: object;
 	readonly serverHooks?: unknown;
 	readonly renderOptions?: RenderOptionsOf;
@@ -113,13 +126,15 @@ export interface PageModule<Component = unknown> {
 }
 
 /**
- * The `renderOptions` that a page or a layout exports: how the page is to
- * be rendered, or a function that says it from the context of the request
- * (a crawler is sent the page whole), which is waited for. The server's
- * alone, and asked only when a document is rendered. What the levels say is one object, the
- * inner level's over the outer's, key by key, which the page's renderer
- * is given: so it may have what a renderer reads and the pages do not
- * know of.
+ * The `renderOptions` that a page or a layout exports: the options for
+ * rendering the page, or a function that returns them from the request's
+ * context, possibly as a promise (for example, to send a crawler the whole
+ * page). Server-only, and only called when a document is rendered.
+ *
+ * The levels' options are merged into one object, key by key, with an
+ * inner level overriding an outer one, and the page's renderer receives
+ * the result. So the options can include options that a renderer reads
+ * and that the pages do not use.
  */
 export type RenderOptionsOf<
 	Ctx = any,
@@ -130,80 +145,87 @@ export interface PageOptions<Component = unknown> {
 	/** The pattern of the page's route, in Bartok's notation. */
 	pattern: string;
 	/**
-	 * What renders the page: a UI library on the server. It is the page's
-	 * own, so pages of one app may have different ones, as long as a
-	 * layout's pages all have the same.
+	 * The page's renderer: a UI library on the server. Each page has its
+	 * own renderer, so the pages of an app can have different renderers, as
+	 * long as the pages of a layout share one.
 	 */
 	renderer: ServerRenderer<Component>;
 	/**
-	 * What the page is called in what the browser is told (the `route` of
-	 * the payload), which is how the browser knows which page was rendered.
-	 * The pattern, unless something else is given.
+	 * The page's ID in the payload (`route`), by which the browser
+	 * identifies the page that was rendered. By default, the pattern.
 	 */
 	id?: string | number;
 	/** The modules of the page's layouts, the outermost first. */
 	layouts?: readonly LayoutModule<NoInfer<Component>>[];
 	/**
 	 * The page's module, or a function that imports it. A page with
-	 * `serverHooks` is given as a module: a hook has to be there when the
-	 * route is made.
+	 * `serverHooks` must be given as a module, because the hooks must exist
+	 * when the route is created.
 	 */
 	page:
 		| PageModule<NoInfer<Component>>
 		| (() => Promise<PageModule<NoInfer<Component>>>);
 	/**
-	 * The hooks and the before-loads of the levels, in the order of the
-	 * levels: `serverHooks` are used, and a before-load is a `derive` or a
-	 * `refine` of `locals` (see `first` and `further`).
+	 * The hooks and the before-load functions of the levels, in the levels'
+	 * order. `serverHooks` are used as they are, and a before-load function
+	 * is a `derive` or a `refine` of `locals` (see `first()` and
+	 * `further()`).
 	 */
 	chain?: unknown;
 	/**
-	 * What imports what each level needs in the document, and the entry of
-	 * the browser: `() => import("./layout.tsx?assets")`. Without any, a
-	 * page is what was rendered and its data, with no script and no style.
+	 * Functions that import the assets that each level needs in the
+	 * document, and those of the browser entry:
+	 * `() => import("./layout.tsx?assets")`. Without any, the page's
+	 * document has the rendered HTML and the data, with no script and no
+	 * style.
 	 */
 	assets?: readonly (() => Promise<{ readonly default: Assets }>)[];
 	/**
-	 * Whether the page has a data route. A page with nothing of the server
-	 * (no hooks, no before-load and no load at any level) needs none.
+	 * Whether the page has a data route. A page with nothing on the server
+	 * (no hooks, no before-load function, and no load function at any
+	 * level) does not need one.
 	 */
 	data?: boolean;
 	/**
-	 * The server forms that a form of the page can be sent to (`forms()`).
-	 * With them the page has two more routes, for a POST: its own path for
-	 * a form without scripts, which is answered with the page, and the path
-	 * of its data for one that a script sends. A `client` page has the
-	 * second alone: it has no form before its script runs.
+	 * Server forms that the page's forms can be submitted to (`forms()`).
+	 * With them, the page has two more routes for a POST. The page's own
+	 * path is for a form that is submitted without a script, and the
+	 * response is the page. The page's data path is for a form that a
+	 * script submits. A `client` page only has the second route, because it
+	 * has no form before its script runs.
 	 *
-	 * A server form runs where the table says: before a level of the page,
-	 * after the hooks and the before-loads of the levels outside it, or
-	 * after those of every level.
+	 * A server form runs where the table declares: before a level of the
+	 * page (after the hooks and the before-load functions of the levels
+	 * outside that level), or after those of every level.
 	 */
 	forms?: FormTable;
 	/**
-	 * Who renders the page. `"hydrate"`, unless something else is given:
-	 * the server renders it and the browser takes it over. `"client"`: the
-	 * browser renders it, and its document is a shell, with an empty root
-	 * and what the page's levels need (styles, modules, the browser's
-	 * entry). The renderer is not asked for such a page, and neither are
-	 * the components of its levels, which the server's modules need not
-	 * have. Whether a level has a `Boundary` is still read, for the head of
-	 * a page that failed: anything but `undefined` says that it has.
+	 * The page's rendering mode. By default, `"hydrate"`: the server
+	 * renders the page, and the browser hydrates it. With `"client"`, the
+	 * browser renders the page, and its document is a shell, with an empty
+	 * root element and what the page's levels need (styles, modules, the
+	 * browser entry). For such a page, the renderer is not called, and
+	 * neither are its levels' components, so the server's modules do not
+	 * need to have them. Whether a level has a `Boundary` is still read,
+	 * for the head of a page that failed. Any value other than `undefined`
+	 * means that the level has one.
 	 */
 	mode?: "hydrate" | "client";
 	/**
-	 * For a `client` page, what its document has beside the shell.
+	 * Whether the document of a `client` page has the page's data and head,
+	 * in addition to the shell.
 	 *
-	 * Without this, nothing of the page runs for its document, which is the
-	 * same whoever asks: no hook of a level, no before-load and no load.
-	 * Of the head it has what the levels say without the page's data: a
-	 * `head` that is an object, and none that is a function.
-	 * The browser finds the page by its path and asks for its data, where
-	 * it has any, and what guards the page is asked then.
+	 * By default, nothing of the page runs for its document, which is the
+	 * same for every visitor: no hook of a level, no before-load function,
+	 * and no load function. The document's head has what the levels declare
+	 * without the page's data: a `head` that is an object, and not a `head`
+	 * that is a function. The browser finds the page by its path, and
+	 * requests the page's data when it has any. The page's guards run for
+	 * that request.
 	 *
-	 * With `true` the levels' hooks and loads run for the document as for
-	 * any page's, so it has the page's status and headers, its head and
-	 * its data, and a redirect is one of the document.
+	 * With `true`, the levels' hooks and load functions run for the
+	 * document, as for any page. So the document has the page's status,
+	 * headers, head, and data, and a redirect redirects the document.
 	 */
 	load?: boolean;
 }
@@ -298,13 +320,14 @@ function rerouted(value: NoMatch | Rewrite, ctx: any): NoMatch | Rewrite {
 }
 
 /**
- * A hook (a `beforeHandler`) that says that the hooks of a level begin. It
- * goes before the `serverHooks` of every level but the outermost, so that
- * what one of them throws is known to be that level's.
+ * Creates a hook (a `beforeHandler`) that marks the start of a level's
+ * hooks. It goes before the `serverHooks` of every level except the
+ * outermost, so that an error that one of them throws is attributed to
+ * that level.
  *
- * A form that was sent to a server form which is not behind that level runs
- * here, before the level's hooks: the hook then waits for it, and answers
- * in the page's place when the function redirected.
+ * A form that was submitted to a server form that is not behind that
+ * level runs here, before the level's hooks. The hook then waits for the
+ * form, and responds in the page's place when the function redirected.
  */
 export function entering(level: number): (ctx: object) => void | Promise<void> {
 	return (ctx) => {
@@ -332,9 +355,9 @@ type LocalsOf<Ctx> = Ctx extends { locals: infer Locals } ? Locals : {};
 type CtxIn<F> = F extends (ctx: infer Ctx) => unknown ? Ctx : never;
 
 /**
- * Makes a `derive` of the outermost before-load: `derive("locals",
- * first(level, serverBeforeLoad))`. What it returns is the `locals` of the
- * levels from there on.
+ * Creates a `derive` of the outermost before-load function:
+ * `derive("locals", first(level, serverBeforeLoad))`. The function's
+ * return value is the `locals` of the levels from there inward.
  */
 export function first<F extends BeforeLoad>(
 	level: number,
@@ -355,9 +378,10 @@ export function first<F extends BeforeLoad>(
 }
 
 /**
- * Makes a `refine` of a before-load further in: `refine("locals",
- * further(level, serverBeforeLoad))`. What it returns is assigned into the
- * `locals` that are there, so a context is made once for a request.
+ * Creates a `refine` of a before-load function further in:
+ * `refine("locals", further(level, serverBeforeLoad))`. The function's
+ * return value is assigned into the existing `locals`, so a request's
+ * `locals` object is created once.
  */
 export function further<F extends BeforeLoad>(
 	level: number,
@@ -398,16 +422,16 @@ function stopOrGiven(given: unknown): object {
 }
 
 /**
- * What a chain of a level needs to begin with: the context of a request,
- * with the parameters of the level's path.
+ * Context that a level's chain starts with: the request's context, with
+ * the parameters of the level's path.
  */
 export type Within<Pattern extends string> = BaseContext & {
 	params: PathParams<Pattern>;
 };
 
 /**
- * The context that the handler of a chain is given: what a level's load,
- * or its before-load, has for a context.
+ * Context that a chain's handler receives, which is the context of a
+ * level's load function or before-load function.
  */
 export type CtxOf<C> = C extends {
 	createHandler(handler: (ctx: infer Ctx) => any): any;
@@ -416,18 +440,18 @@ export type CtxOf<C> = C extends {
 	: never;
 
 /**
- * The routes of a page: one that renders it, and one that gives the data
- * it is rendered with.
+ * Creates the routes of a page: one that renders the page, and one that
+ * returns the data that the page is rendered with.
  *
- * A request for either goes through the hooks and the before-loads of the
- * page's levels, from the outside in. Then the loads of all levels run
- * together. The outermost level that does not give data decides: `NO_MATCH`
- * and a rewrite are Bartok's, a redirect is a redirect, and a refusal or
- * something thrown puts a `Boundary` in the place of that level, with the
- * layouts outside it around it.
+ * A request for either route goes through the hooks and the before-load
+ * functions of the page's levels, from the outside in. Then the load
+ * functions of all levels run concurrently. The outermost level that does
+ * not return data decides the response. `NO_MATCH` and a rewrite work as
+ * they do in Bartok, a redirect redirects, and a refusal or a thrown error
+ * puts a `Boundary` in place of that level, inside the outer layouts.
  *
- * The page's renderer is given what the levels that are shown say of how
- * the page is rendered (`renderOptions`), the inner over the outer.
+ * The page's renderer receives the `renderOptions` of the levels that are
+ * shown, with an inner level overriding an outer one.
  */
 export function page<Component>(
 	options: PageOptions<Component>,
@@ -530,41 +554,42 @@ export function page<Component>(
 }
 
 /**
- * The mutations or the queries that are behind the same layouts, for
- * `mutations()` and `queries()`.
+ * Options of `mutations()` and `queries()`: the mutations or the queries
+ * behind the same layouts.
  */
 export interface CallsOptions {
 	/**
-	 * The path that the pages under those layouts have in common, as a
-	 * pattern. The functions are routes under it, so that the layouts'
-	 * hooks have its parameters.
+	 * Pattern of the path that the pages under those layouts share. The
+	 * functions' routes are under that path, so that the layouts' hooks
+	 * have its parameters.
 	 */
 	prefix: string;
-	/** The hooks and the before-loads of those layouts: their chain. */
+	/** Chain of the hooks and the before-load functions of those layouts. */
 	chain?: unknown;
-	/** What imports the module of each function, by its name. */
+	/** Functions that import each server function's module, by its name. */
 	load: Readonly<Record<string, () => Promise<unknown>>>;
 }
 
 /**
- * The routes of mutations (`serverMutation()`): one for each, which the
- * browser posts to when the function is called there.
+ * Creates the routes of mutations (`serverMutation()`): one route for each
+ * mutation, which the browser posts to when the mutation is called.
  *
- * A request goes through the hooks and the before-loads of the layouts
- * above the mutation's module, as a request for one of their pages does,
- * and what stops it there stops the call: the browser is told of a
- * refusal and of a redirect in the answer's body, and rejects the call.
+ * A request goes through the hooks and the before-load functions of the
+ * layouts above the mutation's module, as a request for one of their
+ * pages does. A hook or a before-load function that stops the request
+ * stops the call. The response's body reports a refusal or a redirect to
+ * the browser, which rejects the call.
  */
 export function mutations(options: CallsOptions): ReturnType<typeof plugin> {
 	return callRoutes(options, "mutation");
 }
 
 /**
- * The routes of queries (`serverQuery()`), behind their layouts as those
- * of mutations are. A query has two, at one path that ends with a name
- * for what it is called with (which the server does not read): one for a
- * GET, with that in the query string, and one for a POST, for what would
- * make too long an address.
+ * Creates the routes of queries (`serverQuery()`), behind their layouts
+ * like the routes of mutations. A query has two routes, at one path that
+ * ends with a key of the query's argument, which the server does not read.
+ * One route is for a GET, with the argument in the query string. The
+ * other is for a POST, for an argument that would make the URL too long.
  */
 export function queries(options: CallsOptions): ReturnType<typeof plugin> {
 	return callRoutes(options, "query");
@@ -672,8 +697,8 @@ function callReturned(response: unknown, ctx: any): any {
 }
 
 /**
- * The headers of which a page has what every level gave, and not what the
- * innermost one did.
+ * Response headers whose values a page combines from every level, instead
+ * of keeping the innermost level's value.
  */
 export const LIST_HEADERS: Set<string> = new Set([
 	"set-cookie",

@@ -4,14 +4,15 @@ import {
 } from "@bartokjs/pages/vite";
 import type { Plugin, ResolvedConfig } from "vite";
 
-/** What `pages()` takes: the options of every renderer, and React's own. */
+/**
+ * Options of `pages()`: the options that every renderer has, and React's own.
+ */
 export interface PagesOptions extends SharedOptions {
 	/**
-	 * The module that the browser runs before any page, in development: what
-	 * the fast refresh of React's plugin for Vite needs to be there first.
-	 * `false` for none.
+	 * The module that the browser runs before any page in development, which
+	 * the fast refresh of React's Vite plugin requires. `false` imports none.
 	 *
-	 * @default that of the plugin for React that the app has:
+	 * @default the preamble of the React plugin that the app has:
 	 *   `@vitejs/plugin-react/preamble` or
 	 *   `@vitejs/plugin-react-swc/preamble`, and none without either.
 	 */
@@ -19,8 +20,7 @@ export interface PagesOptions extends SharedOptions {
 }
 
 /**
- * The pages of an app, rendered with React: the plugins of Bartok Pages for
- * Vite, with React as the renderer.
+ * Returns the Vite plugins of Bartok Pages, with React as the renderer.
  *
  * ```ts
  * import react from "@vitejs/plugin-react";
@@ -29,8 +29,8 @@ export interface PagesOptions extends SharedOptions {
  * export default defineConfig({ plugins: [react(), pages()] });
  * ```
  *
- * React's own plugin for Vite is the app's to add, and so is what runs the
- * server (vavite, or a platform's plugin).
+ * Does not include React's own Vite plugin, or a plugin that runs the server
+ * entry (vavite, or a platform's plugin). The app adds those itself.
  */
 export function pages(options: PagesOptions = {}): Plugin[] {
 	const { preamble, ...rest } = options;

@@ -10,9 +10,8 @@
 // whoever listens here. `browser.ts` listens.
 
 /**
- * The exports of a level that the pages read in the browser and that are
- * no components. The pages bring an edit of one of them to the screen
- * themselves.
+ * Exports of a level that the pages read in the browser and that are not
+ * components. The pages show an edit of one of these exports themselves.
  */
 export const HOT_EXPORTS: readonly string[] = [
 	"common",
@@ -23,9 +22,9 @@ export const HOT_EXPORTS: readonly string[] = [
 ];
 
 /**
- * Those of them that the page's data is made with: an edit of one is
- * shown by putting the page together again, with its data. The others are
- * read again as they are.
+ * Exports of `HOT_EXPORTS` that the page's data is built with. An edit of
+ * one of these exports is shown by loading the page again, with its data.
+ * The other exports are read again as they are.
  */
 export const HOT_DATA_EXPORTS: readonly string[] = [
 	"common",
@@ -33,36 +32,36 @@ export const HOT_DATA_EXPORTS: readonly string[] = [
 	"clientBeforeLoad",
 ];
 
-/** The export that the plugin adds to a level: which module it is. */
+/** Name of the export that the plugin adds to a level, to identify it. */
 export const HOT_MODULE = "__bartokPagesModule";
 
 interface Hot {
-	/** The levels, each by what Vite calls the module. */
+	/** The levels, each by its module's ID in Vite. */
 	levels: Set<string>;
-	/** Called with a level's module that took the place of the one before. */
+	/** Called with a level's new module when it replaces the old one. */
 	changed?: (next: Readonly<Record<string, unknown>>) => void;
 	/**
-	 * Called when Vite has brought edited modules to the document, whichever
-	 * they are: once for every level that is loaded.
+	 * Called when Vite has applied an update to the document, whatever
+	 * modules it changed. Called once for every level that is loaded.
 	 */
 	updated?: () => void;
 }
 
 const GLOBAL = "__bartokPagesHot";
 
-/** What the levels and the client share, in a document. */
+/** Returns the state that the levels and the client share in a document. */
 export function hot(): Hot {
 	const holder = globalThis as { [GLOBAL]?: Hot };
 	return (holder[GLOBAL] ??= { levels: new Set() });
 }
 
 /**
- * The exports of a module that a refresh of components is not to judge the
- * module by: those that the pages look after themselves, where the module
- * is a level, and none where it is not. For a renderer whose refresh gives
- * a module up for an export that is no component, as React's does.
+ * Returns the exports of a module that component refresh must ignore: the
+ * exports that the pages handle themselves when the module is a level, and
+ * none otherwise. For a renderer whose refresh gives up on a module with an
+ * export that is not a component, as React's does.
  *
- * @param id What Vite calls the module.
+ * @param id The module's ID in Vite.
  */
 export function hotExportsOf(id: string): readonly string[] {
 	return hot().levels.has(id) ? IGNORED : NONE;
@@ -72,8 +71,9 @@ const IGNORED: readonly string[] = [...HOT_EXPORTS, HOT_MODULE];
 const NONE: readonly string[] = [];
 
 /**
- * Whether two values of an export are written the same, as far as can be
- * told: a function by its source, anything else by what it is as JSON.
+ * Returns whether two values of an export are written the same, as far as
+ * can be told. Functions are compared by their source, and other values by
+ * their JSON.
  */
 export function sameExport(a: unknown, b: unknown): boolean {
 	if (a === b) return true;
@@ -89,10 +89,10 @@ export function sameExport(a: unknown, b: unknown): boolean {
 }
 
 /**
- * What the plugin adds to a level's module in development.
+ * Returns the code that the plugin adds to a level's module in development.
  *
  * @param module The module's path from Vite's root.
- * @param id What Vite calls the module.
+ * @param id The module's ID in Vite.
  */
 export function hotCode(module: string, id: string): string {
 	return (

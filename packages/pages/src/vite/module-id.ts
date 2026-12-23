@@ -8,37 +8,37 @@ import {
 
 export interface ModuleIdOptions {
 	/**
-	 * The modules that get an ID.
-	 * @default every `.js`, `.jsx`, `.ts` and `.tsx`, with `m` or `c` or not
+	 * Modules that get an ID.
+	 * @default every `.js`, `.jsx`, `.ts`, and `.tsx` module, also with `m` or
+	 * `c` at the start of the extension (`.mjs`, `.cts`)
 	 */
 	include?: FilterPattern;
 	/**
-	 * The modules that get none.
-	 * @default what is in `node_modules`
+	 * Modules that get no ID.
+	 * @default the modules in `node_modules`
 	 */
 	exclude?: FilterPattern;
 }
 
 /**
- * Gives a module an export that says which module it is, on the server:
+ * Adds an export with the module's ID to each module on the server:
  *
  * ```ts
  * export const $moduleId = "src/routes/(home).page.tsx";
  * ```
  *
- * The ID is the path of the module from Vite's root, with forward slashes.
- * That is the key that the module has in the manifest of the client's
- * build, which names the file that was built of it, and with a slash before
- * it, it is the URL that the development server gives the module at. So a
- * server that rendered a page can tell the client which module to import
- * for it.
+ * The ID is the module's path from Vite's root, with forward slashes. The ID is
+ * also the module's key in the client build's manifest, which names the
+ * module's built file. With a slash before it, the ID is the module's URL in
+ * Vite's development server. A server that rendered a page can then tell the
+ * client which module to import for the page.
  *
- * A module that is not under the root has a path that begins with `../`,
- * as it does in the manifest. The development server has it at `/@fs/` and
- * its whole path, which this does not say.
+ * The path of a module outside the root begins with `../`, as it does in the
+ * manifest. The development server serves such a module at `/@fs/` followed by
+ * its absolute path, which the ID does not contain.
  *
- * It is for the environments of the server alone, and adds nothing to what
- * a browser gets.
+ * Only applies to the server's environments, and adds nothing to the browser's
+ * modules.
  */
 export function moduleId(options: ModuleIdOptions = {}): Plugin {
 	const filter = createFilter(

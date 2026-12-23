@@ -4,20 +4,21 @@ import {
 } from "@bartokjs/pages/vite";
 import type { Plugin } from "vite";
 
-/** What `pages()` takes: the options of every renderer, and Preact's own. */
+/**
+ * Options of `pages()`: the options that every renderer has, and Preact's own.
+ */
 export interface PagesOptions extends SharedOptions {
 	/**
-	 * Whether the pages have parts that wait, with the `Suspense`, `lazy` or
-	 * `use` of `preact/compat`. The server then waits for every part and
-	 * sends the page when all of it is there. Without it a part that waits
-	 * on the server is an error.
+	 * Enables parts that suspend, through `Suspense`, `lazy`, or `use` from
+	 * `preact/compat`. The server then waits for every part, and sends the page
+	 * when it is complete. Without this option, a part that suspends on the
+	 * server throws an error.
 	 */
 	suspense?: boolean | undefined;
 }
 
 /**
- * The pages of an app, rendered with Preact: the plugins of Bartok Pages
- * for Vite, with Preact as the renderer.
+ * Returns the Vite plugins of Bartok Pages, with Preact as the renderer.
  *
  * ```ts
  * import preact from "@preact/preset-vite";
@@ -26,8 +27,8 @@ export interface PagesOptions extends SharedOptions {
  * export default defineConfig({ plugins: [preact(), pages()] });
  * ```
  *
- * Preact's own preset for Vite is the app's to add, and so is what runs the
- * server (vavite, or a platform's plugin).
+ * Does not include Preact's own Vite preset, or a plugin that runs the server
+ * entry (vavite, or a platform's plugin). The app adds those itself.
  */
 export function pages(options: PagesOptions = {}): Plugin[] {
 	const { suspense, ...rest } = options;

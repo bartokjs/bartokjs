@@ -1,23 +1,23 @@
 import { createFilter, parseSync, type FilterPattern } from "vite";
 
 /**
- * Which files of the app are one side's alone, by their names: what
- * `routes()` is told as `serverOnly` and `clientOnly`.
+ * Patterns of the app's server-only or client-only files: the `serverOnly` and
+ * `clientOnly` options of `routes()`.
  */
 export interface SideFiles {
 	/**
-	 * The files that are the side's alone: patterns, from Vite's root where
-	 * they do not begin with `**`.
+	 * Glob patterns of the server-only or client-only files, relative to Vite's
+	 * root unless they begin with `**`.
 	 *
 	 * @default `**\/*.server.*` for the server, `**\/*.client.*` for the
 	 * browser: a file with `.server.` or `.client.` in its name
 	 */
 	include?: FilterPattern;
-	/** The files among those that are left as they are. */
+	/** Files among those that both sides get, whatever their names say. */
 	exclude?: FilterPattern;
 }
 
-/** A name that a module exports, and the variable that it is, if it is one. */
+/** A module's export name, and its local variable, if it has one. */
 export interface ExportedName {
 	exported: string;
 	local: string | undefined;
@@ -26,13 +26,13 @@ export interface ExportedName {
 const SCRIPT = /\.[cm]?[jt]sx?$/;
 
 /**
- * What says of a file whether it is one side's alone.
+ * Creates a filter that returns whether a file is server-only (or client-only).
  *
- * Only a script of the app's own source is ever one: a file of a package
- * may have such a name and mean nothing by it.
+ * Only a script in the app's own source can be one. A file in a package can
+ * have such a name with another meaning.
  *
- * @param source The folder of the app's source, with its whole path and
- * forward slashes.
+ * @param source The app's source folder, as an absolute path with forward
+ * slashes.
  */
 export function sideFilter(
 	files: SideFiles | false | undefined,
@@ -55,11 +55,11 @@ export function sideFilter(
 }
 
 /**
- * The names that a module exports.
+ * Returns the names that a module exports.
  *
- * @param file The name of the module, for the errors.
+ * @param file The module's file name, for the errors.
  * @throws {Error} For `export * from`, whose names are in another module.
- * @throws {SyntaxError} For code that cannot be read.
+ * @throws {SyntaxError} For code that cannot be parsed.
  */
 export function exportedNames(
 	code: string,
@@ -144,12 +144,13 @@ export function exportedNames(
 const NOTHING = "__bartokPagesNothing";
 
 /**
- * A module with the names of another and nothing of it: every export is
- * `undefined`, but for those that are given a value here.
+ * Returns the code of a module that has another module's export names and none
+ * of its code. Every export is `undefined`, except those that are given a value
+ * here.
  *
  * @param names The names that the module exports.
- * @param made What some of them are, as code, by their names; and what
- * comes before all of it (imports).
+ * @param made Code for some of the exports' values, by name (`values`), and
+ * code that comes before everything else, such as imports (`before`).
  */
 export function namesAlone(
 	names: readonly string[],

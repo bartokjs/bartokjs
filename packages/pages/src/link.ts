@@ -3,7 +3,10 @@
 // renderer's `Link` is an `<a>` with these two attached.
 import type { NavigateOptions, Navigation } from "./navigation.ts";
 
-/** What is read of a click. An event of the DOM or of a UI library is one. */
+/**
+ * Properties of a click that the link functions read. A DOM event and a UI
+ * library's event both have them.
+ */
 export interface ClickLike {
 	readonly currentTarget: unknown;
 	readonly defaultPrevented: boolean;
@@ -29,11 +32,12 @@ const text = (value: string | { baseVal: string } | undefined) =>
 	typeof value === "string" ? value : value?.baseVal;
 
 /**
- * The URL that a click asks for, when following it is the app's business:
- * a plain click with the main button on a link that opens in its own
- * window. Anything else is the browser's: a click that somebody has taken
- * already, one with a key held (a new tab, a download), a `target`, a
- * `download`, `rel="external"`.
+ * Returns the URL of the clicked link when the app handles the click: a
+ * plain click with the main button on a link that opens in the same window.
+ * Returns `undefined` for a click that the browser handles: a click whose
+ * default action was already prevented, a click with a modifier key held
+ * (for a new tab, or a download), and a link with a `target` other than
+ * `_self`, a `download`, or `rel="external"`.
  */
 export function followed(event: ClickLike): string | undefined {
 	return followedOn(event, event.currentTarget as AnchorLike | null);
@@ -79,11 +83,11 @@ function followedOn(
 }
 
 /**
- * Follows a click as a navigation of the app, if it is one to follow: the
- * browser is kept from following it too.
+ * Navigates for a click that the app handles (see `followed()`), and
+ * prevents the browser's default action.
  *
- * @returns What `navigate` gave, or `undefined` for a click that was left
- * to the browser.
+ * @returns The result of `navigate()`, or `undefined` for a click that the
+ * browser handles.
  */
 export function follow(
 	event: ClickLike,
@@ -121,14 +125,14 @@ function linkIn(target: unknown, container: unknown): AnchorLike | undefined {
 }
 
 /**
- * Follows a click on a link inside the element that listens, as a
- * navigation of the app, if it is one to follow: for links that nobody
- * rendered as links of the app, in HTML that came as it is (from a CMS,
- * from Markdown). The rules are a link's own (`followed()`), and a click
- * that a link of the app inside has taken already is left alone.
+ * Navigates for a click on a link inside the element that listens, when the
+ * app handles the click. It is meant for links that were not rendered as
+ * the app's links, such as HTML from a CMS or from Markdown. The rules are
+ * those of `followed()`. A click that one of the app's own links inside has
+ * already handled is ignored.
  *
- * @returns What `navigate` gave, or `undefined` for a click that was on no
- * link, or that was left to the browser.
+ * @returns The result of `navigate()`, or `undefined` for a click that was
+ * not on a link, or that the browser handles.
  */
 export function followIn(
 	event: ClickLike & { readonly target: unknown },
@@ -143,14 +147,15 @@ export function followIn(
 }
 
 /**
- * When the page of a link is asked for before the click:
+ * When a link's page is prefetched, before the click:
  *
- * - `"eager"`: as soon as the link is there.
- * - `"viewport"`: when the link is first seen.
- * - `"idle"`: when the link is seen and the browser has nothing to do.
- *   As `"hover"` where the browser cannot say that it has nothing to do.
- * - `"hover"`: when the pointer is over the link, when it is touched, or
- *   when it has the focus.
+ * - `"eager"`: as soon as the link is in the document.
+ * - `"viewport"`: when the link first enters the viewport.
+ * - `"idle"`: when the link is in the viewport and the browser is idle.
+ *   Falls back to `"hover"` where the browser has no
+ *   `requestIdleCallback()`.
+ * - `"hover"`: when the pointer enters the link, when the link is touched,
+ *   or when it receives the focus.
  * - `"tap"`: when a click or a touch begins.
  * - `"never"`: not before the click.
  */
@@ -164,9 +169,9 @@ interface Watched {
 }
 
 /**
- * Calls `run` when it is time to ask for a link's page early.
+ * Calls `run` when it is time to prefetch a link's page.
  *
- * @returns What ends the watching.
+ * @returns A function that stops watching.
  */
 export function watchLink(
 	element: Watched,
@@ -214,9 +219,9 @@ export function watchLink(
 }
 
 /**
- * When the pages of the links inside an element are asked for before the
- * click: what one listener on the element can tell. `"hover"` and `"tap"`
- * are a link's own (`PrefetchWhen`).
+ * When the pages of the links inside an element are prefetched, before the
+ * click. These are the triggers that a listener on the element can detect.
+ * `"hover"` and `"tap"` work as they do in `PrefetchWhen`.
  */
 export type PrefetchLinksWhen = "hover" | "tap" | "never";
 
@@ -236,11 +241,11 @@ interface WatchedAround {
 }
 
 /**
- * Calls `run` with a link's URL when it is time to ask for its page early,
- * for every link inside an element, by listeners on the element alone:
- * the links may come and go.
+ * Calls `run` with a link's URL when it is time to prefetch the link's
+ * page, for every link inside an element. Only the element has listeners,
+ * so links can be added and removed.
  *
- * @returns What ends the watching.
+ * @returns A function that stops watching.
  */
 export function watchLinks(
 	element: WatchedAround,

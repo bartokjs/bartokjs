@@ -8,10 +8,12 @@ import MagicString, { type SourceMap } from "magic-string";
 import { parseSync } from "vite";
 import { exportedNames, namesAlone } from "./sides.ts";
 
-/** What a function of the server is: a form's, or one that is called. */
+/** Kind of a server function: a server form, a mutation, or a query. */
 export type Kind = "form" | "mutation" | "query";
 
-/** The functions that make them, as the runtime exports them. */
+/**
+ * The functions that create each kind, by their names in the runtime's exports.
+ */
 const FACTORIES: Readonly<Record<string, Kind>> = {
 	serverForm: "form",
 	serverMutation: "mutation",
@@ -24,9 +26,8 @@ const FACTORY: Readonly<Record<Kind, string>> = {
 };
 
 /**
- * The browser's half of a mutation and of a query: what the client's
- * entry exports it as, and what it is imported as in a module that has
- * one.
+ * The browser's halves of a mutation and a query: the name that the client
+ * entry exports each as, and the name that a module with one imports it as.
  */
 const CALLERS = {
 	mutation: ["mutation", "__bartokPagesMutation"],
@@ -34,44 +35,44 @@ const CALLERS = {
 } as const;
 
 /**
- * The export that a module with server forms or mutations has on the
- * server: each of them by its name. The runtime reads it (`FORMS_EXPORT`
+ * The name of the export that a module with server functions has on the server,
+ * with each server function by its name. The runtime reads it (`FORMS_EXPORT`
  * there).
  */
 export const FORMS_EXPORT = "__bartokPagesForms";
 
 /**
- * The export that a module with server forms has for a moment on its way
- * to the browser: what made each of them, so that taking the export away
- * takes away what only they used.
+ * The name of a temporary export of a module with server functions, on its way
+ * to the browser. It has the original value of each, so that removing the
+ * export also removes the code that only they used.
  */
 export const GONE_EXPORT = "__bartokPagesGone";
 
-/** A server form or a mutation in the code of a module. */
+/** A server function in a module's code. */
 export interface FoundForm {
-	/** The name of the variable. */
+	/** The variable's name. */
 	name: string;
 	kind: Kind;
-	/** Where the call that makes it begins and ends. */
+	/** The offsets where the call that creates it begins and ends. */
 	start: number;
 	end: number;
 }
 
-/** A server form or a mutation of the app. */
+/** A server function of the app. */
 export interface ScannedForm {
-	/** Its module: the path from Vite's root, with forward slashes. */
+	/** Its module's path from Vite's root, with forward slashes. */
 	file: string;
-	/** The name of the variable. */
+	/** The variable's name. */
 	name: string;
 	kind: Kind;
 	id: string;
 }
 
 /**
- * The name of a server form or of a mutation, in a request and in the
- * written routes: made of the module's path and the variable's name, and
- * saying neither. One of each kind have different names, so that routes
- * that were written for the one do not reach the other.
+ * Returns the name of a server function, which requests and the generated
+ * routes use. The name is a hash of the module's path and the variable's name,
+ * and reveals neither. The same variable gets a different name for each kind,
+ * so that the routes that were generated for one kind do not reach another.
  */
 export function formId(
 	file: string,
@@ -103,15 +104,14 @@ function bare(node: any): any {
 }
 
 /**
- * Finds the server forms and the mutations of a module: each `const` at
- * the top of it whose value is a call of `serverForm` or of
- * `serverMutation`, as imported from the runtime (under that name or
- * another).
+ * Finds the server forms, the mutations, and the queries of a module: each
+ * top-level `const` whose value is a call to `serverForm`, `serverMutation`, or
+ * `serverQuery`, as imported from the runtime (under that name or another).
  *
- * @param runtime What the library is imported from.
- * @throws {Error} For a call of either that is anywhere else: the plugin
- * could not name it, and the browser would be given its code.
- * @throws {SyntaxError} For code that cannot be read.
+ * @param runtime The specifier that the library is imported from.
+ * @throws {Error} For a call to one of them anywhere else. The plugin could not
+ * name it, and the browser would get its code.
+ * @throws {SyntaxError} For code that cannot be parsed.
  */
 export function findServerForms(
 	code: string,
@@ -243,11 +243,11 @@ export interface TransformResult {
 }
 
 /**
- * A module with server forms, for the server: each form is given its name,
- * and the module exports them by their names.
+ * Transforms a module with server functions for the server. Sets the name of
+ * each server function (`id`), and exports all of them by name.
  *
- * @param fromRoot The module's path from Vite's root, of which the names
- * are made.
+ * @param fromRoot The module's path from Vite's root, from which the names are
+ * made.
  */
 export function nameServerForms(
 	code: string,
@@ -277,15 +277,17 @@ export function nameServerForms(
 }
 
 /**
- * A module with server forms, mutations or queries, on its way to the
- * browser: a form is its name alone, a mutation or a query is what asks
- * the server for it, and what made them is in one export (`GONE_EXPORT`),
- * which is to be removed with what only it used.
+ * Transforms a module with server functions for the browser. A server form
+ * becomes its name alone (`{ id }`), and a mutation or a query becomes the
+ * function that sends a request to the server. The original values are moved
+ * into one export (`GONE_EXPORT`), which `removeExports()` then removes, along
+ * with the code that only it used.
  *
- * @param calls For the mutations and the queries: what the browser's half
- * of one is imported from, the path that the module's are under, as a
- * pattern, and where that has a parameter, the pages that they are behind
- * (`placeOfCall()` of the routes).
+ * @param calls For the mutations and the queries: the module that the browser's
+ * halves are imported from (`runtime`), the path pattern that the module's
+ * server functions are under (`prefix`), and, when that path has a parameter,
+ * the pages that they are behind (`under`, from `placeOfCall()` in
+ * `routes.ts`).
  */
 export function stubServerForms(
 	code: string,
@@ -337,13 +339,13 @@ export function stubServerForms(
 }
 
 /**
- * A module that is the server's alone, by its name, as the browser has
- * it: the names that it exports and nothing of it. A mutation or a query
- * among them is what asks the server, and a form is its name, since those
- * are the browser's to use: everything else is `undefined`.
+ * Returns the browser's copy of a server-only file: the file's export names,
+ * and none of its code. A mutation or a query among the exports becomes the
+ * function that sends a request to the server, and a server form becomes its
+ * name, since the browser uses those. Every other export is `undefined`.
  *
- * @param calls As for {@link stubServerForms}, made when there is a
- * mutation or a query to write it into.
+ * @param calls As for {@link stubServerForms}. Only called when the module has
+ * a mutation or a query.
  */
 export function serverOnlyForBrowser(
 	code: string,
@@ -405,13 +407,13 @@ interface Seen {
 	forms: readonly { name: string; kind: Kind }[];
 }
 
-/** What finds the server forms of an app. */
+/** A scanner that finds an app's server functions. */
 export interface ServerFormScanner {
-	/** The server forms of every module. */
+	/** Returns the server functions of every module. */
 	scan(): ScannedForm[];
 	/**
-	 * Whether a module has other server forms than at the last scan, by
-	 * their names: a file that was edited, added or removed.
+	 * Returns whether a module's server functions differ from the last scan, by
+	 * name and kind, after the file was edited, added, or removed.
 	 *
 	 * @param file The module's path from Vite's root.
 	 */
@@ -419,12 +421,12 @@ export interface ServerFormScanner {
 }
 
 /**
- * Makes what finds the server forms of an app: of every module in a folder
- * and in the folders inside it. A module is read again only when it is
- * another than it was.
+ * Creates a scanner that finds the server functions of every module in a folder
+ * and in the folders inside it. A module is read again only when its file's
+ * modification time or size changed.
  *
  * @param root Vite's root.
- * @param dir The folder, from the root.
+ * @param dir The folder, as a path from the root.
  */
 export function serverFormScanner(
 	root: string,

@@ -7,30 +7,37 @@ import {
 } from "bartokjs";
 
 /**
- * What a load or a before-load can return in place of what it was asked
- * for: Bartok's own `NO_MATCH` and `rewrite(path)`, a redirect, a refusal.
+ * Outcomes that a load function or a before-load function can return in
+ * place of data: Bartok's `NO_MATCH` and `rewrite(path)`, a redirect, and a
+ * refusal.
  */
 export type Outcome = NoMatch | Rewrite | Redirect | Refused;
 
 /**
- * A response, which a load or a before-load can return as a hook can: an
- * error with a name (`fail()`) is a failure of the level, with the name for
- * its boundary, a redirect is a redirect, and anything else is the answer.
+ * A response that a load function or a before-load function can return, as
+ * a hook can. A named error (`fail()`) is a failure of the level, and the
+ * level's boundary receives the error's name. A redirect is handled as a
+ * redirect. Any other response is sent as it is.
  */
 export type Answer = TypedResponse | SerializedResponse;
 
-/** What `loaded()` takes beside the props. */
+/** Options of `loaded()`, besides the props. */
 export interface LoadedOptions<Common extends object = {}> {
 	/**
-	 * For the common part: what the layouts above read from below. The
-	 * inner level wins.
+	 * Values for the common data, which the levels read through their
+	 * `common` export, the layouts above included. An inner level's values
+	 * override an outer level's.
 	 */
 	common?: Common;
-	/** The status of the page. The innermost level that gives one wins. */
+	/**
+	 * The page's status code. When several levels set one, the innermost
+	 * level's status code is used.
+	 */
 	status?: number;
 	/**
-	 * Headers of the page. The inner level wins, except for the ones that
-	 * are lists (see `LIST_HEADERS`), which are joined.
+	 * The page's response headers. An inner level's header overrides an
+	 * outer level's, except for list headers (see `LIST_HEADERS`), which are
+	 * joined.
 	 */
 	headers?: Readonly<Record<string, string>>;
 }
@@ -39,17 +46,17 @@ declare const LOADED: unique symbol;
 declare const REDIRECT: unique symbol;
 declare const REFUSED: unique symbol;
 
-/** What `loaded()` returns. */
+/** Return type of `loaded()`. */
 export interface Loaded<Props extends object, Common extends object> {
 	readonly [LOADED]: [Props, Common];
 }
 
-/** What `redirect()` returns. */
+/** Return type of `redirect()`. */
 export interface Redirect {
 	readonly [REDIRECT]: true;
 }
 
-/** What `refused()` returns. */
+/** Return type of `refused()`. */
 export interface Refused<Data = unknown> {
 	readonly [REFUSED]: Data;
 }
@@ -80,8 +87,9 @@ export class RefusedOutcome {
 }
 
 /**
- * The props of a load, with what else it decides: the common part, the
- * status, headers. A load that only has props returns them as they are.
+ * Returns a load function's props together with its options: common data, a
+ * status code, and headers. A load function that only has props returns the
+ * props as they are.
  */
 export function loaded<
 	const Props extends object,
@@ -91,9 +99,11 @@ export function loaded<
 }
 
 /**
- * Sends the client somewhere else. The page route answers with the status
- * and a `Location`; the data route says it in its body, since a client
- * that asks with `fetch` would follow the other and be handed a page.
+ * Redirects the client to another URL. By default, the status code is 302.
+ * The page route responds with the status code and a `Location` header. The
+ * data route reports the redirect in its body, because a client that
+ * requests the data with `fetch()` would follow a `Location` header and
+ * receive a page.
  */
 export function redirect(
 	to: string,
@@ -103,9 +113,9 @@ export function redirect(
 }
 
 /**
- * Refuses, with a status. A `Boundary` is shown in the place of the level
- * that refused, and is given the status and the data, which the client
- * gets as it is.
+ * Refuses the request at a level, with a status code. A `Boundary` is shown
+ * in place of the level that refused, and receives the status code and the
+ * data. The client receives the data as it is.
  */
 export function refused<const Data = undefined>(
 	status: number,
@@ -122,14 +132,14 @@ const Rerouted = (
 	}
 ).constructor;
 
-/** Whether a value is `NO_MATCH` or what `rewrite()` returned. */
+/** Returns whether a value is `NO_MATCH` or a result of `rewrite()`. */
 export function isReroute(value: unknown): value is NoMatch | Rewrite {
 	return value instanceof Rerouted;
 }
 
 type Returned<F> = F extends (...args: any[]) => infer R ? Awaited<R> : never;
 
-/** The props that a load gives, from the type of the function. */
+/** Props that a load function returns, inferred from the function's type. */
 export type DataOf<F> = [Returned<F>] extends [never]
 	? {}
 	: PropsOf<Exclude<Returned<F>, Outcome | Answer>>;
@@ -141,7 +151,7 @@ type PropsOf<T> =
 			? {}
 			: T;
 
-/** What a load gives for the common part, from the type of the function. */
+/** Common data that a load function sets, inferred from the function's type. */
 export type CommonOf<F> =
 	Exclude<Returned<F>, Outcome | Answer> extends infer T
 		? T extends Loaded<any, infer Common>
@@ -149,7 +159,10 @@ export type CommonOf<F> =
 			: {}
 		: never;
 
-/** What a before-load gives to the levels inside, from its type. */
+/**
+ * Locals that a before-load function passes to the levels inside, inferred
+ * from the function's type.
+ */
 export type GivenBy<F> = [Returned<F>] extends [never]
 	? {}
 	: Exclude<Returned<F>, Outcome | Answer | undefined | void>;

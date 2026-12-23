@@ -2,60 +2,59 @@ import { relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serveStatic, type ServeStaticOptions } from "bartokjs/static";
 
-/** How `staticFiles()` sends the files of the client's build. */
+/** Options of `staticFiles()`. */
 export interface StaticFilesOptions {
 	/**
-	 * The `cache-control` of each kind of file, or `false` for none. A file
-	 * is sent with an entity tag in every case, so a copy that a browser
-	 * asks about again is answered with a 304.
+	 * The `cache-control` header of each kind of file, or `false` for none.
+	 * Every file is sent with an `ETag`, so a conditional request for a copy
+	 * that the browser has gets a 304 response.
 	 */
 	cacheControl?: {
 		/**
-		 * What Vite built, in the folder of the assets: a file there has its
-		 * content in its name.
+		 * Files that Vite built, in the assets folder. A file there has a hash
+		 * of its content in its name.
 		 *
 		 * @default "public, max-age=31536000, immutable"
 		 */
 		assets?: string | false;
 		/**
-		 * The pages that were written when the app was built, each with its
-		 * data, and every other HTML file.
+		 * Prerendered pages, their data files, and every other HTML file.
 		 *
 		 * @default "public, max-age=0, must-revalidate"
 		 */
 		pages?: string | false;
 		/**
-		 * Everything else: what the app has in its `public` folder.
+		 * Every other file, which is the content of the app's `public` folder.
 		 *
 		 * @default "public, max-age=3600"
 		 */
 		public?: string | false;
 	};
 	/**
-	 * The folder of what Vite built, in the client's build: `build.assetsDir`
-	 * of Vite's config, where the app's own config says another.
+	 * Folder of the files that Vite built, in the client build. Set it to the
+	 * app's `build.assetsDir` when the app's Vite config changes that option.
 	 *
 	 * @default "_app/assets"
 	 */
 	assetsDir?: string;
-	/** As `precompressed` of `serveStatic()`. */
+	/** The `precompressed` option of `serveStatic()`. */
 	precompressed?: ServeStaticOptions["precompressed"];
 }
 
 /**
- * Sends the files of the client's build, on a runtime with a file system:
- * `serveStatic()` of Bartok, told what an app with pages has there. Use it
- * before the pages.
+ * Serves the client build's files, on a runtime with a file system. It is
+ * Bartok's `serveStatic()`, configured for an app with pages. Use it before
+ * the pages.
  *
- * - What Vite built is sent as something that never changes.
- * - A page that was written when the app was built is sent for its path
- *   (`pricing.html` for `/pricing`), and its data for the path that the
- *   browser asks for it at. Each is a route of its own, so the file is sent
- *   and the page's route is not asked. So is every file of the app's
- *   `public` folder: a page with a parameter in its path does not take the
- *   path of one.
+ * - The files that Vite built are sent as immutable.
+ * - A prerendered page is sent at its path (`pricing.html` at `/pricing`),
+ *   and its data file at the path that the browser requests. Each of these
+ *   files has a route of its own, so the file is sent and the page's route
+ *   does not handle the request. Every file of the app's `public` folder
+ *   has a route of its own too, so a page with a parameter in its path does
+ *   not handle the file's path.
  *
- * The folder is read once, when this is called.
+ * The folder is read once, when `staticFiles()` is called.
  */
 export function staticFiles(
 	root: string | URL,

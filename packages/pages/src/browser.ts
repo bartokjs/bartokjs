@@ -40,27 +40,26 @@ import type { BrowserRenderer } from "./renderer.ts";
 import { showThrown } from "./thrown.ts";
 
 export interface StartOptions {
-	/** The pages, from the written routes of the browser. */
+	/** The pages, from the browser's generated routes. */
 	routes: readonly ClientRoute[];
-	/** The finder, from the same file. */
+	/** The function that finds a path's page, from the same file. */
 	find: Find;
-	/** What renders the pages, from the same file. */
+	/** The renderer of the pages, from the same file. */
 	renderer: BrowserRenderer;
 }
 
 /**
- * Makes the page that the server rendered a page of the browser: imports
- * the modules of the page that the payload names, and has the renderer
- * take over what is in the root element. From then on a link of the app
- * shows its page without loading a document.
+ * Starts the pages in the browser: imports the modules of the page that the
+ * payload names, and has the renderer hydrate the root element. After that,
+ * a link of the app shows its page without a full page load.
  *
- * Which page it is comes from the payload and not from the path: the
- * server may have rendered another one than the path's first.
+ * The page is the one that the payload names, and not the one that the path
+ * matches, since the server can render a page other than the path's first.
  *
- * A document may be a shell, for a page that is the browser's to render:
- * its root element is empty, and the renderer renders into it. And it may
- * have no payload: then the page is found by the document's address, as
- * a navigation to it would find it, with its data asked for.
+ * A document can be a shell, for a client-rendered page. Its root element
+ * is then empty, and the renderer renders into it. A document can also have
+ * no payload. The page is then found by the document's URL, as a navigation
+ * to the URL would find it, and its data is requested.
  */
 export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	const { renderer, ...rest } = options;
@@ -401,7 +400,7 @@ const HEAD_TAGS = new Set([
 	"noscript",
 ]);
 
-/** A document's head, as the head needs it. */
+/** Returns the document's head, in the shape that `createHead()` needs. */
 export function browserHeadHost(): HeadHost<Element> {
 	const { head } = document;
 	const mark = () => head.querySelector(`meta[name="${HEAD_END_NAME}"]`);
@@ -491,7 +490,7 @@ export function browserHeadHost(): HeadHost<Element> {
 	};
 }
 
-/** A document's window, as the navigation needs it. */
+/** Returns the window, in the shape that the navigation needs (a `Host`). */
 export function browserHost(): Host {
 	// Where a page is scrolled to is seen to here: an entry of the history
 	// is a page of the app, which the browser knows nothing of.
@@ -621,7 +620,9 @@ export function browserHost(): Host {
 	};
 }
 
-/** A document's window, as the asking for a page's data again needs it. */
+/**
+ * Returns the window, in the shape that refetching needs (a `RefetchHost`).
+ */
 export function browserRefetchHost(): RefetchHost {
 	return {
 		now: () => Date.now(),

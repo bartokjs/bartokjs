@@ -3,14 +3,15 @@
 import { createElement, type ComponentType, type ReactElement } from "react";
 import type { BoundaryProps, Part } from "@bartokjs/pages/renderer";
 
-/** A component of React, whatever its props. */
+/** A React component with any props. */
 export type Component = ComponentType<any>;
 
 /**
- * The parts as an element: each is the child of the one before it.
+ * Nests the parts into one element, with each part as the child of the part
+ * before it.
  *
- * @param around Given each part's element with what is inside it, and
- * which part it is: what it returns is there in the element's place.
+ * @param around Called with each part's element, which contains the parts
+ * inside it, and with the part's index. Its return value replaces the element.
  */
 export function nest(
 	parts: readonly Part<Component>[],
@@ -29,7 +30,10 @@ export function nest(
 	return element!;
 }
 
-/** Shown for a level that failed, where the app has no boundary. */
+/**
+ * The plain boundary, shown for a level that failed when the app has no
+ * boundary of its own.
+ */
 export function Boundary({ status }: BoundaryProps): ReactElement {
 	return createElement(
 		"main",

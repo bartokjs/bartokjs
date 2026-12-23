@@ -10,13 +10,13 @@ import {
 
 export interface AssetsOptions {
 	/**
-	 * The module that the browser runs, from Vite's root. Asked for its
-	 * assets, it is the one that has scripts.
+	 * The browser entry, as a path from Vite's root. Its `?assets` import is
+	 * the only one with scripts.
 	 */
 	clientEntry: string;
 	/**
-	 * The module that has `assetsFromManifest`, as a path that can be
-	 * imported from anywhere.
+	 * The module that exports `assetsFromManifest()`, as a path that any module
+	 * can import.
 	 */
 	runtime: string;
 }
@@ -28,19 +28,20 @@ const MANIFEST = "virtual:bartok-pages:client-manifest";
 const MANIFEST_FILE = "bartok-pages-client-manifest.js";
 
 /**
- * Answers the imports that end in `?assets`: what a module needs in a
- * document. It is how a server asks, whatever it runs in: an import is the
- * one thing that every runner brings back here.
+ * Resolves the imports that end with `?assets`, each of which returns what a
+ * module needs in a document. A server requests a module's assets through such
+ * an import. Every module runner resolves imports through Vite's plugins, so
+ * this works whatever runtime the server runs in.
  *
- * - In development the answer is the CSS that the module imports, through
- *   whatever it imports (not what it imports when it wants to), each as a
- *   style to write into the document with the id that Vite's client knows
- *   it by. For the entry of the browser it is also the scripts: Vite's
- *   client and the entry.
- * - In a build it is the module's part of the manifest of the client's
- *   build. The server is built first, so its import of the manifest is left
- *   as it is, pointed at a file beside the server's own, and the file is
- *   written when the client has been built.
+ * - In development, the result is the CSS that the module reaches through its
+ *   static imports (and not through its dynamic imports). Each style is written
+ *   into the document with the module ID that Vite's client uses for it. For
+ *   the browser entry, the result also has the scripts: Vite's client and the
+ *   entry.
+ * - In a build, the result is the module's part of the client build's manifest.
+ *   The server is built first, so its import of the manifest is left as it is,
+ *   and points at a file next to the server's files. The plugin writes that
+ *   file once the client is built.
  */
 export function assets(options: AssetsOptions): Plugin {
 	let config: ResolvedConfig;

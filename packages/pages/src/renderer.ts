@@ -8,89 +8,96 @@ import type { Part } from "./plan.ts";
 import type { Refetch } from "./refetch.ts";
 
 /**
- * What the components of a page reach through the renderer's own hooks and
- * links, and not through their props.
+ * State and functions that a page's components access through the
+ * renderer's own hooks and links, rather than through their props.
  */
 export interface Reach {
 	/**
-	 * Where the page is, and the way to another. On the server it says
-	 * where the page is, and goes nowhere.
+	 * The page's location, and navigation to another page. On the server,
+	 * it has the page's location, and does not navigate.
 	 */
 	readonly navigation: Navigation;
 	/**
-	 * What became of a form that was sent, and the way to send one. On the
-	 * server it says what became of the request's own, and sends nothing.
+	 * Results of submitted forms, and the way to submit a form. On the
+	 * server, it has the result of the form that the request submitted, and
+	 * does not submit anything.
 	 */
 	readonly forms: Forms;
 	/**
-	 * Asking for the page's data again: whether it is being asked for, what
-	 * came the last time, and the way to ask. On the server nothing is
-	 * asked.
+	 * Refetching of the page's data: whether a refetch is in progress, the
+	 * result of the last one, and the function that starts one. On the
+	 * server, nothing is refetched.
 	 */
 	readonly refetch: Refetch;
 }
 
-/** What a renderer makes of a page on the server: all of it, or a stream. */
+/** A renderer's result on the server: the whole page, or a stream. */
 export type Rendered = string | ReadableStream<Uint8Array>;
 
 /**
- * How a page is to be rendered for a request: what the page's levels say
- * as `renderOptions`, the inner over the outer. The page's renderer is
- * given it as it is, so a renderer may read more from it than is said
- * here.
+ * Options for rendering a page for a request: the `renderOptions` of the
+ * page's levels, with an inner level overriding an outer one. The page's
+ * renderer receives them as they are, so a renderer can read options that
+ * are not listed here.
  */
 export interface RenderOptions {
 	/**
-	 * `false` for a page that may not be sent bit by bit: it is sent whole,
-	 * when all of it has been rendered. What a reader that runs no scripts
-	 * should have, a crawler for one.
+	 * `false` for a page that must not be streamed. Such a page is sent in
+	 * one piece, after all of it has been rendered. A client that runs no
+	 * scripts, such as a crawler, should get such a page.
 	 *
-	 * A renderer that would give a stream waits for all of the page then,
-	 * and renders it as for such a reader. A stream that it gives all the
-	 * same is read to its end before anything is sent.
+	 * With `false`, a renderer that would return a stream waits for the
+	 * whole page, and renders it as for such a client. A stream that it
+	 * returns anyway is read to its end before anything is sent.
 	 */
 	readonly stream?: boolean | undefined;
 }
 
 /**
- * The modules that the page runs in the browser, which take over what was
- * rendered: the entry of the browser, as a rule.
+ * Modules that the page runs in the browser to hydrate what was rendered,
+ * usually the browser entry.
  */
 export interface Scripts {
 	/**
-	 * Gives the modules' URLs, and has them be the renderer's to run: the
-	 * document has no tag for them after this. For a renderer that gives a
-	 * stream and can have them run when the first part of it is in the
-	 * browser, and not when the last is, so that what is there is taken
-	 * over while the rest is on its way. They must not run before that
-	 * first part is all there.
+	 * Returns the modules' URLs, and makes the renderer responsible for
+	 * running them. After this call, the document has no tags for them.
+	 * Meant for a renderer that returns a stream, and that can run the
+	 * modules when the stream's first part is in the browser, rather than
+	 * the last, so that the first part is hydrated while the rest is on its
+	 * way. The modules must not run before that first part has arrived in
+	 * full.
 	 *
-	 * Unless it is called, the document has a tag for each after what was
-	 * rendered, and they run when all of the page has come.
+	 * Unless `take()` is called, the document has a tag for each module
+	 * after the rendered HTML, and the modules run when the whole page has
+	 * arrived.
 	 */
 	take(): readonly string[];
 }
 
 /** A UI library on the server. */
 export interface ServerRenderer<Component = unknown> {
-	/** What is shown for a level that failed, where the app has no boundary. */
+	/**
+	 * Component that is shown for a failed level when the app has no
+	 * boundary for it.
+	 */
 	readonly Boundary: Component;
 	/**
-	 * Renders the parts, each inside the one before it: what goes into the
-	 * root element of the document.
+	 * Renders the parts, each inside the one before it, into the content of
+	 * the document's root element.
 	 *
-	 * What throws before this gives what it rendered fails a level of the
-	 * page: the pages report it and call this again, with a boundary in
-	 * the place of the page, and then of each layout from the inside out,
-	 * until it gives something. So a renderer says nothing of that error
-	 * itself, and one that gives a stream gives it when what may fail the
-	 * page has been rendered: the page's status is sent then.
+	 * If the renderer throws before it returns what it rendered, a level of
+	 * the page fails. The pages report the error, and call `render()` again
+	 * with a boundary in place of the page, and then of each layout from
+	 * the inside out, until a call returns. So a renderer does not report
+	 * that error itself. A renderer that returns a stream returns it once
+	 * everything that can fail the page has been rendered, because the
+	 * page's status is sent at that point.
 	 *
-	 * When the reader of the page leaves before the stream has ended, it is
-	 * cancelled with a `DOMException` that is named `AbortError`.
+	 * When the client disconnects before the stream ends, the stream is
+	 * cancelled with a `DOMException` named `AbortError`.
 	 *
-	 * The data of the page is in the document before a stream, so what
-	 * runs while the stream comes has it.
+	 * The page's data is in the document before the stream, so code that
+	 * runs while the stream arrives has the data.
 	 */
 	render(
 		parts: readonly Part<Component>[],
@@ -100,33 +107,37 @@ export interface ServerRenderer<Component = unknown> {
 	): Rendered | Promise<Rendered>;
 }
 
-/** What a mounted root shows, and when it is something else. */
+/** The parts that a mounted root shows, and the changes to them. */
 export interface Source<Component = unknown> {
-	/** The parts now. The same list until what is shown changes. */
+	/**
+	 * Returns the current parts. Returns the same list until the parts that
+	 * are shown change.
+	 */
 	current(): readonly Part<Component>[];
-	/** Calls the listener after each change, until what it returns is called. */
+	/** Calls `listener` after each change, until the returned function runs. */
 	subscribe(listener: () => void): () => void;
 	/**
-	 * The URL of the page that parts which `current()` gave are of. For the
-	 * renderer's hooks, with `locationOf()`: a component is at the URL of
-	 * its own page from its first render, which is before the navigation
-	 * says that the page is shown.
+	 * Returns the URL of the page that parts from `current()` belong to.
+	 * The renderer's hooks pass it to `locationOf()`, so that a component
+	 * has its own page's URL from its first render, before the navigation
+	 * reports the page as shown.
 	 */
 	url(parts: readonly Part<Component>[]): string;
 	/**
-	 * To be called by the renderer when parts that `current()` gave are on
-	 * the screen: a navigation is over then, and the page is scrolled to
-	 * where it belongs.
+	 * Called by the renderer when parts from `current()` are on the screen.
+	 * The navigation then finishes, and the page is scrolled to its
+	 * position.
 	 */
 	committed(parts: readonly Part<Component>[]): void;
 	/**
-	 * To be called by the renderer when a part that `current()` gave threw
-	 * while it was rendered, or something inside the part did, with which
-	 * part of the list it was. The source then shows the boundary that
-	 * stands for the part, and tells its listeners, before this returns.
+	 * Called by the renderer when a part from `current()` threw while it was
+	 * rendered, or something inside the part did, with the part's index in
+	 * the list. The source then shows the boundary for the part, and
+	 * notifies its listeners, before `failed()` returns.
 	 *
-	 * So a renderer catches what each part throws by itself: what is thrown
-	 * inside a part is that part's, and not the one's outside it.
+	 * So a renderer catches the errors of each part separately. An error
+	 * thrown inside a part belongs to that part, and not to the part around
+	 * it.
 	 */
 	failed(
 		parts: readonly Part<Component>[],
@@ -137,17 +148,21 @@ export interface Source<Component = unknown> {
 
 /** A UI library in the browser. */
 export interface BrowserRenderer<Component = unknown> {
-	/** What is shown for a level that failed, where the app has no boundary. */
+	/**
+	 * Component that is shown for a failed level when the app has no
+	 * boundary for it.
+	 */
 	readonly Boundary: Component;
 	/**
-	 * Takes over what the server rendered into the element, and renders
-	 * what the source shows from then on. How it follows the source is its
-	 * own business: an element rendered again, or a store that is set.
+	 * Hydrates what the server rendered into the element, and renders what
+	 * the source shows from then on. How the renderer follows the source is
+	 * up to its library, such as rendering the element again or setting a
+	 * store.
 	 *
 	 * @param rendered Whether the server rendered what the source shows
-	 * into the element. Where it did not (a page that is the browser's to
-	 * render), the element is empty and the page is rendered into it:
-	 * there is nothing to take over.
+	 * into the element. For a client-rendered page, the server did not, the
+	 * element is empty, and the page is rendered into it, with nothing to
+	 * hydrate.
 	 */
 	mount(
 		element: Element,

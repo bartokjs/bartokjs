@@ -8,57 +8,66 @@
 // shown, so what is relative on that page goes where it says.
 import type { Client, Shown } from "./client.ts";
 
-/** Where the app is, and where it is going. */
+/** The URLs of the page that is shown and of the page that is loading. */
 export interface Locations {
 	/** The URL of the page that is shown. */
 	readonly current: string;
-	/** The URL of the page that is on its way, when one is. */
+	/** The URL of the page that is loading, if any. */
 	readonly pending: string | undefined;
 }
 
 export interface NavigateOptions {
-	/** The new page takes the place of this one in the history. */
+	/** Replaces the current history entry instead of adding one. */
 	replace?: boolean;
 	/**
-	 * `false` leaves the scroll where it is, and the focus: for what is a
-	 * change within a page to its reader (a tab, a filter). Going back and
-	 * forth between such pages leaves them alone too.
+	 * With `false`, keeps the scroll position and the focus as they are, for
+	 * a change that the visitor sees as a change within one page (a tab, a
+	 * filter). Going back and forward between such entries keeps them too.
 	 */
 	scroll?: boolean;
 }
 
-/** What a component reaches of the navigation, through its renderer. */
+/** The navigation, as a component reaches it through its renderer. */
 export interface Navigation {
-	/** The same object until one of the two changes. */
+	/**
+	 * Returns the locations. Returns the same object until one of the two
+	 * URLs changes.
+	 */
 	location(): Locations;
-	/** Calls the listener when the location changes. Returns what ends it. */
+	/**
+	 * Calls the listener when the location changes. Returns a function that
+	 * unsubscribes.
+	 */
 	subscribe(listener: () => void): () => void;
 	/**
-	 * Goes to a URL: as a page of the app when it is one, and by loading it
-	 * in full otherwise. A relative URL is from the page that is shown.
+	 * Navigates to a URL: in the browser when the URL is a page of the app,
+	 * and with a full page load otherwise. A relative URL is resolved against
+	 * the page that is shown.
 	 *
 	 * @returns Whether the page was shown. `false` when another navigation
-	 * overtook this one, and when the URL is being loaded in full.
+	 * replaced this one, when `block()` holds the navigation back, and when
+	 * the URL gets a full page load.
 	 */
 	navigate(to: string | URL, options?: NavigateOptions): Promise<boolean>;
 	/**
-	 * Imports the modules of a URL's page early, and with `data` asks for
-	 * its data too, which the next navigation there uses.
+	 * Imports the modules of a URL's page early. With `data`, also requests
+	 * the page's data, which the next navigation to the URL uses.
 	 */
 	prefetch(to: string | URL, data?: boolean): void;
 	/**
-	 * Holds every navigation to another page back, until what this returns
-	 * is called: for a page with something on it that would be lost. When
-	 * one is held, `held` is called with what lets it go on after all.
-	 * Letting one go ends the blocking. While it lasts, the browser asks
-	 * before the document is left too.
+	 * Holds back every navigation to another page, until the returned
+	 * function is called. Use it on a page with something that would be
+	 * lost. When a navigation is held, `held` is called with a function that
+	 * lets the navigation continue. Letting a navigation continue ends the
+	 * blocking. While the blocking lasts, the browser also asks for
+	 * confirmation before the document is unloaded.
 	 *
-	 * Another place on the same page (a fragment) is not held.
+	 * A navigation to a fragment of the same page is not held.
 	 */
 	block(held: (leave: () => void) => void): () => void;
 }
 
-/** A navigation that goes nowhere: what the server renders a page with. */
+/** Returns a navigation that does nothing, for the server to render with. */
 export function stillNavigation(url: string): Navigation {
 	const location: Locations = { current: url, pending: undefined };
 	return {
@@ -70,53 +79,65 @@ export function stillNavigation(url: string): Navigation {
 	};
 }
 
-/** Where a page is scrolled to. */
+/** A page's scroll position. */
 export interface Scroll {
 	x: number;
 	y: number;
 	/**
-	 * The elements that scroll by themselves and say so
-	 * (`data-bartok-pages-scroll-id`), by the name they give.
+	 * Scroll positions of the scrollable elements that have a
+	 * `data-bartok-pages-scroll-id`, by that attribute's value.
 	 */
 	elements?: Record<string, [x: number, y: number]>;
 }
 
-/** What the navigation needs of a browser. */
+/** The browser APIs that the navigation uses. */
 export interface Host {
-	/** The address. */
+	/** Returns the document's current URL. */
 	url(): string;
-	/** The state of the entry of the history that is the current one. */
+	/** Returns the state of the current history entry. */
 	state(): unknown;
 	push(state: unknown, url: string): void;
 	replace(state: unknown, url: string): void;
-	/** Goes as many entries forward, or back. The listener of `onPop` hears. */
+	/**
+	 * Moves forward or back in the history by `delta` entries. The `onPop`
+	 * listener is called.
+	 */
 	go(delta: number): void;
-	/** Whether the browser asks before the document is left. */
+	/**
+	 * Sets whether the browser asks for confirmation before the document is
+	 * unloaded.
+	 */
 	confirmLeave(on: boolean): void;
-	/** Calls the listener after the user went to another entry. */
+	/** Calls the listener after the user moves to another history entry. */
 	onPop(listener: () => void): void;
-	/** Calls the listener when the document is about to be left. */
+	/** Calls the listener when the document is about to be unloaded. */
 	onLeave(listener: () => void): void;
-	/** Loads a URL in full, as a new entry or in the place of this one. */
+	/**
+	 * Loads a URL with a full page load, as a new history entry or in place
+	 * of the current one.
+	 */
 	load(url: string, replace: boolean): void;
-	/** What outlives a document, for as long as its tab. Neither throws. */
+	/**
+	 * Storage that outlives the document, for the tab's lifetime. Neither
+	 * method throws.
+	 */
 	storage: {
 		get(key: string): string | undefined;
 		set(key: string, value: string): void;
 	};
 	scroll(): Scroll;
 	/**
-	 * Scrolls to where a page was, or for a page that was nowhere yet, to
+	 * Scrolls to a page's saved position. For a page without one, scrolls to
 	 * the element that the fragment names, or else to the top.
 	 */
 	scrollTo(scroll: Scroll | undefined, fragment: string): void;
-	/** Makes a URL the base of what is relative in the document. */
+	/** Sets the document's base URL, which relative URLs resolve against. */
 	base(url: string): void;
-	/** Puts the focus where a newly loaded document would have it. */
+	/** Moves the focus to where a newly loaded document would have it. */
 	focus(): void;
 	/**
-	 * Says to who does not see the page that another one came, as a newly
-	 * loaded document is said by its title.
+	 * Announces the new page to screen readers by its title, as for a newly
+	 * loaded document.
 	 */
 	announce(): void;
 }
@@ -124,14 +145,15 @@ export interface Host {
 export interface NavigationOptions {
 	client: Client;
 	host: Host;
-	/** Makes a name for an entry. A random one, unless another is given. */
+	/** Creates an ID for a history entry. By default, a random ID. */
 	id?: () => string;
 }
 
 export interface BrowserNavigation extends Navigation {
 	/**
-	 * To be called when a page that the client showed is on the screen:
-	 * the navigation to it is over then, and its scroll is seen to.
+	 * Call when a page that the client showed is on the screen. The
+	 * navigation to the page then finishes, and the page's scroll position
+	 * is set.
 	 */
 	committed(shown: Shown): void;
 }
@@ -168,20 +190,20 @@ const withoutFragment = (url: string) => {
 };
 
 /**
- * Where a component of a page is, for a renderer's hooks: at its own
- * page's URL. The navigation's `current` is the page on the screen, which
- * a page that is rendered for the first time is not yet, and which a page
- * that is on its way out is no more. And the page that is on its way is
- * not on its way to itself: where the navigation's `pending` is the
- * component's own page, nothing is pending there. So what a page shows of
- * the location is the same in its first render and after it.
+ * Returns the location of a page's component, for a renderer's hooks, with
+ * the component's own page as `current`. The navigation's `current` is the
+ * page on the screen, which a page in its first render is not yet, and
+ * which a page that is being replaced no longer is. A page is also not
+ * pending for itself: when the navigation's `pending` is the component's
+ * own page, `pending` is `undefined`. So a page shows the same location in
+ * its first render and after it.
  *
- * Where the page is the one on the screen the navigation's location is
- * given as it is: it has the fragment as it is now, which changes without
- * a page being shown.
+ * When the page is the one on the screen, the navigation's location is
+ * returned as it is, with the current fragment, which changes without a new
+ * page being shown.
  *
- * @param page The URL of the page that the component is a part of, as the
- * source of the parts says it (`Source.url`), if it is known.
+ * @param page The URL of the component's page, as the parts' source returns
+ * it (`Source.url`), if it is known.
  */
 export function locationOf(
 	location: Locations,

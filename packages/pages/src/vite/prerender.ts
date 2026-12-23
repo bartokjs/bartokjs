@@ -5,33 +5,33 @@ import { dirname, join, relative, resolve } from "node:path";
 import { normalizePath, type Plugin, type ResolvedConfig } from "vite";
 import { dataPath } from "../payload.ts";
 
-/** Which pages are written as files when the app is built, and how. */
+/**
+ * Options of `prerender()`, which writes pages as files when the app is built.
+ */
 export interface PrerenderOptions {
 	/**
-	 * The paths of the pages, each as it is in an address: `/`, `/pricing`.
-	 * `/pricing` is written as `pricing.html` and `/docs/` as
-	 * `docs/index.html`, into the client's build, each with its data beside
-	 * the data of the other pages.
+	 * The paths of the pages, as in a URL: `/`, `/pricing`. The build writes
+	 * `/pricing` as `pricing.html` and `/docs/` as `docs/index.html` into the
+	 * client build, with each page's data file under `_app/data`.
 	 */
 	paths: readonly string[];
 	/**
-	 * The command that starts what was built, run in the root of the app
-	 * when the build is over and stopped when the pages are written. It is
-	 * given `PORT` (the port of `url`) and `BARTOK_PAGES_PRERENDER` (`"1"`)
-	 * in its environment. `false` for a server that is running already, at
-	 * `url`.
+	 * The command that starts the built server. It runs in the app's root after
+	 * the build, and is stopped when the pages are written. Its environment has
+	 * `PORT` (the port of `url`) and `BARTOK_PAGES_PRERENDER` (`"1"`). `false`
+	 * starts nothing, for a server that is already running at `url`.
 	 *
-	 * @default `node` with the entry of the server's build
+	 * @default `node` with the server build's entry
 	 */
 	command?: string | false | undefined;
 	/**
-	 * Where the server answers once it has started.
+	 * The URL at which the server responds once it has started.
 	 *
-	 * @default `http://localhost` with a port that is free
+	 * @default `http://localhost` with a free port
 	 */
 	url?: string | undefined;
 	/**
-	 * How long to wait for the server's first answer, in milliseconds.
+	 * Milliseconds to wait for the server's first response.
 	 *
 	 * @default 30000
 	 */
@@ -39,13 +39,13 @@ export interface PrerenderOptions {
 }
 
 /**
- * Writes pages as files when the app has been built: starts what was built,
- * asks it for each page and for the page's data as a browser would, and
- * puts the answers into the client's build, where a host of files or
- * `serveStatic()` finds them before the app is asked.
+ * Writes pages as files after the app is built. Starts the built server,
+ * requests each page and the page's data as a browser would, and writes the
+ * responses into the client build. A static file host or `staticFiles()` serves
+ * those files before the app handles the request.
  *
- * The server is the app's own, started by a command, so that it is what
- * runs in production: a runtime, or a platform's local server.
+ * A command starts the app's own server, so that the prerendered pages come
+ * from what runs in production: a runtime, or a platform's local server.
  */
 export function prerender(options: PrerenderOptions): Plugin {
 	for (const path of options.paths) {

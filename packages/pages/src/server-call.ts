@@ -42,8 +42,8 @@ interface Made {
 }
 
 /**
- * Makes a mutation: a function of the server that changes something, and
- * that the browser calls with a value.
+ * Creates a mutation: a server function that changes something, and that
+ * the browser calls with a value.
  *
  * ```ts
  * const rename = serverMutation(Rename, async (ctx: Ctx, input) => {
@@ -54,27 +54,29 @@ interface Made {
  * await rename({ id, name });
  * ```
  *
- * It is the value of a `const` at the top of a module, any module of the
- * app: the plugin for the routes finds it there, names it, and leaves a
- * function that asks the server in what the browser is given.
+ * A mutation must be the value of a `const` at the top level of a module,
+ * in any module of the app. The routes plugin finds it there and names it.
+ * The browser's copy of the module has a function in its place that sends
+ * a request to the server.
  *
- * The function is given the context of the request, as the layouts above
- * the mutation's module made it, and what the schema (of Standard Schema)
- * made of what the browser sent. Without a schema it is given nothing:
- * what comes over the network has no type before something has checked
- * it. What the schema does not take does not reach the function.
+ * The function receives the request context, as the layouts above the
+ * mutation's module left it, and the schema's output for the value that
+ * the browser sent. The schema can be of any Standard Schema library.
+ * Without a schema, the function receives no value, since a value from the
+ * network has no type until something validates it. A value that the
+ * schema rejects does not reach the function.
  *
- * What it returns is what the call gives. `refused(status, data)` is a
- * call that was not taken: it is rejected in the browser, with a
- * `ServerCallError` that has the status and the data.
+ * The function's return value is the call's result. `refused(status, data)`
+ * rejects the call. The call's promise in the browser then rejects with a
+ * `ServerCallError` that has the status code and the data.
  *
- * What guards it is the layouts above its module, whose hooks and
- * before-loads run before it: it has an address of its own, under the
- * path that those layouts' pages share. A mutation in a page's own module
- * is behind everything that the page is. A module outside the folder of
- * the pages counts as one of that folder itself.
+ * The layouts above the mutation's module guard it, and their hooks and
+ * before-load functions run before it. The mutation has a URL of its own,
+ * under the path that those layouts' pages share. A mutation in a page's
+ * own module is behind everything that the page is behind. A module outside
+ * the pages folder counts as a module of that folder itself.
  *
- * On the server it is not to be called, and throws.
+ * Calling a mutation on the server throws.
  */
 export function serverMutation<Ctx, R>(
 	handler: (ctx: Ctx) => R,
@@ -91,8 +93,8 @@ export function serverMutation(
 }
 
 /**
- * Makes a query: a function of the server that reads something, and that
- * the browser calls with a value.
+ * Creates a query: a server function that reads something, and that the
+ * browser calls with a value.
  *
  * ```ts
  * const search = serverQuery(Search, (ctx: Ctx, input) =>
@@ -103,13 +105,13 @@ export function serverMutation(
  * const found = await search({ text });
  * ```
  *
- * It is written, guarded and called as a mutation is (`serverMutation()`),
- * and differs in how the server is asked: with a GET, at an address that
- * is one for what it is called with, so that an answer can be kept by a
- * cache, and be a file. So it changes nothing: it may be asked again, or
- * not at all.
+ * A query is written, guarded, and called as a mutation is
+ * (`serverMutation()`). The difference is the request: a GET, at a URL that
+ * is specific to the argument, so that a cache can store the response, and
+ * the response can be a static file. So a query must not change anything,
+ * since it can be requested again, or not at all.
  *
- * On the server it is not to be called, and throws.
+ * Calling a query on the server throws.
  */
 export function serverQuery<Ctx, R>(
 	handler: (ctx: Ctx) => R,
@@ -144,7 +146,7 @@ function make(
 	);
 }
 
-/** What became of a call. */
+/** Result of a call. */
 export type Called =
 	// What the browser is told.
 	| { result: CallResult }
@@ -156,12 +158,14 @@ export type Called =
 const MAX_SIZE = 1024 * 1024;
 
 /**
- * Runs a mutation or a query with what a request has for it: as its body,
- * or, where a query is asked with a GET, in its query string.
+ * Runs a mutation or a query with the request's argument: from the body, or
+ * from the query string for a query that is requested with a GET.
  *
  * @param load Imports the function's module.
- * @param notFound The answer where the module has no such function.
- * @param report Told what the function threw.
+ * @param notFound Returns the response for when the module has no such
+ * function.
+ * @param report Called with the error when the function or its module
+ * throws.
  */
 export async function called(
 	load: () => Promise<unknown>,
@@ -288,8 +292,8 @@ function named(response: ErrorResponse<any, any, any>): CallResult {
 }
 
 /**
- * What the browser is told of a call when something was thrown: a 500,
- * and in development what was thrown, to show it over the page.
+ * Returns the result of a call that threw: the status code 500, and in
+ * development the thrown value, which the browser shows over the page.
  */
 export function threw(error: unknown): CallResult {
 	const thrown = thrownOf(error);

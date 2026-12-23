@@ -4,27 +4,27 @@
 // in development from the modules as they are, and in a build from the
 // manifest of the client's build.
 
-/** A style that is written into the document, in development. */
+/** An inline style of the document, in development. */
 export interface DevStyle {
 	/**
-	 * The module's id, as Vite's client knows it. A `<style>` that has it
-	 * as `data-vite-dev-id` is taken over by the client, which then adds no
-	 * second one for the module.
+	 * The module's ID in Vite's client. Vite's client adopts a `<style>`
+	 * whose `data-vite-dev-id` is this ID, and does not add a second style
+	 * for the module.
 	 */
 	readonly id: string;
 	/** Imports the CSS as text (the module with `?inline`). */
 	readonly css: () => Promise<{ readonly default: string }>;
 }
 
-/** What a level of a page, or the entry of the browser, needs. */
+/** Assets that a page's level, or the browser entry, needs in the document. */
 export interface Assets {
 	/** Modules that the page runs. */
 	readonly scripts?: readonly string[];
-	/** Modules that will be imported, to be fetched early. */
+	/** Modules that are imported later, to preload. */
 	readonly preloads?: readonly string[];
 	/** Style sheets. */
 	readonly css?: readonly string[];
-	/** Styles for the document itself, in development. */
+	/** Inline styles of the document, in development. */
 	readonly styles?: readonly DevStyle[];
 }
 
@@ -37,12 +37,13 @@ export interface ManifestChunk {
 }
 
 /**
- * What a module needs, from the manifest of the client's build: its file
- * and the files that it imports (not the ones it imports when it wants
- * to), and their style sheets.
+ * Returns a module's assets from the client build's manifest: the module's
+ * file, the files that it imports statically (not its dynamic imports), and
+ * their style sheets.
  *
- * @param key The module's path from Vite's root: its key in the manifest.
- * @param base What the URLs of the files begin with (Vite's `base`).
+ * @param key The module's path from Vite's root, which is its key in the
+ * manifest.
+ * @param base The prefix of the files' URLs (Vite's `base`).
  */
 export function assetsFromManifest(
 	manifest: Readonly<Record<string, ManifestChunk>>,
@@ -77,9 +78,9 @@ export function assetsFromManifest(
 }
 
 /**
- * What `renderAssets` gives: for the head, and for the end of the body.
- * `modules` are the modules that `scripts` has the tags of, for who would
- * have them run in another way.
+ * Result of `renderAssets()`: the tags for the head, and the tags for the
+ * end of the body. `modules` lists the modules of the tags in `scripts`, for
+ * a renderer that runs them in another way.
  */
 export interface RenderedAssets {
 	head: string;
@@ -88,9 +89,9 @@ export interface RenderedAssets {
 }
 
 /**
- * The tags of what the levels of a page need, each thing once: styles and
- * style sheets in the order of the levels, so that an inner level's rules
- * come after an outer one's.
+ * Renders the tags of the assets of a page's levels, each asset once. Styles
+ * and style sheets are in the order of the levels, so that an inner level's
+ * rules come after an outer level's.
  */
 export async function renderAssets(
 	all: readonly Assets[],
