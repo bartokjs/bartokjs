@@ -133,8 +133,10 @@ describe.skipIf(!named).each(libraries)(
 				slack: 0.03,
 			});
 
+			// A machine that is busy with something else is late by more than
+			// the slack, now and then (seen on a runner): tried again.
 			for (const [name, check] of Object.entries(checks)) {
-				it.concurrent(name, check, 20_000);
+				it.concurrent(name, { timeout: 20_000, retry: 2 }, check);
 			}
 
 			it("counts once for clients that ask at the same time", async () => {

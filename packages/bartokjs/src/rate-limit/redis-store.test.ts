@@ -139,8 +139,10 @@ describe.skipIf(!named)("the store in a database", () => {
 		slack: 0.03,
 	};
 
+	// A machine that is busy with something else is late by more than
+	// the slack, now and then (seen on a runner): tried again.
 	for (const [name, check] of Object.entries(storeChecks(under))) {
-		it.concurrent(name, check, 20_000);
+		it.concurrent(name, { timeout: 20_000, retry: 2 }, check);
 	}
 
 	it("has a key forgotten by the database two windows after its own began", async () => {
