@@ -8,16 +8,17 @@ import { chain } from "./http.ts";
 import type { BaseContext } from "./request.ts";
 import { empty } from "./response.ts";
 
-/** What other origins may do with a route. */
+/** Options of `cors()` and `corsOptions()`. */
 export interface CorsOptions {
 	/**
-	 * The origins that may read the responses: `"*"` for every origin, one
-	 * origin, a list of them, or a function that says whether an origin may.
-	 * An origin is written as the browser sends it: `https://example.com`,
-	 * without a slash at its end.
+	 * Origins that are allowed to read the responses: `"*"` for any origin,
+	 * a single origin, a list of origins, or a function that returns whether
+	 * an origin is allowed. Write an origin as browsers send it, such as
+	 * `https://example.com`, without a trailing slash.
 	 *
-	 * With `"*"` every response says so, whoever asked. With anything else
-	 * a response says it to the origin that asked, and has `Vary: Origin`.
+	 * With `"*"`, every response has `Access-Control-Allow-Origin: *`. With
+	 * any other value, a response names the request's origin if it is
+	 * allowed, and has `Vary: Origin`.
 	 *
 	 * @default "*"
 	 */
@@ -27,47 +28,49 @@ export interface CorsOptions {
 		| ((origin: string, ctx: BaseContext) => Awaitable<boolean>);
 
 	/**
-	 * Whether a request may come with what the browser keeps for the server
-	 * (cookies, HTTP authentication), and a response to such a request be
-	 * read. The origins have to be named then: the browser does not accept
-	 * `"*"` with it.
+	 * Allows requests with credentials (cookies, HTTP authentication), and
+	 * lets scripts read their responses. Requires specific origins: browsers
+	 * do not accept `"*"` with credentials.
 	 *
 	 * @default false
 	 */
 	credentials?: boolean;
 
 	/**
-	 * The request headers that a preflight allows, besides the ones that
-	 * are always allowed. Without it, the ones that the preflight asks for.
-	 * An empty list allows none.
+	 * Request headers that a preflight allows, in addition to the
+	 * CORS-safelisted request headers. By default, a preflight allows the
+	 * headers that it requests. An empty list allows none.
 	 */
 	allowHeaders?: readonly string[];
 
-	/** The response headers that a script may read, besides the usual ones. */
+	/**
+	 * Response headers that scripts can read, in addition to the
+	 * CORS-safelisted response headers.
+	 */
 	exposeHeaders?: readonly string[];
 
 	/**
-	 * For how many seconds the browser may keep the answer to a preflight:
-	 * a whole number, and 0 for an answer that is not to be kept.
+	 * Seconds that browsers can cache a preflight response. Must be a
+	 * non-negative integer. With 0, browsers do not cache it.
 	 */
 	maxAge?: number;
 
 	/**
-	 * Whether a preflight that asks for access to a private network
-	 * (`Access-Control-Request-Private-Network: true`) gets it
-	 * (`Access-Control-Allow-Private-Network`).
+	 * Allows preflights that request access to a private network
+	 * (`Access-Control-Request-Private-Network: true`), by answering with
+	 * `Access-Control-Allow-Private-Network: true`.
 	 *
 	 * @default false
 	 */
 	privateNetworkAccess?: boolean;
 
 	/**
-	 * For a route that is for every method (`all`): the methods that it is
-	 * taken to answer. Without it a preflight for any method is allowed.
+	 * Methods that a preflight allows for an `all` route, which matches every
+	 * method. By default, a preflight for an `all` route allows any method.
 	 *
-	 * A route for one method has that method, so this is for `corsOptions`
-	 * on an `all` route and nowhere else: the handler is not made when a
-	 * route for one method has it, also from `cors` or from a group.
+	 * Only applies to `corsOptions()` on an `all` route. A route for a single
+	 * method allows that method, and creating the handler throws if such a
+	 * route has `methods`, including from `cors()` or from a group.
 	 */
 	methods?: readonly string[];
 }
@@ -158,8 +161,8 @@ interface Path {
 }
 
 /**
- * Lets scripts of other origins use the routes that come after it
- * (cross-origin resource sharing).
+ * Enables cross-origin resource sharing (CORS) for the routes that come
+ * after it.
  *
  * ```ts
  * const app = bartok()
@@ -169,22 +172,20 @@ interface Path {
  * 	.get("/internal", corsOptions(false), internal);
  * ```
  *
- * A response to a request from an origin that may read it gets the headers
- * that say so. What is said for all routes here, a route can change for
- * itself with `corsOptions`.
+ * Adds the CORS headers to the responses to requests from an allowed
+ * origin. `corsOptions()` overrides the options for a route.
  *
- * Preflights are answered for each path with what its routes allow: a route
- * for `OPTIONS` is added for every path that has routes after this. A
- * preflight is answered by the options of the route that the request which
- * it asks about would go to, also where that is a route of another pattern
- * with the same path, and is told that method and the others of that
- * route's path whose options are the same. Where a path has a route that
- * answers
- * `OPTIONS` itself (one for `OPTIONS`, or one for every method), that
- * route still gets every `OPTIONS` request that is not a preflight.
+ * Answers preflights: adds an `OPTIONS` route for every path that has routes
+ * after `cors()`. A preflight gets the options of the route that the actual
+ * request would match, even when that route has another pattern for the
+ * same path. `Access-Control-Allow-Methods` lists that route's method and
+ * the path's other methods that have the same options. If a path has a
+ * route of its own that matches `OPTIONS` (an `options` route or an `all`
+ * route), that route still handles every `OPTIONS` request that is not a
+ * preflight.
  *
- * A request that no route answers gets the headers when `onNoRoute` is
- * given after this, and not otherwise.
+ * Unmatched requests only get the CORS headers when `onNoRoute()` comes
+ * after `cors()`.
  */
 export function cors(options: CorsOptions = {}) {
 	// For the error, now and not when the handler is made.
@@ -331,15 +332,15 @@ export function cors(options: CorsOptions = {}) {
 }
 
 /**
- * Changes for one route what `cors` has said for all, or with `false` turns
- * it off for the route:
+ * Overrides the options of `cors()` for a route, or disables CORS for the
+ * route with `false`:
  *
  * ```ts
  * app.get("/feed", corsOptions({ origin: "*", credentials: false }), feed);
  * ```
  *
- * What is not given stays as it was. It can also be used in a group or an
- * app, for the routes that come after it.
+ * Options that are not given keep their values. Also works in a group or
+ * an app, for the routes that come after it.
  */
 export function corsOptions(options: CorsOptions | false) {
 	return chain().meta(policyOf, (current) =>
