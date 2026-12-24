@@ -49,8 +49,25 @@ interface Made extends ServerForm<any, any> {
 	readonly keepValues: true | readonly string[] | undefined;
 }
 
+/** Options of every kind of server function. */
+export interface ServerFunctionOptions {
+	/**
+	 * Keeps the function in the build when no code in the browser uses it any
+	 * more, for the tabs that were open before the app was deployed without
+	 * it. By default, a build leaves out a function that nothing uses.
+	 *
+	 * The value is a date, `"YYYY-MM-DD"`. After that day (in UTC), the build
+	 * and the development server print a warning as a reminder to delete the
+	 * function. The function stays in the build until then.
+	 *
+	 * The plugin reads the option from the source code, so it must be written
+	 * in the call itself, as a string literal.
+	 */
+	keepUntil?: string | undefined;
+}
+
 /** Options of `serverForm()`. */
-export interface ServerFormOptions {
+export interface ServerFormOptions extends ServerFunctionOptions {
 	/**
 	 * Fields of a rejected or failed form that the page in the response gets
 	 * back, so that the form that is rendered again has what was typed

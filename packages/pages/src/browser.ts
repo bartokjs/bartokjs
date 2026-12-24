@@ -176,6 +176,13 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 					});
 				} else if ("failed" in sent) {
 					unanswered = { id, ok: false, status: sent.failed };
+				} else if (sent.reload && client.current() === sent.shown) {
+					// Not `location.reload()`, which may send a form again where the
+					// document answered one. Without the fragment, with which the
+					// browser would only scroll.
+					const url = new URL(sent.shown.url);
+					url.hash = "";
+					location.replace(url);
 				}
 			} finally {
 				const left = sending.get(id)! - 1;

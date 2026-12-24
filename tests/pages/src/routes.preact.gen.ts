@@ -58,55 +58,56 @@ import type * as p23 from "./routes/error/intro.page.tsx";
 import type * as p24 from "./routes/error/render.page.tsx";
 import type * as p25 from "./routes/error/server-render.page.tsx";
 import type * as p26 from "./routes/form/(form).page.tsx";
-import type * as p27 from "./routes/guard/(guard).page.tsx";
-import type * as p28 from "./routes/guard-links.page.tsx";
-import type * as p29 from "./routes/guard/redirected.page.tsx";
-import type * as p30 from "./routes/guard/rewritten.page.tsx";
-import type * as p31 from "./routes/guarded-catch-all/[...path].page.tsx";
-import type * as p32 from "./routes/hash-anchor/(hash-anchor).page.tsx";
-import type * as p33 from "./routes/head/(head).page.tsx";
-import type * as p34 from "./routes/head/elsewhere.page.tsx";
-import type * as p35 from "./routes/mutate/(mutate).page.tsx";
-import type * as p36 from "./routes/mutate/elsewhere/[org].page.tsx";
-import type * as p37 from "./routes/mutate/[org]/(org).page.tsx";
-import type * as p38 from "./routes/nav/(nav).page.tsx";
-import type * as p39 from "./routes/nav/a.page.tsx";
-import type * as p40 from "./routes/nav/b.page.tsx";
-import type * as p41 from "./routes/nav/content.page.tsx";
-import type * as p42 from "./routes/new-layout/(new-layout).page.tsx";
-import type * as p43 from "./routes/non-ascii/😀.page.tsx";
-import type * as p44 from "./routes/page-params/dashed--[param]--end.page.tsx";
-import type * as p45 from "./routes/page-params/spread/[...rest].page.tsx";
-import type * as p46 from "./routes/page-params/[param].page.tsx";
-import type * as p47 from "./routes/prerendered/(prerendered).page.tsx";
-import type * as p48 from "./routes/query/(query).page.tsx";
-import type * as p49 from "./routes/query/client.page.tsx";
-import type * as p50 from "./routes/query/dehydrated.page.tsx";
-import type * as p51 from "./routes/redirect/links.page.tsx";
-import type * as p52 from "./routes/redirect/shallow.page.tsx";
-import type * as p53 from "./routes/redirect/target.page.tsx";
-import type * as p54 from "./routes/refetch/(refetch).page.tsx";
-import type * as p55 from "./routes/request-context/(request-context).page.tsx";
-import type * as p56 from "./routes/request-context/elsewhere.page.tsx";
-import type * as p57 from "./routes/session/(session).page.tsx";
-import type * as p58 from "./routes/sides/(sides).page.tsx";
-import type * as p59 from "./routes/status/(status).page.tsx";
-import type * as p60 from "./routes/stored/(stored).page.tsx";
-import type * as p61 from "./routes/stored/cached.page.tsx";
-import type * as p62 from "./routes/stored/plain.page.tsx";
-import type * as p63 from "./routes/stored/same.page.tsx";
-import type * as p64 from "./routes/stream/(stream).page.tsx";
-import type * as p65 from "./routes/stream/broken.page.tsx";
-import type * as p66 from "./routes/stream/broken-whole.page.tsx";
-import type * as p67 from "./routes/stream/slow.page.tsx";
-import type * as p68 from "./routes/stream/whole.page.tsx";
-import type * as p69 from "./routes/theme/(theme).page.tsx";
-import type * as p70 from "./routes/theme/client.page.tsx";
-import type * as p71 from "./routes/theme/loaded.page.tsx";
-import type * as p72 from "./routes/theme/other.page.tsx";
-import type * as p73 from "./routes/title.page.tsx";
-import type * as p74 from "./routes/use-id/(use-id).page.tsx";
-import type * as p75 from "./routes/[...notFound].page.tsx";
+import type * as p27 from "./routes/form/listed.page.tsx";
+import type * as p28 from "./routes/guard/(guard).page.tsx";
+import type * as p29 from "./routes/guard-links.page.tsx";
+import type * as p30 from "./routes/guard/redirected.page.tsx";
+import type * as p31 from "./routes/guard/rewritten.page.tsx";
+import type * as p32 from "./routes/guarded-catch-all/[...path].page.tsx";
+import type * as p33 from "./routes/hash-anchor/(hash-anchor).page.tsx";
+import type * as p34 from "./routes/head/(head).page.tsx";
+import type * as p35 from "./routes/head/elsewhere.page.tsx";
+import type * as p36 from "./routes/mutate/(mutate).page.tsx";
+import type * as p37 from "./routes/mutate/elsewhere/[org].page.tsx";
+import type * as p38 from "./routes/mutate/[org]/(org).page.tsx";
+import type * as p39 from "./routes/nav/(nav).page.tsx";
+import type * as p40 from "./routes/nav/a.page.tsx";
+import type * as p41 from "./routes/nav/b.page.tsx";
+import type * as p42 from "./routes/nav/content.page.tsx";
+import type * as p43 from "./routes/new-layout/(new-layout).page.tsx";
+import type * as p44 from "./routes/non-ascii/😀.page.tsx";
+import type * as p45 from "./routes/page-params/dashed--[param]--end.page.tsx";
+import type * as p46 from "./routes/page-params/spread/[...rest].page.tsx";
+import type * as p47 from "./routes/page-params/[param].page.tsx";
+import type * as p48 from "./routes/prerendered/(prerendered).page.tsx";
+import type * as p49 from "./routes/query/(query).page.tsx";
+import type * as p50 from "./routes/query/client.page.tsx";
+import type * as p51 from "./routes/query/dehydrated.page.tsx";
+import type * as p52 from "./routes/redirect/links.page.tsx";
+import type * as p53 from "./routes/redirect/shallow.page.tsx";
+import type * as p54 from "./routes/redirect/target.page.tsx";
+import type * as p55 from "./routes/refetch/(refetch).page.tsx";
+import type * as p56 from "./routes/request-context/(request-context).page.tsx";
+import type * as p57 from "./routes/request-context/elsewhere.page.tsx";
+import type * as p58 from "./routes/session/(session).page.tsx";
+import type * as p59 from "./routes/sides/(sides).page.tsx";
+import type * as p60 from "./routes/status/(status).page.tsx";
+import type * as p61 from "./routes/stored/(stored).page.tsx";
+import type * as p62 from "./routes/stored/cached.page.tsx";
+import type * as p63 from "./routes/stored/plain.page.tsx";
+import type * as p64 from "./routes/stored/same.page.tsx";
+import type * as p65 from "./routes/stream/(stream).page.tsx";
+import type * as p66 from "./routes/stream/broken.page.tsx";
+import type * as p67 from "./routes/stream/broken-whole.page.tsx";
+import type * as p68 from "./routes/stream/slow.page.tsx";
+import type * as p69 from "./routes/stream/whole.page.tsx";
+import type * as p70 from "./routes/theme/(theme).page.tsx";
+import type * as p71 from "./routes/theme/client.page.tsx";
+import type * as p72 from "./routes/theme/loaded.page.tsx";
+import type * as p73 from "./routes/theme/other.page.tsx";
+import type * as p74 from "./routes/title.page.tsx";
+import type * as p75 from "./routes/use-id/(use-id).page.tsx";
+import type * as p76 from "./routes/[...notFound].page.tsx";
 
 // Each level's chain: its hooks and its before-load, after the chains of
 // the levels around it. The outermost chain is the one that the app uses
@@ -159,55 +160,56 @@ const ap23 = () => import("./routes/error/intro.page.tsx?assets");
 const ap24 = () => import("./routes/error/render.page.tsx?assets");
 const ap25 = () => import("./routes/error/server-render.page.tsx?assets");
 const ap26 = () => import("./routes/form/(form).page.tsx?assets");
-const ap27 = () => import("./routes/guard/(guard).page.tsx?assets");
-const ap28 = () => import("./routes/guard-links.page.tsx?assets");
-const ap29 = () => import("./routes/guard/redirected.page.tsx?assets");
-const ap30 = () => import("./routes/guard/rewritten.page.tsx?assets");
-const ap31 = () => import("./routes/guarded-catch-all/[...path].page.tsx?assets");
-const ap32 = () => import("./routes/hash-anchor/(hash-anchor).page.tsx?assets");
-const ap33 = () => import("./routes/head/(head).page.tsx?assets");
-const ap34 = () => import("./routes/head/elsewhere.page.tsx?assets");
-const ap35 = () => import("./routes/mutate/(mutate).page.tsx?assets");
-const ap36 = () => import("./routes/mutate/elsewhere/[org].page.tsx?assets");
-const ap37 = () => import("./routes/mutate/[org]/(org).page.tsx?assets");
-const ap38 = () => import("./routes/nav/(nav).page.tsx?assets");
-const ap39 = () => import("./routes/nav/a.page.tsx?assets");
-const ap40 = () => import("./routes/nav/b.page.tsx?assets");
-const ap41 = () => import("./routes/nav/content.page.tsx?assets");
-const ap42 = () => import("./routes/new-layout/(new-layout).page.tsx?assets");
-const ap43 = () => import("./routes/non-ascii/😀.page.tsx?assets");
-const ap44 = () => import("./routes/page-params/dashed--[param]--end.page.tsx?assets");
-const ap45 = () => import("./routes/page-params/spread/[...rest].page.tsx?assets");
-const ap46 = () => import("./routes/page-params/[param].page.tsx?assets");
-const ap47 = () => import("./routes/prerendered/(prerendered).page.tsx?assets");
-const ap48 = () => import("./routes/query/(query).page.tsx?assets");
-const ap49 = () => import("./routes/query/client.page.tsx?assets");
-const ap50 = () => import("./routes/query/dehydrated.page.tsx?assets");
-const ap51 = () => import("./routes/redirect/links.page.tsx?assets");
-const ap52 = () => import("./routes/redirect/shallow.page.tsx?assets");
-const ap53 = () => import("./routes/redirect/target.page.tsx?assets");
-const ap54 = () => import("./routes/refetch/(refetch).page.tsx?assets");
-const ap55 = () => import("./routes/request-context/(request-context).page.tsx?assets");
-const ap56 = () => import("./routes/request-context/elsewhere.page.tsx?assets");
-const ap57 = () => import("./routes/session/(session).page.tsx?assets");
-const ap58 = () => import("./routes/sides/(sides).page.tsx?assets");
-const ap59 = () => import("./routes/status/(status).page.tsx?assets");
-const ap60 = () => import("./routes/stored/(stored).page.tsx?assets");
-const ap61 = () => import("./routes/stored/cached.page.tsx?assets");
-const ap62 = () => import("./routes/stored/plain.page.tsx?assets");
-const ap63 = () => import("./routes/stored/same.page.tsx?assets");
-const ap64 = () => import("./routes/stream/(stream).page.tsx?assets");
-const ap65 = () => import("./routes/stream/broken.page.tsx?assets");
-const ap66 = () => import("./routes/stream/broken-whole.page.tsx?assets");
-const ap67 = () => import("./routes/stream/slow.page.tsx?assets");
-const ap68 = () => import("./routes/stream/whole.page.tsx?assets");
-const ap69 = () => import("./routes/theme/(theme).page.tsx?assets");
-const ap70 = () => import("./routes/theme/client.page.tsx?assets");
-const ap71 = () => import("./routes/theme/loaded.page.tsx?assets");
-const ap72 = () => import("./routes/theme/other.page.tsx?assets");
-const ap73 = () => import("./routes/title.page.tsx?assets");
-const ap74 = () => import("./routes/use-id/(use-id).page.tsx?assets");
-const ap75 = () => import("./routes/[...notFound].page.tsx?assets");
+const ap27 = () => import("./routes/form/listed.page.tsx?assets");
+const ap28 = () => import("./routes/guard/(guard).page.tsx?assets");
+const ap29 = () => import("./routes/guard-links.page.tsx?assets");
+const ap30 = () => import("./routes/guard/redirected.page.tsx?assets");
+const ap31 = () => import("./routes/guard/rewritten.page.tsx?assets");
+const ap32 = () => import("./routes/guarded-catch-all/[...path].page.tsx?assets");
+const ap33 = () => import("./routes/hash-anchor/(hash-anchor).page.tsx?assets");
+const ap34 = () => import("./routes/head/(head).page.tsx?assets");
+const ap35 = () => import("./routes/head/elsewhere.page.tsx?assets");
+const ap36 = () => import("./routes/mutate/(mutate).page.tsx?assets");
+const ap37 = () => import("./routes/mutate/elsewhere/[org].page.tsx?assets");
+const ap38 = () => import("./routes/mutate/[org]/(org).page.tsx?assets");
+const ap39 = () => import("./routes/nav/(nav).page.tsx?assets");
+const ap40 = () => import("./routes/nav/a.page.tsx?assets");
+const ap41 = () => import("./routes/nav/b.page.tsx?assets");
+const ap42 = () => import("./routes/nav/content.page.tsx?assets");
+const ap43 = () => import("./routes/new-layout/(new-layout).page.tsx?assets");
+const ap44 = () => import("./routes/non-ascii/😀.page.tsx?assets");
+const ap45 = () => import("./routes/page-params/dashed--[param]--end.page.tsx?assets");
+const ap46 = () => import("./routes/page-params/spread/[...rest].page.tsx?assets");
+const ap47 = () => import("./routes/page-params/[param].page.tsx?assets");
+const ap48 = () => import("./routes/prerendered/(prerendered).page.tsx?assets");
+const ap49 = () => import("./routes/query/(query).page.tsx?assets");
+const ap50 = () => import("./routes/query/client.page.tsx?assets");
+const ap51 = () => import("./routes/query/dehydrated.page.tsx?assets");
+const ap52 = () => import("./routes/redirect/links.page.tsx?assets");
+const ap53 = () => import("./routes/redirect/shallow.page.tsx?assets");
+const ap54 = () => import("./routes/redirect/target.page.tsx?assets");
+const ap55 = () => import("./routes/refetch/(refetch).page.tsx?assets");
+const ap56 = () => import("./routes/request-context/(request-context).page.tsx?assets");
+const ap57 = () => import("./routes/request-context/elsewhere.page.tsx?assets");
+const ap58 = () => import("./routes/session/(session).page.tsx?assets");
+const ap59 = () => import("./routes/sides/(sides).page.tsx?assets");
+const ap60 = () => import("./routes/status/(status).page.tsx?assets");
+const ap61 = () => import("./routes/stored/(stored).page.tsx?assets");
+const ap62 = () => import("./routes/stored/cached.page.tsx?assets");
+const ap63 = () => import("./routes/stored/plain.page.tsx?assets");
+const ap64 = () => import("./routes/stored/same.page.tsx?assets");
+const ap65 = () => import("./routes/stream/(stream).page.tsx?assets");
+const ap66 = () => import("./routes/stream/broken.page.tsx?assets");
+const ap67 = () => import("./routes/stream/broken-whole.page.tsx?assets");
+const ap68 = () => import("./routes/stream/slow.page.tsx?assets");
+const ap69 = () => import("./routes/stream/whole.page.tsx?assets");
+const ap70 = () => import("./routes/theme/(theme).page.tsx?assets");
+const ap71 = () => import("./routes/theme/client.page.tsx?assets");
+const ap72 = () => import("./routes/theme/loaded.page.tsx?assets");
+const ap73 = () => import("./routes/theme/other.page.tsx?assets");
+const ap74 = () => import("./routes/title.page.tsx?assets");
+const ap75 = () => import("./routes/use-id/(use-id).page.tsx?assets");
+const ap76 = () => import("./routes/[...notFound].page.tsx?assets");
 
 /**
  * The types of each page and layout: the context of its before-load and of
@@ -424,9 +426,14 @@ export interface Levels {
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["form/(form).page"]["props"], PathParams<"/form">>;
 	};
+	"form/listed.page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"/form/listed"> };
+		props: Levels["layout"]["props"] & DataOf<typeof p27.serverLoad>;
+		head: HeadOf<Levels["form/listed.page"]["props"], PathParams<"/form/listed">>;
+	};
 	"guard/(guard).page": {
 		ctx: CtxOf<typeof cl4> & { params: PathParams<"/guard"> };
-		props: Levels["guard/layout"]["props"] & DataOf<typeof p27.serverLoad>;
+		props: Levels["guard/layout"]["props"] & DataOf<typeof p28.serverLoad>;
 		head: HeadOf<Levels["guard/(guard).page"]["props"], PathParams<"/guard">>;
 	};
 	"guard-links.page": {
@@ -446,7 +453,7 @@ export interface Levels {
 	};
 	"guarded-catch-all/[...path].page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/guarded-catch-all{+path}"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p31.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p32.serverLoad>;
 		head: HeadOf<Levels["guarded-catch-all/[...path].page"]["props"], PathParams<"/guarded-catch-all{+path}">>;
 	};
 	"hash-anchor/(hash-anchor).page": {
@@ -486,7 +493,7 @@ export interface Levels {
 	};
 	"nav/a.page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/nav/a"> };
-		props: Levels["nav/layout"]["props"] & DataOf<typeof p39.serverLoad>;
+		props: Levels["nav/layout"]["props"] & DataOf<typeof p40.serverLoad>;
 		head: HeadOf<Levels["nav/a.page"]["props"], PathParams<"/nav/a">>;
 	};
 	"nav/b.page": {
@@ -511,27 +518,27 @@ export interface Levels {
 	};
 	"page-params/dashed--[param]--end.page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/page-params/dashed/{param}/end"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p44.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p45.serverLoad>;
 		head: HeadOf<Levels["page-params/dashed--[param]--end.page"]["props"], PathParams<"/page-params/dashed/{param}/end">>;
 	};
 	"page-params/spread/[...rest].page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/page-params/spread{+rest}"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p45.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p46.serverLoad>;
 		head: HeadOf<Levels["page-params/spread/[...rest].page"]["props"], PathParams<"/page-params/spread{+rest}">>;
 	};
 	"page-params/[param].page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/page-params/{param}"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p46.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p47.serverLoad>;
 		head: HeadOf<Levels["page-params/[param].page"]["props"], PathParams<"/page-params/{param}">>;
 	};
 	"prerendered/(prerendered).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/prerendered"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p47.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p48.serverLoad>;
 		head: HeadOf<Levels["prerendered/(prerendered).page"]["props"], PathParams<"/prerendered">>;
 	};
 	"query/(query).page": {
 		ctx: CtxOf<typeof hl8> & { params: PathParams<"/query"> };
-		props: Levels["query/layout"]["props"] & DataOf<typeof p48.serverLoad>;
+		props: Levels["query/layout"]["props"] & DataOf<typeof p49.serverLoad>;
 		head: HeadOf<Levels["query/(query).page"]["props"], PathParams<"/query">>;
 	};
 	"query/client.page": {
@@ -541,7 +548,7 @@ export interface Levels {
 	};
 	"query/dehydrated.page": {
 		ctx: CtxOf<typeof hl8> & { params: PathParams<"/query/dehydrated"> };
-		props: Levels["query/layout"]["props"] & DataOf<typeof p50.serverLoad>;
+		props: Levels["query/layout"]["props"] & DataOf<typeof p51.serverLoad>;
 		head: HeadOf<Levels["query/dehydrated.page"]["props"], PathParams<"/query/dehydrated">>;
 	};
 	"redirect/links.page": {
@@ -551,7 +558,7 @@ export interface Levels {
 	};
 	"redirect/shallow.page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/redirect/shallow"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p52.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p53.serverLoad>;
 		head: HeadOf<Levels["redirect/shallow.page"]["props"], PathParams<"/redirect/shallow">>;
 	};
 	"redirect/target.page": {
@@ -561,12 +568,12 @@ export interface Levels {
 	};
 	"refetch/(refetch).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/refetch"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p54.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p55.serverLoad>;
 		head: HeadOf<Levels["refetch/(refetch).page"]["props"], PathParams<"/refetch">>;
 	};
 	"request-context/(request-context).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/request-context"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p55.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p56.serverLoad>;
 		head: HeadOf<Levels["request-context/(request-context).page"]["props"], PathParams<"/request-context">>;
 	};
 	"request-context/elsewhere.page": {
@@ -576,40 +583,40 @@ export interface Levels {
 	};
 	"session/(session).page": {
 		ctx: CtxOf<typeof cl9> & { params: PathParams<"/session"> };
-		props: Levels["session/layout"]["props"] & DataOf<typeof p57.serverLoad>;
+		props: Levels["session/layout"]["props"] & DataOf<typeof p58.serverLoad>;
 		head: HeadOf<Levels["session/(session).page"]["props"], PathParams<"/session">>;
 	};
 	"sides/(sides).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/sides"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p58.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p59.serverLoad>;
 		head: HeadOf<Levels["sides/(sides).page"]["props"], PathParams<"/sides">>;
 	};
 	"status/(status).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/status"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p59.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p60.serverLoad>;
 		head: HeadOf<Levels["status/(status).page"]["props"], PathParams<"/status">>;
 	};
 	"stored/(stored).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/stored"> };
-		props: Levels["stored/layout"]["props"] & (DataOf<typeof p60.serverLoad> | DataOf<typeof p60.clientLoad>);
-		client: ClientLoadContext<PathParams<"/stored">, DataOf<typeof p60.serverLoad>, DataOf<typeof l10.clientBeforeLoad>>;
+		props: Levels["stored/layout"]["props"] & (DataOf<typeof p61.serverLoad> | DataOf<typeof p61.clientLoad>);
+		client: ClientLoadContext<PathParams<"/stored">, DataOf<typeof p61.serverLoad>, DataOf<typeof l10.clientBeforeLoad>>;
 		head: HeadOf<Levels["stored/(stored).page"]["props"], PathParams<"/stored">>;
 	};
 	"stored/cached.page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/stored/cached"> };
-		props: Levels["stored/layout"]["props"] & (DataOf<typeof p61.serverLoad> | DataOf<typeof p61.clientLoad>);
-		client: ClientLoadContext<PathParams<"/stored/cached">, DataOf<typeof p61.serverLoad>, DataOf<typeof l10.clientBeforeLoad>>;
+		props: Levels["stored/layout"]["props"] & (DataOf<typeof p62.serverLoad> | DataOf<typeof p62.clientLoad>);
+		client: ClientLoadContext<PathParams<"/stored/cached">, DataOf<typeof p62.serverLoad>, DataOf<typeof l10.clientBeforeLoad>>;
 		head: HeadOf<Levels["stored/cached.page"]["props"], PathParams<"/stored/cached">>;
 	};
 	"stored/plain.page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/stored/plain"> };
-		props: Levels["stored/layout"]["props"] & DataOf<typeof p62.serverLoad>;
+		props: Levels["stored/layout"]["props"] & DataOf<typeof p63.serverLoad>;
 		head: HeadOf<Levels["stored/plain.page"]["props"], PathParams<"/stored/plain">>;
 	};
 	"stored/same.page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/stored/same"> };
-		props: Levels["stored/layout"]["props"] & (DataOf<typeof p63.serverLoad> | DataOf<typeof p63.clientLoad>);
-		client: ClientLoadContext<PathParams<"/stored/same">, DataOf<typeof p63.serverLoad>, DataOf<typeof l10.clientBeforeLoad>>;
+		props: Levels["stored/layout"]["props"] & (DataOf<typeof p64.serverLoad> | DataOf<typeof p64.clientLoad>);
+		client: ClientLoadContext<PathParams<"/stored/same">, DataOf<typeof p64.serverLoad>, DataOf<typeof l10.clientBeforeLoad>>;
 		head: HeadOf<Levels["stored/same.page"]["props"], PathParams<"/stored/same">>;
 	};
 	"stream/(stream).page": {
@@ -629,12 +636,12 @@ export interface Levels {
 	};
 	"stream/slow.page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/stream/slow"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p67.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p68.serverLoad>;
 		head: HeadOf<Levels["stream/slow.page"]["props"], PathParams<"/stream/slow">>;
 	};
 	"stream/whole.page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/stream/whole"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p68.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p69.serverLoad>;
 		head: HeadOf<Levels["stream/whole.page"]["props"], PathParams<"/stream/whole">>;
 	};
 	"theme/(theme).page": {
@@ -669,7 +676,7 @@ export interface Levels {
 	};
 	"[...notFound].page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p75.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p76.serverLoad>;
 		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
 	};
 }
@@ -696,6 +703,15 @@ const f2 = forms(
 	{
 		// `feedback` of src/routes/form/(form).page.tsx
 		"487749903a": () => import("./routes/form/(form).page.tsx"),
+		// `signIn` of src/sign-in.ts
+		"339a562a20": () => import("./sign-in.ts"),
+	},
+	{ "339a562a20": 1 },
+);
+const f3 = forms(
+	{
+		// `add` of src/routes/form/listed.page.tsx
+		"faf57dba87": () => import("./routes/form/listed.page.tsx"),
 		// `signIn` of src/sign-in.ts
 		"339a562a20": () => import("./sign-in.ts"),
 	},
@@ -1030,24 +1046,35 @@ export const pages = plugin<Outside>()
 	)
 	.use(
 		page({
-			pattern: "/guard",
+			pattern: "/form/listed",
 			id: 27,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/form/listed.page.tsx"),
+			assets: [entry, al0, ap27],
+			forms: f3,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/guard",
+			id: 28,
 			renderer: r0,
 			layouts: [l0, l4],
 			page: () => import("./routes/guard/(guard).page.tsx"),
 			chain: cl4,
-			assets: [entry, al0, al4, ap27],
+			assets: [entry, al0, al4, ap28],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/guard-links",
-			id: 28,
+			id: 29,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/guard-links.page.tsx"),
-			assets: [entry, al0, ap28],
+			assets: [entry, al0, ap29],
 			data: false,
 			forms: f0,
 		}),
@@ -1055,22 +1082,10 @@ export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "/guard/redirected",
-			id: 29,
-			renderer: r0,
-			layouts: [l0, l4],
-			page: () => import("./routes/guard/redirected.page.tsx"),
-			chain: cl4,
-			assets: [entry, al0, al4, ap29],
-			forms: f0,
-		}),
-	)
-	.use(
-		page({
-			pattern: "/guard/rewritten",
 			id: 30,
 			renderer: r0,
 			layouts: [l0, l4],
-			page: () => import("./routes/guard/rewritten.page.tsx"),
+			page: () => import("./routes/guard/redirected.page.tsx"),
 			chain: cl4,
 			assets: [entry, al0, al4, ap30],
 			forms: f0,
@@ -1078,23 +1093,35 @@ export const pages = plugin<Outside>()
 	)
 	.use(
 		page({
-			pattern: "/guarded-catch-all{+path}",
+			pattern: "/guard/rewritten",
 			id: 31,
+			renderer: r0,
+			layouts: [l0, l4],
+			page: () => import("./routes/guard/rewritten.page.tsx"),
+			chain: cl4,
+			assets: [entry, al0, al4, ap31],
+			forms: f0,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/guarded-catch-all{+path}",
+			id: 32,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/guarded-catch-all/[...path].page.tsx"),
-			assets: [entry, al0, ap31],
+			assets: [entry, al0, ap32],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/hash-anchor",
-			id: 32,
+			id: 33,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/hash-anchor/(hash-anchor).page.tsx"),
-			assets: [entry, al0, ap32],
+			assets: [entry, al0, ap33],
 			data: false,
 			forms: f0,
 		}),
@@ -1102,22 +1129,10 @@ export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "/head",
-			id: 33,
-			renderer: r0,
-			layouts: [l0, l5],
-			page: () => import("./routes/head/(head).page.tsx"),
-			assets: [entry, al0, al5, ap33],
-			data: false,
-			forms: f0,
-		}),
-	)
-	.use(
-		page({
-			pattern: "/head/elsewhere",
 			id: 34,
 			renderer: r0,
 			layouts: [l0, l5],
-			page: () => import("./routes/head/elsewhere.page.tsx"),
+			page: () => import("./routes/head/(head).page.tsx"),
 			assets: [entry, al0, al5, ap34],
 			data: false,
 			forms: f0,
@@ -1125,23 +1140,23 @@ export const pages = plugin<Outside>()
 	)
 	.use(
 		page({
-			pattern: "/mutate",
+			pattern: "/head/elsewhere",
 			id: 35,
 			renderer: r0,
-			layouts: [l0],
-			page: () => import("./routes/mutate/(mutate).page.tsx"),
-			assets: [entry, al0, ap35],
+			layouts: [l0, l5],
+			page: () => import("./routes/head/elsewhere.page.tsx"),
+			assets: [entry, al0, al5, ap35],
 			data: false,
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/mutate/elsewhere/{org}",
+			pattern: "/mutate",
 			id: 36,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/mutate/elsewhere/[org].page.tsx"),
+			page: () => import("./routes/mutate/(mutate).page.tsx"),
 			assets: [entry, al0, ap36],
 			data: false,
 			forms: f0,
@@ -1149,24 +1164,36 @@ export const pages = plugin<Outside>()
 	)
 	.use(
 		page({
-			pattern: "/mutate/{org}",
+			pattern: "/mutate/elsewhere/{org}",
 			id: 37,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/mutate/elsewhere/[org].page.tsx"),
+			assets: [entry, al0, ap37],
+			data: false,
+			forms: f0,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/mutate/{org}",
+			id: 38,
 			renderer: r0,
 			layouts: [l0, l6],
 			page: () => import("./routes/mutate/[org]/(org).page.tsx"),
 			chain: cl6,
-			assets: [entry, al0, al6, ap37],
+			assets: [entry, al0, al6, ap38],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/nav",
-			id: 38,
+			id: 39,
 			renderer: r0,
 			layouts: [l0, l7],
 			page: () => import("./routes/nav/(nav).page.tsx"),
-			assets: [entry, al0, al7, ap38],
+			assets: [entry, al0, al7, ap39],
 			data: false,
 			forms: f0,
 		}),
@@ -1174,33 +1201,21 @@ export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "/nav/a",
-			id: 39,
+			id: 40,
 			renderer: r0,
 			layouts: [l0, l7],
 			page: () => import("./routes/nav/a.page.tsx"),
-			assets: [entry, al0, al7, ap39],
+			assets: [entry, al0, al7, ap40],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/nav/b",
-			id: 40,
-			renderer: r0,
-			layouts: [l0, l7],
-			page: () => import("./routes/nav/b.page.tsx"),
-			assets: [entry, al0, al7, ap40],
-			data: false,
-			forms: f0,
-		}),
-	)
-	.use(
-		page({
-			pattern: "/nav/content",
 			id: 41,
 			renderer: r0,
 			layouts: [l0, l7],
-			page: () => import("./routes/nav/content.page.tsx"),
+			page: () => import("./routes/nav/b.page.tsx"),
 			assets: [entry, al0, al7, ap41],
 			data: false,
 			forms: f0,
@@ -1208,23 +1223,23 @@ export const pages = plugin<Outside>()
 	)
 	.use(
 		page({
-			pattern: "/new-layout",
+			pattern: "/nav/content",
 			id: 42,
 			renderer: r0,
-			layouts: [l0],
-			page: () => import("./routes/new-layout/(new-layout).page.tsx"),
-			assets: [entry, al0, ap42],
+			layouts: [l0, l7],
+			page: () => import("./routes/nav/content.page.tsx"),
+			assets: [entry, al0, al7, ap42],
 			data: false,
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/non-ascii/😀",
+			pattern: "/new-layout",
 			id: 43,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/non-ascii/😀.page.tsx"),
+			page: () => import("./routes/new-layout/(new-layout).page.tsx"),
 			assets: [entry, al0, ap43],
 			data: false,
 			forms: f0,
@@ -1232,69 +1247,81 @@ export const pages = plugin<Outside>()
 	)
 	.use(
 		page({
-			pattern: "/page-params/dashed/{param}/end",
+			pattern: "/non-ascii/😀",
 			id: 44,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/page-params/dashed--[param]--end.page.tsx"),
+			page: () => import("./routes/non-ascii/😀.page.tsx"),
 			assets: [entry, al0, ap44],
+			data: false,
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/page-params/spread{+rest}",
+			pattern: "/page-params/dashed/{param}/end",
 			id: 45,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/page-params/spread/[...rest].page.tsx"),
+			page: () => import("./routes/page-params/dashed--[param]--end.page.tsx"),
 			assets: [entry, al0, ap45],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/page-params/{param}",
+			pattern: "/page-params/spread{+rest}",
 			id: 46,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/page-params/[param].page.tsx"),
+			page: () => import("./routes/page-params/spread/[...rest].page.tsx"),
 			assets: [entry, al0, ap46],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/prerendered",
+			pattern: "/page-params/{param}",
 			id: 47,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/prerendered/(prerendered).page.tsx"),
+			page: () => import("./routes/page-params/[param].page.tsx"),
 			assets: [entry, al0, ap47],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/query",
+			pattern: "/prerendered",
 			id: 48,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/prerendered/(prerendered).page.tsx"),
+			assets: [entry, al0, ap48],
+			forms: f0,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/query",
+			id: 49,
 			renderer: r0,
 			layouts: [l0, l8],
 			page: () => import("./routes/query/(query).page.tsx"),
 			chain: hl8,
-			assets: [entry, al0, al8, ap48],
+			assets: [entry, al0, al8, ap49],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/query/client",
-			id: 49,
+			id: 50,
 			renderer: r0,
 			layouts: [l0, l8],
 			page: () => import("./routes/query/client.page.tsx"),
 			chain: hl8,
-			assets: [entry, al0, al8, ap49],
+			assets: [entry, al0, al8, ap50],
 			mode: "client",
 			forms: f0,
 		}),
@@ -1302,23 +1329,23 @@ export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "/query/dehydrated",
-			id: 50,
+			id: 51,
 			renderer: r0,
 			layouts: [l0, l8],
 			page: () => import("./routes/query/dehydrated.page.tsx"),
 			chain: hl8,
-			assets: [entry, al0, al8, ap50],
+			assets: [entry, al0, al8, ap51],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/redirect/links",
-			id: 51,
+			id: 52,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/redirect/links.page.tsx"),
-			assets: [entry, al0, ap51],
+			assets: [entry, al0, ap52],
 			data: false,
 			forms: f0,
 		}),
@@ -1326,22 +1353,22 @@ export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "/redirect/shallow",
-			id: 52,
+			id: 53,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/redirect/shallow.page.tsx"),
-			assets: [entry, al0, ap52],
+			assets: [entry, al0, ap53],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/redirect/target",
-			id: 53,
+			id: 54,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/redirect/target.page.tsx"),
-			assets: [entry, al0, ap53],
+			assets: [entry, al0, ap54],
 			data: false,
 			forms: f0,
 		}),
@@ -1349,33 +1376,33 @@ export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "/refetch",
-			id: 54,
-			renderer: r0,
-			layouts: [l0],
-			page: () => import("./routes/refetch/(refetch).page.tsx"),
-			assets: [entry, al0, ap54],
-			forms: f0,
-		}),
-	)
-	.use(
-		page({
-			pattern: "/request-context",
 			id: 55,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/request-context/(request-context).page.tsx"),
+			page: () => import("./routes/refetch/(refetch).page.tsx"),
 			assets: [entry, al0, ap55],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/request-context/elsewhere",
+			pattern: "/request-context",
 			id: 56,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/request-context/elsewhere.page.tsx"),
+			page: () => import("./routes/request-context/(request-context).page.tsx"),
 			assets: [entry, al0, ap56],
+			forms: f0,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/request-context/elsewhere",
+			id: 57,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/request-context/elsewhere.page.tsx"),
+			assets: [entry, al0, ap57],
 			data: false,
 			forms: f0,
 		}),
@@ -1383,100 +1410,88 @@ export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "/session",
-			id: 57,
+			id: 58,
 			renderer: r0,
 			layouts: [l0, l9],
 			page: () => import("./routes/session/(session).page.tsx"),
 			chain: cl9,
-			assets: [entry, al0, al9, ap57],
+			assets: [entry, al0, al9, ap58],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/sides",
-			id: 58,
-			renderer: r0,
-			layouts: [l0],
-			page: () => import("./routes/sides/(sides).page.tsx"),
-			assets: [entry, al0, ap58],
-			forms: f0,
-		}),
-	)
-	.use(
-		page({
-			pattern: "/status",
 			id: 59,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/status/(status).page.tsx"),
+			page: () => import("./routes/sides/(sides).page.tsx"),
 			assets: [entry, al0, ap59],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/stored",
+			pattern: "/status",
 			id: 60,
 			renderer: r0,
-			layouts: [l0, l10],
-			page: () => import("./routes/stored/(stored).page.tsx"),
-			assets: [entry, al0, al10, ap60],
+			layouts: [l0],
+			page: () => import("./routes/status/(status).page.tsx"),
+			assets: [entry, al0, ap60],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/stored/cached",
+			pattern: "/stored",
 			id: 61,
 			renderer: r0,
 			layouts: [l0, l10],
-			page: () => import("./routes/stored/cached.page.tsx"),
+			page: () => import("./routes/stored/(stored).page.tsx"),
 			assets: [entry, al0, al10, ap61],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/stored/plain",
+			pattern: "/stored/cached",
 			id: 62,
 			renderer: r0,
 			layouts: [l0, l10],
-			page: () => import("./routes/stored/plain.page.tsx"),
+			page: () => import("./routes/stored/cached.page.tsx"),
 			assets: [entry, al0, al10, ap62],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/stored/same",
+			pattern: "/stored/plain",
 			id: 63,
 			renderer: r0,
 			layouts: [l0, l10],
-			page: () => import("./routes/stored/same.page.tsx"),
+			page: () => import("./routes/stored/plain.page.tsx"),
 			assets: [entry, al0, al10, ap63],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/stream",
+			pattern: "/stored/same",
 			id: 64,
 			renderer: r0,
-			layouts: [l0],
-			page: () => import("./routes/stream/(stream).page.tsx"),
-			assets: [entry, al0, ap64],
-			data: false,
+			layouts: [l0, l10],
+			page: () => import("./routes/stored/same.page.tsx"),
+			assets: [entry, al0, al10, ap64],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/stream/broken",
+			pattern: "/stream",
 			id: 65,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/stream/broken.page.tsx"),
+			page: () => import("./routes/stream/(stream).page.tsx"),
 			assets: [entry, al0, ap65],
 			data: false,
 			forms: f0,
@@ -1484,11 +1499,11 @@ export const pages = plugin<Outside>()
 	)
 	.use(
 		page({
-			pattern: "/stream/broken-whole",
+			pattern: "/stream/broken",
 			id: 66,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/stream/broken-whole.page.tsx"),
+			page: () => import("./routes/stream/broken.page.tsx"),
 			assets: [entry, al0, ap66],
 			data: false,
 			forms: f0,
@@ -1496,34 +1511,46 @@ export const pages = plugin<Outside>()
 	)
 	.use(
 		page({
-			pattern: "/stream/slow",
+			pattern: "/stream/broken-whole",
 			id: 67,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/stream/slow.page.tsx"),
+			page: () => import("./routes/stream/broken-whole.page.tsx"),
 			assets: [entry, al0, ap67],
+			data: false,
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/stream/whole",
+			pattern: "/stream/slow",
 			id: 68,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/stream/whole.page.tsx"),
+			page: () => import("./routes/stream/slow.page.tsx"),
 			assets: [entry, al0, ap68],
 			forms: f0,
 		}),
 	)
 	.use(
 		page({
-			pattern: "/theme",
+			pattern: "/stream/whole",
 			id: 69,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/stream/whole.page.tsx"),
+			assets: [entry, al0, ap69],
+			forms: f0,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/theme",
+			id: 70,
 			renderer: r0,
 			layouts: [l0, l11],
 			page: () => import("./routes/theme/(theme).page.tsx"),
-			assets: [entry, al0, al11, ap69],
+			assets: [entry, al0, al11, ap70],
 			data: false,
 			forms: f0,
 		}),
@@ -1531,11 +1558,11 @@ export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "/theme/client",
-			id: 70,
+			id: 71,
 			renderer: r0,
 			layouts: [l0, l11],
 			page: () => import("./routes/theme/client.page.tsx"),
-			assets: [entry, al0, al11, ap70],
+			assets: [entry, al0, al11, ap71],
 			data: false,
 			mode: "client",
 			forms: f0,
@@ -1544,11 +1571,11 @@ export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "/theme/loaded",
-			id: 71,
+			id: 72,
 			renderer: r0,
 			layouts: [l0, l11],
 			page: () => import("./routes/theme/loaded.page.tsx"),
-			assets: [entry, al0, al11, ap71],
+			assets: [entry, al0, al11, ap72],
 			data: false,
 			mode: "client",
 			load: true,
@@ -1558,11 +1585,11 @@ export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "/theme/other",
-			id: 72,
+			id: 73,
 			renderer: r0,
 			layouts: [l0, l11],
 			page: () => import("./routes/theme/other.page.tsx"),
-			assets: [entry, al0, al11, ap72],
+			assets: [entry, al0, al11, ap73],
 			data: false,
 			forms: f0,
 		}),
@@ -1570,22 +1597,10 @@ export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "/title",
-			id: 73,
-			renderer: r0,
-			layouts: [l0],
-			page: () => import("./routes/title.page.tsx"),
-			assets: [entry, al0, ap73],
-			data: false,
-			forms: f0,
-		}),
-	)
-	.use(
-		page({
-			pattern: "/use-id",
 			id: 74,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/use-id/(use-id).page.tsx"),
+			page: () => import("./routes/title.page.tsx"),
 			assets: [entry, al0, ap74],
 			data: false,
 			forms: f0,
@@ -1593,12 +1608,24 @@ export const pages = plugin<Outside>()
 	)
 	.use(
 		page({
-			pattern: "{+notFound}",
+			pattern: "/use-id",
 			id: 75,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/[...notFound].page.tsx"),
+			page: () => import("./routes/use-id/(use-id).page.tsx"),
 			assets: [entry, al0, ap75],
+			data: false,
+			forms: f0,
+		}),
+	)
+	.use(
+		page({
+			pattern: "{+notFound}",
+			id: 76,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/[...notFound].page.tsx"),
+			assets: [entry, al0, ap76],
 			forms: f0,
 		}),
 	)

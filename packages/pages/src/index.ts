@@ -54,6 +54,7 @@ export {
 	serverForm,
 	type FormTable,
 	type ServerFormOptions,
+	type ServerFunctionOptions,
 } from "./server-form.ts";
 export { serverMutation, serverQuery } from "./server-call.ts";
 export {

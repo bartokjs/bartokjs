@@ -17,6 +17,7 @@ import {
 	formId,
 	FORMS_EXPORT,
 	GONE_EXPORT,
+	isPastKeeping,
 	nameServerForms,
 	serverFormScanner,
 	stubServerForms,
@@ -302,6 +303,74 @@ describe("the mutations of a module", () => {
 			RUNTIME,
 		)!;
 		expect(code).not.toContain("__bartokPagesMutation");
+	});
+});
+
+describe("the option `keepUntil`", () => {
+	const kept = (options: string, call = "serverMutation(schema, () => {}") =>
+		findServerForms(
+			[
+				`import { serverForm, serverMutation, serverQuery } from "@bartokjs/pages";`,
+				`export const old = ${call}, ${options});`,
+			].join("\n"),
+			"src/old.ts",
+			"@bartokjs/pages",
+		).map((made) => made.keepUntil);
+
+	it("is read from the call of every kind, with a schema or without", () => {
+		const options = `{ keepUntil: "2027-01-31" }`;
+		for (const call of [
+			"serverForm(() => {}",
+			"serverForm(schema, () => {}",
+			"serverMutation(() => {}",
+			"serverMutation(schema, () => {}",
+			"serverQuery(() => {}",
+			"serverQuery(schema, () => {}",
+		]) {
+			expect(kept(options, call)).toEqual(["2027-01-31"]);
+		}
+		expect(kept(`{ "keepUntil": ("2028-02-29" as const) }`)).toEqual([
+			"2028-02-29",
+		]);
+		expect(kept(`{ keepValues: true }`, "serverForm(() => {}")).toEqual([
+			undefined,
+		]);
+		// An object is no option where it is the schema.
+		expect(kept(`() => {}`, `serverMutation({ keepUntil: "never" }`)).toEqual([
+			undefined,
+		]);
+	});
+
+	it.each([
+		`"2027-02-30"`,
+		`"2027-13-01"`,
+		`"31.01.2027"`,
+		`"2027-01-31T10:00:00Z"`,
+		`""`,
+		`true`,
+		`DATE`,
+		"`2027-01-31`",
+	])("refuses %s", (value) => {
+		expect(() => kept(`{ keepUntil: ${value} }`)).toThrow(
+			'src/old.ts: `keepUntil` of `old` must be a date, written as a string literal: "YYYY-MM-DD"',
+		);
+	});
+
+	it("is past when its day is over in UTC", () => {
+		const made = {
+			file: "src/old.ts",
+			name: "old",
+			kind: "mutation",
+			id: "x",
+		} as const;
+		const past = (now: string, keepUntil?: string) =>
+			isPastKeeping(
+				{ ...made, ...(keepUntil && { keepUntil }) },
+				Date.parse(now),
+			);
+		expect(past("2027-01-31T23:59:59.999Z", "2027-01-31")).toBe(false);
+		expect(past("2027-02-01T00:00:00Z", "2027-01-31")).toBe(true);
+		expect(past("2027-02-01T00:00:00Z")).toBe(false);
 	});
 });
 

@@ -661,3 +661,33 @@ describe("the type of a mutation", () => {
 		expectTypeOf(signOut).returns.toEqualTypeOf<Promise<void>>();
 	});
 });
+
+describe("the options of a mutation and of a query", () => {
+	test("are after the handler, with a schema or without", async () => {
+		const options = { keepUntil: "2027-01-31" };
+		const plain = serverMutation(() => "plain", options);
+		expectTypeOf(plain).toEqualTypeOf<ServerMutation<undefined, string>>();
+		const schema: StandardSchema<{ text: string }, { text: string }> = {
+			"~standard": {
+				version: 1,
+				vendor: "test",
+				validate: (value) => ({ value: value as { text: string } }),
+			},
+		};
+		const query = serverQuery(schema, (_ctx, input) => input.text, options);
+		expectTypeOf(query).toEqualTypeOf<ServerQuery<{ text: string }, string>>();
+
+		const { call } = app({
+			prefix: "/",
+			load: {
+				plain: () => Promise.resolve({ [FORMS_EXPORT]: { plain } }),
+			},
+		});
+		const answer = await call("/_app/fn/plain");
+		expect(parse(await answer.text())).toEqual({
+			pages: "dev",
+			ok: true,
+			data: "plain",
+		});
+	});
+});

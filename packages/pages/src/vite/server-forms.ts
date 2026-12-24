@@ -56,6 +56,8 @@ export interface FoundForm {
 	/** The offsets where the call that creates it begins and ends. */
 	start: number;
 	end: number;
+	/** The date of its option `keepUntil`, `YYYY-MM-DD`. */
+	keepUntil?: string;
 }
 
 /** A server function of the app. */
@@ -66,6 +68,8 @@ export interface ScannedForm {
 	name: string;
 	kind: Kind;
 	id: string;
+	/** The date of its option `keepUntil`, `YYYY-MM-DD`. */
+	keepUntil?: string;
 }
 
 /**
@@ -185,11 +189,13 @@ export function findServerForms(
 				);
 			}
 
+			const keepUntil = keepUntilOf(call, file, declarator.id.name);
 			found.push({
 				name: declarator.id.name,
 				kind,
 				start: declarator.init.start,
 				end: declarator.init.end,
+				...(keepUntil !== undefined && { keepUntil }),
 			});
 		}
 	}
@@ -229,6 +235,55 @@ export function findServerForms(
 	}
 
 	return found;
+}
+
+// The date of the option `keepUntil` in such a call. The options are the
+// last argument, after the handler.
+function keepUntilOf(
+	call: any,
+	file: string,
+	name: string,
+): string | undefined {
+	const last = call.arguments.length > 1 ? bare(call.arguments.at(-1)) : null;
+	if (last?.type !== "ObjectExpression") return;
+
+	const property = last.properties.find(
+		(property: any) =>
+			property.type === "Property" &&
+			!property.computed &&
+			(property.key.name ?? property.key.value) === "keepUntil",
+	);
+	if (!property) return;
+
+	const value: unknown = bare(property.value)?.value;
+	if (typeof value !== "string" || !isDate(value)) {
+		throw new Error(
+			`${file}: \`keepUntil\` of \`${name}\` must be a date, written as a string literal: "YYYY-MM-DD"`,
+		);
+	}
+
+	return value;
+}
+
+// `2027-02-30` is read as a day of March by some, and is refused here.
+function isDate(value: string): boolean {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+	const date = new Date(value + "T00:00:00Z");
+	return !isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+const A_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Returns whether the day of a server function's `keepUntil` is over, in UTC.
+ */
+export function isPastKeeping(
+	made: ScannedForm,
+	now: number = Date.now(),
+): boolean {
+	return (
+		made.keepUntil !== undefined && now >= Date.parse(made.keepUntil) + A_DAY
+	);
 }
 
 const WHAT: Readonly<Record<Kind, string>> = {
@@ -407,7 +462,7 @@ const SCRIPT = /\.[cm]?[jt]sx?$/;
 interface Seen {
 	mtimeMs: number;
 	size: number;
-	forms: readonly { name: string; kind: Kind }[];
+	forms: readonly Omit<ScannedForm, "file" | "id">[];
 }
 
 /** A scanner that finds an app's server functions. */
@@ -477,14 +532,18 @@ export function serverFormScanner(
 					mtimeMs: stat.mtimeMs,
 					size: stat.size,
 					forms: findServerForms(readFileSync(path, "utf8"), file, runtime).map(
-						({ name, kind }) => ({ name, kind }),
+						({ name, kind, keepUntil }) => ({
+							name,
+							kind,
+							...(keepUntil !== undefined && { keepUntil }),
+						}),
 					),
 				};
 				seen.set(file, known);
 			}
 
-			for (const { name, kind } of known.forms) {
-				into.push({ file, name, kind, id: formId(file, name, kind) });
+			for (const form of known.forms) {
+				into.push({ ...form, file, id: formId(file, form.name, form.kind) });
 			}
 		}
 	};

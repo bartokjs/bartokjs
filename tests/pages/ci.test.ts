@@ -532,6 +532,34 @@ function suite(renderer: string, mode: Mode) {
 			page.evaluate(() => void ((window as { marked?: true }).marked = true));
 		const marked = () =>
 			page.evaluate(() => (window as { marked?: true }).marked === true);
+		// The next answer with a page's data says that it is of another build,
+		// as after a deploy. The one alone: a document that is loaded for it
+		// may ask again.
+		async function fromAnotherBuild(during: () => Promise<unknown>) {
+			let changed = 0;
+			const data = "**/_app/data/**";
+			await page.route(
+				data,
+				async (route) => {
+					const response = await route.fetch();
+					const values = (await response.json()) as [
+						{ pages: number },
+						...unknown[],
+					];
+					values[values[0].pages] = "another";
+					changed++;
+					await route.fulfill({ response, json: values });
+				},
+				{ times: 1 },
+			);
+			try {
+				await during();
+			} finally {
+				await page.unroute(data);
+			}
+
+			expect(changed).toBe(1);
+		}
 
 		// Lets what waits for the tests go on, once something does: a load or
 		// a part of a page (`src/hold.ts`). On Fastly Compute it goes on by
@@ -765,6 +793,20 @@ function suite(renderer: string, mode: Mode) {
 						expect(code, file).not.toContain(WORD);
 					}
 					expect(forBrowser.some(([, code]) => code.includes(MARK))).toBe(true);
+					// Nor the ID of the build, which would give the files another
+					// name each time: the document says it.
+					const [values] = /(?<=id="bartok-pages-data"[^>]*>).*?(?=<)/s.exec(
+						await (await get("/sides")).text(),
+					)!;
+					const payload = JSON.parse(values) as [
+						{ pages: number },
+						...unknown[],
+					];
+					const build = payload[payload[0].pages] as string;
+					expect(build).toMatch(/^[0-9a-f]{8}$/);
+					for (const [file, code] of forBrowser) {
+						expect(code, file).not.toContain(build);
+					}
 
 					// And the server's files, where the build has them apart.
 					const server = path.join(ROOT, dist, "server");
@@ -1749,6 +1791,26 @@ function suite(renderer: string, mode: Mode) {
 
 				expect(await marked()).toBe(true);
 			});
+
+			// The build is said by the data in a document, and by a tag in a
+			// shell without data.
+			test.each([
+				["with data", "/client/loaded?name=Eve", "Hello, Eve!"],
+				["without data", "/client", "Rendered in a browser"],
+			])(
+				"is loaded in full from a document %s when its data is of another build",
+				async (_name, from, text) => {
+					await open(from);
+					await sees(text);
+					await mark();
+
+					await fromAnotherBuild(async () => {
+						await page.locator("#to-data").click();
+						await sees("Hello, Ada!");
+					});
+					expect(await marked()).toBe(false);
+				},
+			);
 
 			test("has its data and its head in the shell where it is loaded for its document", async () => {
 				const response = await get("/client/loaded?name=Ada");
@@ -2811,6 +2873,44 @@ function suite(renderer: string, mode: Mode) {
 
 				expect(await marked()).toBe(true);
 				expect(page.url()).toBe(host + "/form");
+			});
+
+			test("sent to a server of another build is not said to have failed", async () => {
+				await open("/form/listed");
+				await mark();
+				const stamp = () => page.locator("#stamp").textContent();
+				const first = await stamp();
+
+				// Refused: the page and what was typed stay.
+				await page.locator("input[name=name]").fill("wrong");
+				await fromAnotherBuild(async () => {
+					await page.locator("button[type=submit]").click();
+					await sees("Incorrect name");
+				});
+				expect(await page.locator("input[name=name]").inputValue()).toBe(
+					"wrong",
+				);
+				expect(await stamp()).toBe(first);
+				expect(await marked()).toBe(true);
+
+				// Accepted: the page is loaded again, for what it has now.
+				await page.locator("input[name=name]").fill("correct");
+				await fromAnotherBuild(async () => {
+					await page.locator("button[type=submit]").click();
+					await page.waitForFunction(
+						(before) =>
+							![before, undefined].includes(
+								document.getElementById("stamp")?.textContent ?? undefined,
+							),
+						first!,
+					);
+				});
+				expect(await marked()).toBe(false);
+				expect(page.url()).toBe(host + "/form/listed");
+				// The browser says of the refusal that it was a 422.
+				expect(
+					errors.filter((text) => !text.includes("status of 422")),
+				).toEqual([]);
 			});
 
 			test("a server form works without a script", async () => {

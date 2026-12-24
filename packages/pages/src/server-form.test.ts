@@ -5,7 +5,7 @@ import { h } from "preact";
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { useForm, type Component } from "@bartokjs/preact";
 import { renderer } from "@bartokjs/preact/server";
-import { createClient, type Shown } from "./client.ts";
+import { createClient, type ClientOptions, type Shown } from "./client.ts";
 import type { FormResult, ServerForm } from "./form.ts";
 import { redirect, refused } from "./outcome.ts";
 import {
@@ -962,7 +962,7 @@ describe("the browser's client sends a form", () => {
 
 	// The guestbook and a page beside it, and a client whose requests go
 	// to the server's handler.
-	async function browser() {
+	async function browser(options: Partial<ClientOptions> = {}, data = true) {
 		const book = guestbook();
 		const other: PageModule = { default: () => h("p", null, "other") };
 		const { get, post } = app(
@@ -978,7 +978,7 @@ describe("the browser's client sends a form", () => {
 		const asked: string[] = [];
 		const client = createClient({
 			routes: [
-				{ layouts: [], page: () => Promise.resolve(book.module), data: true },
+				{ layouts: [], page: () => Promise.resolve(book.module), data },
 				{ layouts: [], page: () => Promise.resolve(other), data: false },
 			],
 			find: (_method, path) =>
@@ -995,6 +995,7 @@ describe("the browser's client sends a form", () => {
 					init.method === "POST" ? post(url, init.body as FormData) : get(url),
 				);
 			},
+			...options,
 		});
 
 		const first = (await client.load(ORIGIN + "/guestbook?page=2")) as Shown;
@@ -1059,6 +1060,87 @@ describe("the browser's client sends a form", () => {
 		});
 		expect(asked).toHaveLength(1);
 		expect(client.current()).toBe(first);
+	});
+
+	describe("to a server of another build, where the function runs all the same", () => {
+		// The page is shown as the server of the client's build gave it.
+		const deployed = async (data = true) => {
+			const made = await browser({ buildId: "old" }, data);
+			const { client, book } = made;
+			const page = (await client.adopt(
+				{
+					pages: "old",
+					route: 0,
+					params: {},
+					data: [{ entries: ["before"] }],
+					common: {},
+				},
+				ORIGIN + "/guestbook",
+				true,
+			)) as Shown;
+			made.asked.length = 0;
+			return { ...made, page, book };
+		};
+
+		test("shows that it was accepted, on the page as it was, and says that the page is to be loaded again", async () => {
+			const { client, page, asked, book } = await deployed();
+
+			const sent = await client.submit("add", body("hello"));
+			expect(book.entries).toEqual(["hello"]);
+			expect(asked).toHaveLength(1);
+			expect(sent).toEqual({ shown: client.current(), reload: true });
+			expect(client.current()!.payload).toEqual({
+				...page.payload,
+				form: { id: "add", ok: true, status: 200, data: { count: 1 } },
+			});
+		});
+
+		test("asks for no other load of a page that stays, or that has nothing of the server", async () => {
+			const staying = await deployed();
+			expect(await staying.client.submit("add", body("hello"), true)).toEqual({
+				shown: staying.client.current(),
+			});
+
+			const without = await deployed(false);
+			expect(await without.client.submit("add", body("hello"))).toEqual({
+				shown: without.client.current(),
+			});
+			expect(without.client.current()!.payload.form).toMatchObject({
+				ok: true,
+			});
+		});
+
+		test("shows that it was refused, on the page as it was", async () => {
+			const { client, page } = await deployed();
+
+			expect(await client.submit("add", body(""))).toEqual({
+				shown: client.current(),
+			});
+			expect(client.current()!.payload).toEqual({
+				...page.payload,
+				form: {
+					id: "add",
+					ok: false,
+					status: 422,
+					data: { text: "Say something" },
+				},
+			});
+		});
+
+		test("says where a redirect leads", async () => {
+			const { client } = await deployed();
+			expect(await client.submit("add", body("away"))).toEqual({
+				redirect: ORIGIN + "/thanks",
+			});
+		});
+
+		test("says that it failed where there is no such function any more", async () => {
+			const { client, page } = await deployed();
+			expect(await client.submit("nothing", body("hello"))).toEqual({
+				failed: 404,
+			});
+			expect(client.current()).toBe(page);
+		});
 	});
 
 	test("does not show the page when another is shown by then", async () => {

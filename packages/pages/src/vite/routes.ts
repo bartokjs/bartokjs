@@ -21,6 +21,7 @@ import { prerender, type PrerenderOptions } from "./prerender.ts";
 import { removeExports, removeExportsFrom } from "./remove-exports.ts";
 import {
 	GONE_EXPORT,
+	isPastKeeping,
 	nameServerForms,
 	serverFormScanner,
 	serverOnlyForBrowser,
@@ -656,11 +657,14 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			bartokPagesBuild: {
 				// The client build names a server function by its ID, where
 				// the browser's code uses it. What nothing there uses was
-				// taken out of the bundle with its ID.
+				// taken out of the bundle with its ID. The browser's code of an
+				// earlier build may use one that is to be kept.
 				clientBuilt(chunks) {
+					const uses = (made: ScannedForm) =>
+						chunks.some((code) => code.includes(made.id));
 					const named = scanner
 						.scan()
-						.filter((made) => chunks.some((code) => code.includes(made.id)));
+						.filter((made) => made.keepUntil !== undefined || uses(made));
 					for (const made of named) {
 						const { gone } = placeOfCall(
 							made.file,
@@ -676,11 +680,11 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 									? "a query"
 									: "a mutation";
 						throw new Error(
-							`${made.file}: \`${made.name}\` is ${what} that the client build uses, but it has no route: ` +
+							`${made.file}: \`${made.name}\` is ${what} that ${uses(made) ? "the client build uses" : "`keepUntil` keeps"}, but it has no route: ` +
 								(gone === made.file
 									? `the mode of ${gone} is "none"`
 									: `every page under ${gone} has the mode "none"`) +
-								`. A server function runs behind its page, or behind the layouts above its module, so it needs a page there. Move the function, or remove the code that uses it from the pages of this build`,
+								`. A server function runs behind its page, or behind the layouts above its module, so it needs a page there. Move the function, or remove ${uses(made) ? "the code that uses it from the pages of this build" : "its `keepUntil`"}`,
 						);
 					}
 
@@ -693,6 +697,19 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					);
 				},
 			} satisfies BuildApi,
+		},
+
+		// Once for a build and for a start of the development server, where
+		// the config may be read once for each environment. A warning, and not
+		// an error: what was built yesterday is built today.
+		buildStart() {
+			if (this.environment.name !== "client") return;
+			for (const made of scanner.scan()) {
+				if (!isPastKeeping(made)) continue;
+				config.logger.warn(
+					`${made.file}: \`${made.name}\` was to be kept until ${made.keepUntil}. Delete it if no open tab uses it any more, or set a later date`,
+				);
+			}
 		},
 
 		// The server's build, after the client's. The file itself has every

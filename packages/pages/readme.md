@@ -807,11 +807,57 @@ The difference is how the request is sent:
 A build only includes the server functions that the browser's code uses. `vite build --app` builds the client first, and then the server. A server form, a mutation, or a query has a route in the server build when its name is in the client build.
 
 - **A function that nothing uses has no route.** Its module isn't in the server build either, unless something else imports the module. The same goes for a function that's only used by a page whose mode is `"none"`, and for one that's only used behind a condition that's false in the build (`if (import.meta.env.DEV)`), because the bundler removes that code from the client build.
+- **A function with `keepUntil` always has a route.** Use it for a function that only the tabs from before a deploy still call. See [Deploying a new version](#deploying-a-new-version).
 - **A function that shares a module with a used one has no route**, but its code is in the server build, because the server imports the whole module.
 - **A server function needs a page.** A function in a file whose mode is `"none"` has no route, in development and in a build. Neither has a function in a module under a layout that only has such files: The layout's hooks and before-load functions guard the function, and they don't run for any page of the app. The build fails when a page of the app uses such a function. Move the function to a module that's under the layouts of a page.
 - **The generated routes file lists every server function** of the source folder that has a page, in development and in a build. In a build, the plugin gives the server a version of the file that only has the used ones.
 - **In development, every server function has a route.** The development server doesn't bundle the browser's code, so it can't tell which ones are used.
 - **A server that's built without the client has every server function too**: `vite build --ssr`, or a platform's plugin that builds the server before `pages()` does. The client has to be built by the same command, before the server.
+
+## Deploying a new version
+
+When you deploy a new version of the app, some visitors still have a page of the old version open. The old scripts keep running in that tab until the next full page load, and they send their requests to the new server. This is often called version skew.
+
+Bartok Pages handles a part of it. Every build has an ID, and the browser compares the ID of its page with the one in the server's response:
+
+- **A navigation** that gets data from another build becomes a full page load, so the visitor gets the new version. So does a navigation to a page whose script is no longer on the server.
+- **A form** that's submitted to another build runs there, and its redirect is followed. If the form was rejected, the page shows the form's result and keeps what was typed. If it was accepted, the page shows the result and is then loaded again, because the data that came with the response belongs to the new version. A form with `stay: true` doesn't reload the page.
+- **A mutation or a query** runs on the new server, and the call gets its result.
+- **A refetch** (`useRefetch()`) fails, and the page keeps the data that it has.
+
+The browser learns about the new build from the response, after the server function has already run. So the new version of a server function has to work with calls from the old version of the app.
+
+### Changing a server function
+
+If you can, change the function so that the old code can still call it: Add a field as optional, and don't remove a field from the result that the old code reads.
+
+When that's not possible, add a new function and keep the old one for a while:
+
+```ts
+// The app doesn't call this one any more.
+export const createArticle = serverMutation(OldArticle, createOldArticle, {
+  keepUntil: "2027-01-31",
+});
+
+export const createArticle2 = serverMutation(NewArticle, createNewArticle);
+```
+
+A build normally leaves out a server function that nothing uses. `keepUntil` keeps it in the build. The date is a reminder: After that day (in UTC), the build and the development server print a warning, and the function stays in the build until you delete it. `serverForm()`, `serverMutation()`, and `serverQuery()` all have the option. The plugin reads it from the source code, so write it in the call itself, with the date as a string literal.
+
+A tab can stay open for weeks, so there's no date that's safe for every visitor. If you log the calls to the old function, you can see when they stop.
+
+**Leave the old function where it is.** Its ID is derived from the module's path and the variable's name, so moving the module or renaming either one gives the function a new ID, and the old tabs get a 404. The URL of a mutation or a query also has the path that the pages under its layouts share, so it changes when you rename that folder.
+
+### Pages and files
+
+- **Redirect the old URL when you move a page.** Links from other sites need it too.
+- **Keep the old files in `/_app/assets` for a while**, if your host lets you. An old tab can then load the scripts of the pages that it hasn't opened yet. Without them, those navigations become full page loads. The names of the files have a hash of their content, so the files of two builds can be in the same folder.
+
+### The build ID
+
+By default, each build gets a random ID. Set the environment variable `BARTOK_PAGES_BUILD_ID`, or the `buildId` option of `pages()`, when several servers run the same version but are built separately. The commit's hash is a good choice. Otherwise, a navigation that reaches another server than the page came from becomes a full page load. Two versions must never have the same ID, because the browser couldn't tell them apart.
+
+The ID isn't in the client build's files, so a new ID doesn't change their names, and a browser can keep using the ones that it has cached.
 
 ## Using a query library
 
