@@ -646,10 +646,14 @@ export function localizedPages(
 			// The data of a page, at each of the page's addresses.
 			const page =
 				pattern.slice(DATA_PREFIX.length, -DATA_SUFFIX.length) || "/";
-			return site.of(page).map((address) => ({
-				...address,
-				pattern: dataPath(address.pattern),
-			}));
+			// A negotiated address is for a document alone.
+			return site
+				.of(page)
+				.filter((address) => !address.negotiated)
+				.map((address) => ({
+					...address,
+					pattern: dataPath(address.pattern),
+				}));
 		}),
 	);
 }

@@ -19,5 +19,7 @@ export const site = addresses<
 				},
 			},
 		},
+		// A path for a link that is given to everybody: `/auto/about`.
+		auto: "/auto",
 	}),
 );

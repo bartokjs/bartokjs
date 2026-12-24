@@ -13,8 +13,9 @@ const CATCH_ALL = /\{\+([^}]+)\}$/;
  * Creates the generated routes' finder for pages with localized addresses.
  * It finds a page at its addresses, with the parameters that the address
  * stands for, and says where the server redirects a path
- * (`find.redirect()`). The routes plugin writes the call when it is given
- * `addresses`.
+ * (`find.redirect()`). A negotiated address is not found, so that the
+ * browser requests it from the server. The routes plugin writes the call
+ * when it is given `addresses`.
  *
  * It matches with the server's route matcher and the rules of
  * `localizedRoutes()`, so the browser finds the page that the server would. A
@@ -35,7 +36,9 @@ export function localizedFind(
 	const find: Find = (_method, path) => {
 		const bare = withoutTrailingSlash(path);
 		const found = matcher.match(bare || "/");
-		if (!found || "redirect" in found) return NOT_FOUND;
+		// A path that the server redirects is no page here, and a negotiated
+		// address is the server's to answer: the client loads its document.
+		if (!found || !("route" in found)) return NOT_FOUND;
 
 		// A catch-all at the root has the slash as its parameter, which the
 		// server's page does not have either.

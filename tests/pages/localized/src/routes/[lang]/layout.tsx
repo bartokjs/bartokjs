@@ -44,6 +44,10 @@ export default function Layout(
 				<Link id="to-own-path" href={`/${lang}/about?from=own`}>
 					About, by its own path
 				</Link>
+				{/* A path that the server redirects to the visitor's language. */}
+				<Link id="to-auto" href="/auto/about?from=auto">
+					About, in your language
+				</Link>
 				<Link id="to-nowhere" href="/xx/about">
 					Nowhere
 				</Link>

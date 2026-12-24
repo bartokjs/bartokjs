@@ -39,6 +39,7 @@ const site = addresses(
 				paths: { "/about": "/a-propos" },
 			},
 		},
+		auto: "/auto",
 	}),
 );
 
@@ -177,6 +178,34 @@ describe("the server", () => {
 	});
 });
 
+describe("a negotiated address", () => {
+	test("redirects a document to the page in the client's language", async () => {
+		const ask = server();
+		const to = async (path: string, language: string) => {
+			const response = await ask(path, {
+				headers: { "accept-language": language },
+			});
+			return [response.status, response.headers.get("location")];
+		};
+
+		expect(await to("/auto/about?x=1", "tr")).toEqual([
+			302,
+			"/tr/hakkinda?x=1",
+		]);
+		expect(await to("/auto/about", "de")).toEqual([302, "/about"]);
+		expect(await to("/auto", "tr")).toEqual([302, "/tr"]);
+		expect(await to("/auto/products/5", "tr")).toEqual([302, "/tr/urunler/5"]);
+	});
+
+	test("has no data", async () => {
+		const ask = server();
+		const response = await ask(dataPath("/auto/about"), {
+			headers: { "accept-language": "tr" },
+		});
+		expect(response.status).toBe(404);
+	});
+});
+
 describe("the client", () => {
 	test("shows a page of an address with the data of that address", async () => {
 		const { client: made, asked } = client(server());
@@ -223,6 +252,20 @@ describe("the client", () => {
 		// An address of another host.
 		expect(made.has("/a-propos")).toBe(false);
 		expect(made.has("/fr/about")).toBe(false);
+	});
+
+	test("leaves a negotiated address to the server", async () => {
+		const { client: made, asked } = client(server());
+		expect(made.has("/auto/about")).toBe(false);
+		expect(made.has("/auto")).toBe(false);
+		expect(await made.prepare("/auto/about?x=1")).toEqual({
+			leave: ORIGIN + "/auto/about?x=1",
+		});
+		expect(asked).toEqual([]);
+
+		const find = localizedFind(site, PATTERNS, "localhost");
+		expect(find("GET", "/auto/about")).toEqual({ found: false });
+		expect(find.redirect!("/auto/about")).toBeUndefined();
 	});
 
 	test("leaves for an address that is on another host", async () => {

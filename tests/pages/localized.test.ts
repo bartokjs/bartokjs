@@ -202,6 +202,76 @@ function suite(renderer: string, dev: boolean) {
 			expect(none.html).toContain("<h1>Not found</h1>");
 		});
 
+		test("the server redirects a negotiated address to the visitor's language", async () => {
+			const to = async (at: string, language: string) => {
+				const response = await fetch(host + at, {
+					redirect: "manual",
+					headers: { "accept-language": language },
+				});
+				return [response.status, response.headers.get("location")];
+			};
+
+			expect(await to("/auto/about?x=1", "tr-TR, en;q=0.5")).toEqual([
+				302,
+				"/tr/hakkinda?x=1",
+			]);
+			expect(await to("/auto/about", "de")).toEqual([302, "/about"]);
+			expect(await to("/auto", "tr")).toEqual([302, "/tr"]);
+			expect(await to("/auto/products/5", "tr")).toEqual([
+				302,
+				"/tr/urunler/5",
+			]);
+			// No page: the catch-all, and no redirect.
+			expect((await to("/auto/nothing", "tr"))[0]).toBe(404);
+		});
+
+		test("a link to a negotiated address loads the document that the server redirects to", async () => {
+			await open("/tr/hakkinda");
+			await page.click("#to-auto");
+			// The browser of the tests asks for English.
+			await expect.poll(() => new URL(page.url()).pathname).toBe("/about");
+			await page.locator("body.hydrated").waitFor();
+			expect(new URL(page.url()).search).toBe("?from=auto");
+			expect(await heading()).toBe("About");
+			expect(await kept()).toBe(false);
+			expect(errors).toEqual([]);
+		});
+
+		test("a page has the links to its other languages in its head, and keeps them up to date", async () => {
+			const hreflang = () =>
+				page.evaluate(() =>
+					[
+						...document.head.querySelectorAll<HTMLLinkElement>(
+							'link[rel="alternate"]',
+						),
+					].map((link) => [link.hreflang, link.getAttribute("href")]),
+				);
+			const links = (id: string) => [
+				["en", `${host}/products/${id}`],
+				["tr", `${host}/tr/urunler/${id}`],
+				["x-default", `${host}/auto/products/${id}`],
+			];
+
+			const served = await get("/tr/urunler/5");
+			expect(served.html).toContain(
+				`<link rel="alternate" hreflang="en" href="${host}/products/5"`,
+			);
+
+			await open("/tr/urunler/5");
+			expect(await hreflang()).toEqual(links("5"));
+
+			// Another page has none, and the first one has its own again.
+			await page.click("#to-about");
+			await expect.poll(heading).toBe("Hakkında");
+			expect(await hreflang()).toEqual([]);
+			await page.goBack();
+			await expect.poll(heading).toBe("Ürün 5");
+			expect(await hreflang()).toEqual(links("5"));
+
+			expect(await kept()).toBe(true);
+			expect(errors).toEqual([]);
+		});
+
 		test("the build wrote the page of an address as a file, with its data", async () => {
 			if (dev) return;
 			const client = path.join(ROOT, `dist/${renderer}/client`);

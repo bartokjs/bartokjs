@@ -988,7 +988,7 @@ export default function Layout(
 - **The server renders each page at its addresses.** `about.page.tsx` responds at `/about` with `ctx.params.lang` as `en`, and at `/es/acerca-de` with `es`. A request for the page's own path, `/es/about`, is redirected to `/es/acerca-de`, and `/de/about` gets the catch-all page, or a 404. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md) in Bartok's reference for the ways to define addresses, such as a domain for each language.
 - **A key of `paths` is a page's path without the language**, with its parameters in braces: `/about` for `[lang]/about.page.tsx`, and `/products/{id}` for `[lang]/products/[id].page.tsx`. A page without an entry keeps its path, as at `/es/about`.
 - **The browser finds a page at the same addresses.** A link to `/es/acerca-de` navigates without loading a document. A link or a `navigate()` to `/es/about` goes to `/es/acerca-de`, without a request for `/es/about`.
-- **Create links with `site.href()`**, in a component or in a load function. `site.alternates()` returns a page's address in every language, for a language switcher or for `<link rel="alternate" hreflang>`.
+- **Create links with `site.href()`**, in a component or in a load function. `site.alternates()` returns a page's address in every language, for a language switcher.
 - **A page's data is under the page's address**: `/_app/data/es/acerca-de/data.json`. `pagePathOf(ctx.request)` returns `/es/acerca-de` for that request.
 - **Write the addresses in [`prerender`](#prerendering-pages)**, and not the pages' own paths: `prerender: ["/about", "/es/acerca-de"]`.
 - **A server form is submitted to the page's address.** A mutation or a query in a module under `[lang]` runs with the language of the page that calls it in `ctx.params.lang`. Their paths under `/_app/fn` aren't localized.
@@ -996,6 +996,39 @@ export default function Layout(
 - **The browser imports the addresses' module**, so that module must not import server code. With `addresses`, the browser's entry has Bartok's route matcher in it, which adds about 6 kB (gzipped).
 - **The generated `pages` uses `localizedRoutes()` itself**, for the pages and their data. The app doesn't add it for them. An app with other localized routes uses `localizedRoutes(site)` before those routes, and it can come before `pages` too.
 - `addresses` can also be a string, which names a module whose default export has the addresses.
+
+A page's `<link rel="alternate" hreflang>` elements come from `site.hreflang()`, which returns absolute URLs. Create them in the page's `serverLoad`, and return them from its `head`:
+
+```tsx
+// src/routes/[lang]/products/[id].page.tsx
+import { site } from "../../../addresses.ts";
+import type { Levels } from "../../../routes.gen.ts";
+
+type Level = Levels["[lang]/products/[id].page"];
+
+export function serverLoad(ctx: Level["ctx"]) {
+  const { id } = ctx.params;
+  return {
+    id,
+    links: site.hreflang("/{lang}/products/{id}", "https://example.com", {
+      id,
+    }),
+  };
+}
+
+export const head: Level["head"] = ({ links }) => ({
+  elements: links.map((link) => ({
+    tagName: "link",
+    rel: "alternate",
+    ...link,
+  })),
+});
+```
+
+`byLanguage()` can also add paths that redirect to the visitor's language: `/` with its `root` option, and paths such as `/auto/about` with `auto`. See [Redirecting to the visitor's language](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#redirecting-to-the-visitors-language) for the options.
+
+- **The server responds to such a path**, with a redirect to the page's address in the language of the request's `Accept-Language` header. A link to the path loads a document.
+- **Such a path can't be prerendered**, because its response is a redirect. A [static site](#static-sites) has no server to choose the language.
 
 ## Reserved paths and query parameters
 
