@@ -227,20 +227,59 @@ describe("built", () => {
 
 		await builder.buildApp();
 
-		manifest = JSON.parse(
-			await readFile(join(root, "dist/client/.vite/manifest.json"), "utf8"),
-		);
+		manifest = (
+			await import(
+				pathToFileURL(join(root, "dist/server/bartok-pages-client-manifest.js"))
+					.href
+			)
+		).default;
 		built = await import(
 			pathToFileURL(join(root, "dist/server/server.js")).href
 		);
 	});
 
-	it("builds the client and the server, and leaves the client's manifest where the server imports it", async () => {
-		const written = await import(
-			pathToFileURL(join(root, "dist/server/bartok-pages-client-manifest.js"))
-				.href
+	it("builds the client and the server, and moves the client's manifest to where the server imports it", async () => {
+		expect(Object.keys(manifest)).toContain("src/entry.client.ts");
+		// A host serves the client's folder, so nothing of it stays there.
+		await expect(stat(join(root, "dist/client/.vite"))).rejects.toMatchObject({
+			code: "ENOENT",
+		});
+	});
+
+	it("leaves a manifest that the app's config asked for in the client build", async () => {
+		const builder = await createBuilder({
+			root,
+			configFile: false,
+			logLevel: "silent",
+			plugins: [plugin()],
+			environments: {
+				client: {
+					build: {
+						outDir: "dist/asked/client",
+						manifest: "files.json",
+						rollupOptions: { input: "src/entry.client.ts" },
+					},
+				},
+				ssr: {
+					build: {
+						outDir: "dist/asked/server",
+						rollupOptions: { input: "src/server.ts" },
+					},
+				},
+			},
+		});
+
+		await builder.buildApp();
+
+		const kept = JSON.parse(
+			await readFile(join(root, "dist/asked/client/files.json"), "utf8"),
 		);
-		expect(written.default).toEqual(manifest);
+		const written = await import(
+			pathToFileURL(
+				join(root, "dist/asked/server/bartok-pages-client-manifest.js"),
+			).href
+		);
+		expect(written.default).toEqual(kept);
 	});
 
 	it("gives a module its file and its style sheets, from the client's build", async () => {

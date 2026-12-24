@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, posix, relative, resolve } from "node:path";
 import {
 	isCSSRequest,
@@ -55,7 +55,9 @@ const MANIFEST_FILE = "bartok-pages-client-manifest.js";
  * - In a build, the result is the module's part of the client build's manifest.
  *   The server's import of the manifest is left as it is, and points at a file
  *   next to the server's files. The plugin writes that file once both are
- *   built, so the server can also be built without the client.
+ *   built, so the server can also be built without the client. It then removes
+ *   the manifest from the client build, where a host could serve it, unless
+ *   the app's config asked for a manifest itself.
  *
  * The plugin builds the client before the server, and gives the code of the
  * client build's chunks to the plugins of the server build that have a
@@ -63,6 +65,8 @@ const MANIFEST_FILE = "bartok-pages-client-manifest.js";
  */
 export function assets(options: AssetsOptions): Plugin {
 	let config: ResolvedConfig;
+	// Whether the manifest of the client build is the app's to keep.
+	let kept: boolean | undefined;
 
 	return {
 		name: "bartok-pages:assets",
@@ -71,8 +75,14 @@ export function assets(options: AssetsOptions): Plugin {
 			config = resolved;
 		},
 
-		configEnvironment(name) {
-			if (name === "client") return { build: { manifest: true } };
+		configEnvironment(name, options) {
+			if (name !== "client") return;
+			// The app's config, or a plugin before this one, asked for a
+			// manifest, maybe at a path of its own. Asked once: a builder
+			// resolves a config that was given to it as an object again for
+			// each environment, with what this returned already in it.
+			kept ??= !!options.build?.manifest;
+			if (!kept) return { build: { manifest: true } };
 		},
 
 		resolveId: {
@@ -155,13 +165,11 @@ export function assets(options: AssetsOptions): Plugin {
 			// those are that Cloudflare's plugin sets).
 			const { manifest, outDir } = client.config.build;
 			const folder = resolve(config.root, outDir);
-			const written = await readFile(
-				resolve(
-					folder,
-					typeof manifest === "string" ? manifest : ".vite/manifest.json",
-				),
-				"utf8",
+			const file = resolve(
+				folder,
+				typeof manifest === "string" ? manifest : ".vite/manifest.json",
 			);
+			const written = await readFile(file, "utf8");
 
 			if (!ssr.isBuilt) {
 				// Every chunk is in the manifest, whatever it is named.
@@ -189,6 +197,14 @@ export function assets(options: AssetsOptions): Plugin {
 			);
 			await mkdir(dirname(target), { recursive: true });
 			await writeFile(target, `export default ${written};\n`);
+
+			// The client's folder is what a host serves, and the manifest has
+			// the path of every module of the source. The server has its copy.
+			if (!kept) {
+				await rm(file);
+				// Vite's folder for such files, when nothing else is in it.
+				await rmdir(dirname(file)).catch(() => {});
+			}
 		},
 	};
 }

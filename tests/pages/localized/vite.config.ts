@@ -23,7 +23,6 @@ export default defineConfig({
 	environments: {
 		client: {
 			build: {
-				manifest: true,
 				outDir: `${dist}/client`,
 				rolldownOptions: {
 					input: { "entry.client": `/src/entry.client.${renderer}.ts` },

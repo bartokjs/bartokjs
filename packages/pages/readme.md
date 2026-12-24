@@ -166,13 +166,14 @@ The plugin sets `ssr.noExternal` for this package, so Vite bundles it into the s
 
 ### Vite config defaults
 
-`pages()` sets six parts of Vite's config, each only when the app's own config doesn't set it (a single-page app has fewer; see [Single-page apps](#single-page-apps)):
+`pages()` sets seven parts of Vite's config, each only when the app's own config doesn't set it (a single-page app has fewer; see [Single-page apps](#single-page-apps)):
 
 - `appType` is `"custom"`: The app responds to every request, and Vite serves no `index.html`. Vite's `transformIndexHtml` hooks don't run for a page either, so a plugin that injects tags into an HTML file adds nothing to a page. A page's `head` export adds tags to its document.
 - The client build's input is the browser entry, `src/entry.client.tsx`, or the file that the `clientEntry` option names.
 - `build.assetsDir` is `_app/assets`, so the built scripts and style sheets are under `/_app`, next to the app's data and server function addresses. A file in `/_app/assets` has a hash of its content in its name, so it can be cached forever.
 - The client build's `outDir` is `dist/client`, and the server build's `outDir` is `dist/server`. A `build.outDir` at the top of the app's config applies to both builds instead.
 - The server build's `build.copyPublicDir` is `false`. The `public` folder's files are in the client build, and the server build doesn't get a copy.
+- The client build's `build.manifest` is `true`. The server reads each page's scripts and style sheets from Vite's manifest of the client build. `vite build --app` copies the manifest into the server build and then deletes `.vite/manifest.json` from the client build, because a host that serves every file in `dist/client` would serve the manifest too, and the manifest lists the path of every module in the app's source. If the app's config sets `build.manifest` for the client build, the manifest stays in the client build.
 
 `pages()` also defines two values for the app's code, in every environment. They have the names and the values that vavite defines, so an app can have both plugins:
 
@@ -398,7 +399,6 @@ pages({
 - **`notFound: true` writes `404.html`.** The build requests `/404` and writes the response as `404.html`. The response must be an HTML document, with the status 404 or 200. Add a catch-all page at the root, `[...notFound].page.tsx`, to respond at that path, or name a page's path with `notFound: "/not-found"`. Hosts such as [Cloudflare Pages](https://developers.cloudflare.com/pages/configuration/serving-pages/) and [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-custom-404-page-for-your-github-pages-site) send `404.html` for a path that has no file.
 - **With hydrated pages, `404.html` has the catch-all page as the server rendered it.** Every URL without a file shows that page.
 - **With client-rendered pages, `404.html` is a shell,** and the browser renders the page that matches the URL that it's at: the catch-all page, or a page with a parameter (`/links/nope` matches `links/[slug].page.tsx`). That page must have nothing on the server in any of its levels, such as a `serverLoad`. A URL without a file has no data file either, so the browser can't get the page's data, and it shows the renderer's plain boundary with the status 404. A page with a parameter that loads its data in a `clientLoad` must handle a value that doesn't exist.
-- **`dist/client/.vite/manifest.json` is Vite's manifest of the client build.** The site doesn't request it, so you can delete it before you deploy.
 
 An app whose pages need no server at all can be built without a server entry; see [Single-page apps](#single-page-apps). Not available yet: a check that every page is in `paths`.
 
