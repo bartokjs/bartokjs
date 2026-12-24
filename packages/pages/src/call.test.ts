@@ -4,7 +4,6 @@ import {
 	callKey,
 	callParams,
 	callPath,
-	callPattern,
 	mutation,
 	query,
 	ServerCallError,
@@ -17,11 +16,8 @@ const params = (given: Record<string, string>) =>
 const ACME = JSON.stringify({ org: "acme" });
 
 describe("the path of a function of the server", () => {
-	test("has the build and the ID, and nothing of where the function is", () => {
-		expect(callPattern("abc")).toBe("/_app/fn/{build}/abc");
-		expect(callPath("0a1b", "abc")).toBe("/_app/fn/0a1b/abc");
-		// An app may name its builds itself.
-		expect(callPath("v1/2+é", "abc")).toBe("/_app/fn/v1%2F2%2B%C3%A9/abc");
+	test("has the ID, and nothing of where the function is or of the build", () => {
+		expect(callPath("abc")).toBe("/_app/fn/abc");
 	});
 });
 
@@ -110,7 +106,6 @@ describe("a query in the browser", () => {
 		const asked: { url: string; init: RequestInit }[] = [];
 		const went: string[] = [];
 		setCaller({
-			build: () => "b1",
 			params: () => ({ org: "acme" }),
 			route: () => 2,
 			find: pageOf,
@@ -139,7 +134,7 @@ describe("a query in the browser", () => {
 		const text = stringify(input);
 		expect(asked).toEqual([
 			{
-				url: `/_app/fn/b1/abc/${callKey(ACME + text)}.json?_input=${encodeURIComponent(text)}&${params({ org: "acme" })}`,
+				url: `/_app/fn/abc/${callKey(ACME + text)}.json?_input=${encodeURIComponent(text)}&${params({ org: "acme" })}`,
 				init: { method: "GET", headers: { accept: "application/json" } },
 			},
 		]);
@@ -155,7 +150,7 @@ describe("a query in the browser", () => {
 		expect(await query("abc", "/")()).toBeUndefined();
 		expect(asked).toEqual([
 			{
-				url: `/_app/fn/b1/abc/${callKey("")}.json`,
+				url: `/_app/fn/abc/${callKey("")}.json`,
 				init: { method: "GET", headers: { accept: "application/json" } },
 			},
 		]);
@@ -175,7 +170,7 @@ describe("a query in the browser", () => {
 		expect(await search(long)).toBe(1);
 		const text = stringify(long);
 		expect(asked[1]).toEqual({
-			url: `/_app/fn/b1/abc/${callKey(text)}.json`,
+			url: `/_app/fn/abc/${callKey(text)}.json`,
 			init: {
 				method: "POST",
 				headers: {
@@ -232,7 +227,6 @@ describe("the page that a function of the server is called for", () => {
 	function browser(route: number, params: Record<string, string>) {
 		const asked: string[] = [];
 		setCaller({
-			build: () => "b1",
 			params: () => params,
 			route: () => route,
 			find: pageOf,
@@ -253,7 +247,7 @@ describe("the page that a function of the server is called for", () => {
 		const asked = browser(2, { org: "acme" });
 		await mutation("abc", "/orgs/{org}", [1, 2])();
 		// Nothing of the page's query string goes with it.
-		expect(asked).toEqual([`/_app/fn/b1/abc?${params({ org: "acme" })}`]);
+		expect(asked).toEqual([`/_app/fn/abc?${params({ org: "acme" })}`]);
 	});
 
 	test("is not a page of another folder, whatever its parameters are called", async () => {
@@ -271,7 +265,7 @@ describe("the page that a function of the server is called for", () => {
 	test("is any page for a function with no parameter above it", async () => {
 		const asked = browser(3, { org: "red" });
 		await mutation("abc", "/admin")();
-		expect(asked).toEqual(["/_app/fn/b1/abc"]);
+		expect(asked).toEqual(["/_app/fn/abc"]);
 	});
 
 	test("is the page at an address, where the call says one", async () => {
@@ -283,9 +277,9 @@ describe("the page that a function of the server is called for", () => {
 		await rename.at("../zeta")();
 		await rename.at("http://localhost/orgs/zeta#top")();
 		expect(asked).toEqual([
-			`/_app/fn/b1/abc?${params({ org: "b c" })}`,
-			`/_app/fn/b1/abc?${params({ org: "zeta" })}`,
-			`/_app/fn/b1/abc?${params({ org: "zeta" })}`,
+			`/_app/fn/abc?${params({ org: "b c" })}`,
+			`/_app/fn/abc?${params({ org: "zeta" })}`,
+			`/_app/fn/abc?${params({ org: "zeta" })}`,
 		]);
 	});
 
@@ -319,10 +313,10 @@ describe("the page that a function of the server is called for", () => {
 
 		const text = stringify({ text: "a" });
 		expect(asked).toEqual([
-			`/_app/fn/b1/abc?${params({ org: "acme" })}&invite=x%20y&a=1`,
-			`/_app/fn/b1/def/${callKey(ACME)}.json?${params({ org: "acme" })}&invite=x`,
-			`/_app/fn/b1/def/${callKey(ACME + text)}.json?_input=${encodeURIComponent(text)}&${params({ org: "acme" })}&invite=x`,
-			`/_app/fn/b1/ghi/${callKey("")}.json?preview=1`,
+			`/_app/fn/abc?${params({ org: "acme" })}&invite=x%20y&a=1`,
+			`/_app/fn/def/${callKey(ACME)}.json?${params({ org: "acme" })}&invite=x`,
+			`/_app/fn/def/${callKey(ACME + text)}.json?_input=${encodeURIComponent(text)}&${params({ org: "acme" })}&invite=x`,
+			`/_app/fn/ghi/${callKey("")}.json?preview=1`,
 		]);
 	});
 
@@ -352,7 +346,6 @@ describe("the page that a function of the server is called for", () => {
 	test("a query that is too long for an address is posted, with the query string of the address", async () => {
 		const asked: { url: string; init: RequestInit }[] = [];
 		setCaller({
-			build: () => "b1",
 			params: () => ({}),
 			route: () => 0,
 			find: pageOf,
@@ -370,7 +363,7 @@ describe("the page that a function of the server is called for", () => {
 		await query("def", "/orgs/{org}", [1, 2]).at("/orgs/acme?invite=x")(input);
 		expect(asked).toHaveLength(1);
 		expect(asked[0]!.url).toBe(
-			`/_app/fn/b1/def/${callKey(ACME + stringify(input))}.json?${params({ org: "acme" })}&invite=x`,
+			`/_app/fn/def/${callKey(ACME + stringify(input))}.json?${params({ org: "acme" })}&invite=x`,
 		);
 		expect(asked[0]!.init.method).toBe("POST");
 	});
@@ -385,7 +378,6 @@ describe("a mutation in the browser", () => {
 		const asked: { url: string; init: RequestInit }[] = [];
 		const went: string[] = [];
 		setCaller({
-			build: () => "b1",
 			params: () => ({ org: "acme" }),
 			route: () => 2,
 			find: pageOf,
@@ -427,7 +419,7 @@ describe("a mutation in the browser", () => {
 		});
 		expect(asked).toEqual([
 			{
-				url: `/_app/fn/b1/abc?${params({ org: "acme" })}`,
+				url: `/_app/fn/abc?${params({ org: "acme" })}`,
 				init: {
 					method: "POST",
 					headers: {
@@ -448,7 +440,7 @@ describe("a mutation in the browser", () => {
 		expect(await signOut()).toBeUndefined();
 		expect(asked).toEqual([
 			{
-				url: "/_app/fn/b1/abc",
+				url: "/_app/fn/abc",
 				init: { method: "POST", headers: { accept: "application/json" } },
 			},
 		]);

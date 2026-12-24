@@ -2276,7 +2276,7 @@ function suite(renderer: string, mode: Mode) {
 				// One request, to the function's own address: the page's data
 				// is not asked for again.
 				expect(requests).toEqual([
-					expect.stringMatching(/^POST \/_app\/fn\/[\w-]+\/[0-9a-f]{10}$/),
+					expect.stringMatching(/^POST \/_app\/fn\/[0-9a-f]{10}$/),
 				]);
 				expect(await marked()).toBe(true);
 				expect(errors).toEqual([]);
@@ -2319,7 +2319,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(said).toBe('gave {"org":"acme & co","name":"Ada"}');
 				expect(requests).toEqual([
 					expect.stringMatching(
-						/^POST \/_app\/fn\/[\w-]+\/[0-9a-f]{10}\?_params=%7B%22org%22%3A%22acme%20%26%20co%22%7D$/,
+						/^POST \/_app\/fn\/[0-9a-f]{10}\?_params=%7B%22org%22%3A%22acme%20%26%20co%22%7D$/,
 					),
 				]);
 				expect(errors).toEqual([]);
@@ -2351,7 +2351,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(said).toBe('gave {"org":"acme & co","name":"Ada"}');
 				expect(requests).toEqual([
 					expect.stringMatching(
-						/^POST \/_app\/fn\/[\w-]+\/[0-9a-f]{10}\?_params=%7B%22org%22%3A%22acme%20%26%20co%22%7D$/,
+						/^POST \/_app\/fn\/[0-9a-f]{10}\?_params=%7B%22org%22%3A%22acme%20%26%20co%22%7D$/,
 					),
 				]);
 
@@ -2373,7 +2373,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(said).toBe('gave {"org":"other","role":"owner"}');
 				expect(requests).toEqual([
 					expect.stringMatching(
-						/^GET \/_app\/fn\/[\w-]+\/org-role\/[0-9a-z]{14}\.json\?_params=%7B%22org%22%3A%22other%22%7D&invite=yes$/,
+						/^GET \/_app\/fn\/org-role\/[0-9a-z]{14}\.json\?_params=%7B%22org%22%3A%22other%22%7D&invite=yes$/,
 					),
 				]);
 
@@ -2412,7 +2412,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(requests).toHaveLength(1);
 				const [, address] = /^GET (\S+)$/.exec(requests[0]!)!;
 				expect(address).toMatch(
-					/^\/_app\/fn\/[\w-]+\/[0-9a-f]{10}\/[0-9a-z]{14}\.json\?_input=[^&]+$/,
+					/^\/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]{14}\.json\?_input=[^&]+$/,
 				);
 				expect(await marked()).toBe(true);
 				expect(errors).toEqual([]);
@@ -2434,7 +2434,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(said).toBe('gave "Festina lente"');
 				expect(one).toEqual([
 					expect.stringMatching(
-						/^GET \/_app\/fn\/[\w-]+\/[0-9a-f]{10}\/0toijjq0j8d6g1\.json$/,
+						/^GET \/_app\/fn\/[0-9a-f]{10}\/0toijjq0j8d6g1\.json$/,
 					),
 				]);
 			});
@@ -2449,7 +2449,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(said).toBe("gave 600");
 				expect(requests).toEqual([
 					expect.stringMatching(
-						/^POST \/_app\/fn\/[\w-]+\/[0-9a-f]{10}\/[0-9a-z]{14}\.json$/,
+						/^POST \/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]{14}\.json$/,
 					),
 				]);
 				expect(errors).toEqual([]);
@@ -2469,7 +2469,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(said).toBe('gave {"org":"acme & co","role":"owner"}');
 				expect(requests).toEqual([
 					expect.stringMatching(
-						/^GET \/_app\/fn\/[\w-]+\/org-role\/[0-9a-z]{14}\.json\?_params=%7B%22org%22%3A%22acme%20%26%20co%22%7D$/,
+						/^GET \/_app\/fn\/org-role\/[0-9a-z]{14}\.json\?_params=%7B%22org%22%3A%22acme%20%26%20co%22%7D$/,
 					),
 				]);
 
@@ -2477,20 +2477,37 @@ function suite(renderer: string, mode: Mode) {
 				expect(await call("role")).toBe('gave {"org":"other","role":"guest"}');
 			});
 
+			test("that is in the module of a catch-all page has the rest of the path that the page has", async () => {
+				for (const path of ["/a%20b/c", "/escape%2Fme", ""]) {
+					await open("/page-params/spread" + path);
+					const rest = await page.locator("#param").textContent();
+
+					let said;
+					const requests = await asked(async () => {
+						said = await call("where");
+					});
+					expect(said).toBe(`gave ${JSON.stringify({ rest })}`);
+					expect(requests).toEqual([
+						expect.stringMatching(
+							/^GET \/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]{14}\.json\?_params=[^&]+$/,
+						),
+					]);
+					expect(errors).toEqual([]);
+				}
+			});
+
 			test("is asked with a POST, and is not there under another name", async () => {
 				expect(
-					(await get("/_app/fn/dev/0123456789", { method: "POST" })).status,
+					(await get("/_app/fn/0123456789", { method: "POST" })).status,
 				).toBe(404);
 				expect(
-					(await get("/_app/fn/dev/org-role", { method: "POST" })).status,
+					(await get("/_app/fn/org-role", { method: "POST" })).status,
 				).toBe(404);
 			});
 
-			test("is there for a page of any build, with the parameters of its folder", async () => {
+			test("is there for anything that asks, with the parameters of its folder", async () => {
 				const role = async (query: string) => {
-					const response = await get(
-						`/_app/fn/of-an-earlier-build/org-role/key.json${query}`,
-					);
+					const response = await get(`/_app/fn/org-role/key.json${query}`);
 					return [response.status, await response.text()];
 				};
 				const params = (given: object) =>
@@ -2552,9 +2569,9 @@ function suite(renderer: string, mode: Mode) {
 					// The mutation, and then the query, since the mutation said
 					// that what it has is old.
 					expect(calls(requests)).toEqual([
-						expect.stringMatching(/^POST \/_app\/fn\/[\w-]+\/[0-9a-f]{10}$/),
+						expect.stringMatching(/^POST \/_app\/fn\/[0-9a-f]{10}$/),
 						expect.stringMatching(
-							/^GET \/_app\/fn\/[\w-]+\/[0-9a-f]{10}\/[0-9a-z]+\.json$/,
+							/^GET \/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]+\.json$/,
 						),
 					]);
 					expect(await marked()).toBe(true);

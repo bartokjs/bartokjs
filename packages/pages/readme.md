@@ -763,7 +763,7 @@ export function RenameButton(props: { id: string }) {
 - **Its argument** is a single value, and only with a schema (of any [Standard Schema](https://standardschema.dev) library). The call takes the schema's input, and the function receives the schema's output. Without a schema, the call takes no argument, and the function only receives the context: A value that comes over the network has no type until something has validated it. The value is serialized with devalue in both directions, as a page's data is, so a `Date`, a `Map`, and a `Set` arrive as they were sent.
 - **Its result** is the function's return value, as the value of the promise. Anything else rejects the call with a `ServerCallError`. The error has `status`, and `data` (what the function refused with, `refused(status, data)`, or the name and the details of a named error, `fail()`), `issues` (what the schema reported), or `redirect`. A call that got no response has the status 0, and the reason as its `cause`. If the function throws, the error is reported on the server, and the status is 500.
 - **Only the layouts above its module guard it**, whichever page calls it. Their hooks and before-load functions run before it, and it receives the context that they produced (its type is the layout's `ctx` in `Levels`). A mutation in a page's module is behind everything that the page is behind, and a module outside the pages folder counts as a module of that folder itself.
-- **Its URL** is `/_app/fn/<build>/<id>`. `<build>` is the [build ID](#the-build-id) of the page that calls the function, and the server accepts any value. `<id>` is a hash of the module's path and the variable's name, which reveals neither, or the function's own `id` (see [Moving or renaming a server function](#moving-or-renaming-a-server-function)).
+- **Its URL** is `/_app/fn/<id>`. `<id>` is a hash of the module's path and the variable's name, which reveals neither, or the function's own `id` (see [Moving or renaming a server function](#moving-or-renaming-a-server-function)).
 - **A hook of the app that checks the path doesn't guard it**, because the page's path isn't in the URL. For example, a hook before `pages` that requires a session for every path under `/admin` runs for the pages there, but not for their mutations and queries. Put such a check in the folder's layout. The same applies to the rules of a proxy or a CDN.
 - **Its path parameters come from the current page.** The call sends the ones that the mutation's folder has, in the query string (`_params`), and the layouts' hooks and the function have them in `ctx.params`, as they do for a page. Without them, the server rejects the call with a 400. So a mutation under a folder with a parameter is called from a page under that folder, which is a page behind the same layouts. From any other page, the call is rejected before a request is sent. That includes a page in another folder with a parameter of the same name (`teams/[org]` isn't `orgs/[org]`). A mutation with no parameter above it can be called from anywhere.
 - **From anywhere else, `at()` names the page**: `rename.at("/orgs/acme")(input)` calls the mutation for the page at that URL, which has to be a page under the mutation's folder (anything else is rejected, again before a request is sent). The URL is resolved as a link on the current page is, so `"../other"` works too.
@@ -793,7 +793,7 @@ const found = await search({ text });
 
 The difference is how the request is sent:
 
-- **With a GET, at a URL that's specific to the argument**: the URL that a mutation would have, then a key, and the value itself in the query string: `/_app/fn/<build>/<id>/<key>.json?_input=<the value>&_params=<the path parameters>`. So a cache can store a response, and a response can be a static file: A static file host ignores the query string, and serves the file at the path.
+- **With a GET, at a URL that's specific to the argument**: the URL that a mutation would have, then a key, and the value itself in the query string: `/_app/fn/<id>/<key>.json?_input=<the value>&_params=<the path parameters>`. So a cache can store a response, and a response can be a static file: A static file host ignores the query string, and serves the file at the path.
 - **The key** is a hash of the path parameters and the value, as they're serialized: 14 lowercase letters and digits, however long the value is, so it's a valid file name anywhere. The server doesn't read it. Two values whose keys are in a different order (`{ a, b }` and `{ b, a }`) have different keys. They're only the same call when the same code created both, which is how a page calls a query.
 - **Called with no argument**, a query has a single URL for each set of path parameters, without `_input`.
 - **Called for a URL with a query string** (`search.at("/orgs/acme?invite=…")`), the query has that query string after its own, and so a URL of its own for each: `…/<key>.json?_input=<the value>&_params=<the path parameters>&invite=…`. `_input` and `_params` are reserved for the call, and a URL that has one of them is rejected.
@@ -909,8 +909,6 @@ If you also move or rename the function, give it its current ID with `id`.
 ### The build ID
 
 By default, each build gets a random ID. Set the environment variable `BARTOK_PAGES_BUILD_ID`, or the `buildId` option of `pages()`, when several servers run the same version but are built separately. The commit's hash is a good choice. Otherwise, a navigation that reaches another server than the page came from becomes a full page load. Two versions must never have the same ID, because the browser couldn't tell them apart.
-
-The URL of a mutation or a query has the ID of the page's build. If you keep the server of an earlier build running, a proxy can use it to send the calls of old tabs to that server.
 
 The ID isn't in the client build's files, so a new ID doesn't change their names, and a browser can keep using the ones that it has cached.
 
@@ -1193,7 +1191,7 @@ Bartok Pages reserves two things, and the app is free to name everything else:
 
 - **Paths under `/_app`.**
   - `/_app/data<the page's path>/data.json`: a page's data, which the browser requests when it navigates to the page, with the page's query string. For `/orgs/acme?tab=2`, it's at `/_app/data/orgs/acme/data.json?tab=2`. A hook that depends on the path should call `pagePathOf(ctx.request)`, which returns the page's path for both requests.
-  - `/_app/fn/<build>/<id>`: the mutations and the queries. See [Mutations](#mutations) and [Queries](#queries) for their URLs.
+  - `/_app/fn/<id>`: the mutations and the queries. See [Mutations](#mutations) and [Queries](#queries) for their URLs.
   - `/_app/assets/…`: the scripts and the style sheets that Vite built.
   - A path under `/_app/data` or `/_app/fn` that no page and no server function has gets an empty 404 response, for every method. A catch-all page doesn't handle these paths.
 - **Query parameters whose names begin with an underscore.**

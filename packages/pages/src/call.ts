@@ -9,24 +9,14 @@ import { showThrown, type Thrown } from "./thrown.ts";
 export const CALL_PREFIX = "/_app/fn";
 
 /**
- * Returns the pattern of a server function's route: `/_app/fn`, then the
- * build ID, then the function's ID.
- *
- * The server accepts any build ID, since a tab of an earlier build calls the
- * same function. The build ID is in the path for whatever is in front of the
- * server: a static file host, which chooses a file by its path alone, a
- * cache, or a proxy that has the server of the earlier build.
+ * Returns the path of a server function: `/_app/fn`, then the function's ID.
  *
  * The path does not say where the function is in the app, so a function
- * that is moved keeps its URL as long as it keeps its ID.
+ * that is moved keeps its URL as long as it keeps its ID. It does not say
+ * the build either: a tab of an earlier build calls the same function.
  */
-export function callPattern(id: string): string {
-	return `${CALL_PREFIX}/{build}/${id}`;
-}
-
-/** Returns the path of a server function, for a client of a build. */
-export function callPath(build: string, id: string): string {
-	return `${CALL_PREFIX}/${encodeURIComponent(build)}/${id}`;
+export function callPath(id: string): string {
+	return `${CALL_PREFIX}/${id}`;
 }
 
 /**
@@ -256,8 +246,6 @@ export interface ServerQuery<Input = undefined, Data = unknown> {
  * functions use.
  */
 export interface Caller {
-	/** Returns the ID of the build that the document came from. */
-	build(): string;
 	/** Returns the current page's path parameters. */
 	params(): Readonly<Record<string, string>>;
 	/** Returns the current page's index in the routes, when a page is shown. */
@@ -442,7 +430,7 @@ export function mutation(
 			const { params, search } = placeOf(from, prefix, under, address);
 			return ask(
 				from,
-				callPath(from.build(), id) + queryOf("", params, search),
+				callPath(id) + queryOf("", params, search),
 				input === undefined
 					? { method: "POST", headers: { accept: "application/json" } }
 					: { method: "POST", headers: SENT, body: stringify(input) },
@@ -479,11 +467,7 @@ export function query(
 			const from = started();
 			const text = input === undefined ? "" : stringify(input);
 			const { params, search } = placeOf(from, prefix, under, address);
-			const path =
-				callPath(from.build(), id) +
-				"/" +
-				callKey(params + text) +
-				QUERY_SUFFIX;
+			const path = callPath(id) + "/" + callKey(params + text) + QUERY_SUFFIX;
 			// What is asked without what the query is called with.
 			const bare = path + queryOf("", params, search);
 			if (text === "") {

@@ -66,18 +66,13 @@ function named(
 }
 
 // The address of a function for a page with these parameters, as the browser
-// of a build makes it.
-const fn = (
-	path: string,
-	params?: Record<string, unknown>,
-	input = "",
-	build = "dev",
-) => {
+// makes it.
+const fn = (path: string, params?: Record<string, unknown>, input = "") => {
 	const query = new URLSearchParams({
 		...(input && { _input: input }),
 		...(params && { _params: JSON.stringify(params) }),
 	});
-	return `/_app/fn/${build}/${path}` + (query.size > 0 ? "?" + query : "");
+	return `/_app/fn/${path}` + (query.size > 0 ? "?" + query : "");
 };
 
 const said = async (response: Response) => parse(await response.text());
@@ -550,16 +545,20 @@ describe("a mutation behind layouts", () => {
 		expect(seen).toEqual([["a/b", "ada", "owner", "Ada"]]);
 	});
 
-	test("is at one address wherever it is, for the browser of any build", async () => {
+	test("is at one address, which says nothing of where it is", async () => {
 		const { call, seen } = org(() => ({ role: "owner" }));
-		for (const build of ["dev", "0a1b2c3d", "v1.2%2B3"]) {
-			const response = await call(fn("r1", { org: "acme" }, "", build), {
+		const response = await call(
+			"/_app/fn/r1?_params=%7B%22org%22:%22acme%22%7D",
+			{
 				name: "Ada",
-			});
-			expect(response.status).toBe(200);
+			},
+		);
+		expect(response.status).toBe(200);
+		expect(seen).toHaveLength(1);
+
+		for (const path of ["/_app/fn/orgs/acme/r1", "/_app/fn/dev/r1"]) {
+			expect((await call(path, { name: "Ada" })).status).toBe(404);
 		}
-		expect(seen).toHaveLength(3);
-		expect((await call("/_app/fn/r1", { name: "Ada" })).status).toBe(404);
 	});
 
 	test("has the parameters of its folder alone, whatever else was sent", async () => {

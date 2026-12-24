@@ -1322,14 +1322,14 @@ describe("the paths under /_app that no page and no function has", () => {
 			"/_app/data/nowhere/data.json",
 			"/_app/data",
 			"/_app/fn/a1b2c3",
-			"/_app/fn/dev/a1b2c3/0abc.json",
+			"/_app/fn/a1b2c3/0abc.json",
 		]) {
 			const response = await ask(path);
 			expect([path, response.status]).toEqual([path, 404]);
 			expect(await response.text()).toBe("");
 		}
 
-		expect((await ask("/_app/fn/dev/a1b2c3", "POST")).status).toBe(404);
+		expect((await ask("/_app/fn/a1b2c3", "POST")).status).toBe(404);
 		expect((await ask("/_app/data/data.json", "POST")).status).toBe(404);
 	});
 

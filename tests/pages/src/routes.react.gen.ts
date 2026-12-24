@@ -1677,6 +1677,15 @@ export const pages = plugin<Outside>()
 	)
 	.use(
 		queries({
+			prefix: "/page-params/spread{+rest}",
+			load: {
+				// `where` of src/routes/page-params/spread/[...rest].page.tsx
+				"e0b1a46939": () => import("./routes/page-params/spread/[...rest].page.tsx"),
+			},
+		}),
+	)
+	.use(
+		queries({
 			prefix: "/query",
 			chain: hl8,
 			load: {

@@ -1,7 +1,9 @@
 // The path parameters of a call, on the server. The browser sends them
-// beside the call, and the router never sees them: so they are held here
-// to what the router lets through, and a hook or a function can rely on a
-// parameter of a call as on one of a page.
+// beside the call, and the router never sees them: so what no path could
+// have is refused here (an empty segment, a segment that stands for a
+// folder, a rest that is no path). The router may still have taken a path
+// apart in another way, where a segment has two parameters: a hook or a
+// function checks a parameter of a call against its data, as one of a page.
 import { parseRequestTarget } from "bartokjs/adapter";
 import { CALL_PARAMS, paramsIn } from "./call.ts";
 import { withoutTrailingSlash } from "./payload.ts";

@@ -388,14 +388,6 @@ function inputOf(build: BuildEnvironmentOptions | undefined): unknown {
  */
 export function routes(options: RoutesOptions = {}): Plugin[] {
 	const spa = options.spa === true;
-	const { buildId } = options;
-	// A part of the path of every call (`callPath()`).
-	if (buildId !== undefined && /^\.{0,2}$/.test(buildId)) {
-		throw new Error(
-			`\`buildId\` is ${JSON.stringify(buildId)}, which cannot be a part of a URL's path`,
-		);
-	}
-
 	if (spa && options.prerender !== undefined) {
 		throw new Error(
 			"`spa` does not support `prerender`. Prerendering requests each page from the built server, and a single-page app has no server",

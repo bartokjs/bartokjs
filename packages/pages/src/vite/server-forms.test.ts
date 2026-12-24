@@ -560,6 +560,43 @@ describe("the server forms of an app", () => {
 
 		expect(scanner.stale("src/components/Gone.tsx")).toBe(false);
 	});
+
+	it("are refused when two have the same `id`, of any kind and in any module", async () => {
+		const made = (name: string, kind: string, id: string) =>
+			`import { ${kind} } from "@bartokjs/pages";\nexport const ${name} = ${kind}(() => {}, { id: "${id}" });\n`;
+		const { scan } = serverFormScanner(root, "src", RUNTIME);
+
+		await write("src/one.ts", made("save", "serverMutation", "save-it"));
+		await write("src/two.ts", made("keep", "serverQuery", "save-it"));
+		expect(scan).toThrow(
+			"`save` of src/one.ts and `keep` of src/two.ts would have the same ID on the server (save-it): give one of them another `id`",
+		);
+
+		// One that is the hash of another, too.
+		await write(
+			"src/two.ts",
+			made("keep", "serverForm", formId("src/one.ts", "save", "mutation")),
+		);
+		await write("src/one.ts", made("save", "serverMutation", "save-it"));
+		expect(scan).not.toThrow();
+		await write(
+			"src/one.ts",
+			`import { serverMutation } from "@bartokjs/pages";\nexport const save = serverMutation(() => {});\n`,
+		);
+		expect(scan).toThrow(/would have the same ID .* another `id`$/);
+
+		await write(
+			"src/two.ts",
+			made("a", "serverForm", "same") + made("b", "serverForm", "same"),
+		);
+		await write("src/one.ts", `export {};\n`);
+		expect(scan).toThrow(
+			"`a` of src/two.ts and `b` of src/two.ts would have the same ID",
+		);
+
+		await rm(join(root, "src/one.ts"));
+		await rm(join(root, "src/two.ts"));
+	});
 });
 
 describe("the written routes of an app with server forms", () => {

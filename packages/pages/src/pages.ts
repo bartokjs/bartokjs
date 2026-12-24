@@ -50,7 +50,7 @@ import {
 } from "./payload.ts";
 import {
 	CALL_PREFIX,
-	callPattern,
+	callPath,
 	QUERY_SUFFIX,
 	type CallResult,
 } from "./call.ts";
@@ -767,7 +767,7 @@ function callRoutes(
 			return (given instanceof BartokResponse && redirectOf(given)) || given;
 		};
 
-		const pattern = callPattern(id);
+		const pattern = callPath(id);
 		if (kind === "mutation") {
 			routes = routes.post(pattern, params, front(), ...between, handler);
 			continue;
