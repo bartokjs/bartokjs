@@ -4,6 +4,7 @@ export type {
 	Addresses,
 	AddressesOf,
 	Alternate,
+	HreflangLink,
 } from "./addresses.ts";
 
 export { byLanguage, bySegment } from "./by-language.ts";

@@ -72,6 +72,7 @@ An address has three properties:
 - **`pattern`** is the pattern of the address's path. Its parameters are parameters of the route.
 - **`params`** has the parameter values that the address stands for, such as `{ lang: "es" }`. A request for the address has them in `ctx.params`, and `href()` returns the address for them.
 - **`host`** is the host that the address is on, for a domain for each language. A host without a port matches every port. An address without a host is on every host.
+- **`language`** is the language tag of the address's pages, such as `es`. It's optional. [`hreflang()`](#hreflang-links) and the [redirect to the visitor's language](#redirecting-to-the-visitors-language) use it, and `byLanguage()` sets it.
 
 The function is called once for each pattern. When it returns `undefined` or an empty array, the route is left as it is. Two addresses of a route can't have the same pattern on the same host.
 
@@ -84,6 +85,7 @@ The function is called once for each pattern. When it returns `undefined` or an 
   - **`paths`** has the language's translated paths. A key is the path that a route's pattern has after the language parameter, and its value is that path in the language: `{ "/products/{id}": "/productos/{id}" }` puts `/{lang}/products/{id}` at `/es/productos/{id}`. The key for `/{lang}` is `/`. A path without an entry stays as it is.
   - **`host`** is the host of the language's pages. With `{ prefix: "/", host: "example.es" }`, the Spanish pages are at `example.es/…`.
 - **`param`** is the name of the language parameter. By default, it's `lang`.
+- **`root`** and **`auto`** add the paths that [redirect to the visitor's language](#redirecting-to-the-visitors-language).
 
 A route whose pattern doesn't start with the parameter has no addresses, and stays as it is: `/health`, or `/api/{lang}/prices`.
 
@@ -164,15 +166,107 @@ site.href("/{lang}/products/{id}", { lang: "en", id: "5" }); // "/products/5"
 - **A route without addresses** has its own pattern as its address.
 - **It throws** when no address has the given parameters, such as a language that isn't in the list.
 
-`site.alternates(pattern, params)` returns every address of a route, for a language switcher or for `<link rel="alternate" hreflang>`:
+`site.alternates(pattern, params)` returns the address of a route in every language, for a language switcher:
 
 ```ts
 site.alternates("/{lang}/products/{id}", { id: "5" });
 // [
-//   { params: { lang: "en" }, href: "/products/5" },
-//   { params: { lang: "es" }, href: "/es/productos/5" },
+//   { params: { lang: "en" }, href: "/products/5", language: "en" },
+//   { params: { lang: "es" }, href: "/es/productos/5", language: "es" },
 // ]
 ```
+
+See [`hreflang` links](#hreflang-links) for the `<link rel="alternate">` elements between the languages.
+
+## Redirecting to the visitor's language
+
+A path without a language can redirect to the page in the visitor's language, by the request's `Accept-Language` header. `byLanguage()` has two options for it. `root` redirects `/`, for a site where every language has a prefix. `auto` adds a redirecting path for every route, for a link that goes to readers of every language, such as a link in an email or in a social media post:
+
+```ts
+import { addresses, byLanguage } from "bartokjs/localized-routes";
+
+export const site = addresses(
+  byLanguage({
+    languages: {
+      en: {},
+      es: { paths: { "/about": "/acerca-de" } },
+    },
+    root: true,
+    auto: "/auto",
+  }),
+);
+```
+
+| Request                | `Accept-Language`  | Response                      |
+| ---------------------- | ------------------ | ----------------------------- |
+| `GET /`                | `es-MX, en;q=0.5`  | A 302 redirect to `/es`       |
+| `GET /auto/about?ad=1` | `es`               | A 302 to `/es/acerca-de?ad=1` |
+| `GET /auto/about`      | `de`, or no header | A 302 redirect to `/en/about` |
+| `GET /es/acerca-de`    | `en`               | The Spanish page, as always   |
+
+- **`root`** redirects `/` to the home page, which is the route `/{lang}`. Every language must have a prefix or a host, because a language with the prefix `/` has its home page at `/`.
+- **`auto`** is the prefix of the redirecting paths. The rest of such a path is the route's own, without a translation: `/auto/about`, `/auto/products/5`. With `auto: "/"`, every path without a language redirects.
+- **The language is chosen as [`acceptLanguage()`](content-negotiation.md) chooses it**, among the languages in `languages`. A client that accepts none of them gets the first one. Search engine crawlers usually send no `Accept-Language` header.
+- **The response is a 302** with the request's query string and `vary: accept-language`, for `GET` and `HEAD` requests.
+- **A page in a language is never redirected to another language.** Only these paths redirect. Google [recommends against](https://developers.google.com/search/docs/specialty/international/managing-multi-regional-sites) redirecting a visitor from one language's page to another's, and recommends links between the versions instead.
+
+To send a returning visitor to the language that they chose, add your own route for `/`. A route that you write is tried before the redirect, and `NO_MATCH` leaves the request to the redirect:
+
+```ts
+import { bartok, empty, html, NO_MATCH } from "bartokjs";
+import { cookie } from "bartokjs/cookie";
+import {
+  addresses,
+  byLanguage,
+  localizedRoutes,
+} from "bartokjs/localized-routes";
+
+const site = addresses(
+  byLanguage({ languages: { en: {}, es: {} }, root: true }),
+);
+
+const app = bartok()
+  .use(cookie())
+  .use(localizedRoutes(site))
+  .get("/", (ctx) => {
+    const lang = ctx.cookie.get("lang");
+    return lang === "en" || lang === "es"
+      ? empty({
+          status: 302,
+          headers: { location: site.href("/{lang}", { lang }) },
+        })
+      : NO_MATCH;
+  })
+  .get("/{lang}", (ctx) => html(`<html lang="${ctx.params.lang}">…</html>`));
+```
+
+In a function of your own for `addresses()`, such a path is an address with `negotiated: true` and no `params`. `localizedRoutes()` redirects it to one of the route's addresses that have a `language`, and the first of those is the default.
+
+## `hreflang` links
+
+Search engines find the other languages of a page through `<link rel="alternate" hreflang>` elements. `site.hreflang(pattern, base, params)` returns what those elements need:
+
+```ts
+const links = site.hreflang("/{lang}/products/{id}", "https://example.com", {
+  id: "5",
+});
+// [
+//   { hreflang: "en", href: "https://example.com/en/products/5" },
+//   { hreflang: "es", href: "https://example.com/es/productos/5" },
+//   { hreflang: "x-default", href: "https://example.com/auto/products/5" },
+// ]
+
+const elements = links
+  .map(
+    (l) => `<link rel="alternate" hreflang="${l.hreflang}" href="${l.href}">`,
+  )
+  .join("");
+```
+
+- **The URLs are absolute**, as `hreflang` requires. `base` is a URL of the site: its origin as a string, or the request's URL (`ctx.request.toURL()`). An address with a `host` gets the scheme of `base`.
+- **Every language's page gets the same list**, with its own URL in it.
+- **`x-default`** is the route's redirecting path, when it has one: the `auto` path, or `/` for the home page with `root`. Without one, the list has no `x-default`.
+- **A language's tag is its key in `languages`**, so use tags that `hreflang` accepts, such as `es` or `pt-BR`.
 
 ## How requests are handled
 
@@ -225,6 +319,7 @@ matcher.match("/de/about"); // undefined
 - **The second argument** has the routes' own patterns. A match names a route by its index in that array.
 - **The third argument** is the host that the requests would have, which decides between addresses with a `host`. In a browser, it's `location.host`. An address on another host doesn't match.
 - **`match(path)`** takes a path without a query string, and returns what a `GET` request for it gets: the route with its parameters, the address that the path is redirected to, or `undefined` when none of the routes responds there. A redirect to an address with a host starts with `//` and the host.
+- **A path that redirects to the visitor's language** matches as `{ negotiated: true }`. Only the server can choose the language, so a router should load that URL as a document.
 
 Bartok Pages uses it for its navigation, so an app with pages doesn't call it.
 

@@ -89,11 +89,20 @@ describe("byLanguage()", () => {
 
 	test("gives each language an address, with its path for the route's", () => {
 		expect(of("/{lang}/products/{id}/new")).toEqual([
-			{ pattern: "/products/{id}/new", params: { lang: "en" } },
-			{ pattern: "/tr/urunler/{id}/yeni", params: { lang: "tr" } },
+			{
+				pattern: "/products/{id}/new",
+				params: { lang: "en" },
+				language: "en",
+			},
+			{
+				pattern: "/tr/urunler/{id}/yeni",
+				params: { lang: "tr" },
+				language: "tr",
+			},
 			{
 				pattern: "/at/de/products/{id}/new",
 				params: { lang: "de" },
+				language: "de",
 				host: "example.at",
 			},
 		]);
@@ -150,7 +159,7 @@ describe("byLanguage()", () => {
 			languages: { en: { paths: Object.create({ "/about": "/x" }) } },
 		});
 		expect(other("/{locale}/about")).toEqual([
-			{ pattern: "/en/about", params: { locale: "en" } },
+			{ pattern: "/en/about", params: { locale: "en" }, language: "en" },
 		]);
 		expect(other("/{lang}/about")).toBeUndefined();
 	});
@@ -205,6 +214,71 @@ describe("byLanguage()", () => {
 		);
 		expect(() => bad("/{lang}/files{+rest}")).toThrow("the same parameters");
 		expect(() => bad("/{lang}/users/{id}")).toThrow("the same parameters");
+	});
+});
+
+describe("byLanguage() with paths that redirect to a language", () => {
+	test("`auto` gives every route a negotiated address under the prefix", () => {
+		const of = byLanguage({
+			languages: {
+				en: { prefix: "/" },
+				tr: { paths: { "/about": "/hakkinda" } },
+			},
+			auto: "/auto",
+		});
+		expect(of("/{lang}/about")).toEqual([
+			{ pattern: "/about", params: { lang: "en" }, language: "en" },
+			{ pattern: "/tr/hakkinda", params: { lang: "tr" }, language: "tr" },
+			// The route's own path, and no language's.
+			{ pattern: "/auto/about", negotiated: true },
+		]);
+		expect(of("/{lang}")![2]).toEqual({ pattern: "/auto", negotiated: true });
+		expect(of("/{lang}/products/{id}")![2]!.pattern).toBe(
+			"/auto/products/{id}",
+		);
+		expect(of("/health")).toBeUndefined();
+	});
+
+	test("`root` gives the home page a negotiated address at the root", () => {
+		const of = byLanguage({ languages: { en: {}, tr: {} }, root: true });
+		expect(of("/{lang}")).toEqual([
+			{ pattern: "/en", params: { lang: "en" }, language: "en" },
+			{ pattern: "/tr", params: { lang: "tr" }, language: "tr" },
+			{ pattern: "/", negotiated: true },
+		]);
+		expect(of("/{lang}/about")).toHaveLength(2);
+	});
+
+	test("`auto` can be the root, for every path without a language", () => {
+		const of = byLanguage({
+			languages: { en: {}, tr: {} },
+			auto: "/",
+			root: true,
+		});
+		expect(of("/{lang}")!.slice(2)).toEqual([
+			{ pattern: "/", negotiated: true },
+		]);
+		expect(of("/{lang}/about")!.slice(2)).toEqual([
+			{ pattern: "/about", negotiated: true },
+		]);
+	});
+
+	test("refuses `auto` without a slash, and `root` where a language is there", () => {
+		expect(() => byLanguage({ languages: { en: {} }, auto: "auto" })).toThrow(
+			'`auto` must start with a slash, as in "/auto". Got "auto"',
+		);
+		expect(() =>
+			byLanguage({ languages: { en: { prefix: "/" }, tr: {} }, root: true }),
+		).toThrow(
+			'`root` requires a prefix or a host for every language. The home page of "en" is at /',
+		);
+		// A language with a host has its own root.
+		expect(() =>
+			byLanguage({
+				languages: { en: { prefix: "/", host: "example.com" }, tr: {} },
+				root: true,
+			}),
+		).not.toThrow();
 	});
 });
 
@@ -296,9 +370,17 @@ describe("href()", () => {
 describe("alternates()", () => {
 	test("has every address of a page, each with its own parameters", () => {
 		expect(site.alternates("/{lang}/products/{id}", { id: "5" })).toEqual([
-			{ params: { lang: "en" }, href: "/products/5" },
-			{ params: { lang: "tr" }, href: "/tr/%C3%BCr%C3%BCnler/5" },
-			{ params: { lang: "fr" }, href: "//example.fr/produits/5" },
+			{ params: { lang: "en" }, href: "/products/5", language: "en" },
+			{
+				params: { lang: "tr" },
+				href: "/tr/%C3%BCr%C3%BCnler/5",
+				language: "tr",
+			},
+			{
+				params: { lang: "fr" },
+				href: "//example.fr/produits/5",
+				language: "fr",
+			},
 		]);
 		// With the parameters of the page that is shown, as they are.
 		expect(
@@ -307,6 +389,212 @@ describe("alternates()", () => {
 				.map((alternate) => alternate.href),
 		).toEqual(["/about", "/tr/hakkinda", "//example.fr/a-propos"]);
 		expect(site.alternates("/health")).toEqual([]);
+	});
+});
+
+describe("a negotiated address", () => {
+	const auto = addresses(
+		byLanguage({
+			languages: {
+				en: { prefix: "/" },
+				tr: { paths: { "/about": "/hakkinda" } },
+				fr: { prefix: "/", host: "example.fr" },
+			},
+			auto: "/auto",
+		}),
+	);
+
+	test("is no address of href() or of alternates()", () => {
+		expect(auto.href("/{lang}/about", { lang: "tr" })).toBe("/tr/hakkinda");
+		expect(() => auto.href("/{lang}/about", { lang: "auto" })).toThrow(
+			"has no address for the parameters",
+		);
+		expect(() => auto.href("/{lang}/about", {} as { lang: string })).toThrow(
+			"has no address for the parameters",
+		);
+		expect(
+			auto.alternates("/{lang}/about").map((alternate) => alternate.href),
+		).toEqual(["/about", "/tr/hakkinda", "//example.fr/about"]);
+	});
+
+	test("hreflang() has a link for each language, and the negotiated address as the default", () => {
+		expect(
+			auto.hreflang("/{lang}/products/{id}", "https://example.com/x?y=1", {
+				id: "a b",
+			}),
+		).toEqual([
+			{ hreflang: "en", href: "https://example.com/products/a%20b" },
+			{ hreflang: "tr", href: "https://example.com/tr/products/a%20b" },
+			{ hreflang: "fr", href: "https://example.fr/products/a%20b" },
+			{
+				hreflang: "x-default",
+				href: "https://example.com/auto/products/a%20b",
+			},
+		]);
+		// The base can be a URL, and its scheme is the other hosts' too.
+		expect(
+			auto
+				.hreflang("/{lang}", new URL("http://localhost:3000/tr"))
+				.map((link) => link.href),
+		).toEqual([
+			"http://localhost:3000/",
+			"http://localhost:3000/tr",
+			"http://example.fr/",
+			"http://localhost:3000/auto",
+		]);
+	});
+
+	test("hreflang() has no default without a negotiated address, and nothing without a language", () => {
+		expect(
+			site
+				.hreflang("/{lang}/about", "https://example.com")
+				.map((link) => [link.hreflang, link.href]),
+		).toEqual([
+			["en", "https://example.com/about"],
+			["tr", "https://example.com/tr/hakkinda"],
+			["fr", "https://example.fr/a-propos"],
+		]);
+		expect(site.hreflang("/health", "https://example.com")).toEqual([]);
+
+		const plain = addresses(() => [
+			{ pattern: "/a", params: { v: "1" } },
+			{ pattern: "/b", params: { v: "2" }, language: "en" },
+			{ pattern: "/c", params: { v: "3" }, language: "en" },
+		]);
+		// One link for a language: the first address that has it.
+		expect(plain.hreflang("/{v}", "https://example.com")).toEqual([
+			{ hreflang: "en", href: "https://example.com/b" },
+		]);
+	});
+
+	const handle = createFetchHandler(
+		bartok()
+			.use(localizedRoutes(auto))
+			.get("/{lang}", show)
+			.get("/{lang}/about", show)
+			.get("/{lang}/products/{id}", show)
+			.post("/{lang}/products", show)
+			.post("/{lang}/about", show)
+			.get("{+rest}", () => text("no such page", { status: 404 }))
+			.createHandler(),
+	);
+	const ask = async (
+		path: string,
+		language?: string,
+		init?: RequestInit & { host?: string },
+	) => {
+		const response = await handle(
+			new Request(`http://${init?.host ?? "example.com"}${path}`, {
+				...init,
+				headers: language === undefined ? {} : { "accept-language": language },
+			}),
+		);
+		return response.status === 302
+			? `302 ${response.headers.get("location")}`
+			: response.status;
+	};
+
+	test("redirects to the address in the client's language", async () => {
+		expect(await ask("/auto/about", "tr-TR,tr;q=0.9,en;q=0.8")).toBe(
+			"302 /tr/hakkinda",
+		);
+		expect(await ask("/auto/about", "en-GB")).toBe("302 /about");
+		expect(await ask("/auto/about", "de, fr;q=0.5, en;q=0.1")).toBe(
+			"302 //example.fr/about",
+		);
+		expect(await ask("/auto/products/a%20b", "tr")).toBe(
+			"302 /tr/products/a%20b",
+		);
+		expect(await ask("/auto", "tr")).toBe("302 /tr");
+		expect(await ask("/auto/", "en")).toBe("302 /");
+	});
+
+	test("redirects to the first language for a client that accepts none", async () => {
+		expect(await ask("/auto/about")).toBe("302 /about");
+		expect(await ask("/auto/about", "de")).toBe("302 /about");
+		expect(await ask("/auto/about", "*")).toBe("302 /about");
+		expect(await ask("/auto/about", "en;q=0, tr;q=0")).toBe("302 /about");
+	});
+
+	test("keeps the query string, and says what the answer depends on", async () => {
+		const response = await handle(
+			new Request("http://example.com/auto/about?x=1&y", {
+				headers: { "accept-language": "tr" },
+			}),
+		);
+		expect(response.status).toBe(302);
+		expect(response.headers.get("location")).toBe("/tr/hakkinda?x=1&y");
+		expect(response.headers.get("vary")).toBe("accept-language");
+		expect(await response.text()).toBe("");
+
+		expect(await ask("/auto/about", "tr", { method: "HEAD" })).toBe(
+			"302 /tr/hakkinda",
+		);
+	});
+
+	test("is for GET alone, and for a route that has one", async () => {
+		// The page's own route for POST has no negotiated address.
+		expect(await ask("/auto/about", "tr", { method: "POST" })).toBe(405);
+		// And a route for POST alone has none at all: the catch-all answers.
+		expect(await ask("/auto/products", "tr")).toBe(404);
+		expect(await ask("/auto/nothing", "tr")).toBe(404);
+	});
+
+	test("`root` redirects the root to a language's home page", async () => {
+		const prefixed = addresses(
+			byLanguage({ languages: { en: {}, tr: {} }, root: true }),
+		);
+		const root = createFetchHandler(
+			bartok()
+				.use(localizedRoutes(prefixed))
+				.get("/{lang}", show)
+				.get("/{lang}/about", show)
+				.createHandler(),
+		);
+		const at = async (path: string, language: string) => {
+			const response = await root(
+				new Request("http://example.com" + path, {
+					headers: { "accept-language": language },
+				}),
+			);
+			return [response.status, response.headers.get("location")];
+		};
+
+		expect(await at("/", "tr")).toEqual([302, "/tr"]);
+		expect(await at("/?x=1", "de")).toEqual([302, "/en?x=1"]);
+		expect(await at("/tr", "en")).toEqual([200, null]);
+		expect(await at("/about", "tr")).toEqual([404, null]);
+	});
+
+	test("with a host, redirects on that host alone", async () => {
+		const hosted = addresses(() => [
+			{ pattern: "/en", params: { lang: "en" }, language: "en" },
+			{ pattern: "/go", negotiated: true, host: "example.com" },
+		]);
+		const one = createFetchHandler(
+			bartok()
+				.use(localizedRoutes(hosted))
+				.get("/{lang}", show)
+				.createHandler(),
+		);
+		const status = async (host: string) =>
+			(await one(new Request(`http://${host}/go`))).status;
+
+		expect(await status("example.com")).toBe(302);
+		expect(await status("example.com:8080")).toBe(302);
+		expect(await status("example.org")).toBe(404);
+	});
+
+	test("refuses a route that has no language to redirect to", () => {
+		const none = addresses(() => [
+			{ pattern: "/en", params: { lang: "en" } },
+			{ pattern: "/go", negotiated: true },
+		]);
+		expect(() =>
+			bartok().use(localizedRoutes(none)).get("/{lang}", show).createHandler(),
+		).toThrow(
+			"The route /{lang} has the negotiated address /go, and no address with a `language` to redirect to",
+		);
 	});
 });
 
@@ -527,7 +815,17 @@ describe("addressMatcher()", () => {
 					{ pattern: "/{lang}/own", params: { lang: "en" } },
 					{ pattern: "/tr/kendi", params: { lang: "tr" } },
 				]
-			: site.of(pattern),
+			: pattern.startsWith("/{lang}")
+				? [
+						...site.of(pattern),
+						{ pattern: "/auto" + pattern.slice(7), negotiated: true },
+						{
+							pattern: "/fr-auto" + pattern.slice(7),
+							negotiated: true,
+							host: "example.fr",
+						},
+					]
+				: site.of(pattern),
 	);
 
 	// The server's answer, in the matcher's words.
@@ -544,6 +842,7 @@ describe("addressMatcher()", () => {
 			if (response.status === 308) {
 				return { redirect: response.headers.get("location") };
 			}
+			if (response.status === 302) return { negotiated: true };
 			return response.status === 200 ? await response.json() : undefined;
 		};
 	};
@@ -583,6 +882,14 @@ describe("addressMatcher()", () => {
 				"/tr/hakk%C4%B1nda",
 				"/%61bout",
 				"/tr/./hakkinda",
+				"/auto",
+				"/auto/",
+				"/auto/about",
+				"/auto/products/5",
+				"/auto/own",
+				"/auto/nothing",
+				"/fr-auto/about",
+				"/fr-auto",
 			]) {
 				expect(matcher.match(path), `${host}${path}`).toEqual(
 					await ask(host, path),

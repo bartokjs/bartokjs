@@ -27,14 +27,23 @@ export type AddressMatch =
 	| {
 			/** The address that the server redirects the path to. */
 			redirect: string;
+	  }
+	| {
+			/**
+			 * The path is a negotiated address: the server redirects it to the
+			 * address in the language that the client prefers, which only a
+			 * request finds out.
+			 */
+			negotiated: true;
 	  };
 
 /** A matcher of routes at their addresses, from `addressMatcher()`. */
 export interface AddressMatcher {
 	/**
 	 * Returns what a `GET` request for a path gets from an app with
-	 * `localizedRoutes()`: the route that responds, with its parameters, or
-	 * the address that the path is redirected to. Returns `undefined` for a
+	 * `localizedRoutes()`: the route that responds, with its parameters, the
+	 * address that the path is redirected to, or that the path is a
+	 * negotiated address. Returns `undefined` for a
 	 * path that none of the routes responds at, and for a path that is no
 	 * valid request path.
 	 *
@@ -49,6 +58,7 @@ interface Entry {
 	route: number;
 	params?: Readonly<Record<string, string>> | undefined;
 	guard?: readonly Address[];
+	negotiated?: boolean;
 }
 
 /**
@@ -96,7 +106,12 @@ export function addressMatcher(
 			if (address.host !== undefined && !isOnHost(host, address.host)) {
 				continue;
 			}
-			add(address.pattern, { route, params: address.params });
+			add(
+				address.pattern,
+				address.negotiated
+					? { route, negotiated: true }
+					: { route, params: address.params },
+			);
 		}
 	});
 
@@ -109,7 +124,8 @@ export function addressMatcher(
 			let declined: Set<number> | undefined;
 			let found = matcher.find("GET", path);
 			while (found.found) {
-				const { route, params, guard } = entries[found.data]!;
+				const { route, params, guard, negotiated } = entries[found.data]!;
+				if (negotiated) return { negotiated: true };
 				if (!guard) {
 					return {
 						route,

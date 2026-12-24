@@ -31,14 +31,33 @@ export interface ByLanguageOptions {
 	 * default, `"lang"`, for patterns such as `/{lang}/products/{id}`.
 	 */
 	param?: string;
-	/** The languages, by the value that the parameter has for each. */
+	/**
+	 * The languages, by the value that the parameter has for each, which is
+	 * the language's tag: `en`, `es`, `pt-BR`. The first one is the default
+	 * language of the redirects of `auto` and `root`.
+	 */
 	languages: Readonly<Record<string, LanguageOptions>>;
+	/**
+	 * Prefix of the paths that redirect to the client's language, such as
+	 * `"/auto"`: `/auto/products/5` then redirects to `/products/5` or to
+	 * `/es/productos/5`, by the request's `Accept-Language` header. The rest
+	 * of such a path is the route's own, without a translation. By default,
+	 * there are no such paths.
+	 */
+	auto?: string;
+	/**
+	 * Whether `/` redirects to the home page in the client's language, which
+	 * is the route `/{lang}`. For a site where every language has a prefix
+	 * or a host. By default, `false`.
+	 */
+	root?: boolean;
 }
 
 /**
  * Creates the function of `addresses()` for routes whose patterns start
  * with a language parameter. Each language has an address for every such
- * route: its prefix, and its path for the rest of the pattern.
+ * route: its prefix, and its path for the rest of the pattern. Each
+ * address has the language's tag as its `language`.
  *
  * ```ts
  * export const site = addresses(
@@ -60,20 +79,32 @@ export interface ByLanguageOptions {
  * For a route that needs other addresses, call the returned function from
  * a function of your own.
  *
- * @throws {TypeError} From the returned function, when a translated path
- * does not start with a slash, or does not have the parameters of the path
- * that it translates.
+ * @throws {TypeError} When a prefix or `auto` does not start with a slash,
+ * and when `root` is set and a language has neither a prefix nor a host.
+ * From the returned function, when a translated path does not start with a
+ * slash, or does not have the parameters of the path that it translates.
  */
 export function byLanguage(options: ByLanguageOptions): AddressesOf {
 	const param = options.param ?? "lang";
 	const first = `/{${param}}`;
+	const { auto, root = false } = options;
 	const languages = Object.entries(options.languages);
-	for (const [tag, { prefix }] of languages) {
+	for (const [tag, { prefix, host }] of languages) {
 		if (prefix !== undefined && !prefix.startsWith("/")) {
 			throw new TypeError(
 				`byLanguage: the prefix of "${tag}" must start with a slash, as in "/${tag}". Got ${JSON.stringify(prefix)}`,
 			);
 		}
+		if (root && prefix === "/" && host === undefined) {
+			throw new TypeError(
+				`byLanguage: \`root\` requires a prefix or a host for every language. The home page of "${tag}" is at /`,
+			);
+		}
+	}
+	if (auto !== undefined && !auto.startsWith("/")) {
+		throw new TypeError(
+			`byLanguage: \`auto\` must start with a slash, as in "/auto". Got ${JSON.stringify(auto)}`,
+		);
 	}
 
 	return (pattern) => {
@@ -82,7 +113,7 @@ export function byLanguage(options: ByLanguageOptions): AddressesOf {
 		}
 
 		const path = pattern.slice(first.length) || "/";
-		return languages.map(([tag, language]): Address => {
+		const list = languages.map(([tag, language]): Address => {
 			const { prefix = "/" + tag, host, paths } = language;
 			const own =
 				typeof paths === "function"
@@ -108,10 +139,23 @@ export function byLanguage(options: ByLanguageOptions): AddressesOf {
 				pattern:
 					(prefix === "/" ? "" : prefix) + (rest === "/" ? "" : rest) || "/",
 				params: { [param]: tag },
+				language: tag,
 			};
 			if (host !== undefined) address.host = host;
 			return address;
 		});
+
+		// The paths without a language, which redirect to one.
+		const negotiated = new Set<string>();
+		if (auto !== undefined) {
+			negotiated.add((auto === "/" ? "" : auto) + (path === "/" ? "" : path));
+		}
+		if (root && path === "/") negotiated.add("");
+		for (const own of negotiated) {
+			list.push({ pattern: own || "/", negotiated: true });
+		}
+
+		return list;
 	};
 }
 

@@ -1,3 +1,4 @@
+import { acceptLanguage } from "../accept.ts";
 import { defineMeta, NO_MATCH } from "../composer.ts";
 import { chain } from "../http.ts";
 import type { BaseContext } from "../request.ts";
@@ -36,6 +37,12 @@ type InRoute = BaseContext & { params: Readonly<Record<string, string>> };
  * An address with the route's own pattern is the exception: the route
  * responds there itself, for the address's `params`.
  *
+ * A negotiated address is a route of its own, for `GET`: it redirects to
+ * the route's address in the language that the client prefers, with a 302,
+ * the query string, and `vary: accept-language`. The languages are those
+ * of the route's addresses that have a `language`, and the first of them
+ * is for a client that accepts none.
+ *
  * An address with a `host` only matches requests for that host
  * (`ctx.request.rawHost`), and is tried before an address without a host
  * that has the same pattern. A route without addresses is not changed, and
@@ -43,9 +50,14 @@ type InRoute = BaseContext & { params: Readonly<Record<string, string>> };
  * its addresses.
  *
  * @param addresses The app's addresses, from `addresses()`.
+ * @throws {TypeError} When the handler is created, for a route with a
+ * negotiated address and no address that has a `language`.
  */
 export function localizedRoutes(addresses: Addresses<any>) {
-	return chain().onRoutesResolved(({ routes, alias, use }) => {
+	return chain().onRoutesResolved(({ routes, add, alias, use }) => {
+		// Two routes can have one pattern, with a method each.
+		const redirecting = new Set<string>();
+
 		for (const route of routes) {
 			if (localizedBy.get(route) !== undefined) continue;
 
@@ -63,6 +75,22 @@ export function localizedRoutes(addresses: Addresses<any>) {
 				if (address.pattern === route.pattern) continue;
 
 				const { host } = address;
+				if (address.negotiated) {
+					const key = `${host?.toLowerCase() ?? ""} ${address.pattern}`;
+					if (
+						(route.method === "GET" || route.method === "") &&
+						!redirecting.has(key)
+					) {
+						redirecting.add(key);
+						add(
+							"GET",
+							address.pattern,
+							negotiate(route.pattern, address, list),
+						);
+					}
+					continue;
+				}
+
 				alias(route, address.pattern, {
 					...(address.params && { params: address.params }),
 					...(host !== undefined && {
@@ -81,6 +109,49 @@ export function localizedRoutes(addresses: Addresses<any>) {
 			);
 		}
 	});
+}
+
+// What a request for a negotiated address gets: the way to the route's
+// address in the client's language.
+function negotiate(pattern: string, own: Address, list: readonly Address[]) {
+	const offered: Record<string, Address> = {};
+	let first: Address | undefined;
+	for (const address of list) {
+		const { language } = address;
+		if (address.negotiated || language === undefined) continue;
+		first ??= address;
+		if (!Object.hasOwn(offered, language)) offered[language] = address;
+	}
+	if (!first) {
+		throw new TypeError(
+			`The route ${pattern} has the negotiated address ${own.pattern}, and no address with a \`language\` to redirect to`,
+		);
+	}
+	const fallback = first;
+
+	return (ctx: InRoute) => {
+		const { request } = ctx;
+		if (own.host !== undefined && !isOnHost(request.rawHost, own.host)) {
+			return NO_MATCH;
+		}
+
+		const address =
+			acceptLanguage(request.headers.get("accept-language"), offered) ??
+			fallback;
+		const location = hrefOf(address, { ...ctx.params, ...address.params });
+		// As in the guard: no way to another host that was not meant.
+		if (address.host === undefined && location.startsWith("//")) {
+			return NO_MATCH;
+		}
+
+		return new BartokResponse(null, {
+			status: 302,
+			headers: {
+				location: location + request.queryString,
+				vary: "accept-language",
+			},
+		});
+	};
 }
 
 // What a request for a route's own path gets: the route, where an address

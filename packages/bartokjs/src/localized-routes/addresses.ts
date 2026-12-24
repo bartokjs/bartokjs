@@ -21,6 +21,20 @@ export interface Address {
 	 * every host.
 	 */
 	host?: string;
+	/**
+	 * Language of the address's pages, as a language tag: `"es"`, `"pt-BR"`.
+	 * `hreflang()` returns the addresses that have one, and a negotiated
+	 * address redirects to one of them.
+	 */
+	language?: string;
+	/**
+	 * Whether the address is no page of its own: `localizedRoutes()`
+	 * redirects a `GET` request for it to the route's address in the
+	 * language that the client prefers, by the request's `Accept-Language`
+	 * header. Such an address has no `params`, and `href()` and
+	 * `alternates()` leave it out.
+	 */
+	negotiated?: boolean;
 }
 
 /**
@@ -35,6 +49,19 @@ export interface Alternate {
 	/** The parameter values that the address stands for. */
 	params: Readonly<Record<string, string>>;
 	/** The address, as `href()` returns it. */
+	href: string;
+	/** The address's language, when it has one. */
+	language?: string;
+}
+
+/** A link between the versions of a page, from `hreflang()`. */
+export interface HreflangLink {
+	/**
+	 * The language of the version, or `"x-default"` for the address that
+	 * redirects to the client's language.
+	 */
+	hreflang: string;
+	/** The absolute URL of the version. */
 	href: string;
 }
 
@@ -71,21 +98,45 @@ export interface Addresses<Patterns extends string = string> {
 		...args: HrefArgs<NoInfer<Pattern>>
 	): string;
 	/**
-	 * Returns every address of a route, for the links between the versions
-	 * of a page: a language switcher, or `<link rel="alternate" hreflang>`.
-	 * Each address has its own `params`, and takes the other parameters from
-	 * the ones that are given. A route without addresses has none.
+	 * Returns every address of a route that is a page, for the links
+	 * between the versions of the page, such as a language switcher. Each
+	 * address has its own `params`, and takes the other parameters from the
+	 * ones that are given. A route without addresses has none. See
+	 * `hreflang()` for the `<link rel="alternate" hreflang>` elements.
 	 *
 	 * ```ts
 	 * site.alternates("/{lang}/products/{id}", { id: "5" });
-	 * // [{ params: { lang: "en" }, href: "/products/5" },
-	 * //  { params: { lang: "es" }, href: "/es/productos/5" }]
+	 * // [{ params: { lang: "en" }, href: "/products/5", language: "en" },
+	 * //  { params: { lang: "es" }, href: "/es/productos/5", language: "es" }]
 	 * ```
 	 */
 	alternates<const Pattern extends Patterns>(
 		pattern: Pattern,
 		params?: Partial<PathParams<NoInfer<Pattern>>>,
 	): Alternate[];
+	/**
+	 * Returns the links between the versions of a page, for its
+	 * `<link rel="alternate" hreflang>` elements: the absolute URL of every
+	 * address that has a `language`, and the route's negotiated address as
+	 * `x-default`, when it has one. Every version of the page has the same
+	 * links, its own among them.
+	 *
+	 * ```ts
+	 * site.hreflang("/{lang}/products/{id}", "https://example.com", { id: "5" });
+	 * // [{ hreflang: "en", href: "https://example.com/products/5" },
+	 * //  { hreflang: "es", href: "https://example.com/es/productos/5" }]
+	 * ```
+	 *
+	 * @param base A URL of the site, such as its origin, or the request's
+	 * `toURL()`. An address without a host has its origin, and an address
+	 * with a host has its scheme.
+	 * @param params The route's other parameters.
+	 */
+	hreflang<const Pattern extends Patterns>(
+		pattern: Pattern,
+		base: string | URL,
+		params?: Partial<PathParams<NoInfer<Pattern>>>,
+	): HreflangLink[];
 }
 
 /**
@@ -150,26 +201,58 @@ export function addresses<Patterns extends string = string>(
 			return hrefOf(address, params);
 		},
 		alternates(pattern: string, params: object = {}) {
-			return listOf(pattern).map((address) => {
-				const own = address.params ?? {};
-				return {
-					params: own,
-					href: hrefOf(address, {
-						...(params as Record<string, string>),
-						...own,
-					}),
-				};
-			});
+			return listOf(pattern)
+				.filter((address) => !address.negotiated)
+				.map((address) => {
+					const own = address.params ?? {};
+					const alternate: Alternate = {
+						params: own,
+						href: hrefOf(address, {
+							...(params as Record<string, string>),
+							...own,
+						}),
+					};
+					if (address.language !== undefined) {
+						alternate.language = address.language;
+					}
+					return alternate;
+				});
+		},
+		hreflang(pattern: string, base: string | URL, params: object = {}) {
+			const links: HreflangLink[] = [];
+			const list = listOf(pattern);
+			const link = (hreflang: string, address: Address) => {
+				// One link for a language, and one default.
+				if (links.some((made) => made.hreflang === hreflang)) return;
+				const href = hrefOf(address, {
+					...(params as Record<string, string>),
+					...address.params,
+				});
+				links.push({ hreflang, href: new URL(href, base).href });
+			};
+			for (const address of list) {
+				if (!address.negotiated && address.language !== undefined) {
+					link(address.language, address);
+				}
+			}
+			for (const address of list) {
+				if (address.negotiated) link("x-default", address);
+			}
+			return links;
 		},
 	};
 }
 
-/** Returns the first address whose `params` are among the given ones. */
+/**
+ * Returns the first address whose `params` are among the given ones. A
+ * negotiated address stands for no parameters, and is left out.
+ */
 export function fitting(
 	list: readonly Address[],
 	params: Readonly<Record<string, string>>,
 ): Address | undefined {
 	return list.find((address) => {
+		if (address.negotiated) return false;
 		for (const name in address.params) {
 			if (params[name] !== address.params[name]) return false;
 		}
