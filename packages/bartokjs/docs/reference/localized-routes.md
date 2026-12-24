@@ -239,11 +239,22 @@ export const site = addresses(
 - **The response is a 302** with the request's query string and `vary: accept-language`, for `GET` and `HEAD` requests.
 - **A page in a language is never redirected to another language.** Only these paths redirect. Google [recommends against](https://developers.google.com/search/docs/specialty/international/managing-multi-regional-sites) redirecting a visitor from one language's page to another's, and recommends links between the versions instead.
 
-To send a returning visitor to the language that they chose, add your own route for `/`. A route that you write is tried before the redirect, and `NO_MATCH` leaves the request to the redirect:
+`site.negotiated()` returns a route's redirecting path, for a link that goes to readers of every language:
 
 ```ts
-import { bartok, empty, html, NO_MATCH } from "bartokjs";
-import { cookie } from "bartokjs/cookie";
+site.negotiated("/{lang}/products/{id}", { id: "5" }); // "/auto/products/5"
+site.negotiated("/{lang}"); // "/"
+```
+
+It takes the route's parameters without the language, and returns `undefined` for a route without a redirecting path. `href()` and `alternates()` never return these paths. With `site.at()`, a redirecting path on another host is written [as the page links to it](#links-between-hosts).
+
+### A language that the visitor chose earlier
+
+To send a returning visitor to the language that they chose, give `localizedRoutes()` a `language` function. It's called for a request for a redirecting path, before the `Accept-Language` header is read:
+
+```ts
+import { bartok, html, type BaseContext } from "bartokjs";
+import { cookie, type Cookie } from "bartokjs/cookie";
 import {
   addresses,
   byLanguage,
@@ -256,18 +267,25 @@ const site = addresses(
 
 const app = bartok()
   .use(cookie())
-  .use(localizedRoutes(site))
-  .get("/", (ctx) => {
-    const lang = ctx.cookie.get("lang");
-    return lang === "en" || lang === "es"
-      ? empty({
-          status: 302,
-          headers: { location: site.href("/{lang}", { lang }) },
-        })
-      : NO_MATCH;
-  })
+  .use(
+    localizedRoutes(site, {
+      language: (ctx: BaseContext & { cookie: Cookie }) =>
+        ctx.cookie.get("lang"),
+    }),
+  )
   .get("/{lang}", (ctx) => html(`<html lang="${ctx.params.lang}">…</html>`));
 ```
+
+| Request | Cookie    | `Accept-Language` | Response                |
+| ------- | --------- | ----------------- | ----------------------- |
+| `GET /` | `lang=es` | `en`              | A 302 redirect to `/es` |
+| `GET /` | `lang=de` | `es`              | A 302 redirect to `/es` |
+| `GET /` | None      | `en`              | A 302 redirect to `/en` |
+
+- **`language` receives the request context and the route's languages**, and returns a language or a promise of one.
+- **The header decides when the result isn't one of the route's languages**: `undefined`, `null`, or a language that the route has no address for.
+- **Bartok doesn't store the choice.** The cookie here is the app's, set where the visitor picks a language. The function can read a user's profile or a CDN's country header in the same way.
+- **`localizedRoutes()` requires what the function's `ctx` requires**, so `cookie()` must come before it here.
 
 In a function of your own for `addresses()`, such a path is an address with `negotiated: true` and no `params`. `localizedRoutes()` redirects it to one of the route's addresses that have a `language`, and the first of those is the default.
 
@@ -423,7 +441,7 @@ const app = bartok()
 - **Only the routes after `localizedRoutes()` are affected.** Put it after `cors()`, so that the redirects have the CORS headers.
 - **The typed client knows each route by its own pattern**, and not by its addresses.
 - **`@bartokjs/openapi` lists the addresses** when `openapi()` comes before `localizedRoutes()`, each as a path of its own beside the route's pattern. When it comes after, the document has the routes' own patterns only. See [An OpenAPI document with the addresses only](#an-openapi-document-with-the-addresses-only) for a document without the routes' patterns.
-- **In Bartok Pages**, give the addresses to the `pages()` plugin in place of using `localizedRoutes()` yourself. The server then renders each page at its addresses, and the browser navigates between them without loading a document. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#localized-routes) in the Bartok Pages readme for the setup.
+- **In Bartok Pages**, give the addresses to the `pages()` plugin in place of using `localizedRoutes()` yourself. The server then renders each page at its addresses, and the browser navigates between them without loading a document. The plugin's `localized` option names a module with the options of `localizedRoutes()`. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#localized-routes) in the Bartok Pages readme for the setup.
 
 ## Matching a path in the browser
 

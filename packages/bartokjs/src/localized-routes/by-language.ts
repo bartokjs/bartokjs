@@ -152,12 +152,13 @@ export function byLanguage(options: ByLanguageOptions): AddressesOf {
 			return address;
 		});
 
-		// The paths without a language, which redirect to one.
+		// The paths without a language, which redirect to one. The root
+		// first: it is the home page's `x-default` and its `negotiated()`.
 		const negotiated = new Set<string>();
+		if (root && path === "/") negotiated.add("");
 		if (auto !== undefined) {
 			negotiated.add((auto === "/" ? "" : auto) + (path === "/" ? "" : path));
 		}
-		if (root && path === "/") negotiated.add("");
 		for (const own of negotiated) {
 			list.push({ pattern: own || "/", negotiated: true });
 		}

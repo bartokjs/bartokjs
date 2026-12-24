@@ -1,5 +1,10 @@
 import { acceptLanguage } from "../accept.ts";
-import { defineMeta, NO_MATCH, type ResolvedRoute } from "../composer.ts";
+import {
+	defineMeta,
+	NO_MATCH,
+	type Awaitable,
+	type ResolvedRoute,
+} from "../composer.ts";
 import { chain, type Chain } from "../http.ts";
 import { queryParser, queryParserAfter } from "../query.ts";
 import type { BaseContext } from "../request.ts";
@@ -20,7 +25,10 @@ const localizedBy = defineMeta<Addresses<any>>();
 type InRoute = BaseContext & { params: Readonly<Record<string, string>> };
 
 /** Options of `localizedRoutes()`. */
-export interface LocalizedRoutesOptions<Requires extends object = BaseContext> {
+export interface LocalizedRoutesOptions<
+	Requires extends object = BaseContext,
+	LanguageRequires extends object = BaseContext,
+> {
 	/**
 	 * Returns the chain for one address of a route, or `undefined` for an
 	 * address without one. Called once for each alias, when the handler is
@@ -43,6 +51,28 @@ export interface LocalizedRoutesOptions<Requires extends object = BaseContext> {
 		address: Address,
 		route: ResolvedRoute,
 	) => Chain<any, Requires, any> | undefined;
+	/**
+	 * Chooses the language for a request for a negotiated address, such as
+	 * the language that the visitor chose earlier. Called before the
+	 * request's `Accept-Language` header is read, with the languages of the
+	 * route's addresses. When it returns one of them, the request is
+	 * redirected to the address in that language. When it returns `undefined`,
+	 * `null`, or any other value, the header decides.
+	 *
+	 * ```ts
+	 * localizedRoutes(site, {
+	 * 	language: (ctx: BaseContext & { cookie: Cookie }) =>
+	 * 		ctx.cookie.get("lang"),
+	 * });
+	 * ```
+	 *
+	 * `localizedRoutes()` requires what the function requires of the request
+	 * context.
+	 */
+	language?: (
+		ctx: LanguageRequires,
+		languages: readonly string[],
+	) => Awaitable<string | null | undefined>;
 }
 
 /**
@@ -69,7 +99,8 @@ export interface LocalizedRoutesOptions<Requires extends object = BaseContext> {
  * the route's address in the language that the client prefers, with a 302,
  * the query string, and `vary: accept-language`. The languages are those
  * of the route's addresses that have a `language`, and the first of them
- * is for a client that accepts none.
+ * is for a client that accepts none. The `language` option chooses before
+ * the request's `Accept-Language` header does.
  *
  * An address with a `query` has its own form of a query string. Its
  * `toRoute()` is called before the route's query parser, and its
@@ -83,15 +114,20 @@ export interface LocalizedRoutesOptions<Requires extends object = BaseContext> {
  * its addresses.
  *
  * @param addresses The app's addresses, from `addresses()`.
- * @param options A chain for each address.
+ * @param options A chain for each address, and a function that chooses the
+ * language of a negotiated address.
  * @throws {TypeError} When the handler is created, for a route with a
  * negotiated address and no address that has a `language`.
  */
-export function localizedRoutes<Requires extends object = BaseContext>(
+export function localizedRoutes<
+	Requires extends object = BaseContext,
+	LanguageRequires extends object = BaseContext,
+>(
 	addresses: Addresses<any>,
-	options: LocalizedRoutesOptions<Requires> = {},
-): Chain<{}, Omit<Requires, "params" | "route">> {
-	// Written for a base context: the chains of `use` alone require more.
+	options: LocalizedRoutesOptions<Requires, LanguageRequires> = {},
+): Chain<{}, Omit<Requires & LanguageRequires, "params" | "route">> {
+	// Written for a base context: the chains of `use` and the function of
+	// `language` alone require more.
 	const made = chain().onRoutesResolved(({ routes, add, alias, use }) => {
 		// Two routes can have one pattern, with a method each.
 		const redirecting = new Set<string>();
@@ -123,7 +159,12 @@ export function localizedRoutes<Requires extends object = BaseContext>(
 						add(
 							"GET",
 							address.pattern,
-							negotiate(route.pattern, address, list),
+							negotiate(
+								route.pattern,
+								address,
+								list,
+								options.language as Choose | undefined,
+							),
 						);
 					}
 					continue;
@@ -168,9 +209,19 @@ export function localizedRoutes<Requires extends object = BaseContext>(
 	return made as Chain<{}, any>;
 }
 
+type Choose = (
+	ctx: InRoute,
+	languages: readonly string[],
+) => Awaitable<string | null | undefined>;
+
 // What a request for a negotiated address gets: the way to the route's
 // address in the client's language.
-function negotiate(pattern: string, own: Address, list: readonly Address[]) {
+function negotiate(
+	pattern: string,
+	own: Address,
+	list: readonly Address[],
+	choose: Choose | undefined,
+): (ctx: InRoute) => Awaitable<typeof NO_MATCH | BartokResponse<302>> {
 	const offered: Record<string, Address> = {};
 	let first: Address | undefined;
 	for (const address of list) {
@@ -185,14 +236,17 @@ function negotiate(pattern: string, own: Address, list: readonly Address[]) {
 		);
 	}
 	const fallback = first;
+	const languages: readonly string[] = Object.freeze(Object.keys(offered));
 
-	return (ctx: InRoute) => {
+	const declined = (ctx: InRoute) =>
+		own.host !== undefined && !isOnHost(ctx.request.rawHost, own.host);
+
+	const redirect = (ctx: InRoute, chosen?: unknown) => {
 		const { request } = ctx;
-		if (own.host !== undefined && !isOnHost(request.rawHost, own.host)) {
-			return NO_MATCH;
-		}
-
 		const address =
+			(typeof chosen === "string" && Object.hasOwn(offered, chosen)
+				? offered[chosen]
+				: undefined) ??
 			acceptLanguage(request.headers.get("accept-language"), offered) ??
 			fallback;
 		const location = hrefOf(
@@ -213,6 +267,12 @@ function negotiate(pattern: string, own: Address, list: readonly Address[]) {
 			},
 		});
 	};
+
+	// Without the app's function no request waits for anything.
+	return choose
+		? async (ctx: InRoute) =>
+				declined(ctx) ? NO_MATCH : redirect(ctx, await choose(ctx, languages))
+		: (ctx: InRoute) => (declined(ctx) ? NO_MATCH : redirect(ctx));
 }
 
 // What a request for a route's own path gets: the route, where an address

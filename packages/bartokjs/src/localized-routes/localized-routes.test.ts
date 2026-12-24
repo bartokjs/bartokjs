@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
 import { createFetchHandler } from "../adapter-fetch/index.ts";
 import { rewrite, type ResolvedRoute } from "../composer.ts";
+import { cookie, type Cookie } from "../cookie.ts";
 import { cors } from "../cors.ts";
 import { bartok, chain, meta, type Chain } from "../http.ts";
 import { queryParser, type Query } from "../query.ts";
@@ -252,6 +253,28 @@ describe("byLanguage() with paths that redirect to a language", () => {
 		expect(of("/{lang}/about")).toHaveLength(2);
 	});
 
+	test("with both, the root is the home page's first", () => {
+		const both = addresses(
+			byLanguage({
+				languages: { en: {}, es: {} },
+				root: true,
+				auto: "/auto",
+			}),
+		);
+		expect(both.of("/{lang}").map((address) => address.pattern)).toEqual([
+			"/en",
+			"/es",
+			"/",
+			"/auto",
+		]);
+		expect(both.negotiated("/{lang}")).toBe("/");
+		expect(both.negotiated("/{lang}/about")).toBe("/auto/about");
+		expect(both.hreflang("/{lang}", "https://example.com").at(-1)).toEqual({
+			hreflang: "x-default",
+			href: "https://example.com/",
+		});
+	});
+
 	test("`auto` can be the root, for every path without a language", () => {
 		const of = byLanguage({
 			languages: { en: {}, tr: {} },
@@ -476,6 +499,45 @@ describe("a negotiated address", () => {
 		).toEqual(["/about", "/tr/hakkinda", "//example.fr/about"]);
 	});
 
+	test("negotiated() is its path, for the parameters that it has", () => {
+		expect(auto.negotiated("/{lang}/about")).toBe("/auto/about");
+		expect(auto.negotiated("/{lang}/products/{id}", { id: "a b" })).toBe(
+			"/auto/products/a%20b",
+		);
+		// A language that is given too is not in the path.
+		expect(
+			auto.negotiated("/{lang}/products/{id}", { lang: "tr", id: "5" }),
+		).toBe("/auto/products/5");
+		expect(() => auto.negotiated("/{lang}/products/{id}")).toThrow(TypeError);
+		// A route without one, and a route without addresses.
+		expect(site.negotiated("/{lang}/about")).toBeUndefined();
+		expect(auto.negotiated("/health")).toBeUndefined();
+
+		expectTypeOf(auto.negotiated("/{lang}/about")).toEqualTypeOf<
+			string | undefined
+		>();
+	});
+
+	test("negotiated() of at() has the host as the page links to it", () => {
+		const hosted = addresses((pattern) =>
+			pattern === "/{lang}"
+				? [
+						{ pattern: "/en", params: { lang: "en" }, language: "en" },
+						{ pattern: "/", negotiated: true, host: "example.com" },
+						// Not this one: the first.
+						{ pattern: "/any", negotiated: true },
+					]
+				: [],
+		);
+		expect(hosted.negotiated("/{lang}")).toBe("//example.com/");
+		expect(hosted.at("http://example.com:3000/en").negotiated("/{lang}")).toBe(
+			"/",
+		);
+		expect(hosted.at("http://localhost:3000/en").negotiated("/{lang}")).toBe(
+			"//example.com:3000/",
+		);
+	});
+
 	test("hreflang() has a link for each language, and the negotiated address as the default", () => {
 		expect(
 			auto.hreflang("/{lang}/products/{id}", "https://example.com/x?y=1", {
@@ -664,6 +726,128 @@ describe("a negotiated address", () => {
 		).toThrow(
 			"The route /{lang} has the negotiated address /go, and no address with a `language` to redirect to",
 		);
+	});
+});
+
+describe("a negotiated address with a language that the app chooses", () => {
+	const auto = addresses(
+		byLanguage({
+			languages: {
+				en: { prefix: "/" },
+				es: { paths: { "/about": "/acerca-de" } },
+				fr: { prefix: "/", host: "example.fr" },
+			},
+			auto: "/auto",
+		}),
+	);
+	const calls: string[] = [];
+	const app = bartok()
+		.use(cookie())
+		.use(
+			localizedRoutes(auto, {
+				language(ctx: BaseContext & { cookie: Cookie }, languages) {
+					calls.push(`${ctx.request.path} ${languages.join()}`);
+					const chosen = ctx.cookie.get("lang");
+					// A promise too.
+					return chosen === "later" ? Promise.resolve("es") : chosen;
+				},
+			}),
+		)
+		.get("/{lang}", show)
+		.get("/{lang}/about", show);
+	const handle = createFetchHandler(app.createHandler());
+	const ask = async (path: string, lang?: string, accepted?: string) => {
+		const response = await handle(
+			new Request("http://example.com" + path, {
+				headers: {
+					...(lang !== undefined && { cookie: `lang=${lang}` }),
+					...(accepted !== undefined && { "accept-language": accepted }),
+				},
+			}),
+		);
+		return response.status === 302
+			? `302 ${response.headers.get("location")}`
+			: response.status;
+	};
+
+	test("redirects to the language that the function returns, before the header's", async () => {
+		calls.length = 0;
+		expect(await ask("/auto/about?a=1", "es", "fr,en")).toBe(
+			"302 /es/acerca-de?a=1",
+		);
+		expect(await ask("/auto/about", "fr", "es")).toBe("302 //example.fr/about");
+		expect(await ask("/auto/about", "later", "en")).toBe("302 /es/acerca-de");
+		// The languages of the route's addresses, in their order.
+		expect(calls).toEqual([
+			"/auto/about en,es,fr",
+			"/auto/about en,es,fr",
+			"/auto/about en,es,fr",
+		]);
+	});
+
+	test("the header decides when the function returns nothing, or no language of the route", async () => {
+		expect(await ask("/auto/about", undefined, "es")).toBe("302 /es/acerca-de");
+		expect(await ask("/auto/about", "de", "es")).toBe("302 /es/acerca-de");
+		expect(await ask("/auto/about", "toString", "es")).toBe(
+			"302 /es/acerca-de",
+		);
+		// And the first language, for a client that accepts none.
+		expect(await ask("/auto/about", "de")).toBe("302 /about");
+	});
+
+	test("is asked for a negotiated address alone", async () => {
+		calls.length = 0;
+		expect(await ask("/es/acerca-de", "en")).toBe(200);
+		expect(await ask("/about", "es")).toBe(200);
+		expect(calls).toEqual([]);
+	});
+
+	test("is not asked on a host that the address is not on", async () => {
+		const hosted = addresses((pattern) =>
+			pattern === "/{lang}"
+				? [
+						{ pattern: "/en", params: { lang: "en" }, language: "en" },
+						{ pattern: "/es", params: { lang: "es" }, language: "es" },
+						{ pattern: "/", negotiated: true, host: "example.com" },
+					]
+				: [],
+		);
+		let asked = 0;
+		const handle = createFetchHandler(
+			bartok()
+				.use(localizedRoutes(hosted, { language: () => (asked++, "es") }))
+				.get("/{lang}", show)
+				.createHandler(),
+		);
+		const other = await handle(new Request("http://example.org/"));
+		expect(other.status).toBe(404);
+		expect(asked).toBe(0);
+		const own = await handle(new Request("http://example.com/"));
+		expect(own.headers.get("location")).toBe("/es");
+		expect(asked).toBe(1);
+	});
+
+	test("localizedRoutes() requires what the function requires", () => {
+		const plugin = localizedRoutes(auto, {
+			language: (ctx: BaseContext & { cookie: Cookie }) =>
+				ctx.cookie.get("lang"),
+		});
+		bartok().use(cookie()).use(plugin);
+		// @ts-expect-error: nothing provides `cookie`
+		bartok().use(plugin);
+
+		// Together with what a chain of `use` requires.
+		const both = localizedRoutes(auto, {
+			use: () => chain<BaseContext & { user: string }>(),
+			language: (ctx: BaseContext & { cookie: Cookie }) =>
+				ctx.cookie.get("lang"),
+		});
+		bartok()
+			.use(cookie())
+			.derive("user", () => "ada")
+			.use(both);
+		// @ts-expect-error: nothing provides `user`
+		bartok().use(cookie()).use(both);
 	});
 });
 

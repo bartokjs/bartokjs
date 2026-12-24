@@ -168,9 +168,30 @@ export interface Addresses<Patterns extends string = string> {
 		params?: Partial<PathParams<NoInfer<Pattern>>>,
 	): HreflangLink[];
 	/**
-	 * Returns these addresses for the links of one page: `href()` and
-	 * `alternates()` then return an address with a `host` as that page links
-	 * to it. An address on the page's own host is a path, and an address on
+	 * Returns the route's negotiated address for the given parameters: the
+	 * path that redirects to the page in the client's language, for a link
+	 * that goes to readers of every language. Returns `undefined` for a route
+	 * without a negotiated address. For a route with several, the address is
+	 * the first of them.
+	 *
+	 * ```ts
+	 * site.negotiated("/{lang}/products/{id}", { id: "5" });
+	 * // "/auto/products/5"
+	 * ```
+	 *
+	 * @param params The parameters of the address, which are the route's
+	 * without the language.
+	 * @throws {TypeError} When a parameter of the address is missing, and
+	 * when the path would have a `.` or `..` segment.
+	 */
+	negotiated<const Pattern extends Patterns>(
+		pattern: Pattern,
+		params?: Partial<PathParams<NoInfer<Pattern>>>,
+	): string | undefined;
+	/**
+	 * Returns these addresses for the links of one page: `href()`,
+	 * `alternates()`, and `negotiated()` then return an address with a `host`
+	 * as that page links to it. An address on the page's own host is a path, and an address on
 	 * another host has the page's port, unless its `host` has a port: on
 	 * `http://localhost:5173`, a link to an address on `es.localhost` is
 	 * `//es.localhost:5173/…`.
@@ -268,6 +289,17 @@ export function addresses<Patterns extends string = string>(
 					}
 					return alternate;
 				});
+		},
+		negotiated(pattern: string, params: object = {}) {
+			const address = listOf(pattern).find((address) => address.negotiated);
+			return (
+				address &&
+				hrefOf(
+					address,
+					{ ...(params as Record<string, string>), ...address.params },
+					here,
+				)
+			);
 		},
 		hreflang(pattern: string, base: string | URL, params: object = {}) {
 			const links: HreflangLink[] = [];
