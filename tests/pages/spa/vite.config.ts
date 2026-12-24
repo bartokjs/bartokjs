@@ -11,33 +11,42 @@ import { defineConfig, type Plugin } from "vite";
 // runs a server.
 const renderer = process.env.RENDERER === "preact" ? "preact" : "react";
 
+// With `ADDRESSES=1` the pages under `/intl` have localized addresses
+// (`src/addresses.ts`), and the browser finds every page with the finder of
+// those. It is a build of its own, with its own generated routes.
+const localized = process.env.ADDRESSES === "1";
+const name = localized ? `${renderer}.localized` : renderer;
+
 // `index.html` names one entry, and each renderer has its own, which
 // imports its written routes.
 const entry: Plugin = {
 	name: "spa-entry",
 	transformIndexHtml: {
 		order: "pre",
-		handler: (html) => html.replace("/src/main.ts", `/src/main.${renderer}.ts`),
+		handler: (html) => html.replace("/src/main.ts", `/src/main.${name}.ts`),
 	},
 };
 
 export default defineConfig({
-	cacheDir: `node_modules/.vite-spa-${renderer}`,
+	cacheDir: `node_modules/.vite-spa-${name}`,
 	resolve: {
 		alias:
 			renderer === "preact"
 				? [{ find: /^@bartokjs\/react$/, replacement: "@bartokjs/preact" }]
 				: [],
 	},
-	build: { outDir: `dist/${renderer}` },
+	build: { outDir: `dist/${name}` },
 	plugins: [
 		entry,
 		renderer === "preact" ? preact() : react(),
 		(renderer === "preact" ? preactPages : reactPages)({
 			spa: true,
 			trailingSlash: "redirect",
-			file: `src/routes.${renderer}.gen.ts`,
-			clientFile: `src/routes.${renderer}.client.gen.ts`,
+			file: `src/routes.${name}.gen.ts`,
+			clientFile: `src/routes.${name}.client.gen.ts`,
+			...(localized && {
+				addresses: { module: "src/addresses.ts", export: "site" },
+			}),
 		}),
 	],
 });

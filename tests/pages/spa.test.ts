@@ -64,14 +64,21 @@ function vite(args: string[], env: Record<string, string>) {
 	return { child, output, exited };
 }
 
+// Each once more with localized addresses for some of its pages
+// (`ADDRESSES=1`), where the browser finds every page with the finder of
+// those in the place of the compiled one.
 for (const renderer of RENDERERS) {
 	for (const dev of [true, false]) {
-		suite(renderer, dev);
+		for (const localized of [false, true]) {
+			suite(renderer, dev, localized);
+		}
 	}
 }
 
-function suite(renderer: string, dev: boolean) {
-	const title = `${renderer}, an app without a server, ${dev ? "in development" : "built"}`;
+function suite(renderer: string, dev: boolean, localized: boolean) {
+	const title = `${renderer}, an app without a server${localized ? " and with localized routes" : ""}, ${dev ? "in development" : "built"}`;
+	// The build's folder, as `vite.config.ts` names it.
+	const name = localized ? `${renderer}.localized` : renderer;
 	describe.skipIf(!browser)(title, () => {
 		let host: string;
 		let server: ChildProcess | undefined;
@@ -86,12 +93,13 @@ function suite(renderer: string, dev: boolean) {
 			host = `http://localhost:${port}`;
 			const env = {
 				RENDERER: renderer,
+				ADDRESSES: localized ? "1" : "",
 				NODE_ENV: dev ? "development" : "production",
 			};
 			const listen = ["--port", String(port), "--strictPort"];
 
 			if (!dev) {
-				fs.rmSync(path.join(ROOT, `dist/${renderer}`), {
+				fs.rmSync(path.join(ROOT, `dist/${name}`), {
 					recursive: true,
 					force: true,
 				});
@@ -149,7 +157,7 @@ function suite(renderer: string, dev: boolean) {
 
 		test("has nothing of a server in what was built", () => {
 			if (dev) return;
-			const built = fs.readdirSync(path.join(ROOT, `dist/${renderer}`));
+			const built = fs.readdirSync(path.join(ROOT, `dist/${name}`));
 			expect(built.sort()).toEqual(["_app", "index.html"]);
 		});
 
@@ -251,6 +259,82 @@ function suite(renderer: string, dev: boolean) {
 				.toBe("Not found");
 			expect(errors).toEqual([]);
 		});
+
+		test.skipIf(!localized)(
+			"renders a page at its address in each language, and navigates between them",
+			async () => {
+				await open("/intl/tr/hakkinda");
+				await expect
+					.poll(() => page.locator("h1").textContent())
+					.toBe("Hakkında");
+				expect(await page.title()).toBe("Hakkında");
+				await page.evaluate(() => {
+					(window as { kept?: boolean }).kept = true;
+				});
+
+				expect(await page.locator("#about-in-en").getAttribute("href")).toBe(
+					"/intl/about",
+				);
+				await page.click("#about-in-en");
+				await expect.poll(() => page.locator("h1").textContent()).toBe("About");
+				expect(page.url()).toBe(host + "/intl/about");
+
+				// The home page of a language, at the language's prefix.
+				await page.goto(host + "/intl/tr");
+				await expect
+					.poll(() => page.locator("h1").textContent())
+					.toBe("Hoş geldiniz");
+				await page.click("#to-about");
+				await expect
+					.poll(() => page.locator("h1").textContent())
+					.toBe("Hakkında");
+				expect(page.url()).toBe(host + "/intl/tr/hakkinda");
+				expect(asked).toEqual([]);
+				expect(errors).toEqual([]);
+			},
+		);
+
+		test.skipIf(!localized)(
+			"goes from a page's own path to the page's address, at the start and on a navigation",
+			async () => {
+				// No server redirects here: the browser does, before it renders.
+				await open("/intl/tr/about?a=1");
+				await expect
+					.poll(() => page.locator("h1").textContent())
+					.toBe("Hakkında");
+				expect(page.url()).toBe(host + "/intl/tr/hakkinda?a=1");
+
+				await page.evaluate(() => {
+					(window as { kept?: boolean }).kept = true;
+				});
+				await page.click("#about-in-en");
+				await expect.poll(() => page.locator("h1").textContent()).toBe("About");
+				await page.click("#to-own-path");
+				await expect
+					.poll(() => page.locator("h1").textContent())
+					.toBe("Hakkında");
+				expect(page.url()).toBe(host + "/intl/tr/hakkinda?from=own");
+				expect(
+					await page.evaluate(() => (window as { kept?: boolean }).kept),
+				).toBe(true);
+				expect(errors).toEqual([]);
+			},
+		);
+
+		test.skipIf(!localized)(
+			"shows the catch-all page at a path of no language",
+			async () => {
+				await open("/intl/xx/about");
+				await expect
+					.poll(() => page.locator("h1").textContent())
+					.toBe("Not found");
+				// English has no prefix, so its own path with one is redirected.
+				await open("/intl/en/about");
+				await expect.poll(() => page.locator("h1").textContent()).toBe("About");
+				expect(page.url()).toBe(host + "/intl/about");
+				expect(errors).toEqual([]);
+			},
+		);
 
 		test("follows a redirect of a before-load of the browser, at the start and on a navigation", async () => {
 			await open("/private");

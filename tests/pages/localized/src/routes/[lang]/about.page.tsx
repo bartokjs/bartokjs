@@ -1,15 +1,21 @@
 import { useState } from "react";
+import { useLocation } from "@bartokjs/react";
 import { site } from "../../addresses.ts";
 import type { Levels } from "../../routes.react.gen.ts";
 import { greet } from "./greet.ts";
 
 type Level = Levels["[lang]/about.page"];
 
-const TITLES: Record<string, string> = { en: "About", tr: "Hakkında" };
+const TITLES: Record<string, string> = {
+	en: "About",
+	tr: "Hakkında",
+	fr: "À propos",
+};
 
 export const head: Level["head"] = ({ lang }) => ({ title: TITLES[lang] });
 
 export default function About({ lang }: Level["props"]) {
+	const here = site.at(useLocation().current);
 	const [greeting, setGreeting] = useState("");
 	const say = ({ greeting }: { greeting: string }) => setGreeting(greeting);
 
@@ -24,7 +30,7 @@ export default function About({ lang }: Level["props"]) {
 				id="greet-in-english"
 				onClick={() =>
 					void greet
-						.at(site.href("/{lang}/about", { lang: "en" }))()
+						.at(here.href("/{lang}/about", { lang: "en" }))()
 						.then(say)
 				}
 			>

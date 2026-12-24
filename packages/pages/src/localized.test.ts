@@ -288,7 +288,11 @@ describe("the client", () => {
 			data: 0,
 			params: { lang: "fr" },
 		});
-		expect(find.redirect!("/fr/about")).toBe("//example.fr/a-propos");
+		// On the address's own host the way there is a path.
+		expect(find.redirect!("/fr/about")).toBe("/a-propos");
+		expect(
+			localizedFind(site, PATTERNS, "localhost:5173").redirect!("/fr/about"),
+		).toBe("//example.fr:5173/a-propos");
 		expect(find.redirect!("/a-propos")).toBeUndefined();
 	});
 

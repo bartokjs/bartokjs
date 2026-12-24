@@ -1,7 +1,11 @@
 import { serverMutation } from "@bartokjs/pages";
 import type { Levels } from "../../routes.react.gen.ts";
 
-const GREETINGS: Record<string, string> = { en: "Hello", tr: "Merhaba" };
+const GREETINGS: Record<string, string> = {
+	en: "Hello",
+	tr: "Merhaba",
+	fr: "Bonjour",
+};
 
 // Behind the layout of this folder, under `/_app/fn/{lang}`: the language
 // is the one of the page that it is called for, which the browser knows

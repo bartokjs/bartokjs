@@ -6,6 +6,7 @@
 // `TEST_RENDERERS` names the renderers, as for `ci.test.ts`.
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import { createServer } from "node:net";
 import path from "node:path";
 import {
@@ -73,6 +74,7 @@ function suite(renderer: string, dev: boolean) {
 	const title = `${renderer}, an app with localized routes, ${dev ? "in development" : "built"}`;
 	describe.skipIf(!browser)(title, () => {
 		let host: string;
+		let port: number;
 		let server: ChildProcess | undefined;
 		let context: BrowserContext;
 		let page: Page;
@@ -81,7 +83,7 @@ function suite(renderer: string, dev: boolean) {
 		let asked: string[] = [];
 
 		beforeAll(async () => {
-			const port = await freePort();
+			port = await freePort();
 			host = `http://localhost:${port}`;
 			const env = {
 				RENDERER: renderer,
@@ -143,10 +145,10 @@ function suite(renderer: string, dev: boolean) {
 
 		// Opens a document, and marks it: a navigation that loads no document
 		// leaves the mark.
-		async function open(url: string) {
+		async function open(url: string, origin = host) {
 			errors = [];
 			asked = [];
-			await page.goto(host + url);
+			await page.goto(origin + url);
 			await page.locator("body.hydrated").waitFor();
 			await page.evaluate(() => {
 				(window as { kept?: boolean }).kept = true;
@@ -165,6 +167,41 @@ function suite(renderer: string, dev: boolean) {
 				html: await response.text(),
 			};
 		};
+
+		// A request for another host of this server, which the resolver of
+		// the machine may not know: by the header alone.
+		const getAs = (name: string, at: string, language?: string) =>
+			new Promise<{ status: number; location: string | null; html: string }>(
+				(resolve, reject) => {
+					http
+						.get(
+							{
+								host: "localhost",
+								port,
+								path: at,
+								headers: {
+									host: `${name}:${port}`,
+									...(language !== undefined && {
+										"accept-language": language,
+									}),
+								},
+							},
+							(response) => {
+								let html = "";
+								response.setEncoding("utf8");
+								response.on("data", (chunk: string) => (html += chunk));
+								response.on("end", () =>
+									resolve({
+										status: response.statusCode!,
+										location: response.headers.location ?? null,
+										html,
+									}),
+								);
+							},
+						)
+						.on("error", reject);
+				},
+			);
 
 		test("the server answers at each address of a page, in the address's language", async () => {
 			const en = await get("/about");
@@ -249,6 +286,7 @@ function suite(renderer: string, dev: boolean) {
 			const links = (id: string) => [
 				["en", `${host}/products/${id}`],
 				["tr", `${host}/tr/urunler/${id}`],
+				["fr", `http://fr.localhost:${port}/products/${id}`],
 				["x-default", `${host}/auto/products/${id}`],
 			];
 
@@ -269,6 +307,85 @@ function suite(renderer: string, dev: boolean) {
 			expect(await hreflang()).toEqual(links("5"));
 
 			expect(await kept()).toBe(true);
+			expect(errors).toEqual([]);
+		});
+
+		test("the server answers for a language on its own host, and redirects there with its port", async () => {
+			const fr = await getAs("fr.localhost", "/a-propos");
+			expect(fr.status).toBe(200);
+			expect(fr.html).toContain(`<html lang="fr">`);
+			expect(fr.html).toContain("<h1>À propos</h1>");
+			// Its own pages by their paths.
+			expect(fr.html).toContain(`href="/products/5"`);
+			expect((await getAs("fr.localhost", "/")).html).toContain(
+				`<html lang="fr">`,
+			);
+			// A language without a host is on this one too, and English is not.
+			expect((await getAs("fr.localhost", "/tr/hakkinda")).html).toContain(
+				`<html lang="tr">`,
+			);
+			expect((await getAs("fr.localhost", "/about")).status).toBe(404);
+			expect((await get("/a-propos")).status).toBe(404);
+
+			// The page's own path, from the other host and from its own.
+			expect(await get("/fr/about?x=1")).toMatchObject({
+				status: 308,
+				location: `//fr.localhost:${port}/a-propos?x=1`,
+			});
+			expect(await getAs("fr.localhost", "/fr/about")).toMatchObject({
+				status: 308,
+				location: "/a-propos",
+			});
+			expect(await getAs("fr.localhost", "/en/about")).toMatchObject({
+				status: 308,
+				location: `//localhost:${port}/about`,
+			});
+
+			// And the path that redirects to the visitor's language.
+			expect(await getAs("localhost", "/auto/about", "fr")).toMatchObject({
+				status: 302,
+				location: `//fr.localhost:${port}/a-propos`,
+			});
+			expect(await getAs("fr.localhost", "/auto/about", "fr")).toMatchObject({
+				status: 302,
+				location: "/a-propos",
+			});
+		});
+
+		test("the browser navigates on a language's own host, and loads a document for another host", async () => {
+			const fr = `http://fr.localhost:${port}`;
+			await open("/a-propos", fr);
+			expect(await language()).toBe("fr");
+			expect(await heading()).toBe("À propos");
+
+			// On this host, without a document.
+			await page.click("#to-product");
+			await expect.poll(heading).toBe("Produit 5");
+			expect(page.url()).toBe(fr + "/products/5");
+			expect(asked).toEqual(["/_app/data/products/5/data.json"]);
+			expect(await kept()).toBe(true);
+
+			// The other host is another site, and its link has the port.
+			expect(await page.locator("#in-en").getAttribute("href")).toBe(
+				`//localhost:${port}/products/5`,
+			);
+			await page.click("#in-en");
+			await expect.poll(() => page.url()).toBe(host + "/products/5");
+			await page.locator("body.hydrated").waitFor();
+			expect(await heading()).toBe("Product 5");
+			expect(await kept()).toBe(false);
+			expect(await page.locator("#in-fr").getAttribute("href")).toBe(
+				`//fr.localhost:${port}/products/5`,
+			);
+
+			// A page's own path whose address is on the other host: the
+			// browser knows, and asks this host for nothing.
+			asked = [];
+			await page.click("#to-other-host");
+			await expect.poll(() => page.url()).toBe(fr + "/a-propos");
+			await page.locator("body.hydrated").waitFor();
+			expect(await heading()).toBe("À propos");
+			expect(asked).toEqual([]);
 			expect(errors).toEqual([]);
 		});
 

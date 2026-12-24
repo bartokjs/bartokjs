@@ -4,15 +4,23 @@ import type { Levels } from "../../../routes.react.gen.ts";
 
 type Level = Levels["[lang]/products/[id].page"];
 
-const WORDS: Record<string, string> = { en: "Product", tr: "Ürün" };
+const WORDS: Record<string, string> = {
+	en: "Product",
+	tr: "Ürün",
+	fr: "Produit",
+};
 
 export function serverLoad(ctx: Level["ctx"]) {
 	const { id } = ctx.params;
 	const url = ctx.request.toURL();
 	return {
 		id,
-		// The other addresses of this page, made on the server.
-		alternates: site.alternates("/{lang}/products/{id}", { id }),
+		// The other addresses of this page, made on the server, as a page of
+		// this request's host links to them.
+		alternates: (url ? site.at(url) : site).alternates(
+			"/{lang}/products/{id}",
+			{ id },
+		),
 		// And the links between them for the head, which are whole URLs.
 		links: url ? site.hreflang("/{lang}/products/{id}", url, { id }) : [],
 	};

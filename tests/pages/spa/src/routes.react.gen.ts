@@ -15,9 +15,11 @@ import { renderer as r0 } from "@bartokjs/react/server";
 import * as l0 from "./routes/layout.tsx";
 import * as l1 from "./routes/private/layout.tsx";
 import type * as p0 from "./routes/(home).page.tsx";
-import type * as p1 from "./routes/private/(private).page.tsx";
-import type * as p2 from "./routes/users/[id].page.tsx";
-import type * as p3 from "./routes/[...notFound].page.tsx";
+import type * as p1 from "./routes/intl/[lang]/(home).page.tsx";
+import type * as p2 from "./routes/intl/[lang]/about.page.tsx";
+import type * as p3 from "./routes/private/(private).page.tsx";
+import type * as p4 from "./routes/users/[id].page.tsx";
+import type * as p5 from "./routes/[...notFound].page.tsx";
 
 // Each level's chain: its hooks and its before-load, after the chains of
 // the levels around it.
@@ -46,6 +48,18 @@ export interface Levels {
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["(home).page"]["props"], PathParams<"/">>;
 	};
+	"intl/[lang]/(home).page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"/intl/{lang}"> };
+		props: Levels["layout"]["props"] & DataOf<typeof p1.clientLoad>;
+		client: ClientLoadContext<PathParams<"/intl/{lang}">, {}, {}>;
+		head: HeadOf<Levels["intl/[lang]/(home).page"]["props"], PathParams<"/intl/{lang}">>;
+	};
+	"intl/[lang]/about.page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"/intl/{lang}/about"> };
+		props: Levels["layout"]["props"] & DataOf<typeof p2.clientLoad>;
+		client: ClientLoadContext<PathParams<"/intl/{lang}/about">, {}, {}>;
+		head: HeadOf<Levels["intl/[lang]/about.page"]["props"], PathParams<"/intl/{lang}/about">>;
+	};
 	"private/(private).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/private"> };
 		props: Levels["private/layout"]["props"];
@@ -53,7 +67,7 @@ export interface Levels {
 	};
 	"users/[id].page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/users/{id}"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p2.clientLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p4.clientLoad>;
 		client: ClientLoadContext<PathParams<"/users/{id}">, {}, {}>;
 		head: HeadOf<Levels["users/[id].page"]["props"], PathParams<"/users/{id}">>;
 	};
@@ -80,8 +94,30 @@ export const pages = plugin()
 	)
 	.use(
 		page({
-			pattern: "/private",
+			pattern: "/intl/{lang}",
 			id: 1,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/intl/[lang]/(home).page.tsx"),
+			data: false,
+			mode: "client",
+		}),
+	)
+	.use(
+		page({
+			pattern: "/intl/{lang}/about",
+			id: 2,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/intl/[lang]/about.page.tsx"),
+			data: false,
+			mode: "client",
+		}),
+	)
+	.use(
+		page({
+			pattern: "/private",
+			id: 3,
 			renderer: r0,
 			layouts: [l0, l1],
 			page: () => import("./routes/private/(private).page.tsx"),
@@ -92,7 +128,7 @@ export const pages = plugin()
 	.use(
 		page({
 			pattern: "/users/{id}",
-			id: 2,
+			id: 4,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/users/[id].page.tsx"),
@@ -103,7 +139,7 @@ export const pages = plugin()
 	.use(
 		page({
 			pattern: "{+notFound}",
-			id: 3,
+			id: 5,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/[...notFound].page.tsx"),

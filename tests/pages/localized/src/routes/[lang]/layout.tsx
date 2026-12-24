@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { Link } from "@bartokjs/react";
+import { Link, useLocation } from "@bartokjs/react";
 import { site } from "../../addresses.ts";
 import type { Levels } from "../../routes.react.gen.ts";
 
@@ -20,6 +20,9 @@ export default function Layout(
 	props: Level["props"] & { children: ReactNode },
 ) {
 	const { lang } = props;
+	// The addresses as this page links to them: one on another host has
+	// this page's port.
+	const here = site.at(useLocation().current);
 	// For the tests, which wait for the browser to have taken the page over.
 	useEffect(() => {
 		document.body.classList.add("hydrated");
@@ -28,15 +31,15 @@ export default function Layout(
 	return (
 		<div id="layout">
 			<nav>
-				<Link id="to-home" href={site.href("/{lang}", { lang })}>
+				<Link id="to-home" href={here.href("/{lang}", { lang })}>
 					Home
 				</Link>
-				<Link id="to-about" href={site.href("/{lang}/about", { lang })}>
+				<Link id="to-about" href={here.href("/{lang}/about", { lang })}>
 					About
 				</Link>
 				<Link
 					id="to-product"
-					href={site.href("/{lang}/products/{id}", { lang, id: "5" })}
+					href={here.href("/{lang}/products/{id}", { lang, id: "5" })}
 				>
 					Product 5
 				</Link>
@@ -47,6 +50,10 @@ export default function Layout(
 				{/* A path that the server redirects to the visitor's language. */}
 				<Link id="to-auto" href="/auto/about?from=auto">
 					About, in your language
+				</Link>
+				{/* The own path of a page whose address is on another host. */}
+				<Link id="to-other-host" href="/fr/about">
+					About, in French
 				</Link>
 				<Link id="to-nowhere" href="/xx/about">
 					Nowhere
