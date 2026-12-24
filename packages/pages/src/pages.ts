@@ -16,7 +16,9 @@ import {
 import {
 	addresses,
 	localizedRoutes,
+	type Address,
 	type Addresses,
+	type LocalizedRoutesOptions,
 } from "bartokjs/localized-routes";
 import { trailingSlash, trailingSlashPolicy } from "bartokjs/trailing-slash";
 import { stringify } from "devalue";
@@ -632,11 +634,25 @@ export function reserved(): ReturnType<typeof plugin> {
  * for it and where a build writes it. The generated `pages` begins with it
  * when the routes plugin is given `addresses`.
  *
+ * With `options`, which are those of `localizedRoutes()`, `use` is called
+ * for a page's data too, with the page's address and the route of the data:
+ * a page and its data are behind the same chain. The plugin's `localized`
+ * option names the module that exports them.
+ *
  * @param site The app's addresses, from `addresses()`.
+ * @param options The options of `localizedRoutes()`.
  */
-export function localizedPages(
+export function localizedPages<
+	Requires extends object = BaseContext,
+	LanguageRequires extends object = BaseContext,
+>(
 	site: Addresses<any>,
-): ReturnType<typeof localizedRoutes> {
+	options: LocalizedRoutesOptions<Requires, LanguageRequires> = {},
+): ReturnType<typeof localizedRoutes<Requires, LanguageRequires>> {
+	// The page's address of each address of its data.
+	const pageOf = new WeakMap<Address, Address>();
+	const { use } = options;
+
 	return localizedRoutes(
 		addresses((pattern) => {
 			if (!pattern.startsWith(DATA_PREFIX) || !pattern.endsWith(DATA_SUFFIX)) {
@@ -650,11 +666,18 @@ export function localizedPages(
 			return site
 				.of(page)
 				.filter((address) => !address.negotiated)
-				.map((address) => ({
-					...address,
-					pattern: dataPath(address.pattern),
-				}));
+				.map((address) => {
+					const data = { ...address, pattern: dataPath(address.pattern) };
+					pageOf.set(data, address);
+					return data;
+				});
 		}),
+		{
+			...options,
+			...(use && {
+				use: (address, route) => use(pageOf.get(address) ?? address, route),
+			}),
+		},
 	);
 }
 

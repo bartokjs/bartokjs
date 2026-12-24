@@ -402,6 +402,12 @@ describe("the file of the routes", () => {
 		expect(code).toContain(`export const pages = plugin<Outside>()`);
 	});
 
+	it("refuses the options of localizedRoutes() without addresses", () => {
+		expect(() => routes({ localized: "src/localized.server.ts" })).toThrow(
+			"`localized` requires `addresses`",
+		);
+	});
+
 	it("gives the pages their addresses on both sides, where it is told of them", () => {
 		const routes = ["a", "b/{id}"].map((name) => ({
 			pattern: "/" + name,
@@ -454,6 +460,25 @@ describe("the file of the routes", () => {
 		expect(generateClientRoutes(routes, exports, byDefault)).toContain(
 			`import addresses from "./addresses.ts";`,
 		);
+		// The options of `localizedRoutes()`, for the server alone.
+		for (const [name, line] of [
+			["own", `import { own as localized } from "./localized.server.ts";`],
+			["localized", `import { localized } from "./localized.server.ts";`],
+			["default", `import localized from "./localized.server.ts";`],
+		] as const) {
+			const withOptions = {
+				...options,
+				localized: { module: "src/localized.server.ts", export: name },
+			};
+			const written = generateRoutes(routes, exports, withOptions);
+			expect(written).toContain(line);
+			expect(written).toContain(
+				`\n\t.use(localizedPages(addresses, localized))\n\t.use(reserved())\n`,
+			);
+			expect(generateClientRoutes(routes, exports, withOptions)).toBe(client);
+		}
+		expect(server).not.toContain("localized.server");
+
 		expect(generateRoutes(routes, exports, OPTIONS)).not.toContain("ddresses");
 		expect(generateClientRoutes(routes, exports, OPTIONS)).not.toContain(
 			"ddresses",

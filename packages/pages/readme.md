@@ -1031,6 +1031,36 @@ export const head: Level["head"] = ({ links }) => ({
 - **The server responds to such a path**, with a redirect to the page's address in the language of the request's `Accept-Language` header. A link to the path loads a document.
 - **Such a path can't be prerendered**, because its response is a redirect. A [static site](#static-sites) has no server to choose the language.
 
+`localizedRoutes()` has two options, and `localized` passes them to the generated `pages`. `language` chooses the language of a redirecting path before the `Accept-Language` header does, and `use` returns a chain for one address. Both are server code, so they have a module of their own:
+
+```ts
+// src/localized.server.ts
+import type { BaseContext } from "bartokjs";
+import type { Cookie } from "bartokjs/cookie";
+
+export const localized = {
+  // The language that a returning visitor chose.
+  language: (ctx: BaseContext & { cookie: Cookie }) => ctx.cookie.get("lang"),
+};
+
+// src/shared.ts
+export const shared = chain<BaseContext>().use(cookie());
+
+// vite.config.ts
+pages({
+  addresses: { module: "src/addresses.ts", export: "site" },
+  localized: { module: "src/localized.server.ts", export: "localized" },
+  context: { module: "src/shared.ts", export: "shared" },
+});
+```
+
+- **`language`** receives the request context and the page's languages. When it returns one of them, a redirecting path goes to the page in that language. See [A language that the visitor chose earlier](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#a-language-that-the-visitor-chose-earlier).
+- **`use`** receives an address and its route, and returns a chain whose hooks run for requests for that address only. It's called with the page's address for the page and for its data, so a guard in the chain protects both. See [Hooks and meta for one address](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#hooks-and-meta-for-one-address).
+- **A chain of `use` doesn't run for a prerendered page**, which is a file, or for a mutation or a query, whose paths aren't localized. A layout's `serverHooks` run for mutations and queries.
+- **The options can require what the app's [`context`](#the-apps-context-in-the-pages-types) adds**, as `ctx.cookie` here. When the context doesn't provide it, the generated routes don't compile.
+- **Only the server imports the module.** It must not import the generated routes. `localized` requires `addresses`, and `spa` doesn't support it.
+- `localized` can also be a string, which names a module whose default export has the options.
+
 ## Reserved paths and query parameters
 
 Bartok Pages reserves two things, and the app is free to name everything else:

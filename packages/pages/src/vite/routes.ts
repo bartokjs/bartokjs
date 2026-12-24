@@ -174,6 +174,21 @@ export interface RoutesOptions {
 	 */
 	addresses?: string | { module: string; export?: string };
 	/**
+	 * The options of `localizedRoutes()` for the pages' addresses: the path
+	 * of the module that exports them, from Vite's root, with its default
+	 * export or the named export. The export is an object with `use`, a chain
+	 * for each address, or `language`, which chooses the language of a path
+	 * that redirects to the visitor's language. Requires `addresses`.
+	 *
+	 * `use` is called with the page's address for the page and for its data,
+	 * so both are behind the same chain. The options can require what the
+	 * chain of `context` adds to the request context.
+	 *
+	 * Only the server imports the module, and the module must not import the
+	 * generated routes.
+	 */
+	localized?: string | { module: string; export?: string };
+	/**
 	 * The build ID, which the server and the client must share. A client of
 	 * another build loads its pages with a full page load. By default, the ID
 	 * is the environment variable `BARTOK_PAGES_BUILD_ID`, or a generated one
@@ -266,6 +281,7 @@ interface Resolved {
 	clientEntry: string | false;
 	context?: { module: string; export: string } | undefined;
 	addresses?: { module: string; export: string } | undefined;
+	localized?: { module: string; export: string } | undefined;
 }
 
 const PAGE_EXPORTS = [
@@ -370,6 +386,17 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		);
 	}
 
+	if (spa && options.localized !== undefined) {
+		throw new Error(
+			"`spa` does not support `localized`. Its options are for the server's routes, and a single-page app has no server",
+		);
+	}
+	if (options.localized !== undefined && options.addresses === undefined) {
+		throw new Error(
+			"`localized` requires `addresses`. Its module has the options of `localizedRoutes()` for the pages' addresses",
+		);
+	}
+
 	const resolved: Resolved = {
 		// Known when Vite's config is.
 		root: "",
@@ -400,6 +427,15 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					: {
 							module: options.addresses.module,
 							export: options.addresses.export ?? "default",
+						},
+		localized:
+			options.localized === undefined
+				? undefined
+				: typeof options.localized === "string"
+					? { module: options.localized, export: "default" }
+					: {
+							module: options.localized.module,
+							export: options.localized.export ?? "default",
 						},
 	};
 
@@ -1288,6 +1324,17 @@ export function generateRoutes(
 		);
 	}
 
+	// And what the app has for `localizedRoutes()`: a chain for an address,
+	// a language for a visitor.
+	if (options.addresses && options.localized) {
+		const { module, export: name } = options.localized;
+		imports.push(
+			name === "default"
+				? `import localized from ${specifier(module)};`
+				: `import { ${name === "localized" ? name : `${name} as localized`} } from ${specifier(module)};`,
+		);
+	}
+
 	// A renderer is a page's own. A layout is rendered by its pages', so
 	// its pages have to agree.
 	const renderers = new Map<string, string>();
@@ -1679,7 +1726,7 @@ export function generateRoutes(
 					` */`,
 				]
 			: [`/** The pages' routes, for the server. */`]),
-		`export const pages = plugin${context ? "<Outside>" : ""}()${pages.length > 0 ? (options.addresses ? "\n\t.use(localizedPages(addresses))" : "") + "\n\t.use(reserved())\n" + pages.join("\n") : ""};`,
+		`export const pages = plugin${context ? "<Outside>" : ""}()${pages.length > 0 ? (options.addresses ? `\n\t.use(localizedPages(addresses${options.localized ? ", localized" : ""}))` : "") + "\n\t.use(reserved())\n" + pages.join("\n") : ""};`,
 		``,
 	].join("\n");
 

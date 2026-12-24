@@ -44,6 +44,9 @@ export default defineConfig({
 			clientEntry: `src/entry.client.${renderer}.ts`,
 			// The pages' addresses, for the server's routes and the browser's.
 			addresses: { module: "src/addresses.ts", export: "site" },
+			// What the server has for them: a chain for an address, and the
+			// language that a visitor chose.
+			localized: { module: "src/localized.server.ts", export: "localized" },
 			trailingSlash: "redirect",
 			// One page at an address of its own is written as a file.
 			prerender: {

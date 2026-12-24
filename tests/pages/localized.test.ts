@@ -271,6 +271,39 @@ function suite(renderer: string, dev: boolean) {
 			expect((await to("/auto/nothing", "tr"))[0]).toBe(404);
 		});
 
+		test("the server redirects a negotiated address to the language that the visitor chose", async () => {
+			const to = async (at: string, cookie: string) => {
+				const response = await fetch(host + at, {
+					redirect: "manual",
+					headers: { "accept-language": "en", cookie },
+				});
+				return [response.status, response.headers.get("location")];
+			};
+
+			// The app's own function (`src/localized.server.ts`), before the
+			// header.
+			expect(await to("/auto/about", "lang=tr")).toEqual([302, "/tr/hakkinda"]);
+			expect(await to("/auto/about", "lang=de")).toEqual([302, "/about"]);
+		});
+
+		test("a chain of an address is before the page and before its data", async () => {
+			const status = async (at: string, closed: boolean) =>
+				(
+					await fetch(host + at, {
+						headers: closed ? { "x-closed": "1" } : {},
+					})
+				).status;
+
+			for (const at of ["/tr/urunler/5", "/_app/data/tr/urunler/5/data.json"]) {
+				expect(await status(at, false), at).toBe(200);
+				expect(await status(at, true), at).toBe(404);
+			}
+			// Another language's addresses have no such chain.
+			for (const at of ["/products/5", "/_app/data/products/5/data.json"]) {
+				expect(await status(at, true), at).toBe(200);
+			}
+		});
+
 		test("a link to a negotiated address loads the document that the server redirects to", async () => {
 			await open("/tr/hakkinda");
 			await page.click("#to-auto");

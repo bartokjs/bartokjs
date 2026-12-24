@@ -264,5 +264,12 @@ describe("what an app without a server refuses", () => {
 		expect(() => routes({ spa: true, clientEntry: "src/main.ts" })).toThrow(
 			"`spa` does not support `clientEntry`",
 		);
+		expect(() =>
+			routes({
+				spa: true,
+				addresses: "src/addresses.ts",
+				localized: "src/localized.server.ts",
+			}),
+		).toThrow("`spa` does not support `localized`");
 	});
 });

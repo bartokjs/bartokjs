@@ -1,9 +1,13 @@
 // Pages at localized addresses, on both sides: the server's routes with
 // `localizedPages()`, and the client with `localizedFind()` and the server's
 // handler in the place of `fetch`.
-import { bartok } from "bartokjs";
+import { bartok, chain, NO_MATCH, type BaseContext } from "bartokjs";
 import { createFetchHandler } from "bartokjs/fetch";
-import { addresses, byLanguage } from "bartokjs/localized-routes";
+import {
+	addresses,
+	byLanguage,
+	type LocalizedRoutesOptions,
+} from "bartokjs/localized-routes";
 import { useForm, type Component } from "@bartokjs/preact";
 import { renderer } from "@bartokjs/preact/server";
 import { parse } from "devalue";
@@ -68,8 +72,8 @@ const modules = PATTERNS.map(saying);
 
 const ORIGIN = "http://localhost";
 
-function server(slash?: "redirect") {
-	let routes: any = bartok().use(localizedPages(site)).use(reserved());
+function server(slash?: "redirect", options?: LocalizedRoutesOptions) {
+	let routes: any = bartok().use(localizedPages(site, options)).use(reserved());
 	PATTERNS.forEach((pattern, id) => {
 		routes = routes.use(
 			page({
@@ -208,6 +212,67 @@ describe("a negotiated address", () => {
 			headers: { "accept-language": "tr" },
 		});
 		expect(response.status).toBe(404);
+	});
+});
+
+describe("the options of localizedRoutes()", () => {
+	test("`use` is asked with the page's address, for the page and for its data", async () => {
+		const asked: string[] = [];
+		const ask = server(undefined, {
+			use(address, route) {
+				asked.push(`${route.pattern} at ${address.pattern}`);
+				// Turkish is not for everybody yet.
+				return address.language === "tr"
+					? chain().beforeHandler((ctx) =>
+							ctx.request.headers.has("x-preview") ? undefined : NO_MATCH,
+						)
+					: undefined;
+			},
+		});
+
+		expect(asked).toContain("/{lang}/about at /tr/hakkinda");
+		expect(asked).toContain(
+			"/_app/data/{lang}/about/data.json at /tr/hakkinda",
+		);
+		// And never with an address of the data.
+		expect(asked.filter((line) => / at \/_app\//.test(line))).toEqual([]);
+
+		const preview = { headers: { "x-preview": "1" } };
+		for (const path of ["/tr/hakkinda", dataPath("/tr/hakkinda")]) {
+			expect((await ask(path)).status, path).toBe(404);
+			expect((await ask(path, preview)).status, path).toBe(200);
+		}
+		for (const path of ["/about", dataPath("/about")]) {
+			expect((await ask(path)).status, path).toBe(200);
+		}
+	});
+
+	test("`language` chooses for a negotiated address", async () => {
+		const ask = server(undefined, {
+			language: (ctx) =>
+				/\blang=(\w+)/.exec(ctx.request.headers.get("cookie") ?? "")?.[1],
+		});
+		const to = async (path: string, cookie?: string) => {
+			const response = await ask(path, {
+				headers: { "accept-language": "en", ...(cookie && { cookie }) },
+			});
+			return [response.status, response.headers.get("location")];
+		};
+
+		expect(await to("/auto/about", "lang=tr")).toEqual([302, "/tr/hakkinda"]);
+		expect(await to("/auto/about", "lang=de")).toEqual([302, "/about"]);
+		expect(await to("/auto/about")).toEqual([302, "/about"]);
+	});
+
+	test("the pages require what the options require", () => {
+		const members = localizedPages(site, {
+			use: () => chain<BaseContext & { user: string }>(),
+		});
+		bartok()
+			.derive("user", () => "ada")
+			.use(members);
+		// @ts-expect-error: nothing provides `user`
+		bartok().use(members);
 	});
 });
 

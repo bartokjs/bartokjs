@@ -13,6 +13,7 @@ import {
 } from "@bartokjs/pages";
 import { renderer as r0 } from "@bartokjs/react/server";
 import { site as addresses } from "./addresses.ts";
+import { localized } from "./localized.server.ts";
 import * as l0 from "./routes/[lang]/layout.tsx";
 import type * as p0 from "./routes/[lang]/(home).page.tsx";
 import type * as p1 from "./routes/[lang]/about.page.tsx";
@@ -70,7 +71,7 @@ export interface Levels {
  * its module.
  */
 export const pages = plugin()
-	.use(localizedPages(addresses))
+	.use(localizedPages(addresses, localized))
 	.use(reserved())
 	.use(
 		page({
