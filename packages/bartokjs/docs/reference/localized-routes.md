@@ -277,7 +277,8 @@ const elements = links
 - **A [rewritten](rewrites.md) request is handled at the route's own path**, without a redirect: `rewrite("/es/about")` responds with the Spanish page.
 - **An address with a host only matches requests for that host**, which is `ctx.request.rawHost`. Behind a proxy, configure the server with its [trusted proxies](../behind-a-proxy.md), so that the host is the one that the client requested. When two addresses have the same pattern, the one with a host is tried first.
 - **Only the routes after `localizedRoutes()` are affected.** Put it after `cors()`, so that the redirects have the CORS headers.
-- **The typed client and `@bartokjs/openapi` know each route by its own pattern**, and not by its addresses.
+- **The typed client knows each route by its own pattern**, and not by its addresses.
+- **`@bartokjs/openapi` lists the addresses** when `openapi()` comes before `localizedRoutes()`, each as a path of its own beside the route's pattern. When it comes after, the document has the routes' own patterns only.
 - **In Bartok Pages**, give the addresses to the `pages()` plugin in place of using `localizedRoutes()` yourself. The server then renders each page at its addresses, and the browser navigates between them without loading a document. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#localized-routes) in the Bartok Pages readme for the setup.
 
 ## Matching a path in the browser

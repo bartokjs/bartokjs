@@ -17,6 +17,11 @@ import {
 } from "bartokjs";
 import { Validator } from "@seriousme/openapi-schema-validator";
 // Of the core as it is written, as `bartokjs` is here.
+import {
+	addresses,
+	byLanguage,
+	localizedRoutes,
+} from "../../bartokjs/src/localized-routes/index.ts";
 import { parseFormData } from "../../bartokjs/src/multipart/index.ts";
 import { serverSentEvents } from "../../bartokjs/src/sse/index.ts";
 import { describe as suite, expect, test } from "vitest";
@@ -935,6 +940,115 @@ suite("the document", () => {
 		expect(result.valid).toBe(true);
 		expect(Object.keys(document.components!.schemas!)).toEqual(["Author"]);
 		expect(validator.version).toBe("3.1");
+	});
+});
+
+suite("aliases", () => {
+	// The routes of an API again under /v2, one with words of its own.
+	const v2 = chain().onRoutesResolved(({ routes, alias, add }) => {
+		for (const route of routes) {
+			alias(route, "/v2" + route.pattern, {
+				...(route.pattern === "/notes" && {
+					use: describe({ operationId: "listNotesV2" }),
+				}),
+			});
+		}
+		add("GET", "/v2/added", () => text("a"));
+	});
+	const api = (app: any) =>
+		app
+			.get(
+				"/notes/{id}",
+				describe({ operationId: "getNote", summary: "A note" }),
+				schema({ response: { 200: Note } }),
+				() => json({ id: 1, title: "a" }),
+			)
+			.get("/notes", describe({ operationId: "listNotes" }), () => json([]))
+			.get("/hidden", describe({ hidden: true }), () => text("a"));
+	const pathsOf = async (app: { createHandler: () => any }) => {
+		const response = await app.createHandler()(request("/openapi.json"));
+		return (JSON.parse(response.body as string) as OpenApiDocument).paths;
+	};
+
+	test("openapi() before the hook that adds them has each as an operation at its own path", async () => {
+		const paths = await pathsOf(api(bartok().use(openapi({ info })).use(v2)));
+
+		// Not the route that the hook added, and not the alias of a hidden one.
+		expect(Object.keys(paths)).toEqual([
+			"/notes/{id}",
+			"/notes",
+			"/v2/notes/{id}",
+			"/v2/notes",
+		]);
+		// What the route declares, without the route's ID.
+		expect(paths["/v2/notes/{id}"]!.get).toEqual({
+			...paths["/notes/{id}"]!.get,
+			operationId: undefined,
+		});
+		expect(paths["/notes/{id}"]!.get!.operationId).toBe("getNote");
+		expect(paths["/v2/notes/{id}"]!.get!.summary).toBe("A note");
+		// An ID of the alias's own stays.
+		expect(paths["/v2/notes"]!.get!.operationId).toBe("listNotesV2");
+	});
+
+	test("openapi() after that hook has the routes alone", async () => {
+		const paths = await pathsOf(api(bartok().use(v2).use(openapi({ info }))));
+		expect(Object.keys(paths)).toEqual(["/notes/{id}", "/notes"]);
+	});
+
+	test("two aliases with one ID of their own are an error", () => {
+		const twice = chain().onRoutesResolved(({ routes, alias }) => {
+			for (const route of routes) {
+				for (const prefix of ["/v2", "/v3"]) {
+					alias(route, prefix + route.pattern, {
+						use: describe({ operationId: "again" }),
+					});
+				}
+			}
+		});
+		expect(() =>
+			bartok()
+				.use(openapi({ info }))
+				.use(twice)
+				.get("/notes", () => json([]))
+				.createHandler(),
+		).toThrow(
+			'GET /v3/notes: the operationId "again" is also that of GET /v2/notes',
+		);
+	});
+
+	test("the addresses of localizedRoutes() are paths, each with the parameters that it has", async () => {
+		const site = addresses(
+			byLanguage({
+				languages: {
+					en: { prefix: "/" },
+					es: { paths: { "/products/{id}": "/productos/{id}" } },
+				},
+				auto: "/auto",
+			}),
+		);
+		const paths = await pathsOf(
+			bartok()
+				.use(openapi({ info }))
+				.use(localizedRoutes(site))
+				.get(
+					"/{lang}/products/{id}",
+					describe({ operationId: "getProduct" }),
+					() => json({}),
+				),
+		);
+
+		// And not the path that redirects to a language.
+		expect(Object.keys(paths)).toEqual([
+			"/{lang}/products/{id}",
+			"/products/{id}",
+			"/es/productos/{id}",
+		]);
+		const names = (path: string) =>
+			paths[path]!.get!.parameters!.map((parameter) => parameter.name);
+		expect(names("/{lang}/products/{id}")).toEqual(["lang", "id"]);
+		expect(names("/es/productos/{id}")).toEqual(["id"]);
+		expect(paths["/es/productos/{id}"]!.get!.operationId).toBeUndefined();
 	});
 });
 

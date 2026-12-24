@@ -202,7 +202,10 @@ const REASONS: Record<number, string> = {
  * error map's entries declare them, and the fields of `describe()`.
  *
  * Leaves out `all` routes, routes for a method that OpenAPI has no
- * operation for, and routes that a route hook added.
+ * operation for, and routes that a route hook added with `add`. An alias
+ * that a route hook added with `alias()` is an operation at its own path,
+ * with what its route declares, and without an `operationId` that is its
+ * route's.
  *
  * ```ts
  * chain().onRoutesResolved(({ routes }) => {
@@ -225,8 +228,24 @@ export function openapiDocument(
 	// The route of each operation ID: OpenAPI has an ID once in a document.
 	const ids = new Map<string, string>();
 
+	// The operation IDs of the routes that were written out, by pattern. An
+	// alias has the words of its route, and cannot have its ID too.
+	const written = new Map<string, Set<string>>();
 	for (const route of routes) {
-		if (route.generated || !METHODS.has(route.method)) continue;
+		const id = route.generated
+			? undefined
+			: operationWords.get(route).operationId;
+		if (id === undefined) continue;
+		const of = written.get(route.pattern);
+		if (of) of.add(id);
+		else written.set(route.pattern, new Set([id]));
+	}
+
+	for (const route of routes) {
+		// A route that a hook added is the hook's own, such as the route of
+		// this document. An alias is a route of the app under another path.
+		if (route.generated && route.aliasOf === undefined) continue;
+		if (!METHODS.has(route.method)) continue;
 		const words = operationWords.get(route);
 		if (words.hidden) continue;
 
@@ -288,7 +307,13 @@ export function openapiDocument(
 			operation.description = words.description;
 		}
 		if (words.tags !== undefined) operation.tags = words.tags;
-		if (words.operationId !== undefined) {
+		if (
+			words.operationId !== undefined &&
+			!(
+				route.aliasOf !== undefined &&
+				written.get(route.aliasOf)?.has(words.operationId)
+			)
+		) {
 			operation.operationId = words.operationId;
 		}
 		if (words.deprecated) operation.deprecated = true;

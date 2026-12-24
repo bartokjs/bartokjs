@@ -83,7 +83,7 @@ What to know about an alias:
 - **In a hook, `ctx.route.pattern` is the alias's pattern, and `ctx.route.aliasOf` is the route's.** A check that compares patterns must look at both: `(ctx.route.aliasOf ?? ctx.route.pattern) === "/admin"`. Meta doesn't have this problem, because an alias has the route's meta.
 - **The route still matches its own pattern.** To redirect it to an alias, use a chain for the route: `use(route, chain().beforeHandler(…))`. An alias is a copy of the route as the hook received it, so it doesn't get a chain that the same hook uses for the route, whether `use` is called first or last.
 - **The request's path isn't changed**, unlike with a [rewrite](rewrites.md). A mounted handler sees the alias's path, without the prefix.
-- **An alias is an added route.** It comes after the routes that were written out, so a route that you write out for the same pattern is tried first. That's enough for a new version of an API: add an alias under `/v2` for every route under `/v1`, and write out only the routes that changed. The typed client doesn't know about aliases, and `@bartokjs/openapi` leaves them out.
+- **An alias is an added route.** It comes after the routes that were written out, so a route that you write out for the same pattern is tried first. That's enough for a new version of an API: add an alias under `/v2` for every route under `/v1`, and write out only the routes that changed. The typed client doesn't know about aliases. `@bartokjs/openapi` lists them when `openapi()` comes before the hook that adds them.
 
 ## Computing a value for each route
 
