@@ -138,7 +138,7 @@ export async function renderAssets(
 	return { head, scripts: tail, modules: [...scripts] };
 }
 
-function escapeAttribute(value: string): string {
+export function escapeAttribute(value: string): string {
 	return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 }
 

@@ -46,6 +46,8 @@ function client(
 		routes,
 		find,
 		origin: ORIGIN,
+		// What the documents of the server say.
+		buildId: "dev",
 		reload: (url) => void reloaded.push(url),
 		fetch: (url, init) => {
 			asked.push(url);
@@ -277,6 +279,7 @@ describe("a page that needs nothing of the server", () => {
 					? { found: true, data: 0, params: { name: path.slice(8) } }
 					: { found: false },
 			origin: ORIGIN,
+			buildId: "dev",
 			reload: (url) => void reloaded.push(url),
 			fetch: (url) => {
 				asked.push(url);

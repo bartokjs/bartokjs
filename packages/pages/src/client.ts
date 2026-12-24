@@ -5,7 +5,6 @@ import { parse } from "devalue";
 import { ACTION } from "./form.ts";
 import { LoadedOutcome, RedirectOutcome, RefusedOutcome } from "./outcome.ts";
 import {
-	BUILD_ID,
 	dataPath,
 	isPayload,
 	payloadWithoutData,
@@ -245,7 +244,10 @@ export interface ClientOptions {
 	reload: (url: string) => void;
 	/** Function that sends the requests. By default, the global `fetch`. */
 	fetch?: (url: string, init: RequestInit) => Promise<Response>;
-	/** The client's build ID. By default, the ID of this build. */
+	/**
+	 * ID of the build that the document came from. The client uses only the
+	 * data of that build. By default, it uses the data of any build.
+	 */
 	buildId?: string;
 	/**
 	 * With `"redirect"`, a page's URL that ends with a slash becomes the URL
@@ -468,7 +470,10 @@ const KEPT_FOR = 10_000;
 export function createClient(options: ClientOptions): Client {
 	const { routes, find, origin, reload } = options;
 	const ask = options.fetch ?? ((url, init) => fetch(url, init));
-	const buildId = options.buildId ?? BUILD_ID;
+	const { buildId } = options;
+	// Data of another build names other pages by the same numbers.
+	const isOurs = (value: unknown): value is Payload =>
+		isPayload(value) && (buildId === undefined || value.pages === buildId);
 	const now = options.now ?? Date.now;
 	const slash = options.trailingSlash ?? TRAILING_SLASH;
 
@@ -749,9 +754,7 @@ export function createClient(options: ClientOptions): Client {
 			// status in the body.
 			status = response.status;
 			const value: unknown = parse(await response.text());
-			return isPayload(value) && value.pages === buildId
-				? { status, payload: value }
-				: { status };
+			return isOurs(value) ? { status, payload: value } : { status };
 		} catch {
 			return { status };
 		}
@@ -905,7 +908,7 @@ export function createClient(options: ClientOptions): Client {
 
 			if (signal?.aborted) return undefined;
 
-			payload ??= payloadWithoutData(found.data, found.params, [
+			payload ??= payloadWithoutData(buildId ?? "", found.data, found.params, [
 				...layouts,
 				page,
 			]);
@@ -1019,6 +1022,7 @@ export function createClient(options: ClientOptions): Client {
 			}
 
 			payload = payloadWithoutData(
+				buildId ?? "",
 				from.payload.route,
 				from.payload.params,
 				levels,
@@ -1164,7 +1168,7 @@ export function createClient(options: ClientOptions): Client {
 				});
 				status = response.status;
 				const value: unknown = parse(await response.text());
-				if (isPayload(value) && value.pages === buildId) got = value;
+				if (isOurs(value)) got = value;
 			} catch {
 				// Nothing came, or nothing that can be read.
 			}
@@ -1258,7 +1262,7 @@ export function createClient(options: ClientOptions): Client {
 					layouts: [],
 					page: {},
 					payload: {
-						pages: buildId,
+						pages: buildId ?? "",
 						route: -1,
 						params: {},
 						data: [],

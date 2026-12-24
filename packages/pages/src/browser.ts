@@ -33,7 +33,7 @@ import {
 } from "./navigation.ts";
 import { setCaller } from "./call.ts";
 import { withoutAction, type FormResult, type Forms } from "./form.ts";
-import type { PagePayload } from "./payload.ts";
+import { BUILD_ID_NAME, type PagePayload } from "./payload.ts";
 import { headOf, plan, thrownAt, type Level, type Part } from "./plan.ts";
 import { createRefetch, type RefetchHost } from "./refetch.ts";
 import type { BrowserRenderer } from "./renderer.ts";
@@ -74,8 +74,18 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		const over = edited.get(which(module));
 		return over ? { ...module, ...over } : module;
 	};
+	const block = document.getElementById("bartok-pages-data");
+	const payload = block ? (parse(block.textContent) as PagePayload) : undefined;
 	const client = createClient({
 		...rest,
+		// The document says which build it is of. A script that said it would
+		// have another name after every build, and so would those that import
+		// it. The `index.html` of a single-page app says none, and its pages
+		// ask no server.
+		buildId:
+			payload?.pages ??
+			document.querySelector<HTMLMetaElement>(`meta[name="${BUILD_ID_NAME}"]`)
+				?.content,
 		origin: location.origin,
 		reload: (url) => location.assign(url),
 		report,
@@ -96,10 +106,8 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	// over is what the server rendered.
 	let servers = false;
 
-	const block = document.getElementById("bartok-pages-data");
 	let begun;
-	if (block) {
-		const payload = parse(block.textContent) as PagePayload;
+	if (payload) {
 		// A document that answered a form which the browser sent by itself
 		// has the name of the server form in its address. The page is where
 		// the form was sent from, and the address says so from here on:

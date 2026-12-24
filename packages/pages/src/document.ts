@@ -1,5 +1,6 @@
-import type { RenderedAssets } from "./assets.ts";
+import { escapeAttribute, type RenderedAssets } from "./assets.ts";
 import type { RenderedHead } from "./head.ts";
+import { BUILD_ID, BUILD_ID_NAME } from "./payload.ts";
 import type { Rendered } from "./renderer.ts";
 
 /**
@@ -19,7 +20,8 @@ import type { Rendered } from "./renderer.ts";
  *
  * @param data The page's data, serialized by devalue's `stringify()`, which
  * has no `<` in it. Without data, the document has no data script, and the
- * browser requests the data.
+ * browser requests the data. The build ID, which the data has, is then in a
+ * `<meta>` tag.
  * @param early Whether the data comes before the root element. By default,
  * only for a stream. Also needed where something in the root element can
  * run before the document ends.
@@ -31,8 +33,12 @@ export function renderDocument(
 	head: RenderedHead,
 	early: boolean = typeof root !== "string",
 ): Rendered {
+	const build =
+		data === undefined
+			? `<meta name="${BUILD_ID_NAME}" content="${escapeAttribute(BUILD_ID)}">`
+			: "";
 	const top =
-		`<!DOCTYPE html><html${head.html}><head>${head.tags}${assets.head}` +
+		`<!DOCTYPE html><html${head.html}><head>${head.tags}${build}${assets.head}` +
 		`</head><body${head.body}>`;
 	const block =
 		data === undefined
