@@ -148,15 +148,16 @@ function make(
 	return Object.assign(
 		// Not `refuse` itself, which is also what `at` is.
 		(): never => refuse(),
-		typeof first === "function"
-			? { id: "", kind, schema: undefined, handler: first, at: refuse }
-			: {
+		// Not by what is a function: a schema of ArkType is one.
+		"~standard" in first
+			? {
 					id: "",
 					kind,
 					schema: first,
 					handler: second as Made["handler"],
 					at: refuse,
-				},
+				}
+			: { id: "", kind, schema: undefined, handler: first, at: refuse },
 	);
 }
 

@@ -417,9 +417,9 @@ describe("a server form with a schema", () => {
 		},
 	};
 
-	function posts() {
+	function posts(schema = NewPost) {
 		const titles: string[] = [];
-		const create = serverForm(NewPost, (_ctx: object, input) => {
+		const create = serverForm(schema, (_ctx: object, input) => {
 			expectTypeOf(input).toEqualTypeOf<{ title: string }>();
 			titles.push(input.title);
 			return { title: input.title };
@@ -472,6 +472,18 @@ describe("a server form with a schema", () => {
 			issues: [{ message: "A title is needed", path: ["title"] }],
 		});
 		expect(titles).toEqual([]);
+	});
+
+	test("is told from the schema where that is a function, as one of ArkType is", async () => {
+		const { titles, options } = posts(
+			Object.assign(() => "not the handler", NewPost),
+		);
+		const { post } = app(options);
+
+		const taken = await post("/posts?_action=create", fields({ title: "One" }));
+		expect(taken.status).toBe(200);
+		expect(titles).toEqual(["One"]);
+		expect((await post("/posts?_action=create", fields({}))).status).toBe(422);
 	});
 });
 

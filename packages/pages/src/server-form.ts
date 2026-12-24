@@ -137,12 +137,13 @@ export function serverForm(
 	second?: ((ctx: any, input: any) => unknown) | ServerFormOptions,
 	third?: ServerFormOptions,
 ): ServerForm<any, any> {
-	const plain = typeof first === "function";
+	// Not by what is a function: a schema of ArkType is one.
+	const plain = !("~standard" in first);
 	const options = (plain ? second : third) as ServerFormOptions | undefined;
 	const made: Made = {
 		id: "",
 		schema: plain ? undefined : first,
-		handler: plain ? first : (second as Made["handler"]),
+		handler: (plain ? first : second) as Made["handler"],
 		keepValues: options?.keepValues || undefined,
 	};
 	return made;

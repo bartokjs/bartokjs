@@ -123,6 +123,29 @@ describe("a mutation", () => {
 		expect(ran).toBe(false);
 	});
 
+	test("is told from its schema where that is a function, and a query is too", async () => {
+		// As a schema of ArkType is.
+		const callable = Object.assign(() => "not the handler", Rename);
+		const load = named({
+			r1: serverMutation(callable, (_ctx, input) => input.name),
+		});
+		const asked = named({
+			q1: serverQuery(callable, (_ctx, input) => input.name),
+		});
+		const { call } = app(
+			{ prefix: "/", load },
+			{ prefix: "/", load: asked, queries: true },
+		);
+
+		for (const path of ["/_app/fn/r1", "/_app/fn/q1/key.json"]) {
+			expect(await said(await call(path, { name: "Ada" }))).toMatchObject({
+				ok: true,
+				data: "Ada",
+			});
+			expect((await call(path, { name: "" })).status).toBe(422);
+		}
+	});
+
 	test("without a schema is given nothing, and reads nothing", async () => {
 		const given: unknown[][] = [];
 		const signOut = serverMutation((...args: unknown[]) => {
