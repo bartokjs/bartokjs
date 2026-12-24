@@ -89,6 +89,7 @@ Bartok differs from Express, Fastify, Hono, and Elysia in these ways:
 - [Declining a request](docs/reference/declining-a-request.md): `NO_MATCH`
 - [Rewrites](docs/reference/rewrites.md): `rewrite()`
 - [Trailing slash](docs/reference/trailing-slash.md): `trailingSlash()`
+- [Localized routes](docs/reference/localized-routes.md): `localizedRoutes()`, `addresses()`, and `byLanguage()`
 - [Calling your own app](docs/reference/calling-your-own-app.md): `selfFetch()` and `dispatch()`
 - [Mounting a Fetch handler](docs/reference/mounting-a-fetch-handler.md): `mount()`
 - [Proxy](docs/reference/proxy.md): `proxy()`

@@ -53,6 +53,7 @@
       "default": "./dist/fetch.js"
     },
     "./forms": "./dist/forms.js",
+    "./localized-routes": "./dist/localized-routes.js",
     "./log": "./dist/log.js",
     "./proxy": {
       "types": "./dist/proxy.d.ts",

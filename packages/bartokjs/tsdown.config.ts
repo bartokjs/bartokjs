@@ -24,6 +24,7 @@ export default defineConfig([
 			"fetch-deno": "./src/adapter-fetch/index-deno.ts",
 			"fetch-workerd": "./src/adapter-fetch/index-workerd.ts",
 			forms: "./src/multipart/index.ts",
+			"localized-routes": "./src/localized-routes/index.ts",
 			log: "./src/log/index.ts",
 			proxy: "./src/proxy/index.ts",
 			"proxy-node": "./src/proxy/proxy-node.ts",
