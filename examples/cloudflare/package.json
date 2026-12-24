@@ -9,7 +9,7 @@
     "test": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "bartokjs": "^0.2.0"
+    "bartokjs": "^0.3.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.2.0",
