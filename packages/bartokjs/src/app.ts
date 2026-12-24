@@ -391,7 +391,7 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 	 * hook received it, without the chains that the hook used for it.
 	 *
 	 * ```ts
-	 * alias(route, "/tr/urunler/{id}", { params: { lang: "tr" } });
+	 * alias(route, "/es/productos/{id}", { params: { lang: "es" } });
 	 * ```
 	 *
 	 * The route's parameters must be in the alias's pattern, in `params`, or

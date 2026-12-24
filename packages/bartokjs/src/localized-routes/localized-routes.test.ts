@@ -5,17 +5,33 @@ import { cors } from "../cors.ts";
 import { bartok, meta } from "../http.ts";
 import { defineMeta } from "../composer.ts";
 import { json, text } from "../response.ts";
-import { addresses, byLanguage, localizedRoutes } from "./index.ts";
+import {
+	addresses,
+	addressMatcher,
+	byLanguage,
+	bySegment,
+	localizedRoutes,
+} from "./index.ts";
 
 const site = addresses(
 	byLanguage({
 		languages: {
 			en: { prefix: "/" },
-			tr: { words: { products: "ürünler", about: "hakkinda" } },
+			tr: {
+				paths: {
+					"/about": "/hakkinda",
+					"/products": "/ürünler",
+					"/products/{id}": "/ürünler/{id}",
+				},
+			},
 			fr: {
 				prefix: "/",
 				host: "example.fr",
-				words: { products: "produits", about: "a-propos" },
+				paths: {
+					"/about": "/a-propos",
+					"/products": "/produits",
+					"/products/{id}": "/produits/{id}",
+				},
 			},
 		},
 	}),
@@ -58,12 +74,20 @@ describe("byLanguage()", () => {
 	const of = byLanguage({
 		languages: {
 			en: { prefix: "/" },
-			tr: { words: { products: "urunler", new: "yeni" } },
+			tr: {
+				paths: {
+					"/products": "/urunler",
+					"/products/{id}/new": "/urunler/{id}/yeni",
+					"/users/new": "/kullanicilar/ekle",
+					"/compare/{a}/with/{b}": "/{b}/ile/{a}/karsilastir",
+					"/files{+rest}": "/dosyalar{+rest}",
+				},
+			},
 			de: { prefix: "/at/de", host: "example.at" },
 		},
 	});
 
-	test("gives each language an address, with its words for whole segments", () => {
+	test("gives each language an address, with its path for the route's", () => {
 		expect(of("/{lang}/products/{id}/new")).toEqual([
 			{ pattern: "/products/{id}/new", params: { lang: "en" } },
 			{ pattern: "/tr/urunler/{id}/yeni", params: { lang: "tr" } },
@@ -73,11 +97,19 @@ describe("byLanguage()", () => {
 				host: "example.at",
 			},
 		]);
-		// Not a part of a segment, and not a segment with a parameter.
-		expect(of("/{lang}/new-products/new.{ext}")![1]!.pattern).toBe(
-			"/tr/new-products/new.{ext}",
+		// A word has the translation of the path that it is in.
+		expect(of("/{lang}/users/new")![1]!.pattern).toBe("/tr/kullanicilar/ekle");
+		// The parameters can be in another order.
+		expect(of("/{lang}/compare/{a}/with/{b}")![1]!.pattern).toBe(
+			"/tr/{b}/ile/{a}/karsilastir",
 		);
-		expect(of("/{lang}/files{+rest}")![0]!.pattern).toBe("/files{+rest}");
+		expect(of("/{lang}/files{+rest}")![1]!.pattern).toBe("/tr/dosyalar{+rest}");
+	});
+
+	test("a path without an entry stays as it is", () => {
+		// The table has the whole path, and no part of one.
+		expect(of("/{lang}/products/{id}")![1]!.pattern).toBe("/tr/products/{id}");
+		expect(of("/{lang}/users")![1]!.pattern).toBe("/tr/users");
 	});
 
 	test("the home page of a language is at its prefix", () => {
@@ -85,6 +117,22 @@ describe("byLanguage()", () => {
 			"/",
 			"/tr",
 			"/at/de",
+		]);
+
+		// Unless the language has a path for it.
+		const home = byLanguage({
+			languages: {
+				en: { prefix: "/", paths: { "/": "/home" } },
+				tr: { paths: { "/": "/anasayfa", "/about": "/" } },
+			},
+		});
+		expect(home("/{lang}")!.map((address) => address.pattern)).toEqual([
+			"/home",
+			"/tr/anasayfa",
+		]);
+		expect(home("/{lang}/about")!.map((address) => address.pattern)).toEqual([
+			"/about",
+			"/tr",
 		]);
 	});
 
@@ -96,18 +144,88 @@ describe("byLanguage()", () => {
 		expect(of("/_app/data/{lang}/about/data.json")).toBeUndefined();
 	});
 
-	test("takes another parameter, and no word from a prototype", () => {
-		const other = byLanguage({ param: "locale", languages: { en: {} } });
-		expect(other("/{locale}/constructor")).toEqual([
-			{ pattern: "/en/constructor", params: { locale: "en" } },
+	test("takes another parameter, and no path from a prototype", () => {
+		const other = byLanguage({
+			param: "locale",
+			languages: { en: { paths: Object.create({ "/about": "/x" }) } },
+		});
+		expect(other("/{locale}/about")).toEqual([
+			{ pattern: "/en/about", params: { locale: "en" } },
 		]);
 		expect(other("/{lang}/about")).toBeUndefined();
+	});
+
+	test("takes a function for a language's paths", () => {
+		const asked: string[] = [];
+		const withFunction = byLanguage({
+			languages: {
+				en: { prefix: "/" },
+				tr: {
+					paths(path) {
+						asked.push(path);
+						return path === "/about" ? "/hakkinda" : undefined;
+					},
+				},
+			},
+		});
+
+		expect(withFunction("/{lang}/about")![1]!.pattern).toBe("/tr/hakkinda");
+		expect(withFunction("/{lang}/users/{id}")![1]!.pattern).toBe(
+			"/tr/users/{id}",
+		);
+		expect(withFunction("/{lang}")![1]!.pattern).toBe("/tr");
+		expect(asked).toEqual(["/about", "/users/{id}", "/"]);
 	});
 
 	test("refuses a prefix without a slash", () => {
 		expect(() => byLanguage({ languages: { tr: { prefix: "tr" } } })).toThrow(
 			'the prefix of "tr" must start with a slash',
 		);
+	});
+
+	test("refuses a translated path without a slash, or with other parameters", () => {
+		const bad = byLanguage({
+			languages: {
+				tr: {
+					paths: {
+						"/about": "hakkinda",
+						"/articles/{id}": "/makaleler/{kimlik}",
+						"/files{+rest}": "/dosyalar/{rest}",
+						"/users/{id}": "/kullanicilar",
+					},
+				},
+			},
+		});
+
+		expect(() => bad("/{lang}/about")).toThrow(
+			'the path of "tr" for /about must start with a slash. Got "hakkinda"',
+		);
+		expect(() => bad("/{lang}/articles/{id}")).toThrow(
+			'the path of "tr" for /articles/{id} must have the same parameters. Got "/makaleler/{kimlik}"',
+		);
+		expect(() => bad("/{lang}/files{+rest}")).toThrow("the same parameters");
+		expect(() => bad("/{lang}/users/{id}")).toThrow("the same parameters");
+	});
+});
+
+describe("bySegment()", () => {
+	const of = byLanguage({
+		languages: {
+			tr: { paths: bySegment({ products: "urunler", new: "yeni" }) },
+		},
+	});
+
+	test("translates whole segments, each with its one word", () => {
+		expect(of("/{lang}/products/{id}/new")![0]!.pattern).toBe(
+			"/tr/urunler/{id}/yeni",
+		);
+		expect(of("/{lang}")![0]!.pattern).toBe("/tr");
+		// Not a part of a segment, and not a segment with a parameter.
+		expect(of("/{lang}/new-products/new.{ext}")![0]!.pattern).toBe(
+			"/tr/new-products/new.{ext}",
+		);
+		// And no word from a prototype.
+		expect(of("/{lang}/constructor")![0]!.pattern).toBe("/tr/constructor");
 	});
 });
 
@@ -164,6 +282,14 @@ describe("href()", () => {
 		expect(limited.href("/b/{id}", { id: "1" })).toBe("/b/1");
 		// @ts-expect-error -- not one of the patterns
 		expect(limited.href("/c")).toBe("/c");
+
+		// Each pattern of several has its own parameters.
+		expect(limited.href("/a")).toBe("/a");
+		const several = addresses<"/{lang}" | "/{lang}/b/{id}">(() => undefined);
+		expect(several.href("/{lang}", { lang: "en" })).toBe("/en");
+		expect(several.alternates("/{lang}", {})).toEqual([]);
+		// @ts-expect-error -- a parameter of this pattern is missing
+		expect(() => several.href("/{lang}/b/{id}", { lang: "en" })).toThrow();
 	});
 });
 
@@ -381,5 +507,135 @@ describe("localizedRoutes()", () => {
 			);
 			expect(response.headers.get("access-control-allow-origin")).toBe("*");
 		}
+	});
+});
+
+describe("addressMatcher()", () => {
+	const patterns = [
+		"/{lang}",
+		"/{lang}/about",
+		"/{lang}/products/{id}",
+		"/health",
+		"/api/{lang}/about",
+		"/{lang}/own",
+		"{+rest}",
+	];
+	// One page answers at its own path for one language.
+	const own = addresses((pattern) =>
+		pattern === "/{lang}/own"
+			? [
+					{ pattern: "/{lang}/own", params: { lang: "en" } },
+					{ pattern: "/tr/kendi", params: { lang: "tr" } },
+				]
+			: site.of(pattern),
+	);
+
+	// The server's answer, in the matcher's words.
+	const server = () => {
+		let app: any = bartok().use(localizedRoutes(own));
+		patterns.forEach((pattern, route) => {
+			app = app.get(pattern, (ctx: { params: object }) =>
+				json({ route, params: ctx.params }),
+			);
+		});
+		const handle = createFetchHandler(app.createHandler());
+		return async (host: string, path: string) => {
+			const response = await handle(new Request(`http://${host}${path}`));
+			if (response.status === 308) {
+				return { redirect: response.headers.get("location") };
+			}
+			return response.status === 200 ? await response.json() : undefined;
+		};
+	};
+
+	test("finds what the server answers with, for every path and host", async () => {
+		const ask = server();
+		for (const host of ["example.com", "example.fr", "example.fr:8080"]) {
+			const matcher = addressMatcher(own, patterns, host);
+			for (const path of [
+				"/",
+				"/tr",
+				"/tr/",
+				"/en",
+				"/fr",
+				"/xx",
+				"/about",
+				"/tr/hakkinda",
+				"/tr/about",
+				"/a-propos",
+				"/fr/about",
+				"/xx/about",
+				"/products/5",
+				"/produits/5",
+				"/tr/%C3%BCr%C3%BCnler/a%20b",
+				"/tr/products/a%20b",
+				"/en/products/5/",
+				"/health",
+				"/api/tr/about",
+				"/en/own",
+				"/tr/own",
+				"/tr/kendi",
+				"/xx/own",
+				"/own",
+				"/no/such/page",
+				"/tr/%E0%A4%A",
+				"/tr/%c3%bcr%c3%bcnler/5",
+				"/tr/hakk%C4%B1nda",
+				"/%61bout",
+				"/tr/./hakkinda",
+			]) {
+				expect(matcher.match(path), `${host}${path}`).toEqual(
+					await ask(host, path),
+				);
+			}
+		}
+	});
+
+	test("says where a path goes, and with which parameters", () => {
+		const matcher = addressMatcher(own, patterns, "example.com");
+		expect(matcher.match("/tr/hakkinda")).toEqual({
+			route: 1,
+			params: { lang: "tr" },
+		});
+		expect(matcher.match("/tr/about")).toEqual({ redirect: "/tr/hakkinda" });
+		expect(matcher.match("/fr/about")).toEqual({
+			redirect: "//example.fr/a-propos",
+		});
+		// An unknown language goes on to the next route, as on the server.
+		expect(matcher.match("/xx/about")).toEqual({
+			route: 6,
+			params: { rest: "/xx/about" },
+		});
+		expect(
+			addressMatcher(site, ["/{lang}/about"], "example.com").match("/xx/about"),
+		).toBeUndefined();
+	});
+});
+
+describe("two uses of localizedRoutes()", () => {
+	test("the outer one leaves the routes of the inner one alone", async () => {
+		const seen: string[] = [];
+		const inner = bartok()
+			.use(localizedRoutes(site))
+			.get("/{lang}/about", (ctx) => text(ctx.params.lang));
+		const handle = createFetchHandler(
+			bartok()
+				.onRoutesResolved(({ routes }) => {
+					for (const route of routes) seen.push(route.pattern);
+				})
+				.use(localizedRoutes(site))
+				.use(inner)
+				.get("/{lang}/products", (ctx) => text(ctx.params.lang))
+				.createHandler(),
+		);
+		expect(seen.filter((pattern) => pattern === "/tr/hakkinda")).toHaveLength(
+			1,
+		);
+		const tr = await handle(new Request("http://example.com/tr/hakkinda"));
+		expect(await tr.text()).toBe("tr");
+		const products = await handle(
+			new Request("http://example.com/tr/%C3%BCr%C3%BCnler"),
+		);
+		expect(await products.text()).toBe("tr");
 	});
 });

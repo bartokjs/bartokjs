@@ -11,12 +11,12 @@ export interface Address {
 	pattern: string;
 	/**
 	 * Values of the route's parameters that the address stands for, such as
-	 * `{ lang: "tr" }`. A request for the address has them, and a link for
+	 * `{ lang: "es" }`. A request for the address has them, and a link for
 	 * these values goes to the address.
 	 */
 	params?: Readonly<Record<string, string>>;
 	/**
-	 * The host that the address is on, such as `"example.fr"`. Without a
+	 * The host that the address is on, such as `"example.es"`. Without a
 	 * port, it matches every port. Without this property, the address is on
 	 * every host.
 	 */
@@ -58,8 +58,8 @@ export interface Addresses<Patterns extends string = string> {
 	 * own pattern as its address.
 	 *
 	 * ```ts
-	 * site.href("/{lang}/products/{id}", { lang: "tr", id: "5" });
-	 * // "/tr/urunler/5"
+	 * site.href("/{lang}/products/{id}", { lang: "es", id: "5" });
+	 * // "/es/productos/5"
 	 * ```
 	 *
 	 * @throws {TypeError} When no address has these parameters, when a
@@ -68,7 +68,7 @@ export interface Addresses<Patterns extends string = string> {
 	 */
 	href<const Pattern extends Patterns>(
 		pattern: Pattern,
-		...args: HrefArgs<Pattern>
+		...args: HrefArgs<NoInfer<Pattern>>
 	): string;
 	/**
 	 * Returns every address of a route, for the links between the versions
@@ -79,12 +79,12 @@ export interface Addresses<Patterns extends string = string> {
 	 * ```ts
 	 * site.alternates("/{lang}/products/{id}", { id: "5" });
 	 * // [{ params: { lang: "en" }, href: "/products/5" },
-	 * //  { params: { lang: "tr" }, href: "/tr/urunler/5" }]
+	 * //  { params: { lang: "es" }, href: "/es/productos/5" }]
 	 * ```
 	 */
 	alternates<const Pattern extends Patterns>(
 		pattern: Pattern,
-		params?: Partial<PathParams<Pattern>>,
+		params?: Partial<PathParams<NoInfer<Pattern>>>,
 	): Alternate[];
 }
 
@@ -99,7 +99,7 @@ export interface Addresses<Patterns extends string = string> {
  * 	pattern === "/{lang}/about"
  * 		? [
  * 				{ pattern: "/about", params: { lang: "en" } },
- * 				{ pattern: "/tr/hakkinda", params: { lang: "tr" } },
+ * 				{ pattern: "/es/acerca-de", params: { lang: "es" } },
  * 			]
  * 		: undefined,
  * );

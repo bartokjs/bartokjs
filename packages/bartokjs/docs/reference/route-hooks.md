@@ -62,13 +62,13 @@ const app = bartok()
     for (const route of routes) {
       if (route.pattern === "/{lang}/products/{id}") {
         alias(route, "/products/{id}", { params: { lang: "en" } });
-        alias(route, "/tr/urunler/{id}", { params: { lang: "tr" } });
+        alias(route, "/es/productos/{id}", { params: { lang: "es" } });
       }
     }
   })
   .get("/{lang}/products/{id}", (ctx) => json(ctx.params));
 
-// GET /tr/urunler/5 → { "id": "5", "lang": "tr" }
+// GET /es/productos/5 → { "id": "5", "lang": "es" }
 ```
 
 The options are all optional:

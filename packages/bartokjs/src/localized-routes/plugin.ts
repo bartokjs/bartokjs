@@ -1,4 +1,4 @@
-import { NO_MATCH } from "../composer.ts";
+import { defineMeta, NO_MATCH } from "../composer.ts";
 import { chain } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 import { BartokResponse } from "../response.ts";
@@ -9,6 +9,10 @@ import {
 	type Address,
 	type Addresses,
 } from "./addresses.ts";
+
+// The addresses that a route was given its aliases from, so that a second
+// `localizedRoutes()` around the first leaves the route alone.
+const localizedBy = defineMeta<Addresses<any>>();
 
 type InRoute = BaseContext & { params: Readonly<Record<string, string>> };
 
@@ -22,7 +26,7 @@ type InRoute = BaseContext & { params: Readonly<Record<string, string>> };
  * const app = bartok()
  * 	.use(localizedRoutes(site))
  * 	.get("/{lang}/products/{id}", (ctx) => text(ctx.params.lang));
- * // GET /tr/urunler/5 responds with "tr".
+ * // GET /es/productos/5 responds with "es".
  * ```
  *
  * A route with addresses does not respond at its own path. A `GET` or a
@@ -34,13 +38,17 @@ type InRoute = BaseContext & { params: Readonly<Record<string, string>> };
  *
  * An address with a `host` only matches requests for that host
  * (`ctx.request.rawHost`), and is tried before an address without a host
- * that has the same pattern. A route without addresses is not changed.
+ * that has the same pattern. A route without addresses is not changed, and
+ * neither is a route that a `localizedRoutes()` after this one has given
+ * its addresses.
  *
  * @param addresses The app's addresses, from `addresses()`.
  */
 export function localizedRoutes(addresses: Addresses<any>) {
 	return chain().onRoutesResolved(({ routes, alias, use }) => {
 		for (const route of routes) {
+			if (localizedBy.get(route) !== undefined) continue;
+
 			const list = addresses.of(route.pattern);
 			if (list.length === 0) continue;
 
@@ -65,7 +73,12 @@ export function localizedRoutes(addresses: Addresses<any>) {
 				});
 			}
 
-			use(route, chain<InRoute>().beforeHandler(guard(route.pattern, list)));
+			use(
+				route,
+				chain<InRoute>()
+					.meta(localizedBy, addresses)
+					.beforeHandler(guard(route.pattern, list)),
+			);
 		}
 	});
 }
