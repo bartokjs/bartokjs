@@ -29,6 +29,12 @@ const entry: Plugin = {
 
 export default defineConfig({
 	cacheDir: `node_modules/.vite-spa-${name}`,
+	// Vite looks for the dependencies in what `index.html` names, before
+	// any plugin has changed it, and `/src/main.ts` is no file. Without the
+	// entry it finds none when it starts, and one that it finds while a
+	// page loads has the browser's requests refused ("Outdated Optimize
+	// Dep") where nothing was cached yet, as on a CI runner.
+	optimizeDeps: { entries: [`src/main.${name}.ts`] },
 	resolve: {
 		alias:
 			renderer === "preact"
