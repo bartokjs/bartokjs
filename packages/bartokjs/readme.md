@@ -79,7 +79,7 @@ The package has an entry for each part, so a program only loads what it uses: `b
 - **[Extending Bartok](docs/README.md#extending-bartok)** is for writing a plugin, a parser, a store, or an adapter.
 - **[The reference](docs/reference/README.md)** has every function, every option, and every caveat.
 - **[Frequently asked questions](docs/faq.md)**
-- **[`llms.txt`](llms.txt)** is for coding agents. It lists every page with a short description, and the ways in which Bartok differs from other frameworks.
+- **[`llms.txt`](llms.txt)** is for coding agents. It lists every page with a short description, and the ways in which Bartok differs from other frameworks. See [Getting started](docs/guide/getting-started.md#working-with-a-coding-agent) for how to point your agent at it.
 
 All of it is in the package as well: the pages under `docs/`, and `llms.txt` beside them.
 

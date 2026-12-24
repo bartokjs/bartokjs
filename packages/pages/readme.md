@@ -117,6 +117,20 @@ The app's `tsconfig.json` needs these options:
 - `allowImportingTsExtensions` allows an import path that ends with `.ts` or `.tsx`. The generated files import the pages that way, and so does an import of `./routes.gen.ts`. TypeScript only accepts the option together with `noEmit` or `emitDeclarationOnly`.
 - `"@bartokjs/pages/env"` has the types of the `?assets` imports in `src/routes.gen.ts`.
 
+### Working with a coding agent
+
+A coding agent that hasn't read this readme writes what it knows from Next.js or React Router: a `page.tsx` in a folder, or a `loader` export. In Bartok Pages, a page is a file whose name ends with `.page.tsx`, and it loads its data in a `serverLoad` or a `clientLoad`. This readme is installed with the package, and so are the renderer's readme and Bartok's docs. Add this to your project's `AGENTS.md`, or to the instructions file that your agent reads:
+
+```md
+This app is built with Bartok Pages and React. Read `node_modules/@bartokjs/pages/readme.md` before you write or change a page or a layout, and see `node_modules/@bartokjs/react/readme.md` for the hooks and the link component.
+
+`src/routes.gen.ts` and `src/routes.client.gen.ts` are generated from the files in `src/routes`. Don't edit them. Vite writes them again when it starts and when the pages change.
+
+The server is a Bartok app, built with the `bartokjs` package. Read `node_modules/bartokjs/llms.txt` before you write or change a route. It lists how Bartok differs from other frameworks, and every page of the docs. The pages are in `node_modules/bartokjs/docs`.
+```
+
+With Preact, the renderer's readme is `node_modules/@bartokjs/preact/readme.md`. Your agent then reads the docs for the versions that you installed. Each of the example apps has an `AGENTS.md` like this.
+
 ### Render options
 
 A page has several levels: its layouts, and the page itself. Each level can export `renderOptions`, which controls how the page is rendered for a request. It's an object, or a function that takes the request's context and returns one, possibly as a promise. The levels' options are merged into one object, key by key, with an inner level overriding an outer one, and the page's renderer receives the result. Bartok Pages itself reads one option, `stream`. Set it to `false` for a page that must not be streamed. Such a page is sent in one piece, after all of it has been rendered. A client that runs no scripts, like a crawler, needs that:

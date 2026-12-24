@@ -69,6 +69,16 @@ curl -i -X POST http://localhost:3000/
 
 The first is a 404, because no route has that path. The second is a 405, because the path is there but not for `POST`. Both are empty responses. [Routes](routes.md#when-no-route-matches) says more about them, and [Hooks](hooks.md#when-no-route-matches) shows how to give them a body.
 
+## Working with a coding agent
+
+A coding agent that hasn't read Bartok's docs writes what it knows from other frameworks: `/links/:id` for a route parameter, or a handler that returns a plain object. In Bartok, the first is a route for the literal path `/links/:id`, and the second is a type error. The docs are installed with the package, along with an index for agents, `llms.txt`. Add this to your project's `AGENTS.md`, or to the instructions file that your agent reads:
+
+```md
+This project uses Bartok, the `bartokjs` package. Read `node_modules/bartokjs/llms.txt` before you write or change a route. It lists how Bartok differs from other frameworks, and every page of the docs. The pages are in `node_modules/bartokjs/docs`.
+```
+
+Your agent then reads the docs for the version that you installed. Each of [the examples](https://github.com/bartokjs/bartokjs/tree/main/examples) has an `AGENTS.md` like this.
+
 ## Where to go from here
 
 The chapters build on each other, but each one can be read alone:

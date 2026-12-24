@@ -9,7 +9,7 @@ pnpm install
 pnpm start
 ```
 
-Each example's readme lists its commands and what to try.
+Each example's readme lists its commands and what to try. Each example also has an `AGENTS.md`, which points a coding agent at the docs in `node_modules`.
 
 To run an example inside this repository, run `pnpm install` and `pnpm build` at the root first. pnpm links the packages from the workspace, and the examples import what was built.
 
