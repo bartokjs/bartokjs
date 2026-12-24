@@ -1,6 +1,6 @@
 import { acceptLanguage } from "../accept.ts";
-import { defineMeta, NO_MATCH } from "../composer.ts";
-import { chain } from "../http.ts";
+import { defineMeta, NO_MATCH, type ResolvedRoute } from "../composer.ts";
+import { chain, type Chain } from "../http.ts";
 import { queryParser, queryParserAfter } from "../query.ts";
 import type { BaseContext } from "../request.ts";
 import { BartokResponse } from "../response.ts";
@@ -18,6 +18,32 @@ import {
 const localizedBy = defineMeta<Addresses<any>>();
 
 type InRoute = BaseContext & { params: Readonly<Record<string, string>> };
+
+/** Options of `localizedRoutes()`. */
+export interface LocalizedRoutesOptions<Requires extends object = BaseContext> {
+	/**
+	 * Returns the chain for one address of a route, or `undefined` for an
+	 * address without one. Called once for each alias, when the handler is
+	 * created. The chain's hooks run for requests at that address only, and
+	 * the meta that it sets replaces the route's own.
+	 *
+	 * ```ts
+	 * localizedRoutes(site, {
+	 * 	use: (address) =>
+	 * 		address.host === "partners.example.com" ? partnersOnly : undefined,
+	 * });
+	 * ```
+	 *
+	 * Not called for a negotiated address, or for an address with the
+	 * route's own pattern. `localizedRoutes()` requires what the chains
+	 * require of the request context, except `params` and `route`, which
+	 * every route has.
+	 */
+	use?: (
+		address: Address,
+		route: ResolvedRoute,
+	) => Chain<any, Requires, any> | undefined;
+}
 
 /**
  * Makes the routes after it available at their public addresses, such as a
@@ -57,11 +83,16 @@ type InRoute = BaseContext & { params: Readonly<Record<string, string>> };
  * its addresses.
  *
  * @param addresses The app's addresses, from `addresses()`.
+ * @param options A chain for each address.
  * @throws {TypeError} When the handler is created, for a route with a
  * negotiated address and no address that has a `language`.
  */
-export function localizedRoutes(addresses: Addresses<any>) {
-	return chain().onRoutesResolved(({ routes, add, alias, use }) => {
+export function localizedRoutes<Requires extends object = BaseContext>(
+	addresses: Addresses<any>,
+	options: LocalizedRoutesOptions<Requires> = {},
+): Chain<{}, Omit<Requires, "params" | "route">> {
+	// Written for a base context: the chains of `use` alone require more.
+	const made = chain().onRoutesResolved(({ routes, add, alias, use }) => {
 		// Two routes can have one pattern, with a method each.
 		const redirecting = new Set<string>();
 
@@ -98,8 +129,9 @@ export function localizedRoutes(addresses: Addresses<any>) {
 					continue;
 				}
 
-				// What the alias has of its own: its host, and its way of
-				// writing a query string before the route's parser.
+				// What the alias has of its own: its host, its way of writing
+				// a query string before the route's parser, and then the
+				// app's chain, whose meta is the last word.
 				const toRoute = address.query?.toRoute;
 				const guarded =
 					host === undefined
@@ -109,8 +141,15 @@ export function localizedRoutes(addresses: Addresses<any>) {
 							);
 				const parsing =
 					toRoute && queryParser(queryParserAfter(route, toRoute));
-				const own =
-					guarded && parsing ? guarded.use(parsing) : (guarded ?? parsing);
+				const parts: (Chain<any, any, any> | undefined)[] = [
+					guarded,
+					parsing,
+					options.use?.(address, route),
+				];
+				let own: Chain<any, any, any> | undefined;
+				for (const part of parts) {
+					if (part) own = own ? own.use(part) : part;
+				}
 				alias(route, address.pattern, {
 					...(address.params && { params: address.params }),
 					...(own && { use: own }),
@@ -125,6 +164,8 @@ export function localizedRoutes(addresses: Addresses<any>) {
 			);
 		}
 	});
+
+	return made as Chain<{}, any>;
 }
 
 // What a request for a negotiated address gets: the way to the route's

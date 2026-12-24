@@ -2,8 +2,9 @@ import { describe, expect, expectTypeOf, test } from "vitest";
 import { createFetchHandler } from "../adapter-fetch/index.ts";
 import { rewrite, type ResolvedRoute } from "../composer.ts";
 import { cors } from "../cors.ts";
-import { bartok, meta } from "../http.ts";
+import { bartok, chain, meta, type Chain } from "../http.ts";
 import { queryParser, type Query } from "../query.ts";
+import type { BaseContext } from "../request.ts";
 import { schema, type StandardSchema } from "../schema.ts";
 import { defineMeta } from "../composer.ts";
 import { json, text } from "../response.ts";
@@ -1066,6 +1067,193 @@ describe("an address with a query of its own", () => {
 		expect(
 			addressMatcher(translated, patterns, "example.com").match("/es/products"),
 		).toEqual({ redirect: "/es/productos" });
+	});
+});
+
+describe("localizedRoutes() with a chain for an address", () => {
+	const access = defineMeta<string>();
+
+	test("asks once for each alias, with the address and the route", () => {
+		const own = addresses((pattern) =>
+			pattern === "/{lang}/about"
+				? [
+						{ pattern: "/about", params: { lang: "en" }, language: "en" },
+						{ pattern: "/es/acerca-de", params: { lang: "es" } },
+						// The route itself answers here.
+						{ pattern: "/{lang}/about", params: { lang: "fr" } },
+						{ pattern: "/auto/about", negotiated: true },
+					]
+				: pattern === "/{lang}/products"
+					? [{ pattern: "/es/productos", params: { lang: "es" } }]
+					: [],
+		);
+		const asked: string[] = [];
+		bartok()
+			.use(
+				localizedRoutes(own, {
+					use(address, route) {
+						asked.push(
+							`${route.method} ${route.pattern} at ${address.pattern}`,
+						);
+						return undefined;
+					},
+				}),
+			)
+			.get("/{lang}/about", show)
+			.get("/{lang}/products", show)
+			.post("/{lang}/products", show)
+			.get("/health", show)
+			.createHandler();
+
+		expect(asked).toEqual([
+			"GET /{lang}/about at /about",
+			"GET /{lang}/about at /es/acerca-de",
+			"GET /{lang}/products at /es/productos",
+			"POST /{lang}/products at /es/productos",
+		]);
+	});
+
+	test("the chain's hooks run at its address alone, and its meta replaces the route's", async () => {
+		const ran: string[] = [];
+		const handle = createFetchHandler(
+			bartok()
+				.use(
+					localizedRoutes(site, {
+						use: (address) =>
+							address.language === "tr"
+								? chain<BaseContext & { route: ResolvedRoute }>()
+										.meta(access, "üyeler")
+										.beforeHandler((ctx) => void ran.push(ctx.route.pattern))
+								: undefined,
+					}),
+				)
+				.get("/{lang}/about", meta(access, "members"), (ctx) =>
+					text(String(access.get(ctx))),
+				)
+				.createHandler(),
+		);
+		const ask = async (url: string) => (await handle(new Request(url))).text();
+
+		expect(await ask("http://example.com/tr/hakkinda")).toBe("üyeler");
+		expect(await ask("http://example.com/about")).toBe("members");
+		expect(await ask("http://example.fr/a-propos")).toBe("members");
+		expect(ran).toEqual(["/tr/hakkinda"]);
+	});
+
+	test("comes after the address's own host and query string", async () => {
+		const ran: string[] = [];
+		const es = {
+			toRoute: (queryString: string) => queryString.replace("pagina", "page"),
+		};
+		const own = addresses(
+			byLanguage({
+				languages: {
+					en: { prefix: "/" },
+					es: { query: es },
+					fr: { prefix: "/", host: "example.fr", query: es },
+				},
+			}),
+		);
+		const parsed: StandardSchema<unknown, unknown> = {
+			"~standard": {
+				version: 1,
+				vendor: "test",
+				validate: (value) => ({ value }),
+			},
+		};
+		const handle = createFetchHandler(
+			bartok()
+				.use(
+					localizedRoutes(own, {
+						use: (address) =>
+							chain().beforeHandler(
+								(ctx) =>
+									void ran.push(`${address.language} ${ctx.request.rawHost}`),
+							),
+					}),
+				)
+				.get("/{lang}/list", schema({ query: parsed }), (ctx) =>
+					json(ctx.query),
+				)
+				.createHandler(),
+		);
+		const ask = async (url: string) => (await handle(new Request(url))).json();
+
+		expect(await ask("http://example.com/es/list?pagina=2")).toEqual({
+			page: "2",
+		});
+		expect(await ask("http://example.fr/list?pagina=3")).toEqual({
+			page: "3",
+		});
+		// On any other host that path is the English address.
+		expect(await ask("http://example.com/list?pagina=4")).toEqual({
+			pagina: "4",
+		});
+		expect(ran).toEqual(["es example.com", "fr example.fr", "en example.com"]);
+	});
+
+	test("a query parser of the chain replaces the address's", async () => {
+		const own = addresses(
+			byLanguage({
+				languages: {
+					es: { query: { toRoute: () => "never=1" } },
+				},
+			}),
+		);
+		const handle = createFetchHandler(
+			bartok()
+				.use(
+					localizedRoutes(own, {
+						use: () => queryParser((queryString) => ({ raw: queryString })),
+					}),
+				)
+				.get(
+					"/{lang}/list",
+					schema({
+						query: {
+							"~standard": {
+								version: 1,
+								vendor: "test",
+								validate: (value: unknown) => ({ value }),
+							},
+						},
+					}),
+					(ctx) => json(ctx.query),
+				)
+				.createHandler(),
+		);
+		const response = await handle(
+			new Request("http://example.com/es/list?pagina=2"),
+		);
+		expect(await response.json()).toEqual({ raw: "pagina=2" });
+	});
+
+	test("requires what the chains require, but for `params` and `route`", () => {
+		const members = chain<
+			BaseContext & { user: string; params: { lang: string } }
+		>().beforeHandler((ctx) => void [ctx.user, ctx.params.lang]);
+		const plugin = localizedRoutes(site, { use: () => members });
+		expectTypeOf(plugin).toEqualTypeOf<
+			Chain<{}, Omit<BaseContext & { user: string }, never>>
+		>();
+
+		bartok()
+			.derive("user", () => "ada")
+			.use(plugin);
+		// @ts-expect-error: nothing provides `user`
+		bartok().use(plugin);
+
+		// Without a chain that requires more, any app can use it.
+		bartok().use(localizedRoutes(site));
+		bartok().use(localizedRoutes(site, { use: () => undefined }));
+		bartok().use(
+			localizedRoutes(site, {
+				use: () =>
+					chain<BaseContext & { route: ResolvedRoute }>().beforeHandler(
+						(ctx) => void ctx.route,
+					),
+			}),
+		);
 	});
 });
 

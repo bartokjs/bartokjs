@@ -15,3 +15,4 @@ export { addressMatcher } from "./matcher.ts";
 export type { AddressMatch, AddressMatcher } from "./matcher.ts";
 
 export { localizedRoutes } from "./plugin.ts";
+export type { LocalizedRoutesOptions } from "./plugin.ts";

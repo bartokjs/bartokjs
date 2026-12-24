@@ -345,6 +345,73 @@ const elements = links
 - **`x-default`** is the route's redirecting path, when it has one: the `auto` path, or `/` for the home page with `root`. Without one, the list has no `x-default`.
 - **A language's tag is its key in `languages`**, so use tags that `hreflang` accepts, such as `es` or `pt-BR`.
 
+## Hooks and meta for one address
+
+A route's hooks run for every address of the route, and every address has the route's meta. The `use` option of `localizedRoutes()` gives an address a [chain](../guide/splitting-up-your-app.md) of its own. `use` is a function that receives an address and its route, and returns the chain for that address, or `undefined` for an address without one:
+
+```ts
+import { bartok, chain, html, NO_MATCH } from "bartokjs";
+import { localizedRoutes } from "bartokjs/localized-routes";
+import { site } from "./site.ts";
+
+// The Spanish pages aren't launched yet.
+const preview = chain().beforeHandler((ctx) =>
+  ctx.request.headers.has("x-preview") ? undefined : NO_MATCH,
+);
+
+const app = bartok()
+  .use(
+    localizedRoutes(site, {
+      use: (address) => (address.language === "es" ? preview : undefined),
+    }),
+  )
+  .get("/{lang}/about", (ctx) => html(`…`));
+```
+
+| Request                              | Response             |
+| ------------------------------------ | -------------------- |
+| `GET /es/acerca-de`                  | 404                  |
+| `GET /es/acerca-de` with `x-preview` | The route            |
+| `GET /about`                         | The route, as before |
+
+- **`use` is called once for each address of each route**, when the app's handler is created. `route` is the route as a [route hook](route-hooks.md) receives it, with its `method`, its `pattern`, and its meta.
+- **The chain's hooks run for requests for that address only.** They run at the position of `localizedRoutes()`: after the hooks that come before it, and before the hooks that come after it.
+- **Meta that the chain sets replaces the route's meta** for that address. A plugin that reads meta when the handler is created, such as `openapi()`, gets the address's value.
+- **The chain comes after the address's `host` check and its [`toRoute()`](#translating-query-parameters).** A request for another host doesn't run the chain. A `queryParser()` in the chain replaces `toRoute()`.
+- **`use` isn't called for an address with the route's own pattern**, or for a path that [redirects to the visitor's language](#redirecting-to-the-visitors-language).
+- **A chain can require something of the context**, as in `chain<BaseContext & { user: User }>()`. `localizedRoutes()` then requires it too, so the app must provide `user` before it uses the plugin. `params` and `route` are the exceptions, because every route has them.
+
+### An OpenAPI document with the addresses only
+
+When `openapi()` comes before `localizedRoutes()`, the document of [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/blob/main/packages/openapi/readme.md) has each address as a path beside the route's own pattern. To list the addresses without the routes' patterns, hide the routes, and show each address in `use`. `use` can also describe an address in its own language:
+
+```ts
+import { bartok, json } from "bartokjs";
+import { localizedRoutes } from "bartokjs/localized-routes";
+import { describe, openapi } from "@bartokjs/openapi";
+import { site } from "./site.ts";
+
+const app = bartok()
+  .use(openapi({ info: { title: "Shop", version: "1.0.0" } }))
+  // Hides every route after this line.
+  .use(describe({ hidden: true }))
+  .use(
+    localizedRoutes(site, {
+      use: (address) =>
+        describe({
+          hidden: false,
+          summary: address.language === "es" ? "Un producto" : "A product",
+        }),
+    }),
+  )
+  .get("/{lang}/products/{id}", describe({ tags: ["products"] }), (ctx) =>
+    json({ id: ctx.params.id }),
+  );
+// The document's paths: /products/{id} and /es/productos/{id}.
+```
+
+`describe()` in `use` changes the words that it names. The address keeps the route's other words, such as `tags` here.
+
 ## How requests are handled
 
 - **Each address is an [alias](route-hooks.md#aliases) of its route.** A request for it runs the route's hooks and its handler once, with the route's meta. `ctx.route.pattern` is the address's pattern, and `ctx.route.aliasOf` is the route's.
@@ -355,7 +422,7 @@ const elements = links
 - **An address with a host only matches requests for that host**, which is `ctx.request.rawHost`. Behind a proxy, configure the server with its [trusted proxies](../behind-a-proxy.md), so that the host is the one that the client requested. When two addresses have the same pattern, the one with a host is tried first.
 - **Only the routes after `localizedRoutes()` are affected.** Put it after `cors()`, so that the redirects have the CORS headers.
 - **The typed client knows each route by its own pattern**, and not by its addresses.
-- **`@bartokjs/openapi` lists the addresses** when `openapi()` comes before `localizedRoutes()`, each as a path of its own beside the route's pattern. When it comes after, the document has the routes' own patterns only.
+- **`@bartokjs/openapi` lists the addresses** when `openapi()` comes before `localizedRoutes()`, each as a path of its own beside the route's pattern. When it comes after, the document has the routes' own patterns only. See [An OpenAPI document with the addresses only](#an-openapi-document-with-the-addresses-only) for a document without the routes' patterns.
 - **In Bartok Pages**, give the addresses to the `pages()` plugin in place of using `localizedRoutes()` yourself. The server then renders each page at its addresses, and the browser navigates between them without loading a document. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#localized-routes) in the Bartok Pages readme for the setup.
 
 ## Matching a path in the browser

@@ -1050,6 +1050,52 @@ suite("aliases", () => {
 		expect(names("/es/productos/{id}")).toEqual(["id"]);
 		expect(paths["/es/productos/{id}"]!.get!.operationId).toBeUndefined();
 	});
+
+	test("the addresses alone, each with words of its own, through `use` of localizedRoutes()", async () => {
+		const site = addresses(
+			byLanguage({
+				languages: {
+					en: { prefix: "/" },
+					es: { paths: { "/products/{id}": "/productos/{id}" } },
+				},
+			}),
+		);
+		const summaries: Record<string, string> = {
+			en: "A product",
+			es: "Un producto",
+		};
+		const paths = await pathsOf(
+			bartok()
+				.use(openapi({ info }))
+				.use(
+					localizedRoutes(site, {
+						use: (address, route) =>
+							describe({
+								hidden: false,
+								summary: summaries[address.language!]!,
+								operationId: `${address.language}:${route.method} ${route.pattern}`,
+							}),
+					}),
+				)
+				.get(
+					"/{lang}/products/{id}",
+					describe({ hidden: true, tags: ["products"] }),
+					() => json({}),
+				),
+		);
+
+		expect(Object.keys(paths)).toEqual([
+			"/products/{id}",
+			"/es/productos/{id}",
+		]);
+		expect(paths["/es/productos/{id}"]!.get).toMatchObject({
+			summary: "Un producto",
+			operationId: "es:GET /{lang}/products/{id}",
+			// What the route says and the address does not.
+			tags: ["products"],
+		});
+		expect(paths["/products/{id}"]!.get!.summary).toBe("A product");
+	});
 });
 
 suite("openapi()", () => {
