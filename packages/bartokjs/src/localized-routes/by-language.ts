@@ -1,4 +1,4 @@
-import type { Address, AddressesOf } from "./addresses.ts";
+import type { Address, AddressesOf, AddressQuery } from "./addresses.ts";
 
 /** A language of `byLanguage()`. */
 export interface LanguageOptions {
@@ -21,6 +21,12 @@ export interface LanguageOptions {
 	 */
 	paths?:
 		Readonly<Record<string, string>> | ((path: string) => string | undefined);
+	/**
+	 * Functions for the query strings of the language's addresses, such as
+	 * one that translates the names of query parameters. Every address of
+	 * the language has them as its `query`.
+	 */
+	query?: AddressQuery;
 }
 
 /** Options of `byLanguage()`. */
@@ -114,7 +120,7 @@ export function byLanguage(options: ByLanguageOptions): AddressesOf {
 
 		const path = pattern.slice(first.length) || "/";
 		const list = languages.map(([tag, language]): Address => {
-			const { prefix = "/" + tag, host, paths } = language;
+			const { prefix = "/" + tag, host, paths, query } = language;
 			const own =
 				typeof paths === "function"
 					? paths(path)
@@ -142,6 +148,7 @@ export function byLanguage(options: ByLanguageOptions): AddressesOf {
 				language: tag,
 			};
 			if (host !== undefined) address.host = host;
+			if (query !== undefined) address.query = query;
 			return address;
 		});
 

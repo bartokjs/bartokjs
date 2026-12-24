@@ -67,12 +67,13 @@ export const site = addresses((pattern) =>
 );
 ```
 
-An address has three properties:
+An address has these properties:
 
 - **`pattern`** is the pattern of the address's path. Its parameters are parameters of the route.
 - **`params`** has the parameter values that the address stands for, such as `{ lang: "es" }`. A request for the address has them in `ctx.params`, and `href()` returns the address for them.
 - **`host`** is the host that the address is on, for a domain for each language. A host without a port matches every port. An address without a host is on every host.
 - **`language`** is the language tag of the address's pages, such as `es`. It's optional. [`hreflang()`](#hreflang-links) and the [redirect to the visitor's language](#redirecting-to-the-visitors-language) use it, and `byLanguage()` sets it.
+- **`query`** has two optional functions for query strings that the address writes differently from the route. See [Translating query parameters](#translating-query-parameters).
 
 The function is called once for each pattern. When it returns `undefined` or an empty array, the route is left as it is. Two addresses of a route can't have the same pattern on the same host.
 
@@ -270,6 +271,54 @@ const app = bartok()
 
 In a function of your own for `addresses()`, such a path is an address with `negotiated: true` and no `params`. `localizedRoutes()` redirects it to one of the route's addresses that have a `language`, and the first of those is the default.
 
+## Translating query parameters
+
+A site with translated paths often wants translated query parameters too: `/es/productos?pagina=2` for a route that reads `page`. Bartok doesn't translate them, because query strings vary too much for one rule: names, values, repeated keys, and nested keys. An address has a hook for it. `query` has two functions that you write, and `localizedRoutes()` calls them where it handles a query string:
+
+```ts
+import { addresses, byLanguage } from "bartokjs/localized-routes";
+
+// One way to do it: a table of names.
+const es = { page: "pagina", sort: "orden" };
+const fromEs = Object.fromEntries(Object.entries(es).map(([a, b]) => [b, a]));
+
+function rename(queryString: string, names: Record<string, string>) {
+  const result = new URLSearchParams();
+  for (const [name, value] of new URLSearchParams(queryString)) {
+    result.append(names[name] ?? name, value);
+  }
+  return result.toString();
+}
+
+export const site = addresses(
+  byLanguage({
+    languages: {
+      en: { prefix: "/" },
+      es: {
+        paths: { "/products": "/productos" },
+        query: {
+          toRoute: (queryString) => rename(queryString, fromEs),
+          fromRoute: (queryString) => rename(queryString, es),
+        },
+      },
+    },
+  }),
+);
+```
+
+| Request                      | Result                                        |
+| ---------------------------- | --------------------------------------------- |
+| `GET /es/productos?pagina=2` | `schema({ query })` validates `{ page: "2" }` |
+| `GET /es/products?page=2`    | A 308 redirect to `/es/productos?pagina=2`    |
+| `GET /products?page=2`       | `schema({ query })` validates `{ page: "2" }` |
+
+- **Both functions receive a query string without its `?`** and return one. The string is empty for a request without a query string.
+- **`toRoute()`** is called for a request for the address, and its result goes to the route's [query parser](bodies-and-schemas.md). So `schema({ query })` validates the query in the route's form. `ctx.request.queryString` stays as the client sent it: Code that reads the query without `schema()` calls your function itself.
+- **`fromRoute()`** is called for the query string of a request that `localizedRoutes()` redirects to the address: a request for the route's own path, or for a path that [redirects to the visitor's language](#redirecting-to-the-visitors-language).
+- **Either function can be left out.** Without `toRoute()`, the route's parser gets the query string as it is. Without `fromRoute()`, a redirect keeps the query string.
+- **`href()` doesn't write a query string.** Append your own to its result.
+- **`query` in `byLanguage()`** gives the functions to every address of the language. In a function of your own for `addresses()`, `query` is a property of an address. The functions aren't called for an address with the route's own pattern.
+
 ## `hreflang` links
 
 Search engines find the other languages of a page through `<link rel="alternate" hreflang>` elements. `site.hreflang(pattern, base, params)` returns what those elements need:
@@ -348,6 +397,7 @@ matcher.match("/de/about"); // undefined
 - **The second argument** has the routes' own patterns. A match names a route by its index in that array.
 - **The third argument** is the host that the requests would have, which decides between addresses with a `host`. In a browser, it's `location.host`. An address on another host doesn't match.
 - **`match(path)`** takes a path without a query string, and returns what a `GET` request for it gets: the route with its parameters, the address that the path is redirected to, or `undefined` when none of the routes responds there. A redirect to an address with a host starts with `//` and the host.
+- **`match(path, queryString)`** returns a redirect with the request's query string, as the server writes it: the result of the address's `fromRoute()`, when it has one. Without the second argument, a redirect has no query string.
 - **A path that redirects to the visitor's language** matches as `{ negotiated: true }`. Only the server can choose the language, so a router should load that URL as a document.
 
 Bartok Pages uses it for its navigation, so an app with pages doesn't call it.

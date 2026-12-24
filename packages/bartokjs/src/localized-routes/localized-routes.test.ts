@@ -3,6 +3,8 @@ import { createFetchHandler } from "../adapter-fetch/index.ts";
 import { rewrite, type ResolvedRoute } from "../composer.ts";
 import { cors } from "../cors.ts";
 import { bartok, meta } from "../http.ts";
+import { queryParser, type Query } from "../query.ts";
+import { schema, type StandardSchema } from "../schema.ts";
 import { defineMeta } from "../composer.ts";
 import { json, text } from "../response.ts";
 import {
@@ -874,6 +876,196 @@ describe("localizedRoutes()", () => {
 			);
 			expect(response.headers.get("access-control-allow-origin")).toBe("*");
 		}
+	});
+});
+
+describe("an address with a query of its own", () => {
+	// The app's own way: the Spanish names of two parameters.
+	const NAMES: Record<string, string> = { page: "pagina", sort: "orden" };
+	const renamed = (names: Record<string, string>) => (queryString: string) => {
+		const out = new URLSearchParams();
+		for (const [name, value] of new URLSearchParams(queryString)) {
+			out.append(names[name] ?? name, value);
+		}
+		return out.toString();
+	};
+	const called: string[] = [];
+	const es = {
+		toRoute: (queryString: string) => {
+			called.push(queryString);
+			return renamed(
+				Object.fromEntries(Object.entries(NAMES).map(([a, b]) => [b, a])),
+			)(queryString);
+		},
+		fromRoute: renamed(NAMES),
+	};
+	const translated = addresses(
+		byLanguage({
+			languages: {
+				en: { prefix: "/" },
+				es: { paths: { "/products": "/productos" }, query: es },
+				fr: { prefix: "/", host: "example.fr", query: es },
+			},
+			auto: "/auto",
+		}),
+	);
+
+	// Gives back what the route's parser made of the query string.
+	const parsed: StandardSchema<unknown, unknown> = {
+		"~standard": {
+			version: 1,
+			vendor: "test",
+			validate: (value) => ({ value }),
+		},
+	};
+	const app = bartok()
+		.use(localizedRoutes(translated))
+		.get("/{lang}/products", schema({ query: parsed }), (ctx) =>
+			json({ query: ctx.query, sent: ctx.request.queryString }),
+		)
+		// With a parser of the route's own, which the address's comes before.
+		.get(
+			"/{lang}/raw",
+			queryParser((queryString) => ({ raw: queryString })),
+			schema({ query: parsed }),
+			(ctx) => json({ query: ctx.query }),
+		);
+	const handle = createFetchHandler(app.createHandler());
+	const ask = async (path: string, init?: RequestInit) => {
+		const response = await handle(
+			new Request("http://example.com" + path, init),
+		);
+		return response.status === 200
+			? ((await response.json()) as { query: Query; sent?: string })
+			: `${response.status} ${response.headers.get("location")}`;
+	};
+
+	test("byLanguage() gives every address of the language its `query`", () => {
+		const list = translated.of("/{lang}/products");
+		expect(list.map((address) => address.query)).toEqual([
+			undefined,
+			es,
+			es,
+			// Not the path that redirects to a language.
+			undefined,
+		]);
+	});
+
+	test("the route's query parser gets what `toRoute()` returns", async () => {
+		called.length = 0;
+		expect(await ask("/es/productos?pagina=2&orden=precio&q=a+b")).toEqual({
+			query: { page: "2", sort: "precio", q: "a b" },
+			// The request is as the client sent it.
+			sent: "?pagina=2&orden=precio&q=a+b",
+		});
+		// Without the `?`, and empty for a request without a query string.
+		expect(await ask("/es/productos")).toMatchObject({ query: {} });
+		expect(called).toEqual(["pagina=2&orden=precio&q=a+b", ""]);
+
+		// An address without the functions has the query string as it is.
+		expect(await ask("/products?pagina=2&page=3")).toMatchObject({
+			query: { pagina: "2", page: "3" },
+		});
+		expect(called).toHaveLength(2);
+	});
+
+	test("a parser that the route has comes after it", async () => {
+		expect(await ask("/es/raw?pagina=2")).toEqual({
+			query: { raw: "page=2" },
+		});
+		expect(await ask("/raw?pagina=2")).toEqual({
+			query: { raw: "pagina=2" },
+		});
+	});
+
+	test("a redirect to the address has what `fromRoute()` returns", async () => {
+		expect(await ask("/es/products?page=2&q=a+b", { redirect: "manual" })).toBe(
+			"308 /es/productos?pagina=2&q=a+b",
+		);
+		expect(await ask("/es/products", { redirect: "manual" })).toBe(
+			"308 /es/productos",
+		);
+		expect(await ask("/es/products?", { redirect: "manual" })).toBe(
+			"308 /es/productos",
+		);
+		// To an address without the functions, as it was sent.
+		expect(await ask("/en/products?page=2", { redirect: "manual" })).toBe(
+			"308 /products?page=2",
+		);
+		// And from the path that redirects to a language.
+		expect(
+			await ask("/auto/products?sort=price", {
+				redirect: "manual",
+				headers: { "accept-language": "es" },
+			}),
+		).toBe("302 /es/productos?orden=price");
+		expect(
+			await ask("/auto/products?sort=price", {
+				redirect: "manual",
+				headers: { "accept-language": "en" },
+			}),
+		).toBe("302 /products?sort=price");
+	});
+
+	test("one of the two functions is enough", async () => {
+		const one = addresses(() => [
+			{
+				pattern: "/a",
+				params: { v: "1" },
+				query: { fromRoute: () => "x=1" },
+			},
+			{
+				pattern: "/b",
+				params: { v: "2" },
+				query: { toRoute: () => "y=2" },
+			},
+		]);
+		const only = createFetchHandler(
+			bartok()
+				.use(localizedRoutes(one))
+				.get("/{v}", schema({ query: parsed }), (ctx) => json(ctx.query))
+				.createHandler(),
+		);
+		const a = await only(new Request("http://x/1?q=1", { redirect: "manual" }));
+		expect(a.headers.get("location")).toBe("/a?x=1");
+		expect(await (await only(new Request("http://x/a?q=1"))).json()).toEqual({
+			q: "1",
+		});
+		const b = await only(new Request("http://x/2?q=1", { redirect: "manual" }));
+		expect(b.headers.get("location")).toBe("/b?q=1");
+		expect(await (await only(new Request("http://x/b?q=1"))).json()).toEqual({
+			y: "2",
+		});
+	});
+
+	test("the matcher's redirect has the query string that the server's has", async () => {
+		const patterns = ["/{lang}/products", "/{lang}/raw"];
+		for (const host of ["example.com", "example.fr", "example.fr:8080"]) {
+			const matcher = addressMatcher(translated, patterns, host);
+			for (const [path, queryString] of [
+				["/es/products", "?page=2&q=a+b"],
+				["/es/products", ""],
+				["/es/products", "?"],
+				["/en/products", "?page=2"],
+				["/fr/products", "?sort=price"],
+				["/fr/raw", "?page=2"],
+			] as const) {
+				const response = await handle(
+					new Request(`http://${host}${path}${queryString}`, {
+						redirect: "manual",
+					}),
+				);
+				expect(response.status, host + path).toBe(308);
+				expect(matcher.match(path, queryString), host + path).toEqual({
+					redirect: response.headers.get("location"),
+				});
+			}
+		}
+
+		// Without a query string, a redirect has none.
+		expect(
+			addressMatcher(translated, patterns, "example.com").match("/es/products"),
+		).toEqual({ redirect: "/es/productos" });
 	});
 });
 

@@ -6,6 +6,7 @@ import {
 	fitting,
 	hrefOf,
 	isOnHost,
+	queryFor,
 	type Address,
 	type Addresses,
 } from "./addresses.ts";
@@ -48,8 +49,12 @@ export interface AddressMatcher {
 	 * valid request path.
 	 *
 	 * @param path The path, without a query string.
+	 * @param queryString The request's query string, with its `?`. A
+	 * redirect then ends with the query string as the server writes it,
+	 * which is the result of the address's `query.fromRoute()` where the
+	 * address has one. Without it, a redirect has no query string.
 	 */
-	match(path: string): AddressMatch | undefined;
+	match(path: string, queryString?: string): AddressMatch | undefined;
 }
 
 // A pattern of the matcher: a route's address, or a route's own pattern
@@ -116,7 +121,7 @@ export function addressMatcher(
 	});
 
 	return {
-		match(raw) {
+		match(raw, queryString = "") {
 			// The server's spelling of the path, which the patterns have too.
 			const path = parseRequestTarget(raw)?.path;
 			if (path === undefined) return undefined;
@@ -145,7 +150,7 @@ export function addressMatcher(
 
 					const redirect = hrefOf(address, found.params, host);
 					if (address.host !== undefined || !redirect.startsWith("//")) {
-						return { redirect };
+						return { redirect: redirect + queryFor(address, queryString) };
 					}
 				}
 

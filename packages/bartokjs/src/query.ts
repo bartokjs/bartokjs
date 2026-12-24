@@ -84,6 +84,22 @@ export function queryParser(parse: QueryParser) {
 }
 
 /**
+ * Returns a query parser that parses, with a route's own query parser,
+ * what `change` returns for the query string: for the alias of a route
+ * whose query strings are written differently.
+ */
+export function queryParserAfter(
+	route: object,
+	change: (queryString: string) => string,
+): QueryParser {
+	const parse = parserOfRoute.get(route);
+	return parse === parseQuery
+		? // With the `?` that it takes off, so that it takes off no other.
+			(queryString) => parseQuery("?" + change(queryString))
+		: (queryString) => parse(change(queryString));
+}
+
+/**
  * Returns the request's query, parsed by the route's query parser. For
  * `schema()`.
  */

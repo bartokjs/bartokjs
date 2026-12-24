@@ -1,12 +1,14 @@
 import { acceptLanguage } from "../accept.ts";
 import { defineMeta, NO_MATCH } from "../composer.ts";
 import { chain } from "../http.ts";
+import { queryParser, queryParserAfter } from "../query.ts";
 import type { BaseContext } from "../request.ts";
 import { BartokResponse } from "../response.ts";
 import {
 	fitting,
 	hrefOf,
 	isOnHost,
+	queryFor,
 	type Address,
 	type Addresses,
 } from "./addresses.ts";
@@ -42,6 +44,11 @@ type InRoute = BaseContext & { params: Readonly<Record<string, string>> };
  * the query string, and `vary: accept-language`. The languages are those
  * of the route's addresses that have a `language`, and the first of them
  * is for a client that accepts none.
+ *
+ * An address with a `query` has its own form of a query string. Its
+ * `toRoute()` is called before the route's query parser, and its
+ * `fromRoute()` for the query string of a request that is redirected to
+ * the address.
  *
  * An address with a `host` only matches requests for that host
  * (`ctx.request.rawHost`), and is tried before an address without a host
@@ -91,13 +98,22 @@ export function localizedRoutes(addresses: Addresses<any>) {
 					continue;
 				}
 
+				// What the alias has of its own: its host, and its way of
+				// writing a query string before the route's parser.
+				const toRoute = address.query?.toRoute;
+				const guarded =
+					host === undefined
+						? undefined
+						: chain().beforeHandler((ctx) =>
+								isOnHost(ctx.request.rawHost, host) ? undefined : NO_MATCH,
+							);
+				const parsing =
+					toRoute && queryParser(queryParserAfter(route, toRoute));
+				const own =
+					guarded && parsing ? guarded.use(parsing) : (guarded ?? parsing);
 				alias(route, address.pattern, {
 					...(address.params && { params: address.params }),
-					...(host !== undefined && {
-						use: chain().beforeHandler((ctx) =>
-							isOnHost(ctx.request.rawHost, host) ? undefined : NO_MATCH,
-						),
-					}),
+					...(own && { use: own }),
 				});
 			}
 
@@ -151,7 +167,7 @@ function negotiate(pattern: string, own: Address, list: readonly Address[]) {
 		return new BartokResponse(null, {
 			status: 302,
 			headers: {
-				location: location + request.queryString,
+				location: location + queryFor(address, request.queryString),
 				vary: "accept-language",
 			},
 		});
@@ -190,7 +206,7 @@ function guard(pattern: string, list: readonly Address[]) {
 		// Not a typed response: the route's types do not say this.
 		return new BartokResponse(null, {
 			status: 308,
-			headers: { location: location + request.queryString },
+			headers: { location: location + queryFor(address, request.queryString) },
 		});
 	};
 }

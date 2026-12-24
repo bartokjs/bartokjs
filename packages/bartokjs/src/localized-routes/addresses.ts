@@ -2,6 +2,28 @@
 // this file too, for its links.
 import type { PathParams } from "../route-pattern.ts";
 
+/**
+ * Functions that change a query string between the form that an address
+ * has it in and the form that the address's route reads, such as query
+ * parameters with translated names. Each receives a query string without
+ * its `?`, which is empty for a request without one, and returns one.
+ */
+export interface AddressQuery {
+	/**
+	 * Receives the query string of a request for the address, and returns
+	 * the query string that the route's query parser gets: what
+	 * `schema({ query })` validates. `ctx.request.queryString` stays as the
+	 * client sent it.
+	 */
+	toRoute?: (queryString: string) => string;
+	/**
+	 * Receives a query string in the route's form, and returns the query
+	 * string for the address. `localizedRoutes()` calls it for the query
+	 * string of a request that it redirects to the address.
+	 */
+	fromRoute?: (queryString: string) => string;
+}
+
 /** A public address of a route. */
 export interface Address {
 	/**
@@ -36,6 +58,13 @@ export interface Address {
 	 * `alternates()` leave it out.
 	 */
 	negotiated?: boolean;
+	/**
+	 * Functions for the query strings of the address, where they are not
+	 * written as the route reads them. Without it, a query string is the
+	 * same for the address and for the route. They are not called for an
+	 * address that has the route's own pattern.
+	 */
+	query?: AddressQuery;
 }
 
 /**
@@ -305,6 +334,20 @@ export function hrefOf(
 	// A path with two slashes at its start would name another host.
 	if (isOnHost(here, host) && !path.startsWith("//")) return path;
 	return `//${host}${PORT.test(host) ? "" : (PORT.exec(here)?.[0] ?? "")}${path}`;
+}
+
+/**
+ * Returns the query string of a request that is redirected to an address,
+ * as the address has it.
+ *
+ * @param queryString The request's query string, with its `?`, or empty.
+ * @returns The query string with its `?`, or empty.
+ */
+export function queryFor(address: Address, queryString: string): string {
+	const change = address.query?.fromRoute;
+	if (!change) return queryString;
+	const changed = change(queryString.slice(1));
+	return changed === "" ? "" : "?" + changed;
 }
 
 /**

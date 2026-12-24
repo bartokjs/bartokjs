@@ -1,6 +1,7 @@
 export { addresses } from "./addresses.ts";
 export type {
 	Address,
+	AddressQuery,
 	Addresses,
 	AddressesOf,
 	Alternate,
