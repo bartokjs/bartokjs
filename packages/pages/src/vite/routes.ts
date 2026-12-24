@@ -15,7 +15,7 @@ import {
 import { HEAD_END_NAME } from "../head.ts";
 import { hotCode } from "../hot.ts";
 import type { TrailingSlash } from "../payload.ts";
-import { assets } from "./assets.ts";
+import { assets, type BuildApi } from "./assets.ts";
 import { headersFile } from "./headers-file.ts";
 import { prerender, type PrerenderOptions } from "./prerender.ts";
 import { removeExports, removeExportsFrom } from "./remove-exports.ts";
@@ -55,8 +55,13 @@ export interface Route {
 	 * element. The server build then has no component of the page, and none of
 	 * a layout whose pages are all client-rendered, so those modules can import
 	 * what only a browser can load.
+	 *
+	 * With `"none"`, the file is not a page of the app, and the generated
+	 * routes do not have it. A plugin still provides such a file, so that a
+	 * server function has no route when its module is the file, or is under a
+	 * layout that only has such files.
 	 */
-	mode?: "hydrate" | "client";
+	mode?: "hydrate" | "client" | "none";
 	/**
 	 * Whether a `client` page's document has the page's data and head. Without
 	 * this option, none of the page's code runs for the document, and the
@@ -85,7 +90,8 @@ export interface Renderer {
 }
 
 /** A page with its renderer and the name of the plugin that provided it. */
-export interface ResolvedRoute extends Omit<Route, "renderer"> {
+export interface ResolvedRoute extends Omit<Route, "renderer" | "mode"> {
+	mode?: "hydrate" | "client";
 	layouts: readonly string[];
 	renderer: Renderer;
 	plugin: string;
@@ -456,7 +462,15 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	// mutations and the queries of each module with any are under: what
 	// the browser's half of one is written with.
 	let current: readonly ResolvedRoute[] = [];
+	// The files that are no pages of the app (`"none"`), and the exports of
+	// the modules as they were read then.
+	let leftOut: readonly Route[] = [];
+	let exportsOfCurrent: (module: string) => ReadonlySet<string> = () =>
+		new Set();
 	let prefixes = new Map<string, string>();
+	// In a build, once the client is built: the server's routes with the
+	// server functions that the client build names, and no others.
+	let built: string | undefined;
 	// Whether a file is one side's alone, by its name. Known when Vite's
 	// root is.
 	let serverOnly: (file: string) => boolean = () => false;
@@ -495,18 +509,27 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		}
 
 		const collected: ResolvedRoute[] = [];
+		const out: Route[] = [];
 		for (const { name, api } of apis) {
 			for (const route of (await api.routes?.(config)) ?? []) {
 				checkMode(route);
-				if (spa && (route.mode === "hydrate" || route.data !== undefined)) {
+				const { mode, ...page } = route;
+				if (mode === "none") {
+					out.push(route);
+					continue;
+				}
+
+				if (spa && (mode === "hydrate" || route.data !== undefined)) {
 					throw new Error(
 						`${route.page}: \`spa\` requires every page to be client-rendered, without data in its document. Remove the page's mode, or set it to "client"`,
 					);
 				}
 
 				collected.push({
-					...route,
-					...(spa && { mode: "client" as const }),
+					...page,
+					...(spa
+						? { mode: "client" as const }
+						: mode !== undefined && { mode }),
 					layouts: route.layouts ?? [],
 					renderer: rendererOf(route, renderers),
 					plugin: name,
@@ -538,6 +561,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			exportsOfModule,
 			resolved,
 			scanned,
+			out,
 		);
 		const client = generateClientRoutes(collected, exportsOfModule, resolved);
 
@@ -553,7 +577,12 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		const places = new Map<string, string>();
 		for (const { file, kind } of scanned) {
 			if (kind !== "form" && !places.has(file)) {
-				const { prefix, under } = placeOfCall(file, collected, resolved.dir);
+				const { prefix, under } = placeOfCall(
+					file,
+					collected,
+					resolved.dir,
+					out,
+				);
 				places.set(file, prefix + " " + String(under));
 			}
 		}
@@ -571,6 +600,8 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		}
 
 		current = collected;
+		leftOut = out;
+		exportsOfCurrent = exportsOfModule;
 		prefixes = places;
 		const rendered = new Set(
 			collected
@@ -615,6 +646,57 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 
 	const collector: Plugin = {
 		name: "bartok-pages:routes",
+
+		api: {
+			bartokPagesBuild: {
+				// The client build names a server function by its ID, where
+				// the browser's code uses it. What nothing there uses was
+				// taken out of the bundle with its ID.
+				clientBuilt(chunks) {
+					const named = scanner
+						.scan()
+						.filter((made) => chunks.some((code) => code.includes(made.id)));
+					for (const made of named) {
+						const { gone } = placeOfCall(
+							made.file,
+							current,
+							resolved.dir,
+							leftOut,
+						);
+						if (gone === undefined) continue;
+						const what =
+							made.kind === "form"
+								? "a server form"
+								: made.kind === "query"
+									? "a query"
+									: "a mutation";
+						throw new Error(
+							`${made.file}: \`${made.name}\` is ${what} that the client build uses, but it has no route: ` +
+								(gone === made.file
+									? `the mode of ${gone} is "none"`
+									: `every page under ${gone} has the mode "none"`) +
+								`. A server function runs behind its page, or behind the layouts above its module, so it needs a page there. Move the function, or remove the code that uses it from the pages of this build`,
+						);
+					}
+
+					built = generateRoutes(
+						current,
+						exportsOfCurrent,
+						resolved,
+						named,
+						leftOut,
+					);
+				},
+			} satisfies BuildApi,
+		},
+
+		// The server's build, after the client's. The file itself has every
+		// server function of the source, in a build as in development.
+		load(id) {
+			if (built === undefined || this.environment.name === "client") return;
+			if (fileOf(id) !== posix.join(resolved.root, resolved.file)) return;
+			return built;
+		},
 
 		config(given, env) {
 			command = env.command;
@@ -868,7 +950,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 								"jsx",
 								() => ({
 									runtime: resolved.clientRuntime,
-									...placeOfCall(fromRoot, current, resolved.dir),
+									...placeOfCall(fromRoot, current, resolved.dir, leftOut),
 								}),
 							)
 						: namesAlone(
@@ -920,7 +1002,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					"jsx",
 					{
 						runtime: resolved.clientRuntime,
-						...placeOfCall(fromRoot, current, resolved.dir),
+						...placeOfCall(fromRoot, current, resolved.dir, leftOut),
 					},
 				);
 				if (made) stubbed.add(file);
@@ -987,13 +1069,18 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 // Refuses a mode that there is none of.
 function checkMode(route: Route): void {
 	const mode: string | undefined = route.mode;
-	if (mode !== undefined && mode !== "hydrate" && mode !== "client") {
+	if (
+		mode !== undefined &&
+		mode !== "hydrate" &&
+		mode !== "client" &&
+		mode !== "none"
+	) {
 		throw new Error(
 			`${route.page}: ` +
 				(mode === "server"
 					? `the mode "server" is not implemented yet`
 					: `invalid mode "${mode}"`) +
-				`. A page's mode must be "hydrate" or "client"`,
+				`. A page's mode must be "hydrate", "client", or "none"`,
 		);
 	}
 
@@ -1147,12 +1234,16 @@ export function exportsOf(code: string, file: string): Set<string> {
  *
  * @param exportsOfModule Returns the names that a module exports. Throws for a
  * name that is not a known export of a page or a layout.
+ * @param leftOut The files that are not pages of the app (`"none"`). A server
+ * function has no route when its module is one of them, or is under a layout
+ * that only has such files.
  */
 export function generateRoutes(
 	routes: readonly ResolvedRoute[],
 	exportsOfModule: (module: string) => ReadonlySet<string>,
 	options: Resolved,
 	serverForms: readonly ScannedForm[] = [],
+	leftOut: readonly Route[] = [],
 ): string {
 	const here = posix.dirname(options.file);
 	const specifier = (module: string) => {
@@ -1201,6 +1292,13 @@ export function generateRoutes(
 
 	const sorted = inOrder(routes);
 
+	// A server function has no route when its module is no page of the app,
+	// or is under a layout without a page: it is behind nothing.
+	const placed = serverForms.filter(
+		(made) =>
+			placeOfCall(made.file, sorted, options.dir, leftOut).gone === undefined,
+	);
+
 	// Two pages at one path are a page behind a condition and the page for
 	// when it does not hold: the first, in the order of their files, says
 	// `NO_MATCH` and Bartok asks the next. So the first has to have
@@ -1246,7 +1344,7 @@ export function generateRoutes(
 			(folder + "/").startsWith(posix.dirname(layout) + "/"),
 		);
 	};
-	const sentForms = serverForms.filter((form) => form.kind === "form");
+	const sentForms = placed.filter((form) => form.kind === "form");
 	const guards = new Map(
 		sentForms.map((form) => [form, above(form.file)] as const),
 	);
@@ -1631,7 +1729,7 @@ export function generateRoutes(
 		string,
 		{ kind: string; prefix: string; chain: string; made: ScannedForm[] }
 	>();
-	for (const made of serverForms) {
+	for (const made of placed) {
 		if (made.kind === "form") continue;
 
 		const place = placeOfCall(made.file, sorted, options.dir);
@@ -1917,14 +2015,26 @@ export function generateClientRoutes(
  * behind, each by its index in the browser's routes. The parameter comes from
  * the page that the function is called for, which must be one of those pages.
  *
+ * A function has no place when its module is a file that is not a page of the
+ * app, or is under a layout that only has such files. `gone` is then that file
+ * or that layout, and the generated routes do not have the function.
+ *
  * @param file The function's module, as a path from Vite's root.
  * @param dir The pages folder.
+ * @param leftOut The files that are not pages of the app (`"none"`).
  */
 export function placeOfCall(
 	file: string,
 	routes: readonly ResolvedRoute[],
 	dir: string,
-): { page?: string; layout?: string; prefix: string; under?: number[] } {
+	leftOut: readonly Route[] = [],
+): {
+	page?: string;
+	layout?: string;
+	prefix: string;
+	under?: number[];
+	gone?: string;
+} {
 	// The places of the pages that are behind what the function is.
 	const placesOf = (behind: (route: ResolvedRoute) => boolean) =>
 		inOrder(routes).flatMap((route, index) => (behind(route) ? [index] : []));
@@ -1940,7 +2050,25 @@ export function placeOfCall(
 		};
 	}
 
+	if (leftOut.some((route) => route.page === file)) {
+		return { prefix: "/", gone: file };
+	}
+
 	const folder = file.startsWith(dir + "/") ? posix.dirname(file) : dir;
+	// A layout above the module that no page has any more: the pages that
+	// are left have the layouts outside it alone, and the function would be
+	// behind less than its place says.
+	for (const route of leftOut) {
+		for (const module of route.layouts ?? []) {
+			if (
+				(folder + "/").startsWith(posix.dirname(module) + "/") &&
+				!routes.some((kept) => kept.layouts.includes(module))
+			) {
+				return { prefix: "/", gone: module };
+			}
+		}
+	}
+
 	let layout: string | undefined;
 	for (const route of routes) {
 		for (const module of route.layouts) {

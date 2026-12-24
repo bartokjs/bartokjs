@@ -6,7 +6,12 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FORMS_EXPORT as RUNTIME_FORMS_EXPORT } from "../server-form.ts";
 import { removeExportsFrom } from "./remove-exports.ts";
-import { generateRoutes, placeOfCall, type ResolvedRoute } from "./routes.ts";
+import {
+	generateRoutes,
+	placeOfCall,
+	type ResolvedRoute,
+	type Route,
+} from "./routes.ts";
 import {
 	findServerForms,
 	formId,
@@ -211,9 +216,9 @@ describe("the mutations of a module", () => {
 		expect(code).toBe(
 			[
 				``,
-				`export const rename = __bartokPagesMutation("${formId("src/buttons.js", "rename", "mutation")}", "/orgs/{org}", [2,5]);`,
+				`export const rename = /* @__PURE__ */ __bartokPagesMutation("${formId("src/buttons.js", "rename", "mutation")}", "/orgs/{org}", [2,5]);`,
 				`const add = { id: "${formId("src/buttons.js", "add")}" };`,
-				`const signOut = __bartokPagesMutation("${formId("src/buttons.js", "signOut", "mutation")}", "/orgs/{org}", [2,5]);`,
+				`const signOut = /* @__PURE__ */ __bartokPagesMutation("${formId("src/buttons.js", "signOut", "mutation")}", "/orgs/{org}", [2,5]);`,
 				``,
 				`export function Buttons() {`,
 				`	return [rename, add, signOut];`,
@@ -257,9 +262,9 @@ describe("the mutations of a module", () => {
 		})!;
 		expect(browser.code).toBe(
 			[
-				`export const search = __bartokPagesQuery("${formId("src/data.js", "search", "query")}", "/");`,
-				`export const save = __bartokPagesMutation("${formId("src/data.js", "save", "mutation")}", "/");`,
-				`export const count = __bartokPagesQuery("${formId("src/data.js", "count", "query")}", "/");`,
+				`export const search = /* @__PURE__ */ __bartokPagesQuery("${formId("src/data.js", "search", "query")}", "/");`,
+				`export const save = /* @__PURE__ */ __bartokPagesMutation("${formId("src/data.js", "save", "mutation")}", "/");`,
+				`export const count = /* @__PURE__ */ __bartokPagesQuery("${formId("src/data.js", "count", "query")}", "/");`,
 				``,
 				`import { mutation as __bartokPagesMutation, query as __bartokPagesQuery } from "@bartokjs/pages/client";`,
 				``,
@@ -633,6 +638,79 @@ describe("the written routes of an app with server forms", () => {
 			expect(placeOfCall("src/a.ts", [ROUTES[4]!], "src/routes")).toEqual({
 				prefix: "/",
 			});
+		});
+
+		it("give none to a file that is no page, or that is under a layout without a page", () => {
+			const LEFT_OUT: Route[] = [
+				{
+					pattern: "/dev",
+					page: "src/routes/dev/(dev).page.tsx",
+					layouts: ["src/routes/layout.tsx", "src/routes/dev/layout.tsx"],
+					mode: "none",
+				},
+				{
+					pattern: "/orgs/{org}/debug",
+					page: "src/routes/orgs/[org]/debug.page.tsx",
+					layouts: [
+						"src/routes/layout.tsx",
+						"src/routes/orgs/[org]/layout.tsx",
+					],
+					mode: "none",
+				},
+			];
+			const at = (file: string) =>
+				placeOfCall(file, ROUTES, "src/routes", LEFT_OUT);
+
+			// The file itself, and what is under the layout that it alone
+			// had: not the root's layout, which other pages still have.
+			expect(at("src/routes/dev/(dev).page.tsx")).toEqual({
+				prefix: "/",
+				gone: "src/routes/dev/(dev).page.tsx",
+			});
+			expect(at("src/routes/dev/tools/Reset.tsx")).toEqual({
+				prefix: "/",
+				gone: "src/routes/dev/layout.tsx",
+			});
+			expect(at("src/routes/dev/layout.tsx")).toEqual({
+				prefix: "/",
+				gone: "src/routes/dev/layout.tsx",
+			});
+			// A file of a folder whose layout other pages have: the file
+			// alone, and what is beside it is where it was.
+			expect(at("src/routes/orgs/[org]/debug.page.tsx")).toEqual({
+				prefix: "/",
+				gone: "src/routes/orgs/[org]/debug.page.tsx",
+			});
+			expect(at("src/routes/orgs/[org]/Invite.tsx")).toEqual({
+				layout: "src/routes/orgs/[org]/layout.tsx",
+				prefix: "/orgs/{org}",
+				under: [2, 3],
+			});
+			expect(at("src/components/SignOut.tsx")).toEqual({
+				layout: "src/routes/layout.tsx",
+				prefix: "/",
+			});
+
+			const signOut = mutation("src/components/SignOut.tsx", "signOut");
+			const send = form("src/components/Contact.tsx", "send");
+			const reset = form("src/routes/dev/(dev).page.tsx", "reset");
+			const seed = form("src/routes/dev/tools/Seed.tsx", "seed");
+			const wipe = mutation("src/routes/dev/tools/Reset.tsx", "wipe");
+			const code = generateRoutes(
+				ROUTES,
+				exportsOf,
+				OPTIONS,
+				[signOut, send, reset, seed, wipe],
+				LEFT_OUT,
+			);
+			expect(code).toContain(signOut.id);
+			expect(code).toContain(send.id);
+			// Neither behind the root's layout, where they would be without
+			// the files that are no pages.
+			expect(code).not.toContain(reset.id);
+			expect(code).not.toContain(seed.id);
+			expect(code).not.toContain(wipe.id);
+			expect(code).not.toContain("routes/dev/");
 		});
 
 		it("give each a route behind the chain of those layouts", () => {

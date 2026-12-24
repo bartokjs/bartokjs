@@ -21,6 +21,7 @@ import {
 	resolveConfig,
 	type InlineConfig,
 	type Plugin,
+	type ResolvedConfig,
 } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { changeable, watching } from "./fixture-watching.ts";
@@ -32,6 +33,7 @@ import {
 	generateClientRoutes,
 	generateRoutes,
 	routes,
+	type PagesApi,
 	type Renderer,
 	type ResolvedRoute,
 	type Route,
@@ -238,7 +240,7 @@ describe("what a module exports", () => {
 
 describe("the file of the routes", () => {
 	const generate = (
-		pages: Route[],
+		pages: (Omit<Route, "mode"> & { mode?: "hydrate" | "client" })[],
 		exports: Record<string, string[]>,
 	): string =>
 		generateRoutes(
@@ -1550,8 +1552,24 @@ describe("in Vite", () => {
 			].join("\n"),
 		);
 
+		// The file is given all the same, as no page: a server function is
+		// placed by the layouts of the folders, and those are known by it.
+		const { api } = fsRoutes({
+			mode: (route) => (route.pattern === "/" ? "none" : undefined),
+		});
+		expect(
+			await (api as { bartokPages: PagesApi }).bartokPages.routes!({
+				root,
+			} as ResolvedConfig),
+		).toContainEqual({
+			pattern: "/",
+			page: "src/routes/(home).page.tsx",
+			layouts: ["src/routes/layout.tsx"],
+			mode: "none",
+		});
+
 		await expect(build({ mode: () => "server" as never })).rejects.toThrow(
-			/^src\/routes\/\S+: the mode "server" is not implemented yet\. A page's mode must be "hydrate" or "client"/,
+			/^src\/routes\/\S+: the mode "server" is not implemented yet\. A page's mode must be "hydrate", "client", or "none"/,
 		);
 		await expect(build({ mode: () => "spa" as never })).rejects.toThrow(
 			/invalid mode "spa"/,
@@ -1745,7 +1763,7 @@ describe("in Vite", () => {
 			// routes: its path has a parameter, which is that page's.
 			const browser = await server.environments.client.transformRequest(module);
 			expect(browser?.code).toContain(
-				`const rename = __bartokPagesMutation("${id}", "/orgs/{org}", [1])`,
+				`const rename = /* @__PURE__ */ __bartokPagesMutation("${id}", "/orgs/{org}", [1])`,
 			);
 			expect(browser?.code).toMatch(
 				/import \{ mutation as __bartokPagesMutation \} from "[^"]*@bartokjs\/pages\/client"/,
@@ -1765,7 +1783,7 @@ describe("in Vite", () => {
 			await eventually((code) => code.includes("earlier.page.tsx"));
 			const shifted = await server.environments.client.transformRequest(module);
 			expect(shifted?.code).toContain(
-				`const rename = __bartokPagesMutation("${id}", "/orgs/{org}", [2])`,
+				`const rename = /* @__PURE__ */ __bartokPagesMutation("${id}", "/orgs/{org}", [2])`,
 			);
 
 			// The folder's layout goes: the mutation is behind the root's,
@@ -1775,7 +1793,7 @@ describe("in Vite", () => {
 			await eventually((code) => code.includes(`\t\t\tprefix: "/",`));
 			const moved = await server.environments.client.transformRequest(module);
 			expect(moved?.code).toContain(
-				`const rename = __bartokPagesMutation("${id}", "/")`,
+				`const rename = /* @__PURE__ */ __bartokPagesMutation("${id}", "/")`,
 			);
 		} finally {
 			await server.close();
@@ -1859,7 +1877,9 @@ describe("in Vite", () => {
 			expect(inBrowser?.code).not.toContain("hunter2");
 			expect(inBrowser?.code).not.toContain("only-on-the-server");
 			expect(inBrowser?.code).not.toContain("serverQuery");
-			expect(inBrowser?.code).toContain(`__bartokPagesQuery("${id}", "/")`);
+			expect(inBrowser?.code).toContain(
+				`/* @__PURE__ */ __bartokPagesQuery("${id}", "/")`,
+			);
 			expect(inBrowser?.code).toMatch(
 				/export \{ __bartokPagesNothing as KEY, __bartokPagesMade1 as length \}/,
 			);

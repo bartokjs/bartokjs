@@ -279,7 +279,10 @@ export function nameServerForms(
 /**
  * Transforms a module with server functions for the browser. A server form
  * becomes its name alone (`{ id }`), and a mutation or a query becomes the
- * function that sends a request to the server. The original values are moved
+ * function that sends a request to the server. That function is marked as
+ * pure, so a build leaves out the one that nothing uses, with its ID: the
+ * server build only has the server functions whose IDs are in the client
+ * build. The original values are moved
  * into one export (`GONE_EXPORT`), which `removeExports()` then removes, along
  * with the code that only it used.
  *
@@ -316,7 +319,7 @@ export function stubServerForms(
 			s.overwrite(
 				start,
 				end,
-				`${CALLERS[kind][1]}(${id}, ${JSON.stringify(calls.prefix)}${
+				`/* @__PURE__ */ ${CALLERS[kind][1]}(${id}, ${JSON.stringify(calls.prefix)}${
 					calls.under ? ", " + JSON.stringify(calls.under) : ""
 				})`,
 			);
@@ -377,7 +380,7 @@ export function serverOnlyForBrowser(
 		place ??= calls();
 		values.set(
 			exported,
-			`${CALLERS[form.kind][1]}(${id}, ${JSON.stringify(place.prefix)}${
+			`/* @__PURE__ */ ${CALLERS[form.kind][1]}(${id}, ${JSON.stringify(place.prefix)}${
 				place.under ? ", " + JSON.stringify(place.under) : ""
 			})`,
 		);

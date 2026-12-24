@@ -235,7 +235,7 @@ describe("built", () => {
 		);
 	});
 
-	it("builds the server and the client, and leaves the client's manifest where the server imports it", async () => {
+	it("builds the client and the server, and leaves the client's manifest where the server imports it", async () => {
 		const written = await import(
 			pathToFileURL(join(root, "dist/server/bartok-pages-client-manifest.js"))
 				.href

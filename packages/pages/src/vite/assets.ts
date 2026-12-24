@@ -24,6 +24,20 @@ export interface AssetsOptions {
 const QUERY = "?assets";
 // A module of the plugin's own, which no other plugin is to touch.
 const PREFIX = "\0bartok-pages:assets:";
+/**
+ * The API that a plugin of the server build exposes as `api.bartokPagesBuild`,
+ * to be notified of the client build.
+ */
+export interface BuildApi {
+	/**
+	 * Called before the server is built, when the same command built the
+	 * client.
+	 *
+	 * @param chunks The code of each chunk of the client build.
+	 */
+	clientBuilt(chunks: readonly string[]): void;
+}
+
 const MANIFEST = "virtual:bartok-pages:client-manifest";
 const MANIFEST_FILE = "bartok-pages-client-manifest.js";
 
@@ -39,9 +53,13 @@ const MANIFEST_FILE = "bartok-pages-client-manifest.js";
  *   the browser entry, the result also has the scripts: Vite's client and the
  *   entry.
  * - In a build, the result is the module's part of the client build's manifest.
- *   The server is built first, so its import of the manifest is left as it is,
- *   and points at a file next to the server's files. The plugin writes that
- *   file once the client is built.
+ *   The server's import of the manifest is left as it is, and points at a file
+ *   next to the server's files. The plugin writes that file once both are
+ *   built, so the server can also be built without the client.
+ *
+ * The plugin builds the client before the server, and gives the code of the
+ * client build's chunks to the plugins of the server build that have a
+ * `BuildApi`.
  */
 export function assets(options: AssetsOptions): Plugin {
 	let config: ResolvedConfig;
@@ -123,26 +141,46 @@ export function assets(options: AssetsOptions): Plugin {
 			return { code: code.replaceAll(MANIFEST, path), map: null };
 		},
 
-		// The server first, then the client, and then the client's manifest
-		// where the server looks for it.
+		// The client first, then the server, and then the client's manifest
+		// where the server looks for it. The server's build is told what the
+		// client's has, for what it leaves out when the browser's code does
+		// not use it.
 		async buildApp(builder) {
 			const { ssr, client } = builder.environments;
 			if (!ssr || !client) return;
 
-			if (!ssr.isBuilt) await builder.build(ssr);
 			if (!client.isBuilt) await builder.build(client);
 
 			// A folder of the build is from the root, or a whole path (as
 			// those are that Cloudflare's plugin sets).
 			const { manifest, outDir } = client.config.build;
+			const folder = resolve(config.root, outDir);
 			const written = await readFile(
 				resolve(
-					config.root,
-					outDir,
+					folder,
 					typeof manifest === "string" ? manifest : ".vite/manifest.json",
 				),
 				"utf8",
 			);
+
+			if (!ssr.isBuilt) {
+				// Every chunk is in the manifest, whatever it is named.
+				const files = new Set(
+					Object.values(JSON.parse(written) as Record<string, { file: string }>)
+						.map((entry) => entry.file)
+						.filter((file) => /\.[cm]?js$/.test(file)),
+				);
+				const chunks = await Promise.all(
+					[...files].map((file) => readFile(resolve(folder, file), "utf8")),
+				);
+				for (const plugin of ssr.plugins) {
+					(
+						plugin.api as { bartokPagesBuild?: BuildApi } | undefined
+					)?.bartokPagesBuild?.clientBuilt(chunks);
+				}
+
+				await builder.build(ssr);
+			}
 
 			const target = resolve(
 				config.root,

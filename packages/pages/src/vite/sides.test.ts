@@ -214,8 +214,8 @@ describe("a module of the server's alone, as the browser has it", () => {
 		expect(made.split("\n")).toEqual([
 			`// ${FILE} is the server's alone, as its name says: the browser has its names, and of what it is only what asks the server.`,
 			`import { mutation as __bartokPagesMutation, query as __bartokPagesQuery } from "@bartokjs/pages/client";`,
-			`const __bartokPagesMade1 = __bartokPagesQuery(${JSON.stringify(formId(FILE, "list", "query"))}, "/orgs/{org}", [3,4]);`,
-			`const __bartokPagesMade2 = __bartokPagesMutation(${JSON.stringify(formId(FILE, "add", "mutation"))}, "/orgs/{org}", [3,4]);`,
+			`const __bartokPagesMade1 = /* @__PURE__ */ __bartokPagesQuery(${JSON.stringify(formId(FILE, "list", "query"))}, "/orgs/{org}", [3,4]);`,
+			`const __bartokPagesMade2 = /* @__PURE__ */ __bartokPagesMutation(${JSON.stringify(formId(FILE, "add", "mutation"))}, "/orgs/{org}", [3,4]);`,
 			`const __bartokPagesMade3 = { id: ${JSON.stringify(formId(FILE, "signOut", "form"))} };`,
 			`const __bartokPagesNothing = undefined;`,
 			`export { __bartokPagesNothing as projectsOf, __bartokPagesMade1 as list, __bartokPagesMade2 as addProject, __bartokPagesMade3 as signOut };`,

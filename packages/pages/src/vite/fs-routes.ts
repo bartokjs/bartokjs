@@ -25,7 +25,9 @@ export interface FsRoutesOptions {
 	 * - `{ mode: "client", data: true }`: a client-rendered page whose shell
 	 *   has the page's data and head. The page's hooks and load functions run
 	 *   for the document.
-	 * - `"none"`: the file is not a page of the app.
+	 * - `"none"`: the file is not a page of the app. A server function in the
+	 *   file has no route then, and neither has one in a module under a layout
+	 *   that only has such files.
 	 */
 	mode?: (route: Route) => FsRouteMode | undefined;
 }
@@ -69,7 +71,7 @@ export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
 			});
 
 			const { renderer, mode } = options;
-			let routes = routesOf(found.map(normalizePath), dir);
+			let routes: Route[] = routesOf(found.map(normalizePath), dir);
 			if (renderer !== undefined) {
 				routes = routes.map((route) => ({ ...route, renderer }));
 			}
@@ -78,7 +80,9 @@ export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
 			return routes.flatMap((route): Route[] => {
 				const said = mode(route);
 				if (said === undefined) return [route];
-				if (said === "none") return [];
+				// Given all the same: a server function of its module, or of a
+				// module under a layout that it alone had, has no page.
+				if (said === "none") return [{ ...route, mode: "none" }];
 				// What is none of these is refused where the routes are written.
 				return [
 					typeof said === "string"
@@ -113,7 +117,10 @@ export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
  * @param files The files' paths from the folder, with forward slashes.
  * @param dir The folder, as a path from Vite's root.
  */
-export function routesOf(files: readonly string[], dir: string): Route[] {
+export function routesOf(
+	files: readonly string[],
+	dir: string,
+): Omit<Route, "mode">[] {
 	const layouts = files.filter((file) => LAYOUT.test(file));
 	const depth = (file: string) => file.split("/").length;
 	// The outermost first, and by name in a folder.
