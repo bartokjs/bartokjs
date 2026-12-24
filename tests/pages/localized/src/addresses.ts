@@ -18,6 +18,12 @@ export const site = addresses<
 					"/about": "/hakkinda",
 					"/products/{id}": "/urunler/{id}",
 				},
+				// A query string of its own, the app's own way: one name.
+				query: {
+					toRoute: (queryString) => queryString.replace(/\bnereden=/g, "from="),
+					fromRoute: (queryString) =>
+						queryString.replace(/\bfrom=/g, "nereden="),
+				},
 			},
 			// Chromium finds every name under `localhost` on this machine.
 			fr: {

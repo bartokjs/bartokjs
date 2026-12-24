@@ -148,10 +148,12 @@ export type Find = ((
 	/**
 	 * Returns the address that the server redirects a path to, for a finder
 	 * of pages with localized addresses (`localizedFind()`): a path, or `//`
-	 * with a host and a path. Returns `undefined` for a path that the server
-	 * does not redirect.
+	 * with a host and a path, and then the query string as the address has
+	 * it. Returns `undefined` for a path that the server does not redirect.
+	 *
+	 * @param search The query string of the URL, with its `?`, or empty.
 	 */
-	redirect?: (path: string) => string | undefined;
+	redirect?: (path: string, search: string) => string | undefined;
 };
 
 const NOT_FOUND = Object.freeze({
@@ -761,9 +763,8 @@ export function createClient(options: ClientOptions): Client {
 
 		// A page's own path, to the page's address. That address has no
 		// slash at the end, and may be on another host.
-		const to = find.redirect?.(from.pathname);
-		const url =
-			to === undefined ? from : new URL(to + from.search + from.hash, from);
+		const to = find.redirect?.(from.pathname, from.search);
+		const url = to === undefined ? from : new URL(to + from.hash, from);
 
 		const { pathname } = url;
 		if (

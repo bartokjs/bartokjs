@@ -37,6 +37,11 @@ const site = addresses(
 				host: "example.fr",
 				prefix: "/",
 				paths: { "/about": "/a-propos" },
+				// A query string of its own: one name, the app's own way.
+				query: {
+					toRoute: (queryString) => queryString.replace(/\bp=/g, "page="),
+					fromRoute: (queryString) => queryString.replace(/\bpage=/g, "p="),
+				},
 			},
 		},
 		auto: "/auto",
@@ -265,7 +270,7 @@ describe("the client", () => {
 
 		const find = localizedFind(site, PATTERNS, "localhost");
 		expect(find("GET", "/auto/about")).toEqual({ found: false });
-		expect(find.redirect!("/auto/about")).toBeUndefined();
+		expect(find.redirect!("/auto/about", "")).toBeUndefined();
 	});
 
 	test("leaves for an address that is on another host", async () => {
@@ -274,6 +279,28 @@ describe("the client", () => {
 			leave: "http://example.fr/a-propos?x=1",
 		});
 		expect(asked).toEqual([]);
+	});
+
+	test("goes to an address with the query string as the address has it", async () => {
+		const ask = server();
+		// As the server redirects, on either host.
+		const moved = await ask("/fr/about?page=2&x=1");
+		expect(moved.headers.get("location")).toBe("//example.fr/a-propos?p=2&x=1");
+
+		const { client: made } = client(ask);
+		expect(
+			made.addressOf(new URL(ORIGIN + "/fr/about?page=2&x=1#y")).href,
+		).toBe("http://example.fr/a-propos?p=2&x=1#y");
+		// An address without the functions keeps the query string.
+		expect(made.addressOf(new URL(ORIGIN + "/tr/about?page=2#y")).href).toBe(
+			ORIGIN + "/tr/hakkinda?page=2#y",
+		);
+		expect(made.addressOf(new URL(ORIGIN + "/tr/about#y")).href).toBe(
+			ORIGIN + "/tr/hakkinda#y",
+		);
+
+		const find = localizedFind(site, PATTERNS, "example.fr");
+		expect(find.redirect!("/fr/about", "?page=2")).toBe("/a-propos?p=2");
 	});
 
 	test("finds the pages of the host that it is on", () => {
@@ -289,11 +316,14 @@ describe("the client", () => {
 			params: { lang: "fr" },
 		});
 		// On the address's own host the way there is a path.
-		expect(find.redirect!("/fr/about")).toBe("/a-propos");
+		expect(find.redirect!("/fr/about", "")).toBe("/a-propos");
 		expect(
-			localizedFind(site, PATTERNS, "localhost:5173").redirect!("/fr/about"),
+			localizedFind(site, PATTERNS, "localhost:5173").redirect!(
+				"/fr/about",
+				"",
+			),
 		).toBe("//example.fr:5173/a-propos");
-		expect(find.redirect!("/a-propos")).toBeUndefined();
+		expect(find.redirect!("/a-propos", "")).toBeUndefined();
 	});
 
 	test("finds a catch-all page as the server does, with and without a slash at the end", async () => {

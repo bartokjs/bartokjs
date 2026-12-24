@@ -229,6 +229,15 @@ function suite(renderer: string, dev: boolean) {
 				status: 308,
 				location: "/products/5",
 			});
+			// The query string, as the address's own function writes it.
+			expect(await get("/tr/about?from=a&x=1")).toMatchObject({
+				status: 308,
+				location: "/tr/hakkinda?nereden=a&x=1",
+			});
+			expect(await get("/en/about?from=a")).toMatchObject({
+				status: 308,
+				location: "/about?from=a",
+			});
 			expect(await get("/tr/hakkinda/")).toMatchObject({
 				status: 308,
 				location: "/tr/hakkinda",
@@ -453,8 +462,9 @@ function suite(renderer: string, dev: boolean) {
 
 			await page.click("#to-own-path");
 			await expect.poll(heading).toBe("Hakkında");
-			expect(page.url()).toBe(host + "/tr/hakkinda?from=own");
-			expect(asked).toEqual(["/_app/data/tr/hakkinda/data.json?from=own"]);
+			// With the query string as the Turkish addresses have it.
+			expect(page.url()).toBe(host + "/tr/hakkinda?nereden=own");
+			expect(asked).toEqual(["/_app/data/tr/hakkinda/data.json?nereden=own"]);
 
 			// With a slash at the end too, which the app takes off.
 			await page.click("#to-home");

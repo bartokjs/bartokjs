@@ -50,8 +50,8 @@ export function localizedFind(
 		};
 	};
 
-	find.redirect = (path) => {
-		const found = matcher.match(withoutTrailingSlash(path) || "/");
+	find.redirect = (path, search) => {
+		const found = matcher.match(withoutTrailingSlash(path) || "/", search);
 		return found && "redirect" in found ? found.redirect : undefined;
 	};
 
