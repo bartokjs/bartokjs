@@ -1389,6 +1389,15 @@ describe("in Vite", () => {
 			}
 		});
 
+		it.each(["", ".", ".."])(
+			"refuses %j, which cannot be a part of a path, as the build",
+			(buildId) => {
+				expect(() => routes({ buildId })).toThrow(
+					`\`buildId\` is ${JSON.stringify(buildId)}, which cannot be a part of a URL's path`,
+				);
+			},
+		);
+
 		it("says what a slash at the end of a page's path is for", async () => {
 			const name = "import.meta.env.BARTOK_PAGES_TRAILING_SLASH";
 			for (const [options, value] of [

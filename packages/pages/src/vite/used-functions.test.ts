@@ -128,7 +128,11 @@ afterAll(async () => {
 });
 
 // An app in a folder of its own, and what builds it.
-async function app(files: Record<string, string> = {}, warned: string[] = []) {
+async function app(
+	files: Record<string, string> = {},
+	warned: string[] = [],
+	names: Record<string, string> = ID,
+) {
 	// The folder as Vite will name it, where the temporary one is a link.
 	const root = await realpath(
 		await mkdtemp(join(tmpdir(), "playground-used-")),
@@ -188,7 +192,7 @@ async function app(files: Record<string, string> = {}, warned: string[] = []) {
 				...Object.keys(given.forms?.load ?? {}),
 			]),
 		);
-		return Object.entries(ID)
+		return Object.entries(names)
 			.filter(([, id]) => ids.has(id))
 			.map(([name]) => name)
 			.sort();
@@ -250,6 +254,28 @@ describe("the server functions of a build", () => {
 		expect(warned).toEqual([
 			"src/actions.ts: `purge` was to be kept until 2020-01-31. Delete it if no open tab uses it any more, or set a later date",
 		]);
+	});
+
+	it("are found by an ID of their own, and not by a word that is the same", async () => {
+		const { builder, served } = await app(
+			{
+				"src/actions.ts": [
+					`import { serverMutation } from "@bartokjs/pages";`,
+					`export const save = serverMutation(() => "save-body", { id: "save-it" });`,
+					`export const purge = serverMutation(() => "purge-body", { id: "purge" });`,
+				].join("\n"),
+				"src/routes/(home).page.ts": [
+					`import { save } from "../actions.ts";`,
+					`export default function Home() {`,
+					`	return [save, "to purge it all", { purge: 1 }];`,
+					`}`,
+				].join("\n"),
+			},
+			[],
+			{ save: "save-it", purge: "purge" },
+		);
+		await builder.buildApp();
+		expect(await served()).toEqual(["save"]);
 	});
 
 	it("fails for a function that `keepUntil` keeps and that is under a layout without a page", async () => {

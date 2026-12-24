@@ -76,9 +76,11 @@ interface Made {
  *
  * The layouts above the mutation's module guard it, and their hooks and
  * before-load functions run before it. The mutation has a URL of its own,
- * under the path that those layouts' pages share. A mutation in a page's
- * own module is behind everything that the page is behind. A module outside
- * the pages folder counts as a module of that folder itself.
+ * with its ID and without the page's path, so a hook of the app that checks
+ * the path does not guard it. The path parameters of those layouts come from
+ * the page that calls it. A mutation in a page's own module is behind
+ * everything that the page is behind. A module outside the pages folder
+ * counts as a module of that folder itself.
  *
  * Calling a mutation on the server throws.
  */

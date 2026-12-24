@@ -52,6 +52,21 @@ interface Made extends ServerForm<any, any> {
 /** Options of every kind of server function. */
 export interface ServerFunctionOptions {
 	/**
+	 * The function's ID, which the browser calls it by: letters, digits, `-`,
+	 * and `_`. By default, it is a hash of the module's path and the
+	 * variable's name, so renaming or moving either changes the ID, and the
+	 * tabs that were open before the app was deployed can no longer call the
+	 * function. An `id` stays the same.
+	 *
+	 * To keep the ID of a function that has none of its own, copy it from the
+	 * generated routes file (`src/routes.gen.ts`), which lists every function
+	 * with its ID.
+	 *
+	 * The ID must be unique in the app, and it is public. Like `keepUntil`, it
+	 * must be written in the call itself, as a string literal.
+	 */
+	id?: string | undefined;
+	/**
 	 * Keeps the function in the build when no code in the browser uses it any
 	 * more, for the tabs that were open before the app was deployed without
 	 * it. By default, a build leaves out a function that nothing uses.

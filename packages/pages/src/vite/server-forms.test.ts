@@ -18,6 +18,7 @@ import {
 	FORMS_EXPORT,
 	GONE_EXPORT,
 	isPastKeeping,
+	isUsedIn,
 	nameServerForms,
 	serverFormScanner,
 	stubServerForms,
@@ -371,6 +372,51 @@ describe("the option `keepUntil`", () => {
 		expect(past("2027-01-31T23:59:59.999Z", "2027-01-31")).toBe(false);
 		expect(past("2027-02-01T00:00:00Z", "2027-01-31")).toBe(true);
 		expect(past("2027-02-01T00:00:00Z")).toBe(false);
+	});
+});
+
+describe("the option `id`", () => {
+	const RUNTIME = "@bartokjs/pages";
+	const code = (options: string) =>
+		[
+			`import { serverForm, serverMutation } from "${RUNTIME}";`,
+			`export const save = serverMutation(() => {}, ${options});`,
+			`export const send = serverForm(() => {}, { id: "send-it", keepValues: true });`,
+		].join("\n");
+
+	it("is the function's name on both sides, in the place of the hash", () => {
+		const given = code(`{ id: "save_2" }`);
+		const server = nameServerForms(given, "a.ts", "src/a.ts", RUNTIME)!.code;
+		expect(server).toContain(`save.id = "save_2";`);
+		expect(server).toContain(
+			`export const ${FORMS_EXPORT} = { "save_2": save, "send-it": send };`,
+		);
+
+		const browser = stubServerForms(given, "a.ts", "src/a.ts", RUNTIME)!.code;
+		expect(browser).toContain(`__bartokPagesMutation("save_2", "/")`);
+		expect(browser).toContain(`send = { id: "send-it" }`);
+	});
+
+	it.each([`""`, `"a b"`, `"a/b"`, `"é"`, `ID`, `1`, "`a`"])(
+		"refuses %s",
+		(value) => {
+			expect(() =>
+				findServerForms(code(`{ id: ${value} }`), "src/a.ts", RUNTIME),
+			).toThrow(
+				'src/a.ts: `id` of `save` must be letters, digits, "-", and "_", written as a string literal',
+			);
+		},
+	);
+
+	it("is found in the browser's code where it is a string, and a hash anywhere", () => {
+		const hash = { id: formId("src/a.ts", "save", "mutation") };
+		expect(isUsedIn([`x("/_action=${hash.id}")`], hash)).toBe(true);
+
+		const own = { id: "save", named: true } as const;
+		expect(isUsedIn([`a.save(); const save = 1; "save it"`], own)).toBe(false);
+		for (const quote of [`"`, `'`, "`"]) {
+			expect(isUsedIn(["", `m(${quote}save${quote},"/")`], own)).toBe(true);
+		}
 	});
 });
 
@@ -913,15 +959,13 @@ describe("the written routes of an app with server forms", () => {
 			expect(code).toMatch(/\tmutations,\n\tpage,\n\tqueries,\n/);
 		});
 
-		it("refuse a query in the module of a page whose path has a rest", () => {
+		it("take a query in the module of a page whose path has a rest", () => {
 			const file = "src/routes/docs/[...rest].page.tsx";
-			expect(() =>
+			expect(
 				generateRoutes(ROUTES, exportsOf, OPTIONS, [
 					{ file, name: "search", kind: "query", id: "0123456789" },
 				]),
-			).toThrow(
-				/^src\/routes\/docs\/\[\.\.\.rest\]\.page\.tsx: `search` is a query in the module of a page whose path has a parameter for the rest of the path \(\/docs\{\+rest\}\)/,
-			);
+			).toContain(`prefix: "/docs{+rest}",`);
 		});
 
 		it("give one behind no layout a route without a chain", () => {

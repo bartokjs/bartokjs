@@ -525,10 +525,12 @@ function suite(renderer: string, dev: boolean) {
 				.poll(() => page.locator("#greeting").textContent())
 				.toBe("Hello");
 
-			// The function has one path for each language, and no address.
+			// The function has one path, and is told the language.
 			expect(asked).toHaveLength(2);
-			expect(asked[0]).toMatch(/^\/_app\/fn\/tr\/\w+$/);
-			expect(asked[1]).toBe(asked[0]!.replace("/tr/", "/en/"));
+			expect(asked[0]).toMatch(
+				/^\/_app\/fn\/[\w-]+\/\w+\?_params=%7B%22lang%22%3A%22tr%22%7D$/,
+			);
+			expect(asked[1]).toBe(asked[0]!.replace("%22tr%22", "%22en%22"));
 			expect(errors).toEqual([]);
 		});
 

@@ -56,6 +56,8 @@ export interface FoundForm {
 	/** The offsets where the call that creates it begins and ends. */
 	start: number;
 	end: number;
+	/** Its option `id`. */
+	id?: string;
 	/** The date of its option `keepUntil`, `YYYY-MM-DD`. */
 	keepUntil?: string;
 }
@@ -68,15 +70,18 @@ export interface ScannedForm {
 	name: string;
 	kind: Kind;
 	id: string;
+	/** Whether the ID is the function's option `id`, and no hash. */
+	named?: true;
 	/** The date of its option `keepUntil`, `YYYY-MM-DD`. */
 	keepUntil?: string;
 }
 
 /**
- * Returns the name of a server function, which requests and the generated
- * routes use. The name is a hash of the module's path and the variable's name,
- * and reveals neither. The same variable gets a different name for each kind,
- * so that the routes that were generated for one kind do not reach another.
+ * Returns the ID of a server function that has no `id` of its own, which
+ * requests and the generated routes use. The ID is a hash of the module's
+ * path and the variable's name, and reveals neither. The same variable gets
+ * a different ID for each kind, so that the routes that were generated for
+ * one kind do not reach another.
  */
 export function formId(
 	file: string,
@@ -189,13 +194,13 @@ export function findServerForms(
 				);
 			}
 
-			const keepUntil = keepUntilOf(call, file, declarator.id.name);
+			const options = optionsOf(call, file, declarator.id.name);
 			found.push({
 				name: declarator.id.name,
 				kind,
 				start: declarator.init.start,
 				end: declarator.init.end,
-				...(keepUntil !== undefined && { keepUntil }),
+				...options,
 			});
 		}
 	}
@@ -237,32 +242,75 @@ export function findServerForms(
 	return found;
 }
 
-// The date of the option `keepUntil` in such a call. The options are the
+// What the plugin reads of the options of such a call. The options are the
 // last argument, after the handler.
-function keepUntilOf(
+function optionsOf(
 	call: any,
 	file: string,
 	name: string,
-): string | undefined {
+): Pick<FoundForm, "id" | "keepUntil"> {
 	const last = call.arguments.length > 1 ? bare(call.arguments.at(-1)) : null;
-	if (last?.type !== "ObjectExpression") return;
+	if (last?.type !== "ObjectExpression") return {};
 
-	const property = last.properties.find(
-		(property: any) =>
-			property.type === "Property" &&
-			!property.computed &&
-			(property.key.name ?? property.key.value) === "keepUntil",
-	);
-	if (!property) return;
-
-	const value: unknown = bare(property.value)?.value;
-	if (typeof value !== "string" || !isDate(value)) {
-		throw new Error(
-			`${file}: \`keepUntil\` of \`${name}\` must be a date, written as a string literal: "YYYY-MM-DD"`,
+	const read = (
+		option: "id" | "keepUntil",
+		valid: (value: string) => boolean,
+		what: string,
+	) => {
+		const property = last.properties.find(
+			(property: any) =>
+				property.type === "Property" &&
+				!property.computed &&
+				(property.key.name ?? property.key.value) === option,
 		);
-	}
+		if (!property) return {};
 
-	return value;
+		const value: unknown = bare(property.value)?.value;
+		if (typeof value !== "string" || !valid(value)) {
+			throw new Error(`${file}: \`${option}\` of \`${name}\` must be ${what}`);
+		}
+
+		return { [option]: value };
+	};
+
+	return {
+		...read(
+			"id",
+			(id) => /^[\w-]+$/.test(id),
+			`letters, digits, "-", and "_", written as a string literal`,
+		),
+		...read(
+			"keepUntil",
+			isDate,
+			`a date, written as a string literal: "YYYY-MM-DD"`,
+		),
+	};
+}
+
+/** Returns a server function's ID: its own (`id`), or the one made for it. */
+function idOf(
+	form: Pick<FoundForm, "id" | "name" | "kind">,
+	fromRoot: string,
+): string {
+	return form.id ?? formId(fromRoot, form.name, form.kind);
+}
+
+/**
+ * Returns whether the browser's code uses a server function, which it names by
+ * its ID.
+ *
+ * A hash is nowhere else. An ID of the app's own may be a word that the code
+ * also has for something else, so only a string that is the ID counts.
+ */
+export function isUsedIn(
+	chunks: readonly string[],
+	{ id, named }: Pick<ScannedForm, "id" | "named">,
+): boolean {
+	return chunks.some((code) =>
+		named
+			? [`"`, `'`, "`"].some((quote) => code.includes(quote + id + quote))
+			: code.includes(id),
+	);
 }
 
 // `2027-02-30` is read as a day of March by some, and is refused here.
@@ -315,9 +363,7 @@ export function nameServerForms(
 	if (found.length === 0) return;
 
 	const s = new MagicString(code);
-	const ids = found.map(
-		({ name, kind }) => [formId(fromRoot, name, kind), name] as const,
-	);
+	const ids = found.map((form) => [idOf(form, fromRoot), form.name] as const);
 	s.append(
 		"\n" +
 			ids
@@ -364,9 +410,10 @@ export function stubServerForms(
 	const s = new MagicString(code);
 	const gone: string[] = [];
 	const called = new Set<"mutation" | "query">();
-	for (const { name, kind, start, end } of found) {
+	for (const form of found) {
+		const { kind, start, end } = form;
 		gone.push(code.slice(start, end));
-		const id = JSON.stringify(formId(fromRoot, name, kind));
+		const id = JSON.stringify(idOf(form, fromRoot));
 		if (kind === "form") {
 			s.overwrite(start, end, `{ id: ${id} }`);
 		} else {
@@ -425,7 +472,7 @@ export function serverOnlyForBrowser(
 		const form = local === undefined ? undefined : found.get(local);
 		if (!form) continue;
 
-		const id = JSON.stringify(formId(fromRoot, form.name, form.kind));
+		const id = JSON.stringify(idOf(form, fromRoot));
 		if (form.kind === "form") {
 			values.set(exported, `{ id: ${id} }`);
 			continue;
@@ -462,7 +509,7 @@ const SCRIPT = /\.[cm]?[jt]sx?$/;
 interface Seen {
 	mtimeMs: number;
 	size: number;
-	forms: readonly Omit<ScannedForm, "file" | "id">[];
+	forms: readonly Omit<FoundForm, "start" | "end">[];
 }
 
 /** A scanner that finds an app's server functions. */
@@ -532,9 +579,10 @@ export function serverFormScanner(
 					mtimeMs: stat.mtimeMs,
 					size: stat.size,
 					forms: findServerForms(readFileSync(path, "utf8"), file, runtime).map(
-						({ name, kind, keepUntil }) => ({
+						({ name, kind, id, keepUntil }) => ({
 							name,
 							kind,
+							...(id !== undefined && { id }),
 							...(keepUntil !== undefined && { keepUntil }),
 						}),
 					),
@@ -543,7 +591,12 @@ export function serverFormScanner(
 			}
 
 			for (const form of known.forms) {
-				into.push({ ...form, file, id: formId(file, form.name, form.kind) });
+				into.push({
+					...form,
+					file,
+					id: idOf(form, file),
+					...(form.id !== undefined && { named: true as const }),
+				});
 			}
 		}
 	};
@@ -557,7 +610,11 @@ export function serverFormScanner(
 			const other = byId.get(form.id);
 			if (other) {
 				throw new Error(
-					`\`${other.name}\` of ${other.file} and \`${form.name}\` of ${form.file} would have the same ID on the server (${form.id}): rename one of them`,
+					`\`${other.name}\` of ${other.file} and \`${form.name}\` of ${form.file} would have the same ID on the server (${form.id}): ${
+						other.named || form.named
+							? "give one of them another `id`"
+							: "rename one of them"
+					}`,
 				);
 			}
 
@@ -575,7 +632,7 @@ export function serverFormScanner(
 			}
 
 			const before = seen.get(file)?.forms ?? [];
-			let now: readonly { name: string; kind: Kind }[];
+			let now: Seen["forms"];
 			try {
 				now = findServerForms(
 					readFileSync(join(root, file), "utf8"),
@@ -592,7 +649,10 @@ export function serverFormScanner(
 			return (
 				now.length !== before.length ||
 				now.some(
-					(n, i) => n.name !== before[i]!.name || n.kind !== before[i]!.kind,
+					(n, i) =>
+						n.name !== before[i]!.name ||
+						n.kind !== before[i]!.kind ||
+						n.id !== before[i]!.id,
 				)
 			);
 		},

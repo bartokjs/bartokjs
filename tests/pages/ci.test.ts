@@ -2276,7 +2276,7 @@ function suite(renderer: string, mode: Mode) {
 				// One request, to the function's own address: the page's data
 				// is not asked for again.
 				expect(requests).toEqual([
-					expect.stringMatching(/^POST \/_app\/fn\/[0-9a-f]{10}$/),
+					expect.stringMatching(/^POST \/_app\/fn\/[\w-]+\/[0-9a-f]{10}$/),
 				]);
 				expect(await marked()).toBe(true);
 				expect(errors).toEqual([]);
@@ -2319,7 +2319,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(said).toBe('gave {"org":"acme & co","name":"Ada"}');
 				expect(requests).toEqual([
 					expect.stringMatching(
-						/^POST \/_app\/fn\/mutate\/acme%20%26%20co\/[0-9a-f]{10}$/,
+						/^POST \/_app\/fn\/[\w-]+\/[0-9a-f]{10}\?_params=%7B%22org%22%3A%22acme%20%26%20co%22%7D$/,
 					),
 				]);
 				expect(errors).toEqual([]);
@@ -2351,7 +2351,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(said).toBe('gave {"org":"acme & co","name":"Ada"}');
 				expect(requests).toEqual([
 					expect.stringMatching(
-						/^POST \/_app\/fn\/mutate\/acme%20%26%20co\/[0-9a-f]{10}$/,
+						/^POST \/_app\/fn\/[\w-]+\/[0-9a-f]{10}\?_params=%7B%22org%22%3A%22acme%20%26%20co%22%7D$/,
 					),
 				]);
 
@@ -2373,7 +2373,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(said).toBe('gave {"org":"other","role":"owner"}');
 				expect(requests).toEqual([
 					expect.stringMatching(
-						/^GET \/_app\/fn\/mutate\/other\/[0-9a-f]{10}\/0toijjq0j8d6g1\.json\?invite=yes$/,
+						/^GET \/_app\/fn\/[\w-]+\/org-role\/[0-9a-z]{14}\.json\?_params=%7B%22org%22%3A%22other%22%7D&invite=yes$/,
 					),
 				]);
 
@@ -2412,7 +2412,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(requests).toHaveLength(1);
 				const [, address] = /^GET (\S+)$/.exec(requests[0]!)!;
 				expect(address).toMatch(
-					/^\/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]{14}\.json\?_input=[^&]+$/,
+					/^\/_app\/fn\/[\w-]+\/[0-9a-f]{10}\/[0-9a-z]{14}\.json\?_input=[^&]+$/,
 				);
 				expect(await marked()).toBe(true);
 				expect(errors).toEqual([]);
@@ -2434,7 +2434,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(said).toBe('gave "Festina lente"');
 				expect(one).toEqual([
 					expect.stringMatching(
-						/^GET \/_app\/fn\/[0-9a-f]{10}\/0toijjq0j8d6g1\.json$/,
+						/^GET \/_app\/fn\/[\w-]+\/[0-9a-f]{10}\/0toijjq0j8d6g1\.json$/,
 					),
 				]);
 			});
@@ -2449,7 +2449,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(said).toBe("gave 600");
 				expect(requests).toEqual([
 					expect.stringMatching(
-						/^POST \/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]{14}\.json$/,
+						/^POST \/_app\/fn\/[\w-]+\/[0-9a-f]{10}\/[0-9a-z]{14}\.json$/,
 					),
 				]);
 				expect(errors).toEqual([]);
@@ -2469,7 +2469,7 @@ function suite(renderer: string, mode: Mode) {
 				expect(said).toBe('gave {"org":"acme & co","role":"owner"}');
 				expect(requests).toEqual([
 					expect.stringMatching(
-						/^GET \/_app\/fn\/mutate\/acme%20%26%20co\/[0-9a-f]{10}\/0toijjq0j8d6g1\.json$/,
+						/^GET \/_app\/fn\/[\w-]+\/org-role\/[0-9a-z]{14}\.json\?_params=%7B%22org%22%3A%22acme%20%26%20co%22%7D$/,
 					),
 				]);
 
@@ -2479,12 +2479,28 @@ function suite(renderer: string, mode: Mode) {
 
 			test("is asked with a POST, and is not there under another name", async () => {
 				expect(
-					(await get("/_app/fn/0123456789", { method: "POST" })).status,
+					(await get("/_app/fn/dev/0123456789", { method: "POST" })).status,
 				).toBe(404);
 				expect(
-					(await get("/_app/fn/mutate/acme/0123456789", { method: "POST" }))
-						.status,
+					(await get("/_app/fn/dev/org-role", { method: "POST" })).status,
 				).toBe(404);
+			});
+
+			test("is there for a page of any build, with the parameters of its folder", async () => {
+				const role = async (query: string) => {
+					const response = await get(
+						`/_app/fn/of-an-earlier-build/org-role/key.json${query}`,
+					);
+					return [response.status, await response.text()];
+				};
+				const params = (given: object) =>
+					"?_params=" + encodeURIComponent(JSON.stringify(given));
+
+				const [status, text] = await role(params({ org: "acme" }));
+				expect(status).toBe(200);
+				expect(text).toContain('"acme"');
+				expect((await role(""))[0]).toBe(400);
+				expect((await role(params({ org: ".." })))[0]).toBe(400);
 			});
 
 			// TanStack Query, with the functions of the server as what its
@@ -2536,9 +2552,9 @@ function suite(renderer: string, mode: Mode) {
 					// The mutation, and then the query, since the mutation said
 					// that what it has is old.
 					expect(calls(requests)).toEqual([
-						expect.stringMatching(/^POST \/_app\/fn\/query\/[0-9a-f]{10}$/),
+						expect.stringMatching(/^POST \/_app\/fn\/[\w-]+\/[0-9a-f]{10}$/),
 						expect.stringMatching(
-							/^GET \/_app\/fn\/query\/[0-9a-f]{10}\/[0-9a-z]+\.json$/,
+							/^GET \/_app\/fn\/[\w-]+\/[0-9a-f]{10}\/[0-9a-z]+\.json$/,
 						),
 					]);
 					expect(await marked()).toBe(true);

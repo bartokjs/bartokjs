@@ -76,16 +76,17 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	};
 	const block = document.getElementById("bartok-pages-data");
 	const payload = block ? (parse(block.textContent) as PagePayload) : undefined;
+	// The document says which build it is of. A script that said it would
+	// have another name after every build, and so would those that import
+	// it. The `index.html` of a single-page app says none, and its pages ask
+	// no server.
+	const buildId =
+		payload?.pages ??
+		document.querySelector<HTMLMetaElement>(`meta[name="${BUILD_ID_NAME}"]`)
+			?.content;
 	const client = createClient({
 		...rest,
-		// The document says which build it is of. A script that said it would
-		// have another name after every build, and so would those that import
-		// it. The `index.html` of a single-page app says none, and its pages
-		// ask no server.
-		buildId:
-			payload?.pages ??
-			document.querySelector<HTMLMetaElement>(`meta[name="${BUILD_ID_NAME}"]`)
-				?.content,
+		buildId,
 		origin: location.origin,
 		reload: (url) => location.assign(url),
 		report,
@@ -203,6 +204,8 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	// The functions of the server that the page calls are asked from
 	// where the page is.
 	setCaller({
+		// A document that says none is of nobody's: the server takes any.
+		build: () => buildId ?? "-",
 		params: () => client.current()?.payload.params ?? {},
 		route: () => {
 			const route = client.current()?.payload.route;

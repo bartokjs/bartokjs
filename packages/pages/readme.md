@@ -763,8 +763,9 @@ export function RenameButton(props: { id: string }) {
 - **Its argument** is a single value, and only with a schema (of any [Standard Schema](https://standardschema.dev) library). The call takes the schema's input, and the function receives the schema's output. Without a schema, the call takes no argument, and the function only receives the context: A value that comes over the network has no type until something has validated it. The value is serialized with devalue in both directions, as a page's data is, so a `Date`, a `Map`, and a `Set` arrive as they were sent.
 - **Its result** is the function's return value, as the value of the promise. Anything else rejects the call with a `ServerCallError`. The error has `status`, and `data` (what the function refused with, `refused(status, data)`, or the name and the details of a named error, `fail()`), `issues` (what the schema reported), or `redirect`. A call that got no response has the status 0, and the reason as its `cause`. If the function throws, the error is reported on the server, and the status is 500.
 - **Only the layouts above its module guard it**, whichever page calls it. Their hooks and before-load functions run before it, and it receives the context that they produced (its type is the layout's `ctx` in `Levels`). A mutation in a page's module is behind everything that the page is behind, and a module outside the pages folder counts as a module of that folder itself.
-- **Its URL** is `/_app/fn`, then the path that the pages under those layouts share, then its name (which is derived from the module's path and the variable's name, and reveals neither). A mutation behind `orgs/[org]/layout.tsx` is at `/_app/fn/orgs/{org}/<name>`, so the layouts' hooks have `ctx.params.org`, as they do for a page.
-- **Its path parameters come from the current page.** So a mutation under a folder with a parameter is called from a page under that folder, which is a page behind the same layouts. From any other page, the call is rejected before a request is sent. That includes a page in another folder with a parameter of the same name (`teams/[org]` isn't `orgs/[org]`). A mutation with no parameter above it can be called from anywhere.
+- **Its URL** is `/_app/fn/<build>/<id>`. `<build>` is the [build ID](#the-build-id) of the page that calls the function, and the server accepts any value. `<id>` is a hash of the module's path and the variable's name, which reveals neither, or the function's own `id` (see [Moving or renaming a server function](#moving-or-renaming-a-server-function)).
+- **A hook of the app that checks the path doesn't guard it**, because the page's path isn't in the URL. For example, a hook before `pages` that requires a session for every path under `/admin` runs for the pages there, but not for their mutations and queries. Put such a check in the folder's layout. The same applies to the rules of a proxy or a CDN.
+- **Its path parameters come from the current page.** The call sends the ones that the mutation's folder has, in the query string (`_params`), and the layouts' hooks and the function have them in `ctx.params`, as they do for a page. Without them, the server rejects the call with a 400. So a mutation under a folder with a parameter is called from a page under that folder, which is a page behind the same layouts. From any other page, the call is rejected before a request is sent. That includes a page in another folder with a parameter of the same name (`teams/[org]` isn't `orgs/[org]`). A mutation with no parameter above it can be called from anywhere.
 - **From anywhere else, `at()` names the page**: `rename.at("/orgs/acme")(input)` calls the mutation for the page at that URL, which has to be a page under the mutation's folder (anything else is rejected, again before a request is sent). The URL is resolved as a link on the current page is, so `"../other"` works too.
 - **The page's query string isn't sent.** The hooks before the function see the path's parameters, and no `?tab=2`: A query string changes with what a visitor does on a page, and a query would have a different URL for each one. A hook or a before-load function that reads the query string (for an invitation, or a preview) gets it through `at()`. The query string of the URL that `at()` is given is sent with the call: `rename.at("/orgs/acme?invite=…")(input)`.
 - **A redirect**, from a layout whose visitor is no longer signed in or from the function itself, navigates the browser to its target, and rejects the call. With `rename(input, { stay: true })`, the browser stays, and the error says where the redirect pointed. `signal`, in the same options, aborts the request.
@@ -792,22 +793,22 @@ const found = await search({ text });
 
 The difference is how the request is sent:
 
-- **With a GET, at a URL that's specific to the argument**: the URL that a mutation would have, then a key for the value, then the value itself in the query string. `/_app/fn/orgs/acme/<name>/<key>.json?_input=<the value>`. So a cache can store a response, and a response can be a static file: A static file host ignores the query string, and serves the file at the path.
-- **The key** is a hash of the value as devalue serialized it: 14 lowercase letters and digits, whatever the value is and however long it is, so it's a valid file name anywhere. The server doesn't read it. Two values whose keys are in a different order (`{ a, b }` and `{ b, a }`) have different keys. They're only the same call when the same code created both, which is how a page calls a query.
-- **Called with no argument**, a query has a single URL, without a query string.
-- **Called for a URL with a query string** (`search.at("/orgs/acme?invite=…")`), the query has that query string after its own, and so a URL of its own for each: `…/<key>.json?_input=<the value>&invite=…`. `_input` is reserved for the query, and a URL that has one is rejected.
+- **With a GET, at a URL that's specific to the argument**: the URL that a mutation would have, then a key, and the value itself in the query string: `/_app/fn/<build>/<id>/<key>.json?_input=<the value>&_params=<the path parameters>`. So a cache can store a response, and a response can be a static file: A static file host ignores the query string, and serves the file at the path.
+- **The key** is a hash of the path parameters and the value, as they're serialized: 14 lowercase letters and digits, however long the value is, so it's a valid file name anywhere. The server doesn't read it. Two values whose keys are in a different order (`{ a, b }` and `{ b, a }`) have different keys. They're only the same call when the same code created both, which is how a page calls a query.
+- **Called with no argument**, a query has a single URL for each set of path parameters, without `_input`.
+- **Called for a URL with a query string** (`search.at("/orgs/acme?invite=…")`), the query has that query string after its own, and so a URL of its own for each: `…/<key>.json?_input=<the value>&_params=<the path parameters>&invite=…`. `_input` and `_params` are reserved for the call, and a URL that has one of them is rejected.
 - **When the URL would be longer than 2000 characters, the call is posted** to the same path, with the value as the body. Such a call can't be cached, and it can't be a static file.
 - **So a query must not change anything**: It may be requested again, by a cache or by anybody who has its URL, or not at all.
 - **It can't be called on the server**, like a mutation. A `serverLoad` calls a plain function, and the query calls the same function. A `clientLoad` can call the query, and use the server's data when it's already there: `(c) => c.served ?? search({ text: "" })`.
-- **A query can't be in the module of a page whose path has a catch-all** (`[...rest].page.tsx`), because only literal text can follow a catch-all in a path. That's a build error. Put the query in a module of its own next to the page, where it's behind the page's layouts.
 - **Not available yet**: headers for the response (to say how long a cache may keep it), a cache in the browser, which the app has to add (a query library takes these functions as they are, see [Using a query library](#using-a-query-library)), and calls from the server, which need a way for the app to send a request to itself.
 
 ## Server functions in a build
 
-A build only includes the server functions that the browser's code uses. `vite build --app` builds the client first, and then the server. A server form, a mutation, or a query has a route in the server build when its name is in the client build.
+A build only includes the server functions that the browser's code uses. `vite build --app` builds the client first, and then the server. A server form, a mutation, or a query has a route in the server build when its ID is in the client build.
 
 - **A function that nothing uses has no route.** Its module isn't in the server build either, unless something else imports the module. The same goes for a function that's only used by a page whose mode is `"none"`, and for one that's only used behind a condition that's false in the build (`if (import.meta.env.DEV)`), because the bundler removes that code from the client build.
 - **A function with `keepUntil` always has a route.** Use it for a function that only the tabs from before a deploy still call. See [Deploying a new version](#deploying-a-new-version).
+- **Choose a distinctive `id`** if you give a function one. The plugin looks for the ID as a string in the client build, so an unused function with the ID `"save"` stays in the build when the browser's code has the string `"save"` for something else. `"create-article"` is a better ID.
 - **A function that shares a module with a used one has no route**, but its code is in the server build, because the server imports the whole module.
 - **A server function needs a page.** A function in a file whose mode is `"none"` has no route, in development and in a build. Neither has a function in a module under a layout that only has such files: The layout's hooks and before-load functions guard the function, and they don't run for any page of the app. The build fails when a page of the app uses such a function. Move the function to a module that's under the layouts of a page.
 - **The generated routes file lists every server function** of the source folder that has a page, in development and in a build. In a build, the plugin gives the server a version of the file that only has the used ones.
@@ -829,24 +830,76 @@ The browser learns about the new build from the response, after the server funct
 
 ### Changing a server function
 
-If you can, change the function so that the old code can still call it: Add a field as optional, and don't remove a field from the result that the old code reads.
+An old tab sends the input that the old code creates, and it reads the result as the old code does. So the new version of the function has to work with both:
 
-When that's not possible, add a new function and keep the old one for a while:
+- **Input**: Make a new field optional, and keep accepting the fields that you no longer need.
+- **Result**: You can add a field, but don't remove or change one that the old code reads.
+
+When the input changes more than that, add a version to it, and keep one function that accepts both versions:
 
 ```ts
-// The app doesn't call this one any more.
-export const createArticle = serverMutation(OldArticle, createOldArticle, {
-  keepUntil: "2027-01-31",
-});
+const ArticleInput = z.union([
+  z.object({
+    version: z.literal(2),
+    title: z.string(),
+    tags: z.array(z.string()),
+  }),
+  // The old version, with the tags in a single string.
+  z.object({ title: z.string(), tags: z.string() }),
+]);
 
-export const createArticle2 = serverMutation(NewArticle, createNewArticle);
+export const createArticle = serverMutation(
+  ArticleInput,
+  async (ctx: Ctx, input) => {
+    const tags = "version" in input ? input.tags : input.tags.split(",");
+    const article = await articles.create({ title: input.title, tags });
+    return { id: article.id };
+  },
+);
 ```
 
-A build normally leaves out a server function that nothing uses. `keepUntil` keeps it in the build. The date is a reminder: After that day (in UTC), the build and the development server print a warning, and the function stays in the build until you delete it. `serverForm()`, `serverMutation()`, and `serverQuery()` all have the option. The plugin reads it from the source code, so write it in the call itself, with the date as a string literal.
+If the result has to change too, the function can use the version to return the old result to the old code.
 
-A tab can stay open for weeks, so there's no date that's safe for every visitor. If you log the calls to the old function, you can see when they stop.
+A tab can stay open for weeks, so there's no date that's safe for every visitor. If you log the calls with the old input, you can see when they stop.
 
-**Leave the old function where it is.** Its ID is derived from the module's path and the variable's name, so moving the module or renaming either one gives the function a new ID, and the old tabs get a 404. The URL of a mutation or a query also has the path that the pages under its layouts share, so it changes when you rename that folder.
+### Moving or renaming a server function
+
+The browser calls a server function by its ID, which is derived from the module's path and the variable's name. When you move the module or rename either one, the function gets a new ID, and the calls and the forms of old tabs no longer reach it.
+
+To prevent that, give the function its current ID with the `id` option. The generated routes file (`src/routes.gen.ts`) lists every server function with its ID:
+
+```ts
+// `createArticle` of src/articles.ts
+"3f9a0c21be": () => import("./articles.ts")…
+```
+
+If you've already moved the function, the old ID is in the file's Git diff. Copy it into the function's options:
+
+```ts
+export const createArticle = serverMutation(ArticleInput, create, {
+  id: "3f9a0c21be",
+});
+```
+
+You can also give a function an `id` when you first write it, such as `"create-article"`. The ID can have letters, digits, `-`, and `_`, and it must be unique in the app. The browser's code has it, so it isn't a secret. The plugin reads it from the source code, so write it in the call itself, as a string literal.
+
+- **The layouts of the new folder guard the function**, for the calls of old tabs too.
+- **An old tab only sends the path parameters that the old folder had.** If the new folder has another one, or if you rename `[org]` to `[team]`, the calls of old tabs are rejected with a 400.
+- **A form is submitted to its page's URL**, so the form of an old tab also needs the page to be where it was, and the function to be available on that page.
+
+### Removing a server function
+
+A build leaves out a server function that nothing uses, so the function is gone from the server once the app stops calling it. The `keepUntil` option keeps it for the old tabs:
+
+```ts
+export const createArticle = serverMutation(ArticleInput, create, {
+  keepUntil: "2027-01-31",
+});
+```
+
+The date is a reminder: After that day (in UTC), the build and the development server print a warning, and the function stays in the build until you delete it. `serverForm()`, `serverMutation()`, and `serverQuery()` all have the option. Like `id`, it has to be written in the call itself, as a string literal.
+
+If you also move or rename the function, give it its current ID with `id`.
 
 ### Pages and files
 
@@ -856,6 +909,8 @@ A tab can stay open for weeks, so there's no date that's safe for every visitor.
 ### The build ID
 
 By default, each build gets a random ID. Set the environment variable `BARTOK_PAGES_BUILD_ID`, or the `buildId` option of `pages()`, when several servers run the same version but are built separately. The commit's hash is a good choice. Otherwise, a navigation that reaches another server than the page came from becomes a full page load. Two versions must never have the same ID, because the browser couldn't tell them apart.
+
+The URL of a mutation or a query has the ID of the page's build. If you keep the server of an earlier build running, a proxy can use it to send the calls of old tabs to that server.
 
 The ID isn't in the client build's files, so a new ID doesn't change their names, and a browser can keep using the ones that it has cached.
 
@@ -1062,7 +1117,7 @@ export default function Layout(
 - **Create links with `site.href()`**, in a component or in a load function. `site.alternates()` returns a page's address in every language, for a language switcher.
 - **A page's data is under the page's address**: `/_app/data/es/acerca-de/data.json`. `pagePathOf(ctx.request)` returns `/es/acerca-de` for that request.
 - **Write the addresses in [`prerender`](#prerendering-pages)**, and not the pages' own paths: `prerender: ["/about", "/es/acerca-de"]`.
-- **A server form is submitted to the page's address.** A mutation or a query in a module under `[lang]` runs with the language of the page that calls it in `ctx.params.lang`. Their paths under `/_app/fn` aren't localized.
+- **A server form is submitted to the page's address.** A mutation or a query in a module under `[lang]` runs with the language of the page that calls it in `ctx.params.lang`. The URLs under `/_app/fn` aren't localized.
 - **An address on another host is another site for the browser.** A link to it loads a document there. The browser compares an address's `host` with `location.host`. When languages have their own hosts, create the links with `site.at(url)`, where `url` is `useLocation().current` in a component and `ctx.request.toURL()` in a load function. A link then has the page's port, so the hosts work on a development server. See [Links between hosts](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#links-between-hosts) for the rules.
 - **An address can have its own form of a query string**, such as translated names of query parameters, with the two functions of its `query`. The server and the browser both call `fromRoute()` when they go from a page's own path to its address. A page reads its query string as the client sent it, so it calls your function for the names itself. See [Translating query parameters](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#translating-query-parameters).
 - **The browser imports the addresses' module**, so that module must not import server code. With `addresses`, the browser's entry has Bartok's route matcher in it, which adds about 6 kB (gzipped).
@@ -1138,12 +1193,13 @@ Bartok Pages reserves two things, and the app is free to name everything else:
 
 - **Paths under `/_app`.**
   - `/_app/data<the page's path>/data.json`: a page's data, which the browser requests when it navigates to the page, with the page's query string. For `/orgs/acme?tab=2`, it's at `/_app/data/orgs/acme/data.json?tab=2`. A hook that depends on the path should call `pagePathOf(ctx.request)`, which returns the page's path for both requests.
-  - `/_app/fn/…`: the mutations and the queries, each under the path that the pages behind its layouts share.
+  - `/_app/fn/<build>/<id>`: the mutations and the queries. See [Mutations](#mutations) and [Queries](#queries) for their URLs.
   - `/_app/assets/…`: the scripts and the style sheets that Vite built.
   - A path under `/_app/data` or `/_app/fn` that no page and no server function has gets an empty 404 response, for every method. A catch-all page doesn't handle these paths.
 - **Query parameters whose names begin with an underscore.**
   - `_action`, on a page's own URL and on its data URL: the name of the server form that's submitted there. It's removed from the URL that the visitor ends up at.
   - `_input`, on a query's URL: the query's argument, as devalue serialized it.
+  - `_params`, on the URL of a mutation or a query: the path parameters of the page that it's called for, as JSON.
 
 More of either may be added, so an app must not have a page under `/_app`, or a query parameter of its own whose name begins with an underscore.
 

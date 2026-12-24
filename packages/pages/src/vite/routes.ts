@@ -22,6 +22,7 @@ import { removeExports, removeExportsFrom } from "./remove-exports.ts";
 import {
 	GONE_EXPORT,
 	isPastKeeping,
+	isUsedIn,
 	nameServerForms,
 	serverFormScanner,
 	serverOnlyForBrowser,
@@ -387,6 +388,14 @@ function inputOf(build: BuildEnvironmentOptions | undefined): unknown {
  */
 export function routes(options: RoutesOptions = {}): Plugin[] {
 	const spa = options.spa === true;
+	const { buildId } = options;
+	// A part of the path of every call (`callPath()`).
+	if (buildId !== undefined && /^\.{0,2}$/.test(buildId)) {
+		throw new Error(
+			`\`buildId\` is ${JSON.stringify(buildId)}, which cannot be a part of a URL's path`,
+		);
+	}
+
 	if (spa && options.prerender !== undefined) {
 		throw new Error(
 			"`spa` does not support `prerender`. Prerendering requests each page from the built server, and a single-page app has no server",
@@ -660,8 +669,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 				// taken out of the bundle with its ID. The browser's code of an
 				// earlier build may use one that is to be kept.
 				clientBuilt(chunks) {
-					const uses = (made: ScannedForm) =>
-						chunks.some((code) => code.includes(made.id));
+					const uses = (made: ScannedForm) => isUsedIn(chunks, made);
 					const named = scanner
 						.scan()
 						.filter((made) => made.keepUntil !== undefined || uses(made));
@@ -1200,7 +1208,8 @@ function rendererSpecifier(module: string, root: string, from: string): string {
 // for each environment that it builds, and there may be more than one of a
 // server.
 function madeUpId(): string {
-	return (process.env.BARTOK_PAGES_BUILD_ID ??= randomUUID().slice(0, 8));
+	// Not `??=`: a variable that is set to nothing is as good as not set.
+	return (process.env.BARTOK_PAGES_BUILD_ID ||= randomUUID().slice(0, 8));
 }
 
 /**
@@ -1760,15 +1769,6 @@ export function generateRoutes(
 		if (made.kind === "form") continue;
 
 		const place = placeOfCall(made.file, sorted, options.dir);
-		// A query's path goes on after its name, with a name for what it is
-		// called with, and nothing of that kind can follow the rest of a
-		// path.
-		if (made.kind === "query" && place.prefix.includes("{+")) {
-			throw new Error(
-				`${made.file}: \`${made.name}\` is a query in the module of a page whose path has a parameter for the rest of the path (${place.prefix}), and a query's URL cannot be under one. Move the query to a module of its own: it still runs behind the page's layouts`,
-			);
-		}
-
 		const chain =
 			place.page !== undefined
 				? chainOfPage.get(place.page)!

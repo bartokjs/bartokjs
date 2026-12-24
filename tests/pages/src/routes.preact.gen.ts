@@ -1671,7 +1671,7 @@ export const pages = plugin<Outside>()
 			chain: cl6,
 			load: {
 				// `role` of src/routes/mutate/[org]/role.ts
-				"d4a02e702f": () => import("./routes/mutate/[org]/role.ts"),
+				"org-role": () => import("./routes/mutate/[org]/role.ts"),
 			},
 		}),
 	)

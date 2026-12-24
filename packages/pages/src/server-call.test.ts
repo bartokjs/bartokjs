@@ -65,6 +65,21 @@ function named(
 	);
 }
 
+// The address of a function for a page with these parameters, as the browser
+// of a build makes it.
+const fn = (
+	path: string,
+	params?: Record<string, unknown>,
+	input = "",
+	build = "dev",
+) => {
+	const query = new URLSearchParams({
+		...(input && { _input: input }),
+		...(params && { _params: JSON.stringify(params) }),
+	});
+	return `/_app/fn/${build}/${path}` + (query.size > 0 ? "?" + query : "");
+};
+
 const said = async (response: Response) => parse(await response.text());
 
 // A schema that takes a name that is there.
@@ -90,7 +105,7 @@ describe("a mutation", () => {
 		});
 		const { call } = app({ prefix: "/", load: named({ r1: rename }) });
 
-		const response = await call("/_app/fn/r1", { name: "Ada" });
+		const response = await call(fn("r1"), { name: "Ada" });
 		expect(response.status).toBe(200);
 		expect(response.headers.get("content-type")).toBe("application/json");
 		// What JSON has no notation for comes back as it was.
@@ -109,7 +124,7 @@ describe("a mutation", () => {
 		});
 		const { call } = app({ prefix: "/", load: named({ r1: rename }) });
 
-		const response = await call("/_app/fn/r1", { name: "" });
+		const response = await call(fn("r1"), { name: "" });
 		expect(response.status).toBe(422);
 		expect(await said(response)).toEqual({
 			pages: "dev",
@@ -119,7 +134,7 @@ describe("a mutation", () => {
 		});
 
 		// Called with nothing: the schema is asked about that too.
-		expect((await call("/_app/fn/r1")).status).toBe(422);
+		expect((await call(fn("r1"))).status).toBe(422);
 		expect(ran).toBe(false);
 	});
 
@@ -137,7 +152,7 @@ describe("a mutation", () => {
 			{ prefix: "/", load: asked, queries: true },
 		);
 
-		for (const path of ["/_app/fn/r1", "/_app/fn/q1/key.json"]) {
+		for (const path of [fn("r1"), fn("q1/key.json")]) {
 			expect(await said(await call(path, { name: "Ada" }))).toMatchObject({
 				ok: true,
 				data: "Ada",
@@ -153,7 +168,7 @@ describe("a mutation", () => {
 		});
 		const { call } = app({ prefix: "/", load: named({ s1: signOut }) });
 
-		const response = await call("/_app/fn/s1", { anything: true });
+		const response = await call(fn("s1"), { anything: true });
 		expect(response.status).toBe(200);
 		// A function that returns nothing gives nothing.
 		expect(await said(response)).toEqual({ pages: "dev", ok: true });
@@ -168,7 +183,7 @@ describe("a mutation", () => {
 		);
 		const { call } = app({ prefix: "/", load: named({ r1: rename }) });
 
-		const response = await call("/_app/fn/r1", { name: "taken" });
+		const response = await call(fn("r1"), { name: "taken" });
 		expect(response.status).toBe(409);
 		expect(await said(response)).toEqual({
 			pages: "dev",
@@ -184,7 +199,7 @@ describe("a mutation", () => {
 		);
 		const { call } = app({ prefix: "/", load: named({ r1: rename }) });
 
-		const response = await call("/_app/fn/r1");
+		const response = await call(fn("r1"));
 		expect(response.status).toBe(429);
 		expect(await said(response)).toEqual({
 			pages: "dev",
@@ -204,7 +219,7 @@ describe("a mutation", () => {
 			load: named({ r1: rename }),
 		});
 
-		const response = await call("/_app/fn/r1");
+		const response = await call(fn("r1"));
 		expect(response.status).toBe(500);
 		expect(await said(response)).toEqual({
 			pages: "dev",
@@ -223,7 +238,7 @@ describe("a mutation", () => {
 			});
 			const { call } = app({ prefix: "/", load: named({ r1: rename }) });
 
-			expect(await said(await call("/_app/fn/r1"))).toEqual({
+			expect(await said(await call(fn("r1")))).toEqual({
 				pages: "dev",
 				ok: false,
 				status: 500,
@@ -241,7 +256,7 @@ describe("a mutation", () => {
 		);
 		const { call } = app({ prefix: "/", load: named({ l1: leave, o1: own }) });
 
-		const response = await call("/_app/fn/l1");
+		const response = await call(fn("l1"));
 		expect(response.status).toBe(200);
 		expect(await said(response)).toEqual({
 			pages: "dev",
@@ -250,7 +265,7 @@ describe("a mutation", () => {
 		});
 
 		// A response of its own that redirects, the same.
-		const other = await call("/_app/fn/o1");
+		const other = await call(fn("o1"));
 		expect(other.status).toBe(200);
 		expect(other.headers.get("x-kept")).toBe("1");
 		expect(await said(other)).toEqual({
@@ -264,10 +279,10 @@ describe("a mutation", () => {
 		const rename = serverMutation(Rename, () => ({}));
 		const { send } = app({ prefix: "/", load: named({ r1: rename }) });
 
-		expect((await send("/_app/fn/r1", {})).status).toBe(405);
+		expect((await send(fn("r1"), {})).status).toBe(405);
 
 		// What a form of another site can send is not read.
-		const form = await send("/_app/fn/r1", {
+		const form = await send(fn("r1"), {
 			method: "POST",
 			body: '[{"name":1},"Ada"]',
 			headers: { "content-type": "text/plain" },
@@ -283,7 +298,7 @@ describe("a mutation", () => {
 			},
 		});
 
-		const broken = await send("/_app/fn/r1", {
+		const broken = await send(fn("r1"), {
 			method: "POST",
 			body: "{nothing",
 			headers: { "content-type": "application/json" },
@@ -291,7 +306,7 @@ describe("a mutation", () => {
 		expect(broken.status).toBe(400);
 		expect((await said(broken)).data.name).toBe("invalidBody");
 
-		const large = await send("/_app/fn/r1", {
+		const large = await send(fn("r1"), {
 			method: "POST",
 			body: stringify({ name: "a".repeat(1024 * 1024) }),
 			headers: { "content-type": "application/json" },
@@ -322,11 +337,11 @@ describe("a mutation", () => {
 			},
 		});
 
-		expect((await call("/_app/fn/r1")).status).toBe(200);
-		expect((await call("/_app/fn/gone")).status).toBe(404);
-		expect((await call("/_app/fn/form")).status).toBe(404);
-		expect((await call("/_app/fn/asked")).status).toBe(404);
-		expect((await call("/_app/fn/other")).status).toBe(404);
+		expect((await call(fn("r1"))).status).toBe(200);
+		expect((await call(fn("gone"))).status).toBe(404);
+		expect((await call(fn("form"))).status).toBe(404);
+		expect((await call(fn("asked"))).status).toBe(404);
+		expect((await call(fn("other"))).status).toBe(404);
 	});
 
 	test("is not to be called on the server", () => {
@@ -380,10 +395,7 @@ describe("a query", () => {
 
 	const at = (id: string, input?: unknown, org = "acme") => {
 		const text = input === undefined ? "" : stringify(input);
-		return (
-			`/_app/fn/orgs/${org}/${id}/${callKey(text)}.json` +
-			(text === "" ? "" : "?_input=" + encodeURIComponent(text))
-		);
+		return fn(`${id}/${callKey(text)}.json`, { org }, text);
 	};
 
 	test("is asked with a GET, with what it is called with in the address", async () => {
@@ -400,7 +412,7 @@ describe("a query", () => {
 		expect(asked).toEqual([["acme", "ada"]]);
 
 		// Without a schema it takes nothing, and reads nothing.
-		const other = await send(at("n1") + "?_input=%5Bnothing", {});
+		const other = await send(at("n1") + "&_input=%5Bnothing", {});
 		expect(await said(other)).toEqual({ pages: "dev", ok: true, data: "now" });
 	});
 
@@ -409,21 +421,21 @@ describe("a query", () => {
 		const text = stringify({ text: "ada" });
 
 		const response = await send(
-			"/_app/fn/orgs/acme/f1/anything.json?_input=" + encodeURIComponent(text),
+			fn("f1/anything.json", { org: "acme" }, text),
 			{},
 		);
 		expect(response.status).toBe(200);
 		expect(asked).toEqual([["acme", "ada"]]);
 
 		// It is a part of the path all the same.
-		expect((await send("/_app/fn/orgs/acme/f1", {})).status).toBe(404);
-		expect((await send("/_app/fn/orgs/acme/f1/x", {})).status).toBe(404);
+		expect((await send(fn("f1", { org: "acme" }), {})).status).toBe(404);
+		expect((await send(fn("f1/x", { org: "acme" }), {})).status).toBe(404);
 	});
 
 	test("takes what would make too long an address as a POST", async () => {
 		const { call, asked } = search();
 
-		const response = await call(at("f1", { text: "long" }).split("?")[0]!, {
+		const response = await call(fn("f1/long.json", { org: "acme" }), {
 			text: "long",
 		});
 		expect(response.status).toBe(200);
@@ -442,7 +454,7 @@ describe("a query", () => {
 		// Called with nothing: the schema is asked about that too.
 		expect((await send(at("f1"), {})).status).toBe(422);
 
-		const broken = await send(at("f1") + "?_input=%7Bnothing", {});
+		const broken = await send(at("f1") + "&_input=%7Bnothing", {});
 		expect(broken.status).toBe(400);
 		expect((await said(broken)).data.name).toBe("invalidBody");
 
@@ -469,9 +481,7 @@ describe("a query", () => {
 			load: named({ r1: rename }),
 		});
 
-		expect((await send(`/_app/fn/r1/${callKey("")}.json`, {})).status).toBe(
-			404,
-		);
+		expect((await send(fn(`r1/${callKey("")}.json`), {})).status).toBe(404);
 	});
 
 	test("is not to be called on the server", () => {
@@ -527,7 +537,7 @@ describe("a mutation behind layouts", () => {
 	test("has their context, with the parameters of its path", async () => {
 		const { send, seen } = org(() => ({ role: "owner" }));
 
-		const response = await send("/_app/fn/orgs/a%2Fb/r1", {
+		const response = await send(fn("r1", { org: "a/b" }), {
 			method: "POST",
 			body: stringify({ name: "Ada" }),
 			headers: { "content-type": "application/json", "x-user": "ada" },
@@ -540,9 +550,111 @@ describe("a mutation behind layouts", () => {
 		expect(seen).toEqual([["a/b", "ada", "owner", "Ada"]]);
 	});
 
+	test("is at one address wherever it is, for the browser of any build", async () => {
+		const { call, seen } = org(() => ({ role: "owner" }));
+		for (const build of ["dev", "0a1b2c3d", "v1.2%2B3"]) {
+			const response = await call(fn("r1", { org: "acme" }, "", build), {
+				name: "Ada",
+			});
+			expect(response.status).toBe(200);
+		}
+		expect(seen).toHaveLength(3);
+		expect((await call("/_app/fn/r1", { name: "Ada" })).status).toBe(404);
+	});
+
+	test("has the parameters of its folder alone, whatever else was sent", async () => {
+		const params: unknown[] = [];
+		const peek = serverMutation((ctx: any) => void params.push(ctx.params));
+		const { call } = app(
+			{ prefix: "/orgs/{org}/{team}-team", load: named({ p1: peek }) },
+			{ prefix: "/admin", load: named({ p2: serverMutation(peekAll) }) },
+		);
+		function peekAll(ctx: any) {
+			params.push(ctx.params);
+		}
+
+		await call(fn("p1", { more: "1", team: "é", org: "a/b c", build: "x" }));
+		await call(fn("p2", { org: "acme" }));
+		await call(fn("p2"));
+		expect(params).toEqual([{ org: "a/b c", team: "é" }, {}, {}]);
+	});
+
+	test("is refused before anything runs for parameters that no page has", async () => {
+		const ran: unknown[] = [];
+		const { call, seen } = org((ctx) => {
+			ran.push(ctx.params);
+			return {};
+		});
+
+		for (const params of [
+			undefined,
+			{},
+			{ team: "acme" },
+			{ org: "" },
+			{ org: "." },
+			{ org: ".." },
+			{ org: "\ud800" },
+			{ org: 1 },
+			{ org: null },
+			{ org: ["acme"] },
+		]) {
+			const response = await call(fn("r1", params), { name: "Ada" });
+			expect(response.status).toBe(400);
+			expect(await said(response)).toEqual({
+				pages: "dev",
+				ok: false,
+				status: 400,
+			});
+		}
+		for (const text of ["", "acme", "null", "[]", '"acme"', "%7B"]) {
+			const path = fn("r1") + "?_params=" + text;
+			expect((await call(path, { name: "Ada" })).status).toBe(400);
+		}
+		// What every object has is not what was sent.
+		const inherited = app({
+			prefix: "/{constructor}",
+			load: named({ c1: serverMutation(() => ran.push("c1")) }),
+		});
+		expect((await inherited.call(fn("c1", {}))).status).toBe(400);
+
+		expect(ran).toEqual([]);
+		expect(seen).toEqual([]);
+	});
+
+	test("has the rest of a path as a page has it", async () => {
+		const seen: string[] = [];
+		const load = () => ({
+			d1: serverMutation((ctx: any) => void seen.push(ctx.params.rest)),
+		});
+		const { call } = app({ prefix: "/docs{+rest}", load: named(load()) });
+		const send = async (rest: string) =>
+			(await call(fn("d1", { rest }))).status;
+
+		for (const rest of ["", "/", "/a%20b/c", "/a/b/", "/%41/é", "/a//b"]) {
+			expect(await send(rest)).toBe(200);
+		}
+		expect(seen).toEqual(["", "", "/a%20b/c", "/a/b", "/A/%C3%A9", "/a//b"]);
+
+		for (const rest of [
+			"a",
+			"/..",
+			"/a/../b",
+			"/a/%2e%2E/b",
+			"/.",
+			"/a?b",
+			"/a#b",
+			"/a b",
+			"/a\\b",
+			"/\ud800",
+		]) {
+			expect(await send(rest)).toBe(400);
+		}
+		expect(seen).toHaveLength(6);
+	});
+
 	test("does not run where a before-load refuses or redirects", async () => {
 		const refusing = org(() => refused(403, { why: "no member" }));
-		const response = await refusing.call("/_app/fn/orgs/acme/r1", {
+		const response = await refusing.call(fn("r1", { org: "acme" }), {
 			name: "Ada",
 		});
 		expect(response.status).toBe(403);
@@ -555,7 +667,7 @@ describe("a mutation behind layouts", () => {
 		expect(refusing.seen).toEqual([]);
 
 		const redirecting = org(() => redirect("/sign-in"));
-		const sent = await redirecting.call("/_app/fn/orgs/acme/r1", {
+		const sent = await redirecting.call(fn("r1", { org: "acme" }), {
 			name: "Ada",
 		});
 		expect(sent.status).toBe(200);
@@ -573,7 +685,7 @@ describe("a mutation behind layouts", () => {
 			throw boom;
 		});
 
-		const response = await call("/_app/fn/orgs/acme/r1", { name: "Ada" });
+		const response = await call(fn("r1", { org: "acme" }), { name: "Ada" });
 		expect(response.status).toBe(500);
 		expect(await said(response)).toEqual({
 			pages: "dev",
@@ -593,7 +705,7 @@ describe("a mutation behind layouts", () => {
 			});
 
 			expect(
-				await said(await call("/_app/fn/orgs/acme/r1", { name: "Ada" })),
+				await said(await call(fn("r1", { org: "acme" }), { name: "Ada" })),
 			).toEqual({
 				pages: "dev",
 				ok: false,
@@ -622,7 +734,7 @@ describe("a mutation behind layouts", () => {
 			load: named({ r1: rename }),
 		});
 
-		const response = await call("/_app/fn/admin/r1");
+		const response = await call(fn("r1"));
 		expect(response.status).toBe(401);
 		expect(response.headers.get("www-authenticate")).toBe("Basic");
 		expect(await said(response)).toEqual({
@@ -644,7 +756,7 @@ describe("a mutation behind layouts", () => {
 			load: named({ r1: rename }),
 		});
 
-		const response = await call("/_app/fn/r1");
+		const response = await call(fn("r1"));
 		expect(response.status).toBe(200);
 		expect(await said(response)).toEqual({
 			pages: "dev",
@@ -706,7 +818,7 @@ describe("the options of a mutation and of a query", () => {
 				plain: () => Promise.resolve({ [FORMS_EXPORT]: { plain } }),
 			},
 		});
-		const answer = await call("/_app/fn/plain");
+		const answer = await call(fn("plain"));
 		expect(parse(await answer.text())).toEqual({
 			pages: "dev",
 			ok: true,
