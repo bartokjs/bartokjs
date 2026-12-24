@@ -34,5 +34,5 @@
 		// `@bartokjs/preact` (vite.config.ts).
 		"jsx": "react-jsx"
 	},
-	"exclude": ["node_modules", "dist", "spa/dist"]
+	"exclude": ["node_modules", "dist", "spa/dist", "localized/dist"]
 }

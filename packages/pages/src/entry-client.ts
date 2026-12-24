@@ -26,6 +26,7 @@ export {
 	type LevelModule,
 	type Shown,
 } from "./client.ts";
+export { localizedFind } from "./localized-find.ts";
 export {
 	createNavigation,
 	type BrowserNavigation,

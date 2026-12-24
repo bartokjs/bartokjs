@@ -16,6 +16,7 @@ export {
 	first,
 	further,
 	LIST_HEADERS,
+	localizedPages,
 	mutations,
 	page,
 	queries,

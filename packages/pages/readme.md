@@ -926,6 +926,77 @@ pages({ trailingSlash: "redirect" });
 - **The option is for pages only.** For the app's other routes, use Bartok's [`trailingSlash()`](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/trailing-slash.md), which the pages use on the server. When only the app has the plugin, it applies to the pages' documents too, but the browser keeps the slash on a navigation.
 - **With `"redirect"`, write the paths in [`prerender`](#prerendering-pages) without a trailing slash.** A redirect fails the build. Don't use the option on a host that adds a slash to every path.
 
+## Localized routes
+
+A site in several languages can have a URL for each language's version of a page, such as `/about` and `/es/acerca-de`. Write each page once, in a folder for the language parameter (`src/routes/[lang]/about.page.tsx`). Define the addresses with [`bartokjs/localized-routes`](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md) in a module of their own, and pass the module's path to `pages()`:
+
+```ts
+// src/addresses.ts
+import { addresses, byLanguage } from "bartokjs/localized-routes";
+
+export const site = addresses(
+  byLanguage({
+    languages: {
+      en: { prefix: "/" },
+      es: {
+        paths: {
+          "/about": "/acerca-de",
+          "/products/{id}": "/productos/{id}",
+        },
+      },
+    },
+  }),
+);
+
+// vite.config.ts
+pages({ addresses: { module: "src/addresses.ts", export: "site" } });
+```
+
+```tsx
+// src/routes/[lang]/layout.tsx
+import type { ReactNode } from "react";
+import { Link } from "@bartokjs/react";
+import { site } from "../../addresses.ts";
+import type { Levels } from "../../routes.gen.ts";
+
+type Level = Levels["[lang]/layout"];
+
+export function serverLoad(ctx: Level["ctx"]) {
+  return { lang: ctx.params.lang };
+}
+
+export const head: Level["head"] = ({ lang }) => ({
+  htmlAttributes: { lang },
+});
+
+export default function Layout(
+  props: Level["props"] & { children: ReactNode },
+) {
+  const { lang } = props;
+  return (
+    <>
+      <nav>
+        <Link href={site.href("/{lang}", { lang })}>Home</Link>
+        <Link href={site.href("/{lang}/about", { lang })}>About</Link>
+      </nav>
+      {props.children}
+    </>
+  );
+}
+```
+
+- **The server renders each page at its addresses.** `about.page.tsx` responds at `/about` with `ctx.params.lang` as `en`, and at `/es/acerca-de` with `es`. A request for the page's own path, `/es/about`, is redirected to `/es/acerca-de`, and `/de/about` gets the catch-all page, or a 404. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md) in Bartok's reference for the ways to define addresses, such as a domain for each language.
+- **A key of `paths` is a page's path without the language**, with its parameters in braces: `/about` for `[lang]/about.page.tsx`, and `/products/{id}` for `[lang]/products/[id].page.tsx`. A page without an entry keeps its path, as at `/es/about`.
+- **The browser finds a page at the same addresses.** A link to `/es/acerca-de` navigates without loading a document. A link or a `navigate()` to `/es/about` goes to `/es/acerca-de`, without a request for `/es/about`.
+- **Create links with `site.href()`**, in a component or in a load function. `site.alternates()` returns a page's address in every language, for a language switcher or for `<link rel="alternate" hreflang>`.
+- **A page's data is under the page's address**: `/_app/data/es/acerca-de/data.json`. `pagePathOf(ctx.request)` returns `/es/acerca-de` for that request.
+- **Write the addresses in [`prerender`](#prerendering-pages)**, and not the pages' own paths: `prerender: ["/about", "/es/acerca-de"]`.
+- **A server form is submitted to the page's address.** A mutation or a query in a module under `[lang]` runs with the language of the page that calls it in `ctx.params.lang`. Their paths under `/_app/fn` aren't localized.
+- **An address on another host is another site for the browser.** A link to it loads a document there. The browser compares an address's `host` with `location.host`.
+- **The browser imports the addresses' module**, so that module must not import server code. With `addresses`, the browser's entry has Bartok's route matcher in it, which adds about 6 kB (gzipped).
+- **The generated `pages` uses `localizedRoutes()` itself**, for the pages and their data. The app doesn't add it for them. An app with other localized routes uses `localizedRoutes(site)` before those routes, and it can come before `pages` too.
+- `addresses` can also be a string, which names a module whose default export has the addresses.
+
 ## Reserved paths and query parameters
 
 Bartok Pages reserves two things, and the app is free to name everything else:

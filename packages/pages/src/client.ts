@@ -139,12 +139,20 @@ export interface ClientRoute {
 }
 
 /** Finds the page for a path: its index in the routes, and its parameters. */
-export type Find = (
+export type Find = ((
 	method: string,
 	path: string,
 ) =>
 	| { found: true; data: number; params: Readonly<Record<string, string>> }
-	| { found: false };
+	| { found: false }) & {
+	/**
+	 * Returns the address that the server redirects a path to, for a finder
+	 * of pages with localized addresses (`localizedFind()`): a path, or `//`
+	 * with a host and a path. Returns `undefined` for a path that the server
+	 * does not redirect.
+	 */
+	redirect?: (path: string) => string | undefined;
+};
 
 const NOT_FOUND = Object.freeze({
 	found: false,
@@ -396,8 +404,9 @@ export interface Client {
 	/**
 	 * Returns the URL that a page has in the address bar: the given URL, or
 	 * the one without the slash at the end of its path, when the app has
-	 * `trailingSlash: "redirect"`. A URL that is not a page's is returned as
-	 * it is.
+	 * `trailingSlash: "redirect"`. In an app with localized addresses, a
+	 * page's own path becomes the page's address. A URL that is not a page's
+	 * is returned as it is.
 	 */
 	addressOf(url: URL): URL;
 	/**
@@ -747,7 +756,15 @@ export function createClient(options: ClientOptions): Client {
 	}
 
 	// As the server redirects it.
-	function addressOf(url: URL): URL {
+	function addressOf(from: URL): URL {
+		if (from.origin !== origin) return from;
+
+		// A page's own path, to the page's address. That address has no
+		// slash at the end, and may be on another host.
+		const to = find.redirect?.(from.pathname);
+		const url =
+			to === undefined ? from : new URL(to + from.search + from.hash, from);
+
 		const { pathname } = url;
 		if (
 			slash !== "redirect" ||

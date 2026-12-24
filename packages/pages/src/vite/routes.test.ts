@@ -402,6 +402,64 @@ describe("the file of the routes", () => {
 		expect(code).toContain(`export const pages = plugin<Outside>()`);
 	});
 
+	it("gives the pages their addresses on both sides, where it is told of them", () => {
+		const routes = ["a", "b/{id}"].map((name) => ({
+			pattern: "/" + name,
+			page: `src/routes/${name}.page.tsx`,
+			layouts: [],
+			renderer: PREACT,
+			plugin: "test",
+		}));
+		const exports = () => new Set(["default"]);
+		const options = {
+			...OPTIONS,
+			addresses: { module: "src/addresses.ts", export: "site" },
+		};
+
+		const server = generateRoutes(routes, exports, options);
+		expect(server).toContain(
+			`import { site as addresses } from "./addresses.ts";`,
+		);
+		expect(server).toMatch(/^\tlocalizedPages,$/m);
+		expect(server).toContain(
+			`export const pages = plugin()\n\t.use(localizedPages(addresses))\n\t.use(reserved())\n`,
+		);
+
+		// The browser's finder is made of the patterns, in the routes' order.
+		const client = generateClientRoutes(routes, exports, options);
+		expect(client).toContain(
+			[
+				`import { localizedFind } from "./lib/client.ts";`,
+				`import { site as addresses } from "./addresses.ts";`,
+			].join("\n"),
+		);
+		expect(client).toContain(
+			[
+				`export const find = localizedFind(addresses, [`,
+				`\t"/a",`,
+				`\t"/b/{id}",`,
+				`]);`,
+			].join("\n"),
+		);
+		expect(client).not.toContain("matcher(");
+
+		// A default export, and nothing of all this without the option.
+		const byDefault = {
+			...OPTIONS,
+			addresses: { module: "src/addresses.ts", export: "default" },
+		};
+		expect(generateRoutes(routes, exports, byDefault)).toContain(
+			`import addresses from "./addresses.ts";`,
+		);
+		expect(generateClientRoutes(routes, exports, byDefault)).toContain(
+			`import addresses from "./addresses.ts";`,
+		);
+		expect(generateRoutes(routes, exports, OPTIONS)).not.toContain("ddresses");
+		expect(generateClientRoutes(routes, exports, OPTIONS)).not.toContain(
+			"ddresses",
+		);
+	});
+
 	it("has each page import what its levels and the entry of the browser need in a document", () => {
 		const code = generateRoutes(
 			[

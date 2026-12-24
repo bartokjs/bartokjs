@@ -1,0 +1,347 @@
+// Pages at localized addresses, on both sides: the server's routes with
+// `localizedPages()`, and the client with `localizedFind()` and the server's
+// handler in the place of `fetch`.
+import { bartok } from "bartokjs";
+import { createFetchHandler } from "bartokjs/fetch";
+import { addresses, byLanguage } from "bartokjs/localized-routes";
+import { useForm, type Component } from "@bartokjs/preact";
+import { renderer } from "@bartokjs/preact/server";
+import { parse } from "devalue";
+import { h } from "preact";
+import { describe, expect, test } from "vitest";
+import { createClient, type ClientRoute } from "./client.ts";
+import { localizedFind } from "./localized-find.ts";
+import { forms, FORMS_EXPORT, serverForm } from "./server-form.ts";
+import {
+	dataPath,
+	localizedPages,
+	page,
+	reserved,
+	type PageModule as AnyPageModule,
+} from "./pages.ts";
+
+type PageModule = AnyPageModule<Component>;
+
+const site = addresses(
+	byLanguage({
+		languages: {
+			en: { prefix: "/" },
+			tr: {
+				paths: {
+					"/about": "/hakkinda",
+					"/products": "/urunler",
+					"/products/{id}": "/urunler/{id}",
+				},
+			},
+			fr: {
+				host: "example.fr",
+				prefix: "/",
+				paths: { "/about": "/a-propos" },
+			},
+		},
+	}),
+);
+
+// A page that says its language and its own address.
+const saying = (pattern: string): PageModule => ({
+	default: (props) =>
+		h("main", { lang: props.lang, "data-href": props.href }, pattern),
+	serverLoad: (ctx: any) => ({
+		lang: ctx.params.lang,
+		href: site.href(pattern, ctx.params),
+	}),
+});
+
+const PATTERNS = [
+	"/{lang}",
+	"/{lang}/about",
+	"/{lang}/products/{id}",
+	"/{lang}/docs{+rest}",
+];
+const modules = PATTERNS.map(saying);
+
+const ORIGIN = "http://localhost";
+
+function server(slash?: "redirect") {
+	let routes: any = bartok().use(localizedPages(site)).use(reserved());
+	PATTERNS.forEach((pattern, id) => {
+		routes = routes.use(
+			page({
+				renderer,
+				pattern,
+				id,
+				page: modules[id]!,
+				...(slash && { trailingSlash: slash }),
+			}),
+		);
+	});
+	const handle = createFetchHandler(routes.createHandler());
+	return (path: string, init?: RequestInit, origin = ORIGIN) =>
+		handle(new Request(origin + path, init));
+}
+
+function client(ask: ReturnType<typeof server>, slash?: "redirect") {
+	const asked: string[] = [];
+	const routes: ClientRoute[] = modules.map((module) => ({
+		layouts: [],
+		page: () => Promise.resolve(module),
+		data: true,
+	}));
+	const made = createClient({
+		routes,
+		find: localizedFind(site, PATTERNS, "localhost"),
+		origin: ORIGIN,
+		reload: () => {},
+		fetch: (url, init) => {
+			asked.push(url);
+			return Promise.resolve(
+				ask(url, {
+					headers: init.headers as Record<string, string>,
+					signal: init.signal ?? null,
+				}),
+			);
+		},
+		...(slash && { trailingSlash: slash }),
+	});
+	return { client: made, asked };
+}
+
+describe("the server", () => {
+	const ask = server();
+
+	test("responds with a page at each of its addresses", async () => {
+		const en = await ask("/about");
+		expect(en.status).toBe(200);
+		expect(await en.text()).toContain(`<main lang="en" data-href="/about">`);
+
+		const tr = await ask("/tr/hakkinda");
+		expect(await tr.text()).toContain(
+			`<main lang="tr" data-href="/tr/hakkinda">`,
+		);
+
+		const home = await ask("/");
+		expect(await home.text()).toContain(`<main lang="en" data-href="/">`);
+
+		const fr = await ask("/a-propos", undefined, "http://example.fr");
+		expect(await fr.text()).toContain(
+			`<main lang="fr" data-href="//example.fr/a-propos">`,
+		);
+	});
+
+	test("redirects a page's own path to the page's address", async () => {
+		const response = await ask("/tr/about?x=1");
+		expect(response.status).toBe(308);
+		expect(response.headers.get("location")).toBe("/tr/hakkinda?x=1");
+	});
+
+	test("has a page's data under the page's address", async () => {
+		for (const [path, lang] of [
+			["/_app/data/about/data.json", "en"],
+			["/_app/data/tr/hakkinda/data.json", "tr"],
+			["/_app/data/data.json", "en"],
+			["/_app/data/tr/data.json", "tr"],
+			["/_app/data/tr/urunler/5/data.json", "tr"],
+			["/_app/data/tr/docs/a/b/data.json", "tr"],
+		] as const) {
+			const response = await ask(path);
+			expect(response.status, path).toBe(200);
+			const payload: any = parse(await response.text());
+			expect(payload.params.lang, path).toBe(lang);
+		}
+
+		const params = async (path: string) =>
+			((await parse(await (await ask(path)).text())) as any).params;
+		expect(await params("/_app/data/tr/urunler/5/data.json")).toEqual({
+			lang: "tr",
+			id: "5",
+		});
+		expect(await params("/_app/data/tr/docs/a/b/data.json")).toEqual({
+			lang: "tr",
+			rest: "/a/b",
+		});
+		expect(await params("/_app/data/docs/data.json")).toEqual({
+			lang: "en",
+			rest: "",
+		});
+	});
+
+	test("has no data at a path that is no address", async () => {
+		expect((await ask("/_app/data/xx/about/data.json")).status).toBe(404);
+		expect((await ask("/_app/data/tr/a-propos/data.json")).status).toBe(404);
+		// The page's own path, redirected as the page is.
+		const own = await ask("/_app/data/tr/about/data.json");
+		expect(own.status).toBe(308);
+		expect(own.headers.get("location")).toBe(
+			"/_app/data/tr/hakkinda/data.json",
+		);
+	});
+});
+
+describe("the client", () => {
+	test("shows a page of an address with the data of that address", async () => {
+		const { client: made, asked } = client(server());
+
+		const shown = await made.load("/tr/hakkinda");
+		expect(asked).toEqual(["/_app/data/tr/hakkinda/data.json"]);
+		expect(shown!.url).toBe(ORIGIN + "/tr/hakkinda");
+		expect(shown!.page).toBe(modules[1]);
+		expect(shown!.payload.route).toBe(1);
+		expect(shown!.payload.params).toEqual({ lang: "tr" });
+		expect(shown!.payload.data.at(-1)).toEqual({
+			lang: "tr",
+			href: "/tr/hakkinda",
+		});
+
+		const product = await made.load("/products/5?x=1");
+		expect(asked.at(-1)).toBe("/_app/data/products/5/data.json?x=1");
+		expect(product!.payload.params).toEqual({ lang: "en", id: "5" });
+	});
+
+	test("goes to a page's address from the page's own path, without a request for it", async () => {
+		const { client: made, asked } = client(server());
+
+		expect(made.addressOf(new URL(ORIGIN + "/tr/about?x=1#y")).href).toBe(
+			ORIGIN + "/tr/hakkinda?x=1#y",
+		);
+		expect(made.addressOf(new URL(ORIGIN + "/en")).href).toBe(ORIGIN + "/");
+		expect(made.addressOf(new URL(ORIGIN + "/tr/hakkinda")).href).toBe(
+			ORIGIN + "/tr/hakkinda",
+		);
+
+		const shown = await made.load("/tr/about");
+		expect(shown!.url).toBe(ORIGIN + "/tr/hakkinda");
+		expect(asked).toEqual(["/_app/data/tr/hakkinda/data.json"]);
+	});
+
+	test("knows which paths are pages", () => {
+		const { client: made } = client(server());
+		expect(made.has("/tr/hakkinda")).toBe(true);
+		expect(made.has("/tr/about")).toBe(true);
+		expect(made.has("/")).toBe(true);
+		expect(made.has("/tr/docs/a/b")).toBe(true);
+		expect(made.has("/xx/about")).toBe(false);
+		// An address of another host.
+		expect(made.has("/a-propos")).toBe(false);
+		expect(made.has("/fr/about")).toBe(false);
+	});
+
+	test("leaves for an address that is on another host", async () => {
+		const { client: made, asked } = client(server());
+		expect(await made.prepare("/fr/about?x=1")).toEqual({
+			leave: "http://example.fr/a-propos?x=1",
+		});
+		expect(asked).toEqual([]);
+	});
+
+	test("finds the pages of the host that it is on", () => {
+		const find = localizedFind(site, PATTERNS, "example.fr");
+		expect(find("GET", "/a-propos")).toEqual({
+			found: true,
+			data: 1,
+			params: { lang: "fr" },
+		});
+		expect(find("GET", "/")).toEqual({
+			found: true,
+			data: 0,
+			params: { lang: "fr" },
+		});
+		expect(find.redirect!("/fr/about")).toBe("//example.fr/a-propos");
+		expect(find.redirect!("/a-propos")).toBeUndefined();
+	});
+
+	test("finds a catch-all page as the server does, with and without a slash at the end", async () => {
+		const ask = server();
+		const find = localizedFind(site, PATTERNS, "localhost");
+		for (const path of ["/docs", "/docs/", "/docs/a/b", "/tr/docs/a/b/"]) {
+			const found = find("GET", path);
+			const payload: any = parse(await (await ask(dataPath(path))).text());
+			expect(found, path).toEqual({
+				found: true,
+				data: 3,
+				params: payload.params,
+			});
+		}
+	});
+
+	test("takes the slash off the end of an address, where the app says so", async () => {
+		const ask = server("redirect");
+		const { client: made } = client(ask, "redirect");
+
+		for (const path of ["/tr/hakkinda/", "/tr/about/", "/tr/"]) {
+			// As the server does, in as many steps as it takes.
+			let at = path;
+			for (;;) {
+				const response = await ask(at);
+				if (response.status !== 308) break;
+				at = response.headers.get("location")!;
+			}
+			expect(made.addressOf(new URL(ORIGIN + path)).pathname, path).toBe(at);
+		}
+		expect(made.addressOf(new URL(ORIGIN + "/tr/about/")).pathname).toBe(
+			"/tr/hakkinda",
+		);
+	});
+});
+
+describe("a server form", () => {
+	const entries: string[] = [];
+	const add = serverForm((_ctx: object, form: FormData) => {
+		entries.push(String(form.get("text")));
+		return { count: entries.length };
+	});
+	// As the plugin names it.
+	add.id = "add";
+	const module: PageModule = {
+		serverLoad: () => ({ entries: [...entries] }),
+		default: function Guestbook() {
+			return h("form", useForm(add).props, entries.join());
+		},
+	};
+	const handle = createFetchHandler(
+		bartok()
+			.use(localizedPages(site))
+			.use(
+				page({
+					renderer,
+					pattern: "/{lang}/products",
+					page: module,
+					forms: forms({
+						add: () => Promise.resolve({ [FORMS_EXPORT]: { add } }),
+					}),
+				}),
+			)
+			.createHandler(),
+	);
+	const post = (path: string) =>
+		handle(
+			new Request(ORIGIN + path, {
+				method: "POST",
+				body: new URLSearchParams({ text: "hello" }),
+			}),
+		);
+
+	test("is sent to the page's address, with a script and without", async () => {
+		const response = await post("/tr/urunler?_action=add");
+		expect(response.status).toBe(200);
+		expect(await response.text()).toContain(
+			'<form method="post" action="/tr/urunler?_action=add">hello</form>',
+		);
+
+		const data = await post("/_app/data/tr/urunler/data.json?_action=add");
+		expect(data.status).toBe(200);
+		expect((parse(await data.text()) as any).form).toMatchObject({
+			id: "add",
+			ok: true,
+			data: { count: 2 },
+		});
+	});
+
+	test("is not taken at the page's own path", async () => {
+		// The path has a route for a GET alone, which redirects.
+		expect((await post("/tr/products?_action=add")).status).toBe(405);
+		expect(
+			(await post("/_app/data/tr/products/data.json?_action=add")).status,
+		).toBe(405);
+		expect(entries).toHaveLength(2);
+	});
+});

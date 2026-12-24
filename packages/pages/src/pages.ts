@@ -13,6 +13,11 @@ import {
 	type PathParams,
 	type Rewrite,
 } from "bartokjs";
+import {
+	addresses,
+	localizedRoutes,
+	type Addresses,
+} from "bartokjs/localized-routes";
 import { trailingSlash, trailingSlashPolicy } from "bartokjs/trailing-slash";
 import { stringify } from "devalue";
 import { renderAssets, type Assets, type RenderedAssets } from "./assets.ts";
@@ -617,6 +622,36 @@ export function reserved(): ReturnType<typeof plugin> {
 	return routes
 		.all(DATA_PREFIX + "{+rest}", missing)
 		.all(CALL_PREFIX + "{+rest}", missing);
+}
+
+/**
+ * Creates the chain that gives the pages after it their localized
+ * addresses: `localizedRoutes()` of `bartokjs/localized-routes`, for the
+ * pages' routes and for the routes of their data. A page at `/es/acerca-de`
+ * has its data at `/_app/data/es/acerca-de/data.json`, where the browser asks
+ * for it and where a build writes it. The generated `pages` begins with it
+ * when the routes plugin is given `addresses`.
+ *
+ * @param site The app's addresses, from `addresses()`.
+ */
+export function localizedPages(
+	site: Addresses<any>,
+): ReturnType<typeof localizedRoutes> {
+	return localizedRoutes(
+		addresses((pattern) => {
+			if (!pattern.startsWith(DATA_PREFIX) || !pattern.endsWith(DATA_SUFFIX)) {
+				return site.of(pattern);
+			}
+
+			// The data of a page, at each of the page's addresses.
+			const page =
+				pattern.slice(DATA_PREFIX.length, -DATA_SUFFIX.length) || "/";
+			return site.of(page).map((address) => ({
+				...address,
+				pattern: dataPath(address.pattern),
+			}));
+		}),
+	);
 }
 
 /**
