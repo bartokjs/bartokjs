@@ -17,6 +17,8 @@ import {
 	formId,
 	FORMS_EXPORT,
 	GONE_EXPORT,
+	isPastKeeping,
+	isUsedIn,
 	nameServerForms,
 	serverFormScanner,
 	stubServerForms,
@@ -305,6 +307,119 @@ describe("the mutations of a module", () => {
 	});
 });
 
+describe("the option `keepUntil`", () => {
+	const kept = (options: string, call = "serverMutation(schema, () => {}") =>
+		findServerForms(
+			[
+				`import { serverForm, serverMutation, serverQuery } from "@bartokjs/pages";`,
+				`export const old = ${call}, ${options});`,
+			].join("\n"),
+			"src/old.ts",
+			"@bartokjs/pages",
+		).map((made) => made.keepUntil);
+
+	it("is read from the call of every kind, with a schema or without", () => {
+		const options = `{ keepUntil: "2027-01-31" }`;
+		for (const call of [
+			"serverForm(() => {}",
+			"serverForm(schema, () => {}",
+			"serverMutation(() => {}",
+			"serverMutation(schema, () => {}",
+			"serverQuery(() => {}",
+			"serverQuery(schema, () => {}",
+		]) {
+			expect(kept(options, call)).toEqual(["2027-01-31"]);
+		}
+		expect(kept(`{ "keepUntil": ("2028-02-29" as const) }`)).toEqual([
+			"2028-02-29",
+		]);
+		expect(kept(`{ keepValues: true }`, "serverForm(() => {}")).toEqual([
+			undefined,
+		]);
+		// An object is no option where it is the schema.
+		expect(kept(`() => {}`, `serverMutation({ keepUntil: "never" }`)).toEqual([
+			undefined,
+		]);
+	});
+
+	it.each([
+		`"2027-02-30"`,
+		`"2027-13-01"`,
+		`"31.01.2027"`,
+		`"2027-01-31T10:00:00Z"`,
+		`""`,
+		`true`,
+		`DATE`,
+		"`2027-01-31`",
+	])("refuses %s", (value) => {
+		expect(() => kept(`{ keepUntil: ${value} }`)).toThrow(
+			'src/old.ts: `keepUntil` of `old` must be a date, written as a string literal: "YYYY-MM-DD"',
+		);
+	});
+
+	it("is past when its day is over in UTC", () => {
+		const made = {
+			file: "src/old.ts",
+			name: "old",
+			kind: "mutation",
+			id: "x",
+		} as const;
+		const past = (now: string, keepUntil?: string) =>
+			isPastKeeping(
+				{ ...made, ...(keepUntil && { keepUntil }) },
+				Date.parse(now),
+			);
+		expect(past("2027-01-31T23:59:59.999Z", "2027-01-31")).toBe(false);
+		expect(past("2027-02-01T00:00:00Z", "2027-01-31")).toBe(true);
+		expect(past("2027-02-01T00:00:00Z")).toBe(false);
+	});
+});
+
+describe("the option `id`", () => {
+	const RUNTIME = "@bartokjs/pages";
+	const code = (options: string) =>
+		[
+			`import { serverForm, serverMutation } from "${RUNTIME}";`,
+			`export const save = serverMutation(() => {}, ${options});`,
+			`export const send = serverForm(() => {}, { id: "send-it", keepValues: true });`,
+		].join("\n");
+
+	it("is the function's name on both sides, in the place of the hash", () => {
+		const given = code(`{ id: "save_2" }`);
+		const server = nameServerForms(given, "a.ts", "src/a.ts", RUNTIME)!.code;
+		expect(server).toContain(`save.id = "save_2";`);
+		expect(server).toContain(
+			`export const ${FORMS_EXPORT} = { "save_2": save, "send-it": send };`,
+		);
+
+		const browser = stubServerForms(given, "a.ts", "src/a.ts", RUNTIME)!.code;
+		expect(browser).toContain(`__bartokPagesMutation("save_2", "/")`);
+		expect(browser).toContain(`send = { id: "send-it" }`);
+	});
+
+	it.each([`""`, `"a b"`, `"a/b"`, `"é"`, `ID`, `1`, "`a`"])(
+		"refuses %s",
+		(value) => {
+			expect(() =>
+				findServerForms(code(`{ id: ${value} }`), "src/a.ts", RUNTIME),
+			).toThrow(
+				'src/a.ts: `id` of `save` must be letters, digits, "-", and "_", written as a string literal',
+			);
+		},
+	);
+
+	it("is found in the browser's code where it is a string, and a hash anywhere", () => {
+		const hash = { id: formId("src/a.ts", "save", "mutation") };
+		expect(isUsedIn([`x("/_action=${hash.id}")`], hash)).toBe(true);
+
+		const own = { id: "save", named: true } as const;
+		expect(isUsedIn([`a.save(); const save = 1; "save it"`], own)).toBe(false);
+		for (const quote of [`"`, `'`, "`"]) {
+			expect(isUsedIn(["", `m(${quote}save${quote},"/")`], own)).toBe(true);
+		}
+	});
+});
+
 describe("the name of a server form", () => {
 	it("is made of the module and the variable, and says neither", () => {
 		const id = formId("src/routes/projects.page.tsx", "createProject");
@@ -444,6 +559,43 @@ describe("the server forms of an app", () => {
 		await write("src/components/Plain.tsx", `export const a = 1;\n`);
 
 		expect(scanner.stale("src/components/Gone.tsx")).toBe(false);
+	});
+
+	it("are refused when two have the same `id`, of any kind and in any module", async () => {
+		const made = (name: string, kind: string, id: string) =>
+			`import { ${kind} } from "@bartokjs/pages";\nexport const ${name} = ${kind}(() => {}, { id: "${id}" });\n`;
+		const { scan } = serverFormScanner(root, "src", RUNTIME);
+
+		await write("src/one.ts", made("save", "serverMutation", "save-it"));
+		await write("src/two.ts", made("keep", "serverQuery", "save-it"));
+		expect(scan).toThrow(
+			"`save` of src/one.ts and `keep` of src/two.ts would have the same ID on the server (save-it): give one of them another `id`",
+		);
+
+		// One that is the hash of another, too.
+		await write(
+			"src/two.ts",
+			made("keep", "serverForm", formId("src/one.ts", "save", "mutation")),
+		);
+		await write("src/one.ts", made("save", "serverMutation", "save-it"));
+		expect(scan).not.toThrow();
+		await write(
+			"src/one.ts",
+			`import { serverMutation } from "@bartokjs/pages";\nexport const save = serverMutation(() => {});\n`,
+		);
+		expect(scan).toThrow(/would have the same ID .* another `id`$/);
+
+		await write(
+			"src/two.ts",
+			made("a", "serverForm", "same") + made("b", "serverForm", "same"),
+		);
+		await write("src/one.ts", `export {};\n`);
+		expect(scan).toThrow(
+			"`a` of src/two.ts and `b` of src/two.ts would have the same ID",
+		);
+
+		await rm(join(root, "src/one.ts"));
+		await rm(join(root, "src/two.ts"));
 	});
 });
 
@@ -844,15 +996,13 @@ describe("the written routes of an app with server forms", () => {
 			expect(code).toMatch(/\tmutations,\n\tpage,\n\tqueries,\n/);
 		});
 
-		it("refuse a query in the module of a page whose path has a rest", () => {
+		it("take a query in the module of a page whose path has a rest", () => {
 			const file = "src/routes/docs/[...rest].page.tsx";
-			expect(() =>
+			expect(
 				generateRoutes(ROUTES, exportsOf, OPTIONS, [
 					{ file, name: "search", kind: "query", id: "0123456789" },
 				]),
-			).toThrow(
-				/^src\/routes\/docs\/\[\.\.\.rest\]\.page\.tsx: `search` is a query in the module of a page whose path has a parameter for the rest of the path \(\/docs\{\+rest\}\)/,
-			);
+			).toContain(`prefix: "/docs{+rest}",`);
 		});
 
 		it("give one behind no layout a route without a chain", () => {

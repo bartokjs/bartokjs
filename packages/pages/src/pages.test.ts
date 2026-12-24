@@ -1322,7 +1322,7 @@ describe("the paths under /_app that no page and no function has", () => {
 			"/_app/data/nowhere/data.json",
 			"/_app/data",
 			"/_app/fn/a1b2c3",
-			"/_app/fn/orgs/acme/a1b2c3/0abc.json",
+			"/_app/fn/a1b2c3/0abc.json",
 		]) {
 			const response = await ask(path);
 			expect([path, response.status]).toEqual([path, 404]);
@@ -1592,10 +1592,14 @@ describe("a page that the browser renders", () => {
 	const SHELL =
 		`<!DOCTYPE html><html><head><meta charset="utf-8">` +
 		`<meta name="viewport" content="width=device-width, initial-scale=1">`;
-	const END =
-		`<meta name="bartok-pages-head-end" content="">` +
+	const HEAD_END = `<meta name="bartok-pages-head-end" content="">`;
+	const REST =
 		`<link rel="stylesheet" href="/inbox.css">` +
 		`</head><body><div id="root"></div>`;
+	// The data has the ID of the build, and a shell without data says it.
+	const END =
+		HEAD_END + `<meta name="bartok-pages-build" content="dev">` + REST;
+	const END_WITH_DATA = HEAD_END + REST;
 	const SCRIPT = `<script type="module" src="/entry.js"></script></body></html>`;
 
 	test("has a shell for its document, for which nothing of the page runs", async () => {
@@ -1689,7 +1693,7 @@ describe("a page that the browser renders", () => {
 		expect(document).toBe(
 			SHELL +
 				`<title>Inbox of ada</title>` +
-				END +
+				END_WITH_DATA +
 				`<script id="bartok-pages-data" type="application/json">` +
 				/<script id="bartok-pages-data"[^>]*>(.*?)<\/script>/s.exec(
 					document,

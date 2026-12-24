@@ -5,7 +5,6 @@ import { parse } from "devalue";
 import { ACTION } from "./form.ts";
 import { LoadedOutcome, RedirectOutcome, RefusedOutcome } from "./outcome.ts";
 import {
-	BUILD_ID,
 	dataPath,
 	isPayload,
 	payloadWithoutData,
@@ -245,7 +244,10 @@ export interface ClientOptions {
 	reload: (url: string) => void;
 	/** Function that sends the requests. By default, the global `fetch`. */
 	fetch?: (url: string, init: RequestInit) => Promise<Response>;
-	/** The client's build ID. By default, the ID of this build. */
+	/**
+	 * ID of the build that the document came from. The client uses only the
+	 * data of that build. By default, it uses the data of any build.
+	 */
 	buildId?: string;
 	/**
 	 * With `"redirect"`, a page's URL that ends with a slash becomes the URL
@@ -282,8 +284,12 @@ export interface Leave {
 
 /** Result of a submitted form (see `Client.submit()`). */
 export type Sent =
-	/** The page after the form, with the form's result. */
-	| { shown: Shown }
+	/**
+	 * The page after the form, with the form's result. `reload` is set when a
+	 * server of another build accepted the form: the page then has the data of
+	 * before the form, and needs a full page load.
+	 */
+	| { shown: Shown; reload?: true }
 	/** URL that the server form redirected to. */
 	| { redirect: string }
 	/**
@@ -429,6 +435,12 @@ export interface Client {
 	 * Never causes a full page load, and never retries, because a form that
 	 * is sent twice may be processed twice.
 	 *
+	 * When a server of another build responds, the function ran all the
+	 * same. Its redirect is returned as any other, and its result is shown on
+	 * the page as it was, because the data of another build cannot be shown.
+	 * For an accepted form, the caller is told to reload the page, unless the
+	 * page stays or has no data from the server.
+	 *
 	 * @param stay Only data replaces the page's data. When a level refused
 	 * or failed after the form, or another page responded, the page is
 	 * shown as it was, with the form's result. A form that did not reach
@@ -468,7 +480,10 @@ const KEPT_FOR = 10_000;
 export function createClient(options: ClientOptions): Client {
 	const { routes, find, origin, reload } = options;
 	const ask = options.fetch ?? ((url, init) => fetch(url, init));
-	const buildId = options.buildId ?? BUILD_ID;
+	const { buildId } = options;
+	// Data of another build names other pages by the same numbers.
+	const isOurs = (value: unknown): value is Payload =>
+		isPayload(value) && (buildId === undefined || value.pages === buildId);
 	const now = options.now ?? Date.now;
 	const slash = options.trailingSlash ?? TRAILING_SLASH;
 
@@ -749,9 +764,7 @@ export function createClient(options: ClientOptions): Client {
 			// status in the body.
 			status = response.status;
 			const value: unknown = parse(await response.text());
-			return isPayload(value) && value.pages === buildId
-				? { status, payload: value }
-				: { status };
+			return isOurs(value) ? { status, payload: value } : { status };
 		} catch {
 			return { status };
 		}
@@ -905,7 +918,7 @@ export function createClient(options: ClientOptions): Client {
 
 			if (signal?.aborted) return undefined;
 
-			payload ??= payloadWithoutData(found.data, found.params, [
+			payload ??= payloadWithoutData(buildId ?? "", found.data, found.params, [
 				...layouts,
 				page,
 			]);
@@ -1019,6 +1032,7 @@ export function createClient(options: ClientOptions): Client {
 			}
 
 			payload = payloadWithoutData(
+				buildId ?? "",
 				from.payload.route,
 				from.payload.params,
 				levels,
@@ -1156,6 +1170,7 @@ export function createClient(options: ClientOptions): Client {
 
 			let status = 0;
 			let got: Payload | undefined;
+			let others = false;
 			try {
 				const response = await ask(dataPath(url.pathname) + url.search, {
 					method: "POST",
@@ -1164,7 +1179,8 @@ export function createClient(options: ClientOptions): Client {
 				});
 				status = response.status;
 				const value: unknown = parse(await response.text());
-				if (isPayload(value) && value.pages === buildId) got = value;
+				if (isPayload(value)) got = value;
+				others = !isOurs(value);
 			} catch {
 				// Nothing came, or nothing that can be read.
 			}
@@ -1174,15 +1190,25 @@ export function createClient(options: ClientOptions): Client {
 				return { redirect: new URL(got.redirect, from.url).href };
 			}
 
-			if (stay && (got.failure || got.route !== from.payload.route)) {
-				// What came is not the page's data: the page is as it was,
-				// but for what became of the form.
+			if (
+				others ||
+				(stay && (got.failure || got.route !== from.payload.route))
+			) {
+				// What came is not the page's data, or is of another build, whose
+				// pages have other numbers: the page is as it was, but for what
+				// became of the form.
 				const { form } = got;
 				if (!form) return { failed: got.failure?.status ?? status };
 
 				const kept: Shown = { ...from, payload: { ...from.payload, form } };
 				if (shown === from) show(kept, true);
-				return { shown: kept };
+				const { route } = from.payload;
+				return others &&
+					!stay &&
+					form.ok &&
+					!(typeof route === "number" && routes[route]?.data === false)
+					? { shown: kept, reload: true }
+					: { shown: kept };
 			}
 
 			let { layouts, page } = from;
@@ -1258,7 +1284,7 @@ export function createClient(options: ClientOptions): Client {
 					layouts: [],
 					page: {},
 					payload: {
-						pages: buildId,
+						pages: buildId ?? "",
 						route: -1,
 						params: {},
 						data: [],

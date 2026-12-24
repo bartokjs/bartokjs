@@ -21,6 +21,8 @@ import { prerender, type PrerenderOptions } from "./prerender.ts";
 import { removeExports, removeExportsFrom } from "./remove-exports.ts";
 import {
 	GONE_EXPORT,
+	isPastKeeping,
+	isUsedIn,
 	nameServerForms,
 	serverFormScanner,
 	serverOnlyForBrowser,
@@ -195,11 +197,16 @@ export interface RoutesOptions {
 	 */
 	localized?: string | { module: string; export?: string };
 	/**
-	 * The build ID, which the server and the client must share. A client of
-	 * another build loads its pages with a full page load. By default, the ID
-	 * is the environment variable `BARTOK_PAGES_BUILD_ID`, or a generated one
-	 * when that is not set. A server and a client that are built separately
-	 * must be given the same ID. In development, the ID is always `"dev"`.
+	 * The build ID, which tells the browser that the server's build is not
+	 * the one that its document came from. The browser then navigates with a
+	 * full page load. By default, the ID is the environment variable
+	 * `BARTOK_PAGES_BUILD_ID`, or a generated one when that is not set.
+	 * Servers that run side by side and are built separately from the same
+	 * source should be given the same ID, such as the commit's hash. In
+	 * development, the ID is always `"dev"`.
+	 *
+	 * The ID is in the server build and in the documents, and not in the
+	 * client build, so a new ID does not rename the client build's files.
 	 */
 	buildId?: string;
 	/**
@@ -651,11 +658,13 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			bartokPagesBuild: {
 				// The client build names a server function by its ID, where
 				// the browser's code uses it. What nothing there uses was
-				// taken out of the bundle with its ID.
+				// taken out of the bundle with its ID. The browser's code of an
+				// earlier build may use one that is to be kept.
 				clientBuilt(chunks) {
+					const uses = (made: ScannedForm) => isUsedIn(chunks, made);
 					const named = scanner
 						.scan()
-						.filter((made) => chunks.some((code) => code.includes(made.id)));
+						.filter((made) => made.keepUntil !== undefined || uses(made));
 					for (const made of named) {
 						const { gone } = placeOfCall(
 							made.file,
@@ -671,11 +680,11 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 									? "a query"
 									: "a mutation";
 						throw new Error(
-							`${made.file}: \`${made.name}\` is ${what} that the client build uses, but it has no route: ` +
+							`${made.file}: \`${made.name}\` is ${what} that ${uses(made) ? "the client build uses" : "`keepUntil` keeps"}, but it has no route: ` +
 								(gone === made.file
 									? `the mode of ${gone} is "none"`
 									: `every page under ${gone} has the mode "none"`) +
-								`. A server function runs behind its page, or behind the layouts above its module, so it needs a page there. Move the function, or remove the code that uses it from the pages of this build`,
+								`. A server function runs behind its page, or behind the layouts above its module, so it needs a page there. Move the function, or remove ${uses(made) ? "the code that uses it from the pages of this build" : "its `keepUntil`"}`,
 						);
 					}
 
@@ -688,6 +697,19 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					);
 				},
 			} satisfies BuildApi,
+		},
+
+		// Once for a build and for a start of the development server, where
+		// the config may be read once for each environment. A warning, and not
+		// an error: what was built yesterday is built today.
+		buildStart() {
+			if (this.environment.name !== "client") return;
+			for (const made of scanner.scan()) {
+				if (!isPastKeeping(made)) continue;
+				config.logger.warn(
+					`${made.file}: \`${made.name}\` was to be kept until ${made.keepUntil}. Delete it if no open tab uses it any more, or set a later date`,
+				);
+			}
 		},
 
 		// The server's build, after the client's. The file itself has every
@@ -707,9 +729,6 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			const entry = resolved.clientEntry;
 			const anywhere = given.build?.outDir !== undefined;
 			const define = {
-				"import.meta.env.BARTOK_PAGES_BUILD_ID": JSON.stringify(
-					env.command === "build" ? (options.buildId ?? madeUpId()) : "dev",
-				),
 				// Whether the browser is told what was thrown on the server
 				// (`thrown.ts`): in the development server alone.
 				"import.meta.env.BARTOK_PAGES_DEV": JSON.stringify(
@@ -808,11 +827,19 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		// not the command), and which environment the module is in (`SSR` says
 		// only that it is not the browser's). The names and the values are
 		// vavite's, which may say them beside this.
+		//
+		// And the build, for the server alone: the browser is told it by the
+		// document, so that the names of its files do not follow it.
 		configEnvironment(name) {
 			return {
 				define: {
 					"import.meta.env.COMMAND": JSON.stringify(command),
 					"import.meta.env.ENVIRONMENT": JSON.stringify(name),
+					...(name !== "client" && {
+						"import.meta.env.BARTOK_PAGES_BUILD_ID": JSON.stringify(
+							command === "build" ? (options.buildId ?? madeUpId()) : "dev",
+						),
+					}),
 				},
 			};
 		},
@@ -1170,10 +1197,11 @@ function rendererSpecifier(module: string, root: string, from: string): string {
 }
 
 // One for a process and for what it starts: Vite may read its config once
-// for each environment that it builds, and the server and the client have
-// to be given the same.
+// for each environment that it builds, and there may be more than one of a
+// server.
 function madeUpId(): string {
-	return (process.env.BARTOK_PAGES_BUILD_ID ??= randomUUID().slice(0, 8));
+	// Not `??=`: a variable that is set to nothing is as good as not set.
+	return (process.env.BARTOK_PAGES_BUILD_ID ||= randomUUID().slice(0, 8));
 }
 
 /**
@@ -1733,15 +1761,6 @@ export function generateRoutes(
 		if (made.kind === "form") continue;
 
 		const place = placeOfCall(made.file, sorted, options.dir);
-		// A query's path goes on after its name, with a name for what it is
-		// called with, and nothing of that kind can follow the rest of a
-		// path.
-		if (made.kind === "query" && place.prefix.includes("{+")) {
-			throw new Error(
-				`${made.file}: \`${made.name}\` is a query in the module of a page whose path has a parameter for the rest of the path (${place.prefix}), and a query's URL cannot be under one. Move the query to a module of its own: it still runs behind the page's layouts`,
-			);
-		}
-
 		const chain =
 			place.page !== undefined
 				? chainOfPage.get(place.page)!

@@ -26,7 +26,11 @@ import {
 } from "./outcome.ts";
 import type { NamedFailure } from "./payload.ts";
 import { thrownOf } from "./thrown.ts";
-import { FORMS_EXPORT, plainIssue } from "./server-form.ts";
+import {
+	FORMS_EXPORT,
+	plainIssue,
+	type ServerFunctionOptions,
+} from "./server-form.ts";
 
 // What such a function may return in the place of what it gives.
 type NoData = Redirect | Refused<any> | Answer | NoMatch | Rewrite;
@@ -72,22 +76,26 @@ interface Made {
  *
  * The layouts above the mutation's module guard it, and their hooks and
  * before-load functions run before it. The mutation has a URL of its own,
- * under the path that those layouts' pages share. A mutation in a page's
- * own module is behind everything that the page is behind. A module outside
- * the pages folder counts as a module of that folder itself.
+ * with its ID and without the page's path, so a hook of the app that checks
+ * the path does not guard it. The path parameters of those layouts come from
+ * the page that calls it. A mutation in a page's own module is behind
+ * everything that the page is behind. A module outside the pages folder
+ * counts as a module of that folder itself.
  *
  * Calling a mutation on the server throws.
  */
 export function serverMutation<Ctx, R>(
 	handler: (ctx: Ctx) => R,
+	options?: ServerFunctionOptions,
 ): ServerMutation<undefined, Returns<R>>;
 export function serverMutation<Ctx, Input, Output, R>(
 	schema: StandardSchema<Input, Output>,
 	handler: (ctx: Ctx, input: Output) => R,
+	options?: ServerFunctionOptions,
 ): ServerMutation<Input, Returns<R>>;
 export function serverMutation(
 	first: StandardSchema<any, any> | ((ctx: any, input?: any) => unknown),
-	second?: (ctx: any, input?: any) => unknown,
+	second?: ((ctx: any, input?: any) => unknown) | ServerFunctionOptions,
 ): ServerMutation<any, any> {
 	return make("mutation", first, second) as unknown as ServerMutation<any, any>;
 }
@@ -115,14 +123,16 @@ export function serverMutation(
  */
 export function serverQuery<Ctx, R>(
 	handler: (ctx: Ctx) => R,
+	options?: ServerFunctionOptions,
 ): ServerQuery<undefined, Returns<R>>;
 export function serverQuery<Ctx, Input, Output, R>(
 	schema: StandardSchema<Input, Output>,
 	handler: (ctx: Ctx, input: Output) => R,
+	options?: ServerFunctionOptions,
 ): ServerQuery<Input, Returns<R>>;
 export function serverQuery(
 	first: StandardSchema<any, any> | ((ctx: any, input?: any) => unknown),
-	second?: (ctx: any, input?: any) => unknown,
+	second?: ((ctx: any, input?: any) => unknown) | ServerFunctionOptions,
 ): ServerQuery<any, any> {
 	return make("query", first, second) as unknown as ServerQuery<any, any>;
 }
@@ -130,7 +140,7 @@ export function serverQuery(
 function make(
 	kind: Made["kind"],
 	first: StandardSchema<any, any> | ((ctx: any, input?: any) => unknown),
-	second: ((ctx: any, input?: any) => unknown) | undefined,
+	second: ((ctx: any, input?: any) => unknown) | object | undefined,
 ): Made {
 	const refuse = (): never => {
 		throw new Error(
@@ -140,9 +150,16 @@ function make(
 	return Object.assign(
 		// Not `refuse` itself, which is also what `at` is.
 		(): never => refuse(),
-		typeof first === "function"
-			? { id: "", kind, schema: undefined, handler: first, at: refuse }
-			: { id: "", kind, schema: first, handler: second!, at: refuse },
+		// Not by what is a function: a schema of ArkType is one.
+		"~standard" in first
+			? {
+					id: "",
+					kind,
+					schema: first,
+					handler: second as Made["handler"],
+					at: refuse,
+				}
+			: { id: "", kind, schema: undefined, handler: first, at: refuse },
 	);
 }
 

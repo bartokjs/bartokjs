@@ -4,15 +4,26 @@ import type { FormResult } from "./form.ts";
 import type { Thrown } from "./thrown.ts";
 
 /**
- * ID of the build. A server and a client of different builds are
+ * ID of the server's build. A server and a client of different builds are
  * incompatible, so the client then does a full page load.
  *
- * The routes plugin defines the ID. Where the plugin does not define it (in
- * a test, or in a program that uses the library without the plugin), the
- * ID is `"dev"`.
+ * The routes plugin defines the ID, for the server only. Where the plugin
+ * does not define it (in a test, or in a program that uses the library
+ * without the plugin), the ID is `"dev"`.
+ *
+ * Browser code must not use it. The browser reads the ID from the document
+ * (the payload, or the `BUILD_ID_NAME` tag). An ID in a script would change
+ * the script's hash, and the hash of every script that imports it, with
+ * each build.
  */
 export const BUILD_ID: string =
 	(import.meta.env?.BARTOK_PAGES_BUILD_ID as string | undefined) ?? "dev";
+
+/**
+ * Name of the `<meta>` tag that has the build ID in a document without a
+ * payload.
+ */
+export const BUILD_ID_NAME = "bartok-pages-build";
 
 /**
  * What an app does with a page's URL that ends with a slash, as the option
@@ -159,16 +170,18 @@ export function propsAt(payload: PagePayload, level: number): object {
  * level has empty data, and the common data has the defaults that the
  * levels' `common` exports declare.
  *
+ * @param pages The build ID.
  * @param levels The layouts' modules, from the outermost, and the page's
  * module.
  */
 export function payloadWithoutData(
+	pages: string,
 	route: string | number,
 	params: Readonly<Record<string, string>>,
 	levels: readonly { readonly common?: object }[],
 ): PagePayload {
 	return {
-		pages: BUILD_ID,
+		pages,
 		route,
 		params,
 		data: levels.map(() => ({})),

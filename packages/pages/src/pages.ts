@@ -50,10 +50,11 @@ import {
 } from "./payload.ts";
 import {
 	CALL_PREFIX,
-	callPattern,
+	callPath,
 	QUERY_SUFFIX,
 	type CallResult,
 } from "./call.ts";
+import { paramsOfCall } from "./server-call-params.ts";
 import { stillForms, withoutAction, type FormResult } from "./form.ts";
 import { stillNavigation } from "./navigation.ts";
 import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
@@ -687,9 +688,10 @@ export function localizedPages<
  */
 export interface CallsOptions {
 	/**
-	 * Pattern of the path that the pages under those layouts share. The
-	 * functions' routes are under that path, so that the layouts' hooks
-	 * have its parameters.
+	 * Pattern of the path that the pages under those layouts share. A call
+	 * sends the parameters that the pattern has, and the layouts' hooks and
+	 * the functions have them as `ctx.params`. The functions' URLs do not
+	 * have the path.
 	 */
 	prefix: string;
 	/** Chain of the hooks and the before-load functions of those layouts. */
@@ -737,6 +739,15 @@ function callRoutes(
 				runs.set(ctx.request, { mode: "call", level: 0, ctx });
 			}) as (ctx: any) => any);
 
+	// In the place of the parameters of the function's own path, before
+	// anything of the levels runs.
+	const params = chain().derive(
+		"params",
+		({ request }: BaseContext) =>
+			paramsOfCall(options.prefix, request.queryString) ??
+			callAnswer({ ok: false, status: 400 }),
+	);
+
 	let routes: any = plugin();
 	for (const [id, load] of Object.entries(options.load)) {
 		const handler = async (ctx: any) => {
@@ -756,16 +767,16 @@ function callRoutes(
 			return (given instanceof BartokResponse && redirectOf(given)) || given;
 		};
 
-		const pattern = callPattern(options.prefix, id);
+		const pattern = callPath(id);
 		if (kind === "mutation") {
-			routes = routes.post(pattern, front(), ...between, handler);
+			routes = routes.post(pattern, params, front(), ...between, handler);
 			continue;
 		}
 
 		const path = pattern + "/{key}" + QUERY_SUFFIX;
 		routes = routes
-			.get(path, front(), ...between, handler)
-			.post(path, front(), ...between, handler);
+			.get(path, params, front(), ...between, handler)
+			.post(path, params, front(), ...between, handler);
 	}
 
 	return routes;

@@ -1367,6 +1367,28 @@ describe("in Vite", () => {
 			});
 		});
 
+		it("says the build to the server alone", async () => {
+			const name = "import.meta.env.BARTOK_PAGES_BUILD_ID";
+			for (const [command, value] of [
+				["build", '"release"'],
+				["serve", '"dev"'],
+			] as const) {
+				const config = await resolveConfig(
+					{
+						root,
+						configFile: false,
+						logLevel: "silent",
+						plugins: [renderer(), fsRoutes(), routes({ buildId: "release" })],
+					},
+					command,
+				);
+				expect(config.environments.ssr!.define).toMatchObject({
+					[name]: value,
+				});
+				expect(config.environments.client!.define).not.toHaveProperty([name]);
+			}
+		});
+
 		it("says what a slash at the end of a page's path is for", async () => {
 			const name = "import.meta.env.BARTOK_PAGES_TRAILING_SLASH";
 			for (const [options, value] of [

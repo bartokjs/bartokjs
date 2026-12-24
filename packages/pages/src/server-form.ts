@@ -49,8 +49,40 @@ interface Made extends ServerForm<any, any> {
 	readonly keepValues: true | readonly string[] | undefined;
 }
 
+/** Options of every kind of server function. */
+export interface ServerFunctionOptions {
+	/**
+	 * The function's ID, which the browser calls it by: letters, digits, `-`,
+	 * and `_`. By default, it is a hash of the module's path and the
+	 * variable's name, so renaming or moving either changes the ID, and the
+	 * tabs that were open before the app was deployed can no longer call the
+	 * function. An `id` stays the same.
+	 *
+	 * To keep the ID of a function that has none of its own, copy it from the
+	 * generated routes file (`src/routes.gen.ts`), which lists every function
+	 * with its ID.
+	 *
+	 * The ID must be unique in the app, and it is public. Like `keepUntil`, it
+	 * must be written in the call itself, as a string literal.
+	 */
+	id?: string | undefined;
+	/**
+	 * Keeps the function in the build when no code in the browser uses it any
+	 * more, for the tabs that were open before the app was deployed without
+	 * it. By default, a build leaves out a function that nothing uses.
+	 *
+	 * The value is a date, `"YYYY-MM-DD"`. After that day (in UTC), the build
+	 * and the development server print a warning as a reminder to delete the
+	 * function. The function stays in the build until then.
+	 *
+	 * The plugin reads the option from the source code, so it must be written
+	 * in the call itself, as a string literal.
+	 */
+	keepUntil?: string | undefined;
+}
+
 /** Options of `serverForm()`. */
-export interface ServerFormOptions {
+export interface ServerFormOptions extends ServerFunctionOptions {
 	/**
 	 * Fields of a rejected or failed form that the page in the response gets
 	 * back, so that the form that is rendered again has what was typed
@@ -120,12 +152,13 @@ export function serverForm(
 	second?: ((ctx: any, input: any) => unknown) | ServerFormOptions,
 	third?: ServerFormOptions,
 ): ServerForm<any, any> {
-	const plain = typeof first === "function";
+	// Not by what is a function: a schema of ArkType is one.
+	const plain = !("~standard" in first);
 	const options = (plain ? second : third) as ServerFormOptions | undefined;
 	const made: Made = {
 		id: "",
 		schema: plain ? undefined : first,
-		handler: plain ? first : (second as Made["handler"]),
+		handler: (plain ? first : second) as Made["handler"],
 		keepValues: options?.keepValues || undefined,
 	};
 	return made;

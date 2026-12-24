@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createBuilder, type Plugin } from "vite";
+import { createBuilder, createLogger, type Plugin } from "vite";
 import { afterAll, describe, expect, it } from "vitest";
 import { fsRoutes } from "./fs-routes.ts";
 import { routes } from "./routes.ts";
@@ -128,7 +128,11 @@ afterAll(async () => {
 });
 
 // An app in a folder of its own, and what builds it.
-async function app(files: Record<string, string> = {}) {
+async function app(
+	files: Record<string, string> = {},
+	warned: string[] = [],
+	names: Record<string, string> = ID,
+) {
 	// The folder as Vite will name it, where the temporary one is a link.
 	const root = await realpath(
 		await mkdtemp(join(tmpdir(), "playground-used-")),
@@ -143,7 +147,10 @@ async function app(files: Record<string, string> = {}) {
 	const builder = await createBuilder({
 		root,
 		configFile: false,
-		logLevel: "silent",
+		customLogger: {
+			...createLogger("silent"),
+			warn: (message) => void warned.push(message),
+		},
 		// As `import.meta.env.DEV` is in an app's build. (Here it follows
 		// the tests' own `NODE_ENV`.)
 		define: { DEV_TOOLS: "false" },
@@ -185,7 +192,7 @@ async function app(files: Record<string, string> = {}) {
 				...Object.keys(given.forms?.load ?? {}),
 			]),
 		);
-		return Object.entries(ID)
+		return Object.entries(names)
 			.filter(([, id]) => ids.has(id))
 			.map(([name]) => name)
 			.sort();
@@ -222,6 +229,66 @@ describe("the server functions of a build", () => {
 		expect(written).not.toContain(ID.reset);
 		expect(written).not.toContain(ID.wipe);
 		expect(written).not.toContain("routes/dev/");
+	});
+
+	it("are also those that `keepUntil` keeps, with a warning once the date is past", async () => {
+		const actions = (date: string) => ({
+			"src/actions.ts": [
+				`import { serverMutation } from "@bartokjs/pages";`,
+				`export const save = serverMutation(() => "save-body");`,
+				`export const purge = serverMutation(() => "purge-body", { keepUntil: "${date}" });`,
+			].join("\n"),
+		});
+
+		const warned: string[] = [];
+		const kept = await app(actions("9999-12-31"), warned);
+		await kept.builder.buildApp();
+		expect(await kept.served()).toEqual(["purge", "save", "send"]);
+		expect(warned).toEqual([]);
+
+		// It is there all the same: what a build has does not depend on the
+		// day.
+		const past = await app(actions("2020-01-31"), warned);
+		await past.builder.buildApp();
+		expect(await past.served()).toEqual(["purge", "save", "send"]);
+		expect(warned).toEqual([
+			"src/actions.ts: `purge` was to be kept until 2020-01-31. Delete it if no open tab uses it any more, or set a later date",
+		]);
+	});
+
+	it("are found by an ID of their own, and not by a word that is the same", async () => {
+		const { builder, served } = await app(
+			{
+				"src/actions.ts": [
+					`import { serverMutation } from "@bartokjs/pages";`,
+					`export const save = serverMutation(() => "save-body", { id: "save-it" });`,
+					`export const purge = serverMutation(() => "purge-body", { id: "purge" });`,
+				].join("\n"),
+				"src/routes/(home).page.ts": [
+					`import { save } from "../actions.ts";`,
+					`export default function Home() {`,
+					`	return [save, "to purge it all", { purge: 1 }];`,
+					`}`,
+				].join("\n"),
+			},
+			[],
+			{ save: "save-it", purge: "purge" },
+		);
+		await builder.buildApp();
+		expect(await served()).toEqual(["save"]);
+	});
+
+	it("fails for a function that `keepUntil` keeps and that is under a layout without a page", async () => {
+		const { builder } = await app({
+			"src/routes/dev/actions.ts": [
+				`import { serverMutation } from "@bartokjs/pages";`,
+				`export const wipe = serverMutation(() => "wipe-body", { keepUntil: "9999-12-31" });`,
+			].join("\n"),
+		});
+
+		await expect(builder.buildApp()).rejects.toThrow(
+			/`wipe` is a mutation that `keepUntil` keeps, but it has no route: .* or remove its `keepUntil`$/,
+		);
 	});
 
 	it("are those of the generated file when the server is built alone", async () => {
