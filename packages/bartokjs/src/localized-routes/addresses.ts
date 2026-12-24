@@ -17,8 +17,9 @@ export interface Address {
 	params?: Readonly<Record<string, string>>;
 	/**
 	 * The host that the address is on, such as `"example.es"`. Without a
-	 * port, it matches every port. Without this property, the address is on
-	 * every host.
+	 * port, it matches every port, and a link from a page on a port goes to
+	 * that port (`at()`). Without this property, the address is on every
+	 * host.
 	 */
 	host?: string;
 	/**
@@ -137,6 +138,24 @@ export interface Addresses<Patterns extends string = string> {
 		base: string | URL,
 		params?: Partial<PathParams<NoInfer<Pattern>>>,
 	): HreflangLink[];
+	/**
+	 * Returns these addresses for the links of one page: `href()` and
+	 * `alternates()` then return an address with a `host` as that page links
+	 * to it. An address on the page's own host is a path, and an address on
+	 * another host has the page's port, unless its `host` has a port: on
+	 * `http://localhost:5173`, a link to an address on `es.localhost` is
+	 * `//es.localhost:5173/…`.
+	 *
+	 * ```ts
+	 * const here = site.at(ctx.request.toURL() ?? "https://example.com");
+	 * here.href("/{lang}/about", { lang: "es" });
+	 * ```
+	 *
+	 * @param base The page's URL: the request's on the server, and
+	 * `location.href` in a browser.
+	 * @throws {TypeError} For a `base` that is no absolute URL.
+	 */
+	at(base: string | URL): Addresses<Patterns>;
 }
 
 /**
@@ -186,8 +205,10 @@ export function addresses<Patterns extends string = string>(
 		return list;
 	};
 
-	return {
+	// `here` is the host of the page that links, with its port.
+	const made = (here?: string): Addresses<Patterns> => ({
 		of: listOf,
+		at: (base) => made(new URL(base).host),
 		href(pattern: string, params: Readonly<Record<string, string>> = {}) {
 			const list = listOf(pattern);
 			if (list.length === 0) return expand(pattern, params);
@@ -198,7 +219,7 @@ export function addresses<Patterns extends string = string>(
 					`The route ${pattern} has no address for the parameters ${JSON.stringify(params)}`,
 				);
 			}
-			return hrefOf(address, params);
+			return hrefOf(address, params, here);
 		},
 		alternates(pattern: string, params: object = {}) {
 			return listOf(pattern)
@@ -207,10 +228,11 @@ export function addresses<Patterns extends string = string>(
 					const own = address.params ?? {};
 					const alternate: Alternate = {
 						params: own,
-						href: hrefOf(address, {
-							...(params as Record<string, string>),
-							...own,
-						}),
+						href: hrefOf(
+							address,
+							{ ...(params as Record<string, string>), ...own },
+							here,
+						),
 					};
 					if (address.language !== undefined) {
 						alternate.language = address.language;
@@ -224,10 +246,12 @@ export function addresses<Patterns extends string = string>(
 			const link = (hreflang: string, address: Address) => {
 				// One link for a language, and one default.
 				if (links.some((made) => made.hreflang === hreflang)) return;
-				const href = hrefOf(address, {
-					...(params as Record<string, string>),
-					...address.params,
-				});
+				// With the port of the base, for an address on another host.
+				const href = hrefOf(
+					address,
+					{ ...(params as Record<string, string>), ...address.params },
+					new URL(base).host,
+				);
 				links.push({ hreflang, href: new URL(href, base).href });
 			};
 			for (const address of list) {
@@ -240,7 +264,9 @@ export function addresses<Patterns extends string = string>(
 			}
 			return links;
 		},
-	};
+	});
+
+	return made();
 }
 
 /**
@@ -260,13 +286,25 @@ export function fitting(
 	});
 }
 
-/** Returns an address with its parameters filled in, and with its host. */
+/**
+ * Returns an address with its parameters filled in, and with its host.
+ *
+ * @param here The host of the page or the request that the address is for,
+ * with its port. From there, an address on the same host is a path, and an
+ * address on another host has that port, unless its own host has one.
+ */
 export function hrefOf(
 	address: Address,
 	params: Readonly<Record<string, string>>,
+	here?: string,
 ): string {
 	const path = expand(address.pattern, params);
-	return address.host === undefined ? path : `//${address.host}${path}`;
+	const { host } = address;
+	if (host === undefined) return path;
+	if (here === undefined) return `//${host}${path}`;
+	// A path with two slashes at its start would name another host.
+	if (isOnHost(here, host) && !path.startsWith("//")) return path;
+	return `//${host}${PORT.test(host) ? "" : (PORT.exec(here)?.[0] ?? "")}${path}`;
 }
 
 /**

@@ -162,7 +162,7 @@ site.href("/{lang}/products/{id}", { lang: "en", id: "5" }); // "/products/5"
 ```
 
 - **The parameters are typed** by the pattern. `addresses<Patterns>()` limits the patterns that `href()` accepts to a union of your own.
-- **An address with a host** starts with `//` and the host: `//example.es/productos/5`. A browser resolves such a URL with the scheme of the page that it's on.
+- **An address with a host** starts with `//` and the host: `//example.es/productos/5`. A browser resolves such a URL with the scheme of the page that it's on. See [Links between hosts](#links-between-hosts) for a link that depends on the page's host and port.
 - **A route without addresses** has its own pattern as its address.
 - **It throws** when no address has the given parameters, such as a language that isn't in the list.
 
@@ -177,6 +177,34 @@ site.alternates("/{lang}/products/{id}", { id: "5" });
 ```
 
 See [`hreflang` links](#hreflang-links) for the `<link rel="alternate">` elements between the languages.
+
+### Links between hosts
+
+When languages have their own hosts, a link depends on the page that it's on. `site.at(url)` returns the same addresses for the links of the page at that URL:
+
+```ts
+import { addresses, byLanguage } from "bartokjs/localized-routes";
+
+const site = addresses(
+  byLanguage({
+    languages: {
+      en: { prefix: "/", host: "localhost" },
+      es: { prefix: "/", host: "es.localhost" },
+    },
+  }),
+);
+
+const here = site.at("http://localhost:5173/about");
+here.href("/{lang}/about", { lang: "en" }); // "/about"
+here.href("/{lang}/about", { lang: "es" }); // "//es.localhost:5173/about"
+```
+
+- **An address on the page's own host is a path.**
+- **An address on another host gets the page's port**, unless its `host` has a port. So a development server on a port works with hosts such as `es.localhost`, which Chrome resolves to the local machine. In production, the page has no port, and neither do its links.
+- **`url` is the page's URL**: `ctx.request.toURL()` on the server, and `location.href` in a browser.
+- **`alternates()` follows the same rule** on the object that `at()` returns. `hreflang()` applies the port of its `base`.
+- **The redirects of `localizedRoutes()` follow it too**, with the request's host: On `localhost:5173`, `/es/about` redirects to `//es.localhost:5173/about`.
+- **Give every language a host** when one has its own. A language without a `host` is on every host, where another language's paths can take precedence over its own.
 
 ## Redirecting to the visitor's language
 

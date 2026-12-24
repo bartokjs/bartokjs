@@ -138,7 +138,11 @@ function negotiate(pattern: string, own: Address, list: readonly Address[]) {
 		const address =
 			acceptLanguage(request.headers.get("accept-language"), offered) ??
 			fallback;
-		const location = hrefOf(address, { ...ctx.params, ...address.params });
+		const location = hrefOf(
+			address,
+			{ ...ctx.params, ...address.params },
+			request.rawHost,
+		);
 		// As in the guard: no way to another host that was not meant.
 		if (address.host === undefined && location.startsWith("//")) {
 			return NO_MATCH;
@@ -176,7 +180,7 @@ function guard(pattern: string, list: readonly Address[]) {
 		const { method } = request;
 		if (method !== "GET" && method !== "HEAD") return NO_MATCH;
 
-		const location = hrefOf(address, params);
+		const location = hrefOf(address, params, request.rawHost);
 		// With a host of its own it starts so on purpose. Without one, it
 		// would be the address of another host: an open redirect.
 		if (address.host === undefined && location.startsWith("//")) {

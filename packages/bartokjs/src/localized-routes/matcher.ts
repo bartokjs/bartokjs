@@ -143,7 +143,7 @@ export function addressMatcher(
 						return { route, params: found.params };
 					}
 
-					const redirect = hrefOf(address, found.params);
+					const redirect = hrefOf(address, found.params, host);
 					if (address.host !== undefined || !redirect.startsWith("//")) {
 						return { redirect };
 					}

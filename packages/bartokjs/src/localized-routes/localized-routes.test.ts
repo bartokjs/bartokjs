@@ -367,6 +367,62 @@ describe("href()", () => {
 	});
 });
 
+describe("at()", () => {
+	test("an address on another host has the port of the page that links to it", () => {
+		const here = site.at("http://localhost:5173/tr/hakkinda?x=1");
+		expect(here.href("/{lang}/about", { lang: "fr" })).toBe(
+			"//example.fr:5173/a-propos",
+		);
+		// An address without a host is a path, as it was.
+		expect(here.href("/{lang}/about", { lang: "tr" })).toBe("/tr/hakkinda");
+		expect(here.href("/health")).toBe("/health");
+		expect(
+			here.alternates("/{lang}/about").map((alternate) => alternate.href),
+		).toEqual(["/about", "/tr/hakkinda", "//example.fr:5173/a-propos"]);
+
+		// A page without a port links without one.
+		expect(
+			site.at(new URL("https://example.com/")).href("/{lang}", { lang: "fr" }),
+		).toBe("//example.fr/");
+	});
+
+	test("an address on the page's own host is a path", () => {
+		const here = site.at("http://EXAMPLE.fr:5173/");
+		expect(here.href("/{lang}/about", { lang: "fr" })).toBe("/a-propos");
+		expect(here.href("/{lang}/about", { lang: "en" })).toBe("/about");
+		expect(here.alternates("/{lang}/products/{id}", { id: "5" })[2]).toEqual({
+			params: { lang: "fr" },
+			href: "/produits/5",
+			language: "fr",
+		});
+	});
+
+	test("the port of an address's own host stays, and a path is never another host", () => {
+		const own = addresses(() => [
+			{ pattern: "/a", params: { v: "1" }, host: "a.localhost:3000" },
+			{ pattern: "{+rest}", params: { v: "2" }, host: "b.localhost" },
+		]);
+		const here = own.at("http://b.localhost:5173/");
+		expect(here.href("/{v}{+rest}", { v: "1", rest: "" })).toBe(
+			"//a.localhost:3000/a",
+		);
+		expect(here.href("/{v}{+rest}", { v: "2", rest: "/x" })).toBe("/x");
+		// Two slashes at the start of a path would be a host.
+		expect(here.href("/{v}{+rest}", { v: "2", rest: "//evil.example" })).toBe(
+			"//b.localhost:5173//evil.example",
+		);
+	});
+
+	test("has the same addresses, and refuses what is no URL", () => {
+		const here = site.at("http://localhost:5173");
+		expect(here.of("/{lang}/about")).toBe(site.of("/{lang}/about"));
+		expect(here.at("https://example.fr").href("/{lang}", { lang: "fr" })).toBe(
+			"/",
+		);
+		expect(() => site.at("localhost")).toThrow(TypeError);
+	});
+});
+
 describe("alternates()", () => {
 	test("has every address of a page, each with its own parameters", () => {
 		expect(site.alternates("/{lang}/products/{id}", { id: "5" })).toEqual([
@@ -439,7 +495,8 @@ describe("a negotiated address", () => {
 		).toEqual([
 			"http://localhost:3000/",
 			"http://localhost:3000/tr",
-			"http://example.fr/",
+			// With the port of the base, as a link from there.
+			"http://example.fr:3000/",
 			"http://localhost:3000/auto",
 		]);
 	});
@@ -507,6 +564,15 @@ describe("a negotiated address", () => {
 		);
 		expect(await ask("/auto", "tr")).toBe("302 /tr");
 		expect(await ask("/auto/", "en")).toBe("302 /");
+	});
+
+	test("redirects to another host with the request's port", async () => {
+		expect(await ask("/auto/about", "fr", { host: "example.com:8080" })).toBe(
+			"302 //example.fr:8080/about",
+		);
+		expect(await ask("/auto/about", "fr", { host: "example.fr:8080" })).toBe(
+			"302 /about",
+		);
 	});
 
 	test("redirects to the first language for a client that accepts none", async () => {
@@ -673,6 +739,19 @@ describe("localizedRoutes()", () => {
 		expect(await ask("/en")).toBe("308 /");
 		expect(await ask("/fr/about")).toBe("308 //example.fr/a-propos");
 		expect(await ask("/tr/about", { method: "HEAD" })).toBe("308 /tr/hakkinda");
+	});
+
+	test("redirects to an address on another host with the request's port", async () => {
+		expect(await ask("/fr/about?x=1", { host: "example.com:8080" })).toBe(
+			"308 //example.fr:8080/a-propos?x=1",
+		);
+		// On the address's own host, to its path.
+		expect(await ask("/fr/about", { host: "example.fr:8080" })).toBe(
+			"308 /a-propos",
+		);
+		expect(await ask("/fr/about", { host: "example.fr" })).toBe(
+			"308 /a-propos",
+		);
 	});
 
 	test("declines the route's own path for an unknown language, or another method", async () => {
