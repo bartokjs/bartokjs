@@ -256,9 +256,10 @@ A mistake that would have been a hole in production is an error at startup. The 
 
 - **`add(method, pattern, handler)`** adds a route. That's how `cors()` answers preflights: one `OPTIONS` route for each path it finds.
 - **`use(route, chain)`** uses a chain for one route. With `meta()`, that's how you give a request something that you computed for its route at startup, instead of computing it again each time.
+- **`alias(route, pattern, options)`** adds a route again under another pattern, with the same hooks and handler: an old path, a translated one, or the next version of an API.
 - **`find(method, path)`** returns the route that a request would go to. It's for the handlers and hooks that you leave behind, to call when a request comes in.
 
-Inside a hook, **`ctx.route.pattern` is how you tell routes apart**, not `ctx.request.path`. `/admin` and `/admin/` are two paths and one route, and a check that compares paths lets one of them through.
+Inside a hook, **`ctx.route.pattern` is how you tell routes apart**, not `ctx.request.path`. `/admin` and `/admin/` are two paths and one route, and a check that compares paths lets one of them through. An alias has a pattern of its own and the original's in `ctx.route.aliasOf`, so compare `ctx.route.aliasOf ?? ctx.route.pattern`.
 
 ## When a hook isn't enough
 

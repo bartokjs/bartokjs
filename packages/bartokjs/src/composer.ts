@@ -156,6 +156,12 @@ export interface ResolvedRoute {
 	readonly prefix: string;
 	/** Whether an `onRoutesResolved` hook added it. */
 	readonly generated: boolean;
+	/**
+	 * For a route that a route hook added with `alias()`, the pattern of the
+	 * route that it is an alias of. For an alias of an alias, the pattern of
+	 * the route that was written out. `undefined` for any other route.
+	 */
+	readonly aliasOf: string | undefined;
 }
 
 /**
@@ -183,6 +189,13 @@ export type Define<Provides, K extends string, V> = K extends keyof Provides
  * to declare something about the routes that the function runs for.
  */
 export const BRINGS_META: unique symbol = Symbol.for("bartok.brings-meta");
+
+/**
+ * The property of a handler that is `true` when the handler removes its
+ * route's prefix from the request's path, as those of `mount()` and
+ * `proxy()` do. An alias of its route has to have a prefix of its own.
+ */
+export const STRIPS_PREFIX: unique symbol = Symbol.for("bartok.strips-prefix");
 
 // Where a context has the meta of its route: a map from entry to value.
 // Only the contexts of routes for which an entry was set have it. A symbol,
@@ -574,8 +587,9 @@ export class Composer<
 	 * chain that is given to a single route, it receives that route.
 	 *
 	 * The hook receives one object, `ResolvedRoutes`, with `routes` (each with
-	 * its method and its pattern), `add`, which adds routes, and `prefix`, the
-	 * prefix of the hook's position. A meta entry reads its value for a route
+	 * its method and its pattern), `add`, which adds routes, `alias`, which
+	 * adds one of the routes under another pattern, and `prefix`, the prefix
+	 * of the hook's position. A meta entry reads its value for a route
 	 * with `entry.get(route)`. The hook does not receive the routes that it
 	 * adds. The hooks that were added before it receive them, because the
 	 * hook that was added last runs first.
@@ -1101,7 +1115,7 @@ const ON_ERROR = 5;
 const AFTER_SERIALIZATION = 6;
 const ON_CLEANUP = 7;
 // Never among the entries of a plan: it is settled when the plan is made.
-const META = 8;
+export const META = 8;
 // Neither: it runs when the handler of an app is made. Its key is the
 // prefix that the place where it was added is under.
 export const ON_ROUTES_RESOLVED = 9;
@@ -1203,6 +1217,7 @@ export function resolvedRoute(
 	pattern: string,
 	prefix: string,
 	generated: boolean,
+	aliasOf: string | undefined,
 	hooks: Hook[],
 ): ResolvedRoute {
 	const route: ResolvedRoute & { [META_OF]?: unknown } = {
@@ -1210,6 +1225,7 @@ export function resolvedRoute(
 		pattern,
 		prefix,
 		generated,
+		aliasOf,
 	};
 	const meta = metaOf(hooks);
 	if (meta) route[META_OF] = meta;

@@ -4,9 +4,11 @@ import {
 	Composer,
 	handlerHook,
 	hooksOf,
+	META,
 	ON_ROUTES_RESOLVED,
 	protocolOf,
 	resolvedRoute,
+	STRIPS_PREFIX,
 	printError,
 	run,
 	type Awaitable,
@@ -291,6 +293,35 @@ function checkMethod(method: string, pattern: string): void {
 	);
 }
 
+/** Options of `alias()`, for the alias of a route. */
+export interface AliasOptions<Chain> {
+	/**
+	 * Values of path parameters, the same for every request, by name. They
+	 * are set before any hook runs. A value is what the parameter would be
+	 * for a request, decoded.
+	 */
+	params?: Readonly<Record<string, string>>;
+	/**
+	 * The method that the alias matches, or the empty string for every
+	 * method. By default, the route's own. `ctx.request.method` is the
+	 * method that the client sent.
+	 */
+	method?: string;
+	/**
+	 * The alias's prefix (`ctx.route.prefix`), which must be the start of its
+	 * pattern. By default, what precedes the end that the alias's pattern has
+	 * in common with the route's, or the route's own prefix when the alias is
+	 * under it too. The prefix is `/` when neither applies.
+	 */
+	prefix?: string;
+	/**
+	 * Chain for the alias alone. Its hooks run at the hook's position, and
+	 * the meta that it sets replaces the route's own. It can define `params`,
+	 * for a parameter whose value depends on the request.
+	 */
+	use?: Chain;
+}
+
 /** The object that an `onRoutesResolved` hook receives. */
 export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 	/** The routes that come after the hook's position. */
@@ -352,6 +383,40 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 				Context<Requires, InRoute<Provides, Record<string, string>>>,
 				R
 			>,
+	) => void;
+	/**
+	 * Adds one of the routes again, under another pattern: an alias. A
+	 * request for the alias goes through the same hooks and the same handler
+	 * as one for the route, with the same meta. The route is copied as the
+	 * hook received it, without the chains that the hook used for it.
+	 *
+	 * ```ts
+	 * alias(route, "/tr/urunler/{id}", { params: { lang: "tr" } });
+	 * ```
+	 *
+	 * The route's parameters must be in the alias's pattern, in `params`, or
+	 * in what the chain of `use` defines. The alias's own pattern is
+	 * `ctx.route.pattern`, and the route's is `ctx.route.aliasOf`. The
+	 * request's path is not changed.
+	 *
+	 * As a route that `add` adds, the alias comes after every route that was
+	 * written out, its pattern is used as it is, and it is not in the app's
+	 * type. Throws for a missing parameter, for a chain with its own route
+	 * hook, and for a route of `mount()` or `proxy()` when the alias's prefix
+	 * is not known. Can only be called while the hook runs, and with a route
+	 * that the hook received.
+	 */
+	readonly alias: <R extends object>(
+		route: ResolvedRoute,
+		pattern: string,
+		options?: AliasOptions<
+			RoutePlugin<Typed, Serialized> &
+				Composer<R, any, Typed, Serialized, any, any> &
+				RequirementsMet<
+					Context<Requires, InRoute<Provides, Record<string, string>>>,
+					R
+				>
+		>,
 	) => void;
 	/**
 	 * Returns the route that a request with this method and this path goes
@@ -491,6 +556,42 @@ function joinPattern(prefix: string, pattern: string): string {
 	return pattern === "/" ? prefix : prefix + pattern;
 }
 
+// The prefix of a route's alias: the one that was given, or the one that the
+// two patterns say. Nothing when they say none.
+function aliasPrefix(
+	route: RouteRecord,
+	pattern: string,
+	given: string | undefined,
+): string | undefined {
+	const { parts } = parsePattern(pattern);
+	const start = typeof parts[0] === "string" ? parts[0] : "";
+	// In whole segments: `/a{id}` is not under `/a`, and `/a{+rest}` is.
+	const has = (prefix: string) =>
+		start === prefix ? parts.length === 1 : isUnder(prefix, start);
+
+	if (given !== undefined) {
+		const prefix = checkPrefix(given);
+		if (prefix !== "/" && !has(prefix)) {
+			throw new TypeError(
+				`Alias ${pattern}: the prefix "${given}" must be the start of the pattern`,
+			);
+		}
+		return prefix;
+	}
+
+	const prefix = route.prefix ?? "/";
+	if (prefix === "/") return prefix;
+
+	const tail = route.pattern.slice(prefix.length);
+	if (pattern.endsWith(tail)) {
+		const head = pattern.slice(0, pattern.length - tail.length);
+		if (head === "") return "/";
+		if (!head.includes("{")) return checkPrefix(head);
+	}
+
+	return has(prefix) ? prefix : undefined;
+}
+
 // Hooks as they are in a new place under a prefix. A route hook stands for
 // the place where it was added, so each one from `from` on is replaced by
 // one for the new place; `placed` has the ones that were made already, so
@@ -521,6 +622,10 @@ interface RouteRecord {
 	prefix?: string;
 	// Whether a route hook added it.
 	generated?: boolean;
+	// For an alias: the pattern of the route that was written out, and the
+	// parameters that every request has, which its first hook sets.
+	aliasOf?: string;
+	params?: Readonly<Record<string, string>>;
 }
 
 // What `onNoRoute` was given, as it is kept: where it answers (`/` is
@@ -1313,6 +1418,8 @@ export class App<
 		for (const { hook, before, routes: indexes } of order) {
 			let running = true;
 			const seen = new Map<ResolvedRoute, number>();
+			// The routes as they were before this hook used anything for them.
+			const received = new Map<ResolvedRoute, RouteRecord>();
 			for (const index of indexes) {
 				const route = routes[index]!;
 				let resolved = shown.get(route);
@@ -1322,11 +1429,13 @@ export class App<
 						route.pattern,
 						route.prefix ?? "/",
 						route.generated === true,
+						route.aliasOf,
 						route.hooks,
 					);
 					shown.set(route, resolved);
 				}
 				seen.set(resolved, index);
+				received.set(resolved, route);
 			}
 			// How many hooks each route was given, so that they stay in order.
 			const used = new Map<number, number>();
@@ -1366,6 +1475,109 @@ export class App<
 							hooks.splice(hooks.indexOf(hook) + 1 + count, 0, ...added);
 							// A route of the app is not changed: the handler has its own.
 							routes[index] = { ...route, hooks };
+						},
+						alias: (
+							resolved: ResolvedRoute,
+							pattern: string,
+							options: AliasOptions<any> = {},
+						) => {
+							if (!running) {
+								throw new Error(
+									"A route can only be given an alias while the onRoutesResolved hook runs",
+								);
+							}
+							const route = received.get(resolved);
+							if (!route) {
+								throw new TypeError(
+									"An alias can only be added for a route that was passed to the hook",
+								);
+							}
+							const method = options.method ?? route.method;
+							checkMethod(method, pattern);
+							const { names } = parsePattern(pattern);
+							const where = `Alias ${method} ${pattern} of ${route.pattern}`;
+
+							const chain = options.use;
+							if (chain instanceof App) {
+								throw new TypeError(
+									`${where}: a chain that is used for an alias cannot have routes of its own`,
+								);
+							}
+							const added = chain ? hooksOf(chain) : [];
+							if (added.some((hook) => hook.type === ON_ROUTES_RESOLVED)) {
+								throw new TypeError(`${where}: ${LATE_ROUTE_HOOK}`);
+							}
+
+							const params: Record<string, string> = {};
+							// Those of the route, when it is an alias itself, are
+							// there unless the pattern has them.
+							for (const name in route.params) {
+								if (!names.includes(name)) params[name] = route.params[name]!;
+							}
+							for (const name in options.params) {
+								if (names.includes(name)) {
+									throw new TypeError(
+										`${where}: the parameter "${name}" is both in the pattern and in \`params\``,
+									);
+								}
+								params[name] = options.params[name]!;
+							}
+							if (!added.some((hook) => hook.key === "params")) {
+								for (const name of parsePattern(route.pattern).names) {
+									if (names.includes(name) || Object.hasOwn(params, name)) {
+										continue;
+									}
+									throw new TypeError(
+										`${where}: the parameter "${name}" is missing. Add it to the pattern, or give its value in \`params\``,
+									);
+								}
+							}
+
+							const prefix = aliasPrefix(route, pattern, options.prefix);
+							const handler = route.hooks.at(-1)!;
+							if (
+								prefix === undefined &&
+								(handler.fn as { [STRIPS_PREFIX]?: boolean })[STRIPS_PREFIX]
+							) {
+								throw new TypeError(
+									`${where}: the route's handler removes the prefix "${route.prefix}" from the path, and the alias has another. Give the alias's own in \`prefix\``,
+								);
+							}
+
+							// The hooks go where this hook is. The meta goes last,
+							// so that it wins over the route's. An alias with
+							// parameters begins with the hook that sets them, and
+							// an alias of it gets its own.
+							const hooks = route.hooks.slice(route.params ? 1 : 0, -1);
+							hooks.splice(
+								hooks.indexOf(hook) + 1,
+								0,
+								...added.filter((hook) => hook.type !== META),
+							);
+							hooks.push(...added.filter((hook) => hook.type === META));
+							hooks.push(handler);
+
+							const alias: RouteRecord = {
+								method,
+								pattern,
+								hooks,
+								prefix: prefix ?? "/",
+								generated: true,
+								aliasOf: route.aliasOf ?? route.pattern,
+							};
+							if (Object.keys(params).length > 0) {
+								alias.params = params;
+								// Before every other hook, and in the context that
+								// they all begin with, so that no other route pays
+								// for it.
+								hooks.unshift(
+									handlerHook((ctx: { params: object }) => {
+										ctx.params = { ...ctx.params, ...params };
+									}),
+								);
+							}
+							routes.push(alias);
+							show(alias, routes.length - 1);
 						},
 						add: (method: string, pattern: string, ...args: any[]) => {
 							if (!running) {
@@ -1447,6 +1659,7 @@ export class App<
 				route.pattern,
 				route.prefix ?? "/",
 				route.generated === true,
+				route.aliasOf,
 				route.hooks,
 			));
 		};

@@ -1,4 +1,8 @@
-import type { Awaitable, ResolvedRoute } from "../composer.ts";
+import {
+	STRIPS_PREFIX,
+	type Awaitable,
+	type ResolvedRoute,
+} from "../composer.ts";
 import { bartok } from "../http.ts";
 import type { Mount } from "../mount.ts";
 import type { BartokRequest, BaseContext } from "../request.ts";
@@ -264,6 +268,9 @@ export function makeProxy<Ctx extends BaseContext = BaseContext>(
 			return new BartokResponse(null, { status: error === late ? 504 : 502 });
 		}
 	};
+
+	// For an alias of a route with this handler.
+	(handler as { [STRIPS_PREFIX]?: boolean })[STRIPS_PREFIX] = stripPrefix;
 
 	// As in `mount()`: the types of a route are worked out from a context
 	// that is known.

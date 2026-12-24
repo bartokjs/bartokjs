@@ -1,6 +1,7 @@
 export { App, defineApp } from "./app.ts";
 
 export type {
+	AliasOptions,
 	AppHandlerOptions,
 	AppKind,
 	ResolvedRoutes,

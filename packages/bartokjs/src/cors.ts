@@ -401,11 +401,19 @@ function preflight<T>(
 		if (origin === null || method === null) return otherwise();
 		const route = find(method, ctx.request.path);
 		// Not there for a route from before `cors()`, which shares nothing.
-		const path = route && paths.get(route.pattern);
+		let path = route && paths.get(route.pattern);
+		let policy: Policy | false | undefined;
+		if (path) {
+			policy = path.methods.has(method)
+				? path.methods.get(method)!
+				: path.every;
+		} else if (route?.aliasOf !== undefined) {
+			// An alias from a route hook before `cors()`, which runs after it.
+			// Its policy may be another than that of the route.
+			path = paths.get(route.aliasOf);
+			policy = policyOf.get(route);
+		}
 		if (!path) return otherwise();
-		const policy = path.methods.has(method)
-			? path.methods.get(method)!
-			: path.every;
 		if (!policy) return otherwise();
 
 		const answer = (allowed: string | undefined) => {

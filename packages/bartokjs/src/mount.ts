@@ -1,5 +1,9 @@
 import type { App, RouteDef } from "./app.ts";
-import type { Awaitable, ResolvedRoute } from "./composer.ts";
+import {
+	STRIPS_PREFIX,
+	type Awaitable,
+	type ResolvedRoute,
+} from "./composer.ts";
 import { bartok, type HttpKind } from "./http.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { isValidHost } from "./request-target.ts";
@@ -177,6 +181,8 @@ export function mount<Ctx extends BaseContext = BaseContext>(
 
 		return fetchHandler(web, ctx);
 	};
+	// For an alias of a route with this handler.
+	(handler as { [STRIPS_PREFIX]?: boolean })[STRIPS_PREFIX] = stripPrefix;
 
 	// The types of a route are worked out from a context that is known,
 	// which the one of a function with a type parameter is not: what this
