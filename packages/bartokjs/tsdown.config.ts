@@ -16,6 +16,7 @@ export default defineConfig([
 			cors: "./src/cors.ts",
 			csrf: "./src/csrf.ts",
 			deno: "./src/adapter-deno/index.ts",
+			"disk-cache": "./src/disk-cache/index.ts",
 			"disk-storage": "./src/disk-storage/index.ts",
 			etag: "./src/etag/index.ts",
 			fastly: "./src/adapter-fastly/index.ts",

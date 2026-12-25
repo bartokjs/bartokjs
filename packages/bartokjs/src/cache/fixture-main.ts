@@ -2,6 +2,10 @@
 // runtime: checks of `cache()` behind a real server, with a client in the
 // same runtime. The tests start a fixture and read what it prints.
 import assert from "node:assert/strict";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { diskCacheStore } from "../disk-cache/disk-cache-store.ts";
 import { bartok } from "../http.ts";
 import { BartokResponse, json, text } from "../response.ts";
 import {
@@ -338,6 +342,27 @@ const checks: Record<string, Check> = {
 				await server.close({ force: true });
 			}
 		},
+
+	"the store in a directory keeps them, and sends them as files": async (
+		serve,
+	) => {
+		const directory = await mkdtemp(join(tmpdir(), "bartok-disk-cache-"));
+		try {
+			await keepsAll(serve, { storage: diskCacheStore({ directory }) });
+
+			// A body of each kind is a file there, with one beside it that
+			// says what the response is.
+			const names = await readdir(directory, { recursive: true });
+			const headers = names.filter((name) => name.endsWith(".json"));
+			assert.equal(headers.length, kinds.length + 1);
+			assert.equal(
+				names.filter((name) => /\.[0-9a-f]{16}$/.test(name)).length,
+				headers.length,
+			);
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	},
 
 	"the cache of the platform keeps them where there is one, and where there is none that is reported and the routes answer":
 		async (serve, runtime: Runtime) => {

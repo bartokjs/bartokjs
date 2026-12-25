@@ -56,13 +56,3 @@ export interface CachedResponse {
 	headers: [name: string, value: string][];
 	body: string | Uint8Array | AsyncIterable<Uint8Array> | null;
 }
-
-/**
- * Functions that a store of strings serializes a value with and parses it
- * back with. By default, the store uses JSON that preserves bytes (see
- * `stringifyCached()`).
- */
-export interface CacheSerializationOptions {
-	stringify(value: unknown): string;
-	parse(text: string): unknown;
-}

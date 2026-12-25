@@ -2,7 +2,21 @@ import { printError, type Awaitable } from "../composer.ts";
 import type { BartokRequest } from "../request.ts";
 import type { CacheEntry, CacheStore } from "./store.ts";
 
-export interface ComputeCachedOptions<T> {
+/**
+ * A pair of functions that `computeCached()` calls: `serialize()` on a
+ * value before the store is given it, and `deserialize()` on what the store
+ * returned. Either can return a promise.
+ *
+ * `deserialize()` takes what `serialize()` returns. The return type of
+ * `deserialize()` is not checked: the value's type is the return type of
+ * `compute`.
+ */
+export interface CacheSerialization<T = any, Stored = any> {
+	serialize(value: T): Awaitable<Stored>;
+	deserialize(stored: Stored): unknown;
+}
+
+export interface ComputeCachedOptions<T, Stored = T> {
 	/**
 	 * The request's context, or `null` outside of a request. Required, so
 	 * that it is not left out by mistake. With a context, the work that
@@ -13,7 +27,7 @@ export interface ComputeCachedOptions<T> {
 	 */
 	ctx: { request: Pick<BartokRequest, "waitUntil" | "reportError"> } | null;
 	/** The store that keeps the value. */
-	storage: CacheStore<CacheEntry<T>>;
+	storage: CacheStore<CacheEntry<NoInfer<Stored>>>;
 	/** The key that the value is stored under. */
 	key: string;
 	/** Computes the value, when the store has no valid value. */
@@ -44,6 +58,33 @@ export interface ComputeCachedOptions<T> {
 	 * entry is removed when its `compute` settles.
 	 */
 	inflightMap?: Map<string, Promise<unknown>>;
+	/**
+	 * Serializes the value before the store is given it, and deserializes
+	 * what the store returned. By default, the store is given the value
+	 * itself: the memory store keeps the object, and the Redis and KV stores
+	 * write it as JSON, so a `Date` comes back as a string, and a `Map` or
+	 * a `Uint8Array` inside the value as a plain object. A value that is
+	 * itself a string or a `Uint8Array` is stored unchanged.
+	 *
+	 * - `{ serialize: structuredClone, deserialize: structuredClone }`
+	 *   copies the value on its way into the memory store and out of it, so
+	 *   a caller that changes its value does not change another caller's.
+	 * - The `node:v8` module (`serialization: v8`, after
+	 *   `import * as v8 from "node:v8"`) preserves what `structuredClone()`
+	 *   preserves, in a database too. Bun writes a different format than
+	 *   Node and Deno, so they cannot read each other's values.
+	 * - Any other pair of functions, such as those of devalue. The Redis and
+	 *   KV stores store the string or the bytes that `serialize()` returns
+	 *   unchanged, and return bytes as a `Uint8Array`.
+	 *
+	 * If `deserialize()` throws, the value is treated as missing, and the
+	 * error is reported. If `serialize()` throws, the store is left without
+	 * the value, and the error is reported. The call that computed a value
+	 * returns that value, not a copy.
+	 */
+	// The value's type is that of `compute` alone: a function that takes
+	// anything, as `structuredClone()`, would make it `unknown`.
+	serialization?: CacheSerialization<NoInfer<T>, Stored>;
 }
 
 // By how much longer a value is kept when it may be made again early, in
@@ -74,10 +115,12 @@ const XFETCH_PADDING_FACTOR = 5;
  * The value's type is the return type of `compute`. The type is a claim
  * about what the store returns, and it is not checked.
  */
-export async function computeCached<T>(
-	options: ComputeCachedOptions<T>,
+export async function computeCached<T, Stored = T>(
+	options: ComputeCachedOptions<T, Stored>,
 ): Promise<T> {
-	const { ctx, storage, key, compute, xfetchBeta, inflightMap } = options;
+	const { ctx, key, compute, xfetchBeta, inflightMap, serialization } = options;
+	// What the store keeps is the value itself without `serialization`.
+	const storage = options.storage as CacheStore<CacheEntry<unknown>>;
 	const ttl = options.ttl * 1000;
 	const swr = (options.swr ?? 0) * 1000;
 
@@ -122,9 +165,13 @@ export async function computeCached<T>(
 		if (xfetchBeta) keep += delta * xfetchBeta * XFETCH_PADDING_FACTOR;
 
 		try {
+			const stored = serialization
+				? await serialization.serialize(value)
+				: value;
+
 			await storage.setItem(
 				key,
-				{ value, expiry: Date.now() + ttl, delta },
+				{ value: stored, expiry: Date.now() + ttl, delta },
 				keep,
 			);
 		} catch (error) {
@@ -134,7 +181,7 @@ export async function computeCached<T>(
 		return value;
 	}
 
-	let entry: CacheEntry<T> | null | undefined;
+	let entry: CacheEntry<unknown> | null | undefined;
 	try {
 		entry = await storage.getItem(key);
 	} catch (error) {
@@ -144,6 +191,20 @@ export async function computeCached<T>(
 	if (entry === null || entry === undefined) return revalidate();
 
 	const now = Date.now();
+	// What is too old to be given is not read.
+	if (!(entry.expiry + swr > now)) return revalidate();
+
+	let value: T;
+	if (serialization) {
+		try {
+			value = (await serialization.deserialize(entry.value as Stored)) as T;
+		} catch (error) {
+			report(error);
+			return revalidate();
+		}
+	} else {
+		value = entry.value as T;
+	}
 
 	if (entry.expiry > now) {
 		// The logarithm is below zero, so this is the time now and a stretch
@@ -157,13 +218,9 @@ export async function computeCached<T>(
 			behind(revalidate());
 		}
 
-		return entry.value;
+		return value;
 	}
 
-	if (entry.expiry + swr > now) {
-		behind(revalidate());
-		return entry.value;
-	}
-
-	return revalidate();
+	behind(revalidate());
+	return value;
 }

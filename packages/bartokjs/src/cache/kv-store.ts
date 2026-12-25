@@ -1,6 +1,22 @@
-import type { KvNamespace } from "../session/kv-store.ts";
-import { parseCached, stringifyCached } from "./serialization.ts";
-import type { CacheSerializationOptions, CacheStore } from "./store.ts";
+import type { Awaitable } from "../composer.ts";
+import { decodeCached, encodeCached } from "./serialization.ts";
+import type { CacheStore } from "./store.ts";
+
+/**
+ * The part of a key-value store that `kvCacheStore()` uses. A Cloudflare
+ * Workers KV namespace implements it as it is.
+ *
+ * Unlike the session store's `KvNamespace`, it takes and returns bytes.
+ */
+export interface KvCacheNamespace {
+	get(key: string, type: "arrayBuffer"): Awaitable<ArrayBuffer | null>;
+	put(
+		key: string,
+		value: Uint8Array,
+		options: { expirationTtl: number },
+	): Awaitable<unknown>;
+	delete(key: string): Awaitable<unknown>;
+}
 
 export interface KvCacheStoreOptions {
 	/**
@@ -9,7 +25,6 @@ export interface KvCacheStoreOptions {
 	 * @default "cache:"
 	 */
 	prefix?: string;
-	serialization?: CacheSerializationOptions;
 }
 
 // KV takes no key that is longer, in bytes.
@@ -40,29 +55,30 @@ function fits(key: string): boolean {
  *   minute, according to Cloudflare), so `removeItem` does not remove a
  *   value from every location at once.
  * - A key longer than 512 bytes, including its prefix, is not stored.
+ *
+ * An entry is written as bytes (see `encodeCached()`), so the body of a
+ * cached response is stored at its own size.
  */
 export function kvCacheStore(
-	namespace: KvNamespace,
+	namespace: KvCacheNamespace,
 	options: KvCacheStoreOptions = {},
 ): CacheStore {
 	const { prefix = "cache:" } = options;
-	const stringify = options.serialization?.stringify ?? stringifyCached;
-	const parse = options.serialization?.parse ?? parseCached;
 
 	return {
 		async getItem(key) {
 			key = prefix + key;
 			if (!fits(key)) return undefined;
 
-			const text = await namespace.get(key);
-			return text === null ? undefined : parse(text);
+			const bytes = await namespace.get(key, "arrayBuffer");
+			return bytes === null ? undefined : decodeCached(new Uint8Array(bytes));
 		},
 
 		async setItem(key, value, ttl) {
 			key = prefix + key;
 			if (!fits(key)) return;
 
-			await namespace.put(key, stringify(value), {
+			await namespace.put(key, encodeCached(value), {
 				expirationTtl: Math.max(Math.ceil(ttl / 1000), 60),
 			});
 		},

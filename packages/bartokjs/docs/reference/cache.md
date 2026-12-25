@@ -50,16 +50,61 @@ const app = bartok()
 
 The stores:
 
-| Store                     | Where the responses are stored                                                    |                                                                                                                                                                                                |
-| ------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `memoryCacheStore()`      | In the process's memory.                                                          | At most `maxEntries` entries (1,000) and about `maxSize` bytes (64 MiB). The least recently used entry is evicted first. Each process has its own store.                                       |
-| `redisCacheStore(client)` | In Redis or Valkey, as strings.                                                   | It takes the clients that the session store takes: ioredis, iovalkey, or node-redis from version 4. Keys are prefixed with `cache:` (`prefix`).                                                |
-| `kvCacheStore(namespace)` | In Cloudflare Workers KV, or in anything that has its `get`, `put`, and `delete`. | It's created for each request, from the binding. KV keeps a key for at least a minute, and a change takes a while to reach every location. Keys are prefixed with `cache:`.                    |
-| `webCacheStore()`         | In the platform's cache (`caches`), as responses.                                 | Cloudflare Workers (`caches.default`, or a named cache with `name`), Netlify's functions, and Deno. It only works with `cache()`. A body is passed on as a stream, and isn't read into memory. |
+| Store                           | Where the responses are stored                    |                                                                                                                                                                                                              |
+| ------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `memoryCacheStore()`            | In the process's memory.                          | At most `maxEntries` entries (1,000) and about `maxSize` bytes (64 MiB). The least recently used entry is evicted first. Each process has its own store.                                                     |
+| `redisCacheStore(client)`       | In Redis or Valkey, as bytes.                     | It takes the clients that the session store takes: ioredis, iovalkey, or node-redis from version 4. Keys are prefixed with `cache:` (`prefix`). See [Bodies in Redis and in KV](#bodies-in-redis-and-in-kv). |
+| `kvCacheStore(namespace)`       | In Cloudflare Workers KV, as bytes.               | It's created for each request, from the binding. KV keeps a key for at least a minute, and a change takes a while to reach every location. Keys are prefixed with `cache:`.                                  |
+| `webCacheStore()`               | In the platform's cache (`caches`), as responses. | Cloudflare Workers (`caches.default`, or a named cache with `name`), Netlify's functions, and Deno. It only works with `cache()`. A body is passed on as a stream, and isn't read into memory.               |
+| `diskCacheStore({ directory })` | In a directory on disk, as files.                 | From `bartokjs/disk-cache`, on Node, Bun, and Deno. It only works with `cache()`. A body is sent as a file, and isn't read into memory. See [Caching on disk](#caching-on-disk).                             |
 
 - **A platform's cache is local to one location.** On Cloudflare and on Netlify, it's the cache of a data center or a region, and `removeItem` only removes an entry from that one. On Netlify, a deployment empties the cache. Deno keeps the cache on a disk and never evicts an entry by itself: The store deletes an expired entry when it's requested, and an entry that nobody requests again stays.
 - **One client, several caches.** The prefix belongs to the store, so two stores on one client with two prefixes are two caches. Give the responses and the values of `computeCached` different prefixes when they share a client, because a path can be a key in both.
-- **A custom store** is an object with `getItem(key)`, `setItem(key, value, ttl)`, and `removeItem(key)` if the store can remove. The names are those of the Web Storage API and of [unstorage](https://unstorage.unjs.io). The store is told how many milliseconds to keep a value, and it may drop the value sooner or later than that, because every cached entry records its own expiry time. A store that keeps strings writes a value with `stringifyCached()` and reads it with `parseCached()`. These two are JSON functions that preserve bytes, which is what the body of a streamed response is cached as.
+- **A custom store** is an object with `getItem(key)`, `setItem(key, value, ttl)`, and `removeItem(key)` if the store can remove. The names are those of the Web Storage API and of [unstorage](https://unstorage.unjs.io). The store is told how many milliseconds to keep a value, and it may drop the value sooner or later than that, because every cached entry records its own expiry time. A store that can't keep an object writes an entry with `encodeCached()` and reads it with `decodeCached()` if it keeps bytes, or with `stringifyCached()` and `parseCached()` if it only keeps strings. All four are JSON functions that preserve the body of a cached response, which is a `Uint8Array` when the response was streamed. See [Writing a store](../extending/writing-a-store.md) for an example.
+
+### Bodies in Redis and in KV
+
+`redisCacheStore()` and `kvCacheStore()` write an entry as bytes: its JSON, followed by the body of the response as it is. A cached image takes as much space in the database as the image has bytes. A response without a body is plain JSON, and so is a value of `computeCached()` that isn't a string or a `Uint8Array`.
+
+- **`redisCacheStore()` requires a client that can read bytes**: ioredis, iovalkey, or node-redis from version 5. With any other client, it writes every entry as a string, and a body that isn't valid UTF-8 text is written in Base64, which takes a third more space and has to be decoded on every read. Nothing warns you about it. The clients that get strings are node-redis 4, a client that reaches the database over HTTP, and an object of your own that only has `get`, `setex`, and `del`.
+- **Use one client library for the stores that share a prefix.** A store whose client reads bytes also reads the entries that a store with a strings-only client wrote. A store whose client reads strings can't read an entry that the other kind of store wrote with a body. It throws, so the cache reports the error and treats the entry as missing.
+- **`kvCacheStore()` requires a namespace that takes and returns bytes**, as a Workers KV namespace does: `put(key, bytes, options)` and `get(key, "arrayBuffer")`. Its type, `KvCacheNamespace`, says so, and a namespace that only keeps strings is a type error. That's a difference from `KvSessionStore`, which keeps strings.
+- **Neither store has an option for the format.** A store can't tell a response from a value, so an option there would also change how a response is written. See [Serializing a value](#serializing-a-value) for how to choose the format of a value.
+
+### Caching on disk
+
+`diskCacheStore()` is for responses that are costly to compute and too large or too many to keep in memory, such as resized images. It's in an entry of its own, `bartokjs/disk-cache`, because it needs a file system. The responses survive a restart, and several processes can share the directory.
+
+```ts
+import { bartok } from "bartokjs";
+import { cache } from "bartokjs/cache";
+import { diskCacheStore } from "bartokjs/disk-cache";
+
+const images = diskCacheStore({
+  directory: "./.cache/images",
+  maxSize: 1024 * 1024 * 1024,
+});
+
+void images.sweep();
+setInterval(() => void images.sweep(), 60 * 60 * 1000).unref();
+
+const app = bartok()
+  .use(
+    cache({
+      storage: images,
+      ttl: 30 * 24 * 60 * 60,
+      maxSize: 10 * 1024 * 1024,
+    }),
+  )
+  .get("/images/{name}", (ctx) => resized(ctx.params.name));
+```
+
+- **A response is stored as two files.** A JSON file has its status, its headers, and its expiry time. The other file is the body and nothing else. A response from the cache has a body that's marked as that file, as the body of [`file()`](files.md) is, so an adapter sends it in the most efficient way that its runtime has.
+- **The store doesn't remove anything by itself.** A response whose time is up isn't returned, and its files stay in the directory. `sweep()` removes them, along with the files that a crashed program left behind, and returns the number of responses that it removed. Bartok never calls `sweep()` for you. Call it when the program starts, and periodically after that.
+- **`maxSize` limits the total size of the stored bodies**, in bytes. `sweep()` enforces it: After it has removed the expired responses, it removes the responses that were stored longest ago until the rest fits. That's the oldest response, and not the least recently used one. Between two sweeps, the directory can grow beyond the limit. Without `maxSize`, `sweep()` only removes expired responses.
+- **A response that's replaced gets a new file for its body.** The old file is removed a minute later. A request that was already given the old response is still sent its complete body.
+- **`cache()` has a `maxSize` of its own** for the body of a single response, which is 1 MiB by default. Raise it for larger responses, as the example does.
+- **It doesn't work with `computeCached()`**, because it only stores responses.
 
 ## Caching a value
 
@@ -84,4 +129,36 @@ app.get("/stats", async (ctx) => {
 - **`ctx`** is required: the request's context, or `null` outside of a request. With `null`, nothing waits for the background work, and its errors are printed.
 - **`inflightMap`** is a `Map` that you keep between the calls, at the top level of a module. With it, concurrent calls for the same key share one `compute`.
 - **The type** of the value is the return type of `compute`. It's a claim about what the store returns, and it isn't checked.
-- **A memory store returns the value itself**, not a copy: If one caller changes it, the next caller gets the changed value.
+- **A memory store returns the value itself**, not a copy: If one caller changes it, the next caller gets the changed value. `serialization` can copy it.
+
+### Serializing a value
+
+By default, `computeCached()` gives the value to the store as it is. The memory store keeps the object itself. The Redis and KV stores write it as JSON: A `Date` comes back as a string, a `Map` or a `Set` as an empty object, and a `Uint8Array` inside the value as a plain object. So the call that computed a value returns it with its `Date`, and every call after it returns a string in its place. A value that is itself a string or a `Uint8Array` is stored as it is.
+
+`serialization` is a pair of functions. `serialize(value)` runs before the store is given the value, and `deserialize(stored)` runs on what the store returned:
+
+```ts
+import * as v8 from "node:v8";
+import { computeCached } from "bartokjs/cache";
+
+app.get("/stats", async (ctx) => {
+  const stats = await computeCached({
+    ctx,
+    storage,
+    key: "stats",
+    compute: () => db.computeStats(),
+    ttl: 60,
+    serialization: v8,
+  });
+
+  return json({ since: stats.since.getTime(), visits: stats.visits });
+});
+```
+
+- **`node:v8`** has both functions by those names, so the module itself is the option. It keeps what `structuredClone()` keeps: a `Date`, a `Map`, a `Set`, a `BigInt`, `undefined`, and typed arrays. It's available on Node, Bun, and Deno, and not on Cloudflare Workers or Fastly Compute. For a value that JSON keeps whole, the default is faster: On Node, `node:v8` takes about two and a half times as long to write a thousand small objects, and one and a half times as long to read them.
+- **Bun writes a different format than Node and Deno.** A value that one of them wrote can't be read by the other, so don't share a database between a server on Bun and a server on Node or Deno with this option.
+- **`{ serialize: structuredClone, deserialize: structuredClone }`** copies a value on its way into the memory store and out of it. A caller that changes its value doesn't change anyone else's. A copy costs about a millisecond for a thousand small objects on Node.
+- **Any pair of functions works**, such as those of [devalue](https://github.com/sveltejs/devalue). The Redis and KV stores keep the string or the `Uint8Array` that `serialize` returns as it is, and bytes come back as a `Uint8Array`. Either function can return a promise.
+- **If `deserialize` throws, the value is treated as missing** and computed again, and the error is reported. That's what happens to a value in a format that a newer version of your program no longer reads. If `serialize` throws, the caller still gets the value, the store is left without it, and the error is reported.
+- **The call that computed a value returns that value**, and not a copy of it.
+- **`cache()` has no such option.** A response is always stored with its body's bytes.

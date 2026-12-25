@@ -13,7 +13,11 @@ let origin: string;
 beforeAll(async () => {
 	child = spawn(
 		"node",
-		[new URL("./runner.ts", import.meta.url).pathname, "cache-worker.ts"],
+		[
+			new URL("./runner.ts", import.meta.url).pathname,
+			"cache-worker.ts",
+			JSON.stringify({ kv: ["CACHE"] }),
+		],
 		{ stdio: ["pipe", "pipe", "inherit"] },
 	);
 
@@ -202,6 +206,62 @@ describe("the cache of the platform in workerd", () => {
 
 		await sleep(1100);
 		expect(await n()).toBe(2);
+		expect((await seen()).reported).toEqual([]);
+	});
+});
+
+describe("the store in a namespace of Workers KV in workerd", () => {
+	async function inNamespace(): Promise<Record<string, number[]>> {
+		return (await (await get("/kv-kept")).json()) as never;
+	}
+
+	test("keeps the body of a response as its bytes, and gives it again as it was", async () => {
+		const first = await get("/kv/bytes");
+		expect(new Uint8Array(await first.arrayBuffer())).toEqual(
+			new Uint8Array([0, 255, 1, 128]),
+		);
+		await kept();
+
+		const second = await get("/kv/bytes");
+		expect(second.headers.get("age")).not.toBeNull();
+		expect(new Uint8Array(await second.arrayBuffer())).toEqual(
+			new Uint8Array([0, 255, 1, 128]),
+		);
+
+		// In the namespace: the byte that says so, JSON, and the body at
+		// the end as it is.
+		const [bytes = []] = Object.values(await inNamespace());
+		expect(bytes[0]).toBe(1);
+		expect(bytes.slice(-4)).toEqual([0, 255, 1, 128]);
+
+		const { asked, reported } = await seen();
+		expect(asked["/kv/bytes"]).toBe(1);
+		expect(reported).toEqual([]);
+	});
+
+	test.each(["text", "json", "stream", "missing", "nothing"])(
+		"keeps a response whose body is %s",
+		async (kind) => {
+			const first = await get(`/kv/${kind}`);
+			const body = await first.text();
+			await kept();
+
+			const second = await get(`/kv/${kind}`);
+			expect(second.status).toBe(first.status);
+			expect(second.headers.get("content-type")).toBe(
+				first.headers.get("content-type"),
+			);
+			expect(await second.text()).toBe(body);
+			expect((await seen()).asked[`/kv/${kind}`]).toBe(1);
+		},
+	);
+
+	test("a value of `computeCached()` that is bytes is kept as it is", async () => {
+		expect(await (await get("/kv-value/made")).json()).toEqual([7, 0, 255]);
+		await kept();
+		expect(await (await get("/kv-value/made")).json()).toEqual([7, 0, 255]);
+
+		expect((await inNamespace())["cache:made"]!.slice(-3)).toEqual([7, 0, 255]);
 		expect((await seen()).reported).toEqual([]);
 	});
 });

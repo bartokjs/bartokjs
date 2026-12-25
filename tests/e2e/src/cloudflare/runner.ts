@@ -8,7 +8,8 @@
 // worker runs before the assets are looked at (`workerFirst`), and what the
 // assets answer when they have nothing (`notFound`); the binding is
 // `ASSETS`. And Durable Objects (`durableObjects`): the class that the
-// worker exports for each binding.
+// worker exports for each binding. And namespaces of Workers KV (`kv`), by
+// the names of their bindings.
 //
 // workerd is the runtime and not the platform: in front of a worker that is
 // deployed stands Cloudflare's edge, which has parsed the request and made
@@ -30,6 +31,7 @@ const given = process.argv[3]
 			workerFirst?: boolean;
 			notFound?: "single-page-application" | "404-page" | "none";
 			durableObjects?: Record<string, string>;
+			kv?: string[];
 		})
 	: undefined;
 const assets = given?.directory
@@ -43,6 +45,7 @@ const miniflare = new Miniflare({
 	compatibilityFlags: ["nodejs_compat"],
 	bindings: { GREETING: "Hello from a binding" },
 	...(given?.durableObjects && { durableObjects: given.durableObjects }),
+	...(given?.kv && { kvNamespaces: given.kv }),
 	...(assets && {
 		assets: {
 			directory: new URL(assets.directory, import.meta.url).pathname,

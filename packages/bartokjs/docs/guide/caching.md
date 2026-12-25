@@ -104,6 +104,8 @@ const app = bartok().get("/stats", async (ctx) => {
 
 The value has the type of what `compute` returns. `ctx` is the context of the request, or `null` when you call it outside of one.
 
+A memory store returns the object that `compute` returned. A store in a database returns what JSON keeps of it, so a `Date` comes back as a string. The `serialization` option changes how the value is stored. See [Serializing a value](../reference/cache.md#serializing-a-value) for what you can pass to it.
+
 ## When everything expires at once
 
 With a `ttl` alone, a response is there, and then it isn't. Everybody who comes in the moment after waits for a new one. Two options take the edge off that:
@@ -131,6 +133,11 @@ Both do their work behind a response that's already been sent, with [`waitUntil`
 | `redisCacheStore(client)` | In Redis or Valkey             | For more than one server                       |
 | `kvCacheStore(namespace)` | In Cloudflare Workers KV       | Keeps nothing for less than a minute           |
 | `webCacheStore()`         | In the platform's own `caches` | Cloudflare Workers, Netlify, Deno              |
+| `diskCacheStore(options)` | In a directory on disk         | For large responses, like resized images       |
+
+`diskCacheStore` comes from `bartokjs/disk-cache`, since it needs a file system, and the others from `bartokjs/cache`. It never removes anything by itself, so you call its `sweep()` on a timer. See [Caching on disk](../reference/cache.md#caching-on-disk) for how it stores a response and how to limit its size.
+
+`redisCacheStore` and `kvCacheStore` store a response's body as bytes, at its own size. With a Redis client that can't read bytes, such as node-redis 4, `redisCacheStore` stores a binary body in Base64, which is a third larger. See [Bodies in Redis and in KV](../reference/cache.md#bodies-in-redis-and-in-kv) for the clients that can.
 
 For anywhere else, [a store of your own](../extending/writing-a-store.md#a-cache-store) is three small functions.
 

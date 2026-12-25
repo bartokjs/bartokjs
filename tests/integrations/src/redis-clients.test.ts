@@ -7,7 +7,14 @@
 // the core, and is skipped without it.
 import { bartok, json, text } from "bartokjs";
 import { cookie } from "bartokjs/cookie";
-import { cache, redisCacheStore, type RedisClient } from "bartokjs/cache";
+import {
+	cache,
+	computeCached,
+	encodeCached,
+	redisCacheStore,
+	stringifyCached,
+	type RedisClient,
+} from "bartokjs/cache";
 import { createFetchHandler } from "bartokjs/fetch";
 import {
 	redisRateLimitStore,
@@ -26,6 +33,7 @@ import {
 	expectTypeOf,
 	it,
 } from "vitest";
+import * as v8 from "node:v8";
 
 const named = process.env.BARTOK_TEST_REDIS;
 const [host = "", port = ""] = (named ?? "").split(":");
@@ -187,6 +195,110 @@ describe.skipIf(!named).each(libraries)(
 				await store.setItem("b", entry, 1000);
 				await sleep(1300);
 				expect(await store.getItem("b")).toBeUndefined();
+			});
+
+			// Every byte there is, so that anything on the way that takes
+			// them for text shows.
+			const every = new Uint8Array(256).map((_, i) => i);
+
+			it("keeps the bytes of a value as they are, and gives them back", async () => {
+				const store = redisCacheStore(client, { prefix: run + "bytes:" });
+				const entry = {
+					value: {
+						status: 200,
+						statusText: "",
+						headers: [["content-type", "image/webp"]],
+						body: every,
+					},
+					expiry: 1,
+				};
+
+				await store.setItem("a", entry, 60_000);
+
+				const kept = await look.getBuffer(run + "bytes:a");
+				expect(new Uint8Array(kept!)).toEqual(encodeCached(entry));
+				expect(new Uint8Array(kept!.subarray(-256))).toEqual(every);
+
+				const back = (await store.getItem("a")) as typeof entry;
+				expect(back).toEqual(entry);
+				expect(back.value.body).toBeInstanceOf(Uint8Array);
+				expect(Buffer.isBuffer(back.value.body)).toBe(false);
+
+				// Another library's store reads it.
+				const other = redisCacheStore(look, { prefix: run + "bytes:" });
+				expect(await other.getItem("a")).toEqual(entry);
+			});
+
+			it("reads what a client that only reads strings wrote", async () => {
+				const store = redisCacheStore(client, { prefix: run + "strings:" });
+				const entry = {
+					value: { status: 200, statusText: "", headers: [], body: every },
+					expiry: 1,
+				};
+
+				await look.setex(run + "strings:a", 60, stringifyCached(entry));
+
+				expect(await store.getItem("a")).toEqual(entry);
+			});
+
+			it("keeps what `node:v8` wrote of a value, for `computeCached()`", async () => {
+				const compute = (): { at: Date; ids: Set<number> } => ({
+					at: new Date(++made),
+					ids: new Set([1, 2]),
+				});
+				const options = {
+					ctx: null,
+					storage: redisCacheStore(client, { prefix: run + "values:" }),
+					key: "a",
+					compute,
+					ttl: 60,
+					serialization: v8,
+				};
+
+				const first = await computeCached(options);
+				const second = await computeCached(options);
+
+				expect(second).toEqual(first);
+				expect(second).not.toBe(first);
+				expect(second.at).toBeInstanceOf(Date);
+				expect(second.ids.has(2)).toBe(true);
+			});
+
+			it("is what `cache()` keeps a response in, whatever its body", async () => {
+				let made = 0;
+				const app = bartok().get(
+					"/",
+					cache({
+						storage: redisCacheStore(client, { prefix: run + "images:" }),
+						ttl: 60,
+					}),
+					() => {
+						made++;
+						return new Response(every, {
+							headers: { "content-type": "image/webp" },
+						});
+					},
+				);
+				const handle = createFetchHandler(app.createHandler());
+
+				const first = await handle(new Request("http://localhost/"));
+				expect(new Uint8Array(await first.arrayBuffer())).toEqual(every);
+
+				// A body that is a stream is kept once it has been sent, behind
+				// the response.
+				let key: string | undefined;
+				await expect
+					.poll(async () => ([key] = await look.keys(run + "images:*")))
+					.toHaveLength(1);
+
+				// The body, as it is, at the end of what is in the database.
+				const kept = await look.getBuffer(key!);
+				expect(new Uint8Array(kept!.subarray(-256))).toEqual(every);
+
+				const second = await handle(new Request("http://localhost/"));
+				expect(second.headers.get("content-type")).toBe("image/webp");
+				expect(new Uint8Array(await second.arrayBuffer())).toEqual(every);
+				expect(made).toBe(1);
 			});
 
 			it("is what `cache()` keeps responses in", async () => {

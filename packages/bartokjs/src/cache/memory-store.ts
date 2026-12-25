@@ -53,7 +53,8 @@ interface Kept {
  *
  * The store keeps the value itself, not a copy. A caller that changes the
  * value that it got from the cache changes the value that the next caller
- * gets.
+ * gets. `computeCached()` copies a value on its way in and out when it is
+ * told to (`serialization`).
  */
 export function memoryCacheStore(
 	options: MemoryCacheStoreOptions = {},

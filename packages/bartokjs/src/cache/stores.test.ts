@@ -2,7 +2,12 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { kvCacheStore } from "./kv-store.ts";
 import { memoryCacheStore } from "./memory-store.ts";
 import { redisCacheStore } from "./redis-store.ts";
-import { parseCached, stringifyCached } from "./serialization.ts";
+import {
+	decodeCached,
+	encodeCached,
+	parseCached,
+	stringifyCached,
+} from "./serialization.ts";
 import type { CachedResponse, CacheEntry } from "./store.ts";
 import { webCacheStore, type WebCache } from "./web-cache-store.ts";
 
@@ -10,42 +15,240 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-describe("a value as a string", () => {
-	test("is JSON, in which bytes are kept", () => {
-		const value = {
-			text: "héllo",
-			list: [1, null, true],
-			nested: { bytes: new Uint8Array([104, 105]) },
-			binary: new Uint8Array([0, 255, 254, 128]),
-			empty: new Uint8Array(),
+// An entry of `cache()`, around a body.
+const entryOf = (body: CachedResponse["body"]): CacheEntry<CachedResponse> => ({
+	value: {
+		status: 200,
+		statusText: "",
+		headers: [["content-type", "image/webp"]],
+		body,
+	},
+	expiry: 1,
+	delta: 2,
+});
+
+// No text: a byte that no UTF-8 has, among others.
+const binary = new Uint8Array([0, 255, 254, 128]);
+const same = (a: unknown, b: Uint8Array) =>
+	a instanceof Uint8Array && Buffer.from(a).equals(b);
+
+describe("an entry as bytes", () => {
+	// What is before the part that is written as it is: a byte that no
+	// JSON begins with, what the part is, and the JSON with its length.
+	function framed(bytes: Uint8Array) {
+		const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(2);
+		return {
+			mark: bytes[0],
+			kind: bytes[1],
+			json: JSON.parse(
+				new TextDecoder().decode(bytes.subarray(6, 6 + length)),
+			) as unknown,
+			part: bytes.subarray(6 + length),
 		};
+	}
 
-		const text = stringifyCached(value);
-		const back = parseCached(text) as typeof value;
+	test("a response is its JSON, and its body after it as it is", () => {
+		const entry = entryOf(binary);
+		const bytes = encodeCached(entry);
 
-		expect(back).toEqual(value);
-		expect(back.nested.bytes).toBeInstanceOf(Uint8Array);
-		expect(back.binary).toBeInstanceOf(Uint8Array);
-		// What is text is written as text, and the rest in Base64.
-		expect(JSON.parse(text)).toMatchObject({
-			nested: { bytes: { "$bartok:utf8": "hi" } },
-			binary: { "$bartok:base64": "AP/+gA==" },
+		expect(framed(bytes)).toEqual({
+			mark: 1,
+			kind: 0,
+			json: { ...entry, value: { ...entry.value, body: null } },
+			part: binary,
 		});
+
+		const back = decodeCached(bytes) as typeof entry;
+		expect(back).toEqual(entry);
+		expect(back.value.body).toBeInstanceOf(Uint8Array);
+		// A part of what was read, and no copy.
+		expect((back.value.body as Uint8Array).buffer).toBe(bytes.buffer);
+		// What was given is as it was.
+		expect(entry.value.body).toBe(binary);
 	});
 
-	test("bytes that begin with a byte order mark come back with it", () => {
-		const bytes = new Uint8Array([0xef, 0xbb, 0xbf, 104, 105]);
+	test("a body that is a string is after the JSON as well, as UTF-8", () => {
+		const entry = entryOf('\uFEFF<p class="a">héllo: 1</p>');
+		const bytes = encodeCached(entry);
 
-		expect(parseCached(stringifyCached(bytes))).toEqual(bytes);
+		expect(framed(bytes)).toMatchObject({
+			mark: 1,
+			kind: 2,
+			part: new TextEncoder().encode(entry.value.body as string),
+		});
+		expect(decodeCached(bytes)).toEqual(entry);
+	});
+
+	test("a value that is bytes or a string is after the JSON, as what `serialize` returned is", () => {
+		for (const [value, kind] of [
+			[binary, 1],
+			["a string: héllo", 3],
+			["", 3],
+			[new Uint8Array(), 1],
+		] as const) {
+			const entry = { value, expiry: 1, delta: 2 };
+			const bytes = encodeCached(entry);
+
+			expect(framed(bytes)).toMatchObject({
+				mark: 1,
+				kind,
+				json: { value: null, expiry: 1, delta: 2 },
+			});
+			expect(decodeCached(bytes)).toEqual(entry);
+		}
+	});
+
+	test("anything else is its JSON alone, which anything reads", () => {
+		for (const entry of [
+			{ value: { text: "héllo", list: [1, null, true] }, expiry: 1 },
+			entryOf(null),
+			{ value: ["a", "b"], expiry: 1 },
+			{ value: 1, expiry: 1 },
+			{ value: null, expiry: 1 },
+			1,
+			"text",
+			null,
+			[binary.length],
+		]) {
+			expect(new TextDecoder().decode(encodeCached(entry))).toBe(
+				JSON.stringify(entry),
+			);
+			expect(decodeCached(encodeCached(entry))).toEqual(entry);
+		}
+
+		expect(decodeCached(encodeCached(undefined))).toBeNull();
+	});
+
+	test("bytes anywhere else in a value are not looked for, and are not kept as bytes", () => {
+		const entry = { value: { raw: new Uint8Array([1, 2]) }, expiry: 1 };
+
+		expect(decodeCached(encodeCached(entry))).toEqual({
+			value: { raw: { 0: 1, 1: 2 } },
+			expiry: 1,
+		});
 	});
 
 	test("a `Buffer` of Node is bytes as well, and many bytes are no trouble", () => {
 		const large = new Uint8Array(300_000).map((_, i) => (i * 7) % 256);
+		const back = decodeCached(encodeCached(entryOf(large))) as CacheEntry<
+			CachedResponse & { body: Uint8Array }
+		>;
+		expect(same(back.value.body, large)).toBe(true);
 
-		expect(parseCached(stringifyCached(Buffer.from([1, 2, 200])))).toEqual(
-			new Uint8Array([1, 2, 200]),
+		const buffer = decodeCached(
+			encodeCached({ value: Buffer.from([1, 2, 200]), expiry: 1 }),
+		) as CacheEntry<Uint8Array>;
+		expect(buffer.value).toEqual(new Uint8Array([1, 2, 200]));
+		expect(Buffer.isBuffer(buffer.value)).toBe(false);
+	});
+
+	test("what is read may be a `Buffer`, and a part of something larger", () => {
+		const entry = entryOf(binary);
+		const within = Buffer.concat([
+			Buffer.from([9, 9, 9]),
+			encodeCached(entry),
+		]).subarray(3);
+		const back = decodeCached(within) as typeof entry;
+
+		expect(back).toEqual(entry);
+		expect(Buffer.isBuffer(back.value.body)).toBe(false);
+	});
+
+	test("what is no entry of either kind is refused", () => {
+		expect(() => decodeCached(new Uint8Array())).toThrow(SyntaxError);
+		expect(() => decodeCached(new Uint8Array([1, 0]))).toThrow(SyntaxError);
+		expect(() => decodeCached(new Uint8Array([3, 4, 5]))).toThrow(SyntaxError);
+	});
+});
+
+describe("an entry as a string", () => {
+	const json = (entry: CacheEntry<unknown>, rest: unknown) =>
+		JSON.stringify({ ...entry, value: rest });
+
+	test("a response is its JSON, and its body after it: as text when it is text", () => {
+		const text = new TextEncoder().encode('<p class="a">héllo: 1</p>');
+		const entry = entryOf(text);
+		const head = json(entry, { ...entry.value, body: null });
+
+		const string = stringifyCached(entry);
+		expect(string).toBe(
+			`\u0002bt${head.length}:${head}<p class="a">héllo: 1</p>`,
 		);
-		expect(parseCached(stringifyCached(large))).toEqual(large);
+
+		const back = parseCached(string) as typeof entry;
+		expect(back).toEqual(entry);
+		expect(back.value.body).toBeInstanceOf(Uint8Array);
+	});
+
+	test("and in Base64 when it is not", () => {
+		const entry = entryOf(binary);
+		const head = json(entry, { ...entry.value, body: null });
+
+		expect(stringifyCached(entry)).toBe(
+			`\u0002b6${head.length}:${head}AP/+gA==`,
+		);
+		expect(parseCached(stringifyCached(entry))).toEqual(entry);
+	});
+
+	test("a body that is a string is after the JSON as it is", () => {
+		const entry = entryOf('"quoted", and: 12:3 \\ héllo');
+		const head = json(entry, { ...entry.value, body: null });
+
+		expect(stringifyCached(entry)).toBe(
+			`\u0002bs${head.length}:${head}"quoted", and: 12:3 \\ héllo`,
+		);
+		expect(parseCached(stringifyCached(entry))).toEqual(entry);
+	});
+
+	test("a value that is bytes or a string is after the JSON as well", () => {
+		for (const [value, written] of [
+			[binary, "6"],
+			[new TextEncoder().encode("text"), "t"],
+			["a string: héllo", "s"],
+			["", "s"],
+			[new Uint8Array(), "t"],
+		] as const) {
+			const entry = { value, expiry: 1, delta: 2 };
+			const string = stringifyCached(entry);
+
+			expect(string.slice(0, 3)).toBe("\u0002v" + written);
+			expect(parseCached(string)).toEqual(entry);
+		}
+	});
+
+	test("bytes that begin with a byte order mark come back with it", () => {
+		const entry = entryOf(new Uint8Array([0xef, 0xbb, 0xbf, 104, 105]));
+
+		expect(parseCached(stringifyCached(entry))).toEqual(entry);
+		// And through a store of bytes that reads what a store of strings
+		// wrote.
+		expect(
+			decodeCached(new TextEncoder().encode(stringifyCached(entry))),
+		).toEqual(entry);
+	});
+
+	test("anything else is its JSON alone", () => {
+		for (const entry of [
+			{ value: { text: "héllo", list: [1, null, true] }, expiry: 1 },
+			entryOf(null),
+			{ value: ["a"], expiry: 1 },
+			1,
+			"text",
+			null,
+		]) {
+			expect(stringifyCached(entry)).toBe(JSON.stringify(entry));
+			expect(parseCached(stringifyCached(entry))).toEqual(entry);
+		}
+
+		expect(parseCached(stringifyCached(undefined))).toBeNull();
+	});
+
+	test("the UTF-8 of such a string is read as bytes are", () => {
+		for (const entry of [entryOf(binary), entryOf("héllo"), entryOf(null)]) {
+			expect(
+				decodeCached(new TextEncoder().encode(stringifyCached(entry))),
+			).toEqual(entry);
+		}
 	});
 
 	test("without `Buffer`, as on a platform that has none", async () => {
@@ -54,13 +257,13 @@ describe("a value as a string", () => {
 		try {
 			const plain = await import("./serialization.ts");
 			const large = new Uint8Array(100_000).map((_, i) => (i * 7) % 256);
-			const text = plain.stringifyCached({ large });
+			const string = plain.stringifyCached(entryOf(large));
+			const back = plain.parseCached(string) as CacheEntry<CachedResponse>;
 
-			expect(JSON.parse(text).large["$bartok:base64"]).toBe(
-				btoa(String.fromCharCode(...large.subarray(0, 3))).slice(0, 4) +
-					JSON.parse(text).large["$bartok:base64"].slice(4),
-			);
-			expect(plain.parseCached(text)).toEqual({ large });
+			vi.unstubAllGlobals();
+			expect(string.slice(0, 3)).toBe("\u0002b6");
+			expect(string.endsWith(Buffer.from(large).toString("base64"))).toBe(true);
+			expect(same(back.value.body, large)).toBe(true);
 		} finally {
 			vi.unstubAllGlobals();
 			vi.resetModules();
@@ -162,7 +365,8 @@ describe("the store in memory", () => {
 	});
 });
 
-// What a client of Redis is asked.
+// What a client of Redis is asked, by a store whose client only has the
+// three methods.
 function fakeRedis(spelling: "setex" | "setEx") {
 	const kept = new Map<string, { value: string; seconds: number }>();
 	const set = async (key: string, seconds: number, value: string) => {
@@ -179,13 +383,109 @@ function fakeRedis(spelling: "setex" | "setEx") {
 	};
 }
 
+// A client that reads bytes, in the way of ioredis (`getBuffer`) or in
+// the way of node-redis (`withTypeMapping`). As the libraries, it keeps
+// bytes only when they are a `Buffer`, and reads what it kept as a string
+// when it is asked for a string.
+function fakeBinaryRedis(library: "ioredis" | "redis") {
+	const kept = new Map<string, { value: Buffer; seconds: number }>();
+	const mappings: unknown[] = [];
+	const set = async (key: string, seconds: number, value: unknown) => {
+		if (typeof value !== "string" && !Buffer.isBuffer(value)) {
+			throw new TypeError("Neither a string nor a `Buffer`");
+		}
+		kept.set(key, { value: Buffer.from(value as string), seconds });
+	};
+	const bytes = async (key: string) => kept.get(key)?.value ?? null;
+	const text = async (key: string) =>
+		kept.get(key)?.value.toString("utf8") ?? null;
+	const del = async (key: string) => void kept.delete(key);
+
+	return {
+		kept,
+		mappings,
+		client: (library === "ioredis"
+			? { get: text, getBuffer: bytes, setex: set, del }
+			: {
+					get: text,
+					setEx: set,
+					del,
+					withTypeMapping(mapping: unknown) {
+						mappings.push(mapping);
+						return { get: bytes };
+					},
+				}) as unknown as Parameters<typeof redisCacheStore>[0],
+	};
+}
+
 describe("the store in Redis", () => {
+	const response = () => entryOf(binary);
+
+	test.each(["ioredis", "redis"] as const)(
+		"keeps a value as bytes under a prefix, for whole seconds, with a client that reads bytes (%s)",
+		async (library) => {
+			const { kept, mappings, client } = fakeBinaryRedis(library);
+			const store = redisCacheStore(client);
+			const entry = response();
+
+			await store.setItem("a", entry, 1500);
+			await store.setItem("b", entry, 1);
+
+			expect(kept.get("cache:a")!.seconds).toBe(2);
+			expect(kept.get("cache:b")!.seconds).toBe(1);
+			expect(new Uint8Array(kept.get("cache:a")!.value)).toEqual(
+				encodeCached(entry),
+			);
+			// The body is there as it is, at the end.
+			expect([...kept.get("cache:a")!.value.subarray(-4)]).toEqual([
+				0, 255, 254, 128,
+			]);
+
+			const back = (await store.getItem("a")) as typeof entry;
+			expect(back).toEqual(entry);
+			expect(Buffer.isBuffer(back.value.body)).toBe(false);
+			expect(await store.getItem("none")).toBeUndefined();
+
+			await store.removeItem!("a");
+			expect(await store.getItem("a")).toBeUndefined();
+			expect([...kept.keys()]).toEqual(["cache:b"]);
+
+			// node-redis is told once that a bulk string is a `Buffer`.
+			expect(mappings).toEqual(library === "redis" ? [{ 36: Buffer }] : []);
+		},
+	);
+
+	test("a value without bytes is JSON in the database, with either kind of client", async () => {
+		const binary = fakeBinaryRedis("ioredis");
+		const strings = fakeRedis("setex");
+		const value = { value: { n: 1, text: "héllo" }, expiry: 1 };
+
+		await redisCacheStore(binary.client).setItem("a", value, 1000);
+		await redisCacheStore(strings.client).setItem("a", value, 1000);
+
+		expect(binary.kept.get("cache:a")!.value.toString()).toBe(
+			JSON.stringify(value),
+		);
+		expect(strings.kept.get("cache:a")!.value).toBe(JSON.stringify(value));
+	});
+
+	test("a client that reads bytes reads what a client that reads strings wrote", async () => {
+		const { kept, client } = fakeBinaryRedis("ioredis");
+		const entry = response();
+		kept.set("cache:a", {
+			value: Buffer.from(stringifyCached(entry)),
+			seconds: 60,
+		});
+
+		expect(await redisCacheStore(client).getItem("a")).toEqual(entry);
+	});
+
 	test.each(["setex", "setEx"] as const)(
-		"keeps a value as a string under a prefix, for whole seconds (%s)",
+		"keeps a value as a string with a client that has the three methods alone (%s)",
 		async (spelling) => {
 			const { kept, client } = fakeRedis(spelling);
 			const store = redisCacheStore(client);
-			const value = { n: 1, bytes: new Uint8Array([1, 2]) };
+			const value = response();
 
 			await store.setItem("a", value, 1500);
 			await store.setItem("b", value, 1);
@@ -204,38 +504,57 @@ describe("the store in Redis", () => {
 		},
 	);
 
-	test("two stores on one client with two prefixes are two caches, and the string is the store's to write", async () => {
+	test("a client that reads strings says so about a value with bytes that the other kind wrote", async () => {
+		const binary = fakeBinaryRedis("ioredis");
+		await redisCacheStore(binary.client).setItem("a", response(), 1000);
+		await redisCacheStore(binary.client).setItem("plain", { n: 1 }, 1000);
+
+		// The same database, through a client that has no `getBuffer`.
+		const { get, setex, del } = binary.client as unknown as Record<
+			string,
+			(...args: never[]) => Promise<never>
+		>;
+		const store = redisCacheStore({ get, setex, del } as never);
+
+		await expect(store.getItem("a")).rejects.toThrow(
+			/"cache:a" was written as bytes/,
+		);
+		// A value without bytes is the same for both.
+		expect(await store.getItem("plain")).toEqual({ n: 1 });
+	});
+
+	test("two stores on one client with two prefixes are two caches", async () => {
 		const { kept, client } = fakeRedis("setex");
 		const pages = redisCacheStore(client, { prefix: "pages:" });
-		const values = redisCacheStore(client, {
-			prefix: "",
-			serialization: {
-				stringify: (value) => "<" + JSON.stringify(value) + ">",
-				parse: (text) => JSON.parse(text.slice(1, -1)) as unknown,
-			},
-		});
+		const values = redisCacheStore(client, { prefix: "" });
 
 		await pages.setItem("/a", 1, 1000);
 		await values.setItem("/a", 2, 1000);
 
 		expect(kept.get("pages:/a")!.value).toBe("1");
-		expect(kept.get("/a")!.value).toBe("<2>");
+		expect(kept.get("/a")!.value).toBe("2");
 		expect(await pages.getItem("/a")).toBe(1);
 		expect(await values.getItem("/a")).toBe(2);
 	});
 });
 
 describe("the store in a key-value store", () => {
+	// A namespace that keeps bytes, as Workers KV does.
 	function fakeKv() {
-		const kept = new Map<string, { value: string; ttl: number }>();
+		const kept = new Map<string, { value: Uint8Array; ttl: number }>();
 
 		return {
 			kept,
 			namespace: {
-				get: async (key: string) => kept.get(key)?.value ?? null,
+				async get(key: string, type: "arrayBuffer") {
+					expect(type).toBe("arrayBuffer");
+					const value = kept.get(key)?.value;
+					// A buffer of its own, as the platform gives.
+					return value ? (value.slice().buffer as ArrayBuffer) : null;
+				},
 				put: async (
 					key: string,
-					value: string,
+					value: Uint8Array,
 					options: { expirationTtl: number },
 				) => void kept.set(key, { value, ttl: options.expirationTtl }),
 				delete: async (key: string) => void kept.delete(key),
@@ -243,16 +562,30 @@ describe("the store in a key-value store", () => {
 		};
 	}
 
-	test("keeps a value as a string under a prefix, for a minute at least", async () => {
+	test("keeps a value as bytes under a prefix, for a minute at least", async () => {
 		const { kept, namespace } = fakeKv();
 		const store = kvCacheStore(namespace);
+		const entry: CacheEntry<CachedResponse> = {
+			value: {
+				status: 200,
+				statusText: "",
+				headers: [["content-type", "image/webp"]],
+				body: new Uint8Array([0, 255, 254, 128]),
+			},
+			expiry: 1,
+		};
 
 		await store.setItem("a", { n: 1 }, 5000);
-		await store.setItem("b", { n: 2 }, 90_500);
+		await store.setItem("b", entry, 90_500);
 
-		expect(kept.get("cache:a")).toEqual({ value: '{"n":1}', ttl: 60 });
+		expect(kept.get("cache:a")!.ttl).toBe(60);
+		expect(new TextDecoder().decode(kept.get("cache:a")!.value)).toBe(
+			'{"n":1}',
+		);
 		expect(kept.get("cache:b")!.ttl).toBe(91);
+		expect(kept.get("cache:b")!.value).toEqual(encodeCached(entry));
 		expect(await store.getItem("a")).toEqual({ n: 1 });
+		expect(await store.getItem("b")).toEqual(entry);
 		expect(await store.getItem("none")).toBeUndefined();
 
 		await store.removeItem!("a");

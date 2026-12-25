@@ -124,7 +124,7 @@ function respond(
 // or was said to have. So a file that has grown since is read no further
 // than that, and one that ends before it is an error: who sends the body
 // must not end it as if it were whole.
-class FileStream implements FileBody {
+export class FileStream implements FileBody {
 	readonly [FILE]: FileSource;
 
 	constructor(path: string, start: number, end: number, whole: boolean) {

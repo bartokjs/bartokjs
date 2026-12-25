@@ -1,16 +1,32 @@
 // The worker for the tests of the cache in workerd: routes behind
 // `cache()` with the store of the Web Cache API, which is the platform's
-// own there. `adapter-cloudflare/fixture-runner.ts` bundles it and runs it.
+// own there, and with the store in a namespace of Workers KV (the binding
+// `CACHE`), which Miniflare keeps. `runner.ts` bundles it and runs it.
+import { bindings } from "../../../../packages/bartokjs/src/adapter-cloudflare/bindings.ts";
 import { createCloudflareHandler } from "../../../../packages/bartokjs/src/adapter-cloudflare/cloudflare-handler.ts";
 import { bartok } from "../../../../packages/bartokjs/src/http.ts";
+import type { BaseContext } from "../../../../packages/bartokjs/src/request.ts";
 import {
 	BartokResponse,
 	empty,
 	json,
 	text,
 } from "../../../../packages/bartokjs/src/response.ts";
+import { computeCached } from "../../../../packages/bartokjs/src/cache/compute-cached.ts";
+import {
+	kvCacheStore,
+	type KvCacheNamespace,
+} from "../../../../packages/bartokjs/src/cache/kv-store.ts";
 import { cache } from "../../../../packages/bartokjs/src/cache/response-cache.ts";
 import { webCacheStore } from "../../../../packages/bartokjs/src/cache/web-cache-store.ts";
+
+// What the store asks of a namespace, and what the tests ask of it beside
+// that, to see what is in it.
+interface Env {
+	CACHE: KvCacheNamespace & {
+		list(): Promise<{ keys: { name: string }[] }>;
+	};
+}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -75,7 +91,38 @@ const answer = (ctx: {
 };
 
 const app = bartok()
+	.use(bindings<Env>())
 	.get("/seen", () => json({ asked, reported: reported.splice(0) }))
+	// A namespace is a binding, so its store is made for each request.
+	.get(
+		"/kv/{kind}",
+		cache<BaseContext & { env: Env }>({
+			storage: (ctx) => kvCacheStore(ctx.env.CACHE),
+			ttl: 60,
+			vary: ["accept-language"],
+			shouldCache: (response) => response.status < 500,
+		}),
+		answer,
+	)
+	// What is in the namespace, byte by byte.
+	.get("/kv-kept", async (ctx) => {
+		const kept: Record<string, number[]> = {};
+		for (const { name } of (await ctx.env.CACHE.list()).keys) {
+			const bytes = await ctx.env.CACHE.get(name, "arrayBuffer");
+			kept[name] = [...new Uint8Array(bytes!)];
+		}
+		return json(kept);
+	})
+	.get("/kv-value/{key}", async (ctx) => {
+		const value = await computeCached({
+			ctx,
+			storage: kvCacheStore(ctx.env.CACHE),
+			key: ctx.params.key,
+			compute: () => new Uint8Array([7, 0, 255]),
+			ttl: 60,
+		});
+		return json([...value]);
+	})
 	.post("/remove/{store}{+key}", async (ctx) => {
 		const store = stores[ctx.params.store as keyof typeof stores];
 		await store.removeItem!(ctx.params.key);

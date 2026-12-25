@@ -38,7 +38,7 @@ The options depend on the platform, which decides what the bundle can leave as a
 
   Without a condition, the bundle gets the code that runs on every runtime. It works, but it doesn't use the runtime's own features. The adapters for a single platform (`bartokjs/cloudflare`, `/deno`, `/bun`, `/fastly`) don't need a condition.
 
-- **Bartok doesn't depend on Node** in a worker or in a Fastly service, so it needs no Node compatibility flag and no Node polyfill. The entries that read from a disk (`bartokjs/static`, `/disk-storage`, `/node`) can't be used on a platform without one, and no other entry imports them.
+- **Bartok doesn't depend on Node** in a worker or in a Fastly service, so it needs no Node compatibility flag and no Node polyfill. The entries that read from a disk (`bartokjs/static`, `/disk-storage`, `/disk-cache`, `/node`) can't be used on a platform without one, and no other entry imports them.
 - **The bundler removes the code that the app doesn't use.** A handler with two routes is about 26 KB minified, and 9 KB compressed.
 
 Files that the app reads at run time, like a folder for `serveStatic()`, aren't part of the bundle. On a platform with a disk, copy them next to the bundle. On a platform without one, let the platform serve them. Each platform's page says which one applies.

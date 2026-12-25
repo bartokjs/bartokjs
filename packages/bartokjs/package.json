@@ -42,6 +42,7 @@
     "./cors": "./dist/cors.js",
     "./csrf": "./dist/csrf.js",
     "./deno": "./dist/deno.js",
+    "./disk-cache": "./dist/disk-cache.js",
     "./disk-storage": "./dist/disk-storage.js",
     "./etag": "./dist/etag.js",
     "./fastly": "./dist/fastly.js",

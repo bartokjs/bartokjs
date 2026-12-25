@@ -84,8 +84,8 @@ import { DatabaseSync } from "node:sqlite";
 import { bartok, json } from "bartokjs";
 import {
   cache,
-  parseCached,
-  stringifyCached,
+  decodeCached,
+  encodeCached,
   type CacheStore,
 } from "bartokjs/cache";
 import { countLinks } from "./links.ts";
@@ -94,7 +94,7 @@ export function sqliteCacheStore(db: DatabaseSync): CacheStore {
   db.exec(`
     CREATE TABLE IF NOT EXISTS cache (
       key TEXT PRIMARY KEY,
-      value TEXT NOT NULL,
+      value BLOB NOT NULL,
       expires INTEGER NOT NULL
     )
   `);
@@ -112,10 +112,10 @@ export function sqliteCacheStore(db: DatabaseSync): CacheStore {
   return {
     getItem(key) {
       const row = select.get(key, Date.now());
-      return row ? parseCached(row.value as string) : null;
+      return row ? decodeCached(row.value as Uint8Array) : null;
     },
     setItem(key, value, ttl) {
-      upsert.run(key, stringifyCached(value), Date.now() + ttl);
+      upsert.run(key, encodeCached(value), Date.now() + ttl);
     },
     removeItem(key) {
       remove.run(key);
@@ -133,7 +133,9 @@ const app = bartok()
 
 It looks like the session store, and it's allowed to be sloppier. The `ttl`, in milliseconds, is how long the value should be kept at least. A store may drop a value sooner, and then the cache computes it again. It may also keep it longer, because what the cache stores has its own expiry time in it. So a store that has no expiry of its own still works, as long as something keeps it from growing forever.
 
-**The value isn't always JSON.** `cache()` stores a response, and the body of a response can be bytes. `stringifyCached()` and `parseCached()` are `JSON.stringify` and `JSON.parse` that keep a `Uint8Array` a `Uint8Array`. A store that keeps strings uses them, and a store that can hold an object as it is needs neither.
+**An entry isn't always JSON.** `cache()` stores a response, and the body of a response can be bytes. `encodeCached()` writes an entry as bytes: its JSON, followed by the body as it is. `decodeCached()` reads it back with the body in its place. A store that only keeps strings uses `stringifyCached()` and `parseCached()`, which write a body after the JSON as text, or in Base64 when it isn't text. A store that can hold an object as it is needs none of the four.
+
+**A store has no option for the format.** A store can't tell a response from a value, so its format has to keep both. A caller that wants a value stored another way passes `serialization` to [`computeCached()`](../reference/cache.md#serializing-a-value), and the store gets the string or the bytes that the caller made. The four functions store those as they are too. They don't look for bytes anywhere else in a value.
 
 **`removeItem` is optional.** A store that can't remove leaves it out.
 
