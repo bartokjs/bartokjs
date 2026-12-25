@@ -154,8 +154,12 @@ export interface BrowserNavigation extends Navigation {
 	 * Call when a page that the client showed is on the screen. The
 	 * navigation to the page then finishes, and the page's scroll position
 	 * is set.
+	 *
+	 * Returns whether a navigation finished with this call, which the
+	 * document's first page counts as. It returns `false` for a page that
+	 * is shown again, with other data or after a form.
 	 */
-	committed(shown: Shown): void;
+	committed(shown: Shown): boolean;
 }
 
 // What the navigation keeps in an entry of the history.
@@ -564,10 +568,10 @@ export function createNavigation(
 					host.scrollTo(read(rendered.id)?.scroll, fragmentOf(rendered.url));
 				}
 
-				return;
+				return true;
 			}
 
-			if (pending?.shown !== shown) return;
+			if (pending?.shown !== shown) return false;
 			const done = pending;
 			pending = undefined;
 			rendered = { id: done.id, url: host.url() };
@@ -575,6 +579,7 @@ export function createNavigation(
 			settleScroll(done.id, true);
 			changed();
 			done.settle(true);
+			return true;
 		},
 	};
 }

@@ -1,5 +1,6 @@
 import {
 	bartok,
+	BartokResponse,
 	chain,
 	empty,
 	errorMap,
@@ -38,6 +39,7 @@ import {
 import type { NamedFailure } from "./payload.ts";
 import type { Component } from "@bartokjs/preact";
 import { renderer } from "@bartokjs/preact/server";
+import type { ServerRender } from "./plugin.ts";
 import type { RenderOptions, ServerRenderer } from "./renderer.ts";
 
 // The pages of these tests are Preact's. Each is given the renderer where
@@ -2069,6 +2071,327 @@ describe("a renderer", () => {
 		// What it threw for the page, and what it threw for its own
 		// boundary by itself, after every level had been tried.
 		expect(reported).toEqual([new Error("no render"), new Error("no render")]);
+	});
+});
+
+describe("a plugin's function for a document", () => {
+	const written = (parts: readonly { component: string; props: object }[]) =>
+		parts
+			.map((part) => `[${part.component} ${JSON.stringify(part.props)}]`)
+			.join("");
+	const plain: ServerRenderer<string> = {
+		Boundary: "Plain",
+		render: (parts) => written(parts),
+	};
+
+	// A page with a layout, behind a hook, with the plugins' functions.
+	const plugged = (
+		render: ServerRender<any, string>[],
+		renderer: ServerRenderer<string> = plain,
+		more: Partial<AnyPageOptions<string>> = {},
+	) => {
+		const reported: unknown[] = [];
+		const handle = createFetchHandler(
+			bartok()
+				.use(
+					page({
+						pattern: "/plugged",
+						renderer,
+						layouts: [{ default: "Root", serverLoad: () => ({ year: 2026 }) }],
+						page: { default: "Page", serverLoad: () => ({ name: "n" }) },
+						chain: chain().derive("cache", (ctx) => ({
+							of: ctx.request.headers.get("x-user"),
+						})),
+						render,
+						...more,
+					}),
+				)
+				.createHandler({
+					onUnhandledError: (error: unknown) => void reported.push(error),
+				}),
+		);
+
+		return {
+			reported,
+			ask: (path = "/plugged", headers?: Record<string, string>) =>
+				handle(new Request("http://localhost" + path, { headers })),
+		};
+	};
+
+	test("is called once for a document with the request's context, and its component is around every level, the first plugin's outermost", async () => {
+		const calls: unknown[] = [];
+		const { ask } = plugged([
+			(ctx: { cache: { of: string } }) => {
+				calls.push(ctx.cache);
+				return { wrap: { component: "Outer", props: ctx.cache } };
+			},
+			// Waited for. One that returns nothing has no part in the page.
+			async () => {
+				await Promise.resolve();
+				return { wrap: { component: "Inner", props: {} } };
+			},
+			() => undefined,
+			() => ({}),
+		]);
+
+		const text = await (await ask("/plugged", { "x-user": "ada" })).text();
+		expect(text).toContain(
+			`<div id="root">[Outer {"of":"ada"}][Inner {}][Root {"year":2026}][Page {"year":2026,"name":"n"}]</div>`,
+		);
+		expect(calls).toEqual([{ of: "ada" }]);
+	});
+
+	test("is called once when the page is rendered again for a component that threw, with its component around the boundary", async () => {
+		let calls = 0;
+		const { ask, reported } = plugged(
+			[
+				() => {
+					calls++;
+					return { wrap: { component: "Around", props: {} } };
+				},
+			],
+			{
+				Boundary: "Plain",
+				render(parts) {
+					if (parts.some((part) => part.component === "Page")) {
+						throw new Error("page");
+					}
+
+					return written(parts);
+				},
+			},
+		);
+
+		const response = await ask();
+		expect(response.status).toBe(500);
+		const text = await response.text();
+		expect(text).toContain(`<div id="root">[Around {}][Root `);
+		expect(text).toContain(`[Plain `);
+		expect(calls).toBe(1);
+		expect(reported).toEqual([new Error("page")]);
+	});
+
+	test("has no boundary around its component: one that throws is Bartok's 500", async () => {
+		const { ask, reported } = plugged(
+			[() => ({ wrap: { component: "Around", props: {} } })],
+			{
+				Boundary: "Plain",
+				render(parts) {
+					if (parts[0]!.component === "Around") throw new Error("around");
+					return written(parts);
+				},
+			},
+		);
+
+		expect((await ask()).status).toBe(500);
+		expect(reported[0]).toEqual(new Error("around"));
+	});
+
+	test("writes into the head after the levels' tags and the page's style sheets, with what it has once the page was rendered", async () => {
+		const seen: string[] = [];
+		const { ask } = plugged(
+			[
+				() => ({
+					wrap: { component: "Styles", props: {} },
+					head: () => `<style data-plugin>${seen.join()}</style>`,
+				}),
+				() => ({ head: () => undefined }),
+				() => ({ head: () => `<meta name="second">` }),
+			],
+			{
+				Boundary: "Plain",
+				render(parts) {
+					seen.push(...parts.map((part) => part.component));
+					return written(parts);
+				},
+			},
+			{
+				assets: [() => Promise.resolve({ default: { css: ["/page.css"] } })],
+				page: { default: "Page", head: { title: "Plugged" } },
+			},
+		);
+
+		const text = await (await ask()).text();
+		expect(text).toContain(
+			`<link rel="stylesheet" href="/page.css"><style data-plugin>Styles,Root,Page</style><meta name="second"></head>`,
+		);
+		expect(text.indexOf("<title>Plugged</title>")).toBeLessThan(
+			text.indexOf("<style data-plugin>"),
+		);
+	});
+
+	test("writes before the root element of a page that is whole, once, each plugin's in turn", async () => {
+		let calls = 0;
+		const { ask } = plugged([
+			() => ({ beforeFlush: () => `<script>first(${calls++})</script>` }),
+			() => ({ beforeFlush: () => undefined }),
+			() => ({ beforeFlush: () => `<script>second()</script>` }),
+		]);
+
+		const text = await (await ask()).text();
+		expect(text).toContain(
+			`<script>first(0)</script><script>second()</script><div id="root">[Root `,
+		);
+		expect(calls).toBe(1);
+	});
+
+	test("writes before each part of a stream, the first time before the root element, and never inside a part that comes as several chunks", async () => {
+		const encoder = new TextEncoder();
+		const wait = () => new Promise((resolve) => setTimeout(resolve, 10));
+		let made = 0;
+		let calls = 0;
+		const { ask } = plugged(
+			[() => ({ beforeFlush: () => `<!--${calls++}: ${made}-->` })],
+			{
+				Boundary: "Plain",
+				render() {
+					return new ReadableStream<Uint8Array>({
+						async start(controller) {
+							// One part, cut where a renderer's buffer ended.
+							made = 1;
+							controller.enqueue(encoder.encode(`<main><p cla`));
+							controller.enqueue(encoder.encode(`ss="a">one</p>`));
+							await wait();
+							made = 2;
+							controller.enqueue(encoder.encode(`<p>two</`));
+							controller.enqueue(encoder.encode(`p>`));
+							controller.enqueue(encoder.encode(`</main>`));
+							await wait();
+							// The end by itself is no part.
+							controller.close();
+						},
+					});
+				},
+			},
+		);
+
+		const text = await (await ask()).text();
+		expect(text).toContain(
+			`<!--0: 1--><div id="root"><main><p class="a">one</p><!--1: 2--><p>two</p></main></div>`,
+		);
+		expect(calls).toBe(2);
+		// The data is before all of it, as in any stream.
+		expect(text.indexOf(`id="bartok-pages-data"`)).toBeLessThan(
+			text.indexOf("<!--0"),
+		);
+	});
+
+	test("writes once for a stream that ends without anything", async () => {
+		const { ask } = plugged([() => ({ beforeFlush: () => `<!--said-->` })], {
+			Boundary: "Plain",
+			render: () =>
+				new ReadableStream<Uint8Array>({
+					start: (controller) => controller.close(),
+				}),
+		});
+
+		expect(await (await ask()).text()).toContain(
+			`<!--said--><div id="root"></div>`,
+		);
+	});
+
+	test("passes on what a stream fails with", async () => {
+		const { ask } = plugged([() => ({ beforeFlush: () => "" })], {
+			Boundary: "Plain",
+			render: () =>
+				new ReadableStream<Uint8Array>({
+					async start(controller) {
+						controller.enqueue(new TextEncoder().encode("<p>"));
+						await new Promise((resolve) => setTimeout(resolve, 10));
+						controller.error(new Error("midway"));
+					},
+				}),
+		});
+
+		await expect((await ask()).text()).rejects.toThrow("midway");
+	});
+
+	test("needs no hook for the document as a whole: an `afterSerialization` hook of the chain has its body, a string or a stream, and can wrap it", async () => {
+		const encoder = new TextEncoder();
+		const seen: string[] = [];
+		// What a plugin's `serverHooks` would have: every answer of the page
+		// goes through it, so it asks which one is a document.
+		const wrapping = chain().afterSerialization((response) => {
+			if (!response.headers.get("content-type")?.startsWith("text/html")) {
+				seen.push("other");
+				return;
+			}
+
+			// The body cannot be set: the hook returns the response again,
+			// with another.
+			const { body, status, headers } = response;
+			const again = (wrapped: string | AsyncIterable<Uint8Array>) =>
+				new BartokResponse(wrapped, { status, headers });
+			if (typeof body === "string") {
+				seen.push("string");
+				return again(body.replace("</body>", "<!--end--></body>"));
+			}
+
+			seen.push("stream");
+			return again(
+				(async function* () {
+					yield encoder.encode("<!--start-->");
+					yield* body as AsyncIterable<Uint8Array>;
+					yield encoder.encode("<!--end-->");
+				})(),
+			);
+		});
+
+		const whole = await plugged([], plain, { chain: wrapping }).ask();
+		expect(await whole.text()).toMatch(/<\/div>.*<!--end--><\/body><\/html>$/);
+
+		const streamed = await plugged(
+			[],
+			{
+				Boundary: "Plain",
+				render: () =>
+					new ReadableStream<Uint8Array>({
+						start(controller) {
+							controller.enqueue(encoder.encode("<p>page</p>"));
+							controller.close();
+						},
+					}),
+			},
+			{ chain: wrapping },
+		).ask();
+		expect(await streamed.text()).toMatch(
+			/^<!--start--><!DOCTYPE html>.*<p>page<\/p><\/div><\/body><\/html><!--end-->$/,
+		);
+
+		await plugged([], plain, { chain: wrapping }).ask(dataPath("/plugged"));
+		expect(seen).toEqual(["string", "stream", "other"]);
+	});
+
+	test("is not called for the page's data, nor for a page that the browser renders", async () => {
+		let calls = 0;
+		const render = [
+			() => {
+				calls++;
+				return { beforeFlush: () => "<!--said-->" };
+			},
+		];
+
+		const data = await plugged(render).ask(dataPath("/plugged"));
+		expect(data.status).toBe(200);
+		expect(parse(await data.text()).data).toEqual([
+			{ year: 2026 },
+			{ name: "n" },
+		]);
+
+		const shell = await plugged(render, plain, { mode: "client" }).ask();
+		expect(await shell.text()).toContain(`<div id="root"></div>`);
+		expect(calls).toBe(0);
+	});
+
+	test("that throws is Bartok's 500", async () => {
+		const { ask, reported } = plugged([
+			() => {
+				throw new Error("no hooks");
+			},
+		]);
+
+		expect((await ask()).status).toBe(500);
+		expect(reported).toEqual([new Error("no hooks")]);
 	});
 });
 

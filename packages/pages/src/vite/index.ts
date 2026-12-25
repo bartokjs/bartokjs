@@ -5,6 +5,7 @@ export {
 	routes,
 	SERVER_EXPORTS,
 	type PagesApi,
+	type PluginModule,
 	type Renderer,
 	type ResolvedRoute,
 	type Route,

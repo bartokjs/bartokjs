@@ -19,13 +19,14 @@ import {
 	type LevelModule,
 	type Shown,
 } from "./client.ts";
+import { start } from "./browser.ts";
 import { stillForms } from "./form.ts";
 import { redirect, refused } from "./outcome.ts";
 import { stillNavigation } from "./navigation.ts";
 import type { PagePayload } from "./payload.ts";
 import { plan, type Level } from "./plan.ts";
 import { stillRefetch } from "./refetch.ts";
-import { find, routes } from "./vite/fixture/routes.client.gen.ts";
+import { find, hooks, routes } from "./vite/fixture/routes.client.gen.ts";
 import { pages } from "./vite/fixture/routes.gen.ts";
 import { shared } from "./vite/fixture/shared.ts";
 
@@ -1424,5 +1425,17 @@ describe("a slash at the end of a page's path", () => {
 		made.prefetch("/admin/acme/", true);
 		await made.load("/admin/acme");
 		expect(asked).toEqual([dataOf("/admin/acme")]);
+	});
+});
+
+describe("the plugins' hooks for the browser", () => {
+	test("are what the browser's generated routes export, and `start()` throws when the entry does not pass them on", async () => {
+		// The fixture has a plugin with hooks for the browser.
+		expect(hooks).toHaveLength(1);
+		await expect(
+			start({ routes, find, renderer: {} as never }),
+		).rejects.toThrow(
+			"Plugins have hooks for the browser, and `start()` was not given them. Pass `hooks` from the browser's generated routes: `start({ routes, find, renderer, hooks })`",
+		);
 	});
 });

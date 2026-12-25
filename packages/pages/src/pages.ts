@@ -58,6 +58,7 @@ import { paramsOfCall } from "./server-call-params.ts";
 import { stillForms, withoutAction, type FormResult } from "./form.ts";
 import { stillNavigation } from "./navigation.ts";
 import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
+import type { ServerRender, ServerRenderHooks } from "./plugin.ts";
 import { stillRefetch } from "./refetch.ts";
 import type { RenderOptions, ServerRenderer } from "./renderer.ts";
 import {
@@ -251,6 +252,13 @@ export interface PageOptions<Component = unknown> {
 	 * slash. By default, what the routes plugin was given.
 	 */
 	trailingSlash?: TrailingSlash;
+	/**
+	 * The plugins' functions for a document that the server renders
+	 * (`serverRender`). Each is called once for a document, with the
+	 * request's context, before the page is rendered. The component of the
+	 * first one's `wrap` is the outermost.
+	 */
+	render?: readonly ServerRender<any, any>[];
 }
 
 type Mode = "page" | "data";
@@ -1109,6 +1117,9 @@ async function respond(
 	// of the server form is no part of the page's address.
 	const href = form ? withoutAction(hrefOf(ctx)) : hrefOf(ctx);
 	let threw = false;
+	// What the plugins have for this document: asked once, however many
+	// times the page is rendered.
+	let hooks: ServerRenderHooks[] | undefined;
 
 	// Once, unless what is rendered throws: then again with that as a
 	// failure, a level further out each time (below).
@@ -1177,9 +1188,21 @@ async function respond(
 		let needs = await assets!;
 		let taken = false;
 		let root;
+		if (!hooks) {
+			hooks = [];
+			for (const render of options.render ?? []) {
+				const given = await render(ctx);
+				if (given) hooks.push(given);
+			}
+		}
+
 		try {
 			root = await renderer.render(
-				plan(layouts, pageModule, payload, renderer.Boundary),
+				[
+					// Around every level, and around a boundary in the place of one.
+					...hooks.flatMap(({ wrap }) => (wrap ? [wrap] : [])),
+					...plan(layouts, pageModule, payload, renderer.Boundary),
+				],
 				{
 					navigation: stillNavigation(href),
 					forms: stillForms(form),
@@ -1230,6 +1253,13 @@ async function respond(
 			continue;
 		}
 
+		// What the plugins have for the head, now that what is sent first has
+		// been rendered: after everything else there.
+		let extra = "";
+		for (const hook of hooks) extra += hook.head?.() ?? "";
+		if (extra) needs = { ...needs, head: needs.head + extra };
+		const writers = hooks.filter((hook) => hook.beforeFlush);
+
 		const document = renderDocument(
 			root,
 			body,
@@ -1237,6 +1267,13 @@ async function respond(
 			head,
 			// Scripts that the renderer has may run before the document ends.
 			taken || typeof root !== "string",
+			writers.length > 0
+				? () => {
+						let said = "";
+						for (const hook of writers) said += hook.beforeFlush!() ?? "";
+						return said;
+					}
+				: undefined,
 		);
 		if (typeof document === "string") {
 			return html(document, { status, headers: pairs });

@@ -35,6 +35,7 @@ import { setCaller } from "./call.ts";
 import { withoutAction, type FormResult, type Forms } from "./form.ts";
 import { BUILD_ID_NAME, type PagePayload } from "./payload.ts";
 import { headOf, plan, thrownAt, type Level, type Part } from "./plan.ts";
+import type { ClientHooks } from "./plugin.ts";
 import { createRefetch, type RefetchHost } from "./refetch.ts";
 import type { BrowserRenderer } from "./renderer.ts";
 import { showThrown } from "./thrown.ts";
@@ -46,6 +47,27 @@ export interface StartOptions {
 	find: Find;
 	/** The renderer of the pages, from the same file. */
 	renderer: BrowserRenderer;
+	/**
+	 * The plugins' hooks for the browser, from the same file. `start()`
+	 * throws without them when a plugin has hooks for the browser.
+	 */
+	hooks?: readonly ClientHooks[];
+}
+
+// Whether the browser's generated routes have hooks of plugins.
+let hooked = false;
+
+/**
+ * Returns the hooks as they are, and records that plugins have hooks for the
+ * browser. The browser's generated routes call it with the hooks that they
+ * export, so that `start()` throws when the browser entry does not pass the
+ * hooks on.
+ */
+export function pluginHooks<Hooks extends readonly ClientHooks[]>(
+	hooks: Hooks,
+): Hooks {
+	hooked = true;
+	return hooks;
 }
 
 /**
@@ -60,9 +82,21 @@ export interface StartOptions {
  * is then empty, and the renderer renders into it. A document can also have
  * no payload. The page is then found by the document's URL, as a navigation
  * to the URL would find it, and its data is requested.
+ *
+ * The plugins' `beforeStart` hooks run before any of that, one after the
+ * other.
  */
 export async function start(options: StartOptions): Promise<BrowserNavigation> {
-	const { renderer, ...rest } = options;
+	const { renderer, hooks = [], ...rest } = options;
+	if (hooked && options.hooks === undefined) {
+		throw new Error(
+			"Plugins have hooks for the browser, and `start()` was not given them. Pass `hooks` from the browser's generated routes: `start({ routes, find, renderer, hooks })`",
+		);
+	}
+
+	for (const hook of hooks) await hook.beforeStart?.();
+	// The plugins' components around every page, the first one's outermost.
+	const around = hooks.flatMap(({ wrap }) => (wrap ? [wrap] : []));
 	// In development: what an edited level has for the exports that are no
 	// components, each by which module it is.
 	const edited = new Map<unknown, Record<string, unknown>>();
@@ -251,12 +285,15 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	// where a part threw while it was rendered.
 	const pages = new WeakMap<readonly Part[], { shown: Shown; as: Shown }>();
 	const partsOf = (shown: Shown, as = shown) => {
-		const made = plan(
-			as.layouts as readonly Level[],
-			as.page as Level,
-			as.payload,
-			renderer.Boundary,
-		);
+		const made = [
+			...around,
+			...plan(
+				as.layouts as readonly Level[],
+				as.page as Level,
+				as.payload,
+				renderer.Boundary,
+			),
+		];
 		pages.set(made, { shown, as });
 		return made;
 	};
@@ -287,7 +324,18 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 				if (page) showHead(page.as);
 				if (import.meta.env.DEV) warnWithoutTitle();
 
-				if (page) navigation.committed(page.shown);
+				// The plugins hear of a page once, when it is first on the
+				// screen, and not when it is shown again with other data.
+				if (page && navigation.committed(page.shown)) {
+					for (const hook of hooks) {
+						try {
+							hook.onNavigation?.(new URL(page.shown.url));
+						} catch (error) {
+							// A page is shown all the same.
+							report(error);
+						}
+					}
+				}
 
 				if (servers) {
 					servers = false;
@@ -307,12 +355,15 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 				const page = pages.get(list);
 				// Something else is shown by now.
 				if (list !== parts || !page) return;
+				// A plugin's own component threw: there is nothing to show in
+				// its place, and nothing is inside it any more.
+				if (index < around.length) return;
 				const { layouts, page: module, payload } = page.as;
 				const failure = thrownAt(
 					layouts as readonly Level[],
 					module as Level,
 					payload,
-					index,
+					index - around.length,
 					error,
 				);
 				if (!failure) return;

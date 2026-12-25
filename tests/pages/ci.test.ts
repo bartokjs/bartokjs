@@ -2663,6 +2663,173 @@ function suite(renderer: string, mode: Mode) {
 			});
 		});
 
+		// A plugin of the app's own (`src/plugins/queries`): TanStack Query
+		// around every page, with a client for each request, whose queries
+		// are sent to the browser when they have their data, while the page
+		// streams.
+		describe("a plugin with hooks, a route and a hand in the document", () => {
+			const streams = renderer === "react";
+			const comesInBits = streams && mode !== "lambda";
+			// As each library writes a text into a page.
+			const PROVERB = streams
+				? "Slow &amp; steady &lt;wins&gt; the race"
+				: "Slow &amp; steady &lt;wins> the race";
+			const SENT = "<script>(self.sentQueries??=[]).push(";
+			const plainly = { headers: { "accept-encoding": "identity" } };
+			// What the browser asks of the functions of the server.
+			async function calls(during: () => Promise<unknown>) {
+				const urls: string[] = [];
+				const listen = (request: { url(): string; method(): string }) => {
+					const { pathname } = new URL(request.url());
+					if (pathname.startsWith("/_app/fn/")) {
+						urls.push(`${request.method()} ${pathname}`);
+					}
+				};
+				page.on("request", listen);
+				try {
+					await during();
+				} finally {
+					page.off("request", listen);
+				}
+
+				return urls;
+			}
+
+			test("its route is beside the pages", async () => {
+				const response = await get("/plugin/ping");
+				expect(response.status).toBe(200);
+				expect(await response.text()).toBe("pong from the plugin");
+			});
+
+			test.runIf(comesInBits)(
+				"a query that settles while the page streams is sent before the part that waited for it, and after what was sent first",
+				async () => {
+					await get("/release");
+					const response = await get("/plugin/streamed", plainly);
+					expect(response.status).toBe(200);
+					const reader = response
+						.body!.pipeThrough(new TextDecoderStream())
+						.getReader();
+
+					let text = "";
+					while (!text.includes("Asking.")) {
+						const { done, value } = await reader.read();
+						if (done) break;
+						text += value;
+					}
+
+					// Nothing to send yet.
+					expect(text).not.toContain(SENT);
+					expect(text).not.toContain(PROVERB);
+
+					await letGo();
+					for (;;) {
+						const { done, value } = await reader.read();
+						if (done) break;
+						text += value;
+					}
+
+					// Once, between two parts: in the root element, after the
+					// fallback, and before what React sends in its place.
+					expect(text.split(SENT)).toHaveLength(2);
+					expect(text.indexOf(SENT)).toBeGreaterThan(text.indexOf("Asking."));
+					expect(text.indexOf(SENT)).toBeLessThan(text.indexOf(PROVERB));
+					// As a script has it.
+					expect(text).toContain("Slow & steady \\u003cwins> the race");
+				},
+			);
+
+			test.runIf(!comesInBits)(
+				"a query that settled before the page was sent comes with it",
+				async () => {
+					await get("/release");
+					const asked = get("/plugin/streamed", plainly);
+					await letGo();
+					const text = await (await asked).text();
+					expect(text.split(SENT)).toHaveLength(2);
+					expect(text.indexOf(SENT)).toBeLessThan(text.indexOf(PROVERB));
+					// A page that is whole has it before the root element.
+					if (!streams) {
+						expect(text.indexOf(SENT)).toBeLessThan(
+							text.indexOf('<div id="root">'),
+						);
+						expect(text).not.toContain("Asking.");
+					}
+				},
+			);
+
+			// Not in workerd by itself, as for any stream (see above).
+			test.runIf(mode !== "workerd")(
+				"the browser has the query when it takes the part over, and asks nothing",
+				async () => {
+					await get("/release");
+					errors = [];
+					const requests = await calls(async () => {
+						const going = page.goto(host + "/plugin/streamed", {
+							waitUntil: "commit",
+						});
+						if (comesInBits) {
+							await going;
+							await page.locator("body.hydrated").waitFor();
+							expect(await page.locator("#proverb-waiting").count()).toBe(1);
+						}
+
+						await letGo();
+						await going;
+						await page.locator("body.hydrated").waitFor();
+						await sees("Slow & steady <wins> the race");
+						await page
+							.locator("#proverb-waiting")
+							.waitFor({ state: "detached" });
+						// What the plugin wrote beside the script is in the
+						// document, and applies.
+						expect(
+							await page
+								.locator("#proverb")
+								.evaluate((element) => getComputedStyle(element).fontStyle),
+						).toBe("italic");
+						expect(await page.locator("style[data-sent-with]").count()).toBe(1);
+					});
+					expect(requests).toEqual([]);
+					expect(errors).toEqual([]);
+				},
+			);
+
+			test("the browser asks for the query itself after a navigation, behind the plugin's hooks, and the plugin hears of each page once", async () => {
+				const navigations = () =>
+					page.evaluate(
+						() => (window as { navigations?: string[] }).navigations,
+					);
+
+				await open("/plugin?from=tests");
+				expect(await navigations()).toEqual(["/plugin?from=tests"]);
+
+				// The same page with other data is no navigation.
+				const before = await page.locator("#loaded").textContent();
+				await page.locator("#again").click();
+				await page.waitForFunction(
+					(before) => document.getElementById("loaded")?.textContent !== before,
+					before,
+				);
+				expect(await navigations()).toEqual(["/plugin?from=tests"]);
+
+				const requests = await calls(async () => {
+					await page.locator("#to-streamed").click();
+					await sees("Slow & steady <wins> the race");
+				});
+				expect(requests).toEqual([
+					expect.stringMatching(
+						/^GET \/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]+\.json$/,
+					),
+				]);
+				expect(await navigations()).toEqual([
+					"/plugin?from=tests",
+					"/plugin/streamed",
+				]);
+				expect(errors).toEqual([]);
+			});
+		});
+
 		describe("guards", () => {
 			const CASES = [
 				["none", "/guard", "Not Found"],

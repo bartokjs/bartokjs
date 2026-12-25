@@ -257,6 +257,41 @@ describe("what an app without a server refuses", () => {
 		}
 	});
 
+	it("what a plugin has for a server, while its hooks for the browser are generated", async () => {
+		const plugin = (api: object): Plugin => ({
+			name: "test-plugin",
+			api: { bartokPages: api },
+		});
+		for (const kind of ["serverHooks", "serverRoutes", "serverRender"]) {
+			await expect(
+				resolveConfig(
+					inline({
+						plugins: [...plugins(), plugin({ [kind]: "@test/plugin/server" })],
+					}),
+					"build",
+				),
+			).rejects.toThrow(
+				`test-plugin has \`${kind}\`, which \`spa\` does not support: a single-page app has no server`,
+			);
+		}
+
+		await resolveConfig(
+			inline({
+				plugins: [
+					...plugins(),
+					plugin({ clientHooks: join(root, "src/plugin.ts") }),
+				],
+			}),
+			"build",
+		);
+		const client = await readFile(
+			join(root, "src/routes.client.gen.ts"),
+			"utf8",
+		);
+		expect(client).toContain(`import hooks0 from "./plugin.ts";`);
+		expect(client).toContain(`export const hooks = pluginHooks([hooks0]);`);
+	});
+
 	it("prerendering, and a browser entry other than what `index.html` names", () => {
 		expect(() => routes({ spa: true, prerender: ["/"] })).toThrow(
 			"`spa` does not support `prerender`",

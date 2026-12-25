@@ -14,6 +14,10 @@ import {
 	type Within,
 } from "../../index.ts";
 import { renderer as r0 } from "@bartokjs/preact/server";
+import { hooks as hooks0 } from "./plugin.ts";
+import { routes as routes0 } from "./plugin.ts";
+import { render as render0Of } from "./plugin.ts";
+const render0 = render0Of({"mark":"plugged"});
 import type { shared as outside } from "./shared.ts";
 import * as l0 from "./routes/layout.ts";
 import * as l1 from "./routes/admin/layout.ts";
@@ -26,9 +30,10 @@ import type * as p3 from "./routes/[...rest].page.ts";
 // Each level's chain: its hooks and its before-load, after the chains of
 // the levels around it. The outermost chain is the one that the app uses
 // before the pages, which the pages require.
+// It begins with the hooks that the plugins have for every page.
 type Outside = CtxOf<typeof outside>;
-const base = chain<Outside>();
-const hl0 = chain<Within<"/"> & Outside>().use(l0.serverHooks);
+const base = chain<Outside>().use(hooks0);
+const hl0 = chain<Within<"/"> & Outside>().use(base).use(l0.serverHooks);
 const cl1 = chain<Within<"/admin/{org}"> & Outside>().use(hl0).derive("locals", first(1, l1.serverBeforeLoad));
 const hl2 = chain<Within<"/admin/{org}"> & Outside>().use(cl1).beforeHandler(entering(2)).use(l2.serverHooks);
 const cl2 = hl2.refine("locals", further(2, l2.serverBeforeLoad));
@@ -81,6 +86,7 @@ export interface Levels {
 
 /** The pages' routes, for the server. */
 export const pages = plugin<Outside>()
+	.use(routes0)
 	.use(reserved())
 	.use(
 		page({
@@ -90,6 +96,7 @@ export const pages = plugin<Outside>()
 			layouts: [l0],
 			page: () => import("./routes/(home).page.ts"),
 			chain: hl0,
+			render: [render0],
 		}),
 	)
 	.use(
@@ -100,6 +107,7 @@ export const pages = plugin<Outside>()
 			layouts: [l0, l1, l2],
 			page: () => import("./routes/admin/[org]/(org).page.ts"),
 			chain: cl2,
+			render: [render0],
 		}),
 	)
 	.use(
@@ -110,6 +118,7 @@ export const pages = plugin<Outside>()
 			layouts: [l0, l1, l2],
 			page: p2,
 			chain: hp2,
+			render: [render0],
 		}),
 	)
 	.use(
@@ -120,5 +129,6 @@ export const pages = plugin<Outside>()
 			layouts: [l0],
 			page: () => import("./routes/[...rest].page.ts"),
 			chain: hl0,
+			render: [render0],
 		}),
 	);

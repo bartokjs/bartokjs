@@ -125,6 +125,113 @@ export interface PagesApi {
 	renderer?: Omit<Renderer, "preamble"> & {
 		preamble?: string | ((config: ResolvedConfig) => string | undefined);
 	};
+	/**
+	 * Hooks on the server for every page: a module that exports a Bartok
+	 * chain. The chain's hooks run before the hooks of the outermost layout,
+	 * for a page's document, for its data, for a form, and for a mutation or
+	 * a query. The types of every level have what the chain adds to the
+	 * context. The chain can require what the app's own chain adds (`context`
+	 * of the routes plugin).
+	 *
+	 * The hooks do not make a page send a request to the server on a
+	 * navigation. A page without anything on the server at its own levels is
+	 * shown without one, and the hooks do not run for it then.
+	 */
+	serverHooks?: PluginModule;
+	/**
+	 * Routes on the server: a module that exports a Bartok plugin or app,
+	 * which the generated `pages` uses before the pages. An app's hooks only
+	 * apply to its own routes. A plugin's hooks also apply to the pages, and to
+	 * the routes that the app adds after `pages`, as Bartok's `use` does with
+	 * any plugin.
+	 */
+	serverRoutes?: PluginModule;
+	/**
+	 * A function for each document that the server renders: a module that
+	 * exports a `ServerRender`. It can return a component around the page,
+	 * HTML for the document's head, and HTML to write before each part of a
+	 * streamed page.
+	 */
+	serverRender?: PluginModule;
+	/**
+	 * Hooks for the browser: a module that exports a `ClientHooks`. The
+	 * browser's generated routes export every plugin's hooks as `hooks`, and
+	 * the browser entry gives them to `start()`.
+	 */
+	clientHooks?: PluginModule;
+}
+
+/**
+ * A module of a plugin that the generated routes import: an absolute file
+ * path or a package specifier, with its default export, or an object that
+ * names the export.
+ *
+ * With `options`, the export is a function. The generated file calls it once
+ * with the options, when the file is loaded, and uses the return value in
+ * place of the export. The options are written into the generated file as
+ * JSON.
+ */
+export type PluginModule =
+	string | { module: string; export?: string; options?: unknown };
+
+/**
+ * The modules that the plugins have for the generated routes, in the order
+ * of the plugins.
+ */
+export interface PluginModules {
+	serverHooks: readonly ResolvedPluginModule[];
+	serverRoutes: readonly ResolvedPluginModule[];
+	serverRender: readonly ResolvedPluginModule[];
+	clientHooks: readonly ResolvedPluginModule[];
+}
+
+/** A plugin's module, with the name of its export. */
+export interface ResolvedPluginModule {
+	module: string;
+	export: string;
+	/** The options, as the JSON that the generated file has. */
+	options?: string;
+}
+
+const NO_MODULES: PluginModules = {
+	serverHooks: [],
+	serverRoutes: [],
+	serverRender: [],
+	clientHooks: [],
+};
+const MODULE_KINDS = [
+	"serverHooks",
+	"serverRoutes",
+	"serverRender",
+	"clientHooks",
+] as const;
+
+// The lines that import the plugins' modules of one kind into a generated
+// file, and the names that the file has them by. One with options is a
+// function, which is called here with them.
+function importModules(
+	modules: readonly ResolvedPluginModule[],
+	prefix: string,
+	specifier: (module: string) => string,
+): { lines: string[]; names: string[] } {
+	const lines: string[] = [];
+	const made: string[] = [];
+	const names = modules.map((given, index) => {
+		const name = prefix + index;
+		const imported = given.options === undefined ? name : name + "Of";
+		lines.push(
+			given.export === "default"
+				? `import ${imported} from ${JSON.stringify(specifier(given.module))};`
+				: `import { ${given.export} as ${imported} } from ${JSON.stringify(specifier(given.module))};`,
+		);
+		if (given.options !== undefined) {
+			made.push(`const ${name} = ${imported}(${given.options});`);
+		}
+
+		return name;
+	});
+
+	return { lines: [...lines, ...made], names };
 }
 
 export interface RoutesOptions {
@@ -454,6 +561,8 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 
 	let config: ResolvedConfig;
 	let apis: { name: string; api: PagesApi }[] = [];
+	// What the plugins have for the generated routes beside pages.
+	let pluginModules = NO_MODULES;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	// The files of the pages and the layouts, as Vite names them.
 	let modules = new Set<string>();
@@ -515,6 +624,36 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			});
 		}
 
+		const given: Record<(typeof MODULE_KINDS)[number], ResolvedPluginModule[]> =
+			{ serverHooks: [], serverRoutes: [], serverRender: [], clientHooks: [] };
+		for (const { name, api } of apis) {
+			for (const kind of MODULE_KINDS) {
+				const module = api[kind];
+				if (module === undefined) continue;
+				if (spa && kind !== "clientHooks") {
+					throw new Error(
+						`${name} has \`${kind}\`, which \`spa\` does not support: a single-page app has no server`,
+					);
+				}
+
+				const { options = undefined, ...rest } =
+					typeof module === "string" ? { module } : module;
+				const json =
+					options === undefined ? undefined : JSON.stringify(options);
+				if (options !== undefined && json === undefined) {
+					throw new Error(
+						`${name}: the options of \`${kind}\` must be a value that JSON can represent, because they are written into the generated routes`,
+					);
+				}
+
+				given[kind].push({
+					module: rest.module,
+					export: rest.export ?? "default",
+					...(json !== undefined && { options: json }),
+				});
+			}
+		}
+
 		const collected: ResolvedRoute[] = [];
 		const out: Route[] = [];
 		for (const { name, api } of apis) {
@@ -569,8 +708,14 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			resolved,
 			scanned,
 			out,
+			given,
 		);
-		const client = generateClientRoutes(collected, exportsOfModule, resolved);
+		const client = generateClientRoutes(
+			collected,
+			exportsOfModule,
+			resolved,
+			given,
+		);
 
 		// Before the files are written: a server that sees its routes
 		// change imports the levels again.
@@ -607,6 +752,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		}
 
 		current = collected;
+		pluginModules = given;
 		leftOut = out;
 		exportsOfCurrent = exportsOfModule;
 		prefixes = places;
@@ -694,6 +840,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 						resolved,
 						named,
 						leftOut,
+						pluginModules,
 					);
 				},
 			} satisfies BuildApi,
@@ -1265,6 +1412,7 @@ export function exportsOf(code: string, file: string): Set<string> {
  * @param leftOut The files that are not pages of the app (`"none"`). A server
  * function has no route when its module is one of them, or is under a layout
  * that only has such files.
+ * @param modules The modules that the plugins have for the server.
  */
 export function generateRoutes(
 	routes: readonly ResolvedRoute[],
@@ -1272,6 +1420,7 @@ export function generateRoutes(
 	options: Resolved,
 	serverForms: readonly ScannedForm[] = [],
 	leftOut: readonly Route[] = [],
+	modules: PluginModules = NO_MODULES,
 ): string {
 	const here = posix.dirname(options.file);
 	const specifier = (module: string) => {
@@ -1461,6 +1610,17 @@ export function generateRoutes(
 		);
 	}
 
+	// What the plugins have: hooks for every level, which the outermost
+	// chain begins with, routes, and what is called for each document.
+	const ofPlugin = (module: string) =>
+		rendererSpecifier(module, options.root, options.file);
+	const pluginHooks = importModules(modules.serverHooks, "hooks", ofPlugin);
+	const pluginRoutes = importModules(modules.serverRoutes, "routes", ofPlugin);
+	const pluginRender = importModules(modules.serverRender, "render", ofPlugin);
+	// With hooks of a plugin the outermost chain is no empty one, and every
+	// level has to be given it.
+	const hooked = pluginHooks.names.length > 0;
+
 	// A renderer is a page's own. A layout is rendered by its pages', so
 	// its pages have to agree.
 	const renderers = new Map<string, string>();
@@ -1548,7 +1708,7 @@ export function generateRoutes(
 	// other levels under it begin with.
 	const start = (pattern: string, outside: string) =>
 		`chain<Within<${JSON.stringify(pattern)}>${context ? " & Outside" : ""}>()` +
-		(outside === "base" ? "" : `.use(${outside})`);
+		(outside === "base" && !hooked ? "" : `.use(${outside})`);
 
 	// After every page is known: a layout's parameters are those of the
 	// part of the path that its pages share.
@@ -1727,7 +1887,7 @@ export function generateRoutes(
 					]
 				: []),
 			`\t\t\tpage: ${eager ? name : `() => import(${specifier(route.page)})`},`,
-			...(chain === "base" ? [] : [`\t\t\tchain: ${chain},`]),
+			...(chain === "base" && !hooked ? [] : [`\t\t\tchain: ${chain},`]),
 			...(withAssets
 				? [
 						`\t\t\tassets: [${[
@@ -1743,7 +1903,9 @@ export function generateRoutes(
 						`\t\t\tmode: "client",`,
 						...(route.data ? [`\t\t\tload: true,`] : []),
 					]
-				: []),
+				: pluginRender.names.length > 0
+					? [`\t\t\trender: [${pluginRender.names.join(", ")}],`]
+					: []),
 			...(table === undefined ? [] : [`\t\t\tforms: ${table},`]),
 			`\t\t}),`,
 			`\t)`,
@@ -1785,7 +1947,7 @@ export function generateRoutes(
 			`\t.use(`,
 			`\t\t${kind}({`,
 			`\t\t\tprefix: ${JSON.stringify(prefix)},`,
-			...(chain === "base" ? [] : [`\t\t\tchain: ${chain},`]),
+			...(chain === "base" && !hooked ? [] : [`\t\t\tchain: ${chain},`]),
 			`\t\t\tload: {`,
 			...made.flatMap((one) => [
 				`\t\t\t\t// \`${one.name}\` of ${one.file}`,
@@ -1803,12 +1965,13 @@ export function generateRoutes(
 		`// Each level's chain: its hooks and its before-load, after the chains of`,
 		`// the levels around it.${context ? " The outermost chain is the one that the app uses" : ""}`,
 		...(context ? [`// before the pages, which the pages require.`] : []),
-		...(context
-			? [
-					`type Outside = CtxOf<typeof outside>;`,
-					`const base = chain<Outside>();`,
-				]
-			: [`const base = chain();`]),
+		...(hooked
+			? [`// It begins with the hooks that the plugins have for every page.`]
+			: []),
+		...(context ? [`type Outside = CtxOf<typeof outside>;`] : []),
+		`const base = chain${context ? "<Outside>" : ""}()${pluginHooks.names
+			.map((name) => `.use(${name})`)
+			.join("")};`,
 		...chains,
 		...(assets.length > 0
 			? [
@@ -1843,7 +2006,11 @@ export function generateRoutes(
 					` */`,
 				]
 			: [`/** The pages' routes, for the server. */`]),
-		`export const pages = plugin${context ? "<Outside>" : ""}()${pages.length > 0 ? (options.addresses ? `\n\t.use(localizedPages(addresses${options.localized ? ", localized" : ""}))` : "") + "\n\t.use(reserved())\n" + pages.join("\n") : ""};`,
+		`export const pages = plugin${context ? "<Outside>" : ""}()${pluginRoutes.names
+			.map((name) => `\n\t.use(${name})`)
+			.join(
+				"",
+			)}${pages.length > 0 ? (options.addresses ? `\n\t.use(localizedPages(addresses${options.localized ? ", localized" : ""}))` : "") + "\n\t.use(reserved())\n" + pages.join("\n") : ""};`,
 		``,
 	].join("\n");
 
@@ -1889,6 +2056,9 @@ export function generateRoutes(
 				]
 			: []),
 		...rendererImports,
+		...pluginHooks.lines,
+		...pluginRoutes.lines,
+		...pluginRender.lines,
 		body,
 	].join("\n");
 }
@@ -1900,11 +2070,15 @@ export function generateRoutes(
  *
  * A page's index in `routes` is the `id` that the server's file gives it, so
  * both files identify a page by the same number.
+ *
+ * @param modules The modules that the plugins have, of which the browser's
+ * file has the hooks for the browser.
  */
 export function generateClientRoutes(
 	routes: readonly ResolvedRoute[],
 	exportsOfModule: (module: string) => ReadonlySet<string>,
 	options: Resolved,
+	modules: PluginModules = NO_MODULES,
 ): string {
 	const here = posix.dirname(options.clientFile);
 	const specifier = (module: string) => {
@@ -1924,6 +2098,10 @@ export function generateClientRoutes(
 		);
 	}
 	const [renderer] = renderers.values();
+
+	const pluginHooks = importModules(modules.clientHooks, "hooks", (module) =>
+		rendererSpecifier(module, options.root, options.clientFile),
+	);
 
 	const layouts = new Map<string, string>();
 	const importers: string[] = [];
@@ -1979,20 +2157,26 @@ export function generateClientRoutes(
 			: [
 					`import ${JSON.stringify(rendererSpecifier(renderer.preamble, options.root, options.clientFile))};`,
 				]),
+		`import { ${addresses ? "localizedFind" : "matcher"}${pluginHooks.names.length > 0 ? ", pluginHooks" : ""} } from ${JSON.stringify(options.clientRuntime)};`,
 		...(addresses
 			? [
-					`import { localizedFind } from ${JSON.stringify(options.clientRuntime)};`,
 					addresses.export === "default"
 						? `import addresses from ${specifier(addresses.module)};`
 						: `import { ${addresses.export === "addresses" ? "addresses" : `${addresses.export} as addresses`} } from ${specifier(addresses.module)};`,
 				]
-			: [`import { matcher } from ${JSON.stringify(options.clientRuntime)};`]),
+			: []),
+		...pluginHooks.lines,
 		...(importers.length > 0 ? [``, ...importers] : []),
 		``,
 		`/** The pages' renderer. */`,
 		renderer
 			? `export { renderer } from ${JSON.stringify(rendererSpecifier(renderer.browser, options.root, options.clientFile))};`
 			: `export const renderer = undefined;`,
+		``,
+		`/** The plugins' hooks for the browser, which \`start()\` is given. */`,
+		pluginHooks.names.length > 0
+			? `export const hooks = pluginHooks([${pluginHooks.names.join(", ")}]);`
+			: `export const hooks = [];`,
 		``,
 		`/**`,
 		` * The pages, for the browser. The server refers to a page by its index in`,

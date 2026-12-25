@@ -11,6 +11,9 @@ const l1 = () => import("./routes/private/layout.tsx");
 /** The pages' renderer. */
 export { renderer } from "@bartokjs/react/browser";
 
+/** The plugins' hooks for the browser, which `start()` is given. */
+export const hooks = [];
+
 /**
  * The pages, for the browser. The server refers to a page by its index in
  * this array.

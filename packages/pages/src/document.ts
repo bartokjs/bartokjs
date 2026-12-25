@@ -25,6 +25,11 @@ import type { Rendered } from "./renderer.ts";
  * @param early Whether the data comes before the root element. By default,
  * only for a stream. Also needed where something in the root element can
  * run before the document ends.
+ * @param beforeFlush Returns HTML to write before the page's HTML, and for a
+ * stream, again before each later part (`beforeFlush` of a plugin's
+ * `serverRender`). A part is what the renderer's stream gives at one time,
+ * however many chunks it comes in: a chunk can end in the middle of a tag,
+ * and a part does not.
  */
 export function renderDocument(
 	root: Rendered,
@@ -32,6 +37,7 @@ export function renderDocument(
 	assets: RenderedAssets,
 	head: RenderedHead,
 	early: boolean = typeof root !== "string",
+	beforeFlush?: () => string,
 ): Rendered {
 	const build =
 		data === undefined
@@ -46,36 +52,90 @@ export function renderDocument(
 			: `<script id="bartok-pages-data" type="application/json">${data}</script>`;
 	const bottom = `${assets.scripts}</body></html>`;
 
-	const before = early
-		? `${top}${block}<div id="root">`
-		: `${top}<div id="root">`;
+	const before = early ? `${top}${block}` : top;
+	const open = `<div id="root">`;
 	// All there at once: what is to be seen comes first.
 	const after = early ? `</div>${bottom}` : `</div>${block}${bottom}`;
 
-	if (typeof root === "string") return before + root + after;
+	if (typeof root === "string") {
+		return before + (beforeFlush?.() ?? "") + open + root + after;
+	}
 
 	const encoder = new TextEncoder();
 	const reader = root.getReader();
+	// With a reason of its own, whatever the adapter gave: it is how a
+	// renderer tells a reader that left from something that went wrong.
+	const cancel = () =>
+		reader.cancel(
+			new DOMException("The reader of the page left", "AbortError"),
+		);
+
+	if (!beforeFlush) {
+		return new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(encoder.encode(before + open));
+			},
+			async pull(controller) {
+				const { done, value } = await reader.read();
+				if (done) {
+					controller.enqueue(encoder.encode(after));
+					controller.close();
+				} else {
+					controller.enqueue(value);
+				}
+			},
+			cancel,
+		});
+	}
+
+	// Something is written between the parts of the page. A chunk of the
+	// renderer's stream is no place for that: React cuts what it writes at
+	// one time into chunks of a fixed size, in the middle of a tag as
+	// anywhere else. What a renderer writes at one time it gives without
+	// waiting, so the chunks that are there before a timer fires are a part,
+	// which ends where the renderer ended it. Two parts that came close
+	// together may be read as one, which is as good: what is written before
+	// them is asked for after both were made.
+	type Read = Awaited<ReturnType<typeof reader.read>>;
+	let next: Promise<Read> | undefined;
+	let opened = false;
 	return new ReadableStream<Uint8Array>({
 		start(controller) {
 			controller.enqueue(encoder.encode(before));
 		},
 		async pull(controller) {
-			const { done, value } = await reader.read();
-			if (done) {
+			next ??= reader.read();
+			let read = await next;
+			const part: Uint8Array[] = [];
+			while (!read.done) {
+				part.push(read.value);
+				const following = reader.read();
+				next = following;
+				const more = await new Promise<Read | undefined>((resolve, reject) => {
+					const timer = setTimeout(resolve, 0);
+					following.then((read) => {
+						clearTimeout(timer);
+						resolve(read);
+					}, reject);
+				});
+				if (!more) break;
+				read = more;
+			}
+
+			let said = "";
+			if (part.length > 0 || !opened) {
+				said = beforeFlush();
+				if (!opened) said += open;
+				opened = true;
+			}
+
+			if (said) controller.enqueue(encoder.encode(said));
+			for (const chunk of part) controller.enqueue(chunk);
+			if (read.done) {
 				controller.enqueue(encoder.encode(after));
 				controller.close();
-			} else {
-				controller.enqueue(value);
 			}
 		},
-		cancel() {
-			// With a reason of its own, whatever the adapter gave: it is how
-			// a renderer tells a reader that left from something that went
-			// wrong.
-			return reader.cancel(
-				new DOMException("The reader of the page left", "AbortError"),
-			);
-		},
+		cancel,
 	});
 }

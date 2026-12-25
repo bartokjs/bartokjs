@@ -170,9 +170,11 @@ function app(
 
 	// What a renderer does: what is shown is on the screen a moment later.
 	const shown: string[] = [];
+	// What `committed()` returned, call by call.
+	const finished: boolean[] = [];
 	client.subscribe((page) => {
 		shown.push(page.url);
-		queueMicrotask(() => navigation.committed(page));
+		queueMicrotask(() => finished.push(navigation.committed(page)));
 	});
 
 	// The browser itself, with the rest beside it: a test sets its position
@@ -182,11 +184,12 @@ function app(
 		navigation,
 		asked,
 		shown,
+		finished,
 		release: (path: string) => gates.get(path)!(),
 		pass: (milliseconds: number) => void (time += milliseconds),
 		// The page that the server rendered is on the screen.
 		hydrated() {
-			navigation.committed({} as never);
+			finished.push(navigation.committed({} as never));
 		},
 	});
 }
@@ -283,6 +286,17 @@ describe("going to a page of the app", () => {
 			{ current: ORIGIN + "/a", pending: ORIGIN + "/data/slow" },
 			{ current: ORIGIN + "/data/slow", pending: undefined },
 		]);
+	});
+
+	test("`committed()` returns whether a navigation finished with the call: for the document's page and for a page that was gone to, and not for a page that is shown again", async () => {
+		const { navigation, client, finished, hydrated } = app();
+		hydrated();
+		expect(await navigation.navigate("/data/one")).toBe(true);
+		expect(finished).toEqual([true, true]);
+
+		await client.refetch();
+		await settled();
+		expect(finished).toEqual([true, true, false]);
 	});
 
 	test("a relative URL is from the page that is shown, also while another is on its way", async () => {

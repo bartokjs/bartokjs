@@ -9,6 +9,7 @@ Bartok Pages is a metaframework (think Next.js, React Router, or TanStack Start)
 - **Client-side navigation**, with prefetching and scroll restoration.
 - **A typed `head` export** for each page's title and tags.
 - **Bartok's hooks as guards.** A layout's `serverHooks` is a Bartok chain, so a Bartok plugin works for pages the same way it works for an API.
+- **Plugins.** A Vite plugin can add routes, hooks before every page, a component around every page, and HTML to a document while it streams.
 - **A choice of UI library.** The package doesn't depend on one. A renderer is a separate package, and there's one for [React](https://github.com/bartokjs/bartokjs/tree/main/packages/react) and one for [Preact](https://github.com/bartokjs/bartokjs/tree/main/packages/preact).
 - **A choice of runtime**: Node, Bun, Deno, Cloudflare Workers, and Fastly Compute.
 
@@ -77,10 +78,12 @@ The browser entry starts the pages in the browser:
 ```tsx
 // src/entry.client.tsx
 import { start } from "@bartokjs/pages/client";
-import { find, renderer, routes } from "./routes.client.gen.ts";
+import { find, hooks, renderer, routes } from "./routes.client.gen.ts";
 
-void start({ routes, find, renderer });
+void start({ routes, find, renderer, hooks });
 ```
+
+`hooks` has the hooks that plugins have for the browser. It's an empty array in an app without such a plugin. See [Writing a plugin](#writing-a-plugin) for what a plugin can add.
 
 With file-system routing, a page is a file in `src/routes`:
 
@@ -962,7 +965,7 @@ export default function ProjectsPage(props: Level["props"]) {
 
 - **Call a server function inside a function that you give the library, and don't give it to the library directly.** The library calls its functions with its own arguments, which aren't the server function's arguments, and the types reject it (`queryFn: listProjects`, `mutationFn: addProject`). Pass the signal that the library gives a query on to the call. The request of a query that nobody is waiting for any more is then aborted.
 - **The server renders with its own data, and the browser's client starts with it.** There are two ways to do that. One is shown above, where the return value of a `serverLoad` is the query's `initialData`. The other is the library's own way: The `serverLoad` fills a client of its own (`await client.query({ queryKey, queryFn: () => projectsOf(ctx) })`) and returns `dehydrate(client)`, which is page data like any other, and the page gives it to a `<HydrationBoundary state={props.state}>` around the components that use the queries. Either way, the browser sends no request when it hydrates the page, as long as the data isn't stale. The library's `staleTime` decides that. It's zero unless you set it, and with zero the browser sends a request at once.
-- **No request is sent on the server.** A `useQuery` only fetches in the browser. A `useSuspenseQuery` fetches while it's rendered, on the server too, and a server function can't be called there (it throws). So on a server-rendered page, use it for a query that the page's `serverLoad` has put into the client, in the library's way above. The query has its data then, and it fetches nothing. On a client-rendered page (`mode: "client"`), it works as it does anywhere.
+- **No request is sent on the server.** A `useQuery` only fetches in the browser. A `useSuspenseQuery` fetches while it's rendered, on the server too, and a server function can't be called there (it throws). So on a server-rendered page, use it for a query that the page's `serverLoad` has put into the client, in the library's way above. The query has its data then, and it fetches nothing. On a client-rendered page (`mode: "client"`), it works as it does anywhere. A `serverLoad` that awaits the query holds the whole page back. To start the query there and send its data while the page streams, see [Writing a plugin](#writing-a-plugin).
 - **On Fastly Compute, the app has to bring an `AbortController`.** The library creates one for each query that it runs, also in a `serverLoad` that fills a client, and Fastly's runtime doesn't have one (`@fastly/js-compute` 4.4). A polyfill that the service's entry imports before anything else is enough (`import "abortcontroller-polyfill/dist/abortcontroller-polyfill-only"`). The polyfill can't abort any of the platform's own requests, because Fastly's `fetch` doesn't accept a signal. It only lets code that's written for any platform run.
 - **A rejected call is the library's error**: a `ServerCallError`, with the status, the data that the function refused with, and the issues that a schema reported (`mutation.error.issues`). A redirect before the function (from a layout whose visitor is no longer signed in) navigates the browser to its target, as for any call, unless the call has `stay`.
 - **You write the query keys yourself**, as the library expects. A query's argument belongs in its key (`["found", word]`).
@@ -1184,6 +1187,218 @@ pages({
 - **The options can require what the app's [`context`](#the-apps-context-in-the-pages-types) adds**, as `ctx.cookie` here. When the context doesn't provide it, the generated routes don't compile.
 - **Only the server imports the module.** It must not import the generated routes. `localized` requires `addresses`, and `spa` doesn't support it.
 - `localized` can also be a string, which names a module whose default export has the options.
+
+## Writing a plugin
+
+A layout can put a provider around its pages. It can't add a route, run a hook before the pages that aren't under it, or write into the document while the page streams, and a package can't add a layout to your app. A library that integrates with Bartok Pages needs some of these: a query cache that sends its data with the stream, a CSS-in-JS library that collects its styles while the server renders, or an authentication package with its own routes.
+
+A plugin provides them. It's a Vite plugin that names up to four modules in its `api.bartokPages`, and the generated routes import those modules:
+
+```ts
+// vite.config.ts
+import { fileURLToPath } from "node:url";
+import type { PagesApi } from "@bartokjs/pages/vite";
+import { pages } from "@bartokjs/react/vite";
+import react from "@vitejs/plugin-react";
+import { vavite } from "vavite";
+import { defineConfig, type Plugin } from "vite";
+
+const file = (name: string) =>
+  fileURLToPath(new URL(`src/queries/${name}`, import.meta.url));
+
+const queries: Plugin = {
+  name: "queries",
+  api: {
+    bartokPages: {
+      serverHooks: { module: file("server.ts"), export: "hooks" },
+      serverRender: { module: file("server.ts"), export: "render" },
+      clientHooks: file("browser.ts"),
+    } satisfies PagesApi,
+  },
+};
+
+export default defineConfig({
+  plugins: [react(), pages(), queries, vavite()],
+});
+```
+
+| Module         | What it exports                                                          |
+| -------------- | ------------------------------------------------------------------------ |
+| `serverHooks`  | A Bartok chain. Its hooks run before the hooks of every page's levels.   |
+| `serverRoutes` | A Bartok plugin or app. Its routes are added to the server with `pages`. |
+| `serverRender` | A function that's called for each document that the server renders.      |
+| `clientHooks`  | An object with the plugin's hooks for the browser.                       |
+
+A module is an absolute file path or a package specifier (`"my-plugin/server"`), so a plugin can be a package, or a few files of the app as above. A string names the module's default export, and `{ module, export }` names another export. Where several plugins have the same kind of module, they apply in the order of Vite's `plugins`.
+
+The browser entry passes the plugins' hooks to `start()`, as in [Setup](#setup). `start()` throws when a plugin has hooks for the browser and the entry doesn't pass them.
+
+The plugin above is TanStack Query with a client for each request, and its two files are shown below. A page's `serverLoad` can start a query and return without waiting for it. The page streams, the part that needs the query waits for it, and the query's data is sent to the browser just before that part.
+
+```ts
+// src/queries/server.ts
+import {
+  dehydrate,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import { chain } from "bartokjs";
+import type { ServerRender } from "@bartokjs/pages";
+
+// A client for each request, on the context of every page and layout.
+export const hooks = chain().derive("queries", () => new QueryClient());
+
+export const render: ServerRender<{ queries: QueryClient }> = (ctx) => {
+  const client = ctx.queries;
+  const sent = new Set<string>();
+
+  return {
+    wrap: { component: QueryClientProvider, props: { client } },
+    // The queries that got their data since the last part was sent.
+    beforeFlush() {
+      const fresh = client
+        .getQueryCache()
+        .getAll()
+        .filter(
+          (query) =>
+            query.state.status === "success" && !sent.has(query.queryHash),
+        );
+      if (fresh.length === 0) return;
+      for (const query of fresh) sent.add(query.queryHash);
+
+      const state = dehydrate(client, {
+        shouldDehydrateQuery: (query) => fresh.includes(query),
+      });
+      // `<` is escaped, so that no data can end the script.
+      const json = JSON.stringify(state).replace(/</g, "\\u003c");
+      return `<script>(self.__queries??=[]).push(${json})</script>`;
+    },
+  };
+};
+```
+
+```ts
+// src/queries/browser.ts
+import {
+  hydrate,
+  QueryClient,
+  QueryClientProvider,
+  type DehydratedState,
+} from "@tanstack/react-query";
+import type { ClientHooks } from "@bartokjs/pages/client";
+
+declare global {
+  interface Window {
+    __queries?: { push(state: DehydratedState): unknown };
+  }
+}
+
+const client = new QueryClient({
+  defaultOptions: { queries: { staleTime: 60_000 } },
+});
+
+const hooks: ClientHooks = {
+  beforeStart() {
+    // The data that arrived before this script ran, and then the data of
+    // each later part, when its script runs.
+    const waiting = (window.__queries ?? []) as DehydratedState[];
+    for (const state of waiting) hydrate(client, state);
+    window.__queries = { push: (state) => hydrate(client, state) };
+  },
+  wrap: { component: QueryClientProvider, props: { client } },
+};
+
+export default hooks;
+```
+
+```tsx
+// src/routes/report.page.tsx
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { Suspense } from "react";
+import type { Levels } from "../routes.gen.ts";
+import { report, reportOf } from "./report.ts";
+
+type Level = Levels["report.page"];
+
+export function serverLoad(ctx: Level["ctx"]) {
+  // Started and not awaited. A request for the page's data doesn't render
+  // anything, so it starts nothing.
+  if (!ctx.request.path.startsWith("/_app/data/")) {
+    // An error is the component's to show: the query keeps it.
+    void ctx.queries
+      .query({ queryKey: ["report"], queryFn: () => reportOf(ctx) })
+      .catch(() => {});
+  }
+
+  return {};
+}
+
+export default function ReportPage() {
+  return (
+    <Suspense fallback={<p>Loading the report…</p>}>
+      <Report />
+    </Suspense>
+  );
+}
+
+function Report() {
+  // On the server, this is the query that the load started. In the browser,
+  // it has the data that the server sent, and it calls the server query
+  // after a navigation.
+  const { data } = useSuspenseQuery({
+    queryKey: ["report"],
+    queryFn: ({ signal }) => report(undefined, { signal }),
+  });
+
+  return <p>{data.summary}</p>;
+}
+```
+
+### Hooks and routes on the server
+
+`serverHooks` is a chain, like a layout's `serverHooks`, and it runs before the outermost layout's. Its hooks run for a page's document, for the page's data, for a server form, and for a mutation or a query. Every level's `ctx` type has what the chain adds, which is how `ctx.queries` is typed above. The chain can require what the app adds before `pages`; see [The app's context in the pages' types](#the-apps-context-in-the-pages-types).
+
+The hooks don't apply to the app's other routes. They also don't make the browser send a request: After a navigation, a page whose levels export nothing for the server is shown without a request to the server, so the plugin's hooks don't run for it. A guard for such a page belongs in a layout's `serverHooks`.
+
+A plugin that has to change the document as a whole adds an `afterSerialization` hook to this chain. The hook receives every response of the pages (a document, a page's data, a server function's result), so check the `content-type` header for `text/html`. A document's `body` is a string for a page that isn't streamed, and an async iterable of bytes for one that is. To change it, return a new response with the same status and headers: `new BartokResponse(wrapped, { status: response.status, headers: response.headers })`. A chunk of a stream can end in the middle of a tag, so `beforeFlush()` is the better choice for HTML that goes between two parts.
+
+`serverRoutes` is a Bartok plugin or an app, which the generated `pages` uses before the pages. An app keeps its hooks to its own routes. A plugin's hooks keep applying, as with any `use()`: to the pages, and to the routes that the app adds after `pages`.
+
+### Hooks for a server-rendered document
+
+Bartok Pages calls a `serverRender` function once for each document that the server renders, before it renders the page, with the request's context. A promise is awaited. The function returns nothing, or an object with any of these:
+
+- **`wrap`** is a component and its props, rendered around the whole page with the page as its children. The first plugin's component is the outermost. Put what the component needs from the request into its props.
+- **`head()`** returns HTML for the document's head. It's called once, after the page is rendered, or after the first part of a streamed page is. The HTML goes after the tags of the levels' `head` exports and after the page's style sheets. The browser doesn't change it on a navigation.
+- **`beforeFlush()`** returns HTML to send before the next part of the page. It's called before the page's HTML is sent, and for a streamed page, again before each later part. The first time, the HTML goes before the root element. After that, it goes inside the root element, between two parts, so write a `<script>` or a `<style>` there, and not an element of the page. A script runs before the browser parses the part after it.
+
+`head()` and `beforeFlush()` return HTML that's written as it is, so escape the data that you put into it.
+
+The function isn't called for a page's data, or for a client-rendered page, which has a shell for its document. A page that isn't streamed has one part: With Preact, or with `stream: false` in a level's `renderOptions`, `beforeFlush()` is called once, after everything is rendered. An error that the function throws is a 500 response without a page, and so is an error that the `wrap` component throws. A `Boundary` can't catch it, because the component is outside every level.
+
+### Hooks in the browser
+
+`clientHooks` is an object with any of these:
+
+- **`beforeStart()`** is called once, before the page is hydrated or rendered. A promise is awaited.
+- **`wrap`** is a component and its props, rendered around every page. When the plugin's `serverRender` returns a `wrap` too, the two must render the same HTML.
+- **`onNavigation(url)`** is called when a page is on the screen: the document's first page, and then the page of each navigation. It isn't called when a page's data is refetched.
+
+A [single-page app](#single-page-apps) has no server, so the build fails when a plugin has one of the three server-side modules there. `clientHooks` works as it does anywhere.
+
+### Options for a plugin's module
+
+A plugin that takes options passes them on with the module: `{ module, export, options }`. The export is then a function. The generated file calls it once with the options when the file is loaded, and uses the return value as the chain, the routes, the function, or the hooks. The options are written into the generated file as JSON.
+
+```ts
+// In the plugin: api.bartokPages
+clientHooks: { module: "my-plugin/browser", options: { staleTime: 60_000 } },
+
+// my-plugin/browser
+export default function hooks(options: { staleTime: number }): ClientHooks {
+  // …
+}
+```
 
 ## Reserved paths and query parameters
 

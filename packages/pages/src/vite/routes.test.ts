@@ -23,7 +23,15 @@ import {
 	type Plugin,
 	type ResolvedConfig,
 } from "vite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	expectTypeOf,
+	it,
+} from "vitest";
+import type { Levels } from "./fixture/routes.gen.ts";
 import { changeable, watching } from "./fixture-watching.ts";
 import { fsRoutes, patternOf, routesOf } from "./fs-routes.ts";
 import { rendererPlugins } from "./renderer-plugins.ts";
@@ -961,6 +969,194 @@ describe("the file of the routes", () => {
 			),
 		).toThrow(/y\.tsx is a layout under no layout for b\.page\.tsx/);
 	});
+
+	describe("with what plugins have beside pages", () => {
+		const ROUTES = [
+			{
+				pattern: "/admin",
+				page: "src/routes/admin/(admin).page.tsx",
+				layouts: ["src/routes/admin/layout.tsx"],
+				renderer: PREACT,
+				plugin: "test",
+			},
+			{
+				pattern: "/app",
+				page: "src/routes/app.page.tsx",
+				layouts: [],
+				mode: "client" as const,
+				renderer: PREACT,
+				plugin: "test",
+			},
+		];
+		const EXPORTS: Record<string, string[]> = {
+			"src/routes/admin/layout.tsx": ["default", "serverHooks"],
+			"src/routes/admin/(admin).page.tsx": ["default"],
+			"src/routes/app.page.tsx": ["default"],
+		};
+		const exportsOf = (module: string) => new Set(EXPORTS[module]);
+		const NONE = {
+			serverHooks: [],
+			serverRoutes: [],
+			serverRender: [],
+			clientHooks: [],
+		};
+
+		it("begins the outermost chain with the hooks, in the order of the plugins, and gives it to every level and every server function", () => {
+			const code = generateRoutes(
+				ROUTES,
+				exportsOf,
+				OPTIONS,
+				[
+					{
+						kind: "mutation",
+						file: "src/save.ts",
+						name: "save",
+						id: "s1",
+					} as never,
+				],
+				[],
+				{
+					...NONE,
+					serverHooks: [
+						// A file by its whole path, and a package as it is.
+						{ module: "/app/src/plugins/auth.ts", export: "default" },
+						{ module: "@test/plugin/hooks", export: "hooks" },
+					],
+				},
+			);
+
+			expect(code).toContain(
+				[
+					`import hooks0 from "./plugins/auth.ts";`,
+					`import { hooks as hooks1 } from "@test/plugin/hooks";`,
+				].join("\n"),
+			);
+			expect(code).toContain(
+				[
+					`// It begins with the hooks that the plugins have for every page.`,
+					`const base = chain().use(hooks0).use(hooks1);`,
+					`const hl0 = chain<Within<"/admin">>().use(base).use(l0.serverHooks);`,
+				].join("\n"),
+			);
+			// A page without a layout, and a function behind no layout.
+			expect(code).toMatch(
+				/pattern: "\/app",\n(.*\n)*?\t\t\tchain: base,\n(.*\n)*?\t\t\tmode: "client",/,
+			);
+			expect(code).toMatch(/mutations\(\{\n.*\n\t\t\tchain: base,/);
+			// The types of a level have what the hooks added.
+			expect(code).toContain(`ctx: CtxOf<typeof base> & { params`);
+		});
+
+		it("requires of the app what it requires without them", () => {
+			const code = generateRoutes(
+				ROUTES,
+				exportsOf,
+				{
+					...OPTIONS,
+					context: { module: "src/shared.ts", export: "shared" },
+				},
+				[],
+				[],
+				{
+					...NONE,
+					serverHooks: [{ module: "@test/plugin/hooks", export: "default" }],
+				},
+			);
+			expect(code).toContain(`const base = chain<Outside>().use(hooks0);`);
+			expect(code).toContain(`export const pages = plugin<Outside>()`);
+		});
+
+		it("uses the routes before the pages, and when there are no pages", () => {
+			const modules = {
+				...NONE,
+				serverRoutes: [
+					{ module: "@test/images", export: "default" },
+					{
+						module: "/app/src/plugins/feed.ts",
+						export: "feed",
+						options: `{"limit":20}`,
+					},
+				],
+			};
+			const code = generateRoutes(ROUTES, exportsOf, OPTIONS, [], [], modules);
+			expect(code).toContain(
+				[
+					`import routes0 from "@test/images";`,
+					`import { feed as routes1Of } from "./plugins/feed.ts";`,
+					`const routes1 = routes1Of({"limit":20});`,
+				].join("\n"),
+			);
+			expect(code).toContain(
+				[
+					`export const pages = plugin()`,
+					`\t.use(routes0)`,
+					`\t.use(routes1)`,
+					`\t.use(reserved())`,
+				].join("\n"),
+			);
+			// Routes are no hooks: the levels' chains are as without them.
+			expect(code).toContain(`const base = chain();`);
+			expect(code).not.toContain(`chain: base`);
+
+			expect(generateRoutes([], exportsOf, OPTIONS, [], [], modules)).toContain(
+				`export const pages = plugin()\n\t.use(routes0)\n\t.use(routes1);`,
+			);
+		});
+
+		it("gives the functions for a document to the pages that the server renders", () => {
+			const code = generateRoutes(ROUTES, exportsOf, OPTIONS, [], [], {
+				...NONE,
+				serverRender: [
+					{ module: "@test/styles", export: "render", options: `"a"` },
+					{ module: "@test/cache", export: "default" },
+				],
+			});
+			expect(code).toContain(
+				[
+					`import { render as render0Of } from "@test/styles";`,
+					`import render1 from "@test/cache";`,
+					`const render0 = render0Of("a");`,
+				].join("\n"),
+			);
+			expect(code.match(/\t\t\trender: \[render0, render1\],/g)).toHaveLength(
+				1,
+			);
+			expect(code).toMatch(
+				/pattern: "\/admin",\n(.*\n)*?\t\t\trender: \[render0, render1\],\n(.*\n)*?\t\t\tpattern: "\/app",/,
+			);
+		});
+
+		it("exports the hooks for the browser from the browser's file, which has nothing else of a plugin", () => {
+			const code = generateClientRoutes(ROUTES, exportsOf, OPTIONS, {
+				serverHooks: [{ module: "@test/server", export: "default" }],
+				serverRoutes: [{ module: "@test/server", export: "routes" }],
+				serverRender: [{ module: "@test/server", export: "render" }],
+				clientHooks: [
+					{ module: "/app/src/plugins/cache.client.ts", export: "default" },
+					{ module: "@test/styles/browser", export: "hooks", options: `{}` },
+				],
+			});
+			expect(code).toContain(
+				[
+					`import hooks0 from "./plugins/cache.client.ts";`,
+					`import { hooks as hooks1Of } from "@test/styles/browser";`,
+					`const hooks1 = hooks1Of({});`,
+				].join("\n"),
+			);
+			expect(code).toContain(
+				`export const hooks = pluginHooks([hooks0, hooks1]);`,
+			);
+			expect(code).toContain(
+				`import { matcher, pluginHooks } from "./lib/client.ts";`,
+			);
+			expect(code).not.toContain(`@test/server`);
+
+			// Always there, for the entry that gives it to `start()`.
+			expect(generateClientRoutes(ROUTES, exportsOf, OPTIONS)).toContain(
+				`export const hooks = [];`,
+			);
+		});
+	});
 });
 
 // Pages with hooks and before-loads at several levels, in `fixture/`. The
@@ -981,12 +1177,24 @@ describe("the fixture's routes", () => {
 		dir: DIR,
 		source: "src/vite/fixture",
 		runtime: "../../index.ts",
-		clientRuntime: "../../client.ts",
+		clientRuntime: "../../entry-client.ts",
 		// Without what a page needs in its document: those are imports that
 		// the plugin answers, and no Vite with the plugin runs here.
 		clientEntry: false as const,
 		// What the fixture's app has before its pages.
 		context: { module: "src/vite/fixture/shared.ts", export: "shared" },
+	};
+	// What a plugin has for the fixture's pages beside pages.
+	const PLUGIN = "/app/src/vite/fixture/plugin.ts";
+	const MODULES = {
+		serverHooks: [{ module: PLUGIN, export: "hooks" }],
+		serverRoutes: [{ module: PLUGIN, export: "routes" }],
+		serverRender: [
+			{ module: PLUGIN, export: "render", options: `{"mark":"plugged"}` },
+		],
+		clientHooks: [
+			{ module: "/app/src/vite/fixture/plugin-browser.ts", export: "default" },
+		],
 	};
 
 	it("are what the generator writes", async () => {
@@ -1000,6 +1208,9 @@ describe("the fixture's routes", () => {
 			})),
 			(module) => exportsOf(readFileSync(module, "utf8"), module),
 			FIXTURE,
+			[],
+			[],
+			MODULES,
 		);
 
 		// Written again with `vitest -u`.
@@ -1014,6 +1225,7 @@ describe("the fixture's routes", () => {
 			})),
 			(module) => exportsOf(readFileSync(module, "utf8"), module),
 			FIXTURE,
+			MODULES,
 		);
 		await expect(client).toMatchFileSnapshot("./fixture/routes.client.gen.ts");
 	});
@@ -1103,6 +1315,29 @@ describe("the fixture's routes", () => {
 		// A page with nothing of the server has a data route when a layout
 		// has hooks, which may answer for it.
 		expect((await ask("/_app/data/data.json")).status).toBe(200);
+	});
+
+	it("have what a plugin has: its hooks before every level's, its route, and what it writes into a document", async () => {
+		const ask = await asking();
+
+		const ping = await ask("/plugin/ping");
+		expect(ping.status).toBe(200);
+		expect(await ping.text()).toBe("pong");
+
+		// The plugin's function reads what its hooks made of what the app
+		// has before the pages.
+		const home = await ask("/", { "x-plugged": "1", "x-tenant": "acme" });
+		const text = await home.text();
+		expect(text).toContain(
+			`<meta name="plugged" content="plugged for acme"></head>`,
+		);
+		expect(text).toContain(
+			`<!--part 0--><div id="root"><div data-mark="plugged"><div id="root" data-title="Fixture"><main>home</main></div></div></div>`,
+		);
+
+		// The hooks are in the types of every level, from its before-load on.
+		expectTypeOf<Levels["admin/layout"]["before"]["plugged"]>().toBeString();
+		expectTypeOf<Levels["(home).page"]["ctx"]["plugged"]>().toBeString();
 	});
 
 	it("leave the rest of the paths to the last page", async () => {
@@ -1196,6 +1431,103 @@ describe("in Vite", () => {
 			["bartok-pages:fs-routes", "/", ["src/routes/layout.tsx"]],
 			["bartok-pages:fs-routes", "/users/{id}", ["src/routes/layout.tsx"]],
 		]);
+	});
+
+	it("writes what the plugins have beside pages into both files, in the order of the plugins", async () => {
+		const first: Plugin = {
+			name: "first-plugin",
+			api: {
+				bartokPages: {
+					// A file of the plugin's own, by its whole path.
+					serverHooks: join(root, "plugins/first/hooks.ts"),
+					serverRender: {
+						module: "@test/first/render",
+						export: "render",
+						options: { nonce: true, names: ["a"] },
+					},
+					clientHooks: { module: "@test/first/browser", options: null },
+				} satisfies PagesApi,
+			},
+		};
+		const second: Plugin = {
+			name: "second-plugin",
+			api: {
+				bartokPages: {
+					serverHooks: { module: "@test/second", export: "hooks" },
+					serverRoutes: { module: "@test/second", export: "routes" },
+					clientHooks: "@test/second/browser",
+				} satisfies PagesApi,
+			},
+		};
+
+		await resolveConfig(
+			{
+				root,
+				configFile: false,
+				logLevel: "silent",
+				plugins: [renderer(), first, fsRoutes(), second, routes()],
+			},
+			"build",
+		);
+
+		const code = await generated();
+		expect(code).toContain(
+			[
+				`import hooks0 from "../plugins/first/hooks.ts";`,
+				`import { hooks as hooks1 } from "@test/second";`,
+				`import { routes as routes0 } from "@test/second";`,
+				`import { render as render0Of } from "@test/first/render";`,
+				`const render0 = render0Of({"nonce":true,"names":["a"]});`,
+			].join("\n"),
+		);
+		expect(code).toContain(`const base = chain().use(hooks0).use(hooks1);`);
+		expect(code).toContain(
+			`export const pages = plugin()\n\t.use(routes0)\n\t.use(reserved())`,
+		);
+		expect(code.match(/\t\t\trender: \[render0\],/g)).toHaveLength(2);
+
+		const client = await readFile(
+			join(root, "src/routes.client.gen.ts"),
+			"utf8",
+		);
+		expect(client).toContain(
+			[
+				`import hooks0Of from "@test/first/browser";`,
+				`import hooks1 from "@test/second/browser";`,
+				`const hooks0 = hooks0Of(null);`,
+			].join("\n"),
+		);
+		expect(client).toContain(
+			`export const hooks = pluginHooks([hooks0, hooks1]);`,
+		);
+	});
+
+	it("refuses options of a plugin's module that are not JSON", async () => {
+		await expect(
+			resolveConfig(
+				{
+					root,
+					configFile: false,
+					logLevel: "silent",
+					plugins: [
+						renderer(),
+						fsRoutes(),
+						{
+							name: "with-a-function",
+							api: {
+								bartokPages: {
+									serverRender: { module: "@test/render", options: () => {} },
+								},
+							},
+						},
+						routes(),
+					],
+				},
+				"build",
+			),
+		).rejects.toThrow(
+			"with-a-function: the options of `serverRender` must be a value that JSON can represent, because they are written into the generated routes",
+		);
 	});
 
 	describe("the plugins of a renderer, as one", () => {

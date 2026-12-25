@@ -2,7 +2,8 @@
 // Do not edit: it is generated again when they change.
 /* eslint-disable */
 // @ts-nocheck The matcher below is generated JavaScript.
-import { matcher } from "../../client.ts";
+import { matcher, pluginHooks } from "../../entry-client.ts";
+import hooks0 from "./plugin-browser.ts";
 
 const l0 = () => import("./routes/layout.ts");
 const l1 = () => import("./routes/admin/layout.ts");
@@ -10,6 +11,9 @@ const l2 = () => import("./routes/admin/[org]/layout.ts");
 
 /** The pages' renderer. */
 export { renderer } from "@bartokjs/preact/browser";
+
+/** The plugins' hooks for the browser, which `start()` is given. */
+export const hooks = pluginHooks([hooks0]);
 
 /**
  * The pages, for the browser. The server refers to a page by its index in

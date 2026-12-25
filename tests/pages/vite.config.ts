@@ -1,4 +1,5 @@
-import type { PagesOptions } from "@bartokjs/pages/vite";
+import { fileURLToPath } from "node:url";
+import type { PagesApi, PagesOptions } from "@bartokjs/pages/vite";
 import { pages as preactPages } from "@bartokjs/preact/vite";
 import { pages as reactPages } from "@bartokjs/react/vite";
 import preact from "@preact/preset-vite";
@@ -85,6 +86,33 @@ const customRoutes: Plugin = {
 				},
 			],
 		},
+	},
+};
+
+// A plugin with what one can have beside pages: hooks before those of
+// every level, a route, a function for each document that the server
+// renders, and hooks for the browser. Its modules are files of the app
+// here, where a plugin that is a package names its own.
+const ofQueries = (name: string) =>
+	fileURLToPath(new URL(`src/plugins/queries/${name}.ts`, import.meta.url));
+const queries: Plugin = {
+	name: "streamed-queries",
+	api: {
+		bartokPages: {
+			serverHooks: { module: ofQueries("server"), export: "hooks" },
+			serverRoutes: { module: ofQueries("server"), export: "routes" },
+			// With options, which are written into the generated routes of
+			// both sides: the two halves agree on a name through them.
+			serverRender: {
+				module: ofQueries("server"),
+				export: "render",
+				options: { name: "sentQueries" },
+			},
+			clientHooks: {
+				module: ofQueries("browser"),
+				options: { name: "sentQueries" },
+			},
+		} satisfies PagesApi,
 	},
 };
 
@@ -319,6 +347,7 @@ export default defineConfig({
 			? preactPages({ ...pagesOptions, suspense: true })
 			: reactPages(pagesOptions),
 		customRoutes,
+		queries,
 		cf &&
 			cloudflare({
 				// No file of configuration: the worker is said here.
