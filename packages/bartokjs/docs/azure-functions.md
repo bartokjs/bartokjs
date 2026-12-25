@@ -33,7 +33,7 @@ The function app needs a `host.json` and a `package.json` next to `src`:
   "main": "src/function.ts",
   "dependencies": {
     "@azure/functions": "^4.17.0",
-    "bartokjs": "^0.4.0"
+    "bartokjs": "^0.5.0"
   }
 }
 ```
