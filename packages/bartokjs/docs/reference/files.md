@@ -14,10 +14,38 @@ const app = bartok().get("/robots.txt", (ctx) =>
 - **The body is a stream that's marked as a file.** A hook that reads a response's body reads it like any other stream. It's an async iterable of the file's bytes, and the file is only opened when the body is first read, so a response that isn't sent doesn't open the file. An adapter recognizes the file and sends it in the most efficient way that its runtime has. On Bun, that's a `Bun.file`, which Bun sends without reading it into the program. On Deno, it's an open file handle, when the whole file is sent. On Node, it's a file system stream.
 - **It responds as a file server does.** The response has `content-type`, `content-length`, `etag`, `last-modified`, and `accept-ranges`. A conditional request whose copy is still fresh (`If-None-Match`, or `If-Modified-Since` when the request has no entity tag) gets a 304. The date must be in the format that `Last-Modified` is sent in. Any other value is ignored and the file is sent in full. For example, `If-Modified-Since: 2030` doesn't get a 304, although JavaScript's `Date.parse()` would accept `2030` as a date. A range request (`Range` with a single range, and `If-Range`) gets a 206 with that part, or a 416 when the range is outside of the file. A request for more than one range gets the whole file. A `HEAD` request gets the headers, and the file isn't opened.
 - **The content type** is derived from the file extension for the types that web servers commonly send, and it's `application/octet-stream` for the others. The `contentType` option overrides it. The `headers` option adds headers such as `cache-control` to the response for the file, for a part of it, and to a 304, but not to a 416.
+- **`download: true` sends the file as a download**, with a `Content-Disposition` header that has the last segment of the path as the file name. `download: "terms.pdf"` sets another name. See [Downloads](#downloads) for how the name is encoded.
 - **You can pass what you already know about the file**: `size`, `lastModified`, and `etag`. With `size`, `file()` doesn't ask the file system about the file, and it returns the response instead of a promise.
 - **The path is used as it is.** Never put a value from the request into it without validating it. A missing file is an error, so the response is a 500. If the file may be missing, check first and return `NO_MATCH`.
 
 This doesn't add a new kind of response body. A body is still empty, a string, bytes, or an async iterable of bytes. A file body is an async iterable that also has the `FILE` symbol as a key. Its value has the file's path, the first and the last byte to send, and whether that range is the whole file.
+
+`file()` takes a path. For a file in a storage, such as an upload that was kept, use [`storedFile()`](forms.md#sending-a-stored-file) from `bartokjs/forms`. It responds in the same way, and it doesn't need a file system.
+
+## Downloads
+
+`contentDisposition(fileName)` creates the value of a `Content-Disposition` header, which makes a browser save a response as a file under that name. It's in the main entry, because a download isn't always a file:
+
+```ts
+import { bartok, BartokResponse, contentDisposition } from "bartokjs";
+
+const app = bartok().get("/visits.csv", () => {
+  const csv = "day,visits\n2026-12-24,1024\n";
+
+  return new BartokResponse(csv, {
+    headers: {
+      "content-type": "text/csv;charset=UTF-8",
+      "content-disposition": contentDisposition("visits.csv"),
+    },
+  });
+});
+```
+
+- **The file name can be any text.** A name that has a non-ASCII character, a quote, a backslash, or a percent sign is sent twice. `filename*` has the name encoded in UTF-8, which every current browser reads. `filename` has `_` in place of each of those characters, for a client that only reads that parameter. Control characters are removed. `contentDisposition("año 2026.pdf")` returns `attachment; filename="a_o 2026.pdf"; filename*=UTF-8''a%C3%B1o%202026.pdf`.
+- **A header that's concatenated from a file name fails for some names.** A header can't contain a character above U+00FF, so a response with `日本語.pdf` written into its header fails when it's sent. Clients also disagree on whether a backslash escapes a quote, so a name with a quote can end up as a different name.
+- **It doesn't sanitize the name as a file name.** Pass a name that a client sent through [`safeFileName()`](forms.md#file-names) first.
+- **The second argument is the disposition type**, which is `"attachment"` by default. `contentDisposition("report.pdf", "inline")` is for a response that the browser displays, such as a PDF. The browser then uses the name when the user saves the file. Without a file name, the value is the type alone.
+- **`file()` and `storedFile()` call it for their `download` option.**
 
 ## Serving a directory
 

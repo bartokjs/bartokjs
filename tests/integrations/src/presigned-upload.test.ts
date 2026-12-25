@@ -10,8 +10,9 @@
 // has been run against Versity Gateway 1.12.0 in Docker and against
 // Cloudflare R2.
 import { AwsClient } from "aws4fetch";
-import { bartok, BartokResponse, empty, json, parseJson } from "bartokjs";
+import { bartok, empty, json, parseJson } from "bartokjs";
 import { createFetchHandler } from "bartokjs/fetch";
+import { storedFile } from "bartokjs/forms";
 import { s3Storage } from "bartokjs/s3-storage";
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -83,8 +84,8 @@ describe.skipIf(!named)("an upload that goes straight to the bucket", () => {
 			const file = await uploads.get(ctx.params.key);
 			if (!file) return empty({ status: 404 });
 
-			return new BartokResponse(file.stream(), {
-				headers: { "content-type": "application/octet-stream" },
+			return storedFile(ctx.request, file, {
+				contentType: "application/octet-stream",
 			});
 		});
 	// To here.
@@ -144,6 +145,15 @@ describe.skipIf(!named)("an upload that goes straight to the bucket", () => {
 		const read = await handle(new Request(`http://app.test/files/${key}`));
 		expect(read.headers.get("content-type")).toBe("application/octet-stream");
 		expect(await read.text()).toBe("the content of the file");
+
+		// The bucket's own entity tag, and a part of the file by it.
+		const part = await handle(
+			new Request(`http://app.test/files/${key}`, {
+				headers: { range: "bytes=4-10", "if-range": read.headers.get("etag")! },
+			}),
+		);
+		expect(part.status).toBe(206);
+		expect(await part.text()).toBe("content");
 
 		const file = (await uploads.get(key))!;
 		expect(file.kept).toBe(true);

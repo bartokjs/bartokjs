@@ -20,9 +20,17 @@ export interface StoredFileInit {
 	size: number;
 	/**
 	 * The time of the file's last change, in milliseconds since the epoch. By
-	 * default, the current time.
+	 * default, the current time, which is another one each time the file is
+	 * created. `storedFile()` compares a client's copy by it, so a storage
+	 * gives the time that it has recorded.
 	 */
 	lastModified?: number;
+	/**
+	 * The file's entity tag, with its quotes, when the storage has one, such
+	 * as the `ETag` of an object in S3. `storedFile()` sends it in place of
+	 * a tag of its own.
+	 */
+	etag?: string;
 	/**
 	 * Opens a range of the content, from `start` (inclusive) to `end`
 	 * (exclusive). Called each time the content is read, and not before.
@@ -41,6 +49,13 @@ export interface StoredFileInit {
 	kept?: boolean;
 	/** Removes the file from the storage, for `remove()`. */
 	remove?(): unknown;
+	/**
+	 * Returns the path of the file's content in the local file system, for a
+	 * storage that keeps each file as a file there. `storedFile()` then marks
+	 * the response's body as a file, which an adapter sends as `file()`'s.
+	 * Called when a response is created, for a kept file.
+	 */
+	"~path"?(): string;
 }
 
 type Open = StoredFileInit["open"];
@@ -55,7 +70,7 @@ type Open = StoredFileInit["open"];
  * `type`, and `size`, as form validation libraries do. Code that reads the
  * memory behind a `File` finds it empty: `new Blob([file])` and
  * `structuredClone(file)`, and on Bun also `new Response(file)` and a
- * `FormData` that is sent as a body. For a response, pass `file.stream()`.
+ * `FormData` that is sent as a body. For a response, use `storedFile()`.
  *
  * A file from a form is temporary until `keep()` is called. Unless it is
  * kept, the form parser removes it when the request ends.
@@ -64,6 +79,8 @@ export class StoredFile extends File {
 	#open: Open;
 	#key: string;
 	#size: number;
+	#etag: string | undefined;
+	#path: (() => string) | undefined;
 	#keep: (() => unknown) | undefined;
 	#remove: (() => unknown) | undefined;
 	#kept: boolean;
@@ -90,6 +107,8 @@ export class StoredFile extends File {
 		this.#open = init.open;
 		this.#key = init.key ?? "";
 		this.#size = init.size;
+		this.#etag = init.etag;
+		this.#path = init["~path"];
 		this.#keep = init.keep;
 		this.#kept = init.kept ?? false;
 		this.#remove = init.remove;
@@ -129,6 +148,22 @@ export class StoredFile extends File {
 	 */
 	get key(): string {
 		return this.#key;
+	}
+
+	/**
+	 * The file's entity tag, with its quotes, or `undefined` when the storage
+	 * gave none.
+	 */
+	get etag(): string | undefined {
+		return this.#etag;
+	}
+
+	/**
+	 * The path of the file's content in the local file system, or `undefined`
+	 * for a file whose storage gave none.
+	 */
+	get "~path"(): string | undefined {
+		return this.#path?.();
 	}
 
 	/**

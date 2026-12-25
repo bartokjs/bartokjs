@@ -13,6 +13,7 @@ import {
 	storageChecks,
 	type StorageUnderTest,
 } from "../multipart/storage-checks.ts";
+import { storedFile } from "../multipart/stored-file-response.ts";
 import { StoredFile } from "../multipart/stored-file.ts";
 import { BartokResponse, json } from "../response.ts";
 import {
@@ -39,6 +40,14 @@ export async function removeScratch(): Promise<void> {
 	for (const directory of made.splice(0)) {
 		await rm(directory, { recursive: true, force: true });
 	}
+}
+
+function same(a: Uint8Array, b: Uint8Array, what: string): void {
+	assert.equal(a.length, b.length, `${what}: the length`);
+	assert.ok(
+		a.every((byte, i) => byte === b[i]),
+		`${what}: the bytes`,
+	);
 }
 
 const namesIn = (directory: string) =>
@@ -114,6 +123,11 @@ const checks: Record<string, Check> = {
 					return new BartokResponse(file.slice(from).stream(), {
 						headers: { "content-type": file.type, "x-name": file.name },
 					});
+				})
+				.get("/sent/{key}", async ({ params, request }) => {
+					const file = await storage.get(params.key);
+					if (!file) return json(null, { status: 404 });
+					return storedFile(request, file, { download: true });
 				});
 			const server = serve(app, QUIET);
 			await server.ready;
@@ -171,6 +185,44 @@ const checks: Record<string, Check> = {
 			assert.ok(tail.every((byte, i) => byte === cover[from + i]));
 
 			assert.equal((await fetch(`${origin}/covers/..%2F.tmp`)).status, 404);
+
+			// The same file as `storedFile()` sends it, which the runtime's
+			// adapter reads from the directory by its path.
+			const sent = await fetch(`${origin}/sent/${answer.key}`);
+			assert.equal(sent.status, 200);
+			assert.equal(sent.headers.get("content-type"), "image/png");
+			assert.equal(sent.headers.get("content-length"), String(cover.length));
+			assert.equal(
+				sent.headers.get("content-disposition"),
+				'attachment; filename="cover.png"',
+			);
+			same(new Uint8Array(await sent.arrayBuffer()), cover, "the whole file");
+
+			const part = await fetch(`${origin}/sent/${answer.key}`, {
+				headers: { range: `bytes=${from}-${from + 999}` },
+			});
+			assert.equal(part.status, 206);
+			assert.equal(
+				part.headers.get("content-range"),
+				`bytes ${from}-${from + 999}/${cover.length}`,
+			);
+			same(
+				new Uint8Array(await part.arrayBuffer()),
+				cover.subarray(from, from + 1000),
+				"a part",
+			);
+
+			const again = await fetch(`${origin}/sent/${answer.key}`, {
+				headers: { "if-none-match": sent.headers.get("etag")! },
+			});
+			assert.equal(again.status, 304);
+			await again.arrayBuffer();
+
+			const head = await fetch(`${origin}/sent/${answer.key}`, {
+				method: "HEAD",
+			});
+			assert.equal(head.headers.get("content-length"), String(cover.length));
+			await head.arrayBuffer();
 
 			await within(server.close({ force: true }), 2000, "close()");
 		},

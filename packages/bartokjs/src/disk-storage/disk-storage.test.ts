@@ -11,6 +11,8 @@ import {
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { storageChecks } from "../multipart/storage-checks.ts";
+import { storedFile } from "../multipart/stored-file-response.ts";
+import { FILE, type FileBody } from "../response.ts";
 import { diskStorage } from "./disk-storage.ts";
 import { diskUnderTest, removeScratch, scratch } from "./fixture-main.ts";
 
@@ -44,6 +46,45 @@ describe("the disk storage with a temporary directory of its own", () => {
 });
 
 describe("what is on the disk", () => {
+	test("a file says where it is, and its response's body is that file", async () => {
+		const { storage, directory } = await diskUnderTest();
+		const request = { method: "GET", headers: new Headers() };
+
+		const file = await storage.store(textOf("the content"), {
+			name: "cover.png",
+			type: "image/png",
+		});
+		expect(file["~path"]).toBe(join(directory, ".tmp", file.key));
+		expect(() => storedFile(request, file)).toThrow(TypeError);
+
+		await file.keep();
+		const path = join(directory, file.key);
+		expect(file["~path"]).toBe(path);
+		expect((storedFile(request, file).body as FileBody)[FILE]).toEqual({
+			path,
+			start: 0,
+			end: 10,
+			whole: true,
+		});
+
+		const found = (await storage.get(file.key))!;
+		expect(found["~path"]).toBe(path);
+		const part = storedFile(
+			{ method: "GET", headers: new Headers({ range: "bytes=4-" }) },
+			found,
+		);
+		expect((part.body as FileBody)[FILE]).toEqual({
+			path,
+			start: 4,
+			end: 10,
+			whole: false,
+		});
+		// By the time that the directory says, so the same for every request.
+		expect(part.headers.get("etag")).toBe(
+			storedFile(request, (await storage.get(file.key))!).headers.get("etag"),
+		);
+	});
+
 	test("a file is in the temporary directory until it is kept, and then in the directory with its name beside it", async () => {
 		const { storage, directory } = await diskUnderTest();
 

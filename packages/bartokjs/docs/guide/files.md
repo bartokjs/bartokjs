@@ -56,6 +56,21 @@ const app = bartok().get("/terms", (ctx) =>
 
 The path is used as it is. **If you build it out of something the client sent** without checking it, someone will request `../../.env`. A file that doesn't exist is an error, so the client gets a 500.
 
+A browser opens a PDF in a tab. To make it save the file instead, add `download`:
+
+```ts
+import { bartok } from "bartokjs";
+import { file } from "bartokjs/static";
+
+const app = bartok().get("/terms/download", (ctx) =>
+  file(ctx.request, "legal/terms-2026.pdf", {
+    download: "Terms of service.pdf",
+  }),
+);
+```
+
+`download: true` uses the file's own name. For a download that isn't a file, like a CSV export that you generate, `contentDisposition` from `bartokjs` creates the same header. See [Downloads](../reference/files.md#downloads) for an example.
+
 ## Receiving files
 
 A browser sends files in a form, and [`parseFormData`](reading-the-request.md#forms-and-other-bodies) reads forms. A file in one is a `File`, the same thing a browser gives you:
@@ -117,8 +132,9 @@ Three things are different from the version in memory:
 Sending it back is a route that reads from the storage:
 
 ```ts
-import { bartok, BartokResponse, empty } from "bartokjs";
+import { bartok, empty } from "bartokjs";
 import { diskStorage } from "bartokjs/disk-storage";
+import { storedFile } from "bartokjs/forms";
 
 const uploads = diskStorage({ directory: "./uploads" });
 
@@ -126,13 +142,15 @@ const app = bartok().get("/videos/{key}", async (ctx) => {
   const video = await uploads.get(ctx.params.key);
   if (!video) return empty({ status: 404 });
 
-  return new BartokResponse(video.stream(), {
-    headers: { "content-type": video.type },
-  });
+  return storedFile(ctx.request, video);
 });
 ```
 
 A key that the storage didn't generate finds nothing, so it's safe to take one from the URL.
+
+`storedFile` responds like `file` does. A browser that has the video already gets a 304, and `Range` requests work, so a player can seek. It works the same way with every storage. With S3, only the part that the player asked for is fetched from the bucket.
+
+The content type is the one that came with the upload, which means that the client chose it. If anybody can upload, check the type when you receive the file, or pass `{ download: true }`. The browser then saves the file under its name and doesn't display it.
 
 ### Where the files go
 
@@ -152,3 +170,4 @@ If the process dies in the middle of a request, a temporary file can be left beh
 2. `file(ctx.request, path)` sends one file. The path is used as it is, so it's yours to check when a part of it comes from the client.
 3. `parseFormData()` gives you uploads as `File` objects, in memory, with limits.
 4. With a `storage`, files go to disk or S3 as they arrive, and they're removed again unless you `keep()` them.
+5. `storedFile(ctx.request, file)` sends a stored file back, from any storage.

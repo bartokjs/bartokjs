@@ -40,10 +40,11 @@ A file's `type` is the content type of its part, in lower case, or `text/plain` 
 By default, a file is read into memory. The `storage` option stores each file somewhere else as it arrives, and the `files` option lists the fields that may contain a file.
 
 ```ts
-import { parseFormData, StoredFile } from "bartokjs/forms";
+import { parseFormData, StoredFile, storedFile } from "bartokjs/forms";
 import { diskStorage } from "bartokjs/disk-storage";
 
 const uploads = diskStorage({ directory: "./uploads" });
+const coverTypes = ["image/jpeg", "image/png", "image/webp"];
 
 const articleForm = parseFormData({
   files: ["cover", "attachments"],
@@ -53,17 +54,16 @@ const articleForm = parseFormData({
 
 app.post("/articles", articleForm, async ({ body }) => {
   const cover = StoredFile.from(body.get("cover"));
+  if (!coverTypes.includes(cover.type)) return empty({ status: 415 });
   await cover.keep();
   await db.articles.insert({ title: body.get("title"), cover: cover.key });
   // ...
 });
 
-app.get("/covers/{key}", async ({ params }) => {
-  const cover = await uploads.get(params.key);
+app.get("/covers/{key}", async (ctx) => {
+  const cover = await uploads.get(ctx.params.key);
   if (!cover) return empty({ status: 404 });
-  return new BartokResponse(cover.stream(), {
-    headers: { "content-type": cover.type },
-  });
+  return storedFile(ctx.request, cover);
 });
 ```
 
@@ -78,6 +78,27 @@ app.get("/covers/{key}", async ({ params }) => {
 - **When reading the form fails**, because of a limit or because the body ends early, the files that were stored up to that point are removed. The response doesn't wait for the removals. They're passed to `request.waitUntil()`.
 - **A failed removal** is reported in the same way as an unhandled error, and it doesn't change the response.
 - **A stored file can't be copied as a blob.** Anything that creates a new blob from a file (`new Blob([file])`, `structuredClone`, `formData.append(name, file, anotherName)`) reads the file's own memory, and a stored file has nothing there. Read the file, or `slice()` it.
+
+### Sending a stored file
+
+`storedFile(request, file)` creates a response that sends a kept file from any storage. It responds to conditional requests and range requests as [`file()`](files.md) does for a file in the file system. It's in `bartokjs/forms` and doesn't use a file system, so it also runs on a platform that only has a bucket.
+
+```ts
+app.get("/attachments/{key}", async (ctx) => {
+  const attachment = await uploads.get(ctx.params.key);
+  if (!attachment) return empty({ status: 404 });
+  return storedFile(ctx.request, attachment, { download: true });
+});
+```
+
+- **It responds as a file server does.** The response has `content-type`, `content-length`, `etag`, `last-modified`, and `accept-ranges`. A conditional request whose copy is still fresh gets a 304, and a `HEAD` request gets the headers. Neither one reads the content. A range request gets a 206 with that part, and only that part is read from the storage. With `s3Storage()`, the bucket is asked for the same range. A range outside of the file gets a 416.
+- **The entity tag comes from the storage when it has one.** `s3Storage()` passes on the object's `ETag`. For the other storages, the tag is a weak one that's made from the file's size and modification time, as `file()` makes it. A client resumes an interrupted download with `If-Range`, which compares the bucket's tag, or the date when the tag is a weak one.
+- **The content type is the file's `type`**, which is the type that the client sent with the upload. The response also has `x-content-type-options: nosniff`, so a browser doesn't guess a different type. A browser that displays an HTML or SVG file runs the scripts in it, with your site's origin. Check the type when the file is uploaded, as the example above does, or send the file as a download.
+- **`download: true` sends the file as a download.** The response gets a `Content-Disposition` header with the file's `name`, which is passed through [`safeFileName()`](#file-names) first. `download: "report.pdf"` sets another name. See [Downloads](files.md#downloads) for how the name is encoded.
+- **The other options are the same as for `file()`**: `etag`, `contentType`, and `headers`, which adds headers such as `cache-control` to every response except a 416.
+- **The file must be kept.** `storedFile()` throws a `TypeError` for a temporary file. A temporary file is removed when its request ends, before a response could send it.
+- **A file from `diskStorage()` is sent as `file()` sends it.** The body is marked as a file with its path, so an adapter sends it in the most efficient way that its runtime has.
+- **With `s3Storage()`, a response takes two requests to the bucket.** `get()` sends a `HEAD` request, and the body is a `GET` request. A 304 and a response to a `HEAD` request only take the first one.
 
 ### The storage interface
 
@@ -161,7 +182,7 @@ const articleForm = parseFormData({
 
 ### File names
 
-A client can send any string as a file's name: a path, a name that a file system rejects, or a name that's displayed as a different one. The storages don't use it. **`safeFileName(name)`** is for a program that does use it, for a download or for a file that it writes itself. It returns the last segment of a path, without invisible characters and without the characters that a file system rejects. The result isn't a hidden file, isn't a Windows device name, and is at most 255 bytes long, with its extension preserved. `safeFileName("../../etc/passwd")` returns `"passwd"`. When nothing is left of a name, it returns `"file"`, or the second argument if there is one. It doesn't check what kind of file it is: `evil.php` stays `evil.php`. Two different names can produce the same result, so the result can't be used as a unique key.
+A client can send any string as a file's name: a path, a name that a file system rejects, or a name that's displayed as a different one. The storages don't use it. **`safeFileName(name)`** is for a program that does use it, for a download or for a file that it writes itself. `storedFile()` calls it for `download: true`. It returns the last segment of a path, without invisible characters and without the characters that a file system rejects. The result isn't a hidden file, isn't a Windows device name, and is at most 255 bytes long, with its extension preserved. `safeFileName("../../etc/passwd")` returns `"passwd"`. When nothing is left of a name, it returns `"file"`, or the second argument if there is one. It doesn't check what kind of file it is: `evil.php` stays `evil.php`. Two different names can produce the same result, so the result can't be used as a unique key.
 
 `collectFormData(request, options)` does the same as `parseFormData()`, as a plain function. It returns `{ form, cleanup }`, and throws a `FormDataLimitError` or a `MultipartError`. Use the plugin unless you have a reason not to: With the function, you have to call `cleanup()` on every code path, and a file is left behind each time it isn't called.
 

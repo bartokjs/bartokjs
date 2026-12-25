@@ -465,6 +465,7 @@ export async function fakeS3(): Promise<FakeS3> {
 			...object.headers,
 			// Whole seconds, as a date of HTTP is.
 			"last-modified": object.modified.toUTCString(),
+			etag: `"${createHash("md5").update(object.bytes).digest("hex")}"`,
 			"accept-ranges": "bytes",
 		};
 

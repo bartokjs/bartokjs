@@ -55,6 +55,7 @@ export type { HeadersInit, ResponseHeaders } from "./headers.ts";
 
 export { accept, acceptLanguage, negotiate } from "./accept.ts";
 export type { Negotiated, NegotiatedResponse } from "./accept.ts";
+export { contentDisposition } from "./content-disposition.ts";
 export { vary } from "./vary.ts";
 export { parseHeaderList, parseHeaderValue } from "./header-value.ts";
 export type { ParsedHeaderValue } from "./header-value.ts";

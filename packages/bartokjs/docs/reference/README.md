@@ -55,8 +55,8 @@ Every function, every option, and every caveat, with a page for each part. These
 
 ## Files, forms, and streams
 
-- [Files](files.md): `file()` and `serveStatic()`
-- [Forms](forms.md): `parseFormData()`, uploads, and where they're stored
+- [Files](files.md): `file()`, `contentDisposition()`, and `serveStatic()`
+- [Forms](forms.md): `parseFormData()`, uploads, where they're stored, and `storedFile()`
 - [Server-sent events](server-sent-events.md)
 - [WebSockets](websockets.md)
 

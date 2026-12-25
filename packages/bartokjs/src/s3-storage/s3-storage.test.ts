@@ -7,6 +7,7 @@ import {
 	test,
 } from "vitest";
 import { collectFormData } from "../multipart/parse-form-data.ts";
+import { storedFile } from "../multipart/stored-file-response.ts";
 import { StoredFile } from "../multipart/stored-file.ts";
 import type { BartokRequest } from "../request.ts";
 import type { FakeS3 } from "./fake-s3.ts";
@@ -387,6 +388,97 @@ describe("the requests that it makes", () => {
 		await file.keep();
 		expect([...fake.objects.keys()]).toContain(prefix + file.key);
 		expect([...fake.objects.keys()]).not.toContain(temporaryPrefix + file.key);
+	});
+});
+
+describe("a file as a response", () => {
+	const request = (headers: Record<string, string> = {}, method = "GET") => ({
+		method,
+		headers: new Headers(headers),
+	});
+
+	async function textOfBody(body: unknown): Promise<string> {
+		let text = "";
+		for await (const chunk of body as AsyncIterable<Uint8Array>) {
+			text += new TextDecoder().decode(chunk);
+		}
+		return text;
+	}
+
+	test("has the entity tag that the service says, and the storage is asked for no more than is sent", async () => {
+		const { storage } = s3UnderTest(target);
+		const stored = await storage.store(textOf("the content"), {
+			name: "content.txt",
+			type: "text/plain",
+		});
+		// What the service has not said yet.
+		expect(stored.etag).toBeUndefined();
+		await stored.keep();
+
+		const file = (await storage.get(stored.key))!;
+		expect(file.etag).toMatch(/^"[0-9a-f]{32}"$/);
+		fake.requests.length = 0;
+
+		const whole = storedFile(request(), file);
+		expect(whole.status).toBe(200);
+		expect(whole.headers.get("etag")).toBe(file.etag);
+		expect(whole.headers.get("content-type")).toBe("text/plain");
+		expect(whole.headers.get("content-length")).toBe("11");
+		// Nothing is asked for a response that is not read.
+		expect(asked()).toEqual([]);
+		expect(await textOfBody(whole.body)).toBe("the content");
+		expect(asked()).toEqual(["GET /fake-bucket/KEY"]);
+		expect(fake.seen.at(-1)!.range).toBe("bytes=0-10");
+
+		// A download that goes on, by the tag, which is not a weak one.
+		fake.requests.length = 0;
+		const part = storedFile(
+			request({ range: "bytes=4-", "if-range": file.etag! }),
+			file,
+		);
+		expect(part.status).toBe(206);
+		expect(part.headers.get("content-range")).toBe("bytes 4-10/11");
+		expect(await textOfBody(part.body)).toBe("content");
+		expect(asked()).toEqual(["GET /fake-bucket/KEY"]);
+		expect(fake.seen.at(-1)!.range).toBe("bytes=4-10");
+
+		fake.requests.length = 0;
+		const same = storedFile(request({ "if-none-match": file.etag! }), file);
+		expect(same.status).toBe(304);
+		expect(storedFile(request({}, "HEAD"), file).body).toBeNull();
+		expect(asked()).toEqual([]);
+	});
+
+	test("what a service says that is no entity tag is not the file's", async () => {
+		const under = s3UnderTest(target);
+		const stored = await under.storage.store(textOf("x"), { name: "x" });
+		await stored.keep();
+
+		// The same bucket behind a service that says another tag, or none.
+		const saying = (etag: string | null) =>
+			s3UnderTest(target, {
+				prefix: under.prefix,
+				fetch: async (url, init) => {
+					const response = await fetch(url, init);
+					const headers = new Headers(response.headers);
+					if (etag === null) headers.delete("etag");
+					else headers.set("etag", etag);
+					return new Response(response.body, {
+						status: response.status,
+						headers,
+					});
+				},
+			}).storage;
+
+		expect((await saying('W/"weak"').get(stored.key))!.etag).toBe('W/"weak"');
+		expect((await saying("no-quotes").get(stored.key))!.etag).toBeUndefined();
+
+		const untagged = (await saying(null).get(stored.key))!;
+		expect(untagged.etag).toBeUndefined();
+		// The response has a tag of the file's size and time then.
+		expect(storedFile(request(), untagged).headers.get("etag")).toMatch(
+			/^W\/"1-[0-9a-f]+"$/,
+		);
 	});
 });
 

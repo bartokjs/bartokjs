@@ -94,6 +94,9 @@ export class S3Error extends Error {
 // is checked against this before it is made the key of an object.
 const KEY = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
+// An entity tag as a header has it, weak or not.
+const ETAG = /^(?:W\/)?"[^"]*"$/;
+
 const HOUR = 60 * 60 * 1000;
 const MIN_PART_SIZE = 5 * 1024 * 1024;
 const DEFAULT_PART_SIZE = 8 * 1024 * 1024;
@@ -348,6 +351,7 @@ export function s3Storage(options: S3StorageOptions): FileStorage {
 		size: number,
 		lastModified: number,
 		kept: boolean,
+		etag?: string,
 	): StoredFile {
 		let objectKey = (kept ? prefix : temporaryPrefix) + key;
 
@@ -357,6 +361,7 @@ export function s3Storage(options: S3StorageOptions): FileStorage {
 			type,
 			size,
 			lastModified,
+			etag,
 			kept,
 			// The object of the moment that the content is asked for.
 			open: (start, end) => read(objectKey, start, end),
@@ -491,6 +496,8 @@ export function s3Storage(options: S3StorageOptions): FileStorage {
 
 			const said = response.headers;
 			const modified = Date.parse(said.get("last-modified") ?? "");
+			// What is no entity tag is not sent on as one.
+			const etag = said.get("etag");
 			return fileOf(
 				key,
 				decoded(said.get("x-amz-meta-name") ?? ""),
@@ -498,6 +505,7 @@ export function s3Storage(options: S3StorageOptions): FileStorage {
 				Number(said.get("content-length")),
 				Number.isNaN(modified) ? Date.now() : modified,
 				true,
+				etag !== null && ETAG.test(etag) ? etag : undefined,
 			);
 		},
 

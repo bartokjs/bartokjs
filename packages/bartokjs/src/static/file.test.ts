@@ -23,6 +23,7 @@ utimesSync(at("letters.txt"), CHANGED, CHANGED);
 writeFileSync(at("empty.txt"), "");
 writeFileSync(at("page.html"), "<p>Hi</p>");
 writeFileSync(at("data"), new Uint8Array([0, 1, 2, 3]));
+writeFileSync(at("año 2026.txt"), LETTERS);
 
 const app = bartok()
 	.all("/letters", (ctx) => file(ctx.request, at("letters.txt")))
@@ -55,6 +56,15 @@ const app = bartok()
 		}),
 	)
 	.get("/ping", () => text("PONG"))
+	.get("/download", (ctx) =>
+		file(ctx.request, at("año 2026.txt"), { download: true }),
+	)
+	.get("/download-as", (ctx) =>
+		file(ctx.request, at("letters.txt"), {
+			download: "The letters.txt",
+			headers: { "content-disposition": "inline" },
+		}),
+	)
 	.get("/typed-by-header", (ctx) =>
 		file(ctx.request, at("letters.txt"), {
 			contentType: "text/x-ignored",
@@ -516,6 +526,29 @@ describe("what it is told about the file", () => {
 		const again = await get("/told", { "if-none-match": '"strong"' });
 		expect(again.status).toBe(304);
 		expect(again.headers.get("cache-control")).toBe("max-age=60");
+	});
+
+	test("`download` sends it as a download, under the name of its path or the one that is given", async () => {
+		const response = await get("/download");
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-disposition")).toBe(
+			"attachment; filename=\"a_o 2026.txt\"; filename*=UTF-8''a%C3%B1o%202026.txt",
+		);
+		expect(await response.text()).toBe(LETTERS);
+
+		const named = await get("/download-as", { range: "bytes=0-1" });
+		expect(named.status).toBe(206);
+		expect(named.headers.get("content-disposition")).toBe(
+			'attachment; filename="The letters.txt"',
+		);
+
+		expect((await get("/letters")).headers.get("content-disposition")).toBe(
+			null,
+		);
+		const tag = response.headers.get("etag")!;
+		const again = await get("/download", { "if-none-match": tag });
+		expect(again.status).toBe(304);
+		expect(again.headers.get("content-disposition")).toBeNull();
 	});
 
 	test("a content type among the headers counts", async () => {

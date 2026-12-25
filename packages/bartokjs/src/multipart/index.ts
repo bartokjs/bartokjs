@@ -42,3 +42,7 @@ export type { MemoryStorage } from "./memory-storage.ts";
 export { StoredFile } from "./stored-file.ts";
 
 export type { StoredFileInit } from "./stored-file.ts";
+
+export { storedFile } from "./stored-file-response.ts";
+
+export type { StoredFileOptions } from "./stored-file-response.ts";

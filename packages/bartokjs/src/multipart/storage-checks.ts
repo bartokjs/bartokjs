@@ -303,20 +303,32 @@ export function storageChecks(
 			}
 		},
 
-		"when a file was changed is said, and stays when it is kept": async () => {
-			const { storage } = await make();
-			const before = Date.now();
+		"when a file was changed is said, stays when it is kept, and is the same each time the file is found":
+			async () => {
+				const { storage } = await make();
+				const before = Date.now();
 
-			const file = await storage.store(textOf("x"), { name: "x" });
-			const after = Date.now();
-			// A second each way, for a storage that counts in whole ones.
-			assert.ok(file.lastModified >= before - 1000, "not before it was stored");
-			assert.ok(file.lastModified <= after + 1000, "not after it was stored");
+				const file = await storage.store(textOf("x"), { name: "x" });
+				const after = Date.now();
+				// A second each way, for a storage that counts in whole ones.
+				assert.ok(
+					file.lastModified >= before - 1000,
+					"not before it was stored",
+				);
+				assert.ok(file.lastModified <= after + 1000, "not after it was stored");
 
-			await file.keep();
-			const again = (await storage.get(file.key))!;
-			assert.ok(Math.abs(again.lastModified - file.lastModified) < 2000);
-		},
+				await file.keep();
+				const again = (await storage.get(file.key))!;
+				assert.ok(Math.abs(again.lastModified - file.lastModified) < 2000);
+
+				// A client's copy of the file is compared by it.
+				await aged();
+				assert.equal(
+					(await storage.get(file.key))!.lastModified,
+					again.lastModified,
+					"the same when the file is found again",
+				);
+			},
 
 		"a temporary file that is removed is gone": async () => {
 			const { storage, temporary } = await make();

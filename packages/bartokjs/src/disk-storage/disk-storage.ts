@@ -137,6 +137,7 @@ export function diskStorage(options: DiskStorageOptions): FileStorage {
 				await unlinkIfThere(path);
 				if (kept) await unlinkIfThere(keptPath + ".json");
 			},
+			"~path": () => path,
 		});
 	}
 

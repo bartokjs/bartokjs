@@ -110,7 +110,8 @@ The browser sets `Content-Length` itself, from the file, which is why it isn't a
 The address that the app signed isn't just anywhere in the bucket. It's where `s3Storage()` keeps its own files: under `prefix`, with a key of the kind that the storage generates, and with the name and the type in the two `x-amz-meta-` headers. So once the file is there, the storage finds it like any other:
 
 ```ts
-import { bartok, BartokResponse, empty, json } from "bartokjs";
+import { bartok, empty, json } from "bartokjs";
+import { storedFile } from "bartokjs/forms";
 import { uploads } from "./uploads.ts";
 
 const app = bartok()
@@ -125,13 +126,13 @@ const app = bartok()
     const file = await uploads.get(ctx.params.key);
     if (!file) return empty({ status: 404 });
 
-    return new BartokResponse(file.stream(), {
-      headers: { "content-type": "application/octet-stream" },
+    return storedFile(ctx.request, file, {
+      contentType: "application/octet-stream",
     });
   });
 ```
 
-`uploads.get()` asks the bucket, so `/done` doesn't have to believe the browser. It returns nothing for a file that was never sent and for a key that the storage couldn't have generated. From here on, it's the same `StoredFile` that an upload through [`parseFormData()`](../guide/files.md#files-that-dont-fit-in-memory) gives you, with `stream()`, `slice()`, and `remove()`.
+`uploads.get()` asks the bucket, so `/done` doesn't have to believe the browser. It returns nothing for a file that was never sent and for a key that the storage couldn't have generated. From here on, it's the same `StoredFile` that an upload through [`parseFormData()`](../guide/files.md#files-that-dont-fit-in-memory) gives you, with `stream()`, `slice()`, and `remove()`, and `storedFile()` sends it with range requests.
 
 ## Good to know
 
