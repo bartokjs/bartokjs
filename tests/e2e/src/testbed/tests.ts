@@ -206,11 +206,15 @@ export function describeTestbed(
 			}
 		});
 
-		for (const [name, path] of [
-			["an encoded slash", "/request/a%2Fb"],
-			["an encoded percent sign", "/request/a%252Fb"],
+		for (const [name, path, one] of [
+			["an encoded slash", "/request/a%2Fb", "an encoded slash in a path"],
+			[
+				"an encoded percent sign",
+				"/request/a%252Fb",
+				"an encoded percent sign in a path",
+			],
 		] as const) {
-			having("a path with its escapes")(
+			having("a path with its escapes", one)(
 				`has its path in canonical form: ${name}`,
 				async () => {
 					const response = await ask(path);
@@ -289,7 +293,7 @@ export function describeTestbed(
 			expect(response.headers.get("content-length")).toBe("12");
 		});
 
-		having("a length", "a length of a HEAD")(
+		having("a length of a HEAD")(
 			"a HEAD has the length of the GET, and no body",
 			async () => {
 				const response = await ask("/text", {
@@ -610,14 +614,38 @@ export function describeTestbed(
 
 		test("are set, each by a header of its own", async () => {
 			const response = await ask("/cookies/set");
+			// A platform that writes the cookies itself has its own letters
+			// for what is the same in any case.
+			const rewritten = lacks("cookies as they were written");
 			const cookies = response.headers
 				.getSetCookie()
-				.map((cookie) => cookie.split("; ").sort());
+				.map((cookie) =>
+					(rewritten ? cookie.toLowerCase() : cookie).split("; ").sort(),
+				);
 
-			expect(cookies).toEqual([
-				["HttpOnly", "Path=/", "SameSite=lax", "Secure", "name1=value1"],
-				["Max-Age=60", "Path=/", "SameSite=lax", "Secure", "name2=value2"],
-			]);
+			expect(cookies).toEqual(
+				rewritten
+					? [
+							["httponly", "name1=value1", "path=/", "samesite=lax", "secure"],
+							[
+								"max-age=60",
+								"name2=value2",
+								"path=/",
+								"samesite=lax",
+								"secure",
+							],
+						]
+					: [
+							["HttpOnly", "Path=/", "SameSite=lax", "Secure", "name1=value1"],
+							[
+								"Max-Age=60",
+								"Path=/",
+								"SameSite=lax",
+								"Secure",
+								"name2=value2",
+							],
+						],
+			);
 		});
 
 		async function visitTwice(path: string) {

@@ -112,6 +112,21 @@ gcloud run deploy bartok-as-written --source . --function app \
 gcloud run services delete bartok-as-written --region europe-west1
 ```
 
+## Azure Functions
+
+`azure-functions.md`: the entry file, `host.json`, `package.json` and `local.settings.json` as they are there, with the folder that "Files" serves and routes for what the page says of cookies and of bodies. `.funcignore` is there so that what a function app does not need is not published.
+
+```sh
+cd tests/e2e/as-written/azure-functions
+npm install
+func start                              # node ../check.ts azure-functions http://127.0.0.1:7071
+func azure functionapp publish <the function app>
+# node ../check.ts azure-functions https://<the function app>.azurewebsites.net
+az functionapp delete --name <the function app> --resource-group <its group>
+```
+
+The function app is its owner's to make first, with Node as its runtime, and `func` is the Azure Functions Core Tools.
+
 ## What was run
 
 On 2026-12-21, on a machine and not on a platform, each installed by itself (with pnpm, outside the workspace) and type-checked:
@@ -141,5 +156,7 @@ npm asked for its word before it ran the install scripts of a few packages of th
 All six have run on their platforms.
 
 - **Google Cloud Run**, on 2026-12-25, on a machine alone: installed by npm, type-checked, and the function in Google's Functions Framework (5.0.5), started with the page's command, on Node 22, 24 and 26: the seven checks pass. Nothing was deployed.
+
+- **Azure Functions**, on the same day, on a machine alone: installed by npm, type-checked, and the function in the Azure Functions host (Core Tools 4.17.0), started with the page's command, on Node 22, 24 and 26, with the TypeScript file as `main`: the twelve checks pass. Nothing was deployed.
 
 After that the page was written for `cf`, and both Cloudflare projects were given what it has now: a compatibility date after 2026-11-17 and no flag `enable_request_signal`, which workerd says is the default from that date. Both were deployed with the flag. As they are now they ran on a machine alone (`cf dev`, `wrangler dev`: the eleven checks pass in each). The page's two options for the assets, `assets.runWorkerFirst` and a binding of them, were tried in this project on a machine too, in `cf dev` and in what `cf build` wrote, and are not in it.

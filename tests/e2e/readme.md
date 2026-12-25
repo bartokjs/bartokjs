@@ -15,15 +15,16 @@ pnpm --filter @bartokjs/tests-e2e testbed    # the testbed alone
 
 Node runs the tests. Whatever else is missing is skipped, and its tests with it. With `CI=true` nothing is skipped: a missing tool fails the run.
 
-| What                           | For                                  | Where it comes from                                                                                                                                                                                                              |
-| ------------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bun, Deno                      | the testbed on each                  | on the `PATH`                                                                                                                                                                                                                    |
-| workerd                        | Cloudflare Workers                   | a dependency (through Miniflare)                                                                                                                                                                                                 |
-| The compiler of Fastly Compute | Fastly Compute                       | a dependency (`@fastly/js-compute`, whose install script downloads Wasmtime)                                                                                                                                                     |
-| Viceroy                        | Fastly Compute                       | not on npm: on the `PATH`, or where the Fastly CLI keeps the one that `fastly compute serve` downloads. `BARTOK_TEST_FASTLY` names another, as JSON: `{ "viceroy": "<path>" }`                                                   |
-| Docker                         | AWS Lambda's own runtime             | running. The image `public.ecr.aws/lambda/nodejs:24` is pulled when it is missing. The function runs in AWS's runtime for Node.js, and the tests stand in for the rest: the Runtime API that hands it events, and a function URL |
-| Google's Functions Framework   | a function of Cloud Run              | a dependency (`@google-cloud/functions-framework`): the program that runs a function on Cloud Run functions too, without Google's front end                                                                                      |
-| uWebSockets.js                 | `serve()` of `@bartokjs/uwebsockets` | a dependency, from GitHub                                                                                                                                                                                                        |
+| What                           | For                                  | Where it comes from                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Bun, Deno                      | the testbed on each                  | on the `PATH`                                                                                                                                                                                                                                                                                                                                                                        |
+| workerd                        | Cloudflare Workers                   | a dependency (through Miniflare)                                                                                                                                                                                                                                                                                                                                                     |
+| The compiler of Fastly Compute | Fastly Compute                       | a dependency (`@fastly/js-compute`, whose install script downloads Wasmtime)                                                                                                                                                                                                                                                                                                         |
+| Viceroy                        | Fastly Compute                       | not on npm: on the `PATH`, or where the Fastly CLI keeps the one that `fastly compute serve` downloads. `BARTOK_TEST_FASTLY` names another, as JSON: `{ "viceroy": "<path>" }`                                                                                                                                                                                                       |
+| Docker                         | AWS Lambda's own runtime             | running. The image `public.ecr.aws/lambda/nodejs:24` is pulled when it is missing. The function runs in AWS's runtime for Node.js, and the tests stand in for the rest: the Runtime API that hands it events, and a function URL                                                                                                                                                     |
+| Google's Functions Framework   | a function of Cloud Run              | a dependency (`@google-cloud/functions-framework`): the program that runs a function on Cloud Run functions too, without Google's front end                                                                                                                                                                                                                                          |
+| The Azure Functions Core Tools | a function of Azure Functions        | not a dependency: `func` on the `PATH` (Homebrew's `azure-functions-core-tools@4`, or the package of that name on npm). They start the Functions host, which is the program that runs a function on Azure too, without Azure's front end, and the worker for Node.js with the `node` of the `PATH`. The library that a function is written with is a dependency (`@azure/functions`) |
+| uWebSockets.js                 | `serve()` of `@bartokjs/uwebsockets` | a dependency, from GitHub                                                                                                                                                                                                                                                                                                                                                            |
 
 ## The testbed
 
@@ -31,23 +32,25 @@ Node runs the tests. Whatever else is missing is skipped, and its tests with it.
 
 `platforms.ts` lists the platforms. Each says what it is known to **lack**, and a test of such a thing is expected to fail there (`test.fails`). So a platform that starts to do what it did not is noticed: the test fails for having passed, and the entry in `platforms.ts` is to be taken out.
 
-| `TEST_PLATFORM`                              | What                                                                          | Started by the tests |
-| -------------------------------------------- | ----------------------------------------------------------------------------- | -------------------- |
-| `node`, `bun`, `deno`                        | `serve()`, by the condition of the package that each runtime gives            | yes                  |
-| `node-on-bun`, `node-on-deno`                | the adapter for Node, on the other two                                        | yes                  |
-| `uwebsockets`                                | uWebSockets.js                                                                | yes                  |
-| `fetch`                                      | `createFetchHandler`, called without a server                                 | yes                  |
-| `workerd`                                    | a worker, through Miniflare                                                   | yes                  |
-| `viceroy`                                    | a service of Fastly Compute                                                   | yes, with Viceroy    |
-| `lambda-runtime`, `lambda-runtime-streaming` | a function in Lambda's runtime, with a whole response and with a streamed one | yes, with Docker     |
-| `functions-framework`                        | a function in Google's Functions Framework, through the adapter for Node      | yes                  |
-| `cloudflare`                                 | a worker that is deployed                                                     | no                   |
-| `lambda-url`, `lambda-url-streaming`         | a function URL, in `BUFFERED` and in `RESPONSE_STREAM`                        | no                   |
-| `lambda-http-api`                            | an HTTP API of API Gateway                                                    | no                   |
-| `netlify`, `netlify-edge`                    | a function of Netlify, and one of Netlify Edge                                | no                   |
-| `vercel`                                     | a function of Vercel                                                          | no                   |
-| `fastly`                                     | a service that is deployed                                                    | no                   |
-| `cloud-run-function`                         | a function of Cloud Run that is deployed                                      | no                   |
+| `TEST_PLATFORM`                                        | What                                                                               | Started by the tests     |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------- | ------------------------ |
+| `node`, `bun`, `deno`                                  | `serve()`, by the condition of the package that each runtime gives                 | yes                      |
+| `node-on-bun`, `node-on-deno`                          | the adapter for Node, on the other two                                             | yes                      |
+| `uwebsockets`                                          | uWebSockets.js                                                                     | yes                      |
+| `fetch`                                                | `createFetchHandler`, called without a server                                      | yes                      |
+| `workerd`                                              | a worker, through Miniflare                                                        | yes                      |
+| `viceroy`                                              | a service of Fastly Compute                                                        | yes, with Viceroy        |
+| `lambda-runtime`, `lambda-runtime-streaming`           | a function in Lambda's runtime, with a whole response and with a streamed one      | yes, with Docker         |
+| `functions-framework`                                  | a function in Google's Functions Framework, through the adapter for Node           | yes                      |
+| `azure-functions-host`, `azure-functions-host-streams` | a function in the Azure Functions host, without HTTP streams and with them         | yes, with the Core Tools |
+| `cloudflare`                                           | a worker that is deployed                                                          | no                       |
+| `lambda-url`, `lambda-url-streaming`                   | a function URL, in `BUFFERED` and in `RESPONSE_STREAM`                             | no                       |
+| `lambda-http-api`                                      | an HTTP API of API Gateway                                                         | no                       |
+| `netlify`, `netlify-edge`                              | a function of Netlify, and one of Netlify Edge                                     | no                       |
+| `vercel`                                               | a function of Vercel                                                               | no                       |
+| `fastly`                                               | a service that is deployed                                                         | no                       |
+| `cloud-run-function`                                   | a function of Cloud Run that is deployed                                           | no                       |
+| `azure-functions`, `azure-functions-streams`           | a function of Azure Functions that is deployed, without HTTP streams and with them | no                       |
 
 ### Against what is there already
 
@@ -70,7 +73,7 @@ Nothing here deploys by itself. For each platform there is a build, which makes 
 ```sh
 pnpm build                          # at the root
 cd tests/e2e
-pnpm run build-for <platform>       # cloudflare, aws, netlify, netlify-edge, vercel, fastly, google
+pnpm run build-for <platform>       # cloudflare, aws, netlify, netlify-edge, vercel, fastly, google, azure
 cd deploy/<platform>                # then the platform's own command, below
 ```
 
@@ -203,3 +206,34 @@ On this machine the same function runs in the Functions Framework, which is the 
 The page as it is written ran on this machine on 2026-12-25, from `as-written/google-cloud-run`: installed by npm, type-checked, and started with the page's own command (`npx functions-framework --target=app`), on Node 22, 24 and 26. The seven checks pass: the function, the scheme and the address of a request, a file of the folder (`serveStatic()` with `import.meta.url`), a body that the framework read, the app's 413 for one over the parser's limit, the framework's 400 for JSON that is a string, and work behind a response.
 
 Not seen there yet, which is everything of Google's own: nothing was deployed. Whether Google's build takes a `main` that is a TypeScript file (its buildpack runs `node --check` on it, which passes here on the three versions of Node, and no `build` script); how many entries Google's front end adds to `X-Forwarded-For`, and so whether `proxy: 1` is the number, and what it does with a client's own `X-Forwarded-Proto`; what the front end does to a path, a query, the length of a response, a body in pieces and a body that fails; whether a function hears of a client that went away; whether the work that `waitUntil()` is given is done after the response, with the billing by request; `IGNORED_ROUTES` set to nothing with `gcloud`; a service (`serve()` in a container, with `PORT` and SIGTERM as the page says of them, and a WebSocket there).
+
+### Azure Functions
+
+```sh
+pnpm run build-for azure
+cd deploy/azure/dist
+func azure functionapp publish <the function app>
+az functionapp config appsettings set --name <the function app> --resource-group <its group> \
+  --settings AZURE_HTTP_STREAMS=1 TRUST_PROXY=1
+```
+
+A function of the programming model v4 for Node.js: the folder that is published, with the testbed and Azure's library (`@azure/functions`) as one module (`index.mjs`, which `package.json` names as `main`), `public` and `host.json` beside it, and nothing to install. One module of the library is left out of the bundle (`@azure/functions-core`), since the worker has it. The function app is its owner's to make first, with Node as its runtime. `AZURE_HTTP_STREAMS` turns HTTP streams on (`azure-functions-streams`; without it, `azure-functions`), and `TRUST_PROXY` is how many proxies the function is to trust for the scheme and the address of a request: the entry reads both.
+
+On this machine the same function runs in the Functions host, which the Core Tools start (`func start`, 4.17.0, with the runtime 4.1055.300 and the library 4.17.1): the two platforms `azure-functions-host` and `azure-functions-host-streams` of the table above, started by the tests. Without HTTP streams 50 tests pass and twelve are expected to fail, with them 52 and ten (2026-12-25). What the host does, as it was seen there:
+
+- It gives a function no address of the client, and tells it nothing of a client that went away. A WebSocket is refused.
+- It sends every response in chunks, without a length, but keeps the length that the response to a `HEAD` says. A status has its standard words.
+- Without HTTP streams it has a whole response before it sends any, and a whole request before the function is called. A request's body that is sent in chunks, without a length, comes as no body at all. `%252F` in a path comes as `%2F`.
+- With HTTP streams a response comes as it is written (a first byte after about 3 ms), and a request's body is still whole at the host before the function reads it. `%2F` in a path comes as `%252F`, and a `%` of a query that begins no escape as `%25`. The library puts the query's keys among the parameters of the route (`params`). A response has a header `x-ms-invocation-id`.
+- The library sends one header for a name, so of several `Set-Cookie` headers the last alone: the adapter gives it two or more cookies as its `cookies`, which Azure writes again. With HTTP streams the library writes them (each value through `encodeURIComponent`, and no `Partitioned`), without them the host does, with the names of the attributes in lower case and `path=/` for a cookie without a path.
+- With HTTP streams a body that throws after its first piece left the client waiting: the library stops writing and does not end the response (150 seconds, until the client gave up, and the invocation was logged as failed only then). So the adapter ends such a body where it failed and reports the error, in both modes, and the test of a body that is broken off is expected to fail.
+- The host answers itself, and the function is not called: with a 400 for a `Host` header that is no host, for none, for an absolute target of another host, for a fragment, for bytes above ASCII in a path and for `CONNECT` (a 500 for an empty `Host`), and with a 404 for a method that the function does not list, for `/admin/…` and `/runtime/…`, and for a path that begins with two slashes. `OPTIONS *` comes as `/`, and the dot segments of a path are taken out.
+- A client's own `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` come as they were sent.
+
+What was built for a deployment (`deploy/azure/dist`) ran in the host as well, in both modes (`TEST_HOST`, with `NODE_ENV=production`): every test does there what it does with the testbed's source, but the one of the build's name, which is for a deployment and fails for a platform of this machine.
+
+The page as it is written ran on this machine on 2026-12-25, from `as-written/azure-functions`: installed by npm, type-checked against the types of `@azure/functions`, and started with the page's own command (`func start`), on Node 22, 24 and 26, with the TypeScript file as `main`. The twelve checks pass: the function, the request as the app sees it (the adapter, the scheme, no address and no signal), a file of the folder, one cookie that stays a header, three that Azure writes, a body in pieces, a request's body in chunks, the slash that is encoded twice, no length for a `GET` and one for a `HEAD`, a body that fails and ends there, the host's 404 under `/admin`, and work behind a response.
+
+An app with pages ran in the host too, with both renderers, without HTTP streams and with them: the modes `azure-functions` and `azure-functions-streams` of `tests/pages`.
+
+Not seen there yet, which is everything of Azure's own: nothing was deployed. Whether a function app takes a `main` that is a TypeScript file, and `"type": "module"`, on each version of Node; what Azure's front end adds to `X-Forwarded-For` (an address with a port, by what others report, which the `proxy` option reads), how many entries, and so whether `proxy: 1` is the number, and what it does with a client's own `X-Forwarded-*`; the scheme and the host of the URL that a function is given there; whether a path and a query come as they do in the host here; the length of a response, a body in pieces and a body that fails, behind the front end; the limit of 230 seconds and what a client sees at it; the cookies as Azure writes them there; whether the work that `waitUntil()` is given is done after the response, on each plan; a remote build (`func azure functionapp publish --build remote`).

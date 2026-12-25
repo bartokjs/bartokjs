@@ -36,6 +36,9 @@
 			"bartokjs/aws-lambda": [
 				"../../packages/bartokjs/src/adapter-aws-lambda/index.ts"
 			],
+			"bartokjs/azure-functions": [
+				"../../packages/bartokjs/src/adapter-azure-functions/index.ts"
+			],
 			"bartokjs/bun": ["../../packages/bartokjs/src/adapter-bun/index.ts"],
 			"bartokjs/cache": ["../../packages/bartokjs/src/cache/index.ts"],
 			"bartokjs/client": ["../../packages/bartokjs/src/client-entry.ts"],

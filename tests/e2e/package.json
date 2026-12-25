@@ -21,6 +21,7 @@
     "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"
   },
   "devDependencies": {
+    "@azure/functions": "^4.17.1",
     "@cyco130/eslint-config": "^9.0.4",
     "@fastly/js-compute": "^4.4.2",
     "@google-cloud/functions-framework": "^5.0.5",

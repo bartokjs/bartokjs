@@ -147,6 +147,42 @@ const targets: Record<string, () => Promise<void>> = {
 		);
 	},
 
+	// A function app of Azure Functions, as the folder that is published:
+	// one module with Azure's library inside it, `public` beside it,
+	// `host.json`, and a package.json that names the module. Nothing is
+	// left to install. The one import that stays is of a module that the
+	// worker for Node.js has for the library (`@azure/functions-core`).
+	async azure() {
+		const dir = emptied("azure/dist");
+		writeFileSync(
+			`${dir}/index.mjs`,
+			stamped(
+				await bundle(entry("entry-azure.ts"), {
+					...NODE,
+					external: ["@azure/functions-core"],
+				}),
+			),
+		);
+		cpSync(PUBLIC, `${dir}/public`, { recursive: true });
+		cpSync(
+			fileURLToPath(new URL("../src/azure/app/host.json", import.meta.url)),
+			`${dir}/host.json`,
+		);
+		writeFileSync(
+			`${dir}/package.json`,
+			JSON.stringify(
+				{
+					name: "bartok-testbed",
+					private: true,
+					type: "module",
+					main: "index.mjs",
+				},
+				null,
+				2,
+			) + "\n",
+		);
+	},
+
 	// A service, compiled where the Fastly CLI looks for one: it runs this
 	// as the build of fastly.toml.
 	async fastly() {

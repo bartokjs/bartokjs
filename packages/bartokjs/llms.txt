@@ -67,6 +67,7 @@ Bartok differs from Express, Fastify, Hono, and Elysia in these ways:
 - [Vercel](docs/vercel.md): the entry file uses `bartokjs/fetch`
 - [Fastly Compute](docs/fastly-compute.md): the entry file uses `bartokjs/fastly`
 - [Google Cloud Run](docs/google-cloud-run.md): the entry file uses `bartokjs/node`, or `serve()`
+- [Azure Functions](docs/azure-functions.md): the entry file uses `bartokjs/azure-functions`
 - [Bundling an app into one file](docs/bundling.md): for the platforms that take a single file
 
 ## Reference
@@ -112,7 +113,7 @@ Bartok differs from Express, Fastify, Hono, and Elysia in these ways:
 - [Server-sent events](docs/reference/server-sent-events.md)
 - [WebSockets](docs/reference/websockets.md)
 - [The server](docs/reference/serve.md): `serve()`, and a server behind a proxy
-- [Adapters](docs/reference/adapters.md): Node, Bun, Deno, Express and Connect, Cloudflare Workers, Fastly Compute, AWS Lambda, a Fetch API handler, and writing your own adapter
+- [Adapters](docs/reference/adapters.md): Node, Bun, Deno, Express and Connect, Cloudflare Workers, Fastly Compute, AWS Lambda, Azure Functions, a Fetch API handler, and writing your own adapter
 
 ## Extending Bartok
 

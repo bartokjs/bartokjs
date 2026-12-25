@@ -235,6 +235,7 @@ export default defineConfig({
 							[`entry.uws.${renderer}`]: `/src/entry.uws.${renderer}.ts`,
 							[`entry.lambda.${renderer}`]: `/src/entry.lambda.${renderer}.ts`,
 							[`entry.gcf.${renderer}`]: `/src/entry.gcf.${renderer}.ts`,
+							[`entry.azure.${renderer}`]: `/src/entry.azure.${renderer}.ts`,
 						},
 					},
 				}),

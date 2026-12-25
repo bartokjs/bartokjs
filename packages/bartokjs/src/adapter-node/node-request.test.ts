@@ -10,6 +10,7 @@ import type {
 	RequestOwner,
 } from "../request.ts";
 import type { LambdaEvent } from "../adapter-aws-lambda/lambda-event.ts";
+import type { AzureHttpRequest } from "../adapter-azure-functions/azure-handler.ts";
 import type { BunServer } from "../adapter-bun/bun-handler.ts";
 import type { DenoServeInfo } from "../adapter-deno/deno-handler.ts";
 import { RequestAbortedError } from "../request.ts";
@@ -1012,6 +1013,7 @@ describe("adapter", () => {
 			| "cloudflare"
 			| "fastly"
 			| "aws-lambda"
+			| "azure-functions"
 		>();
 		if (adapter.name === "node-http") {
 			expectTypeOf(adapter.req).toEqualTypeOf<NodeIncoming>();
@@ -1022,6 +1024,8 @@ describe("adapter", () => {
 			expectTypeOf(adapter.info).toEqualTypeOf<DenoServeInfo>();
 		} else if (adapter.name === "aws-lambda") {
 			expectTypeOf(adapter.event).toEqualTypeOf<LambdaEvent>();
+		} else if (adapter.name === "azure-functions") {
+			expectTypeOf(adapter.request).toEqualTypeOf<AzureHttpRequest>();
 		} else {
 			expectTypeOf(adapter.request).toEqualTypeOf<Request>();
 		}

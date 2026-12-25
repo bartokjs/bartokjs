@@ -1,0 +1,14 @@
+{
+  "name": "as-written-azure-functions",
+  "private": true,
+  "type": "module",
+  "main": "src/function.ts",
+  "dependencies": {
+    "@azure/functions": "^4.17.0",
+    "bartokjs": "file:./vendor/bartokjs.tgz"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^6.0.3"
+  }
+}

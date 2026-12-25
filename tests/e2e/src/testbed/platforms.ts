@@ -6,6 +6,7 @@
 // are deployed by hand and tested where they are, by `TEST_HOST`, with
 // `TEST_PLATFORM` naming the platform: see the readme.
 import { hasRuntime } from "../../../../packages/bartokjs/src/serve/fixture-runtime.ts";
+import { hasCoreTools, startInFunctionsHost } from "../azure/host.ts";
 import { fastlyTools, startInViceroy } from "../fastly/viceroy.ts";
 import { startInFramework } from "../gcf/framework.ts";
 import { hasDocker, startInLambda } from "../lambda/docker.ts";
@@ -26,6 +27,18 @@ export type Lacking =
 	 */
 	| "a path with its escapes"
 	/**
+	 * A path with an encoded slash in it (`%2F`), where the rest of the
+	 * escapes arrive: what stands in front writes the percent sign of that
+	 * one again (`%252F`).
+	 */
+	| "an encoded slash in a path"
+	/**
+	 * A path with an encoded percent sign in it (`%252F`), where the rest
+	 * of the escapes arrive: what stands in front decodes that one
+	 * (`%2F`).
+	 */
+	| "an encoded percent sign in a path"
+	/**
 	 * A scheme that a client cannot say: the platform makes the URL of a
 	 * request of `X-Forwarded-Proto`, as the client sent it.
 	 */
@@ -39,7 +52,9 @@ export type Lacking =
 	| "a length"
 	/**
 	 * The length that the response to a HEAD says: the platform says that
-	 * of what it sends, which is nothing, or says none.
+	 * of what it sends, which is nothing, or says none. A platform that says
+	 * no length at all lacks this one too, unless it keeps one that a
+	 * response says.
 	 */
 	| "a length of a HEAD"
 	/** A response that says nothing of its type and is sent so. */
@@ -59,6 +74,11 @@ export type Lacking =
 	 * that one itself.
 	 */
 	| "JSON that is no object"
+	/**
+	 * Cookies as the app wrote them: the platform writes the cookies of a
+	 * response itself, with its own letters for the names of the attributes.
+	 */
+	| "cookies as they were written"
 	/** The words beside a status. */
 	| "a status text"
 	/** Words beside a status that are not the usual ones. */
@@ -185,7 +205,14 @@ export const platforms: Platform[] = [
 		// What a server adds to a response is not there: the length of a
 		// body, the usual words beside a status. Nothing is given beside
 		// the request, so nothing says an address.
-		lacks: ["an address", "a length", "a status text", "files", "WebSockets"],
+		lacks: [
+			"an address",
+			"a length",
+			"a length of a HEAD",
+			"a status text",
+			"files",
+			"WebSockets",
+		],
 		async start() {
 			const { default: handle } = await import("./entry-fetch.ts");
 			return {
@@ -269,6 +296,64 @@ export const platforms: Platform[] = [
 		// an array alone. Its server hands no connection over.
 		lacks: ["JSON that is no object", "WebSockets"],
 		start: () => startInFramework(here("entry-gcf.ts"), "app"),
+	},
+	{
+		name: "azure-functions-host",
+		title: "a function in the Azure Functions host, with a whole response",
+		adapter: "azure-functions",
+		// The host says no address beside a request. Without HTTP streams it
+		// hands the function a body that came with its length alone, and none
+		// that came in chunks, and it takes the whole response before it sends
+		// any of it, in chunks, with the usual words beside the status. An
+		// encoded percent sign in a path is decoded for the function. The
+		// cookies of a response that sets several are written by the host.
+		// A body that fails after it began ends there, by the adapter:
+		// Azure's library would answer with a 500 here, and with HTTP
+		// streams leave the client waiting, and the adapter does not know
+		// which of the two it is in.
+		lacks: [
+			"an address",
+			"an encoded percent sign in a path",
+			"a length",
+			"a response in pieces",
+			"a request in pieces",
+			"a status text of its own",
+			"a body that is broken off",
+			"cookies as they were written",
+			"a client that leaves",
+			"WebSockets",
+		],
+		missing: () =>
+			hasCoreTools()
+				? undefined
+				: "the Azure Functions Core Tools are not installed",
+		start: () => startInFunctionsHost(false),
+	},
+	{
+		name: "azure-functions-host-streams",
+		title: "a function in the Azure Functions host, with HTTP streams",
+		adapter: "azure-functions",
+		// With HTTP streams the host forwards a request to a server inside
+		// Azure's library, with a URL that it has written again: the percent
+		// sign of an encoded slash in a path is encoded once more, and so is
+		// one in a query that begins no escape. The body of a client that
+		// went away is made to its end.
+		lacks: [
+			"an address",
+			"an encoded slash in a path",
+			"a query as it came",
+			"a length",
+			"a status text of its own",
+			"a body that is broken off",
+			"cookies as they were written",
+			"a client that leaves",
+			"WebSockets",
+		],
+		missing: () =>
+			hasCoreTools()
+				? undefined
+				: "the Azure Functions Core Tools are not installed",
+		start: () => startInFunctionsHost(true),
 	},
 
 	// What is deployed by hand: see the readme. What these are said to lack
@@ -373,6 +458,7 @@ export const platforms: Platform[] = [
 			"a path as it came",
 			"a scheme of its own",
 			"a length",
+			"a length of a HEAD",
 			"an untyped response",
 			"a body that is broken off",
 			"a client that leaves",
@@ -399,6 +485,7 @@ export const platforms: Platform[] = [
 			"a path as it came",
 			"a query as it came",
 			"a length",
+			"a length of a HEAD",
 			"an untyped response",
 		],
 	},
@@ -423,6 +510,7 @@ export const platforms: Platform[] = [
 			"a path as it came",
 			"a query as it came",
 			"a length",
+			"a length of a HEAD",
 			"a body that is broken off",
 			"a client that leaves",
 		],
@@ -458,6 +546,47 @@ export const platforms: Platform[] = [
 		// a response is not known. The function is told how many proxies are
 		// in front of it (`TRUST_PROXY`), which is a guess of one as well.
 		lacks: ["JSON that is no object", "WebSockets"],
+	},
+	{
+		name: "azure-functions",
+		title: "a function of Azure Functions, with a whole response",
+		adapter: "azure-functions",
+		build: "azure",
+		// Nothing has run there yet: these are what the host lacks on this
+		// machine, and what Azure's front end does to a request and a
+		// response is not known. The function is told how many proxies are
+		// in front of it (`TRUST_PROXY`), which is a guess of one, and has an
+		// address then.
+		lacks: [
+			"an encoded percent sign in a path",
+			"a length",
+			"a response in pieces",
+			"a request in pieces",
+			"a status text of its own",
+			"a body that is broken off",
+			"cookies as they were written",
+			"a client that leaves",
+			"WebSockets",
+		],
+	},
+	{
+		name: "azure-functions-streams",
+		title: "a function of Azure Functions, with HTTP streams",
+		adapter: "azure-functions",
+		build: "azure",
+		// As the one above: what the host lacks on this machine with HTTP
+		// streams (the app setting `AZURE_HTTP_STREAMS`, which the entry
+		// reads), and a guess.
+		lacks: [
+			"an encoded slash in a path",
+			"a query as it came",
+			"a length",
+			"a status text of its own",
+			"a body that is broken off",
+			"cookies as they were written",
+			"a client that leaves",
+			"WebSockets",
+		],
 	},
 ];
 

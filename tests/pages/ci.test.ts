@@ -8,8 +8,10 @@
 // Lambda behind a stand-in for a function URL, which answers whole
 // (`lambda`) or streams (`lambda-streamed`), as a function of Cloud Run in
 // Google's Functions Framework (`functions-framework`), which reads the
-// body of every request before the app is asked, and as a Cloudflare Worker
-// in workerd (`workerd`). In
+// body of every request before the app is asked, as a function in the
+// Azure Functions host, which the Azure Functions Core Tools start, without
+// HTTP streams (`azure-functions`) and with them (`azure-functions-streams`),
+// and as a Cloudflare Worker in workerd (`workerd`). In
 // development Vite is run by Node (`dev`), with the app inside its server,
 // and by Bun (`dev-bun`) and by Deno (`dev-deno`), where the app listens by
 // itself with the runtime's own server and Vite hands on to it. And as a
@@ -23,7 +25,7 @@
 // where Fastly's static publisher puts them.
 //
 // `TEST_RENDERERS` and `TEST_MODES` name what to run, with commas: all of
-// `react,preact` and the fifteen modes unless they say otherwise.
+// `react,preact` and the seventeen modes unless they say otherwise.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -66,6 +68,8 @@ const ALL_MODES = [
 	"lambda",
 	"lambda-streamed",
 	"functions-framework",
+	"azure-functions",
+	"azure-functions-streams",
 	"workerd",
 	"cloudflare",
 	"fastly",
@@ -86,6 +90,9 @@ const TITLES: Record<Mode, string> = {
 	lambda: "built, as a function of AWS Lambda",
 	"lambda-streamed": "built, as a function of AWS Lambda that streams",
 	"functions-framework": "built, as a function in Google's Functions Framework",
+	"azure-functions": "built, as a function in the Azure Functions host",
+	"azure-functions-streams":
+		"built, as a function in the Azure Functions host with HTTP streams",
 	workerd: "built, in workerd",
 	cloudflare: "built and run by Cloudflare's plugin",
 	fastly: "built, on Fastly Compute",
@@ -111,6 +118,16 @@ if (noFastly) {
 	console.warn(
 		"Skipping the tests of the pages on Fastly Compute: " +
 			"the Fastly CLI was not found.",
+	);
+}
+
+// The Azure Functions host is started by the Azure Functions Core Tools.
+const noCoreTools =
+	MODES.some((mode) => mode.startsWith("azure")) && !has("func");
+if (noCoreTools) {
+	console.warn(
+		"Skipping the tests of the pages on Azure Functions: " +
+			"the Azure Functions Core Tools were not found.",
 	);
 }
 
@@ -201,16 +218,21 @@ function freePort(): Promise<number> {
 	});
 }
 
-// Runs a program in the app's folder, with Node unless another runtime is
-// named. What it writes is kept, for when something goes wrong.
+// Runs a program in the app's folder, or in another, with Node unless
+// another runtime is named. What it writes is kept, for when something
+// goes wrong. A program that starts others which it does not stop is run
+// in a group of its own (`group`), so that they can be stopped together.
 function run(
 	args: string[],
 	env: Record<string, string>,
 	command = process.execPath,
+	cwd = ROOT,
+	group = false,
 ) {
 	const output: string[] = [];
 	const child = spawn(command, args, {
-		cwd: ROOT,
+		cwd,
+		detached: group,
 		env: { ...process.env, ...env },
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -252,10 +274,13 @@ function suite(renderer: string, mode: Mode) {
 			: `${dist}/client`;
 	// As a service of Fastly Compute, in development or built.
 	const fastly = mode.endsWith("fastly");
+	// As a function in the Azure Functions host.
+	const azure = mode.startsWith("azure");
 	const skipped =
 		!browser ||
 		(runtime !== undefined && missing.has(runtime)) ||
 		(mode === "dev-fastly" && noFastly) ||
+		(azure && noCoreTools) ||
 		(mode === "fastly" && viceroy === undefined);
 	describe.skipIf(skipped)(title, () => {
 		let host: string;
@@ -432,6 +457,39 @@ function suite(renderer: string, mode: Mode) {
 					],
 					{ NODE_ENV: "production" },
 				);
+			} else if (azure) {
+				await build(renderer, false);
+				// A function app: a folder with the host's configuration and
+				// a `package.json` that names the function's file.
+				const folder = path.join(ROOT, dist, "azure");
+				fs.mkdirSync(folder, { recursive: true });
+				fs.writeFileSync(
+					path.join(folder, "host.json"),
+					JSON.stringify({
+						version: "2.0",
+						extensions: { http: { routePrefix: "" } },
+					}),
+				);
+				fs.writeFileSync(
+					path.join(folder, "package.json"),
+					JSON.stringify({
+						type: "module",
+						main: `../server/entry.azure.${renderer}.js`,
+					}),
+				);
+				started = run(
+					["start", "--port", String(port)],
+					{
+						NODE_ENV: "production",
+						// In the place of a `local.settings.json`.
+						FUNCTIONS_WORKER_RUNTIME: "node",
+						FUNCTIONS_CORE_TOOLS_TELEMETRY_OPTOUT: "1",
+						AZURE_HTTP_STREAMS: mode === "azure-functions" ? "0" : "1",
+					},
+					"func",
+					folder,
+					true,
+				);
 			} else {
 				await build(renderer, false);
 				const entry = `${dist}/server/entry.server.${renderer}.js`;
@@ -504,7 +562,13 @@ function suite(renderer: string, mode: Mode) {
 			await plainContext?.close();
 			if (server && server.exitCode === null) {
 				const exited = new Promise((resolve) => server!.on("exit", resolve));
-				server.kill("SIGTERM");
+				if (azure) {
+					// The host does not stop when it is asked to, and has
+					// started the worker.
+					process.kill(-server.pid!, "SIGKILL");
+				} else {
+					server.kill("SIGTERM");
+				}
 				await exited;
 			}
 		});
@@ -615,7 +679,9 @@ function suite(renderer: string, mode: Mode) {
 							? "uwebsockets"
 							: mode.startsWith("lambda")
 								? "aws-lambda"
-								: (runtime ?? "node-http"),
+								: azure
+									? "azure-functions"
+									: (runtime ?? "node-http"),
 			);
 		});
 
@@ -650,8 +716,13 @@ function suite(renderer: string, mode: Mode) {
 			test("doesn't unescape the rest of a path", async () => {
 				const response = await get("/page-params/spread/escape%2Fme");
 				expect(response.status).toBe(200);
+				// With HTTP streams the Azure Functions host escapes the
+				// percent sign of an escaped slash again before the function
+				// has the path.
 				expect(await response.text()).toContain(
-					`<p id="param">/escape%2Fme</p>`,
+					mode === "azure-functions-streams"
+						? `<p id="param">/escape%252Fme</p>`
+						: `<p id="param">/escape%2Fme</p>`,
 				);
 			});
 
@@ -709,6 +780,8 @@ function suite(renderer: string, mode: Mode) {
 					"lambda",
 					"lambda-streamed",
 					"functions-framework",
+					"azure-functions",
+					"azure-functions-streams",
 				].includes(mode);
 				const written = told || mode === "cloudflare" || mode === "fastly";
 
@@ -1555,7 +1628,8 @@ function suite(renderer: string, mode: Mode) {
 			const streams = renderer === "react";
 			// A function of AWS Lambda that answers with a whole response has
 			// all of a stream before it sends any of it.
-			const comesInBits = streams && mode !== "lambda";
+			const comesInBits =
+				streams && mode !== "lambda" && mode !== "azure-functions";
 			const SLOW = "This part was there later.";
 			const FALLBACK = "Waiting for the part.";
 			// As it is, so that nothing on the way keeps a part back to make
@@ -2723,7 +2797,8 @@ function suite(renderer: string, mode: Mode) {
 		// streams.
 		describe("a plugin with hooks, a route and a hand in the document", () => {
 			const streams = renderer === "react";
-			const comesInBits = streams && mode !== "lambda";
+			const comesInBits =
+				streams && mode !== "lambda" && mode !== "azure-functions";
 			// As each library writes a text into a page.
 			const PROVERB = streams
 				? "Slow &amp; steady &lt;wins&gt; the race"
@@ -2893,7 +2968,8 @@ function suite(renderer: string, mode: Mode) {
 		// that comes later, and what a plugin writes.
 		describe("a content security policy with a nonce", () => {
 			const streams = renderer === "react";
-			const comesInBits = streams && mode !== "lambda";
+			const comesInBits =
+				streams && mode !== "lambda" && mode !== "azure-functions";
 			const PROVERB = "Slow & steady <wins> the race";
 			const plainly = { headers: { "accept-encoding": "identity" } };
 

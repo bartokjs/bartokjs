@@ -25,6 +25,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@azure/functions": "^4.17.1",
     "@cloudflare/vite-plugin": "^2.2.0",
     "@cyco130/eslint-config": "^9.0.4",
     "@fastly/compute-js-static-publish": "^8.1.1",

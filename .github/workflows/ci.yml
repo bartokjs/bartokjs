@@ -38,6 +38,7 @@ env:
   VICEROY_VERSION: 0.23.0
   FASTLY_CLI_VERSION: 18.0.0
   VERSITYGW_VERSION: v1.12.0
+  AZURE_CORE_TOOLS_VERSION: 4.17.0
 
 jobs:
   # Whether there is anything to test on Linux: at night, only after a day
@@ -132,6 +133,18 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/viceroy" --version
 
+      # The Azure Functions host, which the Azure Functions Core Tools start
+      # (`func`), for the tests of Azure Functions in
+      # `tests/e2e`. In CI those tests fail without them.
+      - name: Install the Azure Functions Core Tools
+        if: matrix.node_version == 26
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/core-tools.zip" "https://github.com/Azure/azure-functions-core-tools/releases/download/${AZURE_CORE_TOOLS_VERSION}/Azure.Functions.Cli.linux-x64.${AZURE_CORE_TOOLS_VERSION}.zip"
+          unzip -q "$RUNNER_TEMP/core-tools.zip" -d "$HOME/.local/core-tools"
+          chmod +x "$HOME/.local/core-tools/func" "$HOME/.local/core-tools/gozip"
+          echo "$HOME/.local/core-tools" >> "$GITHUB_PATH"
+          "$HOME/.local/core-tools/func" --version
+
       # A service of S3's protocol. It is started here and not as a service
       # container, which cannot be given the arguments that it needs. A
       # bucket of its `posix` backend is a folder.
@@ -163,8 +176,9 @@ jobs:
           --workspace-concurrency=1 --no-sort --no-bail --stream run test
 
       # The newest Node also runs what does not depend on the version of
-      # Node: the adapters in workerd, the functions of AWS Lambda in Docker
-      # and the service of Fastly Compute in Viceroy (`tests/e2e`), and the
+      # Node: the adapters in workerd, the functions of AWS Lambda in Docker,
+      # the service of Fastly Compute in Viceroy and the function of Azure
+      # Functions in its host (`tests/e2e`), and the
       # RealWorld API with its copies on three other frameworks
       # (`tests/realworld`).
       - name: Run the tests, with the end-to-end tests
@@ -228,6 +242,17 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/viceroy" --version
           "$HOME/.local/bin/fastly" version
+
+      # The Azure Functions host, which the Azure Functions Core Tools start
+      # (`func`), for the pages as a function of Azure
+      # Functions.
+      - name: Install the Azure Functions Core Tools
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/core-tools.zip" "https://github.com/Azure/azure-functions-core-tools/releases/download/${AZURE_CORE_TOOLS_VERSION}/Azure.Functions.Cli.linux-x64.${AZURE_CORE_TOOLS_VERSION}.zip"
+          unzip -q "$RUNNER_TEMP/core-tools.zip" -d "$HOME/.local/core-tools"
+          chmod +x "$HOME/.local/core-tools/func" "$HOME/.local/core-tools/gozip"
+          echo "$HOME/.local/core-tools" >> "$GITHUB_PATH"
+          "$HOME/.local/core-tools/func" --version
 
       - name: Install
         run: pnpm install

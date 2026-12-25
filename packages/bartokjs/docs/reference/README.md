@@ -63,4 +63,4 @@ Every function, every option, and every caveat, with a page for each part. These
 ## Servers and adapters
 
 - [The server](serve.md): `serve()`, and a server behind a proxy
-- [Adapters](adapters.md): Node, Bun, Deno, Express and Connect, Cloudflare Workers, Fastly Compute, AWS Lambda, a Fetch API handler, and writing your own adapter
+- [Adapters](adapters.md): Node, Bun, Deno, Express and Connect, Cloudflare Workers, Fastly Compute, AWS Lambda, Azure Functions, a Fetch API handler, and writing your own adapter

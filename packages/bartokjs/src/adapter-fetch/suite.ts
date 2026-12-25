@@ -59,6 +59,11 @@ export interface FetchAdapterSuite {
 	 * a response, as Node's server does without a listener for `connect`.
 	 */
 	dropsConnect?: boolean;
+	/**
+	 * For a platform that gives no address of the client with a request.
+	 * The address is then `null`.
+	 */
+	noAddress?: boolean;
 	/** For a platform without a `Request` of its own. */
 	noRequestOfItsOwn?: boolean;
 	/**
@@ -594,7 +599,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 				scheme,
 				rawHost: "Example.com:8080",
 				url: `${scheme}://example.com:8080/request/a?x=1&y=%zz`,
-				remoteAddress: "127.0.0.1",
+				remoteAddress: suite.noAddress ? null : "127.0.0.1",
 				adapter: suite.adapter,
 				aborted: false,
 				bodyUsed: false,
@@ -751,7 +756,7 @@ function runSuite(suite: FetchAdapterSuite): void {
 			expect(jsonOf(answer)).toMatchObject({
 				scheme,
 				rawHost: "example.com",
-				remoteAddress: "127.0.0.1",
+				remoteAddress: suite.noAddress ? null : "127.0.0.1",
 			});
 		});
 

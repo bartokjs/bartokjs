@@ -6,6 +6,7 @@ export default defineConfig([
 			index: "./src/index.ts",
 			adapter: "./src/adapter.ts",
 			"aws-lambda": "./src/adapter-aws-lambda/index.ts",
+			"azure-functions": "./src/adapter-azure-functions/index.ts",
 			client: "./src/client-entry.ts",
 			compiler: "./src/route-compiler.ts",
 			node: "./src/adapter-node/index.ts",

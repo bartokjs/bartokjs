@@ -349,6 +349,99 @@ const platforms: Record<string, Record<string, Check>> = {
 			},
 		"work behind a response": after(false),
 	},
+	"azure-functions": {
+		"the function": hello("/", "Hello from Azure Functions"),
+		"the adapter, the scheme and the URL of a request, which has no address":
+			async () => {
+				const response = await get("/request/a?a=1", {
+					headers: { "x-forwarded-for": "192.0.2.1" },
+				});
+				const body = (await response.json()) as {
+					scheme: string;
+					url: string | null;
+					hasAddress: boolean;
+					adapter: string;
+					signal: boolean;
+				};
+				assert.equal(body.adapter, "azure-functions");
+				assert.equal(body.hasAddress, false, "the request has an address");
+				assert.equal(body.signal, false, "the request has a signal");
+				if (!/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(base)) {
+					assert.equal(body.scheme, "https");
+					assert.equal(body.url, base + "/request/a?a=1");
+				}
+			},
+		"a file that was deployed with the function": file,
+		"one cookie stays the header that it is": async () => {
+			const response = await get("/cookies/1");
+			assert.deepEqual(response.headers.getSetCookie(), [
+				"plain=a+b; Path=/; Secure; SameSite=None; Partitioned",
+			]);
+		},
+		"several cookies all arrive, written by Azure": async () => {
+			const response = await get("/cookies/3");
+			const cookies = response.headers
+				.getSetCookie()
+				.map((cookie) => cookie.toLowerCase().split("; ").sort().join("; "));
+			// A value that was not encoded is, one that was is as it was, and
+			// what Azure has no attribute for is gone.
+			assert.deepEqual(cookies, [
+				"path=/; plain=a%2bb; samesite=none; secure",
+				"encoded=a%20b; httponly; max-age=60; path=/",
+				"bare=1",
+			]);
+		},
+		"a body that comes over time arrives in pieces": async () => {
+			const { first, last } = await slow();
+			process.stdout.write(
+				`    (first piece at ${first} ms, end at ${last})\n`,
+			);
+			assert.ok(last - first > 700, "the body arrived at once");
+		},
+		"a request's body in chunks arrives": async () => {
+			const response = await get("/echo", {
+				method: "POST",
+				headers: { "content-type": "text/plain" },
+				body: new ReadableStream<Uint8Array>({
+					start(controller) {
+						controller.enqueue(new TextEncoder().encode("in "));
+						controller.enqueue(new TextEncoder().encode("chunks"));
+						controller.close();
+					},
+				}),
+				duplex: "half",
+			} as RequestInit);
+			assert.equal(await response.text(), "in chunks");
+		},
+		"an encoded slash in a path arrives encoded twice": async () => {
+			const response = await get("/request/a%2Fb");
+			const { path } = (await response.json()) as { path: string };
+			assert.equal(path, "/request/a%252Fb");
+		},
+		"a response has no length, and the response to a HEAD has": async () => {
+			const got = await get("/", {
+				headers: { "accept-encoding": "identity" },
+			});
+			assert.equal(got.headers.get("content-length"), null);
+			await got.text();
+			const head = await get("/", {
+				method: "HEAD",
+				headers: { "accept-encoding": "identity" },
+			});
+			assert.equal(head.headers.get("content-length"), "26");
+		},
+		"a body that fails after it began ends there": async () => {
+			const response = await get("/broken");
+			assert.equal(response.status, 200);
+			assert.equal(await response.text(), "the first piece");
+		},
+		"the host answers under /admin itself": async () => {
+			const response = await get("/admin/anything");
+			assert.notEqual(response.status, 200);
+			assert.notEqual(response.headers.get("content-type"), "application/json");
+		},
+		"work behind a response": after(false),
+	},
 	fastly: {
 		"a session in a signed cookie": () => visits("/"),
 		"the scheme, the URL and the address of a request": () => request("fastly"),

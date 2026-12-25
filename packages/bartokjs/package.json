@@ -32,6 +32,7 @@
     ".": "./dist/index.js",
     "./adapter": "./dist/adapter.js",
     "./aws-lambda": "./dist/aws-lambda.js",
+    "./azure-functions": "./dist/azure-functions.js",
     "./client": "./dist/client.js",
     "./compiler": "./dist/compiler.js",
     "./node": "./dist/node.js",
