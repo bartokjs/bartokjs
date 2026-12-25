@@ -224,6 +224,7 @@ export class NodeRequest implements BartokRequest {
 					// the client see a broken connection and no answer.
 					req.off("data", onData);
 					req.off("end", onEnd);
+					req.off("close", onClose);
 					chunks.length = 0;
 					req.resume();
 					reject(new RangeError("Max size exceeded"));
@@ -234,8 +235,11 @@ export class NodeRequest implements BartokRequest {
 			};
 
 			const onEnd = () => {
+				req.off("close", onClose);
+
 				// An HTTP/2 request whose stream the client reset ends as a
-				// whole one does, with the part of the body that arrived.
+				// whole one does, with the part of the body that arrived (up to
+				// Node 26.13).
 				if (brokenOff(req)) {
 					this.#abort();
 					reject(new RequestAbortedError());
@@ -251,8 +255,20 @@ export class NodeRequest implements BartokRequest {
 				}
 			};
 
+			// Newer versions of Node destroy such a request, which then has
+			// neither an "end" nor an "error": without this the read would
+			// never be over. One that was not destroyed still has its "end" to
+			// come, after its "close".
+			const onClose = () => {
+				if (!brokenOff(req) && !req.destroyed) return;
+				this.#abort();
+				reject(new RequestAbortedError());
+			};
+
 			req.on("data", onData);
 			req.once("end", onEnd);
+			// A request of HTTP/1 that is broken off has an "error".
+			if (req.httpVersionMajor === 2) req.once("close", onClose);
 		});
 	}
 

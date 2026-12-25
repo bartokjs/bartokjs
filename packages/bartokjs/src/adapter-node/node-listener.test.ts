@@ -876,6 +876,37 @@ describe("a body over HTTP/2 that the client breaks off", () => {
 			}
 		},
 	);
+
+	test("a body that arrived whole aborts nothing when its stream closes", async () => {
+		let signal: AbortSignal | undefined;
+		const server = createHttp2Server(
+			createNodeListener(
+				chain().createHandler(async ({ request }) => {
+					signal = request.abortSignal;
+					return text(await request.text(0));
+				}),
+			),
+		);
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+		const { port } = server.address() as AddressInfo;
+		const session = connectHttp2(`http://127.0.0.1:${port}`);
+
+		try {
+			const stream = session.request({ ":method": "POST", ":path": "/" });
+			stream.end("hello");
+			let body = "";
+			for await (const chunk of stream) body += String(chunk);
+			await new Promise((resolve) => setTimeout(resolve, 30));
+
+			expect(body).toBe("hello");
+			expect(signal!.aborted).toBe(false);
+		} finally {
+			session.destroy();
+			server.close();
+		}
+	});
 });
 
 // The body of a Fetch `Response` is a stream, whatever it was made of.

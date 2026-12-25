@@ -121,8 +121,8 @@ describe("a response in the disk store", () => {
 		// Two files for it, in a directory of two characters.
 		const files = await filesIn(directory);
 		expect(files).toHaveLength(2);
-		expect(files[0]).toMatch(/^[0-9a-f]{2}\/[0-9a-f]{62}\.[0-9a-f]{16}$/);
-		expect(files[1]).toMatch(/^[0-9a-f]{2}\/[0-9a-f]{62}\.json$/);
+		expect(files[0]).toMatch(/^[0-9a-f]{2}[\\/][0-9a-f]{62}\.[0-9a-f]{16}$/);
+		expect(files[1]).toMatch(/^[0-9a-f]{2}[\\/][0-9a-f]{62}\.json$/);
 	});
 
 	test("a body that is text is stored as its bytes, and one that is none or empty has no file", async () => {
@@ -176,7 +176,7 @@ describe("a response in the disk store", () => {
 		);
 		expect(await store.getItem(key + "x")).toBeUndefined();
 		for (const file of await filesIn(directory)) {
-			expect(file).toMatch(/^[0-9a-f]{2}\/[0-9a-f]{62}\.[0-9a-f.json]+$/);
+			expect(file).toMatch(/^[0-9a-f]{2}[\\/][0-9a-f]{62}\.[0-9a-f.json]+$/);
 		}
 	});
 
