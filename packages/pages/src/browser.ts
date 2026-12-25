@@ -15,6 +15,7 @@ import {
 	createHead,
 	HEAD_END_NAME,
 	keyOf,
+	takesNonce,
 	type HeadHost,
 	type Tag,
 } from "./head.ts";
@@ -33,7 +34,7 @@ import {
 } from "./navigation.ts";
 import { setCaller } from "./call.ts";
 import { withoutAction, type FormResult, type Forms } from "./form.ts";
-import { BUILD_ID_NAME, type PagePayload } from "./payload.ts";
+import { BUILD_ID_NAME, NONCE_PROPERTY, type PagePayload } from "./payload.ts";
 import { headOf, plan, thrownAt, type Level, type Part } from "./plan.ts";
 import type { ClientHooks } from "./plugin.ts";
 import { createRefetch, type RefetchHost } from "./refetch.ts";
@@ -486,6 +487,19 @@ export function browserHeadHost(): HeadHost<Element> {
 		for (const name in set) element.setAttribute(name, set[name]!);
 	};
 
+	// The nonce of the document's content security policy, where the server
+	// wrote one. The property has it: a browser empties the attribute.
+	const nonce = document.querySelector<HTMLMetaElement>(
+		`meta[property="${NONCE_PROPERTY}"]`,
+	)?.nonce;
+	// As the server writes it, on a tag that takes one: a policy with a
+	// nonce lets nothing else run or apply.
+	const sign = (element: Element, tag: Tag) => {
+		if (nonce && takesNonce(tag.name, tag.attributes)) {
+			(element as HTMLElement).nonce = nonce;
+		}
+	};
+
 	return {
 		read() {
 			const end = mark();
@@ -500,6 +514,9 @@ export function browserHeadHost(): HeadHost<Element> {
 
 				const attributes: Record<string, string> = {};
 				for (const { name, value } of element.attributes) {
+					// The server's, on a tag that takes one: no declaration
+					// says it, so a tag is the same without it.
+					if (name === "nonce") continue;
 					attributes[name] = value;
 				}
 				found.push({
@@ -522,6 +539,7 @@ export function browserHeadHost(): HeadHost<Element> {
 		create(tag) {
 			const element = document.createElement(tag.name);
 			setAll(element, tag.attributes, []);
+			sign(element, tag);
 			if (tag.text !== undefined) element.textContent = tag.text;
 			return element;
 		},
@@ -532,6 +550,8 @@ export function browserHeadHost(): HeadHost<Element> {
 				to.attributes,
 				Object.keys(from.attributes).filter((name) => !(name in to.attributes)),
 			);
+			// A link that became one to a style sheet, say.
+			sign(element, to);
 			if (to.text !== undefined && to.text !== from.text) {
 				element.textContent = to.text;
 			}

@@ -32,13 +32,17 @@ export const routes = plugin().get("/plugin/ping", () =>
  * the page that is sent, the queries that have their data since the last
  * one. They are given to a list of the window, by the name in the options,
  * which the plugin's half for the browser reads.
+ *
+ * What it writes has the nonce of the document's content security policy,
+ * where the request has one: a policy with a nonce lets nothing else run.
  */
 export function render(options: {
 	name: string;
 }): ServerRender<{ queries: QueryClient }> {
-	return (ctx) => {
+	return (ctx, { nonce }) => {
 		const client = ctx.queries;
 		const sent = new Set<string>();
+		const nonced = nonce === undefined ? "" : ` nonce="${nonce}"`;
 
 		return {
 			wrap: { component: QueryClientProvider, props: { client } },
@@ -62,8 +66,8 @@ export function render(options: {
 				// icons would write between two parts: the page is taken over
 				// all the same.
 				return (
-					`<style data-sent-with="${fresh.length}">#proverb{font-style:italic}</style>` +
-					`<script>(self.${options.name}??=[]).push(${json})</script>`
+					`<style data-sent-with="${fresh.length}"${nonced}>#proverb{font-style:italic}</style>` +
+					`<script${nonced}>(self.${options.name}??=[]).push(${json})</script>`
 				);
 			},
 		};

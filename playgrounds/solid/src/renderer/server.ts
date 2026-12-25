@@ -17,6 +17,10 @@ export const renderer: ServerRenderer<Component> = {
 	async render(parts, reach, options, scripts) {
 		const whole = options.stream === false;
 		const modules = whole ? [] : scripts.take();
+		// Of the document's content security policy, for every script that
+		// is written here: Solid's own, and those of the modules.
+		const { nonce } = scripts;
+		const nonced = nonce === undefined ? "" : ` nonce="${attribute(nonce)}"`;
 
 		let failed: { error: unknown } | undefined;
 		let given = false;
@@ -25,14 +29,19 @@ export const renderer: ServerRenderer<Component> = {
 
 		const rendered = renderToStream(
 			() =>
-				createComponent(Root, { parts: () => parts, reached: still(reach) }),
+				createComponent(Root, {
+					parts: () => parts,
+					reached: still(reach),
+					nonce,
+				}),
 			{
+				...(nonce !== undefined && { nonce }),
 				onCompleteShell({ write }) {
 					for (const module of modules) {
 						// `async`: a module is otherwise run when the whole
 						// document has come.
 						write(
-							`<script type="module" async src="${attribute(module)}"></script>`,
+							`<script type="module" async src="${attribute(module)}"${nonced}></script>`,
 						);
 					}
 					done();

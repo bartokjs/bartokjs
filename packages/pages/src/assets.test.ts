@@ -139,6 +139,33 @@ describe("the tags of what the levels of a page need", () => {
 		expect(rendered.head.match(/<\/style>/g)).toHaveLength(1);
 	});
 
+	test("every tag has the nonce of the document's policy, where there is one", async () => {
+		const rendered = await renderAssets(
+			[
+				{
+					scripts: ["/entry.js"],
+					preloads: ["/chunk.js"],
+					css: ["/a.css"],
+					styles: [
+						{ id: "a.css", css: () => Promise.resolve({ default: "a{}" }) },
+					],
+				},
+			],
+			`n"1`,
+		);
+
+		expect(rendered.head).toBe(
+			`<style type="text/css" data-vite-dev-id="a.css" nonce="n&quot;1">a{}</style>` +
+				`<link rel="stylesheet" href="/a.css" nonce="n&quot;1">` +
+				`<link rel="modulepreload" href="/chunk.js" nonce="n&quot;1">`,
+		);
+		expect(rendered.scripts).toBe(
+			`<script type="module" src="/entry.js" nonce="n&quot;1"></script>`,
+		);
+		// For a renderer that writes the tags itself.
+		expect(rendered.modules).toEqual(["/entry.js"]);
+	});
+
 	test("nothing gives nothing", async () => {
 		const nothing = { head: "", scripts: "", modules: [] };
 		expect(await renderAssets([])).toEqual(nothing);

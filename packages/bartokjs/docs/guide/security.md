@@ -119,7 +119,7 @@ const app = bartok()
 
 An `afterSerialization` hook sees every response of the routes after it, including the 500 for something that was thrown. Take out what doesn't fit. `Strict-Transport-Security` isn't for a site that some people still reach over HTTP, for instance.
 
-A `Content-Security-Policy` isn't in there, because it has to be written for your app. It's worth the time if you render HTML.
+A `Content-Security-Policy` isn't in there, because it has to be written for your app. It's worth the time if you render HTML. For a policy with a nonce in an app with Bartok Pages, see [Content security policy](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#content-security-policy) in the Bartok Pages readme.
 
 ## Behind a proxy
 

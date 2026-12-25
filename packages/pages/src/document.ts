@@ -1,6 +1,6 @@
 import { escapeAttribute, type RenderedAssets } from "./assets.ts";
 import type { RenderedHead } from "./head.ts";
-import { BUILD_ID, BUILD_ID_NAME } from "./payload.ts";
+import { BUILD_ID, BUILD_ID_NAME, NONCE_PROPERTY } from "./payload.ts";
 import type { Rendered } from "./renderer.ts";
 
 /**
@@ -22,6 +22,11 @@ import type { Rendered } from "./renderer.ts";
  * has no `<` in it. Without data, the document has no data script, and the
  * browser requests the data. The build ID, which the data has, is then in a
  * `<meta>` tag.
+ * @param nonce The nonce of the document's content security policy. The
+ * head then has a `<meta property="csp-nonce">` with it, which is where
+ * the browser's head and Vite's client read it. The tags of `assets` and
+ * `head` have it already, and the data needs none: a script of a type that
+ * does not run is not held to a policy.
  * @param early Whether the data comes before the root element. By default,
  * only for a stream. Also needed where something in the root element can
  * run before the document ends.
@@ -36,6 +41,7 @@ export function renderDocument(
 	data: string | undefined,
 	assets: RenderedAssets,
 	head: RenderedHead,
+	nonce?: string,
 	early: boolean = typeof root !== "string",
 	beforeFlush?: () => string,
 ): Rendered {
@@ -43,8 +49,14 @@ export function renderDocument(
 		data === undefined
 			? `<meta name="${BUILD_ID_NAME}" content="${escapeAttribute(BUILD_ID)}">`
 			: "";
+	// By Vite's name: its client puts the nonce on the styles that it adds,
+	// and what a build preloads for a dynamic import has it too.
+	const said =
+		nonce === undefined
+			? ""
+			: `<meta property="${NONCE_PROPERTY}" nonce="${escapeAttribute(nonce)}">`;
 	const top =
-		`<!DOCTYPE html><html${head.html}><head>${head.tags}${build}${assets.head}` +
+		`<!DOCTYPE html><html${head.html}><head>${head.tags}${said}${build}${assets.head}` +
 		`</head><body${head.body}>`;
 	const block =
 		data === undefined

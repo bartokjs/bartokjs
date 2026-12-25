@@ -92,9 +92,13 @@ export interface RenderedAssets {
  * Renders the tags of the assets of a page's levels, each asset once. Styles
  * and style sheets are in the order of the levels, so that an inner level's
  * rules come after an outer level's.
+ *
+ * @param nonce The nonce of the document's content security policy. Every
+ * tag has it as its `nonce` attribute.
  */
 export async function renderAssets(
 	all: readonly Assets[],
+	nonce?: string,
 ): Promise<RenderedAssets> {
 	const styles = new Map<string, DevStyle>();
 	const css = new Set<string>();
@@ -115,24 +119,27 @@ export async function renderAssets(
 		[...styles.values()].map(async (style) => (await style.css()).default),
 	);
 
+	const nonced =
+		nonce === undefined ? "" : ` nonce="${escapeAttribute(nonce)}"`;
+
 	let head = "";
 	[...styles.keys()].forEach((id, index) => {
 		head +=
-			`<style type="text/css" data-vite-dev-id="${escapeAttribute(id)}">` +
+			`<style type="text/css" data-vite-dev-id="${escapeAttribute(id)}"${nonced}>` +
 			`${escapeStyle(texts[index]!)}</style>`;
 	});
 
 	for (const href of css) {
-		head += `<link rel="stylesheet" href="${escapeAttribute(href)}">`;
+		head += `<link rel="stylesheet" href="${escapeAttribute(href)}"${nonced}>`;
 	}
 
 	for (const href of preloads) {
-		head += `<link rel="modulepreload" href="${escapeAttribute(href)}">`;
+		head += `<link rel="modulepreload" href="${escapeAttribute(href)}"${nonced}>`;
 	}
 
 	let tail = "";
 	for (const src of scripts) {
-		tail += `<script type="module" src="${escapeAttribute(src)}"></script>`;
+		tail += `<script type="module" src="${escapeAttribute(src)}"${nonced}></script>`;
 	}
 
 	return { head, scripts: tail, modules: [...scripts] };

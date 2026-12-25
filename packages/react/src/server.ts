@@ -39,12 +39,19 @@ export const renderer: ServerRenderer<Component> = {
 	// The page's scripts are React's to write then, after what is outside
 	// every `<Suspense>`: that much is taken over in the browser while the
 	// rest is on its way.
+	//
+	// And the nonce of the document's policy is React's to write on them,
+	// and on the scripts of its own that put a part into its place.
 	render: (parts, reach, options: RenderOptions, scripts) =>
 		options.stream === false
-			? whole(within(reach, nest(parts)), options.failOnSuspenseError === true)
+			? whole(
+					within(reach, nest(parts)),
+					scripts.nonce,
+					options.failOnSuspenseError === true,
+				)
 			: begin(
 					within(reach, nest(parts)),
-					{ bootstrapModules: [...scripts.take()] },
+					{ bootstrapModules: [...scripts.take()], nonce: scripts.nonce },
 					onError,
 				),
 };
@@ -59,7 +66,7 @@ export const renderer: ServerRenderer<Component> = {
 // until it is known whether the render failed, and with what.
 async function begin(
 	page: Parameters<typeof renderToReadableStream>[0],
-	options: { bootstrapModules?: string[] },
+	options: { bootstrapModules?: string[]; nonce: string | undefined },
 	say: (error: unknown) => void,
 ): Promise<Awaited<ReturnType<typeof renderToReadableStream>>> {
 	let kept: unknown[] | undefined = [];
@@ -101,10 +108,11 @@ function onError(error: unknown): void {
 // say, and the others are said here.
 async function whole(
 	page: Parameters<typeof renderToReadableStream>[0],
+	nonce: string | undefined,
 	fail: boolean,
 ): Promise<ReadableStream<Uint8Array>> {
 	let failed: { error: unknown } | undefined;
-	const rendered = await begin(page, {}, (error) => {
+	const rendered = await begin(page, { nonce }, (error) => {
 		if (fail && !failed) failed = { error };
 		else onError(error);
 	});

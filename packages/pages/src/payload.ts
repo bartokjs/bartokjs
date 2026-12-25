@@ -26,6 +26,13 @@ export const BUILD_ID: string =
 export const BUILD_ID_NAME = "bartok-pages-build";
 
 /**
+ * The `property` of the `<meta>` tag whose `nonce` is the nonce of the
+ * document's content security policy. The name is Vite's
+ * (`html.cspNonce`), whose client reads the same tag.
+ */
+export const NONCE_PROPERTY = "csp-nonce";
+
+/**
  * What an app does with a page's URL that ends with a slash, as the option
  * `trailingSlash` of the routes plugin sets it: see `RoutesOptions`.
  */

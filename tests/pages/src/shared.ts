@@ -13,6 +13,12 @@ import { store } from "./request-context.ts";
  *
  * And, around all of it, a middleware that runs the request inside a store
  * of `AsyncLocalStorage`, for `requestContext()`.
+ *
+ * And a content security policy for the pages under `/csp`, with a nonce
+ * of the request's own, which the pages find in the context as `cspNonce`.
+ * It is as strict as one can be: no script and no style but those with
+ * the nonce, not even one that such a script adds (no `'strict-dynamic'`)
+ * or a file of the app's own (no `'self'`).
  */
 export const shared = chain<BaseContext>()
 	.use((_ctx, next, current) => store.run(current, next))
@@ -27,5 +33,20 @@ export const shared = chain<BaseContext>()
 
 		if (path === "/before-route/rewrite") {
 			return rewrite("/before-route/rewritten");
+		}
+	})
+	.derive("cspNonce", (ctx) =>
+		pagePathOf(ctx.request).startsWith("/csp")
+			? crypto.randomUUID()
+			: undefined,
+	)
+	.afterSerialization((response, ctx) => {
+		const nonce = ctx.cspNonce;
+		if (nonce !== undefined) {
+			response.headers.set(
+				"content-security-policy",
+				`script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; ` +
+					`object-src 'none'; base-uri 'self'`,
+			);
 		}
 	});

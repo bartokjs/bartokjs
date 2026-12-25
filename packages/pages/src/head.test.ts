@@ -413,6 +413,62 @@ describe("a tag as it is written", () => {
 	});
 });
 
+describe("the nonce of the document's policy", () => {
+	test("is written on a script, a style, and a link to a style sheet or to what is fetched early", () => {
+		const head = mergeHead([
+			{
+				title: "T",
+				canonical: "/c",
+				elements: [
+					{ tagName: "script", textContent: "a()" },
+					{ tagName: "script", type: "importmap", textContent: "{}" },
+					{ tagName: "style", textContent: "a{}" },
+					{ tagName: "link", rel: "stylesheet", href: "/a.css" },
+					{ tagName: "link", rel: "ModulePreload", href: "/a.js" },
+					{ tagName: "link", rel: "alternate stylesheet", href: "/b.css" },
+					{ tagName: "link", rel: "preload", as: "image", href: "/a.png" },
+					{ tagName: "link", rel: "prefetch", href: "/next" },
+					{
+						tagName: "noscript",
+						children: [{ tagName: "style", textContent: "b{}" }],
+					},
+				],
+			},
+		]);
+
+		expect(renderHead(head, "n1").tags).toBe(
+			DEFAULTS +
+				`<title>T</title>` +
+				`<script nonce="n1">a()</script>` +
+				`<style nonce="n1">a{}</style>` +
+				`<link rel="stylesheet" href="/a.css" nonce="n1">` +
+				`<link rel="preload" as="image" href="/a.png" nonce="n1">` +
+				`<script type="importmap" nonce="n1">{}</script>` +
+				`<link rel="prefetch" href="/next">` +
+				`<link rel="canonical" href="/c">` +
+				// By the words of a `rel`, in either case.
+				`<link rel="ModulePreload" href="/a.js" nonce="n1">` +
+				`<link rel="alternate stylesheet" href="/b.css" nonce="n1">` +
+				// What is inside is text here, and has none.
+				`<noscript><style>b{}</style></noscript>` +
+				END,
+		);
+		// The head that was merged is as it was: the browser makes the same
+		// of the same calls, and knows of no nonce.
+		expect(renderHead(head).tags).not.toContain("nonce");
+		expect(head.tags.some((tag) => "nonce" in tag.attributes)).toBe(false);
+	});
+
+	test("is escaped", () => {
+		const head = mergeHead([
+			{ elements: [{ tagName: "script", textContent: "a()" }] },
+		]);
+		expect(renderHead(head, `"><i>&`).tags).toContain(
+			`<script nonce="&quot;&gt;&lt;i&gt;&amp;">a()</script>`,
+		);
+	});
+});
+
 // A document's head of these tests: a list of elements, the mark's place
 // in it, and what was done to it.
 interface FakeElement {

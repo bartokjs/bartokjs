@@ -22,6 +22,9 @@ export interface ServerRenderHooks<Component = unknown> {
 	 * first. The HTML is written as it is, after the tags that the page's
 	 * levels declare and after the page's style sheets. The browser does not
 	 * change it when another page is shown.
+	 *
+	 * A script or a style in it needs the document's nonce, when there is one
+	 * (`nonce` of `ServerRenderInfo`).
 	 */
 	head?(): string | undefined;
 	/**
@@ -32,21 +35,39 @@ export interface ServerRenderHooks<Component = unknown> {
 	 * script that it has runs before the HTML after it is in the document.
 	 *
 	 * A page that is not streamed has one part, so the function is called once.
+	 *
+	 * A script or a style in it needs the document's nonce, when there is one
+	 * (`nonce` of `ServerRenderInfo`).
 	 */
 	beforeFlush?(): string | undefined;
+}
+
+/** What a plugin's `serverRender` function is told about the document. */
+export interface ServerRenderInfo {
+	/**
+	 * The nonce of the document's content security policy: the request
+	 * context's `cspNonce`, when it has one. A content security policy with a
+	 * nonce only allows the scripts and the styles that have it as their
+	 * `nonce` attribute, so a plugin writes it on each `<script>` and
+	 * `<style>` of its HTML. The value is base64, so it can be written into
+	 * an attribute without escaping.
+	 */
+	readonly nonce?: string | undefined;
 }
 
 /**
  * A plugin's function for the documents that the server renders
  * (`serverRender` of the plugin's `api.bartokPages`). It is called once for
- * each document, with the request's context, before the page is rendered. It
- * is not called for a page's data, or for a client-rendered page.
+ * each document, with the request's context and with what the HTML of the
+ * document needs (`ServerRenderInfo`), before the page is rendered. It is
+ * not called for a page's data, or for a client-rendered page.
  *
  * The context has what the hooks before the page added. When one of those
  * hooks failed, the context only has what the hooks before it added.
  */
 export type ServerRender<Ctx = any, Component = unknown> = (
 	ctx: Ctx,
+	info: ServerRenderInfo,
 ) =>
 	| ServerRenderHooks<Component>
 	| undefined

@@ -457,13 +457,44 @@ export interface RenderedHead {
 }
 
 /**
+ * Returns whether a tag of the head gets the nonce of the document's content
+ * security policy: a script, a style, and a link to a style sheet or to
+ * something that is preloaded. The server writes the nonce on such a tag,
+ * and the browser sets it on one that it adds. No declaration has it.
+ */
+export function takesNonce(
+	name: string,
+	attributes: Readonly<Record<string, string>>,
+): boolean {
+	if (name === "script" || name === "style") return true;
+	return (
+		name === "link" &&
+		(attributes.rel ?? "")
+			.toLowerCase()
+			.split(/\s+/)
+			.some((rel) => NONCED_RELS.has(rel))
+	);
+}
+
+const NONCED_RELS = new Set(["stylesheet", "preload", "modulepreload"]);
+
+/**
  * Renders a head as HTML. A `<meta>` follows the tags and marks their end.
  * A comment, or an attribute on each tag, would mark them as well, but
  * some tools remove comments, and some tools flag unknown attributes.
+ *
+ * @param nonce The nonce of the document's content security policy, for the
+ * tags that get one (`takesNonce()`).
  */
-export function renderHead(head: MergedHead): RenderedHead {
+export function renderHead(head: MergedHead, nonce?: string): RenderedHead {
 	let tags = "";
-	for (const tag of head.tags) tags += writeTag(tag);
+	for (const tag of head.tags) {
+		tags += writeTag(
+			nonce !== undefined && takesNonce(tag.name, tag.attributes)
+				? { ...tag, attributes: { ...tag.attributes, nonce } }
+				: tag,
+		);
+	}
 	tags += `<meta name="${HEAD_END_NAME}" content="">`;
 
 	const names = (all: readonly string[]) =>

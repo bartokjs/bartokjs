@@ -168,6 +168,7 @@ const pagesOptions: PagesOptions = {
 				: route.pattern.startsWith("/client") ||
 					  route.pattern === "/query/client" ||
 					  route.pattern === "/theme/client" ||
+					  route.pattern === "/csp/client" ||
 					  // One of two pages at a path: the first of the one pair,
 					  // the second of the other.
 					  route.page.endsWith("(member)/shell.page.tsx") ||

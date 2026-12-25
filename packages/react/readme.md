@@ -68,6 +68,8 @@ A page that must not be streamed (`stream: false` in the `renderOptions` that a 
 
 React sends no fallback for a `<Suspense>` that has no element around it, and it holds the page back until the content is ready. To avoid that, give the layout an element around its children.
 
+In an app whose `Content-Security-Policy` has a nonce, the renderer passes the nonce to React (the `nonce` option of `renderToReadableStream`). React writes it on the script of the browser's entry, and on the inline scripts that put a later part into its place. See [Content security policy](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#content-security-policy) in the Bartok Pages readme for how the app provides the nonce.
+
 The built server loads the React build that `NODE_ENV` selects when the server starts. Without `NODE_ENV=production`, that's the development build, which is slower and logs more. So set it in the command that starts the server, with `cross-env` if the command also has to run in Windows shells:
 
 ```json

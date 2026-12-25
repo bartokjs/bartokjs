@@ -72,6 +72,13 @@ export interface Scripts {
 	 * arrived.
 	 */
 	take(): readonly string[];
+	/**
+	 * The nonce of the document's content security policy, when the request
+	 * has one. A renderer puts it on every script and style that it writes
+	 * itself: the tags of the modules that it took, and the inline scripts
+	 * that a stream's later parts come with.
+	 */
+	readonly nonce?: string | undefined;
 }
 
 /** A UI library on the server. */

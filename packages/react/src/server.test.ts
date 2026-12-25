@@ -410,6 +410,61 @@ describe("React on the server", () => {
 		expect(whole).not.toContain("entry.js");
 	});
 
+	test("writes the nonce of the document's policy on the page's scripts and on its own, which put a part into its place", async () => {
+		const data = later<string>();
+		function Slow() {
+			return createElement("p", null, use(data.promise));
+		}
+		function Page() {
+			return createElement(
+				Suspense,
+				{ fallback: createElement("p", null, "Wait") },
+				createElement(Slow),
+			);
+		}
+		// Every script of a text, with or without a nonce.
+		const scriptsIn = (html: string) => html.match(/<script[^>]*>/g) ?? [];
+
+		const rendered = await renderer.render(
+			[part(Layout), part(Page)],
+			reach(),
+			STREAM,
+			{ ...scriptsOf(["/assets/entry.js"]), nonce: "n1" },
+		);
+
+		const reader = (rendered as ReadableStream<Uint8Array>).getReader();
+		const decoder = new TextDecoder();
+		const first = decoder.decode((await reader.read()).value);
+		expect(first).toMatch(
+			/<script type="module" src="\/assets\/entry\.js" nonce="n1"[^>]* async=""><\/script>/,
+		);
+
+		data.resolve("Late");
+		let rest = "";
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			rest += decoder.decode(value, { stream: true });
+		}
+		expect(rest).toContain("<p>Late</p>");
+		// What moves the part to where its fallback is.
+		const all = scriptsIn(first + rest);
+		expect(all.length).toBeGreaterThan(1);
+		for (const script of all) expect(script).toContain(` nonce="n1"`);
+
+		// Without one, as before.
+		const plain = await text(
+			await renderer.render(
+				[part(Layout), part(Page)],
+				reach(),
+				STREAM,
+				scriptsOf(["/assets/entry.js"]),
+			),
+		);
+		expect(scriptsIn(plain).length).toBeGreaterThan(0);
+		expect(plain).not.toContain("nonce");
+	});
+
 	test("has a plain boundary", async () => {
 		const rendered = await renderer.render(
 			[part(renderer.Boundary, { status: 404 })],

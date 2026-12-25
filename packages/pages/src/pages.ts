@@ -1022,6 +1022,9 @@ async function respond(
 	const layouts = options.layouts ?? [];
 	let failure = stopped;
 	let failedWith = stoppedWith;
+	// For a document alone. One that is no nonce fails the page here, before
+	// a load is begun or anything is written with it.
+	const nonce = mode === "page" ? nonceOf(ctx) : undefined;
 
 	let pageModule =
 		typeof options.page === "function" ? undefined : options.page;
@@ -1048,7 +1051,7 @@ async function respond(
 	);
 
 	// With the loads, for a document.
-	const assets = mode === "page" ? needsOf(options, ctx) : undefined;
+	const assets = mode === "page" ? needsOf(options, nonce, ctx) : undefined;
 
 	const data: object[] = [];
 	// What each level's load gave beside its data.
@@ -1158,14 +1161,15 @@ async function respond(
 		// rendered: it is made of the data alone.
 		const head = renderHead(
 			mergeHead(headOf(layouts, pageModule, payload, href)),
+			nonce,
 		);
 		// A page that is the browser's to render: the shell, with what was
 		// loaded.
 		if (options.mode === "client") {
-			return html(renderDocument("", body, await assets!, head) as string, {
-				status,
-				headers: pairs,
-			});
+			return html(
+				renderDocument("", body, await assets!, head, nonce) as string,
+				{ status, headers: pairs },
+			);
 		}
 
 		// How the page is rendered: what the levels that are shown say, the
@@ -1191,7 +1195,7 @@ async function respond(
 		if (!hooks) {
 			hooks = [];
 			for (const render of options.render ?? []) {
-				const given = await render(ctx);
+				const given = await render(ctx, { nonce });
 				if (given) hooks.push(given);
 			}
 		}
@@ -1216,6 +1220,7 @@ async function respond(
 						taken = true;
 						return modules;
 					},
+					nonce,
 				},
 			);
 			// A stream all the same: read to its end, so that the page is
@@ -1265,6 +1270,7 @@ async function respond(
 			body,
 			needs,
 			head,
+			nonce,
 			// Scripts that the renderer has may run before the document ends.
 			taken || typeof root !== "string",
 			writers.length > 0
@@ -1291,13 +1297,46 @@ async function respond(
 
 const NO_OPTIONS: RenderOptions = {};
 
+// The nonce of the content security policy that the response is sent with:
+// what a hook before the pages put into the context as `cspNonce`. It is
+// read from the context, and is no option of a level's rendering, since a
+// document can be one that no level has a say in: the shell of a page that
+// the browser renders, and a page whose outermost layout failed. A policy
+// would refuse the scripts of those.
+//
+// It is held to what a policy can name, which is what base64 is written
+// with. So nothing that is written with it has to escape it, a plugin's
+// HTML among it, whatever the app made it of (a header that a proxy set,
+// which a client can send too).
+function nonceOf(ctx: any): string | undefined {
+	const nonce: unknown = ctx.cspNonce;
+	// A request without a policy.
+	if (nonce === undefined || nonce === null || nonce === "") return;
+	if (typeof nonce !== "string" || !NONCE.test(nonce)) {
+		throw new TypeError(
+			"`cspNonce` must be a base64 value, which a content security policy can name: " +
+				"letters, digits, `+`, `/`, `-`, and `_`, with up to two `=` at the end, " +
+				`such as the result of \`crypto.randomUUID()\`. Received ${JSON.stringify(nonce)}`,
+		);
+	}
+
+	return nonce;
+}
+
+// `base64-value` of the Content Security Policy's grammar.
+const NONCE = /^[A-Za-z0-9+/_-]+={0,2}$/;
+
 // What the levels of a page and the entry of the browser need in a
 // document. A page is still a page without them.
-function needsOf(options: PageOptions, ctx: any): Promise<RenderedAssets> {
+function needsOf(
+	options: PageOptions,
+	nonce: string | undefined,
+	ctx: any,
+): Promise<RenderedAssets> {
 	return Promise.all(
 		(options.assets ?? []).map(async (load) => (await load()).default),
 	)
-		.then(renderAssets)
+		.then((all) => renderAssets(all, nonce))
 		.catch((error: unknown): RenderedAssets => {
 			ctx.request.reportError(error);
 			return { head: "", scripts: "", modules: [] };
@@ -1316,19 +1355,22 @@ async function shell(options: PageOptions, ctx: any): Promise<any> {
 		...(options.layouts ?? []),
 		typeof page === "function" ? await page() : page,
 	];
+	const nonce = nonceOf(ctx);
 
 	return html(
 		renderDocument(
 			"",
 			undefined,
-			await needsOf(options, ctx),
+			await needsOf(options, nonce, ctx),
 			renderHead(
 				mergeHead(
 					levels.flatMap(({ head }) =>
 						head && typeof head === "object" ? [head] : [],
 					),
 				),
+				nonce,
 			),
+			nonce,
 		) as string,
 	);
 }

@@ -2830,6 +2830,187 @@ function suite(renderer: string, mode: Mode) {
 			});
 		});
 
+		// The pages under `/csp` are sent with a policy that names a nonce,
+		// and nothing else that would let a script run or a style apply
+		// (`src/shared.ts`). What the browser refuses it says as an error of
+		// the console, so a page there with no error had the nonce on
+		// everything: the entry and the modules, the styles of the app, what
+		// a level says of the head, the renderer's own scripts for a part
+		// that comes later, and what a plugin writes.
+		describe("a content security policy with a nonce", () => {
+			const streams = renderer === "react";
+			const comesInBits = streams && mode !== "lambda";
+			const PROVERB = "Slow & steady <wins> the race";
+			const plainly = { headers: { "accept-encoding": "identity" } };
+
+			interface Signed {
+				cspHead?: number;
+				cspNext?: number;
+				cspUnsigned?: true;
+			}
+
+			// A document, for which the page of `/csp` is let go.
+			async function document(pathname: string) {
+				await get("/release");
+				const asked = get(pathname, plainly);
+				if (pathname === "/csp") await letGo();
+				const response = await asked;
+				const policy = response.headers.get("content-security-policy") ?? "";
+				return {
+					status: response.status,
+					policy,
+					nonce: /^script-src 'nonce-([^']+)'/.exec(policy)?.[1],
+					html: await response.text(),
+				};
+			}
+
+			// What of a document a policy is asked about: every script that
+			// runs, every style, and a link to a style sheet or to what is
+			// fetched early.
+			const held = (html: string) =>
+				(html.match(/<(?:script|style|link)\b[^>]*>/g) ?? []).filter((tag) =>
+					tag.startsWith("<link")
+						? /\srel="(?:stylesheet|modulepreload|preload)"/.test(tag)
+						: !tag.includes('type="application/json"'),
+				);
+
+			// Whether the policy is in force: a script without the nonce is
+			// not run, and the console says so.
+			async function refuses() {
+				errors = [];
+				const ran = await page.evaluate(() => {
+					const script = window.document.createElement("script");
+					script.textContent = "window.cspUnsigned = true";
+					window.document.head.append(script);
+					script.remove();
+					return (window as Signed).cspUnsigned === true;
+				});
+				expect(ran).toBe(false);
+				expect(errors.join("\n")).toMatch(/Content Security Policy/);
+				errors = [];
+			}
+
+			const styleOf = (selector: string, property: string) =>
+				page
+					.locator(selector)
+					.evaluate(
+						(element, property) =>
+							getComputedStyle(element).getPropertyValue(property),
+						property,
+					);
+
+			test.each(["/csp", "/csp/next", "/csp/client"])(
+				"is on every script, style and preload of a document, and is another for each: %s",
+				async (pathname) => {
+					const first = await document(pathname);
+					expect(first.status).toBe(200);
+					expect(first.nonce).toMatch(/^[0-9a-f-]{36}$/);
+					expect(first.policy).toContain(`style-src 'nonce-${first.nonce}'`);
+
+					const tags = held(first.html);
+					// At least the entry, the layout's script and its style.
+					expect(tags.length).toBeGreaterThanOrEqual(3);
+					for (const tag of tags) {
+						expect(tag).toContain(` nonce="${first.nonce}"`);
+					}
+					// Where the browser's head and Vite's client read it.
+					expect(first.html).toContain(
+						`<meta property="csp-nonce" nonce="${first.nonce}">`,
+					);
+					// What a plugin wrote before the page, or before a part of it.
+					if (pathname === "/csp") {
+						expect(first.html).toContain(
+							`<script nonce="${first.nonce}">(self.sentQueries??=[]).push(`,
+						);
+					}
+
+					const second = await document(pathname);
+					expect(second.nonce).not.toBe(first.nonce);
+					expect(second.html).not.toContain(first.nonce);
+				},
+			);
+
+			test("is none where the app says none", async () => {
+				const response = await get("/title");
+				expect(response.headers.has("content-security-policy")).toBe(false);
+				expect(await response.text()).not.toContain("nonce");
+			});
+
+			// Not in workerd by itself, as for any stream (see above).
+			test.runIf(mode !== "workerd")(
+				"a page is taken over under it, with a part that comes later and what a plugin sends before that part",
+				async () => {
+					await get("/release");
+					errors = [];
+					const going = page.goto(host + "/csp", { waitUntil: "commit" });
+					if (comesInBits) {
+						await going;
+						await page.locator("body.hydrated").waitFor();
+						expect(await page.locator("#proverb-waiting").count()).toBe(1);
+					}
+
+					await letGo();
+					await going;
+					await page.locator("body.hydrated").waitFor();
+					await sees(PROVERB);
+					await page.locator("#proverb-waiting").waitFor({ state: "detached" });
+
+					// The page is the browser's.
+					await page.locator("#csp-count").click();
+					await sees("Clicked 1");
+					// The script of the layout's head ran, once.
+					expect(await page.evaluate(() => (window as Signed).cspHead)).toBe(1);
+					// The style of the head, the app's own CSS, and the style that
+					// the plugin wrote before the part.
+					expect(await styleOf("#csp-inline", "text-transform")).toBe(
+						"uppercase",
+					);
+					expect(await styleOf("#csp-file", "font-weight")).toBe("700");
+					expect(await styleOf("#proverb", "font-style")).toBe("italic");
+					expect(errors).toEqual([]);
+
+					await refuses();
+				},
+			);
+
+			test("a script and a style that the browser's head adds have it", async () => {
+				await open("/csp/client");
+				await mark();
+				expect(await page.evaluate(() => (window as Signed).cspNext)).toBe(
+					undefined,
+				);
+
+				await page.locator("#to-csp-next").click();
+				await sees("A head of its own");
+				await page.waitForFunction(() => (window as Signed).cspNext === 1);
+				expect(await styleOf("#csp-next", "font-style")).toBe("italic");
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+
+				// The policy is the document's, and so is the nonce: the data
+				// of the page came with another, which nothing was made of.
+				await refuses();
+			});
+
+			test("the shell of a page that the browser renders is rendered under it", async () => {
+				const { html } = await document("/csp/client");
+				expect(html).toContain(`<div id="root"></div>`);
+
+				await open("/csp/client");
+				await sees("A page of the browser under a policy");
+				await page.locator("#csp-count").click();
+				await sees("Clicked 1");
+				expect(await page.evaluate(() => (window as Signed).cspHead)).toBe(1);
+				expect(await styleOf("#csp-inline", "text-transform")).toBe(
+					"uppercase",
+				);
+				expect(await styleOf("#csp-file", "font-weight")).toBe("700");
+				expect(errors).toEqual([]);
+
+				await refuses();
+			});
+		});
+
 		describe("guards", () => {
 			const CASES = [
 				["none", "/guard", "Not Found"],

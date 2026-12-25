@@ -38,6 +38,11 @@ export interface RootProps {
 	/** Called when parts are on the screen, in the browser. */
 	committed?: (parts: Parts) => void;
 	/**
+	 * The nonce of the document's content security policy, on the server:
+	 * Solid's script for taking a page over is an inline one.
+	 */
+	nonce?: string | undefined;
+	/**
 	 * Called with what a part threw. Without it, as on the server, what a
 	 * part throws is thrown on, out of the render.
 	 */
@@ -49,7 +54,7 @@ export interface RootProps {
  * the browser, and the parts, each inside the one before it.
  */
 export function Root(props: RootProps): JSX.Element {
-	const { parts, reached, committed, thrown } = props;
+	const { parts, reached, committed, thrown, nonce } = props;
 
 	// After what is rendered is in the document, and before the browser
 	// paints. Nothing on the server, where no effect runs.
@@ -58,7 +63,7 @@ export function Root(props: RootProps): JSX.Element {
 	});
 
 	return [
-		createComponent(HydrationScript, {}),
+		createComponent(HydrationScript, nonce === undefined ? {} : { nonce }),
 		within(reached, () => level(parts, 0, thrown)),
 	] as unknown as JSX.Element;
 }

@@ -148,7 +148,7 @@ export function renderOptions(ctx: Levels["layout"]["ctx"]): RenderOptions {
 }
 ```
 
-`renderOptions` is server-only, and it isn't in the browser's copy of the module. It's only called when a document is rendered. So unlike a layout's hook, it doesn't make the pages under it send a request to the server on every navigation. If a hook creates something that the rendering needs, like a nonce, the hook puts it into the context under a name of its choice, and the function reads it from there.
+`renderOptions` is server-only, and it isn't in the browser's copy of the module. It's only called when a document is rendered. So unlike a layout's hook, it doesn't make the pages under it send a request to the server on every navigation. If a hook creates something that the rendering needs, the hook puts it into the context under a name of its choice, and the function reads it from there. The nonce of a content security policy isn't a render option; see [Content security policy](#content-security-policy).
 
 ### The app's context in the pages' types
 
@@ -262,7 +262,7 @@ export const head: Levels["layout"]["head"] = {
 - **The script owns the class**, and the app's own code changes it afterwards (`classList.toggle("dark")` in a button's handler, which also writes the choice to `localStorage`). The head only adds and removes the class names that it was given in `htmlClassNames`, so the two don't conflict. Don't name `dark` in a `head` as well.
 - **Write it as an object**, and not as a function. The shell of a client-rendered page has the `head` of each level whose `head` is an object, so the script is there before the first paint for those pages too. A function waits for the page's data, which a shell doesn't have.
 - **It runs once per document.** The browser doesn't touch the script that the server wrote, and navigating between the pages under the layout doesn't run it again. When the browser's head adds the script (after a navigation from a page outside the layout), it runs at that point, like any script that's inserted into a document.
-- **With a `Content-Security-Policy`**, an inline script has to be allowed, as anywhere. This script never changes, so its hash in the policy is enough. The pages have no support for a nonce yet.
+- **With a `Content-Security-Policy`**, an inline script has to be allowed, as anywhere. This script never changes, so its hash in the policy is enough. In an app whose policy has a nonce, the script gets the nonce, and needs no hash; see [Content security policy](#content-security-policy).
 - **A choice that's kept in a cookie** needs no script. A layout's `serverLoad` reads the cookie, and its `head` sets the class from the props (`(props) => ({ htmlClassNames: { dark: props.theme === "dark" } })`). The head owns the class in that case, and a shell without the page's data doesn't have it.
 
 The script runs while the document is being parsed, before the first paint, for a server-rendered page and for both kinds of shell.
@@ -342,7 +342,7 @@ pages({
 The function receives the page's `pattern`, its file (`page`), and its `layouts`. It runs where Vite's config runs, so the command and the environment are available. It can return:
 
 - `"hydrate"`, or nothing: The page is rendered on the server and hydrated.
-- `"client"`: The page's document is a shell, and it's the same for every visitor: an empty root element, the style sheets and the modules of the page's levels, and the browser entry. No code of the page runs for it: no hook, no before-load function, and no load function. Its head has the tags that the levels declare without the page's data, which means a `head` that's an object. A `head` that's a function isn't in it. The browser calls that one when the page is loaded. So the tags of a `head` object are sent to every visitor, as the modules are. The browser finds the page by its path, as it does for a link, requests the page's data if a level has anything on the server, and renders. So a guard of the page responds to the request for the data, and not to the request for the document: A redirect is followed in the browser, a refusal shows the level's `Boundary` there, and the document's own status is 200.
+- `"client"`: The page's document is a shell, and it's the same for every visitor (apart from the nonce of a [content security policy](#content-security-policy), if the app has one): an empty root element, the style sheets and the modules of the page's levels, and the browser entry. No code of the page runs for it: no hook, no before-load function, and no load function. Its head has the tags that the levels declare without the page's data, which means a `head` that's an object. A `head` that's a function isn't in it. The browser calls that one when the page is loaded. So the tags of a `head` object are sent to every visitor, as the modules are. The browser finds the page by its path, as it does for a link, requests the page's data if a level has anything on the server, and renders. So a guard of the page responds to the request for the data, and not to the request for the document: A redirect is followed in the browser, a refusal shows the level's `Boundary` there, and the document's own status is 200.
 - `{ mode: "client", data: true }`: a shell that has the page's data and its head in it. The hooks, the before-load functions, and the load functions run for the document, as they do for any page's. So the status and the headers are the page's, a redirect redirects the document, the head is in the response, and the browser doesn't request anything before it renders.
 - `"none"`: The file isn't a page of the app. This is mostly for pages that only exist in development. A server function in the file has no route either; see [Server functions in a build](#server-functions-in-a-build).
 
@@ -1188,6 +1188,46 @@ pages({
 - **Only the server imports the module.** It must not import the generated routes. `localized` requires `addresses`, and `spa` doesn't support it.
 - `localized` can also be a string, which names a module whose default export has the options.
 
+## Content security policy
+
+A `Content-Security-Policy` with a nonce allows a script or a style only when its `nonce` attribute has the value that the response's header names. The value has to be new for each response, and every script and style of the document needs it: the app's own, the inline scripts that React sends with a streamed page, and the HTML that a plugin writes. In Bartok Pages, a hook creates the nonce, puts it into the context as `cspNonce`, and sets the header. Bartok Pages reads `ctx.cspNonce` when it renders a document, and writes the nonce on everything that the policy applies to.
+
+```ts
+// src/shared.ts
+import { chain, type BaseContext } from "bartokjs";
+
+export const shared = chain<BaseContext>()
+  .derive("cspNonce", () => crypto.randomUUID())
+  .afterSerialization((response, ctx) => {
+    const nonce = `'nonce-${ctx.cspNonce}'`;
+    response.headers.set(
+      "content-security-policy",
+      `script-src ${nonce}; style-src ${nonce}; object-src 'none'; base-uri 'self'`,
+    );
+  });
+
+// src/entry.server.ts
+bartok().use(shared).use(pages);
+```
+
+The policy is yours to write, and this one is only an example. With a `cspNonce` in the context, the document has the nonce in these places:
+
+- **The app's scripts and style sheets**: the browser entry, the modules that are preloaded, the style sheets of the page's levels, and in development, the styles that Vite puts into the document.
+- **The tags of the levels' `head` exports**: every `<script>` and `<style>`, and every `<link>` to a style sheet or to a preload. The server writes the nonce on them, and the browser sets it on the ones that it adds after a navigation. You don't write the nonce in a `head`.
+- **The renderer's own scripts.** React writes an inline script for each part of a streamed page that arrives later, and the tag of the browser entry. `@bartokjs/react` passes the nonce to React. Preact writes no script of its own.
+- **A `<meta property="csp-nonce">` tag**, whose `nonce` is the value. Vite's client reads the nonce from this tag: in development for the styles that it adds, and in a build for the style sheets and the preloads of a dynamic import. It's the tag that Vite's `html.cspNonce` option writes into an `index.html`.
+- **What a plugin writes**: A plugin's `serverRender` function receives the nonce; see [Hooks for a server-rendered document](#hooks-for-a-server-rendered-document).
+
+The page's data is in a `<script type="application/json">`, which a browser doesn't run, so a policy doesn't apply to it and it has no nonce.
+
+- **Set `cspNonce` before the pages**: in the chain that the app uses before `pages`, as above, or in a plugin's `serverHooks`. A layout's `serverHooks` don't run for the shell of a [client-rendered page](#rendering-modes), so a nonce that a layout's hook creates isn't in that document. The nonce isn't a [render option](#render-options) for the same reason: No level's `renderOptions` is called for a shell, or for a page whose root layout failed.
+- **The value must be base64**: letters, digits, `+`, `/`, `-`, and `_`, with up to two `=` at the end. A policy can't name anything else. `crypto.randomUUID()` returns such a value, and so does a base64 encoding of random bytes. Any other value fails the document with a 500 response, so a nonce is never written into HTML unescaped, even when your hook takes it from a header that a proxy sets.
+- **The nonce is the document's.** After a navigation in the browser, the page's data comes with a new header and a new nonce, and nothing uses it: The document's policy stays in force, with the nonce that the document was sent with.
+- **`base-uri` can't be `'none'`.** The navigation adds a `<base>` element with the URL of the page that's shown, which relative URLs resolve against. `'self'` allows it.
+- **A nonce doesn't allow a `style` attribute.** With a nonce in `style-src`, a browser refuses the `style` attributes of the HTML that the server rendered. Use a class instead. See [`style-src`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/style-src) on MDN for what the directive applies to.
+- **A [prerendered page](#prerendering-pages) can't have a nonce.** The file would have the nonce of the request that the build sent, and every response needs a new one. Its policy has to allow the app's scripts by their origin (`'self'`), and an inline script by its hash.
+- **A [single-page app](#single-page-apps) has no server** to create a nonce, so the same applies to it.
+
 ## Writing a plugin
 
 A layout can put a provider around its pages. It can't add a route, run a hook before the pages that aren't under it, or write into the document while the page streams, and a package can't add a layout to your app. A library that integrates with Bartok Pages needs some of these: a query cache that sends its data with the stream, a CSS-in-JS library that collects its styles while the server renders, or an authentication package with its own routes.
@@ -1248,9 +1288,14 @@ import type { ServerRender } from "@bartokjs/pages";
 // A client for each request, on the context of every page and layout.
 export const hooks = chain().derive("queries", () => new QueryClient());
 
-export const render: ServerRender<{ queries: QueryClient }> = (ctx) => {
+export const render: ServerRender<{ queries: QueryClient }> = (
+  ctx,
+  { nonce },
+) => {
   const client = ctx.queries;
   const sent = new Set<string>();
+  // For an app that has a content security policy with a nonce.
+  const nonced = nonce === undefined ? "" : ` nonce="${nonce}"`;
 
   return {
     wrap: { component: QueryClientProvider, props: { client } },
@@ -1271,7 +1316,7 @@ export const render: ServerRender<{ queries: QueryClient }> = (ctx) => {
       });
       // `<` is escaped, so that no data can end the script.
       const json = JSON.stringify(state).replace(/</g, "\\u003c");
-      return `<script>(self.__queries??=[]).push(${json})</script>`;
+      return `<script${nonced}>(self.__queries??=[]).push(${json})</script>`;
     },
   };
 };
@@ -1366,13 +1411,15 @@ A plugin that has to change the document as a whole adds an `afterSerialization`
 
 ### Hooks for a server-rendered document
 
-Bartok Pages calls a `serverRender` function once for each document that the server renders, before it renders the page, with the request's context. A promise is awaited. The function returns nothing, or an object with any of these:
+Bartok Pages calls a `serverRender` function once for each document that the server renders, before it renders the page. Its arguments are the request's context, and an object with the document's `nonce`. A promise is awaited. The function returns nothing, or an object with any of these:
 
 - **`wrap`** is a component and its props, rendered around the whole page with the page as its children. The first plugin's component is the outermost. Put what the component needs from the request into its props.
 - **`head()`** returns HTML for the document's head. It's called once, after the page is rendered, or after the first part of a streamed page is. The HTML goes after the tags of the levels' `head` exports and after the page's style sheets. The browser doesn't change it on a navigation.
 - **`beforeFlush()`** returns HTML to send before the next part of the page. It's called before the page's HTML is sent, and for a streamed page, again before each later part. The first time, the HTML goes before the root element. After that, it goes inside the root element, between two parts, so write a `<script>` or a `<style>` there, and not an element of the page. A script runs before the browser parses the part after it.
 
 `head()` and `beforeFlush()` return HTML that's written as it is, so escape the data that you put into it.
+
+`nonce` is the nonce of the app's [content security policy](#content-security-policy), or `undefined` when the request has none. Write it as the `nonce` attribute of every `<script>` and `<style>` that the two functions return, as the example above does. Without it, the browser of an app that has such a policy refuses them. The value is base64, so it needs no escaping.
 
 The function isn't called for a page's data, or for a client-rendered page, which has a shell for its document. A page that isn't streamed has one part: With Preact, or with `stream: false` in a level's `renderOptions`, `beforeFlush()` is called once, after everything is rendered. An error that the function throws is a 500 response without a page, and so is an error that the `wrap` component throws. A `Boundary` can't catch it, because the component is outside every level.
 

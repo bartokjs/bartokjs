@@ -2395,6 +2395,274 @@ describe("a plugin's function for a document", () => {
 	});
 });
 
+describe("the nonce of a content security policy", () => {
+	// An app whose chain says the nonce before its pages, as a hook that
+	// writes the policy's header would.
+	// It is the request's `x-nonce`, unless the test says a value.
+	const signed = (options: AnyPageOptions<any>, ...fixed: [unknown?]) => {
+		const reported: unknown[] = [];
+		const handle = createFetchHandler(
+			bartok()
+				.derive("cspNonce", (ctx): unknown =>
+					fixed.length > 0 ? fixed[0] : ctx.request.headers.get("x-nonce"),
+				)
+				.use(page(options))
+				.createHandler({
+					onUnhandledError: (error: unknown) => void reported.push(error),
+				}),
+		);
+
+		return {
+			reported,
+			ask: (path: string, headers?: Record<string, string>) =>
+				handle(new Request("http://localhost" + path, { headers })),
+		};
+	};
+
+	const assets = [
+		() =>
+			Promise.resolve({
+				default: {
+					scripts: ["/entry.js"],
+					preloads: ["/page.js"],
+					css: ["/page.css"],
+					styles: [
+						{
+							id: "/src/page.css",
+							css: () => Promise.resolve({ default: "main { color: red }" }),
+						},
+					],
+				},
+			}),
+	];
+	const layout: LayoutModule = {
+		default: (props) => h("div", null, props.children),
+		Boundary: () => h("p", null, "No."),
+		head: {
+			title: "App",
+			canonical: "http://localhost/",
+			elements: [
+				{ tagName: "script", key: "theme", textContent: "theme()" },
+				{ tagName: "style", textContent: "p { margin: 0 }" },
+				{ tagName: "link", rel: "stylesheet", href: "/own.css" },
+				{ tagName: "link", rel: "preload", as: "font", href: "/a.woff2" },
+				{ tagName: "link", rel: "icon", href: "/icon.png" },
+			],
+		},
+		serverLoad: (ctx) => {
+			if (ctx.request.headers.get("x-fail")) throw new Error("root");
+			return {};
+		},
+	};
+	const route: AnyPageOptions<Component> = {
+		pattern: "/signed",
+		renderer,
+		layouts: [layout],
+		page: {
+			default: () => h("main", null, "signed"),
+			serverLoad: () => ({ name: "Ada" }),
+		},
+		assets,
+	};
+
+	test("is on every script, style and preload of a document, and in a tag for the browser to read", async () => {
+		const { ask, reported } = signed(route);
+		const document = await (await ask("/signed", { "x-nonce": "n1" })).text();
+
+		expect(document).toContain(
+			`<title>App</title>` +
+				`<script nonce="n1">theme()</script>` +
+				`<style nonce="n1">p { margin: 0 }</style>` +
+				`<link rel="stylesheet" href="/own.css" nonce="n1">` +
+				`<link rel="preload" as="font" href="/a.woff2" nonce="n1">` +
+				// Neither of these is held to a policy.
+				`<link rel="canonical" href="http://localhost/">` +
+				`<link rel="icon" href="/icon.png">` +
+				`<meta name="bartok-pages-head-end" content="">` +
+				// After the head's own tags, by the name that Vite reads.
+				`<meta property="csp-nonce" nonce="n1">` +
+				`<style type="text/css" data-vite-dev-id="/src/page.css" nonce="n1">main { color: red }</style>` +
+				`<link rel="stylesheet" href="/page.css" nonce="n1">` +
+				`<link rel="modulepreload" href="/page.js" nonce="n1">` +
+				`</head>`,
+		);
+		expect(document).toContain(
+			`</script><script type="module" src="/entry.js" nonce="n1"></script></body>`,
+		);
+		// The data is no script that runs.
+		expect(document).toContain(
+			`<script id="bartok-pages-data" type="application/json">`,
+		);
+		expect(document.match(/nonce="/g)).toHaveLength(9);
+
+		// One for each request.
+		const next = await (await ask("/signed", { "x-nonce": "n2" })).text();
+		expect(next).toContain(`<meta property="csp-nonce" nonce="n2">`);
+		expect(next).not.toContain("n1");
+		// And none in the page's data.
+		const data = await ask(dataPath("/signed"), { "x-nonce": "n3" });
+		expect(await data.text()).not.toContain("n3");
+		expect(reported).toEqual([]);
+	});
+
+	test("must be what a policy can name, so that nothing has to escape it: anything else fails the document", async () => {
+		for (const nonce of [
+			`a"><script>b&`,
+			7,
+			{ nonce: "n" },
+			"two words",
+			"a'b",
+			"=",
+			"abc===",
+			"a=b",
+		]) {
+			const { ask, reported } = signed(route, nonce);
+			// Whichever level is shown.
+			expect((await ask("/signed")).status).toBe(500);
+			expect((await ask("/signed", { "x-fail": "1" })).status).toBe(500);
+			expect(reported).toHaveLength(2);
+			expect(String(reported[0])).toBe(
+				"TypeError: `cspNonce` must be a base64 value, which a content security policy can name: " +
+					"letters, digits, `+`, `/`, `-`, and `_`, with up to two `=` at the end, " +
+					"such as the result of `crypto.randomUUID()`. Received " +
+					JSON.stringify(nonce),
+			);
+
+			// The shell of a page that the browser renders too.
+			const shell = signed({ ...route, mode: "client" }, nonce);
+			expect((await shell.ask("/signed")).status).toBe(500);
+			// The page's data has nothing of it.
+			expect((await ask(dataPath("/signed"))).status).toBe(200);
+		}
+
+		// What base64 is written with, in either alphabet, and a UUID.
+		for (const nonce of [
+			"dGhlIG5vbmNl",
+			"a+b/c==",
+			"a-b_c=",
+			"9f1c2d3e-0000-4000-8000-123456789abc",
+		]) {
+			const { ask } = signed(route, nonce);
+			const document = await (await ask("/signed")).text();
+			expect(document).toContain(
+				`<meta property="csp-nonce" nonce="${nonce}">`,
+			);
+		}
+	});
+
+	test("is none where the context has none", async () => {
+		for (const nonce of [undefined, "", null]) {
+			const { ask } = signed(route, nonce);
+			const document = await (await ask("/signed")).text();
+			expect(document).toContain(`<script>theme()</script>`);
+			expect(document).not.toContain("nonce");
+		}
+	});
+
+	test("is in the shell of a page that the browser renders, of which no level runs", async () => {
+		for (const more of [{}, { load: true }]) {
+			const { ask, reported } = signed({
+				...route,
+				mode: "client",
+				...more,
+			});
+			const document = await (await ask("/signed", { "x-nonce": "n4" })).text();
+
+			expect(document).toContain(`<script nonce="n4">theme()</script>`);
+			expect(document).toContain(`<meta property="csp-nonce" nonce="n4">`);
+			expect(document).toContain(
+				`<link rel="stylesheet" href="/page.css" nonce="n4">`,
+			);
+			expect(document).toContain(
+				`<div id="root"></div>` +
+					("load" in more
+						? `<script id="bartok-pages-data" type="application/json">`
+						: `<script type="module" src="/entry.js" nonce="n4">`),
+			);
+			expect(reported).toEqual([]);
+		}
+	});
+
+	test("is in the document of a page whose outermost layout failed", async () => {
+		const { ask, reported } = signed(route);
+		const response = await ask("/signed", { "x-nonce": "n5", "x-fail": "1" });
+		expect(response.status).toBe(500);
+
+		const document = await response.text();
+		expect(document).toContain(`<p>No.</p>`);
+		expect(document).toContain(`<meta property="csp-nonce" nonce="n5">`);
+		expect(document).toContain(
+			`<script type="module" src="/entry.js" nonce="n5"></script>`,
+		);
+		// The layout's own head is not said with its boundary.
+		expect(document).not.toContain("theme()");
+		expect(reported).toEqual([new Error("root")]);
+	});
+
+	test("is given to the renderer, for the scripts that it writes, and to a plugin's function for a document", async () => {
+		const told: unknown[] = [];
+		const { ask } = signed({
+			pattern: "/signed",
+			renderer: {
+				Boundary: "Plain",
+				render(_parts, _reach, _options, scripts) {
+					told.push(["renderer", scripts.nonce]);
+					return scripts
+						.take()
+						.map(
+							(src) => `<script async src="${src}" nonce="${scripts.nonce}">`,
+						)
+						.join("");
+				},
+			} satisfies ServerRenderer<string>,
+			page: { default: "Page" },
+			assets,
+			render: [
+				(_ctx, { nonce }) => {
+					told.push(["plugin", nonce]);
+					return {
+						head: () => `<style nonce="${nonce}">a{}</style>`,
+						beforeFlush: () => `<script nonce="${nonce}">sent()</script>`,
+					};
+				},
+			],
+		});
+
+		const document = await (await ask("/signed", { "x-nonce": "n6" })).text();
+		expect(told).toEqual([
+			["plugin", "n6"],
+			["renderer", "n6"],
+		]);
+		expect(document).toContain(`<style nonce="n6">a{}</style></head>`);
+		expect(document).toContain(
+			`<script nonce="n6">sent()</script><div id="root">` +
+				`<script async src="/entry.js" nonce="n6"></div>`,
+		);
+	});
+
+	test("is nothing that a renderer or a plugin is told without one", async () => {
+		const told: unknown[] = [];
+		const { ask } = signed(
+			{
+				pattern: "/signed",
+				renderer: {
+					Boundary: "Plain",
+					render(_parts, _reach, _options, scripts) {
+						told.push(scripts.nonce);
+						return "";
+					},
+				} satisfies ServerRenderer<string>,
+				page: { default: "Page" },
+				render: [(_ctx, info) => void told.push(info)],
+			},
+			undefined,
+		);
+
+		await ask("/signed");
+		expect(told).toEqual([{ nonce: undefined }, undefined]);
+	});
+});
+
 describe("a slash at the end of the path", () => {
 	const about: PageModule = { default: () => h("p", null, "About") };
 	const of = (options: Partial<PageOptions>) =>

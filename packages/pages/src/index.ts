@@ -65,7 +65,12 @@ export {
 } from "./call.ts";
 export type { NamedFailure } from "./payload.ts";
 export type { Level, Part } from "./plan.ts";
-export type { ClientHooks, ServerRender, ServerRenderHooks } from "./plugin.ts";
+export type {
+	ClientHooks,
+	ServerRender,
+	ServerRenderHooks,
+	ServerRenderInfo,
+} from "./plugin.ts";
 export type {
 	BrowserRenderer,
 	Rendered,
