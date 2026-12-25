@@ -141,7 +141,7 @@ jobs:
         run: |
           curl -fsSL -o "$RUNNER_TEMP/core-tools.zip" "https://github.com/Azure/azure-functions-core-tools/releases/download/${AZURE_CORE_TOOLS_VERSION}/Azure.Functions.Cli.linux-x64.${AZURE_CORE_TOOLS_VERSION}.zip"
           unzip -q "$RUNNER_TEMP/core-tools.zip" -d "$HOME/.local/core-tools"
-          chmod +x "$HOME/.local/core-tools/func" "$HOME/.local/core-tools/gozip"
+          chmod +x "$HOME/.local/core-tools/func"
           echo "$HOME/.local/core-tools" >> "$GITHUB_PATH"
           "$HOME/.local/core-tools/func" --version
 
@@ -250,7 +250,7 @@ jobs:
         run: |
           curl -fsSL -o "$RUNNER_TEMP/core-tools.zip" "https://github.com/Azure/azure-functions-core-tools/releases/download/${AZURE_CORE_TOOLS_VERSION}/Azure.Functions.Cli.linux-x64.${AZURE_CORE_TOOLS_VERSION}.zip"
           unzip -q "$RUNNER_TEMP/core-tools.zip" -d "$HOME/.local/core-tools"
-          chmod +x "$HOME/.local/core-tools/func" "$HOME/.local/core-tools/gozip"
+          chmod +x "$HOME/.local/core-tools/func"
           echo "$HOME/.local/core-tools" >> "$GITHUB_PATH"
           "$HOME/.local/core-tools/func" --version
 
