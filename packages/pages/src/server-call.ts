@@ -12,6 +12,7 @@ import {
 import { parse } from "devalue";
 import {
 	CALL_INPUT,
+	CALL_TYPE,
 	type CallResult,
 	type ServerMutation,
 	type ServerQuery,
@@ -283,13 +284,15 @@ async function given(ctx: BaseContext): Promise<unknown> {
 	// Called with nothing.
 	if (text === "") return undefined;
 
-	// What a form of another site cannot say that it sends.
+	// What a form of another site cannot say that it sends: the type that
+	// the browser's half sends, or `application/json`, which it sent up to
+	// 0.4.0 and a tab of an earlier deploy still does.
 	const type = request.headers.get("content-type") ?? "";
 	const end = type.indexOf(";");
 	const media = (end < 0 ? type : type.slice(0, end)).trim().toLowerCase();
-	if (media !== "application/json") {
+	if (media !== CALL_TYPE && media !== "application/json") {
 		return fail(ctx, "unsupportedMediaType", 415, {
-			accepted: ["application/json"],
+			accepted: [CALL_TYPE, "application/json"],
 		});
 	}
 

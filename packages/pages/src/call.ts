@@ -70,6 +70,17 @@ export function callParams(
 export const CALL_INPUT = "_input";
 
 /**
+ * The content type that the browser sends a call's value with. The value
+ * is JSON, as devalue writes it, and is not sent as `application/json`:
+ * a host that parses a JSON body before the app is asked (Google's
+ * Functions Framework does) can refuse the JSON that devalue writes for a
+ * few values, such as a bare number for `NaN`. A type that such a host
+ * does not know reaches the app as it was sent. A form of another site
+ * cannot send it, as it cannot send `application/json`.
+ */
+export const CALL_TYPE = "application/vnd.devalue+json";
+
+/**
  * Returns a key for what a query is called with: the parameters that it
  * sends (`callParams()`), followed by its argument, as devalue serialized
  * it. The call's path ends with the key, so that the response can be a file
@@ -339,7 +350,7 @@ async function ask(
 	throw new ServerCallError(answer.status, { redirect: to });
 }
 
-const SENT = { accept: "application/json", "content-type": "application/json" };
+const SENT = { accept: "application/json", "content-type": CALL_TYPE };
 
 // What a call says of the page that it is for, which is the one that is
 // shown or the one at an address: its parameters, and the query string of

@@ -1887,6 +1887,8 @@ export const pages = plugin<Outside>()
 			load: {
 				// `add` of src/mutations.ts
 				"b89ff868ae": () => import("./mutations.ts"),
+				// `name` of src/mutations.ts
+				"2f8badaabe": () => import("./mutations.ts"),
 				// `decline` of src/mutations.ts
 				"876db24094": () => import("./mutations.ts"),
 				// `leave` of src/mutations.ts

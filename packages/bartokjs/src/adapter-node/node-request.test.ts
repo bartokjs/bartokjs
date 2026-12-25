@@ -403,10 +403,24 @@ describe("bytes()", () => {
 		);
 	});
 
-	test("does not enforce maxSize on a prebuffered rawBody", () => {
-		const request = makeRequest({ method: "POST", rawBody: Buffer.alloc(100) });
-		// Synchronous, and does not throw although maxSize is smaller.
-		expect(request.bytes(5)).toHaveLength(100);
+	test("holds a prebuffered rawBody to maxSize, although it is in memory already", () => {
+		const post = (rawBody: Buffer | string) =>
+			makeRequest({ method: "POST", rawBody });
+
+		// Synchronous, as every read of such a body is.
+		expect(post(Buffer.alloc(100)).bytes(100)).toHaveLength(100);
+		expect(post(Buffer.alloc(100)).bytes(0)).toHaveLength(100);
+		expect(() => post(Buffer.alloc(100)).bytes(99)).toThrow(
+			new RangeError("Max size exceeded"),
+		);
+
+		// A string is counted in bytes.
+		expect(post("héllo").bytes(6)).toHaveLength(6);
+		expect(() => post("héllo").bytes(5)).toThrow(RangeError);
+		expect(post("héllo").text(6)).toBe("héllo");
+		expect(() => post("héllo").text(5)).toThrow(RangeError);
+		expect(post(Buffer.from("héllo")).text(6)).toBe("héllo");
+		expect(() => post(Buffer.from("héllo")).text(5)).toThrow(RangeError);
 	});
 
 	test("throws on a second read", async () => {
@@ -631,14 +645,47 @@ describe("a body that is read twice", () => {
 		);
 	});
 
-	test("a body that the host left on the request is not the stream", async () => {
-		const request = makeRequest({
-			method: "POST",
-			body: [],
-			rawBody: "kept",
-		});
-		expect(await lengthOf(request.stream)).toBe(0);
-		expect(request.text(0)).toBe("kept");
+	test("a body that the host left on the request is the stream as well, in one piece, and is used once", async () => {
+		// The host has read Node's stream to its end.
+		const left = (rawBody: Buffer | string) => {
+			const request = makeRequest({
+				method: "POST",
+				headers: { host: "localhost" },
+				body: [],
+				rawBody,
+			});
+			request.adapter.req.resume();
+			return request;
+		};
+
+		for (const rawBody of ["kept", Buffer.from("kept")]) {
+			const request = left(rawBody);
+			await new Promise((resolve) => setImmediate(resolve));
+			expect(request.bodyUsed).toBe(false);
+
+			const chunks: Uint8Array[] = [];
+			for await (const chunk of request.stream) chunks.push(chunk);
+			expect(chunks.map((chunk) => Buffer.from(chunk).toString())).toEqual([
+				"kept",
+			]);
+
+			expect(request.bodyUsed).toBe(true);
+			expect(() => request.text(0)).toThrow(new TypeError("Body already used"));
+			await expect(lengthOf(request.stream)).rejects.toThrow(
+				new TypeError("Body already used"),
+			);
+		}
+
+		// Read otherwise, it is not there as a stream any more.
+		const read = left("kept");
+		expect(read.text(0)).toBe("kept");
+		await expect(lengthOf(read.stream)).rejects.toThrow(
+			new TypeError("Body already used"),
+		);
+
+		// A body of nothing is a stream of no pieces.
+		expect(await lengthOf(left(Buffer.alloc(0)).stream)).toBe(0);
+		expect(await left("kept").toWebRequest().text()).toBe("kept");
 	});
 
 	test("a method without a body has none to use", async () => {

@@ -26,6 +26,23 @@ export const add = serverMutation(Numbers, (_ctx, input) => ({
 	at: new Date(0),
 }));
 
+// A number of any kind, the four that JSON has no notation for among them:
+// devalue writes each of those as a bare number when it is the whole value.
+const AnyNumber: StandardSchema<number> = {
+	"~standard": {
+		version: 1,
+		vendor: "test",
+		validate: (value) =>
+			typeof value === "number"
+				? { value }
+				: { issues: [{ message: "A number is needed" }] },
+	},
+};
+
+export const name = serverMutation(AnyNumber, (_ctx, input) =>
+	Object.is(input, -0) ? "-0" : String(input),
+);
+
 export const decline = serverMutation(() => refused(409, "Not today"));
 
 export const leave = serverMutation(() => redirect("/redirect/target"));

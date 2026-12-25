@@ -95,6 +95,7 @@ Each platform has a page with its entry and its configuration:
 | Netlify            | [netlify.md](../netlify.md)                       |
 | Vercel             | [vercel.md](../vercel.md)                         |
 | Fastly Compute     | [fastly-compute.md](../fastly-compute.md)         |
+| Google Cloud Run   | [google-cloud-run.md](../google-cloud-run.md)     |
 
 Some things in this guide need a second look there. A store in memory, for sessions, a cache, or a rate limit, is the memory of one instance, and these platforms start and stop instances as they please. Use the stores that keep their data somewhere else. And the platform is your proxy, so the adapters for Cloudflare and Fastly find the client's address by themselves.
 

@@ -53,8 +53,14 @@ async function file(): Promise<void> {
 	assert.match(await response.text(), /^A file of the site/);
 }
 
-// What a request says of itself: `/request` of each project.
-async function request(adapter: string, path = "/request"): Promise<void> {
+// What a request says of itself: `/request` of each project. `trusting`
+// is for an app that trusts one proxy for the address: on one's own machine
+// nothing stands in front of it, and the one that it trusts is whoever asks.
+async function request(
+	adapter: string,
+	path = "/request",
+	trusting = false,
+): Promise<void> {
 	const response = await get(path + "?a=1", {
 		headers: {
 			"x-forwarded-proto": "http",
@@ -73,7 +79,9 @@ async function request(adapter: string, path = "/request"): Promise<void> {
 
 	assert.equal(body.adapter, adapter);
 	assert.equal(body.hasAddress, true, "the request has no address");
-	assert.notEqual(body.forged, true, "the address is the forged one");
+	if (!(local && trusting)) {
+		assert.notEqual(body.forged, true, "the address is the forged one");
+	}
 	if (!local) {
 		assert.equal(body.scheme, "https");
 		assert.equal(body.url, base + path + "?a=1");
@@ -307,6 +315,39 @@ const platforms: Record<string, Record<string, Check>> = {
 			);
 			assert.ok(last - first > 700, "the body arrived at once");
 		},
+	},
+	"google-cloud-run": {
+		"the function": hello("/", "Hello from Cloud Run"),
+		"the scheme, the URL and the address of a request": () =>
+			request("node-http", "/request", true),
+		"a file that was deployed with the function": file,
+		"a body that the framework read, by the app's parser": async () => {
+			const response = await get("/echo", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: '{"a":[1,2]}',
+			});
+			assert.deepEqual(await response.json(), { got: { a: [1, 2] } });
+		},
+		"a body over the parser's limit is the app's 413": async () => {
+			const response = await get("/echo", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(["x".repeat(100)]),
+			});
+			assert.equal(response.status, 413);
+		},
+		"JSON that is a string is the framework's 400, and no answer of the app":
+			async () => {
+				const response = await get("/echo", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: '"a string"',
+				});
+				assert.equal(response.status, 400);
+				assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
+			},
+		"work behind a response": after(false),
 	},
 	fastly: {
 		"a session in a signed cookie": () => visits("/"),

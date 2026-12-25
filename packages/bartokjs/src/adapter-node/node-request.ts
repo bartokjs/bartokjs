@@ -345,14 +345,50 @@ export class NodeRequest implements BartokRequest {
 		this.#abortController?.abort();
 	}
 
+	// Where a host left the body on the request, it has read Node's stream
+	// to do so, and that says nothing of what was read here.
 	get bodyUsed(): boolean {
-		return this.#consumed || Readable.isDisturbed(this.#req);
+		return (
+			this.#consumed ||
+			(this.#rawBody === undefined && Readable.isDisturbed(this.#req))
+		);
 	}
 
 	// Node's own request, until the body was read whole: a stream that has
 	// ended gives nothing without a word, where the other platforms refuse.
+	// A body that a host left on the request is one piece, and is used once
+	// it is asked for.
 	get stream(): AsyncIterable<Uint8Array> {
-		return this.#consumed ? USED : chunksOf(this.#req);
+		if (this.#consumed) return USED;
+		if (this.#rawBody === undefined) return chunksOf(this.#req);
+
+		return {
+			[Symbol.asyncIterator]: () => {
+				this.#consume();
+				return pieceOf(this.#raw(0));
+			},
+		};
+	}
+
+	// The body that a host left on the request, as bytes. It is whole and
+	// in memory already, so the limit is not about what is read: it is held
+	// for what the app is given to work on, as it is where a body is read
+	// from the connection.
+	#raw(maxSize: number): Buffer {
+		let rawBody = this.#rawBody!;
+		if (typeof rawBody === "string") {
+			// A character is a byte at least.
+			if (maxSize && rawBody.length > maxSize) {
+				throw new RangeError("Max size exceeded");
+			}
+			rawBody = Buffer.from(rawBody);
+		}
+
+		if (maxSize && rawBody.byteLength > maxSize) {
+			throw new RangeError("Max size exceeded");
+		}
+
+		return rawBody;
 	}
 
 	// A body that was read through `stream` is used as well. Waiting for a
@@ -374,9 +410,8 @@ export class NodeRequest implements BartokRequest {
 	bytes(maxSize: number): Awaitable<Uint8Array> {
 		this.#consume();
 
-		let rawBody = this.#rawBody;
-		if (rawBody !== undefined) {
-			if (typeof rawBody === "string") rawBody = Buffer.from(rawBody);
+		if (this.#rawBody !== undefined) {
+			const rawBody = this.#raw(maxSize);
 			return new Uint8Array(
 				rawBody.buffer,
 				rawBody.byteOffset,
@@ -396,7 +431,16 @@ export class NodeRequest implements BartokRequest {
 
 		const rawBody = this.#rawBody;
 		if (rawBody !== undefined) {
-			if (typeof rawBody !== "string") return decoded(rawBody);
+			if (typeof rawBody !== "string") return decoded(this.#raw(maxSize));
+
+			// A string of two bytes for a character at least cannot be within
+			// the limit, and any other is counted.
+			if (
+				maxSize &&
+				(rawBody.length > maxSize || Buffer.byteLength(rawBody) > maxSize)
+			) {
+				throw new RangeError("Max size exceeded");
+			}
 			return rawBody.charCodeAt(0) === 0xfeff ? rawBody.slice(1) : rawBody;
 		}
 
@@ -421,11 +465,10 @@ export class NodeRequest implements BartokRequest {
 		if (!NO_BODY_METHODS.has(this.method)) {
 			this.#consume();
 			// A body that was already buffered is preferred: the stream it came
-			// from may be drained.
+			// from may be drained. As bytes, since a `Request` takes no piece
+			// that is a string.
 			const source =
-				this.#rawBody !== undefined
-					? Readable.from([this.#rawBody])
-					: this.#req;
+				this.#rawBody !== undefined ? Readable.from([this.#raw(0)]) : this.#req;
 			body = Readable.toWeb(source) as ReadableStream<Uint8Array>;
 		}
 
@@ -517,6 +560,13 @@ function chunksOf(req: NodeIncoming): AsyncIterable<Uint8Array> {
 			};
 		},
 	};
+}
+
+// A body that is whole already, as the one piece of a stream.
+async function* pieceOf(
+	bytes: Uint8Array,
+): AsyncGenerator<Uint8Array, void, undefined> {
+	if (bytes.byteLength > 0) yield bytes;
 }
 
 // What `stream` is once the body was read whole.

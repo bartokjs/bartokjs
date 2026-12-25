@@ -554,10 +554,21 @@ export function describeTestbed(
 			expect(await response.json()).toEqual({ got: { a: [1, 2], b: "😊" } });
 		});
 
+		having("JSON that is no object")(
+			"as JSON that is a string, by the parser",
+			async () => {
+				const response = await post("/json", '"😊"', {
+					"content-type": "application/json",
+				});
+
+				expect(await response.json()).toEqual({ got: "😊" });
+			},
+		);
+
 		test("one over the parser's limit is a 413", async () => {
 			const response = await post(
 				"/json-small",
-				JSON.stringify("x".repeat(40)),
+				JSON.stringify(["x".repeat(40)]),
 				{ "content-type": "application/json" },
 			);
 

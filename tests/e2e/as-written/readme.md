@@ -98,6 +98,20 @@ fastly service delete --force
 
 The first `publish` writes the service's ID into `fastly.toml`. That is not to be committed: `git checkout fastly.toml` after the service is deleted.
 
+## Google Cloud Run
+
+`google-cloud-run.md`, its function: the entry file and the `package.json` as they are there, with the folder that "Files" serves. A service is not here. `.gcloudignore` is there so that `node_modules` is not uploaded.
+
+```sh
+cd tests/e2e/as-written/google-cloud-run
+npm install
+npx functions-framework --target=app    # node ../check.ts google-cloud-run http://localhost:8080
+gcloud run deploy bartok-as-written --source . --function app \
+  --base-image nodejs24 --region europe-west1 --allow-unauthenticated
+# node ../check.ts google-cloud-run https://<the address>
+gcloud run services delete bartok-as-written --region europe-west1
+```
+
 ## What was run
 
 On 2026-12-21, on a machine and not on a platform, each installed by itself (with pnpm, outside the workspace) and type-checked:
@@ -125,5 +139,7 @@ npm asked for its word before it ran the install scripts of a few packages of th
 - **Cloudflare with `cf`**, on the same day: `cf deploy` built the worker with Vite and made the three namespaces, without writing anything into `cloudflare.config.ts`, and the eleven checks pass.
 
 All six have run on their platforms.
+
+- **Google Cloud Run**, on 2026-12-25, on a machine alone: installed by npm, type-checked, and the function in Google's Functions Framework (5.0.5), started with the page's command, on Node 22, 24 and 26: the seven checks pass. Nothing was deployed.
 
 After that the page was written for `cf`, and both Cloudflare projects were given what it has now: a compatibility date after 2026-11-17 and no flag `enable_request_signal`, which workerd says is the default from that date. Both were deployed with the flag. As they are now they ran on a machine alone (`cf dev`, `wrangler dev`: the eleven checks pass in each). The page's two options for the assets, `assets.runWorkerFirst` and a binding of them, were tried in this project on a machine too, in `cf dev` and in what `cf build` wrote, and are not in it.

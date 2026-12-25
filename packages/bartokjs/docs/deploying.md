@@ -11,6 +11,7 @@ The same app runs on every platform. Only the entry file changes: It's a few lin
 | Netlify: Functions and Edge Functions                                                                   | `bartokjs/fetch`                    | [netlify.md](netlify.md)                       |
 | Vercel                                                                                                  | `bartokjs/fetch`                    | [vercel.md](vercel.md)                         |
 | Fastly Compute                                                                                          | `bartokjs/fastly`                   | [fastly-compute.md](fastly-compute.md)         |
+| Google Cloud Run: functions (formerly Cloud Functions) and services                                     | `bartokjs/node`, or `serve()`       | [google-cloud-run.md](google-cloud-run.md)     |
 
 There are three more ways to run an app, and the reference documents them: [inside Express or Connect](reference/adapters.md#express-and-connect), [as a Fetch API handler](reference/adapters.md#a-fetch-api-handler) on a runtime that isn't listed here, and [with an adapter that you write yourself](reference/adapters.md#writing-your-own-adapter). uWebSockets.js has a separate package, [`@bartokjs/uwebsockets`](https://github.com/bartokjs/bartokjs/tree/main/packages/uwebsockets).
 

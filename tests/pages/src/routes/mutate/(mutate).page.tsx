@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { add, decline, leave } from "../../mutations.ts";
+import { add, decline, leave, name } from "../../mutations.ts";
 import { motto, shout } from "../../queries.ts";
 import { touch } from "../session/touch.ts";
 import { rename } from "./[org]/rename.ts";
@@ -21,6 +21,13 @@ export default function MutatePage() {
 				),
 			)}
 			{button("bad", () => add({ a: 2, b: "three" as unknown as number }))}
+			{button("special", async () => {
+				const names = [];
+				for (const number of [NaN, Infinity, -Infinity, -0, 1.5]) {
+					names.push(await name(number));
+				}
+				return names.join(" ");
+			})}
 			{button("decline", () => decline())}
 			{button("touch", () => touch())}
 			{button("leave", () => leave())}

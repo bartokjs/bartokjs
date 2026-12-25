@@ -6,8 +6,10 @@
 // Built, the app runs on Node (`built`), on Bun and on Deno, each with its
 // own server, on uWebSockets.js (`uwebsockets`), as a function of AWS
 // Lambda behind a stand-in for a function URL, which answers whole
-// (`lambda`) or streams (`lambda-streamed`), and as a Cloudflare Worker in
-// workerd (`workerd`). In
+// (`lambda`) or streams (`lambda-streamed`), as a function of Cloud Run in
+// Google's Functions Framework (`functions-framework`), which reads the
+// body of every request before the app is asked, and as a Cloudflare Worker
+// in workerd (`workerd`). In
 // development Vite is run by Node (`dev`), with the app inside its server,
 // and by Bun (`dev-bun`) and by Deno (`dev-deno`), where the app listens by
 // itself with the runtime's own server and Vite hands on to it. And as a
@@ -21,9 +23,10 @@
 // where Fastly's static publisher puts them.
 //
 // `TEST_RENDERERS` and `TEST_MODES` name what to run, with commas: all of
-// `react,preact` and the fourteen modes unless they say otherwise.
+// `react,preact` and the fifteen modes unless they say otherwise.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -38,6 +41,14 @@ import { SECRET } from "./src/secret.ts";
 
 const ROOT = import.meta.dirname;
 const VITE = path.join(ROOT, "node_modules/vite/bin/vite.js");
+// The program that the `functions-framework` command of Google's package
+// is, which the package does not export: it is beside what it does export.
+const FUNCTIONS_FRAMEWORK = path.join(
+	path.dirname(
+		createRequire(import.meta.url).resolve("@google-cloud/functions-framework"),
+	),
+	"main.js",
+);
 
 const listed = (value: string | undefined, all: string[]) =>
 	value ? value.split(",").filter((name) => all.includes(name)) : all;
@@ -54,6 +65,7 @@ const ALL_MODES = [
 	"uwebsockets",
 	"lambda",
 	"lambda-streamed",
+	"functions-framework",
 	"workerd",
 	"cloudflare",
 	"fastly",
@@ -73,6 +85,7 @@ const TITLES: Record<Mode, string> = {
 	uwebsockets: "built, on uWebSockets.js",
 	lambda: "built, as a function of AWS Lambda",
 	"lambda-streamed": "built, as a function of AWS Lambda that streams",
+	"functions-framework": "built, as a function in Google's Functions Framework",
 	workerd: "built, in workerd",
 	cloudflare: "built and run by Cloudflare's plugin",
 	fastly: "built, on Fastly Compute",
@@ -408,6 +421,17 @@ function suite(renderer: string, mode: Mode) {
 					NODE_ENV: "production",
 					STREAMED: mode === "lambda" ? "0" : "1",
 				});
+			} else if (mode === "functions-framework") {
+				await build(renderer, false);
+				started = run(
+					[
+						FUNCTIONS_FRAMEWORK,
+						`--source=${path.join(ROOT, dist, `server/entry.gcf.${renderer}.js`)}`,
+						"--target=app",
+						`--port=${port}`,
+					],
+					{ NODE_ENV: "production" },
+				);
 			} else {
 				await build(renderer, false);
 				const entry = `${dist}/server/entry.server.${renderer}.js`;
@@ -684,6 +708,7 @@ function suite(renderer: string, mode: Mode) {
 					"uwebsockets",
 					"lambda",
 					"lambda-streamed",
+					"functions-framework",
 				].includes(mode);
 				const written = told || mode === "cloudflare" || mode === "fastly";
 
@@ -2279,6 +2304,35 @@ function suite(renderer: string, mode: Mode) {
 					expect.stringMatching(/^POST \/_app\/fn\/[0-9a-f]{10}$/),
 				]);
 				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			// Each of the first four is a bare number as devalue writes it,
+			// which is JSON, and which a host that reads a JSON body before
+			// the app (Google's Functions Framework) takes for none: the
+			// value is sent with a type of its own, which such a host leaves
+			// alone.
+			test("is called with a number that JSON has no notation for", async () => {
+				await open("/mutate");
+
+				const sent: (string | undefined)[] = [];
+				const listen = (request: {
+					url(): string;
+					headers(): Record<string, string>;
+				}) => {
+					if (new URL(request.url()).pathname.startsWith("/_app/fn/")) {
+						sent.push(request.headers()["content-type"]);
+					}
+				};
+				page.on("request", listen);
+				try {
+					expect(await call("special")).toBe(
+						'gave "NaN Infinity -Infinity -0 1.5"',
+					);
+				} finally {
+					page.off("request", listen);
+				}
+				expect(sent).toEqual(Array(5).fill("application/vnd.devalue+json"));
 				expect(errors).toEqual([]);
 			});
 

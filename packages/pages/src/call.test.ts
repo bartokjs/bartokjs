@@ -175,7 +175,7 @@ describe("a query in the browser", () => {
 				method: "POST",
 				headers: {
 					accept: "application/json",
-					"content-type": "application/json",
+					"content-type": "application/vnd.devalue+json",
 				},
 				body: text,
 			},
@@ -424,7 +424,7 @@ describe("a mutation in the browser", () => {
 					method: "POST",
 					headers: {
 						accept: "application/json",
-						"content-type": "application/json",
+						"content-type": "application/vnd.devalue+json",
 					},
 					body: stringify({ name: "Ada", tags: new Set([1]) }),
 				},

@@ -66,6 +66,7 @@ Bartok differs from Express, Fastify, Hono, and Elysia in these ways:
 - [Netlify](docs/netlify.md): the entry file uses `bartokjs/fetch`
 - [Vercel](docs/vercel.md): the entry file uses `bartokjs/fetch`
 - [Fastly Compute](docs/fastly-compute.md): the entry file uses `bartokjs/fastly`
+- [Google Cloud Run](docs/google-cloud-run.md): the entry file uses `bartokjs/node`, or `serve()`
 - [Bundling an app into one file](docs/bundling.md): for the platforms that take a single file
 
 ## Reference

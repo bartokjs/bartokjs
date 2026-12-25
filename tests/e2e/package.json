@@ -23,6 +23,7 @@
   "devDependencies": {
     "@cyco130/eslint-config": "^9.0.4",
     "@fastly/js-compute": "^4.4.2",
+    "@google-cloud/functions-framework": "^5.0.5",
     "@types/deno": "^2.5.0",
     "@types/node": "^22.20.5",
     "@vercel/functions": "^3.12.2",

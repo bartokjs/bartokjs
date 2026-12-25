@@ -774,7 +774,7 @@ export function RenameButton(props: { id: string }) {
 - **A redirect**, from a layout whose visitor is no longer signed in or from the function itself, navigates the browser to its target, and rejects the call. With `rename(input, { stay: true })`, the browser stays, and the error says where the redirect pointed. `signal`, in the same options, aborts the request.
 - **The page's data isn't refetched automatically.** After a mutation that changed what the page shows, call `await refetch()` of `useRefetch()`.
 - **It can't be called on the server**: It throws there. When the server needs the same logic too (a load function that reads what the mutation writes), put it in a plain function that both call.
-- **A request from another site** has to be rejected by the app: Use Bartok's `csrf()` before the pages. A body that isn't sent as `application/json` isn't read, and a form on another site can't send that content type.
+- **A request from another site** has to be rejected by the app: Use Bartok's `csrf()` before the pages. The browser sends a call's value as `application/vnd.devalue+json`. A body with any other content type isn't read, except `application/json`, which earlier versions sent. A form on another site can't send either content type.
 - **Not available yet**: a typed refusal (the `data` of a `ServerCallError` is `unknown`), and a limit of your own for the size of the request body (it's 1 MiB).
 
 ## Queries

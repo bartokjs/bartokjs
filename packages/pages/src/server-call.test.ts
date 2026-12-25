@@ -41,7 +41,7 @@ function app(...groups: (CallsOptions & { queries?: true })[]) {
 					method: "POST",
 					...(input.length > 0 && {
 						body: stringify(input[0]),
-						headers: { "content-type": "application/json" },
+						headers: { "content-type": "application/vnd.devalue+json" },
 					}),
 				}),
 			),
@@ -289,9 +289,26 @@ describe("a mutation", () => {
 			status: 415,
 			data: {
 				name: "unsupportedMediaType",
-				details: { accepted: ["application/json"] },
+				details: {
+					accepted: ["application/vnd.devalue+json", "application/json"],
+				},
 			},
 		});
+
+		// What the browser's half sent before, and a tab of an earlier
+		// deploy still does. With parameters, and in any case.
+		for (const type of [
+			"application/json",
+			"application/json; charset=utf-8",
+			"Application/Vnd.Devalue+JSON; charset=utf-8",
+		]) {
+			const earlier = await send(fn("r1"), {
+				method: "POST",
+				body: '[{"name":1},"Ada"]',
+				headers: { "content-type": type },
+			});
+			expect(earlier.status, type).toBe(200);
+		}
 
 		const broken = await send(fn("r1"), {
 			method: "POST",

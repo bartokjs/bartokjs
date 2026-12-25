@@ -59,8 +59,8 @@ const late =
 		: ["react-dom/client"];
 
 // What is built with nothing of the above is a server, and in the same
-// build the app on uWebSockets.js and as a function of AWS Lambda, each an
-// entry beside the server's.
+// build the app on uWebSockets.js, as a function of AWS Lambda and as a
+// function of Cloud Run, each an entry beside the server's.
 const plain = !worker && !compute && !cf;
 
 const dist = worker
@@ -234,6 +234,7 @@ export default defineConfig({
 						input: {
 							[`entry.uws.${renderer}`]: `/src/entry.uws.${renderer}.ts`,
 							[`entry.lambda.${renderer}`]: `/src/entry.lambda.${renderer}.ts`,
+							[`entry.gcf.${renderer}`]: `/src/entry.gcf.${renderer}.ts`,
 						},
 					},
 				}),

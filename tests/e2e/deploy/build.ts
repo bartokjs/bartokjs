@@ -3,7 +3,13 @@
 // the root. What it writes is not checked in. The configuration beside it
 // is, and the readme says what to run then.
 import { execFile } from "node:child_process";
-import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+	cpSync,
+	mkdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { bundle } from "../src/bundle.ts";
@@ -104,6 +110,41 @@ const targets: Record<string, () => Promise<void>> = {
 			stamped(await bundle(entry("entry-vercel.ts"), NODE)),
 		);
 		cpSync(PUBLIC, emptied("vercel/public"), { recursive: true });
+	},
+
+	// A function of Cloud Run, as the folder that Google builds: one module,
+	// `public` beside it, and a package.json that names the module and the
+	// Functions Framework, which Google installs. The framework stays
+	// outside the module: the function is registered with the copy that
+	// runs it.
+	async google() {
+		const dir = emptied("google/dist");
+		const framework = "@google-cloud/functions-framework";
+		writeFileSync(
+			`${dir}/index.mjs`,
+			stamped(
+				await bundle(entry("entry-gcf.ts"), { ...NODE, external: [framework] }),
+			),
+		);
+		cpSync(PUBLIC, `${dir}/public`, { recursive: true });
+
+		const own = JSON.parse(
+			readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+		) as { devDependencies: Record<string, string> };
+		writeFileSync(
+			`${dir}/package.json`,
+			JSON.stringify(
+				{
+					name: "bartok-testbed",
+					private: true,
+					type: "module",
+					main: "index.mjs",
+					dependencies: { [framework]: own.devDependencies[framework] },
+				},
+				null,
+				2,
+			) + "\n",
+		);
 	},
 
 	// A service, compiled where the Fastly CLI looks for one: it runs this

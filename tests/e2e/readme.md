@@ -22,6 +22,7 @@ Node runs the tests. Whatever else is missing is skipped, and its tests with it.
 | The compiler of Fastly Compute | Fastly Compute                       | a dependency (`@fastly/js-compute`, whose install script downloads Wasmtime)                                                                                                                                                     |
 | Viceroy                        | Fastly Compute                       | not on npm: on the `PATH`, or where the Fastly CLI keeps the one that `fastly compute serve` downloads. `BARTOK_TEST_FASTLY` names another, as JSON: `{ "viceroy": "<path>" }`                                                   |
 | Docker                         | AWS Lambda's own runtime             | running. The image `public.ecr.aws/lambda/nodejs:24` is pulled when it is missing. The function runs in AWS's runtime for Node.js, and the tests stand in for the rest: the Runtime API that hands it events, and a function URL |
+| Google's Functions Framework   | a function of Cloud Run              | a dependency (`@google-cloud/functions-framework`): the program that runs a function on Cloud Run functions too, without Google's front end                                                                                      |
 | uWebSockets.js                 | `serve()` of `@bartokjs/uwebsockets` | a dependency, from GitHub                                                                                                                                                                                                        |
 
 ## The testbed
@@ -39,12 +40,14 @@ Node runs the tests. Whatever else is missing is skipped, and its tests with it.
 | `workerd`                                    | a worker, through Miniflare                                                   | yes                  |
 | `viceroy`                                    | a service of Fastly Compute                                                   | yes, with Viceroy    |
 | `lambda-runtime`, `lambda-runtime-streaming` | a function in Lambda's runtime, with a whole response and with a streamed one | yes, with Docker     |
+| `functions-framework`                        | a function in Google's Functions Framework, through the adapter for Node      | yes                  |
 | `cloudflare`                                 | a worker that is deployed                                                     | no                   |
 | `lambda-url`, `lambda-url-streaming`         | a function URL, in `BUFFERED` and in `RESPONSE_STREAM`                        | no                   |
 | `lambda-http-api`                            | an HTTP API of API Gateway                                                    | no                   |
 | `netlify`, `netlify-edge`                    | a function of Netlify, and one of Netlify Edge                                | no                   |
 | `vercel`                                     | a function of Vercel                                                          | no                   |
 | `fastly`                                     | a service that is deployed                                                    | no                   |
+| `cloud-run-function`                         | a function of Cloud Run that is deployed                                      | no                   |
 
 ### Against what is there already
 
@@ -67,7 +70,7 @@ Nothing here deploys by itself. For each platform there is a build, which makes 
 ```sh
 pnpm build                          # at the root
 cd tests/e2e
-pnpm run build-for <platform>       # cloudflare, aws, netlify, netlify-edge, vercel, fastly
+pnpm run build-for <platform>       # cloudflare, aws, netlify, netlify-edge, vercel, fastly, google
 cd deploy/<platform>                # then the platform's own command, below
 ```
 
@@ -182,3 +185,21 @@ The page as it is written ran there on 2026-12-21, from `as-written/fastly`: the
 An app with pages ran there on 2026-12-22: `examples/pages-fastly`, deployed by the user with the four commands of its readme (CLI 18.0.0, `@fastly/compute-js-static-publish` 8.1.1). `fastly compute deploy` made the service and the KV Store of `[setup.kv_stores]`; its check for a 200 at the end failed after some 25 seconds, since the service answers 500 until the files are published, and the deploy went on. Then: the page that the build wrote and its data are files of the store (Brotli or gzip as the client asks, a strong `ETag` and a 304 for it, the entry's `cache-control` for each of the three kinds), `/index.html` is the same file (200, no redirect), the other pages, their data and the two kinds of 404 are the app's. A file and a rendered page take the same time from here (60 to 80 ms), so asking the store before the app is not seen. A file's response had no `vary: accept-encoding`, compressed or not (the publisher's own `vary` names its collection alone): the example's entry adds it since, which was seen in Viceroy and not on the deployment.
 
 Not seen there yet, the first two because the testbed keeps what it saw in memory, which a service has none of: whether the work that `waitUntil()` is given is done, and whether a service hears of a client that went away; `waitUntil()` from what outlived the response (in Viceroy such a timer runs, and the call throws); `s3Storage()` in a service; `proxy()` with a backend that has a name, and with a dynamic one.
+
+### Google Cloud Run
+
+```sh
+pnpm run build-for google
+cd deploy/google/dist
+gcloud run deploy bartok-testbed --source . --function app \
+  --base-image nodejs24 --region europe-west1 --allow-unauthenticated \
+  --set-env-vars TRUST_PROXY=1
+```
+
+A function of Cloud Run (Cloud Run functions, which were Cloud Functions): the folder that Google builds, with the testbed as one module (`index.mjs`, which `package.json` names as `main`), `public` beside it, and Google's Functions Framework as the one dependency, which Google installs. The framework is left out of the module, since a function is registered with the copy that runs it. `TRUST_PROXY` is how many proxies the function is to trust for the scheme and the address of a request: the entry reads it, since the listener of the Node adapter reads no environment.
+
+On this machine the same function runs in the Functions Framework, which is the program that runs it on Cloud Run too (`functions-framework` in the table above, started by the tests): 58 tests pass, and four are expected to fail. The framework reads every body before it calls the function and leaves it on the request (`rawBody`), which the Node adapter reads: as the body of the parsers, held to their limit, and as the one piece of `request.stream`. Its own parser takes JSON that is an object or an array alone, and answers anything else with a 400 before the function is called (`"JSON that is no object"`). Its server hands no connection over, so there is no WebSocket. It answers `/favicon.ico` and `/robots.txt` itself, with a 404, unless `IGNORED_ROUTES` is empty. What was built for a deployment ran in it as well (`TEST_HOST`, with `NODE_ENV=production`).
+
+The page as it is written ran on this machine on 2026-12-25, from `as-written/google-cloud-run`: installed by npm, type-checked, and started with the page's own command (`npx functions-framework --target=app`), on Node 22, 24 and 26. The seven checks pass: the function, the scheme and the address of a request, a file of the folder (`serveStatic()` with `import.meta.url`), a body that the framework read, the app's 413 for one over the parser's limit, the framework's 400 for JSON that is a string, and work behind a response.
+
+Not seen there yet, which is everything of Google's own: nothing was deployed. Whether Google's build takes a `main` that is a TypeScript file (its buildpack runs `node --check` on it, which passes here on the three versions of Node, and no `build` script); how many entries Google's front end adds to `X-Forwarded-For`, and so whether `proxy: 1` is the number, and what it does with a client's own `X-Forwarded-Proto`; what the front end does to a path, a query, the length of a response, a body in pieces and a body that fails; whether a function hears of a client that went away; whether the work that `waitUntil()` is given is done after the response, with the billing by request; `IGNORED_ROUTES` set to nothing with `gcloud`; a service (`serve()` in a container, with `PORT` and SIGTERM as the page says of them, and a WebSocket there).

@@ -1,0 +1,14 @@
+{
+  "name": "as-written-google-cloud-run",
+  "private": true,
+  "type": "module",
+  "main": "src/function.ts",
+  "dependencies": {
+    "@google-cloud/functions-framework": "^5.0.0",
+    "bartokjs": "file:./vendor/bartokjs.tgz"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^6.0.3"
+  }
+}

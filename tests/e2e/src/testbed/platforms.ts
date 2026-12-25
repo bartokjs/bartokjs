@@ -7,6 +7,7 @@
 // `TEST_PLATFORM` naming the platform: see the readme.
 import { hasRuntime } from "../../../../packages/bartokjs/src/serve/fixture-runtime.ts";
 import { fastlyTools, startInViceroy } from "../fastly/viceroy.ts";
+import { startInFramework } from "../gcf/framework.ts";
 import { hasDocker, startInLambda } from "../lambda/docker.ts";
 import { here, spawned, type Target } from "./launch.ts";
 
@@ -52,6 +53,12 @@ export type Lacking =
 	| "a body that is broken off"
 	/** A request whose body is read while it is still sent. */
 	| "a request in pieces"
+	/**
+	 * A JSON body that is a string, a number, `true`, `false` or `null`:
+	 * the platform reads every body before the app is called, and refuses
+	 * that one itself.
+	 */
+	| "JSON that is no object"
 	/** The words beside a status. */
 	| "a status text"
 	/** Words beside a status that are not the usual ones. */
@@ -253,6 +260,16 @@ export const platforms: Platform[] = [
 		missing: () => (hasDocker() ? undefined : "Docker is not running"),
 		start: () => lambda("entry-lambda-streaming.ts"),
 	},
+	{
+		name: "functions-framework",
+		title: "a function in Google's Functions Framework",
+		adapter: "node-http",
+		// The framework is an Express app that reads every body before the
+		// function is called, and its parser takes JSON that is an object or
+		// an array alone. Its server hands no connection over.
+		lacks: ["JSON that is no object", "WebSockets"],
+		start: () => startInFramework(here("entry-gcf.ts"), "app"),
+	},
 
 	// What is deployed by hand: see the readme. What these are said to lack
 	// is a guess until the tests have run there, and the guess says so.
@@ -430,6 +447,17 @@ export const platforms: Platform[] = [
 			"a status text",
 			"a status text of its own",
 		],
+	},
+	{
+		name: "cloud-run-function",
+		title: "a function of Cloud Run",
+		adapter: "node-http",
+		build: "google",
+		// Nothing has run there yet: these two are what the framework lacks
+		// on this machine, and what Google's front end does to a request and
+		// a response is not known. The function is told how many proxies are
+		// in front of it (`TRUST_PROXY`), which is a guess of one as well.
+		lacks: ["JSON that is no object", "WebSockets"],
 	},
 ];
 
