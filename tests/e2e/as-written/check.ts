@@ -16,6 +16,10 @@ const get = (path: string, init?: RequestInit) => fetch(base + path, init);
 const sleep = (ms: number) =>
 	new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+// Whether what is asked runs on this machine, with nothing of a platform
+// in front of it.
+const onThisMachine = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(base);
+
 // The cookies that a response sets, as the next request has them.
 const cookiesOf = (response: Response) =>
 	response.headers
@@ -75,7 +79,7 @@ async function request(
 		forged: boolean;
 		adapter: string;
 	};
-	const local = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(base);
+	const local = onThisMachine;
 
 	assert.equal(body.adapter, adapter);
 	assert.equal(body.hasAddress, true, "the request has no address");
@@ -351,26 +355,13 @@ const platforms: Record<string, Record<string, Check>> = {
 	},
 	"azure-functions": {
 		"the function": hello("/", "Hello from Azure Functions"),
-		"the adapter, the scheme and the URL of a request, which has no address":
-			async () => {
-				const response = await get("/request/a?a=1", {
-					headers: { "x-forwarded-for": "192.0.2.1" },
-				});
-				const body = (await response.json()) as {
-					scheme: string;
-					url: string | null;
-					hasAddress: boolean;
-					adapter: string;
-					signal: boolean;
-				};
-				assert.equal(body.adapter, "azure-functions");
-				assert.equal(body.hasAddress, false, "the request has an address");
-				assert.equal(body.signal, false, "the request has a signal");
-				if (!/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(base)) {
-					assert.equal(body.scheme, "https");
-					assert.equal(body.url, base + "/request/a?a=1");
-				}
-			},
+		"the scheme, the URL and the address of a request": () =>
+			request("azure-functions", "/request/a", true),
+		"a request has no signal": async () => {
+			const response = await get("/request/a");
+			const body = (await response.json()) as { signal: boolean };
+			assert.equal(body.signal, false, "the request has a signal");
+		},
 		"a file that was deployed with the function": file,
 		"one cookie stays the header that it is": async () => {
 			const response = await get("/cookies/1");
@@ -413,11 +404,26 @@ const platforms: Record<string, Record<string, Check>> = {
 			} as RequestInit);
 			assert.equal(await response.text(), "in chunks");
 		},
-		"an encoded slash in a path arrives encoded twice": async () => {
+		"an encoded slash in a path does not arrive as it was sent": async () => {
 			const response = await get("/request/a%2Fb");
 			const { path } = (await response.json()) as { path: string };
-			assert.equal(path, "/request/a%252Fb");
+			// Azure's front end makes a slash of it. The Core Tools have no
+			// front end, and the host there encodes it again.
+			assert.equal(path, onThisMachine ? "/request/a%252Fb" : "/request/a/b");
 		},
+		"a preflight is answered by Azure, and by the app on this machine":
+			async () => {
+				const response = await get("/no-such-path", {
+					method: "OPTIONS",
+					headers: {
+						origin: "https://app.example.com",
+						"access-control-request-method": "PUT",
+					},
+				});
+				await response.arrayBuffer();
+				// The app's own answer is a 405: only its files are there.
+				assert.equal(response.status, onThisMachine ? 405 : 204);
+			},
 		"a response has no length, and the response to a HEAD has": async () => {
 			const got = await get("/", {
 				headers: { "accept-encoding": "identity" },

@@ -15,6 +15,7 @@ export const app = bartok()
 			url: request.toURL()?.href ?? null,
 			path: request.path,
 			hasAddress: request.remoteAddress !== null,
+			forged: request.remoteAddress === "192.0.2.1",
 			adapter: request.adapter.name,
 			signal: request.abortSignal !== undefined,
 		}),

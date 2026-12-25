@@ -68,6 +68,16 @@ gcloud run deploy my-app --source . --region europe-west1 --allow-unauthenticate
 - **Cloud Run stops an instance with SIGTERM, and kills it 10 seconds later**, according to the container contract. `serve()` gives the requests in progress 10 seconds as well. Set `gracefulShutdown` to less, like `8000`, so that the server exits before Cloud Run kills it.
 - **WebSockets work without configuration**, but Cloud Run ends a connection when the service's request timeout is over. See [Google's page on WebSockets](https://docs.cloud.google.com/run/docs/triggering/websockets) for the timeout, and [`@bartokjs/ws`](https://github.com/bartokjs/bartokjs/tree/main/packages/ws) for the package.
 
+## What Google's front end does
+
+Google's front end is in front of every instance. This is what it can do to requests and responses:
+
+- **A response without a `Content-Type` gets `text/html`.**
+- **A streamed body that fails after its first chunk can end normally.** The app breaks its connection to the front end, and the front end ends the response as it ends a complete one. So the client can't tell that the body is incomplete. The error is reported as on any server.
+- **The app isn't notified when a client disconnects.** The request's `abortSignal` isn't aborted, `aborted` stays `false`, and a streamed body is produced to its end after the client is gone.
+
+Paths and query strings arrive as the client sent them. A response keeps its `Content-Length`, and a streamed body is sent while it's produced.
+
 ## Files
 
 Google deploys the whole folder, so a function or a service can serve files from it with `serveStatic()`:
@@ -83,6 +93,15 @@ const appWithFiles = bartok()
 ```
 
 The URL is relative to the file that the code is in. From `src/function.ts`, `../public` is the `public` folder next to `src`.
+
+**Serving files from the instance is a reasonable setup on Cloud Run.** An instance handles many requests at the same time, so a request for a file doesn't need an instance of its own, as it does in a function of AWS Lambda. See [Google's page on concurrency](https://docs.cloud.google.com/run/docs/about-concurrency) for the setting. A 1st gen function is different: An instance there handles one request at a time, according to [Google's comparison of the two](https://docs.cloud.google.com/run/docs/functions/comparison), so a site's files belong on a CDN.
+
+Cloud Run has no CDN, though. Every file is sent from the service's region, and nothing caches it on the way. For a site with a lot of traffic, or with visitors far from that region, Google has two ways to put the files on a CDN:
+
+- **[Firebase Hosting](https://firebase.google.com/docs/hosting/cloud-run)** serves a folder of files from its CDN, and its rewrite rules send the other paths to the Cloud Run service. A request that goes through Firebase Hosting has 60 seconds to respond, according to that page.
+- **An external Application Load Balancer with [Cloud CDN](https://docs.cloud.google.com/cdn/docs/setting-up-cdn-with-serverless)** can send the files' paths to a Cloud Storage bucket and everything else to the service.
+
+Both are proxies in front of the app. See [Scheme, host, and client address](#scheme-host-and-client-address) for the `proxy` option.
 
 ## Uploads
 
@@ -131,7 +150,7 @@ Pages, their data, server forms with files, mutations, and queries work as they 
 
 ## Scheme, host, and client address
 
-Google's front end terminates TLS and connects to the instance over HTTP. It reports the scheme in `X-Forwarded-Proto` and the client's address in `X-Forwarded-For`, as [Google's page on request headers](https://docs.cloud.google.com/functions/docs/reference/headers) describes. Without configuration, every request has `http` as its scheme and the front end's address as the client's address.
+Google's front end terminates TLS and connects to the instance over HTTP. It reports the scheme in `X-Forwarded-Proto` and the client's address in `X-Forwarded-For`, as [Google's page on request headers](https://docs.cloud.google.com/functions/docs/reference/headers) describes. Without configuration, every request has `http` as its scheme and the front end's address as the client's address. The front end appends the client's address to the `X-Forwarded-For` that the client sent, and it replaces the client's `X-Forwarded-Proto`.
 
 `proxy: 1` in a function and `TRUST_PROXY=1` in a service trust one proxy, which is the front end. If the app has a single public address, you can also set `origin` (`ORIGIN` in a service), which makes the scheme and the host constants. A load balancer in front of Cloud Run adds its own entries to `X-Forwarded-For`, so the number is higher there. [Behind a proxy](behind-a-proxy.md) explains both options, and [Checking what the server sees](behind-a-proxy.md#checking-what-the-server-sees) shows how to verify the number of proxies on a deployment.
 

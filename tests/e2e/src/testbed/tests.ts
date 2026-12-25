@@ -731,25 +731,30 @@ export function describeTestbed(
 			expect(second.headers.get("x-cache-status")).toBe("HIT");
 		});
 
-		test("CORS: a preflight is answered, and a response says who may read it", async () => {
-			const preflight = await ask("/shared/hello", {
-				method: "OPTIONS",
-				headers: {
-					origin: "https://app.example",
-					"access-control-request-method": "GET",
-				},
-			});
-			await preflight.arrayBuffer();
+		having("a preflight of its own")(
+			"CORS: a preflight is answered by the app",
+			async () => {
+				const preflight = await ask("/shared/hello", {
+					method: "OPTIONS",
+					headers: {
+						origin: "https://app.example",
+						"access-control-request-method": "GET",
+					},
+				});
+				await preflight.arrayBuffer();
 
-			expect(preflight.status).toBe(204);
-			expect(preflight.headers.get("access-control-allow-origin")).toBe(
-				"https://app.example",
-			);
-			expect(preflight.headers.get("access-control-allow-methods")).toContain(
-				"GET",
-			);
-			expect(preflight.headers.get("access-control-max-age")).toBe("600");
+				expect(preflight.status).toBe(204);
+				expect(preflight.headers.get("access-control-allow-origin")).toBe(
+					"https://app.example",
+				);
+				expect(preflight.headers.get("access-control-allow-methods")).toContain(
+					"GET",
+				);
+				expect(preflight.headers.get("access-control-max-age")).toBe("600");
+			},
+		);
 
+		test("CORS: a response says who may read it", async () => {
 			const allowed = await ask("/shared/hello", {
 				headers: { origin: "https://app.example" },
 			});

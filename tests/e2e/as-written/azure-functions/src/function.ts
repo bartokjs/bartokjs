@@ -11,5 +11,5 @@ azure.http("app", {
 	methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
 	authLevel: "anonymous",
 	route: "{*path}",
-	handler: createAzureHandler(appWithFiles.createHandler()),
+	handler: createAzureHandler(appWithFiles.createHandler(), { proxy: 1 }),
 });

@@ -333,13 +333,13 @@ azure.http("app", {
 - **The response is the object that Azure's library accepts from a function,** and no `Response` is created. A body that's a string or bytes is passed on as it is.
 - **The status must be from 200 to 599.** Azure's library creates a `Response` from what the function returns, and a `Response` can't have another status. A response with another status, or with a header that a `Response` rejects, gets a bare 500, and the error goes to `onUnhandledError`.
 - **A response that sets two or more cookies has them in the result's `cookies`,** parsed from its `Set-Cookie` headers, because Azure's library sends only the last of several headers with the same name. Azure writes those cookies itself. A response that sets one cookie keeps its header. See [Cookies](../azure-functions.md#cookies) for what Azure changes.
-- **The scheme and the host** come from the request's URL and its `Host` header. The client's address is `null`, because Azure Functions passes no address to a function. The `origin` and `proxy` options work as they do for a server: see [Behind a proxy](serve.md#behind-a-proxy).
+- **The scheme and the host** come from the request's URL and its `Host` header. Azure Functions passes no client address to a function, so the address is `null` unless `proxy` is set: Azure's front end reports it in `X-Forwarded-For`. The `origin` and `proxy` options work as they do for a server: see [Behind a proxy](serve.md#behind-a-proxy).
 - **The `Content-Length` is left to the platform,** except for a `HEAD`, which gets the length that a `GET` would have.
 - **A body that fails after its first chunk ends there**, and the adapter doesn't break the connection, because a function has none. The client gets the part that was produced, and a normal end. The error is reported before that.
 - **`request.waitUntil()` doesn't delay the response**, and nothing waits for the work.
 - **A request has no `abortSignal`, and `aborted` stays `false`:** Azure Functions doesn't notify a function when a client disconnects. There's no `closingSignal`.
 - **The types** of the request, the context, and the result are declared in the entry. The types of `@azure/functions` are compatible with them.
-- **The Functions host changes some requests and responses on the way**, and it sends a response as it's produced only with HTTP streams: see [HTTP streams](../azure-functions.md#http-streams) and [What the Functions host does](../azure-functions.md#what-the-functions-host-does).
+- **Azure changes some requests and responses on the way**, it answers CORS preflights itself, and it sends a response as it's produced only with HTTP streams: see [HTTP streams](../azure-functions.md#http-streams), [CORS](../azure-functions.md#cors), and [What Azure does](../azure-functions.md#what-azure-does).
 
 ## A Fetch API handler
 

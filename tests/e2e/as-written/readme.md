@@ -114,7 +114,7 @@ gcloud run services delete bartok-as-written --region europe-west1
 
 ## Azure Functions
 
-`azure-functions.md`: the entry file, `host.json`, `package.json` and `local.settings.json` as they are there, with the folder that "Files" serves and routes for what the page says of cookies and of bodies. `.funcignore` is there so that what a function app does not need is not published.
+`azure-functions.md`: the entry file, `host.json`, `package.json` and `local.settings.json` as they are there, with the folder that "Files" serves and routes for what the page says of cookies and of bodies. Two of its checks have one answer on this machine and another on Azure, whose front end the Core Tools do not have: an encoded slash in a path, and a CORS preflight. `.funcignore` is there so that what a function app does not need is not published.
 
 ```sh
 cd tests/e2e/as-written/azure-functions
@@ -155,8 +155,8 @@ npm asked for its word before it ran the install scripts of a few packages of th
 
 All six have run on their platforms.
 
-- **Google Cloud Run**, on 2026-12-25, on a machine alone: installed by npm, type-checked, and the function in Google's Functions Framework (5.0.5), started with the page's command, on Node 22, 24 and 26: the seven checks pass. Nothing was deployed.
+- **Google Cloud Run**, on 2026-12-25, on a machine alone: installed by npm, type-checked, and the function in Google's Functions Framework (5.0.5), started with the page's command, on Node 22, 24 and 26: the seven checks pass. Deployed the same day with the page's command (gcloud 596, `europe-west1`, the base image `nodejs24`): Google's build took the TypeScript file as `main`, with no `build` script and no lockfile, and the seven checks pass at the `run.app` address.
 
-- **Azure Functions**, on the same day, on a machine alone: installed by npm, type-checked, and the function in the Azure Functions host (Core Tools 4.17.0), started with the page's command, on Node 22, 24 and 26, with the TypeScript file as `main`: the twelve checks pass. Nothing was deployed.
+- **Azure Functions**, on the same day: installed by npm, type-checked, and the function in the Azure Functions host (Core Tools 4.17.0), started with the page's command, on Node 22, 24 and 26, with the TypeScript file as `main`: the checks pass. After the testbed had run on Azure the page was corrected (`proxy: 1` in the entry, its "CORS", what Azure's front end does to a path) and the project with it: the fifteen checks pass on this machine, and on Azure, where it was published with the page's command (`func azure functionapp publish`, the Flex Consumption plan, Node 24, `swedencentral`): Azure took the TypeScript file as `main` and `"type": "module"`, with `node_modules` as npm had installed it here.
 
 After that the page was written for `cf`, and both Cloudflare projects were given what it has now: a compatibility date after 2026-11-17 and no flag `enable_request_signal`, which workerd says is the default from that date. Both were deployed with the flag. As they are now they ran on a machine alone (`cf dev`, `wrangler dev`: the eleven checks pass in each). The page's two options for the assets, `assets.runWorkerFirst` and a binding of them, were tried in this project on a machine too, in `cf dev` and in what `cf build` wrote, and are not in it.

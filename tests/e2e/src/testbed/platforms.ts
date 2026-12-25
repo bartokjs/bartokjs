@@ -96,6 +96,11 @@ export type Lacking =
 	 * platform's to answer.
 	 */
 	| "a refusal of its own"
+	/**
+	 * An answer of the app's own to a CORS preflight: the platform answers
+	 * every preflight itself, and the app is not called.
+	 */
+	| "a preflight of its own"
 	/** A connection that is made a WebSocket of. */
 	| "WebSockets"
 	/**
@@ -541,31 +546,45 @@ export const platforms: Platform[] = [
 		title: "a function of Cloud Run",
 		adapter: "node-http",
 		build: "google",
-		// Nothing has run there yet: these two are what the framework lacks
-		// on this machine, and what Google's front end does to a request and
-		// a response is not known. The function is told how many proxies are
-		// in front of it (`TRUST_PROXY`), which is a guess of one as well.
-		lacks: ["JSON that is no object", "WebSockets"],
+		// As it ran on Cloud Run on 2026-12-25. The first and the last are
+		// the framework's, as on this machine. The rest is Google's front
+		// end: it says `text/html` for a response that says no type, ends a
+		// body that the function broke off as it ends a whole one, and tells
+		// the function nothing of a client that left, whose body is made to
+		// its end. It adds one entry to `X-Forwarded-For`, so the function is
+		// told of one proxy (`TRUST_PROXY`).
+		lacks: [
+			"JSON that is no object",
+			"an untyped response",
+			"a body that is broken off",
+			"a client that leaves",
+			"WebSockets",
+		],
 	},
 	{
 		name: "azure-functions",
 		title: "a function of Azure Functions, with a whole response",
 		adapter: "azure-functions",
 		build: "azure",
-		// Nothing has run there yet: these are what the host lacks on this
-		// machine, and what Azure's front end does to a request and a
-		// response is not known. The function is told how many proxies are
-		// in front of it (`TRUST_PROXY`), which is a guess of one, and has an
-		// address then.
+		// As it ran on Azure on 2026-12-25 (Flex Consumption, Node 24). What
+		// the host lacks on this machine, and what Azure's front end does
+		// beside: it makes a slash of `%2F` and of `%5C` in a path and one
+		// slash of two, and answers a CORS preflight itself. A request's body
+		// in chunks comes there, which the host of this machine loses. The
+		// front end adds one entry to `X-Forwarded-For`, an address with a
+		// port, so the function is told of one proxy (`TRUST_PROXY`) and has
+		// an address then.
 		lacks: [
+			"a path as it came",
+			"an encoded slash in a path",
 			"an encoded percent sign in a path",
 			"a length",
 			"a response in pieces",
-			"a request in pieces",
 			"a status text of its own",
 			"a body that is broken off",
 			"cookies as they were written",
 			"a client that leaves",
+			"a preflight of its own",
 			"WebSockets",
 		],
 	},
@@ -574,10 +593,13 @@ export const platforms: Platform[] = [
 		title: "a function of Azure Functions, with HTTP streams",
 		adapter: "azure-functions",
 		build: "azure",
-		// As the one above: what the host lacks on this machine with HTTP
-		// streams (the app setting `AZURE_HTTP_STREAMS`, which the entry
-		// reads), and a guess.
+		// As it ran on Azure the same day, with HTTP streams (the app
+		// setting `AZURE_HTTP_STREAMS`, which the entry reads). The front end
+		// does to a path what it does above, so `%2F` comes as a slash, and
+		// not as `%252F` as in the host of this machine, and `%252F` comes as
+		// it was sent.
 		lacks: [
+			"a path as it came",
 			"an encoded slash in a path",
 			"a query as it came",
 			"a length",
@@ -585,6 +607,7 @@ export const platforms: Platform[] = [
 			"a body that is broken off",
 			"cookies as they were written",
 			"a client that leaves",
+			"a preflight of its own",
 			"WebSockets",
 		],
 	},
