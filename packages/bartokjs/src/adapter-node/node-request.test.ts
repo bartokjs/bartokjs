@@ -12,6 +12,7 @@ import type {
 import type { LambdaEvent } from "../adapter-aws-lambda/lambda-event.ts";
 import type { BunServer } from "../adapter-bun/bun-handler.ts";
 import type { DenoServeInfo } from "../adapter-deno/deno-handler.ts";
+import { RequestAbortedError } from "../request.ts";
 import {
 	NodeRequest,
 	type NodeIncoming,
@@ -488,18 +489,10 @@ describe("text()", () => {
 	});
 });
 
-describe.each([
-	["with listeners", false],
-	["with lazyAbort", true],
-])("reading a body, %s", (_name, lazyAbort) => {
+describe("reading a body", () => {
 	function setup(body: Uint8Array[]) {
 		const req = mockReq({ method: "POST", body });
-		const request = NodeRequest.create(
-			req,
-			mockRes(),
-			mockOwner().owner,
-			lazyAbort,
-		)!;
+		const request = NodeRequest.create(req, mockRes(), mockOwner().owner)!;
 		return { request, req: req as unknown as EventEmitter };
 	}
 
@@ -519,8 +512,32 @@ describe.each([
 		const reading = Promise.resolve(request.text(0));
 		const error = new Error("connection reset");
 		req.emit("error", error);
-		await expect(reading).rejects.toBe(error);
+		const thrown = await reading.catch((e: unknown) => e);
+		expect(thrown).toBeInstanceOf(RequestAbortedError);
+		expect((thrown as Error).cause).toBe(error);
 		expect(request.aborted).toBe(true);
+	});
+
+	// An HTTP/2 request whose stream was reset ends as a whole one does.
+	test("a body that ends after the request was aborted rejects the read", async () => {
+		const { request, req } = setup([Buffer.from("hel")]);
+		(req as unknown as { aborted: boolean }).aborted = true;
+		await expect(Promise.resolve(request.text(0))).rejects.toBeInstanceOf(
+			RequestAbortedError,
+		);
+		expect(request.aborted).toBe(true);
+	});
+
+	test("an error while the stream is read is a RequestAbortedError", async () => {
+		const { request, req } = setup([]);
+		const error = new Error("aborted");
+		const reading = (async () => {
+			for await (const chunk of request.stream) void chunk;
+		})();
+		(req as unknown as { destroy(error: Error): void }).destroy(error);
+		const thrown = await reading.catch((e: unknown) => e);
+		expect(thrown).toBeInstanceOf(RequestAbortedError);
+		expect((thrown as Error).cause).toBe(error);
 	});
 
 	test("a body that is too large rejects with a RangeError", async () => {
@@ -530,28 +547,17 @@ describe.each([
 });
 
 describe("reading a body after the client went away", () => {
-	test("rejects with the error that ended the request", async () => {
-		const req = mockReq({ method: "POST", body: [Buffer.from("x")] });
-		const request = NodeRequest.create(req, mockRes(), mockOwner().owner)!;
-		const error = new Error("connection reset");
-		(req as unknown as EventEmitter).emit("error", error);
-		await expect(Promise.resolve().then(() => request.text(0))).rejects.toBe(
-			error,
-		);
-	});
-
-	test("rejects when the response was destroyed, with lazyAbort", async () => {
+	test("rejects when the response was destroyed", async () => {
 		const res = mockRes();
 		const request = NodeRequest.create(
 			mockReq({ method: "POST", body: [Buffer.from("x")] }),
 			res,
 			mockOwner().owner,
-			true,
 		)!;
 		(res as unknown as { destroyed: boolean }).destroyed = true;
-		await expect(Promise.resolve().then(() => request.text(0))).rejects.toThrow(
-			"The client disconnected",
-		);
+		await expect(
+			Promise.resolve().then(() => request.text(0)),
+		).rejects.toBeInstanceOf(RequestAbortedError);
 	});
 });
 
@@ -707,75 +713,13 @@ describe("toWebRequest()", () => {
 	});
 });
 
+// No listener detects a client that disconnects until the signal is read:
+// until then the response's own state says it.
 describe("abort", () => {
 	function setup() {
 		const req = mockReq();
 		const res = mockRes();
 		const request = NodeRequest.create(req, res, mockOwner().owner)!;
-		return {
-			request,
-			req: req as unknown as EventEmitter,
-			res: res as unknown as EventEmitter & { writableEnded: boolean },
-		};
-	}
-
-	test("is not aborted initially", () => {
-		expect(setup().request.aborted).toBe(false);
-	});
-
-	test("the request stream closing is not an abort", () => {
-		const { request, req } = setup();
-		req.emit("close");
-		expect(request.aborted).toBe(false);
-	});
-
-	test("the response closing before it was ended is an abort", () => {
-		const { request, res } = setup();
-		res.emit("close");
-		expect(request.aborted).toBe(true);
-	});
-
-	test("the response closing after it was ended is not an abort", () => {
-		const { request, res } = setup();
-		res.writableEnded = true;
-		res.emit("close");
-		expect(request.aborted).toBe(false);
-	});
-
-	test("an error on the response is an abort", () => {
-		const { request, res } = setup();
-		res.emit("error", new Error("boom"));
-		expect(request.aborted).toBe(true);
-	});
-
-	test("aborts a signal created before the abort, with the reason", () => {
-		const { request, req } = setup();
-		const signal = request.abortSignal;
-		expect(signal.aborted).toBe(false);
-
-		const reason = new Error("boom");
-		req.emit("error", reason);
-
-		expect(signal.aborted).toBe(true);
-		expect(signal.reason).toBe(reason);
-	});
-
-	test("returns an already-aborted signal when accessed after the abort", () => {
-		const { request, req } = setup();
-		const reason = new Error("boom");
-		req.emit("error", reason);
-
-		const signal = request.abortSignal;
-		expect(signal.aborted).toBe(true);
-		expect(signal.reason).toBe(reason);
-	});
-});
-
-describe("abort with lazyAbort", () => {
-	function setup() {
-		const req = mockReq();
-		const res = mockRes();
-		const request = NodeRequest.create(req, res, mockOwner().owner, true)!;
 		return {
 			request,
 			req: req as unknown as EventEmitter,
@@ -791,15 +735,6 @@ describe("abort with lazyAbort", () => {
 		res.listenerCount("error") +
 		req.listenerCount("error");
 
-	test("without it, the listeners are attached at once", () => {
-		const req = mockReq();
-		const res = mockRes();
-		NodeRequest.create(req, res, mockOwner().owner);
-		expect(
-			listeners(req as unknown as EventEmitter, res as unknown as EventEmitter),
-		).toBe(3);
-	});
-
 	test("no listener is attached until a signal is asked for", () => {
 		const { request, req, res } = setup();
 		expect(listeners(req, res)).toBe(0);
@@ -813,6 +748,12 @@ describe("abort with lazyAbort", () => {
 
 	test("is not aborted initially", () => {
 		expect(setup().request.aborted).toBe(false);
+	});
+
+	test("the request stream closing is not an abort", () => {
+		const { request, req } = setup();
+		req.emit("close");
+		expect(request.aborted).toBe(false);
 	});
 
 	test("a response destroyed before it was ended is an abort", () => {
@@ -844,27 +785,40 @@ describe("abort with lazyAbort", () => {
 			writableEnded: false,
 			stream,
 		}) as unknown as NodeOutgoing;
-		const request = NodeRequest.create(
-			mockReq(),
-			res,
-			mockOwner().owner,
-			true,
-		)!;
+		const request = NodeRequest.create(mockReq(), res, mockOwner().owner)!;
 		expect(request.aborted).toBe(false);
 		stream.destroyed = true;
 		expect(request.aborted).toBe(true);
 	});
 
-	test("a signal asked for before the abort fires, with the error as its reason", () => {
+	// As on the other runtimes: code that was given a signal goes by the
+	// name of its reason.
+	test("a signal asked for before the abort fires, with the default reason", () => {
 		const { request, req } = setup();
 		const signal = request.abortSignal;
 		expect(signal.aborted).toBe(false);
+		expect(request["~abortReason"]).toBeUndefined();
 
-		const reason = new Error("boom");
-		req.emit("error", reason);
+		req.emit("error", new Error("boom"));
 		expect(signal.aborted).toBe(true);
-		expect(signal.reason).toBe(reason);
+		expect((signal.reason as Error).name).toBe("AbortError");
+		expect(request["~abortReason"]).toBe(signal.reason);
 		expect(request.aborted).toBe(true);
+	});
+
+	test("an error on the response aborts a signal that was asked for", () => {
+		const { request, res } = setup();
+		const signal = request.abortSignal;
+		res.emit("error", new Error("boom"));
+		expect(signal.aborted).toBe(true);
+		expect(request.aborted).toBe(true);
+	});
+
+	test("a signal that was not asked for has no reason", () => {
+		const { request, res } = setup();
+		res.destroyed = true;
+		expect(request.aborted).toBe(true);
+		expect(request["~abortReason"]).toBeUndefined();
 	});
 
 	test("a signal asked for before the abort fires when the response closes", () => {
@@ -888,10 +842,9 @@ describe("abort with lazyAbort", () => {
 });
 
 describe.each([
-	["with listeners", false, false],
-	["with lazyAbort", true, false],
-	["with lazyAbort and a signal", true, true],
-])("abort on a real server, %s", (_name, lazyAbort, useSignal) => {
+	["without a signal", false],
+	["with a signal", true],
+])("abort on a real server, %s", (_name, useSignal) => {
 	// `run` is the client. It is told when the server has read the body,
 	// which is when the work starts: 60 ms, or with `untilClosed` until the
 	// client's connection is gone (two seconds at most), which is what the
@@ -907,12 +860,7 @@ describe.each([
 		const bodyRead = new Promise<void>((resolve) => (read = resolve));
 
 		const server = createServer((req, res) => {
-			const request = NodeRequest.create(
-				req,
-				res,
-				mockOwner().owner,
-				lazyAbort,
-			)!;
+			const request = NodeRequest.create(req, res, mockOwner().owner)!;
 			const signal = useSignal ? request.abortSignal : undefined;
 			void Promise.resolve(request.text(0))
 				.then(() => {

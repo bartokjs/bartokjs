@@ -22,7 +22,7 @@ const app = bartok()
 {"level":"info","time":1797431557181,"requestId":"0190…","method":"GET","path":"/notes/7","route":"/notes/{id}","status":200,"ms":0.6,"msg":"request"}
 ```
 
-- **A request's log line** has the method, the path, the route's pattern, the status, and the duration in milliseconds. Its level depends on the status: `error` from 500, `warn` from 400, and `info` below that. By default, nothing that could be private is logged: no headers and no query string.
+- **A request's log line** has the method, the path, the route's pattern, the status, and the duration in milliseconds. Its level depends on the status: `error` from 500, `warn` from 400, and `info` below that. A request whose client [disconnected](errors.md#when-the-client-disconnects) before there was a response has the status 499, and its line is an `info` line, like the line of a request that succeeded. By default, nothing that could be private is logged: no headers and no query string.
 - **`ctx.log`** has `debug`, `info`, `warn`, and `error`. Each of them takes a message, or fields and a message. `child(fields)` returns a logger that adds those fields to every line. Pass a caught error as the `err` field: `ctx.log.error({ err: error }, "The mail was not sent")`.
 - **With [a request ID](request-id.md) before it**, the request's line and every line that's written through `ctx.log` have the ID.
 - **The lines go to the console**, unless you give `requestLog()` another logger. Each level uses its own console method (`console.info`, `console.warn`…), because platforms tell the levels apart by the method. A line is JSON, except in a terminal, where it's readable text:

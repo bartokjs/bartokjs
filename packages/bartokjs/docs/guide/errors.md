@@ -137,6 +137,18 @@ const app = bartok()
   });
 ```
 
+### When the client disconnects
+
+A client can disconnect before it has its response: Someone closes a tab, a phone loses its connection, a proxy stops waiting. Two things throw when that happens. Reading the request body throws a `RequestAbortedError`, in a body parser like `parseJson()` and anywhere else. And the work that you gave `ctx.request.abortSignal` to, like a `fetch` or a query, throws the signal's reason, which is an `AbortError`.
+
+Neither one is a bug, and Bartok doesn't report it as one. The `onError` hooks and the cleanups run as they do for any error, so a transaction is still rolled back. But the error isn't given to `onUnhandledError`, and the response is an empty 499 instead of an empty 500. Nobody receives that response. Its status is for the code that looks at statuses: The request log writes an `info` line for it, as for a request that succeeded, a trace isn't marked as failed, and an alert on 5xx responses doesn't go off. 499 is the status that nginx logs for a request whose client closed the connection.
+
+Three more things to know:
+
+- **Bartok doesn't stop a handler because the client disconnected.** A handler that doesn't use the signal runs to its end, and its response is discarded. Pass the signal to work that nobody needs once the client is gone, like a slow report. Don't pass it to work that has to finish, like a write that's half done.
+- **Any other error is still a 500, and it's still reported**, even when the client has disconnected in the meantime.
+- **An `onError` hook can tell these errors apart**, with `error instanceof RequestAbortedError` for a body that didn't arrive, and with `ctx.request.aborted` for the work that was given the signal. `RequestAbortedError` is exported from `bartokjs`.
+
 ## Reporting
 
 An error that no hook handled is given to `onUnhandledError`. By default it's printed with `console.error`. To send it to your error tracker instead, pass a function of your own when you start the server:
@@ -168,6 +180,7 @@ An error that an `onError` hook turned into a response is handled, so it doesn't
 3. Bartok and its plugins fail with errors by name, like `schemaMismatch`, and an `errorMap` defines the response for each name.
 4. `onError` turns what was thrown into a response, but the types don't know about it.
 5. An unhandled error is an empty 500 for the client and a call to `onUnhandledError` for you.
+6. A client that disconnects is an empty 499 that nobody receives, and no call to `onUnhandledError`.
 
 <!-- snippets
 import { bartok, errorMap, json, parseJson } from "bartokjs";

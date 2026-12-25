@@ -408,6 +408,12 @@ class SubRequest extends FetchRequest {
 				: (own ?? outer));
 	}
 
+	// The signal that was handed out here is the request's own, the
+	// parent's, or one of both, with the reason of whichever aborted.
+	override get "~abortReason"(): unknown {
+		return this.#signal?.reason ?? super["~abortReason"];
+	}
+
 	protected override keep(promise: Promise<unknown>): void {
 		this.parent.waitUntil(promise);
 	}

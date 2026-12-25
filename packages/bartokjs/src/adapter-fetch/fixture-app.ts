@@ -9,6 +9,7 @@ import { bartok } from "../http.ts";
 import { mount } from "../mount.ts";
 import { parseJson } from "../parse-json.ts";
 import { parseBytes, parseText } from "../parse-raw.ts";
+import { RequestAbortedError, type BaseContext } from "../request.ts";
 import { BartokResponse, empty, html, json, text } from "../response.ts";
 import { file } from "../static/file.ts";
 import { serveStatic } from "../static/serve-static.ts";
@@ -23,6 +24,15 @@ const encode = (value: string) => new TextEncoder().encode(value);
 // What the handlers saw, for the tests to ask about afterwards.
 export const log: string[] = [];
 export const reported: string[] = [];
+
+// What a run reports, for each fixture to give to `createHandler()`. It
+// is kept for the routes of a client that leaves alone, among what they
+// logged: the other tests ask what the adapter was given.
+export const unhandled = (error: unknown, ctx: BaseContext): void => {
+	if (ctx.request.path.startsWith("/leaving/")) {
+		log.push(`leaving: reported ${String(error)}`);
+	}
+};
 
 // A file for `file()` to send.
 const dir = mkdtempSync(join(tmpdir(), "bartok-fetch-"));
@@ -74,6 +84,57 @@ export const app = bartok()
 			})
 			.get("/redirect", () => Response.redirect("https://example.com/", 302))
 			.get("/fetched", () => fetch("data:text/plain,fetched")),
+	)
+	// A client that disconnects while the run waits for it: what the hooks
+	// are given, and the response that nobody receives.
+	.use(
+		"/leaving",
+		bartok()
+			.afterSerialization((response) => {
+				log.push(`leaving: status ${response.status}`);
+			})
+			.onError((error) => {
+				log.push(
+					`leaving: ${error instanceof RequestAbortedError ? "RequestAbortedError" : String((error as Error).name)}`,
+				);
+			})
+			.post("/text", async ({ request }) => text(await request.text(0)))
+			.post("/bytes", async ({ request }) =>
+				text(String((await request.bytes(1024)).byteLength)),
+			)
+			.post("/json", parseJson(), (ctx) => json({ got: ctx.body }))
+			.post("/chunks", async ({ request }) => {
+				let length = 0;
+				for await (const chunk of request.stream) length += chunk.byteLength;
+				return text(String(length));
+			})
+			// Work that was given the request's signal, and throws its
+			// reason, as `fetch()` does.
+			.get("/signal", async ({ request }) => {
+				const signal = request.abortSignal!;
+				await new Promise((resolve) =>
+					signal.addEventListener("abort", resolve),
+				);
+				signal.throwIfAborted();
+				return text("late");
+			})
+			// And work that throws an error of its own with the reason as
+			// its cause, as Node's timers and streams do.
+			.get("/signal-cause", async ({ request }) => {
+				const signal = request.abortSignal!;
+				await new Promise((resolve) =>
+					signal.addEventListener("abort", resolve),
+				);
+				throw new Error("stopped", { cause: signal.reason });
+			})
+			// An error that has nothing to do with the client's leaving.
+			.get("/bug", async ({ request }) => {
+				const signal = request.abortSignal!;
+				await new Promise((resolve) =>
+					signal.addEventListener("abort", resolve),
+				);
+				throw new Error("a bug, after the client left");
+			}),
 	)
 	.get("/own-request", ({ request }) => {
 		const own = (request.adapter as { request?: Request }).request;

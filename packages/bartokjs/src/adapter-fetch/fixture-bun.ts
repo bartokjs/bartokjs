@@ -2,7 +2,7 @@
 // API, on Bun: `Bun.serve` is given the handler as it is. It prints its
 // port and stops when its input ends.
 import { createFetchHandler } from "./index-bun.ts";
-import { app, reported, untilInputEnds } from "./fixture-app.ts";
+import { app, reported, unhandled, untilInputEnds } from "./fixture-app.ts";
 
 declare const Bun: {
 	serve(options: {
@@ -18,11 +18,14 @@ declare const Bun: {
 
 const server = Bun.serve({
 	port: 0,
-	fetch: createFetchHandler(app.createHandler({ onUnhandledError: () => {} }), {
-		// What only the platform knows is asked of it.
-		remoteAddress: (request) => server.requestIP(request)?.address ?? null,
-		onUnhandledError: (error) => reported.push(String(error)),
-	}),
+	fetch: createFetchHandler(
+		app.createHandler({ onUnhandledError: unhandled }),
+		{
+			// What only the platform knows is asked of it.
+			remoteAddress: (request) => server.requestIP(request)?.address ?? null,
+			onUnhandledError: (error) => reported.push(String(error)),
+		},
+	),
 	error: () => new Response("from the error function", { status: 500 }),
 });
 

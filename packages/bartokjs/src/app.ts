@@ -1841,7 +1841,7 @@ export class App<
 				} catch {
 					// Nothing sensible is left to do with an error from the reporter.
 				}
-				return protocol.createErrorResponse(error);
+				return protocol.createErrorResponse(error, base);
 			}
 			return next(base, new Set(), rewrites + 1, report);
 		};

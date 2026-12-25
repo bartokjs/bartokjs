@@ -35,7 +35,7 @@ propagation.setGlobalPropagator(new W3CTraceContextPropagator());
 
 - **The span is named after the route**, `GET /notes/{id}`, and not after the path, which is different for every note. It has the attributes that the HTTP semantic conventions define for a server: `http.request.method`, `url.path`, `url.scheme`, `http.route`, `http.response.status_code`, and the client's `user_agent.original`. The query string is left out, because that's where secrets end up.
 - **The span joins the caller's trace**, through the request's `traceparent` header, if a propagator is set up.
-- **A status from 500 up is an error**: The span's status is set to error, and `error.type` is the status code. An unhandled error is recorded as the span's exception, and `error.type` is the error's name. A 404 or a 401 is the client's mistake, and not a server error.
+- **A status from 500 up is an error**: The span's status is set to error, and `error.type` is the status code. An unhandled error is recorded as the span's exception, and `error.type` is the error's name. A 404 or a 401 is the client's mistake, and not a server error. A request whose client [disconnected](errors.md#when-the-client-disconnects) has the status 499, and its error isn't recorded.
 - **`attributes` adds attributes.** The function is given the context when the request arrives. A handler adds its own attributes to the active span.
 
   ```ts

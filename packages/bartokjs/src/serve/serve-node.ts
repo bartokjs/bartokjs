@@ -78,8 +78,6 @@ export interface NodeServerOptions
 	 * was in progress (oven-sh/bun#28709), and the option closed it.
 	 */
 	dropPreRequestSockets?: boolean;
-	/** The adapter's option of the same name. See `createNodeListener`. */
-	lazyAbort?: boolean;
 	/**
 	 * Node middleware around the app, as in Connect and Express: a list that
 	 * runs before the app, or `{ before, after }`. The adapter's option of
@@ -164,20 +162,13 @@ class NodeServer extends AbstractServer {
 			platform.cert !== undefined ||
 			platform.pfx !== undefined;
 		super(app, options, secure);
-		const {
-			dropPreRequestSockets,
-			lazyAbort,
-			middleware,
-			backlog,
-			exclusive,
-			...native
-		} = platform;
+		const { dropPreRequestSockets, middleware, backlog, exclusive, ...native } =
+			platform;
 		this.#drop = dropPreRequestSockets === true;
 
 		const listenerOptions: NodeListenerOptions = {
 			...forwardingOf(this.options),
 			unixSocket: unix !== undefined,
-			lazyAbort,
 			middleware,
 			onUnhandledError: this.options.onUnhandledError,
 			waitUntil: this.waitUntil,

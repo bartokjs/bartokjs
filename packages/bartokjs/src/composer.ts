@@ -118,9 +118,18 @@ export interface ResponseProtocol<Typed, Serialized> {
 	/**
 	 * Creates the response for an error that reaches the end of the chain
 	 * without becoming a response. Receives the error, which was already
-	 * reported.
+	 * reported unless `expected()` returned `true` for it, and the context
+	 * that the run started with.
 	 */
-	createErrorResponse(error: unknown): Serialized;
+	createErrorResponse(error: unknown, ctx: any): Serialized;
+	/**
+	 * Returns whether an error that nothing handled is no failure of the
+	 * server, such as the error of a request whose client disconnected.
+	 * Such an error is not reported to `onUnhandledError`. Receives the
+	 * error and the context that the run started with. Without this
+	 * function, every unhandled error is reported. Must not throw.
+	 */
+	expected?(error: unknown, ctx: any): boolean;
 	/**
 	 * Returns the response in a form that a hook can change, which is the
 	 * response itself if a hook can already change it. Called before a hook
@@ -1371,6 +1380,8 @@ export function run<Typed, Serialized>(
 	let cleanups = plan.cleanups;
 
 	const report = (e: unknown): void => {
+		// Nothing is wrong with the server when a client has left.
+		if (protocol.expected?.(e, ctx)) return;
 		try {
 			onUnhandledError(e, ctx);
 		} catch {
@@ -1819,7 +1830,10 @@ export function run<Typed, Serialized>(
 	const serialize = (): Awaitable<Serialized> => {
 		if (hasError) {
 			report(error);
-			return runSerialized(reached - 1, protocol.createErrorResponse(error));
+			return runSerialized(
+				reached - 1,
+				protocol.createErrorResponse(error, ctx),
+			);
 		}
 
 		let r: Serialized;
@@ -1827,14 +1841,17 @@ export function run<Typed, Serialized>(
 			r = protocol.serialize(response as Typed, ctx) as typeof r;
 		} catch (e) {
 			report(e);
-			return runSerialized(reached - 1, protocol.createErrorResponse(e));
+			return runSerialized(reached - 1, protocol.createErrorResponse(e, ctx));
 		}
 		if (typeof (r as Thenable)?.then === "function") {
 			return Promise.resolve(r as any).then(
 				(v) => runSerialized(reached - 1, v),
 				(e) => {
 					report(e);
-					return runSerialized(reached - 1, protocol.createErrorResponse(e));
+					return runSerialized(
+						reached - 1,
+						protocol.createErrorResponse(e, ctx),
+					);
 				},
 			);
 		}
@@ -1863,7 +1880,7 @@ export function run<Typed, Serialized>(
 					r = entry.fn!(serialized, ctxs[entry.index]);
 				} catch (e) {
 					report(e);
-					serialized = protocol.createErrorResponse(e);
+					serialized = protocol.createErrorResponse(e, ctx);
 					i--;
 					continue;
 				}
@@ -1874,7 +1891,10 @@ export function run<Typed, Serialized>(
 						(v) => runSerialized(ci - 1, v === undefined ? current : v),
 						(e) => {
 							report(e);
-							return runSerialized(ci - 1, protocol.createErrorResponse(e));
+							return runSerialized(
+								ci - 1,
+								protocol.createErrorResponse(e, ctx),
+							);
 						},
 					);
 				}
@@ -1894,7 +1914,7 @@ export function run<Typed, Serialized>(
 						r = hooks.afterSerialization(serialized) as typeof r;
 					} catch (e) {
 						report(e);
-						serialized = protocol.createErrorResponse(e);
+						serialized = protocol.createErrorResponse(e, ctx);
 						i--;
 						continue;
 					}
@@ -1905,7 +1925,10 @@ export function run<Typed, Serialized>(
 							(v) => runSerialized(ci - 1, v === undefined ? current : v),
 							(e) => {
 								report(e);
-								return runSerialized(ci - 1, protocol.createErrorResponse(e));
+								return runSerialized(
+									ci - 1,
+									protocol.createErrorResponse(e, ctx),
+								);
 							},
 						);
 					}
@@ -2085,7 +2108,7 @@ function runMiddleware<Typed, Serialized>(
 	// As an `afterSerialization` hook that throws.
 	const threwLate = (e: unknown): Awaitable<Serialized> => {
 		report(e);
-		return runSerialized(i - 1, protocol.createErrorResponse(e));
+		return runSerialized(i - 1, protocol.createErrorResponse(e, ctx));
 	};
 
 	const threw = (e: unknown): Awaitable<Serialized> => {

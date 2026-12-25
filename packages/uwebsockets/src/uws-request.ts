@@ -1,4 +1,9 @@
-import type { Awaitable, BartokRequest, RequestHeaders } from "bartokjs";
+import {
+	RequestAbortedError,
+	type Awaitable,
+	type BartokRequest,
+	type RequestHeaders,
+} from "bartokjs";
 import {
 	HANDLER,
 	isValidHost,
@@ -240,9 +245,7 @@ export class UWebSocketsRequest implements BartokRequest {
 			this.#open = false;
 			if (this.#counted) this.#settle();
 			this.#abortController?.abort();
-			this.#body?.fail(
-				new Error("The client disconnected before the request body was read"),
-			);
+			this.#body?.fail(new RequestAbortedError());
 			const onGone = this.#onGone;
 			this.#onGone = undefined;
 			onGone?.();
@@ -326,6 +329,12 @@ export class UWebSocketsRequest implements BartokRequest {
 		return this.#signal;
 	}
 
+	// A signal that was not made yet cannot have been given to anything,
+	// so nothing can throw its reason.
+	get "~abortReason"(): unknown {
+		return this.#signal?.reason;
+	}
+
 	get bodyUsed(): boolean {
 		return this.#consumed;
 	}
@@ -366,11 +375,7 @@ export class UWebSocketsRequest implements BartokRequest {
 		maxSize: number,
 		finish: (bytes: Buffer, borrowed: boolean) => T,
 	): Promise<T> {
-		if (this.#aborted) {
-			return Promise.reject(
-				new Error("The client disconnected before the request body was read"),
-			);
-		}
+		if (this.#aborted) return Promise.reject(new RequestAbortedError());
 
 		// A body that says it is too large is not read at all.
 		if (maxSize && Number(valueOf(this.#flat, "content-length")) > maxSize) {

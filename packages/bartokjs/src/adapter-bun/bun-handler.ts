@@ -11,6 +11,7 @@ import {
 } from "../forwarding.ts";
 import {
 	clientAddress,
+	RequestAbortedError,
 	type BaseContext,
 	type RequestOwner,
 } from "../request.ts";
@@ -330,11 +331,13 @@ const DEFAULT_MAX_REQUEST_BODY_SIZE = 128 * 1024 * 1024;
 // answered such a request with a 413 itself by then, and what the handler
 // answers is not sent.)
 function overServerLimit(error: unknown): never {
+	// The read's own error is the cause of what a failed read throws.
+	const cause = error instanceof RequestAbortedError ? error.cause : error;
 	if (
-		error instanceof Error &&
-		error.message === "Request body exceeded maxRequestBodySize"
+		cause instanceof Error &&
+		cause.message === "Request body exceeded maxRequestBodySize"
 	) {
-		throw new RangeError("Max size exceeded", { cause: error });
+		throw new RangeError("Max size exceeded", { cause });
 	}
 
 	throw error;

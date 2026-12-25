@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
 import type { ProducedBy } from "./composer.ts";
-import type { BaseContext } from "./request.ts";
+import { RequestAbortedError, type BaseContext } from "./request.ts";
 import {
 	BartokResponse,
 	empty,
@@ -382,12 +382,76 @@ describe("the protocol", () => {
 
 	test("the error response is an empty 500", () => {
 		const thrown = new Error("on purpose");
-		const response = responseProtocol.createErrorResponse(thrown);
+		const response = responseProtocol.createErrorResponse(thrown, {});
 		expect(response.status).toBe(500);
 		expect(response.body).toBeNull();
 		expect(response.headers.get("content-type")).toBeNull();
 		// It says what it is, and has what was thrown.
 		expect(response).toMatchObject({ unhandled: true, thrown, noRoute: false });
+		expect(responseProtocol.expected!(thrown, {})).toBe(false);
+	});
+
+	describe("the error of a request whose client disconnected", () => {
+		// A request whose signal was read and has aborted, and one whose
+		// signal nothing has read.
+		const reason = new DOMException("aborted", "AbortError");
+		const aborted = { request: { "~abortReason": reason } };
+		const unread = { request: { "~abortReason": undefined } };
+
+		const cases: [string, unknown, object][] = [
+			["a failed read of the body", new RequestAbortedError(), unread],
+			[
+				"an error whose cause is a failed read",
+				new Error("upload failed", { cause: new RequestAbortedError() }),
+				unread,
+			],
+			["the reason of the request's signal", reason, aborted],
+			[
+				"an error whose cause is that reason",
+				new Error("The operation was aborted", { cause: reason }),
+				aborted,
+			],
+		];
+
+		test.each(cases)(
+			"%s is expected, and an empty 499",
+			(_name, thrown, ctx) => {
+				expect(responseProtocol.expected!(thrown, ctx)).toBe(true);
+
+				const response = responseProtocol.createErrorResponse(thrown, ctx);
+				expect(response.status).toBe(499);
+				expect(response.body).toBeNull();
+				// Nothing else is given the error.
+				expect(response).not.toHaveProperty("unhandled", true);
+			},
+		);
+
+		test.each([
+			["another error", new Error("a bug"), aborted],
+			[
+				"an AbortError of something else",
+				new DOMException("x", "AbortError"),
+				aborted,
+			],
+			["the reason, when the signal was not read", reason, unread],
+			["a thrown value that is no object", "a string", aborted],
+			["nothing", undefined, unread],
+		])("%s is not", (_name, thrown, ctx) => {
+			expect(responseProtocol.expected!(thrown, ctx)).toBe(false);
+			expect(responseProtocol.createErrorResponse(thrown, ctx).status).toBe(
+				500,
+			);
+		});
+
+		test("a request without the member is asked for its signal", () => {
+			const ctx = { request: { abortSignal: AbortSignal.abort(reason) } };
+			expect(responseProtocol.expected!(reason, ctx)).toBe(true);
+			expect(
+				responseProtocol.expected!(reason, {
+					request: { abortSignal: undefined },
+				}),
+			).toBe(false);
+		});
 	});
 
 	test("a response has no field for a mark that it does not have", () => {

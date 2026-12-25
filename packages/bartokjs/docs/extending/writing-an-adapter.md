@@ -220,7 +220,7 @@ A few of these are worth a word.
 
 **`path` and `queryString` come from outside the class**, already parsed. The path that the router sees has to be in one canonical form, and `parseRequestTarget()`, which we'll call in a moment, is what makes it so. `rewrite()` is given a path that isn't canonical yet, which is what `parseRewriteTarget()` is for. It's behind the [`rewrite()`](../guide/hooks.md#letting-another-route-respond) that a handler returns, and `originalPath` stays what it was.
 
-**The body follows the rules that [parsers](writing-a-parser.md#reading-the-body-yourself) count on.** It can be read once, and the second read is a `TypeError`. A body over `maxSize` is a `RangeError`, and `0` is no limit. Our body is a string that's already in memory, so `bytes` and `text` return without a promise, which they're allowed to.
+**The body follows the rules that [parsers](writing-a-parser.md#reading-the-body-yourself) count on.** It can be read once, and the second read is a `TypeError`. A body over `maxSize` is a `RangeError`, and `0` is no limit. Our body is a string that's already in memory, so `bytes` and `text` return without a promise, which they're allowed to. On a platform where the client can disconnect while the body is being read, a read that fails for that reason throws a `RequestAbortedError`, so that Bartok doesn't report it as a bug.
 
 **`adapter` is how a handler reaches the platform.** Every adapter puts its name there, and what it got from the platform beside it. The `declare module` block gives yours a type, so that `ctx.request.adapter.message` is known when the name is `"message"`.
 

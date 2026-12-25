@@ -2,6 +2,7 @@ import type { Awaitable } from "../composer.ts";
 import {
 	HANDLER,
 	OWN_WAYS,
+	RequestAbortedError,
 	type Adapter,
 	type BartokRequest,
 	type RequestHeaders,
@@ -182,6 +183,11 @@ export abstract class FetchRequest implements BartokRequest {
 	#owner: RequestOwner;
 	#platformLimit: number;
 	#consumed = false;
+	// Whether the platform's signal was handed out. Until then no error can
+	// be its reason, and the signal is not read for one: Deno makes a
+	// request's signal when it is first read, which costs every request
+	// that does so about 6 µs.
+	#signalRead = false;
 
 	/**
 	 * @param platformLimit The largest body, in bytes, that the platform
@@ -233,7 +239,14 @@ export abstract class FetchRequest implements BartokRequest {
 	}
 
 	get abortSignal(): AbortSignal | undefined {
+		this.#signalRead = true;
 		return this.request.signal as AbortSignal | undefined;
+	}
+
+	get "~abortReason"(): unknown {
+		return this.#signalRead
+			? (this.request.signal as AbortSignal | undefined)?.reason
+			: undefined;
 	}
 
 	get bodyUsed(): boolean {
@@ -252,10 +265,9 @@ export abstract class FetchRequest implements BartokRequest {
 		const body = this.request.body;
 		if (body === null) return NO_CHUNKS;
 
-		// Not every runtime can iterate over a stream.
-		return Symbol.asyncIterator in body
-			? (body as unknown as AsyncIterable<Uint8Array>)
-			: chunksOf(body);
+		// Through a reader on every runtime: not every runtime can iterate
+		// over a stream, and what a read throws is looked at.
+		return chunksOf(body);
 	}
 
 	bytes(maxSize: number): Awaitable<Uint8Array> {
@@ -273,8 +285,10 @@ export abstract class FetchRequest implements BartokRequest {
 		// Not every runtime has `bytes()`.
 		const withBytes = request as { bytes?(): Promise<Uint8Array> };
 		return typeof withBytes.bytes === "function"
-			? withBytes.bytes()
-			: request.arrayBuffer().then((buffer) => new Uint8Array(buffer));
+			? withBytes.bytes().then(undefined, failedRead)
+			: request
+					.arrayBuffer()
+					.then((buffer) => new Uint8Array(buffer), failedRead);
 	}
 
 	text(maxSize: number): Awaitable<string> {
@@ -294,7 +308,7 @@ export abstract class FetchRequest implements BartokRequest {
 			);
 		}
 
-		return request.text();
+		return request.text().then(undefined, failedRead);
 	}
 
 	/**
@@ -311,6 +325,9 @@ export abstract class FetchRequest implements BartokRequest {
 	}
 
 	toWebRequest(path?: string): Request {
+		// The platform's request has the platform's signal.
+		this.#signalRead = true;
+
 		if (path === undefined) {
 			// A request without a body can be handed out any number of times.
 			if (this.request.body !== null) this.#consume();
@@ -423,6 +440,16 @@ function tooLarge(): Promise<never> {
 	return Promise.reject(new RangeError("Max size exceeded"));
 }
 
+// What a read of the platform's body threw. A `TypeError` says that the
+// body cannot be read at all (it was read already, or its stream is
+// locked). Anything else says that the body did not arrive whole, and each
+// runtime has an error of its own for that: an `AbortError` on Bun, a
+// `BadResource` on Deno. One more reaction on the platform's promise costs
+// about 20 ns, measured on Bun and on Deno.
+function failedRead(error: unknown): never {
+	throw error instanceof TypeError ? error : new RequestAbortedError(error);
+}
+
 // Reads a body to its end, counting. A body that goes over the limit is
 // cancelled and no longer read; the request can still be answered.
 async function collectWithReader(
@@ -434,7 +461,13 @@ async function collectWithReader(
 	let total = 0;
 
 	for (;;) {
-		const { done, value } = await reader.read();
+		let result;
+		try {
+			result = await reader.read();
+		} catch (error) {
+			failedRead(error);
+		}
+		const { done, value } = result;
 		if (done) break;
 
 		total += value.byteLength;
@@ -459,25 +492,32 @@ async function collectWithReader(
 	return bytes;
 }
 
-// The chunks of a stream, for a runtime whose streams cannot be iterated
-// over. Leaving the loop early cancels the stream.
-async function* chunksOf(
-	body: ReadableStream<Uint8Array>,
-): AsyncGenerator<Uint8Array, void, undefined> {
-	const reader = body.getReader();
-	let finished = false;
-
-	try {
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) {
-				finished = true;
-				return;
-			}
-
-			yield value;
-		}
-	} finally {
-		if (!finished) reader.cancel().catch(() => {});
-	}
+// The chunks of a stream, read through a reader, which is made when the
+// first chunk is asked for. Leaving the loop early cancels the stream. No
+// generator: `read()` gives what an iterator's `next()` gives, and this is
+// as fast as the runtimes' own iteration (measured on Bun and on Deno).
+function chunksOf(body: ReadableStream<Uint8Array>): AsyncIterable<Uint8Array> {
+	return {
+		[Symbol.asyncIterator]() {
+			let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+			return {
+				next() {
+					try {
+						reader ??= body.getReader();
+					} catch (error) {
+						return Promise.reject(error as Error);
+					}
+					return reader.read().then(undefined, failedRead) as Promise<
+						IteratorResult<Uint8Array, undefined>
+					>;
+				},
+				return() {
+					// Whether the cancelling works out is of no interest to
+					// the caller.
+					reader?.cancel().catch(() => {});
+					return Promise.resolve({ done: true, value: undefined });
+				},
+			};
+		},
+	};
 }

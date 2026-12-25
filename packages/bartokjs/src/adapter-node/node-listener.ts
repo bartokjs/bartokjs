@@ -78,8 +78,6 @@ export function createNodeListener(
 		closingSignal: options.closingSignal,
 	};
 
-	const lazyAbort = options.lazyAbort === true;
-
 	// Behind a proxy the requests are of a class that says what the proxy
 	// says. Which it is is settled here, once.
 	const forwarding = createForwarding(options);
@@ -92,7 +90,7 @@ export function createNodeListener(
 	handler.prepare(["request"]);
 
 	return (req, res) => {
-		const request = RequestClass.create(req, res, owner, lazyAbort);
+		const request = RequestClass.create(req, res, owner);
 		if (!request) {
 			res.statusCode = 400;
 			res.end();
@@ -112,12 +110,13 @@ export function createNodeListener(
 				// would be one more promise for every request that waits.
 				result.then(
 					(response) => {
-						// With `lazyAbort` nothing listens, and a response that has
-						// been ended no longer says whether the client had left
-						// before. So it is looked at now, and the request keeps
-						// what it sees. A response that is at hand at once needs no
-						// look: nothing can have happened since the request came.
-						if (lazyAbort) void request.aborted;
+						// Nothing listens for a client that disconnects unless the
+						// signal was read, and a response that has been ended no
+						// longer says whether the client had left before. So it is
+						// looked at now, and the request keeps what it sees. A
+						// response that is at hand at once needs no look: nothing
+						// can have happened since the request came.
+						void request.aborted;
 						try {
 							write(res as ServerResponse, response, report, ctx);
 						} catch (error) {
@@ -202,8 +201,6 @@ function nodeMiddleware(
 		closingSignal: options.closingSignal,
 	};
 
-	const lazyAbort = options.lazyAbort === true;
-
 	// Whether what a run reports would only be printed. An error that is
 	// handed to `next` is then not printed here as well: who gets it does
 	// that.
@@ -217,7 +214,7 @@ function nodeMiddleware(
 	handler.prepare(["request"]);
 
 	return (req, res, next) => {
-		const request = RequestClass.create(req, res, owner, lazyAbort);
+		const request = RequestClass.create(req, res, owner);
 		if (!request) {
 			res.statusCode = 400;
 			res.end();
@@ -296,7 +293,7 @@ function nodeMiddleware(
 
 			if (result instanceof Promise) {
 				result.then((response) => {
-					if (lazyAbort) void request.aborted;
+					void request.aborted;
 					try {
 						answer(response);
 					} catch (error) {
@@ -413,7 +410,7 @@ function createListenerWithMiddleware(
 
 	const tell = (req: NodeIncoming, res: NodeOutgoing, error: unknown): void => {
 		try {
-			const request = RequestClass.create(req, res, owner, true);
+			const request = RequestClass.create(req, res, owner);
 			if (request) {
 				report(error, { request });
 			} else {
@@ -563,19 +560,6 @@ export interface NodeListenerOptions extends ListenerForwardingOptions {
 	 * Without this option, the listener has no code for middleware.
 	 */
 	middleware?: NodeMiddlewareOption;
-	/**
-	 * Attaches no listeners that detect a disconnecting client.
-	 * `request.aborted` is then read from the response's state, and the
-	 * listeners are attached only when `request.abortSignal` is first read.
-	 * This saved about 2 percent under load in measurements.
-	 *
-	 * In exchange, a signal that is first read after the client disconnected
-	 * has the default reason, not the original error. Off by default.
-	 *
-	 * A client that disconnects after the response ended does not abort the
-	 * request, with or without this option.
-	 */
-	lazyAbort?: boolean;
 	/**
 	 * Receives the errors that happen while a response is being sent, such
 	 * as a header that the platform rejected or a body that failed, and the

@@ -43,7 +43,8 @@ const options = defineMeta<false | LogLevel>(undefined, "log");
  * ```
  *
  * A request that failed is still logged at the level of its status, unless
- * the route has no line.
+ * the route has no line. A request whose client disconnected (a 499) is
+ * logged at the route's level.
  */
 export function logOptions(option: false | LogLevel) {
 	return meta(options, option);
@@ -65,9 +66,10 @@ export function logOptions(option: false | LogLevel) {
  *
  * The line has the method, the path, the route's pattern, the status, and
  * the duration in milliseconds. Its level depends on the status: `error`
- * from 500, `warn` from 400, and `info` below that. With a `requestId()`
- * before it, the line and every line that is written through `ctx.log`
- * have the ID.
+ * from 500, `warn` from 400, and `info` below that. A request whose client
+ * disconnected has the status 499, and its line is an `info` line too.
+ * With a `requestId()` before it, the line and every line that is written
+ * through `ctx.log` have the ID.
  *
  * The line is written when the response exists, not when it has been
  * sent. For a streamed body, the duration is the time until the headers.
@@ -92,8 +94,13 @@ export function requestLog(given: RequestLogOptions = {}) {
 			const rest = next(log);
 
 			const write = (status: number): void => {
+				// A 499 is a client that disconnected, which is no failure.
 				const level: LogLevel =
-					status >= 500 ? "error" : status >= 400 ? "warn" : (option ?? "info");
+					status >= 500
+						? "error"
+						: status >= 400 && status !== 499
+							? "warn"
+							: (option ?? "info");
 				const request = ctx.request;
 				const line: Record<string, unknown> = {
 					method: request.method,

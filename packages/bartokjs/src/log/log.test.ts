@@ -8,7 +8,14 @@ import {
 	vi,
 } from "vitest";
 import { createFetchHandler } from "../adapter-fetch/index.ts";
-import { bartok, fail, json, NO_MATCH, text } from "../index.ts";
+import {
+	bartok,
+	fail,
+	json,
+	NO_MATCH,
+	RequestAbortedError,
+	text,
+} from "../index.ts";
 import { requestId } from "../request-id/index.ts";
 import { timeout } from "../timeout/index.ts";
 import {
@@ -205,12 +212,18 @@ describe("requestLog", () => {
 		.get("/throws", () => {
 			throw new Error("boom");
 		})
+		.get("/left", () => {
+			throw new RequestAbortedError();
+		})
 		.get("/health", logOptions(false), (ctx) => {
 			ctx.log.info("asked");
 			return text("ok");
 		})
 		.get("/quiet", logOptions("debug"), () => text("ok"))
 		.get("/quiet-fails", logOptions("debug"), (ctx) => fail(ctx, "no", 409))
+		.get("/quiet-left", logOptions("debug"), () => {
+			throw new RequestAbortedError();
+		})
 		.get("/declines/{x}", () => NO_MATCH)
 		.get("/declines{+rest}", () => text("second"));
 
@@ -248,6 +261,20 @@ describe("requestLog", () => {
 			["warn", 404],
 			["error", 500],
 		]);
+	});
+
+	// The response that nobody receives is a 499, which is no failure of
+	// the server nor a mistake of the client: its line is as one for a
+	// request that went well.
+	it("writes a request whose client disconnected as a 499, at the level of a request that went well", async () => {
+		const get = client(app);
+		await get("/left");
+		expect(parsed().map((line) => [line.via, line.status])).toEqual([
+			["info", 499],
+		]);
+		written = [];
+		await get("/quiet-left");
+		expect(written).toEqual([]);
 	});
 
 	it("writes none for a route that says so, which has its logger still", async () => {

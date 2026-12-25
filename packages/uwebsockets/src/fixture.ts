@@ -6,6 +6,7 @@ import uWS from "uWebSockets.js";
 import {
 	app,
 	reported,
+	unhandled,
 	untilInputEnds,
 } from "../../bartokjs/src/adapter-fetch/fixture-app.ts";
 import { createUWebSocketsHandler } from "./uws-handler.ts";
@@ -27,7 +28,7 @@ uWS
 	.any(
 		"/*",
 		createUWebSocketsHandler(
-			withAdapter.createHandler({ onUnhandledError: () => {} }),
+			withAdapter.createHandler({ onUnhandledError: unhandled }),
 			{ onUnhandledError: (error) => reported.push(String(error)) },
 		),
 	)

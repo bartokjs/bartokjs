@@ -5,6 +5,7 @@ import {
 	app,
 	log,
 	reported,
+	unhandled,
 } from "../../../../packages/bartokjs/src/adapter-fetch/fixture-app.ts";
 import { bartok } from "../../../../packages/bartokjs/src/http.ts";
 import { json } from "../../../../packages/bartokjs/src/response.ts";
@@ -46,7 +47,7 @@ const worker = bartok()
 
 export default {
 	fetch: createCloudflareHandler(
-		worker.createHandler({ onUnhandledError: () => {} }),
+		worker.createHandler({ onUnhandledError: unhandled }),
 		{ onUnhandledError: (error) => reported.push(String(error)) },
 	),
 };

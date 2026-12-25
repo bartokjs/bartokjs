@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { describeFetchAdapter } from "../adapter-fetch/suite.ts";
 import { chain } from "../http.ts";
+import { RequestAbortedError } from "../request.ts";
 import { BartokResponse, FILE, text } from "../response.ts";
 import { createDenoHandler, type DenoServeInfo } from "./deno-handler.ts";
 
@@ -44,6 +45,35 @@ describe("the signal of a request", () => {
 		const response = await createDenoHandler(asking)(second.request, info);
 		expect(await response.text()).toBe("false");
 		expect(second.reads).toBe(1);
+	});
+
+	// Deno prints a notice when a signal is first read, and a signal costs
+	// a request about 6 µs.
+	test("is not read for an error that nothing handled, unless the program read it", async () => {
+		const throwing = chain().createHandler(() => {
+			throw new Error("a bug");
+		});
+		const options = { onUnhandledError: () => {} };
+
+		const first = watched();
+		const answer = await createDenoHandler(throwing, options)(
+			first.request,
+			info,
+		);
+		expect(answer.status).toBe(500);
+		expect(first.reads).toBe(0);
+
+		// A read of the body that fails is known by itself.
+		const failing = chain().createHandler(() => {
+			throw new RequestAbortedError();
+		});
+		const second = watched();
+		const response = await createDenoHandler(failing, options)(
+			second.request,
+			info,
+		);
+		expect(response.status).toBe(499);
+		expect(second.reads).toBe(0);
 	});
 
 	test("is read for every request with `lazyAbort: false`", async () => {

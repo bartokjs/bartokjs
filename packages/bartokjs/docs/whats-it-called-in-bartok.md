@@ -55,6 +55,7 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 | `trust proxy`, `trustProxy`, `X-Forwarded-For`                    | [The `proxy` option](reference/serve.md#behind-a-proxy)                                 |
 | `req.raw`, `c.req.raw`, the original request                      | `ctx.request.adapter`, or `ctx.request.toWebRequest()` for a Fetch API `Request`        |
 | `c.executionCtx.waitUntil()`                                      | `ctx.request.waitUntil()`                                                               |
+| `req.on("close")`, Fastify's `onRequestAbort`, `c.req.raw.signal` | [`ctx.request.abortSignal`](guide/errors.md#when-the-client-disconnects)                |
 
 ## Responses
 

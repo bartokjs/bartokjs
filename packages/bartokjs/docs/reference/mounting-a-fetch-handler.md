@@ -82,7 +82,7 @@ const app = bartok()
 
 ## Creating the `Request` yourself
 
-On Node, most of a mount's cost is creating the `Request`. For a library that does real work for each request, such as Better Auth, that's a few percent, and not worth acting on. For a small app that's mounted as it is and called very often, it can make a difference of a third more requests per second. `toRequest` is for that case: It creates the `Request` that the handler receives, in place of `request.toWebRequest(path)`.
+On Node, most of a mount's cost is creating the `Request`, and about half of that is the `Request`'s signal, which tells the handler that the client disconnected. For a library that does real work for each request, such as Better Auth, that's a few percent, and not worth acting on. For a small app that's mounted as it is and called very often, it can make a difference of a third more requests per second. `toRequest` is for that case: It creates the `Request` that the handler receives, in place of `request.toWebRequest(path)`.
 
 ```ts
 import { bartok, mount } from "bartokjs";
@@ -101,7 +101,7 @@ const app = bartok().use(
 );
 ```
 
-This example uses the request class of [srvx](https://srvx.h3.dev) for Node. Its objects are compatible with `Request`, and they only read Node's request when something accesses them. Bartok doesn't have such a class of its own.
+This example uses the request class of [srvx](https://srvx.h3.dev) for Node. Its objects are compatible with `Request`, and they only read Node's request when something accesses them. Such an object creates its signal when the handler first reads it, so a handler that never reads the signal doesn't pay for one. Bartok doesn't have such a class of its own.
 
 - **`path` is the path that the handler should see,** without the prefix unless `stripPrefix` is `false`. A request that takes its URL from Node's request, as this one does, can't be given a different path. That's why the mounted app is configured with the path where it's served (`basePath("/hono")`), and the prefix isn't stripped.
 - **Whatever such an object can't do is between that object and the handler.** This one isn't a `Request` for Node itself: `new Request(request)` fails for it, and so does a handler that copies its request that way.

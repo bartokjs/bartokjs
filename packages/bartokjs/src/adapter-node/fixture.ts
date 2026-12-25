@@ -4,11 +4,16 @@
 // this one.
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { app, reported, untilInputEnds } from "../adapter-fetch/fixture-app.ts";
+import {
+	app,
+	reported,
+	unhandled,
+	untilInputEnds,
+} from "../adapter-fetch/fixture-app.ts";
 import { createNodeListener } from "./node-listener.ts";
 
 const server = createServer(
-	createNodeListener(app.createHandler({ onUnhandledError: () => {} }), {
+	createNodeListener(app.createHandler({ onUnhandledError: unhandled }), {
 		onUnhandledError: (error) => reported.push(String(error)),
 	}),
 );

@@ -537,7 +537,7 @@ describe("createUWebSocketsHandler()", () => {
 			for (let n = 0; n < 400 && log.length === 0; n++) await sleep(5);
 
 			expect(log).toEqual([
-				"upload: Error: The client disconnected before the request body was read, aborted = true",
+				"upload: RequestAbortedError: The client disconnected before the request body was read, aborted = true",
 			]);
 		});
 	});

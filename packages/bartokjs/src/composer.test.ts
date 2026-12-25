@@ -1549,6 +1549,71 @@ describe("unhandled errors", () => {
 	});
 });
 
+describe("an error that the protocol expects", () => {
+	class Gone extends Error {}
+
+	const quiet = defineComposer<Typed, Serialized>({
+		...protocol,
+		expected: (error, ctx: { tolerant?: boolean }) =>
+			error instanceof Gone && ctx.tolerant === true,
+		createErrorResponse: (error, ctx: { tolerant?: boolean }) =>
+			new Serialized(
+				"Internal Server Error",
+				error instanceof Gone && ctx.tolerant ? 499 : 500,
+			),
+	});
+
+	function handlerFor(reported: unknown[]) {
+		const seen: string[] = [];
+		const handler = quiet<{ tolerant?: boolean; throws?: "late" }>()
+			.onError(() => {
+				seen.push("onError");
+			})
+			.onCleanup(() => {
+				seen.push("cleanup");
+			})
+			.afterSerialization((_response, ctx) => {
+				if (ctx.throws === "late") throw new Gone("late");
+			})
+			.createHandler(
+				() => {
+					throw new Gone("gone");
+				},
+				{ onUnhandledError: (error) => reported.push(error) },
+			);
+		return { handler, seen };
+	}
+
+	test("is not reported, and the hooks run as for any error", async () => {
+		const reported: unknown[] = [];
+		const { handler, seen } = handlerFor(reported);
+
+		const response = await handler({ tolerant: true });
+		expect(response.status).toBe(499);
+		expect(seen).toEqual(["onError", "cleanup"]);
+		expect(reported).toEqual([]);
+	});
+
+	test("is asked with the context that the run started with", async () => {
+		const reported: unknown[] = [];
+		const { handler } = handlerFor(reported);
+
+		const response = await handler({});
+		expect(response.status).toBe(500);
+		expect(reported).toHaveLength(1);
+		expect(reported[0]).toBeInstanceOf(Gone);
+	});
+
+	test("is not reported either when a hook of the serialized response throws it", async () => {
+		const reported: unknown[] = [];
+		const { handler } = handlerFor(reported);
+
+		const response = await handler({ tolerant: true, throws: "late" });
+		expect(response.status).toBe(499);
+		expect(reported).toEqual([]);
+	});
+});
+
 describe("the `onUnhandledError` that a run is given", () => {
 	const throwing = () => {
 		throw new Error("boom");

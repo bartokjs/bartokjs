@@ -31,6 +31,7 @@ More things to know:
 
 - **What's timed is the handler and the hooks after the timeout**, until there's a response. A body that's streamed afterwards isn't timed, so server-sent events and downloads aren't cut off.
 - **Put it after what every response needs**, like CORS and the log, so the 503 gets its headers and its line. Put it before everything that can be slow.
+- **A client that disconnects doesn't abort `ctx.timeout.signal`.** `ctx.request.abortSignal` is the signal for that. See [Errors](errors.md#when-the-client-disconnects) for what happens to such a request.
 - **The 503 goes by the name `timeout`** in your [error map](errors.md#errors-by-name), if you'd like it to have a body. It's also in the types of the routes, so the typed client knows that it can happen.
 
 ## Rate limits

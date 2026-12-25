@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import {
 	connect as connectHttp2,
+	constants,
 	createServer as createHttp2Server,
 	type ClientHttp2Session,
 	type Http2Server,
@@ -18,6 +19,7 @@ import {
 	type ResponseBody,
 } from "../response.ts";
 import { chain } from "../http.ts";
+import { RequestAbortedError } from "../request.ts";
 import { createNodeListener } from "./node-listener.ts";
 
 // Whether the stream of "/stream-watched" was read.
@@ -469,10 +471,11 @@ describe.each([
 	});
 });
 
-describe("createNodeListener with lazyAbort", () => {
-	async function errorListeners(lazyAbort: boolean): Promise<number> {
+// Listeners for every request cost about 2 percent under load.
+describe("createNodeListener and a client that disconnects", () => {
+	async function errorListeners(): Promise<number> {
 		let count = -1;
-		const listener = createNodeListener(handler, { lazyAbort });
+		const listener = createNodeListener(handler);
 		const server = createServer((req, res) => {
 			listener(req, res);
 			count = res.listenerCount("error");
@@ -492,17 +495,12 @@ describe("createNodeListener with lazyAbort", () => {
 	}
 
 	test("attaches no listener to the response", async () => {
-		expect(await errorListeners(true)).toBe(0);
-	});
-
-	test("without it, one is attached", async () => {
-		expect(await errorListeners(false)).toBe(1);
+		expect(await errorListeners()).toBe(0);
 	});
 
 	// What a request says after its response, to something that was given to
 	// `waitUntil`. Nothing reads `aborted` before the response is written.
 	async function afterResponse(
-		lazyAbort: boolean,
 		leave: boolean,
 	): Promise<{ aborted: boolean; signal: boolean }> {
 		const sleep = (ms: number) =>
@@ -529,7 +527,7 @@ describe("createNodeListener with lazyAbort", () => {
 			return text("slow");
 		});
 
-		const server = createServer(createNodeListener(slow, { lazyAbort }));
+		const server = createServer(createNodeListener(slow));
 		await new Promise<void>((resolve) =>
 			server.listen(0, "127.0.0.1", resolve),
 		);
@@ -548,25 +546,19 @@ describe("createNodeListener with lazyAbort", () => {
 		}
 	}
 
-	test.each([true, false])(
-		"a client that left before the response is still gone after it (lazyAbort: %s)",
-		async (lazyAbort) => {
-			expect(await afterResponse(lazyAbort, true)).toEqual({
-				aborted: true,
-				signal: true,
-			});
-		},
-	);
+	test("a client that left before the response is still gone after it", async () => {
+		expect(await afterResponse(true)).toEqual({
+			aborted: true,
+			signal: true,
+		});
+	});
 
-	test.each([true, false])(
-		"a client that stayed has not left after the response (lazyAbort: %s)",
-		async (lazyAbort) => {
-			expect(await afterResponse(lazyAbort, false)).toEqual({
-				aborted: false,
-				signal: false,
-			});
-		},
-	);
+	test("a client that stayed has not left after the response", async () => {
+		expect(await afterResponse(false)).toEqual({
+			aborted: false,
+			signal: false,
+		});
+	});
 });
 
 describe("a client that is gone", () => {
@@ -823,6 +815,67 @@ describe("on HTTP/2", () => {
 		// The session goes on.
 		expect((await get("/")).body).toBe("Hi");
 	});
+});
+
+// A client of HTTP/2 that resets its stream while the body is sent. Node's
+// request then ends as a whole one does, with the part that arrived.
+describe("a body over HTTP/2 that the client breaks off", () => {
+	const seen: string[] = [];
+
+	const reading = chain()
+		.afterSerialization((response) => {
+			seen.push(`status ${response.status}`);
+		})
+		.onError((error) => {
+			seen.push(error instanceof RequestAbortedError ? "aborted" : "another");
+		})
+		.createHandler(async ({ request }) => {
+			if (request.path === "/text") return text(await request.text(0));
+
+			let length = 0;
+			for await (const chunk of request.stream) length += chunk.byteLength;
+			return text(String(length));
+		});
+
+	test.each(["/text", "/stream"])(
+		"the read of %s fails, and nothing is reported",
+		async (path) => {
+			seen.length = 0;
+			const reported: unknown[] = [];
+			const server = createHttp2Server(
+				createNodeListener(reading, {
+					onUnhandledError: (error) => reported.push(error),
+				}),
+			);
+			await new Promise<void>((resolve) =>
+				server.listen(0, "127.0.0.1", resolve),
+			);
+			const { port } = server.address() as AddressInfo;
+			const session = connectHttp2(`http://127.0.0.1:${port}`);
+			session.on("error", () => {});
+
+			try {
+				const stream = session.request({
+					":method": "POST",
+					":path": path,
+					"content-length": "100",
+				});
+				stream.on("error", () => {});
+				await new Promise((resolve) => stream.write("hello", resolve));
+				await new Promise((resolve) => setTimeout(resolve, 30));
+				stream.close(constants.NGHTTP2_CANCEL);
+
+				for (let waited = 0; waited < 300 && seen.length < 2; waited++) {
+					await new Promise((resolve) => setTimeout(resolve, 10));
+				}
+				expect(seen).toEqual(["aborted", "status 499"]);
+				expect(reported).toEqual([]);
+			} finally {
+				session.destroy();
+				server.close();
+			}
+		},
+	);
 });
 
 // The body of a Fetch `Response` is a stream, whatever it was made of.

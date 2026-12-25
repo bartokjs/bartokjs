@@ -135,8 +135,19 @@ export interface BartokRequest {
 	 * Aborts when the client disconnects before the response is finished.
 	 * `undefined` on a platform that does not report disconnects, which
 	 * `fetch()` and similar APIs treat as no signal.
+	 *
+	 * An error that the signal's reason causes and that nothing handles is
+	 * not reported as an unhandled error. See {@link RequestAbortedError}.
 	 */
 	readonly abortSignal: AbortSignal | undefined;
+
+	/**
+	 * The reason of `abortSignal`, if the signal was read and has aborted,
+	 * and `undefined` otherwise. Reading it never creates the signal. A
+	 * request without this member is asked for its `abortSignal` instead.
+	 * For the packages themselves.
+	 */
+	readonly "~abortReason"?: unknown;
 
 	// --- Body ---
 
@@ -147,7 +158,8 @@ export interface BartokRequest {
 	 * The body as a stream of byte chunks. Reading the stream uses the body,
 	 * as `bytes()` and `text()` do, and they throw after it. Once one of them
 	 * or `toWebRequest()` has read the body, reading the stream fails with a
-	 * `TypeError`.
+	 * `TypeError`. If the client disconnects before the whole body arrived,
+	 * reading the stream fails with a {@link RequestAbortedError}.
 	 */
 	readonly stream: AsyncIterable<Uint8Array>;
 
@@ -160,6 +172,8 @@ export interface BartokRequest {
 	 * @throws {TypeError} If the body has already been read.
 	 * @throws {RangeError} If the body is larger than `maxSize`. A response,
 	 * such as a 413, can still be sent to the request.
+	 * @throws {RequestAbortedError} If the client disconnected before the
+	 * whole body arrived.
 	 */
 	bytes(maxSize: number): Awaitable<Uint8Array>;
 
@@ -172,6 +186,8 @@ export interface BartokRequest {
 	 * @throws {TypeError} If the body has already been read.
 	 * @throws {RangeError} If the body is larger than `maxSize`. A response,
 	 * such as a 413, can still be sent to the request.
+	 * @throws {RequestAbortedError} If the client disconnected before the
+	 * whole body arrived.
 	 */
 	text(maxSize: number): Awaitable<string>;
 
@@ -223,6 +239,52 @@ export interface BartokRequest {
 	 * is given a `closingSignal`.
 	 */
 	readonly closingSignal: AbortSignal | undefined;
+}
+
+/**
+ * The error that reading a request's body throws when the client
+ * disconnected before the whole body arrived. `bytes()`, `text()`, and
+ * `stream` of a request throw it on every platform, and so do the body
+ * parsers. `cause` is the platform's own error, if there was one.
+ *
+ * A run that fails with this error is not a failure of the server. The
+ * `onError` hooks and the cleanups run as for any error. The error is not
+ * reported to `onUnhandledError`, and the response, which no client
+ * receives, is an empty 499 instead of the 500.
+ *
+ * The same applies to a run that fails with the reason of the request's
+ * `abortSignal`, or with an error whose `cause` is that reason: what a
+ * `fetch()` or a timer throws that was given the signal.
+ */
+export class RequestAbortedError extends Error {
+	constructor(cause?: unknown) {
+		super(
+			"The client disconnected before the request body was read",
+			cause === undefined ? undefined : { cause },
+		);
+		this.name = "RequestAbortedError";
+	}
+}
+
+/**
+ * Returns whether an error is the result of the client's disconnecting: a
+ * {@link RequestAbortedError}, or the reason that the request's signal
+ * aborted with, or an error whose `cause` is one of the two.
+ */
+export function isClientAbort(error: unknown, request: BartokRequest): boolean {
+	if (error instanceof RequestAbortedError) return true;
+
+	const cause = (error as { cause?: unknown } | null | undefined)?.cause;
+	if (cause instanceof RequestAbortedError) return true;
+
+	// A request of an adapter that does not have the member is asked for
+	// its signal, which may create one.
+	const reason =
+		"~abortReason" in request
+			? request["~abortReason"]
+			: request.abortSignal?.reason;
+
+	return reason !== undefined && (error === reason || cause === reason);
 }
 
 /**

@@ -20,7 +20,6 @@ const onNode = serveOnNode(
 	{ port: 3000 },
 	{
 		middleware: [],
-		lazyAbort: true,
 		dropPreRequestSockets: true,
 		keepAliveTimeout: 5000,
 		maxHeaderSize: 32 * 1024,

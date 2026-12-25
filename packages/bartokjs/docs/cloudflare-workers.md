@@ -204,7 +204,7 @@ npx wrangler deploy
 
 Cloudflare's network is in front of every deployed worker, and `cf dev` runs the worker without it. This is what the network does to requests and responses:
 
-- **The worker is told when a client disconnects**: The request's `abortSignal` fires, and a body that's being streamed is ended.
+- **The worker is told when a client disconnects**: The request's `abortSignal` fires, and a body that's being streamed is ended. The worker's invocation ends then. A streamed response that has something to release should release it in a listener on `ctx.request.abortSignal`, and pass work that takes longer to `ctx.request.waitUntil()`. See [Cloudflare's documentation of `Request`](https://developers.cloudflare.com/workers/runtime-apis/request/) for the signal.
 - **A response keeps its `Content-Length`**, and a streamed one arrives while it's produced.
 - **A response whose body fails halfway looks complete to the client.** On a server, the connection is cut off, and the client can tell. Here, the client gets the part that was sent, and a normal end.
 - **The path and the query string arrive as the client sent them**, including a `//` and a `%` that doesn't start an escape in the query. Two things are changed on the way: `.` and `..` segments are resolved, and a space that a client sent without encoding it arrives as `%20`.

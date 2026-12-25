@@ -1,7 +1,7 @@
 // A server for the tests of the handler for any runtime with the Fetch
 // API, on Deno. It prints its port and stops when its input ends.
 import { createFetchHandler } from "./index-deno.ts";
-import { app, reported, untilInputEnds } from "./fixture-app.ts";
+import { app, reported, unhandled, untilInputEnds } from "./fixture-app.ts";
 
 interface Info {
 	remoteAddr: { hostname?: string };
@@ -16,7 +16,7 @@ declare const Deno: {
 };
 
 const handle = createFetchHandler<Info>(
-	app.createHandler({ onUnhandledError: () => {} }),
+	app.createHandler({ onUnhandledError: unhandled }),
 	{
 		// Deno makes the URL of what the client wrote, so the URL does not
 		// say how the server listens.

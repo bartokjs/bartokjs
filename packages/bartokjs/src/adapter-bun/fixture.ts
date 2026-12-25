@@ -2,9 +2,10 @@
 // talk to it over a socket. It prints its port and stops when its input
 // ends.
 import {
+	SERVER_LIMIT,
 	app,
 	reported,
-	SERVER_LIMIT,
+	unhandled,
 	untilInputEnds,
 } from "../adapter-fetch/fixture-app.ts";
 import { json, text } from "../response.ts";
@@ -33,7 +34,7 @@ const server = Bun.serve({
 	port: 0,
 	maxRequestBodySize: SERVER_LIMIT,
 	fetch: createBunHandler(
-		withAdapter.createHandler({ onUnhandledError: () => {} }),
+		withAdapter.createHandler({ onUnhandledError: unhandled }),
 		{
 			maxRequestBodySize: SERVER_LIMIT,
 			onUnhandledError: (error) => reported.push(String(error)),

@@ -1027,6 +1027,68 @@ function runSuite(suite: FetchAdapterSuite): void {
 			]);
 		});
 
+		// A body that says 100 bytes and has 5 of them when the client
+		// leaves.
+		const partOf = (path: string, headers = "Content-Length: 100\r\n") =>
+			`POST ${path} HTTP/1.1\r\nHost: example.com\r\nContent-Type: application/json\r\n${headers}\r\n`;
+
+		test.each([
+			["text()", partOf("/leaving/text") + '{"a":'],
+			["bytes()", partOf("/leaving/bytes") + '{"a":'],
+			["a body parser", partOf("/leaving/json") + '{"a":'],
+			["the stream", partOf("/leaving/chunks") + '{"a":'],
+			[
+				"the stream of a body in chunks",
+				partOf("/leaving/chunks", "Transfer-Encoding: chunked\r\n") +
+					'5\r\n{"a":\r\n',
+			],
+		])(
+			"while %s reads the body: a RequestAbortedError, a 499, and nothing reported",
+			async (_name, request) => {
+				await seen();
+				await raw(request, 30);
+
+				expect(await seenWhen(({ log }) => log.length >= 2)).toEqual({
+					log: ["leaving: RequestAbortedError", "leaving: status 499"],
+					reported: [],
+				});
+			},
+		);
+
+		test.each([
+			["the reason of the request's signal", "/leaving/signal", "AbortError"],
+			[
+				"an error with that reason as its cause",
+				"/leaving/signal-cause",
+				"Error",
+			],
+		])(
+			"work that throws %s: a 499, and nothing reported",
+			async (_name, path, error) => {
+				await seen();
+				await raw(`GET ${path} HTTP/1.1\r\nHost: example.com\r\n\r\n`, 30);
+
+				expect(await seenWhen(({ log }) => log.length >= 2)).toEqual({
+					log: [`leaving: ${error}`, "leaving: status 499"],
+					reported: [],
+				});
+			},
+		);
+
+		test("another error after the client left is a 500, and is reported", async () => {
+			await seen();
+			await raw("GET /leaving/bug HTTP/1.1\r\nHost: example.com\r\n\r\n", 30);
+
+			expect(await seenWhen(({ log }) => log.length >= 3)).toEqual({
+				log: [
+					"leaving: Error",
+					"leaving: reported Error: a bug, after the client left",
+					"leaving: status 500",
+				],
+				reported: [],
+			});
+		});
+
 		test("ends a stream that was being sent", async () => {
 			await seen();
 			await raw("GET /endless HTTP/1.1\r\nHost: example.com\r\n\r\n", 80);

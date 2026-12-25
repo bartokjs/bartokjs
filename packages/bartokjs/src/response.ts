@@ -4,7 +4,11 @@ import {
 	type HeadersInit,
 	type ResponseHeaders,
 } from "./headers.ts";
-import type { BartokRequest, BaseContext } from "./request.ts";
+import {
+	isClientAbort,
+	type BartokRequest,
+	type BaseContext,
+} from "./request.ts";
 
 export type ResponseBody =
 	string | Uint8Array | AsyncIterable<Uint8Array> | null;
@@ -536,8 +540,20 @@ export const responseProtocol: ResponseProtocol<
 	isSerialized: (value): value is SerializedResponse =>
 		hasMark(value, RESPONSE) || value instanceof Response,
 	serialize: (response, ctx) => response.serialize(ctx),
+	// A run whose client has left failed with nothing that is wrong with
+	// the server.
+	expected: (error, ctx: Partial<BaseContext>) =>
+		ctx.request !== undefined && isClientAbort(error, ctx.request),
 	// Empty, as everything is that Bartok answers by itself.
-	createErrorResponse: (error) => {
+	createErrorResponse: (error, ctx: Partial<BaseContext>) => {
+		// Nobody receives the response of a run whose client has left. It
+		// is nginx's "client closed request", so that a log or a count by
+		// status has no failure of the server for it, and it is not marked
+		// as unhandled, so that nothing else is given the error.
+		if (ctx.request !== undefined && isClientAbort(error, ctx.request)) {
+			return new EmptyResponse({ status: 499 });
+		}
+
 		const response = new EmptyResponse({ status: 500 });
 		// For an adapter that has somebody else to give the error to.
 		response.unhandled = true;

@@ -2,7 +2,7 @@
 // it does with OpenTelemetry itself is tested in `tests/integrations`.
 import { beforeEach, describe, expect, it } from "vitest";
 import { createFetchHandler } from "../adapter-fetch/index.ts";
-import { bartok, NO_MATCH, text } from "../index.ts";
+import { bartok, NO_MATCH, RequestAbortedError, text } from "../index.ts";
 import {
 	tracing,
 	type TracingApi,
@@ -118,6 +118,9 @@ function asking(options?: TracingOptions) {
 		.get("/throws", () => {
 			throw new TypeError("boom");
 		})
+		.get("/left", () => {
+			throw new RequestAbortedError();
+		})
 		.get("/throws-a-string", () => {
 			throw "a string";
 		})
@@ -201,6 +204,17 @@ describe("a request without a span", () => {
 
 		expect(spans[1]!.attributes["error.type"]).toBe("500");
 		expect(spans[1]!.exceptions).toEqual(["a string"]);
+	});
+
+	it("is no error, and has no exception, when the client disconnected", async () => {
+		const { ask } = asking();
+		expect(await ask("/left")).toBe(499);
+
+		expect(spans[0]!.status).toBeUndefined();
+		expect(spans[0]!.attributes["http.response.status_code"]).toBe(499);
+		expect(spans[0]!.attributes["error.type"]).toBeUndefined();
+		expect(spans[0]!.exceptions).toEqual([]);
+		expect(spans[0]!.ended).toBe(1);
 	});
 
 	it("says `_OTHER` for a method that the conventions do not know", async () => {

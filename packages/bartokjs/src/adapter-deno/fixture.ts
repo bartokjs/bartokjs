@@ -1,7 +1,12 @@
 // A server for the tests of the Deno adapter, which run it with Deno and
 // talk to it over a socket. It prints its port and stops when its input
 // ends.
-import { app, reported, untilInputEnds } from "../adapter-fetch/fixture-app.ts";
+import {
+	app,
+	reported,
+	unhandled,
+	untilInputEnds,
+} from "../adapter-fetch/fixture-app.ts";
 import { json, text } from "../response.ts";
 import { createDenoHandler, type DenoServeInfo } from "./deno-handler.ts";
 
@@ -34,12 +39,15 @@ const server = Deno.serve(
 		// adapter has reported it, and prints it without this.
 		onError: () => new Response(null, { status: 500 }),
 	},
-	createDenoHandler(withAdapter.createHandler({ onUnhandledError: () => {} }), {
-		// So that a handler that looks late sees a client that has left,
-		// which the suite asks of every adapter.
-		lazyAbort: false,
-		onUnhandledError: (error) => reported.push(String(error)),
-	}),
+	createDenoHandler(
+		withAdapter.createHandler({ onUnhandledError: unhandled }),
+		{
+			// So that a handler that looks late sees a client that has left,
+			// which the suite asks of every adapter.
+			lazyAbort: false,
+			onUnhandledError: (error) => reported.push(String(error)),
+		},
+	),
 );
 
 untilInputEnds(server.addr.port, () => Deno.exit(0));

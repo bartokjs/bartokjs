@@ -45,3 +45,16 @@ Anything that's **thrown** is treated as a bug in the program. Bartok calls the 
 `onUnhandledError(error, ctx)` can be set in two places, and **setting one is enough**. The `onUnhandledError` of `createHandler` receives the errors that happen while the handler runs. The `onUnhandledError` of `serve()`, or of an adapter, receives the errors that happen while a response is being sent, and the errors that a request reports. If you set only one, it receives both kinds. If you set both, each receives its own kind. If you set neither, the error is printed with `console.error`.
 
 `ctx` is the request's context. In the `onUnhandledError` of `serve()`, `ctx` is `undefined` for the few errors that don't belong to a request: an error that `onClosing` throws, a file that Bun can't open, and a web stream that fails on Deno. Those errors go only to the `onUnhandledError` of `serve()`.
+
+## When the client disconnects
+
+A client that disconnects before it has its response makes two things throw. Reading the request's body throws a `RequestAbortedError`, which `bartokjs` exports: `text()`, `bytes()`, `stream`, and every body parser throw it, on every platform, and the platform's own error is its `cause`. Work that was given `request.abortSignal` throws the signal's reason, which is an `AbortError`.
+
+A run that fails with one of these errors isn't treated as a bug:
+
+- **The `onError` hooks and the cleanups run**, as for any error. A response that a hook returns is used, although no client receives it.
+- **The error isn't passed to `onUnhandledError`.**
+- **The response is an empty 499** instead of the empty 500. 499 is the status that nginx logs for a request whose client closed the connection. The [request log](request-log.md) writes an `info` line for it, and [tracing](tracing.md) doesn't mark the span as an error.
+- **Three kinds of error count**: a `RequestAbortedError`, the reason of the request's `abortSignal`, and an error whose `cause` is one of the two. `setTimeout()` of `node:timers/promises` throws an error of the third kind when its signal is aborted. Any other error is a 500 and is reported, even when the client has disconnected.
+- **Bartok doesn't read the signal for this unless the app has read it.** An error can only be the signal's reason if something was given the signal. On Deno, where creating a request's signal is expensive, a failed request doesn't create one.
+- **Bartok doesn't stop a handler because the client disconnected.** A handler that doesn't use the signal runs to its end, and its response is discarded.

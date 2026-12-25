@@ -106,6 +106,8 @@ The stream has no limit. You count the bytes yourself.
 
 A body can be read once. A second read throws a `TypeError`, whichever of the three it is.
 
+If the client disconnects before the whole body has arrived, the read throws a `RequestAbortedError`. Let it through: Bartok [doesn't report it](../guide/errors.md#when-the-client-disconnects) as a bug.
+
 Here's a parser that writes the body to a file as it arrives and gives the handler the path:
 
 ```ts

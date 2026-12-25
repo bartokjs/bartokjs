@@ -56,7 +56,7 @@ A header is something the client can write, unless a proxy that every request go
 
 `requestLog()` does two things. It writes a line when a request is done, and it gives your handlers a logger, `ctx.log`.
 
-The line has the method, the path, the pattern of the route, the status, and the time it took. The level follows the status: `error` from 500 up, `warn` from 400, and `info` for the rest. No header and no query string is written, since those are where tokens and email addresses end up.
+The line has the method, the path, the pattern of the route, the status, and the time it took. The level follows the status: `error` from 500 up, `warn` from 400, and `info` for the rest. A client that disconnected is a 499, which is an `info` line too. No header and no query string is written, since those are where tokens and email addresses end up.
 
 `ctx.log` has `debug`, `info`, `warn`, and `error`. Each takes a message, or some fields and a message. With `requestId()` before it, every line has the ID, which is why you'd use it instead of `console.log`.
 

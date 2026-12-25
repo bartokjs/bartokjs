@@ -45,6 +45,7 @@ export type {
 	BaseContext,
 	RequestHeaders,
 } from "./request.ts";
+export { RequestAbortedError } from "./request.ts";
 
 export type { PathParams } from "./route-pattern.ts";
 

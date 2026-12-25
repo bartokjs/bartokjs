@@ -10,7 +10,12 @@
 // What a function URL does is in `fixture-function-url.ts`.
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { app, reported, untilInputEnds } from "../adapter-fetch/fixture-app.ts";
+import {
+	app,
+	reported,
+	unhandled,
+	untilInputEnds,
+} from "../adapter-fetch/fixture-app.ts";
 import { json, text } from "../response.ts";
 import {
 	fakeAwsLambda,
@@ -55,7 +60,7 @@ const withAdapter = app
 		return text("answered");
 	});
 
-const handler = withAdapter.createHandler({ onUnhandledError: () => {} });
+const handler = withAdapter.createHandler({ onUnhandledError: unhandled });
 const options = {
 	onUnhandledError: (error: unknown) => reported.push(String(error)),
 };
