@@ -13,11 +13,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
 	mkdir,
+	open,
 	readdir,
 	readFile,
 	rename,
 	stat,
 	unlink,
+	utimes,
 	writeFile,
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -155,11 +157,22 @@ export function diskCacheStore(options: DiskCacheStoreOptions): DiskCacheStore {
 		later(() => void unlink(path).catch(() => {}), grace).unref();
 	}
 
+	// Makes a body's file young, before what names it goes. `sweep()` keeps
+	// a body that nothing names while its file is young, and a file's age is
+	// counted from its last change: the body of a response that was stored
+	// an hour ago would be removed by the sweep of any program in the moment
+	// after the response went, under the requests that still have its path.
+	async function renew(path: string): Promise<void> {
+		const now = new Date();
+		await utimes(path, now, now).catch(() => {});
+	}
+
 	async function removeItem(key: string): Promise<void> {
 		const path = pathOf(key);
 		const said = await headerAt(path + ".json");
 		if (said?.key !== key) return;
 
+		if (said.body !== null) await renew(`${path}.${said.body}`);
 		await unlinkIfThere(path + ".json");
 		if (said.body !== null) retire(`${path}.${said.body}`);
 	}
@@ -240,8 +253,24 @@ export function diskCacheStore(options: DiskCacheStoreOptions): DiskCacheStore {
 			// what names it, whole or not at all.
 			const temporary = `${path}.${id}.tmp`;
 			try {
-				if (bytes && size > 0) await writeFile(`${path}.${id}`, bytes);
+				if (bytes && size > 0) {
+					// The body is on the disk before anything names it. After
+					// a power loss the disk could otherwise have the name and
+					// not the bytes, and the response would fail every time
+					// until its time is up. What names it needs no such care:
+					// one that is not whole is no response.
+					const file = await open(`${path}.${id}`, "w");
+					try {
+						await file.writeFile(bytes);
+						await file.sync();
+					} finally {
+						await file.close();
+					}
+				}
 				await writeFile(temporary, JSON.stringify(said));
+				if (before && before.body !== null) {
+					await renew(`${path}.${before.body}`);
+				}
 				await rename(temporary, path + ".json");
 			} catch (error) {
 				await unlinkIfThere(`${path}.${id}`).catch(() => {});
@@ -311,6 +340,7 @@ export function diskCacheStore(options: DiskCacheStoreOptions): DiskCacheStore {
 				for (const { path, said } of kept) {
 					if (size <= maxSize) break;
 
+					if (said.body !== null) await renew(`${path}.${said.body}`);
 					if (await unlinkIfThere(path + ".json")) removed++;
 					if (said.body !== null) retire(`${path}.${said.body}`);
 					size -= said.size;
