@@ -364,6 +364,37 @@ describe("sweep()", () => {
 		);
 	});
 
+	test("keeps the body of a response that went a moment ago, however old its file is", async () => {
+		const { store, directory } = await fresh({ "~grace": 2000 });
+		const keys = ["replaced", "removed", "over the size"];
+		for (const key of keys) await store.setItem(key, entryOf(key), HOUR);
+
+		// They have been there for an hour.
+		const old = new Date(Date.now() - HOUR);
+		for (const name of await filesIn(directory)) {
+			await utimes(join(directory, name), old, old);
+		}
+
+		// Requests are given them, and have not opened the files yet.
+		const found = [];
+		for (const key of keys) found.push((await store.getItem(key))!);
+
+		await store.setItem("replaced", entryOf("another"), HOUR);
+		await store.removeItem("removed");
+		// The sweeps of other programs, which know nothing of what this one
+		// has yet to remove. The first takes away what is left.
+		const limited = diskCacheStore({ directory, maxSize: 0, "~grace": 2000 });
+		expect(await limited.sweep()).toBe(2);
+		expect(await diskCacheStore({ directory, "~grace": 2000 }).sweep()).toBe(0);
+
+		for (const key of keys) expect(await store.getItem(key)).toBeUndefined();
+		for (const [index, key] of keys.entries()) {
+			expect(
+				new TextDecoder().decode(await bytesOf(found[index]!.value.body)),
+			).toBe(key);
+		}
+	});
+
 	test("with `maxSize`, removes the responses that were stored longest ago until the rest fits", async () => {
 		const { store, directory } = await fresh({
 			maxSize: 2500,
