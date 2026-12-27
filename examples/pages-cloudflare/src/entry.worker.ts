@@ -7,5 +7,5 @@ import { pages } from "./routes.gen.ts";
 const app = bartok().use(pages);
 
 export default {
-	fetch: createCloudflareHandler(app.createHandler()),
+	fetch: createCloudflareHandler(app),
 };

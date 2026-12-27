@@ -82,7 +82,7 @@ import { createCloudflareHandler } from "bartokjs/cloudflare";
 import { app } from "./server.ts";
 
 export default {
-  fetch: createCloudflareHandler(app.createHandler()),
+  fetch: createCloudflareHandler(app),
 };
 ```
 

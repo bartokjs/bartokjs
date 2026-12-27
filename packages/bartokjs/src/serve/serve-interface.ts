@@ -1,15 +1,7 @@
-import type { Handler } from "../composer.ts";
 import type { ForwardingOptions } from "../forwarding.ts";
-import type { BaseContext } from "../request.ts";
-import type { SerializedResponse } from "../response.ts";
+import type { BaseContext, Servable } from "../request.ts";
 
-/**
- * Values that `serve()` accepts: a handler, or an object whose
- * `createHandler()` takes no arguments, such as an app.
- */
-export type Servable =
-	| Handler<BaseContext, SerializedResponse, any>
-	| { createHandler(): Handler<BaseContext, SerializedResponse, any> };
+export type { Servable };
 
 /**
  * Options of `serve()` that every runtime supports.

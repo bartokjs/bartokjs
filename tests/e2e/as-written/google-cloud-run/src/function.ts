@@ -5,4 +5,4 @@ import { http } from "@google-cloud/functions-framework";
 import { createNodeListener } from "bartokjs/node";
 import { appWithFiles } from "./app.ts";
 
-http("app", createNodeListener(appWithFiles.createHandler(), { proxy: 1 }));
+http("app", createNodeListener(appWithFiles, { proxy: 1 }));

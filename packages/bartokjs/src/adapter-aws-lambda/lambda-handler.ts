@@ -7,7 +7,7 @@ import {
 	type ForwardingOptions,
 } from "../forwarding.ts";
 import { parseRequestTarget } from "../request-target.ts";
-import type { BaseContext } from "../request.ts";
+import { handlerOf, type BaseContext, type Servable } from "../request.ts";
 import {
 	BartokResponse,
 	FILE,
@@ -66,7 +66,7 @@ export interface LambdaHandlerOptions extends ForwardingOptions {
  * that returns a complete response:
  *
  * ```ts
- * export const handler = createLambdaHandler(app.createHandler());
+ * export const handler = createLambdaHandler(app);
  * ```
  *
  * - The request is created from the event, which is in memory. The whole
@@ -89,9 +89,10 @@ export interface LambdaHandlerOptions extends ForwardingOptions {
  * names the events that the adapter supports.
  */
 export function createLambdaHandler(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: LambdaHandlerOptions = {},
 ): (event: LambdaEvent, context: LambdaContext) => Promise<LambdaResult> {
+	const handler = handlerOf(app);
 	const { own, report, begin } = setUp(handler, options);
 
 	// Always a promise: the runtimes before Node.js 24 take what a function
@@ -129,7 +130,7 @@ export function createLambdaHandler(
  * behind a function URL with the invoke mode `RESPONSE_STREAM`.
  *
  * ```ts
- * export const handler = createStreamingLambdaHandler(app.createHandler());
+ * export const handler = createStreamingLambdaHandler(app);
  * ```
  *
  * Works as {@link createLambdaHandler}, except for the response:
@@ -153,7 +154,7 @@ export function createLambdaHandler(
  * @throws {TypeError} outside of Lambda's runtime for Node.js.
  */
 export function createStreamingLambdaHandler(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: LambdaHandlerOptions = {},
 ): (
 	event: LambdaEvent,
@@ -170,6 +171,7 @@ export function createStreamingLambdaHandler(
 		);
 	}
 
+	const handler = handlerOf(app);
 	const { own, report, begin } = setUp(handler, options);
 	const from = (
 		stream: LambdaResponseStream,

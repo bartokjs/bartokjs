@@ -8,7 +8,7 @@ interface Context {
 	waitUntil(promise: Promise<unknown>): void;
 }
 
-export default createFetchHandler<Context>(app.createHandler(), {
+export default createFetchHandler<Context>(app, {
 	remoteAddress: (_request, context) => context.ip,
 	scheme: "https",
 });

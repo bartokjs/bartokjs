@@ -3,15 +3,19 @@ import {
 	hostOfUrl,
 	targetOfCheckedUrl,
 } from "../adapter-fetch/fetch-request.ts";
-import { printError, type Handler } from "../composer.ts";
+import { printError } from "../composer.ts";
 import {
 	behindProxy,
 	createForwarding,
 	type ForwardingOptions,
 } from "../forwarding.ts";
 import { isValidHost } from "../request-target.ts";
-import type { BaseContext, RequestOwner } from "../request.ts";
-import type { SerializedResponse } from "../response.ts";
+import {
+	handlerOf,
+	type BaseContext,
+	type RequestOwner,
+	type Servable,
+} from "../request.ts";
 import {
 	failed,
 	toAzureResponse,
@@ -92,7 +96,7 @@ export interface AzureHandlerOptions extends ForwardingOptions {
  * 	methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
  * 	authLevel: "anonymous",
  * 	route: "{*path}",
- * 	handler: createAzureHandler(bartokApp.createHandler()),
+ * 	handler: createAzureHandler(bartokApp),
  * });
  * ```
  *
@@ -120,12 +124,13 @@ export interface AzureHandlerOptions extends ForwardingOptions {
  *   notified when the client disconnects or before its process stops.
  */
 export function createAzureHandler(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: AzureHandlerOptions = {},
 ): (
 	request: AzureHttpRequest,
 	context: AzureInvocationContext,
 ) => AzureHttpResponse | Promise<AzureHttpResponse> {
+	const handler = handlerOf(app);
 	// An error goes to one place, as in every adapter: what goes wrong in a
 	// run to the handler's own `onUnhandledError`, and to the one here when
 	// the handler has none; what goes wrong here, and what a request

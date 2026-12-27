@@ -7,7 +7,7 @@ import { createFetchHandler } from "bartokjs/fetch";
 import { expect, test } from "vitest";
 import { app } from "./server.ts";
 
-const handle = createFetchHandler(app.createHandler());
+const handle = createFetchHandler(app);
 
 test("health", async () => {
   const response = await handle(new Request("http://localhost/health"));
@@ -31,7 +31,7 @@ import { createFetchHandler } from "bartokjs/fetch";
 import { expect, test } from "vitest";
 import { app } from "./server.ts";
 
-const handle = createFetchHandler(app.createHandler());
+const handle = createFetchHandler(app);
 
 const client = createClient<typeof app>({
   baseUrl: "http://localhost",
@@ -89,7 +89,7 @@ const app = bartok()
   .decorate("user", { name: "fatih", role: "member" } satisfies User)
   .use("/links", links);
 
-const handle = createFetchHandler(app.createHandler());
+const handle = createFetchHandler(app);
 
 test("the links of a user", async () => {
   const response = await handle(new Request("http://localhost/links"));
@@ -191,7 +191,7 @@ It's a request like any other, so the hooks run for it, and it carries the cooki
 
 ## Summary
 
-1. `createFetchHandler(app.createHandler())` gives you a function from `Request` to `Response`. No server, no port.
+1. `createFetchHandler(app)` gives you a function from `Request` to `Response`. No server, no port.
 2. The typed client can use that function as its `fetch`, and then your tests are checked against your routes.
 3. A part that says what it needs can be given a fake in a test, with `decorate`.
 4. `onUnhandledError` gives the test what was thrown.

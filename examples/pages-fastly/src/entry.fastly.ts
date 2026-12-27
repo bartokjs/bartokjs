@@ -12,7 +12,7 @@ declare function addEventListener(
 
 // The pages are the files in `src/routes`. The plugin in `vite.config.ts`
 // generates `routes.gen.ts` from them.
-const handler = createFastlyHandler(bartok().use(pages).createHandler());
+const handler = createFastlyHandler(bartok().use(pages));
 
 // The app's response to an event. In development, the plugin's module
 // runner calls this function for every request.

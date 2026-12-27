@@ -8,4 +8,4 @@ const appWithFiles = bartok()
 	.use(app)
 	.use(serveStatic(new URL("./public", import.meta.url)));
 
-export const handler = createLambdaHandler(appWithFiles.createHandler());
+export const handler = createLambdaHandler(appWithFiles);

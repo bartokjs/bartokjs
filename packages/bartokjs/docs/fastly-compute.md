@@ -5,7 +5,7 @@
 import { createFastlyListener } from "bartokjs/fastly";
 import { app } from "./app.ts";
 
-addEventListener("fetch", createFastlyListener(app.createHandler()));
+addEventListener("fetch", createFastlyListener(app));
 ```
 
 A service is a single JavaScript file that Fastly's compiler, `@fastly/js-compute`, compiles to WebAssembly. So the build has two steps: Bundle the entry file with `platform: "neutral"` ([Bundling](bundling.md)), and run the compiler on the bundle.

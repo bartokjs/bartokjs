@@ -128,7 +128,8 @@ describe("what only uWebSockets.js has", () => {
 			})
 			.get("/plain", () => text("plain"));
 		make(
-			createUWebSocketsHandler(app.createHandler(), {
+			// An app in place of its handler, as `serve()` takes one.
+			createUWebSocketsHandler(app, {
 				onUnhandledError: (error) => void reported.push(error),
 			}),
 		);

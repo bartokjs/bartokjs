@@ -416,3 +416,22 @@ export const HANDLER: unique symbol = Symbol.for("bartok.handler");
 export interface BaseContext {
 	request: BartokRequest;
 }
+
+/**
+ * Values that `serve()` and the adapters accept: a handler, or an object
+ * whose `createHandler()` takes no arguments, such as an app.
+ */
+export type Servable =
+	| Handler<BaseContext, SerializedResponse, any>
+	| { createHandler(): Handler<BaseContext, SerializedResponse, any> };
+
+/**
+ * Returns the handler of a value that `serve()` or an adapter was given: the
+ * handler itself, or the handler that the value's `createHandler()` creates.
+ * For adapters.
+ */
+export function handlerOf(
+	app: Servable,
+): Handler<BaseContext, SerializedResponse, any> {
+	return typeof app === "function" ? app : app.createHandler();
+}

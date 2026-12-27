@@ -8,16 +8,18 @@ An app's handler doesn't depend on the platform. An adapter turns it into what a
 // Node
 import { createServer } from "node:http";
 import { createNodeListener } from "bartokjs/node";
-createServer(createNodeListener(app.createHandler())).listen(3000);
+createServer(createNodeListener(app)).listen(3000);
 
 // Bun
 import { createBunHandler } from "bartokjs/bun";
-Bun.serve({ port: 3000, fetch: createBunHandler(app.createHandler()) });
+Bun.serve({ port: 3000, fetch: createBunHandler(app) });
 
 // Deno
 import { createDenoHandler } from "bartokjs/deno";
-Deno.serve({ port: 3000 }, createDenoHandler(app.createHandler()));
+Deno.serve({ port: 3000 }, createDenoHandler(app));
 ```
+
+Every adapter takes an app, as `serve()` does, or a handler (`app.createHandler(options)`) when the handler needs options of its own.
 
 `ctx.request.adapter` has the platform's own objects, and its `name` tells you which adapter it is: `"node-http"` (`req`, `res`), `"bun"` (`server`, `request`), `"deno"` (`info`, `request`), `"cloudflare"` (`env`, `ctx`, `request`), `"fastly"` (`event`, `request`), `"aws-lambda"` (`event`, `context`, `responseStream`), `"azure-functions"` (`request`, `context`), `"fetch"` (`request`, `platform`).
 
@@ -50,7 +52,7 @@ import express from "express";
 import { createNodeMiddleware } from "bartokjs/node";
 
 const server = express();
-server.use(createNodeMiddleware(app.createHandler()));
+server.use(createNodeMiddleware(app));
 server.use(express.static("public"));
 server.listen(3000);
 ```
@@ -169,14 +171,14 @@ serve(
 import { createCloudflareHandler } from "bartokjs/cloudflare";
 
 export default {
-  fetch: createCloudflareHandler(app.createHandler()),
+  fetch: createCloudflareHandler(app),
 };
 ```
 
 - **`request.waitUntil()` calls the `waitUntil` of the worker's execution context**, the context of the request that it's called for. The response isn't delayed, and the work continues for as long as Cloudflare lets a worker run.
 - **`bindings<Env>()` makes the bindings available as `ctx.env`**, for the routes after it: `bartok().use(bindings<Env>())`. It's exported from the same entry. You provide the type, for example the `Env` that `cf workers types` generates, and nothing checks it.
 - **The bindings and the execution context** are also on the request's adapter: `ctx.request.adapter.env` and `.ctx`, after you've checked that `adapter.name === "cloudflare"`. `adapter.request` is the worker's own request, with Cloudflare's `cf` property.
-- **The `onNoRoute` option passes on a request that no route handles**, to the worker's static assets or to an origin behind the worker: `createCloudflareHandler(app.createHandler(), { onNoRoute: (request, env: Env) => env.ASSETS.fetch(request) })`. It receives the worker's own arguments and, as its last argument, the plain response that it's called in place of. It returns a `Response`, because a worker has to respond. A route's response is sent, whatever its status. See [static assets](#static-assets) below.
+- **The `onNoRoute` option passes on a request that no route handles**, to the worker's static assets or to an origin behind the worker: `createCloudflareHandler(app, { onNoRoute: (request, env: Env) => env.ASSETS.fetch(request) })`. It receives the worker's own arguments and, as its last argument, the plain response that it's called in place of. It returns a `Response`, because a worker has to respond. A route's response is sent, whatever its status. See [static assets](#static-assets) below.
 - **The client's address** is the `cf-connecting-ip` header, or `null` when there's none. The scheme is the scheme of the URL, which Cloudflare creates.
 - **A `HEAD` response** has the `content-length` of the body that a `GET` would return, when that body is a string or bytes. The runtime doesn't set it by itself.
 - **Not available:** reading a file from a disk (`file()`, `serveStatic()`), a `closingSignal`, and `compileRouteMatcher`. A worker has no disk, and the platform serves its static files, which is what [static assets](#static-assets) below is about. Workers doesn't allow generating code from strings, which is why the default matcher doesn't generate any. The same matcher, written to a file when the worker is built (`writeRouteMatcher()`, see [A faster matcher](routes.md#a-faster-matcher)), is a module like any other, and it runs in a worker.
@@ -231,7 +233,7 @@ const app = bartok()
   );
 
 export default {
-  fetch: createCloudflareHandler(app.createHandler(), {
+  fetch: createCloudflareHandler(app, {
     // And the files for what no route takes, or the app's 405 where its
     // path has routes for other methods and the files have nothing.
     onNoRoute: async (request, env: Env, _ctx, plain) => {
@@ -254,7 +256,7 @@ export default {
 ```ts
 import { createFastlyListener } from "bartokjs/fastly";
 
-addEventListener("fetch", createFastlyListener(app.createHandler()));
+addEventListener("fetch", createFastlyListener(app));
 ```
 
 `createFastlyHandler()` returns the response for an event, and the service calls `event.respondWith()` itself. Use it when the service gets some of its responses from another source, such as a static file server. It takes the same options as `createFastlyListener()`.
@@ -262,7 +264,7 @@ addEventListener("fetch", createFastlyListener(app.createHandler()));
 ```ts
 import { createFastlyHandler } from "bartokjs/fastly";
 
-const respond = createFastlyHandler(app.createHandler());
+const respond = createFastlyHandler(app);
 
 addEventListener("fetch", (event) => {
   event.respondWith(
@@ -287,7 +289,7 @@ For a function that's invoked through a function URL or through an HTTP API of A
 ```ts
 import { createLambdaHandler } from "bartokjs/aws-lambda";
 
-export const handler = createLambdaHandler(app.createHandler());
+export const handler = createLambdaHandler(app);
 ```
 
 And for a function that streams its response, behind a function URL with the invoke mode `RESPONSE_STREAM`:
@@ -295,7 +297,7 @@ And for a function that streams its response, behind a function URL with the inv
 ```ts
 import { createStreamingLambdaHandler } from "bartokjs/aws-lambda";
 
-export const handler = createStreamingLambdaHandler(app.createHandler());
+export const handler = createStreamingLambdaHandler(app);
 ```
 
 - **Which one to use.** `createLambdaHandler` returns a complete response, which is what an HTTP API expects, and a function URL too unless it's configured otherwise. A streamed body is buffered to its end first, and Lambda accepts up to 6 MB. `createStreamingLambdaHandler` sends a body as it's produced, and it only works with a function URL that streams: An HTTP API can't stream, and a streaming handler doesn't return a usable response to an invocation that isn't a streaming one.
@@ -325,7 +327,7 @@ azure.http("app", {
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
   authLevel: "anonymous",
   route: "{*path}",
-  handler: createAzureHandler(app.createHandler()),
+  handler: createAzureHandler(app),
 });
 ```
 
@@ -349,7 +351,7 @@ azure.http("app", {
 import { createClient } from "bartokjs/client";
 import { createFetchHandler } from "bartokjs/fetch";
 
-const handle = createFetchHandler(app.createHandler());
+const handle = createFetchHandler(app);
 
 // In a test
 const response = await handle(new Request("http://localhost/notes/7"));
@@ -367,7 +369,7 @@ hono.all("/api/*", (c) => handle(c.req.raw));
 - **The request** has the path and the query string of the `Request`'s URL. Its host is the `Host` header, or the host of the URL for a request without that header, like one that a test creates. Its `adapter` has the name `"fetch"`, and the `request` that the function received.
 - **The second argument** is whatever the platform passes along with the request: the context of a function on Netlify or Vercel, or Deno's `info`. The function accepts it as it is, so you can export the function directly (`export default handle`). It's the adapter's `platform`, and it's passed to the `remoteAddress` option. When it has a `waitUntil` method, `request.waitUntil()` calls that method, each request with its own second argument, and the `waitUntil` option isn't called.
 - **When the function runs behind a proxy**, or behind anything else that clients connect to instead, the `origin` and `proxy` options work as they do for a server: see [Behind a proxy](serve.md#behind-a-proxy). With `proxy`, the `remoteAddress` option provides the address of the peer that connected, and the request has the address that the proxies report.
-- **The `onNoRoute` option passes on a request that no route handles**, in place of the plain 404, 405, or 400. It receives the `Request`, the second argument, and that plain response as a `Response`, and the function returns whatever it returns. The plain response is there for an `onNoRoute` that looks somewhere else and finds nothing there: `(request, _platform, plain) => …` can return it, and its status distinguishes a path that the app doesn't have from a path that doesn't have the method. `onNoRoute` can also return nothing, on a platform that treats that as "continue", as Netlify and Vercel do for code that runs in front of a site: `createFetchHandler(app.createHandler(), { onNoRoute: () => undefined })`. The type of the function says that it may return nothing only in that case. A route's response is sent, whatever its status, and so is the response of the app's own `onNoRoute`. The body of the request is unread, unless one of the app's hooks read it.
+- **The `onNoRoute` option passes on a request that no route handles**, in place of the plain 404, 405, or 400. It receives the `Request`, the second argument, and that plain response as a `Response`, and the function returns whatever it returns. The plain response is there for an `onNoRoute` that looks somewhere else and finds nothing there: `(request, _platform, plain) => …` can return it, and its status distinguishes a path that the app doesn't have from a path that doesn't have the method. `onNoRoute` can also return nothing, on a platform that treats that as "continue", as Netlify and Vercel do for code that runs in front of a site: `createFetchHandler(app, { onNoRoute: () => undefined })`. The type of the function says that it may return nothing only in that case. A route's response is sent, whatever its status, and so is the response of the app's own `onNoRoute`. The body of the request is unread, unless one of the app's hooks read it.
 - **Options.** `scheme` defaults to the scheme of the URL. Set it when the URL doesn't show how the client connected, as behind a proxy that terminates TLS. `remoteAddress` is a function that receives the `Request` and the second argument and returns the client's address, for when one of them has it (`(_, context) => context.ip`). Without it, the address is `null`. (On every adapter, the address of a client that connected over IPv4 to a server that also accepts IPv6 is given without the `::ffff:` prefix that the system adds.) `waitUntil`, `onUnhandledError`, and `closingSignal` are the same as on every adapter.
 - **A `HEAD` response** has the body that a `GET` would return, when that body is a string or bytes: A Fetch API server sends its length and leaves the body out. A stream isn't read for a `HEAD`.
 - **On Bun, on Deno, and in workerd, the function has that runtime's own code.** The package's export conditions (`bun`, `deno`, `workerd`) select it, and nothing is detected when the program runs. A file is sent the way Bun and Deno send one, and a request's adapter names the runtime (`adapter.runtime`, which is `undefined` elsewhere), which is how `@bartokjs/ws` knows how to create a WebSocket there. A bundle for one of these runtimes has to name the condition: see [Bundling](../bundling.md).

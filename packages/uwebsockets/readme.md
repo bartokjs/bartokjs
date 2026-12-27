@@ -42,7 +42,7 @@ import { createUWebSocketsHandler } from "@bartokjs/uwebsockets";
 import { App } from "uWebSockets.js";
 
 App()
-  .any("/*", createUWebSocketsHandler(app.createHandler()))
+  .any("/*", createUWebSocketsHandler(app))
   .listen(3000, (socket) => {
     if (!socket) throw new Error("Could not listen on port 3000");
   });
@@ -66,7 +66,7 @@ import {
   createUWebSocketsHandler,
 } from "@bartokjs/uwebsockets";
 
-const handle = createUWebSocketsHandler(app.createHandler());
+const handle = createUWebSocketsHandler(app);
 
 App()
   .ws(

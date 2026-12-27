@@ -9,8 +9,8 @@ import {
 } from "./fetch-handler.ts";
 
 /** `createFetchHandler()` on Bun, as documented in `fetch-handler.ts`. */
-export const createFetchHandler = ((handler, options = {}) =>
-	fetchHandler(handler, options, BUN_WAYS)) as typeof CreateFetchHandler;
+export const createFetchHandler = ((app, options = {}) =>
+	fetchHandler(app, options, BUN_WAYS)) as typeof CreateFetchHandler;
 
 export { dispatch, parentOf, selfFetch } from "./dispatch.ts";
 

@@ -69,7 +69,8 @@ const app = bartok()
 			.onNoRoute(() => {}),
 	);
 
-const middleware = createNodeMiddleware(app.createHandler(), {
+// An app in place of its handler, as `serve()` takes one.
+const middleware = createNodeMiddleware(app, {
 	onUnhandledError: (error) => reported.push(error),
 });
 
@@ -378,7 +379,8 @@ describe("the middleware for Express and Connect", () => {
 describe("the listener", () => {
 	test("answers what the middleware hands on, by itself", async () => {
 		const { createNodeListener } = await import("./node-listener.ts");
-		const other = createServer(createNodeListener(app.createHandler()));
+		// An app in place of its handler, as `serve()` takes one.
+		const other = createServer(createNodeListener(app));
 		await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
 
 		try {

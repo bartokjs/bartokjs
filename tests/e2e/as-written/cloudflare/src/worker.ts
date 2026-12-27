@@ -5,7 +5,7 @@
 import { createCloudflareHandler } from "bartokjs/cloudflare";
 import { app } from "./app.ts";
 
-const handle = createCloudflareHandler(app.createHandler());
+const handle = createCloudflareHandler(app);
 
 export class Room {
 	#state: DurableObjectState;

@@ -3,13 +3,14 @@ import {
 	targetOfRawUrl,
 } from "../adapter-fetch/fetch-request.ts";
 import { fail, toWebResponse } from "../adapter-fetch/fetch-response.ts";
-import { printError, type Handler } from "../composer.ts";
+import { printError } from "../composer.ts";
 import {
 	clientAddress,
+	handlerOf,
 	type BaseContext,
 	type RequestOwner,
+	type Servable,
 } from "../request.ts";
-import type { SerializedResponse } from "../response.ts";
 
 /**
  * Fetch event that Fastly Compute passes to a service for each request, as
@@ -72,11 +73,11 @@ export interface FastlyListenerOptions {
 }
 
 /**
- * Creates the fetch event listener of a Fastly Compute service from a
- * handler:
+ * Creates the fetch event listener of a Fastly Compute service from an app
+ * or a handler:
  *
  * ```ts
- * addEventListener("fetch", createFastlyListener(app.createHandler()));
+ * addEventListener("fetch", createFastlyListener(app));
  * ```
  *
  * - The client's address comes from the event.
@@ -92,10 +93,10 @@ export interface FastlyListenerOptions {
  * that snapshot for each request.
  */
 export function createFastlyListener(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: FastlyListenerOptions = {},
 ): (event: FastlyFetchEvent) => void {
-	const respond = createFastlyHandler(handler, options);
+	const respond = createFastlyHandler(app, options);
 
 	return (event) => {
 		event.respondWith(respond(event));
@@ -103,12 +104,12 @@ export function createFastlyListener(
 }
 
 /**
- * Creates a function from a handler that returns the response for a
- * Fastly Compute fetch event, and leaves `event.respondWith()` to the
+ * Creates a function from an app or a handler that returns the response
+ * for a Fastly Compute fetch event, and leaves `event.respondWith()` to the
  * caller:
  *
  * ```ts
- * const respond = createFastlyHandler(app.createHandler());
+ * const respond = createFastlyHandler(app);
  *
  * addEventListener("fetch", (event) => {
  * 	event.respondWith(
@@ -125,9 +126,10 @@ export function createFastlyListener(
  * passes this function's result to `event.respondWith()`.
  */
 export function createFastlyHandler(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: FastlyListenerOptions = {},
 ): (event: FastlyFetchEvent) => Response | Promise<Response> {
+	const handler = handlerOf(app);
 	// An error goes to one place, as in every adapter: what goes wrong in a
 	// run to the handler's own `onUnhandledError`, and to the one here when
 	// the handler has none; what goes wrong here, and what a request

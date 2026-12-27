@@ -16,8 +16,10 @@ import {
 	behindProxy,
 	createForwarding,
 	parseRequestTarget,
+	handlerOf,
 	printError,
 	type ListenerForwardingOptions,
+	type Servable,
 } from "bartokjs/adapter";
 import type {
 	HttpRequest,
@@ -76,13 +78,13 @@ export interface UWebSocketsHandlerOptions extends ListenerForwardingOptions {
 }
 
 /**
- * Converts a handler into a uWebSockets.js route handler:
+ * Converts an app or a handler into a uWebSockets.js route handler:
  *
  * ```ts
  * import { App } from "uWebSockets.js";
  *
  * App()
- * 	.any("/*", createUWebSocketsHandler(app.createHandler()))
+ * 	.any("/*", createUWebSocketsHandler(app))
  * 	.listen(3000, () => {});
  * ```
  *
@@ -90,10 +92,10 @@ export interface UWebSocketsHandlerOptions extends ListenerForwardingOptions {
  * app's other routes, its WebSockets, and how it listens.
  */
 export function createUWebSocketsHandler(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: UWebSocketsHandlerOptions = {},
 ): (res: HttpResponse, req: HttpRequest) => void {
-	return createCountingHandler(handler, options, undefined);
+	return createCountingHandler(handlerOf(app), options, undefined);
 }
 
 /**

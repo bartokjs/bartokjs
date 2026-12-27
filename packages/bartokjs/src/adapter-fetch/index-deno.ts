@@ -9,8 +9,8 @@ import {
 } from "./fetch-handler.ts";
 
 /** `createFetchHandler()` on Deno, as documented in `fetch-handler.ts`. */
-export const createFetchHandler = ((handler, options = {}) =>
-	fetchHandler(handler, options, DENO_WAYS)) as typeof CreateFetchHandler;
+export const createFetchHandler = ((app, options = {}) =>
+	fetchHandler(app, options, DENO_WAYS)) as typeof CreateFetchHandler;
 
 export { dispatch, parentOf, selfFetch } from "./dispatch.ts";
 

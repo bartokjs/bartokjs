@@ -655,7 +655,7 @@ import { createCloudflareHandler } from "bartokjs/cloudflare";
 import { pages } from "./routes.gen.ts";
 
 export default {
-  fetch: createCloudflareHandler(bartok().use(pages).createHandler()),
+  fetch: createCloudflareHandler(bartok().use(pages)),
 };
 ```
 
@@ -700,7 +700,7 @@ import { command } from "vite-plugin-fastly:environment";
 import rc from "../static-publish.rc.js";
 import { pages } from "./routes.gen.ts";
 
-const handler = createFastlyHandler(bartok().use(pages).createHandler());
+const handler = createFastlyHandler(bartok().use(pages));
 
 export default handler;
 

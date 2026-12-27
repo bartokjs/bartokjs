@@ -3,7 +3,7 @@ import {
 	targetOfCheckedUrl,
 } from "../adapter-fetch/fetch-request.ts";
 import { fail, toWebResponse } from "../adapter-fetch/fetch-response.ts";
-import { printError, type Awaitable, type Handler } from "../composer.ts";
+import { printError, type Awaitable } from "../composer.ts";
 import {
 	behindProxy,
 	createForwarding,
@@ -11,11 +11,12 @@ import {
 } from "../forwarding.ts";
 import {
 	clientAddress,
+	handlerOf,
 	RequestAbortedError,
 	type BaseContext,
 	type RequestOwner,
+	type Servable,
 } from "../request.ts";
-import type { SerializedResponse } from "../response.ts";
 import { BUN_WAYS } from "./ways.ts";
 
 /**
@@ -44,7 +45,7 @@ export interface BunServer {
  *
  * ```ts
  * Bun.serve({
- * 	fetch: createBunHandler(app.createHandler()),
+ * 	fetch: createBunHandler(app),
  * 	websocket: bunWebSocket,
  * });
  * ```
@@ -173,7 +174,7 @@ export interface BunHandlerOptions extends ListenerForwardingOptions {
  * Creates the `fetch` function of `Bun.serve` from a handler:
  *
  * ```ts
- * Bun.serve({ fetch: createBunHandler(app.createHandler()) });
+ * Bun.serve({ fetch: createBunHandler(app) });
  * ```
  *
  * The promises that are passed to `waitUntil()` go to the `waitUntil`
@@ -188,7 +189,7 @@ export interface BunHandlerOptions extends ListenerForwardingOptions {
  *
  * ```ts
  * Bun.serve({
- * 	fetch: createBunHandler(handler),
+ * 	fetch: createBunHandler(app),
  * 	error(error) {
  * 		console.error(error);
  * 		return new Response(null, { status: 500 });
@@ -197,9 +198,10 @@ export interface BunHandlerOptions extends ListenerForwardingOptions {
  * ```
  */
 export function createBunHandler(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: BunHandlerOptions = {},
 ): (request: Request, server: BunServer) => Response | Promise<Response> {
+	const handler = handlerOf(app);
 	// An error goes to one place. What goes wrong in a run: to the handler's
 	// own `onUnhandledError`, and to the one here when the handler has
 	// none. What goes wrong here, while a response is made and sent, and

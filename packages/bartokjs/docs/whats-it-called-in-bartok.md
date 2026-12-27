@@ -109,14 +109,14 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 
 ## Servers, clients, and tests
 
-| You know it as                                             | In Bartok                                                                              |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `app.listen(3000)`                                         | [`serve(app, { port: 3000 })`](reference/serve.md)                                     |
-| `app.fetch`, `app.handle`                                  | [`createFetchHandler(app.createHandler())`](reference/adapters.md#a-fetch-api-handler) |
-| `supertest`, Fastify's `inject()`, Hono's `app.request()`  | [`createFetchHandler`](reference/testing.md), no server needed                         |
-| Calling your own API from a handler                        | [`selfFetch(ctx)`](reference/calling-your-own-app.md)                                  |
-| Hono's RPC client `hc`, Elysia's Eden Treaty               | [`createClient()`](reference/the-typed-client.md)                                      |
-| `app.mount()`, using an app written with another framework | [`mount()`](reference/mounting-a-fetch-handler.md)                                     |
+| You know it as                                             | In Bartok                                                              |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `app.listen(3000)`                                         | [`serve(app, { port: 3000 })`](reference/serve.md)                     |
+| `app.fetch`, `app.handle`                                  | [`createFetchHandler(app)`](reference/adapters.md#a-fetch-api-handler) |
+| `supertest`, Fastify's `inject()`, Hono's `app.request()`  | [`createFetchHandler`](reference/testing.md), no server needed         |
+| Calling your own API from a handler                        | [`selfFetch(ctx)`](reference/calling-your-own-app.md)                  |
+| Hono's RPC client `hc`, Elysia's Eden Treaty               | [`createClient()`](reference/the-typed-client.md)                      |
+| `app.mount()`, using an app written with another framework | [`mount()`](reference/mounting-a-fetch-handler.md)                     |
 
 ## Habits that don't carry over
 
