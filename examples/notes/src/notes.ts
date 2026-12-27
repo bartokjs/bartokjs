@@ -1,7 +1,6 @@
 import {
 	bartok,
 	empty,
-	fail,
 	json,
 	parseJson,
 	schema,
@@ -10,6 +9,7 @@ import {
 import { z } from "zod";
 import { loggedIn, session } from "./auth.ts";
 import type { Db } from "./db.ts";
+import { noteNotFound, notYourNote } from "./errors.ts";
 
 const Page = z.preprocess(
 	(raw) => Object.fromEntries(new URLSearchParams(raw as string)),
@@ -39,9 +39,7 @@ export const notes = bartok<BaseContext & { db: Db }>()
 
 	.get("/{id}", schema({ params: NoteId }), (ctx) => {
 		const note = ctx.db.notes.get(ctx.params.id);
-		return note
-			? json(note)
-			: fail(ctx, "noteNotFound", 404, { id: ctx.params.id });
+		return note ? json(note) : noteNotFound(ctx.params.id);
 	})
 
 	// From here on, only for a user.
@@ -53,10 +51,8 @@ export const notes = bartok<BaseContext & { db: Db }>()
 
 	.delete("/{id}", schema({ params: NoteId }), (ctx) => {
 		const note = ctx.db.notes.get(ctx.params.id);
-		if (!note) return fail(ctx, "noteNotFound", 404, { id: ctx.params.id });
-		if (note.authorId !== ctx.user.id) {
-			return fail(ctx, "notYourNote", 403);
-		}
+		if (!note) return noteNotFound(ctx.params.id);
+		if (note.authorId !== ctx.user.id) return notYourNote();
 
 		ctx.db.notes.delete(note.id);
 		return empty();

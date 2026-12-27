@@ -1,5 +1,6 @@
-import { chain, fail, type BaseContext } from "bartokjs";
+import { chain, type BaseContext } from "bartokjs";
 import type { Db, User } from "./db.ts";
+import { unauthorized } from "./errors.ts";
 
 /** Who is asking, if they say: `ctx.user` is a user or `null`. */
 export const session = chain<BaseContext & { db: Db }>().derive(
@@ -15,5 +16,5 @@ export const session = chain<BaseContext & { db: Db }>().derive(
 /** Lets only a user through. After it, `ctx.user` is a user. */
 export const loggedIn = chain<{ user: User | null }>().refine(
 	"user",
-	(ctx) => ctx.user ?? fail(ctx, "unauthorized", 401),
+	(ctx) => ctx.user ?? unauthorized(),
 );

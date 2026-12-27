@@ -8,6 +8,7 @@ import { renderer } from "@bartokjs/preact/server";
 import { createClient, type ClientOptions, type Shown } from "./client.ts";
 import type { FormResult, ServerForm } from "./form.ts";
 import { redirect, refused } from "./outcome.ts";
+import { refusal } from "./refusal.ts";
 import {
 	entering,
 	first,
@@ -183,6 +184,32 @@ describe("a form that is sent without a script", () => {
 		const document = await response.text();
 		expect(document).toContain('<p id="refused">422 Say something</p>');
 		expect(embedded(document).form).toEqual({
+			id: "add",
+			ok: false,
+			status: 422,
+			data: { text: "Say something" },
+		});
+	});
+
+	test("a form that is refused with a response is refused the same", async () => {
+		const add = serverForm((_ctx: object, form: FormData) =>
+			form.get("text") === ""
+				? refusal(422, { text: "Say something" })
+				: { count: 1 },
+		);
+		expectTypeOf(add).toEqualTypeOf<
+			ServerForm<{ count: number }, { readonly text: "Say something" }>
+		>();
+
+		const { post } = app({
+			pattern: "/guestbook",
+			page: { default: () => h("main", null, "A guestbook") },
+			forms: named({ add }),
+		});
+
+		const response = await post("/guestbook?_action=add", fields({ text: "" }));
+		expect(response.status).toBe(422);
+		expect(embedded(await response.text()).form).toEqual({
 			id: "add",
 			ok: false,
 			status: 422,

@@ -60,6 +60,7 @@ import { stillNavigation } from "./navigation.ts";
 import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
 import type { ServerRender, ServerRenderHooks } from "./plugin.ts";
 import { stillRefetch } from "./refetch.ts";
+import { RefusalResponse } from "./refusal.ts";
 import type { RenderOptions, ServerRenderer } from "./renderer.ts";
 import {
 	actionOfRequest,
@@ -823,15 +824,15 @@ function callFailed(error: unknown, ctx: any): any {
 }
 
 // What its `afterHandler` does with a response that is not the call's: a
-// hook of a level returned it, or a before-load. As for a page: an error
-// with a name is a call that was refused with it, and a redirect is said
-// in the body.
+// hook of a level returned it, or a before-load. As for a page: a refusal
+// or an error with a name is a call that was refused with it, and a
+// redirect is said in the body.
 function callReturned(response: unknown, ctx: any): any {
 	const run = runs.get(ctx.request);
 	if (!run || run.level === HANDLER) return;
 	if (!(response instanceof BartokResponse)) return;
 
-	const failure = named(response, run.level);
+	const failure = failureIn(response, run.level);
 	if (failure) {
 		run.level = HANDLER;
 		return callAnswer(
@@ -913,10 +914,11 @@ function failureOf(level: number, error: unknown): Failure {
 // What the `afterHandler` of a page's route does with a response that is
 // not the page's: a hook of a level returned it, or a before-load.
 //
-// An error with a name is a failure of that level, as if its before-load
-// had refused, and the level's boundary is told the name. A redirect is a
-// redirect. Anything else is the answer of who gave it, and so are these
-// two where an error map answers the name with something else.
+// A refusal (`refusal()`) is a failure of that level, as if its before-load
+// had refused. So is an error with a name, and the level's boundary is told
+// the name. A redirect is a redirect. Anything else is the answer of who
+// gave it, and so is an error with a name where an error map answers the
+// name with something else.
 function returned(
 	options: PageOptions,
 	mode: Mode,
@@ -928,7 +930,7 @@ function returned(
 	// A typed response of somebody else's making is theirs.
 	if (!(response instanceof BartokResponse)) return;
 
-	const failure = named(response, run.level);
+	const failure = failureIn(response, run.level);
 	if (failure) {
 		// The page answers from here on, so what it throws is not a level's.
 		run.level = HANDLER;
@@ -945,8 +947,13 @@ function returned(
 	if (mode === "data") return redirectOf(response);
 }
 
-// The failure that an error with a name is, at a level.
-function named(response: unknown, level: number): Failure | undefined {
+// The failure that a response is, at a level: a refusal, or an error with
+// a name.
+function failureIn(response: unknown, level: number): Failure | undefined {
+	if (response instanceof RefusalResponse) {
+		return { level, status: response.status, data: response.data };
+	}
+
 	if (!(response instanceof ErrorResponse)) return;
 
 	const data: NamedFailure = {
@@ -1086,7 +1093,7 @@ async function respond(
 
 			// A load that returns a response: as from a hook.
 			if (isAnswer(value)) {
-				failure = named(value, read);
+				failure = failureIn(value, read);
 				if (failure) {
 					failedWith = (value as BartokResponse).peekHeaders();
 					break;

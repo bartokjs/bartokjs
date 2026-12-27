@@ -9,6 +9,7 @@ import {
 	type ServerQuery,
 } from "./call.ts";
 import { redirect, refused } from "./outcome.ts";
+import { refusal } from "./refusal.ts";
 import {
 	entering,
 	first,
@@ -174,6 +175,24 @@ describe("a mutation", () => {
 		const rename = serverMutation(Rename, (_ctx: object, input) =>
 			input.name === "taken"
 				? refused(409, { name: "Somebody has that name" })
+				: { ok: true },
+		);
+		const { call } = app({ prefix: "/", load: named({ r1: rename }) });
+
+		const response = await call(fn("r1"), { name: "taken" });
+		expect(response.status).toBe(409);
+		expect(await said(response)).toEqual({
+			pages: "dev",
+			ok: false,
+			status: 409,
+			data: { name: "Somebody has that name" },
+		});
+	});
+
+	test("that refuses with a response says the same", async () => {
+		const rename = serverMutation(Rename, (_ctx: object, input) =>
+			input.name === "taken"
+				? refusal(409, { name: "Somebody has that name" })
 				: { ok: true },
 		);
 		const { call } = app({ prefix: "/", load: named({ r1: rename }) });
@@ -758,6 +777,37 @@ describe("a mutation behind layouts", () => {
 			ok: false,
 			status: 401,
 			data: { name: "unauthorized", details: { realm: "admin" } },
+		});
+		expect(ran).toBe(false);
+	});
+
+	test("is refused by a hook that refuses, with its data and its headers", async () => {
+		let ran = false;
+		const rename = serverMutation(() => {
+			ran = true;
+		});
+		const { call } = app({
+			prefix: "/admin",
+			chain: chain()
+				.beforeHandler(entering(1))
+				.beforeHandler(() =>
+					refusal(
+						401,
+						{ reason: "signedOut" },
+						{ "www-authenticate": "Basic" },
+					),
+				),
+			load: named({ r1: rename }),
+		});
+
+		const response = await call(fn("r1"));
+		expect(response.status).toBe(401);
+		expect(response.headers.get("www-authenticate")).toBe("Basic");
+		expect(await said(response)).toEqual({
+			pages: "dev",
+			ok: false,
+			status: 401,
+			data: { reason: "signedOut" },
 		});
 		expect(ran).toBe(false);
 	});

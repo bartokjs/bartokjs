@@ -26,6 +26,7 @@ import {
 	type Refused,
 } from "./outcome.ts";
 import type { NamedFailure } from "./payload.ts";
+import { RefusalResponse } from "./refusal.ts";
 import { thrownOf } from "./thrown.ts";
 import {
 	FORMS_EXPORT,
@@ -228,7 +229,8 @@ export async function called(
 
 		const value = await made.handler(ctx, input);
 		if (value instanceof RedirectOutcome) return { redirect: value };
-		if (value instanceof RefusedOutcome) {
+		// Refused, by an outcome or by a response (`refusal()`).
+		if (value instanceof RefusedOutcome || value instanceof RefusalResponse) {
 			return {
 				result: { ok: false, status: value.status, data: value.data },
 			};
