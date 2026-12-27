@@ -18,8 +18,8 @@ A page or a layout can only export the names in this list, and types. Any other 
 
 A page or a layout can export:
 
-- `default`: the component. A layout's component is optional, and it receives `children`.
-- `serverLoad(ctx)`: loads the level's data. It returns the props, or `loaded()` to return more than the props, or another outcome.
+- `default`: the component. Its props are the level's data and the data of the layouts above it, so a page's component also receives what its layouts' load functions returned. `Levels["…"]["props"]` from the generated routes is their type. A layout's component is optional, and it also receives `children`: `props: Levels["layout"]["props"] & { children: ComponentChildren }` with Preact, and `ReactNode` with React.
+- `serverLoad(ctx)`: loads the level's data. It returns the props, or `loaded()` to return more than the props, or another outcome. When a level returns a key that a layout above it also returns, the inner level's value replaces the layout's, for that level and for the levels inside it. The type of `props` is the intersection of the two types, so give the key the same type in both.
 - `clientLoad(context)`: loads the level's data in the browser. Its return value replaces the server's data. See [Loading data in the browser](loading-data-in-the-browser.md).
 - `clientBeforeLoad(context)` (layouts only): the browser's before-load function. It runs in the browser before the request to the server, and before any load function. See [Loading data in the browser](loading-data-in-the-browser.md).
 - `serverBeforeLoad(ctx)` (layouts only): runs before the inner levels. Its return value is in their `ctx.locals`.

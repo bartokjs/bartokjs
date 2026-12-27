@@ -101,6 +101,8 @@ All of Bartok works as it does on its other servers. These are the things that t
 - **A response has a `Date` and a `uWebSockets` header** that the library adds.
 - **A stream is sent with chunked encoding, or with its length when the response has a `content-length`.** If the body produces more than the `content-length`, it's cut off at that length. If it produces less, the connection is broken, so that no client takes what it received for the whole body. A file is sent with its length.
 
+See [the release notes](https://github.com/bartokjs/bartokjs/releases) for each version's changes, with the breaking changes first. Read them before you upgrade.
+
 ## License and credits
 
 MIT license.

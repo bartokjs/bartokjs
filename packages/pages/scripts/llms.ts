@@ -17,6 +17,8 @@ const INTRO = `# Bartok Pages
 
 The links below are relative to this file. The pages are Markdown files in the package's \`docs\` folder, so an installed package has them in \`node_modules/@bartokjs/pages/docs\`.
 
+Before you upgrade the package, read the release notes: https://github.com/bartokjs/bartokjs/releases. Each release lists its breaking changes first.
+
 Bartok Pages differs from Next.js, React Router, and TanStack Start in these ways:
 
 - A page is a file in \`src/routes\` whose name ends with \`.page.tsx\`: \`links/[slug].page.tsx\` is at \`/links/{slug}\`. A layout is \`layout.tsx\`. A \`page.tsx\` in a folder isn't a page.
