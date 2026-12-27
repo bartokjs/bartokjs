@@ -133,18 +133,23 @@ export function useLocation(): UseLocationResult {
  * Returns the path parameters of the component's page, such as `slug` on the
  * page `links/[slug].page.tsx`. The values are percent-decoded.
  *
- * `Params` is the type that the caller claims for the parameters, as in
- * `useParams<{ slug: string }>()`. Nothing checks it against the page that
- * the component is rendered on. The generated routes have each level's type:
- * `Levels["links/[slug].page"]["ctx"]["params"]`.
+ * The type parameter is the type of the parameters. Given a page's or a
+ * layout's type from the generated routes, as in
+ * `useParams<Levels["links/[slug].page"]>()`, the hook returns that
+ * level's parameters, so the type follows the file's name. Any other type
+ * is what the caller claims for the parameters, as in
+ * `useParams<{ slug: string }>()`. Nothing checks either against the page
+ * that the component is rendered on.
  */
-export function useParams<Params = Record<string, string>>(): Readonly<Params> {
+export function useParams<Params = Record<string, string>>(): Readonly<
+	ParamsOf<Params>
+> {
 	const params = useContext(ParamsContext);
 	if (!params) {
 		throw new Error("useParams() was called outside a page");
 	}
 
-	return params as Readonly<Params>;
+	return params as Readonly<ParamsOf<Params>>;
 }
 
 /**
@@ -384,3 +389,12 @@ export function useNavigationBlocker(condition: boolean): NavigationBlocker {
 		},
 	};
 }
+
+// The parameters that a type parameter of `useParams()` says: those of a
+// level of the generated routes (`Levels[…]`, whose `ctx` has them), or
+// the type itself.
+type ParamsOf<Given> = Given extends {
+	readonly ctx: { readonly params: infer Params };
+}
+	? Params
+	: Given;

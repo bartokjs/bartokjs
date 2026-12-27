@@ -9,7 +9,7 @@ import {
 } from "@bartokjs/pages/renderer";
 import { h, type ComponentChildren, type VNode } from "preact";
 import { lazy, Suspense, use } from "preact/compat";
-import { describe, expect, test } from "vitest";
+import { describe, expect, expectTypeOf, test } from "vitest";
 import { renderToString } from "preact-render-to-string";
 import { useLocation, useParams, within } from "./context.ts";
 import type { Component } from "./nest.ts";
@@ -144,6 +144,22 @@ describe("where a component is", () => {
 		expect(() => renderToString(h(Which, {}))).toThrow(
 			"useParams() was called outside a page",
 		);
+
+		// The type is the one that is given, or the parameters of a level
+		// of the generated routes that is given.
+		interface Level {
+			ctx: { request: object; params: { org: string; id: string } };
+			props: { name: string };
+		}
+		expectTypeOf<
+			ReturnType<typeof useParams<Record<string, string>>>
+		>().toEqualTypeOf<Readonly<Record<string, string>>>();
+		expectTypeOf<
+			ReturnType<typeof useParams<{ slug: string }>>
+		>().toEqualTypeOf<Readonly<{ slug: string }>>();
+		expectTypeOf<ReturnType<typeof useParams<Level>>>().toEqualTypeOf<
+			Readonly<{ org: string; id: string }>
+		>();
 	});
 });
 

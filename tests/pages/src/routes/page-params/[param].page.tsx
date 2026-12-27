@@ -13,7 +13,7 @@ export const head: Level["head"] = (_props, { params }) => ({
 
 export default function ParamPage(props: Level["props"]) {
 	// The same parameter, without a load.
-	const params = useParams<Level["ctx"]["params"]>();
+	const params = useParams<Level>();
 	return (
 		<main>
 			<p id="param">{props.param}</p>
