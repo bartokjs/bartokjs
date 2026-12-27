@@ -458,6 +458,32 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 				}
 			});
 		};
+
+		// A module that the server runs was edited: a load function, or
+		// something that one imports, which may be in no module of the
+		// browser. The page's data may be different now, so the page is
+		// loaded again with it. Of two edits in a row, the later one's data
+		// is shown.
+		let heard = 0;
+		let asked = 0;
+		hot().serverChanged = (at) => {
+			if (at === heard) return;
+			heard = at;
+			const shown = client.current();
+			if (!shown) return;
+
+			const mine = ++asked;
+			void client.prepare(shown.url).then((again) => {
+				if (
+					again &&
+					!("leave" in again) &&
+					mine === asked &&
+					client.current() === shown
+				) {
+					client.show(again);
+				}
+			});
+		};
 	}
 
 	return navigation;

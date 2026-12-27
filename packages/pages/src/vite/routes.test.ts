@@ -2419,6 +2419,65 @@ describe("in Vite", () => {
 		}
 	});
 
+	it("tells the browser when a module that the server runs was edited, in development", async () => {
+		const server = await createServer({
+			root,
+			configFile: false,
+			logLevel: "silent",
+			appType: "custom",
+			server: { middlewareMode: true, ws: false },
+			optimizeDeps: { noDiscovery: true },
+			plugins: [renderer(), fsRoutes(), routes()],
+		});
+		// What the browser is sent.
+		const sent: unknown[] = [];
+		const { hot } = server.environments.client;
+		hot.send = ((payload: unknown) =>
+			void sent.push(payload)) as typeof hot.send;
+		const told = () =>
+			sent.filter(
+				(payload) =>
+					(payload as { event?: string }).event ===
+					"bartok-pages:server-changed",
+			);
+		// A module that the server runs, and one that nobody has asked for.
+		const used = join(root, "src/used.server-side.ts");
+		const unused = join(root, "src/unused.server-side.ts");
+		await writeFile(used, `export const answer = 1;\n`);
+		await writeFile(unused, `export const answer = 1;\n`);
+
+		try {
+			await server.environments.ssr.transformRequest(
+				"/src/used.server-side.ts",
+			);
+			await watching(server, join(root, "src"));
+
+			await writeFile(unused, `export const answer = 2;\n`);
+			await writeFile(used, `export const answer = 2;\n`);
+			const until = Date.now() + 10_000;
+			while (told().length === 0 && Date.now() < until) {
+				await new Promise((resolve) => setTimeout(resolve, 20));
+			}
+
+			// Once, for the module that the server has, after Vite invalidated
+			// it: the server's next answer is made with the edit.
+			expect(told()).toEqual([
+				{
+					type: "custom",
+					event: "bartok-pages:server-changed",
+					data: { at: expect.any(Number) },
+				},
+			]);
+			const [module] =
+				server.environments.ssr.moduleGraph.getModulesByFile(used) ?? [];
+			expect(module?.transformResult).toBeNull();
+		} finally {
+			await server.close();
+			await rm(used, { force: true });
+			await rm(unused, { force: true });
+		}
+	});
+
 	it("takes a page that a plugin compiles as its component alone, and refuses an export that the generated routes depend on", async () => {
 		// What a plugin for a format of content does: a component as the
 		// default export, and the file's own exports beside it.
