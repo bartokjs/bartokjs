@@ -2,7 +2,13 @@
 // it does with OpenTelemetry itself is tested in `tests/integrations`.
 import { beforeEach, describe, expect, it } from "vitest";
 import { createFetchHandler } from "../adapter-fetch/index.ts";
-import { bartok, NO_MATCH, RequestAbortedError, text } from "../index.ts";
+import {
+	bartok,
+	NO_MATCH,
+	RequestAbortedError,
+	text,
+	type BaseContext,
+} from "../index.ts";
 import {
 	tracing,
 	type TracingApi,
@@ -301,5 +307,27 @@ describe("a request with a span that is the active one", () => {
 			parent: given,
 			ended: 1,
 		});
+	});
+});
+
+describe("the types", () => {
+	it("hold the app to what `attributes` reads of the context", () => {
+		// Inside an app's `use()`, the function has the app's context.
+		bartok()
+			.derive("tenant", () => "acme")
+			.use(tracing(api, { attributes: (ctx) => ({ tenant: ctx.tenant }) }));
+
+		// Elsewhere it says the context, and the app must have it.
+		const traced = tracing<BaseContext & { tenant: string }>(api, {
+			attributes: (ctx) => ({ tenant: ctx.tenant }),
+		});
+		bartok()
+			.derive("tenant", () => "acme")
+			.use(traced);
+		// @ts-expect-error: nothing provides `tenant`
+		bartok().use(traced);
+
+		// Without options it requires nothing.
+		bartok().use(tracing(api));
 	});
 });

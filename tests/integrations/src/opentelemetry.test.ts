@@ -10,14 +10,7 @@ import {
 	SimpleSpanProcessor,
 	type ReadableSpan,
 } from "@opentelemetry/sdk-trace-base";
-import {
-	bartok,
-	BartokResponse,
-	NO_MATCH,
-	json,
-	text,
-	type BaseContext,
-} from "bartokjs";
+import { bartok, BartokResponse, NO_MATCH, json, text } from "bartokjs";
 import { createFetchHandler } from "bartokjs/fetch";
 import { requestLog, type Logger } from "bartokjs/log";
 import { tracing, type TracingApi } from "bartokjs/tracing";
@@ -199,7 +192,7 @@ describe("the options", () => {
 			bartok()
 				.decorate("tenant", "acme")
 				.use(
-					tracing<BaseContext & { tenant: string }>(api, {
+					tracing(api, {
 						attributes: (ctx) => ({
 							tenant: ctx.tenant,
 							"url.query": ctx.request.queryString || undefined,
