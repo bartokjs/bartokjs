@@ -11,7 +11,7 @@ import { h, type ComponentChildren, type VNode } from "preact";
 import { lazy, Suspense, use } from "preact/compat";
 import { describe, expect, test } from "vitest";
 import { renderToString } from "preact-render-to-string";
-import { useLocation, within } from "./context.ts";
+import { useLocation, useParams, within } from "./context.ts";
 import type { Component } from "./nest.ts";
 import { renderer as waiting } from "./server-suspense.ts";
 import { renderer } from "./server.ts";
@@ -23,6 +23,7 @@ const reach = (): Reach => ({
 	navigation: stillNavigation("http://app.test/here"),
 	forms: stillForms(undefined),
 	refetch: stillRefetch(),
+	params: { slug: "here" },
 });
 
 const part = (component: Component, props: object = {}): Part<Component> => ({
@@ -115,6 +116,7 @@ describe("where a component is", () => {
 						navigation: stillNavigation("http://app.test/here?a=1#part"),
 						forms: stillForms(undefined),
 						refetch: stillRefetch(),
+						params: {},
 					},
 					h(Where, {}),
 					page,
@@ -126,6 +128,22 @@ describe("where a component is", () => {
 		// The page that is shown: the fragment is the navigation's.
 		expect(at("http://app.test/here?a=1")).toBe("<p>/here?a=1#part</p>");
 		expect(at()).toBe("<p>/here?a=1#part</p>");
+	});
+	test("has its own page's path parameters where they are said, and the reach's otherwise", () => {
+		function Which(): VNode<any> {
+			const { slug } = useParams<{ slug: string }>();
+			return h("p", null, slug);
+		}
+		const having = (params?: Record<string, string>) =>
+			renderToString(within(reach(), h(Which, {}), undefined, params));
+
+		// On the server, where the page is the one of the request.
+		expect(having()).toBe("<p>here</p>");
+		// In the browser, for a page that is rendered before it is shown.
+		expect(having({ slug: "next" })).toBe("<p>next</p>");
+		expect(() => renderToString(h(Which, {}))).toThrow(
+			"useParams() was called outside a page",
+		);
 	});
 });
 

@@ -700,6 +700,20 @@ function suite(renderer: string, mode: Mode) {
 				const html = await response.text();
 				expect(html).toContain(`<p id="param">unescape me</p>`);
 				expect(html).toContain("<title>unescape me</title>");
+				// And what a component reads with the hook.
+				expect(html).toContain(`<p id="hooked">unescape me</p>`);
+			});
+
+			test("gives a component the params of its own page, after a navigation too", async () => {
+				await open("/page-params/one");
+				expect(await page.locator("#hooked").textContent()).toBe("one");
+
+				await page.click("#next");
+				await page.waitForFunction(
+					() => document.querySelector("#hooked")?.textContent === "one next",
+				);
+				expect(await page.locator("#param").textContent()).toBe("one next");
+				expect(errors).toEqual([]);
 			});
 
 			test("has a slash in its path for two dashes in its file's name", async () => {

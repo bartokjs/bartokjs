@@ -78,6 +78,7 @@ function Root(props: { source: Source<Component>; reach: Reach }) {
 			createElement(Catch, { parts, index, failed }, element),
 		),
 		source.url(parts),
+		source.params(parts),
 	);
 }
 

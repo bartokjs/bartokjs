@@ -32,17 +32,24 @@ const RefetchContext = createContext<Refetch | undefined>(undefined);
 // The URL of the page that the components are parts of, where it is not
 // the navigation's to say: in the browser.
 const PageContext = createContext<string | undefined>(undefined);
+// The path parameters of that page.
+const ParamsContext = createContext<
+	Readonly<Record<string, string>> | undefined
+>(undefined);
 
 /**
  * Wraps an element in the contexts that a page's components use: the
- * navigation, the forms, the refetching, and the page's URL.
+ * navigation, the forms, the refetching, and the page's URL and path
+ * parameters.
  *
  * @param page The URL of the page that the element renders, in the browser.
+ * @param params The path parameters of that page, in the browser.
  */
 export function within(
 	reach: Reach,
 	children: ReactElement,
 	page?: string,
+	params: Readonly<Record<string, string>> = reach.params,
 ): ReactElement {
 	return withNavigation(
 		reach.navigation,
@@ -52,7 +59,11 @@ export function within(
 			createElement(
 				RefetchContext.Provider,
 				{ value: reach.refetch },
-				createElement(PageContext.Provider, { value: page }, children),
+				createElement(
+					PageContext.Provider,
+					{ value: page },
+					createElement(ParamsContext.Provider, { value: params }, children),
+				),
 			),
 		),
 	);
@@ -116,6 +127,24 @@ export function useLocation(): UseLocationResult {
 		current: new URL(current),
 		pending: pending === undefined ? undefined : new URL(pending),
 	};
+}
+
+/**
+ * Returns the path parameters of the component's page, such as `slug` on the
+ * page `links/[slug].page.tsx`. The values are percent-decoded.
+ *
+ * `Params` is the type that the caller claims for the parameters, as in
+ * `useParams<{ slug: string }>()`. Nothing checks it against the page that
+ * the component is rendered on. The generated routes have each level's type:
+ * `Levels["links/[slug].page"]["ctx"]["params"]`.
+ */
+export function useParams<Params = Record<string, string>>(): Readonly<Params> {
+	const params = useContext(ParamsContext);
+	if (!params) {
+		throw new Error("useParams() was called outside a page");
+	}
+
+	return params as Readonly<Params>;
 }
 
 /**

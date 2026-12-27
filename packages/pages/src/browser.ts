@@ -319,6 +319,10 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 			},
 			url: (list) =>
 				pages.get(list)?.shown.url ?? navigation.location().current,
+			params: (list) =>
+				pages.get(list)?.shown.payload.params ??
+				client.current()?.payload.params ??
+				{},
 			committed(done) {
 				const page = pages.get(done);
 				// The head first: a page is not there before its title is.
@@ -380,7 +384,14 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 				for (const listener of partsListeners) listener();
 			},
 		},
-		{ navigation, forms, refetch },
+		{
+			navigation,
+			forms,
+			refetch,
+			get params() {
+				return client.current()?.payload.params ?? {};
+			},
+		},
 		rendered,
 	);
 

@@ -4,6 +4,7 @@ export {
 	useLocation,
 	useNavigate,
 	useNavigationBlocker,
+	useParams,
 	useRefetch,
 	type NavigationBlocker,
 	type UseFormOptions,
