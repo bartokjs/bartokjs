@@ -10,6 +10,7 @@ import {
 	empty,
 	errorMap,
 	fail,
+	json,
 	parseText,
 	plugin,
 	failsWith,
@@ -67,6 +68,22 @@ export const guardByFunction = chain().beforeHandler(declaredHook);
 export const errors = errorMap({
 	invalidJson: responses({ 400: true }, () => empty({ status: 400 })),
 });
+
+// An error map with a fallback, one that declares and one that does not,
+// and an app whose route is answered by one.
+export const errorsWithFallback = errorMap({}, ({ name, status, headers }) =>
+	json({ error: name }, { status, headers }),
+);
+
+export const errorsWithDeclaredFallback = errorMap(
+	{},
+	responses({ 400: true }, ({ status }) => empty({ status })),
+);
+
+export const fallbackApp = bartok()
+	.use(errorsWithFallback)
+	.use(errorsWithDeclaredFallback)
+	.get("/", (ctx) => fail(ctx, "teapot", 418));
 
 export const answering = schema({ response: { 200: true, 404: true } });
 

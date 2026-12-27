@@ -180,6 +180,14 @@ describe("the Cloudflare adapter", () => {
 				return text(`${ctx.env.GREETING}, worker`);
 			});
 
+		// An app in place of its handler, as `serve()` takes one.
+		const fromApp = await createCloudflareHandler(greeter)(
+			new Request("https://example.com/greet"),
+			{ GREETING: "Hi" } satisfies Env,
+			new Context(),
+		);
+		expect(await fromApp.text()).toBe("Hi, worker");
+
 		const reported: unknown[] = [];
 		const made = greeter.createHandler({
 			onUnhandledError: (error) => reported.push(error),

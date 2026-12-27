@@ -5,7 +5,7 @@ This page describes the modules of `@bartokjs/preact`, for someone who reads or 
 - `nest.ts`: the parts of a page as one element.
 - `server.ts` and `browser.ts`: the two halves of the renderer. Each exports `renderer`.
 - `server-suspense.ts`: the server half that waits for the parts that suspend.
-- `context.ts`, `link.tsx`, and `link-container.tsx`: what a page imports through `index.ts` (`Link`, `LinkContainer`, `useLocation()`, `useNavigate()`, `useNavigationBlocker(condition)`).
+- `context.ts`, `link.tsx`, and `link-container.tsx`: what a page imports through `index.ts` (`Link`, `LinkContainer`, `useLocation()`, `useParams()`, `useNavigate()`, `useNavigationBlocker(condition)`).
 - `vite.ts`: `pages()`.
 
 `browser.ts` puts an error boundary around each part of a page. The boundary tells Bartok Pages about an error that the part threw while it was rendered, and Bartok Pages then shows the level's `Boundary`.

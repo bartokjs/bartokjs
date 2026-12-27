@@ -1,7 +1,7 @@
 // `serve()` is tested on each runtime that is on the PATH: see `suite.ts`.
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { forwardingOf, portOf } from "./abstract-server.ts";
+import { forwardingOf, hostnameOf, portOf } from "./abstract-server.ts";
 import type { BunServerOptions } from "./serve-bun.ts";
 import type { DenoServerOptions } from "./serve-deno.ts";
 import type { NodeServerOptions } from "./serve-node.ts";
@@ -194,5 +194,36 @@ describe("the port", () => {
 	test("is 3000 without PORT", () => {
 		delete process.env.PORT;
 		expect(portOf(undefined)).toBe(3000);
+	});
+});
+
+describe("the hostname", () => {
+	const before = process.env.HOST;
+	afterEach(() => {
+		if (before === undefined) delete process.env.HOST;
+		else process.env.HOST = before;
+	});
+
+	test("is the one that was asked for", () => {
+		process.env.HOST = "127.0.0.1";
+		expect(hostnameOf("::1")).toBe("::1");
+	});
+
+	test("is HOST of the environment without one", () => {
+		process.env.HOST = " 127.0.0.1 ";
+		expect(hostnameOf(undefined)).toBe("127.0.0.1");
+	});
+
+	test.each(["", "  "])(
+		"is the runtime's default with a HOST of %j",
+		(value) => {
+			process.env.HOST = value;
+			expect(hostnameOf(undefined)).toBeUndefined();
+		},
+	);
+
+	test("is the runtime's default without HOST", () => {
+		delete process.env.HOST;
+		expect(hostnameOf(undefined)).toBeUndefined();
 	});
 });

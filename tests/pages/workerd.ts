@@ -1,6 +1,6 @@
 // Runs the worker that was built for a renderer in workerd, the runtime of
 // Cloudflare Workers, through Miniflare, on `PORT`. Run with Node, after
-// `TARGET=workerd vite build --app`.
+// `TARGET=workerd vite build`.
 //
 // The worker is two modules (its entry and the client's manifest, which is
 // written beside it after the client was built), and the client's files are

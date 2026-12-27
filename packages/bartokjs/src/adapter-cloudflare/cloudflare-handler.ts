@@ -8,11 +8,13 @@ import {
 	handOn,
 	toWebResponse,
 } from "../adapter-fetch/fetch-response.ts";
-import { printError, type Awaitable, type Handler } from "../composer.ts";
+import { printError, type Awaitable } from "../composer.ts";
 import {
 	clientAddress,
+	handlerOf,
 	type BaseContext,
 	type RequestOwner,
+	type Servable,
 } from "../request.ts";
 import { BartokResponse, type SerializedResponse } from "../response.ts";
 
@@ -109,11 +111,12 @@ export interface CloudflareHandlerOptions<Env = unknown> {
 }
 
 /**
- * Creates the `fetch` handler of a Cloudflare Worker from a handler:
+ * Creates the `fetch` handler of a Cloudflare Worker from an app or a
+ * handler:
  *
  * ```ts
  * export default {
- * 	fetch: createCloudflareHandler(app.createHandler()),
+ * 	fetch: createCloudflareHandler(app),
  * };
  * ```
  *
@@ -130,13 +133,14 @@ export interface CloudflareHandlerOptions<Env = unknown> {
  *   before it stops the worker.
  */
 export function createCloudflareHandler<Env = unknown>(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: CloudflareHandlerOptions<Env> = {},
 ): (
 	request: Request,
 	env: Env,
 	ctx: CloudflareExecutionContext,
 ) => Response | Promise<Response> {
+	const handler = handlerOf(app);
 	// An error goes to one place, as in every adapter: what goes wrong in a
 	// run to the handler's own `onUnhandledError`, and to the one here when
 	// the handler has none; what goes wrong here, and what a request

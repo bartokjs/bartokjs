@@ -1,4 +1,4 @@
-import { printError, type Awaitable, type Handler } from "../composer.ts";
+import { printError, type Awaitable } from "../composer.ts";
 import {
 	behindProxy,
 	createForwarding,
@@ -6,12 +6,13 @@ import {
 } from "../forwarding.ts";
 import {
 	clientAddress,
+	handlerOf,
 	OWN_WAYS,
 	type BaseContext,
 	type OwnWays,
 	type RequestOwner,
+	type Servable,
 } from "../request.ts";
-import type { SerializedResponse } from "../response.ts";
 import {
 	FetchRequest,
 	hostOfUrl,
@@ -146,11 +147,11 @@ export interface FetchHandlerOptions<
 }
 
 /**
- * Creates a Fetch API function from a handler, which takes a `Request` and
- * returns a `Response`:
+ * Creates a Fetch API function from an app or a handler, which takes a
+ * `Request` and returns a `Response`:
  *
  * ```ts
- * const handle = createFetchHandler(app.createHandler());
+ * const handle = createFetchHandler(app);
  * const response = await handle(new Request("http://localhost/hello"));
  * ```
  *
@@ -175,25 +176,25 @@ export interface FetchHandlerOptions<
  * nothing, and its type reflects that.
  */
 export function createFetchHandler<Platform = unknown>(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options?: FetchHandlerOptions<Platform>,
 ): (request: Request, platform?: Platform) => Response | Promise<Response>;
 // With an `onNoRoute` that may return nothing.
 export function createFetchHandler<Platform = unknown>(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: FetchHandlerOptions<Platform, Response | undefined | void>,
 ): (
 	request: Request,
 	platform?: Platform,
 ) => Response | undefined | Promise<Response | undefined>;
 export function createFetchHandler<Platform = unknown>(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: FetchHandlerOptions<Platform, Response | undefined | void> = {},
 ): (
 	request: Request,
 	platform?: Platform,
 ) => Response | undefined | Promise<Response | undefined> {
-	return fetchHandler(handler, options, undefined);
+	return fetchHandler(app, options, undefined);
 }
 
 /**
@@ -205,13 +206,14 @@ export function createFetchHandler<Platform = unknown>(
  * @param ways The runtime's own ways of sending a response.
  */
 export function fetchHandler<Platform>(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: FetchHandlerOptions<Platform, Response | undefined | void>,
 	ways: OwnWays | undefined,
 ): (
 	request: Request,
 	platform?: Platform,
 ) => Response | undefined | Promise<Response | undefined> {
+	const handler = handlerOf(app);
 	// An error goes to one place. What goes wrong in a run: to the handler's
 	// own `onUnhandledError`, and to the one here when the handler has
 	// none. What goes wrong here, while a response is made and sent, and

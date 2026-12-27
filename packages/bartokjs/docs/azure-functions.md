@@ -14,7 +14,7 @@ azure.http("app", {
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
   authLevel: "anonymous",
   route: "{*path}",
-  handler: createAzureHandler(app.createHandler(), { proxy: 1 }),
+  handler: createAzureHandler(app, { proxy: 1 }),
 });
 ```
 
@@ -33,7 +33,7 @@ The function app needs a `host.json` and a `package.json` next to `src`:
   "main": "src/function.ts",
   "dependencies": {
     "@azure/functions": "^4.17.0",
-    "bartokjs": "^0.5.0"
+    "bartokjs": "^0.6.0"
   }
 }
 ```

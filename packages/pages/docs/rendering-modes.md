@@ -1,0 +1,35 @@
+# Rendering modes
+
+The server renders a page and the browser hydrates it, unless the page's mode is `"client"`, which makes it a client-rendered page. You set the mode with the `mode` option of `pages()`, a function that's called for each page when the routes are collected:
+
+```ts
+// vite.config.ts
+pages({
+  mode: (route) =>
+    route.pattern.startsWith("/app")
+      ? "client"
+      : route.pattern.startsWith("/dev") &&
+          process.env.NODE_ENV === "production"
+        ? "none"
+        : undefined,
+});
+```
+
+`mode: () => "client"` makes every page client-rendered. An app that uses the plugins of `@bartokjs/pages/vite` directly passes the same option to `fsRoutes()`.
+
+The function receives the page's `pattern`, its file (`page`), and its `layouts`. It runs where Vite's config runs, so the command and the environment are available. It can return:
+
+- `"hydrate"`, or nothing: The page is rendered on the server and hydrated.
+- `"client"`: The page's document is a shell, and it's the same for every visitor (apart from the nonce of a [content security policy](content-security-policy.md), if the app has one): an empty root element, the style sheets and the modules of the page's levels, and the browser entry. None of the page's code runs for it: no hook, no before-load function, and no load function. Its head has the tags that the levels declare without the page's data, which means a `head` that's an object. A `head` that's a function isn't in it. The browser calls that one when the page is loaded. So the tags of a `head` object are sent to every visitor, as the modules are. The browser finds the page by its path, as it does for a link, requests the page's data if a level has anything on the server, and renders the page. So a page's guard responds to the request for the data, and not to the request for the document: A redirect is followed in the browser, a refusal shows the level's `Boundary` there, and the document's own status is 200.
+- `{ mode: "client", data: true }`: a shell that has the page's data and its head in it. The hooks, the before-load functions, and the load functions run for the document, as they do for any page's document. So the status and the headers are the page's, a redirect redirects the document, the head is in the response, and the browser doesn't request anything before it renders.
+- `"none"`: The file isn't a page of the app. This is mostly for pages that only exist in development. A server function in the file has no route either; see [Server functions in a build](server-functions-in-a-build.md).
+
+The consequences:
+
+- **The server build has no component of a client-rendered page**, and none of a layout whose pages are all client-rendered. `default` and `Boundary` are removed from the server's copy of the module, along with the code that only they used. So a client-rendered page can import things that only a browser can load, at the top of its module. A layout that also has a server-rendered page is complete on both sides.
+- **A form on a client-rendered page** is submitted by the script, to the page's data URL. There's no form before the script runs, so the page accepts no form at its own URL.
+- **The browser doesn't reload the document for something that it can't show at the document's URL**, because it would receive the same shell again. When the server responds to the data request with something that isn't page data (a hook's own 403, an error page of a hosting platform), the browser shows the renderer's plain boundary with that status, or with 500.
+- **A client-rendered page is found by its path.** If one of the app's hooks before the pages rewrites a request to a `client` page that has no server data, the rewrite isn't followed: The browser doesn't know any page for the path that it's at.
+- A plugin that provides pages sets the mode in each page's entry: `{ pattern, page, layouts, mode: "client", data: true }`. It provides a file that isn't a page too, with `mode: "none"`, so that the server functions under the file's layouts are known to have no page.
+
+Not available yet: a mode for a page that only the server renders, something to show in the root element before the script has run (the app's own CSS can do that for now, with `#root:empty::before`), layouts that the server renders around a page that it doesn't render, and a single load function that runs on both sides (a `serverLoad` and a `clientLoad` that call the same function do that for now).

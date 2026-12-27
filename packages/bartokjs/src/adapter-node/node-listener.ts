@@ -14,7 +14,12 @@ import {
 	type ListenerForwardingOptions,
 } from "../forwarding.ts";
 import type { ResponseHeaders } from "../headers.ts";
-import type { BaseContext, RequestOwner } from "../request.ts";
+import {
+	handlerOf,
+	type BaseContext,
+	type RequestOwner,
+	type Servable,
+} from "../request.ts";
 import {
 	BartokResponse,
 	FILE,
@@ -39,16 +44,17 @@ import {
 
 /**
  * Creates a request listener for `node:http`, `node:https`, and
- * `node:http2` servers from a handler.
+ * `node:http2` servers from an app or a handler.
  *
  * The listener does not create a server. `serve()` does, and also closes
  * it. The promises that are passed to `waitUntil()` go to the `waitUntil`
  * option, and nowhere without it.
  */
 export function createNodeListener(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: NodeListenerOptions = {},
 ): (req: NodeIncoming, res: NodeOutgoing) => void {
+	const handler = handlerOf(app);
 	// With middleware it is another listener, so that this one pays nothing
 	// for a place that it does not have.
 	const middleware = options.middleware;
@@ -143,7 +149,7 @@ export function createNodeListener(
  *
  * ```ts
  * const server = express();
- * server.use(createNodeMiddleware(app.createHandler()));
+ * server.use(createNodeMiddleware(app));
  * server.use(express.static("public"));
  * ```
  *
@@ -163,14 +169,14 @@ export function createNodeListener(
  * Everything else is as in {@link createNodeListener}.
  */
 export function createNodeMiddleware(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: Omit<NodeListenerOptions, "middleware"> = {},
 ): (
 	req: NodeIncoming,
 	res: NodeOutgoing,
 	next: (error?: unknown) => void,
 ) => void {
-	return nodeMiddleware(handler, options, false);
+	return nodeMiddleware(handlerOf(app), options, false);
 }
 
 // The middleware, for an app of somebody else or, with `inside`, for the
@@ -349,13 +355,13 @@ function nodeMiddleware(
  * same values.
  */
 export function createNodeUpgradeListener(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: NodeListenerOptions = {},
 ): (req: IncomingMessage, socket: Duplex, head: Buffer) => void {
 	// Without the middleware: a request for another protocol has no
 	// response of Node's for one to wrap.
 	const listener = createNodeListener(
-		handler,
+		app,
 		options.middleware ? { ...options, middleware: undefined } : options,
 	);
 

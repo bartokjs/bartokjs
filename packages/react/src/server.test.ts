@@ -16,7 +16,7 @@ import {
 } from "react";
 import { describe, expect, test, vi } from "vitest";
 import { renderToString } from "react-dom/server";
-import { useLocation, within } from "./context.ts";
+import { useLocation, useParams, within } from "./context.ts";
 import type { Component } from "./nest.ts";
 import { renderer, type RenderOptions } from "./server.ts";
 
@@ -39,6 +39,7 @@ const reach = (): Reach => ({
 	navigation: stillNavigation("http://app.test/here"),
 	forms: stillForms(undefined),
 	refetch: stillRefetch(),
+	params: { slug: "here" },
 });
 
 const part = (component: Component, props: object = {}): Part<Component> => ({
@@ -77,6 +78,7 @@ describe("where a component is", () => {
 						navigation: stillNavigation("http://app.test/here?a=1#part"),
 						forms: stillForms(undefined),
 						refetch: stillRefetch(),
+						params: {},
 					},
 					createElement(Where),
 					page,
@@ -88,6 +90,22 @@ describe("where a component is", () => {
 		// The page that is shown: the fragment is the navigation's.
 		expect(at("http://app.test/here?a=1")).toBe("<p>/here?a=1#part</p>");
 		expect(at()).toBe("<p>/here?a=1#part</p>");
+	});
+	test("has its own page's path parameters where they are said, and the reach's otherwise", () => {
+		const Which = () => {
+			const { slug } = useParams<{ slug: string }>();
+			return createElement("p", null, slug);
+		};
+		const having = (params?: Record<string, string>) =>
+			renderToString(within(reach(), createElement(Which), undefined, params));
+
+		// On the server, where the page is the one of the request.
+		expect(having()).toBe("<p>here</p>");
+		// In the browser, for a page that is rendered before it is shown.
+		expect(having({ slug: "next" })).toBe("<p>next</p>");
+		expect(() => renderToString(createElement(Which))).toThrow(
+			"useParams() was called outside a page",
+		);
 	});
 });
 

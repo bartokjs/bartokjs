@@ -7,7 +7,7 @@ import { createFetchHandler } from "bartokjs/fetch";
 import { expect, test } from "vitest";
 import { app } from "./app.ts";
 
-const handle = createFetchHandler(app.createHandler());
+const handle = createFetchHandler(app);
 
 test("a note is found", async () => {
   const response = await handle(new Request("http://localhost/notes/7"));
@@ -47,7 +47,7 @@ export const notes = bartok<BaseContext & { db: Db }>().get(
 
 // notes.test.ts
 const app = bartok().decorate("db", fakeDb()).use("/notes", notes);
-const handle = createFetchHandler(app.createHandler());
+const handle = createFetchHandler(app);
 ```
 
 You provide a value that a hook would have added in the same way: `decorate("user", someone)` in place of the session, for routes that require a `user`. To test a plugin or a chain, use it in an app that has a route which returns what the plugin or the chain added.

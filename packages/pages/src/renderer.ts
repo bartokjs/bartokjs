@@ -29,6 +29,12 @@ export interface Reach {
 	 * server, nothing is refetched.
 	 */
 	readonly refetch: Refetch;
+	/**
+	 * The path parameters of the page that is shown. In the browser, the
+	 * parts of a page that is not on the screen yet have their own page's
+	 * parameters in `Source.params()`.
+	 */
+	readonly params: Readonly<Record<string, string>>;
 }
 
 /** A renderer's result on the server: the whole page, or a stream. */
@@ -130,6 +136,12 @@ export interface Source<Component = unknown> {
 	 * reports the page as shown.
 	 */
 	url(parts: readonly Part<Component>[]): string;
+	/**
+	 * Returns the path parameters of the page that parts from `current()`
+	 * belong to. The renderer's hook returns them, so that a component has
+	 * its own page's parameters from its first render.
+	 */
+	params(parts: readonly Part<Component>[]): Readonly<Record<string, string>>;
 	/**
 	 * Called by the renderer when parts from `current()` are on the screen.
 	 * The navigation then finishes, and the page is scrolled to its

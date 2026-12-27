@@ -1,15 +1,7 @@
-import type { Handler } from "../composer.ts";
 import type { ForwardingOptions } from "../forwarding.ts";
-import type { BaseContext } from "../request.ts";
-import type { SerializedResponse } from "../response.ts";
+import type { BaseContext, Servable } from "../request.ts";
 
-/**
- * Values that `serve()` accepts: a handler, or an object whose
- * `createHandler()` takes no arguments, such as an app.
- */
-export type Servable =
-	| Handler<BaseContext, SerializedResponse, any>
-	| { createHandler(): Handler<BaseContext, SerializedResponse, any> };
+export type { Servable };
 
 /**
  * Options of `serve()` that every runtime supports.
@@ -35,7 +27,10 @@ export interface ServerOptions extends ForwardingOptions {
 	 */
 	http2?: boolean;
 
-	/** Hostname to listen on. By default, the runtime's own default. */
+	/**
+	 * Hostname to listen on. By default, the `HOST` environment variable, or
+	 * the runtime's own default if it is not set.
+	 */
 	hostname?: string;
 	/**
 	 * Port to listen on. By default, the `PORT` environment variable, or 3000
@@ -62,9 +57,9 @@ export interface ServerOptions extends ForwardingOptions {
 	 * Path of a Unix domain socket to listen on, instead of a host and a
 	 * port, for a server behind a reverse proxy on the same machine.
 	 * `serve()` throws if `port`, `hostname`, `reusePort`, or `ipv6Only` is
-	 * given with it, and does not read the `PORT` environment variable. Deno
-	 * does not support TLS on a Unix domain socket, and `serve()` throws there
-	 * if `tls` is given with `unix`.
+	 * given with it, and does not read the `PORT` and `HOST` environment
+	 * variables. Deno does not support TLS on a Unix domain socket, and
+	 * `serve()` throws there if `tls` is given with `unix`.
 	 *
 	 * If the file exists, is a socket, and no server listens on it, `serve()`
 	 * removes it first. A server that ends without closing leaves such a file

@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite serve",
-    "build": "vite build --app",
+    "build": "vite build",
     "start": "cross-env NODE_ENV=production node dist/server/entry.server.js",
     "test": "pnpm run /^test:/",
     "test:typecheck": "tsc -p tsconfig.json --noEmit",

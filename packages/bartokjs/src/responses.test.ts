@@ -3,6 +3,7 @@ import type { RoutesOf } from "./app.ts";
 import { createClient, type RouteTable } from "./client.ts";
 import { NO_MATCH } from "./composer.ts";
 import {
+	errorFallbackResponses,
 	errorResponses,
 	routeErrors,
 	routeResponses,
@@ -380,6 +381,88 @@ describe("an entry of an error map that declares", () => {
 		const response = await handler(request("/a"));
 		expect(response.status).toBe(400);
 		expect(response.body).toBe('{"code":"not_json"}');
+	});
+});
+
+describe("a fallback of an error map that declares", () => {
+	const every = responses({ 400: Problem, 422: Problem }, ({ name, status }) =>
+		json({ code: name }, { status }),
+	);
+
+	test("is in a meta of its own, by status", () => {
+		const fallbacks: Record<string, RouteResponses | undefined> = {};
+		const { errors, hook } = watched();
+		bartok()
+			.use(hook)
+			.use(
+				plugin().onRoutesResolved(({ routes }) => {
+					for (const route of routes) {
+						fallbacks[route.pattern] = errorFallbackResponses.get(route);
+					}
+				}),
+			)
+			.get("/before", () => text("a"))
+			.use(errorMap({ invalidJson: () => empty({ status: 400 }) }, every))
+			.get("/after", () => text("b"))
+			// One that declares nothing, in a map that declares.
+			.use(
+				errorMap(
+					{
+						invalidJson: responses({ 400: true }, () => empty({ status: 400 })),
+					},
+					({ status }) => empty({ status }),
+				),
+			)
+			.get("/last", () => text("c"))
+			.createHandler();
+
+		expect(fallbacks).toEqual({
+			"/before": undefined,
+			"/after": { 400: [asJson(Problem)], 422: [asJson(Problem)] },
+			"/last": undefined,
+		});
+		expect(errors["GET /after"]).toEqual({});
+	});
+
+	test("a response of any status is held to every declared one", () => {
+		// The body is what both statuses take.
+		errorMap({}, every);
+		errorMap(
+			{},
+			// @ts-expect-error: `code` is a string for a 422
+			responses({ 400: true, 422: Problem }, ({ status }) =>
+				json({ code: 1 }, { status }),
+			),
+		);
+		// A status of its own is held to the declaration as any other.
+		errorMap(
+			{},
+			// @ts-expect-error: a 409 where none is declared
+			responses({ 400: Problem }, () => json({ code: "x" }, { status: 409 })),
+		);
+	});
+
+	test("Undeclared has what it declares for the errors of each status", () => {
+		const app = bartok()
+			.use(errorMap({}, every))
+			.post(
+				"/notes",
+				parseJson(Note),
+				schema({ response: { 201: Note } }),
+				(ctx) => json(ctx.body, { status: 201 }),
+			)
+			.get("/notes/{id}", failsWith({ noteGone: 410 }), (ctx) =>
+				fail(ctx, "noteGone", 410),
+			)
+			.get("/unsaid", (ctx) => fail(ctx, "noteLost", 400));
+		expectTypeOf<Undeclared<typeof app>>().toEqualTypeOf<{
+			// The 400 and the 422 of the parser are declared.
+			"POST /notes": 413 | 415;
+			// The fallback declares no 410.
+			"GET /notes/{id}": 410;
+			// A declared status of an error that the route did not say.
+			"GET /unsaid": 400;
+		}>();
 	});
 });
 

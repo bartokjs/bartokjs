@@ -3,7 +3,7 @@ import {
 	targetOfRawUrl,
 } from "../adapter-fetch/fetch-request.ts";
 import { fail, toWebResponse } from "../adapter-fetch/fetch-response.ts";
-import { printError, type Handler } from "../composer.ts";
+import { printError } from "../composer.ts";
 import {
 	behindProxy,
 	createForwarding,
@@ -11,10 +11,11 @@ import {
 } from "../forwarding.ts";
 import {
 	clientAddress,
+	handlerOf,
 	type BaseContext,
 	type RequestOwner,
+	type Servable,
 } from "../request.ts";
-import type { SerializedResponse } from "../response.ts";
 import { DENO_WAYS } from "./ways.ts";
 
 /**
@@ -122,10 +123,10 @@ export interface DenoHandlerOptions extends ListenerForwardingOptions {
 }
 
 /**
- * Creates the handler of `Deno.serve` from a handler:
+ * Creates the handler of `Deno.serve` from an app or a handler:
  *
  * ```ts
- * Deno.serve(createDenoHandler(app.createHandler()));
+ * Deno.serve(createDenoHandler(app));
  * ```
  *
  * Deno has no request body limit of its own. The body parser's limit is
@@ -142,9 +143,10 @@ export interface DenoHandlerOptions extends ListenerForwardingOptions {
  * keeps track of those promises.
  */
 export function createDenoHandler(
-	handler: Handler<BaseContext, SerializedResponse, any>,
+	app: Servable,
 	options: DenoHandlerOptions = {},
 ): (request: Request, info: DenoServeInfo) => Response | Promise<Response> {
+	const handler = handlerOf(app);
 	// An error goes to one place. What goes wrong in a run: to the handler's
 	// own `onUnhandledError`, and to the one here when the handler has
 	// none. What goes wrong here, while a response is made and sent, and

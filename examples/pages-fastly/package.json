@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build --app && compute-js-static-publish publish-content --local",
+    "build": "vite build && compute-js-static-publish publish-content --local",
     "preview": "fastly compute serve --file ./dist/server/app.wasm",
     "test": "tsc -p tsconfig.json"
   },

@@ -168,10 +168,8 @@ describe("the request that is made of an event", () => {
 			return empty();
 		});
 
-		await createLambdaHandler(app.createHandler())(
-			eventOf("GET", "/"),
-			context,
-		);
+		// An app in place of its handler, as `serve()` takes one.
+		await createLambdaHandler(app)(eventOf("GET", "/"), context);
 
 		expect(seen).toHaveBeenCalledWith([null, false, null]);
 	});
@@ -1030,7 +1028,8 @@ describe("a response that is streamed", () => {
 		// A stream that holds 2,000 bytes takes a chunk of 1,000 at a time
 		// from here on: the body is never more than a few chunks ahead.
 		const recording = recordingStream(2000);
-		const handle = createStreamingLambdaHandler(app.createHandler());
+		// An app in place of its handler, as `serve()` takes one.
+		const handle = createStreamingLambdaHandler(app);
 		const ahead: number[] = [];
 		const original = recording.stream.write.bind(recording.stream);
 		recording.stream.write = (...args: Parameters<typeof original>) => {

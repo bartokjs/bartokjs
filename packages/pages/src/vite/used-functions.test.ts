@@ -15,7 +15,7 @@ import { pathToFileURL } from "node:url";
 import { createBuilder, createLogger, type Plugin } from "vite";
 import { afterAll, describe, expect, it } from "vitest";
 import { fsRoutes } from "./fs-routes.ts";
-import { routes } from "./routes.ts";
+import { routes, type RoutesOptions } from "./routes.ts";
 import { formId } from "./server-forms.ts";
 
 const FILES: Record<string, string> = {
@@ -132,6 +132,7 @@ async function app(
 	files: Record<string, string> = {},
 	warned: string[] = [],
 	names: Record<string, string> = ID,
+	prerender?: RoutesOptions["prerender"],
 ) {
 	// The folder as Vite will name it, where the temporary one is a link.
 	const root = await realpath(
@@ -161,7 +162,10 @@ async function app(
 				mode: (route) =>
 					route.page.startsWith("src/routes/dev/") ? "none" : undefined,
 			}),
-			routes({ clientEntry: "src/entry.client.ts" }),
+			routes({
+				clientEntry: "src/entry.client.ts",
+				...(prerender && { prerender }),
+			}),
 			{
 				name: "order",
 				buildStart() {
@@ -289,6 +293,19 @@ describe("the server functions of a build", () => {
 		await expect(builder.buildApp()).rejects.toThrow(
 			/`wipe` is a mutation that `keepUntil` keeps, but it has no route: .* or remove its `keepUntil`$/,
 		);
+	});
+
+	it("gives the pages of the app to a function that says which to prerender", async () => {
+		const given: string[][] = [];
+		const { builder } = await app({}, [], ID, (pages) => {
+			given.push(pages.map((page) => `${page.pattern} ${page.page}`));
+			// Nothing to write, so no server is started.
+			return [];
+		});
+		await builder.buildApp();
+
+		// Not the file that is no page of the app.
+		expect(given).toEqual([["/ src/routes/(home).page.ts"]]);
 	});
 
 	it("are those of the generated file when the server is built alone", async () => {

@@ -20,9 +20,30 @@ import type { TypedResponse } from "./response.ts";
 // error by name is not among them: what is answered for it is the error
 // map's to declare.
 type Unfit<Map, Result> = Exclude<
-	Extract<Awaited<Result>, TypedResponse>,
+	OfEach<Extract<Awaited<Result>, TypedResponse>, keyof Map & number>,
 	AnsweredBy<Map> | ErrorResponse<any, any, any>
 >;
+
+// A response whose status is `number`, as that of an error map's fallback
+// is, which answers with the status that it was given: it stands for a
+// response of each declared status, and has to fit every one of them.
+type OfEach<R, Status extends number> =
+	R extends ErrorResponse<any, any, any>
+		? R
+		: R extends TypedResponse<
+					infer Body,
+					infer Given,
+					infer Type,
+					infer ClientBody
+			  >
+			? number extends Given
+				? [Status] extends [never]
+					? R
+					: Status extends number
+						? TypedResponse<Body, Status, Type, ClientBody>
+						: never
+				: R
+			: R;
 
 /**
  * Declares a chain's responses by status. A value is a schema for a JSON

@@ -10,6 +10,7 @@ import {
 } from "./errors.ts";
 import { bartok, chain, errorMap, plugin } from "./http.ts";
 import { parseJson } from "./parse-json.ts";
+import { responses, type Undeclared } from "./responses.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import {
 	empty,
@@ -371,6 +372,153 @@ describe("where an error map applies", () => {
 			.createHandler();
 		expect(await call(handler, "GET", "/b")).toBe("404 nothing at /b");
 		expect((await handler(request("POST", "/a"))).status).toBe(405);
+	});
+});
+
+describe("an error map's fallback", () => {
+	const errors = errorMap(
+		{
+			schemaMismatch: ({ issues }) =>
+				json({ problems: issues.length }, { status: 422 }),
+		},
+		({ name, status }) => json({ error: name }, { status }),
+	);
+
+	const app = bartok()
+		.use(errors)
+		.post("/even", parseJson(), schema({ body: evenNumber }), (ctx) =>
+			text(`even ${ctx.body}`),
+		)
+		.get("/kettle", (ctx) => fail(ctx, "kettle", 418, { hot: true }));
+	const handler = app.createHandler();
+
+	test("answers for every error that has no entry", async () => {
+		expect(await call(handler, "POST", "/even", "{")).toBe(
+			'400 {"error":"invalidJson"}',
+		);
+		expect(await call(handler, "GET", "/kettle")).toBe(
+			'418 {"error":"kettle"}',
+		);
+		// An entry answers for its own name.
+		expect(await call(handler, "POST", "/even", "3")).toBe(
+			'422 {"problems":1}',
+		);
+	});
+
+	test("is given what fail() was called with, and the context", async () => {
+		const seen: unknown[] = [];
+		const made = bartok()
+			.use(
+				errorMap({}, (error, ctx) => {
+					expectTypeOf(error.name).toEqualTypeOf<string>();
+					expectTypeOf(error.status).toEqualTypeOf<number>();
+					expectTypeOf(error.details).toEqualTypeOf<unknown>();
+					seen.push(error, ctx.request.path);
+					return text("no", { status: error.status, headers: error.headers });
+				}),
+			)
+			.get("/a", (ctx) =>
+				fail(ctx, "slow", 503, { ms: 5 }, { "retry-after": "60" }),
+			)
+			.get("/b", (ctx) => fail(ctx, "gone", 410))
+			.createHandler();
+
+		const response = await made(request("GET", "/a"));
+		expect(response.status).toBe(503);
+		expect(response.headers.get("retry-after")).toBe("60");
+		expect((await made(request("GET", "/b"))).status).toBe(410);
+		expect(seen).toEqual([
+			{
+				name: "slow",
+				status: 503,
+				details: { ms: 5 },
+				headers: { "retry-after": "60" },
+			},
+			"/a",
+			{ name: "gone", status: 410, details: undefined, headers: undefined },
+			"/b",
+		]);
+	});
+
+	test("the route's types have its response with each error's status", () => {
+		expectTypeOf<Statuses<typeof app, "/even">>().toEqualTypeOf<
+			200 | 400 | 413 | 415 | 422
+		>();
+		expectTypeOf<BodyOf<typeof app, "/even", 400>>().toEqualTypeOf<{
+			error: string;
+		}>();
+		expectTypeOf<BodyOf<typeof app, "/even", 413>>().toEqualTypeOf<{
+			error: string;
+		}>();
+		expectTypeOf<BodyOf<typeof app, "/even", 422>>().toEqualTypeOf<{
+			problems: number;
+		}>();
+		expectTypeOf<Statuses<typeof app, "/kettle">>().toEqualTypeOf<418>();
+		expectTypeOf<BodyOf<typeof app, "/kettle", 418>>().toEqualTypeOf<{
+			error: string;
+		}>();
+	});
+
+	test("a status of its own is the response's, in the types too", async () => {
+		const flat = bartok()
+			.use(
+				errorMap({}, (error) =>
+					error.status < 500
+						? json({ error: error.name }, { status: 400 })
+						: new Response("down", { status: error.status }),
+				),
+			)
+			.post("/even", parseJson(evenNumber), () => empty());
+		expect(await call(flat.createHandler(), "POST", "/even", "3")).toBe(
+			'400 {"error":"schemaMismatch"}',
+		);
+		// A response without a type is not among the route's typed responses.
+		expectTypeOf<Statuses<typeof flat, "/even">>().toEqualTypeOf<204 | 400>();
+	});
+
+	test("an entry of any map answers before the fallback of any", async () => {
+		const made = bartok()
+			.use(errorMap({ kettle: () => text("a kettle", { status: 418 }) }))
+			.use(errorMap({}, ({ status }) => text("outer", { status })))
+			.get("/kettle", (ctx) => fail(ctx, "kettle", 400))
+			.useGroup((group) =>
+				group
+					.use(errorMap({}, ({ status }) => text("inner", { status })))
+					.get("/inner", (ctx) => fail(ctx, "pot", 400)),
+			)
+			.get("/outer", (ctx) => fail(ctx, "pot", 400))
+			.createHandler();
+		expect(await call(made, "GET", "/kettle")).toBe("418 a kettle");
+		// A fallback that is given again replaces the one before it.
+		expect(await call(made, "GET", "/inner")).toBe("400 inner");
+		expect(await call(made, "GET", "/outer")).toBe("400 outer");
+	});
+
+	test("a map without one has no key for it", () => {
+		bartok()
+			.use(errorMap({ invalidJson: () => empty({ status: 400 }) }))
+			.get("/", (ctx) => {
+				expectTypeOf(ctx).toHaveProperty("error:invalidJson");
+				expectTypeOf(ctx).not.toHaveProperty("~errorFallback");
+				return empty();
+			});
+	});
+
+	test("a declared fallback is declared for the errors of each status", () => {
+		const declared = bartok()
+			.use(
+				errorMap(
+					{},
+					responses({ 400: true, 422: true }, ({ name, status }) =>
+						json({ error: name }, { status }),
+					),
+				),
+			)
+			.post("/even", parseJson(evenNumber), () => empty());
+		// 413 and 415 are what the fallback answers with and does not declare.
+		expectTypeOf<Undeclared<typeof declared>>().toEqualTypeOf<{
+			"POST /even": 204 | 413 | 415;
+		}>();
 	});
 });
 

@@ -17,7 +17,7 @@ import { http } from "@google-cloud/functions-framework";
 import { createNodeListener } from "bartokjs/node";
 import { app } from "./app.ts";
 
-http("app", createNodeListener(app.createHandler(), { proxy: 1 }));
+http("app", createNodeListener(app, { proxy: 1 }));
 ```
 
 ```json
@@ -26,7 +26,7 @@ http("app", createNodeListener(app.createHandler(), { proxy: 1 }));
   "main": "src/function.ts",
   "dependencies": {
     "@google-cloud/functions-framework": "^5.0.0",
-    "bartokjs": "^0.5.0"
+    "bartokjs": "^0.6.0"
   }
 }
 ```

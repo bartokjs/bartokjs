@@ -8,6 +8,7 @@ import type { ForwardingOptions } from "../forwarding.ts";
 import {
 	AbstractServer,
 	forwardingOf,
+	hostnameOf,
 	IN_SECOND,
 	portOf,
 	refuseOwned,
@@ -216,7 +217,7 @@ class DenoServer extends AbstractServer {
 
 				...(unix === undefined
 					? {
-							hostname: options.hostname,
+							hostname: hostnameOf(options.hostname),
 							port: portOf(options.port),
 							reusePort: options.reusePort,
 						}

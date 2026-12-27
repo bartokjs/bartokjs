@@ -5,7 +5,7 @@ import { ipAddress, waitUntil } from "@vercel/functions";
 import { app } from "../src/app.ts";
 
 export default {
-	fetch: createFetchHandler(app.createHandler(), {
+	fetch: createFetchHandler(app, {
 		remoteAddress: (request) => ipAddress(request) ?? null,
 		waitUntil,
 	}),

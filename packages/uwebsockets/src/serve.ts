@@ -2,6 +2,7 @@ import { lstatSync, unlinkSync } from "node:fs";
 import {
 	AbstractServer,
 	forwardingOf,
+	hostnameOf,
 	portOf,
 	removeStaleSocket,
 	unixOf,
@@ -135,9 +136,10 @@ class UWebSocketsServerImpl
 		// What is wrong with these is thrown, before anything is started.
 		const forwarding = forwardingOf(options);
 		const unix = unixOf(options);
-		// The `PORT` of the environment is not read for a socket.
+		// Neither `PORT` nor `HOST` of the environment is read for a socket.
 		const port = unix === undefined ? portOf(options.port) : 0;
-		const hostname = options.hostname;
+		const hostname =
+			unix === undefined ? hostnameOf(options.hostname) : undefined;
 
 		let native: TemplatedApp;
 		if (options.tls) {

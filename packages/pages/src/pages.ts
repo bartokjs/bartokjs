@@ -1218,6 +1218,7 @@ async function respond(
 					navigation: stillNavigation(href),
 					forms: stillForms(form),
 					refetch: stillRefetch(),
+					params: payload.params,
 				},
 				how,
 				{

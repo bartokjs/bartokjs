@@ -15,7 +15,7 @@ There are three ways to run an app on Lambda:
 import { createLambdaHandler } from "bartokjs/aws-lambda";
 import { app } from "./app.ts";
 
-export const handler = createLambdaHandler(app.createHandler());
+export const handler = createLambdaHandler(app);
 ```
 
 Lambda deploys an archive of a folder. Bundle the entry file into that folder as `index.mjs`, with `platform: "node"` ([Bundling](bundling.md)). Then deploy it, for example with [SAM](https://docs.aws.amazon.com/serverless-application-model/):
@@ -60,7 +60,7 @@ sam deploy --stack-name my-app --resolve-s3 --capabilities CAPABILITY_IAM
 import { createStreamingLambdaHandler } from "bartokjs/aws-lambda";
 import { app } from "./app.ts";
 
-export const handler = createStreamingLambdaHandler(app.createHandler());
+export const handler = createStreamingLambdaHandler(app);
 ```
 
 Use the same template, with `InvokeMode: RESPONSE_STREAM`. The body is sent as it's produced, and `request.waitUntil()` no longer delays the response: The response ends first, and the function waits for the work afterwards. This handler only works with a function URL. An HTTP API can't stream, and a streaming handler doesn't return a usable response to an invocation that isn't a streaming one.

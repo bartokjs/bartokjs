@@ -18,7 +18,7 @@ const app = bartok().get("/links", async () => json(await listLinks()));
 // The old app
 const server = express();
 
-server.use(createNodeMiddleware(app.createHandler()));
+server.use(createNodeMiddleware(app));
 server.use(express.json());
 
 server.get("/links/:id", async (req, res) => {

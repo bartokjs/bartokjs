@@ -39,15 +39,23 @@ export type FsRouteMode =
 	| "none"
 	| { mode: "hydrate" | "client"; data?: boolean };
 
-const PAGE = /(?:^|\/)[^/]+\.page\.[cm]?[jt]sx?$/;
+// With any extension: a plugin compiles a file that is no script to a module
+// with the component as its default export.
+const PAGE = /(?:^|\/)[^/]+\.page\.[a-z0-9]+$/i;
 // With a name before it or without one.
-const LAYOUT = /(?:^|\/)(?:[^/]+\.)?layout\.[cm]?[jt]sx?$/;
+const LAYOUT = /(?:^|\/)(?:[^/]+\.)?layout\.[a-z0-9]+$/i;
+// But not with a style sheet's, in any language that Vite reads:
+// `layout.css` beside a layout is its style sheet.
+const STYLE = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)$/i;
+const isPage = (file: string) => PAGE.test(file) && !STYLE.test(file);
+const isLayout = (file: string) => LAYOUT.test(file) && !STYLE.test(file);
 
 /**
  * Provides the pages of a folder by their file names. A `*.page.*` file is a
  * page, at the path that its folders and its name make. A `*.layout.*` or
  * `layout.*` file is a layout of the pages in its folder and in the folders
- * inside it.
+ * inside it. The extension can be any but a style sheet's: `layout.css` is not
+ * a layout.
  *
  * - `[id]` is a parameter, and `[...rest]`, at the end, is a catch-all for the
  *   rest of the path.
@@ -70,8 +78,9 @@ export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
 				throw error;
 			});
 
+			const files = found.map(normalizePath);
 			const { renderer, mode } = options;
-			let routes: Route[] = routesOf(found.map(normalizePath), dir);
+			let routes: Route[] = routesOf(files, dir);
 			if (renderer !== undefined) {
 				routes = routes.map((route) => ({ ...route, renderer }));
 			}
@@ -103,7 +112,7 @@ export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
 
 				const path = normalizePath(file);
 				if (!path.startsWith(inside)) return;
-				if (PAGE.test(path) || LAYOUT.test(path)) changed();
+				if (isPage(path) || isLayout(path)) changed();
 			});
 		},
 	};
@@ -121,13 +130,13 @@ export function routesOf(
 	files: readonly string[],
 	dir: string,
 ): Omit<Route, "mode">[] {
-	const layouts = files.filter((file) => LAYOUT.test(file));
+	const layouts = files.filter(isLayout);
 	const depth = (file: string) => file.split("/").length;
 	// The outermost first, and by name in a folder.
 	layouts.sort((a, b) => depth(a) - depth(b) || (a < b ? -1 : a > b ? 1 : 0));
 
 	return files
-		.filter((file) => PAGE.test(file))
+		.filter(isPage)
 		.sort()
 		.map((file) => {
 			const folder = posix.dirname(file);

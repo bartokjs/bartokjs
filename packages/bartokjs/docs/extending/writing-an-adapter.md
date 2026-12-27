@@ -21,7 +21,7 @@ const app = bartok().get("/", (ctx) =>
   text(`Hello, ${ctx.request.remoteAddress}`),
 );
 
-export default createFetchHandler(app.createHandler(), {
+export default createFetchHandler(app, {
   remoteAddress: (_request, context: PlatformContext) => context.ip,
 });
 ```
@@ -40,7 +40,7 @@ import { bartok, text } from "bartokjs";
 import { createNodeMiddleware } from "bartokjs/node";
 
 const app = bartok().get("/", () => text("Hello"));
-const middleware = createNodeMiddleware(app.createHandler());
+const middleware = createNodeMiddleware(app);
 
 const server = createServer((req, res) => {
   middleware(req, res, (error?: unknown) => {
@@ -314,6 +314,7 @@ console.log(result);
 
 Ours is correct and slow, and it has an easy platform. A real one has more to think about, and `bartokjs/adapter` has what Bartok's own adapters use for it:
 
+- **An app in place of a handler.** `handlerOf()` takes an app or a handler and returns the handler, so that an adapter accepts both, as `createFetchHandler(app)` does.
 - **The fast way in.** Calling the handler copies the context. An adapter that calls `handler.prepare(["request"])` once can then make a context with `handler.createContext()`, set `ctx.request`, and call `handler.run(ctx)`, which copies nothing and returns the response without a promise when nothing in the app was asynchronous.
 - **Headers that aren't made.** `response.headers` of a Bartok response makes a headers object if there wasn't one. `response.peekHeaders()` returns it only if it's there, with `flat`, an array of names and values in turn. When there's none, `response.contentType` is the only header.
 - **A response is for one request.** A `BartokResponse` has `used`, which an adapter checks and sets, so that a response that's kept in a variable and returned twice is an error and not a half-sent body.

@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite serve",
-    "build": "vite build --app",
+    "build": "vite build",
     "test": "pnpm run --sequential /^test:/",
     "test:unit": "vitest run",
     "test:typecheck": "tsc -p tsconfig.json --noEmit",

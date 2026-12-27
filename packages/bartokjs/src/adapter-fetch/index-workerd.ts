@@ -8,8 +8,8 @@ import {
 } from "./fetch-handler.ts";
 
 /** `createFetchHandler()` in workerd, as documented in `fetch-handler.ts`. */
-export const createFetchHandler = ((handler, options = {}) =>
-	fetchHandler(handler, options, {
+export const createFetchHandler = ((app, options = {}) =>
+	fetchHandler(app, options, {
 		runtime: "workerd",
 	})) as typeof CreateFetchHandler;
 

@@ -2,7 +2,7 @@ import { chmodSync, lstatSync, unlinkSync } from "node:fs";
 import process from "node:process";
 import { printError, type Handler } from "../composer.ts";
 import { createForwarding, type ForwardingOptions } from "../forwarding.ts";
-import type { BaseContext } from "../request.ts";
+import { handlerOf, type BaseContext } from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
 import type {
 	ClosingReason,
@@ -91,7 +91,7 @@ export abstract class AbstractServer<
 	 * instead of in `tls`.
 	 */
 	constructor(app: Servable, options: Options, secure = !!options.tls) {
-		this.handler = typeof app === "function" ? app : app.createHandler();
+		this.handler = handlerOf(app);
 		this.options = options;
 		this.isSecure = secure;
 		this.#ready = new Promise<void>((resolve, reject) => {
@@ -543,6 +543,14 @@ export function portOf(port: number | undefined): number {
 		);
 	}
 	return n;
+}
+
+/**
+ * Returns the requested hostname, or the `HOST` environment variable, or
+ * `undefined` for the runtime's default.
+ */
+export function hostnameOf(hostname: string | undefined): string | undefined {
+	return hostname ?? (readEnv("HOST")?.trim() || undefined);
 }
 
 /**

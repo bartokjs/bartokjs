@@ -421,7 +421,8 @@ describe("the request", () => {
 	});
 
 	test("a URL that is no URL of HTTP is a 400", () => {
-		const handle = createAzureHandler(app.createHandler());
+		// An app in place of its handler, as `serve()` takes one.
+		const handle = createAzureHandler(app);
 		const request = {
 			method: "GET",
 			url: "ftp://example.com/hello",

@@ -8,7 +8,7 @@ interface Context {
 
 // The client's address is in the context, which is the function's second
 // argument.
-export default createFetchHandler<Context>(app.createHandler(), {
+export default createFetchHandler<Context>(app, {
 	remoteAddress: (_request, context) => context.ip,
 });
 

@@ -15,7 +15,7 @@ import { pages } from "@bartokjs/preact/vite";
 import { Link, useLocation } from "@bartokjs/preact";
 ```
 
-See [Setup](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#setup) in the readme of Bartok Pages for a complete app, which is written for React there. Three things differ with Preact:
+See [Setup](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/setup.md) in Bartok Pages' documentation for a complete app, which is written for React there. Three things differ with Preact:
 
 - **The Vite config** has Preact's preset and this package's `pages()`:
 
@@ -40,7 +40,7 @@ The server entry, the browser entry, and the pages are the same as with React.
 
 `@bartokjs/preact` exports:
 
-- `Link` is a link that navigates to a page of the app without a full page load. It renders an `<a>` and takes the props of an `<a>`, and these:
+- `Link` is a link that navigates to a page of the app without a full page load. It renders an `<a>` and accepts the props of an `<a>`, and these:
   - `replace` and `scroll`, the navigation's options.
   - `prefetch`: when the page's modules are prefetched, before a click. The default is `"hover"`.
     - `"eager"`: as soon as the link is in the document.
@@ -53,20 +53,21 @@ The server entry, the browser entry, and the pages are the same as with React.
 
   A navigation to a page whose modules are already loaded only sends a request if the page has data on the server. So a page without server data that was prefetched opens without a network connection.
 
-  It sets `aria-current="page"` when it links to the page that's shown, and `data-pending` while the page that it links to is being navigated to.
+  The link sets `aria-current="page"` when it links to the page that's shown, and `data-pending` while the page that it links to is being navigated to.
 
-- `LinkContainer` is a `<div>` for HTML that isn't written with `Link`, such as HTML from a CMS or from Markdown that you set with `dangerouslySetInnerHTML`. Inside it, a plain link to one of the app's pages navigates without a full page load, by the same rules as a `Link`. It takes `replace`, `scroll`, `prefetch` (`"hover"`, `"tap"`, or `"never"`), and `preload`.
+- `LinkContainer` is a `<div>` for HTML that isn't written with `Link`, such as HTML from a CMS or from Markdown that you set with `dangerouslySetInnerHTML`. Inside it, a plain link to one of the app's pages navigates without a full page load, by the same rules as a `Link`. It accepts `replace`, `scroll`, `prefetch` (`"hover"`, `"tap"`, or `"never"`), and `preload`.
 - `useLocation()` returns `current`, the URL of the component's page, and `pending`, the URL of the page that's being navigated to. `current` is the page's own URL from the page's first render on.
-- `useNavigate()` returns a function that navigates to a URL, like a clicked `Link`.
-- `useNavigationBlocker(condition)` holds back navigations to another page while `condition` is true, for a page with changes that would be lost. It returns `isBlocking`, `leave()`, and `stay()`, so that the component can ask the visitor.
-- `useForm(serverForm, options)` returns the props that submit a `<form>` to a server form, and the form's state. See [Server forms](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#server-forms) for the details.
-- `useRefetch(options)` fetches the page's data again. See [Refetching a page's data](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#refetching-a-pages-data) for the details.
+- `useParams()` returns the path parameters of the component's page, percent-decoded: `const { slug } = useParams<{ slug: string }>();` on the page `links/[slug].page.tsx`. Nothing checks the type parameter against the page. The generated routes have the type for each page and layout: `Levels["links/[slug].page"]["ctx"]["params"]`.
+- `useNavigate()` returns a function that navigates to a URL, like a clicked `Link`. Code that isn't a component uses the navigation that `start()` returns. See [Navigating outside a component](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/navigating-outside-a-component.md) for the details.
+- `useNavigationBlocker(condition)` holds back navigations to another page while `condition` is true, for a page with changes that would be lost. It returns `isBlocking`, `leave()`, and `stay()`, so that the component can ask the visitor whether to leave the page.
+- `useForm(serverForm, options)` returns the props that submit a `<form>` to a server form, and the form's state. See [Server forms](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/server-forms.md) for the details.
+- `useRefetch(options)` fetches the page's data again. See [Refetching a page's data](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/refetching-a-pages-data.md) for the details.
 
-The package has no component or hook for the document's head. A page or a layout sets its title and its tags with its `head` export. See [Exports](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#exports) for the details.
+The package has no component or hook for the document's head. A page or a layout sets its title and its tags with its `head` export. See [Exports](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/pages-and-layouts.md#exports) for the details.
 
 ## The Vite plugin
 
-`pages(options)` from `@bartokjs/preact/vite` is the Vite plugin for an app that renders its pages with Preact. It registers this package as the renderer named `"preact"`, and it includes the Vite plugins of Bartok Pages. It takes the options of Bartok Pages, and `suspense` (see [Suspense](#suspense)).
+`pages(options)` from `@bartokjs/preact/vite` is the Vite plugin for an app that renders its pages with Preact. It registers this package as the renderer named `"preact"`, and it includes the Vite plugins of Bartok Pages. It accepts the options of Bartok Pages, and `suspense` (see [Suspense](#suspense)).
 
 `pages()` doesn't include Preact's Vite preset. Add `@preact/preset-vite` to the app's dev dependencies and to its plugins, before `pages()`.
 
@@ -90,7 +91,7 @@ So declare the replacement in `package.json`, which every tool reads, with Preac
 
 The packages that are installed as `react` and `react-dom` are then `@preact/compat`, which is `preact/compat` under another name, and everything that imports either gets it: Vite, Node, Bun, another bundler, or a library's own dependencies. A library that's written for React, like TanStack Query, then works in development and in a build, without any mention of it in Vite's configuration. `@preact/compat` has no types: Type-check with `skipLibCheck`, or add the `paths` from Preact's documentation, which make a type checker use Preact's types as React's.
 
-When `package.json` can't declare it, as in an app that's built for both renderers, add the library to `ssr.noExternal`. Vite then bundles the library, and the alias applies to it:
+When `package.json` can't declare the replacement, as in an app that's built for both renderers, add the library to `ssr.noExternal`. Vite then bundles the library, and the alias applies to it:
 
 ```ts
 // vite.config.ts
@@ -113,7 +114,7 @@ plugins: [preact(), pages({ suspense: true }), /* ... */],
 
 The server then waits for every part (`renderToStringAsync`) and sends the page when it's complete, with Preact's markers around each part that suspended. When the browser hydrates the page, it keeps the server's HTML for a part until the part is ready in the browser too, so no fallback is shown during hydration. A client-side navigation to the page shows the fallback. Nothing is streamed. Without the option, a part that suspends on the server throws an error, and the error's message names the option.
 
-- Each part needs a `<Suspense>` around it. The server works without one, because Preact waits for the part anyway. The browser doesn't: In development, Preact reports `Missing Suspense` there, and the page isn't hydrated.
+- Each part needs a `<Suspense>` around it. The server works without one, because Preact waits for the part anyway. The browser doesn't work without one: In development, Preact reports `Missing Suspense` there, and the page isn't hydrated.
 - A promise that's created during rendering is created again on every render. Create it outside the component, or in a component above the `<Suspense>`.
 
 ## Requirements

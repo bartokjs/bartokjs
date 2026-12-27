@@ -48,6 +48,7 @@ function Root(props: { source: Source<Component>; reach: Reach }) {
 			h(Catch, { source, parts, index }, element),
 		),
 		source.url(parts),
+		source.params(parts),
 	);
 }
 

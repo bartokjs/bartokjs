@@ -118,6 +118,31 @@ export interface PagesApi {
 	/** Called with every plugin's pages, each time the pages are collected. */
 	routesResolved?(routes: readonly ResolvedRoute[]): void | Promise<void>;
 	/**
+	 * Returns the names that a page or a layout exports once it is compiled,
+	 * for a file that is not a `.js`, `.jsx`, `.ts`, or `.tsx` file. The
+	 * routes are generated before any plugin compiles such a file, so the
+	 * plugin for the file's format reports its exports from the source.
+	 * Without a report, the generated routes only have the file's component.
+	 *
+	 * Called each time the routes are generated, and again when the file is
+	 * compiled: the build fails when the compiled module's `serverHooks`,
+	 * `serverBeforeLoad`, `serverLoad`, `clientLoad`, `clientBeforeLoad`, or
+	 * `common` is not as reported. When several plugins have this function,
+	 * the names of the first plugin that returns any are used.
+	 *
+	 * @param file The path of the file from Vite's root, with forward slashes.
+	 * @param source The text of the file.
+	 * @returns The names of the exports, or `undefined` for a file of a
+	 *   format that the plugin does not compile. The component (`default`)
+	 *   is implied, and a name that a page or a layout cannot export is
+	 *   ignored. `exportsOf()` returns the names for JavaScript, such as the
+	 *   output of the format's compiler.
+	 */
+	levelExports?(
+		file: string,
+		source: string,
+	): Iterable<string> | undefined | Promise<Iterable<string> | undefined>;
+	/**
 	 * A renderer for the pages, the plugin's own or another package's. Its
 	 * `preamble` can be a function of Vite's resolved config, for a preamble
 	 * that depends on the app's other plugins.
@@ -341,14 +366,14 @@ export interface RoutesOptions {
 	 */
 	clientOnly?: SideFiles | false;
 	/**
-	 * The pages to write as files when the app is built: their paths, or
+	 * The pages to write as files when the app is built: their paths, a
+	 * function that returns the paths from the app's pages, or
 	 * `PrerenderOptions` with the paths, whether to write `404.html`, and how
-	 * to start the built server. The
-	 * build starts the server, requests each page, and stops the server. By
-	 * default, the server is started with `node` and the server build's entry,
-	 * on a free port, which it gets as `PORT`.
+	 * to start the built server. The build starts the server, requests each
+	 * page, and stops the server. By default, the server is started with `node`
+	 * and the server build's entry, on a free port, which it gets as `PORT`.
 	 */
-	prerender?: readonly string[] | PrerenderOptions;
+	prerender?: PrerenderOptions["paths"] | PrerenderOptions;
 	/**
 	 * Writes a `_headers` file into the client build, with a rule that makes
 	 * the files that Vite built immutable. Use it for a host that serves the
@@ -445,9 +470,24 @@ export const CLIENT_EXPORTS: readonly string[] = [
  */
 export const BROWSER_EXPORTS: readonly string[] = ["default", "Boundary"];
 
+// A page or a layout that the plugins read the exports of in its source.
+// Any other file is compiled by a plugin first, such as an MDX file.
+const SCRIPT = /\.[cm]?[jt]sx?$/;
+
 // Those of them that the server has to be asked for before the browser
 // shows the page. How a page is rendered says nothing of its data.
 const DATA_EXPORTS = ["serverHooks", "serverBeforeLoad", "serverLoad"];
+// The exports of a level that the generated routes are written by: the
+// chains, the types, and when the browser requests a page's data. Every
+// other one is read from the module when a page is rendered.
+const WRITTEN_EXPORTS = [
+	...DATA_EXPORTS,
+	"clientLoad",
+	"clientBeforeLoad",
+	"common",
+];
+// The exports whose types the generated routes read from a page's module.
+const TYPED_EXPORTS = ["serverLoad", "clientLoad", "common"];
 
 // What somebody may write out of habit, and what was meant.
 const HINTS: Record<string, string> = {
@@ -602,6 +642,30 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		}
 	}
 
+	// The exports of a level that is no script, as the plugin for its format
+	// reports them from the file's text. Without such a plugin, the component
+	// alone.
+	async function reported(
+		module: string,
+	): Promise<{ names: Set<string>; plugin?: string }> {
+		let source: string | undefined;
+		for (const { name, api } of apis) {
+			if (!api.levelExports) continue;
+			source ??= await readFile(join(config.root, module), "utf8");
+			const names = await api.levelExports(module, source);
+			if (names === undefined) continue;
+			return {
+				names: new Set([
+					"default",
+					...[...names].filter((name) => LAYOUT_EXPORTS.includes(name)),
+				]),
+				plugin: name,
+			};
+		}
+
+		return { names: new Set(["default"]) };
+	}
+
 	async function update(): Promise<void> {
 		const renderers = new Map<string, Renderer>();
 		for (const { name, api } of apis) {
@@ -684,15 +748,26 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			}
 		}
 
-		// Each module is read once, for both files.
+		// Each module is read once, for both files. A file that is no script
+		// is read here, before either is generated: the routes are generated
+		// before a plugin has compiled it, so the plugin for its format is
+		// asked what it will export. What it exports once it is compiled is
+		// held to that, below.
 		const read = new Map<string, ReadonlySet<string>>();
+		for (const module of new Set(
+			collected.flatMap((route) => [...route.layouts, route.page]),
+		)) {
+			if (!SCRIPT.test(module)) {
+				read.set(module, (await reported(module)).names);
+			}
+		}
+
 		const exportsOfModule = (module: string) => {
 			let names = read.get(module);
 			if (!names) {
-				names = exportsOf(
-					readFileSync(join(config.root, module), "utf8"),
-					module,
-				);
+				names = SCRIPT.test(module)
+					? exportsOf(readFileSync(join(config.root, module), "utf8"), module)
+					: new Set(["default"]);
 				read.set(module, names);
 			}
 
@@ -900,6 +975,10 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			}
 
 			return {
+				// `vite build` builds the client and the server, as with
+				// `--app`, which sets no more than this. Not `vite build
+				// --ssr`, which is the server alone.
+				...(env.command === "build" && !env.isSsrBuild && { builder: {} }),
 				// The app answers every request, and Vite serves no
 				// `index.html`.
 				...(given.appType === undefined && { appType: "custom" as const }),
@@ -1066,7 +1145,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	const prerendered =
 		options.prerender === undefined
 			? undefined
-			: "paths" in options.prerender
+			: typeof options.prerender !== "function" && "paths" in options.prerender
 				? options.prerender
 				: { paths: options.prerender };
 
@@ -1082,6 +1161,56 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 						runtime: resolved.runtime,
 					}),
 				]),
+		{
+			// A page or a layout that is no script, once a plugin has compiled
+			// it: the generated routes were written by what a plugin reported
+			// of its exports, or for its component alone. An export that they
+			// are written by and that is not as reported would be left out
+			// without a word, or be imported where there is none.
+			name: "bartok-pages:compiled-levels",
+			enforce: "post",
+			async transform(code, id) {
+				const file = fileOf(id);
+				if (file === undefined || !modules.has(file) || SCRIPT.test(file)) {
+					return;
+				}
+
+				const fromRoot = file.slice(resolved.root.length + 1);
+				const kind = /\.page\.[^./]+$/.test(file) ? "page" : "layout";
+				const extension = posix.extname(file);
+				let names: Set<string>;
+				try {
+					names = exportsOf(code, file, "jsx");
+				} catch (error) {
+					// Before the plugins after this one fail on it, with what
+					// the parser said alone.
+					this.error(
+						`${fromRoot} was not compiled to JavaScript: ${String(error instanceof Error ? error.message : error).replace(file + ": ", "")}. A ${kind} that is not a .js, .jsx, .ts, or .tsx file requires a plugin that compiles it: add the plugin for ${extension} files to the Vite config`,
+					);
+				}
+
+				if (!names.has("default")) {
+					this.error(
+						`${fromRoot} has no default export after it was compiled. A ${kind} must have its component as its default export`,
+					);
+				}
+
+				// Asked again, and not what the routes were generated with:
+				// in development a file is compiled again before the routes
+				// are, and the two would differ for that long.
+				const said = await reported(fromRoot);
+				for (const name of WRITTEN_EXPORTS) {
+					if (names.has(name) === said.names.has(name)) continue;
+					this.error(
+						said.plugin === undefined
+							? `${fromRoot} exports \`${name}\`, but no plugin reported the file's exports, so the generated routes only have its component. A ${kind} that is not a .js, .jsx, .ts, or .tsx file requires a plugin with \`api.bartokPages.levelExports\` for this export: the plugin for ${extension} files, or one of the app's own. Without one, rename the file so that it is not a ${kind}, and export \`${name}\` from a ${kind} file that also exports the component, as in \`export { default } from "./content${extension}";\``
+							: names.has(name)
+								? `${fromRoot} exports \`${name}\` after it was compiled, but the \`levelExports\` of the plugin "${said.plugin}" did not return it for the file. \`levelExports\` must return every export of a ${kind} that the compiled module has`
+								: `${fromRoot} has no export \`${name}\` after it was compiled, but the \`levelExports\` of the plugin "${said.plugin}" returned it for the file. \`levelExports\` must only return the exports that the compiled module has`,
+					);
+				}
+			},
+		},
 		{
 			...removeExports({
 				include: (file) => modules.has(file),
@@ -1204,7 +1333,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 				);
 				// That the level has a boundary is still read, for the head
 				// of a page that failed.
-				if (!removed || !exportsOf(code, file).has("Boundary")) {
+				if (!removed || !exportsOf(code, file, "jsx").has("Boundary")) {
 					return removed;
 				}
 
@@ -1354,9 +1483,27 @@ function madeUpId(): string {
 
 /**
  * Returns the names that a module exports as values. Type exports are left out.
+ *
+ * A plugin's `levelExports` can return what this returns for the output of
+ * its format's compiler, or for the script block of a component's file.
+ *
+ * @param code The code of a module, as JavaScript or TypeScript.
+ * @param file The name of the file, for error messages, and for the code's
+ *   language when `lang` is not given.
+ * @param lang The language of the code, when the file's name does not say it:
+ *   what a plugin compiled is JavaScript, whatever the file is.
+ * @throws When the code has a syntax error, an `export *`, or an export that
+ *   is a destructuring pattern.
  */
-export function exportsOf(code: string, file: string): Set<string> {
-	const parsed = parseSync(file, code, { sourceType: "module" });
+export function exportsOf(
+	code: string,
+	file: string,
+	lang?: "js" | "jsx" | "ts" | "tsx",
+): Set<string> {
+	const parsed = parseSync(file, code, {
+		sourceType: "module",
+		...(lang !== undefined && { lang }),
+	});
 	if (parsed.errors.length > 0) {
 		throw new SyntaxError(`${file}: ${parsed.errors[0]!.message}`);
 	}
@@ -1748,6 +1895,20 @@ export function generateRoutes(
 		for (const layout of route.layouts) rendered.add(layout);
 	}
 
+	// The type of a level's export. A file that is no script has the types
+	// that the app's declarations give its format, which may not have the
+	// export: the level is then typed without it, where a missing property
+	// would fail the app's type check for something that nothing reads.
+	const exported = (
+		name: string,
+		module: string,
+		key: string,
+		otherwise = "undefined",
+	) =>
+		SCRIPT.test(module)
+			? `typeof ${name}.${key}`
+			: `(typeof ${name} extends { ${key}: infer Exported } ? Exported : ${otherwise})`;
+
 	const propsOf = (
 		parent: Layout | undefined,
 		name: string,
@@ -1759,16 +1920,18 @@ export function generateRoutes(
 		// level that only the browser renders has what that load gave from
 		// its first render.
 		const server = exports.has("serverLoad")
-			? `DataOf<typeof ${name}.serverLoad>`
+			? `DataOf<${exported(name, module, "serverLoad")}>`
 			: undefined;
 		const parts = [
 			parent ? `Levels[${key(parent.module)}]["props"]` : undefined,
 			exports.has("clientLoad")
 				? rendered.has(module)
-					? `(${server ?? "{}"} | DataOf<typeof ${name}.clientLoad>)`
-					: `DataOf<typeof ${name}.clientLoad>`
+					? `(${server ?? "{}"} | DataOf<${exported(name, module, "clientLoad")}>)`
+					: `DataOf<${exported(name, module, "clientLoad")}>`
 				: server,
-			exports.has("common") ? `typeof ${name}.common` : undefined,
+			exports.has("common")
+				? exported(name, module, "common", "{}")
+				: undefined,
 		].filter((part) => part !== undefined);
 		return parts.length > 0 ? parts.join(" & ") : "{}";
 	};
@@ -1777,7 +1940,9 @@ export function generateRoutes(
 		const parts: string[] = [];
 		for (let at = layout; at; at = at.parent) {
 			if (at.exports.has("clientBeforeLoad")) {
-				parts.unshift(`DataOf<typeof ${at.name}.clientBeforeLoad>`);
+				parts.unshift(
+					`DataOf<${exported(at.name, at.module, "clientBeforeLoad")}>`,
+				);
 			}
 		}
 
@@ -1787,6 +1952,7 @@ export function generateRoutes(
 	// Its `locals` are those of the layout that it is, or is under.
 	const clientOf = (
 		name: string,
+		module: string,
 		exports: ReadonlySet<string>,
 		pattern: string,
 		layout: Layout | undefined,
@@ -1795,7 +1961,7 @@ export function generateRoutes(
 			? [
 					`\t\tclient: ClientLoadContext<PathParams<${JSON.stringify(pattern)}>, ${
 						exports.has("serverLoad")
-							? `DataOf<typeof ${name}.serverLoad>`
+							? `DataOf<${exported(name, module, "serverLoad")}>`
 							: "{}"
 					}, ${localsOf(layout)}>;`,
 				]
@@ -1815,6 +1981,7 @@ export function generateRoutes(
 				: []),
 			...clientOf(
 				layout.name,
+				layout.module,
 				layout.exports,
 				prefixOf(layout.patterns),
 				layout,
@@ -1843,9 +2010,18 @@ export function generateRoutes(
 		// A page with hooks is imported with the routes: a hook has to be
 		// there when its route is made.
 		const eager = exports.has("serverHooks");
-		imports.push(
-			`import ${eager ? "" : "type "}* as ${name} from ${specifier(route.page)};`,
-		);
+		// Its types are read where it has a load or `common`. A file that is
+		// no script and has neither is not imported for them, so an app
+		// needs no declaration of the file's format for this one.
+		if (
+			eager ||
+			SCRIPT.test(route.page) ||
+			TYPED_EXPORTS.some((name) => exports.has(name))
+		) {
+			imports.push(
+				`import ${eager ? "" : "type "}* as ${name} from ${specifier(route.page)};`,
+			);
+		}
 		if (withAssets) assets.push(importer(`a${name}`, route.page));
 
 		if (eager) {
@@ -1861,7 +2037,7 @@ export function generateRoutes(
 			`\t${key(route.page)}: {`,
 			`\t\tctx: CtxOf<typeof ${chain}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
 			`\t\tprops: ${propsOf(parent, name, exports, route.page)};`,
-			...clientOf(name, exports, route.pattern, parent),
+			...clientOf(name, route.page, exports, route.pattern, parent),
 			`\t\thead: HeadOf<Levels[${key(route.page)}]["props"], PathParams<${JSON.stringify(route.pattern)}>>;`,
 			`\t};`,
 		);

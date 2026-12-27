@@ -358,7 +358,8 @@ describe("the options", () => {
 		});
 
 		// Without it, there is none.
-		const plain = createFetchHandler(app.createHandler());
+		// An app in place of its handler, as `serve()` takes one.
+		const plain = createFetchHandler(app);
 		const bare = await plain(new Request("http://localhost/platform"));
 		expect(await bare.json()).toEqual({ platform: null });
 	});

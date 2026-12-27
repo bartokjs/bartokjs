@@ -21,7 +21,9 @@
   "bugs": "https://github.com/bartokjs/bartokjs/issues",
   "files": [
     "dist",
-    "env.d.ts"
+    "docs",
+    "env.d.ts",
+    "llms.txt"
   ],
   "type": "module",
   "sideEffects": false,
@@ -43,11 +45,13 @@
     "build": "tsdown --clean",
     "dev": "tsdown --watch",
     "prepack": "pnpm build",
+    "llms": "node scripts/llms.ts",
     "test": "pnpm run /^test:/",
     "test:unit": "vitest run",
     "test:typecheck": "tsc -p tsconfig.json",
     "test:lint": "oxlint --deny-warnings",
-    "test:package": "publint"
+    "test:package": "publint",
+    "test:llms": "node scripts/llms.ts --check"
   },
   "dependencies": {
     "devalue": "^6.0.4",

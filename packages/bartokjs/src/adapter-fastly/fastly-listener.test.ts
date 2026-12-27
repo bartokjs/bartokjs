@@ -162,7 +162,8 @@ describe("the Fastly adapter", () => {
 				body: null,
 			} as unknown as Request,
 		});
-		createFastlyListener(app.createHandler())(event);
+		// An app in place of its handler, as `serve()` takes one.
+		createFastlyListener(app)(event);
 
 		const response = await event.answer!;
 		expect(await response.json()).toMatchObject({
@@ -200,7 +201,7 @@ describe("the Fastly adapter", () => {
 	});
 
 	test("`createFastlyHandler` returns the response and leaves the event unanswered", async () => {
-		const respond = createFastlyHandler(app.createHandler());
+		const respond = createFastlyHandler(app);
 
 		const first = new Event(new Request("http://example.com/hello"));
 		const now = respond(first);

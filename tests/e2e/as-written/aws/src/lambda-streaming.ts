@@ -2,4 +2,4 @@
 import { createStreamingLambdaHandler } from "bartokjs/aws-lambda";
 import { app } from "./app.ts";
 
-export const handler = createStreamingLambdaHandler(app.createHandler());
+export const handler = createStreamingLambdaHandler(app);

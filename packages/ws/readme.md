@@ -130,7 +130,7 @@ The Node adapter creates WebSockets on Bun and on Deno too, for a program that w
 import { bunWebSocket, createBunHandler } from "bartokjs/bun";
 
 Bun.serve({
-  fetch: createBunHandler(app.createHandler()),
+  fetch: createBunHandler(app),
   websocket: bunWebSocket,
 });
 ```
@@ -141,7 +141,7 @@ Bun.serve({
 import { DurableObject } from "cloudflare:workers";
 import { createCloudflareHandler } from "bartokjs/cloudflare";
 
-const handle = createCloudflareHandler(app.createHandler());
+const handle = createCloudflareHandler(app);
 
 export class Room extends DurableObject<Env> {
   override fetch(request: Request) {

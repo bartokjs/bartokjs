@@ -1,0 +1,26 @@
+# Coming from a Vite single-page app
+
+An app that was built with Vite and a client-side router changes in these places:
+
+- **`index.html` is gone**, unless the app stays a single-page app; see [Single-page apps](single-page-apps.md). The server writes each page's document. The tags that `index.html` had for every page go into the root layout's `head`: links and other tags in `elements`, and the language in `htmlAttributes`. CSS that must apply before the style sheets load is a `style` element there. A layout needs no component for this:
+
+  ```tsx
+  // src/routes/layout.tsx
+  import type { Levels } from "../routes.gen.ts";
+  import "./global.css";
+
+  export const head: Levels["layout"]["head"] = {
+    htmlAttributes: { lang: "en" },
+    elements: [
+      { tagName: "link", rel: "icon", href: "/favicon.svg" },
+      { tagName: "style", textContent: "html { background: #000; }" },
+    ],
+  };
+  ```
+
+- **The root element is `<div id="root">`.** CSS that selected another element, such as `#app`, must select `#root`.
+- **A plain `<a>` loads a document.** Some routers, such as preact-iso, navigate in the browser for every link on the page. Bartok Pages does that for the renderer's `Link`, and for the links inside a `LinkContainer`. A link that wasn't converted still works, with a full page load, so everything that the app kept in memory is lost on it.
+- **`useParams()` comes from the renderer** (`@bartokjs/react` or `@bartokjs/preact`), and returns the path parameters of the component's page. A load function has them in its argument. See [Loading data in the browser](loading-data-in-the-browser.md).
+- **A layout stays mounted** while the visitor navigates between its pages. State that must survive a navigation between pages belongs in a layout's component.
+- **`vite build` builds the client and the server.** `pages()` sets Vite's `builder` option, which is what `vite build --app` does. A single-page app (`spa: true`) only has the client build.
+- **The client build is in `dist/client`**, and not in `dist`. A deploy script that uploaded `dist` must upload `dist/client`. The build doesn't delete the files that an earlier build left in `dist` itself.

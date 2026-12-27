@@ -93,6 +93,22 @@ describe("consoleLogger, as JSON", () => {
 		expect(parsed().map((line) => line.msg)).toEqual(["yes"]);
 	});
 
+	it("writes nothing at all when its level is silent, nor do its children", () => {
+		const log = consoleLogger({ format: "json", level: "silent" });
+		log.debug("no");
+		log.info("no");
+		log.warn("no");
+		log.error("no");
+		log.child({ a: 1 }).error("no");
+		expect(written).toEqual([]);
+	});
+
+	it("throws for a level that is none", () => {
+		expect(() => consoleLogger({ level: "fatal" as never })).toThrow(
+			'the level must be "debug", "info", "warn", "error", or "silent", not "fatal"',
+		);
+	});
+
 	it("has children that write their fields with every line", () => {
 		const log = consoleLogger({ format: "json" });
 		const child = log.child({ requestId: "r1", a: 1 }).child({ b: 2 });

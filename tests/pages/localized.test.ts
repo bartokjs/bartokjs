@@ -96,7 +96,7 @@ function suite(renderer: string, dev: boolean) {
 					recursive: true,
 					force: true,
 				});
-				const building = node([VITE, "build", "--app"], env);
+				const building = node([VITE, "build"], env);
 				if ((await building.exited) !== 0) {
 					throw new Error("The build failed:\n" + building.output.join(""));
 				}

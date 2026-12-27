@@ -198,6 +198,39 @@ describe("what is checked beside a handler's response", () => {
 		expect((await handle(request("/notes/1"))).status).toBe(500);
 	});
 
+	test("what the fallback of the error map answers with, against what it declares for the status", async () => {
+		let body: unknown = { code: "gone" };
+		const { handle, unhandled } = served(
+			bartok()
+				.use(checkResponses())
+				.use(
+					errorMap(
+						{},
+						responses(
+							{ 410: Problem },
+							({ status }) => json(body, { status }) as never,
+						),
+					),
+				)
+				.get("/notes/{id}", failsWith({ noteGone: 410 }), (ctx) =>
+					fail(ctx, "noteGone", 410),
+				)
+				// A status that the fallback declares nothing for.
+				.get(
+					"/lost",
+					failsWith({ noteLost: 404 }),
+					responses({ 404: Problem }),
+					(ctx) => fail(ctx, "noteLost", 404),
+				),
+		);
+
+		expect((await handle(request("/notes/1"))).status).toBe(410);
+		body = { code: 410 };
+		expect((await handle(request("/lost"))).status).toBe(404);
+		expect(unhandled).toEqual([]);
+		expect((await handle(request("/notes/1"))).status).toBe(500);
+	});
+
 	test("nothing of the status of an error whose entry declares nothing", async () => {
 		const { handle, unhandled } = served(
 			bartok()
