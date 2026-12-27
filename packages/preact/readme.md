@@ -57,7 +57,7 @@ The server entry, the browser entry, and the pages are the same as with React.
 
 - `LinkContainer` is a `<div>` for HTML that isn't written with `Link`, such as HTML from a CMS or from Markdown that you set with `dangerouslySetInnerHTML`. Inside it, a plain link to one of the app's pages navigates without a full page load, by the same rules as a `Link`. It takes `replace`, `scroll`, `prefetch` (`"hover"`, `"tap"`, or `"never"`), and `preload`.
 - `useLocation()` returns `current`, the URL of the component's page, and `pending`, the URL of the page that's being navigated to. `current` is the page's own URL from the page's first render on.
-- `useNavigate()` returns a function that navigates to a URL, like a clicked `Link`.
+- `useNavigate()` returns a function that navigates to a URL, like a clicked `Link`. Code that isn't a component uses the navigation that `start()` returns. See [Navigating outside a component](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#navigating-outside-a-component) for the details.
 - `useNavigationBlocker(condition)` holds back navigations to another page while `condition` is true, for a page with changes that would be lost. It returns `isBlocking`, `leave()`, and `stay()`, so that the component can ask the visitor.
 - `useForm(serverForm, options)` returns the props that submit a `<form>` to a server form, and the form's state. See [Server forms](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#server-forms) for the details.
 - `useRefetch(options)` fetches the page's data again. See [Refetching a page's data](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#refetching-a-pages-data) for the details.

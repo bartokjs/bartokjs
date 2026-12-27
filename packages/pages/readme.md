@@ -85,6 +85,8 @@ void start({ routes, find, renderer, hooks });
 
 `hooks` has the hooks that plugins have for the browser. It's an empty array in an app without such a plugin. See [Writing a plugin](#writing-a-plugin) for what a plugin can add.
 
+`start()` returns a promise of the app's navigation. See [Navigating outside a component](#navigating-outside-a-component) for what it's used for.
+
 With file-system routing, a page is a file in `src/routes`:
 
 ```tsx
@@ -102,7 +104,7 @@ export default function HomePage(props: Levels["(home).page"]["props"]) {
 
 `vite` starts the development server. `vite build --app` builds the client and the server, and `node dist/server/entry.server.js` starts the built server.
 
-`pages()` generates two files from the app's pages: `src/routes.gen.ts`, which the server entry imports, and `src/routes.client.gen.ts`, which the browser entry imports. Vite writes them when it starts and when the pages change, so run `vite` or `vite build --app` once before the first type check. Commit both files, so that the type checker can read them in a fresh checkout. Add `*.gen.ts` to the app's `.prettierignore`, because Prettier would format them differently.
+`pages()` generates two files from the app's pages: `src/routes.gen.ts`, which the server entry imports, and `src/routes.client.gen.ts`, which the browser entry imports. Vite writes them when it starts and when the pages change, so run `vite` or `vite build --app` once before the first type check. Commit both files, so that the type checker can read them in a fresh checkout. Exclude `*.gen.ts` from the app's formatter, because a formatter would format them differently: Add the pattern to `.prettierignore` for Prettier, or to `ignorePatterns` in `.oxfmtrc.json` for Oxfmt.
 
 The app's `tsconfig.json` needs these options:
 
@@ -210,6 +212,7 @@ A file in `src/routes` is a page (`*.page.*`) or a layout (`layout.*`, or with a
 - Two dashes stand for a slash: `project--[id].page.tsx` is at `/project/{id}`, and it needs no folder. A path that has two dashes in it can't be written as a file name. Writing a dash as `%2D` would do it, because Bartok decodes a pattern as it decodes a path, where `%2D` is a dash, and the built app works that way. But Vite's development server doesn't serve a module with a `%` in its name to a browser. Such a page has to come from configuration, where it can have any pattern.
 - A name doesn't have to be ASCII: `ürün/[şehir].page.tsx` is at `/ürün/{şehir}`, and it also matches a request that has the path percent-encoded. A letter with a diacritic can be written as one character, or as the letter followed by a combining mark (Unicode's composed and decomposed forms, NFC and NFD), and a file system may store a name in the decomposed form without anybody having chosen that. So a file name is normalized to NFC for its path, the form that a browser sends for a URL that was typed or linked. A request's path isn't normalized: A request with a decomposed path doesn't match the page, and a parameter keeps the form that it was sent in.
 - Two pages at the same path are a conditional page and its fallback: `(member)/(home).page.tsx` and `(visitor)/(home).page.tsx` are both at `/`. The first page, in the order of the file names, can decline a request: Its `serverLoad`, its `serverBeforeLoad`, or one of its hooks returns Bartok's `NO_MATCH`, or a layout that only that page has returns it. The next page then responds, both for a document and for a navigation in the browser. The first page must have one of those in a level that the next page isn't behind as well. Otherwise the next page could never be reached, and the routes are rejected when they're generated. Either of the two pages can be client-rendered (see [Rendering modes](#rendering-modes)). If the first one is, its shell is the document for every visitor, because no code of a page runs for a shell, and the condition is evaluated when the page's data is requested. So the status of that document says nothing about who the page is for. File names can also express one path in two ways by mistake (`a/b.page.tsx` and `a--b.page.tsx`, or `[id].page.tsx` and `[slug].page.tsx` in one folder), and this rule catches such a mistake.
+- A page or a layout is a `.js`, `.jsx`, `.ts`, or `.tsx` file. A file with another extension isn't a page, whatever its name is, and the plugin warns about a file like `docs.page.mdx`. For a page that's written in MDX, give the MDX file a name without `.page`, and export its component from a page file: `export { default } from "./docs.mdx";` in `docs.page.tsx`.
 - A layout applies to the pages in its folder and in the folders inside it. The outermost layout comes first, and the layouts of one folder are ordered by name. Folders decide this, and paths don't: A group in parentheses can have a layout of its own, and `admin--stats.page.tsx` isn't behind the layout of the `admin` folder.
 
 ### Exports
@@ -293,6 +296,7 @@ export default function Inbox(props: Level["props"]) {
 
 - **Its return value is the level's data**, and it replaces what `serverLoad` returned. A level without a `clientLoad` behaves like a level whose `clientLoad` returns `serverData()` unchanged. A `clientLoad` can return `redirect()` and `refused()`, as a `serverLoad` can. If it throws, the level fails with a 500, and the error is reported the way a browser reports an uncaught error.
 - **Its argument** (`Levels["…"]["client"]`) has `params`, `url`, a `signal` that's aborted when the page isn't going to be shown after all, `locals` (what the browser's before-load functions returned, see `clientBeforeLoad` below), `serverData()`, which returns a promise of what the level's `serverLoad` returned (with nothing in it for a level without one), and `served`, which is the same data when it's already in the browser.
+- **A component reads a path parameter from its props.** There's no hook for the parameters. A load function returns the ones that the component needs: `clientLoad: ({ params }) => ({ id: params.id })`, or `ctx.params` in a `serverLoad`. A parameter is already percent-decoded, so don't decode it again.
 - **A load function for both sides** is a pair that calls the same function: `serverLoad` for a document, and a `clientLoad` that doesn't send a request to the server for a navigation. `served` keeps the pair from loading the same data twice. It's the level's server data for the page that the server rendered, for a shell that came with data, and after a form (whose response has the page's data). It's `undefined` for a navigation and for a refetch. For example: `clientLoad: (c) => c.served ?? getPosts(c.params.tag)`. When the `serverLoad` returned nothing, `served` is an empty object.
 - **The server gets one request** for all of a page's levels, as always. A `clientLoad` doesn't wait for that request unless it calls `serverData()`, so whatever it fetches itself is fetched in parallel, and the load functions of a page's levels run concurrently.
 - **The server gets no request at all** when every level of the page that has something on the server (hooks, a before-load function, or a load function) has a `clientLoad` too, and none of them calls `serverData()`. A load function that already has its data, in its own cache, shows the page without a request to the server. The request is sent when the first of them calls `serverData()`. Nothing on the server runs for a navigation that sends no request, not even a hook that guards the page: A `clientLoad` on the layout that has the guard opts into that. When a level has something on the server and no `clientLoad`, the request is sent at once, as before.
@@ -320,6 +324,18 @@ export function clientBeforeLoad({
 - **`redirect()`** sends the browser to another URL, and the server gets no request for the page. **`refused()`**, or an error that it throws, is a failure of its level: The levels from it inward load nothing, and the layouts outside are shown with their data, which is requested from the server as for any page. (The server may refuse an outer level, and that's what's shown then.)
 - **The server's hooks and before-load functions still guard the page's data.** `clientBeforeLoad` only decides what the browser shows, with what the browser knows.
 - **The request for the server's data waits for it**, for the pages under a layout that has a `clientBeforeLoad`. The request is no longer sent at the same time as the request for the page's modules.
+
+## Server, static site, or single-page app
+
+An app with pages is deployed in one of three ways. The first question is whether a server runs when a visitor requests a page:
+
+| At run time                                  | Setup                                                                                                                                                                                                                          |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A server                                     | The default. A page is server-rendered and hydrated, or client-rendered; see [Rendering modes](#rendering-modes). Pages that are the same for every visitor can be prerendered; see [Prerendering pages](#prerendering-pages). |
+| No server, and some or all pages prerendered | A static site: every page is in `prerender.paths`, and the server entry only runs while the app is built; see [Static sites](#static-sites). A page that only the browser renders has the mode `"client"`.                     |
+| No server, and no page prerendered           | A single-page app: `pages({ spa: true })`, with Vite's `index.html` and no server entry; see [Single-page apps](#single-page-apps).                                                                                            |
+
+An app that prerenders its landing page and client-renders everything else is a static site, and not a single-page app, because `spa` doesn't support `prerender`.
 
 ## Rendering modes
 
@@ -371,6 +387,7 @@ After the server and the client are built, the build starts the built server, re
 - `/` is written as `index.html`, `/pricing` as `pricing.html`, and a path with a trailing slash, such as `/docs/`, as `docs/index.html`.
 - A page's data is written to the path that the browser requests when a reader navigates to the page: `_app/data/pricing/data.json`. A page without server data has no data file.
 - A response that isn't an HTML document with the status 200 fails the build, and the error names the path and the status. A redirect fails the build too.
+- A client-rendered page's shell has the status 200 for every path that the page matches. If the app has a client-rendered catch-all page, a mistyped path in the list is written as that page's shell, and the build doesn't fail.
 - The build doesn't follow links. It writes the paths in the list and nothing else.
 - A path in the list can't have a query string or a hash. A prerendered file is the same for every query string, and its content is what the server rendered for the path alone. A page that depends on the query string must read it in the browser, in a `clientLoad`. If the page has nothing worth showing before the `clientLoad` has run, make it client-rendered; see [Rendering modes](#rendering-modes).
 
@@ -417,6 +434,8 @@ pages({
 - **`notFound: true` writes `404.html`.** The build requests `/404` and writes the response as `404.html`. The response must be an HTML document, with the status 404 or 200. Add a catch-all page at the root, `[...notFound].page.tsx`, to respond at that path, or name a page's path with `notFound: "/not-found"`. Hosts such as [Cloudflare Pages](https://developers.cloudflare.com/pages/configuration/serving-pages/) and [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-custom-404-page-for-your-github-pages-site) send `404.html` for a path that has no file.
 - **With hydrated pages, `404.html` has the catch-all page as the server rendered it.** Every URL without a file shows that page.
 - **With client-rendered pages, `404.html` is a shell,** and the browser renders the page that matches the URL that it's at: the catch-all page, or a page with a parameter (`/links/nope` matches `links/[slug].page.tsx`). That page must have nothing on the server in any of its levels, such as a `serverLoad`. A URL without a file has no data file either, so the browser can't get the page's data, and it shows the renderer's plain boundary with the status 404. A page with a parameter that loads its data in a `clientLoad` must handle a value that doesn't exist.
+- **A page that's rendered from `404.html` has the status 404.** A browser shows the page all the same, but a link preview or a monitor sees a missing page. For the status 200, add a rewrite on the host from the page's paths to a prerendered shell. A shell without data renders the page that matches the URL, whichever page the shell was written for. On Cloudflare Pages and on Netlify, a rewrite is a line with the status 200 in `public/_redirects`, such as `/links/* /links 200`; see [Redirects](https://developers.cloudflare.com/pages/configuration/redirects/) and [Rewrites and proxies](https://docs.netlify.com/routing/redirects/rewrites-proxies/).
+- **`vite preview` doesn't serve a static site.** It doesn't send `pricing.html` at `/pricing`, or `404.html` for a path without a file. Use the host's local server to look at the build, such as `wrangler pages dev dist/client` for Cloudflare Pages.
 
 An app whose pages need no server at all can be built without a server entry; see [Single-page apps](#single-page-apps). Not available yet: a check that every page is in `paths`.
 
@@ -461,6 +480,56 @@ The packages are those of [Setup](#setup), without vavite, and so is the browser
 - **A path that no page matches** shows the catch-all page, if the app has one (`[...notFound].page.tsx`), and the renderer's plain boundary with the status 404 otherwise. The document's own status is the host's, which is 200 with a fallback.
 - **`src/routes.gen.ts` is still generated**, because the pages and the layouts import their types from it (`Levels`). Nothing imports it at run time, so it isn't in the build.
 - **`pages()` sets less of Vite's config.** It sets `appType` to `"spa"`, which makes Vite serve `index.html`, and `build.assetsDir` to `_app/assets`. It sets no input and no output folder: Vite builds `index.html` into `dist`, as usual. `spa` doesn't support `prerender` and `clientEntry`.
+
+## Navigating outside a component
+
+A component navigates with the renderer's `Link` and `useNavigate()`. Code that isn't a component, such as a handler for a keyboard shortcut, uses the navigation that `start()` returns:
+
+```tsx
+// src/entry.client.tsx
+import { start } from "@bartokjs/pages/client";
+import { find, hooks, renderer, routes } from "./routes.client.gen.ts";
+
+const navigation = await start({ routes, find, renderer, hooks });
+
+addEventListener("keydown", (event) => {
+  if (event.key === "?") void navigation.navigate("/help");
+});
+```
+
+- `navigate(url, options)` navigates like a clicked `Link`, with the options `replace` and `scroll`. It returns a promise of whether the page was shown.
+- `location()` returns `current`, the URL of the page that's shown, and `pending`, the URL of the page that's being navigated to.
+- `subscribe(listener)` calls the listener when the location changes, and returns a function that unsubscribes.
+- `prefetch(url)` imports the modules of a URL's page before a navigation.
+
+The promise resolves when the first page's modules and data are loaded, and the renderer has the page.
+
+## Coming from a Vite single-page app
+
+An app that was built with Vite and a client-side router changes in these places:
+
+- **`index.html` is gone**, unless the app stays a single-page app; see [Single-page apps](#single-page-apps). The server writes each page's document. The tags that `index.html` had for every page go into the root layout's `head`: links and other tags in `elements`, and the language in `htmlAttributes`. CSS that must apply before the style sheets load is a `style` element there. A layout needs no component for this:
+
+  ```tsx
+  // src/routes/layout.tsx
+  import type { Levels } from "../routes.gen.ts";
+  import "./global.css";
+
+  export const head: Levels["layout"]["head"] = {
+    htmlAttributes: { lang: "en" },
+    elements: [
+      { tagName: "link", rel: "icon", href: "/favicon.svg" },
+      { tagName: "style", textContent: "html { background: #000; }" },
+    ],
+  };
+  ```
+
+- **The root element is `<div id="root">`.** CSS that selected another element, such as `#app`, must select `#root`.
+- **A plain `<a>` loads a document.** Some routers, such as preact-iso, navigate in the browser for every link on the page. Bartok Pages does that for the renderer's `Link`, and for the links inside a `LinkContainer`. A link that wasn't converted still works, with a full page load, so everything that the app kept in memory is lost on it.
+- **A component reads a path parameter from its props**, and not from a hook; see [Loading data in the browser](#loading-data-in-the-browser).
+- **A layout stays mounted** while the visitor navigates between its pages. State that must survive a navigation between pages belongs in a layout's component.
+- **The build command is `vite build --app`**, which builds the client and the server. `vite build` only builds the client.
+- **The client build is in `dist/client`**, and not in `dist`. A deploy script that uploaded `dist` must upload `dist/client`. The build doesn't delete the files that an earlier build left in `dist` itself.
 
 ## Serving the client build's files
 
