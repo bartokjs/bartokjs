@@ -47,6 +47,6 @@ pages({
 - A server that listens on `localhost` listens on one of its two addresses. When `url` has the host `localhost`, the build requests `127.0.0.1` and `[::1]` as well, and uses the address that responds.
 - `command: false` starts nothing. The build requests the pages from a server that's already running at `url`.
 - `timeout` is how long the build waits for the server's first response, in milliseconds. The default is 30 seconds.
-- `notFound: true` writes `404.html`, for a static file host; see [Static sites](static-sites.md).
+- `notFound: true` writes `404.html`, and `redirectsFile: true` writes `_redirects`, for a static file host; see [Static sites](static-sites.md).
 
 On a server with a file system, `staticFiles()` serves the prerendered files; see [Serving the client build's files](serving-the-client-builds-files.md). A worker on Cloudflare doesn't need anything: Cloudflare serves a static asset before it invokes the worker, and it serves `pricing.html` at `/pricing`. It redirects `/pricing.html` and `/pricing/` to `/pricing`.

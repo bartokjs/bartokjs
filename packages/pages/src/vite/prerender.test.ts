@@ -38,6 +38,16 @@ const FILES: Record<string, string> = {
 				// As a catch-all page that the browser renders: one document
 				// for every path.
 				response.writeHead(200, { "content-type": "text/html" }).end(html("shell"));
+			} else if (path.startsWith("/_app/data/app/")) {
+				// Pages with nothing of the server's: no data.
+				response.writeHead(404).end();
+			} else if (path === "/app/gone/_") {
+				response.writeHead(404).end();
+			} else if (path.startsWith("/app/") || path.startsWith("/served/")) {
+				// As pages with parameters that the browser renders.
+				response
+					.writeHead(200, { "content-type": "text/html" })
+					.end(html("shell at " + path));
 			} else if (path === "/moved") {
 				response.writeHead(302, { location: "/pricing" }).end();
 			} else if (path === "/text") {
@@ -280,6 +290,84 @@ describe("pages written as files when the app is built", () => {
 		expect(() => prerender({ paths: [], notFound: "404" })).toThrow(
 			'"404" is not a valid page path',
 		);
+	});
+
+	it("writes _redirects with a rewrite to its shell for each page of the browser that has a parameter", async () => {
+		const page = (pattern: string, more: Partial<ResolvedRoute> = {}) =>
+			({
+				pattern,
+				page: "src/routes/a.page.tsx",
+				mode: "client",
+				...more,
+			}) as ResolvedRoute;
+		const pages = [
+			page("/app/{org}/{id}"),
+			page("/app/links/{slug}"),
+			// A name that is no placeholder's, and text that an address encodes.
+			page("/app/ürün/{şehir}"),
+			// None for these: no parameter, one that is a part of a segment,
+			// the rest of the path, a page that the server renders, a shell
+			// with the page's data in it, and a page with data on the server.
+			page("/app/links/new"),
+			page("/app/v{n}"),
+			page("/app/docs{+rest}"),
+			page("{+rest}"),
+			page("/app/posts/{slug}", { mode: "hydrate" }),
+			page("/app/inbox/{id}", { data: true }),
+			page("/served/{id}"),
+		];
+
+		await build({ paths: ["/pricing"], redirectsFile: true }, pages);
+
+		// The more specific pattern first, as the app finds a page.
+		expect(await written("_redirects")).toBe(
+			[
+				"/app/links/:slug /_app/shells/app/links/slug 200",
+				"/app/%C3%BCr%C3%BCn/:p2 /_app/shells/2 200",
+				"/app/:org/:id /_app/shells/app/org/id 200",
+				"",
+			].join("\n"),
+		);
+		expect(await written("_app/shells/app/links/slug.html")).toContain(
+			"shell at /app/links/_",
+		);
+		expect(await written("_app/shells/app/org/id.html")).toContain(
+			"shell at /app/_/_",
+		);
+		expect(await written("_app/shells/2.html")).toContain(
+			"shell at /app/%C3%BCr%C3%BCn/_",
+		);
+		expect(await readdir(join(root, "dist/client/_app/shells"))).toEqual([
+			"2.html",
+			"app",
+		]);
+		expect(await written("pricing.html")).toContain("/pricing");
+
+		// The app's own file is kept, and the rewrites come after it.
+		await mkdir(join(root, "public"), { recursive: true });
+		await writeFile(join(root, "public/_redirects"), "/old /pricing 301\n");
+		try {
+			await build({ paths: [], redirectsFile: true }, pages.slice(1, 2));
+			expect(await written("_redirects")).toBe(
+				"/old /pricing 301\n\n/app/links/:slug /_app/shells/app/links/slug 200\n",
+			);
+			// With no page to write one for, the file is the app's.
+			await build({ paths: ["/pricing"], redirectsFile: true }, pages.slice(3));
+			expect(await written("_redirects")).toBe("/old /pricing 301\n");
+		} finally {
+			await rm(join(root, "public"), { recursive: true, force: true });
+		}
+
+		// None without the option, and none without pages.
+		await build({ paths: ["/pricing"] }, pages);
+		await expect(written("_redirects")).rejects.toThrow();
+		await build({ paths: ["/pricing"], redirectsFile: true });
+		await expect(written("_redirects")).rejects.toThrow();
+
+		// A shell that the server does not answer with fails the build.
+		await expect(
+			build({ paths: [], redirectsFile: true }, [page("/app/gone/{id}")]),
+		).rejects.toThrow("/app/gone/_ (the shell of /app/gone/{id}): status 404");
 	});
 
 	it("warns of a path that has the not-found page's own document, which a catch-all page of the browser answers with", async () => {

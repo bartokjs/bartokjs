@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { dirname, join, relative, resolve } from "node:path";
 import { normalizePath, type Plugin, type ResolvedConfig } from "vite";
@@ -48,6 +48,27 @@ export interface PrerenderOptions {
 	 * @default false
 	 */
 	notFound?: boolean | string | undefined;
+	/**
+	 * Writes a `_redirects` file into the client build, for a static file
+	 * host that reads such a file, as Cloudflare Pages and Netlify do. The
+	 * file has a rewrite for each client-rendered page with a path parameter:
+	 * the host sends the page's shell, with the status 200, at every path
+	 * that the page matches. Without the rewrite, such a path has no file,
+	 * and the host sends `404.html`, with the status 404.
+	 *
+	 * The build requests each page's shell with `_` as every parameter's
+	 * value, and writes the shells under `_app/shells`. A page has a rewrite
+	 * when its mode is `"client"`, without `data`, when the server has no
+	 * data for it, and when each parameter of its pattern is a whole segment
+	 * (`/links/{slug}`). A page whose pattern matches the rest of the path
+	 * (`{+rest}`) has none.
+	 *
+	 * The content of a `_redirects` file in the app's `public` folder is
+	 * kept, and the rewrites come after it.
+	 *
+	 * @default false
+	 */
+	redirectsFile?: boolean | undefined;
 	/**
 	 * The command that starts the built server. It runs in the app's root after
 	 * the build, and is stopped when the pages are written. Its environment has
@@ -154,7 +175,14 @@ export function prerender(options: PrerenderOptions): Plugin {
 					}
 					paths.forEach(check);
 				}
-				if (paths.length === 0 && notFound === undefined) return;
+				const shells = options.redirectsFile ? shellsOf(routes) : [];
+				if (
+					paths.length === 0 &&
+					notFound === undefined &&
+					shells.length === 0
+				) {
+					return;
+				}
 				const root = config.root;
 
 				// `vite build` without `--app` has the client alone. Said before
@@ -292,6 +320,26 @@ export function prerender(options: PrerenderOptions): Plugin {
 							}
 						}
 					}
+					// The shell of each page that a rewrite is for. A page that
+					// has data on the server has none: at a path that is not
+					// in `paths` there is no file with its data.
+					const rewrites: string[] = [];
+					for (const shell of shells) {
+						const data = await ask(
+							new URL(dataPath(shell.path), at),
+							"application/json",
+						);
+						if (data !== NOT_FOUND) continue;
+						const page = await ask(new URL(shell.path, at), "text/html");
+						if (typeof page === "string") {
+							wrong.push(
+								`${shell.path} (the shell of ${shell.pattern}): ${page}`,
+							);
+							continue;
+						}
+						files.push({ file: `${shell.file}.html`, body: page });
+						rewrites.push(`${shell.source} /${shell.file} 200`);
+					}
 					if (wrong.length > 0) {
 						throw new Error(
 							`prerender: the server did not answer with a page for\n${wrong
@@ -309,6 +357,20 @@ export function prerender(options: PrerenderOptions): Plugin {
 							`prerendered ${normalizePath(relative(root, target))}`,
 						);
 					}
+					if (rewrites.length > 0) {
+						// The app's own file is in the client build already,
+						// from its `public` folder.
+						const target = join(outDir, "_redirects");
+						const own = await readFile(target, "utf8").catch(() => "");
+						const rules = `${rewrites.join("\n")}\n`;
+						await writeFile(
+							target,
+							own.trim() === "" ? rules : `${own.trimEnd()}\n\n${rules}`,
+						);
+						config.logger.info(
+							`wrote ${normalizePath(relative(root, target))}`,
+						);
+					}
 				} finally {
 					process.off("exit", kill);
 					if (child) await stop(child);
@@ -319,6 +381,81 @@ export function prerender(options: PrerenderOptions): Plugin {
 }
 
 const NOT_FOUND = "status 404";
+
+// A page that a rewrite can be written for, before the server is asked.
+interface Shell {
+	/** The page's pattern. */
+	pattern: string;
+	/** The path that its shell is requested at: `_` for each parameter. */
+	path: string;
+	/** What a rewrite matches, in the notation of a `_redirects` file. */
+	source: string;
+	/** The shell's file in the client build, without its extension. */
+	file: string;
+}
+
+// The client-rendered pages with a path parameter whose pattern a line of
+// a `_redirects` file can say: every parameter a whole segment, which is a
+// placeholder there, and none that matches the rest of the path. The more
+// specific pattern comes first, as the app finds a page: a host takes the
+// first line that matches.
+function shellsOf(routes: readonly ResolvedRoute[]): Shell[] {
+	const shells: (Shell & { kinds: string })[] = [];
+	const taken = new Set<string>();
+
+	for (const route of routes) {
+		const { pattern } = route;
+		if (route.mode !== "client" || route.data === true) continue;
+		if (!pattern.includes("{") || pattern.includes("{+")) continue;
+
+		const segments = pattern.split("/").slice(1);
+		const names: string[] = [];
+		let whole = true;
+		const source = segments.map((segment, index) => {
+			const name = /^\{([^{}]+)\}$/.exec(segment)?.[1];
+			if (name === undefined) {
+				if (segment.includes("{")) whole = false;
+				names.push(segment);
+				return literal(segment);
+			}
+			names.push(name);
+			// A placeholder's name is letters, digits and underscores.
+			return `:${/^[A-Za-z_]\w*$/.test(name) ? name : `p${index}`}`;
+		});
+		if (!whole) continue;
+
+		// A name that reads as the pattern does, where that is a plain
+		// path, and a number otherwise or when two patterns read alike.
+		let file = `_app/shells/${names.join("/")}`;
+		if (!/^[\w\-/]+$/.test(file) || taken.has(file)) {
+			file = `_app/shells/${shells.length}`;
+		}
+		taken.add(file);
+
+		shells.push({
+			pattern,
+			path: `/${segments
+				.map((segment) => (segment.startsWith("{") ? "_" : literal(segment)))
+				.join("/")}`,
+			source: `/${source.join("/")}`,
+			file,
+			kinds: segments
+				.map((segment) => (segment.startsWith("{") ? "1" : "0"))
+				.join(""),
+		});
+	}
+
+	return shells.sort((a, b) =>
+		a.kinds < b.kinds ? -1 : a.kinds > b.kinds ? 1 : 0,
+	);
+}
+
+// A segment of a pattern as a request's path has it: what is not ASCII is
+// percent-encoded, as a browser sends it, and the rest is as it is
+// written, an escape too.
+function literal(segment: string): string {
+	return segment.replace(/[^\x21-\x7e]+/gu, (text) => encodeURIComponent(text));
+}
 
 // The body of a page or of its data, or what was wrong with the answer.
 // A not-found page may say 404, and has to be a document all the same.
