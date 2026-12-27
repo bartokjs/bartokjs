@@ -66,7 +66,7 @@ import { find, hooks, renderer, routes } from "./routes.client.gen.ts";
 void start({ routes, find, renderer, hooks });
 ```
 
-`hooks` has the hooks that plugins have for the browser. It's an empty array in an app without such a plugin. See [Writing a plugin](writing-a-plugin.md) for what a plugin can add.
+`hooks` contains the plugins' hooks for the browser. It's an empty array in an app without such a plugin. See [Writing a plugin](writing-a-plugin.md) for what a plugin can add.
 
 `start()` returns a promise of the app's navigation. See [Navigating outside a component](navigating-outside-a-component.md) for what it's used for.
 
@@ -103,7 +103,7 @@ The app's `tsconfig.json` needs these options:
 ```
 
 - `allowImportingTsExtensions` allows an import path that ends with `.ts` or `.tsx`. The generated files import the pages that way, and so does an import of `./routes.gen.ts`. TypeScript only accepts the option together with `noEmit` or `emitDeclarationOnly`.
-- `"@bartokjs/pages/env"` has the types of the `?assets` imports in `src/routes.gen.ts`.
+- `"@bartokjs/pages/env"` declares the types of the `?assets` imports in `src/routes.gen.ts`.
 
 ## Working with a coding agent
 

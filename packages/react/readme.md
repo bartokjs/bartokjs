@@ -21,7 +21,7 @@ See [Setup](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/s
 
 `@bartokjs/react` exports:
 
-- `Link` is a link that navigates to a page of the app without a full page load. It renders an `<a>` and takes the props of an `<a>`, and these:
+- `Link` is a link that navigates to a page of the app without a full page load. It renders an `<a>` and accepts the props of an `<a>`, and these:
   - `replace` and `scroll`, the navigation's options.
   - `prefetch`: when the page's modules are prefetched, before a click. The default is `"hover"`.
     - `"eager"`: as soon as the link is in the document.
@@ -34,13 +34,13 @@ See [Setup](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/s
 
   A navigation to a page whose modules are already loaded only sends a request if the page has data on the server. So a page without server data that was prefetched opens without a network connection.
 
-  It sets `aria-current="page"` when it links to the page that's shown, and `data-pending` while the page that it links to is being navigated to.
+  The link sets `aria-current="page"` when it links to the page that's shown, and `data-pending` while the page that it links to is being navigated to.
 
-- `LinkContainer` is a `<div>` for HTML that isn't written with `Link`, such as HTML from a CMS or from Markdown that you set with `dangerouslySetInnerHTML`. Inside it, a plain link to one of the app's pages navigates without a full page load, by the same rules as a `Link`. It takes `replace`, `scroll`, `prefetch` (`"hover"`, `"tap"`, or `"never"`), and `preload`.
+- `LinkContainer` is a `<div>` for HTML that isn't written with `Link`, such as HTML from a CMS or from Markdown that you set with `dangerouslySetInnerHTML`. Inside it, a plain link to one of the app's pages navigates without a full page load, by the same rules as a `Link`. It accepts `replace`, `scroll`, `prefetch` (`"hover"`, `"tap"`, or `"never"`), and `preload`.
 - `useLocation()` returns `current`, the URL of the component's page, and `pending`, the URL of the page that's being navigated to. `current` is the page's own URL from the page's first render on.
 - `useParams()` returns the path parameters of the component's page, percent-decoded: `const { slug } = useParams<{ slug: string }>();` on the page `links/[slug].page.tsx`. Nothing checks the type parameter against the page. The generated routes have the type for each page and layout: `Levels["links/[slug].page"]["ctx"]["params"]`.
 - `useNavigate()` returns a function that navigates to a URL, like a clicked `Link`. Code that isn't a component uses the navigation that `start()` returns. See [Navigating outside a component](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/navigating-outside-a-component.md) for the details.
-- `useNavigationBlocker(condition)` holds back navigations to another page while `condition` is true, for a page with changes that would be lost. It returns `isBlocking`, `leave()`, and `stay()`, so that the component can ask the visitor.
+- `useNavigationBlocker(condition)` holds back navigations to another page while `condition` is true, for a page with changes that would be lost. It returns `isBlocking`, `leave()`, and `stay()`, so that the component can ask the visitor whether to leave the page.
 - `useForm(serverForm, options)` returns the props that submit a `<form>` to a server form, and the form's state. See [Server forms](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/server-forms.md) for the details.
 - `useRefetch(options)` fetches the page's data again. See [Refetching a page's data](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/refetching-a-pages-data.md) for the details.
 
@@ -48,7 +48,7 @@ The package has no component or hook for the document's head. A page or a layout
 
 ## The Vite plugin
 
-`pages(options)` from `@bartokjs/react/vite` is the Vite plugin for an app that renders its pages with React. It registers this package as the renderer named `"react"`, and it includes the Vite plugins of Bartok Pages. It takes the options of Bartok Pages, and `preamble`.
+`pages(options)` from `@bartokjs/react/vite` is the Vite plugin for an app that renders its pages with React. It registers this package as the renderer named `"react"`, and it includes the Vite plugins of Bartok Pages. It accepts the options of Bartok Pages, and `preamble`.
 
 `pages()` doesn't include React's Vite plugin. Add `@vitejs/plugin-react` to the app's dev dependencies and to its plugins, before `pages()`. So an app can upgrade Vite and React's plugin without waiting for a release of this package.
 
@@ -62,14 +62,14 @@ The server sends a page as a stream (`renderToReadableStream`).
 
 - The server waits for everything that's outside every `<Suspense>`. The document is sent when that part is ready, with its status, and a page that throws there is a server error.
 - A part inside a `<Suspense>` is sent when it's ready, after its fallback. The document's head is complete before that, because it's made from the page's data, and not from anything that's rendered. An error that's thrown inside a `<Suspense>` is logged on the server, and the browser renders that part itself.
-- The browser hydrates what's outside every `<Suspense>` as soon as it arrives, without waiting for the rest. A button there works while another part of the page is still on its way, and it keeps its state when that part arrives. (This is `bootstrapModules`: React writes the script of the browser's entry after the first part.)
+- The browser hydrates what's outside every `<Suspense>` as soon as it arrives, without waiting for the rest. A button there works while another part of the page is still on its way, and it keeps its state when that part arrives. (This is `bootstrapModules`: React writes the browser entry's script after the first part.)
 - In the browser, a navigation is a transition. A page that suspends outside every `<Suspense>` leaves the previous page on the screen until it's ready, and the link to it has `data-pending` in the meantime.
 
-A page that must not be streamed (`stream: false` in the `renderOptions` that a page or a layout exports, for a crawler) is sent when all of it is ready (`allReady`). Nothing in it is pending, and no script moves a part into its place. An error inside a `<Suspense>` is handled as it is in a stream: It's logged on the server, and the fallback is sent in that place, so that the browser renders the part itself. A client that runs no scripts gets the fallback there. With `failOnSuspenseError: true` next to `stream: false`, such an error fails the whole page as a server error, so that no client is left with a fallback. `failOnSuspenseError` is an option of this package's `RenderOptions`, which extends the `RenderOptions` of Bartok Pages.
+A page that must not be streamed (`stream: false` in the `renderOptions` that a page or a layout exports, for a crawler) is sent when all of it is ready (`allReady`). Nothing in it is pending, and no script moves a part into its place. An error inside a `<Suspense>` is handled as it is in a stream: It's logged on the server, and the fallback is sent in that place, so that the browser renders the part itself. A client that runs no scripts receives the fallback there. With `failOnSuspenseError: true` next to `stream: false`, such an error fails the whole page as a server error, so that no client is left with a fallback. `failOnSuspenseError` is an option of this package's `RenderOptions`, which extends the `RenderOptions` of Bartok Pages.
 
 React sends no fallback for a `<Suspense>` that has no element around it, and it holds the page back until the content is ready. To avoid that, give the layout an element around its children.
 
-In an app whose `Content-Security-Policy` has a nonce, the renderer passes the nonce to React (the `nonce` option of `renderToReadableStream`). React writes it on the script of the browser's entry, and on the inline scripts that put a later part into its place. See [Content security policy](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/content-security-policy.md) in the Bartok Pages readme for how the app provides the nonce.
+In an app whose `Content-Security-Policy` has a nonce, the renderer passes the nonce to React (the `nonce` option of `renderToReadableStream`). React writes it on the browser entry's script, and on the inline scripts that put a later part into its place. See [Content security policy](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/content-security-policy.md) in Bartok Pages' documentation for how the app provides the nonce.
 
 The built server loads the React build that `NODE_ENV` selects when the server starts. Without `NODE_ENV=production`, that's the development build, which is slower and logs more. So set it in the command that starts the server, with `cross-env` if the command also has to run in Windows shells:
 

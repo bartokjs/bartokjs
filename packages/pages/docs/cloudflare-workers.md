@@ -1,6 +1,6 @@
 # Cloudflare Workers
 
-[Cloudflare's Vite plugin](https://developers.cloudflare.com/workers/vite-plugin/) runs the app as a worker in workerd, in development and in `vite preview`. It takes vavite's place in the Vite config, and the server entry is a worker:
+[Cloudflare's Vite plugin](https://developers.cloudflare.com/workers/vite-plugin/) runs the app as a worker in workerd, in development and in `vite preview`. It replaces vavite in the Vite config, and the server entry is a worker:
 
 ```ts
 // vite.config.ts
@@ -47,7 +47,7 @@ export default {
 ```
 
 - **The worker's configuration** is in the plugin's `config` option here. Version 2 of the plugin also reads a `cloudflare.config.ts`. It doesn't read a `wrangler.jsonc`.
-- **The build goes to `.cloudflare/output`**, whatever `build.outDir` says. `vite preview` runs the built worker from there, and `cf deploy --prebuilt` deploys it.
+- **The build goes to `.cloudflare/output`**, regardless of `build.outDir`. `vite preview` runs the built worker from there, and `cf deploy --prebuilt` deploys it.
 - **The client build's files are the worker's static assets.** Cloudflare serves a static asset before it invokes the worker, so the worker doesn't use `staticFiles()`. `headersFile: true` makes the files in `/_app/assets` immutable; see [Serving the client build's files](serving-the-client-builds-files.md).
 - **Prerendering uses `vite preview`** as its command, as in the config above. [Prerendering pages](prerendering-pages.md) describes the options.
 - **A worker that imports `node:async_hooks`**, for `AsyncLocalStorage`, needs the `nodejs_compat` compatibility flag: `compatibilityFlags: ["nodejs_compat"]` in the worker's configuration. Bartok Pages and its renderers don't import it.

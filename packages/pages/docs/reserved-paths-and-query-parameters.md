@@ -3,13 +3,13 @@
 Bartok Pages reserves two things, and the app is free to name everything else:
 
 - **Paths under `/_app`.**
-  - `/_app/data<the page's path>/data.json`: a page's data, which the browser requests when it navigates to the page, with the page's query string. For `/orgs/acme?tab=2`, it's at `/_app/data/orgs/acme/data.json?tab=2`. A hook that depends on the path should call `pagePathOf(ctx.request)`, which returns the page's path for both requests.
+  - `/_app/data<the page's path>/data.json`: a page's data, which the browser requests when it navigates to the page, with the page's query string. For `/orgs/acme?tab=2`, it's at `/_app/data/orgs/acme/data.json?tab=2`. A hook that depends on the path should call `pagePathOf(ctx.request)`, which returns the page's path for a request for the page and for a request for its data.
   - `/_app/fn/<id>`: the mutations and the queries. See [Mutations](mutations.md) and [Queries](queries.md) for their URLs.
   - `/_app/assets/…`: the scripts and the style sheets that Vite built.
-  - A path under `/_app/data` or `/_app/fn` that no page and no server function has gets an empty 404 response, for every method. A catch-all page doesn't handle these paths.
+  - A request for a path under `/_app/data` or `/_app/fn` that belongs to no page and no server function receives an empty 404 response, for every method. A catch-all page doesn't handle these paths.
 - **Query parameters whose names begin with an underscore.**
   - `_action`, on a page's own URL and on its data URL: the name of the server form that's submitted there. It's removed from the URL that the visitor ends up at.
   - `_input`, on a query's URL: the query's argument, as devalue serialized it.
   - `_params`, on the URL of a mutation or a query: the path parameters of the page that it's called for, as JSON.
 
-More of either may be added, so an app must not have a page under `/_app`, or a query parameter of its own whose name begins with an underscore.
+More reserved paths and query parameters may be added, so an app must not have a page under `/_app`, or a query parameter of its own whose name begins with an underscore.

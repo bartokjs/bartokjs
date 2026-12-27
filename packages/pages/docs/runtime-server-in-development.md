@@ -36,6 +36,6 @@ if (import.meta.hot) {
 
 - **The runtime runs Vite**: `bun --bun vite`, or `deno run -A npm:vite`. For uWebSockets.js, Node runs Vite, and `serve()` comes from `@bartokjs/uwebsockets`.
 - **The entry closes the server that its last run started.** After an edit, Vite runs the entry again in the same process, and the old server still has the port. The entry keeps its server in `import.meta.hot.data` and doesn't close it in `dispose`, because a full reload doesn't call `dispose`; see [Hot reloading on the server](hot-reloading-on-the-server.md).
-- **`bartokjs/serve` needs a setting in development.** That entry selects the runtime's `serve()` by the package's export conditions, and Vite resolves a dependency of the server with Node's conditions. Name the runtime's condition in `ssr.resolve.externalConditions`: `["bun", "node"]`, or `["deno", "node"]`. An import of `bartokjs/bun` or `bartokjs/deno` needs no setting.
+- **`bartokjs/serve` needs a setting in development.** That entry selects the runtime's `serve()` by the package's export conditions, and Vite resolves the server's dependencies with Node's conditions. Name the runtime's condition in `ssr.resolve.externalConditions`: `["bun", "node"]`, or `["deno", "node"]`. An import of `bartokjs/bun` or `bartokjs/deno` needs no setting.
 
 [`examples/pages-custom-server`](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-custom-server) is an app with this setup, on Bun.

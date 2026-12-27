@@ -29,9 +29,9 @@ staticFiles(new URL("../client", import.meta.url), {
 ```
 
 - A value in `cacheControl` replaces the default for that kind, and `false` sends no `cache-control`.
-- A prerendered page is sent at its path (`pricing.html` at `/pricing`), and its data file at the path that the browser requests. Each of these files has a route of its own, so the page's route doesn't handle it.
-- A file of the `public` folder has a route of its own too. Without one, a page with a parameter in its path, such as `/[page]`, would handle `/robots.txt`.
+- A prerendered page is sent at its path (`pricing.html` at `/pricing`), and its data file at the path that the browser requests. Each of these files has its own route, so the page's route doesn't handle it.
+- A file in the `public` folder has its own route too. Without one, a page with a parameter in its path, such as `/[page]`, would handle `/robots.txt`.
 - `assetsDir` names the folder of the files that Vite built, for an app whose config sets `build.assetsDir`.
-- `precompressed` is the option of `serveStatic()`.
+- `precompressed` is `serveStatic()`'s option of the same name.
 
 When the platform serves the files, the app's headers don't apply to them. Cloudflare sends a worker's static assets with `cache-control: public, max-age=0, must-revalidate` and an `ETag`, which suits a prerendered page's data and the `public` folder. An HTML file can arrive without the `ETag`: A `workers.dev` address sends none, and a zone setting that rewrites HTML can remove it on a custom domain. A browser then downloads a prerendered page again on every visit. `pages({ headersFile: true })` writes a `_headers` file into the client build, with one rule that makes the files in `_app/assets` immutable. Cloudflare reads that file. When the app's `public` folder has a `_headers` file, the build keeps its content and adds the rule after it.

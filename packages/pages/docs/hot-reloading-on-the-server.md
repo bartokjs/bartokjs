@@ -4,7 +4,7 @@ With `node --watch` or nodemon, an edit restarts the process, and every connecti
 
 A module that creates a resource at its top level, such as a database connection pool, an in-memory store, or a timer, creates a new one each time it runs again. The old one stays open.
 
-**Create the resource in a module of its own**, and import it where it's used. Editing a page or a route doesn't run that module again:
+**Create the resource in a separate module**, and import it where it's used. Editing a page or a route doesn't run that module again:
 
 ```ts
 // src/stores.ts
@@ -29,7 +29,7 @@ if (import.meta.hot) {
 }
 ```
 
-- **`import.meta.hot.accept()` makes Vite replace only this module.** The modules that import it don't run again. Write the call out in full: Vite finds it by its text, and doesn't see `const hot = import.meta.hot; hot.accept()`.
+- **`import.meta.hot.accept()` makes Vite replace only this module.** The modules that import it don't run again. Write the call out in full: Vite finds it by its text, and doesn't detect `const hot = import.meta.hot; hot.accept()`.
 - **A full reload runs every module again.** Vite does one when no module accepts an edit, and sometimes when a file is deleted. `import.meta.hot.data` survives a full reload, so `db` above does too.
 - **`dispose` runs before a module is replaced, and a full reload doesn't call it.** So the module above stores the pool when it creates it, and not in `dispose`.
 - **A resource that can't be passed on** is closed in `dispose`: `import.meta.hot.dispose(() => clearInterval(timer))`. For a full reload, close it in a listener as well: `import.meta.hot.on("vite:beforeFullReload", () => clearInterval(timer))`.
