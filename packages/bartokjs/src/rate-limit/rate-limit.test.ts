@@ -14,6 +14,7 @@ import {
 	chain,
 	errorMap,
 	json,
+	plugin,
 	text,
 	type BaseContext,
 } from "../index.ts";
@@ -546,6 +547,98 @@ describe("what it is given", () => {
 });
 
 describe("the types", () => {
+	it("give a limiter that is created inside `use()` the context of that place", () => {
+		const storage = memoryRateLimitStore();
+
+		// In an app, after what adds the key.
+		const app = bartok()
+			.derive("client", () => "ada")
+			.use(
+				rateLimit({
+					storage,
+					limit: (ctx) => {
+						expectTypeOf(ctx.client).toEqualTypeOf<string>();
+						return 5;
+					},
+					window: 60,
+					key: (ctx) => ctx.client,
+				}),
+			)
+			.get("/", (ctx) => {
+				expectTypeOf(ctx.client).toEqualTypeOf<string>();
+				expectTypeOf(ctx.rateLimit).toEqualTypeOf<RateLimitState | undefined>();
+				return text("ok");
+			});
+		void app;
+
+		// In a plugin too.
+		plugin<BaseContext & { client: string }>().use(
+			rateLimit({ storage, limit: 5, window: 60, key: (ctx) => ctx.client }),
+		);
+
+		// A chain's own `use()` gives nothing, and neither does a route:
+		// there the limiter says its context.
+		chain<BaseContext & { client: string }>().use(
+			rateLimit<BaseContext & { client: string }>({
+				storage,
+				limit: 5,
+				window: 60,
+				key: (ctx) => ctx.client,
+			}),
+		);
+		bartok()
+			.derive("client", () => "ada")
+			.get(
+				"/",
+				rateLimit<BaseContext & { client: string }>({
+					storage,
+					limit: 5,
+					window: 60,
+					key: (ctx) => ctx.client,
+				}),
+				(ctx) => {
+					expectTypeOf(ctx.rateLimit).toEqualTypeOf<
+						RateLimitState | undefined
+					>();
+					return text("ok");
+				},
+			);
+
+		// Before the key is there, the callback does not have it.
+		bartok().use(
+			rateLimit({
+				storage,
+				limit: 5,
+				window: 60,
+				// @ts-expect-error: nothing provides `client`
+				key: (ctx) => ctx.client,
+			}),
+		);
+
+		// A context that is written is held to, in the call too, and a
+		// limiter that is created elsewhere still says its own.
+		bartok().use(
+			// @ts-expect-error: nothing provides `client`
+			rateLimit<BaseContext & { client: string }>({
+				storage,
+				limit: 5,
+				window: 60,
+				key: (ctx) => ctx.client,
+			}),
+		);
+		const elsewhere = rateLimit<BaseContext & { client: string }>({
+			storage,
+			limit: 5,
+			window: 60,
+			key: (ctx) => ctx.client,
+		});
+		bartok()
+			.derive("client", () => "ada")
+			.use(elsewhere);
+		// @ts-expect-error: nothing provides `client`
+		bartok().use(elsewhere);
+	});
+
 	it("add the failure to the responses of the routes, as the error map makes it", () => {
 		const storage = memoryRateLimitStore();
 		const plain = chain()

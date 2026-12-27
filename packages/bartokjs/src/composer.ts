@@ -526,6 +526,10 @@ export class Composer<
 	// method of the app alone.
 	declare readonly "~provides"?: [Provides];
 
+	// Type only, never set: where an app's `use()` reads the context that
+	// it is run with, for a chain that is created in its call.
+	declare readonly "~requires"?: (requires: Requires) => void;
+
 	/**
 	 * Runs before the handler. Returning a response skips the later hooks
 	 * before the handler, and the handler itself.

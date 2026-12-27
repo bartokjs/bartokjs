@@ -258,6 +258,23 @@ describe("responses(), with a function", () => {
 			}),
 		);
 
+		// A middleware too, in a chain and in an app: `use()` also takes a
+		// chain, and the function is still typed as a middleware.
+		chain<BaseContext & { tenant: string }>().use(
+			responses({ 429: true }, async (ctx, next) => {
+				expectTypeOf(ctx.tenant).toEqualTypeOf<string>();
+				return signedIn ? await next() : empty({ status: 429 });
+			}),
+		);
+		bartok()
+			.derive("tenant", () => "a")
+			.use(
+				responses({ 429: true }, async (ctx, next) => {
+					expectTypeOf(ctx.tenant).toEqualTypeOf<string>();
+					return signedIn ? await next() : empty({ status: 429 });
+				}),
+			);
+
 		errorMap({
 			schemaMismatch: responses({ 422: Problem }, ({ input, issues }) => {
 				expectTypeOf(input).toEqualTypeOf<"body" | "query" | "params">();

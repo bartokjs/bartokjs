@@ -1,5 +1,5 @@
 import type { ResolvedRoute } from "../composer.ts";
-import { chain } from "../http.ts";
+import { chain, type Chain } from "../http.ts";
 import type { BaseContext, RequestHeaders } from "../request.ts";
 import type { SerializedResponse } from "../response.ts";
 
@@ -141,90 +141,96 @@ const getter = {
 export function tracing<Ctx extends BaseContext = BaseContext>(
 	api: TracingApi,
 	options: TracingOptions<Ctx> = {},
-) {
+): Chain<{}, Ctx & { route?: ResolvedRoute }> {
 	const { trace, context, propagation } = api;
 	const tracer = options.tracer ?? trace.getTracer("bartokjs");
 	const always = options.span === "new";
 	const more = options.attributes;
 
-	return chain<BaseContext & { route?: ResolvedRoute }>().use((ctx, next) => {
-		const { request } = ctx;
-		const known = METHODS.has(request.method);
-		const pattern = ctx.route?.pattern;
-		const name =
-			(known ? request.method : "HTTP") +
-			(pattern === undefined ? "" : " " + pattern);
+	// The chain requires what `attributes` reads, in its type alone: an app
+	// that uses it has to have that, and an app's `use()` gives a call
+	// inside it the app's context.
+	const built = chain<BaseContext & { route?: ResolvedRoute }>().use(
+		(ctx, next) => {
+			const { request } = ctx;
+			const known = METHODS.has(request.method);
+			const pattern = ctx.route?.pattern;
+			const name =
+				(known ? request.method : "HTTP") +
+				(pattern === undefined ? "" : " " + pattern);
 
-		// The span of the platform, which knows everything of the request
-		// but its route, and ends it itself.
-		const given = always ? undefined : trace.getActiveSpan();
-		if (given) {
-			if (pattern !== undefined) {
-				given.updateName(name);
-				given.setAttribute("http.route", pattern);
+			// The span of the platform, which knows everything of the request
+			// but its route, and ends it itself.
+			const given = always ? undefined : trace.getActiveSpan();
+			if (given) {
+				if (pattern !== undefined) {
+					given.updateName(name);
+					given.setAttribute("http.route", pattern);
+				}
+
+				const added = more?.(ctx as unknown as Ctx);
+				if (added) setAll(given, added);
+
+				const rest = next();
+				if (!isThenable(rest)) {
+					recordThrown(given, rest);
+					return rest;
+				}
+
+				return rest.then((response) => {
+					recordThrown(given, response);
+					return response;
+				});
 			}
 
+			const parent = propagation.extract(
+				context.active(),
+				request.headers,
+				getter,
+			);
+			const attributes: TracingAttributes = {
+				"http.request.method": known ? request.method : "_OTHER",
+				"url.path": request.originalPath,
+				"url.scheme": request.scheme,
+			};
+			if (!known) attributes["http.request.method_original"] = request.method;
+			if (pattern !== undefined) attributes["http.route"] = pattern;
+			const agent = request.headers.get("user-agent");
+			if (agent !== null) attributes["user_agent.original"] = agent;
 			const added = more?.(ctx as unknown as Ctx);
-			if (added) setAll(given, added);
+			if (added) Object.assign(attributes, added);
 
-			const rest = next();
+			const span = tracer.startSpan(name, { kind: SERVER, attributes }, parent);
+
+			let rest: ReturnType<typeof next>;
+			try {
+				rest = context.with(trace.setSpan(parent, span), next) as ReturnType<
+					typeof next
+				>;
+			} catch (error) {
+				span.end();
+				throw error;
+			}
+
 			if (!isThenable(rest)) {
-				recordThrown(given, rest);
+				finish(span, rest);
 				return rest;
 			}
 
-			return rest.then((response) => {
-				recordThrown(given, response);
-				return response;
-			});
-		}
-
-		const parent = propagation.extract(
-			context.active(),
-			request.headers,
-			getter,
-		);
-		const attributes: TracingAttributes = {
-			"http.request.method": known ? request.method : "_OTHER",
-			"url.path": request.originalPath,
-			"url.scheme": request.scheme,
-		};
-		if (!known) attributes["http.request.method_original"] = request.method;
-		if (pattern !== undefined) attributes["http.route"] = pattern;
-		const agent = request.headers.get("user-agent");
-		if (agent !== null) attributes["user_agent.original"] = agent;
-		const added = more?.(ctx as unknown as Ctx);
-		if (added) Object.assign(attributes, added);
-
-		const span = tracer.startSpan(name, { kind: SERVER, attributes }, parent);
-
-		let rest: ReturnType<typeof next>;
-		try {
-			rest = context.with(trace.setSpan(parent, span), next) as ReturnType<
-				typeof next
-			>;
-		} catch (error) {
-			span.end();
-			throw error;
-		}
-
-		if (!isThenable(rest)) {
-			finish(span, rest);
-			return rest;
-		}
-
-		return rest.then(
-			(response) => {
-				finish(span, response);
-				return response;
-			},
-			(error: unknown) => {
-				// A route that declined: no response, and nothing went wrong.
-				span.end();
-				throw error;
-			},
-		);
-	});
+			return rest.then(
+				(response) => {
+					finish(span, response);
+					return response;
+				},
+				(error: unknown) => {
+					// A route that declined: no response, and nothing went wrong.
+					span.end();
+					throw error;
+				},
+			);
+		},
+	);
+	return built as unknown as Chain<{}, Ctx & { route?: ResolvedRoute }>;
 }
 
 function finish(span: TracingSpan, response: SerializedResponse): void {

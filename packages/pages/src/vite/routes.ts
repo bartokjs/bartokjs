@@ -368,8 +368,8 @@ export interface RoutesOptions {
 	/**
 	 * The pages to write as files when the app is built: their paths, a
 	 * function that returns the paths from the app's pages, or
-	 * `PrerenderOptions` with the paths, whether to write `404.html`, and how
-	 * to start the built server. The build starts the server, requests each
+	 * `PrerenderOptions` with the paths, whether to write `404.html` and
+	 * `_redirects`, and how to start the built server. The build starts the server, requests each
 	 * page, and stops the server. By default, the server is started with `node`
 	 * and the server build's entry, on a free port, which it gets as `PORT`.
 	 */

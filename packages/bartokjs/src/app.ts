@@ -947,19 +947,45 @@ export class App<
 	 * requests to the routes after it, and for a request that matches no
 	 * route only when an `onNoRoute` comes after it.
 	 */
-	override use<R extends Awaitable<Typed | Serialized>>(
-		middleware: (
-			ctx: Context<Requires, Provides>,
-			next: () => Awaitable<Given<Serialized>>,
-			current: () => Context<Requires, Provides>,
-		) => R,
+	// One signature for a middleware and for a chain that is created in the
+	// call itself, whose own context is not written (`rateLimit({ … })`):
+	// such a chain is given this context, so that its callbacks have it. A
+	// call inside this one is resolved against the first signature and
+	// stays so, which is why the two cannot be two signatures: one of
+	// them would be typed by the other's parameter. The chain's context is
+	// read from `this`, through two members that are of the types alone:
+	// named in the parameter by the class's own parameters, it would make
+	// an app with a narrower context no app with a wider one. A chain's
+	// own `use()` has none of this: every chain that is a route's argument
+	// is compared with the route's parameter, and each route would cost
+	// the type checker 2 percent more (measured on 2026-12-27).
+	override use<
+		R extends Awaitable<Typed | Serialized> = never,
+		Here = never,
+		Added = never,
+		P extends object = never,
+		OP extends Typed = never,
+	>(
+		this: {
+			readonly "~requires"?: (requires: Here) => void;
+			readonly "~provides"?: [Added];
+		},
+		other:
+			| ((
+					ctx: Context<Requires, Provides>,
+					next: () => Awaitable<Given<Serialized>>,
+					current: () => Context<Requires, Provides>,
+			  ) => R)
+			| (Composer<Context<Here, Added>, P, Typed, Serialized, OP, any> & {
+					readonly "~app"?: never;
+			  }),
 	): App<
 		Requires,
-		Provides,
+		[P] extends [never] ? Provides : Extended<Provides, P>,
 		Typed,
 		Serialized,
 		| Produced
-		| Resolved<E, Context<Requires, Provides>, Extract<Awaited<R>, Typed>>,
+		| Resolved<E, Context<Requires, Provides>, Extract<Awaited<R>, Typed> | OP>,
 		Routes,
 		IsPlugin,
 		E

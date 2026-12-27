@@ -37,6 +37,8 @@ const app = bartok()
   });
   ```
 
+  The type argument says what the two functions read from the context. A limiter that's created inside an app's `use()` call doesn't need it: see [Chains, plugins, and apps](chains-plugins-and-apps.md).
+
 - **A request over the limit** is answered with the failure `tooManyRequests`: an empty 429 with `Retry-After`, which is the number of seconds after which a request would pass. An entry with that name in the [error map](errors.md) gives the 429 a body. The entry is given `{ name, limit, retryAfter }`, and its response gets the `Retry-After` too, unless it sets its own. The 429 is one of the routes' responses in the types. A refused request isn't counted, so a client that keeps sending requests is let in again at the same time as a client that waited.
 - **`ctx.rateLimit`** gives the handlers the limiter's state: `limit`, `remaining`, `reset` (the number of seconds until the count is back at zero), and the `name` of the limit. It's `undefined` for a request that wasn't counted.
 - **The only header is `Retry-After`.** The `RateLimit` headers are a draft whose format has changed from version to version, and the `X-RateLimit-*` headers aren't a standard at all. `onResponse(response, state, ctx)` sees every response to a request that was counted or refused. Use it to add the headers that your clients read:

@@ -34,7 +34,7 @@ const api = bartok()
 - **The 401 tells the client how to authenticate**, with `WWW-Authenticate: Bearer`.
 - **An API key in its own header** uses the same guard, which reads `x-api-key` and has no scheme to parse.
 - **To check what a token is allowed to do**, add a second guard after this one, which responds with a 403: `empty({ status: 403 })` when `ctx.client.scopes` doesn't have what the routes require.
-- **Put the guard before the cache and the rate limiter.** Then [a rate limit](rate-limit.md) can count by client: `rateLimit<BaseContext & { client: Client }>({ …, key: (ctx) => ctx.client.id })`.
+- **Put the guard before the cache and the rate limiter.** Then [a rate limit](rate-limit.md) can count by client: `.use(rateLimit({ …, key: (ctx) => ctx.client.id }))`.
 - **A JWT is verified, not looked up.** With [jose](https://github.com/panva/jose):
 
   ```ts

@@ -46,7 +46,7 @@ const app = bartok()
 - **`storage.removeItem(key)`** removes a response before it expires, as the `DELETE` route above does.
 - **Measure before you cache.** A response from the memory store costs about 350 ns on Node, and a route that returns a small JSON object from data that it already has costs about 110. A cache in front of that route makes it slower. A remote store costs every request a round trip. A cache pays off when computing the response costs more than reading it from the store.
 - **A store that fails doesn't fail a request.** If a read fails, the cache treats the entry as missing. If a write fails, the store is left without the response. Both are reported as unhandled errors.
-- **`storage`** can be a function that returns the store for a context. That's for a store that comes with the request, like a worker's binding. The type parameter says what the function needs from the context: `cache<BaseContext & { env: Env }>({ storage: (ctx) => kvCacheStore(ctx.env.CACHE), ttl: 60 })`, after `bindings<Env>()`.
+- **`storage`** can be a function that returns the store for a context. That's for a store that comes with the request, like a worker's binding. The type parameter says what the function needs from the context: `cache<BaseContext & { env: Env }>({ storage: (ctx) => kvCacheStore(ctx.env.CACHE), ttl: 60 })`, after `bindings<Env>()`. A cache that's created inside an app's `use()` call doesn't need the type parameter: see [Chains, plugins, and apps](chains-plugins-and-apps.md).
 
 The stores:
 

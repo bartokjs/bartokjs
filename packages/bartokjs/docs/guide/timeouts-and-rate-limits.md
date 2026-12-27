@@ -75,28 +75,30 @@ By default, a client is an address: `ctx.request.remoteAddress`. That has a cons
 When you know who the user is, count by user. `key` says who the client is, and the limiter has to come after whatever finds that out:
 
 ```ts
-import { bartok, text, type BaseContext } from "bartokjs";
+import { bartok, text } from "bartokjs";
 import {
   byAddress,
   memoryRateLimitStore,
   rateLimit,
 } from "bartokjs/rate-limit";
-import { findUser, type User } from "./users.ts";
-
-const limiter = rateLimit<BaseContext & { user: User | null }>({
-  storage: memoryRateLimitStore(),
-  limit: (ctx) => (ctx.user?.role === "admin" ? 1000 : 100),
-  window: 60,
-  key: (ctx) => ctx.user?.name ?? byAddress(ctx),
-});
+import { findUser } from "./users.ts";
 
 const app = bartok()
   .derive("user", (ctx) => findUser(ctx.request))
-  .use(limiter)
+  .use(
+    rateLimit({
+      storage: memoryRateLimitStore(),
+      limit: (ctx) => (ctx.user?.role === "admin" ? 1000 : 100),
+      window: 60,
+      key: (ctx) => ctx.user?.name ?? byAddress(ctx),
+    }),
+  )
   .get("/links", () => text("All your links"));
 ```
 
 `byAddress` is the default key, to fall back on for someone who isn't signed in. `limit` can be a function too, for users who get more.
+
+A limiter that's created inside the app's `use()` call gets the type of `ctx` from the app. A limiter that's created anywhere else (in a variable, in a chain's `use()` call, or in a route's arguments) declares what it reads from the context in its type argument, like any [chain](splitting-up-your-app.md#hooks-to-share): `rateLimit<BaseContext & { user: User | null }>({ … })`.
 
 Which one comes first, the limiter or the authentication, depends on what you count by. A limiter that counts by address goes before authentication, so that guessing passwords is counted. One that counts by user has to go after it.
 

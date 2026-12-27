@@ -277,7 +277,8 @@ export const plugin = starters.plugin;
  * ```
  *
  * A route that can fail with such an error has the fallback's response
- * among its response types, with the error's status.
+ * among its response types, with the error's status, and with the error's
+ * name where the fallback put the name in a JSON body.
  *
  * The error map does not handle the router's responses to a request that
  * matches no route (404, 405, 400), because no hook runs for such a

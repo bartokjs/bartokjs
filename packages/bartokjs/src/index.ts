@@ -92,6 +92,7 @@ export type {
 	BuiltinErrors,
 	DetailsIn,
 	ErrorFallback,
+	ErrorName,
 	ErrorHandler,
 	ErrorHandlers,
 	ErrorKeys,

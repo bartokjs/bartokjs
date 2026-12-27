@@ -57,24 +57,23 @@ const app = bartok()
 Everyone is authenticated, and everyone gets the links of whoever asked first, because the key is `/links` for all of them. **What makes a response differ from one user to the next has to be in the key**:
 
 ```ts
-import { bartok, json, type BaseContext } from "bartokjs";
+import { bartok, json } from "bartokjs";
 import { cache, memoryCacheStore } from "bartokjs/cache";
 import { authenticated } from "./auth.ts";
-import type { User } from "./users.ts";
-
-const perUser = cache<BaseContext & { user: User }>({
-  storage: memoryCacheStore(),
-  ttl: 60,
-  key: (ctx) => `${ctx.user.name}:${ctx.request.path}`,
-});
 
 const app = bartok()
   .use(authenticated)
-  .use(perUser)
+  .use(
+    cache({
+      storage: memoryCacheStore(),
+      ttl: 60,
+      key: (ctx) => `${ctx.user.name}:${ctx.request.path}`,
+    }),
+  )
   .get("/links", (ctx) => json({ owner: ctx.user.name }));
 ```
 
-The type argument says what the `key` function needs from the context, like it does for any [chain](splitting-up-your-app.md#hooks-to-share). For a header that changes the response, like `Accept-Language`, there's the `vary` option.
+A cache that's created inside the app's `use()` call gets the type of `ctx` from the app. A cache that's created anywhere else (in a variable, in a chain's `use()` call, or in a route's arguments) declares what the `key` function needs from the context in its type argument, like any [chain](splitting-up-your-app.md#hooks-to-share): `cache<BaseContext & { user: User }>({ … })`. For a header that changes the response, like `Accept-Language`, there's the `vary` option.
 
 A cache for responses works best for what's the same for everybody. For the rest, caching the expensive value inside the handler is often simpler, and that's next.
 
