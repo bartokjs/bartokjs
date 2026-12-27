@@ -201,7 +201,7 @@ importers:
   examples/_template:
     dependencies:
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
     devDependencies:
       '@types/node':
@@ -211,7 +211,7 @@ importers:
   examples/aws-lambda:
     dependencies:
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
     devDependencies:
       '@types/node':
@@ -227,7 +227,7 @@ importers:
   examples/cloudflare:
     dependencies:
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
     devDependencies:
       '@cloudflare/vite-plugin':
@@ -246,7 +246,7 @@ importers:
   examples/fastly:
     dependencies:
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
     devDependencies:
       '@fastly/js-compute':
@@ -265,7 +265,7 @@ importers:
   examples/graphql:
     dependencies:
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
       graphql:
         specifier: ^17.1.0
@@ -284,7 +284,7 @@ importers:
   examples/netlify:
     dependencies:
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
     devDependencies:
       typescript:
@@ -294,7 +294,7 @@ importers:
   examples/notes:
     dependencies:
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
       zod:
         specifier: ^4.6.7
@@ -310,13 +310,13 @@ importers:
   examples/pages-cloudflare:
     dependencies:
       '@bartokjs/pages':
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/pages
       '@bartokjs/react':
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/react
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
       react:
         specifier: ^19.3.1
@@ -347,13 +347,13 @@ importers:
   examples/pages-custom-server:
     dependencies:
       '@bartokjs/pages':
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/pages
       '@bartokjs/react':
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/react
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
       cross-env:
         specifier: ^10.1.0
@@ -390,16 +390,16 @@ importers:
   examples/pages-fastly:
     dependencies:
       '@bartokjs/pages':
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/pages
       '@bartokjs/react':
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/react
       '@fastly/compute-js-static-publish':
         specifier: ^8.1.1
         version: 8.1.1(@fastly/js-compute@4.4.2(bare-buffer@3.7.4)(typescript@7.1.2))
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
       react:
         specifier: ^19.3.1
@@ -436,13 +436,13 @@ importers:
   examples/pages-node:
     dependencies:
       '@bartokjs/pages':
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/pages
       '@bartokjs/react':
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/react
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
       cross-env:
         specifier: ^10.1.0
@@ -479,13 +479,13 @@ importers:
   examples/pages-spa:
     dependencies:
       '@bartokjs/pages':
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/pages
       '@bartokjs/react':
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/react
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
       react:
         specifier: ^19.3.1
@@ -513,10 +513,10 @@ importers:
   examples/uwebsockets:
     dependencies:
       '@bartokjs/uwebsockets':
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/uwebsockets
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
       uWebSockets.js:
         specifier: github:uNetworking/uWebSockets.js#v20.72.0
@@ -535,7 +535,7 @@ importers:
         specifier: ^4.0.8
         version: 4.0.8(@aws-sdk/credential-provider-web-identity@3.973.2)(ws@8.23.4)
       bartokjs:
-        specifier: ^0.5.0
+        specifier: ^0.6.0
         version: link:../../packages/bartokjs
     devDependencies:
       '@types/node':
