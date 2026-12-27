@@ -1,6 +1,19 @@
 // The repository's Markdown as the site shows it: a file's HTML, title and
 // headings, and the links of a contents page. The server's alone: the
 // browser has neither the Markdown nor what renders it.
+import { createHighlighter } from "@tanstack/highlight/core";
+import { dockerfile } from "@tanstack/highlight/languages/dockerfile";
+import { html } from "@tanstack/highlight/languages/html";
+import { js } from "@tanstack/highlight/languages/js";
+import { json } from "@tanstack/highlight/languages/json";
+import { markdown } from "@tanstack/highlight/languages/markdown";
+import { nginx } from "@tanstack/highlight/languages/nginx";
+import { shell } from "@tanstack/highlight/languages/shell";
+import { toml } from "@tanstack/highlight/languages/toml";
+import { ts } from "@tanstack/highlight/languages/ts";
+import { tsx } from "@tanstack/highlight/languages/tsx";
+import { yaml } from "@tanstack/highlight/languages/yaml";
+import { createTanStackMarkdownHighlighter } from "@tanstack/highlight/markdown";
 import { headingCollectionExtension } from "@tanstack/markdown/extensions/headings";
 import { renderHtml } from "@tanstack/markdown/html";
 import { parseMarkdown } from "@tanstack/markdown/parser";
@@ -31,6 +44,27 @@ const sources = import.meta.glob<string>(
 
 const extensions = [headingCollectionExtension()];
 
+// The languages that the documentation has code in. Code in any other is
+// left as it is. The colours are classes, which `routes/highlight.css` has
+// for a light and a dark theme, so a page's HTML is the same for both.
+const highlighter = createTanStackMarkdownHighlighter(
+	createHighlighter({
+		languages: [
+			dockerfile,
+			html,
+			js,
+			json,
+			markdown,
+			nginx,
+			shell,
+			toml,
+			ts,
+			tsx,
+			yaml,
+		],
+	}),
+);
+
 export interface Heading {
 	id: string;
 	text: string;
@@ -47,10 +81,27 @@ export interface Doc {
 	headings: Heading[];
 }
 
+export interface DocLink {
+	title: string;
+	href: string;
+}
+
+/** The pages before and after a page, in the order of reading. */
+export interface Neighbours {
+	previous: DocLink | undefined;
+	next: DocLink | undefined;
+}
+
 export interface ContentsGroup {
 	/** The heading that the links are under, if any. */
 	title: string | undefined;
-	links: { title: string; href: string }[];
+	links: (DocLink & {
+		/**
+		 * The pages that the linked page lists in a table, each with its own
+		 * title: no contents page has them in a list.
+		 */
+		pages?: DocLink[];
+	})[];
 }
 
 export interface Contents {
@@ -62,7 +113,7 @@ export interface Contents {
 	 * The contents page above this one, for the contents page of a folder
 	 * inside the documentation.
 	 */
-	up: { title: string; href: string } | undefined;
+	up: DocLink | undefined;
 	groups: ContentsGroup[];
 }
 
@@ -74,6 +125,7 @@ async function parse(
 
 	const options: RenderOptions = {
 		extensions,
+		highlighter,
 		urlTransform: (url, kind) => siteUrl(url, file, kind),
 	};
 	return {
@@ -111,6 +163,103 @@ export async function docAt(path: string): Promise<Doc | undefined> {
 	}
 
 	return undefined;
+}
+
+// A page that lists further pages in a table, and not in the lists of a
+// contents page: they are read after it, and after them the pages that it
+// only names in its text. (`llms.txt` of the core has the same order, by
+// its script.)
+const TABLES = new Map([
+	["packages/bartokjs/docs/deploying.md", ["/docs/bundling"]],
+]);
+
+/**
+ * Returns the paths of a documentation's pages in the order of reading:
+ * its contents page, and then the pages that the contents page links to,
+ * in its order, each once. A linked page that lists pages itself (the
+ * contents page of a folder, or a page with a table of pages) is followed
+ * by those.
+ */
+async function orderOf(folder: Folder): Promise<string[]> {
+	const order = [folder.at as string];
+	const seen = new Set(order);
+
+	const follow = async (file: string, from: "lists" | "tables") => {
+		const parsed = await parse(file);
+		if (!parsed) return;
+
+		for (const href of [
+			...linksOf(parsed.document.children, from),
+			...(TABLES.get(file) ?? []),
+		]) {
+			const path = href.replace(/[?#].*$/, "");
+			if (seen.has(path) || folderOfPath(path) !== folder) continue;
+			seen.add(path);
+			order.push(path);
+
+			const [own, contents] = filesOfPath(path);
+			if (contents && `../../${contents}` in sources) {
+				await follow(contents, "lists");
+			} else if (own && TABLES.has(own)) {
+				await follow(own, "tables");
+			}
+		}
+	};
+
+	await follow(`${folder.folder}/README.md`, "lists");
+	return order;
+}
+
+// A link to a page of the site with the page's own title.
+async function linkTo(href: string): Promise<DocLink | undefined> {
+	for (const file of filesOfPath(href)) {
+		const parsed = await parse(file);
+		const first = parsed?.document.children.find(
+			(node) => node.type === "heading",
+		);
+		if (first) return { title: textOf(first.children), href };
+	}
+
+	return undefined;
+}
+
+// The first link of each item of a list, or of each row of a table.
+function linksOf(nodes: readonly BlockNode[], from: "lists" | "tables") {
+	const links: string[] = [];
+	for (const node of nodes) {
+		if (from === "lists" && node.type === "list") {
+			for (const item of node.items) {
+				const link = firstLink(item.children);
+				if (link) links.push(link.href);
+			}
+		} else if (from === "tables" && node.type === "table") {
+			for (const row of node.rows) {
+				const link = row
+					.flatMap((cell) => cell.children)
+					.find((inline) => inline.type === "link");
+				if (link) links.push(link.href);
+			}
+		}
+	}
+
+	return links;
+}
+
+/**
+ * Returns the pages before and after the page at a path of the site, each
+ * with its own title. A page that no contents page leads to has neither.
+ */
+export async function neighboursOf(path: string): Promise<Neighbours> {
+	const folder = folderOfPath(path);
+	const order = folder ? await orderOf(folder) : [];
+	const at = order.indexOf(path);
+
+	const before = at > 0 ? order[at - 1] : undefined;
+	const after = at < 0 ? undefined : order[at + 1];
+	return {
+		previous: before === undefined ? undefined : await linkTo(before),
+		next: after === undefined ? undefined : await linkTo(after),
+	};
 }
 
 /**
@@ -156,7 +305,27 @@ async function contentsOf(
 
 			for (const item of node.items) {
 				const link = firstLink(item.children);
-				if (link) group.links.push(link);
+				if (!link) continue;
+
+				// The pages that the linked page has in a table are under it.
+				const [own] = filesOfPath(link.href);
+				const listed = own === undefined ? undefined : TABLES.get(own);
+				const table = listed && (await parse(own!));
+				if (!table) {
+					group.links.push(link);
+					continue;
+				}
+
+				const pages: DocLink[] = [];
+				for (const href of [
+					...linksOf(table.document.children, "tables"),
+					...listed,
+				]) {
+					const page = await linkTo(href);
+					if (page) pages.push(page);
+				}
+
+				group.links.push({ ...link, pages });
 			}
 		}
 	}

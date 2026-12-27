@@ -26,6 +26,8 @@ allowBuilds:
   workerd: false
 
 permissions:
+  "@tanstack/highlight":
+    skills: false
   "@tanstack/markdown":
     skills: false
   tsdown:

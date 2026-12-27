@@ -39,6 +39,15 @@ export default function DocsLayout(
 									{group.links.map((link) => (
 										<li key={link.href}>
 											<Link href={link.href}>{link.title}</Link>
+											{link.pages && (
+												<ul>
+													{link.pages.map((page) => (
+														<li key={page.href}>
+															<Link href={page.href}>{page.title}</Link>
+														</li>
+													))}
+												</ul>
+											)}
 										</li>
 									))}
 								</ul>

@@ -3,6 +3,7 @@ import { Link } from "@bartokjs/preact";
 import { REPOSITORY } from "../doc-paths.ts";
 import type { Levels } from "../routes.gen.ts";
 import "./layout.css";
+import "./highlight.css";
 
 export const head: Levels["layout"]["head"] = {
 	title: "Bartok",

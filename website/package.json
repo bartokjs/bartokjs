@@ -23,6 +23,7 @@
     "@babel/core": "^7.0.0",
     "@cyco130/oxlint-config": "^0.1.0",
     "@preact/preset-vite": "^2.10.6",
+    "@tanstack/highlight": "^1.2.12",
     "@tanstack/markdown": "^1.2.4",
     "@types/node": "^22.20.8",
     "oxlint": "^1.99.0",

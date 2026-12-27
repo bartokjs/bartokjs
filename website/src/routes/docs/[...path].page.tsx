@@ -6,7 +6,7 @@ import {
 } from "@bartokjs/pages";
 import { Link, Markup } from "@bartokjs/preact";
 import { REPOSITORY } from "../../doc-paths.ts";
-import { docAt } from "../../docs.server.ts";
+import { docAt, neighboursOf } from "../../docs.server.ts";
 import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["docs/[...path].page"];
@@ -15,7 +15,8 @@ type Level = Levels["docs/[...path].page"];
 // The document has the HTML once, in the page. The browser's copy of this
 // module has no load, and so nothing of Markdown.
 export async function serverLoad(ctx: Level["ctx"]) {
-	const doc = await docAt(`/docs${ctx.params.path}`);
+	const path = `/docs${ctx.params.path}`;
+	const doc = await docAt(path);
 	if (!doc) return refused(404);
 
 	return {
@@ -23,6 +24,7 @@ export async function serverLoad(ctx: Level["ctx"]) {
 		title: doc.title,
 		headings: doc.headings,
 		file: doc.file,
+		...(await neighboursOf(path)),
 	};
 }
 
@@ -35,6 +37,22 @@ export default function DocPage(props: Level["props"]) {
 		<>
 			<main class="doc">
 				<Markup class="prose" value={props.body} />
+				{(props.previous || props.next) && (
+					<nav class="neighbours" aria-label="Previous and next page">
+						{props.previous && (
+							<Link class="previous" rel="prev" href={props.previous.href}>
+								<small>Previous</small>
+								{props.previous.title}
+							</Link>
+						)}
+						{props.next && (
+							<Link class="next" rel="next" href={props.next.href}>
+								<small>Next</small>
+								{props.next.title}
+							</Link>
+						)}
+					</nav>
+				)}
 				<p class="source">
 					<a href={`${REPOSITORY}/blob/main/${props.file}`}>
 						This page on GitHub
