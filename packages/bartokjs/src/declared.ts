@@ -145,7 +145,8 @@ export type AnsweredBy<Map> =
 			unknown,
 			{
 				[Status in keyof Map & number]: Map[Status] extends
-					StandardSchema<any, any> | { readonly content: object }
+					| StandardSchema<any, any>
+					| { readonly content: object }
 					? never
 					: Status;
 			}[keyof Map & number],

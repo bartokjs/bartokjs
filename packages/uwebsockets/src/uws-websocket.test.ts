@@ -119,7 +119,7 @@ describe("what only uWebSockets.js has", () => {
 					[UPGRADE]: () => {
 						throw new Error("thrown by the upgrade");
 					},
-					// eslint-disable-next-line require-yield
+					// oxlint-disable-next-line require-yield
 					async *[Symbol.asyncIterator]() {
 						throw new Error("read as a stream");
 					},

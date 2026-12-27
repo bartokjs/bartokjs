@@ -462,7 +462,7 @@ const checks: Record<string, Check> = {
 	) => {
 		let cleaned = false;
 		const app = bartok().get("/events", ({ request }) =>
-			// eslint-disable-next-line require-yield
+			// oxlint-disable-next-line require-yield
 			serverSentEvents(request, async function* (signal) {
 				try {
 					await new Promise((resolve) =>

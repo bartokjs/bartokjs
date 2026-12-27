@@ -737,6 +737,6 @@ export function browserRefetchHost(): RefetchHost {
 // set as well.
 function askBeforeLeaving(event: BeforeUnloadEvent): void {
 	event.preventDefault();
-	// eslint-disable-next-line @typescript-eslint/no-deprecated -- The older browsers' way.
+	// oxlint-disable-next-line typescript/no-deprecated -- The older browsers' way.
 	event.returnValue = true;
 }

@@ -21,7 +21,8 @@ const handler = built
 // the module's `dispose` first. So the module itself closes the server
 // that its last run started: `import.meta.hot.data` outlives the module.
 const last = import.meta.hot?.data.server as
-	ReturnType<typeof serve> | undefined;
+	| ReturnType<typeof serve>
+	| undefined;
 await last?.close({ force: true });
 
 // The app's own server, on `PORT` or on 3000: Bun's server, also in

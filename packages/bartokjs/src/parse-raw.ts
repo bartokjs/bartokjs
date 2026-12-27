@@ -56,7 +56,8 @@ export interface ParseBytesOptions<
  * (415). An error map can define their responses.
  */
 export type ParseTextError = BuiltinErrors[
-	"payloadTooLarge" | "unsupportedMediaType"];
+	| "payloadTooLarge"
+	| "unsupportedMediaType"];
 
 /**
  * Errors that {@link parseBytes} responds with when it cannot read a body: the
@@ -64,7 +65,8 @@ export type ParseTextError = BuiltinErrors[
  * (415). An error map can define their responses.
  */
 export type ParseBytesError = BuiltinErrors[
-	"payloadTooLarge" | "unsupportedMediaType"];
+	| "payloadTooLarge"
+	| "unsupportedMediaType"];
 
 const DEFAULT_MAX_SIZE = 1024 * 1024;
 

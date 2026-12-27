@@ -136,7 +136,8 @@ export interface HeadInfo<Params = Readonly<Record<string, string>>> {
  * browser both call it, before anything is rendered.
  */
 export type HeadOf<Props = any, Params = Readonly<Record<string, string>>> =
-	HeadProps | ((props: Props, info: HeadInfo<Params>) => HeadProps);
+	| HeadProps
+	| ((props: Props, info: HeadInfo<Params>) => HeadProps);
 
 /** A tag of the head, as it is written into a document and read from one. */
 export interface Tag {

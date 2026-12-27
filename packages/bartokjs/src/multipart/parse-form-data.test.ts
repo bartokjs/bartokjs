@@ -213,7 +213,7 @@ describe("collectFormData", () => {
 		sent.append("a", "şöyle");
 
 		const response = new Response(sent);
-		// eslint-disable-next-line @typescript-eslint/no-deprecated -- the reader of the platform is what ours is compared with
+		// oxlint-disable-next-line typescript/no-deprecated -- the reader of the platform is what ours is compared with
 		const theirs = await response.clone().formData();
 		const { form: ours } = await collectFormData(
 			requestOf(

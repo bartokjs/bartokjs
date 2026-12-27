@@ -499,7 +499,8 @@ export function createClient(options: ClientOptions): Client {
 	const listeners = new Set<(shown: Shown, again: boolean) => void>();
 	// The data that is being asked for again, and for which page.
 	let asking:
-		{ from: Shown; result: Promise<Refetched | undefined> } | undefined;
+		| { from: Shown; result: Promise<Refetched | undefined> }
+		| undefined;
 
 	const report = options.report ?? ((error: unknown) => console.error(error));
 

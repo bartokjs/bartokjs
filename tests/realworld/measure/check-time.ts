@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // Says how long the type checker takes for each app of the RealWorld API:
 // `tsc --noEmit` on the app alone, with the compiler options of this
 // package, a process for each run. It also says how many types the checker

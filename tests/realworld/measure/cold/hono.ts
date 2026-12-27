@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // The RealWorld API on Hono on an empty store, for cold-start.ts: on Node
 // with @hono/node-server, on Bun and on Deno with their own servers.
 import { createConduitApp } from "../../hono/app.ts";

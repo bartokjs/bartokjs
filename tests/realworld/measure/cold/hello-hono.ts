@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // Two routes on Hono, for cold-start.ts: what the framework itself costs a
 // process that starts. On Node with @hono/node-server, on Bun and on Deno
 // with their own servers.

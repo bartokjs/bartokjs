@@ -9,7 +9,7 @@ export interface TodoProps {
 
 export const Todo: FunctionComponent<TodoProps> = ({ todo }) => {
 	const [state, setState] = useState({ text: todo.text, editing: false });
-	// eslint-disable-next-line @typescript-eslint/no-unused-vars -- for the mutations that are commented out below
+	// oxlint-disable-next-line typescript/no-unused-vars -- for the mutations that are commented out below
 	const { id } = todo;
 
 	/*

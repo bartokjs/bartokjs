@@ -4,8 +4,6 @@
 // correct it together with its page), with a clock that the test moves,
 // against the store in memory on the clock of this machine, and against the
 // storage in memory.
-// The rule knows the other modules of Node, and not this one.
-// eslint-disable-next-line import-x/no-nodejs-modules
 import { DatabaseSync } from "node:sqlite";
 import { memoryStorage } from "bartokjs/forms";
 import {

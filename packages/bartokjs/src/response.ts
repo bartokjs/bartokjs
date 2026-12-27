@@ -11,7 +11,10 @@ import {
 } from "./request.ts";
 
 export type ResponseBody =
-	string | Uint8Array | AsyncIterable<Uint8Array> | null;
+	| string
+	| Uint8Array
+	| AsyncIterable<Uint8Array>
+	| null;
 
 /**
  * Marks a body that is a file, or a part of a file. Such a body is an async
@@ -520,7 +523,8 @@ type NotInJson = ((...args: any[]) => any) | symbol | undefined;
 // be that as well as where it is. An array that is always empty (`[]`, whose
 // items are `never`) stays one.
 type JsonElement<T> =
-	JsonRoundtrip<Exclude<T, NotInJson>> | (T extends NotInJson ? null : never);
+	| JsonRoundtrip<Exclude<T, NotInJson>>
+	| (T extends NotInJson ? null : never);
 
 function hasMark(value: unknown, mark: symbol): boolean {
 	return (

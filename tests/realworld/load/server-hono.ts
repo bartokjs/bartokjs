@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // The RealWorld API on Hono with a filled store, for the load test: the
 // same store, the same load and the same stand-ins as server.ts. On Node
 // it is served by @hono/node-server; on Bun and on Deno by their own

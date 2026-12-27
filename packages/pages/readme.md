@@ -524,7 +524,8 @@ import { serve } from "bartokjs/bun";
 import { pages } from "./routes.gen.ts";
 
 const last = import.meta.hot?.data.server as
-  ReturnType<typeof serve> | undefined;
+  | ReturnType<typeof serve>
+  | undefined;
 await last?.close({ force: true });
 
 const server = serve(bartok().use(pages).createHandler());

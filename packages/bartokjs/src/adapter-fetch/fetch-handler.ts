@@ -230,7 +230,8 @@ export function fetchHandler<Platform>(
 
 	const scheme = options.scheme;
 	const remoteAddress = options.remoteAddress as
-		((request: Request, platform: unknown) => string | null) | undefined;
+		| ((request: Request, platform: unknown) => string | null)
+		| undefined;
 	// One that returns nothing returns `undefined`, whatever its type says.
 	const onNoRoute = options.onNoRoute as
 		| ((
@@ -322,7 +323,8 @@ export function fetchHandler<Platform>(
 class GenericFetchRequest extends FetchRequest {
 	#scheme: "http" | "https";
 	#remoteAddress:
-		((request: Request, platform: unknown) => string | null) | undefined;
+		| ((request: Request, platform: unknown) => string | null)
+		| undefined;
 	#platform: unknown;
 	#adapter: FetchAdapter | undefined;
 
@@ -331,7 +333,8 @@ class GenericFetchRequest extends FetchRequest {
 		owner: RequestOwner,
 		scheme: "http" | "https",
 		remoteAddress:
-			((request: Request, platform: unknown) => string | null) | undefined,
+			| ((request: Request, platform: unknown) => string | null)
+			| undefined,
 		platform: unknown,
 		path: string,
 		queryString: string,
@@ -368,7 +371,9 @@ class GenericFetchRequest extends FetchRequest {
 	// and not before: most requests never ask.
 	protected override keep(promise: Promise<unknown>): void {
 		const platform = this.#platform as
-			{ waitUntil?: (promise: Promise<unknown>) => void } | null | undefined;
+			| { waitUntil?: (promise: Promise<unknown>) => void }
+			| null
+			| undefined;
 
 		if (typeof platform?.waitUntil === "function") {
 			platform.waitUntil(promise);

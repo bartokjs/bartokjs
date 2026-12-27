@@ -430,12 +430,12 @@ describe("a class of requests behind a proxy", () => {
 		options: ListenerForwardingOptions,
 		headers: Record<string, string>,
 	) =>
-		new (
-			behindProxy(
-				Connected as unknown as Made,
-				createForwarding(options)!,
-			) as unknown as new (headers: Record<string, string>) => Connected
-		)(headers);
+		new (behindProxy(
+			Connected as unknown as Made,
+			createForwarding(options)!,
+		) as unknown as new (headers: Record<string, string>) => Connected)(
+			headers,
+		);
 
 	test("says what the proxy says, and what the connection says where the proxy says nothing", () => {
 		const request = make(

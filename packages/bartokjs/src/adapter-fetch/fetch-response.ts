@@ -78,8 +78,8 @@ export function toWebResponse<Ctx>(
 	}
 
 	let body:
-		ConstructorParameters<typeof Response>[0] | AsyncIterable<Uint8Array> =
-		response.body;
+		| ConstructorParameters<typeof Response>[0]
+		| AsyncIterable<Uint8Array> = response.body;
 	if (body !== null && typeof body !== "string" && !isBytes(body)) {
 		if (
 			method === "HEAD" ||

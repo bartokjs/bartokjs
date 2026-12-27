@@ -19,8 +19,6 @@ import {
 	type BaseContext,
 	type Plugin,
 } from "bartokjs";
-// An entry of the package, which the checker's `paths` lead to a file.
-// eslint-disable-next-line import-x/extensions
 import { cookie } from "bartokjs/cookie";
 
 interface Needs extends BaseContext {

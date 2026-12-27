@@ -873,7 +873,7 @@ describe("a response that is streamed", () => {
 			"/fails-first",
 			() =>
 				new BartokResponse(
-					// eslint-disable-next-line require-yield
+					// oxlint-disable-next-line require-yield
 					(async function* (): AsyncGenerator<Uint8Array> {
 						await Promise.resolve();
 						throw new Error("failed before the first chunk");

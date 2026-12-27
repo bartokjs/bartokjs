@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 import { exec, spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";

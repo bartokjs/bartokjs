@@ -37,19 +37,19 @@
     "test": "pnpm run /^test:/",
     "test:unit": "vitest run",
     "test:typecheck": "tsc -p tsconfig.json",
-    "test:lint": "eslint . --max-warnings 0",
+    "test:lint": "oxlint --deny-warnings",
     "test:package": "publint"
   },
   "devDependencies": {
-    "@cyco130/eslint-config": "^9.0.4",
+    "@cyco130/oxlint-config": "^0.1.0",
     "@seriousme/openapi-schema-validator": "^2.12.0",
-    "@types/node": "^22.20.5",
+    "@types/node": "^22.20.8",
     "bartokjs": "workspace:*",
-    "eslint": "^10.15.0",
+    "oxlint": "^1.99.0",
     "publint": "^0.3.25",
-    "tsdown": "0.23.7",
-    "typescript": "^6.0.3",
-    "vitest": "^5.1.1",
+    "tsdown": "0.23.13",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
     "zod": "^4.6.7"
   },
   "engines": {

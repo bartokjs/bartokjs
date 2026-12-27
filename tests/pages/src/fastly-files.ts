@@ -1,4 +1,5 @@
 import { PublisherServer } from "@fastly/compute-js-static-publish";
+// oxlint-disable-next-line import/extensions
 import rc from "../static-publish.rc.js";
 
 /**

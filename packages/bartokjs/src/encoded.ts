@@ -20,7 +20,8 @@ import type { TakesBody } from "./takes.ts";
 
 export interface ParseEncodedOptions<
 	Schema extends StandardSchema<any, any> | undefined =
-		StandardSchema<any, any> | undefined,
+		| StandardSchema<any, any>
+		| undefined,
 > {
 	/**
 	 * Maximum body size, in bytes. A larger body gets a 413 response. The
@@ -45,7 +46,9 @@ export interface ParseEncodedOptions<
  * can define their responses.
  */
 export type ParseEncodedError = BuiltinErrors[
-	"invalidBody" | "payloadTooLarge" | "unsupportedMediaType"];
+	| "invalidBody"
+	| "payloadTooLarge"
+	| "unsupportedMediaType"];
 
 const DEFAULT_MAX_SIZE = 1024 * 1024;
 

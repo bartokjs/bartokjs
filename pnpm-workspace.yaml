@@ -9,7 +9,7 @@ sideEffectsCache: false
 linkWorkspacePackages: true
 
 minimumReleaseAgeExclude:
-  - "@cyco130/eslint-config"
+  - "@cyco130/oxlint-config"
   - kill-em-all
   - vavite
   - vite-plugin-fastly
@@ -20,11 +20,16 @@ allowBuilds:
   # Wasmtime, which the compiler runs, from that project's releases, and
   # checks it against a hash that the package has.
   "@fastly/js-compute": true
-  unrs-resolver: true
   # Miniflare's runtime, for the tests of the Cloudflare adapter. Its binary
   # comes as a package of its own, and its script only looks for it.
   workerd: false
 
 permissions:
   tsdown:
+    skills: false
+  "@solidjs/web":
+    skills: false
+  arktype:
+    skills: false
+  solid-js:
     skills: false

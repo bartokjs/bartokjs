@@ -82,7 +82,8 @@ export interface ProxyOptions<Ctx = BaseContext> {
 	 * header that the client sent itself.
 	 */
 	headers?:
-		ProxyHeaders | ((ctx: Ctx & { route: ResolvedRoute }) => ProxyHeaders);
+		| ProxyHeaders
+		| ((ctx: Ctx & { route: ResolvedRoute }) => ProxyHeaders);
 	/**
 	 * Milliseconds that the other server has to start its response. After
 	 * that, the client gets a 504. A body that has started can take as long

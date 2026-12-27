@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // Says how much memory the RealWorld API uses under the user's mock traffic:
 // the app on Bartok, and the same app on Fastify, on Hono and on Elysia.
 //

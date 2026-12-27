@@ -7,7 +7,7 @@ import { Link } from "@bartokjs/react";
 // while it is imported: the server's copy of the module has neither the
 // components nor what only they use, and a server that had this line
 // would not start.
-// eslint-disable-next-line ssr-friendly/no-dom-globals-in-module-scope -- What the layout is here to try.
+// oxlint-disable-next-line ssr-friendly/no-dom-globals-in-module-scope -- What the layout is here to try.
 const BORN_IN = document.contentType;
 
 export const head = { title: "Client" };

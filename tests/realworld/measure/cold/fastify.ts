@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // The RealWorld API on Fastify on an empty store, for cold-start.ts.
 import { createConduitApp } from "../../fastify/app.ts";
 import { Conduit } from "../../src/conduit.ts";

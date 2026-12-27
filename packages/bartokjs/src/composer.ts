@@ -475,7 +475,8 @@ export interface Handler<Requires, Serialized, Produced = never> {
 	 * adapter without its own reports errors to it.
 	 */
 	readonly onUnhandledError:
-		((error: unknown, ctx: Requires) => void) | undefined;
+		| ((error: unknown, ctx: Requires) => void)
+		| undefined;
 	/**
 	 * Every typed response that the handler can return. Exists only in the
 	 * type, and is never set. Read it with `ProducedBy`.
@@ -1259,7 +1260,7 @@ export function compile(hooks: Hook[], baseKeys: readonly string[]): Plan {
 				break;
 			case ON_CLEANUP:
 				cleanups = true;
-			// Falls through.
+			// Falls through
 			case AFTER_SERIALIZATION:
 				received = true;
 				index = depth;

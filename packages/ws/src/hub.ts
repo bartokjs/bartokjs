@@ -421,7 +421,8 @@ export class WebSocketHub<
 	>();
 	// Whether an origin is one of the others that may connect.
 	readonly #trusted:
-		((origin: string, ctx: Ctx) => Awaitable<boolean>) | undefined;
+		| ((origin: string, ctx: Ctx) => Awaitable<boolean>)
+		| undefined;
 	#pinging: ReturnType<typeof setInterval> | undefined;
 
 	constructor(handler: WebSocketHandler<T, Ctx> = {}) {

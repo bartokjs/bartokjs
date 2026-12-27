@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // The RealWorld API on Bartok on an empty store, for cold-start.ts: on the
 // server of the runtime that runs it, with Bartok's adapter for it.
 import { Conduit } from "../../src/conduit.ts";

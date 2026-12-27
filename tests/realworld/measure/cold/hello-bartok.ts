@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // Two routes on Bartok, for cold-start.ts: what the framework itself costs
 // a process that starts. On the server of the runtime that runs it.
 import { bartok, json, parseJson, text } from "bartokjs";

@@ -113,7 +113,7 @@ const handler = chain().createHandler(
 				return text(`${request.adapter.name} ${request.path}`);
 			case "/fails-first/iterable":
 				return failing(
-					// eslint-disable-next-line require-yield
+					// oxlint-disable-next-line require-yield
 					(async function* (): AsyncGenerator<Uint8Array> {
 						await Promise.resolve();
 						throw new Error("failed before the first chunk");
@@ -733,7 +733,7 @@ describe("a client that is gone", () => {
 		// There is no such file: opening it would be reported.
 		body = {
 			[FILE]: { path: "/no/such/file", start: 0, end: 9, whole: true },
-			// eslint-disable-next-line require-yield
+			// oxlint-disable-next-line require-yield
 			async *[Symbol.asyncIterator]() {
 				throw new Error("read as a stream");
 			},

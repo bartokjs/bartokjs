@@ -8,7 +8,7 @@
   },
   "devDependencies": {
     "@fastly/js-compute": "^4.4.2",
-    "rolldown": "^1.4.0",
-    "typescript": "^6.0.3"
+    "rolldown": "^1.6.0",
+    "typescript": "^7.1.2"
   }
 }

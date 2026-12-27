@@ -64,7 +64,8 @@ export function showThrown(thrown: Thrown): void {
 
 	void customElements.whenDefined(OVERLAY).then(() => {
 		const Overlay = customElements.get(OVERLAY) as
-			(new (error: Thrown) => HTMLElement) | undefined;
+			| (new (error: Thrown) => HTMLElement)
+			| undefined;
 		if (!Overlay) return;
 		// One at a time, as Vite has it: the last is what is to be read.
 		for (const shown of document.querySelectorAll(OVERLAY)) {

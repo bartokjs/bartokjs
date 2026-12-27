@@ -41,7 +41,9 @@ export type TrailingSlash = "redirect" | "canonical";
 /** The app's `trailingSlash`, which the routes plugin defines. */
 export const TRAILING_SLASH: TrailingSlash | undefined =
 	(import.meta.env?.BARTOK_PAGES_TRAILING_SLASH as
-		TrailingSlash | null | undefined) ?? undefined;
+		| TrailingSlash
+		| null
+		| undefined) ?? undefined;
 
 /** A level that has no data, and the boundary that is shown in its place. */
 export interface Failure {
