@@ -2,11 +2,12 @@ import { describe, expect, expectTypeOf, test } from "vitest";
 import type { RoutesOf } from "./app.ts";
 import type { Handler } from "./composer.ts";
 import {
-	ErrorResponse,
-	fail,
 	type BuiltinErrors,
 	type ErrorHandler,
 	type ErrorKeys,
+	type ErrorName,
+	ErrorResponse,
+	fail,
 } from "./errors.ts";
 import { bartok, chain, errorMap, plugin } from "./http.ts";
 import { parseJson } from "./parse-json.ts";
@@ -74,6 +75,13 @@ type Statuses<App, Pattern extends string> =
 type BodyOf<App, Pattern extends string, Status extends number> =
 	ResponsesOf<App, Pattern> extends infer R
 		? R extends { status: Status; typedBody: infer Body }
+			? Body
+			: never
+		: never;
+// The body of one status as a client has it.
+type ClientBodyOf<App, Pattern extends string, Status extends number> =
+	ResponsesOf<App, Pattern> extends infer R
+		? R extends { status: Status; readonly "~clientBody"?: infer Body }
 			? Body
 			: never
 		: never;
@@ -410,7 +418,8 @@ describe("an error map's fallback", () => {
 		const made = bartok()
 			.use(
 				errorMap({}, (error, ctx) => {
-					expectTypeOf(error.name).toEqualTypeOf<string>();
+					expectTypeOf(error.name).toEqualTypeOf<ErrorName>();
+					expectTypeOf(error.name).toExtend<string>();
 					expectTypeOf(error.status).toEqualTypeOf<number>();
 					expectTypeOf(error.details).toEqualTypeOf<unknown>();
 					seen.push(error, ctx.request.path);
@@ -444,19 +453,77 @@ describe("an error map's fallback", () => {
 		expectTypeOf<Statuses<typeof app, "/even">>().toEqualTypeOf<
 			200 | 400 | 413 | 415 | 422
 		>();
-		expectTypeOf<BodyOf<typeof app, "/even", 400>>().toEqualTypeOf<{
-			error: string;
-		}>();
-		expectTypeOf<BodyOf<typeof app, "/even", 413>>().toEqualTypeOf<{
-			error: string;
-		}>();
 		expectTypeOf<BodyOf<typeof app, "/even", 422>>().toEqualTypeOf<{
 			problems: number;
 		}>();
 		expectTypeOf<Statuses<typeof app, "/kettle">>().toEqualTypeOf<418>();
-		expectTypeOf<BodyOf<typeof app, "/kettle", 418>>().toEqualTypeOf<{
-			error: string;
+	});
+
+	test("the route's types have each error's name where the fallback put the name", () => {
+		// For a client, which is where the name is read.
+		expectTypeOf<ClientBodyOf<typeof app, "/even", 400>>().toEqualTypeOf<{
+			error: "invalidJson";
 		}>();
+		expectTypeOf<ClientBodyOf<typeof app, "/even", 413>>().toEqualTypeOf<{
+			error: "payloadTooLarge";
+		}>();
+		expectTypeOf<ClientBodyOf<typeof app, "/even", 422>>().toEqualTypeOf<{
+			problems: number;
+		}>();
+		expectTypeOf<ClientBodyOf<typeof app, "/kettle", 418>>().toEqualTypeOf<{
+			error: "kettle";
+		}>();
+		// The server's own body is as the fallback returned it.
+		expectTypeOf<BodyOf<typeof app, "/even", 413>>().toEqualTypeOf<{
+			error: ErrorName;
+		}>();
+
+		// Deeper in the body, in an array, and beside other values.
+		const nested = bartok()
+			.use(
+				errorMap({}, ({ name, status }) =>
+					json(
+						{
+							errors: [{ code: name, at: new Date() }],
+							problem: { type: name, status, tags: ["a", name] as const },
+							either: status < 500 ? name : null,
+						},
+						{ status },
+					),
+				),
+			)
+			.get("/kettle", (ctx) => fail(ctx, "kettle", 418));
+		expectTypeOf<ClientBodyOf<typeof nested, "/kettle", 418>>().toEqualTypeOf<{
+			errors: { code: "kettle"; at: string }[];
+			problem: {
+				type: "kettle";
+				status: number;
+				tags: readonly ["a", "kettle"];
+			};
+			either: "kettle" | null;
+		}>();
+
+		// A string that is made of the name is a string.
+		const made = bartok()
+			.use(
+				errorMap({}, ({ name, status }) =>
+					json({ error: name.toUpperCase(), code: `E_${name}` }, { status }),
+				),
+			)
+			.get("/kettle", (ctx) => fail(ctx, "kettle", 418));
+		expectTypeOf<ClientBodyOf<typeof made, "/kettle", 418>>().toEqualTypeOf<{
+			error: string;
+			code: string;
+		}>();
+
+		// The name compares with a string, and is one wherever one is taken.
+		errorMap({}, (error) => {
+			const known: Record<string, string> = { kettle: "teapot" };
+			const code: string = known[error.name] ?? error.name;
+			return error.name === "kettle"
+				? text(code, { status: 418 })
+				: empty({ status: error.status });
+		});
 	});
 
 	test("a status of its own is the response's, in the types too", async () => {

@@ -56,6 +56,7 @@ const apiErrors = errorMap(
 - **An entry takes precedence over the fallback**, in any order: An entry in an earlier map handles its error before a later map's fallback does.
 - **A later fallback replaces an earlier one**, for the routes that come after it. `errorMap({}, fallback)` sets a fallback alone.
 - **The route's type includes the fallback's response, with the error's status.** A fallback that passes `error.status` on returns a response whose status is `number`. In a route's type, that response has the status of each error that the route can fail with. A fallback that returns a response with a status of its own, such as `{ status: 400 }`, has that status in the route's type.
+- **The route's type has the error's name where the fallback put `error.name` in a JSON body.** `error.name` is a string, and its type is `ErrorName`. For the typed client, `json({ error: error.name })` has the body `{ error: "invalidJson" }` in a route that can fail with `invalidJson`. The name is replaced at any depth in the body. A string that's created from the name, such as `error.name.toUpperCase()`, is a `string`.
 - **A fallback doesn't change the details that `fail()` accepts.** `fail()` checks an error's details against the error's entry, and the fallback takes any details.
 - **To declare the fallback's response**, wrap it in `responses()`; see [Declaring responses](declaring-responses.md#declaring-the-fallbacks-response).
 

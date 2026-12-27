@@ -109,7 +109,7 @@ A `POST` with a truncated body now gets a 400 with `{"error":"invalidJson"}`, an
 - **`details`** are the error's details. Their type is `unknown`, because they depend on the name.
 - **`headers`** are the headers that the empty response would have. Pass them on. That's how the 429 of `rateLimit()` keeps its `Retry-After` header.
 
-The types follow here too: A route that can fail with `invalidJson` has a 400 with an `error` in its type, and one that can fail with `payloadTooLarge` has a 413 with the same body. Each response has its error's status as a literal type, but `name` is a `string` in the fallback, so the `error` above is a `string` for the typed client too. Give an error its own entry when the client needs the code as a literal type.
+The types follow here too: A route that can fail with `invalidJson` has a 400 with an `error` in its type, and one that can fail with `payloadTooLarge` has a 413 with the same body. Each response has its error's status and its error's name as literal types: For the typed client, the body of that 400 is `{ error: "invalidJson" }`. A string that the fallback creates from the name, such as its snake-case form, is a `string` for the client. Give an error its own entry when the client needs such a code as a literal type.
 
 ## When something throws
 

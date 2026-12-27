@@ -138,12 +138,25 @@ export type ErrorHandlers<Map> = {
 };
 
 /**
+ * The type of an error's name in an error map's fallback. It is a string.
+ * In the type of a response that the fallback returns with the name in its
+ * JSON body, as in `json({ error: error.name })`, the name of each error
+ * replaces it: a route that fails with `invalidJson` has
+ * `{ error: "invalidJson" }` for the typed client. A string that is made of
+ * the name, such as `error.name.toUpperCase()`, is a `string` there.
+ */
+export type ErrorName = string & { readonly "~errorName": true };
+
+/**
  * An error by name, as an error map's fallback receives it: what `fail()`
  * was called with.
  */
 export interface NamedError {
-	/** The error's name. */
-	readonly name: string;
+	/**
+	 * The error's name. A string, whose type stands for the name of each
+	 * error in a route's type: see {@link ErrorName}.
+	 */
+	readonly name: ErrorName;
 	/** The status that the error's response has without an error map. */
 	readonly status: number;
 	/** Details of this occurrence of the error. Their type depends on the name. */
@@ -190,8 +203,10 @@ type Named<Entry, Name extends string> = Entry extends (
 
 // What a fallback's typed responses are for one error. A fallback answers
 // with the status that it was given, which is `number` in its own type: the
-// error's status stands for it. What the fallback declares that it answers
-// with (`responses(map, fn)`) is declared for the errors of each status.
+// error's status stands for it. So does the error's name for the name that
+// it was given, wherever a client has it in the body. What the fallback
+// declares that it answers with (`responses(map, fn)`) is declared for the
+// errors of each status.
 type ByFallback<R, Name extends string, Status extends number> =
 	R extends Declares<infer Declared>
 		? [Extract<Declared, Status>] extends [never]
@@ -205,10 +220,24 @@ type ByFallback<R, Name extends string, Status extends number> =
 						infer Type,
 						infer ClientBody
 				  >
-				? number extends Given
-					? TypedResponse<Body, Status, Type, ClientBody>
-					: R
+				? TypedResponse<
+						Body,
+						number extends Given ? Status : Given,
+						Type,
+						Renamed<ClientBody, Name>
+					>
 				: R;
+
+// A body as a client has it, with an error's name where the fallback put
+// the name that it was given. A client's body is what JSON left of the
+// server's (`JsonRoundtrip`), so there is nothing in it but values, arrays
+// and plain objects to go through. The server's own body is left as it is:
+// it can have anything in it.
+type Renamed<Body, Name extends string> = Body extends ErrorName
+	? Name
+	: Body extends object
+		? { [Key in keyof Body]: Renamed<Body[Key], Name> }
+		: Body;
 
 /**
  * Resolves a typed response's type in a context. An error is replaced by
@@ -303,7 +332,7 @@ export function fail<Name extends string, const Status extends number, Details>(
 	const fallback = (ctx as Record<string, unknown>)["~errorFallback"];
 	if (typeof fallback === "function") {
 		return (fallback as ErrorFallback)(
-			{ name: error, status, details, headers },
+			{ name: error as string as ErrorName, status, details, headers },
 			ctx as BaseContext,
 		) as unknown as ErrorResponse<Name, Status, Details>;
 	}
