@@ -6,7 +6,7 @@
     "test": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "bartokjs": "^0.6.0"
+    "bartokjs": "^0.7.0"
   },
   "devDependencies": {
     "typescript": "^7.1.2"
