@@ -26,8 +26,11 @@ export interface Logger {
 
 /** Options of `consoleLogger()`. */
 export interface ConsoleLoggerOptions {
-	/** Lowest level that is written. By default, `"info"`. */
-	level?: LogLevel;
+	/**
+	 * Lowest level that is written, or `"silent"` to write nothing, as
+	 * pino has it. By default, `"info"`.
+	 */
+	level?: LogLevel | "silent";
 	/**
 	 * Format of a line: JSON (`"json"`) or readable text (`"text"`). By
 	 * default, text when the output is a terminal, and JSON when it is not:
@@ -38,7 +41,7 @@ export interface ConsoleLoggerOptions {
 	format?: "json" | "text";
 }
 
-const RANK = { debug: 0, info: 1, warn: 2, error: 3 } as const;
+const RANK = { debug: 0, info: 1, warn: 2, error: 3, silent: 4 } as const;
 
 // What is known of the output, of a runtime that has `process`.
 const out = (
@@ -64,7 +67,7 @@ export function consoleLogger(options: ConsoleLoggerOptions = {}): Logger {
 	const level = options.level ?? "info";
 	if (!(level in RANK)) {
 		throw new TypeError(
-			`consoleLogger: the level must be "debug", "info", "warn", or "error", not ${JSON.stringify(level)}`,
+			`consoleLogger: the level must be "debug", "info", "warn", "error", or "silent", not ${JSON.stringify(level)}`,
 		);
 	}
 
@@ -118,7 +121,7 @@ class ConsoleLogger implements Logger {
 	}
 
 	error(a: string | object, b?: string): void {
-		console.error(this.#line("error", a, b));
+		if (this.#lowest <= 3) console.error(this.#line("error", a, b));
 	}
 
 	child(fields: object): Logger {

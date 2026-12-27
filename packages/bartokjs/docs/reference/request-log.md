@@ -31,7 +31,7 @@ const app = bartok()
   14:32:37.184 INFO  request requestId=0190… method=GET path=/notes/7 route=/notes/{id} status=200 ms=1.2
   ```
 
-  `format: "json"` or `"text"` selects one of the two, whatever the output is. A runtime that can't tell whether its output is a terminal (Cloudflare Workers) writes JSON. `level` is the lowest level that's written, and it's `"info"` by default. `consoleLogger()` returns this logger by itself, with the same two options, for logging outside of a request.
+  `format: "json"` or `"text"` selects one of the two, whatever the output is. A runtime that can't tell whether its output is a terminal (Cloudflare Workers) writes JSON. `level` is the lowest level that's written, and it's `"info"` by default. `level: "silent"` writes nothing, which keeps the output of a test run clean. `ctx.log` is still there. `consoleLogger()` returns this logger by itself, with the same two options, for logging outside of a request.
 
 - **Another logger** goes into the `logger` option. It can be anything that has those five methods, and a pino logger has them as it is.
 

@@ -86,7 +86,7 @@ Some things you'll want sooner or later:
   );
   ```
 
-- **JSON or text.** Lines are JSON, except in a terminal. `format: "json"` or `format: "text"` settles it either way, and `level` sets the lowest level that's written.
+- **JSON or text.** Lines are JSON, except in a terminal. `format: "json"` or `format: "text"` settles it either way, and `level` sets the lowest level that's written. `level: "silent"` writes nothing, which keeps the output of a test run clean.
 
 ### Why the 404s need `onNoRoute()`
 
