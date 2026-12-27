@@ -189,6 +189,8 @@ The platforms differ in these ways:
 - A way to tell a peer that doesn't answer pings from one that's only quiet.
 - Hibernation of a Durable Object's WebSockets, which lets Cloudflare keep a connection while the object is evicted from memory. A connection of this package keeps its object in memory.
 
+See [the release notes](https://github.com/bartokjs/bartokjs/releases) for each version's changes, with the breaking changes first. Read them before you upgrade.
+
 ## License and credits
 
 MIT license.

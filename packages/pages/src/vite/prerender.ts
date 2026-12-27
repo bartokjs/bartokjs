@@ -63,8 +63,13 @@ export interface PrerenderOptions {
 	 * (`/links/{slug}`). A page whose pattern matches the rest of the path
 	 * (`{+rest}`) has none.
 	 *
+	 * Each page has two lines, one for its paths and one for the same paths
+	 * with a trailing slash, since a page is found at both.
+	 *
 	 * The content of a `_redirects` file in the app's `public` folder is
-	 * kept, and the rewrites come after it.
+	 * kept, and the rewrites come after it. A host takes the first line that
+	 * matches, so the build warns about a line of that file that matches
+	 * every path of a page that it writes a rewrite for.
 	 *
 	 * @default false
 	 */
@@ -324,6 +329,7 @@ export function prerender(options: PrerenderOptions): Plugin {
 					// has data on the server has none: at a path that is not
 					// in `paths` there is no file with its data.
 					const rewrites: string[] = [];
+					const rewritten: Shell[] = [];
 					for (const shell of shells) {
 						const data = await ask(
 							new URL(dataPath(shell.path), at),
@@ -338,7 +344,16 @@ export function prerender(options: PrerenderOptions): Plugin {
 							continue;
 						}
 						files.push({ file: `${shell.file}.html`, body: page });
-						rewrites.push(`${shell.source} /${shell.file} 200`);
+						// A page is found with a slash at its end too, and on
+						// Cloudflare Pages a placeholder is one segment with no
+						// slash after it. A rewrite and no redirect to the path
+						// without the slash: Netlify takes the two paths for
+						// one, and such a redirect never ends there.
+						rewrites.push(
+							`${shell.source} /${shell.file} 200`,
+							`${shell.source}/ /${shell.file} 200`,
+						);
+						rewritten.push(shell);
 					}
 					if (wrong.length > 0) {
 						throw new Error(
@@ -362,6 +377,18 @@ export function prerender(options: PrerenderOptions): Plugin {
 						// from its `public` folder.
 						const target = join(outDir, "_redirects");
 						const own = await readFile(target, "utf8").catch(() => "");
+						// A host takes the first line that matches, and the
+						// app's lines come first.
+						for (const line of own.split("\n")) {
+							const [source] = line.trim().split(/\s+/);
+							if (!source?.startsWith("/")) continue;
+							for (const shell of rewritten) {
+								if (!covers(source, shell.source)) continue;
+								config.logger.warn(
+									`prerender: the line ${JSON.stringify(line.trim())} in the app's _redirects file matches every path of the page ${shell.pattern}. It comes before the build's rewrite for that page, so the host never uses the rewrite. Remove the line if the build's rewrite replaces it`,
+								);
+							}
+						}
 						const rules = `${rewrites.join("\n")}\n`;
 						await writeFile(
 							target,
@@ -448,6 +475,24 @@ function shellsOf(routes: readonly ResolvedRoute[]): Shell[] {
 	return shells.sort((a, b) =>
 		a.kinds < b.kinds ? -1 : a.kinds > b.kinds ? 1 : 0,
 	);
+}
+
+// Whether a line of a `_redirects` file with this source matches every path
+// that a rewrite's source matches: a placeholder there is any one segment,
+// and a splat is the rest of the path.
+function covers(own: string, source: string): boolean {
+	const theirs = own.split("/").slice(1);
+	const ours = source.split("/").slice(1);
+	// With a slash at its end it is the line for the same paths.
+	if (theirs.length > 1 && theirs.at(-1) === "") theirs.pop();
+
+	for (const [index, segment] of theirs.entries()) {
+		if (segment === "*") return true;
+		const ourSegment = ours[index];
+		if (ourSegment === undefined) return false;
+		if (!segment.startsWith(":") && segment !== ourSegment) return false;
+	}
+	return theirs.length === ours.length;
 }
 
 // A segment of a pattern as a request's path has it: what is not ASCII is

@@ -29,6 +29,19 @@ pages({
 });
 ```
 
+A page with a path parameter must be in the list once for each value: `/links/bartok`, and not `/links/{slug}`. Keep the values in one module, and import it in both places, in Vite's config for the paths and in the page's `serverLoad` for the data:
+
+```ts
+// vite.config.ts
+import { slugs } from "./src/slugs.ts";
+
+pages({
+  prerender: ["/", ...slugs.map((slug) => `/links/${slug}`)],
+});
+```
+
+If the list has a path that the page refuses, the build fails, and the error names the path and the status.
+
 The server is started with `node` and the server build's entry (`node dist/server/entry.server.js`), on a free port. The process has two more environment variables: `PORT`, which `serve()` reads when it's called without a `port`, and `BARTOK_PAGES_PRERENDER`, which is `"1"`. Pass an object to start the server another way:
 
 ```ts

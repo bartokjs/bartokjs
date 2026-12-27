@@ -125,6 +125,8 @@ Preact, Bartok Pages, and Vite are peer dependencies, so an app has one copy of 
 
 See [`src/readme.md`](https://github.com/bartokjs/bartokjs/blob/main/packages/preact/src/readme.md) for a description of the modules, if you want to read or change the package's source.
 
+See [the release notes](https://github.com/bartokjs/bartokjs/releases) for each version's changes, with the breaking changes first. Read them before you upgrade.
+
 ## License and credits
 
 MIT license.

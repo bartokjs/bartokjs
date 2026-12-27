@@ -319,12 +319,16 @@ describe("pages written as files when the app is built", () => {
 
 		await build({ paths: ["/pricing"], redirectsFile: true }, pages);
 
-		// The more specific pattern first, as the app finds a page.
+		// The more specific pattern first, as the app finds a page, and each
+		// with a slash at its end too.
 		expect(await written("_redirects")).toBe(
 			[
 				"/app/links/:slug /_app/shells/app/links/slug 200",
+				"/app/links/:slug/ /_app/shells/app/links/slug 200",
 				"/app/%C3%BCr%C3%BCn/:p2 /_app/shells/2 200",
+				"/app/%C3%BCr%C3%BCn/:p2/ /_app/shells/2 200",
 				"/app/:org/:id /_app/shells/app/org/id 200",
+				"/app/:org/:id/ /_app/shells/app/org/id 200",
 				"",
 			].join("\n"),
 		);
@@ -347,13 +351,50 @@ describe("pages written as files when the app is built", () => {
 		await mkdir(join(root, "public"), { recursive: true });
 		await writeFile(join(root, "public/_redirects"), "/old /pricing 301\n");
 		try {
+			warnings.length = 0;
 			await build({ paths: [], redirectsFile: true }, pages.slice(1, 2));
 			expect(await written("_redirects")).toBe(
-				"/old /pricing 301\n\n/app/links/:slug /_app/shells/app/links/slug 200\n",
+				"/old /pricing 301\n\n/app/links/:slug /_app/shells/app/links/slug 200\n/app/links/:slug/ /_app/shells/app/links/slug 200\n",
 			);
+			expect(warnings).toEqual([]);
 			// With no page to write one for, the file is the app's.
 			await build({ paths: ["/pricing"], redirectsFile: true }, pages.slice(3));
 			expect(await written("_redirects")).toBe("/old /pricing 301\n");
+		} finally {
+			await rm(join(root, "public"), { recursive: true, force: true });
+		}
+
+		// A line of the app's own that matches every path of such a page is
+		// warned of: the host takes it and never reaches the rewrite.
+		await mkdir(join(root, "public"), { recursive: true });
+		await writeFile(
+			join(root, "public/_redirects"),
+			[
+				"# The app's own lines.",
+				"/app/links/* /app/links 200",
+				"/app/:a/:b/ /app 200",
+				// These match some paths of a page, or none.
+				"/app/links/first /first 301",
+				"/app/links /pricing 301",
+				"/app/links/:slug/more /pricing 301",
+				"/other/* /pricing 301",
+				"",
+			].join("\n"),
+		);
+		try {
+			warnings.length = 0;
+			await build({ paths: [], redirectsFile: true }, pages.slice(0, 2));
+			expect(warnings).toEqual([
+				expect.stringContaining(
+					'the line "/app/links/* /app/links 200" in the app\'s _redirects file matches every path of the page /app/links/{slug}',
+				),
+				expect.stringContaining(
+					'the line "/app/:a/:b/ /app 200" in the app\'s _redirects file matches every path of the page /app/links/{slug}',
+				),
+				expect.stringContaining(
+					'the line "/app/:a/:b/ /app 200" in the app\'s _redirects file matches every path of the page /app/{org}/{id}',
+				),
+			]);
 		} finally {
 			await rm(join(root, "public"), { recursive: true, force: true });
 		}

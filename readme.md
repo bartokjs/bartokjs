@@ -61,6 +61,7 @@ This is an early version: Until we hit 1.0, expect breaking changes, missing fea
 - **[The reference](packages/bartokjs/docs/reference/README.md)** has every function, every option, and every caveat.
 - **[Frequently asked questions](packages/bartokjs/docs/faq.md)**
 - **[`llms.txt`](packages/bartokjs/llms.txt)** is for coding agents. It lists every page with a short description, and the ways in which Bartok differs from other frameworks. See [Getting started](packages/bartokjs/docs/guide/getting-started.md#working-with-a-coding-agent) for how to point your agent at it.
+- **[The release notes](https://github.com/bartokjs/bartokjs/releases)** list each version's changes, with the breaking changes first. Read them before you upgrade.
 
 The docs are in [`packages/bartokjs/docs`](packages/bartokjs/docs), and they're in the package as well.
 

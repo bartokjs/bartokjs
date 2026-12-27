@@ -4,6 +4,8 @@
 
 The links below are relative to this file. The pages are Markdown files in the package's `docs` folder, so an installed package has them in `node_modules/bartokjs/docs`.
 
+Before you upgrade the package, read the release notes: https://github.com/bartokjs/bartokjs/releases. Each release lists its breaking changes first.
+
 Bartok differs from Express, Fastify, Hono, and Elysia in these ways:
 
 - A route's parameter is in braces: `/links/{id}`. `/links/:id` is a route for the literal path `/links/:id`.
