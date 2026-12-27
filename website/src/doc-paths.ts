@@ -1,0 +1,95 @@
+// Where a Markdown file of the repository is on the site, and the other way
+// around. Vite's config imports this too, for the paths that the build
+// writes as files, so nothing here is Vite's or the server's alone.
+
+export const REPOSITORY = "https://github.com/bartokjs/bartokjs";
+const BLOB = `${REPOSITORY}/blob/main/`;
+const RAW = "https://raw.githubusercontent.com/bartokjs/bartokjs/main/";
+
+/**
+ * The folders of documentation, each with the path that its contents page
+ * (`README.md`) has on the site. A folder whose path is inside another's
+ * comes first.
+ */
+export const FOLDERS = [
+	{ folder: "packages/pages/docs", at: "/docs/pages", name: "Bartok Pages" },
+	{ folder: "packages/bartokjs/docs", at: "/docs", name: "Bartok" },
+] as const;
+
+export type Folder = (typeof FOLDERS)[number];
+
+/** The file that the home page shows. */
+export const HOME = "readme.md";
+
+/**
+ * Returns the site's path for a Markdown file, by the file's path in the
+ * repository, or `undefined` for a file that the site does not show.
+ */
+export function pathOfFile(file: string): string | undefined {
+	if (file === HOME) return "/";
+	if (!file.endsWith(".md")) return undefined;
+
+	for (const { folder, at } of FOLDERS) {
+		if (!file.startsWith(`${folder}/`)) continue;
+		const rest = file.slice(folder.length, -".md".length);
+		// A folder's `README.md` is at the folder's own path.
+		return at + rest.replace(/\/README$/, "");
+	}
+
+	return undefined;
+}
+
+/** Returns the folder of documentation that a path of the site is in. */
+export function folderOfPath(path: string): Folder | undefined {
+	return FOLDERS.find(({ at }) => path === at || path.startsWith(`${at}/`));
+}
+
+/**
+ * Returns the files that can be at a path of the site, the likelier one
+ * first: `guide/routes.md` and `guide/routes/README.md` for
+ * `/docs/guide/routes`.
+ */
+export function filesOfPath(path: string): string[] {
+	const found = folderOfPath(path);
+	if (!found) return [];
+
+	const rest = path.slice(found.at.length);
+	return rest
+		? [`${found.folder}${rest}.md`, `${found.folder}${rest}/README.md`]
+		: [`${found.folder}/README.md`];
+}
+
+/**
+ * Returns the URL that a link or an image of a Markdown file has on the
+ * site.
+ *
+ * - A link to a file that the site shows is the file's path on the site,
+ *   whether it is relative or a URL of the file on GitHub.
+ * - A relative link to another file of the repository is the file's URL on
+ *   GitHub.
+ * - Any other URL is returned as it is.
+ *
+ * @param url The URL as the Markdown has it.
+ * @param from Path of the Markdown file in the repository.
+ */
+export function siteUrl(
+	url: string,
+	from: string,
+	kind: "link" | "image",
+): string {
+	let target: string;
+	if (url.startsWith(BLOB)) {
+		target = url.slice(BLOB.length);
+	} else if (/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(url)) {
+		return url;
+	} else {
+		const resolved = new URL(url, `file:///${from}`);
+		target = resolved.pathname.slice(1) + resolved.search + resolved.hash;
+	}
+
+	const [, file = "", rest = ""] = /^([^?#]*)(.*)$/.exec(target)!;
+	const path = pathOfFile(file);
+	if (path !== undefined) return path + rest;
+	if (url.startsWith(BLOB)) return url;
+	return (kind === "image" ? RAW : BLOB) + target;
+}
