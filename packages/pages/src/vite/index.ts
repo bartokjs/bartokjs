@@ -2,6 +2,7 @@
 export {
 	BROWSER_EXPORTS,
 	CLIENT_EXPORTS,
+	exportsOf,
 	routes,
 	SERVER_EXPORTS,
 	type PagesApi,

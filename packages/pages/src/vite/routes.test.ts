@@ -2419,7 +2419,7 @@ describe("in Vite", () => {
 		}
 	});
 
-	it("takes a page that a plugin compiles as its component alone, and refuses what else of a level it exports", async () => {
+	it("takes a page that a plugin compiles as its component alone, and refuses an export that the generated routes depend on", async () => {
 		// What a plugin for a format of content does: a component as the
 		// default export, and the file's own exports beside it.
 		const content: Plugin = {
@@ -2472,15 +2472,19 @@ describe("in Vite", () => {
 			).toContain("Content");
 
 			for (const environment of [client, ssr]) {
-				await expect(
-					environment.transformRequest("/src/routes/docs/titled.page.mdx"),
-				).rejects.toThrow(
-					'src/routes/docs/titled.page.mdx exports `head`, which is only supported in a .js, .jsx, .ts, or .tsx page: the generated routes are written before a plugin compiles the file, so they only have its component. Rename the file so that it is not a page, and export `head` from a page file that also exports the component, as in `export { default } from "./content.mdx";`',
-				);
+				// A head is read from the module when a page is rendered, so
+				// the generated routes need not know of it.
+				expect(
+					(
+						await environment.transformRequest(
+							"/src/routes/docs/titled.page.mdx",
+						)
+					)?.code,
+				).toContain(`title: "Docs"`);
 				await expect(
 					environment.transformRequest("/src/routes/docs/loaded.layout.mdx"),
 				).rejects.toThrow(
-					"src/routes/docs/loaded.layout.mdx exports `serverLoad`, which is only supported in a .js, .jsx, .ts, or .tsx layout",
+					"src/routes/docs/loaded.layout.mdx exports `serverLoad`, but no plugin reported the file's exports, so the generated routes only have its component. A layout that is not a .js, .jsx, .ts, or .tsx file requires a plugin with `api.bartokPages.levelExports` for this export: the plugin for .mdx files, or one of the app's own. Without one, rename the file so that it is not a layout, and export `serverLoad` from a layout file that also exports the component, as in `export { default } from \"./content.mdx\";`",
 				);
 			}
 		} finally {
@@ -2507,6 +2511,129 @@ describe("in Vite", () => {
 			);
 		} finally {
 			await bare.close();
+			await rm(join(root, "src/routes/docs"), { recursive: true });
+		}
+	});
+
+	it("writes the routes of a page that a plugin compiles by the exports that the plugin reports", async () => {
+		// A format of content whose files can export what a page exports,
+		// and the plugin that compiles it: what a file will export is known
+		// from its text.
+		const own = (code: string) =>
+			code.split("\n").filter((line) => line.startsWith("export "));
+		const asked: string[] = [];
+		let reports = (file: string, source: string): string[] | undefined => [
+			...exportsOf(own(source).join("\n"), file, "ts"),
+		];
+		const content: Plugin = {
+			name: "content",
+			api: {
+				bartokPages: {
+					levelExports(file, source) {
+						asked.push(file);
+						return file.endsWith(".mdx") ? reports(file, source) : undefined;
+					},
+				} satisfies PagesApi,
+			},
+			transform(code, id) {
+				if (!id.endsWith(".mdx")) return;
+				return [...own(code), `export default function Content() {}`].join(
+					"\n",
+				);
+			},
+		};
+		const page = "src/routes/docs/(docs).page.mdx";
+		const files = {
+			"src/routes/docs/layout.mdx": [
+				`export function serverBeforeLoad() { return { reader: "x" }; }`,
+				`# Around`,
+			].join("\n"),
+			[page]: [
+				`export const frontmatter = { title: "Docs" };`,
+				`export const head = { title: frontmatter.title };`,
+				`export function serverLoad() { return { words: 2 }; }`,
+				`# Docs`,
+			].join("\n"),
+			"src/routes/docs/plain.page.mdx": `# Plain\n`,
+		};
+		await mkdir(join(root, "src/routes/docs"), { recursive: true });
+		for (const [name, text] of Object.entries(files)) {
+			await writeFile(join(root, name), text);
+		}
+
+		const server = await createServer({
+			root,
+			configFile: false,
+			logLevel: "silent",
+			appType: "custom",
+			server: { middlewareMode: true, ws: false },
+			optimizeDeps: { noDiscovery: true },
+			plugins: [content, renderer(), fsRoutes(), routes()],
+		});
+
+		try {
+			// Asked for the files that are no scripts alone.
+			expect([...asked].sort()).toEqual(Object.keys(files).sort());
+
+			const code = await generated();
+			// The layout's before-load is in the chain, and the page's load in
+			// its types: with a load, its module is imported for them.
+			expect(code).toMatch(
+				/const cl1 = .*\.derive\("locals", first\(1, l1\.serverBeforeLoad\)\);/,
+			);
+			const name =
+				/import type \* as (p\d+) from ".\/routes\/docs\/\(docs\)\.page\.mdx";/.exec(
+					code,
+				)?.[1];
+			expect(name).toBeDefined();
+			// An app's declaration of the format may not have the export: the
+			// page is then typed without its data, and the app's type check
+			// does not fail.
+			expect(code).toContain(
+				`DataOf<(typeof ${name} extends { serverLoad: infer Exported } ? Exported : undefined)>`,
+			);
+			// Without one, it is not: an app needs no declaration of the
+			// format for such a page.
+			expect(code).not.toMatch(/import type .*plain\.page\.mdx"/);
+			// What is no export of a level is nothing to the routes.
+			expect(code).not.toContain("frontmatter");
+			// The browser requests the data of a page that has something on
+			// the server.
+			expect(
+				await readFile(join(root, "src/routes.client.gen.ts"), "utf8"),
+			).toContain(
+				`page: () => import("./routes/docs/(docs).page.mdx"),\n\t\tdata: true,`,
+			);
+
+			// What was compiled is as reported, on both sides, and the
+			// browser's copy has nothing of the server.
+			const { client, ssr } = server.environments;
+			expect((await ssr.transformRequest("/" + page))?.code).toContain(
+				"words: 2",
+			);
+			const sent = (await client.transformRequest("/" + page))?.code;
+			expect(sent).toContain("Content");
+			expect(sent).toContain(`title: frontmatter.title`);
+			expect(sent).not.toContain("serverLoad");
+
+			// A plugin that reports fewer than the file has, and one that
+			// reports more.
+			for (const module of ssr.moduleGraph.getModulesByFile(
+				normalizePath(join(root, page)),
+			) ?? []) {
+				ssr.moduleGraph.invalidateModule(module);
+			}
+
+			reports = () => ["head"];
+			await expect(ssr.transformRequest("/" + page)).rejects.toThrow(
+				'src/routes/docs/(docs).page.mdx exports `serverLoad` after it was compiled, but the `levelExports` of the plugin "content" did not return it for the file. `levelExports` must return every export of a page that the compiled module has',
+			);
+			reports = () => ["serverLoad", "clientLoad"];
+			await expect(ssr.transformRequest("/" + page)).rejects.toThrow(
+				'src/routes/docs/(docs).page.mdx has no export `clientLoad` after it was compiled, but the `levelExports` of the plugin "content" returned it for the file. `levelExports` must only return the exports that the compiled module has',
+			);
+		} finally {
+			await server.close();
 			await rm(join(root, "src/routes/docs"), { recursive: true });
 		}
 	});

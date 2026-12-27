@@ -47,5 +47,5 @@ Each page covers one part of Bartok Pages, and can be read alone. The hooks and 
 
 ## Extending Bartok Pages
 
-- [Writing a plugin](writing-a-plugin.md): routes, hooks, a component around every page, and HTML in a streamed document
+- [Writing a plugin](writing-a-plugin.md): routes, hooks, a component around every page, HTML in a streamed document, and pages in another file format
 - [Reserved paths and query parameters](reserved-paths-and-query-parameters.md): `/_app`, and the query parameters that Bartok Pages uses

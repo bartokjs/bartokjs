@@ -62,7 +62,7 @@ Bartok Pages differs from Next.js, React Router, and TanStack Start in these way
 
 ## Extending Bartok Pages
 
-- [Writing a plugin](docs/writing-a-plugin.md): routes, hooks, a component around every page, and HTML in a streamed document
+- [Writing a plugin](docs/writing-a-plugin.md): routes, hooks, a component around every page, HTML in a streamed document, and pages in another file format
 - [Reserved paths and query parameters](docs/reserved-paths-and-query-parameters.md): `/_app`, and the query parameters that Bartok Pages uses
 
 ## Optional
