@@ -41,7 +41,7 @@ export {
 	MARKUP_ATTRIBUTE,
 	sameMarkup,
 	stillMarkups,
-	type Markup,
+	type MarkupHandle,
 	type Markups,
 	type ShownMarkup,
 } from "./markup.ts";

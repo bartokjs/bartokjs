@@ -1,5 +1,5 @@
 import { Suspense, use, useState } from "react";
-import { markup, type Markup as MarkupValue } from "@bartokjs/pages";
+import { markup, type MarkupHandle } from "@bartokjs/pages";
 import { Markup } from "@bartokjs/react";
 import type { Levels } from "../../routes.gen.ts";
 
@@ -26,7 +26,7 @@ const wait = () => new Promise<void>((resolve) => setTimeout(resolve, 1000));
 
 // Waits, and then shows HTML whose element is not in the document when the
 // browser begins to take the page over.
-function Late(props: { ready: Promise<void>; value: MarkupValue }) {
+function Late(props: { ready: Promise<void>; value: MarkupHandle }) {
 	use(props.ready);
 	return <Markup id="late" value={props.value} />;
 }

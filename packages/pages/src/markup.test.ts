@@ -10,7 +10,7 @@ import {
 	markup,
 	MARKUP_REVIVERS,
 	sameMarkup,
-	type Markup as MarkupValue,
+	type MarkupHandle,
 } from "./markup.ts";
 import {
 	page,
@@ -71,8 +71,10 @@ const article: PageModule = {
 		h(
 			"main",
 			null,
-			h(Markup, { value: props.body as MarkupValue }),
-			props.open ? h(Markup, { value: props.aside as MarkupValue }) : undefined,
+			h(Markup, { value: props.body as MarkupHandle }),
+			props.open
+				? h(Markup, { value: props.aside as MarkupHandle })
+				: undefined,
 		),
 };
 
@@ -88,7 +90,7 @@ describe("a markup value in a page's data", () => {
 		expect(text).not.toContain("Hello");
 		// What the browser makes of it: the HTML of its element.
 		const markups = documentMarkupsIn(hostOf(document));
-		const body = payload.data[0] as { body: MarkupValue; aside: MarkupValue };
+		const body = payload.data[0] as { body: MarkupHandle; aside: MarkupHandle };
 		expect(markups.of(body.body)).toEqual({ html: BODY, id: 0 });
 	});
 
@@ -107,7 +109,7 @@ describe("a markup value in a page's data", () => {
 		const { text, payload } = dataOf(document);
 		expect(text).not.toContain("An aside");
 		const markups = documentMarkupsIn(hostOf(document));
-		const { aside } = payload.data[0] as { aside: MarkupValue };
+		const { aside } = payload.data[0] as { aside: MarkupHandle };
 		expect(markups.of(aside)).toEqual({ html: ASIDE, id: 1 });
 	});
 
@@ -129,7 +131,7 @@ describe("a markup value in a page's data", () => {
 
 		expect(text).toContain("Hello");
 		const payload = parse(text, MARKUP_REVIVERS) as PagePayload;
-		const { body } = payload.data[0] as { body: MarkupValue };
+		const { body } = payload.data[0] as { body: MarkupHandle };
 		// No document is asked for it.
 		const markups = documentMarkupsIn({
 			rendered: () => undefined,
@@ -155,7 +157,7 @@ describe("a markup value in a page's data", () => {
 	test("is the same value as one with the same HTML", async () => {
 		const ask = app({ pattern: "/article", page: article });
 		const document = await ask("/article");
-		const first = dataOf(document).payload.data[0] as { body: MarkupValue };
+		const first = dataOf(document).payload.data[0] as { body: MarkupHandle };
 		// Read from the document, where it is no longer the server's string.
 		documentMarkupsIn({
 			rendered: () => BODY.replace("&amp;", "&#38;"),
@@ -167,7 +169,7 @@ describe("a markup value in a page's data", () => {
 			await ask("/_app/data/article/data.json"),
 			MARKUP_REVIVERS,
 		) as PagePayload;
-		const second = again.data[0] as { body: MarkupValue; aside: MarkupValue };
+		const second = again.data[0] as { body: MarkupHandle; aside: MarkupHandle };
 		expect(sameMarkup(first.body, second.body)).toBe(true);
 		expect(sameMarkup(first.body, second.aside)).toBe(false);
 		expect(sameMarkup(markup("<p>a</p>"), markup("<p>a</p>"))).toBe(true);
@@ -178,7 +180,7 @@ describe("a markup value in a page's data", () => {
 		const referred = parse(
 			'[["BartokMarkup",1],[2,3],4,"abc"]',
 			MARKUP_REVIVERS,
-		) as MarkupValue;
+		) as MarkupHandle;
 		let requests = 0;
 		const markups = documentMarkupsIn({
 			rendered: () => undefined,
@@ -196,7 +198,7 @@ describe("a markup value in a page's data", () => {
 			await ask("/_app/data/article/data.json"),
 			MARKUP_REVIVERS,
 		) as PagePayload;
-		const { body } = again.data[0] as { body: MarkupValue };
+		const { body } = again.data[0] as { body: MarkupHandle };
 		referred["~hash"] = "same";
 		body["~hash"] = "same";
 		expect(sameMarkup(body, referred)).toBe(false);

@@ -8,7 +8,7 @@ import { callKey } from "./call.ts";
  * HTML that a load function returned with `markup()`. A `<Markup>` component
  * of the renderer shows it. The page's code cannot read the HTML from it.
  */
-export class Markup {
+export class MarkupHandle {
 	/**
 	 * The HTML. In the browser, `undefined` for a value that the document
 	 * referred to, until the value's element is read.
@@ -45,19 +45,19 @@ export class Markup {
  * page's data refers to that element and does not repeat the HTML. The
  * response to a data request has the HTML itself.
  */
-export function markup(html: string): Markup {
+export function markup(html: string): MarkupHandle {
 	if (typeof html !== "string") {
 		throw new TypeError(
 			`markup() takes a string of HTML. Received ${html === null ? "null" : typeof html}`,
 		);
 	}
 
-	return new Markup(html);
+	return new MarkupHandle(html);
 }
 
 // By what it has, and not by its class: a bundle may have two copies of
 // this module.
-function isMarkup(value: unknown): value is Markup {
+function isMarkup(value: unknown): value is MarkupHandle {
 	return typeof value === "object" && value !== null && "~html" in value;
 }
 
@@ -86,8 +86,8 @@ export const WHOLE_MARKUP: Reducers = {
 export const MARKUP_REVIVERS: Record<string, (said: any) => unknown> = {
 	[TYPE]: (said: [string] | [number, string]) =>
 		said.length === 1
-			? new Markup(said[0])
-			: new Markup(undefined, said[0], said[1]),
+			? new MarkupHandle(said[0])
+			: new MarkupHandle(undefined, said[0], said[1]),
 };
 
 /** What a `<Markup>` component renders a value with. */
@@ -111,7 +111,7 @@ export interface Markups {
 	 * document does not have that HTML, the result's `html` is empty, and the
 	 * page's data is requested, which has the HTML.
 	 */
-	of(value: Markup): ShownMarkup;
+	of(value: MarkupHandle): ShownMarkup;
 }
 
 /**
@@ -142,7 +142,7 @@ export interface DocumentMarkups {
 }
 
 export function documentMarkups(): DocumentMarkups {
-	const ids = new Map<Markup, number>();
+	const ids = new Map<MarkupHandle, number>();
 	const rendered = new Set<number>();
 
 	return {
@@ -253,7 +253,7 @@ export function documentMarkupsIn(host: MarkupHost): Markups {
  * A shown value whose HTML the document did not have is not kept when the
  * next value has its HTML.
  */
-export function sameMarkup(next: Markup, shown: Markup): boolean {
+export function sameMarkup(next: MarkupHandle, shown: MarkupHandle): boolean {
 	if (next === shown) return true;
 	if (shown["~html"] === undefined && next["~html"] !== undefined) return false;
 	if (next["~hash"] === undefined && shown["~hash"] === undefined) {
@@ -263,6 +263,6 @@ export function sameMarkup(next: Markup, shown: Markup): boolean {
 	return hashOf(next) === hashOf(shown);
 }
 
-function hashOf(value: Markup): string {
+function hashOf(value: MarkupHandle): string {
 	return (value["~hash"] ??= callKey(value["~html"] ?? ""));
 }

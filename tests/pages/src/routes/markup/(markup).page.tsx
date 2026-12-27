@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { markup, type Markup as MarkupValue } from "@bartokjs/pages";
+import { markup, type MarkupHandle } from "@bartokjs/pages";
 import { Link, Markup, useRefetch } from "@bartokjs/react";
 import { ASIDE, BODY } from "../../markup-content.ts";
 import { made } from "../../mutations.ts";
@@ -22,7 +22,7 @@ export const head: Level["head"] = { title: "HTML in the data" };
 
 export default function MarkupPage(props: Level["props"]) {
 	const [open, setOpen] = useState(false);
-	const [result, setResult] = useState<MarkupValue>();
+	const [result, setResult] = useState<MarkupHandle>();
 	const { refetch } = useRefetch();
 
 	return (

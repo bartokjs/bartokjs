@@ -3,7 +3,7 @@ import { useState } from "preact/hooks";
 import {
 	MARKUP_ATTRIBUTE,
 	sameMarkup,
-	type Markup as MarkupValue,
+	type MarkupHandle,
 } from "@bartokjs/pages/renderer";
 import { useMarkups } from "./context.ts";
 import { LinkContainer, type LinkContainerProps } from "./link-container.tsx";
@@ -13,7 +13,7 @@ export interface MarkupProps extends Omit<
 	"children" | "dangerouslySetInnerHTML" | "value"
 > {
 	/** The HTML to show: a value that a load function made with `markup()`. */
-	value: MarkupValue;
+	value: MarkupHandle;
 }
 
 /**
