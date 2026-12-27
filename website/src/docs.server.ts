@@ -123,10 +123,24 @@ async function parse(
 	const source = await sources[`../../${file}`]?.();
 	if (source === undefined) return undefined;
 
+	// A heading's ID as GitHub writes it, which is what a link to a heading
+	// in the files has: the text in lower case without its punctuation,
+	// with a hyphen for each space, and a number after one that the page
+	// has already.
+	const seen = new Map<string, number>();
 	const options: RenderOptions = {
 		extensions,
 		highlighter,
 		urlTransform: (url, kind) => siteUrl(url, file, kind),
+		headingIds(text) {
+			const id = text
+				.toLowerCase()
+				.replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, "")
+				.replaceAll(" ", "-");
+			const count = seen.get(id) ?? 0;
+			seen.set(id, count + 1);
+			return count ? `${id}-${count}` : id;
+		},
 	};
 	return {
 		document: parseMarkdown(
