@@ -130,7 +130,7 @@ const app = bartok()
   .get("/me", (ctx) => text(`Hello, ${ctx.user?.name ?? "stranger"}`));
 ```
 
-Using a `plugin()` is like writing its calls where the `use` is. Its routes are added, and its hooks go on applying to the routes after it.
+Using a `plugin()` is like writing its calls where the `use` is. Its routes are added, and its hooks go on applying to the routes after it. A plugin can't be used under a prefix for that reason: `use("/auth", auth)` would move the plugin's routes, and its hooks would still apply to the routes outside `/auth`.
 
 ## Which one to start with
 

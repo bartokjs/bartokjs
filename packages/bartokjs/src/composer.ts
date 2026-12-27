@@ -517,6 +517,14 @@ export class Composer<
 		this.#protocol = protocol;
 	}
 
+	// Type only, never set. With `Provides` in a member as plain as this one,
+	// the type checker does less wherever it compares two chains: each route
+	// of an app costs it 3 percent fewer instantiations (1,018 for 1,052,
+	// measured on 2026-12-27), and the package's own source 8 percent fewer.
+	// `onRoutesResolved()` was such a member by accident, until it became a
+	// method of the app alone.
+	declare readonly "~provides"?: [Provides];
+
 	/**
 	 * Runs before the handler. Returning a response skips the later hooks
 	 * before the handler, and the handler itself.

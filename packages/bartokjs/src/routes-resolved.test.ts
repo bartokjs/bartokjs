@@ -202,7 +202,7 @@ describe("a hook without routes after it", () => {
 			.use("/two", bartok().use("/deep", inner))
 			.useGroup("/three", (group) => group.get("/b", ok).use(late("group")))
 			.useGroup((group) => group.use(late("plain group")))
-			.use("/four", lister)
+			.use("/four", bartok().use(lister))
 			.use(lister)
 			.get("/c", ok)
 			.use(lister)
@@ -215,7 +215,7 @@ describe("a hook without routes after it", () => {
 			"plain group / ",
 			"plugin / ",
 			"plugin / GET /c",
-			"plugin /four GET /c",
+			"plugin /four ",
 		]);
 	});
 

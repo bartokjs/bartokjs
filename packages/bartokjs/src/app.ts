@@ -142,6 +142,14 @@ type Prefixed<Prefix extends string, Routes> =
 type ResponsesOf<Routes> =
 	Routes extends RouteDef<any, any, infer R, any> ? R : never;
 
+// Intersected with the type of what is used under a prefix. A plugin cannot
+// have the property below, so the error message carries its name.
+type AppUnderPrefix<IsPlugin> = IsPlugin extends true
+	? {
+			"Only an app can be used under a prefix: a plugin's hooks apply to the routes after it, whatever their paths": never;
+		}
+	: unknown;
+
 // A chain that can be given to one route: hooks only. An app or a plugin has
 // routes of its own, which would be lost there.
 type RoutePlugin<Typed, Serialized> = Composer<
@@ -327,8 +335,8 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 	/** The routes that come after the hook's position. */
 	readonly routes: readonly ResolvedRoute[];
 	/**
-	 * The prefix of the hook's position: `/`, or the prefix that the group,
-	 * the app, or the plugin that the hook was added in was put under.
+	 * The prefix of the hook's position: `/`, or the prefix that the group or
+	 * the app that the hook was added in was put under.
 	 */
 	readonly prefix: string;
 	/**
@@ -930,8 +938,9 @@ export class App<
 	 * `use("/api", users)` turns the route `/users/{id}` of `users` into
 	 * `/api/users/{id}`, and its route `/` into `/api`. A prefix must be
 	 * literal text in whole segments, without a trailing slash. A prefix
-	 * requires an app or a plugin, because hooks have no paths. A plugin's
-	 * hooks keep applying in this chain, as they do without a prefix.
+	 * requires an app. Hooks have no paths: those of a plugin and of a chain
+	 * apply to the routes after them, whatever the paths of those routes, so
+	 * a plugin or a chain under a prefix is a type error, and throws.
 	 *
 	 * A function is a middleware, which wraps what follows: see `use` of a
 	 * chain. It runs where a hook in its position would run. That means for
@@ -1002,39 +1011,19 @@ export class App<
 		P extends object,
 		OP extends Typed,
 		OR,
+		OtherIsPlugin extends boolean,
 	>(
 		prefix: Prefix,
 		other: {
-			readonly "~app": UsedApp<R, P, Typed, Serialized, OP, OR, false>;
-		} & RequirementsMet<Context<Requires, Provides>, R>,
+			readonly "~app": UsedApp<R, P, Typed, Serialized, OP, OR, OtherIsPlugin>;
+		} & RequirementsMet<Context<Requires, Provides>, R> &
+			AppUnderPrefix<OtherIsPlugin>,
 	): App<
 		Requires,
 		Provides,
 		Typed,
 		Serialized,
 		Produced,
-		| Routes
-		| Under<E, Context<Requires, Provides>, Prefixed<Prefix, OR>, Produced>,
-		IsPlugin,
-		E
-	>;
-	override use<
-		Prefix extends string,
-		R extends object,
-		P extends object,
-		OP extends Typed,
-		OR,
-	>(
-		prefix: Prefix,
-		other: {
-			readonly "~app": UsedApp<R, P, Typed, Serialized, OP, OR, true>;
-		} & RequirementsMet<Context<Requires, Provides>, R>,
-	): App<
-		Requires,
-		Extended<Provides, P>,
-		Typed,
-		Serialized,
-		Produced | Resolved<E, Context<Requires, Provides>, OP>,
 		| Routes
 		| Under<E, Context<Requires, Provides>, Prefixed<Prefix, OR>, Produced>,
 		IsPlugin,
@@ -1068,7 +1057,12 @@ export class App<
 			prefix = checkPrefix(prefixOrOther);
 			if (!(other instanceof App)) {
 				throw new TypeError(
-					`Only an app or a plugin can be used under the prefix "${prefixOrOther}": a chain and a middleware have no routes`,
+					`Only an app can be used under the prefix "${prefixOrOther}": a chain and a middleware have no routes`,
+				);
+			}
+			if (other.#isPlugin) {
+				throw new TypeError(
+					`Only an app can be used under the prefix "${prefixOrOther}": a plugin's hooks apply to the routes after it, whatever their paths. Use the plugin without a prefix`,
 				);
 			}
 		}

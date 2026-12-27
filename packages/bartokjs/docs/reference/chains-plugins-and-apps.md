@@ -32,7 +32,7 @@ const app = bartok()
 ```
 
 - **A chain's requirements are in its type**, as the type argument of the function that creates it, and `use` checks it: Using `notes` in an app without a `db` in its context is a type error at the `use` call. Without the type argument, a chain only requires the request (`BaseContext`).
-- **A prefix.** `use("/notes", other)` puts the routes of an app or a plugin under a path.
+- **A prefix.** `use("/notes", other)` puts an app's routes under a path. Only an app can be used under a prefix. A plugin's hooks and a chain's hooks apply to the routes after them, whatever the paths of those routes, so `use("/api", cors())` is a type error, and it throws. A plugin whose routes can be moved has an option for it, as `openapi({ path })` does.
 - **A function** passed to `use` is a middleware; see [Middleware](hooks.md#middleware).
 - **"Plugin" is also the everyday word,** here and probably wherever people talk about these: Anything that's made to be used by an app is called a plugin, whether it has routes or not. `cookie()` returns a chain, and it's a plugin in that sense. Where the difference matters, the text says which one it means. An app that another app uses is a subapp.
 - **A chain can only use chains.** Using an app or a plugin in a chain is a type error, and it throws, because the routes would have nowhere to go. Start with `plugin()` if a chain has to use one.

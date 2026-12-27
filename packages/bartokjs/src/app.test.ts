@@ -884,18 +884,29 @@ describe("under a prefix", () => {
 		expect(await call(handler, "GET", "/open")).toBe("200 open [x-outer: yes]");
 	});
 
-	test("a plugin's routes are put under it, and its hooks go on", async () => {
+	test("a plugin cannot be used under one: its hooks go on for routes of any path", async () => {
 		const feature = plugin()
 			.decorate("feature", "on")
 			.get("/status", (ctx) => text(`feature ${ctx.feature}`));
+		expect(() =>
+			// @ts-expect-error: a prefix is for an app
+			bartok().use("/feature", feature),
+		).toThrow(
+			'Only an app can be used under the prefix "/feature": a plugin\'s hooks apply to the routes after it',
+		);
+
+		// In an app of its own it can, and its hooks stay there.
 		const handler = bartok()
-			.use("/feature", feature)
-			.get("/after", (ctx) => text(`after ${ctx.feature}`))
+			.use("/feature", bartok().use(feature))
+			.get("/after", (ctx) =>
+				// @ts-expect-error: the plugin's key is the inner app's
+				text(`after ${ctx.feature}`),
+			)
 			.createHandler();
 		expect(await call(handler, "GET", "/feature/status")).toBe(
 			"200 feature on",
 		);
-		expect(await call(handler, "GET", "/after")).toBe("200 after on");
+		expect(await call(handler, "GET", "/after")).toBe("200 after undefined");
 		expect(await call(handler, "GET", "/status")).toBe("404");
 	});
 
@@ -953,7 +964,7 @@ describe("under a prefix", () => {
 		expect(() =>
 			// @ts-expect-error: a prefix is for routes, and a chain has none
 			bartok().use("/api", built),
-		).toThrow(/Only an app or a plugin can be used under the prefix "\/api"/);
+		).toThrow(/Only an app can be used under the prefix "\/api"/);
 	});
 
 	test("what the app requires still has to be there", () => {
@@ -1227,7 +1238,7 @@ describe("types", () => {
 			)
 			.use("/api", bartok().use("/users", users))
 			.use("/", users)
-			.use("/feature", feature)
+			.use("/feature", bartok().use(feature))
 			.useGroup("/admin", (admin) =>
 				admin.get("/", () => text("admin")).get("/log", () => text("log")),
 			);
