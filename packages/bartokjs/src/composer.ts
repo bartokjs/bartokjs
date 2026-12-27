@@ -1,5 +1,3 @@
-import type { ResolvedRoutes } from "./app.ts";
-
 /**
  * A value or a promise of a value, as a hook or a handler returns it.
  *
@@ -587,42 +585,6 @@ export class Composer<
 	}
 
 	/**
-	 * Runs once when an app's handler is created, with the routes that come
-	 * after it, which are the routes that a `beforeHandler` in the same
-	 * position would run for. In an app, the hook receives the routes that
-	 * were added after it. In a group, or in an app that is used in another
-	 * app, it receives only routes of that group or app. In a plugin, it
-	 * receives the routes after the place where the plugin is used. In a
-	 * chain that is given to a single route, it receives that route.
-	 *
-	 * The hook receives one object, `ResolvedRoutes`, with `routes` (each with
-	 * its method and its pattern), `add`, which adds routes, `alias`, which
-	 * adds one of the routes under another pattern, and `prefix`, the prefix
-	 * of the hook's position. A meta entry reads its value for a route
-	 * with `entry.get(route)`. The hook does not receive the routes that it
-	 * adds. The hooks that were added before it receive them, because the
-	 * hook that was added last runs first.
-	 *
-	 * The hook must be synchronous, because the handler is created at once.
-	 * `createHandler()` throws an error that the hook throws. A hook with no
-	 * routes after it also runs, and receives no routes. A hook in a chain
-	 * that is turned into a handler by itself, without an app, does not run.
-	 */
-	onRoutesResolved(
-		fn: (
-			resolved: ResolvedRoutes<Requires, Provides, Typed, Serialized>,
-		) => void,
-	): this {
-		this.#hooks.push({
-			type: ON_ROUTES_RESOLVED,
-			fn,
-			key: "/",
-			value: undefined,
-		});
-		return this;
-	}
-
-	/**
 	 * Adds a key to the context, with a value that is computed for each
 	 * request. Returning a response skips the later hooks before the handler,
 	 * and the handler itself.
@@ -931,10 +893,7 @@ export class Composer<
 				"A chain cannot use an app or a plugin: its routes would be lost. Use it in an app or in a plugin",
 			);
 		}
-		// A route hook is in a new place here, with routes of its own.
-		for (const hook of other.#hooks) {
-			this.#hooks.push(hook.type === ON_ROUTES_RESOLVED ? { ...hook } : hook);
-		}
+		this.#hooks.push(...other.#hooks);
 		return this as any;
 	}
 

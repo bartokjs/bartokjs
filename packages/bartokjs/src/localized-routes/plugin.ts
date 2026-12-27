@@ -5,7 +5,7 @@ import {
 	type Awaitable,
 	type ResolvedRoute,
 } from "../composer.ts";
-import { chain, type Chain } from "../http.ts";
+import { chain, plugin, type Chain, type Plugin } from "../http.ts";
 import { queryParser, queryParserAfter } from "../query.ts";
 import type { BaseContext } from "../request.ts";
 import { BartokResponse } from "../response.ts";
@@ -125,10 +125,10 @@ export function localizedRoutes<
 >(
 	addresses: Addresses<any>,
 	options: LocalizedRoutesOptions<Requires, LanguageRequires> = {},
-): Chain<{}, Omit<Requires & LanguageRequires, "params" | "route">> {
+): Plugin<{}, Omit<Requires & LanguageRequires, "params" | "route">> {
 	// Written for a base context: the chains of `use` and the function of
 	// `language` alone require more.
-	const made = chain().onRoutesResolved(({ routes, add, alias, use }) => {
+	const made = plugin().onRoutesResolved(({ routes, add, alias, use }) => {
 		// Two routes can have one pattern, with a method each.
 		const redirecting = new Set<string>();
 
@@ -206,7 +206,7 @@ export function localizedRoutes<
 		}
 	});
 
-	return made as Chain<{}, any>;
+	return made as Plugin<{}, any>;
 }
 
 type Choose = (

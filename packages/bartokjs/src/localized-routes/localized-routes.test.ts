@@ -3,7 +3,7 @@ import { createFetchHandler } from "../adapter-fetch/index.ts";
 import { rewrite, type ResolvedRoute } from "../composer.ts";
 import { cookie, type Cookie } from "../cookie.ts";
 import { cors } from "../cors.ts";
-import { bartok, chain, meta, type Chain } from "../http.ts";
+import { bartok, chain, meta, type Plugin } from "../http.ts";
 import { queryParser, type Query } from "../query.ts";
 import type { BaseContext } from "../request.ts";
 import { schema, type StandardSchema } from "../schema.ts";
@@ -1418,7 +1418,7 @@ describe("localizedRoutes() with a chain for an address", () => {
 		>().beforeHandler((ctx) => void [ctx.user, ctx.params.lang]);
 		const plugin = localizedRoutes(site, { use: () => members });
 		expectTypeOf(plugin).toEqualTypeOf<
-			Chain<{}, Omit<BaseContext & { user: string }, never>>
+			Plugin<{}, Omit<BaseContext & { user: string }, never>>
 		>();
 
 		bartok()

@@ -223,9 +223,9 @@ const app = bartok()
 A [route hook](route-hooks.md) can read them:
 
 ```ts
-import { chain, errorResponses, routeErrors, routeResponses } from "bartokjs";
+import { errorResponses, plugin, routeErrors, routeResponses } from "bartokjs";
 
-const describe = chain().onRoutesResolved(({ routes }) => {
+const describe = plugin().onRoutesResolved(({ routes }) => {
   for (const route of routes) {
     const declared = routeResponses.get(route);
     // For POST /notes:

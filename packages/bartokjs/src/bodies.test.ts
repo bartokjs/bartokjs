@@ -26,7 +26,7 @@ import {
 	type ClientRequestInit,
 } from "./client.ts";
 import { encoded, parseEncoded } from "./encoded.ts";
-import { bartok, chain, errorMap, takes } from "./http.ts";
+import { bartok, chain, errorMap, plugin, takes } from "./http.ts";
 import { memoryStorage } from "./multipart/memory-storage.ts";
 import { parseFormData } from "./multipart/parse-form-data.ts";
 import { parseJson } from "./parse-json.ts";
@@ -1088,7 +1088,7 @@ describe("parseBody", () => {
 		const types: Record<string, unknown>[] = [];
 		const handler = bartok()
 			.use(
-				chain().onRoutesResolved(({ routes }) => {
+				plugin().onRoutesResolved(({ routes }) => {
 					for (const route of routes) {
 						types.push(routeSchemas.get(route).bodyTypes ?? {});
 					}

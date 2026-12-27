@@ -7,6 +7,7 @@ import {
 	json,
 	parseJson,
 	parseText,
+	plugin,
 	failsWith,
 	responses,
 	schema,
@@ -945,7 +946,7 @@ suite("the document", () => {
 
 suite("aliases", () => {
 	// The routes of an API again under /v2, one with words of its own.
-	const v2 = chain().onRoutesResolved(({ routes, alias, add }) => {
+	const v2 = plugin().onRoutesResolved(({ routes, alias, add }) => {
 		for (const route of routes) {
 			alias(route, "/v2" + route.pattern, {
 				...(route.pattern === "/notes" && {
@@ -997,7 +998,7 @@ suite("aliases", () => {
 	});
 
 	test("two aliases with one ID of their own are an error", () => {
-		const twice = chain().onRoutesResolved(({ routes, alias }) => {
+		const twice = plugin().onRoutesResolved(({ routes, alias }) => {
 			for (const route of routes) {
 				for (const prefix of ["/v2", "/v3"]) {
 					alias(route, prefix + route.pattern, {

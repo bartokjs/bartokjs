@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Handler } from "./composer.ts";
 import { cors, corsOptions } from "./cors.ts";
-import { bartok } from "./http.ts";
+import { bartok, chain } from "./http.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import { text, type SerializedResponse } from "./response.ts";
 
@@ -719,6 +719,32 @@ describe("a preflight", () => {
 			],
 		).toBe(APP);
 		expect((await preflight(handler, "/outside", APP, "GET")).status).toBe(405);
+	});
+
+	test("is answered for a single route in a group, which cors cannot be given to itself", async () => {
+		const shared = cors({ origin: APP });
+		expect(() =>
+			// @ts-expect-error -- a plugin, which has a route hook, is no chain
+			bartok().get("/a", shared, ok),
+		).toThrow("cannot have routes of its own");
+		// @ts-expect-error -- and a chain cannot use it
+		expect(() => chain().use(shared)).toThrow("cannot use an app or a plugin");
+
+		const handler = bartok()
+			.get("/a", ok)
+			.useGroup((group) => group.use(shared).get("/b", ok))
+			.get("/c", ok)
+			.createHandler();
+		expect(
+			(await preflight(handler, "/b", APP, "GET")).headers[
+				"access-control-allow-origin"
+			],
+		).toBe(APP);
+		expect((await preflight(handler, "/a", APP, "GET")).status).toBe(405);
+		expect((await preflight(handler, "/c", APP, "GET")).status).toBe(405);
+		expect((await call(handler, "GET", "/c", APP)).headers).toEqual({
+			"content-type": TEXT,
+		});
 	});
 });
 

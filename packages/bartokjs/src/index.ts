@@ -25,6 +25,9 @@ export type {
 	ComposerKind,
 	Context,
 	CreateHandlerOptions,
+	// Named by the declaration file of a plugin that uses a chain: without
+	// it, such a file names the type by a path into this package's build.
+	Extended,
 	Handler,
 	Kind,
 	MiddlewareNext,
@@ -199,4 +202,4 @@ export type {
 	TypedResponse,
 	TypedResponseOptions,
 } from "./response.ts";
-export type { Chain, HttpKind, Next } from "./http.ts";
+export type { Chain, HttpKind, Next, Plugin } from "./http.ts";

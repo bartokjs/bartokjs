@@ -340,9 +340,8 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 	 *
 	 * The route comes after every route that was written out, so a route
 	 * that was written out for the same requests is tried first. The added
-	 * route is not in the app's type. Throws for a chain with its own route
-	 * hook, because that hook would come after the running hook, and never
-	 * run. Can only be called while the hook runs.
+	 * route is not in the app's type. Throws for an app or a plugin in place
+	 * of a chain. Can only be called while the hook runs.
 	 */
 	readonly add: <
 		Pattern extends string,
@@ -371,9 +370,9 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 	 *
 	 * Only that route pays for it. The route's type does not change, so the
 	 * keys that the chain defines are missing from the type of the handler's
-	 * context. Throws for a chain with its own route hook, as `add` does. Can
-	 * only be called while the hook runs, and with a route that the hook
-	 * received.
+	 * context. Throws for an app or a plugin in place of a chain, as `add`
+	 * does. Can only be called while the hook runs, and with a route that the
+	 * hook received.
 	 */
 	readonly use: <R extends object>(
 		route: ResolvedRoute,
@@ -401,10 +400,10 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 	 *
 	 * As a route that `add` adds, the alias comes after every route that was
 	 * written out, its pattern is used as it is, and it is not in the app's
-	 * type. Throws for a missing parameter, for a chain with its own route
-	 * hook, and for a route of `mount()` or `proxy()` when the alias's prefix
-	 * is not known. Can only be called while the hook runs, and with a route
-	 * that the hook received.
+	 * type. Throws for a missing parameter, for an app or a plugin in place
+	 * of a chain, and for a route of `mount()` or `proxy()` when the alias's
+	 * prefix is not known. Can only be called while the hook runs, and with a
+	 * route that the hook received.
 	 */
 	readonly alias: <R extends object>(
 		route: ResolvedRoute,
@@ -644,11 +643,6 @@ interface HookPlace {
 	before: Hook[];
 }
 
-// A route hook of such a chain would come after the one that is running,
-// and the order of the hooks is settled before the first of them runs.
-const LATE_ROUTE_HOOK =
-	"a chain that an onRoutesResolved hook gives to a route cannot have an onRoutesResolved hook of its own: it would never run";
-
 const NOT_FOUND: NoRoute = Object.freeze({ status: 404 });
 const BAD_PARAMETER: NoRoute = Object.freeze({ status: 400 });
 
@@ -814,8 +808,7 @@ export class App<
 					`Route ${method} ${pattern}: a chain that is passed to a route cannot have routes of its own`,
 				);
 			}
-			// A route hook of the chain is for this route only.
-			hooks.push(...place(hooksOf(plugin), "/", new Map()));
+			hooks.push(...hooksOf(plugin));
 		}
 		if ((handler as { [BRINGS_META]?: unknown })[BRINGS_META] !== undefined) {
 			throw new TypeError(
@@ -1240,6 +1233,44 @@ export class App<
 	}
 
 	/**
+	 * Runs once when the handler is created, with the routes that come after
+	 * it, which are the routes that a `beforeHandler` in the same position
+	 * would run for. In an app, the hook receives the routes that were added
+	 * after it. In a group, or in an app that is used in another app, it
+	 * receives only routes of that group or app. In a plugin, it receives the
+	 * routes after the place where the plugin is used.
+	 *
+	 * The hook receives one object, `ResolvedRoutes`, with `routes` (each with
+	 * its method and its pattern), `add`, which adds routes, `alias`, which
+	 * adds one of the routes under another pattern, and `prefix`, the prefix
+	 * of the hook's position. A meta entry reads its value for a route
+	 * with `entry.get(route)`. The hook does not receive the routes that it
+	 * adds. The hooks that were added before it receive them, because the
+	 * hook that was added last runs first.
+	 *
+	 * The hook must be synchronous, because the handler is created at once.
+	 * `createHandler()` throws an error that the hook throws. A hook with no
+	 * routes after it also runs, and receives no routes.
+	 *
+	 * Only an app and a plugin have this hook. A chain from `chain()` has no
+	 * routes, and can be used where there are none: for a single route, or
+	 * with a handler of its own.
+	 */
+	onRoutesResolved(
+		fn: (
+			resolved: ResolvedRoutes<Requires, Provides, Typed, Serialized>,
+		) => void,
+	): this {
+		hooksOf(this).push({
+			type: ON_ROUTES_RESOLVED,
+			fn,
+			key: "/",
+			value: undefined,
+		});
+		return this;
+	}
+
+	/**
 	 * Handles the requests that no route matches: a path that no route has
 	 * (404), a method that the path's routes do not have (405), and a
 	 * parameter that cannot be decoded (400). The handler receives the
@@ -1464,11 +1495,6 @@ export class App<
 							}
 							const route = routes[index]!;
 							const added = hooksOf(chain);
-							if (added.some((hook) => hook.type === ON_ROUTES_RESOLVED)) {
-								throw new TypeError(
-									`Route ${route.method} ${route.pattern}: ${LATE_ROUTE_HOOK}`,
-								);
-							}
 							const count = used.get(index) ?? 0;
 							used.set(index, count + added.length);
 							const hooks = route.hooks.slice();
@@ -1504,9 +1530,6 @@ export class App<
 								);
 							}
 							const added = chain ? hooksOf(chain) : [];
-							if (added.some((hook) => hook.type === ON_ROUTES_RESOLVED)) {
-								throw new TypeError(`${where}: ${LATE_ROUTE_HOOK}`);
-							}
 
 							const params: Record<string, string> = {};
 							// Those of the route, when it is an alias itself, are
@@ -1594,14 +1617,7 @@ export class App<
 										`Route ${method} ${pattern}: a chain that is passed to a route cannot have routes of its own`,
 									);
 								}
-								for (const added of hooksOf(args[i])) {
-									if (added.type === ON_ROUTES_RESOLVED) {
-										throw new TypeError(
-											`Route ${method} ${pattern}: ${LATE_ROUTE_HOOK}`,
-										);
-									}
-									hooks.push(added);
-								}
+								hooks.push(...hooksOf(args[i]));
 							}
 							hooks.push(handlerHook(args[args.length - 1]));
 							const route = { method, pattern, hooks, generated: true };

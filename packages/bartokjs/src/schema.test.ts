@@ -4,7 +4,7 @@ import { ErrorResponse } from "./errors.ts";
 import type { BartokRequest, BaseContext } from "./request.ts";
 import type { SerializedResponse } from "./response.ts";
 import { json } from "./response.ts";
-import { bartok, chain } from "./http.ts";
+import { bartok, chain, plugin } from "./http.ts";
 import { parseQuery, queryParser, type Query } from "./query.ts";
 import {
 	routeSchemas,
@@ -358,7 +358,7 @@ describe("the parser of a query", () => {
 		);
 
 		let made = 0;
-		const knowing = chain().onRoutesResolved(({ routes, use }) => {
+		const knowing = plugin().onRoutesResolved(({ routes, use }) => {
 			for (const route of routes) {
 				const arrays = (
 					routeSchemas.get(route).query as { arrays?: string[] } | undefined
