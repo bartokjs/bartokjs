@@ -153,7 +153,7 @@ export const app = bartok()
 	)
 	.get("/fails-first", () =>
 		failing(
-			// eslint-disable-next-line require-yield
+			// oxlint-disable-next-line require-yield
 			(async function* (): AsyncGenerator<Uint8Array> {
 				await sleep(10);
 				throw new Error("failed before the first chunk");
@@ -251,7 +251,7 @@ export const app = bartok()
 						await sleep(20);
 					}
 				} finally {
-					// eslint-disable-next-line no-unsafe-finally -- what is tried
+					// oxlint-disable-next-line no-unsafe-finally -- what is tried
 					throw new Error("failed while stopping");
 				}
 			})(),

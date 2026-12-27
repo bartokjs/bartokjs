@@ -1131,7 +1131,7 @@ describe("serverSentEvents() of an iterable", () => {
 				try {
 					for (;;) yield { data: "one" };
 				} finally {
-					// eslint-disable-next-line no-unsafe-finally
+					// oxlint-disable-next-line no-unsafe-finally
 					throw new Error("cleanup failed");
 				}
 			});

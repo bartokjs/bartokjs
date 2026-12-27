@@ -160,7 +160,12 @@ export function followIn(
  * - `"never"`: not before the click.
  */
 export type PrefetchWhen =
-	"eager" | "viewport" | "idle" | "hover" | "tap" | "never";
+	| "eager"
+	| "viewport"
+	| "idle"
+	| "hover"
+	| "tap"
+	| "never";
 
 // What is read of an element here.
 interface Watched {

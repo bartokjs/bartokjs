@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // Says how long a server takes from the start of its process to its first
 // answers: until it listens, then for a first GET, then for a first POST
 // with a JSON body. For each framework there are two programs: two routes

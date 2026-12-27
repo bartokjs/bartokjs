@@ -644,12 +644,15 @@ class LimitedUpload implements FileUpload {
  * error map defines the responses of these errors.
  */
 export type ParseFormDataError = BuiltinErrors[
-	"invalidFormData" | "payloadTooLarge" | "unsupportedMediaType"];
+	| "invalidFormData"
+	| "payloadTooLarge"
+	| "unsupportedMediaType"];
 
 /** Options of {@link parseFormData}: the form options, and a schema. */
 export interface ParseFormDataOptions<
 	Schema extends StandardSchema<any, any> | undefined =
-		StandardSchema<any, any> | undefined,
+		| StandardSchema<any, any>
+		| undefined,
 	Types extends readonly FormContentType[] = readonly FormContentType[],
 > extends FormDataOptions {
 	contentTypes?: Types;

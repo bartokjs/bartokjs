@@ -19,7 +19,7 @@ export const head: Level["head"] = ({ todos }) => ({
 export default function TodoPage(props: Level["props"]) {
 	const { todos } = props;
 
-	// eslint-disable-next-line no-console
+	// oxlint-disable-next-line no-console
 	console.log("Rendering with", props);
 
 	const [text, setText] = useState("");

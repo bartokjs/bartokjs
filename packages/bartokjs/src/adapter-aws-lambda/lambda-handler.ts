@@ -317,9 +317,9 @@ function setUp(
 	};
 }
 
-// eslint-disable-next-line no-control-regex
+// oxlint-disable-next-line no-control-regex
 const DECODED = /[\x00-\x20%?#\\\x7f]/;
-// eslint-disable-next-line no-control-regex
+// oxlint-disable-next-line no-control-regex
 const DECODED_EACH = /[\x00-\x20%?#\\\x7f]/g;
 
 const escape = (char: string): string =>

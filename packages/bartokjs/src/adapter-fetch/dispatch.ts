@@ -252,7 +252,8 @@ function send(
 	parent: BartokRequest,
 	webRequest: Request,
 	onNoRoute:
-		((request: Request, plain: Response) => Awaitable<Response>) | undefined,
+		| ((request: Request, plain: Response) => Awaitable<Response>)
+		| undefined,
 ): Response | Promise<Response> {
 	const handler = (parent as { [HANDLER]?: RequestOwner["handler"] })[HANDLER];
 	if (!handler) {

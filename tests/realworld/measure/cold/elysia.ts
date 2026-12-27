@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // The RealWorld API on Elysia on an empty store, for cold-start.ts: on Bun
 // with Bun's own server, on Node with Elysia's adapter for it.
 import { createConduitApp } from "../../elysia/app.ts";

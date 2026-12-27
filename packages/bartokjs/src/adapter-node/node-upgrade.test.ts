@@ -29,7 +29,7 @@ import {
 function upgrading(upgrade: Upgrade): BartokResponse {
 	const body: UpgradeBody = {
 		[UPGRADE]: upgrade,
-		// eslint-disable-next-line require-yield
+		// oxlint-disable-next-line require-yield
 		async *[Symbol.asyncIterator]() {
 			throw new Error("read as a stream");
 		},

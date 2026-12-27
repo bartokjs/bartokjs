@@ -272,7 +272,8 @@ class NodeServer extends AbstractServer {
 		this.node.on("listening", () => {
 			// The path, for a server on a Unix domain socket.
 			const addr = this.node.address() as
-				{ address: string; port: number } | string;
+				| { address: string; port: number }
+				| string;
 			this.onNativeListening(
 				typeof addr === "string"
 					? { hostname: "", port: 0, unix: addr }

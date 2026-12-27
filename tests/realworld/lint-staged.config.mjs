@@ -1,8 +1,8 @@
 export default {
 	"{{src,fastify,hono,elysia,api-test,load,measure}/**/*,*}.ts?(x)": [
 		() => "tsc -p tsconfig.json --noEmit",
-		"eslint --max-warnings 0",
+		"oxlint --deny-warnings",
 		"vitest related --run",
 	],
-	"*": "prettier --ignore-unknown --write",
+	"*": "oxfmt --no-error-on-unmatched-pattern",
 };

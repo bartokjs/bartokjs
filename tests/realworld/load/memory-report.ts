@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // Lets memory.ts ask a load server how much memory it uses. Imported by every
 // server, and does nothing unless MEMORY is set.
 //

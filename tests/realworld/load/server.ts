@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // The RealWorld API with a filled store, for the load test: see run.ts.
 //   ENGINE=plain|compiled   which route engine to use
 //   ADAPTER=bun             Bun's own server, when this runs on Bun

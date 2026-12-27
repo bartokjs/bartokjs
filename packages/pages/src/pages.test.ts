@@ -1180,12 +1180,18 @@ describe("in the types, a response", () => {
 		);
 
 	// Each takes the value, so that the value is used.
-	const given = <F>(before: F) => (void before, expectTypeOf<GivenBy<F>>());
-	const data = <F>(load: F) => (void load, expectTypeOf<DataOf<F>>());
-	const locals = <C>(made: C) => (
-		void made,
-		expectTypeOf<CtxOf<C> extends { locals: infer L } ? L : never>()
-	);
+	const given = <F>(before: F) => {
+		void before;
+		return expectTypeOf<GivenBy<F>>();
+	};
+	const data = <F>(load: F) => {
+		void load;
+		return expectTypeOf<DataOf<F>>();
+	};
+	const locals = <C>(made: C) => {
+		void made;
+		return expectTypeOf<CtxOf<C> extends { locals: infer L } ? L : never>();
+	};
 
 	test("is not what a before-load gives, or a load", () => {
 		given(before).toEqualTypeOf<{ a: number }>();
@@ -1220,10 +1226,10 @@ describe("in the types, a response", () => {
 		).toEqualTypeOf<{ b: string }>();
 
 		// What a hook derives is the value alone.
-		const member = <C>(made: C) => (
-			void made,
-			expectTypeOf<CtxOf<C> extends { member: infer M } ? M : never>()
-		);
+		const member = <C>(made: C) => {
+			void made;
+			return expectTypeOf<CtxOf<C> extends { member: infer M } ? M : never>();
+		};
 		member(
 			chain<{ n: number }>().derive("member", (ctx) =>
 				ctx.n ? { name: "ada" } : refusal(401),

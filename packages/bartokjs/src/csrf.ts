@@ -67,7 +67,8 @@ export function csrf(options: CsrfOptions = {}) {
 
 	// Whether an origin is one of the others that are trusted.
 	let trusted:
-		((origin: string, ctx: BaseContext) => Awaitable<boolean>) | undefined;
+		| ((origin: string, ctx: BaseContext) => Awaitable<boolean>)
+		| undefined;
 	if (typeof origins === "function") {
 		trusted = origins;
 	} else if (origins !== undefined) {

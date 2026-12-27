@@ -7,7 +7,7 @@
     "bartokjs": "file:./vendor/bartokjs.tgz"
   },
   "devDependencies": {
-    "typescript": "^6.0.3",
-    "wrangler": "^4.176.0"
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
   }
 }

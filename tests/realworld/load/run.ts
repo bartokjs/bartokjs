@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // Runs the RealWorld API under the user's mock traffic: the app on Bartok
 // with each of its two route engines, and the same app on Fastify, on Hono
 // and on Elysia. Says how many requests a second each answers and how much

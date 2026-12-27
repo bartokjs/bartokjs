@@ -3,7 +3,7 @@ import { Link } from "@bartokjs/react";
 
 // Nothing renders this on a server, so it can read what only a browser has
 // while it is imported.
-// eslint-disable-next-line ssr-friendly/no-dom-globals-in-module-scope -- What the app is here to try.
+// oxlint-disable-next-line ssr-friendly/no-dom-globals-in-module-scope -- What the app is here to try.
 const BORN_IN = document.contentType;
 
 export const head = { title: "The app" };

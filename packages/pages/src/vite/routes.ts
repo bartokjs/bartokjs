@@ -172,7 +172,8 @@ export interface PagesApi {
  * JSON.
  */
 export type PluginModule =
-	string | { module: string; export?: string; options?: unknown };
+	| string
+	| { module: string; export?: string; options?: unknown };
 
 /**
  * The modules that the plugins have for the generated routes, in the order
@@ -468,7 +469,7 @@ function inputOf(build: BuildEnvironmentOptions | undefined): unknown {
 	return (
 		build?.rolldownOptions?.input ??
 		// An app's config may still have the older name.
-		// eslint-disable-next-line @typescript-eslint/no-deprecated
+		// oxlint-disable-next-line typescript/no-deprecated
 		build?.rollupOptions?.input
 	);
 }

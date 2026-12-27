@@ -104,12 +104,12 @@ class ConsoleLogger implements Logger {
 	}
 
 	debug(a: string | object, b?: string): void {
-		// eslint-disable-next-line no-console -- it is what this writes to
+		// oxlint-disable-next-line no-console -- it is what this writes to
 		if (this.#lowest <= 0) console.debug(this.#line("debug", a, b));
 	}
 
 	info(a: string | object, b?: string): void {
-		// eslint-disable-next-line no-console -- it is what this writes to
+		// oxlint-disable-next-line no-console -- it is what this writes to
 		if (this.#lowest <= 1) console.info(this.#line("info", a, b));
 	}
 

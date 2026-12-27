@@ -138,7 +138,7 @@ export function targetOfRawUrl(
 	};
 }
 
-// eslint-disable-next-line no-control-regex
+// oxlint-disable-next-line no-control-regex
 const NOT_ASCII = /[^\x00-\x7f]/;
 
 /**

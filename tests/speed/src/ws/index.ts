@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // The WebSocket benchmark: what each runtime has by itself, and Bartok with
 // `@bartokjs/ws` on the same runtime. See the readme.
 //

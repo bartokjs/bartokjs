@@ -211,7 +211,7 @@ describe("built", () => {
 				client: {
 					build: {
 						outDir: "dist/client",
-						rollupOptions: { input: "src/entry.client.ts" },
+						rolldownOptions: { input: "src/entry.client.ts" },
 					},
 				},
 				ssr: {
@@ -219,7 +219,7 @@ describe("built", () => {
 						// A whole path, as a plugin for a platform may set it:
 						// the client's is from the root.
 						outDir: join(root, "dist/server"),
-						rollupOptions: { input: "src/server.ts" },
+						rolldownOptions: { input: "src/server.ts" },
 					},
 				},
 			},
@@ -257,13 +257,13 @@ describe("built", () => {
 					build: {
 						outDir: "dist/asked/client",
 						manifest: "files.json",
-						rollupOptions: { input: "src/entry.client.ts" },
+						rolldownOptions: { input: "src/entry.client.ts" },
 					},
 				},
 				ssr: {
 					build: {
 						outDir: "dist/asked/server",
-						rollupOptions: { input: "src/server.ts" },
+						rolldownOptions: { input: "src/server.ts" },
 					},
 				},
 			},

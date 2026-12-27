@@ -169,7 +169,7 @@ describe("the form of consoleLogger where none is said", () => {
 		consoleLogger({ format: "json" }).info("x");
 		back();
 		expect(written[0]!.line).toMatch(
-			// eslint-disable-next-line no-control-regex -- the colors
+			// oxlint-disable-next-line no-control-regex -- the colors
 			/^\d\d:\d\d:\d\d\.\d{3} \x1b\[32mINFO \x1b\[0m x$/,
 		);
 		expect(written[1]!.line).toMatch(/^\d\d:\d\d:\d\d\.\d{3} INFO {2}x$/);

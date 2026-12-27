@@ -4,7 +4,7 @@
 
 // Characters that no file name has, and that a header cannot have:
 // controls and lone surrogates. Written out, as in `safeFileName()`.
-// eslint-disable-next-line no-control-regex
+// oxlint-disable-next-line no-control-regex
 const UNSENT = /[\u0000-\u001f\u007f-\u009f\ud800-\udfff]/gu;
 // What a client may read in more than one way between the quotes: a
 // character that is not ASCII, a quote or a backslash (an escape for some

@@ -20,7 +20,8 @@ export interface LanguageOptions {
 	 * the translated path, or `undefined` for a path that stays as it is.
 	 */
 	paths?:
-		Readonly<Record<string, string>> | ((path: string) => string | undefined);
+		| Readonly<Record<string, string>>
+		| ((path: string) => string | undefined);
 	/**
 	 * Functions for the query strings of the language's addresses, such as
 	 * one that translates the names of query parameters. Every address of

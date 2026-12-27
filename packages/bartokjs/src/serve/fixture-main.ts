@@ -411,7 +411,7 @@ const checks: Record<string, Check> = {
 			const app = bartok()
 				.get("/first", () => {
 					const response = new BartokResponse(
-						// eslint-disable-next-line require-yield
+						// oxlint-disable-next-line require-yield
 						(async function* (): AsyncGenerator<Uint8Array> {
 							await sleep(10);
 							throw new Error("failed first");

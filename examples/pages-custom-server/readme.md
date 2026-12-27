@@ -31,7 +31,8 @@ After an edit, Vite runs the server entry again, in the same process. The entry 
 
 ```ts
 const last = import.meta.hot?.data.server as
-  ReturnType<typeof serve> | undefined;
+  | ReturnType<typeof serve>
+  | undefined;
 await last?.close({ force: true });
 
 const server = serve(handler);

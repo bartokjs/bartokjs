@@ -427,7 +427,7 @@ export function storageChecks(
 		"a stream that fails before it gave anything leaves nothing": async () => {
 			const { storage, temporary } = await make();
 			const failure = new Error("Nothing came");
-			// eslint-disable-next-line require-yield
+			// oxlint-disable-next-line require-yield
 			const failing = async function* (): AsyncGenerator<Uint8Array> {
 				await Promise.resolve();
 				throw failure;

@@ -333,7 +333,8 @@ async function ask(
 	}
 
 	const answer = value as
-		CallPayload | { redirect: string; status: number; ok?: undefined };
+		| CallPayload
+		| { redirect: string; status: number; ok?: undefined };
 	if (answer.ok === true) return answer.data;
 	if (answer.ok === false) {
 		if (import.meta.env.DEV && answer.thrown) showThrown(answer.thrown);

@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // The RealWorld API on Elysia with a filled store, for the load test: the
 // same store, the same load and the same stand-ins as server.ts. On Bun it
 // is served by Bun's own server, as Elysia is made for; on Node by Elysia's

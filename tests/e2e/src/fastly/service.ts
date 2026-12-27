@@ -156,7 +156,7 @@ const app = bartok()
 		"/fails-first",
 		() =>
 			new BartokResponse(
-				// eslint-disable-next-line require-yield
+				// oxlint-disable-next-line require-yield
 				(async function* (): AsyncGenerator<Uint8Array> {
 					await sleep(5);
 					throw new Error("failed before the first chunk");

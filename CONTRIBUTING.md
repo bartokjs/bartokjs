@@ -10,7 +10,7 @@ pnpm install
 
 Local development expects the latest minor of the most recent Node LTS, and a recent pnpm. Published packages support a broader range — every LTS plus every Current Node release still maintained upstream — but dev/build scripts may rely on features that landed in recent LTS minors.
 
-Concrete pins live in `engines.node` (`package.json`, the published support range) and the `pnpm/action-setup` step in `.github/workflows/*.yml` (pnpm version). Renovate keeps both current.
+Concrete pins live in `engines.node` (`package.json`, the published support range) and `packageManager` (root `package.json`, the pnpm version; the `pnpm/action-setup` step in `.github/workflows/*.yml` reads it from there). Renovate keeps both current.
 
 ## Layout
 
@@ -23,11 +23,11 @@ Concrete pins live in `engines.node` (`package.json`, the published support rang
 ```sh
 pnpm dev      # watch-build all packages
 pnpm build    # one-off build
-pnpm test     # full suite: per-package tests + Prettier check
-pnpm format   # write Prettier across the repo
+pnpm test     # full suite: per-package tests + Oxfmt check
+pnpm format   # format the repo with Oxfmt
 ```
 
-Inside a package, `pnpm test` runs `test:unit` (vitest), `test:typecheck` (tsc), `test:lint` (eslint), and `test:package` (publint).
+Inside a package, `pnpm test` runs `test:unit` (vitest), `test:typecheck` (tsc), `test:lint` (oxlint), and `test:package` (publint).
 
 ## Adding a package
 
@@ -35,7 +35,7 @@ Copy `packages/_template/` to `packages/<name>/`, rename `@<projname>/template-p
 
 ## Code style and commits
 
-Prettier and ESLint are authoritative — running `pnpm format` and `pnpm test:lint` should leave nothing to argue about. Pre-commit hooks (husky + lint-staged) auto-format staged files.
+Oxfmt and Oxlint are authoritative — running `pnpm format` and `pnpm test:lint` should leave nothing to argue about. Pre-commit hooks (husky + lint-staged) auto-format staged files.
 
 If you'd rather run formatters by hand, opt out of the hooks per-commit with `git commit --no-verify` (or `-n`), or for the whole shell session with `export HUSKY=0`. Either is fine — just make sure CI is green before you push.
 

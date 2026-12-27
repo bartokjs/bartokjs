@@ -128,7 +128,7 @@ describe("a body that takes the connection over", () => {
 			seen.push(...args);
 			return answer;
 		},
-		// eslint-disable-next-line require-yield
+		// oxlint-disable-next-line require-yield
 		async *[Symbol.asyncIterator]() {
 			throw new Error("read as a stream");
 		},
@@ -317,7 +317,7 @@ describe("toWebResponse()", () => {
 		test("one that fails before its first chunk is a bare 500, and reported", async () => {
 			const error = new Error("broke before the first chunk");
 			const source = new BartokResponse(
-				// eslint-disable-next-line require-yield
+				// oxlint-disable-next-line require-yield
 				(async function* (): AsyncGenerator<Uint8Array> {
 					await Promise.resolve();
 					throw error;

@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // Two routes on Elysia, for cold-start.ts: what the framework itself costs
 // a process that starts. On Bun with Bun's own server, on Node with Elysia's
 // adapter for it.

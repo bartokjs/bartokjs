@@ -14,7 +14,8 @@ export type { UnreadBody } from "./body-parser.ts";
 
 export interface ParseJsonOptions<
 	Schema extends StandardSchema<any, any> | undefined =
-		StandardSchema<any, any> | undefined,
+		| StandardSchema<any, any>
+		| undefined,
 	Types extends readonly string[] = readonly string[],
 > {
 	/**
@@ -49,7 +50,9 @@ export interface ParseJsonOptions<
  * responses.
  */
 export type ParseJsonError = BuiltinErrors[
-	"invalidJson" | "payloadTooLarge" | "unsupportedMediaType"];
+	| "invalidJson"
+	| "payloadTooLarge"
+	| "unsupportedMediaType"];
 
 const DEFAULT_MAX_SIZE = 1024 * 1024;
 const DEFAULT_CONTENT_TYPES: readonly string[] = ["application/json"];

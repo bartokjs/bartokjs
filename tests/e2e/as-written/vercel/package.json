@@ -3,11 +3,11 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@vercel/functions": "^3.12.2",
+    "@vercel/functions": "^4.0.8",
     "bartokjs": "file:./vendor/bartokjs.tgz"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "typescript": "^6.0.3"
+    "typescript": "^7.1.2"
   }
 }

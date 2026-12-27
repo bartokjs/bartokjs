@@ -19,7 +19,8 @@ export interface ResponseHeaders extends RequestHeaders {
 
 /** Initial headers, as a record or as name-value pairs. */
 export type HeadersInit =
-	Record<string, string> | Iterable<readonly [string, string]>;
+	| Record<string, string>
+	| Iterable<readonly [string, string]>;
 
 const SET_COOKIE = "set-cookie";
 

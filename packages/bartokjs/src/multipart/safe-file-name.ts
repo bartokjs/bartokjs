@@ -13,7 +13,7 @@ const MAX_EXTENSION_BYTES = 32;
 // writes them out in a service that it builds, but where a module is run as
 // it is (in development, by a module runner) the whole of it is refused.
 const UNSEEN =
-	// eslint-disable-next-line no-control-regex
+	// oxlint-disable-next-line no-control-regex
 	/[\u0000-\u001f\u007f-\u009f\ud800-\udfff\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/gu;
 // What Windows does not take in a name. The slashes are gone by then.
 const RESERVED = /[<>:"|?*]/g;

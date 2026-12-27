@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // A client for the WebSocket benchmark, run with Bun, whose client is the
 // fastest of those at hand. Several of these load one server.
 //

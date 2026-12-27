@@ -15,7 +15,8 @@ export const PRELUDE_TYPE =
 export class FakeResponseStream extends Writable {
 	contentType = "application/octet-stream";
 	_onBeforeFirstWrite:
-		((write: (chunk: string | Uint8Array) => void) => void) | undefined;
+		| ((write: (chunk: string | Uint8Array) => void) => void)
+		| undefined;
 	#written = false;
 
 	/**

@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // Two routes on Fastify, for cold-start.ts: what the framework itself costs
 // a process that starts.
 import Fastify from "fastify";

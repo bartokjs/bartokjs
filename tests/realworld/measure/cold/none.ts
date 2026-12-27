@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // The server of the runtime that runs this, with no framework and no app,
 // for cold-start.ts: what a process costs before anything of an app.
 // What is used of Bun and of Deno, which are there when this runs on them.

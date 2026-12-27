@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // The RealWorld API on Fastify with a filled store, for the load test: the
 // same store, the same load and the same stand-ins as server.ts.
 //   RESPONSE_SCHEMAS=off  without the schemas of the responses: see

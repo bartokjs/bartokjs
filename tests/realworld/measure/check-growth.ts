@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 // Says how the time of the type checker grows with the number of routes, on
 // the four frameworks. `check-time.ts` has the RealWorld API, which has 19
 // routes; what a framework's types cost shows with a few hundred.

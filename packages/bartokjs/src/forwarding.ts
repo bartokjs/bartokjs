@@ -20,7 +20,9 @@ import { isValidHost } from "./request-target.ts";
  * the start of the header is what the client wrote.
  */
 export type ProxyTrust =
-	number | readonly string[] | ((address: string, hop: number) => boolean);
+	| number
+	| readonly string[]
+	| ((address: string, hop: number) => boolean);
 
 /**
  * Options for the proxies in front of the server: which ones are trusted,

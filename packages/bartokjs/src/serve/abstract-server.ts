@@ -709,6 +709,6 @@ function displayHostname(host: string): string {
 }
 
 function log(message: string): void {
-	// eslint-disable-next-line no-console
+	// oxlint-disable-next-line no-console
 	console.log(message);
 }
