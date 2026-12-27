@@ -1,5 +1,6 @@
-import { redirect, refused, serverMutation } from "@bartokjs/pages";
+import { markup, redirect, refused, serverMutation } from "@bartokjs/pages";
 import type { StandardSchema } from "bartokjs";
+import { MADE } from "./markup-content.ts";
 
 // Two numbers. What comes over the network is neither before this says so.
 const Numbers: StandardSchema<{ a: number; b: number }> = {
@@ -46,3 +47,7 @@ export const name = serverMutation(AnyNumber, (_ctx, input) =>
 export const decline = serverMutation(() => refused(409, "Not today"));
 
 export const leave = serverMutation(() => redirect("/redirect/target"));
+
+// HTML that the browser shows as it is (`markup()`): what a function
+// answers has the HTML itself.
+export const made = serverMutation(() => ({ html: markup(MADE) }));

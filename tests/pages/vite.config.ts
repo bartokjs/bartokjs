@@ -244,6 +244,12 @@ export default defineConfig({
 						input: {
 							[`entry.worker.${renderer}`]: `/src/entry.worker.${renderer}.ts`,
 						},
+						// workerd takes every export of a worker's entry for a
+						// handler, and does not start with one that is a string.
+						// Vite lets the bundler export from a server's entry what
+						// another file of the build imports from it (a constant
+						// that a page and a server function share): not here.
+						preserveEntrySignatures: "strict",
 					},
 				}),
 				...(compute && {

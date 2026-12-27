@@ -39,6 +39,16 @@ import {
 	type Page,
 } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import {
+	ASIDE_PHRASE,
+	ASIDE_TITLE,
+	BODY_PHRASE,
+	BROKEN_PHRASE,
+	FOOTER_PHRASE,
+	MADE_PHRASE,
+	OTHER_PHRASE,
+	SHELL_PHRASE,
+} from "./src/markup-content.ts";
 import { SECRET } from "./src/secret.ts";
 
 const ROOT = import.meta.dirname;
@@ -2089,6 +2099,222 @@ function suite(renderer: string, mode: Mode) {
 				);
 				await another(before);
 			});
+		});
+
+		describe("HTML as a value of a page's data", () => {
+			const streams = renderer === "react";
+			const times = (text: string, part: string) => text.split(part).length - 1;
+			// An element of the HTML is marked, to see later whether it is
+			// still the same element.
+			const keep = (selector: string) =>
+				page.evaluate((selector) => {
+					const element = document.querySelector(selector);
+					if (!element) throw new Error(`Nothing is at ${selector}`);
+					(element as { kept?: true }).kept = true;
+				}, selector);
+			const kept = (selector: string) =>
+				page.evaluate(
+					(selector) =>
+						(document.querySelector(selector) as { kept?: true } | null)
+							?.kept === true,
+					selector,
+				);
+
+			test("is in the document once: in the page, or at its end when the page did not show it", async () => {
+				const { status, html } = await read("/markup");
+				expect(status).toBe(200);
+				// In the element, and not in the page's data again.
+				expect(times(html, BODY_PHRASE)).toBe(1);
+				expect(times(html, FOOTER_PHRASE)).toBe(1);
+				expect(html).toMatch(
+					/<div id="body" data-bartok-pages-markup="\d+"><h2>/,
+				);
+
+				// What no component rendered, after the page, in a script
+				// that it cannot end.
+				expect(times(html, ASIDE_PHRASE)).toBe(1);
+				expect(html.indexOf(ASIDE_PHRASE)).toBeGreaterThan(
+					html.indexOf('<script id="bartok-pages-markup"'),
+				);
+				expect(html).not.toContain(ASIDE_TITLE);
+			});
+
+			test("is in the page's data itself, where the browser asks for that", async () => {
+				const response = await get("/_app/data/markup/data.json");
+				expect(response.status).toBe(200);
+				const data = await response.text();
+				for (const phrase of [BODY_PHRASE, ASIDE_PHRASE, FOOTER_PHRASE]) {
+					expect(times(data, phrase), phrase).toBe(1);
+				}
+			});
+
+			test("is the browser's from the document, with nothing asked for", async () => {
+				const asked = await dataRequests(async () => {
+					await open("/markup");
+					expect(await page.locator("#body em").textContent()).toBe("ağır");
+
+					// What the page did not show at first.
+					await page.locator("#toggle").click();
+					await sees(ASIDE_PHRASE);
+				});
+
+				expect(asked).toEqual([]);
+				expect(await page.locator("#aside p").getAttribute("title")).toBe(
+					ASIDE_TITLE,
+				);
+				expect(
+					await page.evaluate(() => (window as { bad?: true }).bad),
+				).toBeUndefined();
+				expect(errors).toEqual([]);
+			});
+
+			test("is left as it is when the same HTML comes again, and replaced when other HTML does", async () => {
+				await open("/markup");
+				await keep("#body em");
+				await keep("#footer b");
+				await keep("#stamp b");
+				const stamp = await page.locator("#stamp b").textContent();
+
+				await page.locator("#refetch").click();
+				await page.waitForFunction(
+					(old) => document.querySelector("#stamp b")?.textContent !== old,
+					stamp,
+				);
+				expect(await kept("#body em")).toBe(true);
+				expect(await kept("#footer b")).toBe(true);
+				expect(await kept("#stamp b")).toBe(false);
+				expect(errors).toEqual([]);
+			});
+
+			test("has links that go to their pages without loading a document", async () => {
+				await open("/markup");
+				await mark();
+				await keep("#footer b");
+
+				await page.locator("#body #inside").click();
+				await sees(OTHER_PHRASE);
+				expect(await page.locator("#body h2").count()).toBe(1);
+				// The layout's, which is the same HTML for both pages.
+				expect(await kept("#footer b")).toBe(true);
+
+				// And back, to HTML that the browser had from the document.
+				await page.locator("#body #inside").click();
+				await sees(BODY_PHRASE);
+				expect(await page.locator("#body em").textContent()).toBe("ağır");
+				await page.goBack();
+				await sees(OTHER_PHRASE);
+				await page.goBack();
+				await sees(BODY_PHRASE);
+				expect(await kept("#footer b")).toBe(true);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("is in the data of a shell, for a page that the browser renders", async () => {
+				const { status, html } = await read("/client/loaded/markup");
+				expect(status).toBe(200);
+				expect(times(html, SHELL_PHRASE)).toBe(1);
+				expect(html).not.toContain("data-bartok-pages-markup");
+				expect(html).not.toContain('id="bartok-pages-markup"');
+
+				await open("/client/loaded/markup");
+				expect(await page.locator("#body p").textContent()).toBe(SHELL_PHRASE);
+				expect(errors).toEqual([]);
+			});
+
+			test("is what a function of the server answered with", async () => {
+				await open("/markup");
+				await page.locator("#make").click();
+				await page.locator("#result #made").waitFor();
+				expect(await page.locator("#made").textContent()).toBe(MADE_PHRASE);
+				expect(errors).toEqual([]);
+			});
+
+			test("is not in what is built for the browser", async () => {
+				const PHRASES = [
+					BODY_PHRASE,
+					ASIDE_PHRASE,
+					OTHER_PHRASE,
+					FOOTER_PHRASE,
+					SHELL_PHRASE,
+					MADE_PHRASE,
+				];
+				if (dev) {
+					for (const file of [
+						"/src/routes/markup/(markup).page.tsx",
+						"/src/routes/markup/layout.tsx",
+						"/src/mutations.ts",
+					]) {
+						const module = await get(file).then((response) => response.text());
+						expect(module, file).not.toContain("markup-content");
+						for (const phrase of PHRASES) {
+							expect(module, file).not.toContain(phrase);
+						}
+					}
+				} else {
+					const folder = path.join(ROOT, clientFiles, "_app/assets");
+					for (const file of fs.readdirSync(folder)) {
+						const text = fs.readFileSync(path.join(folder, file), "utf8");
+						for (const phrase of PHRASES) {
+							expect(text, file).not.toContain(phrase);
+						}
+					}
+				}
+			});
+
+			// With Preact, which sends a page whole, such a page failed.
+			test.runIf(streams)(
+				"that the server rendered in a part which then threw is asked for with the page's data",
+				async () => {
+					// The server took the value for one that the document has.
+					const { status, html } = await read("/markup/broken");
+					expect(status).toBe(200);
+					expect(html).toContain("Not here yet.");
+					expect(html).not.toContain(BROKEN_PHRASE);
+
+					const asked = await dataRequests(async () => {
+						await page.goto(host + "/markup/broken");
+						await page.locator("body.hydrated").waitFor();
+						await sees("This part was rendered in the browser.");
+						await sees(BROKEN_PHRASE);
+					});
+					expect(asked).toEqual(["/_app/data/markup/broken/data.json"]);
+				},
+			);
+
+			// As the test of a page that is the browser's while a part of it
+			// is on its way.
+			test.runIf(
+				streams &&
+					mode !== "lambda" &&
+					mode !== "azure-functions" &&
+					mode !== "workerd",
+			)(
+				"that is first shown before the document has ended is asked for when it has",
+				async () => {
+					await get("/release");
+					errors = [];
+					let seen: Promise<unknown>;
+					const asked = await dataRequests(async () => {
+						await page.goto(host + "/markup/slow", { waitUntil: "commit" });
+						await page.locator("body.hydrated").waitFor();
+						expect(await page.locator("#fallback").count()).toBe(1);
+
+						// The end of the document has the HTML, and has not come.
+						await page.locator("#toggle").click();
+						await page.locator("#aside").waitFor({ state: "attached" });
+						expect(await page.locator("#aside").innerHTML()).toBe("");
+
+						seen = sees(ASIDE_PHRASE);
+						await letGo();
+						await seen;
+					});
+
+					expect(asked).toEqual(["/_app/data/markup/slow/data.json"]);
+					await sees("This part was there later.");
+					expect(errors).toEqual([]);
+				},
+			);
 		});
 
 		describe("a level's load of the browser", () => {
