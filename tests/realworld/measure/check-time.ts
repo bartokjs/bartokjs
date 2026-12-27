@@ -26,7 +26,12 @@ const ROUNDS = option("rounds", 5);
 
 const root = path.join(import.meta.dirname, "..");
 const require = createRequire(import.meta.url);
-const tsc = require.resolve("typescript/bin/tsc");
+// By the package's folder: TypeScript 7 exports nothing but its
+// `package.json` and its API.
+const tsc = path.join(
+	path.dirname(require.resolve("typescript/package.json")),
+	"bin/tsc",
+);
 const { version } = require("typescript/package.json") as { version: string };
 
 const PROGRAMS: [title: string, files: string[]][] = [

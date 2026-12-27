@@ -168,6 +168,8 @@ test("the address of the client", async () => {
 
 `await using` closes the server when the test ends, whether it passed or not.
 
+`silent: true` turns off the lines that `serve()` writes when the server starts and closes. It doesn't affect the request log. If your app uses `requestLog()`, give it `level: "silent"` in a test run, and it writes nothing. See [Logs and tracing](logs-and-tracing.md) for the request log's options.
+
 ## The same trick inside a handler
 
 Calling your app without the network isn't only for tests. A handler can call its own app, like a page that needs what one of your API routes returns. `selfFetch(ctx)` gives you a `fetch` for that:

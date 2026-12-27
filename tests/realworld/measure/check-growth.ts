@@ -46,7 +46,12 @@ const root = path.join(import.meta.dirname, "..");
 // name keeps it out of the repository.
 const out = path.join(import.meta.dirname, "growth.local");
 const require = createRequire(import.meta.url);
-const tsc = require.resolve("typescript/bin/tsc");
+// By the package's folder: TypeScript 7 exports nothing but its
+// `package.json` and its API.
+const tsc = path.join(
+	path.dirname(require.resolve("typescript/package.json")),
+	"bin/tsc",
+);
 const { version } = require("typescript/package.json") as { version: string };
 
 const USER = "{ id: number; name: string; admin: boolean }";
