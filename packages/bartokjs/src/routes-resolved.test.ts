@@ -101,17 +101,23 @@ describe("the routes that onRoutesResolved is given", () => {
 		expect(seen).toEqual({ "/admin": ["GET /admin/users"] });
 	});
 
-	test("in a chain that is given to one route, that route", () => {
-		const seen: string[][] = [];
-		const marked = chain().onRoutesResolved(
-			({ routes }) => void seen.push(list(routes)),
+	test("a chain has no such hook, and what has one is no chain", () => {
+		expect(() =>
+			// @ts-expect-error -- only an app and a plugin have the hook
+			chain().onRoutesResolved(() => {}),
+		).toThrow(TypeError);
+
+		const lister = plugin().onRoutesResolved(() => {});
+		expect(() =>
+			// @ts-expect-error -- a plugin cannot be given to one route
+			bartok().get("/a", lister, ok),
+		).toThrow(
+			"a chain that is passed to a route cannot have routes of its own",
 		);
-		bartok()
-			.get("/a", marked, ok)
-			.get("/b", ok)
-			.get("/c", marked, ok)
-			.createHandler();
-		expect(seen.sort()).toEqual([["GET /a"], ["GET /c"]]);
+		expect(() =>
+			// @ts-expect-error -- and a chain cannot use it
+			chain().use(lister),
+		).toThrow("A chain cannot use an app or a plugin");
 	});
 
 	test("each place where a plugin is used has its own", () => {
@@ -131,25 +137,17 @@ describe("the routes that onRoutesResolved is given", () => {
 		});
 	});
 
-	test("a chain that uses a chain with a hook has its own in each place too", () => {
+	test("a plugin that uses a plugin with a hook has its own in each place too", () => {
 		const seen: string[][] = [];
-		const lister = chain().onRoutesResolved(
+		const lister = plugin().onRoutesResolved(
 			({ routes }) => void seen.push(list(routes)),
 		);
-		const outer = chain().use(lister);
+		const outer = plugin().use(lister);
 		bartok()
 			.use("/one", bartok().use(outer).get("/a", ok))
 			.use("/two", bartok().use(outer).get("/b", ok))
 			.createHandler();
 		expect(seen.sort()).toEqual([["GET /one/a"], ["GET /two/b"]]);
-	});
-
-	test("a hook of a chain that is made a handler by itself does not run", () => {
-		let ran = 0;
-		chain()
-			.onRoutesResolved(() => void ran++)
-			.createHandler(ok);
-		expect(ran).toBe(0);
 	});
 
 	test("the list cannot be changed", () => {
@@ -193,7 +191,7 @@ describe("a hook without routes after it", () => {
 	test("runs once for each place: in an app that is used, in a group, from a plugin", () => {
 		const seen: string[] = [];
 		const late = (name: string) =>
-			chain().onRoutesResolved(({ routes, prefix }) => {
+			plugin().onRoutesResolved(({ routes, prefix }) => {
 				seen.push(`${name} ${prefix} ${list(routes).join()}`);
 			});
 		const inner = bartok().get("/a", ok).use(late("inner"));
@@ -204,7 +202,7 @@ describe("a hook without routes after it", () => {
 			.use("/two", bartok().use("/deep", inner))
 			.useGroup("/three", (group) => group.get("/b", ok).use(late("group")))
 			.useGroup((group) => group.use(late("plain group")))
-			.use("/four", lister)
+			.use("/four", bartok().use(lister))
 			.use(lister)
 			.get("/c", ok)
 			.use(lister)
@@ -217,7 +215,7 @@ describe("a hook without routes after it", () => {
 			"plain group / ",
 			"plugin / ",
 			"plugin / GET /c",
-			"plugin /four GET /c",
+			"plugin /four ",
 		]);
 	});
 
@@ -302,21 +300,6 @@ describe("the meta of a route", () => {
 			["/b", "b", 30],
 			["/c", "later", 20],
 		]);
-	});
-
-	test("is that of the whole route for a hook in a chain given to it", () => {
-		const seen: unknown[] = [];
-		bartok()
-			.get(
-				"/a",
-				chain().onRoutesResolved(
-					({ routes }) => void seen.push(label.get(routes[0]!)),
-				),
-				chain().meta(label, "after the hook"),
-				ok,
-			)
-			.createHandler();
-		expect(seen).toEqual(["after the hook"]);
 	});
 });
 
@@ -455,24 +438,6 @@ describe("a route that a hook adds", () => {
 			.get("/a", ok)
 			.createHandler();
 		expect(seen).toEqual(["made"]);
-	});
-
-	test("cannot be given a chain with a route hook of its own, which would never run", () => {
-		let ran = 0;
-		const app = bartok()
-			.onRoutesResolved(({ add }) => {
-				add(
-					"GET",
-					"/made",
-					chain().onRoutesResolved(() => void ran++),
-					ok,
-				);
-			})
-			.get("/a", ok);
-		expect(() => app.createHandler()).toThrow(
-			"Route GET /made: a chain that an onRoutesResolved hook gives to a route cannot have an onRoutesResolved hook of its own",
-		);
-		expect(ran).toBe(0);
 	});
 
 	test("cannot be given an app in place of a chain", () => {
@@ -646,22 +611,6 @@ describe("a chain that a hook uses for one route", () => {
 		);
 	});
 
-	test("not with a chain that has a route hook of its own, which would never run", () => {
-		let ran = 0;
-		const app = bartok()
-			.onRoutesResolved(({ routes, use }) => {
-				use(
-					routes[0]!,
-					chain().onRoutesResolved(() => void ran++),
-				);
-			})
-			.get("/a", ok);
-		expect(() => app.createHandler()).toThrow(
-			"Route GET /a: a chain that an onRoutesResolved hook gives to a route cannot have an onRoutesResolved hook of its own",
-		);
-		expect(ran).toBe(0);
-	});
-
 	test("its requirements are checked against the place", () => {
 		bartok()
 			.decorate("user", "a")
@@ -677,7 +626,7 @@ describe("a chain that a hook uses for one route", () => {
 describe("a route that a hook looks for at a request", () => {
 	// A plugin whose routes say which route a request would go to.
 	const asking = () =>
-		chain().onRoutesResolved(({ add, find }) => {
+		plugin().onRoutesResolved(({ add, find }) => {
 			add("GET", "/find/{method}{+path}", (ctx) => {
 				const route = find(ctx.params.method, ctx.params.path);
 				return text(route ? `${route.method || "*"} ${route.pattern}` : "none");

@@ -4,7 +4,7 @@ import {
 	type Awaitable,
 	type ResolvedRoute,
 } from "./composer.ts";
-import { chain } from "./http.ts";
+import { chain, plugin } from "./http.ts";
 import type { BaseContext } from "./request.ts";
 import { empty } from "./response.ts";
 
@@ -192,7 +192,7 @@ export function cors(options: CorsOptions = {}) {
 	prepare(options);
 
 	return (
-		chain()
+		plugin()
 			.meta(policyOf, () => prepare(options))
 			.onRoutesResolved(({ routes, add, use, find }) => {
 				// By pattern, as a route has it, and by pattern without the

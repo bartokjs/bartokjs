@@ -443,12 +443,10 @@ describe("an alias that cannot be added", () => {
 		).toThrow('use "POST"');
 	});
 
-	test("with a chain that has a route hook or routes of its own", () => {
+	test("with an app or a plugin in place of a chain", () => {
 		expect(
-			making(({ route, alias }) =>
-				alias(route, "/b", { use: chain().onRoutesResolved(() => {}) }),
-			),
-		).toThrow("cannot have an onRoutesResolved hook of its own");
+			making(({ route, alias }) => alias(route, "/b", { use: bartok() })),
+		).toThrow("cannot have routes of its own");
 		expect(
 			making(({ route, alias }) => alias(route, "/b", { use: plugin() })),
 		).toThrow("cannot have routes of its own");

@@ -72,7 +72,7 @@ A handler without a schema reads `ctx.request.queryString`, and parses it with `
 **A parser that depends on the schema** is a plugin. A route's schemas are in its meta (`routeSchemas`), so a [route hook](route-hooks.md) can create a parser for each route from the route's schema. It does that once, when the handler is created:
 
 ```ts
-const bySchema = chain().onRoutesResolved(({ routes, use }) => {
+const bySchema = plugin().onRoutesResolved(({ routes, use }) => {
   for (const route of routes) {
     const query = routeSchemas.get(route).query;
     if (!query) continue;

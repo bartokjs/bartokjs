@@ -17,6 +17,7 @@ import {
 	schema,
 	text,
 	type BaseContext,
+	type Plugin,
 } from "bartokjs";
 // An entry of the package, which the checker's `paths` lead to a file.
 // eslint-disable-next-line import-x/extensions
@@ -94,4 +95,23 @@ export const saidApp = bartok()
 		}),
 	)
 	.use(failingByFunction)
+	.get("/", () => empty({ status: 204 }));
+
+// A plugin with a route hook, with its type inferred and written out, and
+// an app that uses both.
+export function listing() {
+	return plugin().onRoutesResolved(({ routes, add }) => {
+		const patterns = routes.map((route) => route.pattern).join("\n");
+		add("GET", "/routes", () => text(patterns));
+	});
+}
+
+export function listingFor(): Plugin<{}, Needs> {
+	return plugin<Needs>().onRoutesResolved(() => {});
+}
+
+export const listed = bartok()
+	.decorate("tenant", "a")
+	.use(listing())
+	.use(listingFor())
 	.get("/", () => empty({ status: 204 }));

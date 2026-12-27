@@ -1,9 +1,9 @@
 import {
 	BartokResponse,
-	chain,
 	defineMeta,
 	errorResponses,
 	meta,
+	plugin,
 	routeErrors,
 	routeResponses,
 	routeSchemas,
@@ -208,7 +208,7 @@ const REASONS: Record<number, string> = {
  * route's.
  *
  * ```ts
- * chain().onRoutesResolved(({ routes }) => {
+ * plugin().onRoutesResolved(({ routes }) => {
  * 	writeFileSync("openapi.json", JSON.stringify(openapiDocument(routes, options)));
  * });
  * ```
@@ -637,7 +637,7 @@ function properties(
 export function openapi<Requires extends object = BaseContext>(
 	options: OpenApiOptions<Requires>,
 ) {
-	return chain<Requires>().onRoutesResolved(({ routes, add, prefix }) => {
+	return plugin<Requires>().onRoutesResolved(({ routes, add, prefix }) => {
 		const path = options.path ?? "/openapi.json";
 		if (path === false) return;
 

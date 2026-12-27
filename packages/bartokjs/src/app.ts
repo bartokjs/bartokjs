@@ -142,6 +142,14 @@ type Prefixed<Prefix extends string, Routes> =
 type ResponsesOf<Routes> =
 	Routes extends RouteDef<any, any, infer R, any> ? R : never;
 
+// Intersected with the type of what is used under a prefix. A plugin cannot
+// have the property below, so the error message carries its name.
+type AppUnderPrefix<IsPlugin> = IsPlugin extends true
+	? {
+			"Only an app can be used under a prefix: a plugin's hooks apply to the routes after it, whatever their paths": never;
+		}
+	: unknown;
+
 // A chain that can be given to one route: hooks only. An app or a plugin has
 // routes of its own, which would be lost there.
 type RoutePlugin<Typed, Serialized> = Composer<
@@ -327,8 +335,8 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 	/** The routes that come after the hook's position. */
 	readonly routes: readonly ResolvedRoute[];
 	/**
-	 * The prefix of the hook's position: `/`, or the prefix that the group,
-	 * the app, or the plugin that the hook was added in was put under.
+	 * The prefix of the hook's position: `/`, or the prefix that the group or
+	 * the app that the hook was added in was put under.
 	 */
 	readonly prefix: string;
 	/**
@@ -340,9 +348,8 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 	 *
 	 * The route comes after every route that was written out, so a route
 	 * that was written out for the same requests is tried first. The added
-	 * route is not in the app's type. Throws for a chain with its own route
-	 * hook, because that hook would come after the running hook, and never
-	 * run. Can only be called while the hook runs.
+	 * route is not in the app's type. Throws for an app or a plugin in place
+	 * of a chain. Can only be called while the hook runs.
 	 */
 	readonly add: <
 		Pattern extends string,
@@ -371,9 +378,9 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 	 *
 	 * Only that route pays for it. The route's type does not change, so the
 	 * keys that the chain defines are missing from the type of the handler's
-	 * context. Throws for a chain with its own route hook, as `add` does. Can
-	 * only be called while the hook runs, and with a route that the hook
-	 * received.
+	 * context. Throws for an app or a plugin in place of a chain, as `add`
+	 * does. Can only be called while the hook runs, and with a route that the
+	 * hook received.
 	 */
 	readonly use: <R extends object>(
 		route: ResolvedRoute,
@@ -401,10 +408,10 @@ export interface ResolvedRoutes<Requires, Provides, Typed, Serialized> {
 	 *
 	 * As a route that `add` adds, the alias comes after every route that was
 	 * written out, its pattern is used as it is, and it is not in the app's
-	 * type. Throws for a missing parameter, for a chain with its own route
-	 * hook, and for a route of `mount()` or `proxy()` when the alias's prefix
-	 * is not known. Can only be called while the hook runs, and with a route
-	 * that the hook received.
+	 * type. Throws for a missing parameter, for an app or a plugin in place
+	 * of a chain, and for a route of `mount()` or `proxy()` when the alias's
+	 * prefix is not known. Can only be called while the hook runs, and with a
+	 * route that the hook received.
 	 */
 	readonly alias: <R extends object>(
 		route: ResolvedRoute,
@@ -644,11 +651,6 @@ interface HookPlace {
 	before: Hook[];
 }
 
-// A route hook of such a chain would come after the one that is running,
-// and the order of the hooks is settled before the first of them runs.
-const LATE_ROUTE_HOOK =
-	"a chain that an onRoutesResolved hook gives to a route cannot have an onRoutesResolved hook of its own: it would never run";
-
 const NOT_FOUND: NoRoute = Object.freeze({ status: 404 });
 const BAD_PARAMETER: NoRoute = Object.freeze({ status: 400 });
 
@@ -814,8 +816,7 @@ export class App<
 					`Route ${method} ${pattern}: a chain that is passed to a route cannot have routes of its own`,
 				);
 			}
-			// A route hook of the chain is for this route only.
-			hooks.push(...place(hooksOf(plugin), "/", new Map()));
+			hooks.push(...hooksOf(plugin));
 		}
 		if ((handler as { [BRINGS_META]?: unknown })[BRINGS_META] !== undefined) {
 			throw new TypeError(
@@ -937,8 +938,9 @@ export class App<
 	 * `use("/api", users)` turns the route `/users/{id}` of `users` into
 	 * `/api/users/{id}`, and its route `/` into `/api`. A prefix must be
 	 * literal text in whole segments, without a trailing slash. A prefix
-	 * requires an app or a plugin, because hooks have no paths. A plugin's
-	 * hooks keep applying in this chain, as they do without a prefix.
+	 * requires an app. Hooks have no paths: those of a plugin and of a chain
+	 * apply to the routes after them, whatever the paths of those routes, so
+	 * a plugin or a chain under a prefix is a type error, and throws.
 	 *
 	 * A function is a middleware, which wraps what follows: see `use` of a
 	 * chain. It runs where a hook in its position would run. That means for
@@ -1009,39 +1011,19 @@ export class App<
 		P extends object,
 		OP extends Typed,
 		OR,
+		OtherIsPlugin extends boolean,
 	>(
 		prefix: Prefix,
 		other: {
-			readonly "~app": UsedApp<R, P, Typed, Serialized, OP, OR, false>;
-		} & RequirementsMet<Context<Requires, Provides>, R>,
+			readonly "~app": UsedApp<R, P, Typed, Serialized, OP, OR, OtherIsPlugin>;
+		} & RequirementsMet<Context<Requires, Provides>, R> &
+			AppUnderPrefix<OtherIsPlugin>,
 	): App<
 		Requires,
 		Provides,
 		Typed,
 		Serialized,
 		Produced,
-		| Routes
-		| Under<E, Context<Requires, Provides>, Prefixed<Prefix, OR>, Produced>,
-		IsPlugin,
-		E
-	>;
-	override use<
-		Prefix extends string,
-		R extends object,
-		P extends object,
-		OP extends Typed,
-		OR,
-	>(
-		prefix: Prefix,
-		other: {
-			readonly "~app": UsedApp<R, P, Typed, Serialized, OP, OR, true>;
-		} & RequirementsMet<Context<Requires, Provides>, R>,
-	): App<
-		Requires,
-		Extended<Provides, P>,
-		Typed,
-		Serialized,
-		Produced | Resolved<E, Context<Requires, Provides>, OP>,
 		| Routes
 		| Under<E, Context<Requires, Provides>, Prefixed<Prefix, OR>, Produced>,
 		IsPlugin,
@@ -1075,7 +1057,12 @@ export class App<
 			prefix = checkPrefix(prefixOrOther);
 			if (!(other instanceof App)) {
 				throw new TypeError(
-					`Only an app or a plugin can be used under the prefix "${prefixOrOther}": a chain and a middleware have no routes`,
+					`Only an app can be used under the prefix "${prefixOrOther}": a chain and a middleware have no routes`,
+				);
+			}
+			if (other.#isPlugin) {
+				throw new TypeError(
+					`Only an app can be used under the prefix "${prefixOrOther}": a plugin's hooks apply to the routes after it, whatever their paths. Use the plugin without a prefix`,
 				);
 			}
 		}
@@ -1236,6 +1223,44 @@ export class App<
 						},
 			);
 		}
+		return this;
+	}
+
+	/**
+	 * Runs once when the handler is created, with the routes that come after
+	 * it, which are the routes that a `beforeHandler` in the same position
+	 * would run for. In an app, the hook receives the routes that were added
+	 * after it. In a group, or in an app that is used in another app, it
+	 * receives only routes of that group or app. In a plugin, it receives the
+	 * routes after the place where the plugin is used.
+	 *
+	 * The hook receives one object, `ResolvedRoutes`, with `routes` (each with
+	 * its method and its pattern), `add`, which adds routes, `alias`, which
+	 * adds one of the routes under another pattern, and `prefix`, the prefix
+	 * of the hook's position. A meta entry reads its value for a route
+	 * with `entry.get(route)`. The hook does not receive the routes that it
+	 * adds. The hooks that were added before it receive them, because the
+	 * hook that was added last runs first.
+	 *
+	 * The hook must be synchronous, because the handler is created at once.
+	 * `createHandler()` throws an error that the hook throws. A hook with no
+	 * routes after it also runs, and receives no routes.
+	 *
+	 * Only an app and a plugin have this hook. A chain from `chain()` has no
+	 * routes, and can be used where there are none: for a single route, or
+	 * with a handler of its own.
+	 */
+	onRoutesResolved(
+		fn: (
+			resolved: ResolvedRoutes<Requires, Provides, Typed, Serialized>,
+		) => void,
+	): this {
+		hooksOf(this).push({
+			type: ON_ROUTES_RESOLVED,
+			fn,
+			key: "/",
+			value: undefined,
+		});
 		return this;
 	}
 
@@ -1464,11 +1489,6 @@ export class App<
 							}
 							const route = routes[index]!;
 							const added = hooksOf(chain);
-							if (added.some((hook) => hook.type === ON_ROUTES_RESOLVED)) {
-								throw new TypeError(
-									`Route ${route.method} ${route.pattern}: ${LATE_ROUTE_HOOK}`,
-								);
-							}
 							const count = used.get(index) ?? 0;
 							used.set(index, count + added.length);
 							const hooks = route.hooks.slice();
@@ -1504,9 +1524,6 @@ export class App<
 								);
 							}
 							const added = chain ? hooksOf(chain) : [];
-							if (added.some((hook) => hook.type === ON_ROUTES_RESOLVED)) {
-								throw new TypeError(`${where}: ${LATE_ROUTE_HOOK}`);
-							}
 
 							const params: Record<string, string> = {};
 							// Those of the route, when it is an alias itself, are
@@ -1594,14 +1611,7 @@ export class App<
 										`Route ${method} ${pattern}: a chain that is passed to a route cannot have routes of its own`,
 									);
 								}
-								for (const added of hooksOf(args[i])) {
-									if (added.type === ON_ROUTES_RESOLVED) {
-										throw new TypeError(
-											`Route ${method} ${pattern}: ${LATE_ROUTE_HOOK}`,
-										);
-									}
-									hooks.push(added);
-								}
+								hooks.push(...hooksOf(args[i]));
 							}
 							hooks.push(handlerHook(args[args.length - 1]));
 							const route = { method, pattern, hooks, generated: true };

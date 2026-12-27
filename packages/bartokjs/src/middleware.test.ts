@@ -880,6 +880,6 @@ describe("where a middleware runs", () => {
 		expect(() =>
 			// @ts-expect-error: a prefix is for routes
 			bartok().use("/api", logged),
-		).toThrow(/Only an app or a plugin can be used under the prefix/);
+		).toThrow(/Only an app can be used under the prefix/);
 	});
 });

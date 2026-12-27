@@ -10,7 +10,7 @@ import {
 	type RouteResponses,
 } from "./declared.ts";
 import { fail } from "./errors.ts";
-import { bartok, chain, errorMap } from "./http.ts";
+import { bartok, chain, errorMap, plugin } from "./http.ts";
 import { csrf } from "./csrf.ts";
 import { parseBody } from "./body-parser.ts";
 import { parseJson } from "./parse-json.ts";
@@ -59,7 +59,7 @@ function request(path: string, method = "GET"): BaseContext {
 function watched() {
 	const seen: Record<string, RouteResponses> = {};
 	const errors: Record<string, Readonly<Record<string, RouteResponses>>> = {};
-	const hook = chain().onRoutesResolved(({ routes }) => {
+	const hook = plugin().onRoutesResolved(({ routes }) => {
 		for (const route of routes) {
 			const key = `${route.method} ${route.pattern}`;
 			seen[key] = routeResponses.get(route);

@@ -182,10 +182,10 @@ const app = bartok()
 `openapiDocument(routes, options)` returns the document of the routes that a route hook receives, for a script that writes it to a file:
 
 ```ts
-import { chain } from "bartokjs";
+import { plugin } from "bartokjs";
 import { openapiDocument } from "@bartokjs/openapi";
 
-const written = chain().onRoutesResolved(({ routes }) => {
+const written = plugin().onRoutesResolved(({ routes }) => {
   writeFileSync(
     "openapi.json",
     JSON.stringify(openapiDocument(routes, options)),

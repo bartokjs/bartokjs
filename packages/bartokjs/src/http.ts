@@ -1,4 +1,4 @@
-import { defineApp, type RoutingProtocol } from "./app.ts";
+import { defineApp, type App, type RoutingProtocol } from "./app.ts";
 import {
 	BRINGS_META,
 	defineComposer,
@@ -115,6 +115,39 @@ export type Chain<
 >;
 
 /**
+ * The type of an HTTP plugin, by the keys that it adds to the context, the
+ * context that it requires, the typed responses that it can return, and its
+ * routes. Use it as the return type of a function that returns a plugin:
+ *
+ * ```ts
+ * function listed(): Plugin {
+ * 	return plugin().onRoutesResolved(({ routes }) => {
+ * 		for (const route of routes) console.log(route.method, route.pattern);
+ * 	});
+ * }
+ * ```
+ *
+ * The type arguments are those of `Chain`, in the same order, and then the
+ * routes, as `RoutesOf` returns them, for a plugin that has routes which the
+ * typed client should know.
+ */
+export type Plugin<
+	Provides = {},
+	Requires = BaseContext,
+	Produced extends TypedResponse = never,
+	Routes = never,
+> = App<
+	Requires,
+	Provides,
+	TypedResponse,
+	SerializedResponse,
+	Produced,
+	Routes,
+	true,
+	HttpKind
+>;
+
+/**
  * The type of an HTTP middleware's `next`, for where the type is written
  * out. With a type argument, it is the `next` of `useDerive`, which takes
  * the key's value:
@@ -201,7 +234,8 @@ export const bartok = starters.app;
  * uses a plugin, the plugin's routes are added, and its hooks keep applying
  * to what follows, as if its calls were written in that place.
  *
- * For hooks without routes, a chain is enough.
+ * For hooks without routes, a chain is enough, unless one of them is
+ * `onRoutesResolved()`, which only an app and a plugin have.
  */
 export const plugin = starters.plugin;
 

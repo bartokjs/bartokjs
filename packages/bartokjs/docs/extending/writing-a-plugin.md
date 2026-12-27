@@ -225,14 +225,14 @@ Document the name and the shape of the details, since that's what the entry is w
 Everything so far runs for each request. `onRoutesResolved` runs once, when the app starts, and it's given the routes that your plugin applies to. It's for what can be settled before the first request:
 
 ```ts
-import { bartok, chain, defineMeta, meta, text } from "bartokjs";
+import { bartok, defineMeta, meta, plugin, text } from "bartokjs";
 
 const access = defineMeta<"public" | "members">();
 
 export const allow = (who: "public" | "members") => meta(access, who);
 
 export function requireAccess() {
-  return chain().onRoutesResolved(({ routes }) => {
+  return plugin().onRoutesResolved(({ routes }) => {
     for (const route of routes) {
       if (!access.get(route)) {
         throw new Error(
@@ -252,7 +252,11 @@ const app = bartok()
 const handler = app.createHandler();
 ```
 
-A mistake that would have been a hole in production is an error at startup. The object that the hook gets has more than `routes`:
+A mistake that would have been a hole in production is an error at startup.
+
+`requireAccess()` returns a `plugin()` and not a `chain()`, because only apps and plugins have `onRoutesResolved`. A chain can be given to a single route, or finished with a handler of its own, and the hook would have no routes to receive there. For an app, nothing changes: `use` adds a plugin's hooks as it adds a chain's. A chain can't use your plugin, though, and nobody can give it to a single route. If you write out the return type, it's `Plugin<…>`, with the type arguments of `Chain<…>`.
+
+The object that the hook gets has more than `routes`:
 
 - **`add(method, pattern, handler)`** adds a route. That's how `cors()` answers preflights: one `OPTIONS` route for each path it finds.
 - **`use(route, chain)`** uses a chain for one route. With `meta()`, that's how you give a request something that you computed for its route at startup, instead of computing it again each time.

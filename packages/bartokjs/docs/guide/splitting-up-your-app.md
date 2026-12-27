@@ -130,7 +130,7 @@ const app = bartok()
   .get("/me", (ctx) => text(`Hello, ${ctx.user?.name ?? "stranger"}`));
 ```
 
-Using a `plugin()` is like writing its calls where the `use` is. Its routes are added, and its hooks go on applying to the routes after it.
+Using a `plugin()` is like writing its calls where the `use` is. Its routes are added, and its hooks go on applying to the routes after it. A plugin can't be used under a prefix for that reason: `use("/auth", auth)` would move the plugin's routes, and its hooks would still apply to the routes outside `/auth`.
 
 ## Which one to start with
 
@@ -142,7 +142,7 @@ Using a `plugin()` is like writing its calls where the `use` is. Its routes are 
 
 Most of the time it's one of the first two: `bartok()` for a part of your app, and `chain()` for hooks. A chain is also the only one that you can give to a single route.
 
-You'll see the word "plugin" used more loosely too, in these docs and elsewhere, for anything that's made to be added to an app. `cors()` returns a chain, and everybody will still call it a plugin. Where the difference matters, we'll say which one we mean.
+You'll see the word "plugin" used more loosely too, in these docs and elsewhere, for anything that's made to be added to an app. `cookie()` returns a chain, and everybody will still call it a plugin. Where the difference matters, we'll say which one we mean.
 
 ## When one route is different
 
