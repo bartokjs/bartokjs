@@ -4,7 +4,7 @@ Markdown that the server renders needs no JavaScript in the browser. A load func
 
 The examples use [TanStack Markdown](https://github.com/TanStack/markdown). Any library that returns HTML works the same way.
 
-For content with components in it, use MDX. An MDX file compiles to a component, so the browser receives the content as JavaScript too. See [Pages in another file format](writing-a-plugin.md#pages-in-another-file-format) for the setup.
+For content with components in it, use MDX. See [Pages in another file format](writing-a-plugin.md#pages-in-another-file-format) for the setup.
 
 ## A folder of Markdown files behind one page
 
@@ -85,7 +85,11 @@ export default function ArticlePage(props: Level["props"]) {
 
 ## A page that's a Markdown file
 
-A page can be the Markdown file itself, such as `src/routes/about.page.md`. A Vite plugin compiles the file to a module with a `serverLoad` that returns the HTML, a `head` with the title from the frontmatter, and a component that shows the HTML:
+A page can be the Markdown file itself, such as `src/routes/about.page.md`.
+
+An MDX file can be a page in the same way, with MDX's own Vite plugin, and its content can use components. The content of an MDX page is the page's component, so the browser downloads it as JavaScript in addition to the HTML in the document. A page of plain Markdown doesn't need that. With the plugin below, its content reaches the browser as HTML, in the document or in the page's data, and never as JavaScript. See [Pages in another file format](writing-a-plugin.md#pages-in-another-file-format) for MDX pages.
+
+The plugin compiles a `.page.md` file to a module with a `serverLoad` that returns the HTML, a `head` with the title from the frontmatter, and a component that shows the HTML:
 
 ```ts
 // vite.config.ts
