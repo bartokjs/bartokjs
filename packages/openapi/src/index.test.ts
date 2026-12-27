@@ -841,6 +841,48 @@ suite("the errors of a route", () => {
 		expect(document.paths["/none"]!.get).toEqual({});
 	});
 
+	test("an error without an entry is what the fallback declares for its status", () => {
+		const errors = errorMap(
+			{
+				noteNotFound: responses({ 404: true }, () => empty({ status: 404 })),
+			},
+			responses({ 422: Problem }, ({ name, status }) =>
+				json({ error: name }, { status }),
+			),
+		);
+		const document = documentOf(
+			bartok()
+				.use(errors)
+				.get("/notes", schema({ query: z.object({ q: z.string() }) }), () =>
+					text("a"),
+				)
+				.get("/notes/{id}", failsWith({ noteNotFound: 404 }), (ctx) =>
+					fail(ctx, "noteNotFound", 404),
+				)
+				.get("/gone", failsWith({ noteGone: 410 }), (ctx) =>
+					fail(ctx, "noteGone", 410),
+				),
+		);
+		expect(document.paths["/notes"]!.get!.responses).toEqual({
+			422: {
+				description: "Unprocessable Content",
+				content: {
+					"application/json": {
+						schema: expect.objectContaining({ required: ["error"] }),
+					},
+				},
+			},
+		});
+		// An entry is asked before the fallback.
+		expect(document.paths["/notes/{id}"]!.get!.responses).toEqual({
+			404: { description: "Not Found" },
+		});
+		// A status that the fallback declares nothing for.
+		expect(document.paths["/gone"]!.get!.responses).toEqual({
+			410: { description: "Gone" },
+		});
+	});
+
 	test("a status that is declared twice is there once", () => {
 		const document = documentOf(
 			bartok().get(

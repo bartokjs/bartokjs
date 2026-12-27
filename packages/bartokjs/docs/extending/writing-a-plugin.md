@@ -207,7 +207,7 @@ export function maintenance(isDown: () => boolean) {
 }
 ```
 
-`fail()` takes the context, a name of your choice, a status, and optionally some details. Without an entry in the app's map, the response is an empty 503. With an entry, the response is what the entry returns:
+`fail()` takes the context, a name of your choice, a status, and optionally some details. Without an entry in the app's map, the response is an empty 503, or what the map's [fallback](../guide/errors.md#one-response-for-every-other-name) returns. With an entry, the response is what the entry returns:
 
 ```ts
 const apiErrors = errorMap({

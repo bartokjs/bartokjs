@@ -91,9 +91,11 @@ export { ErrorResponse, fail } from "./errors.ts";
 export type {
 	BuiltinErrors,
 	DetailsIn,
+	ErrorFallback,
 	ErrorHandler,
 	ErrorHandlers,
 	ErrorKeys,
+	NamedError,
 	ResolveErrors,
 } from "./errors.ts";
 
@@ -141,7 +143,12 @@ export type { Query, QueryParser } from "./query.ts";
 
 export { routeSchemas, schema } from "./schema.ts";
 
-export { errorResponses, routeErrors, routeResponses } from "./declared.ts";
+export {
+	errorFallbackResponses,
+	errorResponses,
+	routeErrors,
+	routeResponses,
+} from "./declared.ts";
 
 export type {
 	AnsweredBy,

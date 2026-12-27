@@ -88,6 +88,29 @@ The entry calls `invalidInput`, and so does the handler. An error map's entries 
 
 One kind of error isn't in the map: the 404 and the 405 for a request that no route matched. No hook runs for those, and an error map is a hook. [`onNoRoute`](hooks.md#when-no-route-matches) is where you give them a body.
 
+### One response for every other name
+
+An entry for each name gets repetitive when most of your errors have the same body and only the status differs. Pass a function as the second argument of `errorMap()`, and it creates the response for every error that has no entry. That function is the map's **fallback**:
+
+```ts
+const apiErrors = errorMap(
+  {
+    schemaMismatch: ({ issues }) =>
+      json({ error: "invalid_input", issues }, { status: 422 }),
+  },
+  ({ name, status, headers }) => json({ error: name }, { status, headers }),
+);
+```
+
+A `POST` with a truncated body now gets a 400 with `{"error":"invalidJson"}`, and a plugin's error gets the same shape without an entry of its own. The fallback receives an object with four properties:
+
+- **`name`** is the error's name.
+- **`status`** is the status that the error's empty response would have.
+- **`details`** are the error's details. Their type is `unknown`, because they depend on the name.
+- **`headers`** are the headers that the empty response would have. Pass them on. That's how the 429 of `rateLimit()` keeps its `Retry-After` header.
+
+The types follow here too: A route that can fail with `invalidJson` has a 400 with an `error` in its type, and one that can fail with `payloadTooLarge` has a 413 with the same body.
+
 ## When something throws
 
 Things will be thrown anyway. Sometimes it's a bug, and sometimes it's a library that reports its errors that way. Our `createLink` throws a `SlugTaken` when the slug is in use, and an `onError` hook can turn that into a response:
@@ -177,7 +200,7 @@ An error that an `onError` hook turned into a response is handled, so it doesn't
 
 1. Return what you expect, as a response. Throw what you don't.
 2. Write a function for an error that many routes return.
-3. Bartok and its plugins fail with errors by name, like `schemaMismatch`, and an `errorMap` defines the response for each name.
+3. Bartok and its plugins fail with errors by name, like `schemaMismatch`. An `errorMap` defines the response for each name, and its fallback defines the response for every name without an entry.
 4. `onError` turns what was thrown into a response, but the types don't know about it.
 5. An unhandled error is an empty 500 for the client and a call to `onUnhandledError` for you.
 6. A client that disconnects is an empty 499 that nobody receives, and no call to `onUnhandledError`.

@@ -1,5 +1,6 @@
 import type { Awaitable, ResolvedRoute } from "./composer.ts";
 import {
+	errorFallbackResponses,
 	errorResponses,
 	routeErrors,
 	routeResponses,
@@ -90,6 +91,18 @@ function bodiesOf(route: ResolvedRoute): Record<number, Bodies | undefined> {
 	// its error, with any status that the entry has.
 	const answered = errorResponses.get(route);
 	for (const name of Object.keys(answered)) add(answered[name]!);
+	// What the error map's fallback declared for a status is what the route
+	// answers with for its errors of that status which have no such entry.
+	const byFallback = errorFallbackResponses.get(route);
+	const failures = routeErrors.get(route);
+	const unknown: number[] = [];
+	for (const name of Object.keys(failures)) {
+		if (answered[name] !== undefined) continue;
+		const status = failures[name]!;
+		const said = byFallback?.[status];
+		if (said === undefined) unknown.push(status);
+		else add({ [status]: said });
+	}
 
 	const bodies: Record<number, Bodies | undefined> = {};
 	for (const status of Object.keys(declared)) {
@@ -103,12 +116,10 @@ function bodiesOf(route: ResolvedRoute): Record<number, Bodies | undefined> {
 		);
 	}
 
-	// An error that no entry declares a response for is answered with what
-	// nothing here knows of: an empty response, or what an entry makes.
-	const failures = routeErrors.get(route);
-	for (const name of Object.keys(failures)) {
-		if (answered[name] === undefined) bodies[failures[name]!] = undefined;
-	}
+	// An error that nothing declares a response for is answered with what
+	// nothing here knows of: an empty response, or what an entry or a
+	// fallback makes.
+	for (const status of unknown) bodies[status] = undefined;
 
 	return bodies;
 }

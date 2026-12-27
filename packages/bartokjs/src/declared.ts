@@ -182,6 +182,17 @@ export const errorResponses = defineMeta<
 >({}, "errorResponses");
 
 /**
+ * Meta entry with the responses that the error map's fallback before a
+ * route declares, by status. A declared status describes the fallback's
+ * response for the errors of that status. `undefined` when there is no
+ * fallback, or when the fallback declares no response.
+ */
+export const errorFallbackResponses = defineMeta<RouteResponses | undefined>(
+	undefined,
+	"errorFallbackResponses",
+);
+
+/**
  * Meta entry with the errors by name that a route can fail with, each with
  * its status when no error map entry handles it. `failsWith()` writes it,
  * and so do Bartok's own parsers and plugins that fail with an error. Tools

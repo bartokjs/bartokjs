@@ -1,6 +1,7 @@
 import {
 	BartokResponse,
 	defineMeta,
+	errorFallbackResponses,
 	errorResponses,
 	meta,
 	plugin,
@@ -346,7 +347,8 @@ export function openapiDocument(
 
 		// What the route declared, and then what each error that it can
 		// fail with is answered with: what the error map's entry declared, or
-		// else the error's own response, which has its status and no body.
+		// else what its fallback declared for the error's status, or else
+		// the error's own response, which has its status and no body.
 		const declared: Record<string, readonly DeclaredResponse[]> = {
 			...routeResponses.get(route),
 		};
@@ -355,10 +357,13 @@ export function openapiDocument(
 			if (!list.includes(response)) declared[status] = [...list, response];
 		};
 		const answered = errorResponses.get(route);
+		const byFallback = errorFallbackResponses.get(route);
 		for (const [name, own] of Object.entries(routeErrors.get(route))) {
 			const entry = answered[name];
 			if (entry === undefined) {
-				add(own, {});
+				const said = byFallback?.[own];
+				if (said === undefined) add(own, {});
+				else for (const response of said) add(own, response);
 				continue;
 			}
 			for (const [status, list] of Object.entries(entry)) {

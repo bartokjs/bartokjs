@@ -93,6 +93,8 @@ const membersOnly = chain().beforeHandler(
 
 Only the function's typed responses are checked. The function can also return a value for the context, `undefined`, an error by name, or a response that isn't typed.
 
+A response whose status is `number`, such as `json(body, { status })` with a variable `status`, must match every declared status: Its body must be a body that each of them accepts.
+
 **A function that's declared this way must be passed to a hook or to an error map**, because the hook or the error map registers the declaration:
 
 - **A call to the function doesn't compile**, in a handler or in another hook's function. The function's type has a `this` that a plain call doesn't provide, so TypeScript reports the call's `this` context.
@@ -126,6 +128,24 @@ A route with `parseJson(NewNote)` now declares a 400 and a 422 with a `Problem` 
 - **A route gets an entry's declaration only if something on the route fails with that error.** The map above doesn't add a 422 to a route without a parser or a schema.
 - **If a later error map replaces an entry that declares its response, the new entry must declare its response too.**
 - **If an entry doesn't declare its response**, tools see an empty response with the error's own status. The route's type has the entry's response in both cases.
+
+### Declaring the fallback's response
+
+An error map's [fallback](errors.md#the-fallback) declares its response in the same way. The fallback responds with the status that it receives, so a declared status describes the fallback's response to the errors with that status:
+
+```ts
+const apiErrors = errorMap(
+  {},
+  responses(
+    { 400: Problem, 413: Problem, 415: Problem, 422: Problem },
+    (error) => json({ error: error.name }, { status: error.status }),
+  ),
+);
+```
+
+- **A route gets the declaration for the status of each error that it fails with**, if no entry handles the error. A route with `parseJson(NewNote)` declares all four statuses above.
+- **An error whose status the fallback doesn't declare** is like an error whose entry doesn't declare its response: Tools see an empty response with the error's own status.
+- **The fallback's body must match every declared status**, because the fallback's status is `number`.
 
 ### Declaring the errors that your own code fails with
 
@@ -186,7 +206,8 @@ A route's type includes every typed response that the route can return: the hand
 
 - **`Undeclared` compares statuses, not bodies.** `schema({ response })` and the function form of `responses()` check the bodies where they're declared.
 - **An error by name with an error map entry** is listed under the status of the entry's response. It isn't listed if the route declares that status, or if the entry declares its response and the code that fails with the error declares the error with `failsWith()`.
-- **An error by name without an error map entry** is listed under its name. It isn't listed if the route declares the error's status, or if the code that fails with the error declares the error with `failsWith()`.
+- **An error by name that the error map's fallback handles** is listed under its own status. It isn't listed if the route declares that status, or if the fallback declares that status and the code that fails with the error declares the error with `failsWith()`.
+- **An error by name without an error map entry or a fallback** is listed under its name. It isn't listed if the route declares the error's status, or if the code that fails with the error declares the error with `failsWith()`.
 - **Bartok's own errors aren't listed**, because their parsers and plugins declare them. `notAcceptable` is the exception.
 - **Responses that aren't typed aren't listed**, because a route's type doesn't include them. The router's responses to a request that matches no route aren't listed either.
 - **The typed client ignores declarations.** Its types come from what a route returns.
@@ -209,16 +230,17 @@ const app = bartok()
 - **A response that doesn't match throws a `ResponseMismatchError`.** A response doesn't match if every schema for its status and content type rejects its body, or if its content type isn't declared for its status. The error is an unhandled error, so the client gets a 500. The error's `mismatch` property has the route's `method` and `pattern`, the response's `status` and `contentType`, and the schemas' `issues`.
 - **`onMismatch` replaces the error.** `checkResponses({ onMismatch: (mismatch, ctx) => … })` calls the function for a response that doesn't match, and sends the response unchanged.
 - **`sendOutput: true` sends the value that the schema returns in place of a JSON response's body.** What that changes depends on the schema library. A Zod object and a Valibot `object()` accept an object with extra keys and return it without them, so with `sendOutput`, a field that the schema doesn't have isn't sent. An ArkType object returns the extra keys unless its definition has `"+": "delete"`. Without `sendOutput`, the extra field is sent, and only a strict schema (`z.strictObject()`) rejects it. If a schema transforms its input, `sendOutput` sends the transformed value, which the declaration doesn't describe.
-- **Hooks' responses and error map entries' responses are validated too**, with the schemas that the hook or the entry declares.
+- **Hooks' responses, error map entries' responses, and the fallback's responses are validated too**, with the schemas that the hook, the entry, or the fallback declares.
 - **Some responses aren't validated:** a response whose status isn't declared, a response whose status is declared without a body (`true`, or an object without `content`), a response to an error by name whose error map entry doesn't declare its response, and a response that isn't typed.
 
 ## Reading the declarations
 
-`schema({ response })`, `responses()`, and `failsWith()` store their declarations in the route's [meta](meta.md), in three entries:
+`schema({ response })`, `responses()`, and `failsWith()` store their declarations in the route's [meta](meta.md), in four entries:
 
 - **`routeResponses`** maps each status to a list of the declarations for the status, in the chain's order. Each declaration is an object with the optional keys `description`, `content`, and `headers`. A schema alone is stored as `{ content: { "application/json": schema } }`, and `true` is stored as an empty object.
 - **`routeErrors`** maps each error that the route fails with to its status.
 - **`errorResponses`** maps each error's name to the responses that its error map entry declares, for the error maps before the route. It includes every such entry, whether or not the route fails with the error.
+- **`errorFallbackResponses`** maps each status to the responses that the error map's fallback declares for it, for the last fallback before the route. It's `undefined` if there's no fallback, or if the fallback declares nothing.
 
 A [route hook](route-hooks.md) can read them:
 
@@ -244,6 +266,6 @@ const describe = plugin().onRoutesResolved(({ routes }) => {
 });
 ```
 
-To list a route's responses, combine the three entries: the route's declared responses, and for each error that the route failsWith, the responses that the error's entry declares. If no entry declares a response for an error, the route returns an empty response with the error's status. [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree/main/packages/openapi) builds its OpenAPI document this way.
+To list a route's responses, combine the four entries: the route's declared responses, and for each error that the route fails with, the responses that the error's entry declares. For an error without such an entry, use the responses that the fallback declares for the error's status. If neither declares a response for an error, the route's response to the error is unknown, and tools describe it as an empty response with the error's status. [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree/main/packages/openapi) builds its OpenAPI document this way.
 
 A declaration throws a `TypeError` if a status isn't an integer from 100 to 599, or if a key of `content` isn't a media type without parameters.

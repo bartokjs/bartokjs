@@ -2,6 +2,7 @@ import { defineApp, type App, type RoutingProtocol } from "./app.ts";
 import {
 	BRINGS_META,
 	defineComposer,
+	type Awaitable,
 	type Composer,
 	type Kind,
 	type MetaKey,
@@ -10,9 +11,11 @@ import {
 import {
 	type ErrorHandlers,
 	type ErrorKeys,
+	type NamedError,
 	type ResolveErrors,
 } from "./errors.ts";
 import {
+	errorFallbackResponses,
 	errorResponses,
 	routeResponses,
 	type RouteResponses,
@@ -260,13 +263,45 @@ export const plugin = starters.plugin;
  * See `BuiltinErrors` for the names that Bartok itself fails with. Other
  * names belong to plugins or apps, which pass them to `fail`.
  *
+ * A function as the second argument is the fallback: it defines the
+ * response for every error that has no entry, in this map or in a map
+ * before it. It receives the error's name, status, details, and headers:
+ *
+ * ```ts
+ * app.use(
+ * 	errorMap(
+ * 		{ schemaMismatch: ({ issues }) => json({ issues }, { status: 422 }) },
+ * 		({ name, status, headers }) => json({ error: name }, { status, headers }),
+ * 	),
+ * );
+ * ```
+ *
+ * A route that can fail with such an error has the fallback's response
+ * among its response types, with the error's status.
+ *
  * The error map does not handle the router's responses to a request that
  * matches no route (404, 405, 400), because no hook runs for such a
  * request. See `onNoRoute`.
  */
 export function errorMap<const Map extends ErrorHandlers<Map>>(
 	map: Map,
-): Chain<ErrorKeys<Map>, {}> {
+): Chain<ErrorKeys<Map>, {}>;
+export function errorMap<
+	const Map extends ErrorHandlers<Map>,
+	Result extends Awaitable<TypedResponse | SerializedResponse>,
+>(
+	map: Map,
+	fallback: (error: NamedError, ctx: BaseContext) => Result,
+): Chain<
+	ErrorKeys<Map> & {
+		"~errorFallback": (error: NamedError, ctx: BaseContext) => Result;
+	},
+	{}
+>;
+export function errorMap(
+	map: Record<string, Declaring>,
+	fallback?: Declaring,
+): unknown {
 	// One context key for each name, so that giving a name again replaces
 	// that entry alone, by the rule for keys that are defined twice.
 	let built: any = chain();
@@ -275,22 +310,28 @@ export function errorMap<const Map extends ErrorHandlers<Map>>(
 	const declared: Record<string, RouteResponses | undefined> = {};
 	let any = false;
 	for (const name of Object.keys(map)) {
-		const entry = (map as any)[name];
+		const entry = map[name]!;
 		built = built.decorate(`error:${name}`, entry);
-		// Every `responses()` around the entry, the innermost first.
-		let said: RouteResponses | undefined;
-		for (const [key, set] of entry[BRINGS_META] ?? []) {
-			if (key === routeResponses) said = set(said ?? {});
-		}
-		declared[name] = said;
+		declared[name] = saidBy(entry);
 		any ||= declared[name] !== undefined;
+	}
+
+	// The fallback is a key of its own, which is no error's: a name is asked
+	// for first, so an entry of any map answers before the fallback of any.
+	const saidByFallback = fallback && saidBy(fallback);
+	if (fallback !== undefined) {
+		built = built.decorate("~errorFallback", fallback);
 	}
 
 	// A map that declares nothing sets no meta, so that the routes after it
 	// do not have any on its account. What it leaves standing is what an
-	// earlier map declared for a name that it gives again: `Undeclared`
-	// names the routes where that matters.
-	if (!any) return built;
+	// earlier map declared for a name that it gives again, or for its
+	// fallback: `Undeclared` names the routes where that matters.
+	if (!any && saidByFallback === undefined) return built;
+
+	if (fallback !== undefined) {
+		built = built.meta(errorFallbackResponses, () => saidByFallback);
+	}
 
 	return built.meta(
 		errorResponses,
@@ -304,4 +345,19 @@ export function errorMap<const Map extends ErrorHandlers<Map>>(
 			return next;
 		},
 	);
+}
+
+// An entry or a fallback, with what `responses()` left on it.
+type Declaring = ((...args: any[]) => unknown) & {
+	[BRINGS_META]?: [unknown, (current: RouteResponses) => RouteResponses][];
+};
+
+// What an entry or a fallback declared that it answers with: every
+// `responses()` around it, the innermost first.
+function saidBy(fn: Declaring): RouteResponses | undefined {
+	let said: RouteResponses | undefined;
+	for (const [key, set] of fn[BRINGS_META] ?? []) {
+		if (key === routeResponses) said = set(said ?? {});
+	}
+	return said;
 }
