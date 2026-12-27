@@ -34,7 +34,7 @@ import {
 import type { Levels } from "./fixture/routes.gen.ts";
 import { changeable, watching } from "./fixture-watching.ts";
 import { fsRoutes, patternOf, routesOf } from "./fs-routes.ts";
-import { rendererPlugins } from "./renderer-plugins.ts";
+import { preBundled, rendererPlugins } from "./renderer-plugins.ts";
 import { formId } from "./server-forms.ts";
 import {
 	exportsOf,
@@ -1597,6 +1597,39 @@ describe("in Vite", () => {
 			// The renderer's package is a part of what is built for the server.
 			expect(config.ssr.noExternal).toEqual(
 				expect.arrayContaining(["@test/preact", "@bartokjs/pages"]),
+			);
+		});
+
+		it("name what the browser imports of the packages for Vite to pre-bundle at the start, when they are installed", () => {
+			expect(
+				preBundled(
+					{
+						renderer: { ...PREACT, browser: "@test/preact/browser" },
+						package: "@test/preact",
+					},
+					"/app/node_modules/@bartokjs/pages/dist/vite.js",
+				),
+			).toEqual([
+				"@test/preact",
+				"@test/preact/browser",
+				"@bartokjs/pages",
+				"@bartokjs/pages/client",
+			]);
+
+			// A renderer of the app's own files, on this package alone.
+			expect(
+				preBundled(
+					{
+						renderer: { ...PREACT, browser: "C:\\app\\src\\browser.ts" },
+						package: "@bartokjs/pages",
+					},
+					"C:\\app\\node_modules\\@bartokjs\\pages\\dist\\vite.js",
+				),
+			).toEqual(["@bartokjs/pages", "@bartokjs/pages/client"]);
+
+			// Linked packages are the app's source to Vite, as they are here.
+			expect(preBundled(given(), "/repo/packages/pages/dist/vite.js")).toEqual(
+				[],
 			);
 		});
 
