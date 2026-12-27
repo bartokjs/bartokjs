@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import { dirname, join, relative, resolve } from "node:path";
 import { normalizePath, type Plugin, type ResolvedConfig } from "vite";
 import { dataPath } from "../payload.ts";
+import type { PagesApi, ResolvedRoute } from "./routes.ts";
 
 /**
  * Options of `prerender()`, which writes pages as files when the app is built.
@@ -13,14 +14,36 @@ export interface PrerenderOptions {
 	 * The paths of the pages, as in a URL: `/`, `/pricing`. The build writes
 	 * `/pricing` as `pricing.html` and `/docs/` as `docs/index.html` into the
 	 * client build, with each page's data file under `_app/data`.
+	 *
+	 * A function receives the app's pages, as `routes()` collected them, and
+	 * returns the paths. It is called once, when the app is built. A page's
+	 * `pattern` is its path in Bartok's notation (`/links/{slug}`), so a
+	 * pattern without a brace is the path of a page without parameters.
+	 *
+	 * @example
+	 * // Every page without a path parameter, and one page for each post.
+	 * paths: async (routes) => [
+	 *   ...routes
+	 *     .map((route) => route.pattern)
+	 *     .filter((pattern) => !pattern.includes("{")),
+	 *   ...(await slugs()).map((slug) => `/blog/${slug}`),
+	 * ],
 	 */
-	paths: readonly string[];
+	paths:
+		| readonly string[]
+		| ((
+				routes: readonly ResolvedRoute[],
+		  ) => readonly string[] | Promise<readonly string[]>);
 	/**
 	 * Writes `404.html` into the client build, for a static file host that
 	 * sends that file for a path without a file. The build requests this path
 	 * for it, `/404` when the option is `true`, and expects an HTML document
 	 * with the status 404 or 200. A catch-all page responds at a path that no
 	 * other page has.
+	 *
+	 * With this option, the build warns about a path of `paths` whose document
+	 * is the same as this one: a client-rendered catch-all page responds with
+	 * the same document, and the status 200, at a path that no page has.
 	 *
 	 * @default false
 	 */
@@ -60,16 +83,20 @@ export interface PrerenderOptions {
 export function prerender(options: PrerenderOptions): Plugin {
 	const notFound =
 		options.notFound === true ? "/404" : options.notFound || undefined;
-	for (const path of [
-		...options.paths,
-		...(notFound === undefined ? [] : [notFound]),
-	]) {
-		if (!path.startsWith("/") || /[?#]/.test(path)) {
+	const check = (path: string) => {
+		if (
+			typeof path !== "string" ||
+			!path.startsWith("/") ||
+			/[?#]/.test(path)
+		) {
 			throw new TypeError(
 				`prerender: ${JSON.stringify(path)} is not a valid page path: a path must begin with a slash, and have no query string and no hash`,
 			);
 		}
-	}
+	};
+	// Those of a function are checked when it is called, in the build.
+	if (typeof options.paths !== "function") options.paths.forEach(check);
+	if (notFound !== undefined) check(notFound);
 	if (options.command === false && options.url === undefined) {
 		throw new TypeError(
 			"prerender: `url` is required when `command` is false, since the plugin starts no server then",
@@ -79,6 +106,8 @@ export function prerender(options: PrerenderOptions): Plugin {
 	let config: ResolvedConfig;
 	// The entries of the server's build, for the command that nobody gave.
 	let entries: string[] = [];
+	// The app's pages, for a function that makes the paths of them.
+	let routes: readonly ResolvedRoute[] = [];
 
 	return {
 		name: "bartok-pages:prerender",
@@ -88,6 +117,14 @@ export function prerender(options: PrerenderOptions): Plugin {
 		// One plugin for the builds of all environments: the server's tells
 		// its entries to the hook that runs after both.
 		sharedDuringBuild: true,
+
+		api: {
+			bartokPages: {
+				routesResolved(all) {
+					routes = all;
+				},
+			} satisfies PagesApi,
+		},
 
 		configResolved(resolved) {
 			config = resolved;
@@ -105,7 +142,19 @@ export function prerender(options: PrerenderOptions): Plugin {
 			async handler(builder) {
 				const { client, ssr } = builder.environments;
 				if (!client) return;
-				if (options.paths.length === 0 && notFound === undefined) return;
+				const paths =
+					typeof options.paths === "function"
+						? await options.paths(routes)
+						: options.paths;
+				if (typeof options.paths === "function") {
+					if (!Array.isArray(paths)) {
+						throw new TypeError(
+							"prerender: `paths` must return an array of page paths",
+						);
+					}
+					paths.forEach(check);
+				}
+				if (paths.length === 0 && notFound === undefined) return;
 				const root = config.root;
 
 				// `vite build` without `--app` has the client alone. Said before
@@ -191,12 +240,14 @@ export function prerender(options: PrerenderOptions): Plugin {
 					// the folder that they are written into.
 					const files: { file: string; body: Uint8Array }[] = [];
 					const wrong: string[] = [];
-					for (const path of options.paths) {
+					const documents: { path: string; body: Uint8Array }[] = [];
+					for (const path of paths) {
 						const page = await ask(new URL(path, at), "text/html");
 						if (typeof page === "string") {
 							wrong.push(`${path}: ${page}`);
 							continue;
 						}
+						documents.push({ path, body: page });
 						files.push({
 							file:
 								path === "/"
@@ -227,6 +278,18 @@ export function prerender(options: PrerenderOptions): Plugin {
 							wrong.push(`${notFound} (the not-found page): ${page}`);
 						} else {
 							files.push({ file: "404.html", body: page });
+							// A path that no page has is answered with a 404, and
+							// fails the build above, unless the catch-all page is
+							// client-rendered: its document is the same at every
+							// path, and says 200.
+							for (const { path, body } of documents) {
+								if (path === notFound || Buffer.compare(body, page) !== 0) {
+									continue;
+								}
+								config.logger.warn(
+									`prerender: ${path} has the same document as the not-found page (${notFound}). A client-rendered catch-all page responds with that document at every path that no other page has, so the path may not be a page's. Check the path, or remove it from \`paths\``,
+								);
+							}
 						}
 					}
 					if (wrong.length > 0) {

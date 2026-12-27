@@ -341,14 +341,14 @@ export interface RoutesOptions {
 	 */
 	clientOnly?: SideFiles | false;
 	/**
-	 * The pages to write as files when the app is built: their paths, or
+	 * The pages to write as files when the app is built: their paths, a
+	 * function that returns the paths from the app's pages, or
 	 * `PrerenderOptions` with the paths, whether to write `404.html`, and how
-	 * to start the built server. The
-	 * build starts the server, requests each page, and stops the server. By
-	 * default, the server is started with `node` and the server build's entry,
-	 * on a free port, which it gets as `PORT`.
+	 * to start the built server. The build starts the server, requests each
+	 * page, and stops the server. By default, the server is started with `node`
+	 * and the server build's entry, on a free port, which it gets as `PORT`.
 	 */
-	prerender?: readonly string[] | PrerenderOptions;
+	prerender?: PrerenderOptions["paths"] | PrerenderOptions;
 	/**
 	 * Writes a `_headers` file into the client build, with a rule that makes
 	 * the files that Vite built immutable. Use it for a host that serves the
@@ -906,6 +906,10 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			}
 
 			return {
+				// `vite build` builds the client and the server, as with
+				// `--app`, which sets no more than this. Not `vite build
+				// --ssr`, which is the server alone.
+				...(env.command === "build" && !env.isSsrBuild && { builder: {} }),
 				// The app answers every request, and Vite serves no
 				// `index.html`.
 				...(given.appType === undefined && { appType: "custom" as const }),
@@ -1072,7 +1076,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	const prerendered =
 		options.prerender === undefined
 			? undefined
-			: "paths" in options.prerender
+			: typeof options.prerender !== "function" && "paths" in options.prerender
 				? options.prerender
 				: { paths: options.prerender };
 

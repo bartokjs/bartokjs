@@ -2,7 +2,7 @@
 // stand-in for a function URL, on `PORT`: a server that makes an event of
 // each request, invokes the function with it, and sends what the function
 // answers. `STREAMED=1` invokes the handler that streams its response. Run
-// with Node, after `vite build --app`.
+// with Node, after `vite build`.
 //
 // The stand-in is the one of the core's own tests of the adapter, with
 // what stands in for the `awslambda` of Lambda's runtime: nothing of AWS

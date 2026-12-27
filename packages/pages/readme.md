@@ -102,9 +102,9 @@ export default function HomePage(props: Levels["(home).page"]["props"]) {
 }
 ```
 
-`vite` starts the development server. `vite build --app` builds the client and the server, and `node dist/server/entry.server.js` starts the built server.
+`vite` starts the development server. `vite build` builds the client and the server, and `node dist/server/entry.server.js` starts the built server.
 
-`pages()` generates two files from the app's pages: `src/routes.gen.ts`, which the server entry imports, and `src/routes.client.gen.ts`, which the browser entry imports. Vite writes them when it starts and when the pages change, so run `vite` or `vite build --app` once before the first type check. Commit both files, so that the type checker can read them in a fresh checkout. Exclude `*.gen.ts` from the app's formatter, because a formatter would format them differently: Add the pattern to `.prettierignore` for Prettier, or to `ignorePatterns` in `.oxfmtrc.json` for Oxfmt.
+`pages()` generates two files from the app's pages: `src/routes.gen.ts`, which the server entry imports, and `src/routes.client.gen.ts`, which the browser entry imports. Vite writes them when it starts and when the pages change, so run `vite` or `vite build` once before the first type check. Commit both files, so that the type checker can read them in a fresh checkout. Exclude `*.gen.ts` from the app's formatter, because a formatter would format them differently: Add the pattern to `.prettierignore` for Prettier, or to `ignorePatterns` in `.oxfmtrc.json` for Oxfmt.
 
 The app's `tsconfig.json` needs these options:
 
@@ -192,7 +192,7 @@ The plugin sets `ssr.noExternal` for this package, so Vite bundles it into the s
 - `build.assetsDir` is `_app/assets`, so the built scripts and style sheets are under `/_app`, next to the app's data and server function addresses. A file in `/_app/assets` has a hash of its content in its name, so it can be cached forever.
 - The client build's `outDir` is `dist/client`, and the server build's `outDir` is `dist/server`. A `build.outDir` at the top of the app's config applies to both builds instead.
 - The server build's `build.copyPublicDir` is `false`. The `public` folder's files are in the client build, and the server build doesn't get a copy.
-- The client build's `build.manifest` is `true`. The server reads each page's scripts and style sheets from Vite's manifest of the client build. `vite build --app` copies the manifest into the server build and then deletes `.vite/manifest.json` from the client build, because a host that serves every file in `dist/client` would serve the manifest too, and the manifest lists the path of every module in the app's source. If the app's config sets `build.manifest` for the client build, the manifest stays in the client build.
+- The client build's `build.manifest` is `true`. The server reads each page's scripts and style sheets from Vite's manifest of the client build. `vite build` copies the manifest into the server build and then deletes `.vite/manifest.json` from the client build, because a host that serves every file in `dist/client` would serve the manifest too, and the manifest lists the path of every module in the app's source. If the app's config sets `build.manifest` for the client build, the manifest stays in the client build.
 
 `pages()` also defines two values for the app's code, in every environment. They have the names and the values that vavite defines, so an app can have both plugins:
 
@@ -387,9 +387,22 @@ After the server and the client are built, the build starts the built server, re
 - `/` is written as `index.html`, `/pricing` as `pricing.html`, and a path with a trailing slash, such as `/docs/`, as `docs/index.html`.
 - A page's data is written to the path that the browser requests when a reader navigates to the page: `_app/data/pricing/data.json`. A page without server data has no data file.
 - A response that isn't an HTML document with the status 200 fails the build, and the error names the path and the status. A redirect fails the build too.
-- A client-rendered page's shell has the status 200 for every path that the page matches. If the app has a client-rendered catch-all page, a mistyped path in the list is written as that page's shell, and the build doesn't fail.
+- A client-rendered page's shell has the status 200 for every path that the page matches. If the app has a client-rendered catch-all page, a mistyped path in the list is written as that page's shell, and the build doesn't fail. With `notFound`, the build warns about a path whose document is the same as `404.html`.
 - The build doesn't follow links. It writes the paths in the list and nothing else.
 - A path in the list can't have a query string or a hash. A prerendered file is the same for every query string, and its content is what the server rendered for the path alone. A page that depends on the query string must read it in the browser, in a `clientLoad`. If the page has nothing worth showing before the `clientLoad` has run, make it client-rendered; see [Rendering modes](#rendering-modes).
+
+The list can also be a function. The build calls it once with the app's pages, and it returns the paths. Each page has its `pattern`, which is the page's path in Bartok's notation (`/links/{slug}`), its file (`page`), its `layouts`, and its `mode`. The function can be `async`.
+
+```ts
+// vite.config.ts
+pages({
+  // Every page without a path parameter.
+  prerender: (routes) =>
+    routes
+      .map((route) => route.pattern)
+      .filter((pattern) => !pattern.includes("{")),
+});
+```
 
 The server is started with `node` and the server build's entry (`node dist/server/entry.server.js`), on a free port. The process has two more environment variables: `PORT`, which `serve()` reads when it's called without a `port`, and `BARTOK_PAGES_PRERENDER`, which is `"1"`. Pass an object to start the server another way:
 
@@ -421,14 +434,20 @@ An app whose pages are all prerendered can be deployed to a static file host, wi
 // vite.config.ts
 pages({
   prerender: {
-    paths: ["/", "/pricing", ...slugs.map((slug) => `/links/${slug}`)],
+    paths: (routes) => [
+      // Every page without a path parameter.
+      ...routes
+        .map((route) => route.pattern)
+        .filter((pattern) => !pattern.includes("{")),
+      ...slugs.map((slug) => `/links/${slug}`),
+    ],
     notFound: true,
   },
 });
 ```
 
 - **The app still needs a server entry.** The build starts the built server to request the pages, and nothing runs the server after the build. The server entry from [Setup](#setup) works unchanged. `staticFiles()` is optional in it, because the host serves the files.
-- **Every page must be in `paths`,** and a page with a parameter in its path must be there once for each value. A path that isn't in the list has no file, so the host can't serve the page at its URL. Vite's config can import the module that has the values, as `slugs` above.
+- **Every page must be in `paths`,** and a page with a parameter in its path must be there once for each value. A path that isn't in the list has no file, so the host can't serve the page at its URL. The function above returns the pattern of each page without a parameter, which is that page's path, so a new page is prerendered without a change to the config. Vite's config can import the module that has a parameter's values, as `slugs` above.
 - **A `serverLoad` runs when the app is built.** Its data is in the page's file and in the page's data file. Server forms, mutations, and queries need a server, so they don't work on a static site.
 - **Pages can be hydrated or client-rendered.** By default, a page's file has the HTML that the server rendered. With `mode: () => "client"`, every file is a shell, and the browser renders the page; see [Rendering modes](#rendering-modes).
 - **`notFound: true` writes `404.html`.** The build requests `/404` and writes the response as `404.html`. The response must be an HTML document, with the status 404 or 200. Add a catch-all page at the root, `[...notFound].page.tsx`, to respond at that path, or name a page's path with `notFound: "/not-found"`. Hosts such as [Cloudflare Pages](https://developers.cloudflare.com/pages/configuration/serving-pages/) and [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-custom-404-page-for-your-github-pages-site) send `404.html` for a path that has no file.
@@ -528,7 +547,7 @@ An app that was built with Vite and a client-side router changes in these places
 - **A plain `<a>` loads a document.** Some routers, such as preact-iso, navigate in the browser for every link on the page. Bartok Pages does that for the renderer's `Link`, and for the links inside a `LinkContainer`. A link that wasn't converted still works, with a full page load, so everything that the app kept in memory is lost on it.
 - **`useParams()` comes from the renderer** (`@bartokjs/react` or `@bartokjs/preact`), and returns the path parameters of the component's page. A load function has them in its argument. See [Loading data in the browser](#loading-data-in-the-browser).
 - **A layout stays mounted** while the visitor navigates between its pages. State that must survive a navigation between pages belongs in a layout's component.
-- **The build command is `vite build --app`**, which builds the client and the server. `vite build` only builds the client.
+- **`vite build` builds the client and the server.** `pages()` sets Vite's `builder` option, which is what `vite build --app` does. A single-page app (`spa: true`) only has the client build.
 - **The client build is in `dist/client`**, and not in `dist`. A deploy script that uploaded `dist` must upload `dist/client`. The build doesn't delete the files that an earlier build left in `dist` itself.
 
 ## Serving the client build's files
@@ -718,7 +737,7 @@ if (command === "build") {
 ```
 
 - **The entry's default export returns the response.** In development, the plugin's module runner calls it for every request. `createFastlyHandler()` makes that function. `createFastlyListener()` makes a listener for Fastly's `fetch` event, which responds through the event.
-- **A service has no file system**, so `staticFiles()` doesn't work there. [Fastly's static publisher](https://github.com/fastly/compute-js-static-publish) puts the client build's files into a KV Store (`compute-js-static-publish publish-content`, after `vite build --app`), and its `PublisherServer` serves them. The service must look for a file before it runs the app: A prerendered page is a file, and its page's route would respond otherwise. In the publisher's config, `autoExt: [".html"]` serves `pricing.html` at `/pricing`, and `staticItems: ["/_app/assets/"]` gives Vite's files a long `max-age`. `PublisherServer` sends a compressed file without `vary: accept-encoding`, so add that header to its responses, as the example does.
+- **A service has no file system**, so `staticFiles()` doesn't work there. [Fastly's static publisher](https://github.com/fastly/compute-js-static-publish) puts the client build's files into a KV Store (`compute-js-static-publish publish-content`, after `vite build`), and its `PublisherServer` serves them. The service must look for a file before it runs the app: A prerendered page is a file, and its page's route would respond otherwise. In the publisher's config, `autoExt: [".html"]` serves `pricing.html` at `/pricing`, and `staticItems: ["/_app/assets/"]` gives Vite's files a long `max-age`. `PublisherServer` sends a compressed file without `vary: accept-encoding`, so add that header to its responses, as the example does.
 - **`fastly()` comes before `pages()` when the app prerenders.** The plugin then compiles the service before the build requests the pages. The prerender command publishes the files and starts the compiled service: `compute-js-static-publish publish-content --local && fastly compute serve --file dist/server/app.wasm --addr 127.0.0.1:4173`, with `url: "http://127.0.0.1:4173"`. Publish again after the build, so the KV Store has the prerendered pages.
 - **Fastly's local server gives a request 128 MB of memory.** In development, React is over that limit unless `keepProcessEnv` is `false`, which loads one of React's two builds, and the pre-bundled dependencies are minified. Both settings are in the config above.
 - **Every request runs in its own instance of the service.** Module-level state lasts for one request, so an in-memory store is empty for every request. Keep such state in one of Fastly's stores, like a KV Store. [Fastly Compute](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/fastly-compute.md) describes this limit and the platform's other limits.
@@ -878,7 +897,7 @@ The difference is how the request is sent:
 
 ## Server functions in a build
 
-A build only includes the server functions that the browser's code uses. `vite build --app` builds the client first, and then the server. A server form, a mutation, or a query has a route in the server build when its ID is in the client build.
+A build only includes the server functions that the browser's code uses. `vite build` builds the client first, and then the server. A server form, a mutation, or a query has a route in the server build when its ID is in the client build.
 
 - **A function that nothing uses has no route.** Its module isn't in the server build either, unless something else imports the module. The same goes for a function that's only used by a page whose mode is `"none"`, and for one that's only used behind a condition that's false in the build (`if (import.meta.env.DEV)`), because the bundler removes that code from the client build.
 - **A function with `keepUntil` always has a route.** Use it for a function that only the tabs from before a deploy still call. See [Deploying a new version](#deploying-a-new-version).

@@ -1705,6 +1705,24 @@ describe("in Vite", () => {
 			).toBeUndefined();
 		});
 
+		it("has `vite build` build the client and the server, as with `--app`", async () => {
+			// What `--app` sets, which makes a builder of every environment.
+			expect((await resolve()).builder).toBeDefined();
+			// The server alone is still the server alone.
+			expect((await resolve({ build: { ssr: true } })).builder).toBeUndefined();
+
+			const served = await resolveConfig(
+				{
+					root,
+					configFile: false,
+					logLevel: "silent",
+					plugins: [renderer(), fsRoutes(), routes()],
+				},
+				"serve",
+			);
+			expect(served.builder).toBeUndefined();
+		});
+
 		it("says the command and the environment to the app's code", async () => {
 			const built = await resolve();
 			expect(built.environments.client!.define).toMatchObject({

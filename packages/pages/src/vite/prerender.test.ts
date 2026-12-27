@@ -11,9 +11,10 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createBuilder } from "vite";
+import { createBuilder, createLogger } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prerender, type PrerenderOptions } from "./prerender.ts";
+import type { PagesApi, ResolvedRoute } from "./routes.ts";
 
 // A server that is no app with pages: what the plugin asks of one is its
 // answers. Built, it listens where `PORT` says, as `serve()` does, and
@@ -33,6 +34,10 @@ const FILES: Record<string, string> = {
 				response
 					.writeHead(path === "/404" ? 404 : 200, { "content-type": "text/html" })
 					.end(html("not found at " + path));
+			} else if (path.startsWith("/shell/")) {
+				// As a catch-all page that the browser renders: one document
+				// for every path.
+				response.writeHead(200, { "content-type": "text/html" }).end(html("shell"));
 			} else if (path === "/moved") {
 				response.writeHead(302, { location: "/pricing" }).end();
 			} else if (path === "/text") {
@@ -73,12 +78,29 @@ afterAll(async () => {
 	await rm(root, { recursive: true, force: true });
 });
 
-async function build(options: PrerenderOptions): Promise<void> {
+// What the builds warned of.
+const warnings: string[] = [];
+
+async function build(
+	options: PrerenderOptions,
+	// The app's pages, as `routes()` tells every plugin.
+	pages?: readonly ResolvedRoute[],
+): Promise<void> {
+	const plugin = prerender(options);
+	if (pages) {
+		await (plugin.api as { bartokPages: PagesApi }).bartokPages.routesResolved!(
+			pages as ResolvedRoute[],
+		);
+	}
 	const builder = await createBuilder({
 		root,
 		configFile: false,
 		logLevel: "silent",
-		plugins: [prerender(options)],
+		customLogger: {
+			...createLogger("silent"),
+			warn: (message) => void warnings.push(message),
+		},
+		plugins: [plugin],
 		environments: {
 			client: {
 				build: {
@@ -258,6 +280,61 @@ describe("pages written as files when the app is built", () => {
 		expect(() => prerender({ paths: [], notFound: "404" })).toThrow(
 			'"404" is not a valid page path',
 		);
+	});
+
+	it("warns of a path that has the not-found page's own document, which a catch-all page of the browser answers with", async () => {
+		warnings.length = 0;
+		await build({
+			paths: ["/pricing", "/shell/typo", "/shell/404"],
+			notFound: "/shell/404",
+		});
+
+		// Written all the same.
+		expect(await written("shell/typo.html")).toContain("shell");
+		expect(await written("404.html")).toContain("shell");
+		expect(warnings).toEqual([
+			"prerender: /shell/typo has the same document as the not-found page (/shell/404). A client-rendered catch-all page responds with that document at every path that no other page has, so the path may not be a page's. Check the path, or remove it from `paths`",
+		]);
+
+		// Nothing to compare with when no not-found page is written.
+		warnings.length = 0;
+		await build({ paths: ["/shell/typo", "/shell/other"] });
+		expect(warnings).toEqual([]);
+	});
+
+	it("asks a function for the paths, with the app's pages", async () => {
+		const page = (pattern: string) =>
+			({ pattern, page: `src/routes${pattern}.page.tsx` }) as ResolvedRoute;
+		const given: string[][] = [];
+
+		await build(
+			{
+				paths: async (routes) => {
+					given.push(routes.map((route) => route.pattern));
+					await Promise.resolve();
+					return routes
+						.map((route) => route.pattern)
+						.filter((pattern) => !pattern.includes("{"))
+						.concat("/docs/");
+				},
+			},
+			[page("/pricing"), page("/links/{slug}"), page("/{+rest}")],
+		);
+
+		expect(given).toEqual([["/pricing", "/links/{slug}", "/{+rest}"]]);
+		expect(await written("pricing.html")).toContain("/pricing text/html");
+		expect(await written("docs/index.html")).toContain("/docs/ text/html");
+
+		// Without `routes()` there are no pages to give.
+		await build({ paths: (routes) => routes.map((route) => route.pattern) });
+
+		// What it returns is checked as a list is.
+		await expect(build({ paths: () => ["pricing"] })).rejects.toThrow(
+			'"pricing" is not a valid page path',
+		);
+		await expect(
+			build({ paths: (() => "/pricing") as unknown as () => string[] }),
+		).rejects.toThrow("prerender: `paths` must return an array of page paths");
 	});
 
 	it("fails the build for a page that is not answered with a document, says which, and writes none", async () => {

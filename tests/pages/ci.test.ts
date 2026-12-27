@@ -191,7 +191,7 @@ function build(renderer: string, worker: boolean): Promise<void> {
 	const key = `${renderer} ${String(worker)}`;
 	let done = builds.get(key);
 	if (!done) {
-		const building = run([VITE, "build", "--app"], {
+		const building = run([VITE, "build"], {
 			RENDERER: renderer,
 			NODE_ENV: "production",
 			...(worker && { TARGET: "workerd" }),
@@ -351,7 +351,7 @@ function suite(renderer: string, mode: Mode) {
 					TARGET: "cloudflare",
 					WRANGLER_SEND_METRICS: "false",
 				};
-				const building = run([VITE, "build", "--app"], env);
+				const building = run([VITE, "build"], env);
 				if ((await building.exited) !== 0) {
 					throw new Error("The build failed:\n" + building.output.join(""));
 				}
@@ -391,7 +391,7 @@ function suite(renderer: string, mode: Mode) {
 						path.delimiter +
 						(process.env.PATH ?? ""),
 				};
-				const building = run([VITE, "build", "--app"], env);
+				const building = run([VITE, "build"], env);
 				if ((await building.exited) !== 0) {
 					throw new Error("The build failed:\n" + building.output.join(""));
 				}
