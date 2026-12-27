@@ -3,6 +3,7 @@
 // of the browser is given to it, so it runs in a test as it is.
 import { parse } from "devalue";
 import { ACTION } from "./form.ts";
+import { MARKUP_REVIVERS } from "./markup.ts";
 import { LoadedOutcome, RedirectOutcome, RefusedOutcome } from "./outcome.ts";
 import {
 	dataPath,
@@ -764,7 +765,7 @@ export function createClient(options: ClientOptions): Client {
 			// says 200 for everything that it has, and a failure has its
 			// status in the body.
 			status = response.status;
-			const value: unknown = parse(await response.text());
+			const value: unknown = parse(await response.text(), MARKUP_REVIVERS);
 			return isOurs(value) ? { status, payload: value } : { status };
 		} catch {
 			return { status };
@@ -1179,7 +1180,7 @@ export function createClient(options: ClientOptions): Client {
 					headers: { accept: "application/json" },
 				});
 				status = response.status;
-				const value: unknown = parse(await response.text());
+				const value: unknown = parse(await response.text(), MARKUP_REVIVERS);
 				if (isPayload(value)) got = value;
 				others = !isOurs(value);
 			} catch {

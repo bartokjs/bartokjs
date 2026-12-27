@@ -56,6 +56,7 @@ export {
 	type ServerFormOptions,
 	type ServerFunctionOptions,
 } from "./server-form.ts";
+export { markup, type Markup } from "./markup.ts";
 export { refusal, RefusalResponse } from "./refusal.ts";
 export { serverMutation, serverQuery } from "./server-call.ts";
 export {

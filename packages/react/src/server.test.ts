@@ -1,6 +1,7 @@
 // React on the server: a stream, or a page that is whole.
 import {
 	stillForms,
+	stillMarkups,
 	stillNavigation,
 	stillRefetch,
 	type Part,
@@ -39,6 +40,7 @@ const reach = (): Reach => ({
 	navigation: stillNavigation("http://app.test/here"),
 	forms: stillForms(undefined),
 	refetch: stillRefetch(),
+	markups: stillMarkups(),
 	params: { slug: "here" },
 });
 
@@ -78,6 +80,7 @@ describe("where a component is", () => {
 						navigation: stillNavigation("http://app.test/here?a=1#part"),
 						forms: stillForms(undefined),
 						refetch: stillRefetch(),
+						markups: stillMarkups(),
 						params: {},
 					},
 					createElement(Where),

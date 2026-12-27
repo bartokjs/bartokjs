@@ -38,6 +38,14 @@ export {
 } from "./refetch.ts";
 export { hotExportsOf } from "./hot.ts";
 export {
+	MARKUP_ATTRIBUTE,
+	sameMarkup,
+	stillMarkups,
+	type Markup,
+	type Markups,
+	type ShownMarkup,
+} from "./markup.ts";
+export {
 	follow,
 	followed,
 	followIn,

@@ -18,8 +18,9 @@ import type * as p1 from "./routes/broken/(broken).page.tsx";
 import type * as p2 from "./routes/crash/(crash).page.tsx";
 import type * as p3 from "./routes/guestbook/(guestbook).page.tsx";
 import type * as p4 from "./routes/held/(held).page.tsx";
-import type * as p5 from "./routes/slow/(slow).page.tsx";
-import type * as p6 from "./routes/[...notFound].page.tsx";
+import type * as p5 from "./routes/markup/(markup).page.tsx";
+import type * as p6 from "./routes/slow/(slow).page.tsx";
+import type * as p7 from "./routes/[...notFound].page.tsx";
 
 // Each level's chain: its hooks and its before-load, after the chains of
 // the levels around it. The outermost chain is the one that the app uses
@@ -35,8 +36,9 @@ const ap1 = () => import("./routes/broken/(broken).page.tsx?assets");
 const ap2 = () => import("./routes/crash/(crash).page.tsx?assets");
 const ap3 = () => import("./routes/guestbook/(guestbook).page.tsx?assets");
 const ap4 = () => import("./routes/held/(held).page.tsx?assets");
-const ap5 = () => import("./routes/slow/(slow).page.tsx?assets");
-const ap6 = () => import("./routes/[...notFound].page.tsx?assets");
+const ap5 = () => import("./routes/markup/(markup).page.tsx?assets");
+const ap6 = () => import("./routes/slow/(slow).page.tsx?assets");
+const ap7 = () => import("./routes/[...notFound].page.tsx?assets");
 
 /**
  * The types of each page and layout: the context of its before-load and of
@@ -74,6 +76,11 @@ export interface Levels {
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["held/(held).page"]["props"], PathParams<"/held">>;
 	};
+	"markup/(markup).page": {
+		ctx: CtxOf<typeof base> & { params: PathParams<"/markup"> };
+		props: Levels["layout"]["props"] & DataOf<typeof p5.serverLoad>;
+		head: HeadOf<Levels["markup/(markup).page"]["props"], PathParams<"/markup">>;
+	};
 	"slow/(slow).page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"/slow"> };
 		props: Levels["layout"]["props"];
@@ -81,7 +88,7 @@ export interface Levels {
 	};
 	"[...notFound].page": {
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p6.serverLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p7.serverLoad>;
 		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
 	};
 }
@@ -168,12 +175,23 @@ export const pages = plugin<Outside>()
 	)
 	.use(
 		page({
-			pattern: "/slow",
+			pattern: "/markup",
 			id: 5,
 			renderer: r0,
 			layouts: [l0],
-			page: () => import("./routes/slow/(slow).page.tsx"),
+			page: () => import("./routes/markup/(markup).page.tsx"),
 			assets: [entry, al0, ap5],
+			forms: f0,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/slow",
+			id: 6,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/slow/(slow).page.tsx"),
+			assets: [entry, al0, ap6],
 			data: false,
 			forms: f0,
 		}),
@@ -181,11 +199,11 @@ export const pages = plugin<Outside>()
 	.use(
 		page({
 			pattern: "{+notFound}",
-			id: 6,
+			id: 7,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/[...notFound].page.tsx"),
-			assets: [entry, al0, ap6],
+			assets: [entry, al0, ap7],
 			forms: f0,
 		}),
 	);

@@ -35,6 +35,8 @@ import type { Rendered } from "./renderer.ts";
  * `serverRender`). A part is what the renderer's stream gives at one time,
  * however many chunks it comes in: a chunk can end in the middle of a tag,
  * and a part does not.
+ * @param late Returns HTML to write after the root element, called when the
+ * page has been rendered in full: for a stream, when the stream has ended.
  */
 export function renderDocument(
 	root: Rendered,
@@ -44,6 +46,7 @@ export function renderDocument(
 	nonce?: string,
 	early: boolean = typeof root !== "string",
 	beforeFlush?: () => string,
+	late?: () => string,
 ): Rendered {
 	const build =
 		data === undefined
@@ -67,10 +70,10 @@ export function renderDocument(
 	const before = early ? `${top}${block}` : top;
 	const open = `<div id="root">`;
 	// All there at once: what is to be seen comes first.
-	const after = early ? `</div>${bottom}` : `</div>${block}${bottom}`;
+	const after = () => `</div>${early ? "" : block}${late?.() ?? ""}${bottom}`;
 
 	if (typeof root === "string") {
-		return before + (beforeFlush?.() ?? "") + open + root + after;
+		return before + (beforeFlush?.() ?? "") + open + root + after();
 	}
 
 	const encoder = new TextEncoder();
@@ -90,7 +93,7 @@ export function renderDocument(
 			async pull(controller) {
 				const { done, value } = await reader.read();
 				if (done) {
-					controller.enqueue(encoder.encode(after));
+					controller.enqueue(encoder.encode(after()));
 					controller.close();
 				} else {
 					controller.enqueue(value);
@@ -144,7 +147,7 @@ export function renderDocument(
 			if (said) controller.enqueue(encoder.encode(said));
 			for (const chunk of part) controller.enqueue(chunk);
 			if (read.done) {
-				controller.enqueue(encoder.encode(after));
+				controller.enqueue(encoder.encode(after()));
 				controller.close();
 			}
 		},

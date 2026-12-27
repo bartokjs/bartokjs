@@ -21,6 +21,7 @@ import {
 } from "./client.ts";
 import { start } from "./browser.ts";
 import { stillForms } from "./form.ts";
+import { stillMarkups } from "./markup.ts";
 import { redirect, refused } from "./outcome.ts";
 import { stillNavigation } from "./navigation.ts";
 import type { PagePayload } from "./payload.ts";
@@ -83,6 +84,7 @@ const rendered = (shown: Shown) =>
 			navigation: stillNavigation(shown.url),
 			forms: stillForms(shown.payload.form),
 			refetch: stillRefetch(),
+			markups: stillMarkups(),
 			params: shown.payload.params,
 		},
 		{},
@@ -472,6 +474,7 @@ describe("the page of a document that has no payload", () => {
 						navigation: stillNavigation(shown.url),
 						forms: stillForms(undefined),
 						refetch: stillRefetch(),
+						markups: stillMarkups(),
 						params: shown.payload.params,
 					},
 					{},

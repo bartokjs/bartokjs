@@ -3,6 +3,7 @@
 // loads, the payload, the document, the client) is the same whichever
 // library renders.
 import type { Forms } from "./form.ts";
+import type { Markups } from "./markup.ts";
 import type { Navigation } from "./navigation.ts";
 import type { Part } from "./plan.ts";
 import type { Refetch } from "./refetch.ts";
@@ -35,6 +36,13 @@ export interface Reach {
 	 * parameters in `Source.params()`.
 	 */
 	readonly params: Readonly<Record<string, string>>;
+	/**
+	 * The `markup()` values of the page: what a `<Markup>` component renders
+	 * a value with. On the server, it has the ID of each value that the
+	 * document refers to. In the browser, it reads such a value's HTML from
+	 * the element that the server rendered.
+	 */
+	readonly markups: Markups;
 }
 
 /** A renderer's result on the server: the whole page, or a stream. */

@@ -9,6 +9,7 @@ import {
 	type FormIssue,
 	type Forms,
 	type FormValues,
+	type Markups,
 	type NavigateOptions,
 	type Navigation,
 	type Reach,
@@ -21,6 +22,7 @@ import {
 const NavigationContext = createContext<Navigation | undefined>(undefined);
 const FormsContext = createContext<Forms | undefined>(undefined);
 const RefetchContext = createContext<Refetch | undefined>(undefined);
+const MarkupsContext = createContext<Markups | undefined>(undefined);
 // The URL of the page that the components are parts of, where it is not
 // the navigation's to say: in the browser.
 const PageContext = createContext<string | undefined>(undefined);
@@ -31,8 +33,8 @@ const ParamsContext = createContext<
 
 /**
  * Wraps an element in the contexts that a page's components use: the
- * navigation, the forms, the refetching, and the page's URL and path
- * parameters.
+ * navigation, the forms, the refetching, the `markup()` values, and the
+ * page's URL and path parameters.
  *
  * @param page The URL of the page that the element renders, in the browser.
  * @param params The path parameters of that page, in the browser.
@@ -52,9 +54,13 @@ export function within(
 				RefetchContext.Provider,
 				{ value: reach.refetch },
 				h(
-					PageContext.Provider,
-					{ value: page },
-					h(ParamsContext.Provider, { value: params }, children),
+					MarkupsContext.Provider,
+					{ value: reach.markups },
+					h(
+						PageContext.Provider,
+						{ value: page },
+						h(ParamsContext.Provider, { value: params }, children),
+					),
 				),
 			),
 		),
@@ -77,6 +83,16 @@ export function useNavigation(): Navigation {
 	}
 
 	return navigation;
+}
+
+/** Returns the `markup()` values of the component's page. */
+export function useMarkups(): Markups {
+	const markups = useContext(MarkupsContext);
+	if (!markups) {
+		throw new Error("<Markup> was rendered outside a page");
+	}
+
+	return markups;
 }
 
 /** Result of `useLocation()`. */

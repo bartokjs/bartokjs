@@ -34,6 +34,13 @@ import {
 } from "./navigation.ts";
 import { setCaller } from "./call.ts";
 import { withoutAction, type FormResult, type Forms } from "./form.ts";
+import {
+	documentMarkupsIn,
+	MARKUP_ATTRIBUTE,
+	MARKUP_REST_ID,
+	MARKUP_REVIVERS,
+	type MarkupHost,
+} from "./markup.ts";
 import { BUILD_ID_NAME, NONCE_PROPERTY, type PagePayload } from "./payload.ts";
 import { headOf, plan, thrownAt, type Level, type Part } from "./plan.ts";
 import type { ClientHooks } from "./plugin.ts";
@@ -110,7 +117,9 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		return over ? { ...module, ...over } : module;
 	};
 	const block = document.getElementById("bartok-pages-data");
-	const payload = block ? (parse(block.textContent) as PagePayload) : undefined;
+	const payload = block
+		? (parse(block.textContent, MARKUP_REVIVERS) as PagePayload)
+		: undefined;
 	const client = createClient({
 		...rest,
 		// The document says which build it is of. A script that said it would
@@ -391,6 +400,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 			get params() {
 				return client.current()?.payload.params ?? {};
 			},
+			markups: documentMarkupsIn(browserMarkupHost()),
 		},
 		rendered,
 	);
@@ -720,6 +730,18 @@ export function browserHost(): Host {
 			// its path.
 			announcer.textContent = document.title || location.pathname;
 		},
+	};
+}
+
+/**
+ * Returns the document, in the shape that the `markup()` values need (a
+ * `MarkupHost`).
+ */
+export function browserMarkupHost(): MarkupHost {
+	return {
+		rendered: (id) =>
+			document.querySelector(`[${MARKUP_ATTRIBUTE}="${id}"]`)?.innerHTML,
+		rest: () => document.getElementById(MARKUP_REST_ID)?.textContent,
 	};
 }
 
