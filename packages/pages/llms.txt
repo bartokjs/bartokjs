@@ -1,0 +1,72 @@
+# Bartok Pages
+
+> Bartok Pages is a metaframework built on top of Bartok and Vite: pages with layouts, data loading, server functions, and client-side navigation. The package is `@bartokjs/pages` on npm, and the UI library comes from a renderer package: `@bartokjs/react` or `@bartokjs/preact`.
+
+The links below are relative to this file. The pages are Markdown files in the package's `docs` folder, so an installed package has them in `node_modules/@bartokjs/pages/docs`.
+
+Bartok Pages differs from Next.js, React Router, and TanStack Start in these ways:
+
+- A page is a file in `src/routes` whose name ends with `.page.tsx`: `links/[slug].page.tsx` is at `/links/{slug}`. A layout is `layout.tsx`. A `page.tsx` in a folder isn't a page.
+- A name in parentheses isn't part of the path, so `(home).page.tsx` is the index page of its folder. `[...rest].page.tsx` is a catch-all.
+- A page loads its data in `serverLoad` on the server, or in `clientLoad` in the browser. There's no `loader` export. The component receives the data as its props, and `Levels["links/[slug].page"]["props"]` from `src/routes.gen.ts` is their type.
+- A page or a layout can only export the names that Bartok Pages reads (`default`, `serverLoad`, `clientLoad`, `serverHooks`, `head`, `Boundary`, and a few more), and types. Any other export fails the build.
+- The document's title and tags are the `head` export of a page or a layout. There's no component and no hook for the head.
+- A link is the renderer's `Link`, from `@bartokjs/react` or `@bartokjs/preact`. A plain `<a>` loads a new document. The hooks (`useParams()`, `useLocation()`, `useNavigate()`, `useForm()`) come from the renderer too.
+- A guard is a Bartok hook: a layout's `serverHooks` export is a Bartok chain, and it runs for the pages under the layout and for their data.
+- A server function is a `const` at the top level of a module under `src`, created with `serverForm()`, `serverMutation()`, or `serverQuery()`. There's no `"use server"` directive.
+- `src/routes.gen.ts` and `src/routes.client.gen.ts` are generated from the files in `src/routes`. Don't edit them. Vite writes them again when it starts and when the pages change.
+- `vite build` builds the client and the server.
+
+## Start here
+
+- [Setup](docs/setup.md): the Vite config, the two entries, the first page, and the instructions for a coding agent
+- [Server, static site, or single-page app](docs/choosing-a-setup.md): which of the three setups an app needs
+- [Coming from a Vite single-page app](docs/coming-from-a-vite-single-page-app.md): what changes for an app that had an `index.html` and a client-side router
+
+## Pages
+
+- [Pages and layouts](docs/pages-and-layouts.md): file names, path parameters, and everything that a page or a layout can export
+- [Loading data in the browser](docs/loading-data-in-the-browser.md): `clientLoad`, `clientBeforeLoad`, and the path parameters in a component
+- [Rendering modes](docs/rendering-modes.md): server-rendered and hydrated pages, client-rendered pages, and shells
+- [Render options](docs/render-options.md): `renderOptions`, and a page that must not be streamed
+- [Running a script before the first paint](docs/running-a-script-before-the-first-paint.md): an inline script in the head, for a dark mode
+- [Navigating outside a component](docs/navigating-outside-a-component.md): the navigation that `start()` returns
+- [Refetching a page's data](docs/refetching-a-pages-data.md): `useRefetch()`, on demand, at an interval, or when the visitor returns
+- [The app's context in the pages' types](docs/app-context.md): a session or another hook before the pages, in every level's types
+- [Server-only and client-only files](docs/server-only-and-client-only-files.md): `*.server.*` and `*.client.*`
+- [Trailing slashes](docs/trailing-slashes.md): a single URL for every page
+- [Localized routes](docs/localized-routes.md): a URL for each language's version of a page
+- [Content security policy](docs/content-security-policy.md): a nonce for the document's scripts and styles
+
+## Server functions
+
+- [Server forms](docs/server-forms.md): `serverForm()` and `useForm()`, for forms that work without a script
+- [Mutations](docs/mutations.md): `serverMutation()`, a server function that the browser calls with a value
+- [Queries](docs/queries.md): `serverQuery()`, a server function that the browser calls with a GET
+- [Using a query library](docs/using-a-query-library.md): mutations and queries with TanStack Query
+- [Server functions in a build](docs/server-functions-in-a-build.md): which server functions the server build includes
+- [Deploying a new version](docs/deploying-a-new-version.md): tabs that still run the old version, and changing, moving, or removing a server function
+
+## Building and deploying
+
+- [Prerendering pages](docs/prerendering-pages.md): pages that the build writes as files
+- [Static sites](docs/static-sites.md): every page prerendered, with no server at run time
+- [Single-page apps](docs/single-page-apps.md): `pages({ spa: true })`, with Vite's `index.html` and no server entry
+- [Serving the client build's files](docs/serving-the-client-builds-files.md): `staticFiles()`, and a platform that serves the files itself
+- [The runtime's own server in development](docs/runtime-server-in-development.md): Bun's server, Deno's server, or uWebSockets.js beside Vite
+- [Cloudflare Workers](docs/cloudflare-workers.md): the setup with Cloudflare's Vite plugin
+- [Fastly Compute](docs/fastly-compute.md): the setup with `vite-plugin-fastly` and Fastly's static publisher
+- [Hot reloading on the server](docs/hot-reloading-on-the-server.md): a connection pool or a store that survives an edit
+- [Vite config defaults](docs/vite-config-defaults.md): what `pages()` sets in Vite's config
+- [The package's entries](docs/package-entries.md): `@bartokjs/pages` and its four other entries
+
+## Extending Bartok Pages
+
+- [Writing a plugin](docs/writing-a-plugin.md): routes, hooks, a component around every page, and HTML in a streamed document
+- [Reserved paths and query parameters](docs/reserved-paths-and-query-parameters.md): `/_app`, and the query parameters that Bartok Pages uses
+
+## Optional
+
+- [`@bartokjs/react`](https://github.com/bartokjs/bartokjs/tree/main/packages/react): the React renderer, with the hooks and the link component. An installed package has its documentation in `node_modules/@bartokjs/react/readme.md`
+- [`@bartokjs/preact`](https://github.com/bartokjs/bartokjs/tree/main/packages/preact): the Preact renderer, with the same hooks and link component. An installed package has its documentation in `node_modules/@bartokjs/preact/readme.md`
+- [`bartokjs`](https://github.com/bartokjs/bartokjs/tree/main/packages/bartokjs): Bartok, the server framework that an app's server is written with. An installed package has an index of its documentation in `node_modules/bartokjs/llms.txt`

@@ -441,7 +441,7 @@ const app = bartok()
 - **Only the routes after `localizedRoutes()` are affected.** Put it after `cors()`, so that the redirects have the CORS headers.
 - **The typed client knows each route by its own pattern**, and not by its addresses.
 - **`@bartokjs/openapi` lists the addresses** when `openapi()` comes before `localizedRoutes()`, each as a path of its own beside the route's pattern. When it comes after, the document has the routes' own patterns only. See [An OpenAPI document with the addresses only](#an-openapi-document-with-the-addresses-only) for a document without the routes' patterns.
-- **In Bartok Pages**, give the addresses to the `pages()` plugin in place of using `localizedRoutes()` yourself. The server then renders each page at its addresses, and the browser navigates between them without loading a document. The plugin's `localized` option names a module with the options of `localizedRoutes()`. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#localized-routes) in the Bartok Pages readme for the setup.
+- **In Bartok Pages**, give the addresses to the `pages()` plugin in place of using `localizedRoutes()` yourself. The server then renders each page at its addresses, and the browser navigates between them without loading a document. The plugin's `localized` option names a module with the options of `localizedRoutes()`. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/localized-routes.md) in the Bartok Pages readme for the setup.
 
 ## Matching a path in the browser
 

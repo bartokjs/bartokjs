@@ -1,0 +1,18 @@
+# The app's context in the pages' types
+
+Everything that the app adds to the context before the pages, like a session, is available to every level at run time. To have it in the levels' types as well, put those hooks in a chain, export the chain from a separate module, and pass the module's path to `pages()`:
+
+```ts
+// src/shared.ts
+export const shared = chain<BaseContext>().use(cookies()).use(session());
+
+// src/entry.server.ts: once, for the pages and for everything else after it
+bartok().use(shared).use("/api", api).use(pages);
+
+// vite.config.ts
+pages({ context: { module: "src/shared.ts", export: "shared" } });
+```
+
+A hook in that chain may depend on the request's path, like a redirect from old URLs or a guard for everything under `/admin`. Such a hook sees two kinds of requests for a page: the request for the page itself, and the request for its data, which the browser sends to another path when it navigates there by a link (`/_app/data/admin/users/data.json`). `pagePathOf(ctx.request)` returns the page's path for both. A guard is better written as a hook of the layout whose pages it protects (`serverHooks`), because that hook runs for those pages and for their data, and doesn't have to check the path. When a hook of the app responds to a data request, its response isn't page data, so the browser does a full page load, and gets the same response again.
+
+The generated routes import the type of that chain. Every level's context starts with it (`Levels["layout"]["ctx"].session`), and `pages` requires it: An app that uses `pages` without the chain before it doesn't compile. `context` can also be a string, which names a module whose default export is the chain. That module must not import the generated routes. If only the pages need something, a hook of the root layout (`serverHooks`) can provide it instead, and none of this is necessary.

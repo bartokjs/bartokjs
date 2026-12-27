@@ -31,6 +31,6 @@ pnpm preview
 
 `pnpm build` writes the site to `dist`: `index.html`, the scripts and the style sheets in `dist/_app/assets`, and the `public` folder's files. `pnpm preview` serves `dist` on port 4173.
 
-The host must send `index.html` for every path that has no file, as `vite preview` does. Otherwise only `/` has a page, and a reload at `/links` gets the host's 404. See [Single-page apps](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/readme.md#single-page-apps) in the Bartok Pages readme for how to configure Cloudflare and Netlify, and for what a single-page app can't have: the build fails for a `serverLoad` and anything else that needs a server.
+The host must send `index.html` for every path that has no file, as `vite preview` does. Otherwise only `/` has a page, and a reload at `/links` gets the host's 404. See [Single-page apps](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/single-page-apps.md) in Bartok Pages' documentation for how to configure Cloudflare and Netlify, and for what a single-page app can't have: the build fails for a `serverLoad` and anything else that needs a server.
 
 `pnpm test` type-checks the app.
