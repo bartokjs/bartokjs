@@ -546,6 +546,14 @@ export function portOf(port: number | undefined): number {
 }
 
 /**
+ * Returns the requested hostname, or the `HOST` environment variable, or
+ * `undefined` for the runtime's default.
+ */
+export function hostnameOf(hostname: string | undefined): string | undefined {
+	return hostname ?? (readEnv("HOST")?.trim() || undefined);
+}
+
+/**
  * Returns the requested `origin` and `proxy`. For each one that is not
  * given, reads the `ORIGIN` or the `TRUST_PROXY` environment variable: a
  * number of proxies, or a comma-separated list of addresses and ranges.

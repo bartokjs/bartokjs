@@ -216,6 +216,36 @@ const checks: Record<string, Check> = {
 		);
 	},
 
+	"HOST of the environment is the hostname, unless the option gives one":
+		async (serve) => {
+			const withoutHostname = { ...QUIET, hostname: undefined };
+			const before = process.env.HOST;
+
+			// `serve()` reads the environment before it returns, so the
+			// variable is set for no other check.
+			let fromEnv: Server;
+			let fromOption: Server;
+			try {
+				process.env.HOST = " 127.0.0.1 ";
+				fromEnv = serve(hello, withoutHostname);
+				// No address of this machine: a server that listened there would
+				// fail.
+				process.env.HOST = "192.0.2.1";
+				fromOption = serve(hello, QUIET);
+			} finally {
+				if (before === undefined) delete process.env.HOST;
+				else process.env.HOST = before;
+			}
+
+			await fromEnv.ready;
+			assert.equal(fromEnv.address!.hostname, "127.0.0.1");
+			await fromOption.ready;
+			assert.equal(fromOption.address!.hostname, "127.0.0.1");
+
+			await within(fromEnv.close(), 2000, "close()");
+			await within(fromOption.close(), 2000, "close()");
+		},
+
 	"a port that is taken rejects ready, and the server is closed": async (
 		serve,
 	) => {

@@ -9,6 +9,7 @@ import type { ForwardingOptions } from "../forwarding.ts";
 import {
 	AbstractServer,
 	forwardingOf,
+	hostnameOf,
 	IN_SECOND,
 	portOf,
 	refuseOwned,
@@ -255,7 +256,7 @@ class BunServerImpl extends AbstractServer {
 
 			...(unix === undefined
 				? {
-						hostname: options.hostname,
+						hostname: hostnameOf(options.hostname),
 						port: portOf(options.port),
 						reusePort: options.reusePort,
 						ipv6Only: options.ipv6Only,

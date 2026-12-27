@@ -20,17 +20,18 @@ The same file runs on all three runtimes, because `bartokjs/serve` resolves to t
 
 ## Environment variables
 
-`serve()` reads three environment variables. Each one is only used when the corresponding option isn't given:
+`serve()` reads four environment variables. Each one is only used when the corresponding option isn't given:
 
 | Variable      | Meaning                                                                                                                                     | Default                                 |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
 | `PORT`        | The port to listen on.                                                                                                                      | 3000                                    |
+| `HOST`        | The hostname or address to listen on, such as `127.0.0.1`.                                                                                  | Every address of the machine.           |
 | `ORIGIN`      | The app's public scheme and host, such as `https://example.com`.                                                                            | The scheme and host of each connection. |
 | `TRUST_PROXY` | The proxies to trust for the client's address and the scheme: a number of proxies (`1`), or a comma-separated list of addresses and ranges. | No proxy is trusted.                    |
 
-An invalid value, like `PORT=abc`, makes `serve()` throw. It doesn't fall back to the default.
+An invalid `PORT`, `ORIGIN`, or `TRUST_PROXY`, like `PORT=abc`, makes `serve()` throw. It doesn't fall back to the default. A `HOST` that the machine can't listen on fails when the server starts, like a port that's taken.
 
-By default, the server listens on every address of the machine (`::`), which is what a container needs. Set `hostname: "127.0.0.1"` to only accept connections from the same machine, for example when a proxy on that machine is the server's only client. With [`unix`](behind-a-proxy.md#a-unix-domain-socket), the server listens on a Unix domain socket for that proxy, and has no port.
+By default, the server listens on every address of the machine (`::`), which is what a container needs. Set `HOST=127.0.0.1`, or `hostname: "127.0.0.1"`, to only accept connections from the same machine, for example when a proxy on that machine is the server's only client. Some shells export `HOST` as the machine's name. If the server listens on an address that you didn't choose, check that variable, or set `hostname`. With [`unix`](behind-a-proxy.md#a-unix-domain-socket), the server listens on a Unix domain socket for that proxy, and has no port.
 
 **If clients don't connect to the server directly, set `ORIGIN` or `TRUST_PROXY`.** Otherwise, requests report `http` as the scheme, the proxy's address as the client's, and possibly an internal host name. This applies to nearly every deployed server. [Behind a proxy](behind-a-proxy.md) explains both settings.
 

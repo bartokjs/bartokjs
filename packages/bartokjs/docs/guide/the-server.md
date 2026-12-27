@@ -17,7 +17,7 @@ Here's what you get from that one line:
 - It prints where it listens.
 - On Ctrl+C or `SIGTERM`, it shuts down gracefully.
 
-A `PORT` that isn't a port, like `abc`, is an error. It doesn't quietly fall back to 3000.
+A `PORT` that isn't a port, like `abc`, is an error. It doesn't quietly fall back to 3000. The `HOST` environment variable selects the address: With `HOST=127.0.0.1`, the server only accepts connections from the same machine, which is what a server behind a reverse proxy on that machine needs.
 
 ## Why there's a `serve()` at all
 
@@ -216,7 +216,7 @@ serve(app, { port: 3000 }, { keepAliveTimeout: 65_000 });
 1. `serve(app)` listens on `PORT` or 3000, on Node, Bun, and Deno.
 2. On `SIGTERM` or Ctrl+C it stops taking connections, waits up to 10 seconds for the requests in flight, and exits.
 3. `ctx.request.waitUntil()` is for work that the response doesn't wait for. The shutdown waits for it.
-4. To close a database after the last request, turn `gracefulShutdown` off and call `server.close()` from your own signal handler.
+4. To close a database after the last request, use `onClosed`. The process waits for the promise that it returns before it exits.
 5. `ready`, `address`, `close()`, and `port: 0` are for starting and stopping a server from code.
 6. Options of a single runtime go in the third argument of that runtime's own `serve`.
 

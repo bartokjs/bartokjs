@@ -6,6 +6,7 @@
 export {
 	AbstractServer,
 	forwardingOf,
+	hostnameOf,
 	IN_SECOND,
 	portOf,
 	refuseOwned,

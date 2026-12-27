@@ -25,6 +25,7 @@ import {
 import {
 	AbstractServer,
 	forwardingOf,
+	hostnameOf,
 	IN_SECOND,
 	portOf,
 	refuseOwned,
@@ -200,7 +201,7 @@ class NodeServer extends AbstractServer {
 			this.node.listen(
 				unix === undefined
 					? {
-							host: this.options.hostname,
+							host: hostnameOf(this.options.hostname),
 							port: portOf(this.options.port),
 							ipv6Only: this.options.ipv6Only,
 							reusePort: this.options.reusePort,
