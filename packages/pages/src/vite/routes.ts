@@ -445,6 +445,10 @@ export const CLIENT_EXPORTS: readonly string[] = [
  */
 export const BROWSER_EXPORTS: readonly string[] = ["default", "Boundary"];
 
+// A page or a layout that the plugins read the exports of in its source.
+// Any other file is compiled by a plugin first, such as an MDX file.
+const SCRIPT = /\.[cm]?[jt]sx?$/;
+
 // Those of them that the server has to be asked for before the browser
 // shows the page. How a page is rendered says nothing of its data.
 const DATA_EXPORTS = ["serverHooks", "serverBeforeLoad", "serverLoad"];
@@ -689,10 +693,12 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		const exportsOfModule = (module: string) => {
 			let names = read.get(module);
 			if (!names) {
-				names = exportsOf(
-					readFileSync(join(config.root, module), "utf8"),
-					module,
-				);
+				// A file that is no script is its component alone: the routes
+				// are generated before a plugin has compiled it. What it
+				// exports beside that is refused once it is compiled, below.
+				names = SCRIPT.test(module)
+					? exportsOf(readFileSync(join(config.root, module), "utf8"), module)
+					: new Set(["default"]);
 				read.set(module, names);
 			}
 
@@ -1083,6 +1089,49 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					}),
 				]),
 		{
+			// A page or a layout that is no script, once a plugin has compiled
+			// it: the generated routes took it for its component alone, so
+			// anything else of a level that it exports would be left out
+			// without a word.
+			name: "bartok-pages:compiled-levels",
+			enforce: "post",
+			transform(code, id) {
+				const file = fileOf(id);
+				if (file === undefined || !modules.has(file) || SCRIPT.test(file)) {
+					return;
+				}
+
+				const fromRoot = file.slice(resolved.root.length + 1);
+				const kind = /\.page\.[^./]+$/.test(file) ? "page" : "layout";
+				const extension = posix.extname(file);
+				let names: Set<string>;
+				try {
+					names = exportsOf(code, file, "jsx");
+				} catch (error) {
+					// Before the plugins after this one fail on it, with what
+					// the parser said alone.
+					this.error(
+						`${fromRoot} was not compiled to JavaScript: ${String(error instanceof Error ? error.message : error).replace(file + ": ", "")}. A ${kind} that is not a .js, .jsx, .ts, or .tsx file requires a plugin that compiles it: add the plugin for ${extension} files to the Vite config`,
+					);
+				}
+
+				if (!names.has("default")) {
+					this.error(
+						`${fromRoot} has no default export after it was compiled. A ${kind} must have its component as its default export`,
+					);
+				}
+
+				const name = LAYOUT_EXPORTS.find(
+					(name) => name !== "default" && names.has(name),
+				);
+				if (name !== undefined) {
+					this.error(
+						`${fromRoot} exports \`${name}\`, which is only supported in a .js, .jsx, .ts, or .tsx ${kind}: the generated routes are written before a plugin compiles the file, so they only have its component. Rename the file so that it is not a ${kind}, and export \`${name}\` from a ${kind} file that also exports the component, as in \`export { default } from "./content${extension}";\``,
+					);
+				}
+			},
+		},
+		{
 			...removeExports({
 				include: (file) => modules.has(file),
 				remove: SERVER_EXPORTS,
@@ -1204,7 +1253,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 				);
 				// That the level has a boundary is still read, for the head
 				// of a page that failed.
-				if (!removed || !exportsOf(code, file).has("Boundary")) {
+				if (!removed || !exportsOf(code, file, "jsx").has("Boundary")) {
 					return removed;
 				}
 
@@ -1354,9 +1403,19 @@ function madeUpId(): string {
 
 /**
  * Returns the names that a module exports as values. Type exports are left out.
+ *
+ * @param lang The language of the code, when the file's name does not say it:
+ *   what a plugin compiled is JavaScript, whatever the file is.
  */
-export function exportsOf(code: string, file: string): Set<string> {
-	const parsed = parseSync(file, code, { sourceType: "module" });
+export function exportsOf(
+	code: string,
+	file: string,
+	lang?: "jsx",
+): Set<string> {
+	const parsed = parseSync(file, code, {
+		sourceType: "module",
+		...(lang !== undefined && { lang }),
+	});
 	if (parsed.errors.length > 0) {
 		throw new SyntaxError(`${file}: ${parsed.errors[0]!.message}`);
 	}
@@ -1843,9 +1902,14 @@ export function generateRoutes(
 		// A page with hooks is imported with the routes: a hook has to be
 		// there when its route is made.
 		const eager = exports.has("serverHooks");
-		imports.push(
-			`import ${eager ? "" : "type "}* as ${name} from ${specifier(route.page)};`,
-		);
+		// Its types are read where it has a load or `common`, which a file
+		// that is no script cannot have: an app needs no declaration of such
+		// a file's format for this one.
+		if (eager || SCRIPT.test(route.page)) {
+			imports.push(
+				`import ${eager ? "" : "type "}* as ${name} from ${specifier(route.page)};`,
+			);
+		}
 		if (withAssets) assets.push(importer(`a${name}`, route.page));
 
 		if (eager) {

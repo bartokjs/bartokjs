@@ -33,7 +33,7 @@ import {
 } from "vitest";
 import type { Levels } from "./fixture/routes.gen.ts";
 import { changeable, watching } from "./fixture-watching.ts";
-import { fsRoutes, patternOf, routesOf, unreadOf } from "./fs-routes.ts";
+import { fsRoutes, patternOf, routesOf } from "./fs-routes.ts";
 import { rendererPlugins } from "./renderer-plugins.ts";
 import { formId } from "./server-forms.ts";
 import {
@@ -199,60 +199,37 @@ describe("the pages among files", () => {
 		]);
 	});
 
-	it("names the files that are called a page or a layout and cannot be one", () => {
-		expect(
-			unreadOf([
+	it("takes a page or a layout with any extension but a style sheet's", () => {
+		const found = routesOf(
+			[
 				"layout.tsx",
 				// Beside a layout and a page, and neither.
 				"layout.css",
 				"(home).page.css",
 				"(home).page.test.tsx",
 				"notes.md",
+				"docs/layout.mdx",
 				"docs/(docs).page.mdx",
 				"docs/intro.page.md",
-				"docs/layout.mdx",
-				"docs/wide.layout.svelte",
-				"about.page.vue",
-			]),
-		).toEqual([
-			"docs/(docs).page.mdx",
-			"docs/intro.page.md",
-			"docs/layout.mdx",
-			"docs/wide.layout.svelte",
-			"about.page.vue",
+				"docs/intro.page.scss",
+				"docs/wide.layout.less",
+				"docs/layout.tsx~",
+			],
+			"src/routes",
+		);
+
+		expect(found).toEqual([
+			{
+				pattern: "/docs",
+				page: "src/routes/docs/(docs).page.mdx",
+				layouts: ["src/routes/layout.tsx", "src/routes/docs/layout.mdx"],
+			},
+			{
+				pattern: "/docs/intro",
+				page: "src/routes/docs/intro.page.md",
+				layouts: ["src/routes/layout.tsx", "src/routes/docs/layout.mdx"],
+			},
 		]);
-	});
-
-	it("warns of such a file once, and gives the other pages", async () => {
-		const root = await mkdtemp(join(tmpdir(), "bartok-pages-unread-"));
-		try {
-			await mkdir(join(root, "src/routes"), { recursive: true });
-			await writeFile(join(root, "src/routes/(docs).page.mdx"), "# Docs\n");
-			await writeFile(join(root, "src/routes/layout.mdx"), "# Around\n");
-			await writeFile(join(root, "src/routes/about.page.tsx"), "");
-
-			const warnings: string[] = [];
-			const config = {
-				root,
-				logger: { warn: (message: string) => warnings.push(message) },
-			} as unknown as ResolvedConfig;
-			const { api } = fsRoutes();
-			const collect = () =>
-				(api as { bartokPages: PagesApi }).bartokPages.routes!(config);
-
-			expect(await collect()).toEqual([
-				{ pattern: "/about", page: "src/routes/about.page.tsx", layouts: [] },
-			]);
-			// The pages are collected again whenever one changes.
-			await collect();
-
-			expect(warnings.sort()).toEqual([
-				`src/routes/(docs).page.mdx is not a page: fsRoutes() only reads .js, .jsx, .ts, and .tsx files. Give the file a name that is not a page's, and export its component from a page file, as in \`export { default } from "./content.mdx";\``,
-				`src/routes/layout.mdx is not a layout: fsRoutes() only reads .js, .jsx, .ts, and .tsx files. Give the file a name that is not a layout's, and export its component from a layout file, as in \`export { default } from "./content.mdx";\``,
-			]);
-		} finally {
-			await rm(root, { recursive: true, force: true });
-		}
 	});
 });
 
@@ -2388,6 +2365,98 @@ describe("in Vite", () => {
 			expect(ssr?.code).toContain("renderOptions");
 		} finally {
 			await server.close();
+		}
+	});
+
+	it("takes a page that a plugin compiles as its component alone, and refuses what else of a level it exports", async () => {
+		// What a plugin for a format of content does: a component as the
+		// default export, and the file's own exports beside it.
+		const content: Plugin = {
+			name: "content",
+			transform(code, id) {
+				if (!id.endsWith(".mdx")) return;
+				const own = code
+					.split("\n")
+					.filter((line) => line.startsWith("export "));
+				return [...own, `export default function Content() {}`].join("\n");
+			},
+		};
+		const files = {
+			"src/routes/docs/layout.mdx": `# Around\n`,
+			"src/routes/docs/(docs).page.mdx": `export const frontmatter = {};\n\n# Docs\n`,
+			"src/routes/docs/titled.page.mdx": `export const head = { title: "Docs" };\n\n# Titled\n`,
+			"src/routes/docs/loaded.layout.mdx": `export function serverLoad() {}\n\n# Loaded\n`,
+		};
+		await mkdir(join(root, "src/routes/docs"), { recursive: true });
+		for (const [name, text] of Object.entries(files)) {
+			await writeFile(join(root, name), text);
+		}
+
+		const server = await createServer({
+			root,
+			configFile: false,
+			logLevel: "silent",
+			appType: "custom",
+			server: { middlewareMode: true, ws: false },
+			optimizeDeps: { noDiscovery: true },
+			plugins: [content, renderer(), fsRoutes(), routes()],
+		});
+
+		try {
+			const code = await generated();
+			expect(code).toContain(`import * as l1 from "./routes/docs/layout.mdx";`);
+			expect(code).toContain(
+				`page: () => import("./routes/docs/(docs).page.mdx"),`,
+			);
+			expect(code).toContain(`\t"docs/(docs).page": {`);
+			// An app needs no declaration of the format for its types.
+			expect(code).not.toMatch(/import type .*\.mdx"/);
+
+			const { client, ssr } = server.environments;
+			const page = "/src/routes/docs/(docs).page.mdx";
+			expect((await client.transformRequest(page))?.code).toContain("Content");
+			expect((await ssr.transformRequest(page))?.code).toContain("Content");
+			expect(
+				(await ssr.transformRequest("/src/routes/docs/layout.mdx"))?.code,
+			).toContain("Content");
+
+			for (const environment of [client, ssr]) {
+				await expect(
+					environment.transformRequest("/src/routes/docs/titled.page.mdx"),
+				).rejects.toThrow(
+					'src/routes/docs/titled.page.mdx exports `head`, which is only supported in a .js, .jsx, .ts, or .tsx page: the generated routes are written before a plugin compiles the file, so they only have its component. Rename the file so that it is not a page, and export `head` from a page file that also exports the component, as in `export { default } from "./content.mdx";`',
+				);
+				await expect(
+					environment.transformRequest("/src/routes/docs/loaded.layout.mdx"),
+				).rejects.toThrow(
+					"src/routes/docs/loaded.layout.mdx exports `serverLoad`, which is only supported in a .js, .jsx, .ts, or .tsx layout",
+				);
+			}
+		} finally {
+			await server.close();
+		}
+
+		// Without a plugin for the format.
+		const bare = await createServer({
+			root,
+			configFile: false,
+			logLevel: "silent",
+			appType: "custom",
+			server: { middlewareMode: true, ws: false },
+			optimizeDeps: { noDiscovery: true },
+			plugins: [renderer(), fsRoutes(), routes()],
+		});
+		try {
+			await expect(
+				bare.environments.client.transformRequest(
+					"/src/routes/docs/(docs).page.mdx",
+				),
+			).rejects.toThrow(
+				/^src\/routes\/docs\/\(docs\)\.page\.mdx was not compiled to JavaScript: [^/]*\. A page that is not a \.js, \.jsx, \.ts, or \.tsx file requires a plugin that compiles it: add the plugin for \.mdx files to the Vite config$/,
+			);
+		} finally {
+			await bare.close();
+			await rm(join(root, "src/routes/docs"), { recursive: true });
 		}
 	});
 
