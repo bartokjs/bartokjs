@@ -772,6 +772,19 @@ describe("using a plugin", () => {
 		expect(await call(handler, "GET", "/", { "x-bot": "1" })).toBe("200 bot");
 	});
 
+	test("an app or a chain with a narrower context is one with a wider context", () => {
+		// An app's `use()` takes a chain with the context of its place. It
+		// reads that context from `this`: named in the parameter, it would
+		// make the first two no longer assignable.
+		const wide = bartok().derive("n", () => 1 as number);
+		const narrow: typeof wide = bartok().derive("n", () => 1 as const);
+		void narrow;
+
+		const wideChain = chain().derive("n", () => 1 as number);
+		const narrowChain: typeof wideChain = chain().derive("n", () => 1 as const);
+		void narrowChain;
+	});
+
 	test("a plugin used by a plugin is still written in place", async () => {
 		const outer = plugin().use(auth).decorate("site", "example");
 		const handler = bartok()

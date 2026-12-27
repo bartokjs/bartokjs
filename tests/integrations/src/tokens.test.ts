@@ -177,7 +177,7 @@ describe("a limit after the guard", () => {
 			bartok()
 				.use(withToken)
 				.use(
-					rateLimit<BaseContext & { client: Client }>({
+					rateLimit({
 						storage: memoryRateLimitStore(),
 						limit: 2,
 						window: 60,
