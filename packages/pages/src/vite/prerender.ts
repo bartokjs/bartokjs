@@ -320,7 +320,7 @@ export function prerender(options: PrerenderOptions): Plugin {
 									continue;
 								}
 								config.logger.warn(
-									`prerender: ${path} has the same document as the not-found page (${notFound}). A client-rendered catch-all page responds with that document at every path that no other page has, so the path may not be a page's. Check the path, or remove it from \`paths\``,
+									`warning: prerender: ${path} has the same document as the not-found page (${notFound}). A client-rendered catch-all page responds with that document at every path that no other page has, so the path may not be a page's. Check the path, or remove it from \`paths\``,
 								);
 							}
 						}
@@ -385,7 +385,7 @@ export function prerender(options: PrerenderOptions): Plugin {
 							for (const shell of rewritten) {
 								if (!covers(source, shell.source)) continue;
 								config.logger.warn(
-									`prerender: the line ${JSON.stringify(line.trim())} in the app's _redirects file matches every path of the page ${shell.pattern}. It comes before the build's rewrite for that page, so the host never uses the rewrite. Remove the line if the build's rewrite replaces it`,
+									`warning: prerender: the line ${JSON.stringify(line.trim())} in the app's _redirects file matches every path of the page ${shell.pattern}. It comes before the build's rewrite for that page, so the host never uses the rewrite. Remove the line if the build's rewrite replaces it`,
 								);
 							}
 						}

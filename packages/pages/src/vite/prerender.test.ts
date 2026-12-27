@@ -386,7 +386,7 @@ describe("pages written as files when the app is built", () => {
 			await build({ paths: [], redirectsFile: true }, pages.slice(0, 2));
 			expect(warnings).toEqual([
 				expect.stringContaining(
-					'the line "/app/links/* /app/links 200" in the app\'s _redirects file matches every path of the page /app/links/{slug}',
+					'warning: prerender: the line "/app/links/* /app/links 200" in the app\'s _redirects file matches every path of the page /app/links/{slug}',
 				),
 				expect.stringContaining(
 					'the line "/app/:a/:b/ /app 200" in the app\'s _redirects file matches every path of the page /app/links/{slug}',
@@ -422,7 +422,7 @@ describe("pages written as files when the app is built", () => {
 		expect(await written("shell/typo.html")).toContain("shell");
 		expect(await written("404.html")).toContain("shell");
 		expect(warnings).toEqual([
-			"prerender: /shell/typo has the same document as the not-found page (/shell/404). A client-rendered catch-all page responds with that document at every path that no other page has, so the path may not be a page's. Check the path, or remove it from `paths`",
+			"warning: prerender: /shell/typo has the same document as the not-found page (/shell/404). A client-rendered catch-all page responds with that document at every path that no other page has, so the path may not be a page's. Check the path, or remove it from `paths`",
 		]);
 
 		// Nothing to compare with when no not-found page is written.
