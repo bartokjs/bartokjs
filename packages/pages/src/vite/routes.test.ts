@@ -33,7 +33,7 @@ import {
 } from "vitest";
 import type { Levels } from "./fixture/routes.gen.ts";
 import { changeable, watching } from "./fixture-watching.ts";
-import { fsRoutes, patternOf, routesOf } from "./fs-routes.ts";
+import { fsRoutes, patternOf, routesOf, unreadOf } from "./fs-routes.ts";
 import { rendererPlugins } from "./renderer-plugins.ts";
 import { formId } from "./server-forms.ts";
 import {
@@ -197,6 +197,62 @@ describe("the pages among files", () => {
 				layouts: ["src/routes/layout.tsx"],
 			},
 		]);
+	});
+
+	it("names the files that are called a page or a layout and cannot be one", () => {
+		expect(
+			unreadOf([
+				"layout.tsx",
+				// Beside a layout and a page, and neither.
+				"layout.css",
+				"(home).page.css",
+				"(home).page.test.tsx",
+				"notes.md",
+				"docs/(docs).page.mdx",
+				"docs/intro.page.md",
+				"docs/layout.mdx",
+				"docs/wide.layout.svelte",
+				"about.page.vue",
+			]),
+		).toEqual([
+			"docs/(docs).page.mdx",
+			"docs/intro.page.md",
+			"docs/layout.mdx",
+			"docs/wide.layout.svelte",
+			"about.page.vue",
+		]);
+	});
+
+	it("warns of such a file once, and gives the other pages", async () => {
+		const root = await mkdtemp(join(tmpdir(), "bartok-pages-unread-"));
+		try {
+			await mkdir(join(root, "src/routes"), { recursive: true });
+			await writeFile(join(root, "src/routes/(docs).page.mdx"), "# Docs\n");
+			await writeFile(join(root, "src/routes/layout.mdx"), "# Around\n");
+			await writeFile(join(root, "src/routes/about.page.tsx"), "");
+
+			const warnings: string[] = [];
+			const config = {
+				root,
+				logger: { warn: (message: string) => warnings.push(message) },
+			} as unknown as ResolvedConfig;
+			const { api } = fsRoutes();
+			const collect = () =>
+				(api as { bartokPages: PagesApi }).bartokPages.routes!(config);
+
+			expect(await collect()).toEqual([
+				{ pattern: "/about", page: "src/routes/about.page.tsx", layouts: [] },
+			]);
+			// The pages are collected again whenever one changes.
+			await collect();
+
+			expect(warnings.sort()).toEqual([
+				`src/routes/(docs).page.mdx is not a page: fsRoutes() only reads .js, .jsx, .ts, and .tsx files. Give the file a name that is not a page's, and export its component from a page file, as in \`export { default } from "./content.mdx";\``,
+				`src/routes/layout.mdx is not a layout: fsRoutes() only reads .js, .jsx, .ts, and .tsx files. Give the file a name that is not a layout's, and export its component from a layout file, as in \`export { default } from "./content.mdx";\``,
+			]);
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
 	});
 });
 

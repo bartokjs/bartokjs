@@ -42,6 +42,12 @@ export type FsRouteMode =
 const PAGE = /(?:^|\/)[^/]+\.page\.[cm]?[jt]sx?$/;
 // With a name before it or without one.
 const LAYOUT = /(?:^|\/)(?:[^/]+\.)?layout\.[cm]?[jt]sx?$/;
+const PAGE_NAME = /\.page\.[^./]+$/;
+// A name of either kind with the extension of a file that a plugin compiles
+// to a component. Not any other extension: `layout.css` beside a layout is
+// its style sheet.
+const UNREAD =
+	/(?:^|\/)(?:[^/]+\.page|(?:[^/]+\.)?layout)\.(?:mdx?|vue|svelte|astro)$/;
 
 /**
  * Provides the pages of a folder by their file names. A `*.page.*` file is a
@@ -60,6 +66,8 @@ const LAYOUT = /(?:^|\/)(?:[^/]+\.)?layout\.[cm]?[jt]sx?$/;
  */
 export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
 	const dir = options.dir ?? "src/routes";
+	// Each file once, and not every time the pages are collected.
+	const warned = new Set<string>();
 
 	const api: PagesApi = {
 		async routes(config) {
@@ -70,8 +78,19 @@ export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
 				throw error;
 			});
 
+			const files = found.map(normalizePath);
+			for (const file of unreadOf(files)) {
+				if (warned.has(file)) continue;
+				warned.add(file);
+				const kind = PAGE_NAME.test(file) ? "page" : "layout";
+				const extension = posix.extname(file);
+				config.logger.warn(
+					`${posix.join(dir, file)} is not a ${kind}: fsRoutes() only reads .js, .jsx, .ts, and .tsx files. Give the file a name that is not a ${kind}'s, and export its component from a ${kind} file, as in \`export { default } from "./content${extension}";\``,
+				);
+			}
+
 			const { renderer, mode } = options;
-			let routes: Route[] = routesOf(found.map(normalizePath), dir);
+			let routes: Route[] = routesOf(files, dir);
 			if (renderer !== undefined) {
 				routes = routes.map((route) => ({ ...route, renderer }));
 			}
@@ -109,6 +128,17 @@ export function fsRoutes(options: FsRoutesOptions = {}): Plugin {
 	};
 
 	return { name: "bartok-pages:fs-routes", api: { bartokPages: api } };
+}
+
+/**
+ * Returns the files that are named as a page or a layout and are neither,
+ * because `fsRoutes()` does not read a file with their extension, such as
+ * `about.page.mdx`.
+ *
+ * @param files The files' paths from the folder, with forward slashes.
+ */
+export function unreadOf(files: readonly string[]): string[] {
+	return files.filter((file) => UNREAD.test(file));
 }
 
 /**

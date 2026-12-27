@@ -108,6 +108,15 @@ export function prerender(options: PrerenderOptions): Plugin {
 				if (options.paths.length === 0 && notFound === undefined) return;
 				const root = config.root;
 
+				// `vite build` without `--app` has the client alone. Said before
+				// anything is built, so that the client build of the last time
+				// is still there.
+				if (!ssr && options.command === undefined) {
+					throw new Error(
+						"prerender: the server was not built, so there is no server to start. Run `vite build --app`, which builds the client and the server: `vite build` only builds the client",
+					);
+				}
+
 				// What no other plugin has built yet, the server first: Vite
 				// builds what is left only after the last hook.
 				if (ssr && !ssr.isBuilt) await builder.build(ssr);
@@ -118,6 +127,7 @@ export function prerender(options: PrerenderOptions): Plugin {
 				let command = options.command;
 				if (command === undefined) {
 					const [entry] = entries;
+					// `ssr` for the checker: without it this was thrown above.
 					if (!ssr || entry === undefined || entries.length > 1) {
 						throw new Error(
 							`prerender: the server's build has ${entries.length} entries, so the plugin cannot tell which one to run with node: set prerender.command to the command that starts the server`,

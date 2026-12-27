@@ -280,6 +280,40 @@ describe("pages written as files when the app is built", () => {
 		await expect(fetch(`http://localhost:${port}/`)).rejects.toThrow();
 	});
 
+	it("fails a build of the client alone before it builds anything, and says how to build both", async () => {
+		await mkdir(join(root, "dist/client"), { recursive: true });
+		await writeFile(join(root, "dist/client/kept.txt"), "of the last build");
+
+		// As `vite build` without `--app` makes its builder.
+		const alone = async (options: PrerenderOptions) => {
+			const builder = await createBuilder(
+				{
+					root,
+					configFile: false,
+					logLevel: "silent",
+					plugins: [prerender(options)],
+					build: {
+						outDir: "dist/client",
+						rolldownOptions: { input: "src/entry.client.ts" },
+					},
+				},
+				null,
+			);
+			await builder.buildApp();
+		};
+
+		await expect(alone({ paths: ["/"] })).rejects.toThrow(
+			"prerender: the server was not built, so there is no server to start. Run `vite build --app`",
+		);
+		expect(await written("kept.txt")).toBe("of the last build");
+
+		// A command of the app's own may start a server that this build has
+		// no part in: that is the command's to say.
+		await expect(
+			alone({ paths: ["/"], command: "node exits.mjs" }),
+		).rejects.toThrow("the server stopped before it answered (exit code 3)");
+	});
+
 	it("fails the build when the command ends without a server, with what it wrote", async () => {
 		const failed = build({ paths: ["/"], command: "node exits.mjs" });
 
