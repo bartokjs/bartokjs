@@ -61,6 +61,7 @@ function hostOf(document: string) {
 				document,
 			)?.[1];
 		},
+		missing() {},
 	};
 }
 
@@ -133,6 +134,7 @@ describe("a markup value in a page's data", () => {
 		const markups = documentMarkupsIn({
 			rendered: () => undefined,
 			rest: () => undefined,
+			missing: () => {},
 		});
 		expect(markups.of(body)).toEqual({ html: BODY, id: undefined });
 	});
@@ -158,6 +160,7 @@ describe("a markup value in a page's data", () => {
 		documentMarkupsIn({
 			rendered: () => BODY.replace("&amp;", "&#38;"),
 			rest: () => undefined,
+			missing: () => {},
 		}).of(first.body);
 
 		const again = parse(
@@ -171,17 +174,33 @@ describe("a markup value in a page's data", () => {
 		expect(sameMarkup(markup("<p>a</p>"), markup("<p>b</p>"))).toBe(false);
 	});
 
-	test("that is in no document yet says so", () => {
+	test("that the document does not have is empty, and the page's data is requested for it", async () => {
 		const referred = parse(
 			'[["BartokMarkup",1],[2,3],4,"abc"]',
 			MARKUP_REVIVERS,
 		) as MarkupValue;
+		let requests = 0;
 		const markups = documentMarkupsIn({
 			rendered: () => undefined,
 			rest: () => undefined,
+			missing: () => void requests++,
 		});
 
-		expect(() => markups.of(referred)).toThrow("is not in the document");
+		expect(markups.of(referred)).toEqual({ html: "", id: 4 });
+		expect(requests).toBe(1);
+
+		// The data has the value with its HTML, which is shown in the place of
+		// the one without, whatever the hashes say.
+		const ask = app({ pattern: "/article", page: article });
+		const again = parse(
+			await ask("/_app/data/article/data.json"),
+			MARKUP_REVIVERS,
+		) as PagePayload;
+		const { body } = again.data[0] as { body: MarkupValue };
+		referred["~hash"] = "same";
+		body["~hash"] = "same";
+		expect(sameMarkup(body, referred)).toBe(false);
+		expect(markups.of(body)).toEqual({ html: BODY, id: undefined });
 	});
 
 	test("is refused when it is no string", () => {

@@ -308,11 +308,15 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		return made;
 	};
 
+	// Whether the data of the page that is shown was requested for a
+	// `markup()` value.
+	let missed = false;
 	let parts = partsOf(client.current()!);
 	// Whether a boundary is shown for what a part threw here.
 	let thrown = false;
 	const partsListeners = new Set<() => void>();
-	client.subscribe((shown) => {
+	client.subscribe((shown, again) => {
+		if (!again) missed = false;
 		parts = partsOf(shown);
 		thrown = false;
 		for (const listener of partsListeners) listener();
@@ -400,7 +404,21 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 			get params() {
 				return client.current()?.payload.params ?? {};
 			},
-			markups: documentMarkupsIn(browserMarkupHost()),
+			// A value whose HTML the document does not have: the page's data
+			// has it. Requested once for a page, when the document has
+			// arrived in full and what renders now is done.
+			markups: documentMarkupsIn(
+				browserMarkupHost(() => {
+					if (missed) return;
+					missed = true;
+					const ask = () => void refetch.refetch();
+					if (document.readyState === "loading") {
+						document.addEventListener("DOMContentLoaded", ask, { once: true });
+					} else {
+						setTimeout(ask, 0);
+					}
+				}),
+			),
 		},
 		rendered,
 	);
@@ -762,12 +780,15 @@ export function browserHost(): Host {
 /**
  * Returns the document, in the shape that the `markup()` values need (a
  * `MarkupHost`).
+ *
+ * @param missing Called when the document does not have a value's HTML.
  */
-export function browserMarkupHost(): MarkupHost {
+export function browserMarkupHost(missing: () => void): MarkupHost {
 	return {
 		rendered: (id) =>
 			document.querySelector(`[${MARKUP_ATTRIBUTE}="${id}"]`)?.innerHTML,
 		rest: () => document.getElementById(MARKUP_REST_ID)?.textContent,
+		missing,
 	};
 }
 

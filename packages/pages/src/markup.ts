@@ -107,7 +107,9 @@ export interface Markups {
 	/**
 	 * Returns what a `<Markup>` component renders the value with. On the
 	 * server, it also records that the value was rendered. In the browser, it
-	 * reads the HTML of a value that the document referred to, once.
+	 * reads the HTML of a value that the document referred to, once. When the
+	 * document does not have that HTML, the result's `html` is empty, and the
+	 * page's data is requested, which has the HTML.
 	 */
 	of(value: Markup): ShownMarkup;
 }
@@ -195,6 +197,12 @@ export interface MarkupHost {
 	 * `undefined` when the document has none (so far).
 	 */
 	rest(): string | undefined;
+	/**
+	 * Called when the document has a value's HTML in neither place. Requests
+	 * the page's data, which has the HTML of every value. Can be called more
+	 * than once.
+	 */
+	missing(): void;
 }
 
 /** Returns the `Markups` of a document in the browser. */
@@ -217,13 +225,12 @@ export function documentMarkupsIn(host: MarkupHost): Markups {
 					html = rest?.[id];
 				}
 
+				// The server rendered the value into a part of the page that
+				// it did not send in the end, or the end of the document, which
+				// has the values that it did not render, has not arrived yet.
 				if (html === undefined) {
-					throw new Error(
-						"The HTML of a `markup()` value is not in the document. " +
-							"The server did not render the value, and the end of the document, " +
-							"which has such values, has not arrived yet. " +
-							"Render the value with `<Markup>` on the server too, or wait for the document to load",
-					);
+					host.missing();
+					return { html: "", id };
 				}
 
 				value["~html"] = html;
@@ -235,21 +242,25 @@ export function documentMarkupsIn(host: MarkupHost): Markups {
 }
 
 /**
- * Returns whether two values have the same HTML. A `<Markup>` component
- * keeps the value that it shows when the next one is the same, so that the
- * element is left as it is.
+ * Returns whether a `<Markup>` component that shows one value can keep it
+ * when it is given another: whether the two have the same HTML. The
+ * element is then left as it is.
  *
  * A value whose HTML the browser read from the DOM is compared by the hash
  * of the HTML that the server had, since the DOM's HTML is the browser's
  * serialization and not the server's string.
+ *
+ * A shown value whose HTML the document did not have is not kept when the
+ * next value has its HTML.
  */
-export function sameMarkup(a: Markup, b: Markup): boolean {
-	if (a === b) return true;
-	if (a["~hash"] === undefined && b["~hash"] === undefined) {
-		return a["~html"] === b["~html"];
+export function sameMarkup(next: Markup, shown: Markup): boolean {
+	if (next === shown) return true;
+	if (shown["~html"] === undefined && next["~html"] !== undefined) return false;
+	if (next["~hash"] === undefined && shown["~hash"] === undefined) {
+		return next["~html"] === shown["~html"];
 	}
 
-	return hashOf(a) === hashOf(b);
+	return hashOf(next) === hashOf(shown);
 }
 
 function hashOf(value: Markup): string {
