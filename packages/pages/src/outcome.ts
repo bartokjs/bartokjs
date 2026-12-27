@@ -15,9 +15,10 @@ export type Outcome = NoMatch | Rewrite | Redirect | Refused;
 
 /**
  * A response that a load function or a before-load function can return, as
- * a hook can. A named error (`fail()`) is a failure of the level, and the
- * level's boundary receives the error's name. A redirect is handled as a
- * redirect. Any other response is sent as it is.
+ * a hook can. A refusal (`refusal()`) is a failure of the level, as after
+ * `refused()`. So is a named error (`fail()`), and the level's boundary
+ * receives the error's name. A redirect is handled as a redirect. Any other
+ * response is sent as it is.
  */
 export type Answer = TypedResponse | SerializedResponse;
 
@@ -116,6 +117,9 @@ export function redirect(
  * Refuses the request at a level, with a status code. A `Boundary` is shown
  * in place of the level that refused, and receives the status code and the
  * data. The client receives the data as it is.
+ *
+ * A hook cannot return it. In a level's `serverHooks`, use `refusal()`,
+ * which returns a response.
  */
 export function refused<const Data = undefined>(
 	status: number,

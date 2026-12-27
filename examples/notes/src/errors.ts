@@ -1,9 +1,26 @@
 import { errorMap, json } from "bartokjs";
 
+// The app's own errors: each is a function that returns the response, and
+// the handlers call it.
+
+export function unauthorized() {
+	return json(
+		{ error: "unauthorized" },
+		{ status: 401, headers: { "www-authenticate": "Bearer" } },
+	);
+}
+
+export function noteNotFound(id: number) {
+	return json({ error: "note_not_found", id }, { status: 404 });
+}
+
+export function notYourNote() {
+	return json({ error: "forbidden" }, { status: 403 });
+}
+
 /**
- * What every error of the API looks like, in one place. The first four are
- * raised by Bartok's plugins; the rest are the app's own, raised in the
- * handlers with `fail`.
+ * The responses for the errors that Bartok's parsers fail with by name, in
+ * the same shape as the app's own.
  *
  * What is answered when no route fits a request is not here: see
  * `onNoRoute` in app.ts.
@@ -28,13 +45,4 @@ export const apiErrors = errorMap({
 			},
 			{ status: 422 },
 		),
-
-	unauthorized: () =>
-		json(
-			{ error: "unauthorized" },
-			{ status: 401, headers: { "www-authenticate": "Bearer" } },
-		),
-	noteNotFound: ({ id }: { id: number }) =>
-		json({ error: "note_not_found", id }, { status: 404 }),
-	notYourNote: () => json({ error: "forbidden" }, { status: 403 }),
 });

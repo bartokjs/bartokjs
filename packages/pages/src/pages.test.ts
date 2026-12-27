@@ -37,6 +37,7 @@ import {
 	type RenderOptionsOf,
 } from "./pages.ts";
 import type { NamedFailure } from "./payload.ts";
+import { refusal, RefusalResponse } from "./refusal.ts";
 import type { Component } from "@bartokjs/preact";
 import { renderer } from "@bartokjs/preact/server";
 import type { ServerRender } from "./plugin.ts";
@@ -829,6 +830,96 @@ describe("a hook of a level that answers", () => {
 		});
 	});
 
+	// A hook that refuses, and a layout whose boundary reads what it refused
+	// with.
+	const refusing = () =>
+		chain().derive("member", (ctx) => {
+			const name = ctx.request.headers.get("x-member");
+			return name
+				? { name }
+				: refusal(
+						401,
+						{ reason: "signedOut" },
+						{ "www-authenticate": "Bearer" },
+					);
+		});
+	const members = (serverHooks: any, before: any = c0): PageOptions => ({
+		pattern: "/members",
+		layouts: [
+			root,
+			{
+				default: (props) => h("section", { id: "members" }, props.children),
+				Boundary: ({ status, data }) =>
+					h(
+						"p",
+						{ id: "members-boundary" },
+						`members ${status} ${(data as { reason: string }).reason}`,
+					),
+				serverHooks,
+				serverLoad: (ctx) => ({ name: ctx.member.name }),
+			},
+		],
+		page: { default: () => h("main", null, "In") },
+		chain: before.fork().beforeHandler(entering(1)).use(serverHooks),
+	});
+	const refusedAt1 = { level: 1, status: 401, data: { reason: "signedOut" } };
+
+	test("a refusal is that level's failure, with what it refused with and its headers", async () => {
+		const { ask, reported } = app(members(refusing()));
+		expect(
+			await (await ask("/members", { "x-member": "ada" })).text(),
+		).toContain('<section id="members"><main>In</main></section>');
+
+		const response = await ask("/members");
+		expect(response.status).toBe(401);
+		expect(response.headers.get("www-authenticate")).toBe("Bearer");
+		expect(response.headers.get("content-type")).toBe(
+			"text/html;charset=UTF-8",
+		);
+		const document = await response.text();
+		expect(document).toContain("<header>year 2026</header>");
+		expect(document).toContain(
+			'<p id="members-boundary">members 401 signedOut</p>',
+		);
+		expect(document).not.toContain('<section id="members">');
+		expect(embedded(document).failure).toEqual(refusedAt1);
+
+		const data = await ask(dataPath("/members"));
+		expect(data.status).toBe(401);
+		expect(data.headers.get("www-authenticate")).toBe("Bearer");
+		expect(data.headers.get("content-type")).toBe("application/json");
+		const payload = parse(await data.text());
+		expect(payload.failure).toEqual(refusedAt1);
+		expect(payload.data).toEqual([{ year: 2026 }]);
+
+		expect(reported).toEqual([]);
+	});
+
+	test("a refusal is not an error map's to answer", async () => {
+		const mapped = chain()
+			.use(errorMap({ unauthenticated: () => json({}, { status: 401 }) }))
+			.use(refusing());
+		const { ask } = app(members(mapped));
+
+		const response = await ask("/members");
+		expect(response.status).toBe(401);
+		expect(embedded(await response.text()).failure).toEqual(refusedAt1);
+	});
+
+	test("a refusal is an empty response on a route that is no page's", async () => {
+		const handle = createFetchHandler(
+			bartok()
+				.use(refusing())
+				.get("/api/me", (ctx) => json(ctx.member))
+				.createHandler(),
+		);
+
+		const response = await handle(new Request("http://localhost/api/me"));
+		expect(response.status).toBe(401);
+		expect(response.headers.get("www-authenticate")).toBe("Bearer");
+		expect(await response.text()).toBe("");
+	});
+
 	test("a redirect is left alone for a page, and said in the data", async () => {
 		const { ask } = app(route(hooks()));
 
@@ -937,6 +1028,9 @@ describe("a before-load or a load that returns a response", () => {
 		if (how === "fail") {
 			return fail(ctx, "gone", 410, where, { "x-from": where });
 		}
+		if (how === "refusal") {
+			return refusal(403, { name: where }, { "x-from": where });
+		}
 		if (how === "redirect") {
 			return empty({ status: 307, headers: { location: `/${where}` } });
 		}
@@ -998,6 +1092,37 @@ describe("a before-load or a load that returns a response", () => {
 
 			const data = await ask(dataPath("/inside"), { [`x-${where}`]: "fail" });
 			expect(data.status).toBe(410);
+			expect(data.headers.get("x-from")).toBe(where);
+			expect(parse(await data.text()).failure).toEqual(expected);
+		}
+
+		expect(reported).toEqual([]);
+	});
+
+	test("a refusal is a failure of its level, as an outcome is", async () => {
+		const { ask, reported } = app(route);
+
+		for (const [where, level] of [
+			["first", 0],
+			["further", 1],
+			["load", 1],
+			["page", 2],
+		] as const) {
+			const expected = { level, status: 403, data: { name: where } };
+
+			const page = await ask("/inside", { [`x-${where}`]: "refusal" });
+			expect(page.status).toBe(403);
+			expect(page.headers.get("x-from")).toBe(where);
+			const document = await page.text();
+			expect(embedded(document).failure).toEqual(expected);
+			if (level > 0) {
+				expect(document).toContain(`<p id="boundary">403 ${where}</p>`);
+			}
+
+			const data = await ask(dataPath("/inside"), {
+				[`x-${where}`]: "refusal",
+			});
+			expect(data.status).toBe(403);
 			expect(data.headers.get("x-from")).toBe(where);
 			expect(parse(await data.text()).failure).toEqual(expected);
 		}
@@ -1078,6 +1203,32 @@ describe("in the types, a response", () => {
 			),
 		);
 		locals(inner).toEqualTypeOf<{ a: number } & { b: string }>();
+	});
+
+	test("that is a refusal has its status and its data, and is no data either", () => {
+		const made = refusal(401, { reason: "signedOut" });
+		expectTypeOf(made).toEqualTypeOf<
+			RefusalResponse<401, { readonly reason: "signedOut" }>
+		>();
+		expectTypeOf(refusal(404)).toEqualTypeOf<RefusalResponse<404, undefined>>();
+
+		given((ctx: { n: number }) =>
+			ctx.n ? refusal(401) : { a: 1 },
+		).toEqualTypeOf<{ a: number }>();
+		data((ctx: { n: number }) =>
+			ctx.n ? refusal(404, "x") : { b: "" },
+		).toEqualTypeOf<{ b: string }>();
+
+		// What a hook derives is the value alone.
+		const member = <C>(made: C) => (
+			void made,
+			expectTypeOf<CtxOf<C> extends { member: infer M } ? M : never>()
+		);
+		member(
+			chain<{ n: number }>().derive("member", (ctx) =>
+				ctx.n ? { name: "ada" } : refusal(401),
+			),
+		).toEqualTypeOf<{ name: string }>();
 	});
 });
 

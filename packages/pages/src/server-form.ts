@@ -28,6 +28,7 @@ import {
 	type Refused,
 } from "./outcome.ts";
 import type { NamedFailure } from "./payload.ts";
+import { RefusalResponse } from "./refusal.ts";
 import { thrownOf } from "./thrown.ts";
 
 // What a function of a server form may return in the place of data.
@@ -37,7 +38,7 @@ type DataOf<R> = Exclude<Awaited<R>, NoData | void>;
 // One member of what it returns at a time: of nothing, nothing is made.
 type RefusalOf<R> =
 	Awaited<R> extends infer Returned
-		? Returned extends Refused<infer Data>
+		? Returned extends Refused<infer Data> | RefusalResponse<number, infer Data>
 			? Data
 			: never
 		: never;
@@ -337,7 +338,8 @@ async function run(
 
 		const value = await made.handler(ctx, input);
 		if (value instanceof RedirectOutcome) return { redirect: value };
-		if (value instanceof RefusedOutcome) {
+		// Refused, by an outcome or by a response (`refusal()`).
+		if (value instanceof RefusedOutcome || value instanceof RefusalResponse) {
 			return {
 				form: { id, ok: false, status: value.status, data: value.data },
 			};
