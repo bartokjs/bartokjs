@@ -17,7 +17,18 @@ export const head: Levels["layout"]["head"] = {
 	title: "Bartok",
 	description: "A great composer — of type-safe servers",
 	htmlAttributes: { lang: "en" },
-	elements: [{ tagName: "script", key: "theme", textContent: THEME_SCRIPT }],
+	elements: [
+		{ tagName: "script", key: "theme", textContent: THEME_SCRIPT },
+		// The hat, from `public`. The SVG has its outline when the browser is
+		// dark, and the ICO is for a browser without SVG icons.
+		{ tagName: "link", rel: "icon", href: "/favicon.ico", sizes: "32x32" },
+		{
+			tagName: "link",
+			rel: "icon",
+			href: "/favicon.svg",
+			type: "image/svg+xml",
+		},
+	],
 };
 
 export default function RootLayout(props: { children: ComponentChildren }) {
