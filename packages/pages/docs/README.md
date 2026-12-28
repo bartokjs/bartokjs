@@ -1,6 +1,8 @@
-# Bartok Pages' documentation
+# Bartok Pages
 
-Each page covers one part of Bartok Pages, and can be read alone. The hooks and the link component are in the renderer's readme: [`@bartokjs/react`](https://github.com/bartokjs/bartokjs/blob/main/packages/react/readme.md) or [`@bartokjs/preact`](https://github.com/bartokjs/bartokjs/blob/main/packages/preact/readme.md). The server is a Bartok app, so [Bartok's documentation](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/README.md) covers routes, hooks, and everything else outside the pages.
+Bartok Pages is a metaframework (think Next.js, React Router, or TanStack Start) built on top of [Bartok](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/README.md) and [Vite](https://vite.dev). It has pages and nested layouts, a rendering mode for each page, data loading on the server and in the browser, server functions, and client-side navigation, with React or Preact as the UI library.
+
+Each page of this documentation covers one part of Bartok Pages, and can be read alone. The hooks and the link component are in the renderer's readme: [`@bartokjs/react`](https://github.com/bartokjs/bartokjs/blob/main/packages/react/readme.md) or [`@bartokjs/preact`](https://github.com/bartokjs/bartokjs/blob/main/packages/preact/readme.md). The server is a Bartok app, so [Bartok's documentation](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/README.md) covers routes, hooks, and everything else outside the pages.
 
 ## Start here
 

@@ -28,8 +28,15 @@ export async function serverLoad(ctx: Level["ctx"]) {
 	};
 }
 
+// The contents page of Bartok's own documentation has the name alone as its
+// title, which is the home page's too.
 export const head: Level["head"] = ({ title }) => ({
-	title: title === undefined ? "Bartok" : `${title} | Bartok`,
+	title:
+		title === undefined
+			? "Bartok"
+			: title === "Bartok"
+				? "Documentation | Bartok"
+				: `${title} | Bartok`,
 });
 
 export default function DocPage(props: Level["props"]) {
