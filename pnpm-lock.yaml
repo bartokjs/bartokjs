@@ -1445,6 +1445,9 @@ importers:
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8
+      cf:
+        specifier: ^1.4.0
+        version: 1.4.0(@types/node@22.20.8)
       oxlint:
         specifier: ^1.99.0
         version: 1.99.0(oxlint-tsgolint@7.1.2000)

@@ -1,6 +1,6 @@
 # Bartok's website
 
-A trial of the site, built with [Bartok Pages](../packages/pages) and rendered with Preact. It has a home page and the documentation. Nothing deploys it.
+A trial of the site, built with [Bartok Pages](../packages/pages) and rendered with Preact. It has a home page and the documentation. It's deployed to Cloudflare, at [bartokjs.dev](https://bartokjs.dev).
 
 ```sh
 pnpm build                              # at the root: the site imports the built packages
@@ -8,6 +8,21 @@ pnpm --filter @bartokjs/website dev
 pnpm --filter @bartokjs/website build   # writes every page as a file, into dist/client
 pnpm --filter @bartokjs/website start   # the built server, to look at those files
 ```
+
+## Deploying
+
+The site is a Worker without code on Cloudflare, whose static assets are the files of `dist/client`. `cloudflare.config.ts` has its name, its domain, and what a path without a file gets (`404.html`). Cloudflare serves a page's file at the page's path without `.html`, and redirects a path with a trailing slash to the one without. The build writes a `_headers` file (`headersFile` in `vite.config.ts`), which makes the files with a hash in their names immutable.
+
+```sh
+pnpm --filter @bartokjs/website run deploy   # cf deploy dist/client, after a build
+```
+
+The workflow [`website.yml`](../.github/workflows/website.yml) builds and deploys:
+
+- **When a release is published**, from the release's tag. The site shows the documentation of the commit that it was built from, so its pages describe the version that's on npm. A prerelease isn't deployed.
+- **By hand**, from the branch that the run is started from, for a change to the site itself: `gh workflow run website.yml`.
+
+The workflow needs two repository secrets: `CLOUDFLARE_API_TOKEN`, a token from Cloudflare's "Edit Cloudflare Workers" template, and `CLOUDFLARE_ACCOUNT_ID`.
 
 The documentation is read where it is: `packages/bartokjs/docs` is under `/docs`, and `packages/pages/docs` under `/docs/pages`. A folder's `README.md` is at the folder's path. Nothing is copied, and the Markdown files have nothing for the site in them.
 
@@ -18,7 +33,7 @@ The documentation is read where it is: `packages/bartokjs/docs` is under `/docs`
 - `src/routes/docs/layout.tsx`: the links beside a page, from the contents page of the documentation, or of the page's own folder where that has one (the reference). A linked page that has pages in a table (the deploying page, with the platforms) has those under it, with their own titles: no contents page lists them.
 - `src/routes/(home).page.tsx`: the home page, with the pitch of the repository's readme. Its code is the documentation's own: `sampleOf()` in `src/docs.server.ts` reads a block of code out of a Markdown file (the readme's app, two blocks of the tour, three platforms' entry files, the page of Bartok Pages' readme), and the build fails when a file no longer has the block. `src/routes/home.css` has its styles.
 - `src/routes/layout.tsx`, `src/routes/layout.css`: the header, the footer, and the site's colours, each a pair of a light and a dark one (`light-dark()`). The typefaces are Lexend for the headings, Outfit for the text, and Cascadia Mono for the code, whose files are the site's own (the `@fontsource-variable` packages).
-- `src/logo.tsx`: the logo in the header, as an SVG in the page. It's the hat of Hattip's logo with a plum band, and the name in MuseoModerno semi-bold as the outlines of its letters, so the site loads no typeface for it. The name takes the colour of the header's text, and the hat has an outline in that colour on a dark background.
+- `src/logo.tsx`: the logo in the header, as an SVG in the page. It's the hat of Hattip's logo with a plum band, and the name in MuseoModerno semi-bold as the outlines of its letters, so the site loads no typeface for it. The name takes the colour of the header's text, and the hat has an outline in that colour on a dark background. The same module has the hat alone (`Hat`), which the home page shows over its heading: with the pointer on it, or tapped, the hat is tipped, once (the class `tipping`, which is removed when the animation ends), unless the reader has asked for reduced motion.
 - `public/favicon.svg`, `public/favicon.ico`: the site's icon, which is the logo's hat. The SVG draws the hat's outline when the browser's theme is dark. The ICO is for browsers without SVG icons: it has the hat at 16, 32, and 48 pixels, always with the outline.
 - `src/theme.tsx`: the switch between the light and the dark theme, in the header. Without a choice the site follows the system's setting, by its style sheet alone. A reader's choice is the class `light` or `dark` on the root, kept in `localStorage`, and a script in the document's head sets the class before the first paint. See [Running a script before the first paint](../packages/pages/docs/running-a-script-before-the-first-paint.md) for that script. A choice that's the same as the system's setting isn't kept, so the site follows the system again.
 - `src/search.tsx`: the search, a button in the header that opens a dialog (a slash, or Ctrl or Command with K, opens it too). The search runs in the browser, on an index that the browser downloads when the dialog is first opened: about 96 kB gzipped, in a file of its own with a hash in its name.

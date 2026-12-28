@@ -1,0 +1,74 @@
+name: Deploy the website
+
+# Builds the site (`website/`) and uploads its files to Cloudflare, where
+# they are the static assets of a Worker without code, at bartokjs.dev
+# (`website/cloudflare.config.ts`).
+#
+# The site shows the documentation of the commit that it was built from. So
+# it is deployed when a release is published, from the release's tag, and
+# its pages say what is on npm. A run by hand deploys the branch that it is
+# started from, for a change to the site itself
+# (`gh workflow run website.yml`).
+#
+# It needs two secrets of the repository: `CLOUDFLARE_API_TOKEN`, a token
+# that may edit the account's Workers and the zone's routes (Cloudflare's
+# template "Edit Cloudflare Workers"), and `CLOUDFLARE_ACCOUNT_ID`.
+on:
+  workflow_dispatch:
+  release:
+    types:
+      - published
+
+# One at a time. A run that is uploading is not cancelled: the next one
+# waits for it.
+concurrency:
+  group: website
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: .
+
+jobs:
+  deploy:
+    # Not for a prerelease, whose documentation is not what `latest` has.
+    if: ${{ github.event_name != 'release' || !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    name: Deploy the website
+    environment:
+      name: website
+      url: https://bartokjs.dev
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set node version to 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          check-latest: true
+          cache: "pnpm"
+
+      - name: Install
+        run: pnpm install
+
+      # The site imports the packages as they were built.
+      - name: Build the packages
+        run: pnpm run build
+
+      # Every page as a file, in `website/dist/client`.
+      - name: Build the website
+        run: pnpm --filter @bartokjs/website run build
+
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm --filter @bartokjs/website run deploy

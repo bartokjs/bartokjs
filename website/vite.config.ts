@@ -83,6 +83,9 @@ export default defineConfig({
 		// the documentation are one page of the app with a path parameter, so
 		// each is named here, by its Markdown file.
 		pages({
+			// For Cloudflare, which serves the files: those with a hash in
+			// their names never change.
+			headersFile: true,
 			prerender: {
 				paths: (routes) => [
 					...routes
