@@ -51,11 +51,11 @@ const app = bartok()
   app.get("/health", logOptions(false), () => text("ok"));
   ```
 
-- **`fields` adds fields to the line**, like the user or the tenant. The function is called when the response exists, with the context as it is at that point. So the context has the values that the hooks after the log added, but the type can't know their keys.
+- **`fields` adds fields to the line**, like the user or the tenant. The function is called when the response exists, with the context as it is at that point. So the context has the values that the hooks after the log added, but the type can't know their keys. Name them in the type argument of `requestLog()`. Each value is optional in the function, because a hook that responds early leaves the later values out: A guard that sends a 401 never sets the user. Without the type argument, every key of the context is `unknown`, and a misspelled key isn't an error.
 
   ```ts
-  requestLog({
-    fields: (ctx) => ({ user: (ctx.user as User | undefined)?.id }),
+  requestLog<{ user: User }>({
+    fields: (ctx) => ({ user: ctx.user?.id }),
   });
   ```
 

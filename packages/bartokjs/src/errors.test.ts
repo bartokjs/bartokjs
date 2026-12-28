@@ -565,7 +565,7 @@ describe("an error map's fallback", () => {
 		bartok()
 			.use(errorMap({ invalidJson: () => empty({ status: 400 }) }))
 			.get("/", (ctx) => {
-				expectTypeOf(ctx).toHaveProperty("error:invalidJson");
+				expectTypeOf(ctx).toHaveProperty("~error:invalidJson");
 				expectTypeOf(ctx).not.toHaveProperty("~errorFallback");
 				return empty();
 			});
@@ -646,7 +646,7 @@ describe("fail", () => {
 		const seen: unknown[] = [];
 		const mapped = fail(
 			{
-				"error:gone": (details: unknown) => {
+				"~error:gone": (details: unknown) => {
 					seen.push(details);
 					return text("gone for good", { status: 410 });
 				},

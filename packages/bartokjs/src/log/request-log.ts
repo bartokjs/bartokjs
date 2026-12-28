@@ -8,8 +8,13 @@ import {
 	type LogLevel,
 } from "./logger.ts";
 
-/** Options of `requestLog()`. */
-export interface RequestLogOptions extends ConsoleLoggerOptions {
+/**
+ * Options of `requestLog()`. `Later` is the type of the context values that
+ * the hooks after the log add, for `fields`.
+ */
+export interface RequestLogOptions<
+	Later extends object = { [key: string]: unknown },
+> extends ConsoleLoggerOptions {
 	/**
 	 * Logger to write through: a pino logger, or any object of its shape
 	 * (`Logger`). By default, a simple logger that writes to the console
@@ -21,12 +26,21 @@ export interface RequestLogOptions extends ConsoleLoggerOptions {
 	 * Returns more fields for a request's line, such as the user or the
 	 * tenant. Called when the response exists, with the context at that
 	 * point, so the context has the values that the hooks after the log
-	 * added. The type cannot know their keys.
+	 * added. The type cannot know their keys: name them in the type argument
+	 * of `requestLog()`. Each is optional in the function, because a hook
+	 * that responds early leaves the later values out. Without a type
+	 * argument, every key is `unknown`.
+	 *
+	 * ```ts
+	 * requestLog<{ user: User }>({
+	 * 	fields: (ctx) => ({ user: ctx.user?.id }),
+	 * });
+	 * ```
 	 *
 	 * By default, nothing that could be private is logged: no headers and no
 	 * query string.
 	 */
-	fields?: (ctx: BaseContext & { [key: string]: unknown }) => object;
+	fields?: (ctx: BaseContext & Partial<Later>) => object;
 }
 
 // What a route says about its line: `false` for none, or the level of the
@@ -77,7 +91,9 @@ export function logOptions(option: false | LogLevel) {
  * (such as a timeout), so that the line has the response that the client
  * gets.
  */
-export function requestLog(given: RequestLogOptions = {}) {
+export function requestLog<Later extends object = { [key: string]: unknown }>(
+	given: RequestLogOptions<Later> = {},
+) {
 	const base = given.logger ?? consoleLogger(given);
 	const more = given.fields;
 
@@ -111,7 +127,12 @@ export function requestLog(given: RequestLogOptions = {}) {
 				};
 
 				try {
-					if (more) Object.assign(line, more(current()));
+					if (more) {
+						Object.assign(
+							line,
+							more(current() as BaseContext & Partial<Later>),
+						);
+					}
 				} catch (error) {
 					// The line is written without them, and says why.
 					line.fieldsError = String(error);

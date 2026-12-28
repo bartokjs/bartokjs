@@ -2468,8 +2468,11 @@ describe("in Vite", () => {
 					data: { at: expect.any(Number) },
 				},
 			]);
+			// The module graph has a file by its path with forward slashes.
 			const [module] =
-				server.environments.ssr.moduleGraph.getModulesByFile(used) ?? [];
+				server.environments.ssr.moduleGraph.getModulesByFile(
+					normalizePath(used),
+				) ?? [];
 			expect(module?.transformResult).toBeNull();
 		} finally {
 			await server.close();

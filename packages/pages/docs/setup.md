@@ -87,7 +87,7 @@ export default function HomePage(props: Levels["(home).page"]["props"]) {
 
 `vite` starts the development server. `vite build` builds the client and the server, and `node dist/server/entry.server.js` starts the built server.
 
-`pages()` generates two files from the app's pages: `src/routes.gen.ts`, which the server entry imports, and `src/routes.client.gen.ts`, which the browser entry imports. Vite writes them when it starts and when the pages change, so run `vite` or `vite build` once before the first type check. Commit both files, so that the type checker can read them in a fresh checkout. Exclude `*.gen.ts` from the app's formatter, because a formatter would format them differently: Add the pattern to `.prettierignore` for Prettier, or to `ignorePatterns` in `.oxfmtrc.json` for Oxfmt.
+`pages()` generates two files from the app's pages: `src/routes.gen.ts`, which the server entry imports, and `src/routes.client.gen.ts`, which the browser entry imports. Vite writes them when it starts and when the pages change, so run `vite` or `vite build` once before the first type check. Commit both files, so that the type checker can read them in a fresh checkout. Exclude `*.gen.ts` from the app's formatter, because a formatter would format them differently: Add the pattern to `.prettierignore` for Prettier, or to `ignorePatterns` in `.oxfmtrc.json` for Oxfmt. Prettier only reads the `.prettierignore` file in the folder that it runs in. In a monorepo, put the file in the app's folder when a script or lint-staged runs Prettier from there. Oxfmt also reads a parent folder's `.oxfmtrc.json`.
 
 The app's `tsconfig.json` needs these options:
 

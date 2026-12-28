@@ -312,7 +312,7 @@ export function errorMap(
 	let any = false;
 	for (const name of Object.keys(map)) {
 		const entry = map[name]!;
-		built = built.decorate(`error:${name}`, entry);
+		built = built.decorate(`~error:${name}`, entry);
 		declared[name] = saidBy(entry);
 		any ||= declared[name] !== undefined;
 	}
