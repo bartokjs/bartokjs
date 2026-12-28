@@ -163,6 +163,33 @@ body:has(.home) .logo .around {
 	--card: light-dark(#0f0e0c, #181613);
 }
 
+/* What Bartok Pages has, in three columns under the band's two. */
+.points {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 2rem 2.5rem;
+	margin: 3.5rem 0 0;
+	padding: 2.5rem 0 0;
+	border-top: 1px solid #37312a;
+	list-style: none;
+	color: #b9b1a3;
+}
+
+.points strong {
+	display: block;
+	margin-bottom: 0.3rem;
+	font-family: var(--display);
+	font-weight: 600;
+	color: #ece6da;
+}
+
+@media (max-width: 56rem) {
+	.points {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 1.5rem;
+	}
+}
+
 .stack {
 	display: grid;
 	gap: 1rem;

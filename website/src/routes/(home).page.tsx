@@ -43,6 +43,34 @@ const PLATFORMS = [
 	{ name: "Express", href: "/docs/reference/adapters#express-and-connect" },
 ];
 
+// What Bartok Pages has, under its band.
+const PAGES = [
+	[
+		"First-class Preact support",
+		"The UI library is a renderer's package. There's one for React and one for Preact, with the same hooks and the same link component. This site is rendered with Preact.",
+	],
+	[
+		"A small client",
+		"This page loads about 27 kB of JavaScript, gzipped. That includes Preact, the router, and the page's own code.",
+	],
+	[
+		"HTML that's sent once",
+		"Rendered Markdown or an article from a CMS is in the document's HTML, and not in the page's data again. This site's documentation is sent that way.",
+	],
+	[
+		"A rendering mode for each page",
+		"Server-rendered and hydrated, client-rendered, or prerendered when the app is built. An app can also be a single-page app with no server.",
+	],
+	[
+		"Server functions",
+		"Forms that work without JavaScript, mutations that the browser calls with a value, and queries.",
+	],
+	[
+		"Bartok's hooks as guards",
+		"A layout's hooks are a Bartok chain, so a Bartok plugin works for pages the same way it works for an API.",
+	],
+] as const;
+
 const BATTERIES = [
 	{ name: "Cookies", entry: "bartokjs/cookie", page: "cookies" },
 	{ name: "Sessions", entry: "bartokjs/session", page: "sessions" },
@@ -191,7 +219,9 @@ export default function HomePage(props: Level["props"]) {
 							Cookies are <code>HttpOnly</code>, <code>Secure</code>, and{" "}
 							<code>SameSite=Lax</code> unless you say otherwise.
 						</li>
-						<li>A 500 says nothing about what went wrong.</li>
+						<li>
+							A 500 doesn&apos;t leak the error&apos;s details to the client.
+						</li>
 						<li>
 							A proxy&apos;s headers aren&apos;t trusted until you configure the
 							trusted proxies.
@@ -220,10 +250,10 @@ export default function HomePage(props: Level["props"]) {
 				flip
 				figure={
 					<div class="number">
-						<strong>12% to 16%</strong>
+						<strong>On par with Fastify</strong>
 						<p>
-							more requests a second than Fastify on the RealWorld API, in each
-							of six runs on Node.
+							on the RealWorld API, in six runs on Node. Neither was more than
+							5% ahead of the other in any run.
 						</p>
 						<p>
 							See{" "}
@@ -334,6 +364,16 @@ export default function HomePage(props: Level["props"]) {
 						</p>
 					</div>
 					<Sample sample={props.page} />
+				</div>
+				<div class="wrap">
+					<ul class="points">
+						{PAGES.map(([title, text]) => (
+							<li key={title}>
+								<strong>{title}</strong>
+								{text}
+							</li>
+						))}
+					</ul>
 				</div>
 			</section>
 
