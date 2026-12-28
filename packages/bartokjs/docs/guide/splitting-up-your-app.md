@@ -32,6 +32,8 @@ const app = bartok()
 
 The first argument of `use` is a prefix, so the two routes of `links` are `GET /links` and `DELETE /links/{id}`. Without it, they'd be at `/` and `/{id}`.
 
+A prefix is literal text, and it can't have a parameter: `use("/users/{user}", links)` throws. When every route of a part is under a parameter, write the parameter in the routes' own patterns, like `/users/{user}/links`, and use the part without a prefix.
+
 The hooks go one way only:
 
 - **The hooks of `links` stay with its routes.** `/health` comes after the `use`, and it's still open to everyone. There's no `ctx.user` in its handler either.
