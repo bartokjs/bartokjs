@@ -1,0 +1,397 @@
+/*
+ * The home page: a hero in the site's colour, then a band for each point,
+ * with text on one side and code or a figure on the other.
+ */
+.home {
+	--card: #1e1b17;
+	--card-line: #37312a;
+	--on-card: #e9e3d8;
+}
+
+@media (prefers-color-scheme: dark) {
+	.home {
+		--card: #0f0e0c;
+	}
+}
+
+/* The header is a part of the hero on this page. */
+body:has(.home) .top {
+	border-bottom-color: transparent;
+	color: var(--on-hero);
+	background: var(--hero);
+}
+
+body:has(.home) .logo .around {
+	display: inline;
+}
+
+.wrap {
+	max-width: 76rem;
+	margin: 0 auto;
+	padding: 0 1.5rem;
+}
+
+.split {
+	display: grid;
+	grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+	gap: 2rem 3rem;
+	align-items: center;
+}
+
+.split.flip {
+	grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+}
+
+.split.flip > :first-child {
+	order: 2;
+}
+
+.hero {
+	color: var(--on-hero);
+	background: var(--hero);
+	--button: var(--on-hero);
+	--on-button: var(--hero);
+}
+
+.hero .wrap {
+	padding-top: 3.5rem;
+	padding-bottom: 2.5rem;
+}
+
+/*
+ * The hero's lower edge: two curves in the colour of the section under it,
+ * one of them faint. They are not squeezed on a narrow screen, which shows
+ * a part of them.
+ */
+.hero {
+	overflow: hidden;
+}
+
+.waves {
+	display: block;
+	width: max(100%, 75rem);
+	height: 6.5rem;
+	margin-bottom: -1px;
+	fill: var(--paper);
+}
+
+.hero h1 {
+	margin: 0;
+	font-size: clamp(2.3rem, 4.6vw, 3.5rem);
+	line-height: 1.08;
+	letter-spacing: -0.03em;
+	text-wrap: balance;
+}
+
+.hero h1 span {
+	white-space: nowrap;
+}
+
+.lead {
+	max-width: 34rem;
+	margin: 1.5rem 0 0;
+	font-size: 1.2rem;
+	line-height: 1.5;
+}
+
+.actions {
+	display: flex;
+	gap: 0.75rem;
+	flex-wrap: wrap;
+	margin: 2rem 0 0;
+}
+
+.sample {
+	margin: 0;
+	overflow: hidden;
+	border: 1px solid var(--card-line);
+	border-radius: 14px;
+	color: var(--on-card);
+	background: var(--card);
+	box-shadow: 0 24px 48px -24px rgb(0 0 0 / 0.5);
+}
+
+.sample figcaption {
+	padding: 0.5rem 1.1rem;
+	border-bottom: 1px solid var(--card-line);
+	font-family: var(--mono);
+	font-size: 0.8rem;
+	color: #a59d8e;
+}
+
+.sample pre {
+	margin: 0;
+	overflow-x: auto;
+	padding: 1rem 1.1rem;
+	font-family: var(--mono);
+	font-size: 0.8rem;
+	line-height: 1.6;
+	tab-size: 2;
+}
+
+.sample code {
+	font-family: inherit;
+}
+
+.band {
+	padding: 5rem 0;
+}
+
+.band:nth-of-type(odd) {
+	background: var(--surface);
+}
+
+.band h2,
+.start h2 {
+	margin: 0 0 1rem;
+	font-size: clamp(1.9rem, 3.4vw, 2.6rem);
+	line-height: 1.15;
+	text-wrap: balance;
+}
+
+.band p,
+.start p {
+	max-width: 34rem;
+	font-size: 1.08rem;
+}
+
+.band :not(pre) > code,
+.start :not(pre) > code {
+	font-family: var(--mono);
+	font-size: 0.9em;
+}
+
+.band.dark {
+	color: #ece6da;
+	background: #1d1a16;
+	--button: var(--accent-on-dark);
+	--on-button: #1d1a16;
+	--card: #0f0e0c;
+}
+
+@media (prefers-color-scheme: dark) {
+	.band.dark {
+		background: #0f0e0c;
+		--card: #181613;
+	}
+}
+
+.stack {
+	display: grid;
+	gap: 1rem;
+}
+
+.checks,
+.chips,
+.tiles,
+.cards {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.checks {
+	display: grid;
+	gap: 0.9rem;
+	padding: 1.75rem;
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	background: var(--paper);
+}
+
+.checks li {
+	position: relative;
+	padding-left: 2.25rem;
+}
+
+/* A tick, drawn with two borders of a turned box. */
+.checks li::before,
+.checks li::after {
+	position: absolute;
+	content: "";
+}
+
+.checks li::before {
+	top: 0.1rem;
+	left: 0;
+	width: 1.4rem;
+	height: 1.4rem;
+	border-radius: 50%;
+	background: var(--accent);
+}
+
+.checks li::after {
+	top: 0.38rem;
+	left: 0.5rem;
+	width: 0.38rem;
+	height: 0.7rem;
+	border: solid var(--on-accent);
+	border-width: 0 2px 2px 0;
+	transform: rotate(40deg);
+}
+
+.number strong {
+	display: block;
+	font-family: var(--display);
+	font-size: clamp(2.8rem, 6vw, 4.75rem);
+	font-weight: 700;
+	line-height: 1;
+	letter-spacing: -0.03em;
+}
+
+.number strong::after {
+	display: block;
+	width: 5rem;
+	height: 0.5rem;
+	margin: 1.25rem 0;
+	border-radius: 999px;
+	background: var(--accent);
+	content: "";
+}
+
+.number p {
+	margin: 0.5rem 0 0;
+}
+
+.chips {
+	display: flex;
+	gap: 0.5rem;
+	flex-wrap: wrap;
+	margin: 1.25rem 0;
+}
+
+.chips a {
+	display: block;
+	padding: 0.3rem 0.85rem;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+	font-size: 0.95rem;
+	font-weight: 550;
+	color: inherit;
+	background: var(--paper);
+	text-decoration: none;
+}
+
+.chips a:hover,
+.tiles a:hover,
+.cards a:hover {
+	border-color: var(--accent);
+}
+
+.tiles {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 0.75rem;
+}
+
+.tiles a,
+.cards a {
+	display: block;
+	height: 100%;
+	padding: 0.8rem 1rem;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	color: inherit;
+	background: var(--paper);
+	text-decoration: none;
+}
+
+.tiles strong,
+.cards strong {
+	display: block;
+}
+
+.tiles a {
+	padding: 0.7rem 0.75rem;
+}
+
+.tiles code {
+	font-family: var(--mono);
+	font-size: 0.72rem;
+	color: var(--soft);
+	overflow-wrap: break-word;
+}
+
+.start {
+	color: var(--on-hero);
+	background: var(--hero);
+}
+
+.start .wrap {
+	padding-top: 5rem;
+	padding-bottom: 5rem;
+}
+
+.install {
+	display: inline-block;
+	margin: 0 0 0.5rem;
+	padding: 0.8rem 1.4rem;
+	border-radius: 12px;
+	font-family: var(--mono);
+	font-size: 1.05rem;
+	color: #e9e3d8;
+	background: #1d1a16;
+}
+
+.install code {
+	font-family: inherit;
+}
+
+.install code::before {
+	color: #a59d8e;
+	content: "$ ";
+}
+
+.cards {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 1rem;
+	margin-top: 2rem;
+}
+
+.cards a {
+	padding: 1.1rem 1.25rem;
+	color: var(--text);
+}
+
+.start .cards a:hover {
+	border-color: var(--text);
+}
+
+.cards strong {
+	margin-bottom: 0.25rem;
+	font-family: var(--display);
+	font-size: 1.15rem;
+}
+
+.cards span {
+	color: var(--soft);
+}
+
+/* The footer is under a band of the site's colour here, without a line. */
+body:has(.home) .bottom {
+	border-top: 0;
+}
+
+@media (max-width: 56rem) {
+	.split,
+	.split.flip {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.split.flip > :first-child {
+		order: 0;
+	}
+
+	.band {
+		padding: 3.5rem 0;
+	}
+
+	.tiles {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.cards {
+		grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+	}
+}

@@ -37,6 +37,7 @@ const sources = import.meta.glob<string>(
 	[
 		"../../packages/bartokjs/docs/**/*.md",
 		"../../packages/pages/docs/**/*.md",
+		"../../packages/pages/readme.md",
 		"../../readme.md",
 	],
 	{ query: "?raw", import: "default" },
@@ -167,6 +168,60 @@ export async function docOf(file: string): Promise<Doc | undefined> {
 			(heading) => heading.level === 2 || heading.level === 3,
 		),
 	};
+}
+
+export interface Sample {
+	/** The file's name, from the comment that the code begins with. */
+	name: string | undefined;
+	html: string;
+}
+
+/**
+ * Returns a block of code of a Markdown file, highlighted, so that the home
+ * page shows the documentation's own code and has no copy of it. Throws
+ * when the file has no such block, so that a build fails when a page that
+ * the home page reads from has changed.
+ *
+ * @param file Path of the Markdown file in the repository.
+ * @param under Text of the heading that the block is under. Without it the
+ *   blocks of the whole file are counted.
+ * @param index Which of the blocks, from 0.
+ */
+export async function sampleOf(
+	file: string,
+	under?: string,
+	index = 0,
+): Promise<Sample> {
+	const parsed = await parse(file);
+	if (!parsed) throw new Error(`No file ${file}`);
+
+	const { document, options } = parsed;
+	let inside = under === undefined;
+	let seen = 0;
+	for (const node of document.children) {
+		if (node.type === "heading" && under !== undefined) {
+			inside = textOf(node.children) === under;
+		} else if (node.type === "code" && inside && seen++ === index) {
+			const [comment, name] = /^\/\/ (\S+\.\w+)\n+/.exec(node.value) ?? [];
+			return {
+				name,
+				html: renderHtml(
+					{
+						...document,
+						children: [
+							{ ...node, value: node.value.slice(comment?.length ?? 0) },
+						],
+					},
+					options,
+				),
+			};
+		}
+	}
+
+	throw new Error(
+		`No block of code ${index} in ${file}` +
+			(under === undefined ? "" : ` under "${under}"`),
+	);
 }
 
 /** Returns the file at a path of the site, rendered. */

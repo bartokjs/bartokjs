@@ -18,7 +18,10 @@ export const FOLDERS = [
 
 export type Folder = (typeof FOLDERS)[number];
 
-/** The file that the home page shows. */
+/**
+ * The repository's readme. The home page says what it says, so a link to it
+ * is a link to the home page.
+ */
 export const HOME = "readme.md";
 
 /**

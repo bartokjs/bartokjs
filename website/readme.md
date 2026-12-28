@@ -1,6 +1,6 @@
 # Bartok's website
 
-A trial of the site, built with [Bartok Pages](../packages/pages) and rendered with Preact. It has the documentation and nothing else yet: the home page is the repository's readme. Nothing deploys it.
+A trial of the site, built with [Bartok Pages](../packages/pages) and rendered with Preact. It has a home page and the documentation. Nothing deploys it.
 
 ```sh
 pnpm build                              # at the root: the site imports the built packages
@@ -16,6 +16,9 @@ The documentation is read where it is: `packages/bartokjs/docs` is under `/docs`
 - `src/routes/docs/[...path].page.tsx`: every page of the documentation. Its `serverLoad` returns the HTML as a `markup()` value, which the page shows with `<Markup>`: a document has the HTML once, and the browser has neither the Markdown nor the renderer. A link inside the HTML navigates as a `<Link>` does.
 - The links to the previous and the next page, under a page, follow one order of reading for each documentation (`orderOf()` in `src/docs.server.ts`): the contents page, then the pages that it links to, in its order, each once. A linked page that lists pages itself is followed by those: the reference's contents page by the reference, and the deploying page by the platforms of its table.
 - `src/routes/docs/layout.tsx`: the links beside a page, from the contents page of the documentation, or of the page's own folder where that has one (the reference). A linked page that has pages in a table (the deploying page, with the platforms) has those under it, with their own titles: no contents page lists them.
+- `src/routes/(home).page.tsx`: the home page, with the pitch of the repository's readme. Its code is the documentation's own: `sampleOf()` in `src/docs.server.ts` reads a block of code out of a Markdown file (the readme's app, two blocks of the tour, three platforms' entry files, the page of Bartok Pages' readme), and the build fails when a file no longer has the block. `src/routes/home.css` has its styles.
+- `src/routes/layout.tsx`, `src/routes/layout.css`: the header, the footer, and the site's colours, light and dark by the system's setting. The typefaces are Lexend for the headings, Outfit for the text, and Cascadia Mono for the code, whose files are the site's own (the `@fontsource-variable` packages).
+- `src/logo.tsx`: the logo in the header, as an SVG in the page. It's the hat of Hattip's logo with a plum band, and the name in MuseoModerno semi-bold as the outlines of its letters, so the site loads no typeface for it. The name takes the colour of the header's text, and the hat has an outline in that colour on a dark background.
 - `src/routes.gen.ts`, `src/routes.client.gen.ts`: the written routes, committed, as an app's are.
 
-Not there yet: a search, a home page of its own, the readmes of the other packages, and a check that every link has a page. An image of a Markdown file is loaded from GitHub: it waits for pages that only the server has, which will need a way for a module of the server to have a file in the client's build.
+Not there yet: a search, a choice of the theme, the readmes of the other packages, and a check that every link has a page. An image of a Markdown file is loaded from GitHub: it waits for pages that only the server has, which will need a way for a module of the server to have a file in the client's build.

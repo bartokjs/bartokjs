@@ -1,7 +1,14 @@
 import type { ComponentChildren } from "preact";
 import { Link } from "@bartokjs/preact";
 import { REPOSITORY } from "../doc-paths.ts";
+import { Logo } from "../logo.tsx";
 import type { Levels } from "../routes.gen.ts";
+// The typefaces of the headings, the text and the code, each with its
+// weight as an axis. The files are the site's own, and a browser loads the
+// ones for Latin text.
+import "@fontsource-variable/lexend";
+import "@fontsource-variable/outfit";
+import "@fontsource-variable/cascadia-mono";
 import "./layout.css";
 import "./highlight.css";
 
@@ -15,8 +22,8 @@ export default function RootLayout(props: { children: ComponentChildren }) {
 	return (
 		<>
 			<header class="top">
-				<Link class="name" href="/">
-					Bartok
+				<Link class="name" href="/" aria-label="Bartok">
+					<Logo />
 				</Link>
 				<nav aria-label="Site">
 					<Link href="/docs">Docs</Link>
@@ -25,6 +32,18 @@ export default function RootLayout(props: { children: ComponentChildren }) {
 				</nav>
 			</header>
 			{props.children}
+			<footer class="bottom">
+				<p>
+					<a href={REPOSITORY}>GitHub</a>
+					<a href="https://www.npmjs.com/package/bartokjs">npm</a>
+					<a href={`${REPOSITORY}/releases`}>Release notes</a>
+					<a href={`${REPOSITORY}/blob/main/LICENSE`}>MIT license</a>
+				</p>
+				<p>
+					<a href="https://github.com/cyco130">Fatih Aygün</a> and{" "}
+					<a href={`${REPOSITORY}/graphs/contributors`}>contributors</a>
+				</p>
+			</footer>
 		</>
 	);
 }

@@ -1424,6 +1424,15 @@ importers:
       '@cyco130/oxlint-config':
         specifier: ^0.1.0
         version: 0.1.0(oxlint-tsgolint@7.1.2000)(oxlint@1.99.0(oxlint-tsgolint@7.1.2000))
+      '@fontsource-variable/cascadia-mono':
+        specifier: ^6.0.1
+        version: 6.0.1
+      '@fontsource-variable/lexend':
+        specifier: ^6.0.1
+        version: 6.0.1
+      '@fontsource-variable/outfit':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@preact/preset-vite':
         specifier: ^2.10.6
         version: 2.10.6(@babel/core@7.29.21(supports-color@10.2.2))(preact@11.3.0)(supports-color@10.2.2)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(yaml@2.9.1))
@@ -2336,6 +2345,15 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
+
+  '@fontsource-variable/cascadia-mono@6.0.1':
+    resolution: {integrity: sha512-0rJDIf55QbwHY5NtjG1ma6hddQeLbcJ/x4FPjpS+uHFJ3BwUoGxZDgAzQ0PSqGVSToMk9iwDd205qZksKZUztQ==}
+
+  '@fontsource-variable/lexend@6.0.1':
+    resolution: {integrity: sha512-ecYoYmq82SLi5vnUzQ0eg9PIbFFRzepO1n6EAzxnbwlstDZbs6mIwbrMWyCnZXGA92e23dNuBoI68g6WfXEQOQ==}
+
+  '@fontsource-variable/outfit@6.0.0':
+    resolution: {integrity: sha512-hwzsy4fgMO65Rmb3brRQT2LE3EhrgPX7iK+gHWy/hoqcOCPSWXjHmKgtbR0Of690AaCdJ8p0WN6NxHqRHr1T9A==}
 
   '@google-cloud/functions-framework@5.0.5':
     resolution: {integrity: sha512-/w+OB1MxJux1uO9KRud4CRPLouaB7bZcy0v6STfFVh7yqafZ1L5coWIpseoKPLUgyNfawyoEfE2mEBDRZNGL2w==}
@@ -7656,6 +7674,12 @@ snapshots:
       - bare-abort-controller
       - bare-buffer
       - react-native-b4a
+
+  '@fontsource-variable/cascadia-mono@6.0.1': {}
+
+  '@fontsource-variable/lexend@6.0.1': {}
+
+  '@fontsource-variable/outfit@6.0.0': {}
 
   '@google-cloud/functions-framework@5.0.5(supports-color@10.2.2)':
     dependencies:

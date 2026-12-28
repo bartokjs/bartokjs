@@ -1,24 +1,51 @@
+/*
+ * The site's colours: warm paper and ink, and one colour of its own, a
+ * plum. `--accent` is that colour where it is on the page's background, so
+ * it is a lighter one where the background is dark (`--accent-on-dark`),
+ * and `--hero` and `--on-hero` are the home page's bands of it. A reader
+ * whose system is dark has the dark ones.
+ */
 :root {
 	color-scheme: light dark;
-	--text: #1c1d21;
-	--soft: #5b5f6b;
-	--line: #e3e5ea;
-	--surface: #f6f7f9;
-	--link: #1d5fd1;
-	font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+	--text: #1d1a16;
+	--soft: #6a6357;
+	--line: #e8e0d0;
+	--paper: #fffdf8;
+	--surface: #f7f2e8;
+	--link: #1f55c4;
+	--accent: #6b2760;
+	--on-accent: #f8eef4;
+	--accent-on-dark: #e07fd0;
+	--hero: var(--accent);
+	--on-hero: #f8eef4;
+	--button: #1d1a16;
+	--on-button: #fffdf8;
+	--display: "Lexend Variable", system-ui, sans-serif;
+	--mono:
+		"Cascadia Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas,
+		monospace;
+	font-family:
+		"Outfit Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+	font-size: 1.0625rem;
 	line-height: 1.6;
 	color: var(--text);
-	background: #fff;
+	background: var(--paper);
 }
 
 @media (prefers-color-scheme: dark) {
 	:root {
-		--text: #e6e7ea;
-		--soft: #a2a6b1;
-		--line: #2c2f37;
-		--surface: #1d1f25;
-		--link: #7fb0ff;
-		background: #131418;
+		--text: #ece6da;
+		--soft: #a59d8e;
+		--line: #353028;
+		--paper: #181613;
+		--surface: #221f1a;
+		--link: #8fb4ff;
+		--accent: var(--accent-on-dark);
+		--on-accent: #1d1a16;
+		--hero: #2a1026;
+		--on-hero: #f0cfea;
+		--button: var(--accent);
+		--on-button: var(--on-accent);
 	}
 }
 
@@ -34,34 +61,122 @@ a {
 	color: var(--link);
 }
 
+h1,
+h2,
+h3 {
+	font-family: var(--display);
+	font-weight: 700;
+	letter-spacing: -0.02em;
+}
+
 .top {
 	display: flex;
-	align-items: baseline;
-	gap: 2rem;
-	padding: 0.75rem 1.5rem;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem 2rem;
+	flex-wrap: wrap;
+	padding: 0.8rem 1.5rem;
 	border-bottom: 1px solid var(--line);
 }
 
 .top .name {
-	font-weight: 700;
-	font-size: 1.15rem;
 	color: inherit;
-	text-decoration: none;
+}
+
+/*
+ * The logo. Its name has the colour of the text around it. The hat is dark
+ * on every background, so on a dark one it has an outline in the colour of
+ * the name.
+ */
+.logo {
+	display: block;
+	width: auto;
+	height: 2.25rem;
+	fill: currentColor;
+}
+
+.logo .hat {
+	fill: #1d1a16;
+}
+
+.logo .band {
+	fill: #b23a99;
+}
+
+.logo .around {
+	display: none;
+	stroke: currentColor;
+	stroke-width: 12;
+	stroke-linejoin: round;
+}
+
+@media (prefers-color-scheme: dark) {
+	.logo .around {
+		display: inline;
+	}
 }
 
 .top nav {
 	display: flex;
-	gap: 1.25rem;
+	gap: 1.5rem;
+	font-weight: 550;
 }
 
 .top nav a {
-	color: var(--soft);
+	color: inherit;
 	text-decoration: none;
+	opacity: 0.75;
 }
 
 .top nav a:hover,
 .top nav a[aria-current] {
-	color: var(--text);
+	opacity: 1;
+}
+
+.bottom {
+	display: flex;
+	justify-content: space-between;
+	gap: 0.5rem 2rem;
+	flex-wrap: wrap;
+	padding: 1.5rem;
+	border-top: 1px solid var(--line);
+	font-size: 0.9rem;
+	color: var(--soft);
+}
+
+.bottom p {
+	display: flex;
+	gap: 0.3rem 1.25rem;
+	flex-wrap: wrap;
+	margin: 0;
+}
+
+.bottom p:last-child {
+	gap: 0.3rem;
+}
+
+.bottom a {
+	color: inherit;
+}
+
+.button {
+	display: inline-block;
+	padding: 0.65rem 1.25rem;
+	border: 2px solid var(--button);
+	border-radius: 999px;
+	font-weight: 650;
+	color: var(--on-button);
+	background: var(--button);
+	text-decoration: none;
+}
+
+.button.quiet {
+	color: var(--button);
+	background: none;
+}
+
+.button:hover {
+	transform: translateY(-1px);
 }
 
 .page {
@@ -93,6 +208,7 @@ a {
 .contents h2,
 .on-this-page h2 {
 	margin: 1.25rem 0 0.25rem;
+	font-family: inherit;
 	font-size: 0.75rem;
 	letter-spacing: 0.06em;
 	text-transform: uppercase;
@@ -181,8 +297,8 @@ a {
 }
 
 .prose h1 {
-	font-size: 2rem;
-	line-height: 1.2;
+	font-size: 2.25rem;
+	line-height: 1.15;
 }
 
 .prose h2 {
@@ -196,7 +312,7 @@ a {
 }
 
 .prose code {
-	font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	font-family: var(--mono);
 	font-size: 0.875em;
 }
 

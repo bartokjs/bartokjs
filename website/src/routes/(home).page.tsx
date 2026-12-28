@@ -1,21 +1,408 @@
-import { markup } from "@bartokjs/pages";
-import { Markup } from "@bartokjs/preact";
-import { HOME } from "../doc-paths.ts";
-import { docOf } from "../docs.server.ts";
+import { markup, type MarkupHandle } from "@bartokjs/pages";
+import { Link, Markup } from "@bartokjs/preact";
+import type { ComponentChildren } from "preact";
+import { REPOSITORY } from "../doc-paths.ts";
+import { sampleOf } from "../docs.server.ts";
 import type { Levels } from "../routes.gen.ts";
+import "./home.css";
 
 type Level = Levels["(home).page"];
 
-// The repository's readme, until the site has a home page of its own.
+const TOUR = "packages/bartokjs/docs/in-five-minutes.md";
+
+// The page's code is the documentation's own: each sample is a block of a
+// Markdown file, read and highlighted here.
 export async function serverLoad() {
-	const doc = await docOf(HOME);
-	return { body: markup(doc?.html ?? "") };
+	const [app, hooks, client, server, worker, lambda, page] = await Promise.all([
+		sample("readme.md"),
+		sample(TOUR, "2. Hooks put typed values in the context"),
+		sample(TOUR, "4. The client knows every response"),
+		sample("packages/bartokjs/docs/server.md"),
+		sample("packages/bartokjs/docs/cloudflare-workers.md"),
+		sample("packages/bartokjs/docs/aws-lambda.md"),
+		sample("packages/pages/readme.md"),
+	]);
+
+	return { app, hooks, client, server, worker, lambda, page };
 }
+
+async function sample(file: string, under?: string): Promise<SampleData> {
+	const { name, html } = await sampleOf(file, under);
+	return { name, code: markup(html) };
+}
+
+const PLATFORMS = [
+	{ name: "Node, Bun, and Deno", href: "/docs/server" },
+	{ name: "Cloudflare Workers", href: "/docs/cloudflare-workers" },
+	{ name: "AWS Lambda", href: "/docs/aws-lambda" },
+	{ name: "Fastly Compute", href: "/docs/fastly-compute" },
+	{ name: "Vercel", href: "/docs/vercel" },
+	{ name: "Netlify", href: "/docs/netlify" },
+	{ name: "Google Cloud Run", href: "/docs/google-cloud-run" },
+	{ name: "Azure Functions", href: "/docs/azure-functions" },
+	{ name: "Express", href: "/docs/reference/adapters#express-and-connect" },
+];
+
+const BATTERIES = [
+	{ name: "Cookies", entry: "bartokjs/cookie", page: "cookies" },
+	{ name: "Sessions", entry: "bartokjs/session", page: "sessions" },
+	{ name: "CORS", entry: "bartokjs/cors", page: "cors" },
+	{ name: "CSRF protection", entry: "bartokjs/csrf", page: "csrf" },
+	{ name: "Static files", entry: "bartokjs/static", page: "files" },
+	{ name: "Forms and uploads", entry: "bartokjs/forms", page: "forms" },
+	{
+		name: "Server-sent events",
+		entry: "bartokjs/sse",
+		page: "server-sent-events",
+	},
+	{ name: "WebSockets", entry: "@bartokjs/ws", page: "websockets" },
+	{ name: "A cache", entry: "bartokjs/cache", page: "cache" },
+	{ name: "Rate limits", entry: "bartokjs/rate-limit", page: "rate-limit" },
+	{ name: "Request logs", entry: "bartokjs/log", page: "request-log" },
+	{ name: "Tracing", entry: "bartokjs/tracing", page: "tracing" },
+];
+
+const DOCS = [
+	{
+		title: "Bartok in five minutes",
+		href: "/docs/in-five-minutes",
+		text: "A short tour of routes, hooks, guards, and the typed client.",
+	},
+	{
+		title: "The guide",
+		href: "/docs",
+		text: "One concept at a time, each chapter starting from what you know from Express, Fastify, Hono, or Elysia.",
+	},
+	{
+		title: "What's it called in Bartok?",
+		href: "/docs/whats-it-called-in-bartok",
+		text: "The names you know from other frameworks, and what to look for here.",
+	},
+	{
+		title: "Recipes",
+		href: "/docs#recipes",
+		text: "Single tasks: mounting a Fetch handler, serving a single-page app, moving from Express a route at a time.",
+	},
+	{
+		title: "Deploying",
+		href: "/docs/deploying",
+		text: "A page for each platform.",
+	},
+	{
+		title: "The reference",
+		href: "/docs/reference",
+		text: "Every function, every option, and every caveat.",
+	},
+];
 
 export default function HomePage(props: Level["props"]) {
 	return (
-		<main class="page">
-			<Markup class="prose" value={props.body} />
+		<main class="home">
+			<section class="hero">
+				<div class="wrap split">
+					<div>
+						<h1>
+							A great composer — of <span>type-safe</span> servers
+						</h1>
+						<p class="lead">
+							Bartok is a server framework for JavaScript and TypeScript.
+							It&apos;s type-safe, secure by default, performant, runtime- and
+							platform-agnostic, and batteries-included.
+						</p>
+						<p class="actions">
+							<Link class="button" href="/docs/in-five-minutes">
+								Bartok in five minutes
+							</Link>
+							<Link class="button quiet" href="/docs/guide/getting-started">
+								Getting started
+							</Link>
+						</p>
+					</div>
+					<Sample sample={props.app} name="app.ts" />
+				</div>
+				<svg
+					class="waves"
+					viewBox="0 0 1440 110"
+					preserveAspectRatio="none"
+					aria-hidden="true"
+				>
+					<path
+						opacity="0.3"
+						d="M0 30C200 70 380 96 600 70S940 10 1160 34S1360 84 1440 66V110H0Z"
+					/>
+					<path d="M0 62C180 20 330 18 520 46S860 100 1080 62S1320 8 1440 40V110H0Z" />
+				</svg>
+			</section>
+
+			<Band title="Type-safe" sample={props.hooks} name="app.ts">
+				<p>
+					The type of an app has the parameters of every route, what each hook
+					adds to the context, and every response that a route can return, with
+					its status. A handler only sees what the hooks before it added.
+				</p>
+				<p>
+					After <code>derive(&quot;user&quot;, …)</code>, every later hook and
+					handler has <code>ctx.user</code>, with the type that the function
+					returns. Nothing is generated, and there&apos;s no global type to
+					declare.
+				</p>
+				<p>
+					See{" "}
+					<Link href="/docs/guide/context-and-types">Context and types</Link>{" "}
+					for the details.
+				</p>
+			</Band>
+
+			<Band
+				title="The client knows every response"
+				sample={props.client}
+				name="client.ts"
+				flip
+			>
+				<p>
+					An error that you expect is a response that you return. So a
+					route&apos;s type has all of its responses, and a client can be typed
+					by the app.
+				</p>
+				<p>
+					A request that doesn&apos;t fit the route doesn&apos;t compile. You
+					check the <code>status</code>, and the <code>body</code> has the type
+					that goes with it. <code>import type</code> brings in the app&apos;s
+					type and none of its code.
+				</p>
+				<p>
+					See <Link href="/docs/guide/the-typed-client">The typed client</Link>{" "}
+					for the details.
+				</p>
+			</Band>
+
+			<Band
+				title="Secure by default"
+				figure={
+					<ul class="checks">
+						<li>
+							A body has a size limit, and its content type is checked before
+							it&apos;s parsed.
+						</li>
+						<li>
+							Keys like <code>__proto__</code> are dropped from JSON bodies.
+						</li>
+						<li>
+							Cookies are <code>HttpOnly</code>, <code>Secure</code>, and{" "}
+							<code>SameSite=Lax</code> unless you say otherwise.
+						</li>
+						<li>A 500 says nothing about what went wrong.</li>
+						<li>
+							A proxy&apos;s headers aren&apos;t trusted until you configure the
+							trusted proxies.
+						</li>
+					</ul>
+				}
+			>
+				<p>
+					These are the defaults, and you get them without setting anything.
+				</p>
+				<p>
+					CORS, CSRF protection, security headers, and rate limits come with the
+					package.
+				</p>
+				<p>
+					See{" "}
+					<Link href="/docs/guide/security#what-you-already-have">
+						Security
+					</Link>{" "}
+					for the list.
+				</p>
+			</Band>
+
+			<Band
+				title="Performant"
+				flip
+				figure={
+					<div class="number">
+						<strong>12% to 16%</strong>
+						<p>
+							more requests a second than Fastify on the RealWorld API, in each
+							of six runs on Node.
+						</p>
+						<p>
+							See{" "}
+							<a href={`${REPOSITORY}/blob/main/tests/realworld/results.md`}>
+								Results under load
+							</a>{" "}
+							for the numbers, how they were measured, and their limits.
+						</p>
+					</div>
+				}
+			>
+				<p>
+					The hooks of each route are put together once, when the app starts, so
+					a request only pays for what its route uses.
+				</p>
+				<p>
+					The request and response objects are thin wrappers around the
+					platform&apos;s own APIs.
+				</p>
+			</Band>
+
+			<Band
+				title="The same app runs everywhere"
+				figure={
+					<div class="stack">
+						<Sample sample={props.server} />
+						<Sample sample={props.worker} />
+						<Sample sample={props.lambda} />
+					</div>
+				}
+			>
+				<p>
+					The same app runs on Node, Bun, and Deno, on Cloudflare Workers, AWS
+					Lambda, Fastly Compute, Vercel, and Netlify, on uWebSockets.js, and
+					inside an Express app. Only the entry file differs.
+				</p>
+				<ul class="chips">
+					{PLATFORMS.map((platform) => (
+						<li key={platform.href}>
+							<Link href={platform.href}>{platform.name}</Link>
+						</li>
+					))}
+					<li>
+						<a href={`${REPOSITORY}/tree/main/packages/uwebsockets`}>
+							uWebSockets.js
+						</a>
+					</li>
+				</ul>
+				<p>
+					See <Link href="/docs/deploying">Deploying</Link> for a page on each
+					platform.
+				</p>
+			</Band>
+
+			<Band
+				title="Batteries-included"
+				flip
+				figure={
+					<ul class="tiles">
+						{BATTERIES.map((battery) => (
+							<li key={battery.page}>
+								<Link href={`/docs/reference/${battery.page}`}>
+									<strong>{battery.name}</strong>
+									<code>{battery.entry}</code>
+								</Link>
+							</li>
+						))}
+					</ul>
+				}
+			>
+				<p>
+					Cookies and sessions, CORS and CSRF, static files and uploads,
+					server-sent events and WebSockets, a cache, rate limits, request logs,
+					and tracing all come with it.
+				</p>
+				<p>
+					Each has an entry of its own, such as <code>bartokjs/cors</code>, so a
+					program only loads what it uses.
+				</p>
+				<p>
+					See <Link href="/docs/reference">the reference</Link> for every
+					function and every option.
+				</p>
+			</Band>
+
+			<section class="band dark">
+				<div class="wrap split">
+					<div>
+						<h2>Bartok Pages</h2>
+						<p>
+							Bartok Pages is a metaframework (think Next.js, React Router, or
+							TanStack Start) built on top of Bartok and Vite: file-based pages
+							with layouts, data from the server, server functions, and
+							client-side navigation, with React or Preact.
+						</p>
+						<p>
+							A page is a file in <code>src/routes</code>. It loads its data on
+							the server, and its component receives the data as typed props.
+						</p>
+						<p>It&apos;s a preliminary version. This site is built with it.</p>
+						<p class="actions">
+							<Link class="button" href="/docs/pages">
+								Bartok Pages
+							</Link>
+							<Link class="button quiet" href="/docs/pages/setup">
+								Setup
+							</Link>
+						</p>
+					</div>
+					<Sample sample={props.page} />
+				</div>
+			</section>
+
+			<section class="start">
+				<div class="wrap">
+					<h2>Getting started</h2>
+					<pre class="install">
+						<code>npm install bartokjs</code>
+					</pre>
+					<p>
+						Bartok runs on Node 22, 24, and 26, on Bun from 1.5 on, and on Deno.
+						This is an early version: Until we hit 1.0, expect breaking changes,
+						missing features, and bugs.
+					</p>
+					<ul class="cards">
+						{DOCS.map((doc) => (
+							<li key={doc.href}>
+								<Link href={doc.href}>
+									<strong>{doc.title}</strong>
+									<span>{doc.text}</span>
+								</Link>
+							</li>
+						))}
+					</ul>
+				</div>
+			</section>
 		</main>
+	);
+}
+
+interface SampleData {
+	name: string | undefined;
+	code: MarkupHandle;
+}
+
+/** A block of the documentation's code, on a card with its file's name. */
+function Sample(props: { sample: SampleData; name?: string }) {
+	const name = props.sample.name ?? props.name;
+
+	return (
+		<figure class="sample">
+			{name !== undefined && <figcaption>{name}</figcaption>}
+			<Markup value={props.sample.code} />
+		</figure>
+	);
+}
+
+/** A section with text on one side and a sample or a figure on the other. */
+function Band(props: {
+	title: string;
+	sample?: SampleData;
+	name?: string;
+	figure?: ComponentChildren;
+	flip?: boolean;
+	children: ComponentChildren;
+}) {
+	return (
+		<section class="band">
+			<div class={props.flip ? "wrap split flip" : "wrap split"}>
+				<div>
+					<h2>{props.title}</h2>
+					{props.children}
+				</div>
+				{props.sample ? (
+					<Sample sample={props.sample} name={props.name} />
+				) : (
+					props.figure
+				)}
+			</div>
+		</section>
 	);
 }
