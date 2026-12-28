@@ -79,6 +79,11 @@ export interface Doc {
 	html: string;
 	/** Text of the first heading. */
 	title: string | undefined;
+	/**
+	 * Text of the paragraph that the page begins with, unless a heading
+	 * comes before it.
+	 */
+	lead: string | undefined;
 	/** The headings under the title, for the list of what is on the page. */
 	headings: Heading[];
 }
@@ -152,6 +157,7 @@ export async function docOf(file: string): Promise<Doc | undefined> {
 		file,
 		html: renderHtml(document, options),
 		title: first && textOf(first.children),
+		lead: leadOf(document),
 		headings: (document.headings ?? []).filter(
 			(heading) => heading.level === 2 || heading.level === 3,
 		),
@@ -317,6 +323,88 @@ export async function neighboursOf(path: string): Promise<Neighbours> {
 		previous: before === undefined ? undefined : await linkTo(before),
 		next: after === undefined ? undefined : await linkTo(after),
 	};
+}
+
+/**
+ * Returns the description of the page at a path of the site, for a search
+ * engine to show under the page's title: what the contents page says of
+ * the page after its link, and then the sentences that the page begins
+ * with, as many as are still brief together.
+ */
+export async function descriptionAt(path: string): Promise<string | undefined> {
+	const folder = folderOfPath(path);
+	if (!folder) return undefined;
+
+	// The contents page of the page's own folder first, as for the links
+	// beside the page.
+	let line: string | undefined;
+	const inside = /^\/[^/]+/.exec(path.slice(folder.at.length))?.[0];
+	for (const within of inside ? [inside, ""] : [""]) {
+		const parsed = await parse(`${folder.folder}${within}/README.md`);
+		for (const node of parsed?.document.children ?? []) {
+			if (node.type !== "list") continue;
+			for (const item of node.items) {
+				if (firstLink(item.children)?.href === path) {
+					line ??= lineOf(item.children);
+				}
+			}
+		}
+	}
+
+	// Not both where the page begins with what the contents page says.
+	const lead = (await docAt(path))?.lead;
+	const repeated =
+		line !== undefined &&
+		lead?.toLowerCase().startsWith(line.slice(0, 24).toLowerCase());
+	let description = line !== undefined && !repeated ? line : "";
+	for (const sentence of lead?.split(/(?<=[.?!])\s+/) ?? []) {
+		if (description.length + sentence.length >= BRIEF) break;
+		description += (description && " ") + sentence;
+	}
+
+	// A first sentence that is too long by itself is cut at a word.
+	if (!description && lead) {
+		const cut = lead.slice(0, BRIEF).replace(/\s+\S*$/, "");
+		description = `${cut.replace(/[,;:]$/, "")}…`;
+	}
+
+	// A paragraph before a list or a table ends with a colon.
+	return description.replace(/:$/, ".") || undefined;
+}
+
+// About as much as a search engine shows of a description, and a little
+// more, which it cuts off.
+const BRIEF = 200;
+
+// What an item of a contents page says after its link, as a sentence.
+// Nothing for a line that begins with code: it names what the page
+// documents (`cors()`), and the page's own first sentences say more.
+function lineOf(nodes: readonly BlockNode[]): string | undefined {
+	const paragraph = nodes[0];
+	if (paragraph?.type !== "paragraph") return undefined;
+
+	const rest = paragraph.children.slice(1);
+	const line = textOf(rest).replace(/^:\s*/, "").trim();
+	const first = rest.find(
+		(node) => node.type !== "text" || /[^:\s]/.test(node.value),
+	);
+	if (!line || first?.type === "inlineCode") return undefined;
+	return (
+		line.charAt(0).toUpperCase() +
+		line.slice(1) +
+		(/[.?!]$/.test(line) ? "" : ".")
+	);
+}
+
+function leadOf(document: MarkdownDocument): string | undefined {
+	for (const node of document.children) {
+		if (node.type === "heading" && node.depth > 1) return undefined;
+		if (node.type === "paragraph") {
+			return textOf(node.children).replace(/\s+/g, " ").trim();
+		}
+	}
+
+	return undefined;
 }
 
 /**

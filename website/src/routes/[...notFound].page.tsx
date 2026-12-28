@@ -7,6 +7,11 @@ export function serverLoad() {
 
 export const head: HeadOf = {
 	title: "Not found | Bartok",
+	description: null,
+	canonical: null,
+	"og:title": "Not found | Bartok",
+	"og:description": null,
+	"og:url": null,
 	elements: [{ name: "robots", content: "noindex" }],
 };
 

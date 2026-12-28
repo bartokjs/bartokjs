@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { Link } from "@bartokjs/preact";
-import { REPOSITORY } from "../doc-paths.ts";
+import { ORIGIN, REPOSITORY } from "../doc-paths.ts";
 import { Logo } from "../logo.tsx";
 import { Search } from "../search.tsx";
 import { THEME_SCRIPT, ThemeSwitch } from "../theme.tsx";
@@ -14,9 +14,25 @@ import "@fontsource-variable/cascadia-mono";
 import "./layout.css";
 import "./highlight.css";
 
-export const head: Levels["layout"]["head"] = {
-	title: "Bartok",
-	description: "A great composer — of type-safe servers",
+// The home page's heading and its first sentences.
+const TITLE = "Bartok: A great composer of type-safe servers";
+const DESCRIPTION =
+	"Bartok is a server framework for JavaScript and TypeScript. It's type-safe, secure by default, performant, runtime- and platform-agnostic, and batteries-included.";
+
+// What the home page says of itself. A page of the documentation has a
+// title and a description of its own, and everything else from here: its
+// address on the site, whichever host it was asked from, and the picture
+// that a site shows with a link to it.
+export const head: Levels["layout"]["head"] = (_props, { url }) => ({
+	title: TITLE,
+	description: DESCRIPTION,
+	canonical: ORIGIN + url.pathname,
+	"og:title": TITLE,
+	"og:description": DESCRIPTION,
+	"og:url": ORIGIN + url.pathname,
+	"og:type": "website",
+	"og:image": `${ORIGIN}/card.png`,
+	"twitter:card": "summary_large_image",
 	htmlAttributes: { lang: "en" },
 	elements: [
 		{ tagName: "script", key: "theme", textContent: THEME_SCRIPT },
@@ -29,8 +45,9 @@ export const head: Levels["layout"]["head"] = {
 			href: "/favicon.svg",
 			type: "image/svg+xml",
 		},
+		{ tagName: "meta", property: "og:site_name", content: "Bartok" },
 	],
-};
+});
 
 export default function RootLayout(props: { children: ComponentChildren }) {
 	return (

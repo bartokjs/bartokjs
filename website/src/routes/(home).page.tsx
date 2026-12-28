@@ -1,7 +1,7 @@
 import { markup, type MarkupHandle } from "@bartokjs/pages";
 import { Link, Markup } from "@bartokjs/preact";
 import type { ComponentChildren } from "preact";
-import { REPOSITORY } from "../doc-paths.ts";
+import { ORIGIN, REPOSITORY } from "../doc-paths.ts";
 import { sampleOf } from "../docs.server.ts";
 import type { Levels } from "../routes.gen.ts";
 import "./home.css";
@@ -9,6 +9,25 @@ import "./home.css";
 type Level = Levels["(home).page"];
 
 const TOUR = "packages/bartokjs/docs/in-five-minutes.md";
+
+// The site's name as structured data (JSON-LD), which a search engine shows
+// above a result in the place of the domain.
+export const head: Level["head"] = {
+	elements: [
+		{
+			tagName: "script",
+			key: "structured-data",
+			type: "application/ld+json",
+			textContent: JSON.stringify({
+				"@context": "https://schema.org",
+				"@type": "WebSite",
+				name: "Bartok",
+				alternateName: "bartokjs",
+				url: `${ORIGIN}/`,
+			}),
+		},
+	],
+};
 
 // The page's code is the documentation's own: each sample is a block of a
 // Markdown file, read and highlighted here.

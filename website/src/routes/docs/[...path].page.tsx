@@ -5,8 +5,13 @@ import {
 	type BoundaryProps,
 } from "@bartokjs/pages";
 import { Link, Markup } from "@bartokjs/preact";
-import { REPOSITORY } from "../../doc-paths.ts";
-import { docAt, neighboursOf } from "../../docs.server.ts";
+import { ORIGIN, REPOSITORY } from "../../doc-paths.ts";
+import {
+	contentsAt,
+	descriptionAt,
+	docAt,
+	neighboursOf,
+} from "../../docs.server.ts";
 import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["docs/[...path].page"];
@@ -19,24 +24,63 @@ export async function serverLoad(ctx: Level["ctx"]) {
 	const doc = await docAt(path);
 	if (!doc) return refused(404);
 
+	// The contents pages that the page is under, the nearest first: the
+	// reference's and then the documentation's, for a page of the reference.
+	const contents = await contentsAt(path);
+	const above = [
+		...(contents ? [{ title: contents.name, href: contents.href }] : []),
+		...(contents?.up ? [contents.up] : []),
+	].filter((link) => link.href !== path);
+
+	// The tab's title ends with those, since two pages can have one title:
+	// "Routes | Bartok" in the guide, and "Routes | Reference | Bartok". A
+	// documentation's own contents page has the documentation's name as its
+	// title.
+	const own = doc.title ?? "Bartok";
 	return {
 		body: markup(doc.html),
-		title: doc.title,
+		title:
+			above.length > 0
+				? [own, ...above.map((link) => link.title)].join(" | ")
+				: `Documentation | ${own}`,
+		description: await descriptionAt(path),
+		crumbs: [...above.reverse(), { title: own, href: path }],
 		headings: doc.headings,
 		file: doc.file,
 		...(await neighboursOf(path)),
 	};
 }
 
-// The contents page of Bartok's own documentation has the name alone as its
-// title, which is the home page's too.
-export const head: Level["head"] = ({ title }) => ({
-	title:
-		title === undefined
-			? "Bartok"
-			: title === "Bartok"
-				? "Documentation | Bartok"
-				: `${title} | Bartok`,
+// The description is the page's own or none: the site's is the home
+// page's. The way to the page through the contents pages is structured data
+// (JSON-LD), which a search engine shows in the place of the page's
+// address.
+export const head: Level["head"] = ({ title, description = null, crumbs }) => ({
+	title,
+	description,
+	"og:title": title,
+	"og:description": description,
+	"og:type": "article",
+	elements:
+		crumbs.length > 1
+			? [
+					{
+						tagName: "script",
+						key: "structured-data",
+						type: "application/ld+json",
+						textContent: JSON.stringify({
+							"@context": "https://schema.org",
+							"@type": "BreadcrumbList",
+							itemListElement: crumbs.map((crumb, index) => ({
+								"@type": "ListItem",
+								position: index + 1,
+								name: crumb.title,
+								item: ORIGIN + crumb.href,
+							})),
+						}),
+					},
+				]
+			: [],
 });
 
 export default function DocPage(props: Level["props"]) {
@@ -86,6 +130,11 @@ export default function DocPage(props: Level["props"]) {
 
 export const boundaryHead: BoundaryHead = {
 	title: "Not found | Bartok",
+	description: null,
+	canonical: null,
+	"og:title": "Not found | Bartok",
+	"og:description": null,
+	"og:url": null,
 };
 
 export function Boundary({ status }: BoundaryProps) {

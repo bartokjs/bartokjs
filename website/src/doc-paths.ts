@@ -2,6 +2,9 @@
 // around. Vite's config imports this too, for the paths that the build
 // writes as files, so nothing here is Vite's or the server's alone.
 
+/** Where the site is. */
+export const ORIGIN = "https://bartokjs.dev";
+
 export const REPOSITORY = "https://github.com/bartokjs/bartokjs";
 const BLOB = `${REPOSITORY}/blob/main/`;
 const RAW = "https://raw.githubusercontent.com/bartokjs/bartokjs/main/";
