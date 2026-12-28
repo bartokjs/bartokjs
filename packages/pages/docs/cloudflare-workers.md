@@ -39,10 +39,11 @@ export default defineConfig({
 // src/entry.worker.ts
 import { bartok } from "bartokjs";
 import { createCloudflareHandler } from "bartokjs/cloudflare";
+import { csrf } from "bartokjs/csrf";
 import { pages } from "./routes.gen.ts";
 
 export default {
-  fetch: createCloudflareHandler(bartok().use(pages)),
+  fetch: createCloudflareHandler(bartok().use(csrf()).use(pages)),
 };
 ```
 

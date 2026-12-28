@@ -19,6 +19,7 @@ vavite({
 // src/entry.server.ts
 import { bartok } from "bartokjs";
 import { serve } from "bartokjs/bun";
+import { csrf } from "bartokjs/csrf";
 import { pages } from "./routes.gen.ts";
 
 const last = import.meta.hot?.data.server as
@@ -26,7 +27,7 @@ const last = import.meta.hot?.data.server as
   | undefined;
 await last?.close({ force: true });
 
-const server = serve(bartok().use(pages).createHandler());
+const server = serve(bartok().use(csrf()).use(pages).createHandler());
 
 if (import.meta.hot) {
   import.meta.hot.data.server = server;

@@ -6,20 +6,21 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 
 ## Routing
 
-| You know it as                                                          | In Bartok                                                    |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `/users/:id`                                                            | [`/users/{id}`](reference/routes.md)                         |
-| `/files/*`, wildcard, splat, catch-all                                  | [`/files{+rest}`](reference/routes.md)                       |
-| `app.all()`                                                             | The same, but [not for middleware](#all-isnt-for-middleware) |
-| Fastify's `app.route()`, Hono's `app.on()`                              | `route(method, pattern, handler)`                            |
-| `req.params`, `c.req.param()`                                           | `ctx.params`                                                 |
-| `req.route`, `request.routeOptions.url`, matched route pattern          | [`ctx.route.pattern`](reference/the-matched-route.md)        |
-| Fastify's route constraints, `host`, `version`                          | [`NO_MATCH`](guide/hooks.md#letting-another-route-respond)   |
-| Express's `next("route")`, calling `next()` in a Hono handler           | [`NO_MATCH`](guide/hooks.md#letting-another-route-respond)   |
-| Internal redirect, changing `req.url`                                   | [`rewrite()`](reference/rewrites.md)                         |
-| `setNotFoundHandler`, `app.notFound()`, a catch-all middleware for 404s | [`onNoRoute`](guide/hooks.md#when-no-route-matches)          |
-| Route options, Fastify's `config`, Elysia's `detail`, route metadata    | [`defineMeta` and `meta`](reference/meta.md)                 |
-| Fastify's `onRoute` hook                                                | [`onRoutesResolved`](reference/route-hooks.md)               |
+| You know it as                                                          | In Bartok                                                          |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `/users/:id`                                                            | [`/users/{id}`](reference/routes.md)                               |
+| `/users/:id?`, an optional parameter                                    | [Two routes](guide/routes.md#patterns): `/users` and `/users/{id}` |
+| `/files/*`, wildcard, splat, catch-all                                  | [`/files{+rest}`](reference/routes.md)                             |
+| `app.all()`                                                             | The same, but [not for middleware](#all-isnt-for-middleware)       |
+| Fastify's `app.route()`, Hono's `app.on()`                              | `route(method, pattern, handler)`                                  |
+| `req.params`, `c.req.param()`                                           | `ctx.params`                                                       |
+| `req.route`, `request.routeOptions.url`, matched route pattern          | [`ctx.route.pattern`](reference/the-matched-route.md)              |
+| Fastify's route constraints, `host`, `version`                          | [`NO_MATCH`](guide/hooks.md#letting-another-route-respond)         |
+| Express's `next("route")`, calling `next()` in a Hono handler           | [`NO_MATCH`](guide/hooks.md#letting-another-route-respond)         |
+| Internal redirect, changing `req.url`                                   | [`rewrite()`](reference/rewrites.md)                               |
+| `setNotFoundHandler`, `app.notFound()`, a catch-all middleware for 404s | [`onNoRoute`](guide/hooks.md#when-no-route-matches)                |
+| Route options, Fastify's `config`, Elysia's `detail`, route metadata    | [`defineMeta` and `meta`](reference/meta.md)                       |
+| Fastify's `onRoute` hook                                                | [`onRoutesResolved`](reference/route-hooks.md)                     |
 
 ## Middleware, hooks, and plugins
 

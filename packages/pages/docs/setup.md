@@ -27,11 +27,14 @@ export default defineConfig({
 });
 ```
 
+The pages are at the root of the app's origin: `src/routes/(home).page.tsx` is at `/`. An app with pages can't be served under a prefix like `/app` yet. Vite's `base` option only changes the URLs of the files that Vite builds.
+
 The server entry adds the pages to a Bartok app:
 
 ```ts
 // src/entry.server.ts
 import { bartok } from "bartokjs";
+import { csrf } from "bartokjs/csrf";
 import { createNodeListener, serve } from "bartokjs/node";
 import { staticFiles } from "@bartokjs/pages/static";
 import { pages } from "./routes.gen.ts";
@@ -42,10 +45,11 @@ const built = import.meta.env.COMMAND === "build";
 // server does that.
 const handler = built
   ? bartok()
+      .use(csrf())
       .use(staticFiles(new URL("../client", import.meta.url)))
       .use(pages)
       .createHandler()
-  : bartok().use(pages).createHandler();
+  : bartok().use(csrf()).use(pages).createHandler();
 
 // vavite calls this listener in Vite's development server.
 export default createNodeListener(handler);
@@ -55,6 +59,8 @@ if (built) serve(handler);
 
 if (import.meta.hot) import.meta.hot.accept();
 ```
+
+`csrf()` rejects a request that another site made the visitor's browser send. An app with pages must use it before the pages: Without it, a form on another site can be submitted to one of the app's [server forms](server-forms.md). See [CSRF](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/csrf.md) for what it checks.
 
 The browser entry starts the pages in the browser:
 

@@ -1,4 +1,5 @@
 import { bartok } from "bartokjs";
+import { csrf } from "bartokjs/csrf";
 import { createFastlyHandler, type FastlyFetchEvent } from "bartokjs/fastly";
 import { PublisherServer } from "@fastly/compute-js-static-publish";
 import { command } from "vite-plugin-fastly:environment";
@@ -12,7 +13,11 @@ declare function addEventListener(
 
 // The pages are the files in `src/routes`. The plugin in `vite.config.ts`
 // generates `routes.gen.ts` from them.
-const handler = createFastlyHandler(bartok().use(pages));
+//
+// `csrf()` rejects a request that another site made the visitor's browser
+// send. A form on another site could otherwise be submitted to a server
+// form of this app.
+const handler = createFastlyHandler(bartok().use(csrf()).use(pages));
 
 // The app's response to an event. In development, the plugin's module
 // runner calls this function for every request.
