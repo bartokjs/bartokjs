@@ -7,6 +7,7 @@ This documentation has a tour, a guide, recipes, and a reference. If you're new 
 ## Start here
 
 - [Bartok in five minutes](in-five-minutes.md): a tour of routes, hooks, guards, and the typed client
+- [Starting a project with a coding agent](starting-with-a-coding-agent.md): a prompt for your agent, and what the agent does with it
 
 ## The guide
 

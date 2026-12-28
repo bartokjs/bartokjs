@@ -9,12 +9,13 @@ pnpm install
 pnpm start
 ```
 
-Each example's readme lists its commands and what to try. Each example also has an `AGENTS.md`, which points a coding agent at the docs in `node_modules`.
+Each example's readme lists its commands and what to try. Each example also has an `AGENTS.md`, which points a coding agent at the docs in `node_modules`. To have a coding agent copy one and make it your project, see [Starting a project with a coding agent](../packages/bartokjs/docs/starting-with-a-coding-agent.md).
 
 To run an example inside this repository, run `pnpm install` and `pnpm build` at the root first. pnpm links the packages from the workspace, and the examples import what was built.
 
 ## APIs
 
+- [`starter`](starter) is the smallest API to start a project from: two routes, a test, and a script that restarts the server when a file changes. The same entry file runs on Node, Bun, and Deno.
 - [`notes`](notes) is an API for notes with users, validation, and error responses. The same entry file runs on Node, Bun, and Deno.
 - [`graphql`](graphql) is GraphQL Yoga mounted in a Bartok app.
 - [`uwebsockets`](uwebsockets) is a link shortener's API on uWebSockets.js.

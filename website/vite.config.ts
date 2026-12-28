@@ -5,6 +5,7 @@ import preact from "@preact/preset-vite";
 import { vavite } from "vavite";
 import { defineConfig, type Plugin } from "vite";
 import { FOLDERS, ORIGIN, pathOfFile } from "./src/doc-paths.ts";
+import { markdownFiles } from "./src/markdown-files.ts";
 import { buildSearchIndex } from "./src/search-index.ts";
 
 const repository = fileURLToPath(new URL("..", import.meta.url));
@@ -74,11 +75,50 @@ function crawlerFiles(): Plugin {
 	};
 }
 
+// The documentation for a coding agent: every page as Markdown, at the
+// page's path with `.md` after it, and the two indexes (`llms.txt`). They
+// are written into the client's build, since prerendering writes pages
+// alone. In development they are made for each request, so an edit to a
+// Markdown file shows at once.
+function markdown(): Plugin {
+	return {
+		name: "website:markdown",
+		applyToEnvironment: (environment) => environment.name === "client",
+		generateBundle() {
+			for (const [path, source] of markdownFiles()) {
+				this.emitFile({ type: "asset", fileName: path.slice(1), source });
+			}
+		},
+		configureServer(server) {
+			server.middlewares.use((request, response, next) => {
+				const [path = ""] = (request.url ?? "").split("?");
+				if (!path.endsWith(".md") && !path.endsWith("/llms.txt")) {
+					next();
+					return;
+				}
+
+				const source = markdownFiles().get(path);
+				if (source === undefined) {
+					next();
+					return;
+				}
+
+				response.setHeader(
+					"Content-Type",
+					`${path.endsWith(".md") ? "text/markdown" : "text/plain"}; charset=utf-8`,
+				);
+				response.end(source);
+			});
+		},
+	};
+}
+
 export default defineConfig({
 	plugins: [
 		preact(),
 		searchIndex(),
 		crawlerFiles(),
+		markdown(),
 		// A static site: the build writes every page as a file. The pages of
 		// the documentation are one page of the app with a path parameter, so
 		// each is named here, by its Markdown file.

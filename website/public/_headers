@@ -1,0 +1,11 @@
+# The documentation as Markdown, and its indexes, for coding agents. A search
+# engine has the pages themselves.
+/*.md
+  Content-Type: text/markdown; charset=utf-8
+  X-Robots-Tag: noindex
+
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+
+/docs/pages/llms.txt
+  Content-Type: text/plain; charset=utf-8

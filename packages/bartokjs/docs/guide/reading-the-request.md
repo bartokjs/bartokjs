@@ -1,6 +1,6 @@
 # Reading the request
 
-In Express, you add `express.json()` at the top of your app, and from then on `req.body` is `any`. In Hono, you call `await c.req.json()` in the handler and get whatever was sent, whatever its size and whatever its content type said. Checking what's in there is a job for another library. Fastify does more: It parses the body, limits its size, and checks it against a schema that you give to the route. Bartok works like Fastify here. **A parser goes on the route that needs it**, with a schema from the library you already use, and your handler gets the schema's output, with its type.
+In Express, you add `express.json()` at the top of your app, and from then on `req.body` is `any`. In Hono, you call `await c.req.json()` in the handler and get whatever was sent, whatever its size and whatever its content type said. Hono 5 can check the body against a schema with `defineHandler()`, which is experimental, and which doesn't limit the body's size either. Fastify does more: It parses the body, limits its size, and checks it against a schema that you give to the route. Bartok works like Fastify here. **A parser goes on the route that needs it**, with a schema from the library you already use, and your handler gets the schema's output, with its type.
 
 ```ts
 import { bartok, json, parseJson } from "bartokjs";

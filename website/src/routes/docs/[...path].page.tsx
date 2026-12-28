@@ -5,7 +5,8 @@ import {
 	type BoundaryProps,
 } from "@bartokjs/pages";
 import { Link, Markup } from "@bartokjs/preact";
-import { ORIGIN, REPOSITORY } from "../../doc-paths.ts";
+import { CopyButton } from "../../copy.tsx";
+import { markdownPath, ORIGIN, REPOSITORY } from "../../doc-paths.ts";
 import {
 	contentsAt,
 	descriptionAt,
@@ -47,6 +48,8 @@ export async function serverLoad(ctx: Level["ctx"]) {
 		crumbs: [...above.reverse(), { title: own, href: path }],
 		headings: doc.headings,
 		file: doc.file,
+		// The page as Markdown, which the build writes beside it.
+		markdown: markdownPath(path),
 		...(await neighboursOf(path)),
 	};
 }
@@ -55,17 +58,31 @@ export async function serverLoad(ctx: Level["ctx"]) {
 // page's. The way to the page through the contents pages is structured data
 // (JSON-LD), which a search engine shows in the place of the page's
 // address.
-export const head: Level["head"] = ({ title, description = null, crumbs }) => ({
+export const head: Level["head"] = ({
+	title,
+	description = null,
+	crumbs,
+	markdown,
+}) => ({
 	title,
 	description,
 	"og:title": title,
 	"og:description": description,
 	"og:type": "article",
-	elements:
-		crumbs.length > 1
+	elements: [
+		// The same page as Markdown, for a coding agent that was given the
+		// page's address.
+		{
+			tagName: "link",
+			key: "markdown",
+			rel: "alternate",
+			type: "text/markdown",
+			href: markdown,
+		},
+		...(crumbs.length > 1
 			? [
 					{
-						tagName: "script",
+						tagName: "script" as const,
 						key: "structured-data",
 						type: "application/ld+json",
 						textContent: JSON.stringify({
@@ -80,7 +97,8 @@ export const head: Level["head"] = ({ title, description = null, crumbs }) => ({
 						}),
 					},
 				]
-			: [],
+			: []),
+	],
 });
 
 export default function DocPage(props: Level["props"]) {
@@ -108,6 +126,17 @@ export default function DocPage(props: Level["props"]) {
 					<a href={`${REPOSITORY}/blob/main/${props.file}`}>
 						This page on GitHub
 					</a>
+					{/* A plain link: the address is a file's, and no page's. */}
+					<a href={props.markdown}>This page as Markdown</a>
+					<CopyButton
+						text={async () => {
+							const response = await fetch(props.markdown);
+							if (!response.ok) throw new Error(`${response.status}`);
+							return response.text();
+						}}
+					>
+						Copy as Markdown
+					</CopyButton>
 				</p>
 			</main>
 			<nav class="on-this-page" aria-label="On this page">

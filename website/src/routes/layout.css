@@ -463,10 +463,24 @@ h3 {
 }
 
 .source {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 1.5rem;
 	margin-top: 2rem;
 	padding-top: 1rem;
 	border-top: 1px solid var(--line);
 	font-size: 0.9rem;
+}
+
+/* The button that copies the page, which looks like the links beside it. */
+.source button {
+	padding: 0;
+	border: 0;
+	font: inherit;
+	color: var(--link);
+	text-decoration: underline;
+	background: none;
+	cursor: pointer;
 }
 
 .prose h1 {

@@ -168,6 +168,8 @@ export interface Sample {
 	/** The file's name, from the comment that the code begins with. */
 	name: string | undefined;
 	html: string;
+	/** The code as the file has it, without that comment. */
+	text: string;
 }
 
 /**
@@ -197,17 +199,14 @@ export async function sampleOf(
 			inside = textOf(node.children) === under;
 		} else if (node.type === "code" && inside && seen++ === index) {
 			const [comment, name] = /^\/\/ (\S+\.\w+)\n+/.exec(node.value) ?? [];
+			const text = node.value.slice(comment?.length ?? 0);
 			return {
 				name,
 				html: renderHtml(
-					{
-						...document,
-						children: [
-							{ ...node, value: node.value.slice(comment?.length ?? 0) },
-						],
-					},
+					{ ...document, children: [{ ...node, value: text }] },
 					options,
 				),
+				text,
 			};
 		}
 	}

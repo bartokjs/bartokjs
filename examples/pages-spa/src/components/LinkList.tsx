@@ -14,7 +14,7 @@ export function LinkList(props: { links: ShortLink[] }) {
 					Filter{" "}
 					<input
 						value={filter}
-						onChange={(event) => setFilter(event.target.value)}
+						onChange={(event) => setFilter(event.currentTarget.value)}
 					/>
 				</label>
 			</p>

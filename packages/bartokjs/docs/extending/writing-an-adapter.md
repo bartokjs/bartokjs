@@ -2,7 +2,7 @@
 
 An adapter stands between a platform and your app. It makes a request out of whatever the platform hands over, calls the app's handler, and turns what comes back into what the platform wants. A Hono app is a function from a Fetch `Request` to a `Response`, so on a platform that speaks Fetch there's nothing to adapt, and everywhere else an adapter converts to and from those two. A Bartok app [doesn't take a Fetch `Request`](../guide/reading-the-request.md#why-its-not-a-fetch-request). Its adapters each have a request class of their own, which reads from what the platform gave and makes nothing that nobody asks for.
 
-Bartok comes with adapters for Node, Bun, Deno, Cloudflare Workers, Fastly Compute, and AWS Lambda, and with one for anything that speaks the Fetch API. So you'll rarely write one from nothing. This page starts with the two cases that look like they need a new adapter and don't.
+Bartok comes with adapters for Node, Bun, Deno, Cloudflare Workers, Fastly Compute, AWS Lambda, and Azure Functions, and with one for anything that speaks the Fetch API. So you'll rarely write one from nothing. This page starts with the two cases that look like they need a new adapter and don't.
 
 ## A platform that speaks Fetch
 

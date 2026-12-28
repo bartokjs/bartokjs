@@ -1,3 +1,5 @@
+node_modules/
+dist/
 # What the static publisher prepares for the KV Store
 static-publisher/
 # What the Fastly CLI packs
