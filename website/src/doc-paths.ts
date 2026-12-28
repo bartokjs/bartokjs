@@ -63,6 +63,26 @@ export function filesOfPath(path: string): string[] {
 }
 
 /**
+ * Returns a function that makes the ID of each heading of one page, in the
+ * page's order, as GitHub writes it: the text in lower case without its
+ * punctuation, with a hyphen for each space, and a number after an ID that
+ * the page has already. A link to a heading in the Markdown files has that
+ * ID, and so has a result of the search.
+ */
+export function headingIds(): (text: string) => string {
+	const seen = new Map<string, number>();
+	return (text) => {
+		const id = text
+			.toLowerCase()
+			.replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, "")
+			.replaceAll(" ", "-");
+		const count = seen.get(id) ?? 0;
+		seen.set(id, count + 1);
+		return count ? `${id}-${count}` : id;
+	};
+}
+
+/**
  * Returns the URL that a link or an image of a Markdown file has on the
  * site.
  *

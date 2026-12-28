@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { Link } from "@bartokjs/preact";
 import { REPOSITORY } from "../doc-paths.ts";
 import { Logo } from "../logo.tsx";
+import { Search } from "../search.tsx";
 import { THEME_SCRIPT, ThemeSwitch } from "../theme.tsx";
 import type { Levels } from "../routes.gen.ts";
 // The typefaces of the headings, the text and the code, each with its
@@ -39,6 +40,7 @@ export default function RootLayout(props: { children: ComponentChildren }) {
 					<Logo />
 				</Link>
 				<nav aria-label="Site">
+					<Search />
 					<Link href="/docs">Docs</Link>
 					<Link href="/docs/pages">Bartok Pages</Link>
 					<a href={REPOSITORY}>GitHub</a>

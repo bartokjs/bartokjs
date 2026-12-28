@@ -51,7 +51,7 @@ const PAGES = [
 	],
 	[
 		"A small client",
-		"This page loads about 27 kB of JavaScript, gzipped. That includes Preact, the router, and the page's own code.",
+		"This page loads about 29 kB of JavaScript, gzipped. That includes Preact, the router, and the page's own code.",
 	],
 	[
 		"HTML that's sent once",
