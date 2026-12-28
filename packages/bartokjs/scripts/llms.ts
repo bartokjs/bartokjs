@@ -24,7 +24,7 @@ Bartok differs from Express, Fastify, Hono, and Elysia in these ways:
 - A route's parameter is in braces: \`/links/{id}\`. \`/links/:id\` is a route for the literal path \`/links/:id\`.
 - The most specific route wins. The order of the routes doesn't matter.
 - A handler returns a response: \`json()\`, \`text()\`, \`html()\`, or \`empty()\` from \`bartokjs\`, or a Fetch \`Response\`. It can't return a plain object or a string.
-- A redirect is an empty response with a status and a \`location\` header: \`empty({ status: 302, headers: { location: "/somewhere" } })\`.
+- A redirect is returned too: \`redirect("/somewhere")\` from \`bartokjs\`, with a 302 unless the \`status\` option sets a 301, a 303, a 307, or a 308.
 - \`ctx.body\` only exists on a route with a body parser, like \`parseJson(schema)\`. \`ctx.query\` only exists on a route with \`schema({ query })\`.
 - A hook applies to the routes that come after it. A request that matches no route runs no hooks, unless the app has an \`onNoRoute()\`.
 - A feature that an app adds has an entry of its own: \`bartokjs/serve\`, \`bartokjs/cors\`, \`bartokjs/cookie\`, \`bartokjs/session\`. The package is ESM only.

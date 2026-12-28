@@ -65,7 +65,7 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 | `res.send()`, `c.text()`, `c.html()`                        | [`text()` or `html()`](reference/responses.md)                                                  |
 | `res.status(404)`, `reply.code(404)`                        | The `status` option: `json(body, { status: 404 })`                                              |
 | `res.set()`, `reply.header()`, `c.header()`                 | The `headers` option, or `response.headers.set()` in a hook                                     |
-| `res.redirect()`, `c.redirect()`                            | No helper: `empty({ status: 302, headers: { location: "/login" } })`                            |
+| `res.redirect()`, `reply.redirect()`, `c.redirect()`        | [`redirect()`](reference/responses.md#redirects)                                                |
 | `res.format()`, `accepts()`, content negotiation            | [`negotiate()`](recipes/content-negotiation.md)                                                 |
 | `res.sendFile()`                                            | [`file()`](reference/files.md)                                                                  |
 | `express.static()`, `@fastify/static`, `serveStatic`        | [`serveStatic()`](reference/files.md#serving-a-directory)                                       |

@@ -6,6 +6,7 @@ import {
 	html,
 	meta,
 	plugin,
+	redirect,
 	responseProtocol,
 	rewrite,
 	type BaseContext,
@@ -998,7 +999,9 @@ function redirected(mode: Mode | "call", outcome: RedirectOutcome): any {
 		return answer(stringify(payload), 200, []);
 	}
 
-	return empty({ status: outcome.status, headers: { location: outcome.to } });
+	// The core's redirect escapes what a header cannot carry, such as a letter
+	// outside ASCII.
+	return redirect(outcome.to, { status: outcome.status });
 }
 
 function answer(

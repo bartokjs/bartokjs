@@ -8,6 +8,7 @@ import {
 	html,
 	json,
 	JsonResponse,
+	redirect,
 	responseProtocol,
 	text,
 	TextResponse,
@@ -276,6 +277,83 @@ describe("empty()", () => {
 		expectTypeOf(response.status).toEqualTypeOf<404>();
 		expect(response.status).toBe(404);
 		expect(response.headers.get("x-why")).toBe("gone");
+	});
+});
+
+describe("redirect()", () => {
+	test("is a 302 without a body, with the target as its location", () => {
+		const response = redirect("/login?from=%2Fsettings#top");
+		expectTypeOf(response.status).toEqualTypeOf<302>();
+		expect(response.status).toBe(302);
+		expect(response).toBeInstanceOf(EmptyResponse);
+		expect(response.typedBody).toBe(null);
+		expect(response.contentType).toBeUndefined();
+		expect(response.headers.get("location")).toBe(
+			"/login?from=%2Fsettings#top",
+		);
+		expect(responseProtocol.isTyped(response)).toBe(true);
+		expect(response.serialize(ctx)).toBe(response);
+	});
+
+	test("takes one of the statuses of a redirect, and other headers", () => {
+		const response = redirect("https://example.com/", {
+			status: 308,
+			headers: { "cache-control": "max-age=3600" },
+		});
+		expectTypeOf(response.status).toEqualTypeOf<308>();
+		expect(response.status).toBe(308);
+		expect(response.headers.get("location")).toBe("https://example.com/");
+		expect(response.headers.get("cache-control")).toBe("max-age=3600");
+
+		// A status that is given as `undefined` is the default, and not that
+		// of an empty response.
+		expect(redirect("/", { status: undefined }).status).toBe(302);
+
+		check(() => {
+			// @ts-expect-error A 204 has no location to go to
+			redirect("/", { status: 204 });
+		});
+	});
+
+	test("its target replaces a location among the headers", () => {
+		const response = redirect("/to", { headers: { location: "/other" } });
+		expect(response.headers.get("location")).toBe("/to");
+	});
+
+	test("encodes what a header cannot carry, and nothing else", () => {
+		const location = (to: string) => redirect(to).headers.get("location");
+
+		// Latin-1 would be sent as it is, and not as the UTF-8 that a path has.
+		expect(location("/ürün")).toBe("/%C3%BCr%C3%BCn");
+		expect(location("/şehir/東京?q=çay")).toBe(
+			"/%C5%9Fehir/%E6%9D%B1%E4%BA%AC?q=%C3%A7ay",
+		);
+		expect(location("/a b")).toBe("/a%20b");
+		// A line break cannot begin a header of its own.
+		expect(location("/a\r\nset-cookie: x=1")).toBe("/a%0D%0Aset-cookie:%20x=1");
+		// An escape sequence stays as it is, and so does everything that a
+		// URL is written with.
+		expect(location("/%C3%BCr%C3%BCn")).toBe("/%C3%BCr%C3%BCn");
+		expect(location("https://example.com:8080/a/b;c?d=e&f=[g]#h!$'()*+,")).toBe(
+			"https://example.com:8080/a/b;c?d=e&f=[g]#h!$'()*+,",
+		);
+		expect(location("/100%")).toBe("/100%");
+		// A pair of surrogates is one character, and a lone one has no UTF-8.
+		expect(location("/😀")).toBe("/%F0%9F%98%80");
+		expect(location("/a\ud83db")).toBe("/a%EF%BF%BDb");
+	});
+
+	test("is among a route's responses, by its status", () => {
+		const handler = chain().createHandler((c) =>
+			c.request.method === "POST"
+				? redirect("/created", { status: 303 })
+				: redirect("/form"),
+		);
+
+		producedBy(handler).toEqualTypeOf<
+			| TypedResponse<null, 303, undefined, undefined>
+			| TypedResponse<null, 302, undefined, undefined>
+		>();
 	});
 });
 

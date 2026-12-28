@@ -1,6 +1,7 @@
 import {
 	NO_MATCH,
 	type NoMatch,
+	type RedirectStatus,
 	type Rewrite,
 	type SerializedResponse,
 	type TypedResponse,
@@ -76,7 +77,7 @@ export class LoadedOutcome {
 export class RedirectOutcome {
 	constructor(
 		readonly to: string,
-		readonly status: number,
+		readonly status: RedirectStatus,
 	) {}
 }
 
@@ -108,7 +109,7 @@ export function loaded<
  */
 export function redirect(
 	to: string,
-	options: { status?: 301 | 302 | 303 | 307 | 308 } = {},
+	options: { status?: RedirectStatus } = {},
 ): Redirect {
 	return new RedirectOutcome(to, options.status ?? 302) as unknown as Redirect;
 }

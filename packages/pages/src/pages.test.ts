@@ -1345,6 +1345,29 @@ describe("a load that does not give data", () => {
 		expect((await ask("/admin/users/0", { "x-user": "ada" })).status).toBe(404);
 	});
 
+	test("a redirect's target is escaped for the header, and said as it is in the data", async () => {
+		const { ask } = app({
+			pattern: "/moved",
+			page: {
+				default: () => h("main", null, "Moved"),
+				serverLoad: () => redirect("/şehir/東京?q=çay bardağı"),
+			},
+		});
+
+		const response = await ask("/moved");
+		expect(response.status).toBe(302);
+		expect(response.headers.get("location")).toBe(
+			"/%C5%9Fehir/%E6%9D%B1%E4%BA%AC?q=%C3%A7ay%20barda%C4%9F%C4%B1",
+		);
+
+		const data = await ask(dataPath("/moved"));
+		expect(parse(await data.text())).toEqual({
+			pages: "dev",
+			redirect: "/şehir/東京?q=çay bardağı",
+			status: 302,
+		});
+	});
+
 	test("a page whose module cannot be imported", async () => {
 		const { ask, reported } = app({
 			pattern: "/broken",

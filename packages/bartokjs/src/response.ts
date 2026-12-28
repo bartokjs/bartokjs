@@ -489,6 +489,48 @@ export function empty<const Status extends number = 204>(
 	return new EmptyResponse(options);
 }
 
+/** A status code of a redirect whose target is a `location` header. */
+export type RedirectStatus = 301 | 302 | 303 | 307 | 308;
+
+/**
+ * Creates a redirect: a response with no body and a `location` header. By
+ * default, the status is 302.
+ *
+ * Characters that a header cannot carry are percent-encoded as UTF-8 in
+ * the target: any character outside ASCII, a space, and a control
+ * character. The rest of the target is sent as it is written, so an escape
+ * sequence that it already has is not encoded again.
+ *
+ * @param to The target, as an absolute URL or relative to the request's
+ *   URL.
+ *
+ * @example
+ * app.get("/{slug}", async (ctx) => {
+ * 	const link = await findLink(ctx.params.slug);
+ * 	return link ? redirect(link.url) : text("No such link", { status: 404 });
+ * });
+ */
+export function redirect<const Status extends RedirectStatus = 302>(
+	to: string,
+	options?: TypedResponseOptions<Status>,
+): TypedResponse<null, NoInfer<Status>, undefined, undefined> {
+	const response = new EmptyResponse<Status>({
+		...options,
+		status: options?.status ?? (302 as Status),
+	});
+	response.headers.set(
+		"location",
+		// A lone surrogate has no UTF-8 form, and `encodeURIComponent()` throws
+		// for one: it is sent as the replacement character. Written as a range
+		// and not as `\p{Cs}`: the engine of Fastly Compute has no such class
+		// (see `multipart/safe-file-name.ts`).
+		to.replace(/[^\x21-\x7e]+/g, (part) =>
+			encodeURIComponent(part.replace(/[\ud800-\udfff]/gu, "\uFFFD")),
+		),
+	);
+	return response;
+}
+
 /**
  * Type of a value after `JSON.stringify` and `JSON.parse`: a `Date` becomes
  * a string, functions and `undefined` properties are dropped, and so on.
