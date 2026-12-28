@@ -3,15 +3,9 @@
  * with text on one side and code or a figure on the other.
  */
 .home {
-	--card: #1e1b17;
+	--card: light-dark(#1e1b17, #0f0e0c);
 	--card-line: #37312a;
 	--on-card: #e9e3d8;
-}
-
-@media (prefers-color-scheme: dark) {
-	.home {
-		--card: #0f0e0c;
-	}
 }
 
 /* The header is a part of the hero on this page. */
@@ -22,7 +16,7 @@ body:has(.home) .top {
 }
 
 body:has(.home) .logo .around {
-	display: inline;
+	stroke: currentColor;
 }
 
 .wrap {
@@ -163,17 +157,10 @@ body:has(.home) .logo .around {
 
 .band.dark {
 	color: #ece6da;
-	background: #1d1a16;
+	background: light-dark(#1d1a16, #0f0e0c);
 	--button: var(--accent-on-dark);
 	--on-button: #1d1a16;
-	--card: #0f0e0c;
-}
-
-@media (prefers-color-scheme: dark) {
-	.band.dark {
-		background: #0f0e0c;
-		--card: #181613;
-	}
+	--card: light-dark(#0f0e0c, #181613);
 }
 
 .stack {

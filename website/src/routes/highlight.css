@@ -2,82 +2,42 @@
  * The colours of highlighted code: the `github-light` and `github-dark`
  * themes of TanStack Highlight, as its `createThemeRule()` and
  * `createThemeBaseCss()` write them, without the background, which is
- * the site's own. The dark one is for a reader whose system is dark, as
- * the rest of the site is.
+ * the site's own. Each colour is a pair, light and dark, as the site's
+ * own colours are.
+ *
+ * A sample of the home page is on a dark card in both themes, so its code
+ * is always in the dark scheme. The pairs are declared on that element
+ * itself, and not on one around it: the build writes `light-dark()` as
+ * custom properties for the browsers without it, and those are resolved
+ * where a pair is declared, not where it is used.
  */
-.prose {
-	--th-token: #24292f;
-	--th-attr: #0550ae;
-	--th-code-inline: #953800;
-	--th-command: #8250df;
-	--th-comment: #6e7781;
-	--th-deleted: #cf222e;
-	--th-function: #8250df;
-	--th-heading: #0550ae;
-	--th-inserted: #1a7f37;
-	--th-keyword: #cf222e;
-	--th-link: #0969da;
-	--th-literal: #0550ae;
-	--th-meta: #57606a;
-	--th-number: #0550ae;
-	--th-operator: #8250df;
-	--th-property: #0550ae;
-	--th-selector: #116329;
-	--th-string: #0a7f64;
-	--th-tag: #116329;
-	--th-type: #953800;
-	--th-variable: #953800;
+.prose,
+.sample pre {
+	--th-token: light-dark(#24292f, #c9d1d9);
+	--th-attr: light-dark(#0550ae, #79c0ff);
+	--th-code-inline: light-dark(#953800, #ffa657);
+	--th-command: light-dark(#8250df, #d2a8ff);
+	--th-comment: light-dark(#6e7781, #8b949e);
+	--th-deleted: light-dark(#cf222e, #ff7b72);
+	--th-function: light-dark(#8250df, #d2a8ff);
+	--th-heading: light-dark(#0550ae, #79c0ff);
+	--th-inserted: light-dark(#1a7f37, #7ee787);
+	--th-keyword: light-dark(#cf222e, #ff7b72);
+	--th-link: light-dark(#0969da, #58a6ff);
+	--th-literal: light-dark(#0550ae, #79c0ff);
+	--th-meta: light-dark(#57606a, #8b949e);
+	--th-number: light-dark(#0550ae, #79c0ff);
+	--th-operator: light-dark(#8250df, #d2a8ff);
+	--th-property: light-dark(#0550ae, #79c0ff);
+	--th-selector: light-dark(#116329, #7ee787);
+	--th-string: light-dark(#0a7f64, #a5d6ff);
+	--th-tag: light-dark(#116329, #7ee787);
+	--th-type: light-dark(#953800, #ffa657);
+	--th-variable: light-dark(#953800, #ffa657);
 }
 
-@media (prefers-color-scheme: dark) {
-	.prose {
-		--th-token: #c9d1d9;
-		--th-attr: #79c0ff;
-		--th-code-inline: #ffa657;
-		--th-command: #d2a8ff;
-		--th-comment: #8b949e;
-		--th-deleted: #ff7b72;
-		--th-function: #d2a8ff;
-		--th-heading: #79c0ff;
-		--th-inserted: #7ee787;
-		--th-keyword: #ff7b72;
-		--th-link: #58a6ff;
-		--th-literal: #79c0ff;
-		--th-meta: #8b949e;
-		--th-number: #79c0ff;
-		--th-operator: #d2a8ff;
-		--th-property: #79c0ff;
-		--th-selector: #7ee787;
-		--th-string: #a5d6ff;
-		--th-tag: #7ee787;
-		--th-type: #ffa657;
-		--th-variable: #ffa657;
-	}
-}
-
-/* A sample of the home page is on a dark card in both. */
-.sample {
-	--th-token: #c9d1d9;
-	--th-attr: #79c0ff;
-	--th-code-inline: #ffa657;
-	--th-command: #d2a8ff;
-	--th-comment: #8b949e;
-	--th-deleted: #ff7b72;
-	--th-function: #d2a8ff;
-	--th-heading: #79c0ff;
-	--th-inserted: #7ee787;
-	--th-keyword: #ff7b72;
-	--th-link: #58a6ff;
-	--th-literal: #79c0ff;
-	--th-meta: #8b949e;
-	--th-number: #79c0ff;
-	--th-operator: #d2a8ff;
-	--th-property: #79c0ff;
-	--th-selector: #7ee787;
-	--th-string: #a5d6ff;
-	--th-tag: #7ee787;
-	--th-type: #ffa657;
-	--th-variable: #ffa657;
+.sample pre {
+	color-scheme: dark;
 }
 
 .th-token {

@@ -2,24 +2,28 @@
  * The site's colours: warm paper and ink, and one colour of its own, a
  * plum. `--accent` is that colour where it is on the page's background, so
  * it is a lighter one where the background is dark (`--accent-on-dark`),
- * and `--hero` and `--on-hero` are the home page's bands of it. A reader
- * whose system is dark has the dark ones.
+ * and `--hero` and `--on-hero` are the home page's bands of it.
+ *
+ * Each colour is a pair, light and dark (`light-dark()`), and the root's
+ * `color-scheme` says which of the two it is: the system's, unless the
+ * reader chose one with the switch in the header, which puts the class
+ * `light` or `dark` on the root (`src/theme.tsx`).
  */
 :root {
 	color-scheme: light dark;
-	--text: #1d1a16;
-	--soft: #6a6357;
-	--line: #e8e0d0;
-	--paper: #fffdf8;
-	--surface: #f7f2e8;
-	--link: #1f55c4;
-	--accent: #6b2760;
-	--on-accent: #f8eef4;
+	--text: light-dark(#1d1a16, #ece6da);
+	--soft: light-dark(#6a6357, #a59d8e);
+	--line: light-dark(#e8e0d0, #353028);
+	--paper: light-dark(#fffdf8, #181613);
+	--surface: light-dark(#f7f2e8, #221f1a);
+	--link: light-dark(#1f55c4, #8fb4ff);
 	--accent-on-dark: #e07fd0;
-	--hero: var(--accent);
-	--on-hero: #f8eef4;
-	--button: #1d1a16;
-	--on-button: #fffdf8;
+	--accent: light-dark(#6b2760, var(--accent-on-dark));
+	--on-accent: light-dark(#f8eef4, #1d1a16);
+	--hero: light-dark(#6b2760, #2a1026);
+	--on-hero: light-dark(#f8eef4, #f0cfea);
+	--button: light-dark(#1d1a16, var(--accent-on-dark));
+	--on-button: light-dark(#fffdf8, #1d1a16);
 	--display: "Lexend Variable", system-ui, sans-serif;
 	--mono:
 		"Cascadia Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas,
@@ -32,21 +36,12 @@
 	background: var(--paper);
 }
 
-@media (prefers-color-scheme: dark) {
-	:root {
-		--text: #ece6da;
-		--soft: #a59d8e;
-		--line: #353028;
-		--paper: #181613;
-		--surface: #221f1a;
-		--link: #8fb4ff;
-		--accent: var(--accent-on-dark);
-		--on-accent: #1d1a16;
-		--hero: #2a1026;
-		--on-hero: #f0cfea;
-		--button: var(--accent);
-		--on-button: var(--on-accent);
-	}
+:root.light {
+	color-scheme: light;
+}
+
+:root.dark {
+	color-scheme: dark;
 }
 
 * {
@@ -104,22 +99,57 @@ h3 {
 }
 
 .logo .around {
-	display: none;
-	stroke: currentColor;
+	fill: none;
+	stroke: light-dark(transparent, currentColor);
 	stroke-width: 12;
 	stroke-linejoin: round;
 }
 
-@media (prefers-color-scheme: dark) {
-	.logo .around {
-		display: inline;
-	}
-}
-
 .top nav {
 	display: flex;
+	align-items: center;
 	gap: 1.5rem;
 	font-weight: 550;
+}
+
+/*
+ * The switch of the theme: a sun over a moon, of which the one of the
+ * theme that is on has the colour of the text and the other one has none.
+ */
+.theme-switch {
+	display: grid;
+	place-items: center;
+	width: 2rem;
+	height: 2rem;
+	margin: 0 -0.35rem;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	color: inherit;
+	background: none;
+	opacity: 0.75;
+	cursor: pointer;
+}
+
+.theme-switch:hover {
+	opacity: 1;
+}
+
+.theme-switch svg {
+	width: 1.3rem;
+	height: 1.3rem;
+	fill: none;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.theme-switch .sun {
+	stroke: light-dark(currentColor, transparent);
+}
+
+.theme-switch .moon {
+	stroke: light-dark(transparent, currentColor);
 }
 
 .top nav a {

@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { Link } from "@bartokjs/preact";
 import { REPOSITORY } from "../doc-paths.ts";
 import { Logo } from "../logo.tsx";
+import { THEME_SCRIPT, ThemeSwitch } from "../theme.tsx";
 import type { Levels } from "../routes.gen.ts";
 // The typefaces of the headings, the text and the code, each with its
 // weight as an axis. The files are the site's own, and a browser loads the
@@ -16,6 +17,7 @@ export const head: Levels["layout"]["head"] = {
 	title: "Bartok",
 	description: "A great composer — of type-safe servers",
 	htmlAttributes: { lang: "en" },
+	elements: [{ tagName: "script", key: "theme", textContent: THEME_SCRIPT }],
 };
 
 export default function RootLayout(props: { children: ComponentChildren }) {
@@ -29,6 +31,7 @@ export default function RootLayout(props: { children: ComponentChildren }) {
 					<Link href="/docs">Docs</Link>
 					<Link href="/docs/pages">Bartok Pages</Link>
 					<a href={REPOSITORY}>GitHub</a>
+					<ThemeSwitch />
 				</nav>
 			</header>
 			{props.children}
