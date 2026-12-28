@@ -181,8 +181,14 @@ h3 {
 	margin: 0;
 }
 
-.bottom p:last-child {
+.bottom p:nth-child(2) {
 	gap: 0.3rem;
+}
+
+/* The logo's credit, on a line of its own. */
+.bottom .credit {
+	display: block;
+	flex-basis: 100%;
 }
 
 .bottom a {

@@ -89,3 +89,4 @@ All of it is in the package as well: the pages under `docs/`, and `llms.txt` bes
 MIT license.
 
 - [Fatih Aygün](https://github.com/cyco130) and [contributors](https://github.com/bartokjs/bartokjs/graphs/contributors).
+- The logo is based on [Hattip](https://github.com/hattipjs/hattip)'s logo, designed by [Aydıncan Ataberk](https://www.aydincanataberk.com/).

@@ -57,6 +57,12 @@ export default function RootLayout(props: { children: ComponentChildren }) {
 					<a href="https://github.com/cyco130">Fatih Aygün</a> and{" "}
 					<a href={`${REPOSITORY}/graphs/contributors`}>contributors</a>
 				</p>
+				<p class="credit">
+					The logo is based on{" "}
+					<a href="https://github.com/hattipjs/hattip">Hattip</a>&apos;s logo,
+					designed by{" "}
+					<a href="https://www.aydincanataberk.com/">Aydıncan Ataberk</a>.
+				</p>
 			</footer>
 		</>
 	);
