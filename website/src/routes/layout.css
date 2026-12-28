@@ -1,0 +1,558 @@
+/*
+ * The site's colours: warm paper and ink, and one colour of its own, a
+ * plum. `--accent` is that colour where it is on the page's background, so
+ * it is a lighter one where the background is dark (`--accent-on-dark`),
+ * and `--hero` and `--on-hero` are the home page's bands of it.
+ *
+ * Each colour is a pair, light and dark (`light-dark()`), and the root's
+ * `color-scheme` says which of the two it is: the system's, unless the
+ * reader chose one with the switch in the header, which puts the class
+ * `light` or `dark` on the root (`src/theme.tsx`).
+ */
+:root {
+	color-scheme: light dark;
+	--text: light-dark(#1d1a16, #ece6da);
+	--soft: light-dark(#6a6357, #a59d8e);
+	--line: light-dark(#e8e0d0, #353028);
+	--paper: light-dark(#fffdf8, #181613);
+	--surface: light-dark(#f7f2e8, #221f1a);
+	--link: light-dark(#1f55c4, #8fb4ff);
+	--accent-on-dark: #e07fd0;
+	--accent: light-dark(#6b2760, var(--accent-on-dark));
+	--on-accent: light-dark(#f8eef4, #1d1a16);
+	--hero: light-dark(#6b2760, #2a1026);
+	--on-hero: light-dark(#f8eef4, #f0cfea);
+	--button: light-dark(#1d1a16, var(--accent-on-dark));
+	--on-button: light-dark(#fffdf8, #1d1a16);
+	--display: "Lexend Variable", system-ui, sans-serif;
+	--mono:
+		"Cascadia Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas,
+		monospace;
+	font-family:
+		"Outfit Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+	font-size: 1.0625rem;
+	line-height: 1.6;
+	color: var(--text);
+	background: var(--paper);
+}
+
+:root.light {
+	color-scheme: light;
+}
+
+:root.dark {
+	color-scheme: dark;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+}
+
+a {
+	color: var(--link);
+}
+
+h1,
+h2,
+h3 {
+	font-family: var(--display);
+	font-weight: 700;
+	letter-spacing: -0.02em;
+}
+
+.top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem 2rem;
+	flex-wrap: wrap;
+	padding: 0.8rem 1.5rem;
+	border-bottom: 1px solid var(--line);
+}
+
+.top .name {
+	color: inherit;
+}
+
+/*
+ * The logo. Its name has the colour of the text around it. The hat is dark
+ * on every background, so on a dark one it has an outline in the colour of
+ * the name.
+ */
+.logo {
+	display: block;
+	width: auto;
+	height: 2.25rem;
+	fill: currentColor;
+}
+
+.logo .hat {
+	fill: #1d1a16;
+}
+
+.logo .band {
+	fill: #b23a99;
+}
+
+.logo .around {
+	fill: none;
+	stroke: light-dark(transparent, currentColor);
+	stroke-width: 12;
+	stroke-linejoin: round;
+}
+
+.top nav {
+	display: flex;
+	align-items: center;
+	gap: 1.5rem;
+	font-weight: 550;
+}
+
+/*
+ * The search: the button of the header, which has the header's colours,
+ * and its dialog, which has the page's.
+ */
+.search-open {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.25rem 0.45rem 0.25rem 0.7rem;
+	border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+	border-radius: 999px;
+	font: inherit;
+	font-size: 0.9rem;
+	font-weight: 500;
+	color: inherit;
+	background: none;
+	opacity: 0.85;
+	cursor: pointer;
+}
+
+.search-open:hover {
+	opacity: 1;
+}
+
+.search-open svg {
+	width: 1rem;
+	height: 1rem;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2.2;
+	stroke-linecap: round;
+}
+
+.search-open kbd {
+	padding: 0 0.4rem;
+	border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+	border-radius: 5px;
+	font-family: var(--mono);
+	font-size: 0.75rem;
+}
+
+.search {
+	width: min(38rem, 100% - 2rem);
+	max-height: 76vh;
+	margin: 12vh auto auto;
+	padding: 0;
+	overflow: hidden;
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	font-weight: 400;
+	color: var(--text);
+	background: var(--paper);
+	box-shadow: 0 24px 64px -16px rgb(0 0 0 / 0.5);
+}
+
+.search[open] {
+	display: flex;
+	flex-direction: column;
+}
+
+.search::backdrop {
+	background: rgb(0 0 0 / 0.45);
+}
+
+.search input {
+	padding: 1rem 1.25rem;
+	border: 0;
+	border-bottom: 1px solid var(--line);
+	outline: 0;
+	font: inherit;
+	font-size: 1.1rem;
+	color: inherit;
+	background: none;
+}
+
+.search ul {
+	margin: 0;
+	padding: 0.5rem;
+	overflow-y: auto;
+	list-style: none;
+}
+
+.search li a {
+	display: block;
+	padding: 0.5rem 0.75rem;
+	border-radius: 8px;
+	color: inherit;
+	text-decoration: none;
+}
+
+.search li[aria-selected="true"] a {
+	background: var(--surface);
+}
+
+.search li strong,
+.search li span {
+	display: block;
+}
+
+.search li strong {
+	font-weight: 600;
+}
+
+.search li span {
+	font-size: 0.82rem;
+	color: var(--soft);
+}
+
+.search p {
+	margin: 0;
+	padding: 1rem 1.25rem;
+	color: var(--soft);
+}
+
+@media (max-width: 30rem) {
+	/* Room for the search beside the links, on one line. */
+	.top nav {
+		gap: 1rem;
+		white-space: nowrap;
+	}
+
+	.search-open span,
+	.search-open kbd {
+		display: none;
+	}
+
+	.search-open {
+		padding: 0.4rem;
+		border: 0;
+	}
+
+	.search-open svg {
+		width: 1.25rem;
+		height: 1.25rem;
+	}
+}
+
+/*
+ * The switch of the theme: a sun over a moon, of which the one of the
+ * theme that is on has the colour of the text and the other one has none.
+ */
+.theme-switch {
+	display: grid;
+	place-items: center;
+	width: 2rem;
+	height: 2rem;
+	margin: 0 -0.35rem;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	color: inherit;
+	background: none;
+	opacity: 0.75;
+	cursor: pointer;
+}
+
+.theme-switch:hover {
+	opacity: 1;
+}
+
+.theme-switch svg {
+	width: 1.3rem;
+	height: 1.3rem;
+	fill: none;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.theme-switch .sun {
+	stroke: light-dark(currentColor, transparent);
+}
+
+.theme-switch .moon {
+	stroke: light-dark(transparent, currentColor);
+}
+
+.top nav > a {
+	color: inherit;
+	text-decoration: none;
+	opacity: 0.75;
+}
+
+.top nav > a:hover,
+.top nav > a[aria-current] {
+	opacity: 1;
+}
+
+.bottom {
+	display: flex;
+	justify-content: space-between;
+	gap: 0.5rem 2rem;
+	flex-wrap: wrap;
+	padding: 1.5rem;
+	border-top: 1px solid var(--line);
+	font-size: 0.9rem;
+	color: var(--soft);
+}
+
+.bottom p {
+	display: flex;
+	gap: 0.3rem 1.25rem;
+	flex-wrap: wrap;
+	margin: 0;
+}
+
+.bottom p:nth-child(2) {
+	gap: 0.3rem;
+}
+
+/* The logo's credit, on a line of its own. */
+.bottom .credit {
+	display: block;
+	flex-basis: 100%;
+}
+
+.bottom a {
+	color: inherit;
+}
+
+.button {
+	display: inline-block;
+	padding: 0.65rem 1.25rem;
+	border: 2px solid var(--button);
+	border-radius: 999px;
+	font-weight: 650;
+	color: var(--on-button);
+	background: var(--button);
+	text-decoration: none;
+}
+
+.button.quiet {
+	color: var(--button);
+	background: none;
+}
+
+.button:hover {
+	transform: translateY(-1px);
+}
+
+.page {
+	max-width: 46rem;
+	margin: 0 auto;
+	padding: 1rem 1.5rem 4rem;
+}
+
+.docs {
+	display: grid;
+	grid-template-columns: 16rem minmax(0, 46rem) 14rem;
+	gap: 2.5rem;
+	max-width: 84rem;
+	margin: 0 auto;
+	padding: 0 1.5rem;
+}
+
+.contents,
+.on-this-page {
+	position: sticky;
+	top: 0;
+	align-self: start;
+	max-height: 100vh;
+	overflow-y: auto;
+	padding: 1.5rem 0 3rem;
+	font-size: 0.9rem;
+}
+
+.contents h2,
+.on-this-page h2 {
+	margin: 1.25rem 0 0.25rem;
+	font-family: inherit;
+	font-size: 0.75rem;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--soft);
+}
+
+.contents ul,
+.on-this-page ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.contents ul ul {
+	padding-left: 0.9rem;
+	border-left: 1px solid var(--line);
+}
+
+.contents p {
+	margin: 0 0 0.25rem;
+}
+
+.contents a,
+.on-this-page a {
+	display: block;
+	padding: 0.15rem 0;
+	color: var(--soft);
+	text-decoration: none;
+}
+
+.contents a:hover,
+.on-this-page a:hover,
+.contents a[aria-current] {
+	color: var(--text);
+}
+
+.contents a[aria-current] {
+	font-weight: 600;
+}
+
+.on-this-page .level-3 {
+	padding-left: 0.9rem;
+}
+
+.doc {
+	min-width: 0;
+	padding: 1rem 0 4rem;
+}
+
+.neighbours {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 1rem;
+	margin-top: 3rem;
+}
+
+.neighbours a {
+	display: block;
+	padding: 0.75rem 1rem;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.neighbours a:hover {
+	border-color: var(--link);
+}
+
+.neighbours .next {
+	grid-column: 2;
+	text-align: right;
+}
+
+.neighbours small {
+	display: block;
+	font-weight: 400;
+	color: var(--soft);
+}
+
+.source {
+	margin-top: 2rem;
+	padding-top: 1rem;
+	border-top: 1px solid var(--line);
+	font-size: 0.9rem;
+}
+
+.prose h1 {
+	font-size: 2.25rem;
+	line-height: 1.15;
+}
+
+.prose h2 {
+	margin-top: 2.5rem;
+	padding-bottom: 0.25rem;
+	border-bottom: 1px solid var(--line);
+}
+
+.prose h3 {
+	margin-top: 2rem;
+}
+
+.prose code {
+	font-family: var(--mono);
+	font-size: 0.875em;
+}
+
+.prose :not(pre) > code {
+	padding: 0.1em 0.3em;
+	border-radius: 4px;
+	background: var(--surface);
+}
+
+.prose pre {
+	overflow-x: auto;
+	padding: 0.9rem 1rem;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--surface);
+	line-height: 1.5;
+	tab-size: 2;
+}
+
+.prose blockquote {
+	margin-inline: 0;
+	padding-left: 1rem;
+	border-left: 3px solid var(--line);
+	color: var(--soft);
+}
+
+.prose table {
+	display: block;
+	overflow-x: auto;
+	border-collapse: collapse;
+	font-size: 0.9rem;
+}
+
+.prose th,
+.prose td {
+	padding: 0.4rem 0.75rem;
+	border: 1px solid var(--line);
+	text-align: left;
+	vertical-align: top;
+}
+
+.prose img {
+	max-width: 100%;
+}
+
+.prose li {
+	margin: 0.3rem 0;
+}
+
+@media (max-width: 70rem) {
+	.docs {
+		grid-template-columns: 15rem minmax(0, 1fr);
+	}
+
+	.on-this-page {
+		display: none;
+	}
+}
+
+@media (max-width: 48rem) {
+	.docs {
+		display: block;
+	}
+
+	.contents {
+		position: static;
+		max-height: none;
+		padding-bottom: 0;
+	}
+}

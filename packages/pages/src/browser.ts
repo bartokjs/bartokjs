@@ -34,6 +34,13 @@ import {
 } from "./navigation.ts";
 import { setCaller } from "./call.ts";
 import { withoutAction, type FormResult, type Forms } from "./form.ts";
+import {
+	documentMarkupsIn,
+	MARKUP_ATTRIBUTE,
+	MARKUP_REST_ID,
+	MARKUP_REVIVERS,
+	type MarkupHost,
+} from "./markup.ts";
 import { BUILD_ID_NAME, NONCE_PROPERTY, type PagePayload } from "./payload.ts";
 import { headOf, plan, thrownAt, type Level, type Part } from "./plan.ts";
 import type { ClientHooks } from "./plugin.ts";
@@ -110,7 +117,9 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		return over ? { ...module, ...over } : module;
 	};
 	const block = document.getElementById("bartok-pages-data");
-	const payload = block ? (parse(block.textContent) as PagePayload) : undefined;
+	const payload = block
+		? (parse(block.textContent, MARKUP_REVIVERS) as PagePayload)
+		: undefined;
 	const client = createClient({
 		...rest,
 		// The document says which build it is of. A script that said it would
@@ -299,11 +308,15 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		return made;
 	};
 
+	// Whether the data of the page that is shown was requested for a
+	// `markup()` value.
+	let missed = false;
 	let parts = partsOf(client.current()!);
 	// Whether a boundary is shown for what a part threw here.
 	let thrown = false;
 	const partsListeners = new Set<() => void>();
-	client.subscribe((shown) => {
+	client.subscribe((shown, again) => {
+		if (!again) missed = false;
 		parts = partsOf(shown);
 		thrown = false;
 		for (const listener of partsListeners) listener();
@@ -391,6 +404,21 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 			get params() {
 				return client.current()?.payload.params ?? {};
 			},
+			// A value whose HTML the document does not have: the page's data
+			// has it. Requested once for a page, when the document has
+			// arrived in full and what renders now is done.
+			markups: documentMarkupsIn(
+				browserMarkupHost(() => {
+					if (missed) return;
+					missed = true;
+					const ask = () => void refetch.refetch();
+					if (document.readyState === "loading") {
+						document.addEventListener("DOMContentLoaded", ask, { once: true });
+					} else {
+						setTimeout(ask, 0);
+					}
+				}),
+			),
 		},
 		rendered,
 	);
@@ -444,6 +472,32 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 
 			void client.prepare(shown.url).then((again) => {
 				if (again && !("leave" in again) && client.current() === shown) {
+					client.show(again);
+				}
+			});
+		};
+
+		// A module that the server runs was edited: a load function, or
+		// something that one imports, which may be in no module of the
+		// browser. The page's data may be different now, so the page is
+		// loaded again with it. Of two edits in a row, the later one's data
+		// is shown.
+		let heard = 0;
+		let asked = 0;
+		hot().serverChanged = (at) => {
+			if (at === heard) return;
+			heard = at;
+			const shown = client.current();
+			if (!shown) return;
+
+			const mine = ++asked;
+			void client.prepare(shown.url).then((again) => {
+				if (
+					again &&
+					!("leave" in again) &&
+					mine === asked &&
+					client.current() === shown
+				) {
 					client.show(again);
 				}
 			});
@@ -720,6 +774,21 @@ export function browserHost(): Host {
 			// its path.
 			announcer.textContent = document.title || location.pathname;
 		},
+	};
+}
+
+/**
+ * Returns the document, in the shape that the `markup()` values need (a
+ * `MarkupHost`).
+ *
+ * @param missing Called when the document does not have a value's HTML.
+ */
+export function browserMarkupHost(missing: () => void): MarkupHost {
+	return {
+		rendered: (id) =>
+			document.querySelector(`[${MARKUP_ATTRIBUTE}="${id}"]`)?.innerHTML,
+		rest: () => document.getElementById(MARKUP_REST_ID)?.textContent,
+		missing,
 	};
 }
 

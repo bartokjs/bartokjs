@@ -1,0 +1,149 @@
+import {
+	markup,
+	refused,
+	type BoundaryHead,
+	type BoundaryProps,
+} from "@bartokjs/pages";
+import { Link, Markup } from "@bartokjs/preact";
+import { ORIGIN, REPOSITORY } from "../../doc-paths.ts";
+import {
+	contentsAt,
+	descriptionAt,
+	docAt,
+	neighboursOf,
+} from "../../docs.server.ts";
+import type { Levels } from "../../routes.gen.ts";
+
+type Level = Levels["docs/[...path].page"];
+
+// Every page of the documentation: the Markdown file at the path, as HTML.
+// The document has the HTML once, in the page. The browser's copy of this
+// module has no load, and so nothing of Markdown.
+export async function serverLoad(ctx: Level["ctx"]) {
+	const path = `/docs${ctx.params.path}`;
+	const doc = await docAt(path);
+	if (!doc) return refused(404);
+
+	// The contents pages that the page is under, the nearest first: the
+	// reference's and then the documentation's, for a page of the reference.
+	const contents = await contentsAt(path);
+	const above = [
+		...(contents ? [{ title: contents.name, href: contents.href }] : []),
+		...(contents?.up ? [contents.up] : []),
+	].filter((link) => link.href !== path);
+
+	// The tab's title ends with those, since two pages can have one title:
+	// "Routes | Bartok" in the guide, and "Routes | Reference | Bartok". A
+	// documentation's own contents page has the documentation's name as its
+	// title.
+	const own = doc.title ?? "Bartok";
+	return {
+		body: markup(doc.html),
+		title:
+			above.length > 0
+				? [own, ...above.map((link) => link.title)].join(" | ")
+				: `Documentation | ${own}`,
+		description: await descriptionAt(path),
+		crumbs: [...above.reverse(), { title: own, href: path }],
+		headings: doc.headings,
+		file: doc.file,
+		...(await neighboursOf(path)),
+	};
+}
+
+// The description is the page's own or none: the site's is the home
+// page's. The way to the page through the contents pages is structured data
+// (JSON-LD), which a search engine shows in the place of the page's
+// address.
+export const head: Level["head"] = ({ title, description = null, crumbs }) => ({
+	title,
+	description,
+	"og:title": title,
+	"og:description": description,
+	"og:type": "article",
+	elements:
+		crumbs.length > 1
+			? [
+					{
+						tagName: "script",
+						key: "structured-data",
+						type: "application/ld+json",
+						textContent: JSON.stringify({
+							"@context": "https://schema.org",
+							"@type": "BreadcrumbList",
+							itemListElement: crumbs.map((crumb, index) => ({
+								"@type": "ListItem",
+								position: index + 1,
+								name: crumb.title,
+								item: ORIGIN + crumb.href,
+							})),
+						}),
+					},
+				]
+			: [],
+});
+
+export default function DocPage(props: Level["props"]) {
+	return (
+		<>
+			<main class="doc">
+				<Markup class="prose" value={props.body} />
+				{(props.previous || props.next) && (
+					<nav class="neighbours" aria-label="Previous and next page">
+						{props.previous && (
+							<Link class="previous" rel="prev" href={props.previous.href}>
+								<small>Previous</small>
+								{props.previous.title}
+							</Link>
+						)}
+						{props.next && (
+							<Link class="next" rel="next" href={props.next.href}>
+								<small>Next</small>
+								{props.next.title}
+							</Link>
+						)}
+					</nav>
+				)}
+				<p class="source">
+					<a href={`${REPOSITORY}/blob/main/${props.file}`}>
+						This page on GitHub
+					</a>
+				</p>
+			</main>
+			<nav class="on-this-page" aria-label="On this page">
+				{props.headings.length > 0 && (
+					<>
+						<h2>On this page</h2>
+						<ul>
+							{props.headings.map((heading) => (
+								<li key={heading.id} class={`level-${heading.level}`}>
+									<a href={`#${heading.id}`}>{heading.text}</a>
+								</li>
+							))}
+						</ul>
+					</>
+				)}
+			</nav>
+		</>
+	);
+}
+
+export const boundaryHead: BoundaryHead = {
+	title: "Not found | Bartok",
+	description: null,
+	canonical: null,
+	"og:title": "Not found | Bartok",
+	"og:description": null,
+	"og:url": null,
+};
+
+export function Boundary({ status }: BoundaryProps) {
+	return (
+		<main class="doc">
+			<h1>{status === 404 ? "Not found" : "Something went wrong"}</h1>
+			<p>
+				See <Link href="/docs">the documentation&apos;s contents</Link>.
+			</p>
+		</main>
+	);
+}

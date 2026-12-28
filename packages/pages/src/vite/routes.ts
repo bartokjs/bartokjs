@@ -13,7 +13,7 @@ import {
 	type ViteDevServer,
 } from "vite";
 import { HEAD_END_NAME } from "../head.ts";
-import { hotCode } from "../hot.ts";
+import { hotCode, HOT_SERVER_EVENT } from "../hot.ts";
 import type { TrailingSlash } from "../payload.ts";
 import { assets, type BuildApi } from "./assets.ts";
 import { headersFile } from "./headers-file.ts";
@@ -1365,6 +1365,42 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					// Nothing before it has moved.
 					map: null,
 				};
+			},
+		},
+		{
+			// In development, tells the browser that a module which the
+			// server runs was edited, so that the page which is shown requests
+			// its data again. The edit may be in a load function, whose module
+			// the browser has without it, or in a module that no module of
+			// the browser imports. See `../hot.ts`.
+			name: "bartok-pages:hot-server",
+			apply: "serve",
+			applyToEnvironment: (environment) => environment.name !== "client",
+			hotUpdate({ modules, timestamp, server }) {
+				if (modules.length === 0) return;
+
+				// Vite invalidates the modules after every plugin has heard of
+				// the edit. A request that came before that would be answered
+				// by the modules of before, so the browser is told once they
+				// are invalidated, or after a second all the same: another
+				// plugin may have taken them out of the update.
+				let tries = 0;
+				const tell = () => {
+					if (
+						tries++ < 200 &&
+						!modules.every((module) => module.lastHMRTimestamp >= timestamp)
+					) {
+						setTimeout(tell, 5);
+						return;
+					}
+
+					server.environments.client.hot.send({
+						type: "custom",
+						event: HOT_SERVER_EVENT,
+						data: { at: timestamp },
+					});
+				};
+				setTimeout(tell, 0);
 			},
 		},
 	];

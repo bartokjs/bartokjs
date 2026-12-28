@@ -1,0 +1,125 @@
+/*
+ * The colours of highlighted code: the `github-light` and `github-dark`
+ * themes of TanStack Highlight, as its `createThemeRule()` and
+ * `createThemeBaseCss()` write them, without the background, which is
+ * the site's own. Each colour is a pair, light and dark, as the site's
+ * own colours are.
+ *
+ * A sample of the home page is on a dark card in both themes, so its code
+ * is always in the dark scheme. The pairs are declared on that element
+ * itself, and not on one around it: the build writes `light-dark()` as
+ * custom properties for the browsers without it, and those are resolved
+ * where a pair is declared, not where it is used.
+ */
+.prose,
+.sample pre {
+	--th-token: light-dark(#24292f, #c9d1d9);
+	--th-attr: light-dark(#0550ae, #79c0ff);
+	--th-code-inline: light-dark(#953800, #ffa657);
+	--th-command: light-dark(#8250df, #d2a8ff);
+	--th-comment: light-dark(#6e7781, #8b949e);
+	--th-deleted: light-dark(#cf222e, #ff7b72);
+	--th-function: light-dark(#8250df, #d2a8ff);
+	--th-heading: light-dark(#0550ae, #79c0ff);
+	--th-inserted: light-dark(#1a7f37, #7ee787);
+	--th-keyword: light-dark(#cf222e, #ff7b72);
+	--th-link: light-dark(#0969da, #58a6ff);
+	--th-literal: light-dark(#0550ae, #79c0ff);
+	--th-meta: light-dark(#57606a, #8b949e);
+	--th-number: light-dark(#0550ae, #79c0ff);
+	--th-operator: light-dark(#8250df, #d2a8ff);
+	--th-property: light-dark(#0550ae, #79c0ff);
+	--th-selector: light-dark(#116329, #7ee787);
+	--th-string: light-dark(#0a7f64, #a5d6ff);
+	--th-tag: light-dark(#116329, #7ee787);
+	--th-type: light-dark(#953800, #ffa657);
+	--th-variable: light-dark(#953800, #ffa657);
+}
+
+.sample pre {
+	color-scheme: dark;
+}
+
+.th-token {
+	color: var(--th-token);
+}
+
+.th-attr {
+	color: var(--th-attr);
+}
+
+.th-code-inline {
+	color: var(--th-code-inline);
+}
+
+.th-command {
+	color: var(--th-command);
+}
+
+.th-comment {
+	color: var(--th-comment);
+}
+
+.th-deleted {
+	color: var(--th-deleted);
+}
+
+.th-function {
+	color: var(--th-function);
+}
+
+.th-heading {
+	color: var(--th-heading);
+}
+
+.th-inserted {
+	color: var(--th-inserted);
+}
+
+.th-keyword {
+	color: var(--th-keyword);
+}
+
+.th-link {
+	color: var(--th-link);
+}
+
+.th-literal {
+	color: var(--th-literal);
+}
+
+.th-meta {
+	color: var(--th-meta);
+}
+
+.th-number {
+	color: var(--th-number);
+}
+
+.th-operator {
+	color: var(--th-operator);
+}
+
+.th-property {
+	color: var(--th-property);
+}
+
+.th-selector {
+	color: var(--th-selector);
+}
+
+.th-string {
+	color: var(--th-string);
+}
+
+.th-tag {
+	color: var(--th-tag);
+}
+
+.th-type {
+	color: var(--th-type);
+}
+
+.th-variable {
+	color: var(--th-variable);
+}

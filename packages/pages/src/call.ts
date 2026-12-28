@@ -3,6 +3,7 @@
 // call. Nothing here knows of a renderer, of Bartok or of the DOM.
 import { parse, stringify } from "devalue";
 import type { FormIssue } from "./form.ts";
+import { MARKUP_REVIVERS } from "./markup.ts";
 import { showThrown, type Thrown } from "./thrown.ts";
 
 /** Prefix of every server function's path. */
@@ -311,7 +312,7 @@ async function ask(
 		status = response.status;
 		const text = await response.text();
 		try {
-			value = parse(text);
+			value = parse(text, MARKUP_REVIVERS);
 		} catch {
 			// Not the answer of a function: somebody else's.
 		}

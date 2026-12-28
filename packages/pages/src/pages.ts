@@ -56,6 +56,7 @@ import {
 } from "./call.ts";
 import { paramsOfCall } from "./server-call-params.ts";
 import { stillForms, withoutAction, type FormResult } from "./form.ts";
+import { documentMarkups, WHOLE_MARKUP } from "./markup.ts";
 import { stillNavigation } from "./navigation.ts";
 import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
 import type { ServerRender, ServerRenderHooks } from "./plugin.ts";
@@ -797,7 +798,7 @@ function callAnswer(
 	headers?: Iterable<[string, string]>,
 ): BartokResponse {
 	return answer(
-		stringify({ pages: BUILD_ID, ...result }),
+		stringify({ pages: BUILD_ID, ...result }, WHOLE_MARKUP),
 		result.ok ? 200 : result.status,
 		headers ? [...headers] : [],
 	);
@@ -1159,7 +1160,14 @@ async function respond(
 		if (failure) payload.failure = failure;
 		if (form) payload.form = form;
 
-		const body = stringify(payload);
+		// A document that the server renders has the HTML of a `markup()`
+		// value in the page, and its data refers to that element. Anything
+		// else has the HTML in the data.
+		const marks =
+			mode === "data" || options.mode === "client"
+				? undefined
+				: documentMarkups();
+		const body = stringify(payload, marks ? marks.reducers : WHOLE_MARKUP);
 		const pairs = pairsOf(headers);
 
 		if (mode === "data") return answer(body, status, pairs);
@@ -1219,6 +1227,7 @@ async function respond(
 					forms: stillForms(form),
 					refetch: stillRefetch(),
 					params: payload.params,
+					markups: marks!.markups,
 				},
 				how,
 				{
@@ -1288,6 +1297,8 @@ async function respond(
 						return said;
 					}
 				: undefined,
+			// The values that no component rendered, once the page is whole.
+			marks!.rest,
 		);
 		if (typeof document === "string") {
 			return html(document, { status, headers: pairs });

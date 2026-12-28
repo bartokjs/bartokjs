@@ -1,4 +1,8 @@
-# Bartok's documentation
+# Bartok
+
+Bartok is a server framework for JavaScript and TypeScript. It's type-safe, secure by default, performant, runtime- and platform-agnostic, and batteries-included.
+
+This documentation has a tour, a guide, recipes, and a reference. If you're new to Bartok, start with the tour, and then read the guide in order. For an app with pages, see [Bartok Pages](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/README.md), a metaframework built on top of Bartok.
 
 ## Start here
 

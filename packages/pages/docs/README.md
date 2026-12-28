@@ -1,6 +1,8 @@
-# Bartok Pages' documentation
+# Bartok Pages
 
-Each page covers one part of Bartok Pages, and can be read alone. The hooks and the link component are in the renderer's readme: [`@bartokjs/react`](https://github.com/bartokjs/bartokjs/blob/main/packages/react/readme.md) or [`@bartokjs/preact`](https://github.com/bartokjs/bartokjs/blob/main/packages/preact/readme.md). The server is a Bartok app, so [Bartok's documentation](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/README.md) covers routes, hooks, and everything else outside the pages.
+Bartok Pages is a metaframework (think Next.js, React Router, or TanStack Start) built on top of [Bartok](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/README.md) and [Vite](https://vite.dev). It has pages and nested layouts, a rendering mode for each page, data loading on the server and in the browser, server functions, and client-side navigation, with React or Preact as the UI library.
+
+Each page of this documentation covers one part of Bartok Pages, and can be read alone. The hooks and the link component are in the renderer's readme: [`@bartokjs/react`](https://github.com/bartokjs/bartokjs/blob/main/packages/react/readme.md) or [`@bartokjs/preact`](https://github.com/bartokjs/bartokjs/blob/main/packages/preact/readme.md). The server is a Bartok app, so [Bartok's documentation](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/README.md) covers routes, hooks, and everything else outside the pages.
 
 ## Start here
 
@@ -17,6 +19,8 @@ Each page covers one part of Bartok Pages, and can be read alone. The hooks and 
 - [Running a script before the first paint](running-a-script-before-the-first-paint.md): an inline script in the head, for a dark mode
 - [Navigating outside a component](navigating-outside-a-component.md): the navigation that `start()` returns
 - [Refetching a page's data](refetching-a-pages-data.md): `useRefetch()`, on demand, at an interval, or when the visitor returns
+- [HTML in a page's data](html-in-a-pages-data.md): `markup()` and `<Markup>`, for HTML from Markdown or a CMS that a document contains once
+- [Markdown](markdown.md): a folder of Markdown files behind one page, and a page that's a Markdown file
 - [The app's context in the pages' types](app-context.md): a session or another hook before the pages, in every level's types
 - [Server-only and client-only files](server-only-and-client-only-files.md): `*.server.*` and `*.client.*`
 - [Trailing slashes](trailing-slashes.md): a single URL for every page

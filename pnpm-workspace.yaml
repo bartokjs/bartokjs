@@ -3,6 +3,7 @@ packages:
   - examples/*
   - tests/*
   - playgrounds/*
+  - website
 
 strictPeerDependencies: false
 sideEffectsCache: false
@@ -25,6 +26,10 @@ allowBuilds:
   workerd: false
 
 permissions:
+  "@tanstack/highlight":
+    skills: false
+  "@tanstack/markdown":
+    skills: false
   tsdown:
     skills: false
   "@solidjs/web":

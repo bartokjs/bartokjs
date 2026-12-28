@@ -45,7 +45,20 @@ interface Hot {
 	 * modules it changed. Called once for every level that is loaded.
 	 */
 	updated?: () => void;
+	/**
+	 * Called when a module that the server runs was edited, with the time of
+	 * the edit as Vite numbers it. Called once for every level that is
+	 * loaded, and for every environment of the server that has the module,
+	 * with the same number.
+	 */
+	serverChanged?: (at: number) => void;
 }
+
+/**
+ * Name of the event that the routes plugin sends the browser when a module
+ * that the server runs was edited. Its data is `{ at }`.
+ */
+export const HOT_SERVER_EVENT = "bartok-pages:server-changed";
 
 const GLOBAL = "__bartokPagesHot";
 
@@ -104,6 +117,7 @@ export function hotCode(module: string, id: string): string {
 		`		if (next) hot.changed?.(next);\n` +
 		`	});\n` +
 		`	import.meta.hot.on("vite:afterUpdate", () => hot.updated?.());\n` +
+		`	import.meta.hot.on(${JSON.stringify(HOT_SERVER_EVENT)}, (data) => hot.serverChanged?.(data.at));\n` +
 		`}\n`
 	);
 }

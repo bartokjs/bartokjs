@@ -6,6 +6,7 @@ Bartok Pages is a metaframework (think Next.js, React Router, or TanStack Start)
 - **A rendering mode for each page**: server-rendered and hydrated, client-rendered, or prerendered when the app is built. With React, a server-rendered page is streamed. An app can also be a single-page app, with no server at all.
 - **Data loading** on the server (`serverLoad`), in the browser (`clientLoad`), or both, with types for each page's props.
 - **Server functions**: forms that work without JavaScript, mutations, and queries.
+- **HTML from the server that's sent once.** Rendered Markdown or an article from a CMS is in the document's HTML, and not in the page's data again.
 - **Client-side navigation**, with prefetching and scroll restoration.
 - **A typed `head` export** for each page's title and tags.
 - **Bartok's hooks as guards.** A layout's `serverHooks` is a Bartok chain, so a Bartok plugin works for pages the same way it works for an API.
@@ -46,6 +47,7 @@ See [Setup](docs/setup.md) to set an app up by hand: the packages, the Vite conf
 - **[Pages and layouts](docs/pages-and-layouts.md)**: the file names, and everything that a page or a layout can export: its component, `serverLoad`, `serverHooks`, `head`, `Boundary`, and the others.
 - **[Loading data in the browser](docs/loading-data-in-the-browser.md)**, with `clientLoad`.
 - **[Rendering modes](docs/rendering-modes.md)**, [prerendering](docs/prerendering-pages.md), [static sites](docs/static-sites.md), and [single-page apps](docs/single-page-apps.md).
+- **[HTML in a page's data](docs/html-in-a-pages-data.md)**, with `markup()`, and [Markdown](docs/markdown.md).
 - **[Server forms](docs/server-forms.md)**, [mutations](docs/mutations.md), and [queries](docs/queries.md), and [what changes for them when a new version is deployed](docs/deploying-a-new-version.md).
 - **[Serving the client build's files](docs/serving-the-client-builds-files.md)** on Node, Bun, and Deno, and the setups for [Cloudflare Workers](docs/cloudflare-workers.md) and [Fastly Compute](docs/fastly-compute.md).
 - **[Localized routes](docs/localized-routes.md)**, [trailing slashes](docs/trailing-slashes.md), and [a content security policy](docs/content-security-policy.md).

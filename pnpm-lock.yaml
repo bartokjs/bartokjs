@@ -852,6 +852,9 @@ importers:
       '@preact/preset-vite':
         specifier: ^2.10.6
         version: 2.10.6(@babel/core@7.29.21(supports-color@10.2.2))(preact@11.3.0)(supports-color@10.2.2)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(yaml@2.9.1))
+      '@tanstack/markdown':
+        specifier: ^1.2.4
+        version: 1.2.4(react@19.3.1)
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8
@@ -1399,6 +1402,64 @@ importers:
       ws:
         specifier: ^8.23.4
         version: 8.23.4
+
+  website:
+    dependencies:
+      '@bartokjs/pages':
+        specifier: workspace:*
+        version: link:../packages/pages
+      '@bartokjs/preact':
+        specifier: workspace:*
+        version: link:../packages/preact
+      bartokjs:
+        specifier: workspace:*
+        version: link:../packages/bartokjs
+      preact:
+        specifier: ^11.3.0
+        version: 11.3.0(preact-render-to-string@6.8.4)
+    devDependencies:
+      '@babel/core':
+        specifier: ^7.0.0
+        version: 7.29.21(supports-color@10.2.2)
+      '@cyco130/oxlint-config':
+        specifier: ^0.1.0
+        version: 0.1.0(oxlint-tsgolint@7.1.2000)(oxlint@1.99.0(oxlint-tsgolint@7.1.2000))
+      '@fontsource-variable/cascadia-mono':
+        specifier: ^6.0.1
+        version: 6.0.1
+      '@fontsource-variable/lexend':
+        specifier: ^6.0.1
+        version: 6.0.1
+      '@fontsource-variable/outfit':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@preact/preset-vite':
+        specifier: ^2.10.6
+        version: 2.10.6(@babel/core@7.29.21(supports-color@10.2.2))(preact@11.3.0)(supports-color@10.2.2)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(yaml@2.9.1))
+      '@tanstack/highlight':
+        specifier: ^1.2.12
+        version: 1.2.12
+      '@tanstack/markdown':
+        specifier: ^1.2.4
+        version: 1.2.4(react@19.3.1)
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
+      cf:
+        specifier: ^1.4.0
+        version: 1.4.0(@types/node@22.20.8)
+      oxlint:
+        specifier: ^1.99.0
+        version: 1.99.0(oxlint-tsgolint@7.1.2000)
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vavite:
+        specifier: 7.0.3
+        version: 7.0.3(supports-color@10.2.2)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(yaml@2.9.1))
+      vite:
+        specifier: ^8.4.6
+        version: 8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(yaml@2.9.1)
 
 packages:
 
@@ -2287,6 +2348,15 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
+
+  '@fontsource-variable/cascadia-mono@6.0.1':
+    resolution: {integrity: sha512-0rJDIf55QbwHY5NtjG1ma6hddQeLbcJ/x4FPjpS+uHFJ3BwUoGxZDgAzQ0PSqGVSToMk9iwDd205qZksKZUztQ==}
+
+  '@fontsource-variable/lexend@6.0.1':
+    resolution: {integrity: sha512-ecYoYmq82SLi5vnUzQ0eg9PIbFFRzepO1n6EAzxnbwlstDZbs6mIwbrMWyCnZXGA92e23dNuBoI68g6WfXEQOQ==}
+
+  '@fontsource-variable/outfit@6.0.0':
+    resolution: {integrity: sha512-hwzsy4fgMO65Rmb3brRQT2LE3EhrgPX7iK+gHWy/hoqcOCPSWXjHmKgtbR0Of690AaCdJ8p0WN6NxHqRHr1T9A==}
 
   '@google-cloud/functions-framework@5.0.5':
     resolution: {integrity: sha512-/w+OB1MxJux1uO9KRud4CRPLouaB7bZcy0v6STfFVh7yqafZ1L5coWIpseoKPLUgyNfawyoEfE2mEBDRZNGL2w==}
@@ -3844,6 +3914,21 @@ packages:
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
+
+  '@tanstack/highlight@1.2.12':
+    resolution: {integrity: sha512-5QTL7DhqmzcVFVZhQmdrZyywI2L6hy0MX/lU1BJJarDrs7lARJnmt10MkZ9qHiPri8FSiHOtfjRSGnHOd6xnpw==}
+    engines: {node: '>=18'}
+
+  '@tanstack/markdown@1.2.4':
+    resolution: {integrity: sha512-Mx/wgSU0ozOcPeC0j3qcFRDAwbAau9FqaGv2SJPGh0JtQeDpcekzQj+bLpP8lm5cQDtOzL6g4T1ndsdN+zdwZQ==}
+    peerDependencies:
+      octane: '>=0.1.12'
+      react: '>=18'
+    peerDependenciesMeta:
+      octane:
+        optional: true
+      react:
+        optional: true
 
   '@tanstack/query-core@5.108.10':
     resolution: {integrity: sha512-/zvNRtTcdAwooC1zwUYbKBGS+/hEb2cBDqYK7fNjVIa4MiNlURN6LL4Eagb3ZQexJoIGcgSq8j2rW4SyFMFGEg==}
@@ -7593,6 +7678,12 @@ snapshots:
       - bare-buffer
       - react-native-b4a
 
+  '@fontsource-variable/cascadia-mono@6.0.1': {}
+
+  '@fontsource-variable/lexend@6.0.1': {}
+
+  '@fontsource-variable/outfit@6.0.0': {}
+
   '@google-cloud/functions-framework@5.0.5(supports-color@10.2.2)':
     dependencies:
       '@types/express': 5.0.6
@@ -8626,6 +8717,12 @@ snapshots:
   '@speed-highlight/core@1.2.24': {}
 
   '@standard-schema/spec@1.1.0': {}
+
+  '@tanstack/highlight@1.2.12': {}
+
+  '@tanstack/markdown@1.2.4(react@19.3.1)':
+    optionalDependencies:
+      react: 19.3.1
 
   '@tanstack/query-core@5.108.10': {}
 

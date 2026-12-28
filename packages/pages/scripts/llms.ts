@@ -29,6 +29,7 @@ Bartok Pages differs from Next.js, React Router, and TanStack Start in these way
 - A link is the renderer's \`Link\`, from \`@bartokjs/react\` or \`@bartokjs/preact\`. A plain \`<a>\` loads a new document. The hooks (\`useParams()\`, \`useLocation()\`, \`useNavigate()\`, \`useForm()\`) come from the renderer too.
 - A guard is a Bartok hook: a layout's \`serverHooks\` export is a Bartok chain, and it runs for the pages under the layout and for their data.
 - A server function is a \`const\` at the top level of a module under \`src\`, created with \`serverForm()\`, \`serverMutation()\`, or \`serverQuery()\`. There's no \`"use server"\` directive.
+- HTML that the server creates, such as rendered Markdown or an article from a CMS, is returned from a load function with \`markup()\` and shown with the renderer's \`<Markup>\`. A document then contains the HTML once. A string that a component sets with \`dangerouslySetInnerHTML\` is in the document twice: in the page, and in the page's data.
 - \`src/routes.gen.ts\` and \`src/routes.client.gen.ts\` are generated from the files in \`src/routes\`. Don't edit them. Vite writes them again when it starts and when the pages change.
 - \`vite build\` builds the client and the server.
 `;

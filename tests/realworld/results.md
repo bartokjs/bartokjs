@@ -1,26 +1,28 @@
 # Results under load
 
-Bartok answered 12% to 16% more requests a second than Fastify on this API, in each of six runs on Node. This page has the numbers, how they were measured, and their limits.
+Bartok and Fastify answered about the same number of requests a second on this API. In six runs on Node, Bartok was between 1.4% behind and 4.2% ahead, and these runs can't tell a difference under 5% apart. Bartok answered over 20% more requests a second than Hono and Elysia. This page has the numbers, how they were measured, and their limits.
 
 The API is the [RealWorld](https://github.com/realworld-apps/realworld) backend (Conduit), written four times: on Bartok, Fastify, Hono, and Elysia. The four apps pass the same API tests and use the same in-memory store. See [the readme](readme.md#under-load) for how the load is generated.
 
-## Bartok's lead in each run
+## Bartok compared with each server
 
 Each column is one run on a separate machine. A figure says how many more requests a second Bartok answered than the other server in that run. It's calculated from the medians of five rounds.
 
 | Compared with                     |  Run 1 |  Run 2 |  Run 3 |  Run 4 |  Run 5 |  Run 6 |
 | --------------------------------- | -----: | -----: | -----: | -----: | -----: | -----: |
-| Fastify                           | +13.8% | +15.5% | +14.6% | +12.1% | +12.7% | +12.6% |
 | Fastify, without response schemas |  +4.2% |  +1.4% |  +1.1% |  +3.0% |  -1.4% |  +2.3% |
-| Hono                              | +32.4% | +41.4% | +39.7% | +33.9% | +35.2% | +40.7% |
+| Fastify, with response schemas    | +13.8% | +15.5% | +14.6% | +12.1% | +12.7% | +12.6% |
 | Hono, with fast-jwt               | +21.9% | +29.4% | +22.0% | +21.5% | +22.3% | +22.4% |
-| Elysia                            | +37.5% | +38.8% | +39.6% | +37.8% | +43.0% | +44.7% |
+| Hono, with `hono/jwt`             | +32.4% | +41.4% | +39.7% | +33.9% | +35.2% | +40.7% |
 | Elysia, with fast-jwt             | +25.6% | +26.5% | +23.6% | +23.3% | +22.3% | +29.3% |
+| Elysia, with `@elysia/jwt`        | +37.5% | +38.8% | +39.6% | +37.8% | +43.0% | +44.7% |
 
-Each app is written the way its framework is meant to be used. Three rows are variants that remove one difference between the apps:
+Each framework has two rows. The first row of each pair is the one to compare Bartok with, because the two apps do the same work there:
 
-- **Fastify, without response schemas.** The Fastify app declares a schema for each response, and Fastify serializes the response from the schema. The Bartok app serializes with `JSON.stringify`. This variant removes the response schemas, so both apps serialize the same way. Bartok and this variant are within a few percent of each other, which these runs can't tell apart. Most of Bartok's lead over the Fastify app comes from the response schemas.
-- **Hono, with fast-jwt, and Elysia, with fast-jwt.** The Bartok and Fastify apps sign and verify tokens with [fast-jwt](https://github.com/nearform/fast-jwt). The Hono and Elysia apps use `hono/jwt` and `@elysia/jwt`, which use Web Crypto. These variants use fast-jwt too, so the JWT library isn't part of the difference.
+- **Fastify's response schemas.** When a route declares a schema for its response, Fastify serializes the response from the schema, and leaves out every property that the schema doesn't declare. The Bartok app serializes with `JSON.stringify`, and so does the Fastify app without response schemas. Bartok and that app are within a few percent of each other, which these runs can't tell apart. The Fastify app with response schemas does more for each response, and Bartok answered 12% to 16% more requests a second than it did.
+- **The JWT library of the Hono and Elysia apps.** The Bartok and Fastify apps sign and verify tokens with [fast-jwt](https://github.com/nearform/fast-jwt). Hono and Elysia have JWT helpers of their own, `hono/jwt` and `@elysia/jwt`, which use Web Crypto. With fast-jwt in all four apps, the JWT library isn't part of the difference. With the frameworks' own helpers, it is.
+
+The logs of the runs name the second row of each pair after the framework alone: "Fastify", "Hono", and "Elysia".
 
 Elysia runs on Node here, through `@elysia/node`. Elysia is built for Bun, and these runs say nothing about it there.
 
@@ -32,12 +34,12 @@ The medians of five rounds. The runs landed on three processor models, so compar
 | --------------------------------- | ----: | -----: | -----: | ----: | -----: | -----: |
 | Processor (AMD EPYC)              |  7763 |   9V74 |   9V74 |  7763 |   9V45 |   9V45 |
 | Bartok                            | 8,526 | 12,625 | 12,506 | 8,622 | 19,538 | 20,832 |
-| Fastify                           | 7,492 | 10,927 | 10,914 | 7,689 | 17,329 | 18,493 |
 | Fastify, without response schemas | 8,181 | 12,454 | 12,375 | 8,374 | 19,814 | 20,372 |
-| Hono                              | 6,441 |  8,926 |  8,951 | 6,439 | 14,454 | 14,809 |
+| Fastify, with response schemas    | 7,492 | 10,927 | 10,914 | 7,689 | 17,329 | 18,493 |
 | Hono, with fast-jwt               | 6,996 |  9,754 | 10,247 | 7,098 | 15,980 | 17,013 |
-| Elysia                            | 6,202 |  9,093 |  8,956 | 6,255 | 13,659 | 14,393 |
+| Hono, with `hono/jwt`             | 6,441 |  8,926 |  8,951 | 6,439 | 14,454 | 14,809 |
 | Elysia, with fast-jwt             | 6,787 |  9,984 | 10,118 | 6,992 | 15,972 | 16,112 |
+| Elysia, with `@elysia/jwt`        | 6,202 |  9,093 |  8,956 | 6,255 | 13,659 | 14,393 |
 
 The log of each run has every round, the CPU time for a request, the latencies, and the statuses that each server answered with: [run 1](https://github.com/bartokjs/bartokjs/actions/runs/51372446289), [run 2](https://github.com/bartokjs/bartokjs/actions/runs/51372452677), [run 3](https://github.com/bartokjs/bartokjs/actions/runs/51372460250), [run 4](https://github.com/bartokjs/bartokjs/actions/runs/51376842518), [run 5](https://github.com/bartokjs/bartokjs/actions/runs/51376851658), and [run 6](https://github.com/bartokjs/bartokjs/actions/runs/51376861840). GitHub keeps a log for a limited time, so the tables on this page are the record.
 

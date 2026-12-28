@@ -17,6 +17,9 @@ export function Nav() {
 					<Link href="/lazy">Lazy</Link>
 				</li>
 				<li>
+					<Link href="/markup">Markup</Link>
+				</li>
+				<li>
 					<Link href="/nowhere">Nowhere</Link>
 				</li>
 			</ul>

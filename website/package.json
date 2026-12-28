@@ -1,0 +1,42 @@
+{
+  "name": "@bartokjs/website",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Bartok's website, built with Bartok Pages",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite serve",
+    "build": "vite build",
+    "start": "node dist/server/entry.server.js",
+    "deploy": "cf deploy dist/client",
+    "test": "pnpm run /^test:/",
+    "test:typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:lint": "oxlint --deny-warnings"
+  },
+  "dependencies": {
+    "@bartokjs/pages": "workspace:*",
+    "@bartokjs/preact": "workspace:*",
+    "bartokjs": "workspace:*",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.0.0",
+    "@cyco130/oxlint-config": "^0.1.0",
+    "@fontsource-variable/cascadia-mono": "^6.0.1",
+    "@fontsource-variable/lexend": "^6.0.1",
+    "@fontsource-variable/outfit": "^6.0.0",
+    "@preact/preset-vite": "^2.10.6",
+    "@tanstack/highlight": "^1.2.12",
+    "@tanstack/markdown": "^1.2.4",
+    "@types/node": "^22.20.8",
+    "cf": "^1.4.0",
+    "oxlint": "^1.99.0",
+    "typescript": "^7.1.2",
+    "vavite": "7.0.3",
+    "vite": "^8.4.6"
+  },
+  "engines": {
+    "node": "22 || 24 || 26"
+  }
+}

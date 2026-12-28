@@ -5,6 +5,7 @@ import {
 	hotExportsOf,
 	HOT_EXPORTS,
 	HOT_MODULE,
+	HOT_SERVER_EVENT,
 	sameExport,
 } from "./hot.ts";
 
@@ -17,7 +18,7 @@ describe("an edited level, in development", () => {
 		const code = hotCode("src/routes/layout.tsx", "/app/src/routes/layout.tsx");
 		// As a module of the browser has it from Vite.
 		const accepted: ((next: unknown) => void)[] = [];
-		const heard: Record<string, () => void> = {};
+		const heard: Record<string, (data?: any) => void> = {};
 		const run = new Function(
 			"meta",
 			code
@@ -28,7 +29,7 @@ describe("an edited level, in development", () => {
 			module: undefined as string | undefined,
 			hot: {
 				accept: (callback: (next: unknown) => void) => accepted.push(callback),
-				on: (event: string, callback: () => void) => {
+				on: (event: string, callback: (data?: any) => void) => {
 					heard[event] = callback;
 				},
 			},
@@ -52,6 +53,13 @@ describe("an edited level, in development", () => {
 		hot().updated = () => void updates++;
 		heard["vite:afterUpdate"]!();
 		expect(updates).toBe(1);
+
+		// So is an edit of a module that the server runs, with its time.
+		heard[HOT_SERVER_EVENT]!({ at: 5 });
+		const edits: number[] = [];
+		hot().serverChanged = (at) => void edits.push(at);
+		heard[HOT_SERVER_EVENT]!({ at: 7 });
+		expect(edits).toEqual([7]);
 
 		// Without Vite's development server it is the export alone.
 		run({});

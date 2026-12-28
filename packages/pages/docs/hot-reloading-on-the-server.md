@@ -2,6 +2,8 @@
 
 With `node --watch` or nodemon, an edit restarts the process, and every connection and every in-memory value starts over. Vite's development server keeps the process and replaces modules instead (hot module replacement, HMR). After an edit, Vite runs the edited module again, and every module that imports it, up to the server entry. The modules that the edited module imports aren't run again, and they keep their state.
 
+The page that's open in the browser follows the edit. When you edit a module that the server runs, such as a `serverLoad` function or a module that it imports, the page requests its data again and shows it. The document isn't reloaded, so the page's components keep their state.
+
 A module that creates a resource at its top level, such as a database connection pool, an in-memory store, or a timer, creates a new one each time it runs again. The old one stays open.
 
 **Create the resource in a separate module**, and import it where it's used. Editing a page or a route doesn't run that module again:

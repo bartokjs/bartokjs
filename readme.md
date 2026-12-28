@@ -82,3 +82,4 @@ The docs are in [`packages/bartokjs/docs`](packages/bartokjs/docs), and they're 
 [MIT license](LICENSE).
 
 - [Fatih Aygün](https://github.com/cyco130) and [contributors](https://github.com/bartokjs/bartokjs/graphs/contributors).
+- The logo is based on [Hattip](https://github.com/hattipjs/hattip)'s logo, designed by [Aydıncan Ataberk](https://www.aydincanataberk.com/).
