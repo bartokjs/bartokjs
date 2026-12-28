@@ -24,13 +24,14 @@ export default defineConfig({
 ```ts
 // src/entry.fastly.ts
 import { bartok } from "bartokjs";
+import { csrf } from "bartokjs/csrf";
 import { createFastlyHandler } from "bartokjs/fastly";
 import { PublisherServer } from "@fastly/compute-js-static-publish";
 import { command } from "vite-plugin-fastly:environment";
 import rc from "../static-publish.rc.js";
 import { pages } from "./routes.gen.ts";
 
-const handler = createFastlyHandler(bartok().use(pages));
+const handler = createFastlyHandler(bartok().use(csrf()).use(pages));
 
 export default handler;
 
