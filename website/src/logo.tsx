@@ -30,3 +30,37 @@ export function Logo() {
 		</svg>
 	);
 }
+
+/**
+ * The hat alone, for the home page, where it is tipped, once, when the
+ * pointer comes to it or it is tapped: the class is there until the
+ * animation has ended, so that a pointer that leaves early does not put the
+ * hat back at once.
+ */
+export function Hat() {
+	return (
+		<svg
+			class="logo tips"
+			viewBox="-4 -2 274 213"
+			aria-hidden="true"
+			onMouseEnter={(event) => event.currentTarget.classList.add("tipping")}
+			onClick={(event) => event.currentTarget.classList.add("tipping")}
+			onAnimationEnd={(event) =>
+				event.currentTarget.classList.remove("tipping")
+			}
+		>
+			<g transform="translate(-.35149 -.42168)">
+				<g class="tip">
+					<g class="around">
+						<path d={CROWN} />
+						<path d={BAND} />
+						<path d={BRIM} />
+					</g>
+					<path class="hat" d={CROWN} />
+					<path class="band" d={BAND} />
+					<path class="hat" d={BRIM} />
+				</g>
+			</g>
+		</svg>
+	);
+}

@@ -3,6 +3,7 @@ import { Link, Markup } from "@bartokjs/preact";
 import type { ComponentChildren } from "preact";
 import { ORIGIN, REPOSITORY } from "../doc-paths.ts";
 import { sampleOf } from "../docs.server.ts";
+import { Hat } from "../logo.tsx";
 import type { Levels } from "../routes.gen.ts";
 import "./home.css";
 
@@ -148,6 +149,7 @@ export default function HomePage(props: Level["props"]) {
 			<section class="hero">
 				<div class="wrap split">
 					<div>
+						<Hat />
 						<h1>
 							A great composer — of <span>type-safe</span> servers
 						</h1>

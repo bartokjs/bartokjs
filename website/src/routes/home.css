@@ -70,6 +70,43 @@ body:has(.home) .logo .around {
 	fill: var(--paper);
 }
 
+/*
+ * The hat over the heading. It is tipped: lifted at its front, held there
+ * for a moment, and put back, a little too far at first. It turns around
+ * the back of its brim, and leaves its box while it does.
+ */
+.hero .logo {
+	height: 5.5rem;
+	margin-bottom: 1.75rem;
+	overflow: visible;
+}
+
+.logo .tip {
+	transform-box: fill-box;
+	transform-origin: 12% 88%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.logo.tipping .tip {
+		animation: tip 0.9s ease-in-out;
+	}
+}
+
+@keyframes tip {
+	30%,
+	55% {
+		transform: translateY(-8%) rotate(-16deg);
+	}
+
+	80% {
+		transform: rotate(4deg);
+	}
+
+	92% {
+		transform: rotate(-1.5deg);
+	}
+}
+
 .hero h1 {
 	margin: 0;
 	font-size: clamp(2.3rem, 4.6vw, 3.5rem);
