@@ -119,3 +119,36 @@ export function siteUrl(
 	if (url.startsWith(BLOB)) return url;
 	return (kind === "image" ? RAW : BLOB) + target;
 }
+
+/**
+ * Returns the path of the Markdown that the site serves for a page of the
+ * documentation: the page's own path with `.md` after it.
+ */
+export function markdownPath(path: string): string {
+	return `${path}.md`;
+}
+
+/**
+ * Returns the URL that a link or an image of a Markdown file has in the
+ * Markdown that the site serves. It is a whole URL, so that the text means
+ * the same wherever it is pasted.
+ *
+ * - A link to a file that the site shows goes to that file's Markdown on
+ *   the site.
+ * - A link to a heading of the same file is returned as it is.
+ * - Any other link is what {@link siteUrl} makes of it.
+ *
+ * @param url The URL as the Markdown has it.
+ * @param from Path of the Markdown file in the repository.
+ */
+export function markdownUrl(url: string, from: string): string {
+	if (url.startsWith("#")) return url;
+
+	const kind = /\.(?:svg|png|jpe?g|gif|webp)$/i.test(url) ? "image" : "link";
+	const onSite = siteUrl(url, from, kind);
+	if (!onSite.startsWith("/")) return onSite;
+
+	const [, path = "", rest = ""] = /^([^?#]*)(.*)$/.exec(onSite)!;
+	// The home page has no Markdown of its own.
+	return ORIGIN + (path === "/" ? path : markdownPath(path)) + rest;
+}

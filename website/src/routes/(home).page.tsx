@@ -1,6 +1,7 @@
 import { markup, type MarkupHandle } from "@bartokjs/pages";
 import { Link, Markup } from "@bartokjs/preact";
 import type { ComponentChildren } from "preact";
+import { CopyButton } from "../copy.tsx";
 import { ORIGIN, REPOSITORY } from "../doc-paths.ts";
 import { sampleOf } from "../docs.server.ts";
 import { Hat } from "../logo.tsx";
@@ -10,6 +11,7 @@ import "./home.css";
 type Level = Levels["(home).page"];
 
 const TOUR = "packages/bartokjs/docs/in-five-minutes.md";
+const AGENT = "packages/bartokjs/docs/starting-with-a-coding-agent.md";
 
 // The site's name as structured data (JSON-LD), which a search engine shows
 // above a result in the place of the domain.
@@ -33,17 +35,30 @@ export const head: Level["head"] = {
 // The page's code is the documentation's own: each sample is a block of a
 // Markdown file, read and highlighted here.
 export async function serverLoad() {
-	const [app, hooks, client, server, worker, lambda, page] = await Promise.all([
-		sample("readme.md"),
-		sample(TOUR, "2. Hooks put typed values in the context"),
-		sample(TOUR, "4. The client knows every response"),
-		sample("packages/bartokjs/docs/server.md"),
-		sample("packages/bartokjs/docs/cloudflare-workers.md"),
-		sample("packages/bartokjs/docs/aws-lambda.md"),
-		sample("packages/pages/readme.md"),
-	]);
+	const [app, hooks, client, server, worker, lambda, page, prompt] =
+		await Promise.all([
+			sample("readme.md"),
+			sample(TOUR, "2. Hooks put typed values in the context"),
+			sample(TOUR, "4. The client knows every response"),
+			sample("packages/bartokjs/docs/server.md"),
+			sample("packages/bartokjs/docs/cloudflare-workers.md"),
+			sample("packages/bartokjs/docs/aws-lambda.md"),
+			sample("packages/pages/readme.md"),
+			// The prompt for a coding agent, which is that page's first block.
+			sampleOf(AGENT),
+		]);
 
-	return { app, hooks, client, server, worker, lambda, page };
+	return {
+		app,
+		hooks,
+		client,
+		server,
+		worker,
+		lambda,
+		page,
+		// One line here: the page's block is broken to fit a block of code.
+		prompt: prompt.text.trim().replaceAll("\n", " "),
+	};
 }
 
 async function sample(file: string, under?: string): Promise<SampleData> {
@@ -415,6 +430,25 @@ export default function HomePage(props: Level["props"]) {
 						Bartok runs on Node 22, 24, and 26, on Bun from 1.5 on, and on Deno.
 						This is an early version: Until we hit 1.0, expect breaking changes,
 						missing features, and bugs.
+					</p>
+					<h3>With a coding agent</h3>
+					<p>
+						Bartok is newer than what a coding agent learned from. Give your
+						agent this prompt, and it starts the project from an example and
+						reads the docs first:
+					</p>
+					<div class="prompt">
+						<p>{props.prompt}</p>
+						<CopyButton class="button" text={props.prompt}>
+							Copy the prompt
+						</CopyButton>
+					</div>
+					<p>
+						See{" "}
+						<Link href="/docs/starting-with-a-coding-agent">
+							Starting a project with a coding agent
+						</Link>{" "}
+						for what the agent reads.
 					</p>
 					<ul class="cards">
 						{DOCS.map((doc) => (

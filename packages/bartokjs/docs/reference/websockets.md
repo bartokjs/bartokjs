@@ -10,6 +10,6 @@ app.get("/echo", ({ request }) =>
 );
 ```
 
-`serve()` needs no configuration for WebSockets. A program that starts its own server has to give that server what the platform requires: on Node, a listener for the server's `upgrade` event (`createNodeUpgradeListener(handler)` from `bartokjs/node`), and on Bun, the WebSocket handlers (`websocket: bunWebSocket` from `bartokjs/bun`). The package's readme shows both. On Bun, the WebSocket limits are options of the server, and `serve()` takes them in its `webSocket` option.
+`serve()` needs no configuration for WebSockets. A program that starts its own server has to give that server what the platform requires: on Node, a listener for the server's `upgrade` event (`createNodeUpgradeListener(handler)` from `bartokjs/node`), and on Bun, the WebSocket handlers (`websocket: bunWebSocket` from `bartokjs/bun`). The package's readme shows both. On Bun, the WebSocket limits are options of the server, and `serve()` takes them in its `websocket` option.
 
 The core has one thing for WebSockets. A response whose body is marked with `UPGRADE` isn't sent. Instead, the adapter calls the function that the mark carries, at the point where it would send the response, with the request and with the response as the hooks left it. That function takes over the connection. Until then, an upgrade request is a request like any other, so hooks, guards, and routes work for it as they do for every other request.

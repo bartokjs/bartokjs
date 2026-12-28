@@ -510,6 +510,19 @@ importers:
         specifier: ^8.4.6
         version: 8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(yaml@2.9.1)
 
+  examples/starter:
+    dependencies:
+      bartokjs:
+        specifier: ^0.8.0
+        version: link:../../packages/bartokjs
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
   examples/uwebsockets:
     dependencies:
       '@bartokjs/uwebsockets':

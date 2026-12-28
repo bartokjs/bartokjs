@@ -6,7 +6,7 @@ No, Béla Bartók is a great composer of folk-influenced modern classical music.
 
 ## Where does it run?
 
-On Node 22 and later, Bun, and Deno, with the same `serve()` and the same file. Without a server of your own, on Cloudflare Workers, AWS Lambda, Fastly Compute, and on platforms that take a Fetch API handler, like Netlify and Vercel. See [Going live](guide/going-live.md#without-a-server-of-your-own) for a link to each platform's page.
+On Node 22 and later, Bun, and Deno, with the same `serve()` and the same file. Without a server of your own, on Cloudflare Workers, AWS Lambda, Fastly Compute, Azure Functions, and Google Cloud Run, and on platforms that take a Fetch API handler, like Netlify and Vercel. See [Going live](guide/going-live.md#without-a-server-of-your-own) for a link to each platform's page.
 
 ## Is it built on the Fetch API, like Hono?
 
@@ -64,7 +64,7 @@ There's [a page for that](whats-it-called-in-bartok.md).
 
 Fastify is built for Node whereas Bartok runs on Node, Bun, and Deno, and on platforms like Cloudflare Workers and AWS Lambda. Bartok also types the context more strictly. In Fastify, you declare the type of a request decorator globally, so every handler has it, including the handlers of routes that the decorator's hook doesn't run for. In Bartok, [a handler's context only has what the hooks before it added](guide/context-and-types.md).
 
-Hono builds on the Fetch API's `Request` and `Response`, so on Node it needs an adapter that converts every request and response. Bartok has a thinner layer over Node's own APIs, which makes it faster there. Bartok's defaults are also safer. See [Security](guide/security.md#what-you-already-have) for the list. Hono's context is typed by declaration too: You write the types of its `Variables` yourself, and in Bartok, the hooks before a handler determine the types of its context.
+Hono builds on the Fetch API's `Request` and `Response`, so on Node it needs an adapter that converts every request and response. Bartok has a thinner layer over Node's own APIs, which makes it faster there. Bartok's defaults are also safer. See [Security](guide/security.md#what-you-already-have) for the list. In Hono, you write the types of a middleware's `Variables` yourself, as a type argument. In Bartok, the hooks before a handler determine the types of its context.
 
 Elysia is more focused on Bun. Bartok has the same `serve()` on Node, Bun, and Deno.
 

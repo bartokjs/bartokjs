@@ -19,6 +19,7 @@ Bartok differs from Express, Fastify, Hono, and Elysia in these ways:
 ## Start here
 
 - [Bartok in five minutes](docs/in-five-minutes.md): a tour of routes, hooks, guards, and the typed client
+- [Starting a project with a coding agent](docs/starting-with-a-coding-agent.md): a prompt for your agent, and what the agent does with it
 
 ## Guide
 

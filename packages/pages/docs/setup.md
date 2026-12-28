@@ -118,3 +118,5 @@ The server is a Bartok app, built with the `bartokjs` package. Read `node_module
 ```
 
 With Preact, the renderer's readme is `node_modules/@bartokjs/preact/readme.md`. Your agent then reads the docs for the versions that you installed. Each of the example apps has an `AGENTS.md` like this.
+
+A new project has nothing installed for the agent to read. See [Starting a project with a coding agent](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/starting-with-a-coding-agent.md) for a prompt that has your agent start one from an example, with React or with Preact.

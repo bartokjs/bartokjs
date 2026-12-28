@@ -23,39 +23,39 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 
 ## Middleware, hooks, and plugins
 
-| You know it as                                                           | In Bartok                                                                  |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| Middleware that runs before the handler, `preHandler`, `onBeforeHandle`  | [`beforeHandler`](guide/hooks.md#before-the-handler)                       |
-| Code after `await next()`, `onSend`, `mapResponse`                       | [`afterSerialization`](guide/hooks.md#after-the-handler)                   |
-| `preSerialization`, `onAfterHandle`                                      | [`afterHandler`](guide/hooks.md#after-the-handler)                         |
-| Middleware with code on both sides of `await next()`                     | [`wrap`](guide/hooks.md#hooks-that-span-several-phases)                    |
-| `app.use(async (c, next) => ...)`, middleware                            | [`use(fn)`](guide/hooks.md#middleware) works, but a hook is usually better |
-| `AsyncLocalStorage`, `db.transaction(fn)` around a request               | [`use(fn)` and `useDerive`](guide/hooks.md#middleware)                     |
-| `onResponse`, `onAfterResponse`                                          | [`onCleanup`](guide/hooks.md#cleaning-up), but it runs before sending      |
-| `req.user = user`, `c.set()`, `decorateRequest`, Elysia's `resolve`      | [`derive`](guide/hooks.md#before-the-handler)                              |
-| `app.locals`, Fastify's and Elysia's `decorate`, dependency injection    | [`decorate`](reference/hooks.md)                                           |
-| Elysia's `guard` with hooks, `router.use(auth)`, route groups            | [`useGroup`](reference/chains-plugins-and-apps.md)                         |
-| `express.Router()`, Fastify's `register`, `app.route("/path", otherApp)` | [`use("/path", otherApp)`](reference/chains-plugins-and-apps.md)           |
-| `fastify-plugin`, Elysia's `as("scoped")`                                | [`plugin()` or `chain()`](reference/chains-plugins-and-apps.md)            |
-| Hono's `createMiddleware`, hooks without routes                          | [`chain()`](reference/chains-plugins-and-apps.md)                          |
-| Route-level middleware, `app.get(path, auth, handler)`                   | The same: `get(path, auth, handler)`, where `auth` is a `chain()`          |
+| You know it as                                                            | In Bartok                                                                  |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Middleware that runs before the handler, `preHandler`, `onBeforeHandle`   | [`beforeHandler`](guide/hooks.md#before-the-handler)                       |
+| Code after `await next()`, `onSend`, `mapResponse`                        | [`afterSerialization`](guide/hooks.md#after-the-handler)                   |
+| `preSerialization`, `onAfterHandle`                                       | [`afterHandler`](guide/hooks.md#after-the-handler)                         |
+| Middleware with code on both sides of `await next()`                      | [`wrap`](guide/hooks.md#hooks-that-span-several-phases)                    |
+| `app.use(async (c, next) => ...)`, middleware                             | [`use(fn)`](guide/hooks.md#middleware) works, but a hook is usually better |
+| `AsyncLocalStorage`, `db.transaction(fn)` around a request                | [`use(fn)` and `useDerive`](guide/hooks.md#middleware)                     |
+| `onResponse`, `onAfterResponse`                                           | [`onCleanup`](guide/hooks.md#cleaning-up), but it runs before sending      |
+| `req.user = user`, `c.set()`, `decorateRequest`, Elysia's `resolve`       | [`derive`](guide/hooks.md#before-the-handler)                              |
+| `app.locals`, Fastify's and Elysia's `decorate`, dependency injection     | [`decorate`](reference/hooks.md)                                           |
+| Elysia's `guard` with hooks, `router.use(auth)`, route groups             | [`useGroup`](reference/chains-plugins-and-apps.md)                         |
+| `express.Router()`, Fastify's `register`, `app.route("/path", otherApp)`  | [`use("/path", otherApp)`](reference/chains-plugins-and-apps.md)           |
+| `fastify-plugin`, Elysia's `as("scoped")`                                 | [`plugin()` or `chain()`](reference/chains-plugins-and-apps.md)            |
+| Hono's `defineMiddleware()` or `createMiddleware()`, hooks without routes | [`chain()`](reference/chains-plugins-and-apps.md)                          |
+| Route-level middleware, `app.get(path, auth, handler)`                    | The same: `get(path, auth, handler)`, where `auth` is a `chain()`          |
 
 ## Requests
 
-| You know it as                                                    | In Bartok                                                                               |
-| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `express.json()`, `c.req.json()`, `req.body`                      | [`parseJson()`](reference/bodies-and-schemas.md), then `ctx.body`                       |
-| `multer`, `@fastify/multipart`, `c.req.parseBody()`, file uploads | [`parseFormData()`](reference/forms.md), then `ctx.body`                                |
-| `express.text()`, `express.raw()`                                 | [`parseText()`, `parseBytes()`](reference/bodies-and-schemas.md#bodies-that-arent-json) |
-| `req.query`, `c.req.query()`                                      | [`schema({ query })`](reference/bodies-and-schemas.md) or `parseQuery()`                |
-| Validators, Fastify's `schema`, `zValidator`, Elysia's `t`        | [`schema()` and `parseJson(schema)`](reference/bodies-and-schemas.md)                   |
-| `bodyLimit`, the `limit` option of `express.json()`               | The `maxSize` option of the body parsers, 1 MiB by default in `parseJson()`             |
-| `req.get()`, `c.req.header()`                                     | `ctx.request.headers.get()`                                                             |
-| `req.ip`, `getConnInfo(c)`                                        | `ctx.request.remoteAddress`                                                             |
-| `trust proxy`, `trustProxy`, `X-Forwarded-For`                    | [The `proxy` option](reference/serve.md#behind-a-proxy)                                 |
-| `req.raw`, `c.req.raw`, the original request                      | `ctx.request.adapter`, or `ctx.request.toWebRequest()` for a Fetch API `Request`        |
-| `c.executionCtx.waitUntil()`                                      | `ctx.request.waitUntil()`                                                               |
-| `req.on("close")`, Fastify's `onRequestAbort`, `c.req.raw.signal` | [`ctx.request.abortSignal`](guide/errors.md#when-the-client-disconnects)                |
+| You know it as                                                                         | In Bartok                                                                               |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `express.json()`, `c.req.json()`, `req.body`                                           | [`parseJson()`](reference/bodies-and-schemas.md), then `ctx.body`                       |
+| `multer`, `@fastify/multipart`, `c.req.parseBody()`, file uploads                      | [`parseFormData()`](reference/forms.md), then `ctx.body`                                |
+| `express.text()`, `express.raw()`                                                      | [`parseText()`, `parseBytes()`](reference/bodies-and-schemas.md#bodies-that-arent-json) |
+| `req.query`, `c.req.query()`                                                           | [`schema({ query })`](reference/bodies-and-schemas.md) or `parseQuery()`                |
+| Validators, Fastify's `schema`, `zValidator`, Elysia's `t`                             | [`schema()` and `parseJson(schema)`](reference/bodies-and-schemas.md)                   |
+| `bodyLimit`, the `limit` option of `express.json()`                                    | The `maxSize` option of the body parsers, 1 MiB by default in `parseJson()`             |
+| `req.get()`, `c.req.header()`                                                          | `ctx.request.headers.get()`                                                             |
+| `req.ip`, `getConnInfo(c)`                                                             | `ctx.request.remoteAddress`                                                             |
+| `trust proxy`, `trustProxy`, `X-Forwarded-For`                                         | [The `proxy` option](reference/serve.md#behind-a-proxy)                                 |
+| `req.raw`, `c.req.raw`, the original request                                           | `ctx.request.adapter`, or `ctx.request.toWebRequest()` for a Fetch API `Request`        |
+| `c.executionCtx.waitUntil()`                                                           | `ctx.request.waitUntil()`                                                               |
+| `req.on("close")`, Fastify's `onRequestAbort` and `request.signal`, `c.req.raw.signal` | [`ctx.request.abortSignal`](guide/errors.md#when-the-client-disconnects)                |
 
 ## Responses
 
@@ -97,7 +97,7 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 | `morgan`, `pino-http`, Hono's `logger()`, `request.log`               | [`requestLog()`](reference/request-log.md), then `ctx.log`                                              |
 | `express-request-id`, Hono's `requestId()`, `request.id`              | [`requestId()`](reference/request-id.md), then `ctx.requestId`                                          |
 | `express-rate-limit`, `@fastify/rate-limit`                           | [`rateLimit()`](reference/rate-limit.md)                                                                |
-| `connect-timeout`, Hono's `timeout()`                                 | [`timeout()`](reference/timeout.md)                                                                     |
+| `connect-timeout`, Hono's `timeout()`, Fastify's `handlerTimeout`     | [`timeout()`](reference/timeout.md)                                                                     |
 | Hono's `etag()`, `@fastify/etag`                                      | [`etag()`](reference/etag.md)                                                                           |
 | Hono's `trimTrailingSlash()`, Fastify's `ignoreTrailingSlash`         | [`trailingSlash()`](reference/trailing-slash.md). Without it, trailing slashes are ignored              |
 | OpenTelemetry instrumentation, `@fastify/otel`                        | [`tracing()`](reference/tracing.md)                                                                     |
@@ -109,14 +109,14 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 
 ## Servers, clients, and tests
 
-| You know it as                                             | In Bartok                                                              |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `app.listen(3000)`                                         | [`serve(app, { port: 3000 })`](reference/serve.md)                     |
-| `app.fetch`, `app.handle`                                  | [`createFetchHandler(app)`](reference/adapters.md#a-fetch-api-handler) |
-| `supertest`, Fastify's `inject()`, Hono's `app.request()`  | [`createFetchHandler`](reference/testing.md), no server needed         |
-| Calling your own API from a handler                        | [`selfFetch(ctx)`](reference/calling-your-own-app.md)                  |
-| Hono's RPC client `hc`, Elysia's Eden Treaty               | [`createClient()`](reference/the-typed-client.md)                      |
-| `app.mount()`, using an app written with another framework | [`mount()`](reference/mounting-a-fetch-handler.md)                     |
+| You know it as                                                                        | In Bartok                                                              |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `app.listen(3000)`                                                                    | [`serve(app, { port: 3000 })`](reference/serve.md)                     |
+| `app.fetch`, `app.handle`                                                             | [`createFetchHandler(app)`](reference/adapters.md#a-fetch-api-handler) |
+| `supertest`, Fastify's `inject()`, Hono's `app.request()`                             | [`createFetchHandler`](reference/testing.md), no server needed         |
+| Calling your own API from a handler                                                   | [`selfFetch(ctx)`](reference/calling-your-own-app.md)                  |
+| Hono's RPC client `hc`, Elysia's Eden Treaty                                          | [`createClient()`](reference/the-typed-client.md)                      |
+| Elysia's `app.mount()`, Hono's `mount()`, using an app written with another framework | [`mount()`](reference/mounting-a-fetch-handler.md)                     |
 
 ## Habits that don't carry over
 
@@ -124,7 +124,7 @@ Some things have a familiar name but work differently. These are the ones that a
 
 ### Return a response, always
 
-There's no `res` to write to. A handler returns its response, and it has to be a real one: You can't return a plain object or a string like you can in Fastify or Elysia. Wrap it in `json` or `text` instead. TypeScript will tell you if you forget.
+There's no `res` to write to. A handler returns its response, and it has to be a real one: You can't return a plain object or a string like you can in Fastify or Elysia, or with Hono's `defineHandler()`. Wrap it in `json` or `text` instead. TypeScript will tell you if you forget.
 
 ### Add a parser if you need the body
 
