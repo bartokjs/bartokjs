@@ -521,9 +521,11 @@ export function redirect<const Status extends RedirectStatus = 302>(
 	response.headers.set(
 		"location",
 		// A lone surrogate has no UTF-8 form, and `encodeURIComponent()` throws
-		// for one: it is sent as the replacement character.
+		// for one: it is sent as the replacement character. Written as a range
+		// and not as `\p{Cs}`: the engine of Fastly Compute has no such class
+		// (see `multipart/safe-file-name.ts`).
 		to.replace(/[^\x21-\x7e]+/g, (part) =>
-			encodeURIComponent(part.replace(/\p{Cs}/gu, "\uFFFD")),
+			encodeURIComponent(part.replace(/[\ud800-\udfff]/gu, "\uFFFD")),
 		),
 	);
 	return response;
