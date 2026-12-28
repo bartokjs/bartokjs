@@ -13,6 +13,10 @@ import "@fontsource-variable/outfit";
 import "@fontsource-variable/cascadia-mono";
 import "./layout.css";
 import "./highlight.css";
+// The two files that every page's first screen is written with, by the
+// addresses that the style sheets have for them, for the head to preload.
+import lexend from "@fontsource-variable/lexend/files/lexend-latin-wght-normal.woff2?url";
+import outfit from "@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2?url";
 
 // The home page's heading and its first sentences.
 const TITLE = "Bartok: A great composer of type-safe servers";
@@ -46,6 +50,18 @@ export const head: Levels["layout"]["head"] = (_props, { url }) => ({
 			type: "image/svg+xml",
 		},
 		{ tagName: "meta", property: "og:site_name", content: "Bartok" },
+		// A browser finds a typeface in a style sheet, and only asks for it
+		// once it has laid the page out. Asked for at once, the headings and
+		// the text are not drawn in another typeface first. A font is always
+		// fetched without credentials, which `crossorigin` says here.
+		...[lexend, outfit].map((href) => ({
+			tagName: "link" as const,
+			rel: "preload",
+			as: "font",
+			type: "font/woff2",
+			href,
+			crossorigin: "anonymous",
+		})),
 	],
 });
 
