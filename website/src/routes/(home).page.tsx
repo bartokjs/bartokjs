@@ -245,15 +245,21 @@ export default function HomePage(props: Level["props"]) {
 				</p>
 			</Band>
 
-			<Band
-				title="Performant"
-				flip
-				figure={
-					<div class="number">
-						<strong>On par with Fastify</strong>
+			<section class="band">
+				<div class="wrap split figure-first">
+					<div>
+						<h2>Performant</h2>
 						<p>
-							on the RealWorld API, in six runs on Node. Neither was more than
-							5% ahead of the other in any run.
+							Under realistic load, Bartok performs as well as or better than
+							the fastest frameworks on Node and Bun, in both throughput and
+							memory usage.
+						</p>
+						<p>
+							For even more throughput on Node, the same app can run on{" "}
+							<a href={`${REPOSITORY}/tree/main/packages/uwebsockets`}>
+								uWebSockets.js
+							</a>
+							.
 						</p>
 						<p>
 							See{" "}
@@ -263,17 +269,18 @@ export default function HomePage(props: Level["props"]) {
 							for the numbers, how they were measured, and their limits.
 						</p>
 					</div>
-				}
-			>
-				<p>
-					The hooks of each route are put together once, when the app starts, so
-					a request only pays for what its route uses.
-				</p>
-				<p>
-					The request and response objects are thin wrappers around the
-					platform&apos;s own APIs.
-				</p>
-			</Band>
+					<div>
+						<p>
+							The hooks of each route are put together once, when the app
+							starts, so a request only pays for what its route uses.
+						</p>
+						<p>
+							The request and response objects are thin wrappers around the
+							platform&apos;s own APIs.
+						</p>
+					</div>
+				</div>
+			</section>
 
 			<Band
 				title="The same app runs everywhere"

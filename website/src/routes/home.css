@@ -32,7 +32,8 @@ body:has(.home) .logo .around {
 	align-items: center;
 }
 
-.split.flip {
+.split.flip,
+.split.figure-first {
 	grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
 }
 
@@ -244,29 +245,6 @@ body:has(.home) .logo .around {
 	transform: rotate(40deg);
 }
 
-.number strong {
-	display: block;
-	font-family: var(--display);
-	font-size: clamp(2.8rem, 6vw, 4.75rem);
-	font-weight: 700;
-	line-height: 1;
-	letter-spacing: -0.03em;
-}
-
-.number strong::after {
-	display: block;
-	width: 5rem;
-	height: 0.5rem;
-	margin: 1.25rem 0;
-	border-radius: 999px;
-	background: var(--accent);
-	content: "";
-}
-
-.number p {
-	margin: 0.5rem 0 0;
-}
-
 .chips {
 	display: flex;
 	gap: 0.5rem;
@@ -389,7 +367,8 @@ body:has(.home) .bottom {
 
 @media (max-width: 56rem) {
 	.split,
-	.split.flip {
+	.split.flip,
+	.split.figure-first {
 		grid-template-columns: minmax(0, 1fr);
 	}
 
