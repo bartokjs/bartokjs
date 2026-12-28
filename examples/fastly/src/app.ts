@@ -1,4 +1,4 @@
-import { bartok, empty, json, text } from "bartokjs";
+import { bartok, json, redirect, text } from "bartokjs";
 import { links } from "./links.ts";
 
 /**
@@ -18,6 +18,6 @@ export const app = bartok()
 		const link = links.find((link) => link.slug === ctx.params.slug);
 
 		return link
-			? empty({ status: 302, headers: { location: link.url } })
+			? redirect(link.url)
 			: json({ error: "not_found", slug: ctx.params.slug }, { status: 404 });
 	});
