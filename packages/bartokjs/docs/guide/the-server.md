@@ -54,16 +54,13 @@ With `gracefulShutdown: false`, `serve()` leaves the signals alone, and you're b
 Sometimes you don't want the client to wait for something. Our link shortener records every visit, and the redirect shouldn't be held up by it. `waitUntil` takes a promise that the response doesn't wait for:
 
 ```ts
-import { bartok, empty } from "bartokjs";
+import { bartok, redirect } from "bartokjs";
 import { recordVisit } from "./links.ts";
 
 const app = bartok().get("/{slug}", (ctx) => {
   ctx.request.waitUntil(recordVisit(ctx.params.slug));
 
-  return empty({
-    status: 302,
-    headers: { location: "https://example.com" },
-  });
+  return redirect("https://example.com");
 });
 ```
 

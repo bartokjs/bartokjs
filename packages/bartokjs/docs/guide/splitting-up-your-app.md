@@ -149,7 +149,7 @@ You'll see the word "plugin" used more loosely too, in these docs and elsewhere,
 Hooks apply to everything after them, and sometimes one route in the middle wants something else. Say you send a `cache-control` header with every response, and your redirects can be cached for longer than the rest. You could split the routes into groups, but there's a way that doesn't make you move them around. A route can say something about itself, and a hook can read it. That's called meta:
 
 ```ts
-import { bartok, defineMeta, empty, meta, text } from "bartokjs";
+import { bartok, defineMeta, meta, redirect, text } from "bartokjs";
 
 const maxAge = defineMeta(0);
 
@@ -158,9 +158,7 @@ const app = bartok()
     response.headers.set("cache-control", `max-age=${maxAge.get(ctx)}`);
   })
   .get("/links", () => text("All your links"))
-  .get("/{slug}", meta(maxAge, 3600), () =>
-    empty({ status: 302, headers: { location: "https://example.com" } }),
-  );
+  .get("/{slug}", meta(maxAge, 3600), () => redirect("https://example.com"));
 ```
 
 `defineMeta` takes the default. `meta(maxAge, 3600)` sets it for a route, and `maxAge.get(ctx)` reads it for the route of the request: `0` for `/links`, and `3600` for `/{slug}`. The hook comes before the routes and can still read it, because Bartok finds the route before it runs any hook.

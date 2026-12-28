@@ -54,20 +54,22 @@ const app = bartok().get("/links.csv", () =>
 
 ## Redirects
 
-A link shortener doesn't do much without redirects. There's no helper for them, because a redirect is just an empty response with a status and a `location` header:
+A link shortener doesn't do much without redirects. Where Express has `res.redirect()`, a Bartok handler returns `redirect()`:
 
 ```ts
-import { bartok, empty, text } from "bartokjs";
+import { bartok, redirect, text } from "bartokjs";
 import { findLink } from "./links.ts";
 
 const app = bartok().get("/{slug}", async (ctx) => {
   const link = await findLink(ctx.params.slug);
 
-  return link
-    ? empty({ status: 302, headers: { location: link.url } })
-    : text("No such link", { status: 404 });
+  return link ? redirect(link.url) : text("No such link", { status: 404 });
 });
 ```
+
+Without a status, you get a 302. The `status` option sets a 301, a 303, a 307, or a 308: `redirect(link.url, { status: 301 })`.
+
+A redirect is an empty response with a status and a `location` header, so it's a typed response like the others, and the route's type says that it can answer with a 302. `redirect()` also percent-encodes the characters that a header can't carry, such as a space or a letter outside ASCII: `redirect("/çay")` sends `/%C3%A7ay`. See [Redirects](../reference/responses.md#redirects) for the details.
 
 ## Why not a plain object?
 
@@ -137,6 +139,6 @@ const app = bartok().get("/links/{id}", async (ctx) => {
 
 1. A handler returns its response, or a promise of it.
 2. `json`, `text`, `html`, and `empty` create typed responses. The status, the content type, and the type of the body become a part of the route's type.
-3. The status and the headers are options. A redirect is an `empty` with a status and a `location`.
+3. The status and the headers are options. `redirect(url)` creates a redirect, with a 302 unless you set another status.
 4. A `Response` or a `BartokResponse` works too, for what a library returns and for streams, but without a type.
 5. Create a new response for each request.

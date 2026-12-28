@@ -16,7 +16,7 @@ Every function, every option, and every caveat, with a page for each part. These
 ## Requests and responses
 
 - [The request](the-request.md): `ctx.request`
-- [Responses](responses.md): `text()`, `html()`, `json()`, `empty()`
+- [Responses](responses.md): `text()`, `html()`, `json()`, `empty()`, and `redirect()`
 - [Bodies and schemas](bodies-and-schemas.md): `parseJson()`, `schema()`, `parseText()`, `parseBytes()`, `parseBody()`, codecs
 - [Errors](errors.md): the error map and `fail()`
 - [Declaring responses](declaring-responses.md): `schema({ response })`, `responses()`, `failsWith()`, `checkResponses()`, `Undeclared`, and `Documented`
