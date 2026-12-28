@@ -180,7 +180,7 @@ export type ErrorFallback = (
 
 /** The context keys that an error map sets: one for each name. */
 export type ErrorKeys<Map> = {
-	[Name in keyof Map & string as `error:${Name}`]: Named<Map[Name], Name>;
+	[Name in keyof Map & string as `~error:${Name}`]: Named<Map[Name], Name>;
 };
 
 // What an entry declares that it answers with (`responses(map, fn)`) is
@@ -251,8 +251,8 @@ type Renamed<Body, Name extends string> = Body extends ErrorName
  */
 export type ResolveErrors<Response, Ctx> =
 	Response extends ErrorResponse<infer Name, infer Status, any>
-		? `error:${Name}` extends keyof Ctx
-			? Ctx[`error:${Name}`] extends (...args: any[]) => infer Result
+		? `~error:${Name}` extends keyof Ctx
+			? Ctx[`~error:${Name}`] extends (...args: any[]) => infer Result
 				? Extract<Awaited<Result>, TypedResponse>
 				: Response
 			: "~errorFallback" extends keyof Ctx
@@ -271,8 +271,8 @@ export type ResolveErrors<Response, Ctx> =
 export type DetailsIn<
 	Ctx,
 	Name extends string,
-> = `error:${Name}` extends keyof Ctx
-	? Ctx[`error:${Name}`] extends (details: infer Taken, ...rest: any[]) => any
+> = `~error:${Name}` extends keyof Ctx
+	? Ctx[`~error:${Name}`] extends (details: infer Taken, ...rest: any[]) => any
 		? Taken
 		: unknown
 	: Name extends keyof BuiltinErrors
@@ -319,7 +319,7 @@ export function fail<Name extends string, const Status extends number, Details>(
 	details?: Details,
 	headers?: OtherHeadersInit,
 ): ErrorResponse<Name, Status, Details | undefined> {
-	const handler = (ctx as Record<string, unknown>)[`error:${error}`];
+	const handler = (ctx as Record<string, unknown>)[`~error:${error}`];
 	if (typeof handler === "function") {
 		// The type says what stands for this error; the chain that this is
 		// returned into turns it into the type of what the handler returns.

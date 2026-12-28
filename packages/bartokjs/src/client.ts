@@ -589,6 +589,16 @@ export interface UndeclaredResult<Status extends number = number> {
 }
 
 /**
+ * An {@link UndeclaredResult} of a route that declares the statuses
+ * `Declared`: its status is any other status code that has a meaning. The
+ * type is named by what the route declares so that an error message prints
+ * `ResultOtherThan<200 | 404>`, not a list of every other status.
+ */
+export interface ResultOtherThan<Declared> extends UndeclaredResult<
+	Exclude<KnownStatus, Declared>
+> {}
+
+/**
  * Result of a call: one of the responses in the route's type, distinguished
  * by `status`, or a response that the type does not include.
  *
@@ -608,7 +618,7 @@ export interface UndeclaredResult<Status extends number = number> {
  */
 export type CallResult<Route> =
 	Route extends RouteDef<any, any, infer R, any>
-		? Declared<R> | UndeclaredResult<Exclude<KnownStatus, StatusOf<R>>>
+		? Declared<R> | ResultOtherThan<StatusOf<R>>
 		: never;
 
 // The methods that the client has a function for, which are the ones that
@@ -678,7 +688,7 @@ type Call<Table, M extends string, Reads extends ClientReads> = <
 		declared: infer D;
 		status: infer Status;
 	}
-		? Reread<D, Reads> | UndeclaredResult<Exclude<KnownStatus, Status>>
+		? Reread<D, Reads> | ResultOtherThan<Status>
 		: never
 >;
 
@@ -737,7 +747,7 @@ type ResultAs<
 		status: infer Status;
 	}
 		? | (M extends "HEAD" ? Headed<D> : Reread<D, Reads>)
-			| UndeclaredResult<Exclude<KnownStatus, Status>>
+			| ResultOtherThan<Status>
 		: never;
 
 /**

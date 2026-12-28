@@ -349,6 +349,30 @@ describe("requestLog", () => {
 		await client(withUser)("/");
 		expect(parsed()[0]).toEqual(expect.objectContaining({ user: 7 }));
 
+		// With the later values named, a key is checked and is optional.
+		written = [];
+		const named = bartok()
+			.use(
+				requestLog<{ user: { id: number } }>({
+					format: "json",
+					fields: (ctx) => {
+						expectTypeOf(ctx.user).toEqualTypeOf<{ id: number } | undefined>();
+						// @ts-expect-error A key that was not named is a mistake.
+						void ctx.usre;
+						return { user: ctx.user?.id, path: ctx.request.path };
+					},
+				}),
+			)
+			.get("/early", () => text("ok"))
+			.derive("user", () => ({ id: 7 }))
+			.get("/", () => text("ok"));
+		await client(named)("/");
+		await client(named)("/early");
+		expect(parsed().map((line) => [line.path, line.user])).toEqual([
+			["/", 7],
+			["/early", undefined],
+		]);
+
 		written = [];
 		const broken = bartok()
 			.use(
