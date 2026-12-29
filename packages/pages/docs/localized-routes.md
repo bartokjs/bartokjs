@@ -52,11 +52,13 @@ export default function Layout(props: { children: ReactNode }) {
 ```
 
 - **The server renders each page at its addresses.** `about.page.tsx` responds at `/about` with `ctx.params.lang` as `en`, and at `/es/acerca-de` with `es`. A request for the page's own path, `/es/about`, is redirected to `/es/acerca-de`, and a request for `/de/about` receives the catch-all page, or a 404. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md) in Bartok's reference for the ways to define addresses, such as a domain for each language.
+- **A language's key is its tag**: the value of `lang`, the default prefix, and the tag that a browser's `Accept-Language` is matched against. Use a tag without a region, `pt`, unless the site has two regions of one language. A browser that asks for `pt-BR` alone gets `pt`, and doesn't get `pt-PT`.
 - **A key of `paths` is a page's path without the language**, with its parameters in braces: `/about` for `[lang]/about.page.tsx`, and `/products/{id}` for `[lang]/products/[id].page.tsx`. A page without an entry keeps its path, as at `/es/about`.
 - **The browser finds a page at the same addresses.** A link to `/es/acerca-de` navigates without loading a document. A link or a `navigate()` to `/es/about` goes to `/es/acerca-de`, without a request for `/es/about`.
 - **The language is a path parameter, so no load function returns it.** A `head` function receives the parameters, a component reads them with `useParams()`, and a load function has them in `ctx.params`. A layout with a `serverLoad` that only returned the language would make the browser request data for every page under it.
 - **Create links with `site.href()`**, in a component or in a load function. `site.alternates()` returns a page's address in every language. See [A language switcher](#a-language-switcher) for a component that uses it.
 - **`addresses<Pattern>(…)` limits the patterns to the pages' own.** `Pattern` is a type from the generated routes, the union of the pages' patterns: `import type { Pattern } from "./routes.gen.ts"` in the addresses' module. A pattern that no page has is then a type error in `site.href()` and `site.alternates()`.
+- **A component that takes a pattern as a prop needs a narrower type**, when it calls `site.href(pattern, { lang })`: `Pattern` also has the pages with another parameter, and a catch-all page. This type has the patterns whose only parameter is the language, with `PathParams` from `bartokjs`: `type LangOnly = { [P in Pattern]: keyof PathParams<P> extends "lang" ? P : never }[Pattern]`.
 - **A page's data is under the page's address**: `/_app/data/es/acerca-de/data.json`. `pagePathOf(ctx.request)` returns `/es/acerca-de` for that request.
 - **Write the addresses in [`prerender`](prerendering-pages.md)**, and not the pages' own paths: `prerender: ["/about", "/es/acerca-de"]`. See [On a static site](#on-a-static-site) for a function that returns every page's addresses.
 - **A server form is submitted to the page's address.** A mutation or a query in a module under `[lang]` runs with the language of the page that calls it in `ctx.params.lang`. The URLs under `/_app/fn` aren't localized.
@@ -188,6 +190,7 @@ pages({
 });
 ```
 
+- **Vite's config imports the addresses' module**, so in development Vite restarts when that module changes.
 - **The function in [Static sites](static-sites.md) returns nothing here.** It returns the patterns without a parameter, and every page under `[lang]` has one.
 - **A page with another parameter** is in the list once for each value and each language: `site.alternates("/{lang}/products/{id}", { id })` for each `id`.
 - **Give one language the prefix `/`**, so that the site has a page at `/`. A static site can't redirect to the visitor's language (`root` and `auto`), and when every language has a prefix, no page is at `/`.
