@@ -19,8 +19,8 @@ pages({
 });
 ```
 
-- **The app still needs a server entry.** The build starts the built server to request the pages, and nothing runs the server after the build. The server entry from [Setup](setup.md) works unchanged. `staticFiles()` is optional in it, because the host serves the files.
-- **Every page must be in `paths`,** and a page with a parameter in its path must be there once for each value. A path that isn't in the list has no file, so the host can't serve the page at its URL. The function above returns the pattern of each page without a parameter, which is that page's path, so a new page is prerendered without a change to the config. Vite's config can import the module that has a parameter's values, as `slugs` above.
+- **The app still needs a server entry.** The build starts the built server to request the pages, and nothing runs the server after the build. The server entry from [Setup](setup.md) works unchanged. `staticFiles()` is optional in it, because the host serves the files. A copy of [`examples/pages-node`](https://github.com/bartokjs/bartokjs/tree/latest/examples/pages-node) also has a `start` script and the `cross-env` package for running the built server. A static site needs neither.
+- **Every page must be in `paths`,** and a page with a parameter in its path must be there once for each value. A path that isn't in the list has no file, so the host can't serve the page at its URL. The function above returns the pattern of each page without a parameter, which is that page's path, so a new page is prerendered without a change to the config. With [localized routes](localized-routes.md#on-a-static-site), a page's paths are its addresses, and the function is another. Vite's config can import the module that has a parameter's values, as `slugs` above.
 - **A `serverLoad` runs when the app is built.** Its data is in the page's file and in the page's data file. Server forms, mutations, and queries need a server, so they don't work on a static site.
 - **Pages can be hydrated or client-rendered.** By default, a page's file has the HTML that the server rendered. With `mode: () => "client"`, every file is a shell, and the browser renders the page; see [Rendering modes](rendering-modes.md).
 - **`notFound: true` writes `404.html`.** The build requests `/404` and writes the response as `404.html`. The response must be an HTML document, with the status 404 or 200. Add a catch-all page at the root, `[...notFound].page.tsx`, to respond at that path, or name a page's path with `notFound: "/not-found"`. Hosts such as [Cloudflare Pages](https://developers.cloudflare.com/pages/configuration/serving-pages/) and [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-custom-404-page-for-your-github-pages-site) send `404.html` for a path that has no file.
@@ -31,3 +31,39 @@ pages({
 - **`vite preview` doesn't serve a static site.** It doesn't send `pricing.html` at `/pricing`, or `404.html` for a path without a file. Use the host's local server to look at the build, such as `wrangler pages dev dist/client` for Cloudflare Pages.
 
 An app whose pages need no server at all can be built without a server entry; see [Single-page apps](single-page-apps.md). Not available yet: a check that every page is in `paths`.
+
+## On Cloudflare Workers
+
+A Worker can have static assets and no code. The site is then the Worker's assets, and Cloudflare serves each page's file at the page's path:
+
+```ts
+// cloudflare.config.ts
+import { defineConfig } from "cf/config";
+
+export default defineConfig({
+  worker: {
+    name: "my-site",
+    compatibilityDate: "2026-12-01",
+    assets: { notFoundHandling: "404-page" },
+  },
+});
+```
+
+`cf deploy dist/client` deploys the build. With Wrangler, the configuration names the folder:
+
+```jsonc
+// wrangler.jsonc
+{
+  "name": "my-site",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist/client",
+    "not_found_handling": "404-page",
+  },
+}
+```
+
+- **`notFoundHandling: "404-page"` sends `404.html`** for a path without a file. Without it, the response to such a path is a 404 with an empty body.
+- **The configuration has no entry file.** This isn't the setup of [Cloudflare Workers](cloudflare-workers.md), where the app's server runs as the Worker. Vite's config stays as it is for a static site, with vavite and the server entry, which the build uses for prerendering.
+- **Cloudflare reads `_headers` and `_redirects` from a Worker's assets**, as on Cloudflare Pages, so `headersFile: true` and `redirectsFile: true` apply here too. See [Static assets](https://developers.cloudflare.com/workers/static-assets/) in Cloudflare's documentation.
+- **`wrangler dev` serves the site locally**, with the same configuration.

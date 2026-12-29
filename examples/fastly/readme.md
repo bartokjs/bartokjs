@@ -7,6 +7,8 @@ pnpm install
 pnpm dev
 ```
 
+With pnpm 12, a plain `pnpm install` ends with `ERR_PNPM_IGNORED_BUILDS`: `@fastly/js-compute` and `esbuild` have install scripts, and pnpm runs one only when the project allows it. The script of `@fastly/js-compute` downloads Wasmtime, which Fastly's compiler runs. `pnpm install --allow-build=@fastly/js-compute --allow-build=esbuild` allows both, and writes that choice into a `pnpm-workspace.yaml`.
+
 `pnpm dev` builds the service and runs it in Fastly's local server, on port 7676. It doesn't need a Fastly account.
 
 ```sh

@@ -5,7 +5,13 @@ import type { Levels } from "../../../routes.gen.ts";
 
 type Level = Levels["admin/[org]/layout"];
 
-export const serverHooks = chain().derive("region", () => "eu");
+// A level's hooks start from the context outside the level: the hooks and
+// the `locals` of the layouts outside, what the app has before its pages,
+// and the parameter of the level's own folder.
+export const serverHooks = chain<Level["outside"]>().derive("region", (ctx) => {
+	void [ctx.params.org, ctx.locals.user.name, ctx.site, ctx.tenant];
+	return "eu";
+});
 
 // It has the hooks of its own level and of those outside, the `locals` of
 // the before-load outside, and the parameter of its folder.

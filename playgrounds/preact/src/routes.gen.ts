@@ -42,58 +42,81 @@ const ap5 = () => import("./routes/todo/(todo).page.tsx?assets");
 const ap6 = () => import("./routes/[...notFound].page.tsx?assets");
 
 /**
- * The types of each page and layout: the context of its before-load and of
- * its load, its component's props, and its `head`.
+ * The types of each page and layout: the context that its hooks start from
+ * (`chain<Levels["layout"]["outside"]>()`), the context of its before-load
+ * and of its load, its component's props, and its `head`.
  */
 export interface Levels {
 	"layout": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
 		before: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: typeof l0.common;
 		head: HeadOf<Levels["layout"]["props"], PathParams<"/">>;
 	};
 	"members/layout": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/members"> };
 		before: CtxOf<typeof hl1> & { params: PathParams<"/members"> };
 		ctx: CtxOf<typeof cl1> & { params: PathParams<"/members"> };
 		props: Levels["layout"]["props"] & DataOf<typeof l1.serverLoad>;
 		head: HeadOf<Levels["members/layout"]["props"], PathParams<"/members">>;
 	};
 	"(home).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["(home).page"]["props"], PathParams<"/">>;
 	};
 	"lazy/(lazy).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/lazy"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/lazy"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["lazy/(lazy).page"]["props"], PathParams<"/lazy">>;
 	};
 	"markup/(markup).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/markup"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/markup"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p2.serverLoad>;
 		head: HeadOf<Levels["markup/(markup).page"]["props"], PathParams<"/markup">>;
 	};
 	"markup/notes.page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/markup/notes"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/markup/notes"> };
 		props: Levels["layout"]["props"] & DataOf<(typeof p3 extends { serverLoad: infer Exported } ? Exported : undefined)>;
 		head: HeadOf<Levels["markup/notes.page"]["props"], PathParams<"/markup/notes">>;
 	};
 	"members/(members).page": {
+		outside: CtxOf<typeof cl1> & { params: PathParams<"/members"> };
 		ctx: CtxOf<typeof cl1> & { params: PathParams<"/members"> };
 		props: Levels["members/layout"]["props"] & DataOf<typeof p4.serverLoad>;
 		head: HeadOf<Levels["members/(members).page"]["props"], PathParams<"/members">>;
 	};
 	"todo/(todo).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/todo"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/todo"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p5.serverLoad>;
 		head: HeadOf<Levels["todo/(todo).page"]["props"], PathParams<"/todo">>;
 	};
 	"[...notFound].page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p6.serverLoad>;
 		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
 	};
 }
+
+/**
+ * The pattern of each page's route. `usePattern<Pattern>()` returns the
+ * pattern of the page that a component is rendered on.
+ */
+export type Pattern =
+	| "/"
+	| "/lazy"
+	| "/markup"
+	| "/markup/notes"
+	| "/members"
+	| "/todo"
+	| "{+notFound}";
 
 /** The pages' routes, for the server. */
 export const pages = plugin()

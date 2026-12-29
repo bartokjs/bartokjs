@@ -20,31 +20,37 @@ export const hooks = [];
  */
 export const routes = [
 	{
+		pattern: "/",
 		layouts: [l0],
 		page: () => import("./routes/(home).page.tsx"),
 		data: false,
 	},
 	{
+		pattern: "/intl/{lang}",
 		layouts: [l0],
 		page: () => import("./routes/intl/[lang]/(home).page.tsx"),
 		data: false,
 	},
 	{
+		pattern: "/intl/{lang}/about",
 		layouts: [l0],
 		page: () => import("./routes/intl/[lang]/about.page.tsx"),
 		data: false,
 	},
 	{
+		pattern: "/private",
 		layouts: [l0, l1],
 		page: () => import("./routes/private/(private).page.tsx"),
 		data: false,
 	},
 	{
+		pattern: "/users/{id}",
 		layouts: [l0],
 		page: () => import("./routes/users/[id].page.tsx"),
 		data: false,
 	},
 	{
+		pattern: "{+notFound}",
 		layouts: [l0],
 		page: () => import("./routes/[...notFound].page.tsx"),
 		data: false,
@@ -55,11 +61,7 @@ export const routes = [
  * Finds the page for a path at the pages' addresses, as the server's routes
  * do. The patterns are the pages' own, in the order of the routes.
  */
-export const find = localizedFind(addresses, [
-	"/",
-	"/intl/{lang}",
-	"/intl/{lang}/about",
-	"/private",
-	"/users/{id}",
-	"{+notFound}",
-]);
+export const find = localizedFind(
+	addresses,
+	routes.map((route) => route.pattern),
+);

@@ -67,7 +67,25 @@ export interface Refused<Data = unknown> {
 // read from an outcome and nothing but these functions can make one. What
 // comes out of JSON is never one of them.
 
+// An outcome is known by a mark and not by its class. In development, a
+// page's module can have another copy of this module than the generated
+// routes have (seen after a reload that failed halfway), and an outcome of
+// that copy is one here too: a 404 from `loaded()` was a 500 otherwise. The
+// mark is a symbol of the registry, which every copy has and JSON has not.
+const KIND = Symbol.for("@bartokjs/pages:outcome");
+
+const isKind = (value: unknown, kind: string): boolean =>
+	typeof value === "object" &&
+	value !== null &&
+	(value as { [KIND]?: unknown })[KIND] === kind;
+
 export class LoadedOutcome {
+	static [Symbol.hasInstance](value: unknown): value is LoadedOutcome {
+		return isKind(value, "loaded");
+	}
+
+	readonly [KIND] = "loaded";
+
 	constructor(
 		readonly props: object,
 		readonly options: LoadedOptions<object>,
@@ -75,6 +93,12 @@ export class LoadedOutcome {
 }
 
 export class RedirectOutcome {
+	static [Symbol.hasInstance](value: unknown): value is RedirectOutcome {
+		return isKind(value, "redirect");
+	}
+
+	readonly [KIND] = "redirect";
+
 	constructor(
 		readonly to: string,
 		readonly status: RedirectStatus,
@@ -82,6 +106,12 @@ export class RedirectOutcome {
 }
 
 export class RefusedOutcome {
+	static [Symbol.hasInstance](value: unknown): value is RefusedOutcome {
+		return isKind(value, "refused");
+	}
+
+	readonly [KIND] = "refused";
+
 	constructor(
 		readonly status: number,
 		readonly data: unknown,

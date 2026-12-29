@@ -86,6 +86,7 @@ const rendered = (shown: Shown) =>
 			refetch: stillRefetch(),
 			markups: stillMarkups(),
 			params: shown.payload.params,
+			pattern: "",
 		},
 		{},
 		{ take: () => [] },
@@ -375,7 +376,10 @@ describe("the page that the server rendered", () => {
 
 		// The server rewrote: the path's first page is another one.
 		const page = await served("/admin/moved", ADA);
-		const shown = await made.adopt(page.payload, ORIGIN + "/admin/moved");
+		const shown = (await made.adopt(
+			page.payload,
+			ORIGIN + "/admin/moved",
+		)) as Shown;
 
 		expect(asked).toEqual([]);
 		expect(rendered(shown)).toBe(page.root);
@@ -390,7 +394,10 @@ describe("the page that the server rendered", () => {
 	test("with a boundary, when a level refused", async () => {
 		const { client: made } = client();
 		const page = await served("/admin/acme");
-		const shown = await made.adopt(page.payload, ORIGIN + "/admin/acme");
+		const shown = (await made.adopt(
+			page.payload,
+			ORIGIN + "/admin/acme",
+		)) as Shown;
 		expect(rendered(shown)).toBe(page.root);
 	});
 });
@@ -476,6 +483,7 @@ describe("the page of a document that has no payload", () => {
 						refetch: stillRefetch(),
 						markups: stillMarkups(),
 						params: shown.payload.params,
+						pattern: "",
 					},
 					{},
 					{ take: () => [] },
@@ -1229,7 +1237,7 @@ describe("a level's load of the browser", () => {
 		const shows: [Shown, boolean][] = [];
 		client.subscribe((shown, again) => void shows.push([shown, again]));
 
-		const adopted = await client.adopt(SERVER, ORIGIN + "/inbox");
+		const adopted = (await client.adopt(SERVER, ORIGIN + "/inbox")) as Shown;
 		// What the server rendered is taken over with what it was
 		// rendered with.
 		expect(adopted.payload).toBe(SERVER);
@@ -1411,7 +1419,10 @@ describe("a slash at the end of a page's path", () => {
 			url: ORIGIN + "/admin/acme",
 		});
 		const { payload } = await served("/admin/acme", ADA);
-		const adopted = await made.adopt(payload, ORIGIN + "/admin/acme/#part");
+		const adopted = (await made.adopt(
+			payload,
+			ORIGIN + "/admin/acme/#part",
+		)) as Shown;
 		expect(adopted.url).toBe(ORIGIN + "/admin/acme#part");
 	});
 

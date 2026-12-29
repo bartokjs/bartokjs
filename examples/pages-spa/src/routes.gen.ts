@@ -22,39 +22,55 @@ import type * as p3 from "./routes/[...notFound].page.tsx";
 const base = chain();
 
 /**
- * The types of each page and layout: the context of its before-load and of
- * its load, its component's props, and its `head`.
+ * The types of each page and layout: the context that its hooks start from
+ * (`chain<Levels["layout"]["outside"]>()`), the context of its before-load
+ * and of its load, its component's props, and its `head`.
  */
 export interface Levels {
 	"layout": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
 		before: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: {};
 		head: HeadOf<Levels["layout"]["props"], PathParams<"/">>;
 	};
 	"(home).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["(home).page"]["props"], PathParams<"/">>;
 	};
 	"links/(links).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/links"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/links"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p1.clientLoad>;
 		client: ClientLoadContext<PathParams<"/links">, {}, {}>;
 		head: HeadOf<Levels["links/(links).page"]["props"], PathParams<"/links">>;
 	};
 	"links/[slug].page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/links/{slug}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/links/{slug}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p2.clientLoad>;
 		client: ClientLoadContext<PathParams<"/links/{slug}">, {}, {}>;
 		head: HeadOf<Levels["links/[slug].page"]["props"], PathParams<"/links/{slug}">>;
 	};
 	"[...notFound].page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
 	};
 }
+
+/**
+ * The pattern of each page's route. `usePattern<Pattern>()` returns the
+ * pattern of the page that a component is rendered on.
+ */
+export type Pattern =
+	| "/"
+	| "/links"
+	| "/links/{slug}"
+	| "{+notFound}";
 
 /** The pages' routes, for the server. */
 export const pages = plugin()

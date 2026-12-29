@@ -33,37 +33,53 @@ const ap2 = () => import("./routes/[lang]/products/[id].page.tsx?assets");
 const ap3 = () => import("./routes/[...notFound].page.tsx?assets");
 
 /**
- * The types of each page and layout: the context of its before-load and of
- * its load, its component's props, and its `head`.
+ * The types of each page and layout: the context that its hooks start from
+ * (`chain<Levels["layout"]["outside"]>()`), the context of its before-load
+ * and of its load, its component's props, and its `head`.
  */
 export interface Levels {
 	"[lang]/layout": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/{lang}"> };
 		before: CtxOf<typeof base> & { params: PathParams<"/{lang}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/{lang}"> };
 		props: DataOf<typeof l0.serverLoad>;
 		head: HeadOf<Levels["[lang]/layout"]["props"], PathParams<"/{lang}">>;
 	};
 	"[lang]/(home).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/{lang}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/{lang}"> };
 		props: Levels["[lang]/layout"]["props"];
 		head: HeadOf<Levels["[lang]/(home).page"]["props"], PathParams<"/{lang}">>;
 	};
 	"[lang]/about.page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/{lang}/about"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/{lang}/about"> };
 		props: Levels["[lang]/layout"]["props"];
 		head: HeadOf<Levels["[lang]/about.page"]["props"], PathParams<"/{lang}/about">>;
 	};
 	"[lang]/products/[id].page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/{lang}/products/{id}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/{lang}/products/{id}"> };
 		props: Levels["[lang]/layout"]["props"] & DataOf<typeof p2.serverLoad>;
 		head: HeadOf<Levels["[lang]/products/[id].page"]["props"], PathParams<"/{lang}/products/{id}">>;
 	};
 	"[...notFound].page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		props: DataOf<typeof p3.serverLoad>;
 		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
 	};
 }
+
+/**
+ * The pattern of each page's route. `usePattern<Pattern>()` returns the
+ * pattern of the page that a component is rendered on.
+ */
+export type Pattern =
+	| "/{lang}"
+	| "/{lang}/about"
+	| "/{lang}/products/{id}"
+	| "{+notFound}";
 
 /**
  * The pages' routes, for the server, and the routes of the server functions

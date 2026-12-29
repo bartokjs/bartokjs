@@ -2,7 +2,14 @@ import { chain } from "bartokjs";
 import { h, type ComponentChildren } from "preact";
 import type { Levels } from "../routes.gen.ts";
 
-export const serverHooks = chain().derive("site", () => "fixture");
+// The outermost level's hooks start from what the app has before its pages.
+export const serverHooks = chain<Levels["layout"]["outside"]>().derive(
+	"site",
+	(ctx) => {
+		void ctx.tenant;
+		return "fixture";
+	},
+);
 
 export const common = { title: "Fixture" };
 

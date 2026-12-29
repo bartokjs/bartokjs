@@ -5,6 +5,7 @@ export {
 	useNavigate,
 	useNavigationBlocker,
 	useParams,
+	usePattern,
 	useRefetch,
 	type NavigationBlocker,
 	type UseFormOptions,

@@ -899,6 +899,7 @@ export class Composer<
 			});
 			return this;
 		}
+		if (!(#hooks in other)) throw anotherCopy();
 		// A class built on the composer takes its own kind before it comes
 		// here, so this is a chain without routes that was given one with.
 		if ("route" in other) {
@@ -1045,10 +1046,23 @@ export class Composer<
 	#hooks: Hook[] = [];
 
 	static {
-		hooksOf = (composer) => composer.#hooks;
+		hooksOf = (composer) => {
+			if (!(#hooks in composer)) throw anotherCopy();
+			return composer.#hooks;
+		};
 		protocolOf = (composer) => composer.#protocol;
 	}
 }
+
+// A chain of another copy of the package has its private fields of another
+// class, and reading one fails with "Cannot read private member #hooks from
+// an object whose class did not declare it", which names no cause. Seen in
+// Vite's development server, where a reload left a module with the copy of
+// before.
+const anotherCopy = () =>
+	new TypeError(
+		"The value is not a chain, a plugin, or an app of this copy of bartokjs. If it comes from `chain()`, `plugin()`, or `bartok()`, two copies of bartokjs are loaded. In development, restart the development server. Otherwise, check that only one version is installed (`npm ls bartokjs`), and that the bundle includes the package only once",
+	);
 
 // What follows up to `defineComposer` is for classes that are built on the
 // composer. It is not part of the package's interface.

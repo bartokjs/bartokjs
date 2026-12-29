@@ -41,57 +41,81 @@ const ap6 = () => import("./routes/slow/(slow).page.tsx?assets");
 const ap7 = () => import("./routes/[...notFound].page.tsx?assets");
 
 /**
- * The types of each page and layout: the context of its before-load and of
- * its load, its component's props, and its `head`.
+ * The types of each page and layout: the context that its hooks start from
+ * (`chain<Levels["layout"]["outside"]>()`), the context of its before-load
+ * and of its load, its component's props, and its `head`.
  */
 export interface Levels {
 	"layout": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
 		before: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: typeof l0.common;
 		head: HeadOf<Levels["layout"]["props"], PathParams<"/">>;
 	};
 	"(home).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p0.serverLoad>;
 		head: HeadOf<Levels["(home).page"]["props"], PathParams<"/">>;
 	};
 	"broken/(broken).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/broken"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/broken"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["broken/(broken).page"]["props"], PathParams<"/broken">>;
 	};
 	"client/(client).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/client"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/client"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["client/(client).page"]["props"], PathParams<"/client">>;
 	};
 	"crash/(crash).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/crash"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/crash"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["crash/(crash).page"]["props"], PathParams<"/crash">>;
 	};
 	"guestbook/(guestbook).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/guestbook"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/guestbook"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p4.serverLoad>;
 		head: HeadOf<Levels["guestbook/(guestbook).page"]["props"], PathParams<"/guestbook">>;
 	};
 	"held/(held).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/held"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/held"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["held/(held).page"]["props"], PathParams<"/held">>;
 	};
 	"slow/(slow).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/slow"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/slow"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["slow/(slow).page"]["props"], PathParams<"/slow">>;
 	};
 	"[...notFound].page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p7.serverLoad>;
 		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
 	};
 }
+
+/**
+ * The pattern of each page's route. `usePattern<Pattern>()` returns the
+ * pattern of the page that a component is rendered on.
+ */
+export type Pattern =
+	| "/"
+	| "/broken"
+	| "/client"
+	| "/crash"
+	| "/guestbook"
+	| "/held"
+	| "/slow"
+	| "{+notFound}";
 
 // The server forms. A form can be submitted from the pages that are under
 // the layouts above the form's module.

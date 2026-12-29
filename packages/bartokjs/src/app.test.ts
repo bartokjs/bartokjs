@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, expect, expectTypeOf, test } from "vitest";
+import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { createNodeListener } from "./adapter-node/index.ts";
 import type { RouteDef, RoutesOf } from "./app.ts";
 import {
@@ -1300,6 +1300,24 @@ describe("types", () => {
 	test("a chain has no routes", () => {
 		// @ts-expect-error: hooks only
 		void chain().get;
+	});
+
+	test("a chain, a plugin or an app of another copy of the package is refused by name", async () => {
+		// As where a development server reloaded half of the modules: the
+		// private fields of one copy's class are not the other's.
+		vi.resetModules();
+		const other = await import("./http.ts");
+		expect(other.chain).not.toBe(chain);
+		const copies = /two copies of bartokjs are loaded/;
+
+		const theirs = other.chain().derive("n", () => 1);
+		expect(() => chain().use(theirs as never)).toThrow(copies);
+		expect(() => plugin().use(theirs as never)).toThrow(copies);
+		expect(() => bartok().use(theirs as never)).toThrow(copies);
+		expect(() => bartok().use(other.plugin() as never)).toThrow(copies);
+		expect(() => bartok().get("/", theirs as never, () => text("x"))).toThrow(
+			copies,
+		);
 	});
 
 	test("a chain uses neither an app nor a plugin", () => {

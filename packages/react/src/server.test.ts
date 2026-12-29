@@ -17,7 +17,7 @@ import {
 } from "react";
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { renderToString } from "react-dom/server";
-import { useLocation, useParams, within } from "./context.ts";
+import { useLocation, useParams, usePattern, within } from "./context.ts";
 import type { Component } from "./nest.ts";
 import { renderer, type RenderOptions } from "./server.ts";
 
@@ -42,6 +42,7 @@ const reach = (): Reach => ({
 	refetch: stillRefetch(),
 	markups: stillMarkups(),
 	params: { slug: "here" },
+	pattern: "/links/{slug}",
 });
 
 const part = (component: Component, props: object = {}): Part<Component> => ({
@@ -82,6 +83,7 @@ describe("where a component is", () => {
 						refetch: stillRefetch(),
 						markups: stillMarkups(),
 						params: {},
+						pattern: "",
 					},
 					createElement(Where),
 					page,
@@ -125,6 +127,26 @@ describe("where a component is", () => {
 		expectTypeOf<ReturnType<typeof useParams<Level>>>().toEqualTypeOf<
 			Readonly<{ org: string; id: string }>
 		>();
+	});
+	test("has the pattern of its own page's path where it is said, and the reach's otherwise", () => {
+		const Which = () => {
+			const pattern = usePattern<"/links/{slug}" | "/next">();
+			expectTypeOf(pattern).toEqualTypeOf<"/links/{slug}" | "/next">();
+			return createElement("p", null, pattern);
+		};
+		const having = (pattern?: string) =>
+			renderToString(
+				within(reach(), createElement(Which), undefined, undefined, pattern),
+			);
+
+		// On the server, where the page is the one of the request.
+		expect(having()).toBe("<p>/links/{slug}</p>");
+		// In the browser, for a page that is rendered before it is shown.
+		expect(having("/next")).toBe("<p>/next</p>");
+		expect(() => renderToString(createElement(Which))).toThrow(
+			"usePattern() was called outside a page",
+		);
+		expectTypeOf<ReturnType<typeof usePattern>>().toEqualTypeOf<string>();
 	});
 });
 

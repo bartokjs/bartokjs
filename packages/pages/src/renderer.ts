@@ -37,6 +37,13 @@ export interface Reach {
 	 */
 	readonly params: Readonly<Record<string, string>>;
 	/**
+	 * The pattern of the route of the page that is shown, in Bartok's
+	 * notation (`/links/{slug}`). In the browser, the parts of a page that is
+	 * not on the screen yet have their own page's pattern in
+	 * `Source.pattern()`.
+	 */
+	readonly pattern: string;
+	/**
 	 * The `markup()` values of the page: what a `<Markup>` component renders
 	 * a value with. On the server, it has the ID of each value that the
 	 * document refers to. In the browser, it reads such a value's HTML from
@@ -150,6 +157,14 @@ export interface Source<Component = unknown> {
 	 * its own page's parameters from its first render.
 	 */
 	params(parts: readonly Part<Component>[]): Readonly<Record<string, string>>;
+	/**
+	 * Returns the pattern of the route of the page that parts from
+	 * `current()` belong to. The renderer's hook returns it, so that a
+	 * component has its own page's pattern from its first render. The result
+	 * is an empty string when the browser's routes do not have the page, as
+	 * for a document without a payload that the server sent for a failure.
+	 */
+	pattern(parts: readonly Part<Component>[]): string;
 	/**
 	 * Called by the renderer when parts from `current()` are on the screen.
 	 * The navigation then finishes, and the page is scrolled to its

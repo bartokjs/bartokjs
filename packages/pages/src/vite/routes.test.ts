@@ -328,6 +328,7 @@ describe("the file of the routes", () => {
 		expect(code).toContain(
 			[
 				`\t"layout": {`,
+				`\t\toutside: CtxOf<typeof base> & { params: PathParams<"/inbox/{box}"> };`,
 				`\t\tbefore: CtxOf<typeof base> & { params: PathParams<"/inbox/{box}"> };`,
 				`\t\tctx: CtxOf<typeof base> & { params: PathParams<"/inbox/{box}"> };`,
 				`\t\tprops: ({} | DataOf<typeof l0.clientLoad>);`,
@@ -474,6 +475,11 @@ describe("the file of the routes", () => {
 			`export const pages = plugin()\n\t.use(localizedPages(addresses))\n\t.use(reserved())\n`,
 		);
 
+		// The union of the patterns, for the type of the addresses.
+		expect(server).toContain(
+			[`export type Pattern =`, `\t| "/a"`, `\t| "/b/{id}";`].join("\n"),
+		);
+
 		// The browser's finder is made of the patterns, in the routes' order.
 		const client = generateClientRoutes(routes, exports, options);
 		expect(client).toContain(
@@ -484,11 +490,17 @@ describe("the file of the routes", () => {
 		);
 		expect(client).toContain(
 			[
-				`export const find = localizedFind(addresses, [`,
-				`\t"/a",`,
-				`\t"/b/{id}",`,
-				`]);`,
+				`export const find = localizedFind(`,
+				`\taddresses,`,
+				`\troutes.map((route) => route.pattern),`,
+				`);`,
 			].join("\n"),
+		);
+		// Each of the browser's routes has its own, which `usePattern()`
+		// returns on the page.
+		expect(client).toMatch(/\t\{\n\t\tpattern: "\/a",\n\t\tlayouts: \[/);
+		expect(client).toMatch(
+			/\t\{\n\t\tpattern: "\/b\/\{id\}",\n\t\tlayouts: \[/,
 		);
 		expect(client).not.toContain("matcher(");
 
@@ -708,6 +720,7 @@ describe("the file of the routes", () => {
 		expect(code).toContain(
 			[
 				`\t"a.page": {`,
+				`\t\toutside: CtxOf<typeof base> & { params: PathParams<"/a"> };`,
 				`\t\tctx: CtxOf<typeof base> & { params: PathParams<"/a"> };`,
 				`\t\tprops: DataOf<typeof p1.serverLoad>;`,
 				`\t\thead: HeadOf<Levels["a.page"]["props"], PathParams<"/a">>;`,
@@ -799,11 +812,11 @@ describe("the file of the routes", () => {
 		);
 		// The page that the server renders, under the first layout.
 		expect(code).toMatch(
-			/"\(home\)\.page": \{\n.*\n\t\tprops: Levels\["layout"\]\["props"\] & \(\{\} \| DataOf<typeof p\d\.clientLoad>\);/,
+			/"\(home\)\.page": \{\n.*\n.*\n\t\tprops: Levels\["layout"\]\["props"\] & \(\{\} \| DataOf<typeof p\d\.clientLoad>\);/,
 		);
 		// A client-rendered page with a serverLoad too.
 		expect(code).toMatch(
-			/"inbox\.page": \{\n.*\n\t\tprops: Levels\["layout"\]\["props"\] & DataOf<typeof p\d\.clientLoad>;/,
+			/"inbox\.page": \{\n.*\n.*\n\t\tprops: Levels\["layout"\]\["props"\] & DataOf<typeof p\d\.clientLoad>;/,
 		);
 	});
 
@@ -841,6 +854,86 @@ describe("the file of the routes", () => {
 		);
 		expect(code).toContain(
 			`\t\tbefore: CtxOf<typeof base> & { params: PathParams<"/orgs/{org}"> };`,
+		);
+	});
+
+	it("types what is outside a level, for the level's own hooks", () => {
+		const code = generate(
+			[
+				{
+					pattern: "/orgs/{org}/members/{id}",
+					page: "src/routes/orgs/[org]/members/[id].page.tsx",
+					layouts: [
+						"src/routes/layout.tsx",
+						"src/routes/orgs/[org]/layout.tsx",
+					],
+				},
+			],
+			{
+				"src/routes/layout.tsx": ["serverHooks", "serverBeforeLoad"],
+				"src/routes/orgs/[org]/layout.tsx": ["serverHooks"],
+				"src/routes/orgs/[org]/members/[id].page.tsx": [
+					"default",
+					"serverHooks",
+				],
+			},
+		);
+
+		// Not the level's own chain, which is made of its hooks: the chain
+		// of the level outside, with the parameters of the level's own path.
+		expect(code).toContain(
+			[
+				`\t"layout": {`,
+				`\t\toutside: CtxOf<typeof base> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
+				`\t\tbefore: CtxOf<typeof hl0> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
+			].join("\n"),
+		);
+		expect(code).toContain(
+			[
+				`\t"orgs/[org]/layout": {`,
+				`\t\toutside: CtxOf<typeof cl0> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
+				`\t\tbefore: CtxOf<typeof hl1> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
+			].join("\n"),
+		);
+		expect(code).toContain(
+			[
+				`\t"orgs/[org]/members/[id].page": {`,
+				`\t\toutside: CtxOf<typeof hl1> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
+				`\t\tctx: CtxOf<typeof hp0> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
+			].join("\n"),
+		);
+	});
+
+	it("keeps a layout's parameter beside a catch-all page of its folder", () => {
+		// The rest has no slash before it: `/{lang}{+notFound}`.
+		const code = generate(
+			[
+				{
+					pattern: "/{lang}/about",
+					page: "src/routes/[lang]/about.page.tsx",
+					layouts: ["src/routes/[lang]/layout.tsx"],
+				},
+				{
+					pattern: "/{lang}{+notFound}",
+					page: "src/routes/[lang]/[...notFound].page.tsx",
+					layouts: ["src/routes/[lang]/layout.tsx"],
+				},
+			],
+			{
+				"src/routes/[lang]/layout.tsx": ["serverBeforeLoad"],
+				"src/routes/[lang]/about.page.tsx": ["default"],
+				"src/routes/[lang]/[...notFound].page.tsx": ["default"],
+			},
+		);
+
+		expect(code).toContain(
+			`const cl0 = chain<Within<"/{lang}">>().derive("locals", first(0, l0.serverBeforeLoad));`,
+		);
+		expect(code).toContain(
+			`\t\tbefore: CtxOf<typeof base> & { params: PathParams<"/{lang}"> };`,
+		);
+		expect(code).toContain(
+			`\t\thead: HeadOf<Levels["[lang]/layout"]["props"], PathParams<"/{lang}">>;`,
 		);
 	});
 
@@ -1464,6 +1557,51 @@ describe("in Vite", () => {
 			["bartok-pages:fs-routes", "/", ["src/routes/layout.tsx"]],
 			["bartok-pages:fs-routes", "/users/{id}", ["src/routes/layout.tsx"]],
 		]);
+	});
+
+	it("leaves a whole file when two servers write it at once", async () => {
+		// As when Vite starts a server for a changed config while the one
+		// that it is closing still writes: here the two have other pages, so
+		// their files are of two lengths.
+		const extra: Plugin = {
+			name: "extra-pages",
+			api: {
+				bartokPages: {
+					routes: () => [{ pattern: "/about", page: "src/extra/about.tsx" }],
+				},
+			},
+		};
+		const resolve = (plugins: Plugin[]) =>
+			resolveConfig(
+				{
+					root,
+					configFile: false,
+					logLevel: "silent",
+					plugins: [renderer(), ...plugins, fsRoutes(), routes()],
+				},
+				"build",
+			);
+
+		await resolve([]);
+		const short = await generated();
+		await resolve([extra]);
+		const long = await generated();
+		expect(long.length).toBeGreaterThan(short.length);
+
+		for (let round = 0; round < 20; round++) {
+			// Neither's file, so that both write.
+			await writeFile(join(root, "src/routes.gen.ts"), "");
+			await Promise.all([resolve([extra]), resolve([])]);
+			const code = await generated();
+			expect(code === short || code === long, code).toBe(true);
+		}
+
+		// What a file was written as before it took the file's place.
+		expect(
+			(await readdir(join(root, "src"))).filter((name) =>
+				name.endsWith(".tmp"),
+			),
+		).toEqual([]);
 	});
 
 	it("writes what the plugins have beside pages into both files, in the order of the plugins", async () => {

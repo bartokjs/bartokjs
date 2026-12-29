@@ -28,17 +28,20 @@ import type * as p5 from "./routes/[...notFound].page.tsx";
 const base = chain();
 
 /**
- * The types of each page and layout: the context of its before-load and of
- * its load, its component's props, and its `head`.
+ * The types of each page and layout: the context that its hooks start from
+ * (`chain<Levels["layout"]["outside"]>()`), the context of its before-load
+ * and of its load, its component's props, and its `head`.
  */
 export interface Levels {
 	"layout": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
 		before: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: {};
 		head: HeadOf<Levels["layout"]["props"], PathParams<"/">>;
 	};
 	"private/layout": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/private"> };
 		before: CtxOf<typeof base> & { params: PathParams<"/private"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/private"> };
 		props: Levels["layout"]["props"];
@@ -46,39 +49,57 @@ export interface Levels {
 		head: HeadOf<Levels["private/layout"]["props"], PathParams<"/private">>;
 	};
 	"(home).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["(home).page"]["props"], PathParams<"/">>;
 	};
 	"intl/[lang]/(home).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/intl/{lang}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/intl/{lang}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p1.clientLoad>;
 		client: ClientLoadContext<PathParams<"/intl/{lang}">, {}, {}>;
 		head: HeadOf<Levels["intl/[lang]/(home).page"]["props"], PathParams<"/intl/{lang}">>;
 	};
 	"intl/[lang]/about.page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/intl/{lang}/about"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/intl/{lang}/about"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p2.clientLoad>;
 		client: ClientLoadContext<PathParams<"/intl/{lang}/about">, {}, {}>;
 		head: HeadOf<Levels["intl/[lang]/about.page"]["props"], PathParams<"/intl/{lang}/about">>;
 	};
 	"private/(private).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/private"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/private"> };
 		props: Levels["private/layout"]["props"];
 		head: HeadOf<Levels["private/(private).page"]["props"], PathParams<"/private">>;
 	};
 	"users/[id].page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/users/{id}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/users/{id}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p4.clientLoad>;
 		client: ClientLoadContext<PathParams<"/users/{id}">, {}, {}>;
 		head: HeadOf<Levels["users/[id].page"]["props"], PathParams<"/users/{id}">>;
 	};
 	"[...notFound].page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
 	};
 }
+
+/**
+ * The pattern of each page's route. `usePattern<Pattern>()` returns the
+ * pattern of the page that a component is rendered on.
+ */
+export type Pattern =
+	| "/"
+	| "/intl/{lang}"
+	| "/intl/{lang}/about"
+	| "/private"
+	| "/users/{id}"
+	| "{+notFound}";
 
 /** The pages' routes, for the server. */
 export const pages = plugin()
