@@ -90,6 +90,14 @@ The function is called once for each pattern. When it returns `undefined` or an 
 
 A route whose pattern doesn't start with the parameter has no addresses, and stays as it is: `/health`, or `/api/{lang}/prices`.
 
+A catch-all route after the language has addresses too, such as the route of a 404 page. Its pattern has no slash after the parameter, because a rest parameter includes the slash before it: `/{lang}{+rest}`.
+
+- **It's at each language's prefix**: `/es{+rest}` for Spanish, and `{+rest}` for a language without a prefix. So `ctx.params.lang` is always one of the languages there, and `site.alternates()` returns the path in each language.
+- **A path under no language's prefix**, such as `/de/about` or `/favicon.ico`, reaches the route only when a language has no prefix, and then with that language. When every language has a prefix, the next route that matches handles such a path, and without one the response is a 404.
+- **With `auto`, it has a redirecting path as every route does**: `/auto/nothing` redirects to `/es/nothing`. With `auto: "/"`, every path that no other route matches redirects to the visitor's language.
+- **A language's `paths` don't apply to it.** Its path is the parameter alone.
+- **For a language whose prefix is its tag, the route responds at its own path**, `/es/…` for `es`: The address has the route's own pattern. So the routes of other pages come first there, and `/es/about` is still redirected to `/es/acerca-de`. [`use`](#hooks-and-meta-for-one-address) isn't called for such an address.
+
 ### A file for each language
 
 `paths` is a plain object of strings, so a language's paths can be in a JSON file that a translator fills in:

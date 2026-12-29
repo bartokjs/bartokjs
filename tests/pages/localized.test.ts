@@ -242,10 +242,17 @@ function suite(renderer: string, dev: boolean) {
 				status: 308,
 				location: "/tr/hakkinda",
 			});
-			// No language of the app: the catch-all page.
+			// No language of the app: the catch-all page, which is in the
+			// folder of the languages and so has one. Here it is English, the
+			// language without a prefix, and never what the path began with.
 			const none = await get("/xx/about");
 			expect(none.status).toBe(404);
 			expect(none.html).toContain("<h1>Not found</h1>");
+			expect(none.html).toContain(`<html lang="en">`);
+			// Under a language's prefix it is that language's.
+			const missing = await get("/tr/nothing");
+			expect(missing.status).toBe(404);
+			expect(missing.html).toContain(`<html lang="tr">`);
 		});
 
 		test("the server redirects a negotiated address to the visitor's language", async () => {
@@ -267,8 +274,8 @@ function suite(renderer: string, dev: boolean) {
 				302,
 				"/tr/urunler/5",
 			]);
-			// No page: the catch-all, and no redirect.
-			expect((await to("/auto/nothing", "tr"))[0]).toBe(404);
+			// No page: the catch-all page in the visitor's language.
+			expect(await to("/auto/nothing", "tr")).toEqual([302, "/tr/nothing"]);
 		});
 
 		test("the server redirects a negotiated address to the language that the visitor chose", async () => {
@@ -591,6 +598,33 @@ function suite(renderer: string, dev: boolean) {
 			await page.click("#to-nowhere");
 			await expect.poll(heading).toBe("Not found");
 			expect(new URL(page.url()).pathname).toBe("/xx/about");
+			expect(await kept()).toBe(true);
+		});
+
+		test("the catch-all page has an address in each language, with the path that was asked for", async () => {
+			// The page is in the folder of the languages, so the layout's
+			// links to the other languages are around it too. The console
+			// has a line for each response with the status 404 here.
+			await open("/tr/nothing/here");
+			await expect.poll(heading).toBe("Not found");
+			expect(await language()).toBe("tr");
+			expect(
+				await page.evaluate(() =>
+					[...document.querySelectorAll("#languages a")].map((link) => [
+						link.textContent,
+						link.getAttribute("href"),
+					]),
+				),
+			).toEqual([
+				["en", "/nothing/here"],
+				["tr", "/tr/nothing/here"],
+				["fr", `//fr.localhost:${port}/nothing/here`],
+			]);
+
+			await page.click("#switch-en");
+			await expect.poll(language).toBe("en");
+			expect(new URL(page.url()).pathname).toBe("/nothing/here");
+			expect(await heading()).toBe("Not found");
 			expect(await kept()).toBe(true);
 		});
 	});

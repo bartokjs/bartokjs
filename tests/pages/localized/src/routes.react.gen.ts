@@ -18,7 +18,7 @@ import * as l0 from "./routes/[lang]/layout.tsx";
 import type * as p0 from "./routes/[lang]/(home).page.tsx";
 import type * as p1 from "./routes/[lang]/about.page.tsx";
 import type * as p2 from "./routes/[lang]/products/[id].page.tsx";
-import type * as p3 from "./routes/[...notFound].page.tsx";
+import type * as p3 from "./routes/[lang]/[...notFound].page.tsx";
 
 // Each level's chain: its hooks and its before-load, after the chains of
 // the levels around it.
@@ -30,7 +30,7 @@ const al0 = () => import("./routes/[lang]/layout.tsx?assets");
 const ap0 = () => import("./routes/[lang]/(home).page.tsx?assets");
 const ap1 = () => import("./routes/[lang]/about.page.tsx?assets");
 const ap2 = () => import("./routes/[lang]/products/[id].page.tsx?assets");
-const ap3 = () => import("./routes/[...notFound].page.tsx?assets");
+const ap3 = () => import("./routes/[lang]/[...notFound].page.tsx?assets");
 
 /**
  * The types of each page and layout: the context that its hooks start from
@@ -63,11 +63,11 @@ export interface Levels {
 		props: Levels["[lang]/layout"]["props"] & DataOf<typeof p2.serverLoad>;
 		head: HeadOf<Levels["[lang]/products/[id].page"]["props"], PathParams<"/{lang}/products/{id}">>;
 	};
-	"[...notFound].page": {
-		outside: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
-		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
-		props: DataOf<typeof p3.serverLoad>;
-		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
+	"[lang]/[...notFound].page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/{lang}{+notFound}"> };
+		ctx: CtxOf<typeof base> & { params: PathParams<"/{lang}{+notFound}"> };
+		props: Levels["[lang]/layout"]["props"] & DataOf<typeof p3.serverLoad>;
+		head: HeadOf<Levels["[lang]/[...notFound].page"]["props"], PathParams<"/{lang}{+notFound}">>;
 	};
 }
 
@@ -79,7 +79,7 @@ export type Pattern =
 	| "/{lang}"
 	| "/{lang}/about"
 	| "/{lang}/products/{id}"
-	| "{+notFound}";
+	| "/{lang}{+notFound}";
 
 /**
  * The pages' routes, for the server, and the routes of the server functions
@@ -121,11 +121,12 @@ export const pages = plugin()
 	)
 	.use(
 		page({
-			pattern: "{+notFound}",
+			pattern: "/{lang}{+notFound}",
 			id: 3,
 			renderer: r0,
-			page: () => import("./routes/[...notFound].page.tsx"),
-			assets: [entry, ap3],
+			layouts: [l0],
+			page: () => import("./routes/[lang]/[...notFound].page.tsx"),
+			assets: [entry, al0, ap3],
 		}),
 	)
 	.use(
