@@ -69,7 +69,10 @@ jobs:
 
       # The docs copy an example from this branch (`…/examples/starter#latest`),
       # so that it is the example of what npm has: on `main` an example may
-      # use what is not published yet.
+      # use what is not published yet. The checkout has one commit and not
+      # the branch's history, so git cannot tell that the push only moves
+      # the branch forward, and refuses it unless it is forced. The branch
+      # is the release's commit and nothing else, wherever it was before.
       - name: "Move the latest branch to the release"
         if: ${{ github.event.inputs.commit == 'true' && github.event.inputs.tag == 'latest' }}
-        run: git push origin HEAD:refs/heads/latest
+        run: git push --force origin HEAD:refs/heads/latest
