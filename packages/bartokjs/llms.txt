@@ -111,6 +111,7 @@ Bartok differs from Express, Fastify, Hono, and Elysia in these ways:
 - [Rate limit](docs/reference/rate-limit.md): `rateLimit()` and `rateLimiter()`
 - [Cache](docs/reference/cache.md): `cache()`, `computeCached()`, and the stores
 - [ETags](docs/reference/etag.md): `etag()`
+- [Compression](docs/reference/compress.md): `compress()`
 - [Files](docs/reference/files.md): `file()`, `contentDisposition()`, and `serveStatic()`
 - [Forms](docs/reference/forms.md): `parseFormData()`, uploads, where they're stored, and `storedFile()`
 - [Server-sent events](docs/reference/server-sent-events.md)

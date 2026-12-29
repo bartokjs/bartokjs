@@ -120,6 +120,7 @@ const BATTERIES = [
 	},
 	{ name: "WebSockets", entry: "@bartokjs/ws", page: "websockets" },
 	{ name: "A cache", entry: "bartokjs/cache", page: "cache" },
+	{ name: "Compression", entry: "bartokjs/compress", page: "compress" },
 	{ name: "Rate limits", entry: "bartokjs/rate-limit", page: "rate-limit" },
 	{ name: "Request logs", entry: "bartokjs/log", page: "request-log" },
 	{ name: "Tracing", entry: "bartokjs/tracing", page: "tracing" },
@@ -369,8 +370,8 @@ export default function HomePage(props: Level["props"]) {
 			>
 				<p>
 					Cookies and sessions, CORS and CSRF, static files and uploads,
-					server-sent events and WebSockets, a cache, rate limits, request logs,
-					and tracing all come with it.
+					server-sent events and WebSockets, a cache, compression, rate limits,
+					request logs, and tracing all come with it.
 				</p>
 				<p>
 					Each has an entry of its own, such as <code>bartokjs/cors</code>, so a

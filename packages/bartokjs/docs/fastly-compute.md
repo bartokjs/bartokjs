@@ -68,5 +68,19 @@ Fastly's edge is in front of every published service, and `fastly compute serve`
 - **A response without a `Content-Type` stays without one.**
 - **No response has a reason phrase.** Over HTTP/1.1, the status line has the code alone, whatever the response's `statusText` says.
 - **A streamed response arrives while it's produced**, so server-sent events work. A request body arrives in pieces too, and a large one is accepted: A body of 30 MB arrives.
+- **The edge compresses a response that has the header `x-compress-hint: on`**, with Brotli or gzip, as the client accepts, and removes the header. A response without the header is sent as it is. `compress()` doesn't run in a service, since it needs `node:zlib`, so a hook sets the header:
+
+  ```ts
+  import { bartok, chain } from "bartokjs";
+
+  const compressHint = chain().afterSerialization((response) => {
+    response.headers.set("x-compress-hint", "on");
+  });
+
+  const app = bartok().use(compressHint);
+  ```
+
+  Set it for the responses that are worth compressing, like JSON and HTML, and not for images. See [Compression](https://www.fastly.com/documentation/guides/concepts/compression/) in Fastly's docs.
+
 - **A response whose body fails halfway is cut off**, as on a server, so the client can tell.
 - **`request.waitUntil()` doesn't delay the response.**

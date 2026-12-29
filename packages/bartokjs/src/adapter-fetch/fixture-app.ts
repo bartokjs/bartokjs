@@ -34,6 +34,14 @@ export const unhandled = (error: unknown, ctx: BaseContext): void => {
 	}
 };
 
+// "compressed by the app", as gzip: a body that the app compressed itself,
+// which a runtime is not to compress again.
+const COMPRESSED = new Uint8Array([
+	31, 139, 8, 0, 0, 0, 0, 0, 2, 19, 75, 206, 207, 45, 40, 74, 45, 46, 78, 77,
+	81, 72, 170, 84, 40, 201, 72, 85, 72, 44, 40, 0, 0, 241, 236, 231, 24, 21, 0,
+	0, 0,
+]);
+
 // A file for `file()` to send.
 const dir = mkdtempSync(join(tmpdir(), "bartok-fetch-"));
 const letters = join(dir, "letters.txt");
@@ -211,6 +219,13 @@ export const app = bartok()
 		return response;
 	})
 	.get("/bytes", () => new BartokResponse(encode("bytes")))
+	.get(
+		"/compressed",
+		() =>
+			new BartokResponse(COMPRESSED, {
+				headers: { "content-type": "text/plain", "content-encoding": "gzip" },
+			}),
+	)
 	.get("/stream", ({ request }) => {
 		const method = request.method;
 		return new BartokResponse(

@@ -62,7 +62,7 @@ Node runs TypeScript files as they are from 22.18 on. [Getting started](docs/gui
 - **[Cookies and sessions](docs/guide/cookies-and-sessions.md)**, and [CORS, CSRF, and security headers](docs/guide/security.md).
 - **[Static files, downloads, and uploads](docs/guide/files.md)**, to memory, a disk, or S3.
 - **[Server-sent events and WebSockets](docs/guide/realtime.md)**.
-- **[A cache](docs/guide/caching.md)** for responses and for values, and ETags.
+- **[A cache](docs/guide/caching.md)** for responses and for values, ETags, and [compression](docs/reference/compress.md).
 - **[Request logs, request IDs, and tracing](docs/guide/logs-and-tracing.md)**, and [timeouts and rate limits](docs/guide/timeouts-and-rate-limits.md).
 - **[A server](docs/guide/the-server.md)** for Node, Bun, and Deno that shuts down gracefully, and adapters for [Cloudflare Workers, AWS Lambda, Fastly Compute, Vercel, and Netlify](docs/deploying.md).
 - **Other handlers, mounted as they are**: [Better Auth, a Hono app, or GraphQL Yoga](docs/recipes/mounting-a-fetch-handler.md), [another server behind a proxy](docs/recipes/in-front-of-another-server.md), or Bartok itself [inside an Express app](docs/recipes/moving-from-express.md).

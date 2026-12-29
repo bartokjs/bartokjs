@@ -48,6 +48,7 @@ export function toWebResponse<Ctx>(
 		status: number;
 		statusText?: string;
 		headers?: [string, string][] | Headers;
+		encodeBody?: "manual";
 	} = { status };
 	if (response.statusText) init.statusText = response.statusText;
 
@@ -69,12 +70,21 @@ export function toWebResponse<Ctx>(
 				pairs.push([flat[i]!, flat[i + 1]!]);
 			}
 			init.headers = pairs;
+
+			// workerd takes the header for the encoding that it is to apply,
+			// and would compress a body that the app compressed once more.
+			if (own?.encodesBodies && headers.has("content-encoding")) {
+				init.encodeBody = "manual";
+			}
 		} else if (response.contentType !== undefined) {
 			init.headers = typeAlone(response.contentType);
 		}
 	} else {
 		// Iteration gives each cookie by itself, under the same name.
 		init.headers = [...response.headers];
+		if (own?.encodesBodies && response.headers.has("content-encoding")) {
+			init.encodeBody = "manual";
+		}
 	}
 
 	let body:

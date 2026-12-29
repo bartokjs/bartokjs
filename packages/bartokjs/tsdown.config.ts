@@ -13,6 +13,7 @@ export default defineConfig([
 			bun: "./src/adapter-bun/index.ts",
 			cache: "./src/cache/index.ts",
 			cloudflare: "./src/adapter-cloudflare/index.ts",
+			compress: "./src/compress/index.ts",
 			cookie: "./src/cookie.ts",
 			cors: "./src/cors.ts",
 			csrf: "./src/csrf.ts",

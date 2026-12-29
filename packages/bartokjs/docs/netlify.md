@@ -91,6 +91,7 @@ Both kinds of function:
 - **A path with `//` in it arrives with a single slash**, without a redirect.
 - **No response has a `Content-Length`**, not even the response to a `HEAD`.
 - **A response without a `Content-Type` gets one**: `text/plain; charset=utf-8`.
+- **Netlify compresses responses**, with Brotli or gzip, as the client accepts, so the app doesn't need [`compress()`](reference/compress.md). Server-sent events aren't compressed.
 - **A streamed response arrives while it's produced**, so server-sent events work.
 - **WebSockets don't work.** Bartok has no way to upgrade a connection in a function, and a WebSocket doesn't open to an edge function either.
 

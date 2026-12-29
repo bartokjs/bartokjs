@@ -11,6 +11,7 @@ import {
 export const createFetchHandler = ((app, options = {}) =>
 	fetchHandler(app, options, {
 		runtime: "workerd",
+		encodesBodies: true,
 	})) as typeof CreateFetchHandler;
 
 export { dispatch, parentOf, selfFetch } from "./dispatch.ts";

@@ -33,7 +33,7 @@ The function app needs a `host.json` and a `package.json` next to `src`:
   "main": "src/function.ts",
   "dependencies": {
     "@azure/functions": "^4.17.0",
-    "bartokjs": "^0.9.0"
+    "bartokjs": "^0.10.0"
   }
 }
 ```
@@ -100,6 +100,7 @@ Azure's front end and the Functions host are in front of the function. This is w
 - **With HTTP streams, a `%` in the query string that doesn't start an escape arrives as `%25`.**
 - **The host rejects some requests itself**, with a 400: a `Host` header that isn't a host, a path with bytes that aren't ASCII, a fragment in the request line. The app isn't called.
 - **A response has no `Content-Length`.** The host sends it in chunks. The response to a `HEAD` has the length that the `GET` would have, which the adapter sets.
+- **A response can reach the client uncompressed**, whatever the client accepts. Add [`compress()`](reference/compress.md) to the app to compress it there, with `streams: "buffer"` unless HTTP streams are on: Without them, the response is held back until it's complete anyway. A body that the app compressed is passed on as it is.
 - **A status has its standard reason phrase**, whatever the response's `statusText` is.
 - **A streamed body that fails after its first chunk ends there.** The client gets the part that was produced, and a normal end, so it can't tell that the body is incomplete. The error is reported before that. A body that fails before its first chunk gets a bare 500.
 - **The function isn't notified when a client disconnects.** A request has no `abortSignal`, `aborted` stays `false`, and a streamed body is produced to its end after the client is gone. There's no `closingSignal`.
