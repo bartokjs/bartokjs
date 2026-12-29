@@ -28,7 +28,8 @@ Some platforms compress responses themselves, and an app doesn't need `compress(
 
 ## What it does
 
-- **`compress()` must come before the plugins that read the body**, like `etag()` and `cache()`. The `afterSerialization` hook that was added first runs last. So `etag()` computes its tag from the body before it's compressed, and the cache stores a body that it can send to a client with any `Accept-Encoding`.
+- **Add `compress()` before the plugins that read the body**, like `etag()` and `cache()`. The `afterSerialization` hook that was added first runs last. So `etag()` computes its tag from the body before it's compressed, and the cache stores one body, which is compressed again for each client that it's sent to. With `etag()` first, each encoding of a response has a tag of its own.
+- **After `cache()`, `compress()` requires `vary: ["accept-encoding"]` in the cache's options.** The cache then stores the compressed bodies, and a response from the cache isn't compressed again. On Node, a response from the cache then takes about 6 µs for 13 kB of JSON, where it takes 60 to 90 µs when it's compressed each time. The cache has an entry for each set of encodings that clients accept, so the handler runs once for each of those, where it runs once in the other order. Without the option, the cache stores nothing: `compress()` adds `Vary: Accept-Encoding`, and the cache doesn't store a response whose `Vary` names a header that isn't in its `vary`. See [Cache](cache.md) for what the key has.
 - **A response is compressed when all of these are true**:
   - Its body is at least 1024 bytes (`threshold`). A string is measured by its length.
   - Its content type is text, JSON, JavaScript, XML, WebAssembly, a type that ends in `+json` or `+xml` (SVG is one), or a font or image format that isn't compressed already. `compressible(contentType)` is that test.
