@@ -14,7 +14,7 @@ Bartok Pages is a metaframework (think Next.js, React Router, or TanStack Start)
 - **A choice of UI library.** The package doesn't depend on one. A renderer is a separate package, and there's one for [React](https://github.com/bartokjs/bartokjs/tree/main/packages/react) and one for [Preact](https://github.com/bartokjs/bartokjs/tree/main/packages/preact).
 - **A choice of runtime**: Node, Bun, Deno, Cloudflare Workers, and Fastly Compute.
 
-It's a preliminary version. There's an example app to copy for [Node](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-node), for [a custom server](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-custom-server) (Bun's, Deno's, or uWebSockets.js), for [Cloudflare Workers](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-cloudflare), for [Fastly Compute](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-fastly), and for [a single-page app](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-spa) with no server.
+It's a preliminary version. There's an example app to copy for [Node](https://github.com/bartokjs/bartokjs/tree/latest/examples/pages-node), for [a custom server](https://github.com/bartokjs/bartokjs/tree/latest/examples/pages-custom-server) (Bun's, Deno's, or uWebSockets.js), for [Cloudflare Workers](https://github.com/bartokjs/bartokjs/tree/latest/examples/pages-cloudflare), for [Fastly Compute](https://github.com/bartokjs/bartokjs/tree/latest/examples/pages-fastly), and for [a single-page app](https://github.com/bartokjs/bartokjs/tree/latest/examples/pages-spa) with no server.
 
 A page is a file in `src/routes`. It loads its data on the server, and its component receives the data as typed props:
 
@@ -36,7 +36,7 @@ export default function HomePage(props: Levels["(home).page"]["props"]) {
 The quickest start is a copy of an example:
 
 ```sh
-npx giget@latest gh:bartokjs/bartokjs/examples/pages-node my-app
+npx giget@latest gh:bartokjs/bartokjs/examples/pages-node#latest my-app
 ```
 
 See [Setup](docs/setup.md) to set an app up by hand: the packages, the Vite config, the server entry, the browser entry, and the first page. An app can also be a static site or a single-page app. See [Server, static site, or single-page app](docs/choosing-a-setup.md) for how to choose.

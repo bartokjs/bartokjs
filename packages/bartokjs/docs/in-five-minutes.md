@@ -157,7 +157,7 @@ Beside the core, [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree
 
 - [Getting started](guide/getting-started.md) is the first chapter of the guide.
 - [What's it called in Bartok?](whats-it-called-in-bartok.md) has the names you know from other frameworks, and what to look for here.
-- [The examples](https://github.com/bartokjs/bartokjs/tree/main/examples) are small apps that you can copy and run.
+- [The examples](https://github.com/bartokjs/bartokjs/tree/latest/examples) are small apps that you can copy and run.
 - [Frequently asked questions](faq.md)
 
 <!-- snippets

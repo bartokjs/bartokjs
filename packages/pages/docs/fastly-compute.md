@@ -55,4 +55,4 @@ if (command === "build") {
 - **Every request runs in its own instance of the service.** Module-level state lasts for one request, so an in-memory store is empty for every request. Keep such state in one of Fastly's stores, like a KV Store. [Fastly Compute](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/fastly-compute.md) describes this limit and the platform's other limits.
 - **A service has no `AsyncLocalStorage`.** A module that imports `node:async_hooks` doesn't run there.
 
-[`examples/pages-fastly`](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-fastly) is an app with this setup, with a prerendered page and the publisher's configuration.
+[`examples/pages-fastly`](https://github.com/bartokjs/bartokjs/tree/latest/examples/pages-fastly) is an app with this setup, with a prerendered page and the publisher's configuration.

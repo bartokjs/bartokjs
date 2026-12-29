@@ -66,3 +66,10 @@ jobs:
           git push
           git tag ${{ github.event.inputs.version }}
           git push --tags
+
+      # The docs copy an example from this branch (`…/examples/starter#latest`),
+      # so that it is the example of what npm has: on `main` an example may
+      # use what is not published yet.
+      - name: "Move the latest branch to the release"
+        if: ${{ github.event.inputs.commit == 'true' && github.event.inputs.tag == 'latest' }}
+        run: git push origin HEAD:refs/heads/latest

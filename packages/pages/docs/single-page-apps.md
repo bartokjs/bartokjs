@@ -29,7 +29,7 @@ export default defineConfig({
 </html>
 ```
 
-The packages are the same as in [Setup](setup.md), without vavite, and the browser entry is the same too. See [the `pages-spa` example](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-spa) for a whole app. `vite` starts Vite's development server, and `vite build` writes the site to `dist`.
+The packages are the same as in [Setup](setup.md), without vavite, and the browser entry is the same too. See [the `pages-spa` example](https://github.com/bartokjs/bartokjs/tree/latest/examples/pages-spa) for a whole app. `vite` starts Vite's development server, and `vite build` writes the site to `dist`.
 
 - **Every page is client-rendered.** A level loads its data in `clientLoad`, and a layout guards its pages in `clientBeforeLoad`; see [Loading data in the browser](loading-data-in-the-browser.md). The build fails for anything that needs a server: `serverLoad`, `serverBeforeLoad`, `serverHooks`, or `renderOptions` in a page or a layout, a server form, a mutation, or a query, and a `mode` that's anything but `"client"` or `"none"`.
 - **Every page has the same document.** The browser finds the page by its path, runs its load functions, renders it, and then updates the head to what the page's levels declare.
