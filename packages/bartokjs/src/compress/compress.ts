@@ -103,9 +103,14 @@ export function compressible(contentType: string | null | undefined): boolean {
  * Vercel, and Netlify compress responses themselves: an app does not need
  * it there.
  *
- * **`compress()` must be added before the plugins that read the body**,
- * such as `etag()` and `cache()`. The hook that was added first runs last,
- * so they then tag and store the body before it is compressed.
+ * **Add `compress()` before the plugins that read the body**, such as
+ * `etag()` and `cache()`. The hook that was added first runs last, so they
+ * then tag and store the body before it is compressed.
+ *
+ * After a `cache()`, the cache requires `vary: ["accept-encoding"]`. It
+ * then stores the compressed bodies, and a response from the cache is not
+ * compressed again. Without the option, it stores nothing, because of the
+ * `Vary` header below.
  *
  * A response is compressed when all of these hold:
  *

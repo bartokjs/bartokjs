@@ -2,6 +2,7 @@ import { createServer, request as nodeRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import {
 	afterAll,
 	afterEach,
@@ -14,6 +15,7 @@ import {
 import { createFetchHandler } from "../adapter-fetch/fetch-handler.ts";
 import { createNodeListener } from "../adapter-node/node-listener.ts";
 import { NO_MATCH, type Handler } from "../composer.ts";
+import { compress } from "../compress/compress.ts";
 import { bartok, chain } from "../http.ts";
 import type { BaseContext } from "../request.ts";
 import {
@@ -301,6 +303,24 @@ describe("what is not kept", () => {
 		).toBe(true);
 	});
 
+	test("with `accept-encoding` in `vary`, a response whose coding is none that a key says", async () => {
+		const encoded = (coding: string, vary?: string[]) =>
+			keptAfter(() => text("x", { headers: { "content-encoding": coding } }), {
+				vary,
+			});
+
+		for (const coding of ["zstd", "br", "gzip", "deflate", " GZip "]) {
+			expect(await encoded(coding, ["Accept-Encoding"]), coding).toBe(true);
+		}
+
+		for (const coding of ["dcb", "compress", "gzip, br", ""]) {
+			expect(await encoded(coding, ["accept-encoding"]), coding).toBe(false);
+		}
+
+		// Without it nothing is asked of the coding, as before.
+		expect(await encoded("dcb")).toBe(true);
+	});
+
 	test("a body that is larger than `maxSize`, and a file", async () => {
 		expect(await keptAfter(() => text("12345"), { maxSize: 5 })).toBe(true);
 		expect(await keptAfter(() => text("123456"), { maxSize: 5 })).toBe(false);
@@ -339,6 +359,104 @@ describe("the headers of a request that a response depends on", () => {
 		expect(await (await speaking("en")).text()).toBe("en 1");
 		expect(await (await speaking()).text()).toBe("null 3");
 		expect(asked()).toBe(3);
+	});
+
+	test("of `accept-encoding`, the codings that it accepts and not its spelling", async () => {
+		const { send, settled, asked, store } = counting(
+			{ vary: ["Accept-Encoding"] },
+			(n) => text(`answer ${n}`, { headers: { vary: "Accept-Encoding" } }),
+		);
+		const accepting = async (encoding?: string) => {
+			const response = await send(
+				"/a",
+				encoding === undefined
+					? {}
+					: { headers: { "accept-encoding": encoding } },
+			);
+			await settled();
+			return response.text();
+		};
+
+		// Each row is one entry, whatever the header looks like.
+		const rows = [
+			["gzip", "gzip;q=0.5", "GZIP , identity", "gzip, zstd;q=0, x-new"],
+			["gzip, br", "br, gzip", "br;q=0.1, gzip", "*, zstd;q=0, deflate;q=0"],
+			[undefined, "", "identity", "x-new", "gzip;q=0", "gzip;q=7"],
+			["*", "zstd, br, gzip, deflate", "deflate, *;q=0.2"],
+		];
+
+		for (const [index, row] of rows.entries()) {
+			for (const encoding of row) {
+				expect(await accepting(encoding), String(encoding)).toBe(
+					`answer ${index + 1}`,
+				);
+			}
+		}
+
+		expect(asked()).toBe(4);
+		expect(store.count).toBe(4);
+	});
+
+	test("with `compress()` after the cache, what is kept is compressed, once for each coding", async () => {
+		const rows = Array.from({ length: 200 }, (_, id) => ({ id, name: "row" }));
+		const store = memoryCacheStore();
+		let asked = 0;
+		const { send, settled } = serving(
+			bartok()
+				.use(cache({ storage: store, ttl: 60, vary: ["accept-encoding"] }))
+				.use(compress())
+				.get("/rows", () => (asked++, json(rows))),
+		);
+
+		const decoders = { br: brotliDecompressSync, gzip: gunzipSync };
+		const answers: (string | null)[] = [];
+		for (const accepted of [
+			"gzip",
+			"br, gzip",
+			"gzip;q=0.9",
+			"gzip, br",
+			undefined,
+			"identity",
+		]) {
+			const response = await send(
+				"/rows",
+				accepted === undefined
+					? {}
+					: { headers: { "accept-encoding": accepted } },
+			);
+			await settled();
+
+			const coding = response.headers.get("content-encoding");
+			const body = Buffer.from(await response.arrayBuffer());
+			const decoded =
+				coding === null
+					? body
+					: decoders[coding as keyof typeof decoders](body);
+
+			expect(JSON.parse(decoded.toString()), String(accepted)).toEqual(rows);
+			expect(response.headers.get("vary")).toBe("Accept-Encoding");
+			answers.push(coding);
+		}
+
+		expect(answers).toEqual(["gzip", "br", "gzip", "br", null, null]);
+		expect(asked).toBe(3);
+		expect(store.count).toBe(3);
+	});
+
+	test("with `compress()` after the cache and no `accept-encoding` in `vary`, nothing is kept", async () => {
+		const rows = Array.from({ length: 200 }, (_, id) => ({ id, name: "row" }));
+		const store = memoryCacheStore();
+		const { send, settled } = serving(
+			bartok()
+				.use(cache({ storage: store, ttl: 60 }))
+				.use(compress())
+				.get("/rows", () => json(rows)),
+		);
+
+		await (await send("/rows")).arrayBuffer();
+		await settled();
+
+		expect(store.count).toBe(0);
 	});
 });
 

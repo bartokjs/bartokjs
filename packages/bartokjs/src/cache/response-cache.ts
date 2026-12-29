@@ -6,6 +6,7 @@ import {
 	unchanged,
 } from "../etag/conditional.ts";
 import { weakTag } from "../etag/tag.ts";
+import { parseHeaderList } from "../header-value.ts";
 import { chain } from "../http.ts";
 import type { BartokRequest, BaseContext } from "../request.ts";
 import {
@@ -77,6 +78,12 @@ export interface CacheOptions<Ctx extends BaseContext = BaseContext> {
 	 * Request headers that a response depends on, such as
 	 * `"accept-language"`. Their values become part of the key. A response
 	 * whose `Vary` names a header that is not in this list is not cached.
+	 *
+	 * `"accept-encoding"` is for a `compress()` after the cache, whose
+	 * compressed responses are then cached. The key has the codings that
+	 * the header accepts among `zstd`, `br`, `gzip` and `deflate`, and not
+	 * the header as it arrived, so two spellings of one choice share an
+	 * entry. A response with any other `Content-Encoding` is not cached.
 	 */
 	vary?: readonly string[];
 	/**
@@ -192,6 +199,7 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 	const ttl = options.ttl * 1000;
 	const swr = (options.swr ?? 0) * 1000;
 	const varied = (options.vary ?? []).map((name) => name.toLowerCase());
+	const encoded = varied.includes("accept-encoding");
 	const tagOf =
 		options.etag === false
 			? undefined
@@ -246,6 +254,16 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 				const lower = name.trim().toLowerCase();
 				// A `*` is among them for no option.
 				if (lower !== "" && !varied.includes(lower)) return false;
+			}
+		}
+
+		// Kept by the codings that a request accepts among these, so one
+		// with another coding would be given to a request that does not
+		// accept it.
+		if (encoded) {
+			const coding = headers.get("content-encoding");
+			if (coding !== null && !CODINGS.includes(coding.trim().toLowerCase())) {
+				return false;
 			}
 		}
 
@@ -538,7 +556,12 @@ export function cache<Ctx extends BaseContext = BaseContext>(
 
 		let key = keyOf ? keyOf(ctx) : request.path + request.queryString;
 		for (const name of varied) {
-			key += "\n" + name + ":" + (request.headers.get(name) ?? "");
+			const value = request.headers.get(name);
+			key +=
+				"\n" +
+				name +
+				":" +
+				(name === "accept-encoding" ? codingsOf(value) : (value ?? ""));
 		}
 
 		// A store that cannot be read is taken to have nothing.
@@ -857,4 +880,39 @@ function within<T>(promise: Promise<T | undefined>): Promise<T | undefined> {
 			resolve(value);
 		});
 	});
+}
+
+// The codings that a cached response may have. A response is kept by which
+// of them its request accepts, and not by the `Accept-Encoding` header as
+// it arrived: the header has as many spellings as a client cares to send,
+// each of which would be an entry.
+const CODINGS = ["zstd", "br", "gzip", "deflate"];
+
+const CODINGS_KEPT = 64;
+const codings = new Map<string, string>();
+
+// The codings among those that an `Accept-Encoding` header accepts, as a
+// part of a key. How much it prefers one to another is left out: a request
+// is given what another with the same codings was given, which it accepts.
+function codingsOf(header: string | null): string {
+	if (header === null) return "";
+
+	let accepted = codings.get(header);
+	if (accepted === undefined) {
+		const qualities = new Map<string, number>();
+		for (const item of parseHeaderList(header)) {
+			const q = item.parameters.get("q");
+			const quality = q === undefined ? 1 : Number(q);
+			qualities.set(item.value, quality >= 0 && quality <= 1 ? quality : 0);
+		}
+
+		const others = qualities.get("*") ?? 0;
+		accepted = CODINGS.filter(
+			(coding) => (qualities.get(coding) ?? others) > 0,
+		).join(",");
+
+		if (codings.size < CODINGS_KEPT) codings.set(header, accepted);
+	}
+
+	return accepted;
 }

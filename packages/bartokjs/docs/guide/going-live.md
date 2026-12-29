@@ -117,7 +117,7 @@ It uses Zstandard, Brotli, or gzip, whichever the client accepts, and a response
 - **AWS Lambda, Google Cloud Run, and Azure Functions don't**, and neither does a server on Node, Bun, or Deno.
 - **A proxy or a CDN in front of your server may compress already.** Many only do it when they're configured to, so check yours. A response that `compress()` compressed is passed on as it is.
 
-See [Compression](../reference/compress.md) for what gets compressed and for the options.
+See [Compression](../reference/compress.md) for what gets compressed, for the options, and for the other order, which makes a response from a cache cheaper.
 
 ## What else people look for
 
