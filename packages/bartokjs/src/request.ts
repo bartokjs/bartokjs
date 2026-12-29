@@ -361,6 +361,14 @@ export interface OwnWays {
 	 * pass it on. Otherwise, the stream ends with the error.
 	 */
 	endsQuietly?: boolean;
+	/**
+	 * Whether the runtime compresses the body of a response that has a
+	 * `content-encoding` header itself, as workerd does. A response with the
+	 * header is then created with `encodeBody: "manual"`, and its body is
+	 * sent unchanged: on every other runtime, the header describes the body
+	 * that the app created.
+	 */
+	encodesBodies?: boolean;
 }
 
 /**

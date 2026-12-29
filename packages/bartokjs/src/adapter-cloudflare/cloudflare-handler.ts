@@ -13,6 +13,7 @@ import {
 	clientAddress,
 	handlerOf,
 	type BaseContext,
+	type OwnWays,
 	type RequestOwner,
 	type Servable,
 } from "../request.ts";
@@ -110,6 +111,11 @@ export interface CloudflareHandlerOptions<Env = unknown> {
 	onUnhandledError?: (error: unknown, ctx: BaseContext) => void;
 }
 
+// A worker's response with a `content-encoding` header is compressed by
+// the runtime with that encoding, unless the response says that its body is
+// encoded already.
+const WAYS: OwnWays = { encodesBodies: true };
+
 /**
  * Creates the `fetch` handler of a Cloudflare Worker from an app or a
  * handler:
@@ -196,12 +202,14 @@ export function createCloudflareHandler<Env = unknown>(
 								(plain) => onNoRoute(webRequest, env, executionContext, plain),
 								report,
 								ctx,
+								WAYS,
 							)
 						: toWebResponse(
 								method === "HEAD" ? measured(response) : response,
 								method,
 								report,
 								ctx,
+								WAYS,
 							);
 
 				return result instanceof Promise
@@ -216,21 +224,21 @@ export function createCloudflareHandler<Env = unknown>(
 					? result
 							.then(
 								(response) =>
-									toWebResponse(measured(response), method, report, ctx),
+									toWebResponse(measured(response), method, report, ctx, WAYS),
 								(error: unknown) => fail(error, report, ctx),
 							)
 							.catch((error: unknown) => fail(error, report, ctx))
-					: toWebResponse(measured(result), method, report, ctx);
+					: toWebResponse(measured(result), method, report, ctx, WAYS);
 			}
 
 			return result instanceof Promise
 				? result
 						.then(
-							(response) => toWebResponse(response, method, report, ctx),
+							(response) => toWebResponse(response, method, report, ctx, WAYS),
 							(error: unknown) => fail(error, report, ctx),
 						)
 						.catch((error: unknown) => fail(error, report, ctx))
-				: toWebResponse(result, method, report, ctx);
+				: toWebResponse(result, method, report, ctx, WAYS);
 		} catch (error) {
 			return fail(error, report, ctx);
 		}

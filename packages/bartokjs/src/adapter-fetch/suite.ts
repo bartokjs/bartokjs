@@ -473,6 +473,14 @@ function runSuite(suite: FetchAdapterSuite): void {
 			expect(await response.text()).toBe("bytes");
 		});
 
+		test("a body that the app compressed is not compressed again", async () => {
+			const response = await fetch(`${origin}/compressed`);
+
+			expect(response.headers.get("content-encoding")).toBe("gzip");
+			// `fetch` decodes it once.
+			expect(await response.text()).toBe("compressed by the app");
+		});
+
 		test("an async iterable as a body is streamed", async () => {
 			const response = await fetch(`${origin}/stream`);
 

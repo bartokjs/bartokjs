@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
 	BartokResponse,
 	FILE,
@@ -269,6 +269,65 @@ describe("toWebResponse()", () => {
 			expect(response.body).toBeNull();
 		},
 	);
+
+	// Node's `Response` takes no `encodeBody`, so the test reads what the
+	// constructor was given.
+	describe("on a runtime that encodes bodies itself", () => {
+		const given: unknown[] = [];
+		class Recording extends Response {
+			constructor(...args: ConstructorParameters<typeof Response>) {
+				super(...args);
+				given.push(
+					(args[1] as { encodeBody?: string } | undefined)?.encodeBody,
+				);
+			}
+		}
+
+		beforeEach(() => {
+			given.length = 0;
+			vi.stubGlobal("Response", Recording);
+		});
+		afterEach(() => {
+			vi.unstubAllGlobals();
+		});
+
+		const ways: OwnWays = { encodesBodies: true };
+		const sent = (response: SerializedResponse, own?: OwnWays) =>
+			toWebResponse(response, "GET", report, undefined, own);
+
+		test("a response with a content encoding says that its body is encoded", async () => {
+			const compressed = () =>
+				new BartokResponse(encode("x"), {
+					headers: { "content-encoding": "gzip" },
+				});
+
+			await sent(compressed(), ways);
+			await sent(
+				new BartokResponse(
+					(async function* () {
+						yield encode("x");
+					})(),
+					{ headers: { "content-encoding": "gzip" } },
+				),
+				ways,
+			);
+			// On another runtime nothing is said.
+			await sent(compressed());
+
+			expect(given).toEqual(["manual", "manual", undefined]);
+		});
+
+		test("a response without one says nothing", async () => {
+			await sent(serialized(text("x")), ways);
+			await sent(serialized(empty()), ways);
+			await sent(
+				new BartokResponse(encode("x"), { headers: { "x-other": "1" } }),
+				ways,
+			);
+
+			expect(given).toEqual([undefined, undefined, undefined]);
+		});
+	});
 
 	test("a header that the platform refuses throws", () => {
 		const source = text("never sent");
