@@ -470,4 +470,96 @@ export const app = bartok()
 			.get("/{name}", () =>
 				text(`call-${++made}`, { headers: { "x-from": "origin" } }),
 			),
+	)
+	// What `compression.ts` asks, to see what a platform compresses by
+	// itself. No test asks these: what a platform does there is written
+	// down in the readme, and nothing here depends on it.
+	.use(
+		"/compress",
+		bartok()
+			.get("/json", () => json(ROWS))
+			.get("/html", () => html(PAGE))
+			.get("/small", () => text("Hello world"))
+			.get("/created", () => json(ROWS, { status: 201 }))
+			.get("/no-transform", () =>
+				json(ROWS, { headers: { "cache-control": "no-transform" } }),
+			)
+			.get("/etag", () => json(ROWS, { headers: { etag: '"probe"' } }))
+			// Fastly's edge compresses a response that asks for it with this
+			// header, and no other.
+			.get("/hint", () => json(ROWS, { headers: { "x-compress-hint": "on" } }))
+			// A body that the app compressed itself, which a platform is to
+			// leave alone.
+			.get("/encoded", async () => {
+				const stream = new Blob([JSON.stringify(ROWS)])
+					.stream()
+					.pipeThrough(new CompressionStream("gzip"));
+
+				return new BartokResponse(
+					new Uint8Array(await new Response(stream).arrayBuffer()),
+					{
+						headers: {
+							"content-type": "application/json",
+							"content-encoding": "gzip",
+							vary: "accept-encoding",
+						},
+					},
+				);
+			})
+			// A page in ten pieces, 200 ms apart: a platform that compresses
+			// it either sends each piece on or holds them to the end.
+			.get("/stream", () =>
+				pieces("text/html; charset=utf-8", (i) =>
+					i === 0
+						? PAGE_PIECES[0]!
+						: `<script>/* ${String(i)} */</script>${PAGE_PIECES[i]!}`,
+				),
+			)
+			// The same for events, whose pieces are small.
+			.get("/events", () =>
+				pieces(
+					"text/event-stream",
+					(i) => `data: ${JSON.stringify(ROWS[i])}\n\n`,
+				),
+			),
 	);
+
+// Some 250 kB of JSON, and as much HTML, that compress as the responses of
+// an app do: names that repeat, and values that do not.
+const ROWS = Array.from({ length: 1500 }, (_, i) => ({
+	id: i,
+	slug: `link-${(i * 2654435761).toString(36)}`,
+	url: `https://example.com/articles/${String(i)}/${(i * 40503).toString(16)}`,
+	title: `Article number ${String(i)} of the probe`,
+	tags: ["compression", i % 2 ? "odd" : "even", `group-${String(i % 17)}`],
+	createdAt: new Date(1_700_000_000_000 + i * 86_400_000).toISOString(),
+}));
+
+const PAGE_PIECES = Array.from({ length: 10 }, (_, piece) => {
+	const items = ROWS.slice(piece * 150, (piece + 1) * 150)
+		.map(
+			(row) =>
+				`<li id="${row.slug}"><a href="${row.url}">${row.title}</a> <time>${row.createdAt}</time> <span>${row.tags.join(", ")}</span></li>\n`,
+		)
+		.join("");
+
+	return (
+		(piece === 0 ? "<!doctype html><title>Probe</title><ul>\n" : "") +
+		items +
+		(piece === 9 ? "</ul>\n" : "")
+	);
+});
+const PAGE = PAGE_PIECES.join("");
+
+// Ten pieces of a body, 200 ms apart.
+function pieces(type: string, piece: (i: number) => string): BartokResponse {
+	return new BartokResponse(
+		(async function* () {
+			for (let i = 0; i < 10; i++) {
+				if (i > 0) await sleep(200);
+				yield encode(piece(i));
+			}
+		})(),
+		{ headers: { "content-type": type } },
+	);
+}

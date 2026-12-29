@@ -10,6 +10,7 @@
     "test:unit": "vitest run",
     "testbed": "vitest run src/testbed",
     "build-for": "node deploy/build.ts",
+    "compression": "node src/testbed/compression.ts",
     "test:typecheck": "tsc -p tsconfig.json --noEmit",
     "test:typecheck-platforms": "tsc -p platform-types/tsconfig.json",
     "test:lint": "oxlint --deny-warnings"
