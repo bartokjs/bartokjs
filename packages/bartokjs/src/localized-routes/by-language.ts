@@ -35,7 +35,8 @@ export interface ByLanguageOptions {
 	/**
 	 * Name of the path parameter that has the language. A route is localized
 	 * when its pattern starts with this parameter as a whole segment. By
-	 * default, `"lang"`, for patterns such as `/{lang}/products/{id}`.
+	 * default, `"lang"`, for patterns such as `/{lang}/products/{id}`, and
+	 * `/{lang}{+rest}` for a catch-all route.
 	 */
 	param?: string;
 	/**
@@ -83,6 +84,11 @@ export interface ByLanguageOptions {
  * // /{lang}/articles/{id} is at /articles/{id} and at /es/articulos/{id}.
  * ```
  *
+ * A catch-all route after the language, `/{lang}{+rest}`, has an address
+ * in each language too: the language's prefix before the rest of the
+ * path, and the route's own path with the language where the prefix is
+ * the language's tag. Its path is not translated.
+ *
  * For a route that needs other addresses, call the returned function from
  * a function of your own.
  *
@@ -115,15 +121,22 @@ export function byLanguage(options: ByLanguageOptions): AddressesOf {
 	}
 
 	return (pattern) => {
-		if (pattern !== first && !pattern.startsWith(first + "/")) {
+		// A rest parameter stands for the slash before it too, so a
+		// catch-all route's pattern has none after the language:
+		// `/{lang}{+rest}`.
+		const all = pattern.startsWith(first + "{+");
+		if (pattern !== first && !pattern.startsWith(first + "/") && !all) {
 			return undefined;
 		}
 
 		const path = pattern.slice(first.length) || "/";
 		const list = languages.map(([tag, language]): Address => {
 			const { prefix = "/" + tag, host, paths, query } = language;
-			const own =
-				typeof paths === "function"
+			// The path of a catch-all route is its parameter alone, with
+			// nothing to translate.
+			const own = all
+				? undefined
+				: typeof paths === "function"
 					? paths(path)
 					: paths && Object.hasOwn(paths, path)
 						? paths[path]
@@ -143,8 +156,16 @@ export function byLanguage(options: ByLanguageOptions): AddressesOf {
 
 			const rest = own ?? path;
 			const address: Address = {
+				// Where a language's prefix is its tag, a catch-all route's
+				// address is the route's own path with that language, and
+				// the route answers there itself. As a pattern of its own,
+				// `/es{+rest}` would come before the other routes' own
+				// paths, such as `/es/about`, which are to be redirected.
 				pattern:
-					(prefix === "/" ? "" : prefix) + (rest === "/" ? "" : rest) || "/",
+					all && prefix === "/" + tag
+						? pattern
+						: (prefix === "/" ? "" : prefix) + (rest === "/" ? "" : rest) ||
+							"/",
 				params: { [param]: tag },
 				language: tag,
 			};

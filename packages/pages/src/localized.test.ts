@@ -16,6 +16,7 @@ import { describe, expect, test } from "vitest";
 import { createClient, type ClientRoute } from "./client.ts";
 import { localizedFind } from "./localized-find.ts";
 import { forms, FORMS_EXPORT, serverForm } from "./server-form.ts";
+import { loaded } from "./outcome.ts";
 import {
 	dataPath,
 	localizedPages,
@@ -185,6 +186,65 @@ describe("the server", () => {
 			"/_app/data/tr/hakkinda/data.json",
 		);
 	});
+});
+
+describe("a catch-all page under the language", () => {
+	// The 404 page of a localized app: `[lang]/[...notFound].page.tsx`.
+	const PATTERNS = ["/{lang}", "/{lang}{+notFound}"];
+	const missing: PageModule = {
+		default: (props) => h("main", { lang: props.lang }, "Not found"),
+		serverLoad: (ctx: any) =>
+			loaded({ lang: ctx.params.lang }, { status: 404 }),
+	};
+	const modules = [saying("/{lang}"), missing];
+
+	for (const [name, languages] of [
+		["a language without a prefix", { en: { prefix: "/" }, tr: {} }],
+		["a prefix for every language", { en: {}, tr: {} }],
+	] as const) {
+		test(`is the page of each language's other paths, with ${name}`, async () => {
+			const site = addresses(byLanguage({ languages }));
+			let routes: any = bartok().use(localizedPages(site)).use(reserved());
+			PATTERNS.forEach((pattern, id) => {
+				routes = routes.use(
+					page({ renderer, pattern, id, page: modules[id]! }),
+				);
+			});
+			const handle = createFetchHandler(routes.createHandler());
+			const ask = (path: string) => handle(new Request(ORIGIN + path));
+			const find = localizedFind(site, PATTERNS, "localhost");
+
+			const turkish = await ask("/tr/nope/x");
+			expect(turkish.status).toBe(404);
+			expect(await turkish.text()).toContain('<main lang="tr">Not found');
+			const payload: any = parse(
+				await (await ask(dataPath("/tr/nope/x"))).text(),
+			);
+			expect(payload.params).toEqual({ lang: "tr", notFound: "/nope/x" });
+			expect(find("GET", "/tr/nope/x")).toEqual({
+				found: true,
+				data: 1,
+				params: payload.params,
+			});
+
+			// A path under no language: the page in the language without a
+			// prefix, and nothing where every language has one.
+			const other = await ask("/de/x");
+			expect(other.status).toBe(404);
+			const prefixed = !("prefix" in languages.en);
+			const document = await other.text();
+			if (prefixed) expect(document).toBe("");
+			else expect(document).toContain('<main lang="en">Not found');
+			expect(find("GET", "/de/x").found).toBe(!prefixed);
+
+			// So a language switcher has the page's other languages.
+			expect(
+				site
+					.alternates("/{lang}{+notFound}", { notFound: "/nope" })
+					.map(({ href }) => href),
+			).toEqual([prefixed ? "/en/nope" : "/nope", "/tr/nope"]);
+		});
+	}
 });
 
 describe("a negotiated address", () => {

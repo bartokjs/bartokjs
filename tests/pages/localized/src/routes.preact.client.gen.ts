@@ -37,9 +37,9 @@ export const routes = [
 		data: true,
 	},
 	{
-		pattern: "{+notFound}",
-		layouts: [],
-		page: () => import("./routes/[...notFound].page.tsx"),
+		pattern: "/{lang}{+notFound}",
+		layouts: [l0],
+		page: () => import("./routes/[lang]/[...notFound].page.tsx"),
 		data: true,
 	},
 ];

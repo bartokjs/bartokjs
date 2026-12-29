@@ -303,6 +303,10 @@ function guard(pattern: string, list: readonly Address[]) {
 		if (address.host === undefined && location.startsWith("//")) {
 			return NO_MATCH;
 		}
+		// The address is this very path, where a path has no translation:
+		// the request was there already, and a chain of the address
+		// declined it. A redirect would bring it back here without end.
+		if (location === request.path) return NO_MATCH;
 
 		// Not a typed response: the route's types do not say this.
 		return new BartokResponse(null, {

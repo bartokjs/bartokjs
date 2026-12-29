@@ -51,7 +51,8 @@ export default function Layout(props: { children: ReactNode }) {
 }
 ```
 
-- **The server renders each page at its addresses.** `about.page.tsx` responds at `/about` with `ctx.params.lang` as `en`, and at `/es/acerca-de` with `es`. A request for the page's own path, `/es/about`, is redirected to `/es/acerca-de`, and a request for `/de/about` receives the catch-all page, or a 404. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md) in Bartok's reference for the ways to define addresses, such as a domain for each language.
+- **The server renders each page at its addresses.** `about.page.tsx` responds at `/about` with `ctx.params.lang` as `en`, and at `/es/acerca-de` with `es`. A request for the page's own path, `/es/about`, is redirected to `/es/acerca-de`. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md) in Bartok's reference for the ways to define addresses, such as a domain for each language.
+- **The 404 page goes in the language folder**, as `[lang]/[...notFound].page.tsx`. It then has the folder's layout and an address in each language: `/es/no-such-page` receives it with `ctx.params.lang` as `es`. A path that starts with no language's prefix, such as `/de/about`, receives it in the language whose prefix is `/`. When every language has a prefix, such a path gets a 404 without a page, unless the app also has a catch-all page outside the folder, or `auto: "/"`, which redirects it to the visitor's language.
 - **A key of `paths` is a page's path without the language**, with its parameters in braces: `/about` for `[lang]/about.page.tsx`, and `/products/{id}` for `[lang]/products/[id].page.tsx`. A page without an entry keeps its path, as at `/es/about`.
 - **The browser finds a page at the same addresses.** A link to `/es/acerca-de` navigates without loading a document. A link or a `navigate()` to `/es/about` goes to `/es/acerca-de`, without a request for `/es/about`.
 - **The language is a path parameter, so no load function returns it.** A `head` function receives the parameters, a component reads them with `useParams()`, and a load function has them in `ctx.params`. A layout with a `serverLoad` that only returned the language would make the browser request data for every page under it.
@@ -123,6 +124,7 @@ export function Languages() {
 - **`usePattern()` returns the page's pattern in Bartok's notation**: `/{lang}/products/{id}` on `[lang]/products/[id].page.tsx`, in every language. Its type parameter is the type of the result.
 - **`useParams()` has the page's other parameters**, such as `id`. Each address has its own language, so the `lang` among them isn't used.
 - **`Link` sets `aria-current="page"`** on the link to the address that's shown.
+- **A catch-all page in the `[lang]` folder has alternates**, with the path that was asked for: on `/es/no-such-page`, the English link goes to `/no-such-page`.
 - **A page without addresses has no alternates**, so the list is empty on a catch-all page outside the `[lang]` folder.
 - **With a host for each language**, call `site.at(useLocation().current).alternates(…)`, as for any link between hosts.
 

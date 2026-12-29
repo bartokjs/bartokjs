@@ -1,6 +1,11 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
 import { createFetchHandler } from "../adapter-fetch/index.ts";
-import { defineMeta, rewrite, type ResolvedRoute } from "../composer.ts";
+import {
+	defineMeta,
+	NO_MATCH,
+	rewrite,
+	type ResolvedRoute,
+} from "../composer.ts";
 import { cookie, type Cookie } from "../cookie.ts";
 import { cors } from "../cors.ts";
 import { bartok, chain, meta, type Plugin } from "../http.ts";
@@ -14,6 +19,7 @@ import {
 	byLanguage,
 	bySegment,
 	localizedRoutes,
+	type Addresses,
 } from "./index.ts";
 
 const site = addresses(
@@ -122,6 +128,54 @@ describe("byLanguage()", () => {
 		// The table has the whole path, and no part of one.
 		expect(of("/{lang}/products/{id}")![1]!.pattern).toBe("/tr/products/{id}");
 		expect(of("/{lang}/users")![1]!.pattern).toBe("/tr/users");
+	});
+
+	test("a catch-all route has an address in each language", () => {
+		// Its pattern has no slash after the language: the rest parameter
+		// stands for it.
+		expect(of("/{lang}{+missing}")).toEqual([
+			{ pattern: "{+missing}", params: { lang: "en" }, language: "en" },
+			// The route's own path with the language, where the language's
+			// prefix is its tag: the route answers there itself.
+			{
+				pattern: "/{lang}{+missing}",
+				params: { lang: "tr" },
+				language: "tr",
+			},
+			{
+				pattern: "/at/de{+missing}",
+				params: { lang: "de" },
+				language: "de",
+				host: "example.at",
+			},
+		]);
+		// A parameter that only begins like the language's is another one.
+		expect(of("/{language}{+missing}")).toBeUndefined();
+
+		// Its path is the parameter alone, which no language translates.
+		const translated = byLanguage({
+			languages: {
+				en: {},
+				tr: { paths: bySegment({ about: "hakkinda" }) },
+				es: { paths: () => "/todo" },
+			},
+			auto: "/auto",
+			root: true,
+		});
+		expect(
+			translated("/{lang}{+missing}")!.map((address) => address.pattern),
+		).toEqual([
+			"/{lang}{+missing}",
+			"/{lang}{+missing}",
+			"/{lang}{+missing}",
+			"/auto{+missing}",
+		]);
+		const here = addresses(translated);
+		expect(
+			here
+				.alternates("/{lang}{+missing}", { missing: "/a/b" })
+				.map(({ href }) => href),
+		).toEqual(["/en/a/b", "/tr/a/b", "/es/a/b"]);
 	});
 
 	test("the home page of a language is at its prefix", () => {
@@ -1020,6 +1074,110 @@ describe("localizedRoutes()", () => {
 		expect(await status("/xx/about")).toEqual([404, null]);
 	});
 
+	test("a catch-all route answers under each language, with the language", async () => {
+		const ask = (site: Addresses) => {
+			const handle = createFetchHandler(
+				bartok()
+					.use(localizedRoutes(site))
+					.get("/{lang}/about", (ctx) => json(ctx.params))
+					.get("/{lang}{+missing}", (ctx) => json(ctx.params, { status: 404 }))
+					.createHandler(),
+			);
+			return async (path: string) => {
+				const response = await handle(new Request("http://example.com" + path));
+				const location = response.headers.get("location");
+				if (location !== null) return [response.status, location];
+				const body = await response.text();
+				return [response.status, body && (JSON.parse(body) as unknown)];
+			};
+		};
+
+		// Every language has a prefix: a path under no language is no
+		// route's, and the parameter is never anything but a language.
+		const prefixed = ask(
+			addresses(
+				byLanguage({
+					languages: { en: {}, tr: { paths: { "/about": "/hakkinda" } } },
+					auto: "/auto",
+				}),
+			),
+		);
+		expect(await prefixed("/tr/hakkinda")).toEqual([200, { lang: "tr" }]);
+		// Another route's own path is that route's to redirect, and not a
+		// path that nothing has.
+		expect(await prefixed("/tr/about")).toEqual([308, "/tr/hakkinda"]);
+		expect(await prefixed("/en/about")).toEqual([200, { lang: "en" }]);
+		expect(await prefixed("/tr/nope/x")).toEqual([
+			404,
+			{ lang: "tr", missing: "/nope/x" },
+		]);
+		expect(await prefixed("/en")).toEqual([404, { lang: "en", missing: "" }]);
+		expect(await prefixed("/english")).toEqual([404, ""]);
+		expect(await prefixed("/de/x")).toEqual([404, ""]);
+		expect(await prefixed("/wp-login.php")).toEqual([404, ""]);
+		expect((await prefixed("/auto/nope"))[1]).toBe("/en/nope");
+
+		// A language without a prefix has every other path.
+		const open = ask(
+			addresses(
+				byLanguage({
+					languages: {
+						en: { prefix: "/" },
+						tr: { paths: { "/about": "/hakkinda" } },
+					},
+				}),
+			),
+		);
+		expect(await open("/tr/about")).toEqual([308, "/tr/hakkinda"]);
+		expect(await open("/about")).toEqual([200, { lang: "en" }]);
+		expect(await open("/nope")).toEqual([
+			404,
+			{ lang: "en", missing: "/nope" },
+		]);
+		expect(await open("/de/x")).toEqual([
+			404,
+			{ lang: "en", missing: "/de/x" },
+		]);
+		expect(await open("/tr/nope")).toEqual([
+			404,
+			{ lang: "tr", missing: "/nope" },
+		]);
+		// The route's own path, as for any other route.
+		expect(await open("/en/nope")).toEqual([308, "/nope"]);
+	});
+
+	test("a chain that declines an address without a translation ends in no redirect to the same path", async () => {
+		const site = addresses(
+			byLanguage({
+				languages: {
+					en: { prefix: "/" },
+					es: { paths: { "/about": "/acerca-de" } },
+				},
+			}),
+		);
+		const closed = chain().beforeHandler(() => NO_MATCH);
+		const handle = createFetchHandler(
+			bartok()
+				.use(
+					localizedRoutes(site, {
+						use: (address) => (address.language === "es" ? closed : undefined),
+					}),
+				)
+				.get("/{lang}/about", (ctx) => text(ctx.params.lang))
+				.get("/{lang}/users", (ctx) => text(ctx.params.lang))
+				.createHandler(),
+		);
+		const ask = async (path: string) => {
+			const response = await handle(new Request("http://example.com" + path));
+			return [response.status, response.headers.get("location")];
+		};
+		// The address of `/{lang}/users` for Spanish is the route's own path
+		// with `es`, which the route would redirect to that address.
+		expect(await ask("/es/users")).toEqual([404, null]);
+		expect(await ask("/es/acerca-de")).toEqual([404, null]);
+		expect(await ask("/users")).toEqual([200, null]);
+	});
+
 	test("does not redirect to another host by a path with two slashes", async () => {
 		const open = addresses((pattern) =>
 			pattern === "/{lang}{+rest}"
@@ -1536,6 +1694,60 @@ describe("addressMatcher()", () => {
 				expect(matcher.match(path), `${host}${path}`).toEqual(
 					await ask(host, path),
 				);
+			}
+		}
+	});
+
+	test("finds a catch-all route under each language, as the server does", async () => {
+		const patterns = ["/{lang}", "/{lang}/about", "/{lang}{+missing}"];
+		for (const languages of [
+			{ en: {}, tr: { paths: { "/about": "/hakkinda" } } },
+			{ en: { prefix: "/" }, tr: { paths: { "/about": "/hakkinda" } } },
+		]) {
+			const site = addresses(byLanguage({ languages, auto: "/auto" }));
+			let app: any = bartok().use(localizedRoutes(site));
+			patterns.forEach((pattern, route) => {
+				app = app.get(pattern, (ctx: { params: object }) =>
+					json({ route, params: ctx.params }),
+				);
+			});
+			const handle = createFetchHandler(app.createHandler());
+			const matcher = addressMatcher(site, patterns, "example.com");
+			for (const path of [
+				"/",
+				"/en",
+				"/tr",
+				"/tr/hakkinda",
+				"/tr/about",
+				"/tr/nope",
+				"/tr/nope/",
+				"/tr/a/b",
+				"/en/nope",
+				"/english",
+				"/nope",
+				"/de/x",
+				"/wp-login.php",
+				"/tr//evil.example",
+				"/en//evil.example",
+				"/auto",
+				"/auto/about",
+				"/auto/nope",
+			]) {
+				const response = await handle(new Request(`http://example.com${path}`));
+				const answer =
+					response.status === 308
+						? { redirect: response.headers.get("location") }
+						: response.status === 302
+							? { negotiated: true }
+							: response.status === 200
+								? await response.json()
+								: undefined;
+				expect(matcher.match(path), path).toEqual(answer);
+				// Another route's own path is redirected, and is no path of
+				// the catch-all route.
+				if (path === "/tr/about") {
+					expect(answer).toEqual({ redirect: "/tr/hakkinda" });
+				}
 			}
 		}
 	});

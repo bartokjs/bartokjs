@@ -241,7 +241,19 @@ export function addresses<Patterns extends string = string>(
 			list = Object.freeze([...(of(pattern) ?? [])]);
 			const seen = new Set<string>();
 			for (const address of list) {
-				const key = `${address.host?.toLowerCase() ?? ""} ${address.pattern}`;
+				let key = `${address.host?.toLowerCase() ?? ""} ${address.pattern}`;
+				// Two addresses with one pattern are still two where the
+				// pattern has a parameter that each has a value of its own
+				// for: a route that answers at its own path for two
+				// languages, `/{lang}{+rest}` for `en` and for `es`.
+				for (const name in address.params) {
+					if (
+						address.pattern.includes(`{${name}}`) ||
+						address.pattern.includes(`{+${name}}`)
+					) {
+						key += ` ${name}=${address.params[name]}`;
+					}
+				}
 				if (seen.has(key)) {
 					throw new TypeError(
 						`Two addresses of ${pattern} have the pattern ${address.pattern}` +
