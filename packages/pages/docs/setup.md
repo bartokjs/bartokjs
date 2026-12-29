@@ -3,7 +3,7 @@
 The quickest start is a copy of an example:
 
 ```sh
-npx giget@latest gh:bartokjs/bartokjs/examples/pages-node my-app
+npx giget@latest gh:bartokjs/bartokjs/examples/pages-node#latest my-app
 ```
 
 To set an app up by hand, install Bartok Pages, a renderer, the UI library, and Vite with its plugins:

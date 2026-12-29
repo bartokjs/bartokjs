@@ -3,11 +3,13 @@
 Each folder is a small app that depends on the published packages, so you can copy one out of the repository and start from it:
 
 ```sh
-npx giget@latest gh:bartokjs/bartokjs/examples/notes my-app
+npx giget@latest gh:bartokjs/bartokjs/examples/notes#latest my-app
 cd my-app
 pnpm install
 pnpm start
 ```
+
+`#latest` is the branch of the last release, where every example works with the packages that are on npm. On `main`, an example can use something that isn't published yet.
 
 Each example's readme lists its commands and what to try. Each example also has an `AGENTS.md`, which points a coding agent at the docs in `node_modules`. To have a coding agent copy one and make it your project, see [Starting a project with a coding agent](../packages/bartokjs/docs/starting-with-a-coding-agent.md).
 

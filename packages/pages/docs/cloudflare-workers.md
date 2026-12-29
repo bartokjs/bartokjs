@@ -54,4 +54,4 @@ export default {
 - **A worker that imports `node:async_hooks`**, for `AsyncLocalStorage`, needs the `nodejs_compat` compatibility flag: `compatibilityFlags: ["nodejs_compat"]` in the worker's configuration. Bartok Pages and its renderers don't import it.
 - **Name the dependencies that Vite finds late.** Cloudflare's plugin pre-bundles the worker's dependencies before the worker starts. Vite finds most of them by scanning the app's source, and it finds the others when the worker first runs (`new dependencies optimized` in Vite's log). The worker is reloaded then. A reload while the worker is still starting can load a package twice, and Vite exits with `error when starting dev server`. Dependencies that are named in `environments.ssr.optimizeDeps.include` are pre-bundled at the start. With Preact's preset, name `preact/debug`, `preact/devtools`, and `preact/jsx-dev-runtime`.
 
-[`examples/pages-cloudflare`](https://github.com/bartokjs/bartokjs/tree/main/examples/pages-cloudflare) is an app with this setup.
+[`examples/pages-cloudflare`](https://github.com/bartokjs/bartokjs/tree/latest/examples/pages-cloudflare) is an app with this setup.

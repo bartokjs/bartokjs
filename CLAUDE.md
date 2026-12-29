@@ -83,6 +83,7 @@ The core's own tests need nothing but a runtime: what needs a tool is in `tests/
 - `./version <semver-arg>` (e.g. `./version patch`, `./version 1.2.0`) bumps every package in `packages/*` and rewrites `examples/*` deps to drop the `workspace:` protocol so they pin to the new version. Run this from a clean tree — it edits `package.json` files and the lockfile.
 - Don't hand-edit versions across packages.
 - Publishing is wired up in [.github/workflows/publish.yml](.github/workflows/publish.yml).
+- The branch `latest` is the commit of the last release whose npm tag is `latest`: the publish workflow moves it, and nothing else pushes to it. The docs copy an example from there (`gh:bartokjs/bartokjs/examples/starter#latest`) and link to the examples there (`tree/latest/examples`), since an example on `main` may use what is not published yet (the user, 2026-12-29). Write a new command or link to an example with it. A command without the `#latest` still copies from `main`.
 
 ## Tooling around the edges
 

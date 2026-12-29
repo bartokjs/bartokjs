@@ -41,8 +41,10 @@ Ask the user about what their request doesn't decide: whether the project is an 
 | A static site: an app with pages that are all prerendered, with no server | `pages-node`          |
 
 ```sh
-npx giget@latest gh:bartokjs/bartokjs/examples/<example> <folder>
+npx giget@latest gh:bartokjs/bartokjs/examples/<example>#latest <folder>
 ```
+
+Keep the `#latest`: It's the branch of the last release, where every example works with the packages that are on npm. Without it, the command copies from `main`, where an example can use something that isn't published yet.
 
 Some of these need one more step:
 

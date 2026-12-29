@@ -11,7 +11,7 @@ Bartok runs on Node 22 and later, on Bun, and on Deno. It's ESM only, so your `p
 You can also copy the starter. It's this chapter's app as a project, with a test, a type check, and a script that restarts the server when a file changes:
 
 ```sh
-npx giget@latest gh:bartokjs/bartokjs/examples/starter my-app
+npx giget@latest gh:bartokjs/bartokjs/examples/starter#latest my-app
 ```
 
 ## Your first app
@@ -83,7 +83,7 @@ A coding agent that hasn't read Bartok's docs writes what it knows from other fr
 This project uses Bartok, the `bartokjs` package. Read `node_modules/bartokjs/llms.txt` before you write or change a route. It lists how Bartok differs from other frameworks, and every page of the docs. The pages are in `node_modules/bartokjs/docs`.
 ```
 
-Your agent then reads the docs for the version that you installed. Each of [the examples](https://github.com/bartokjs/bartokjs/tree/main/examples) has an `AGENTS.md` like this.
+Your agent then reads the docs for the version that you installed. Each of [the examples](https://github.com/bartokjs/bartokjs/tree/latest/examples) has an `AGENTS.md` like this.
 
 A new project has nothing installed for the agent to read. See [Starting a project with a coding agent](../starting-with-a-coding-agent.md) for a prompt that has your agent start one from an example.
 
