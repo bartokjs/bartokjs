@@ -39,6 +39,7 @@
     "./bun": "./dist/bun.js",
     "./cache": "./dist/cache.js",
     "./cloudflare": "./dist/cloudflare.js",
+    "./compress": "./dist/compress.js",
     "./cookie": "./dist/cookie.js",
     "./cors": "./dist/cors.js",
     "./csrf": "./dist/csrf.js",
