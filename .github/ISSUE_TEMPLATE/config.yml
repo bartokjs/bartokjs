@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Ask a question
+    url: https://github.com/bartokjs/bartokjs/discussions/categories/q-a
+    about: How to do something with Bartok, or whether it can be done.
+  - name: Share an idea, or anything else
+    url: https://github.com/bartokjs/bartokjs/discussions
+    about: A feature you'd like, something you built, or a conversation to start.
