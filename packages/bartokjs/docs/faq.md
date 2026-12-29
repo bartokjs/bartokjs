@@ -50,7 +50,7 @@ Yes, with [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree/main/p
 
 ## Does it compress responses?
 
-No. Your proxy or your CDN most likely does it already, and does it better. Files that were compressed by your build [can be sent as they are](recipes/serving-a-single-page-app.md#files-that-the-build-compressed), and on Node the `compression` middleware works around the app.
+Yes, with [`compress()`](reference/compress.md), which uses Zstandard, Brotli, or gzip, and compresses a streamed response without holding it back. Cloudflare Workers, Vercel, and Netlify compress responses themselves, so an app doesn't need it there. Files that were compressed by your build [can be sent as they are](recipes/serving-a-single-page-app.md#files-that-the-build-compressed).
 
 ## WebSockets?
 

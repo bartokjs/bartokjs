@@ -60,7 +60,8 @@ Vercel's network is in front of the function. This is what it does to requests a
 - **A path with `//` in it is redirected** to the same path with a single slash, with a 308. The function never sees the double slash.
 - **The query string is rewritten.** Escapes that aren't needed are decoded (`%41` arrives as `A`), and a `%` that doesn't start an escape is dropped (`%zz` arrives as `zz`). `%2F` stays as it is.
 - **No response has a `Content-Length`**, not even the response to a `HEAD`. Vercel sends every response of a function in chunks.
-- **A streamed response arrives while it's produced**, so server-sent events work.
+- **Vercel compresses responses**, with Brotli or gzip, as the client accepts and for the content types that it compresses, so the app doesn't need [`compress()`](reference/compress.md). A body that the app compressed itself, with a `Content-Encoding` header, is passed on as it is. See [Compression](https://vercel.com/docs/how-vercel-cdn-works/compression) in Vercel's docs for the content types.
+- **A streamed response arrives while it's produced**, so server-sent events work. They aren't compressed.
 - **A response whose body fails halfway looks complete to the client.** On a server, the connection is cut off, and the client can tell. Here, the client gets the part that was sent, and a normal end.
 - **A request body over the limit gets a 413 from Vercel**, with the code `FUNCTION_PAYLOAD_TOO_LARGE`, and the function isn't invoked.
 - **After a client disconnects in the middle of a streamed response, the instance's memory is gone.** The next requests are answered by an instance that knows nothing of the ones before. Don't keep anything in memory that you'd miss, which is true on every platform that runs functions.

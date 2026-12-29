@@ -74,6 +74,7 @@ Google's front end is in front of every instance. This is what it can do to requ
 
 - **A response without a `Content-Type` gets `text/html`.**
 - **A streamed body that fails after its first chunk can end normally.** The app breaks its connection to the front end, and the front end ends the response as it ends a complete one. So the client can't tell that the body is incomplete. The error is reported as on any server.
+- **A response can reach the client uncompressed**, whatever the client accepts. Add [`compress()`](reference/compress.md) to the app to compress it there. A body that the app compressed is passed on as it is.
 - **The app isn't notified when a client disconnects.** The request's `abortSignal` isn't aborted, `aborted` stays `false`, and a streamed body is produced to its end after the client is gone.
 
 Paths and query strings arrive as the client sent them. A response keeps its `Content-Length`, and a streamed body is sent while it's produced.

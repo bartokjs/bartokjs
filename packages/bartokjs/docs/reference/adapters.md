@@ -108,7 +108,7 @@ A plain list is the list that runs before the app: `middleware: [compression()]`
 
 A server without the option uses the listener that has no code for middleware, and pays nothing for it.
 
-**`compression`** (1.8) works as that middleware. A large body is compressed, a small body passes through uncompressed, a `HEAD` response has its headers, a file gets its 304, a body that the app encoded itself is left alone, a body that fails is cut off for the client, and a client that disconnects is handled. Three things to know:
+**`compression`** (1.8) works as that middleware. Bartok has [`compress()`](compress.md) of its own, which works on every runtime. An app that moves from Express can keep the middleware. A large body is compressed, a small body passes through uncompressed, a `HEAD` response has its headers, a file gets its 304, a body that the app encoded itself is left alone, a body that fails is cut off for the client, and a client that disconnects is handled. Three things to know:
 
 - **A body that's sent in pieces is flushed after each piece.** A compressor buffers what it's given until it has enough, so a piece would only reach the client together with the last one. `compression` gives the response a `flush()` method for this, and the listener calls it after every piece. Server-sent events also set `no-transform`, so they aren't compressed at all.
 - **A range of a file is compressed as the range that it is**, under a `Content-Range` header that describes the uncompressed file. It works the same way behind Express. A range under a kilobyte is sent as it is.

@@ -152,6 +152,7 @@ A function URL and an HTTP API:
 - **The response to a `HEAD` says `Content-Length: 0`**, and not the length that the `GET` has.
 - **A request body over the limit gets a 413 from AWS.** The limit is 6,291,456 bytes for the event, and a binary body is in Base64 there, which leaves about 4.7 MB for a file.
 - **`request.waitUntil()` delays the response of `createLambdaHandler`, and not that of `createStreamingLambdaHandler`.** With 100 ms of work, the first responds 100 ms later.
+- **AWS doesn't compress responses.** A response reaches the client as the function sent it. Add [`compress()`](reference/compress.md) to the app, with `streams: "buffer"` for `createLambdaHandler`, which has the whole body before it responds anyway. A body that the app compressed arrives as it is. CloudFront in front of the function can compress too. See [Serving compressed files](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/ServingCompressedFiles.html) in its docs.
 - **WebSockets don't work.** A function has no connection to upgrade.
 
 A function URL:

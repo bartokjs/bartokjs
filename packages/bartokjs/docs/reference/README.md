@@ -52,6 +52,7 @@ Every function, every option, and every caveat, with a page for each part. These
 - [Rate limit](rate-limit.md): `rateLimit()` and `rateLimiter()`
 - [Cache](cache.md): `cache()`, `computeCached()`, and the stores
 - [ETags](etag.md): `etag()`
+- [Compression](compress.md): `compress()`
 
 ## Files, forms, and streams
 

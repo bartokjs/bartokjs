@@ -94,7 +94,7 @@ The entries are rarely exact equivalents. Follow the links for the details, and 
 | `helmet`, `secureHeaders()`                                           | [A short hook you can copy](reference/security-headers.md)                                              |
 | Hono's `cache`, response caching                                      | [`cache()`](reference/cache.md)                                                                         |
 | `http-proxy-middleware`, `@fastify/http-proxy`                        | [`proxy()`](recipes/in-front-of-another-server.md)                                                      |
-| `compression`, `@fastify/compress`                                    | [The Express middleware itself](reference/adapters.md#node-middleware-around-the-app), on Node          |
+| `compression`, `@fastify/compress`, Hono's `compress()`               | [`compress()`](reference/compress.md)                                                                   |
 | `morgan`, `pino-http`, Hono's `logger()`, `request.log`               | [`requestLog()`](reference/request-log.md), then `ctx.log`                                              |
 | `express-request-id`, Hono's `requestId()`, `request.id`              | [`requestId()`](reference/request-id.md), then `ctx.requestId`                                          |
 | `express-rate-limit`, `@fastify/rate-limit`                           | [`rateLimit()`](reference/rate-limit.md)                                                                |

@@ -100,11 +100,28 @@ Each platform has a page with its entry and its configuration:
 
 Some things in this guide need a second look there. A store in memory, for sessions, a cache, or a rate limit, is the memory of one instance, and these platforms start and stop instances as they please. Use the stores that keep their data somewhere else. And the platform is your proxy, so the adapters for Cloudflare and Fastly find the client's address by themselves.
 
-## What isn't in the box
+## Compression
 
-Two things that people look for, and what to do about them:
+Bartok compresses responses when the app has `compress()`. Add it before everything else, so that the other plugins see the body before it's compressed:
 
-- **Compression.** Bartok doesn't compress responses. Most proxies and every CDN do it, and they do it better, so check whether yours already does. On Node, the `compression` middleware from Express works around a Bartok app. So do `helmet`, `morgan`, and most other Express middleware, through the [`middleware` option](../reference/adapters.md#node-middleware-around-the-app) of Node's `serve`.
+```ts
+import { bartok } from "bartokjs";
+import { compress } from "bartokjs/compress";
+
+const app = bartok().use(compress());
+```
+
+It uses Zstandard, Brotli, or gzip, whichever the client accepts, and a response that's streamed still arrives piece by piece. Whether you need it depends on what's in front of the app:
+
+- **Cloudflare Workers, Vercel, and Netlify compress responses themselves.** You don't need `compress()` there.
+- **AWS Lambda, Google Cloud Run, and Azure Functions don't**, and neither does a server on Node, Bun, or Deno.
+- **A proxy or a CDN in front of your server may compress already.** Many only do it when they're configured to, so check yours. A response that `compress()` compressed is passed on as it is.
+
+See [Compression](../reference/compress.md) for what gets compressed and for the options.
+
+## What else people look for
+
+- **Express middleware.** On Node, `helmet`, `morgan`, and most other Express middleware work around a Bartok app, through the [`middleware` option](../reference/adapters.md#node-middleware-around-the-app) of Node's `serve`.
 - **OpenAPI.** [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree/main/packages/openapi) makes an OpenAPI document from the schemas of each route and from the responses that the routes declare ([Declaring responses](../reference/declaring-responses.md)). [The typed client](the-typed-client.md) covers the case where both ends are TypeScript.
 
 ## Summary
@@ -113,4 +130,4 @@ Two things that people look for, and what to do about them:
 2. Behind a proxy, set `ORIGIN` and `TRUST_PROXY`. Without them, the address, the scheme, and the host are the proxy's.
 3. In a container, start the runtime directly, and give the shutdown less time than the platform does.
 4. Where there's no server, the entry uses an adapter, and stores in memory don't last.
-5. Compression is your proxy's job, or a Node middleware's.
+5. Add `compress()`, unless your platform or your proxy compresses already.
