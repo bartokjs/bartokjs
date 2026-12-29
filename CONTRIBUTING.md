@@ -2,6 +2,10 @@
 
 Thanks for considering a contribution. For non-obvious conventions and the project's quirks, see [AGENTS.md](./AGENTS.md).
 
+## Questions, ideas, and bug reports
+
+Ask a question or share an idea in [Discussions](https://github.com/bartokjs/bartokjs/discussions). If you found a bug, or the docs are wrong or unclear, [open an issue](https://github.com/bartokjs/bartokjs/issues/new/choose).
+
 ## Setup
 
 ```sh

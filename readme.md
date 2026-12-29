@@ -73,6 +73,10 @@ The docs are in [`packages/bartokjs/docs`](packages/bartokjs/docs), and they're 
 - **[`tests/integrations`](tests/integrations)** has Bartok with the libraries that it's meant to be used with: Better Auth, Hono, GraphQL Yoga, Express, pino, and OpenTelemetry among them.
 - **[`tests/e2e`](tests/e2e)** runs one app on every platform that can be started locally, or against a deployment.
 
+## Questions and bug reports
+
+Ask a question or share an idea in [Discussions](https://github.com/bartokjs/bartokjs/discussions). If you found a bug, or the docs are wrong or unclear, [open an issue](https://github.com/bartokjs/bartokjs/issues/new/choose).
+
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the commands.

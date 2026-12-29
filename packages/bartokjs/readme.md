@@ -84,6 +84,10 @@ The package has an entry for each part, so a program only loads what it uses: `b
 
 All of it is in the package as well: the pages under `docs/`, and `llms.txt` beside them.
 
+## Questions and bug reports
+
+Ask a question or share an idea in [Discussions](https://github.com/bartokjs/bartokjs/discussions). If you found a bug, or the docs are wrong or unclear, [open an issue](https://github.com/bartokjs/bartokjs/issues/new/choose).
+
 ## License and credits
 
 MIT license.
