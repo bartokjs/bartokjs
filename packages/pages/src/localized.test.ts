@@ -312,6 +312,26 @@ describe("the client", () => {
 		expect(asked).toEqual(["/_app/data/tr/hakkinda/data.json"]);
 	});
 
+	test("loads the address when the document came at a path that the server redirects", async () => {
+		// A host of files has no document at a page's own path, and sends
+		// the one that it has for a path without a file: another page's.
+		const { client: made } = client(server());
+		const { payload } = (await made.load("/tr/docs/missing"))!;
+
+		expect(await made.adopt(payload, ORIGIN + "/tr/about?x=1#y")).toEqual({
+			leave: ORIGIN + "/tr/hakkinda?x=1#y",
+		});
+		expect(await made.adopt(payload, ORIGIN + "/en")).toEqual({
+			leave: ORIGIN + "/",
+		});
+
+		// At an address, the document is the page's.
+		expect(await made.adopt(payload, ORIGIN + "/tr/docs/missing")).toEqual(
+			made.current(),
+		);
+		expect(made.current()!.url).toBe(ORIGIN + "/tr/docs/missing");
+	});
+
 	test("knows which paths are pages", () => {
 		const { client: made } = client(server());
 		expect(made.has("/tr/hakkinda")).toBe(true);

@@ -1230,6 +1230,7 @@ async function respond(
 					forms: stillForms(form),
 					refetch: stillRefetch(),
 					params: payload.params,
+					pattern: options.pattern,
 					markups: marks!.markups,
 				},
 				how,

@@ -21,21 +21,25 @@ export const hooks = pluginHooks([hooks0]);
  */
 export const routes = [
 	{
+		pattern: "/",
 		layouts: [l0],
 		page: () => import("./routes/(home).page.ts"),
 		data: true,
 	},
 	{
+		pattern: "/admin/{org}",
 		layouts: [l0, l1, l2],
 		page: () => import("./routes/admin/[org]/(org).page.ts"),
 		data: true,
 	},
 	{
+		pattern: "/admin/{org}/members/{id}",
 		layouts: [l0, l1, l2],
 		page: () => import("./routes/admin/[org]/members/[id].page.ts"),
 		data: true,
 	},
 	{
+		pattern: "{+rest}",
 		layouts: [l0],
 		page: () => import("./routes/[...rest].page.ts"),
 		data: true,

@@ -19,16 +19,19 @@ export const hooks = [];
  */
 export const routes = [
 	{
+		pattern: "/",
 		layouts: [l0],
 		page: () => import("./routes/(home).page.tsx"),
 		data: true,
 	},
 	{
+		pattern: "/docs{+path}",
 		layouts: [l0, l1],
 		page: () => import("./routes/docs/[...path].page.tsx"),
 		data: true,
 	},
 	{
+		pattern: "{+notFound}",
 		layouts: [l0],
 		page: () => import("./routes/[...notFound].page.tsx"),
 		data: true,

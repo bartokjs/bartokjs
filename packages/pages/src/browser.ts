@@ -322,6 +322,17 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		for (const listener of partsListeners) listener();
 	});
 
+	// The pattern of a page's path, as the browser's routes have it. A page
+	// that is none of them has none: a document without a payload that the
+	// server answered with a failure.
+	const patternOf = (shown: Shown | undefined): string => {
+		const route = shown?.payload.route;
+		return (
+			(typeof route === "number" ? options.routes[route] : undefined)
+				?.pattern ?? ""
+		);
+	};
+
 	renderer.mount(
 		root,
 		{
@@ -336,6 +347,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 				pages.get(list)?.shown.payload.params ??
 				client.current()?.payload.params ??
 				{},
+			pattern: (list) => patternOf(pages.get(list)?.shown ?? client.current()),
 			committed(done) {
 				const page = pages.get(done);
 				// The head first: a page is not there before its title is.
@@ -403,6 +415,9 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 			refetch,
 			get params() {
 				return client.current()?.payload.params ?? {};
+			},
+			get pattern() {
+				return patternOf(client.current());
 			},
 			// A value whose HTML the document does not have: the page's data
 			// has it. Requested once for a page, when the document has

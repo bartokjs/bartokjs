@@ -7,6 +7,8 @@ pnpm install
 pnpm dev
 ```
 
+With pnpm 12, a plain `pnpm install` ends with `ERR_PNPM_IGNORED_BUILDS`: `workerd` has an install script, and pnpm runs one only when the project allows it. Everything is installed by then, and workerd works without its script. `pnpm install '--allow-build=!workerd'` writes that choice into a `pnpm-workspace.yaml`, and the error doesn't come back.
+
 `pnpm dev` prints the address of the local worker.
 
 ```sh

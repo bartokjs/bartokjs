@@ -29,6 +29,8 @@ pages({
 });
 ```
 
+With localized routes, every page's pattern has the language parameter, and the paths to write are the pages' addresses. See [Localized routes](localized-routes.md#on-a-static-site) for a function that returns them.
+
 A page with a path parameter must be in the list once for each value: `/links/bartok`, and not `/links/{slug}`. Keep the values in one module, and import it in both places, in Vite's config for the paths and in the page's `serverLoad` for the data:
 
 ```ts

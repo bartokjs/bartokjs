@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, posix } from "node:path";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, posix } from "node:path";
 import { RouteMatcher } from "bartokjs";
 import { generate } from "bartokjs/compiler";
 import {
@@ -633,12 +633,25 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 	let serverOnly: (file: string) => boolean = () => false;
 	let clientOnly: (file: string) => boolean = () => false;
 
+	// A file is replaced whole. Two servers can write one file at a time,
+	// such as the one that Vite starts for a changed config and the one that
+	// it is closing: written in place, the shorter of two files that were
+	// written together would end with the longer one's last lines.
 	async function write(name: string, code: string): Promise<void> {
 		const file = join(config.root, name);
 		const current = await readFile(file, "utf8").catch(() => undefined);
-		if (current !== code) {
-			await mkdir(dirname(file), { recursive: true });
+		if (current === code) return;
+
+		const folder = dirname(file);
+		await mkdir(folder, { recursive: true });
+		const draft = join(folder, `.${basename(file)}.${randomUUID()}.tmp`);
+		await writeFile(draft, code);
+		try {
+			await rename(draft, file);
+		} catch {
+			// Windows does not replace a file that another program has open.
 			await writeFile(file, code);
+			await rm(draft, { force: true });
 		}
 	}
 
@@ -664,6 +677,39 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		}
 
 		return { names: new Set(["default"]) };
+	}
+
+	// One update at a time, and another after it when the pages changed
+	// meanwhile: two that ran together would write in the order in which
+	// they ended, which may leave the routes of the earlier one.
+	let updating: Promise<void> | undefined;
+	let asked = false;
+	// Vite closed the server, for a changed config: the server that it
+	// started in its place writes the routes from here on.
+	let closed = false;
+	function refresh(): Promise<void> {
+		if (updating) {
+			asked = true;
+			return updating;
+		}
+
+		updating = (async () => {
+			try {
+				for (;;) {
+					asked = false;
+					try {
+						await update();
+					} catch (error) {
+						if (!asked) throw error;
+					}
+
+					if (!asked || closed) return;
+				}
+			} finally {
+				updating = undefined;
+			}
+		})();
+		return updating;
 	}
 
 	async function update(): Promise<void> {
@@ -1100,7 +1146,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			}
 
 			try {
-				await update();
+				await refresh();
 			} catch (error) {
 				// A server that is being worked on starts all the same, with the
 				// routes of before.
@@ -1113,8 +1159,9 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			devServer = server;
 			const changed = () => {
 				clearTimeout(timer);
+				if (closed) return;
 				timer = setTimeout(() => {
-					update().catch((error: unknown) => {
+					refresh().catch((error: unknown) => {
 						config.logger.error(String(error), { timestamp: true });
 					});
 				}, 100);
@@ -1129,6 +1176,14 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 				if (!file.startsWith(resolved.root + "/")) return;
 				if (scanner.stale(file.slice(resolved.root.length + 1))) changed();
 			});
+		},
+
+		// In development this is the server closing, which Vite does to
+		// start another for a changed config. A build calls it too.
+		closeBundle() {
+			if (config.command !== "serve") return;
+			closed = true;
+			clearTimeout(timer);
 		},
 	};
 
@@ -2007,6 +2062,7 @@ export function generateRoutes(
 		const params = `{ params: PathParams<${JSON.stringify(prefixOf(layout.patterns))}> }`;
 		levels.push(
 			`\t${key(layout.module)}: {`,
+			`\t\toutside: CtxOf<typeof ${layout.parent?.chain ?? "base"}> & ${params};`,
 			`\t\tbefore: CtxOf<typeof ${layout.before}> & ${params};`,
 			`\t\tctx: CtxOf<typeof ${layout.chain}> & ${params};`,
 			`\t\tprops: ${propsOf(layout.parent, layout.name, layout.exports, layout.module)};`,
@@ -2071,6 +2127,7 @@ export function generateRoutes(
 
 		levels.push(
 			`\t${key(route.page)}: {`,
+			`\t\toutside: CtxOf<typeof ${outside}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
 			`\t\tctx: CtxOf<typeof ${chain}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
 			`\t\tprops: ${propsOf(parent, name, exports, route.page)};`,
 			...clientOf(name, route.page, exports, route.pattern, parent),
@@ -2195,12 +2252,27 @@ export function generateRoutes(
 			: []),
 		``,
 		`/**`,
-		` * The types of each page and layout: the context of its before-load and of`,
-		` * its load, its component's props, and its \`head\`.`,
+		` * The types of each page and layout: the context that its hooks start from`,
+		` * (\`chain<Levels["layout"]["outside"]>()\`), the context of its before-load`,
+		` * and of its load, its component's props, and its \`head\`.`,
 		` */`,
 		`export interface Levels {`,
 		...levels,
 		`}`,
+		``,
+		`/**`,
+		` * The pattern of each page's route. \`usePattern<Pattern>()\` returns the`,
+		` * pattern of the page that a component is rendered on.`,
+		` */`,
+		...(sorted.length > 0
+			? [
+					`export type Pattern =`,
+					...[...new Set(sorted.map((route) => route.pattern))].map(
+						(pattern, index, all) =>
+							`\t| ${JSON.stringify(pattern)}${index === all.length - 1 ? ";" : ""}`,
+					),
+				]
+			: [`export type Pattern = never;`]),
 		...(formTables.length > 0
 			? [
 					``,
@@ -2333,6 +2405,7 @@ export function generateClientRoutes(
 		matcher.add("GET", route.pattern, index);
 		pages.push(
 			`\t{`,
+			`\t\tpattern: ${JSON.stringify(route.pattern)},`,
 			`\t\tlayouts: [${route.layouts.map((module) => layouts.get(module)!).join(", ")}],`,
 			`\t\tpage: () => import(${specifier(route.page)}),`,
 			// A constant, where it is a word: the list is typed by what is
@@ -2356,7 +2429,6 @@ export function generateClientRoutes(
 	const { source, constants } = addresses
 		? { source: "", constants: [] }
 		: generate(matcher);
-	const patterns = inOrder(routes).map((route) => route.pattern);
 
 	return [
 		`// Generated by the routes plugin from the pages and the layouts.`,
@@ -2403,9 +2475,10 @@ export function generateClientRoutes(
 					` * Finds the page for a path at the pages' addresses, as the server's routes`,
 					` * do. The patterns are the pages' own, in the order of the routes.`,
 					` */`,
-					`export const find = localizedFind(addresses, [`,
-					...patterns.map((pattern) => `\t${JSON.stringify(pattern)},`),
-					`]);`,
+					`export const find = localizedFind(`,
+					`\taddresses,`,
+					`\troutes.map((route) => route.pattern),`,
+					`);`,
 				]
 			: [
 					`/** Finds the page for a path, as the server's routes do. */`,
@@ -2557,7 +2630,12 @@ function prefixOf(patterns: readonly string[]): string {
 	let common: string[] | undefined;
 	for (const pattern of patterns) {
 		if (!pattern.startsWith("/")) return "/";
-		const segments = pattern.slice(1).split("/");
+		// A rest is the page's: another page under the layout may have none.
+		// It has no slash before it (`/{lang}{+notFound}`), so it is taken
+		// off before the segments are compared.
+		const rest = pattern.lastIndexOf("{+");
+		const own = rest < 0 ? pattern : pattern.slice(0, rest);
+		const segments = own.length > 1 ? own.slice(1).split("/") : [];
 		if (!common) {
 			common = segments;
 			continue;
@@ -2575,7 +2653,5 @@ function prefixOf(patterns: readonly string[]): string {
 		common = common.slice(0, length);
 	}
 
-	// A rest is the page's: another page under the layout may have none.
-	const kept = (common ?? []).filter((segment) => !segment.includes("{+"));
-	return "/" + kept.join("/");
+	return "/" + (common ?? []).join("/");
 }

@@ -1,14 +1,14 @@
 import { addresses, byLanguage } from "bartokjs/localized-routes";
+import type { Pattern } from "./routes.react.gen.ts";
 
 /**
  * The pages' addresses: English without a prefix, Turkish under `/tr` with
  * paths of its own, and French on a host of its own. The server's routes and the browser's are both
  * given them (`addresses` in `vite.config.ts`), and the pages make their
- * links of them.
+ * links of them. The patterns that a link can be made of are the pages'
+ * own, which the generated routes have as a type.
  */
-export const site = addresses<
-	"/{lang}" | "/{lang}/about" | "/{lang}/products/{id}"
->(
+export const site = addresses<Pattern>(
 	byLanguage({
 		languages: {
 			// With its host, since another language has its paths on another.

@@ -38,20 +38,24 @@ const PageContext = createContext<string | undefined>(undefined);
 const ParamsContext = createContext<
 	Readonly<Record<string, string>> | undefined
 >(undefined);
+// The pattern of that page's path.
+const PatternContext = createContext<string | undefined>(undefined);
 
 /**
  * Wraps an element in the contexts that a page's components use: the
  * navigation, the forms, the refetching, the `markup()` values, and the
- * page's URL and path parameters.
+ * page's URL, its path parameters, and the pattern of its route.
  *
  * @param page The URL of the page that the element renders, in the browser.
  * @param params The path parameters of that page, in the browser.
+ * @param pattern The pattern of that page's route, in the browser.
  */
 export function within(
 	reach: Reach,
 	children: ReactElement,
 	page?: string,
 	params: Readonly<Record<string, string>> = reach.params,
+	pattern: string = reach.pattern,
 ): ReactElement {
 	return withNavigation(
 		reach.navigation,
@@ -67,7 +71,15 @@ export function within(
 					createElement(
 						PageContext.Provider,
 						{ value: page },
-						createElement(ParamsContext.Provider, { value: params }, children),
+						createElement(
+							ParamsContext.Provider,
+							{ value: params },
+							createElement(
+								PatternContext.Provider,
+								{ value: pattern },
+								children,
+							),
+						),
 					),
 				),
 			),
@@ -166,6 +178,27 @@ export function useParams<Params = Record<string, string>>(): Readonly<
 	}
 
 	return params as Readonly<ParamsOf<Params>>;
+}
+
+/**
+ * Returns the pattern of the route of the component's page, in Bartok's
+ * notation: `/links/{slug}` on the page `links/[slug].page.tsx`, at every
+ * URL of the page. A layout's component is rendered for many pages, and
+ * the pattern identifies the page. With localized routes, a language
+ * switcher in a layout passes it to `site.alternates()`:
+ * `site.alternates(usePattern<Pattern>(), useParams())`.
+ *
+ * The type parameter is the type of the result. `Pattern` from the
+ * generated routes is the union of the pages' patterns. Nothing checks it
+ * against the page that the component is rendered on.
+ */
+export function usePattern<Pattern extends string = string>(): Pattern {
+	const pattern = useContext(PatternContext);
+	if (pattern === undefined) {
+		throw new Error("usePattern() was called outside a page");
+	}
+
+	return pattern as Pattern;
 }
 
 /**

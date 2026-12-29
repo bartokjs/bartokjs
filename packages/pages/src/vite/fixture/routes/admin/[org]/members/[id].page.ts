@@ -5,7 +5,10 @@ import type { Levels } from "../../../../routes.gen.ts";
 type Level = Levels["admin/[org]/members/[id].page"];
 
 // A page with hooks of its own, which run after those of its layouts.
-export const serverHooks = chain().derive("stamp", () => "stamped");
+export const serverHooks = chain<Level["outside"]>().derive("stamp", (ctx) => {
+	void [ctx.params.org, ctx.params.id, ctx.locals.org.id, ctx.region];
+	return "stamped";
+});
 
 export function serverLoad(ctx: Level["ctx"]) {
 	return {

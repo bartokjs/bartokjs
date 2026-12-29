@@ -40,49 +40,67 @@ const cl2 = hl2.refine("locals", further(2, l2.serverBeforeLoad));
 const hp2 = chain<Within<"/admin/{org}/members/{id}"> & Outside>().use(cl2).beforeHandler(entering(3)).use(p2.serverHooks);
 
 /**
- * The types of each page and layout: the context of its before-load and of
- * its load, its component's props, and its `head`.
+ * The types of each page and layout: the context that its hooks start from
+ * (`chain<Levels["layout"]["outside"]>()`), the context of its before-load
+ * and of its load, its component's props, and its `head`.
  */
 export interface Levels {
 	"layout": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
 		before: CtxOf<typeof hl0> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof hl0> & { params: PathParams<"/"> };
 		props: typeof l0.common;
 		head: HeadOf<Levels["layout"]["props"], PathParams<"/">>;
 	};
 	"admin/layout": {
+		outside: CtxOf<typeof hl0> & { params: PathParams<"/admin/{org}"> };
 		before: CtxOf<typeof hl0> & { params: PathParams<"/admin/{org}"> };
 		ctx: CtxOf<typeof cl1> & { params: PathParams<"/admin/{org}"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["admin/layout"]["props"], PathParams<"/admin/{org}">>;
 	};
 	"admin/[org]/layout": {
+		outside: CtxOf<typeof cl1> & { params: PathParams<"/admin/{org}"> };
 		before: CtxOf<typeof hl2> & { params: PathParams<"/admin/{org}"> };
 		ctx: CtxOf<typeof cl2> & { params: PathParams<"/admin/{org}"> };
 		props: Levels["admin/layout"]["props"] & DataOf<typeof l2.serverLoad>;
 		head: HeadOf<Levels["admin/[org]/layout"]["props"], PathParams<"/admin/{org}">>;
 	};
 	"(home).page": {
+		outside: CtxOf<typeof hl0> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof hl0> & { params: PathParams<"/"> };
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["(home).page"]["props"], PathParams<"/">>;
 	};
 	"admin/[org]/(org).page": {
+		outside: CtxOf<typeof cl2> & { params: PathParams<"/admin/{org}"> };
 		ctx: CtxOf<typeof cl2> & { params: PathParams<"/admin/{org}"> };
 		props: Levels["admin/[org]/layout"]["props"] & DataOf<typeof p1.serverLoad>;
 		head: HeadOf<Levels["admin/[org]/(org).page"]["props"], PathParams<"/admin/{org}">>;
 	};
 	"admin/[org]/members/[id].page": {
+		outside: CtxOf<typeof cl2> & { params: PathParams<"/admin/{org}/members/{id}"> };
 		ctx: CtxOf<typeof hp2> & { params: PathParams<"/admin/{org}/members/{id}"> };
 		props: Levels["admin/[org]/layout"]["props"] & DataOf<typeof p2.serverLoad>;
 		head: HeadOf<Levels["admin/[org]/members/[id].page"]["props"], PathParams<"/admin/{org}/members/{id}">>;
 	};
 	"[...rest].page": {
+		outside: CtxOf<typeof hl0> & { params: PathParams<"{+rest}"> };
 		ctx: CtxOf<typeof hl0> & { params: PathParams<"{+rest}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p3.serverLoad>;
 		head: HeadOf<Levels["[...rest].page"]["props"], PathParams<"{+rest}">>;
 	};
 }
+
+/**
+ * The pattern of each page's route. `usePattern<Pattern>()` returns the
+ * pattern of the page that a component is rendered on.
+ */
+export type Pattern =
+	| "/"
+	| "/admin/{org}"
+	| "/admin/{org}/members/{id}"
+	| "{+rest}";
 
 /** The pages' routes, for the server. */
 export const pages = plugin<Outside>()

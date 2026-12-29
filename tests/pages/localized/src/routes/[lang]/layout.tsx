@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
-import { Link, useLocation } from "@bartokjs/react";
+import { Link, useLocation, useParams, usePattern } from "@bartokjs/react";
 import { site } from "../../addresses.ts";
-import type { Levels } from "../../routes.react.gen.ts";
+import type { Levels, Pattern } from "../../routes.react.gen.ts";
 
 type Level = Levels["[lang]/layout"];
 
@@ -23,6 +23,9 @@ export default function Layout(
 	// The addresses as this page links to them: one on another host has
 	// this page's port.
 	const here = site.at(useLocation().current);
+	// The page that is shown, in each of its languages. A layout is around
+	// many pages, and the pattern says which one this is.
+	const languages = here.alternates(usePattern<Pattern>(), useParams());
 	// For the tests, which wait for the browser to have taken the page over.
 	useEffect(() => {
 		document.body.classList.add("hydrated");
@@ -59,6 +62,15 @@ export default function Layout(
 					Nowhere
 				</Link>
 			</nav>
+			<ul id="languages">
+				{languages.map(({ params, href }) => (
+					<li key={params.lang}>
+						<Link id={`switch-${params.lang}`} href={href}>
+							{params.lang}
+						</Link>
+					</li>
+				))}
+			</ul>
 			{props.children}
 		</div>
 	);

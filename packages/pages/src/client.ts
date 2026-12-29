@@ -116,6 +116,13 @@ export interface ClientBeforeLoadContext<
 /** A page in the browser's generated routes. */
 export interface ClientRoute {
 	/**
+	 * The pattern of the page's route, in Bartok's notation
+	 * (`/links/{slug}`). The renderer's `usePattern()` returns it on the
+	 * page. The generated routes have it for every page. Without it, the
+	 * hook returns an empty string.
+	 */
+	readonly pattern?: string;
+	/**
 	 * Functions that import the modules of the page's layouts, the
 	 * outermost first. Each resolves to a `LevelModule`, but the type does
 	 * not declare that. A module can have none of the exports that the
@@ -346,17 +353,22 @@ export interface Client {
 	 * in `complete()`, once the renderer has hydrated the page, because the
 	 * server rendered the page without them.
 	 *
+	 * The result is a URL for a full page load when the server redirects
+	 * the document's path (`find.redirect()`), such as a page's own path
+	 * when the page has another address in that language. The server never
+	 * sends a document at such a path. A static file host sends its
+	 * `404.html` there, which is not the page at the redirect's target.
+	 *
 	 * @param rendered Whether the document has the rendered page. When it
 	 * does not (a shell with the page's data), there is nothing to hydrate,
 	 * so the browser's load functions run before the page is shown. One of
 	 * them can redirect, and the result is then the page at the redirect's
 	 * target, or a URL for a full page load.
 	 */
-	adopt(payload: PagePayload, url: string, rendered?: true): Promise<Shown>;
 	adopt(
 		payload: PagePayload,
 		url: string,
-		rendered: boolean,
+		rendered?: boolean,
 	): Promise<Shown | Leave>;
 	/**
 	 * Runs the browser's load functions for the page that is shown, with
@@ -1071,16 +1083,6 @@ export function createClient(options: ClientOptions): Client {
 		return { ok: true };
 	}
 
-	function adopt(
-		payload: PagePayload,
-		url: string,
-		rendered?: true,
-	): Promise<Shown>;
-	function adopt(
-		payload: PagePayload,
-		url: string,
-		rendered: boolean,
-	): Promise<Shown | Leave>;
 	async function adopt(
 		payload: PagePayload,
 		url: string,
@@ -1094,8 +1096,21 @@ export function createClient(options: ClientOptions): Client {
 			);
 		}
 
+		const at = new URL(url);
+		// A path that the server redirects, such as a page's own path where
+		// its address is another. The server sends no document there. A
+		// host of files sends the one that it has for a path without a
+		// file, which is not the page of the address: the browser loads
+		// that, as it would after the server's redirect.
+		if (
+			at.origin === origin &&
+			find.redirect?.(at.pathname, at.search) !== undefined
+		) {
+			return { leave: addressOf(at).href };
+		}
+
 		// A host of files may have the document at the URL with a slash.
-		url = addressOf(new URL(url)).href;
+		url = addressOf(at).href;
 		const [layouts, page] = await modulesOf(route);
 		let adopted: Shown = { url, layouts, page, payload };
 		if (!rendered && !payload.failure) {

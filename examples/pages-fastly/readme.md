@@ -7,6 +7,8 @@ pnpm install
 pnpm dev
 ```
 
+With pnpm 12, a plain `pnpm install` ends with `ERR_PNPM_IGNORED_BUILDS`: `@fastly/js-compute` and `esbuild` have install scripts, and pnpm runs one only when the project allows it. The script of `@fastly/js-compute` downloads Wasmtime, which Fastly's compiler runs. `pnpm install --allow-build=@fastly/js-compute --allow-build=esbuild` allows both, and writes that choice into a `pnpm-workspace.yaml`.
+
 `pnpm dev` starts Vite's development server on port 5173. It needs the [Fastly CLI](https://www.fastly.com/documentation/reference/cli/), and it doesn't need a Fastly account.
 
 | Page            | What it shows                                                                                    |

@@ -24,7 +24,7 @@ A page or a layout can export:
 - `clientLoad(context)`: loads the level's data in the browser. Its return value replaces the server's data. See [Loading data in the browser](loading-data-in-the-browser.md).
 - `clientBeforeLoad(context)` (layouts only): the browser's before-load function. It runs in the browser before the request to the server, and before any load function. See [Loading data in the browser](loading-data-in-the-browser.md).
 - `serverBeforeLoad(ctx)` (layouts only): runs before the inner levels. Its return value is in their `ctx.locals`.
-- `serverHooks`: a Bartok chain for the routes of the pages under the level. A Bartok plugin that wasn't written for pages works here unchanged, if it's a chain. A plugin with a [route hook](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/route-hooks.md), such as `cors()`, isn't a chain. Use it in the app, before `pages`. A hook's response is handled like this:
+- `serverHooks`: a Bartok chain for the routes of the pages under the level. A Bartok plugin that wasn't written for pages works here unchanged, if it's a chain. A plugin with a [route hook](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/route-hooks.md), such as `cors()`, isn't a chain. Use it in the app, before `pages`. A chain of your own starts from `Levels["…"]["outside"]`; see [A guard in a layout's hooks](#a-guard-in-a-layouts-hooks). A hook's response is handled like this:
   - A refusal (`refusal(401, data)`, from `@bartokjs/pages`) is a failure of the level, as `refused(401, data)` is when a load function returns it. A hook can only stop a request with a response, so `refused()` doesn't work in a hook, and `refusal()` returns a response. The level's `Boundary` receives the status and the data, both for a page and for its data. The data is sent to the browser, so it has to be something that a visitor may see, and something that devalue can serialize. `refusal()` accepts the response's headers as its third argument, and the page's response includes them. On a route that isn't a page's, a refusal is an empty response with that status and those headers.
   - A named error (`fail(ctx, "tooManyRequests", 429, details)`) is a failure of the level too. Bartok's own plugins and plugins from packages respond with named errors, because they weren't written for pages. The level's `Boundary` receives the status and, as its data, `{ name, details }` (`NamedFailure`). Both are sent to the browser, so the details have to be something that a visitor may see, and something that devalue can serialize. The error's headers are kept. A hook that you write for your pages can return `refusal()` instead, which needs no name.
   - A redirect (`redirect()` from `bartokjs`, or another typed response with a status of 301, 302, 303, 307, or 308, and a `location`) is an ordinary redirect for a page. The `redirect()` of `@bartokjs/pages` is an outcome, which a load function or a server form returns. It doesn't work in a hook, because a hook can only stop a request with a response. The data route reports it in its body and keeps the other headers, and the browser navigates there without a full page load.
@@ -40,3 +40,35 @@ A page or a layout can export:
   - **In development, the browser receives what was thrown on the server**, and shows it over the page in the error overlay of Vite's client. It shows the message and the stack trace, with the locations in the original source files, for a hook, a before-load function, a load function, a component that the server renders, a server form, a mutation, and a query. (When Vite itself runs on Bun or on Deno, the stack trace has the lines of Vite's transformed code, unless Vite's module runner is configured to map them itself: `sourcemapInterceptor: "prepareStackTrace"` in the `runnerOptions` of the server's environment. Otherwise, the module runner leaves the mapping to the runtime, and Bun and Deno don't do it.) The page under the overlay is the boundary, as it will be in the built app, where the thrown value never leaves the server.
 - `head`: the title and the tags that the level adds to the document's head. It's an object (`{ title, description, canonical, "og:title", htmlAttributes, bodyAttributes, htmlClassNames, bodyClassNames, elements }`), or a function that returns one from the props of the level's component and from the page's location: `(props, { url, params }) => ({ title: props.name })`. It isn't a component, and it can't call hooks: The server and the browser both call it, with the same data, before anything is rendered. `Levels["…"]["head"]` is its type for a level, with the level's props and the parameters of its path. Use it for the export: A function's `props` and `params` then have their types, and a misspelled property of an object is an error. `HeadOf` is the type without the level's props and parameters, and `HeadProps` is the type of the object alone, for a function of your own that creates one. A head that such a function returns is already checked, so `export const head = pageHead({ … })` needs no annotation. An inner level's head overrides an outer level's, tag by tag. A script in its `elements` is written unchanged, and before the style sheets if it has no `async`, `defer`, or `type`. See [Running a script before the first paint](running-a-script-before-the-first-paint.md).
 - `boundaryHead`: the same for the level's `Boundary`, while the boundary is shown. Its props are the boundary's (`{ status, data }`, and `error` for a value that was thrown in the browser). The levels outside the failed level add their `head` as usual, and the levels from the failed one inward add nothing. Its type is `BoundaryHead`.
+
+## A guard in a layout's hooks
+
+A layout's `serverHooks` run for the pages under the layout, for their data, and for the server functions in the layout's folder. A hook there can require a signed-in user for all of them, and add the user to the context:
+
+```tsx
+// src/routes/admin/layout.tsx
+import { refusal } from "@bartokjs/pages";
+import { chain } from "bartokjs";
+import type { Levels } from "../../routes.gen.ts";
+import { userOf } from "../../users.server.ts";
+
+type Level = Levels["admin/layout"];
+
+export const serverHooks = chain<Level["outside"]>().derive(
+  "admin",
+  async (ctx) => {
+    const user = await userOf(ctx.request);
+    if (!user) return refusal(401);
+    return user.admin ? user : refusal(403);
+  },
+);
+
+export function serverLoad(ctx: Level["ctx"]) {
+  return { adminName: ctx.admin.name };
+}
+```
+
+- **The chain starts from `Levels["…"]["outside"]`**, for a page's hooks as for a layout's. It's the context outside the level: what the app adds before `pages` (see [The app's context in the pages' types](app-context.md)), what the hooks of the layouts outside added, the `locals` of their before-load functions, and the parameters of the level's own path. A layout in `households/[household]` has `ctx.params.household` in its hooks.
+- **`Levels["…"]["before"]` and `Levels["…"]["ctx"]` don't work for the chain.** Both include what the level's own hooks add, so a chain that starts from one of them depends on its own type. TypeScript reports that in the generated routes, and not in the layout: `'hl1' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer`.
+- **A plugin's chain needs no type from the generated routes**: `export const serverHooks = chain().use(cookie())`.
+- **What the hooks add is in the types of the level and of the levels inside it**: `ctx.admin` in the before-load function and the load function above, and in those of every page under the layout.

@@ -19,41 +19,49 @@ export const hooks = [];
  */
 export const routes = [
 	{
+		pattern: "/",
 		layouts: [l0],
 		page: () => import("./routes/(home).page.tsx"),
 		data: true,
 	},
 	{
+		pattern: "/broken",
 		layouts: [l0],
 		page: () => import("./routes/broken/(broken).page.tsx"),
 		data: false,
 	},
 	{
+		pattern: "/crash",
 		layouts: [l0],
 		page: () => import("./routes/crash/(crash).page.tsx"),
 		data: false,
 	},
 	{
+		pattern: "/guestbook",
 		layouts: [l0],
 		page: () => import("./routes/guestbook/(guestbook).page.tsx"),
 		data: true,
 	},
 	{
+		pattern: "/held",
 		layouts: [l0],
 		page: () => import("./routes/held/(held).page.tsx"),
 		data: false,
 	},
 	{
+		pattern: "/markup",
 		layouts: [l0],
 		page: () => import("./routes/markup/(markup).page.tsx"),
 		data: true,
 	},
 	{
+		pattern: "/slow",
 		layouts: [l0],
 		page: () => import("./routes/slow/(slow).page.tsx"),
 		data: false,
 	},
 	{
+		pattern: "{+notFound}",
 		layouts: [l0],
 		page: () => import("./routes/[...notFound].page.tsx"),
 		data: true,

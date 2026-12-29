@@ -489,6 +489,48 @@ function suite(renderer: string, dev: boolean) {
 			expect(errors).toEqual([]);
 		});
 
+		test("a layout links to the page that is shown in each of its languages, by the page's pattern", async () => {
+			const switcher = () =>
+				page.evaluate(() =>
+					[...document.querySelectorAll("#languages a")].map((link) => [
+						link.textContent,
+						link.getAttribute("href"),
+					]),
+				);
+			const other = `//fr.localhost:${port}`;
+
+			// The server renders the layout with the pattern of the request's
+			// page.
+			const served = await get("/tr/urunler/5");
+			expect(/<a[^>]*id="switch-en"[^>]*>/.exec(served.html)?.[0]).toContain(
+				`href="/products/5"`,
+			);
+
+			await open("/tr/urunler/5");
+			expect(await switcher()).toEqual([
+				["en", "/products/5"],
+				["tr", "/tr/urunler/5"],
+				["fr", other + "/products/5"],
+			]);
+
+			// Another page, of which the layout is told nothing but this.
+			await page.click("#to-about");
+			await expect.poll(heading).toBe("Hakkında");
+			expect(await switcher()).toEqual([
+				["en", "/about"],
+				["tr", "/tr/hakkinda"],
+				["fr", other + "/a-propos"],
+			]);
+
+			await page.click("#switch-en");
+			await expect.poll(heading).toBe("About");
+			expect(new URL(page.url()).pathname).toBe("/about");
+			expect(await language()).toBe("en");
+
+			expect(await kept()).toBe(true);
+			expect(errors).toEqual([]);
+		});
+
 		test("a link to a page's own path goes to the page's address, without a request for the path", async () => {
 			await open("/tr");
 			await expect.poll(heading).toBe("Home");

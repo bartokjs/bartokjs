@@ -5,10 +5,10 @@ Bartok is newer than what a coding agent learned from, so an agent that's asked 
 ```text
 Start a new Bartok project in ./my-app.
 Read https://bartokjs.dev/docs/starting-with-a-coding-agent.md first,
-and follow it.
+and follow it. It has you copy one of Bartok's examples with `npx giget`.
 ```
 
-Add what you already know to the prompt: an API or an app with pages, where it runs, React or Preact. The agent asks about the rest.
+Add what you already know to the prompt: an API or an app with pages, where it runs, React or Preact. The agent asks about the rest. The prompt names `npx giget` because an agent may refuse to run a command that it only found on a web page, or stop to ask you about it.
 
 The rest of this page is written for the agent.
 
@@ -56,24 +56,24 @@ Some of these need one more step:
 ## 2. Make it the user's project
 
 - Change `name` in `package.json`. It's `@bartokjs/example-<example>` in the copy.
-- Install the dependencies with the package manager that the user prefers.
 - Read the copy's `readme.md`. It lists the example's commands, and what each file does.
+- Install the dependencies with the package manager that the user prefers. With pnpm 12, the examples for Cloudflare Workers and for Fastly Compute need a flag for their dependencies' install scripts, and the copy's `readme.md` has the command. On the first day after a Bartok release, pnpm 12 also writes `minimumReleaseAgeExclude` entries into a `pnpm-workspace.yaml`. Those are its exceptions for packages that are less than a day old, and the install succeeds.
 
 The examples other than `starter` are small apps: a link shortener, or an API for notes. Keep the example's routes and pages until the user's first one works, and then remove them.
 
 To render an app with pages with Preact, make these changes before you install:
 
-- In `package.json`, replace `@bartokjs/react`, `react`, and `react-dom` with `@bartokjs/preact` and `preact`. `@bartokjs/preact` has the same version as `@bartokjs/pages`. Replace `@vitejs/plugin-react`, `@types/react`, and `@types/react-dom` with `@preact/preset-vite`.
+- In `package.json`, replace `@bartokjs/react` with `@bartokjs/preact`, which has the same version as `@bartokjs/pages`. Remove `react`, `react-dom`, `@vitejs/plugin-react`, `@types/react`, and `@types/react-dom`. Then add `preact` as a dependency and `@preact/preset-vite` as a development dependency with the package manager, which chooses their versions and installs everything: `pnpm add preact` and `pnpm add -D @preact/preset-vite`.
 - In `vite.config.ts`, import `pages` from `@bartokjs/preact/vite`, and replace React's plugin with `preact()` from `@preact/preset-vite`.
 - In `tsconfig.json`, add `"jsxImportSource": "preact"` next to `"jsx": "react-jsx"`.
 - In `src`, import `Link` and the hooks for pages from `@bartokjs/preact`, `useState` and the other hooks from `preact/hooks`, and the type `ComponentChildren` from `preact` in place of `ReactNode`. A text field's `onChange` becomes `onInput`.
-- In `AGENTS.md`, replace "React" with "Preact", and `@bartokjs/react` with `@bartokjs/preact`.
+- In `AGENTS.md` and in `readme.md`, replace "React" with "Preact", and `@bartokjs/react` with `@bartokjs/preact`. The readme also describes React's plugin and React's production build, which the copy no longer has.
 
 Don't edit `src/routes.gen.ts` and `src/routes.client.gen.ts`. Vite generates both again when it starts, with the new renderer.
 
 ## 3. Check that it runs
 
-Start the project with the command that its `readme.md` gives for development, and request a route or a page. Then run the `test` script, which type-checks the project. Fix what fails before you add anything.
+Start the project with the command that its `readme.md` gives for development, and request a route or a page. Take the server's address from the command's output, and not from the readme: When the port is taken, Vite listens on the next one, and the request would go to whatever has the readme's port, such as another copy of the same example. Then run the `test` script, which type-checks the project. Fix what fails before you add anything.
 
 ## 4. Read the installed docs before you write code
 
