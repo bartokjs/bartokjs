@@ -256,7 +256,7 @@ describe("the server functions of a build", () => {
 		await past.builder.buildApp();
 		expect(await past.served()).toEqual(["purge", "save", "send"]);
 		expect(warned).toEqual([
-			"src/actions.ts: `purge` was to be kept until 2020-01-31. Delete it if no open tab uses it any more, or set a later date",
+			"warning: src/actions.ts: `purge` was to be kept until 2020-01-31. Delete it if no open tab uses it any more, or set a later date",
 		]);
 	});
 

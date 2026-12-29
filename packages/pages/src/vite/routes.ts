@@ -930,7 +930,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			for (const made of scanner.scan()) {
 				if (!isPastKeeping(made)) continue;
 				config.logger.warn(
-					`${made.file}: \`${made.name}\` was to be kept until ${made.keepUntil}. Delete it if no open tab uses it any more, or set a later date`,
+					`warning: ${made.file}: \`${made.name}\` was to be kept until ${made.keepUntil}. Delete it if no open tab uses it any more, or set a later date`,
 				);
 			}
 		},
@@ -1035,7 +1035,7 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 				if (!spa) return;
 				if (!/\bid\s*=\s*["']?root\b/.test(html)) {
 					config.logger.warn(
-						"index.html has no element with the ID `root`. The browser entry renders the pages into it",
+						"warning: index.html has no element with the ID `root`. The browser entry renders the pages into it",
 					);
 				}
 				if (html.includes(HEAD_END_NAME)) return;
