@@ -22,7 +22,8 @@ See [Setup](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/s
 `@bartokjs/react` exports:
 
 - `Link` is a link that navigates to a page of the app without a full page load. It renders an `<a>` and accepts the props of an `<a>`, and these:
-  - `replace` and `scroll`, the navigation's options.
+  - `replace`: with `true`, the navigation replaces the current history entry, where it otherwise adds one.
+  - `scroll`: with `false`, the page keeps its scroll position and the focus. That's for a change that the visitor sees as a change within one page, such as a tab or a filter. Otherwise, the new page is at its top, or at the element that the URL's fragment names.
   - `prefetch`: when the page's modules are prefetched, before a click. The default is `"hover"`.
     - `"eager"`: as soon as the link is in the document.
     - `"viewport"`: when the link first enters the viewport.

@@ -14,7 +14,7 @@ addEventListener("keydown", (event) => {
 });
 ```
 
-- `navigate(url, options)` navigates like a clicked `Link`, with the options `replace` and `scroll`. It returns a promise of whether the page was shown.
+- `navigate(url, options)` navigates like a clicked `Link`, with the options `replace` and `scroll`. `replace: true` replaces the current history entry, where the navigation otherwise adds one. `scroll: false` keeps the scroll position and the focus, for a change that the visitor sees as a change within one page, such as a tab or a filter. It returns a promise of whether the page was shown.
 - `location()` returns `current`, the URL of the page that's shown, and `pending`, the URL of the page that's being navigated to.
 - `subscribe(listener)` calls the listener when the location changes, and returns a function that unsubscribes.
 - `prefetch(url)` imports the modules of a URL's page before a navigation.
