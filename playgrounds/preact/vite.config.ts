@@ -18,6 +18,7 @@ const sources: [name: string, file: string][] = [
 	["@bartokjs/pages", "pages/src/index.ts"],
 	["@bartokjs/preact/server", "preact/src/server.ts"],
 	["@bartokjs/preact/server-suspense", "preact/src/server-suspense.ts"],
+	["@bartokjs/preact/browser-suspense", "preact/src/browser-suspense.ts"],
 	["@bartokjs/preact/browser", "preact/src/browser.ts"],
 	["@bartokjs/preact", "preact/src/index.ts"],
 ];

@@ -20,8 +20,10 @@ import type * as p0 from "./routes/(home).page.tsx";
 import type * as p1 from "./routes/intl/[lang]/(home).page.tsx";
 import type * as p2 from "./routes/intl/[lang]/about.page.tsx";
 import type * as p3 from "./routes/private/(private).page.tsx";
-import type * as p4 from "./routes/users/[id].page.tsx";
-import type * as p5 from "./routes/[...notFound].page.tsx";
+import type * as p4 from "./routes/shop/[lang]/(home).page.tsx";
+import type * as p5 from "./routes/shop/[lang]/[...missing].page.tsx";
+import type * as p6 from "./routes/users/[id].page.tsx";
+import type * as p7 from "./routes/[...notFound].page.tsx";
 
 // Each level's chain: its hooks and its before-load, after the chains of
 // the levels around it.
@@ -74,10 +76,24 @@ export interface Levels {
 		props: Levels["private/layout"]["props"];
 		head: HeadOf<Levels["private/(private).page"]["props"], PathParams<"/private">>;
 	};
+	"shop/[lang]/(home).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/shop/{lang}"> };
+		ctx: CtxOf<typeof base> & { params: PathParams<"/shop/{lang}"> };
+		props: Levels["layout"]["props"] & DataOf<typeof p4.clientLoad>;
+		client: ClientLoadContext<PathParams<"/shop/{lang}">, {}, {}>;
+		head: HeadOf<Levels["shop/[lang]/(home).page"]["props"], PathParams<"/shop/{lang}">>;
+	};
+	"shop/[lang]/[...missing].page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/shop/{lang}{+missing}"> };
+		ctx: CtxOf<typeof base> & { params: PathParams<"/shop/{lang}{+missing}"> };
+		props: Levels["layout"]["props"] & DataOf<typeof p5.clientLoad>;
+		client: ClientLoadContext<PathParams<"/shop/{lang}{+missing}">, {}, {}>;
+		head: HeadOf<Levels["shop/[lang]/[...missing].page"]["props"], PathParams<"/shop/{lang}{+missing}">>;
+	};
 	"users/[id].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/users/{id}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/users/{id}"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p4.clientLoad>;
+		props: Levels["layout"]["props"] & DataOf<typeof p6.clientLoad>;
 		client: ClientLoadContext<PathParams<"/users/{id}">, {}, {}>;
 		head: HeadOf<Levels["users/[id].page"]["props"], PathParams<"/users/{id}">>;
 	};
@@ -98,6 +114,8 @@ export type Pattern =
 	| "/intl/{lang}"
 	| "/intl/{lang}/about"
 	| "/private"
+	| "/shop/{lang}"
+	| "/shop/{lang}{+missing}"
 	| "/users/{id}"
 	| "{+notFound}";
 
@@ -151,8 +169,30 @@ export const pages = plugin()
 	)
 	.use(
 		page({
-			pattern: "/users/{id}",
+			pattern: "/shop/{lang}",
 			id: 4,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/shop/[lang]/(home).page.tsx"),
+			data: false,
+			mode: "client",
+		}),
+	)
+	.use(
+		page({
+			pattern: "/shop/{lang}{+missing}",
+			id: 5,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/shop/[lang]/[...missing].page.tsx"),
+			data: false,
+			mode: "client",
+		}),
+	)
+	.use(
+		page({
+			pattern: "/users/{id}",
+			id: 6,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/users/[id].page.tsx"),
@@ -163,7 +203,7 @@ export const pages = plugin()
 	.use(
 		page({
 			pattern: "{+notFound}",
-			id: 5,
+			id: 7,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/[...notFound].page.tsx"),

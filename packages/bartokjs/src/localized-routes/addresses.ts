@@ -51,13 +51,16 @@ export interface Address {
 	 */
 	language?: string;
 	/**
-	 * Whether the address is no page of its own: `localizedRoutes()`
-	 * redirects a `GET` request for it to the route's address in the
-	 * language that the client prefers, by the request's `Accept-Language`
-	 * header. Such an address has no `params`, and `href()` and
-	 * `alternates()` leave it out.
+	 * Whether the address is for every language. With `true`,
+	 * `localizedRoutes()` redirects a `GET` request for it to the route's
+	 * address in the language that the client prefers, by the request's
+	 * `Accept-Language` header. With `"in-place"`, the route responds at
+	 * the address itself, with the `params` of its address in that
+	 * language, and without a redirect: for a page that has no address of
+	 * its own for a path, such as a 404 page. Such an address has no
+	 * `params`, and `href()` and `alternates()` leave it out.
 	 */
-	negotiated?: boolean;
+	negotiated?: boolean | "in-place";
 	/**
 	 * Functions for the query strings of the address, where they are not
 	 * written as the route reads them. Without it, a query string is the

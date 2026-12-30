@@ -10,6 +10,8 @@ export default defineConfig([
 			// The server's half for pages with parts that wait
 			"server-suspense": "./src/server-suspense.ts",
 			browser: "./src/browser.ts",
+			// The browser's half for the same pages
+			"browser-suspense": "./src/browser-suspense.ts",
 			// The plugin for Vite
 			vite: "./src/vite.ts",
 		},

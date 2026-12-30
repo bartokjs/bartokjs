@@ -1,6 +1,12 @@
 // How a component of Preact reaches the navigation: a context that both
 // halves of the renderer put around a page.
-import { createContext, h, type VNode } from "preact";
+import {
+	createContext,
+	h,
+	type ComponentChildren,
+	type ComponentType,
+	type VNode,
+} from "preact";
 import { useContext, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import {
 	actionOf,
@@ -32,6 +38,39 @@ const ParamsContext = createContext<
 >(undefined);
 // The pattern of that page's path.
 const PatternContext = createContext<string | undefined>(undefined);
+
+/**
+ * What `<ClientOnly>` asks the browser's half of the renderer. The server's
+ * half has none.
+ */
+export interface Browser {
+	/**
+	 * Returns whether the page is on the screen: `false` until the browser
+	 * has hydrated the server's page, and `true` from the start for a page
+	 * that the browser renders by itself.
+	 */
+	mounted(): boolean;
+	/**
+	 * The `Suspense` of `preact/compat`, in an app whose parts wait
+	 * (`suspense: true`).
+	 */
+	Suspense?: ComponentType<{
+		fallback: ComponentChildren;
+		children?: ComponentChildren;
+	}>;
+}
+
+const BrowserContext = createContext<Browser | undefined>(undefined);
+
+/** Wraps an element in the context that `<ClientOnly>` reads. */
+export function inBrowser(browser: Browser, children: VNode<any>): VNode<any> {
+	return h(BrowserContext.Provider, { value: browser }, children);
+}
+
+/** Returns the browser's half of the renderer, or `undefined` on the server. */
+export function useBrowser(): Browser | undefined {
+	return useContext(BrowserContext);
+}
 
 /**
  * Wraps an element in the contexts that a page's components use: the

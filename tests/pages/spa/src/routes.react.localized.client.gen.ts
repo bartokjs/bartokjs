@@ -45,6 +45,18 @@ export const routes = [
 		data: false,
 	},
 	{
+		pattern: "/shop/{lang}",
+		layouts: [l0],
+		page: () => import("./routes/shop/[lang]/(home).page.tsx"),
+		data: false,
+	},
+	{
+		pattern: "/shop/{lang}{+missing}",
+		layouts: [l0],
+		page: () => import("./routes/shop/[lang]/[...missing].page.tsx"),
+		data: false,
+	},
+	{
 		pattern: "/users/{id}",
 		layouts: [l0],
 		page: () => import("./routes/users/[id].page.tsx"),

@@ -58,6 +58,7 @@ The server entry, the browser entry, and the pages are the same as with React.
 
 - `LinkContainer` is a `<div>` for HTML that isn't written with `Link`. Inside it, a plain link to one of the app's pages navigates without a full page load, by the same rules as a `Link`. It accepts `replace`, `scroll`, `prefetch` (`"hover"`, `"tap"`, or `"never"`), and `preload`. For HTML from the server, such as rendered Markdown or an article from a CMS, use `Markup`, which is a `LinkContainer` too.
 - `Markup` is a `<div>` that shows the HTML of a `markup()` value, which a load function returned: `<Markup value={props.body} />`. A server-rendered document contains the HTML once, in this element, and the page's data doesn't repeat it. It accepts the props of a `LinkContainer`, and handles the links in the HTML the same way. See [HTML in a page's data](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/html-in-a-pages-data.md) for the details.
+- `ClientOnly` renders its children in the browser only: `<ClientOnly fallback={<p>Loading…</p>}><Map /></ClientOnly>`. The server renders `fallback` in their place, and the browser renders the children after it has hydrated the page. With the `suspense` option, it's also a `<Suspense>` boundary with the same fallback; see [Suspense](#suspense). The children can be a function, which is called in the browser alone. See [Rendering a part of a page in the browser only](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/rendering-modes.md#rendering-a-part-of-a-page-in-the-browser-only) for the details.
 - `useLocation()` returns `current`, the URL of the component's page, and `pending`, the URL of the page that's being navigated to. `current` is the page's own URL from the page's first render on.
 - `useParams()` returns the path parameters of the component's page, percent-decoded: `const { slug } = useParams<Levels["links/[slug].page"]>();` on the page `links/[slug].page.tsx`. The type parameter is a page's or a layout's type from the generated routes, and the hook returns that level's parameters, so a renamed parameter is a type error. `useParams<{ slug: string }>()` also compiles, with a type that nothing checks. Neither form checks that the component is rendered on that page.
 - `usePattern()` returns the pattern of the route of the component's page, in Bartok's notation: `/links/{slug}` on the page `links/[slug].page.tsx`, at every URL of the page. A layout's component is rendered for many pages, and the pattern identifies the page that's shown. `usePattern<Pattern>()` has the type `Pattern` from the generated routes, the union of the pages' patterns. With localized routes, a language switcher passes the pattern to `site.alternates()`; see [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/localized-routes.md#a-language-switcher).
@@ -74,7 +75,7 @@ The package has no component or hook for the document's head. A page or a layout
 
 `pages()` doesn't include Preact's Vite preset. Add `@preact/preset-vite` to the app's dev dependencies and to its plugins, before `pages()`.
 
-The package has three more entries. `@bartokjs/preact/server` and `@bartokjs/preact/browser` are the renderer's server half and its browser half, and each exports `renderer`. `@bartokjs/preact/server-suspense` is the server half for pages with parts that suspend. The generated routes import them, so an app's own code doesn't.
+The package has four more entries. `@bartokjs/preact/server` and `@bartokjs/preact/browser` are the renderer's server half and its browser half, and each exports `renderer`. `@bartokjs/preact/server-suspense` and `@bartokjs/preact/browser-suspense` are the two halves for an app with the `suspense` option. The generated routes import them, so an app's own code doesn't.
 
 ## Using libraries that are written for React
 
@@ -119,6 +120,7 @@ The server then waits for every part (`renderToStringAsync`) and sends the page 
 
 - Each part needs a `<Suspense>` around it. The server works without one, because Preact waits for the part anyway. The browser doesn't work without one: In development, Preact reports `Missing Suspense` there, and the page isn't hydrated.
 - A promise that's created during rendering is created again on every render. Create it outside the component, or in a component above the `<Suspense>`.
+- `ClientOnly` is a `<Suspense>` boundary with this option: A child that suspends shows the `fallback` of the `ClientOnly` around it. Without the option, `ClientOnly` doesn't load `preact/compat`, and a child that suspends needs a `<Suspense>` of its own inside it.
 
 ## Requirements
 

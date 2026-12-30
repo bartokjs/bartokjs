@@ -1825,6 +1825,64 @@ function suite(renderer: string, mode: Mode) {
 			});
 		});
 
+		describe("a part that the browser alone renders (`ClientOnly`)", () => {
+			const SERVER = "Rendered on the server.";
+			const WAITING = "Waiting for the browser.";
+
+			test("is its fallback in the document, and nothing without one", async () => {
+				const { status, html } = await read("/only-browser");
+				expect(status).toBe(200);
+				expect(html).toContain(SERVER);
+				expect(html).toContain(WAITING);
+				expect(html).not.toContain("Rendered in the browser");
+				expect(html).not.toContain("loaded in the browser");
+				expect(html).not.toContain("No fallback.");
+			});
+
+			test("is rendered once the page is taken over, with a part that waits", async () => {
+				await open("/only-browser");
+				await sees("Rendered in the browser at /only-browser.");
+				await sees("This part was loaded in the browser.");
+				await sees("No fallback.");
+				expect(await page.locator("#where").count()).toBe(1);
+				expect(await page.locator("#late").count()).toBe(1);
+				// The page around it was the server's, and is the browser's.
+				await page.locator("#count").click();
+				await sees("Clicked: 1");
+				expect(errors).toEqual([]);
+			});
+
+			test("is rendered at once on a page that the browser navigates to", async () => {
+				await open("/only-browser/from");
+				await mark();
+				// Whatever is on the screen at any time, from now on.
+				await page.evaluate((fallback) => {
+					const seen = window as { fallbackSeen?: boolean };
+					seen.fallbackSeen = false;
+					new MutationObserver(() => {
+						if (document.body.innerText.includes(fallback)) {
+							seen.fallbackSeen = true;
+						}
+					}).observe(document.body, {
+						childList: true,
+						subtree: true,
+						characterData: true,
+					});
+				}, SERVER);
+				await page.locator("#to-only-browser").click();
+				await sees("Rendered in the browser at /only-browser.");
+				await sees("This part was loaded in the browser.");
+				await sees("No fallback.");
+				expect(
+					await page.evaluate(
+						() => (window as { fallbackSeen?: boolean }).fallbackSeen,
+					),
+				).toBe(false);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+		});
+
 		describe("a page that the browser renders", () => {
 			const titled = (title: string) =>
 				page.waitForFunction((wanted) => document.title === wanted, title);

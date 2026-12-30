@@ -24,6 +24,7 @@ import {
 	reserved,
 	type PageModule as AnyPageModule,
 } from "./pages.ts";
+import { withoutTrailingSlash } from "./payload.ts";
 
 type PageModule = AnyPageModule<Component>;
 
@@ -211,8 +212,13 @@ describe("a catch-all page under the language", () => {
 				);
 			});
 			const handle = createFetchHandler(routes.createHandler());
-			const ask = (path: string) => handle(new Request(ORIGIN + path));
-			const find = localizedFind(site, PATTERNS, "localhost");
+			const ask = (path: string, language?: string) =>
+				handle(
+					new Request(ORIGIN + path, {
+						headers: language ? { "accept-language": language } : {},
+					}),
+				);
+			const find = localizedFind(site, PATTERNS, "localhost", []);
 
 			const turkish = await ask("/tr/nope/x");
 			expect(turkish.status).toBe(404);
@@ -228,14 +234,50 @@ describe("a catch-all page under the language", () => {
 			});
 
 			// A path under no language: the page in the language without a
-			// prefix, and nothing where every language has one.
-			const other = await ask("/de/x");
-			expect(other.status).toBe(404);
+			// prefix, and in the visitor's language where every language
+			// has one. The data is at the path too, and the browser finds
+			// the page there by the visitor's languages.
 			const prefixed = !("prefix" in languages.en);
-			const document = await other.text();
-			if (prefixed) expect(document).toBe("");
-			else expect(document).toContain('<main lang="en">Not found');
-			expect(find("GET", "/de/x").found).toBe(!prefixed);
+			const turkishFirst = localizedFind(site, PATTERNS, "localhost", [
+				"tr-TR",
+				"en",
+			]);
+			for (const path of ["/de/x", "/de/x/", "/"]) {
+				// The home page of the language without a prefix.
+				if (path === "/" && !prefixed) continue;
+				const notFound = withoutTrailingSlash(path);
+				const other = await ask(path);
+				expect(other.status, path).toBe(404);
+				expect(other.headers.get("vary")).toBe(
+					prefixed ? "accept-language" : null,
+				);
+				expect(await other.text()).toContain('<main lang="en">Not found');
+				expect(find("GET", path), path).toEqual({
+					found: true,
+					data: 1,
+					params: { lang: "en", notFound },
+				});
+
+				const preferred = await ask(path, "tr-TR, tr;q=0.9, en;q=0.8");
+				expect(preferred.status).toBe(404);
+				const lang = prefixed ? "tr" : "en";
+				expect(await preferred.text()).toContain(`<main lang="${lang}">`);
+				const data = await ask(dataPath(path), "tr");
+				expect(data.headers.get("content-type")).toContain("json");
+				const payload: any = parse(await data.text());
+				expect(payload.params).toEqual({ lang, notFound });
+				expect(turkishFirst("GET", path)).toEqual({
+					found: true,
+					data: 1,
+					params: payload.params,
+				});
+			}
+			// A path that has a language has that one for every visitor.
+			expect(turkishFirst("GET", prefixed ? "/en/nope" : "/nope")).toEqual({
+				found: true,
+				data: 1,
+				params: { lang: "en", notFound: "/nope" },
+			});
 
 			// So a language switcher has the page's other languages.
 			expect(

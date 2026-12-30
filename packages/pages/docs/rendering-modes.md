@@ -33,4 +33,39 @@ The consequences:
 - **A client-rendered page is found by its path.** If one of the app's hooks before the pages rewrites a request to a `client` page that has no server data, the rewrite isn't followed: The browser doesn't know any page for the path that it's at.
 - A plugin that provides pages sets the mode in each page's entry: `{ pattern, page, layouts, mode: "client", data: true }`. It provides a file that isn't a page too, with `mode: "none"`, so that the server functions under the file's layouts are known to have no page.
 
+## Rendering a part of a page in the browser only
+
+`ClientOnly` is for a part of a hydrated page that only the browser can render, such as a map, a chart, or anything that reads `window`, `localStorage`, or the browser's time zone. The renderer exports it:
+
+```tsx
+import { lazy } from "react";
+import { ClientOnly } from "@bartokjs/react";
+
+const Map = lazy(() => import("../components/map.tsx"));
+
+export default function Office() {
+  return (
+    <main>
+      <h1>Our office</h1>
+      <ClientOnly fallback={<p>Loading the map…</p>}>
+        <Map center={[41.01, 28.98]} />
+      </ClientOnly>
+      <ClientOnly>{() => <p>Your time zone: {timeZone()}</p>}</ClientOnly>
+    </main>
+  );
+}
+
+function timeZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+```
+
+- **The server renders `fallback` in place of the children**, and nothing without a `fallback`. No child component runs on the server.
+- **The browser renders the children after it has hydrated the page.** A hydrated page's first render must match the server's HTML, so the first render has the fallback too.
+- **On a page that the browser navigates to, the children are rendered at once**, without the fallback.
+- **`ClientOnly` is a `Suspense` boundary with the same fallback.** A child that suspends, such as the `lazy()` component here, shows the fallback until it's ready. With Preact, `ClientOnly` is a `Suspense` boundary when `pages()` has `suspense: true`; see [Suspense](https://github.com/bartokjs/bartokjs/blob/main/packages/preact/readme.md#suspense) in the renderer's readme.
+- **Pass a function as the children when creating the content fails on the server.** An element is created where it's written, so `<p>{timeZone()}</p>` as a plain child calls `timeZone()` on the server too, and an expression that reads `window` throws there. The function is called in the browser alone.
+- **A module that the server can't import needs `lazy()`**, as the map here. `ClientOnly` doesn't remove an import from the server build, and the server never loads a lazy component's module inside it.
+- **Make the whole page client-rendered** when most of it depends on the browser. `ClientOnly` is for a part of a page whose other parts the server renders.
+
 Not available yet: a mode for a page that only the server renders, something to show in the root element before the script has run (the app's own CSS can do that for now, with `#root:empty::before`), layouts that the server renders around a page that it doesn't render, and a single load function that runs on both sides (a `serverLoad` and a `clientLoad` that call the same function do that for now).

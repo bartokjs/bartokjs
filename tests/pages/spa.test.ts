@@ -336,6 +336,64 @@ function suite(renderer: string, dev: boolean, localized: boolean) {
 			},
 		);
 
+		test.skipIf(!localized)(
+			"shows a catch-all page after the language at a path without a language, in the visitor's language",
+			async () => {
+				const heading = (on: Page) =>
+					on
+						.locator("h1")
+						.evaluate((h1) => [h1.getAttribute("lang"), h1.textContent]);
+
+				// Playwright's browser prefers English unless it is told.
+				await open("/shop/nope");
+				await expect
+					.poll(() => heading(page))
+					.toEqual(["en", "Not in the shop: /nope"]);
+				expect(await page.title()).toBe("Not in the shop");
+				// A path with a language has that language's page.
+				await open("/shop/tr/nope");
+				await expect
+					.poll(() => heading(page))
+					.toEqual(["tr", "Dükkânda yok: /nope"]);
+				expect(errors).toEqual([]);
+
+				const turkish = await browser!.newContext({ locale: "tr-TR" });
+				try {
+					const other = await turkish.newPage();
+					const failed: string[] = [];
+					other.on("pageerror", (error) => failed.push(error.message));
+					await other.goto(host + "/shop/nope/x/");
+					await expect
+						.poll(() => heading(other))
+						.toEqual(["tr", "Dükkânda yok: /nope/x"]);
+					await other.goto(host + "/shop/en/nope");
+					await expect
+						.poll(() => heading(other))
+						.toEqual(["en", "Not in the shop: /nope"]);
+
+					// And on a navigation, without another document.
+					await other.goto(host + "/shop/en");
+					await expect
+						.poll(() => other.locator("h1").textContent())
+						.toBe("Shop");
+					await other.evaluate(() => {
+						(window as { kept?: boolean }).kept = true;
+					});
+					await other.click("#to-missing");
+					await expect
+						.poll(() => heading(other))
+						.toEqual(["tr", "Dükkânda yok: /sold/out"]);
+					expect(other.url()).toBe(host + "/shop/sold/out");
+					expect(
+						await other.evaluate(() => (window as { kept?: boolean }).kept),
+					).toBe(true);
+					expect(failed).toEqual([]);
+				} finally {
+					await turkish.close();
+				}
+			},
+		);
+
 		test("follows a redirect of a before-load of the browser, at the start and on a navigation", async () => {
 			await open("/private");
 			await expect.poll(() => page.locator("h1").textContent()).toBe("Home");

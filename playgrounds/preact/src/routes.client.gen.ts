@@ -8,7 +8,7 @@ const l0 = () => import("./routes/layout.tsx");
 const l1 = () => import("./routes/members/layout.tsx");
 
 /** The pages' renderer. */
-export { renderer } from "@bartokjs/preact/browser";
+export { renderer } from "@bartokjs/preact/browser-suspense";
 
 /** The plugins' hooks for the browser, which `start()` is given. */
 export const hooks = [];

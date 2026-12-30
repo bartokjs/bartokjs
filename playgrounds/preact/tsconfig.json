@@ -39,6 +39,9 @@
 			"@bartokjs/preact/server-suspense": [
 				"../../packages/preact/src/server-suspense.ts"
 			],
+			"@bartokjs/preact/browser-suspense": [
+				"../../packages/preact/src/browser-suspense.ts"
+			],
 			"@bartokjs/preact/browser": ["../../packages/preact/src/browser.ts"]
 		}
 	},
