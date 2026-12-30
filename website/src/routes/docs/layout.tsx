@@ -1,6 +1,7 @@
 import { pagePathOf } from "@bartokjs/pages";
-import { Link } from "@bartokjs/preact";
+import { Link, useLocation } from "@bartokjs/preact";
 import type { ComponentChildren } from "preact";
+import { useState } from "preact/hooks";
 import { contentsAt } from "../../docs.server.ts";
 import type { Levels } from "../../routes.gen.ts";
 
@@ -17,11 +18,29 @@ export default function DocsLayout(
 ) {
 	const { contents } = props;
 
+	// In a narrow window the links are above the page, behind a button, so
+	// that a page begins with its own text. They are open for the page that
+	// the reader opened them on, and so closed again on the next one.
+	const { pathname } = useLocation().current;
+	const [openAt, setOpenAt] = useState<string>();
+	const open = openAt === pathname;
+
 	return (
 		<div class="docs">
 			<nav class="contents" aria-label="Contents">
 				{contents && (
-					<>
+					<button
+						type="button"
+						class="contents-toggle"
+						aria-expanded={open}
+						aria-controls="contents-links"
+						onClick={() => setOpenAt(open ? undefined : pathname)}
+					>
+						Contents
+					</button>
+				)}
+				{contents && (
+					<div class="contents-links" id="contents-links">
 						{contents.up && (
 							<p>
 								<Link href={contents.up.href}>← {contents.up.title}</Link>
@@ -53,7 +72,7 @@ export default function DocsLayout(
 								</ul>
 							</section>
 						))}
-					</>
+					</div>
 				)}
 			</nav>
 			{props.children}

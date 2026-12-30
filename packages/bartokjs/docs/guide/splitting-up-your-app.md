@@ -30,7 +30,7 @@ const app = bartok()
   .get("/health", () => text("OK"));
 ```
 
-The first argument of `use` is a prefix, so the two routes of `links` are `GET /links` and `DELETE /links/{id}`. Without it, they'd be at `/` and `/{id}`.
+The first argument of `use` is a prefix, so the two routes of `links` are `GET /links` and `DELETE /links/{id}`. The prefix is optional: `use(links)` would add them at `/` and `/{id}`.
 
 A prefix is literal text, and it can't have a parameter: `use("/users/{user}", links)` throws. When every route of a part is under a parameter, write the parameter in the routes' own patterns, like `/users/{user}/links`, and use the part without a prefix.
 
@@ -171,7 +171,7 @@ It's tempting to do the same for a login, to protect everything and mark a few r
 
 ## Summary
 
-1. A part of your app is a `bartok()`, added with `use("/prefix", part)`. Its hooks stay with its routes.
+1. A part of your app is a `bartok()`, added with `use(part)`, or with `use("/prefix", part)` to put its routes under a prefix. Its hooks stay with its routes.
 2. A part says what it needs from the context in its type argument, and `use` checks it.
 3. `chain()` is for hooks that you share. Its hooks apply to what comes after the `use`, or to the one route that it's given to.
 4. `useGroup` is a part written in place.

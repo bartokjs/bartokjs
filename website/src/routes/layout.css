@@ -378,6 +378,11 @@ h3 {
 	font-size: 0.9rem;
 }
 
+/* The button that opens the links, which only a narrow window has. */
+.contents-toggle {
+	display: none;
+}
+
 .contents h2,
 .on-this-page h2 {
 	margin: 1.25rem 0 0.25rem;
@@ -437,6 +442,50 @@ h3 {
 .doc {
 	min-width: 0;
 	padding: 1rem 0 4rem;
+}
+
+/*
+ * Above a page's title: the contents pages that the page is under, and the
+ * links to the pages before and after it.
+ */
+.above {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.25rem 1.5rem;
+	font-size: 0.85rem;
+	color: var(--soft);
+}
+
+.above a {
+	color: inherit;
+	text-decoration: none;
+}
+
+.above a:hover,
+.crumbs [aria-current] {
+	color: var(--text);
+}
+
+.crumbs ol {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 0.5rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.crumbs li + li::before {
+	content: "›";
+	margin-right: 0.5rem;
+}
+
+.turn {
+	display: flex;
+	gap: 1.25rem;
+	margin: 0 0 0 auto;
+	white-space: nowrap;
 }
 
 .neighbours {
@@ -686,9 +735,52 @@ h3 {
 		display: block;
 	}
 
+	/*
+	 * The links are above the page here, so they are closed until their
+	 * button opens them: a page begins with its own text.
+	 */
 	.contents {
 		position: static;
 		max-height: none;
-		padding-bottom: 0;
+		margin: 0 -1.5rem;
+		padding: 0;
+		border-bottom: 1px solid var(--line);
+	}
+
+	.contents-toggle {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		width: 100%;
+		padding: 0.6rem 1.5rem;
+		border: 0;
+		font: inherit;
+		font-weight: 600;
+		color: inherit;
+		background: none;
+		cursor: pointer;
+	}
+
+	.contents-toggle::after {
+		content: "";
+		width: 0.5rem;
+		height: 0.5rem;
+		margin: 0 0.2rem 0.2rem;
+		border: solid var(--soft);
+		border-width: 0 2px 2px 0;
+		rotate: 45deg;
+	}
+
+	.contents-toggle[aria-expanded="true"]::after {
+		margin-bottom: -0.2rem;
+		rotate: -135deg;
+	}
+
+	.contents-toggle[aria-expanded="false"] + .contents-links {
+		display: none;
+	}
+
+	.contents-links {
+		padding: 0 1.5rem 1.25rem;
 	}
 }
