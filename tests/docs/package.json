@@ -1,0 +1,42 @@
+{
+  "name": "@bartokjs/tests-docs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The snippets of Bartok's documentation, type-checked against the source of the packages",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "pnpm run /^test:/",
+    "test:snippets": "node src/check.ts",
+    "test:typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:lint": "oxlint --deny-warnings"
+  },
+  "devDependencies": {
+    "@cyco130/oxlint-config": "^0.1.0",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/context-async-hooks": "^3.2.0",
+    "@opentelemetry/core": "^3.2.0",
+    "@opentelemetry/sdk-trace-base": "^2.12.2",
+    "@types/compression": "^1.8.1",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "@types/qs": "^6.15.1",
+    "aws4fetch": "^1.0.20",
+    "better-auth": "^1.7.32",
+    "compression": "^1.8.2",
+    "devalue": "^6.0.4",
+    "express": "^5.3.0",
+    "graphql": "^17.1.0",
+    "graphql-yoga": "^6.2.1",
+    "hono": "^5.0.6",
+    "oxlint": "^1.99.0",
+    "pino": "^10.4.0",
+    "qs": "^6.17.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": "22 || 24 || 26"
+  }
+}

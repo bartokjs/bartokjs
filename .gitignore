@@ -169,3 +169,6 @@ tests/e2e/as-written/*/pkg
 .vercel
 .aws-sam
 samconfig.toml
+
+# The modules that tests/docs writes for the snippets of the docs
+tests/docs/.snippets*
