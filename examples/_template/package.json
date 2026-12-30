@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "bartokjs": "^0.12.0"
+    "bartokjs": "^0.13.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.8"
