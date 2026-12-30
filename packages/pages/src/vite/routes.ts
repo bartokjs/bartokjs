@@ -306,9 +306,8 @@ export interface RoutesOptions {
 	 * returned.
 	 *
 	 * The generated `pages` then begins with `localizedPages()`, so the server
-	 * responds at each page's addresses and redirects the page's own path. The
-	 * browser's routes find a page at the same addresses, and a navigation to
-	 * a page's own path goes to the page's address.
+	 * responds at each page's addresses, and not at the page's own path. The
+	 * browser's routes find a page at the same addresses.
 	 *
 	 * The browser imports the module, so the module must not import code of
 	 * the server.

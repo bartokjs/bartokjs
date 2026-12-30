@@ -19,7 +19,8 @@ export interface AddressQuery {
 	/**
 	 * Receives a query string in the route's form, and returns the query
 	 * string for the address. `localizedRoutes()` calls it for the query
-	 * string of a request that it redirects to the address.
+	 * string of a request that a negotiated address redirects to the
+	 * address.
 	 */
 	fromRoute?: (queryString: string) => string;
 }
@@ -384,8 +385,8 @@ export function hrefOf(
 }
 
 /**
- * Returns the query string of a request that is redirected to an address,
- * as the address has it.
+ * Returns the query string of a request that a negotiated address
+ * redirects to an address, as the address has it.
  *
  * @param queryString The request's query string, with its `?`, or empty.
  * @returns The query string with its `?`, or empty.

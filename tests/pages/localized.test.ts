@@ -220,24 +220,18 @@ function suite(renderer: string, dev: boolean) {
 			expect((await get("/tr")).html).toContain(`<html lang="tr">`);
 		});
 
-		test("the server redirects a page's own path to the page's address", async () => {
-			expect(await get("/tr/about?x=1")).toMatchObject({
-				status: 308,
-				location: "/tr/hakkinda?x=1",
-			});
-			expect(await get("/en/products/5")).toMatchObject({
-				status: 308,
-				location: "/products/5",
-			});
-			// The query string, as the address's own function writes it.
-			expect(await get("/tr/about?from=a&x=1")).toMatchObject({
-				status: 308,
-				location: "/tr/hakkinda?nereden=a&x=1",
-			});
-			expect(await get("/en/about?from=a")).toMatchObject({
-				status: 308,
-				location: "/about?from=a",
-			});
+		test("the server has no page at a page's own path, but the catch-all page", async () => {
+			// In the language of the path, where the path has one.
+			const own = await get("/tr/about?x=1");
+			expect(own).toMatchObject({ status: 404, location: null });
+			expect(own.html).toContain(`<html lang="tr">`);
+			expect(own.html).toContain("<h1>Not found</h1>");
+			// English has no prefix, so its tag is a path as any other.
+			for (const at of ["/en/products/5", "/en/about?from=a"]) {
+				const none = await get(at);
+				expect(none, at).toMatchObject({ status: 404, location: null });
+				expect(none.html, at).toContain(`<html lang="en">`);
+			}
 			expect(await get("/tr/hakkinda/")).toMatchObject({
 				status: 308,
 				location: "/tr/hakkinda",
@@ -269,6 +263,15 @@ function suite(renderer: string, dev: boolean) {
 				"/tr/hakkinda?x=1",
 			]);
 			expect(await to("/auto/about", "de")).toEqual([302, "/about"]);
+			// The query string, as the address's own function writes it.
+			expect(await to("/auto/about?from=a&x=1", "tr")).toEqual([
+				302,
+				"/tr/hakkinda?nereden=a&x=1",
+			]);
+			expect(await to("/auto/about?from=a", "en")).toEqual([
+				302,
+				"/about?from=a",
+			]);
 			expect(await to("/auto", "tr")).toEqual([302, "/tr"]);
 			expect(await to("/auto/products/5", "tr")).toEqual([
 				302,
@@ -377,21 +380,21 @@ function suite(renderer: string, dev: boolean) {
 			expect((await getAs("fr.localhost", "/about")).status).toBe(404);
 			expect((await get("/a-propos")).status).toBe(404);
 
-			// The page's own path, from the other host and from its own.
+			// The page's own path is no page, on the other host and on its own.
 			expect(await get("/fr/about?x=1")).toMatchObject({
-				status: 308,
-				location: `//fr.localhost:${port}/a-propos?x=1`,
+				status: 404,
+				location: null,
 			});
 			expect(await getAs("fr.localhost", "/fr/about")).toMatchObject({
-				status: 308,
-				location: "/a-propos",
+				status: 404,
+				location: null,
 			});
 			expect(await getAs("fr.localhost", "/en/about")).toMatchObject({
-				status: 308,
-				location: `//localhost:${port}/about`,
+				status: 404,
+				location: null,
 			});
 
-			// And the path that redirects to the visitor's language.
+			// The path that redirects to the visitor's language.
 			expect(await getAs("localhost", "/auto/about", "fr")).toMatchObject({
 				status: 302,
 				location: `//fr.localhost:${port}/a-propos`,
@@ -427,15 +430,6 @@ function suite(renderer: string, dev: boolean) {
 			expect(await page.locator("#in-fr").getAttribute("href")).toBe(
 				`//fr.localhost:${port}/products/5`,
 			);
-
-			// A page's own path whose address is on the other host: the
-			// browser knows, and asks this host for nothing.
-			asked = [];
-			await page.click("#to-other-host");
-			await expect.poll(() => page.url()).toBe(fr + "/a-propos");
-			await page.locator("body.hydrated").waitFor();
-			expect(await heading()).toBe("À propos");
-			expect(asked).toEqual([]);
 			expect(errors).toEqual([]);
 		});
 
@@ -539,28 +533,20 @@ function suite(renderer: string, dev: boolean) {
 			expect(errors).toEqual([]);
 		});
 
-		test("a link to a page's own path goes to the page's address, without a request for the path", async () => {
+		test("a link to a page's own path shows the catch-all page, as the server does", async () => {
 			await open("/tr");
 			await expect.poll(heading).toBe("Home");
 
 			await page.click("#to-own-path");
-			await expect.poll(heading).toBe("Hakkında");
-			// With the query string as the Turkish addresses have it.
-			expect(page.url()).toBe(host + "/tr/hakkinda?nereden=own");
-			expect(asked).toEqual(["/_app/data/tr/hakkinda/data.json?nereden=own"]);
-
-			// With a slash at the end too, which the app takes off.
-			await page.click("#to-home");
-			await expect.poll(heading).toBe("Home");
-			await page.locator("#to-own-path").evaluate((link) => {
-				(link as HTMLAnchorElement).href = "/tr/about/";
-			});
-			await page.click("#to-own-path");
-			await expect.poll(heading).toBe("Hakkında");
-			expect(page.url()).toBe(host + "/tr/hakkinda");
+			await expect.poll(heading).toBe("Not found");
+			// Where the link went, in the language of the path.
+			expect(page.url()).toBe(host + "/tr/about?from=own");
+			expect(await language()).toBe("tr");
+			expect(asked).toEqual(["/_app/data/tr/about/data.json?from=own"]);
 
 			expect(await kept()).toBe(true);
-			expect(errors).toEqual([]);
+			// The browser's own word on the status of the page's data.
+			expect(errors).toEqual([expect.stringContaining("status of 404")]);
 		});
 
 		test("a function of the server is called for the language of the page, and for another page's", async () => {
@@ -584,11 +570,13 @@ function suite(renderer: string, dev: boolean) {
 			expect(errors).toEqual([]);
 		});
 
-		test("a document at a page's own path is the one of the page's address", async () => {
-			await open("/en/products/5/");
-			await expect.poll(heading).toBe("Product 5");
-			expect(page.url()).toBe(host + "/products/5");
-			expect(errors).toEqual([]);
+		test("a document at a page's own path is the catch-all page's", async () => {
+			await open("/tr/about");
+			await expect.poll(heading).toBe("Not found");
+			expect(page.url()).toBe(host + "/tr/about");
+			expect(await language()).toBe("tr");
+			// The browser's own word on the status of the document.
+			expect(errors).toEqual([expect.stringContaining("status of 404")]);
 		});
 
 		test("a path of no language has the catch-all page, in the browser as on the server", async () => {

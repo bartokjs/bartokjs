@@ -295,25 +295,27 @@ function suite(renderer: string, dev: boolean, localized: boolean) {
 		);
 
 		test.skipIf(!localized)(
-			"goes from a page's own path to the page's address, at the start and on a navigation",
+			"shows the catch-all page at a page's own path, at the start and on a navigation",
 			async () => {
-				// No server redirects here: the browser does, before it renders.
+				// As a server answers there: the path is no address of the page.
 				await open("/intl/tr/about?a=1");
 				await expect
 					.poll(() => page.locator("h1").textContent())
-					.toBe("Hakkında");
-				expect(page.url()).toBe(host + "/intl/tr/hakkinda?a=1");
+					.toBe("Not found");
+				expect(page.url()).toBe(host + "/intl/tr/about?a=1");
 
-				await page.evaluate(() => {
-					(window as { kept?: boolean }).kept = true;
-				});
-				await page.click("#about-in-en");
-				await expect.poll(() => page.locator("h1").textContent()).toBe("About");
-				await page.click("#to-own-path");
+				await open("/intl/tr/hakkinda");
 				await expect
 					.poll(() => page.locator("h1").textContent())
 					.toBe("Hakkında");
-				expect(page.url()).toBe(host + "/intl/tr/hakkinda?from=own");
+				await page.evaluate(() => {
+					(window as { kept?: boolean }).kept = true;
+				});
+				await page.click("#to-own-path");
+				await expect
+					.poll(() => page.locator("h1").textContent())
+					.toBe("Not found");
+				expect(page.url()).toBe(host + "/intl/tr/about?from=own");
 				expect(
 					await page.evaluate(() => (window as { kept?: boolean }).kept),
 				).toBe(true);
@@ -328,10 +330,12 @@ function suite(renderer: string, dev: boolean, localized: boolean) {
 				await expect
 					.poll(() => page.locator("h1").textContent())
 					.toBe("Not found");
-				// English has no prefix, so its own path with one is redirected.
+				// English has no prefix, so its tag is a path as any other.
 				await open("/intl/en/about");
-				await expect.poll(() => page.locator("h1").textContent()).toBe("About");
-				expect(page.url()).toBe(host + "/intl/about");
+				await expect
+					.poll(() => page.locator("h1").textContent())
+					.toBe("Not found");
+				expect(page.url()).toBe(host + "/intl/en/about");
 				expect(errors).toEqual([]);
 			},
 		);

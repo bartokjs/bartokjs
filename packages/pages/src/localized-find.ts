@@ -12,13 +12,14 @@ const CATCH_ALL = /\{\+([^}]+)\}$/;
 /**
  * Creates the generated routes' finder for pages with localized addresses.
  * It finds a page at its addresses, with the parameters that the address
- * stands for, and says where the server redirects a path
- * (`find.redirect()`). A negotiated address that redirects is not found, so
- * that the browser requests it from the server. A page that responds at a
- * path in the visitor's language, such as a catch-all page of
- * `byLanguage()` at a path without a language, is found with the first of
- * `languages` that the page has. The routes plugin writes the call when it
- * is given `addresses`.
+ * stands for. It does not find a page at the page's own path, unless that
+ * path is one of the addresses: the server does not respond with the page
+ * there either. A negotiated address that redirects is not found, so that
+ * the browser requests it from the server. A page that responds at a path
+ * in the visitor's language, such as a catch-all page of `byLanguage()` at
+ * a path without a language, is found with the first of `languages` that
+ * the page has. The routes plugin writes the call when it is given
+ * `addresses`.
  *
  * It matches with the server's route matcher and the rules of
  * `localizedRoutes()`, so the browser finds the page that the server would. A
@@ -42,8 +43,8 @@ export function localizedFind(
 	const find: Find = (_method, path) => {
 		const bare = withoutTrailingSlash(path);
 		const found = matcher.match(bare || "/");
-		// A path that the server redirects is no page here, and a negotiated
-		// address is the server's to answer: the client loads its document.
+		// A negotiated address that redirects is the server's to answer: the
+		// client loads its document.
 		if (!found || !("route" in found)) return NOT_FOUND;
 
 		// A catch-all at the root has the slash as its parameter, which the
@@ -54,11 +55,6 @@ export function localizedFind(
 			data: found.route,
 			params: rest ? { ...found.params, [rest]: "" } : found.params,
 		};
-	};
-
-	find.redirect = (path, search) => {
-		const found = matcher.match(withoutTrailingSlash(path) || "/", search);
-		return found && "redirect" in found ? found.redirect : undefined;
 	};
 
 	return find;

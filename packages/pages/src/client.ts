@@ -146,22 +146,12 @@ export interface ClientRoute {
 }
 
 /** Finds the page for a path: its index in the routes, and its parameters. */
-export type Find = ((
+export type Find = (
 	method: string,
 	path: string,
 ) =>
 	| { found: true; data: number; params: Readonly<Record<string, string>> }
-	| { found: false }) & {
-	/**
-	 * Returns the address that the server redirects a path to, for a finder
-	 * of pages with localized addresses (`localizedFind()`): a path, or `//`
-	 * with a host and a path, and then the query string as the address has
-	 * it. Returns `undefined` for a path that the server does not redirect.
-	 *
-	 * @param search The query string of the URL, with its `?`, or empty.
-	 */
-	redirect?: (path: string, search: string) => string | undefined;
-};
+	| { found: false };
 
 const NOT_FOUND = Object.freeze({
 	found: false,
@@ -353,12 +343,6 @@ export interface Client {
 	 * in `complete()`, once the renderer has hydrated the page, because the
 	 * server rendered the page without them.
 	 *
-	 * The result is a URL for a full page load when the server redirects
-	 * the document's path (`find.redirect()`), such as a page's own path
-	 * when the page has another address in that language. The server never
-	 * sends a document at such a path. A static file host sends its
-	 * `404.html` there, which is not the page at the redirect's target.
-	 *
 	 * @param rendered Whether the document has the rendered page. When it
 	 * does not (a shell with the page's data), there is nothing to hydrate,
 	 * so the browser's load functions run before the page is shown. One of
@@ -425,9 +409,8 @@ export interface Client {
 	/**
 	 * Returns the URL that a page has in the address bar: the given URL, or
 	 * the one without the slash at the end of its path, when the app has
-	 * `trailingSlash: "redirect"`. In an app with localized addresses, a
-	 * page's own path becomes the page's address. A URL that is not a page's
-	 * is returned as it is.
+	 * `trailingSlash: "redirect"`. A URL that is not a page's is returned as
+	 * it is.
 	 */
 	addressOf(url: URL): URL;
 	/**
@@ -785,14 +768,7 @@ export function createClient(options: ClientOptions): Client {
 	}
 
 	// As the server redirects it.
-	function addressOf(from: URL): URL {
-		if (from.origin !== origin) return from;
-
-		// A page's own path, to the page's address. That address has no
-		// slash at the end, and may be on another host.
-		const to = find.redirect?.(from.pathname, from.search);
-		const url = to === undefined ? from : new URL(to + from.hash, from);
-
+	function addressOf(url: URL): URL {
 		const { pathname } = url;
 		if (
 			slash !== "redirect" ||
@@ -1096,21 +1072,8 @@ export function createClient(options: ClientOptions): Client {
 			);
 		}
 
-		const at = new URL(url);
-		// A path that the server redirects, such as a page's own path where
-		// its address is another. The server sends no document there. A
-		// host of files sends the one that it has for a path without a
-		// file, which is not the page of the address: the browser loads
-		// that, as it would after the server's redirect.
-		if (
-			at.origin === origin &&
-			find.redirect?.(at.pathname, at.search) !== undefined
-		) {
-			return { leave: addressOf(at).href };
-		}
-
 		// A host of files may have the document at the URL with a slash.
-		url = addressOf(at).href;
+		url = addressOf(new URL(url)).href;
 		const [layouts, page] = await modulesOf(route);
 		let adopted: Shown = { url, layouts, page, payload };
 		if (!rendered && !payload.failure) {
