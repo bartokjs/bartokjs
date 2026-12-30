@@ -73,3 +73,50 @@ export function serverLoad(ctx: Level["ctx"]) {
 - **A hook's value is from before a server form ran.** When a form changes a row that a hook put in the context, the page in the form's response still shows the row as it was, also when it reaches the page through a load function. Such a form must redirect. See [Server forms](server-forms.md). As a rule, a hook checks, and a load function loads what the page shows.
 - **A plugin's chain needs no type from the generated routes**: `export const serverHooks = chain().use(cookie())`.
 - **What the hooks add is in the types of the level and of the levels inside it**: `ctx.admin` in the before-load function and the load function above, and in those of every page under the layout.
+
+### A guard that redirects to a sign-in page
+
+A guard can redirect the visitor to a sign-in page in place of a refusal, with the path to return to after signing in. The hook runs for a page, for a page's data, and for a server function's call, and the call's own path is no page to return to:
+
+```tsx
+// src/routes/account/layout.tsx
+import { pagePathOf } from "@bartokjs/pages";
+import { chain, redirect, type BartokRequest } from "bartokjs";
+import type { Levels } from "../../routes.gen.ts";
+import { userOf } from "../../users.server.ts";
+
+type Level = Levels["account/layout"];
+
+export const serverHooks = chain<Level["outside"]>().derive(
+  "user",
+  async (ctx) => {
+    const user = await userOf(ctx.request);
+    if (user) return user;
+    const next = returnPathOf(ctx.request);
+    return redirect(
+      next === undefined
+        ? "/sign-in"
+        : "/sign-in?next=" + encodeURIComponent(next),
+    );
+  },
+);
+
+// The page to return to after signing in.
+function returnPathOf(request: BartokRequest): string | undefined {
+  const path = pagePathOf(request);
+  // A page, or a page's data.
+  if (!path.startsWith("/_app/")) return path;
+  // A server function's call. The browser sends the URL of the page that
+  // called it.
+  const referer = request.headers.get("referer");
+  return referer && URL.canParse(referer)
+    ? new URL(referer).pathname
+    : undefined;
+}
+```
+
+- **`pagePathOf()` returns the page's path for a page and for its data.** For a mutation or a query, it returns the function's own path, `/_app/fn/<id>`. A visitor who's sent there after signing in gets a 404.
+- **The browser sends the calling page's URL in the `Referer` header** of a server function's call. With a `Referrer-Policy` of `no-referrer`, the header is missing, and the function above returns `undefined`.
+- **The redirect takes the browser to the sign-in page for all three kinds of requests.** For a page's data, the browser navigates there without a full page load. A server function's call navigates there too, and the call is rejected with a `ServerCallError`; see [Mutations](mutations.md).
+- **Check `next` in the sign-in page before redirecting to it.** Anyone can write a link with a `next` of their choice, and the `Referer` header comes from the client. See [Responses](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/responses.md) for what makes such a redirect an open redirect.
+- **`redirect()` is the one from `bartokjs`**, because a hook stops a request with a response. The `redirect()` of `@bartokjs/pages` is an outcome of a load function or a server form.

@@ -9,6 +9,8 @@ npx vercel dev
 
 `vercel dev` asks you to log in and to link the folder to a project the first time. Then it serves the app on port 3000.
 
+`pnpm dev:node` runs the app without Vercel's CLI and without an account: in a server on Node, on port 3000 or on the `PORT` of the environment, which restarts when a file changes.
+
 ```sh
 curl localhost:3000/
 curl localhost:3000/links
@@ -23,6 +25,7 @@ curl -i localhost:3000/docs
 
 - `src/app.ts` is the app, and `src/links.ts` has its links.
 - `api/index.ts` is the function. `createFetchHandler()` makes its `fetch` method from the app, with the client's address and `waitUntil` from `@vercel/functions`.
+- `src/dev.ts` starts the same app with `serve()`, for `pnpm dev:node`. It's no function, so Vercel doesn't deploy it.
 - `vercel.json` rewrites every path to the function. Vercel serves the files in `public` itself, before the rewrite.
 - `tsconfig.json` has `rewriteRelativeImportExtensions`. Vercel compiles each TypeScript file by itself, and without the option the function can't find `src/app.ts` after the build.
 

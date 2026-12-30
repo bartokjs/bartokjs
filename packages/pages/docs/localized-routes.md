@@ -270,7 +270,7 @@ pages({
 
 ## Checking and typing the language
 
-A page under `[lang]` only responds at its addresses, so its `params.lang` is always one of the languages. A mutation or a query is different: The browser sends the path parameters with the call, and a forged call can have any `lang`. A hook in the language folder's layout checks it for every server function in the folder, and adds the language to the context with its type:
+A page under `[lang]` only responds at its addresses, so its `params.lang` is always one of the languages. A server form is submitted to the page's address, so the same goes for a form. A mutation or a query is different: The browser sends the path parameters with the call, and a forged call can have any `lang`. A hook in the language folder's layout checks it for every server function in the folder, and adds the language to the context with its type:
 
 ```tsx
 // src/routes/[lang]/layout.tsx
@@ -294,6 +294,7 @@ export const serverHooks = chain<Level["outside"]>().derive("lang", (ctx) =>
 
 - **`ctx.lang` has the type `Language`** in every load function and server function under the folder. `ctx.params.lang` is still a `string`.
 - **The hook never refuses a page.** It refuses a call with a `lang` that isn't a language, with the status 404.
+- **In a chain with other hooks, the language comes first**: `chain<Level["outside"]>().derive("lang", …).derive("user", …)`. A forged call is then refused before the next hook reads the session.
 - **A hook makes every page under the layout request its data** when the browser navigates to it, and a static site gets a data file for each page. An app without server functions under `[lang]` doesn't need the hook.
 - **A `head` function and a component have `params.lang` as a `string`**, because no hook runs there. Narrow it with the same function: `const lang = isLanguage(params.lang) ? params.lang : "en"`. An app whose layout has a `serverLoad` anyway can return `ctx.lang` from it, and read the typed value from the props.
 
@@ -531,7 +532,45 @@ The build writes `404.html`, `en/404.html`, and `es/404.html`. With the page in 
 - **The root's `404.html` is for a path under no language's prefix.** It has the page in the first language.
 - **When a language has the prefix `/`, leave `"/404"` out of the list.** `alternates()` returns `/404` for that language, and two paths in one folder are an error.
 - **The page can keep its `serverLoad`.** `notFound` accepts a document with the status 404 or 200.
-- **`useParams()` has the path that the build requested**, which is `/404` after the language. A [language switcher](#a-language-switcher) on the page links to `/en/404` and `/es/404`. Those are paths without a page, so each link shows the 404 page in its language.
+- **`useParams()` has the path that the build requested**, which is `/404` after the language. A [language switcher](#a-language-switcher) on the page links to `/en/404` and `/es/404`, and none of its links has `aria-current`, because the browser is at another URL. Mark the page's language by `params.lang` there.
+- **The host has a file at each of the switcher's links.** A host that serves `es/404.html` at `/es/404`, as Cloudflare does, responds with the status 200 there. The visitor reads the 404 page in the other language, but a crawler or a monitor receives a page that exists. Add `{ name: "robots", content: "noindex" }` to the `elements` of the page's `head`.
+
+**One page for the root's file and for a language's file.** The root's `404.html` is for a path under no language's prefix, so the page can show its message in the visitor's language there, as in [A 404 page on a static site](#a-404-page-on-a-static-site). A language's file already has its language. The first segment of the path tells the two apart, in the build and in the browser:
+
+```tsx
+// src/routes/[lang]/[...notFound].page.tsx
+import { ClientOnly, useLocation } from "@bartokjs/react";
+
+export default function NotFound() {
+  // `es` at `/es/404`, where the build renders the Spanish file, and at
+  // `/es/no-such-page`, where the browser shows it.
+  const inPath = useLocation().current.pathname.split("/")[1];
+
+  if (isLanguage(inPath)) {
+    return (
+      <main>
+        <Messages languages={[inPath]} />
+      </main>
+    );
+  }
+
+  return (
+    <main>
+      <ClientOnly
+        fallback={
+          <noscript>
+            <Messages languages={LANGUAGES} />
+          </noscript>
+        }
+      >
+        <VisitorsMessage />
+      </ClientOnly>
+    </main>
+  );
+}
+```
+
+`Messages`, `isLanguage()`, and `VisitorsMessage` are the ones of [A 404 page on a static site](#a-404-page-on-a-static-site). `useParams().lang` can't tell the two files apart: It's the first language in the root's file, and `en` in `en/404.html`.
 
 ### With or without the `serverLoad`
 

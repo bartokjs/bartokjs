@@ -151,6 +151,9 @@ export function withoutTrailingSlash(path: string): string {
  * A layout's hook guards both without checking the path, because it runs
  * for the pages under the layout and for their data.
  *
+ * For a call of a mutation or a query, it returns the function's own path
+ * under `/_app/fn`: the URL of a call does not have the page's path.
+ *
  * @param request The request. Its current path is read (after a rewrite).
  */
 export function pagePathOf(request: { readonly path: string }): string {

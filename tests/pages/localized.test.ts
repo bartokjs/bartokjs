@@ -463,6 +463,54 @@ function suite(renderer: string, dev: boolean) {
 			expect(fs.existsSync(path.join(client, "_app/data/tr/404"))).toBe(false);
 		});
 
+		test("a link that the build rendered as current is not current at another address", async () => {
+			if (dev) return;
+			// What a host of files does with a path without a page: the
+			// nearest 404.html, which the build rendered at `/tr/404`.
+			const file = fs.readFileSync(
+				path.join(ROOT, `dist/${renderer}/client/tr/404.html`),
+				"utf8",
+			);
+			const built = /<a [^>]*>/g;
+			const switcher = file
+				.match(built)!
+				.find((tag) => tag.includes('id="switch-tr"'))!;
+			expect(switcher).toContain('href="/tr/404"');
+			expect(switcher).toContain('aria-current="page"');
+
+			const at = host + "/tr/olmayan";
+			await page.route(at, (route) =>
+				route.fulfill({ status: 404, contentType: "text/html", body: file }),
+			);
+			try {
+				await open("/tr/olmayan");
+				expect(await page.locator("#asked").textContent()).toBe(
+					"Asked for /tr/olmayan.",
+				);
+				const current = () =>
+					page.evaluate(() =>
+						[...document.querySelectorAll("a[aria-current]")].map(
+							(link) => link.id,
+						),
+					);
+				// The link is to `/tr/404` still, which is not this address.
+				await expect.poll(current).toEqual([]);
+
+				// And the mark follows the address from here on.
+				await page.click("#to-about");
+				await expect.poll(heading).toBe("Hakkında");
+				expect(await kept()).toBe(true);
+				expect(await current()).toEqual(["to-about", "switch-tr"]);
+				// The browser says that the document was a 404, and nothing
+				// else: taking the page over found nothing amiss.
+				expect(errors).toEqual([
+					"Failed to load resource: the server responded with a status of 404 (Not Found)",
+				]);
+			} finally {
+				await page.unroute(at);
+			}
+		});
+
 		test("the browser takes over a page at its address, and navigates to another without loading a document", async () => {
 			await open("/tr");
 			await expect.poll(heading).toBe("Home");
