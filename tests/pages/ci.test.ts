@@ -3472,6 +3472,46 @@ function suite(renderer: string, mode: Mode) {
 				expect(page.url()).toBe(host + "/guard/redirected?allow-outer");
 			});
 
+			test("a page after a rewrite is told the URL that it was rendered for, beside the browser's", async () => {
+				const told = async () => [
+					await page.locator("#shown-at").textContent(),
+					await page.locator("#rendered-for").textContent(),
+					await page.title(),
+				];
+				const TOLD = [
+					"/guard?allow-outer&rewrite",
+					"/guard/rewritten?allow-outer&rewrite",
+					"/guard as /guard/rewritten",
+				];
+
+				// The server says it in the document.
+				const document = await (await get("/guard?allow-outer&rewrite")).text();
+				expect(document).toContain("<title>/guard as /guard/rewritten</title>");
+				expect(document).toMatch(
+					/<p id="rendered-for">\/guard\/rewritten\?allow-outer&amp;rewrite<\/p>/,
+				);
+
+				// The browser takes the page over with the same.
+				await open("/guard?allow-outer&rewrite");
+				expect(await told()).toEqual(TOLD);
+				expect(errors).toEqual([]);
+
+				// And a navigation is told by the page's data.
+				await open("/guard-links");
+				await page.locator("#rewrite").click();
+				await sees("Rewritten!");
+				expect(await told()).toEqual(TOLD);
+
+				// At its own address the page was rendered for that address.
+				await open("/guard/rewritten?allow-outer");
+				expect(await told()).toEqual([
+					"/guard/rewritten?allow-outer",
+					"/guard/rewritten?allow-outer",
+					"/guard/rewritten as /guard/rewritten",
+				]);
+				expect(errors).toEqual([]);
+			});
+
 			// Two pages at one path: the first, by its file's name, says
 			// that it is not there, and the second answers.
 			const PAIR = [

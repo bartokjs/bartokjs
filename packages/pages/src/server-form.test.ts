@@ -158,7 +158,7 @@ describe("a form that is sent without a script", () => {
 
 	test("keeps the rest of the page's query in the form's address", async () => {
 		const book = guestbook();
-		const { get } = app({
+		const { get, post } = app({
 			pattern: "/guestbook",
 			page: book.module,
 			forms: named({ add: book.add }),
@@ -169,6 +169,17 @@ describe("a form that is sent without a script", () => {
 		// A GET runs nothing, whatever it names.
 		expect(book.calls).toEqual([]);
 		expect(embedded(document).form).toBeUndefined();
+
+		// And the name of the server form is no part of what the page that
+		// answers a form was rendered for.
+		const answered = await (
+			await post("/guestbook?page=2&_action=add", fields({ text: "hello" }))
+		).text();
+		expect(embedded(answered).rendered).toBe("/guestbook?page=2");
+		const only = await (
+			await post("/guestbook?_action=add", fields({ text: "hello" }))
+		).text();
+		expect(embedded(only).rendered).toBe("/guestbook");
 	});
 
 	test("a form that is refused gives the page its status, and the form what it was refused with", async () => {

@@ -15,7 +15,8 @@ const TITLES: Record<string, string> = {
 export const head: Level["head"] = ({ lang }) => ({ title: TITLES[lang] });
 
 export default function About({ lang }: Level["props"]) {
-	const here = site.at(useLocation().current);
+	const { current, rendered } = useLocation();
+	const here = site.at(current);
 	const [greeting, setGreeting] = useState("");
 	const say = ({ greeting }: { greeting: string }) => setGreeting(greeting);
 
@@ -37,6 +38,8 @@ export default function About({ lang }: Level["props"]) {
 				Greet in English
 			</button>
 			<p id="greeting">{greeting}</p>
+			{/* What the page was rendered for: by a build, its path alone. */}
+			<p id="rendered-for">{rendered.pathname + rendered.search}</p>
 		</main>
 	);
 }

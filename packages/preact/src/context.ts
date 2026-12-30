@@ -38,6 +38,8 @@ const ParamsContext = createContext<
 >(undefined);
 // The pattern of that page's path.
 const PatternContext = createContext<string | undefined>(undefined);
+// The URL that the page was rendered for.
+const RenderedContext = createContext<string | undefined>(undefined);
 
 /**
  * What `<ClientOnly>` asks the browser's half of the renderer. The server's
@@ -75,11 +77,13 @@ export function useBrowser(): Browser | undefined {
 /**
  * Wraps an element in the contexts that a page's components use: the
  * navigation, the forms, the refetching, the `markup()` values, and the
- * page's URL, its path parameters, and the pattern of its route.
+ * page's URL, its path parameters, the pattern of its route, and the URL
+ * that it was rendered for.
  *
  * @param page The URL of the page that the element renders, in the browser.
  * @param params The path parameters of that page, in the browser.
  * @param pattern The pattern of that page's route, in the browser.
+ * @param rendered The URL that the page was rendered for, in the browser.
  */
 export function within(
 	reach: Reach,
@@ -87,6 +91,7 @@ export function within(
 	page?: string,
 	params: Readonly<Record<string, string>> = reach.params,
 	pattern: string = reach.pattern,
+	rendered: string = reach.rendered,
 ): VNode<any> {
 	return withNavigation(
 		reach.navigation,
@@ -105,7 +110,11 @@ export function within(
 						h(
 							ParamsContext.Provider,
 							{ value: params },
-							h(PatternContext.Provider, { value: pattern }, children),
+							h(
+								PatternContext.Provider,
+								{ value: pattern },
+								h(RenderedContext.Provider, { value: rendered }, children),
+							),
 						),
 					),
 				),
@@ -155,6 +164,17 @@ export interface UseLocationResult {
 	 * components of that page itself, `pending` is `undefined`.
 	 */
 	pending: URL | undefined;
+	/**
+	 * The URL that the page was rendered for, without a fragment. It is
+	 * `current` unless the document is shown at another address: after a
+	 * rewrite on the server, it has the rewrite's target, and in a document
+	 * that a build wrote and a host sends at other addresses, as a static
+	 * site's `404.html`, it is the URL that the build asked for. The path
+	 * parameters, the pattern and the data are of this URL. The server and
+	 * the browser render with the same value, so a component can render what
+	 * depends on it, where it has to read `current` in an effect.
+	 */
+	rendered: URL;
 }
 
 /**
@@ -164,6 +184,7 @@ export interface UseLocationResult {
 export function useLocation(): UseLocationResult {
 	const navigation = useNavigation();
 	const page = useContext(PageContext);
+	const rendered = useContext(RenderedContext);
 	const [location, setLocation] = useState(navigation.location());
 
 	useEffect(() => {
@@ -177,6 +198,7 @@ export function useLocation(): UseLocationResult {
 	return {
 		current: new URL(current),
 		pending: pending === undefined ? undefined : new URL(pending),
+		rendered: new URL(rendered ?? current),
 	};
 }
 
