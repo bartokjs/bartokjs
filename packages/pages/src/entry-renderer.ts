@@ -7,6 +7,7 @@ export type {
 	Reach,
 	Rendered,
 	RenderOptions,
+	RequestContext,
 	Scripts,
 	ServerRenderer,
 	Source,

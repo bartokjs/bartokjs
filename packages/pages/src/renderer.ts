@@ -2,11 +2,18 @@
 // for the server and one for the browser. Everything else (the routes, the
 // loads, the payload, the document, the client) is the same whichever
 // library renders.
+import type { BaseContext } from "bartokjs";
 import type { Forms } from "./form.ts";
 import type { Markups } from "./markup.ts";
 import type { Navigation } from "./navigation.ts";
 import type { Part } from "./plan.ts";
 import type { Refetch } from "./refetch.ts";
+
+/**
+ * The context of the request that a page is rendered for, on the server:
+ * Bartok's context, as the page's hooks left it.
+ */
+export type RequestContext = BaseContext;
 
 /**
  * State and functions that a page's components access through the
@@ -60,6 +67,13 @@ export interface Reach {
 	 * the element that the server rendered.
 	 */
 	readonly markups: Markups;
+	/**
+	 * The context of the request that the page is rendered for, on the
+	 * server. In the browser, there is no request, and it is `undefined`. A
+	 * component passes it to a query's `run()`, which sends the request from
+	 * it on the server.
+	 */
+	readonly context?: RequestContext | undefined;
 }
 
 /** A renderer's result on the server: the whole page, or a stream. */

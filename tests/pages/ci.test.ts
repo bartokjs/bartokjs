@@ -3255,6 +3255,146 @@ function suite(renderer: string, mode: Mode) {
 				]);
 				expect(errors).toEqual([]);
 			});
+
+			// `src/routes/plugin/called`: a query that the page's load calls
+			// with its context, and that a component calls while the page is
+			// rendered, with the context that the renderer's hook gave it. On
+			// the server such a call is a request into the app: the query says
+			// where it was asked from. With React the component calls after
+			// the document was begun, and after the app answered.
+			describe("a query that the server calls", () => {
+				const LOADED = "BETA LOADED at 0 for a reader from the server</p>";
+				const RENDERED = "BETA RENDERED at 0 for a reader from the server</p>";
+				const cookie = { headers: { cookie: "visitor=a reader" } };
+
+				test("a load and a component call it for a document, as the request's reader", async () => {
+					const response = await get("/plugin/called/beta", cookie);
+					expect(response.status).toBe(200);
+					const html = (await response.text()).replaceAll("<!-- -->", "");
+					expect(html).toContain(LOADED);
+					expect(html).toContain(RENDERED);
+					expect(html).not.toContain("without the plugin's hooks");
+					// What the component asked for is sent as any query.
+					expect(html.split(SENT)).toHaveLength(2);
+				});
+
+				test.runIf(comesInBits)(
+					"a component calls it after the document was begun",
+					async () => {
+						const response = await get("/plugin/called/beta", {
+							headers: { ...plainly.headers, ...cookie.headers },
+						});
+						const reader = response
+							.body!.pipeThrough(new TextDecoderStream())
+							.getReader();
+
+						let text = "";
+						while (!text.includes("Asking.")) {
+							const { done, value } = await reader.read();
+							if (done) break;
+							text += value;
+						}
+
+						expect(text).toContain("BETA LOADED");
+						expect(text).not.toContain("BETA RENDERED");
+
+						for (;;) {
+							const { done, value } = await reader.read();
+							if (done) break;
+							text += value;
+						}
+
+						expect(text).toContain(RENDERED);
+					},
+				);
+
+				test("a load calls it for a page's data", async () => {
+					const response = await get(
+						"/_app/data/plugin/called/gamma/data.json",
+						cookie,
+					);
+					expect(response.status).toBe(200);
+					const data = await response.text();
+					expect(data).toContain("GAMMA LOADED");
+					expect(data).toContain("the server");
+					expect(data).not.toContain("the browser");
+				});
+
+				// Not in workerd by itself, as for any stream (see above).
+				test.runIf(mode !== "workerd")(
+					"the browser takes the page over and asks nothing",
+					async () => {
+						await context.addCookies([
+							{ name: "visitor", value: "someone", url: host },
+						]);
+						try {
+							errors = [];
+							const requests = await calls(async () => {
+								await page.goto(host + "/plugin/called/beta");
+								await page.locator("body.hydrated").waitFor();
+								await sees("BETA RENDERED at 0 for someone from the server");
+								await sees("BETA LOADED at 0 for someone from the server");
+							});
+							expect(requests).toEqual([]);
+							expect(errors).toEqual([]);
+						} finally {
+							await context.clearCookies({ name: "visitor" });
+						}
+					},
+				);
+
+				test("after a navigation the load's call is the server's, and the component's is the browser's", async () => {
+					await open("/plugin");
+					await mark();
+					const requests = await calls(async () => {
+						await page.locator("#to-called").click();
+						await sees("BETA RENDERED at 0 for nobody from the browser");
+						await sees("BETA LOADED at 0 for nobody from the server");
+					});
+					expect(requests).toEqual([
+						expect.stringMatching(
+							/^GET \/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]+\.json$/,
+						),
+					]);
+					expect(await marked()).toBe(true);
+					expect(errors).toEqual([]);
+				});
+			});
+
+			// `src/routes/plugin/plain.page.tsx`: the same queries, called as
+			// the browser calls them. The app runs every request inside the
+			// store of `@bartokjs/pages/async-context` (`src/shared.ts`), where
+			// a query finds the request's context: in a load, and in a
+			// component that calls after the document was begun.
+			// Fastly Compute has no `AsyncLocalStorage` to keep it in.
+			describe.skipIf(fastly)(
+				"a query that the server calls plainly, with the request's context in a store",
+				() => {
+					test("a load and a component call it for a document", async () => {
+						const { status, html } = await read("/plugin/plain");
+						expect(status).toBe(200);
+						expect(html).toContain("LOADED at 0</p>");
+						expect(html).toContain("Festina lente</p>");
+					});
+
+					test("after a navigation the same lines ask the server", async () => {
+						await open("/plugin");
+						await mark();
+						const requests = await calls(async () => {
+							await page.locator("#to-plain").click();
+							await sees("Festina lente");
+							await sees("LOADED at 0");
+						});
+						expect(requests).toEqual([
+							expect.stringMatching(
+								/^GET \/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]+\.json$/,
+							),
+						]);
+						expect(await marked()).toBe(true);
+						expect(errors).toEqual([]);
+					});
+				},
+			);
 		});
 
 		// The pages under `/csp` are sent with a policy that names a nonce,

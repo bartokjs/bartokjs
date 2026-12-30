@@ -144,6 +144,20 @@ describe("a query in the browser", () => {
 		).toBe(text);
 	});
 
+	test("is the same call through `run()`, where there is no request context", async () => {
+		const { asked } = browser(() =>
+			says({ pages: "dev", ok: true, data: ["ada"] }),
+		);
+		const search = query("abc", "/orgs/{org}");
+		const input = { text: "ada" };
+		const signal = new AbortController().signal;
+
+		expect(await search.run(undefined, input, { signal })).toEqual(["ada"]);
+		expect(await search(input, { signal })).toEqual(["ada"]);
+		expect(asked[0]).toEqual(asked[1]);
+		expect(asked[0]!.init.signal).toBe(signal);
+	});
+
 	test("asks at one address where it is called with nothing", async () => {
 		const { asked } = browser(() => says({ pages: "dev", ok: true }));
 

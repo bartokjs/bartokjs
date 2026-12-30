@@ -1,15 +1,13 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { pagePathOf } from "@bartokjs/pages";
-import type { BaseContext } from "bartokjs";
+import { requestContext } from "@bartokjs/pages/async-context";
 
 /**
  * The context of the request that is being answered, for what is not
- * handed it: the store that the reference of `bartokjs` has under its
- * middleware. `shared.ts` runs every request inside it.
+ * handed it: the store of `@bartokjs/pages/async-context`, which
+ * `shared.ts` runs every request inside (`asyncContext()`). A query that
+ * the server calls plainly finds its context there too.
  */
-export const store = new AsyncLocalStorage<() => BaseContext>();
-
-export const requestContext = () => store.getStore()?.();
+export { requestContext };
 
 /** What a function far from any handler says of the request it is in. */
 export function whereAmI(): string {

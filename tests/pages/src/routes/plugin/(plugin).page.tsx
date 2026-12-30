@@ -25,6 +25,12 @@ export default function PluginPage(
 			<Link id="to-streamed" href="/plugin/streamed">
 				A query that streams
 			</Link>
+			<Link id="to-called" href="/plugin/called/beta">
+				A query that the server calls
+			</Link>
+			<Link id="to-plain" href="/plugin/plain">
+				Queries that are called plainly
+			</Link>
 		</main>
 	);
 }

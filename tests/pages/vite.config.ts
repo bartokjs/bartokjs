@@ -278,9 +278,11 @@ export default defineConfig({
 					include: [
 						"bartokjs",
 						"bartokjs/fastly",
+						"bartokjs/fetch",
 						"bartokjs/cookie",
 						"bartokjs/forms",
 						"@bartokjs/pages",
+						"@bartokjs/pages/async-context",
 						"@bartokjs/pages > devalue",
 						`@bartokjs/${renderer}`,
 						renderer === "preact"

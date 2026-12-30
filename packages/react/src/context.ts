@@ -24,6 +24,7 @@ import {
 	type Refetch,
 	type RefetchError,
 	type RefetchOptions,
+	type RequestContext,
 	type ServerForm,
 } from "@bartokjs/pages/renderer";
 
@@ -42,6 +43,10 @@ const ParamsContext = createContext<
 const PatternContext = createContext<string | undefined>(undefined);
 // The URL that the page was rendered for.
 const RenderedContext = createContext<string | undefined>(undefined);
+// The request's context, on the server.
+const RequestContextContext = createContext<RequestContext | undefined>(
+	undefined,
+);
 
 /**
  * Wraps an element in the contexts that a page's components use: the
@@ -85,7 +90,12 @@ export function within(
 								createElement(
 									RenderedContext.Provider,
 									{ value: rendered },
-									children,
+									// In the browser's tree too, where it has nothing.
+									createElement(
+										RequestContextContext.Provider,
+										{ value: reach.context },
+										children,
+									),
 								),
 							),
 						),
@@ -221,6 +231,27 @@ export function usePattern<Pattern extends string = string>(): Pattern {
 	}
 
 	return pattern as Pattern;
+}
+
+/**
+ * Returns the context of the request that the page is rendered for, on the
+ * server, and `undefined` in the browser. Pass it to a query's `run()`,
+ * which then works on both sides:
+ * `search.run(useRequestContext(), { text })`.
+ *
+ * On the server, it is Bartok's context as the page's hooks left it. The
+ * type parameter is the type of the result, such as a level's context from
+ * the generated routes (`Levels["…"]["ctx"]`). Nothing checks it against
+ * the page that the component is rendered on.
+ *
+ * The browser's first render has `undefined`, as every later one has. So a
+ * component must not render what it reads from the context, since the
+ * browser would not render the same.
+ */
+export function useRequestContext<
+	Context extends RequestContext = RequestContext,
+>(): Context | undefined {
+	return useContext(RequestContextContext) as Context | undefined;
 }
 
 /**

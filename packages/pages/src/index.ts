@@ -59,6 +59,7 @@ export {
 export { markup, type MarkupHandle } from "./markup.ts";
 export { refusal, RefusalResponse } from "./refusal.ts";
 export { serverMutation, serverQuery } from "./server-call.ts";
+export { requestContextFrom } from "./request-context.ts";
 export {
 	ServerCallError,
 	type CallOptions,
@@ -77,6 +78,7 @@ export type {
 	BrowserRenderer,
 	Rendered,
 	RenderOptions,
+	RequestContext,
 	Scripts,
 	ServerRenderer,
 	Source,

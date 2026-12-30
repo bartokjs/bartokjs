@@ -31,7 +31,7 @@ Each page of this documentation covers one part of Bartok Pages, and can be read
 
 - [Server forms](server-forms.md): `serverForm()` and `useForm()`, for forms that work without a script
 - [Mutations](mutations.md): `serverMutation()`, a server function that the browser calls with a value
-- [Queries](queries.md): `serverQuery()`, a server function that the browser calls with a GET
+- [Queries](queries.md): `serverQuery()`, a server function that the browser calls with a GET, and calling it on the server
 - [Using a query library](using-a-query-library.md): mutations and queries with TanStack Query
 - [Server functions in a build](server-functions-in-a-build.md): which server functions the server build includes
 - [Deploying a new version](deploying-a-new-version.md): tabs that still run the old version, and changing, moving, or removing a server function
@@ -47,7 +47,7 @@ Each page of this documentation covers one part of Bartok Pages, and can be read
 - [Fastly Compute](fastly-compute.md): the setup with `vite-plugin-fastly` and Fastly's static publisher
 - [Hot reloading on the server](hot-reloading-on-the-server.md): a connection pool or a store that survives an edit
 - [Vite config defaults](vite-config-defaults.md): what `pages()` sets in Vite's config
-- [The package's entries](package-entries.md): `@bartokjs/pages` and its four other entries
+- [The package's entries](package-entries.md): `@bartokjs/pages` and its five other entries
 
 ## Extending Bartok Pages
 

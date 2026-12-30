@@ -1237,6 +1237,7 @@ async function respond(
 					pattern: options.pattern,
 					rendered: renderedUrlOf(payload, href),
 					markups: marks!.markups,
+					context: ctx,
 				},
 				how,
 				{
