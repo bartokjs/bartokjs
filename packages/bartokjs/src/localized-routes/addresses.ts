@@ -140,7 +140,7 @@ export interface Addresses<Patterns extends string = string> {
 	 *
 	 * ```ts
 	 * site.alternates("/{lang}/products/{id}", { id: "5" });
-	 * // [{ params: { lang: "en" }, href: "/products/5", language: "en" },
+	 * // [{ params: { lang: "en" }, href: "/en/products/5", language: "en" },
 	 * //  { params: { lang: "es" }, href: "/es/productos/5", language: "es" }]
 	 * ```
 	 */
@@ -157,7 +157,7 @@ export interface Addresses<Patterns extends string = string> {
 	 *
 	 * ```ts
 	 * site.hreflang("/{lang}/products/{id}", "https://example.com", { id: "5" });
-	 * // [{ hreflang: "en", href: "https://example.com/products/5" },
+	 * // [{ hreflang: "en", href: "https://example.com/en/products/5" },
 	 * //  { hreflang: "es", href: "https://example.com/es/productos/5" }]
 	 * ```
 	 *
@@ -222,7 +222,7 @@ export interface Addresses<Patterns extends string = string> {
  * export const site = addresses((pattern) =>
  * 	pattern === "/{lang}/about"
  * 		? [
- * 				{ pattern: "/about", params: { lang: "en" } },
+ * 				{ pattern: "/en/about", params: { lang: "en" } },
  * 				{ pattern: "/es/acerca-de", params: { lang: "es" } },
  * 			]
  * 		: undefined,
