@@ -5,16 +5,14 @@ import { parseRequestTarget } from "../request-target.ts";
 import { RouteMatcher } from "../route-matcher.ts";
 import {
 	fitting,
-	hrefOf,
 	isOnHost,
-	queryFor,
 	type Address,
 	type Addresses,
 } from "./addresses.ts";
 
 /**
  * What `AddressMatcher.match()` returns for a path that a route responds
- * at, or that is redirected.
+ * at, or that redirects to the client's language.
  */
 export type AddressMatch =
 	| {
@@ -25,10 +23,6 @@ export type AddressMatch =
 			 * address.
 			 */
 			params: Readonly<Record<string, string>>;
-	  }
-	| {
-			/** The address that the server redirects the path to. */
-			redirect: string;
 	  }
 	| {
 			/**
@@ -43,19 +37,15 @@ export type AddressMatch =
 export interface AddressMatcher {
 	/**
 	 * Returns what a `GET` request for a path gets from an app with
-	 * `localizedRoutes()`: the route that responds, with its parameters, the
-	 * address that the path is redirected to, or that the path is a
-	 * negotiated address that redirects. Returns `undefined` for a path that
-	 * none of the routes responds at, and for a path that is no valid
-	 * request path.
+	 * `localizedRoutes()`: the route that responds, with its parameters, or
+	 * that the path is a negotiated address that redirects. Returns
+	 * `undefined` for a path that none of the routes responds at, such as a
+	 * route's own path where the route has another address, and for a path
+	 * that is no valid request path.
 	 *
 	 * @param path The path, without a query string.
-	 * @param queryString The request's query string, with its `?`. A
-	 * redirect then ends with the query string as the server writes it,
-	 * which is the result of the address's `query.fromRoute()` where the
-	 * address has one. Without it, a redirect has no query string.
 	 */
-	match(path: string, queryString?: string): AddressMatch | undefined;
+	match(path: string): AddressMatch | undefined;
 }
 
 // A pattern of the matcher: a route's address, or a route's own pattern
@@ -82,7 +72,7 @@ type Params = Readonly<Record<string, string>>;
  * ```ts
  * const matcher = addressMatcher(site, ["/{lang}/about"], location.host);
  * matcher.match("/es/acerca-de"); // { route: 0, params: { lang: "es" } }
- * matcher.match("/es/about"); // { redirect: "/es/acerca-de" }
+ * matcher.match("/es/about"); // undefined
  * ```
  *
  * @param patterns The routes' own patterns. A match names a route by its
@@ -153,7 +143,7 @@ export function addressMatcher(
 	});
 
 	return {
-		match(raw, queryString = "") {
+		match(raw) {
 			// The server's spelling of the path, which the patterns have too.
 			const path = parseRequestTarget(raw)?.path;
 			if (path === undefined) return undefined;
@@ -182,18 +172,12 @@ export function addressMatcher(
 
 				// The route's own path, as the server's guard answers it.
 				const address = fitting(guard, found.params);
-				if (address) {
-					if (
-						address.pattern === patterns[route] &&
-						(address.host === undefined || isOnHost(host, address.host))
-					) {
-						return { route, params: found.params };
-					}
-
-					const redirect = hrefOf(address, found.params, host);
-					if (address.host !== undefined || !redirect.startsWith("//")) {
-						return { redirect: redirect + queryFor(address, queryString) };
-					}
+				if (
+					address &&
+					address.pattern === patterns[route] &&
+					(address.host === undefined || isOnHost(host, address.host))
+				) {
+					return { route, params: found.params };
 				}
 
 				declined = (declined ?? new Set()).add(found.data);

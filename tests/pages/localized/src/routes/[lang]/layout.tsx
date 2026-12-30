@@ -54,10 +54,6 @@ export default function Layout(
 				<Link id="to-auto" href="/auto/about?from=auto">
 					About, in your language
 				</Link>
-				{/* The own path of a page whose address is on another host. */}
-				<Link id="to-other-host" href="/fr/about">
-					About, in French
-				</Link>
 				<Link id="to-nowhere" href="/xx/about">
 					Nowhere
 				</Link>

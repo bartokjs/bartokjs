@@ -166,8 +166,8 @@ export function byLanguage(options: ByLanguageOptions): AddressesOf {
 				// Where a language's prefix is its tag, a catch-all route's
 				// address is the route's own path with that language, and
 				// the route answers there itself. As a pattern of its own,
-				// `/es{+rest}` would come before the other routes' own
-				// paths, such as `/es/about`, which are to be redirected.
+				// `/es{+rest}` would come before every route of the app
+				// whose pattern starts with a parameter.
 				pattern:
 					all && prefix === "/" + tag
 						? pattern

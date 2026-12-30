@@ -39,8 +39,8 @@ const app = bartok()
 | `GET /about`          | The first route, with `ctx.params.lang` as `en`  |
 | `GET /es/acerca-de`   | The first route, with `ctx.params.lang` as `es`  |
 | `GET /es/productos/5` | The second route, with `lang` as `es`, `id` as 5 |
-| `GET /es/about`       | A 308 redirect to `/es/acerca-de`                |
-| `GET /en/about?x=1`   | A 308 redirect to `/about?x=1`                   |
+| `GET /es/about`       | 404                                              |
+| `GET /en/about`       | 404                                              |
 | `GET /de/about`       | 404                                              |
 
 There are three parts. `addresses()` holds the addresses of every route, and has no server code, so the browser can import it for its links. `byLanguage()` creates the addresses from each language's translated paths. `localizedRoutes()` is the plugin that makes the routes respond at them.
@@ -97,7 +97,8 @@ A catch-all route after the language has addresses too, such as the route of a 4
 - **Such a path isn't redirected**, because `/es/nothing` can be another page's path in Spanish. The route responds at the path that was requested, so a 404 page has the status 404 there. `auto` and `root` add no redirecting path for a catch-all route.
 - **A catch-all route of your own at the root comes first.** A route with the pattern `{+rest}` handles the paths without a language, and the route after the language handles the paths under a language's prefix.
 - **A language's `paths` don't apply to it.** Its path is the parameter alone.
-- **For a language whose prefix is its tag, the route responds at its own path**, `/es/…` for `es`: The address has the route's own pattern. So the routes of other pages come first there, and `/es/about` is still redirected to `/es/acerca-de`. [`use`](#hooks-and-meta-for-one-address) isn't called for such an address.
+- **It handles another route's own path** where that route has another address: `/es/about` reaches it when the Spanish page is at `/es/acerca-de`, with `ctx.params.lang` as `es`.
+- **For a language whose prefix is its tag, the route responds at its own path**, `/es/…` for `es`: The address has the route's own pattern. So every other route that matches a path comes first there. [`use`](#hooks-and-meta-for-one-address) isn't called for such an address.
 
 ### A file for each language
 
@@ -213,7 +214,7 @@ here.href("/{lang}/about", { lang: "es" }); // "//es.localhost:5173/about"
 - **An address on another host gets the page's port**, unless its `host` has a port. So a development server on a port works with hosts such as `es.localhost`, which Chrome resolves to the local machine. In production, the page has no port, and neither do its links.
 - **`url` is the page's URL**: `ctx.request.toURL()` on the server, and `location.href` in a browser.
 - **`alternates()` follows the same rule** on the object that `at()` returns. `hreflang()` applies the port of its `base`.
-- **The redirects of `localizedRoutes()` follow it too**, with the request's host: On `localhost:5173`, `/es/about` redirects to `//es.localhost:5173/about`.
+- **A [path that redirects to the visitor's language](#redirecting-to-the-visitors-language) follows it too**, with the request's host: On `localhost:5173`, a Spanish visitor is redirected to `//es.localhost:5173/about`.
 - **Give every language a host** when one has its own. A language without a `host` is on every host, where another language's paths can take precedence over its own.
 
 ## Redirecting to the visitor's language
@@ -359,19 +360,20 @@ export const site = addresses(
         },
       },
     },
+    auto: "/auto",
   }),
 );
 ```
 
-| Request                      | Result                                        |
-| ---------------------------- | --------------------------------------------- |
-| `GET /es/productos?pagina=2` | `schema({ query })` validates `{ page: "2" }` |
-| `GET /es/products?page=2`    | A 308 redirect to `/es/productos?pagina=2`    |
-| `GET /products?page=2`       | `schema({ query })` validates `{ page: "2" }` |
+| Request                                                | Result                                        |
+| ------------------------------------------------------ | --------------------------------------------- |
+| `GET /es/productos?pagina=2`                           | `schema({ query })` validates `{ page: "2" }` |
+| `GET /products?page=2`                                 | `schema({ query })` validates `{ page: "2" }` |
+| `GET /auto/products?page=2` with `Accept-Language: es` | A 302 redirect to `/es/productos?pagina=2`    |
 
 - **Both functions receive a query string without its `?`** and return one. The string is empty for a request without a query string.
 - **`toRoute()`** is called for a request for the address, and its result goes to the route's [query parser](bodies-and-schemas.md). So `schema({ query })` validates the query in the route's form. `ctx.request.queryString` stays as the client sent it: Code that reads the query without `schema()` calls your function itself.
-- **`fromRoute()`** is called for the query string of a request that `localizedRoutes()` redirects to the address: a request for the route's own path, or for a path that [redirects to the visitor's language](#redirecting-to-the-visitors-language).
+- **`fromRoute()`** is called for a request for a path that [redirects to the visitor's language](#redirecting-to-the-visitors-language). Such a request has its query string in the route's form, and the redirect to the address has the function's result.
 - **Either function can be left out.** Without `toRoute()`, the route's parser gets the query string as it is. Without `fromRoute()`, a redirect keeps the query string.
 - **`href()` doesn't write a query string.** Append your own to its result.
 - **`query` in `byLanguage()`** gives the functions to every address of the language. In a function of your own for `addresses()`, `query` is a property of an address. The functions aren't called for an address with the route's own pattern.
@@ -472,10 +474,10 @@ const app = bartok()
 ## How requests are handled
 
 - **Each address is an [alias](route-hooks.md#aliases) of its route.** A request for it runs the route's hooks and its handler once, with the route's meta. `ctx.route.pattern` is the address's pattern, and `ctx.route.aliasOf` is the route's.
-- **The route's own path is redirected.** A `GET` or a `HEAD` request for `/es/about` gets a 308 to `/es/acerca-de`, with its query string. So a page has one URL in each language.
-- **A request for a language that has no address is declined** with [`NO_MATCH`](declining-a-request.md), and so is a request for the route's own path with another method. The next route that matches the path handles it, such as a catch-all route for a 404 page. Without one, the response is a 404.
+- **A route doesn't respond at its own path.** A request for `/es/about` is declined with [`NO_MATCH`](declining-a-request.md) when the Spanish address is `/es/acerca-de`, and so is a request for a language that has no address. The next route that matches the path handles it, such as a catch-all route for a 404 page. Without one, the response is a 404. So a page has one URL in each language.
+- **The route's own path isn't redirected to the address.** For a path that was public before it had a translation, add a redirect of your own: `.get("/es/about", () => redirect("/es/acerca-de", { status: 308 }))`.
 - **A route can respond at its own path** for some parameters: Give it an address with the route's own pattern, such as `{ pattern: "/{lang}/about", params: { lang: "en" } }`.
-- **A [rewritten](rewrites.md) request is handled at the route's own path**, without a redirect: `rewrite("/es/about")` responds with the Spanish page.
+- **A [rewritten](rewrites.md) request is handled at the route's own path**: `rewrite("/es/about")` responds with the Spanish page.
 - **An address with a host only matches requests for that host**, which is `ctx.request.rawHost`. Behind a proxy, configure the server with its [trusted proxies](../behind-a-proxy.md), so that the host is the one that the client requested. When two addresses have the same pattern, the one with a host is tried first.
 - **Only the routes after `localizedRoutes()` are affected.** Put it after `cors()`, so that the redirects have the CORS headers.
 - **The typed client knows each route by its own pattern**, and not by its addresses.
@@ -514,14 +516,13 @@ const matcher = addressMatcher(
 );
 
 matcher.match("/es/productos/5"); // { route: 1, params: { lang: "es", id: "5" } }
-matcher.match("/es/about"); // { redirect: "/es/acerca-de" }
+matcher.match("/es/about"); // undefined
 matcher.match("/de/about"); // undefined
 ```
 
 - **The second argument** has the routes' own patterns. A match names a route by its index in that array.
 - **The third argument** is the host that the requests would have, which decides between addresses with a `host`. In a browser, it's `location.host`. An address on another host doesn't match.
-- **`match(path)`** takes a path without a query string, and returns what a `GET` request for it gets: the route with its parameters, the address that the path is redirected to, or `undefined` when none of the routes responds there. A redirect to an address with a host starts with `//` and the host.
-- **`match(path, queryString)`** returns a redirect with the request's query string, as the server writes it: the result of the address's `fromRoute()`, when it has one. Without the second argument, a redirect has no query string.
+- **`match(path)`** takes a path without a query string, and returns what a `GET` request for it gets: the route with its parameters, or `undefined` when none of the routes responds there. A route's own path is `undefined` too, unless it's one of the route's addresses or another route matches it.
 - **A path that redirects to the visitor's language** matches as `{ negotiated: true }`. Only the server can choose the language, so a router should load that URL as a document.
 - **The fourth argument** has the visitor's languages, the preferred one first: `navigator.languages` in a browser. An address with `negotiated: "in-place"` matches as its route, with the `params` of the first of those languages that the route has an address for. The server chooses the same way from a request's `Accept-Language` header. Without the argument, the `params` are those of the route's first language.
 

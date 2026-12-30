@@ -90,12 +90,11 @@ export interface LocalizedRoutesOptions<
  * // GET /es/productos/5 responds with "es".
  * ```
  *
- * A route with addresses does not respond at its own path. A `GET` or a
- * `HEAD` request for that path is redirected to the address for its
- * parameters, with a 308 and its query string. A request with parameters
- * that no address has, or with another method, is declined with `NO_MATCH`.
- * An address with the route's own pattern is the exception: the route
- * responds there itself, for the address's `params`.
+ * A route with addresses does not respond at its own path: A request for
+ * that path is declined with `NO_MATCH`, so the next route that matches the
+ * path handles it, such as a catch-all route for a 404 page. An address
+ * with the route's own pattern is the exception: the route responds there
+ * itself, for the address's `params`.
  *
  * A negotiated address is a route of its own, for `GET`: it redirects to
  * the route's address in the language that the client prefers, with a 302,
@@ -109,8 +108,8 @@ export interface LocalizedRoutesOptions<
  *
  * An address with a `query` has its own form of a query string. Its
  * `toRoute()` is called before the route's query parser, and its
- * `fromRoute()` for the query string of a request that is redirected to
- * the address.
+ * `fromRoute()` for the query string of a request that a negotiated
+ * address redirects to the address.
  *
  * An address with a `host` only matches requests for that host
  * (`ctx.request.rawHost`), and is tried before an address without a host
@@ -282,7 +281,8 @@ function negotiate(
 			{ ...ctx.params, ...address.params },
 			request.rawHost,
 		);
-		// As in the guard: no way to another host that was not meant.
+		// With a host of its own it starts so on purpose. Without one, it
+		// would be the address of another host: an open redirect.
 		if (address.host === undefined && location.startsWith("//")) {
 			return NO_MATCH;
 		}
@@ -330,7 +330,8 @@ function inPlace(
 }
 
 // What a request for a route's own path gets: the route, where an address
-// has its pattern, or the way to the address for its parameters.
+// has its pattern, and nothing otherwise. The path is no address then, and
+// whatever else matches it has the request, such as a catch-all route.
 function guard(pattern: string, list: readonly Address[]) {
 	return (ctx: InRoute) => {
 		const { request, params } = ctx;
@@ -339,33 +340,13 @@ function guard(pattern: string, list: readonly Address[]) {
 		if (request.path !== request.originalPath) return;
 
 		const address = fitting(list, params);
-		if (!address) return NO_MATCH;
-
 		if (
-			address.pattern === pattern &&
+			address?.pattern === pattern &&
 			(address.host === undefined || isOnHost(request.rawHost, address.host))
 		) {
 			return;
 		}
 
-		const { method } = request;
-		if (method !== "GET" && method !== "HEAD") return NO_MATCH;
-
-		const location = hrefOf(address, params, request.rawHost);
-		// With a host of its own it starts so on purpose. Without one, it
-		// would be the address of another host: an open redirect.
-		if (address.host === undefined && location.startsWith("//")) {
-			return NO_MATCH;
-		}
-		// The address is this very path, where a path has no translation:
-		// the request was there already, and a chain of the address
-		// declined it. A redirect would bring it back here without end.
-		if (location === request.path) return NO_MATCH;
-
-		// Not a typed response: the route's types do not say this.
-		return new BartokResponse(null, {
-			status: 308,
-			headers: { location: location + queryFor(address, request.queryString) },
-		});
+		return NO_MATCH;
 	};
 }

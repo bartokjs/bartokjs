@@ -140,10 +140,12 @@ describe("the server", () => {
 		);
 	});
 
-	test("redirects a page's own path to the page's address", async () => {
-		const response = await ask("/tr/about?x=1");
-		expect(response.status).toBe(308);
-		expect(response.headers.get("location")).toBe("/tr/hakkinda?x=1");
+	test("has no page at a page's own path, where the page has another address", async () => {
+		for (const path of ["/tr/about?x=1", "/en/about", "/en", "/fr/about"]) {
+			const response = await ask(path);
+			expect(response.status, path).toBe(404);
+			expect(response.headers.get("location"), path).toBeNull();
+		}
 	});
 
 	test("has a page's data under the page's address", async () => {
@@ -180,12 +182,10 @@ describe("the server", () => {
 	test("has no data at a path that is no address", async () => {
 		expect((await ask("/_app/data/xx/about/data.json")).status).toBe(404);
 		expect((await ask("/_app/data/tr/a-propos/data.json")).status).toBe(404);
-		// The page's own path, redirected as the page is.
+		// The page's own path, as the page is.
 		const own = await ask("/_app/data/tr/about/data.json");
-		expect(own.status).toBe(308);
-		expect(own.headers.get("location")).toBe(
-			"/_app/data/tr/hakkinda/data.json",
-		);
+		expect(own.status).toBe(404);
+		expect(own.headers.get("location")).toBeNull();
 	});
 });
 
@@ -398,46 +398,34 @@ describe("the client", () => {
 		expect(product!.payload.params).toEqual({ lang: "en", id: "5" });
 	});
 
-	test("goes to a page's address from the page's own path, without a request for it", async () => {
+	test("has no page at a page's own path, and leaves it to the server", async () => {
 		const { client: made, asked } = client(server());
 
-		expect(made.addressOf(new URL(ORIGIN + "/tr/about?x=1#y")).href).toBe(
-			ORIGIN + "/tr/hakkinda?x=1#y",
-		);
-		expect(made.addressOf(new URL(ORIGIN + "/en")).href).toBe(ORIGIN + "/");
-		expect(made.addressOf(new URL(ORIGIN + "/tr/hakkinda")).href).toBe(
-			ORIGIN + "/tr/hakkinda",
-		);
-
-		const shown = await made.load("/tr/about");
-		expect(shown!.url).toBe(ORIGIN + "/tr/hakkinda");
-		expect(asked).toEqual(["/_app/data/tr/hakkinda/data.json"]);
+		for (const path of ["/tr/about?x=1#y", "/en", "/fr/about?x=1"]) {
+			expect(made.addressOf(new URL(ORIGIN + path)).href).toBe(ORIGIN + path);
+			expect(await made.prepare(path)).toEqual({ leave: ORIGIN + path });
+		}
+		expect(asked).toEqual([]);
 	});
 
-	test("loads the address when the document came at a path that the server redirects", async () => {
+	test("shows the document that came at a page's own path", async () => {
 		// A host of files has no document at a page's own path, and sends
 		// the one that it has for a path without a file: another page's.
 		const { client: made } = client(server());
 		const { payload } = (await made.load("/tr/docs/missing"))!;
 
-		expect(await made.adopt(payload, ORIGIN + "/tr/about?x=1#y")).toEqual({
-			leave: ORIGIN + "/tr/hakkinda?x=1#y",
-		});
-		expect(await made.adopt(payload, ORIGIN + "/en")).toEqual({
-			leave: ORIGIN + "/",
-		});
-
-		// At an address, the document is the page's.
-		expect(await made.adopt(payload, ORIGIN + "/tr/docs/missing")).toEqual(
+		expect(await made.adopt(payload, ORIGIN + "/tr/about?x=1#y")).toEqual(
 			made.current(),
 		);
-		expect(made.current()!.url).toBe(ORIGIN + "/tr/docs/missing");
+		expect(made.current()!.url).toBe(ORIGIN + "/tr/about?x=1#y");
+		expect(made.current()!.payload.route).toBe(3);
 	});
 
 	test("knows which paths are pages", () => {
 		const { client: made } = client(server());
 		expect(made.has("/tr/hakkinda")).toBe(true);
-		expect(made.has("/tr/about")).toBe(true);
+		expect(made.has("/tr/about")).toBe(false);
+		expect(made.has("/en/about")).toBe(false);
 		expect(made.has("/")).toBe(true);
 		expect(made.has("/tr/docs/a/b")).toBe(true);
 		expect(made.has("/xx/about")).toBe(false);
@@ -457,37 +445,6 @@ describe("the client", () => {
 
 		const find = localizedFind(site, PATTERNS, "localhost");
 		expect(find("GET", "/auto/about")).toEqual({ found: false });
-		expect(find.redirect!("/auto/about", "")).toBeUndefined();
-	});
-
-	test("leaves for an address that is on another host", async () => {
-		const { client: made, asked } = client(server());
-		expect(await made.prepare("/fr/about?x=1")).toEqual({
-			leave: "http://example.fr/a-propos?x=1",
-		});
-		expect(asked).toEqual([]);
-	});
-
-	test("goes to an address with the query string as the address has it", async () => {
-		const ask = server();
-		// As the server redirects, on either host.
-		const moved = await ask("/fr/about?page=2&x=1");
-		expect(moved.headers.get("location")).toBe("//example.fr/a-propos?p=2&x=1");
-
-		const { client: made } = client(ask);
-		expect(
-			made.addressOf(new URL(ORIGIN + "/fr/about?page=2&x=1#y")).href,
-		).toBe("http://example.fr/a-propos?p=2&x=1#y");
-		// An address without the functions keeps the query string.
-		expect(made.addressOf(new URL(ORIGIN + "/tr/about?page=2#y")).href).toBe(
-			ORIGIN + "/tr/hakkinda?page=2#y",
-		);
-		expect(made.addressOf(new URL(ORIGIN + "/tr/about#y")).href).toBe(
-			ORIGIN + "/tr/hakkinda#y",
-		);
-
-		const find = localizedFind(site, PATTERNS, "example.fr");
-		expect(find.redirect!("/fr/about", "?page=2")).toBe("/a-propos?p=2");
 	});
 
 	test("finds the pages of the host that it is on", () => {
@@ -502,15 +459,11 @@ describe("the client", () => {
 			data: 0,
 			params: { lang: "fr" },
 		});
-		// On the address's own host the way there is a path.
-		expect(find.redirect!("/fr/about", "")).toBe("/a-propos");
+		// The page's own path is no page on either host.
+		expect(find("GET", "/fr/about")).toEqual({ found: false });
 		expect(
-			localizedFind(site, PATTERNS, "localhost:5173").redirect!(
-				"/fr/about",
-				"",
-			),
-		).toBe("//example.fr:5173/a-propos");
-		expect(find.redirect!("/a-propos", "")).toBeUndefined();
+			localizedFind(site, PATTERNS, "localhost:5173")("GET", "/fr/about"),
+		).toEqual({ found: false });
 	});
 
 	test("finds a catch-all page as the server does, with and without a slash at the end", async () => {
@@ -541,9 +494,6 @@ describe("the client", () => {
 			}
 			expect(made.addressOf(new URL(ORIGIN + path)).pathname, path).toBe(at);
 		}
-		expect(made.addressOf(new URL(ORIGIN + "/tr/about/")).pathname).toBe(
-			"/tr/hakkinda",
-		);
 	});
 });
 
@@ -601,7 +551,8 @@ describe("a server form", () => {
 	});
 
 	test("is not taken at the page's own path", async () => {
-		// The path has a route for a GET alone, which redirects.
+		// The path has the page's routes, which decline it: the status is
+		// that of a path with a route for another method.
 		expect((await post("/tr/products?_action=add")).status).toBe(405);
 		expect(
 			(await post("/_app/data/tr/products/data.json?_action=add")).status,
