@@ -21,8 +21,10 @@ import type {
 	BlockNode,
 	InlineNode,
 	MarkdownDocument,
+	MarkdownExtension,
 	RenderOptions,
 } from "@tanstack/markdown";
+import { COPY_BUTTON } from "./actions.ts";
 import {
 	filesOfPath,
 	folderOfPath,
@@ -44,7 +46,43 @@ const sources = import.meta.glob<string>(
 	{ query: "?raw", import: "default" },
 );
 
-const extensions = [headingCollectionExtension()];
+// The blocks of code that are rendered without their button, for the
+// extension below to put one after.
+const bare = new WeakSet<BlockNode>();
+
+// What the site adds to a file's HTML: a link to each heading under the
+// title, and a button that copies each block of code (`src/actions.ts`).
+// The Markdown has nothing of either.
+const additions: MarkdownExtension = {
+	name: "site",
+	renderHtml(node, { renderBlock, renderInline }) {
+		if (node.type === "heading" && node.depth > 1 && node.id !== undefined) {
+			const tag = `h${node.depth}`;
+			const id = attribute(node.id);
+			const label = attribute(`Link to “${textOf(node.children)}”`);
+			// The link's sign is the style sheet's, so that the heading's text
+			// is the heading alone.
+			return `<${tag} id="${id}">${node.children.map(renderInline).join("")}<a class="anchor" href="#${id}" aria-label="${label}"></a></${tag}>`;
+		}
+
+		if (node.type === "code" && !bare.has(node)) {
+			const block = { ...node };
+			bare.add(block);
+			return `<div class="code">${renderBlock(block)}${COPY_BUTTON}</div>`;
+		}
+
+		return undefined;
+	},
+};
+
+function attribute(value: string): string {
+	return value
+		.replaceAll("&", "&amp;")
+		.replaceAll('"', "&quot;")
+		.replaceAll("<", "&lt;");
+}
+
+const extensions = [headingCollectionExtension(), additions];
 
 // The languages that the documentation has code in. Code in any other is
 // left as it is. The colours are classes, which `routes/highlight.css` has
