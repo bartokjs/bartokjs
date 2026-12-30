@@ -177,6 +177,7 @@ See [A 404 page on a static site](#a-404-page-on-a-static-site) for a site witho
 `byLanguage()` can also add paths that redirect to the visitor's language: `/` with its `root` option, and paths such as `/auto/about` with `auto`. See [Redirecting to the visitor's language](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#redirecting-to-the-visitors-language) for the options.
 
 - **The server responds to such a path**, with a redirect to the page's address in the language of the request's `Accept-Language` header. A link to the path loads a document.
+- **A page of the app's own at such a path responds in place of the redirect**, such as `src/routes/(home).page.tsx` beside `root`. `/` is still the home page's address for every language: `site.negotiated("/{lang}")` returns it, and `site.hreflang()` has it as `x-default`.
 - **A path that no page has isn't redirected**, even with `auto: "/"`. [The 404 page](#the-404-page) responds there, in the visitor's language.
 - **Such a path can't be prerendered**, because its response is a redirect. A [static site](static-sites.md) has no server to choose the language. See [Redirecting to the visitor's language on a static site](#redirecting-to-the-visitors-language-on-a-static-site) for a page that redirects in the browser.
 
@@ -262,7 +263,8 @@ pages({
 - **Vite's config imports the addresses' module**, so in development Vite restarts when that module changes.
 - **The function in [Static sites](static-sites.md) returns nothing here.** It returns the patterns without a parameter, and every page under `[lang]` has one.
 - **A page with another parameter** is in the list once for each value and each language: `site.alternates("/{lang}/products/{id}", { id })` for each `id`.
-- **Leave `root` and `auto` out.** They redirect on a server, and a static site has none. The site then has no file for `/`: Add a page at `/` that redirects in the browser, or give one language the prefix `/`. See [Redirecting to the visitor's language on a static site](#redirecting-to-the-visitors-language-on-a-static-site) and [A default language without a prefix](#a-default-language-without-a-prefix).
+- **Leave `auto` out.** Its paths redirect on a server, and a static site has none.
+- **The site has no file for `/`**, because every language has a prefix, and `root` redirects on a server. Add a page at `/` that redirects in the browser, or give one language the prefix `/`. See [Redirecting to the visitor's language on a static site](#redirecting-to-the-visitors-language-on-a-static-site) and [A default language without a prefix](#a-default-language-without-a-prefix).
 - **A page whose levels have no server code has no data file**, and the browser navigates to it without a request for data. The layout above reads the language from the path, so it adds no data file to any page.
 
 ### Redirecting to the visitor's language on a static site
@@ -315,6 +317,8 @@ export default function Home() {
 ```
 
 - **The page is outside the language folder, so it has no addresses.** It responds at its own path, `/`.
+- **`root` stays in the addresses.** The page responds in place of `root`'s redirect, in development too. `/` is still the home page's address for every language, so `site.hreflang("/{lang}", origin)` returns it as the `x-default` link.
+- **Add the home page's `hreflang` links to this page too**, beside its script. Google [requires](https://developers.google.com/search/docs/specialty/international/localized-versions) each version of a page to list every version, itself included. See [`hreflang` links](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#hreflang-links) for the elements.
 - **Add `"/"` to the list that `prerender`'s `paths` function returns**, so that the build writes `index.html`. The function in [On a static site](#on-a-static-site) only returns the pages under `[lang]`.
 - **The script runs before the first paint.** The browser runs a script in the document's head while it parses the document, before it loads the app's code. See [Running a script before the first paint](running-a-script-before-the-first-paint.md) for a script in a `head`, and for a `Content-Security-Policy` that allows it.
 - **`location.replace()` keeps `/` out of the browser's history.** The Back button returns to the page that the visitor came from.
@@ -323,25 +327,6 @@ export default function Home() {
 - **A browser that runs no scripts shows the links.** A browser that runs them shows an empty page until the redirect.
 - **A link to `/` inside the site redirects too.** The browser adds the script to the head when it navigates to the page, and the script runs. Link to `site.href("/{lang}", { lang })` for a home page that the browser shows without loading a document.
 - **A host that redirects by the request's `Accept-Language` header needs no such page.** Netlify's `_redirects` file has a condition for the language; see [Redirect by country or language](https://docs.netlify.com/manage/routing/redirects/redirect-options/#redirect-by-country-or-language). Vercel's [`redirects`](https://vercel.com/docs/project-configuration/vercel-json#redirects) can have a condition on a request header. Cloudflare's `_redirects` file [doesn't support](https://developers.cloudflare.com/workers/static-assets/redirects/) a redirect by language.
-
-`site.hreflang()` returns an `x-default` link for a home page with `root`, which a static site doesn't set. Add the link to the `head` of the home page in the language folder:
-
-```tsx
-// src/routes/[lang]/(home).page.tsx
-import { site } from "../../addresses.ts";
-import type { Levels } from "../../routes.gen.ts";
-
-const ORIGIN = "https://example.com";
-
-export const head: Levels["[lang]/(home).page"]["head"] = {
-  elements: [
-    ...site.hreflang("/{lang}", ORIGIN),
-    { hreflang: "x-default", href: ORIGIN + "/" },
-  ].map((link) => ({ tagName: "link", rel: "alternate", ...link })),
-};
-```
-
-Add the same elements to the `head` of the page at `/`, beside its script: Google requires each version of a page to list every version, itself included. See [`x-default`](https://developers.google.com/search/docs/specialty/international/localized-versions#xdefault) in Google's documentation for how Google uses the link.
 
 ### A 404 page on a static site
 

@@ -277,6 +277,7 @@ export const site = addresses(
 - **The language is chosen as [`acceptLanguage()`](content-negotiation.md) chooses it**, among the languages in `languages`. A client that accepts none of them gets the first one. Search engine crawlers usually send no `Accept-Language` header.
 - **A key with a region matches that region and the language without a region.** With the key `pt-PT`, a client that sends `pt-PT` or `pt` gets Portuguese. A client that sends `pt-BR` alone doesn't: It gets the next language that it accepts, or the first one. A browser usually sends the language without a region too (`pt-BR, pt;q=0.9, en;q=0.8`), and gets `pt-PT` for it. With the key `pt`, every Portuguese client gets Portuguese, whatever its region.
 - **The response is a 302** with the request's query string and `vary: accept-language`, for `GET` and `HEAD` requests.
+- **A route of your own at a redirecting path comes first.** With `.get("/", …)` beside `root`, that route responds, and the redirect only handles a request that the route [declines](declining-a-request.md). `negotiated()` and `hreflang()` still return the path.
 - **A page in a language is never redirected to another language.** Only these paths redirect. Google [recommends against](https://developers.google.com/search/docs/specialty/international/managing-multi-regional-sites) redirecting a visitor from one language's page to another's, and recommends links between the versions instead.
 
 `site.negotiated()` returns a route's redirecting path, for a link that goes to readers of every language:
@@ -552,7 +553,7 @@ matcher.match("/de/about"); // undefined
 - **The second argument** has the routes' own patterns. A match names a route by its index in that array.
 - **The third argument** is the host that the requests would have, which decides between addresses with a `host`. In a browser, it's `location.host`. An address on another host doesn't match.
 - **`match(path)`** takes a path without a query string, and returns what a `GET` request for it gets: the route with its parameters, or `undefined` when none of the routes responds there. A route's own path is `undefined` too, unless it's one of the route's addresses or another route matches it.
-- **A path that redirects to the visitor's language** matches as `{ negotiated: true }`. Only the server can choose the language, so a router should load that URL as a document.
+- **A path that redirects to the visitor's language** matches as `{ negotiated: true }`. Only the server can choose the language, so a router should load that URL as a document. A route of the app's own at such a path matches as that route.
 - **The fourth argument** has the visitor's languages, the preferred one first: `navigator.languages` in a browser. An address with `negotiated: "in-place"` matches as its route, with the `params` of the first of those languages that the route has an address for. The server chooses the same way from a request's `Accept-Language` header. Without the argument, the `params` are those of the route's first language.
 
 Bartok Pages uses it for its navigation, so an app with pages doesn't call it.
