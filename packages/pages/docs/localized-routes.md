@@ -174,7 +174,7 @@ See [A 404 page on a static site](#a-404-page-on-a-static-site) for a site witho
 
 - **The server responds to such a path**, with a redirect to the page's address in the language of the request's `Accept-Language` header. A link to the path loads a document.
 - **A path that no page has isn't redirected**, even with `auto: "/"`. [The 404 page](#the-404-page) responds there, in the visitor's language.
-- **Such a path can't be prerendered**, because its response is a redirect. A [static site](static-sites.md) has no server to choose the language. See [On a static site](#on-a-static-site) for what to do there.
+- **Such a path can't be prerendered**, because its response is a redirect. A [static site](static-sites.md) has no server to choose the language. See [Redirecting to the visitor's language on a static site](#redirecting-to-the-visitors-language-on-a-static-site) for a page that redirects in the browser.
 
 ## The options of `localizedRoutes()`
 
@@ -234,8 +234,89 @@ pages({
 - **Vite's config imports the addresses' module**, so in development Vite restarts when that module changes.
 - **The function in [Static sites](static-sites.md) returns nothing here.** It returns the patterns without a parameter, and every page under `[lang]` has one.
 - **A page with another parameter** is in the list once for each value and each language: `site.alternates("/{lang}/products/{id}", { id })` for each `id`.
-- **Give one language the prefix `/`**, so that the site has a page at `/`. A static site can't redirect to the visitor's language (`root` and `auto`), and when every language has a prefix, no page is at `/`.
+- **When every language has a prefix, no page is at `/`.** `byLanguage()`'s `root` and `auto` redirect on a server, and a static site has none. Give one language the prefix `/`, or add a page at `/` that redirects in the browser. See [Redirecting to the visitor's language on a static site](#redirecting-to-the-visitors-language-on-a-static-site).
 - **A page whose levels have no server code has no data file**, and the browser navigates to it without a request for data. The layout above reads the language from the path, so it adds no data file to any page.
+
+### Redirecting to the visitor's language on a static site
+
+When every language has a prefix, a static site has no file for `/`, and no server to redirect a request from there. A page at `/`, outside the language folder, can redirect in the browser. Its `head` has an inline script that chooses a language, and its body has a link to each language's home page for a browser that runs no scripts:
+
+```tsx
+// src/routes/(home).page.tsx
+import { site } from "../addresses.ts";
+import type { Levels } from "../routes.gen.ts";
+
+const HOMES = {
+  en: { name: "English", href: site.href("/{lang}", { lang: "en" }) },
+  es: { name: "Español", href: site.href("/{lang}", { lang: "es" }) },
+};
+
+const REDIRECT = `(function () {
+  var homes = ${JSON.stringify(HOMES)};
+  var wanted = navigator.languages || [];
+  try {
+    // The language that the visitor chose on an earlier visit.
+    var chosen = localStorage.getItem("lang");
+    if (chosen) wanted = [chosen].concat(wanted);
+  } catch (error) {}
+  for (var i = 0; i < wanted.length; i++) {
+    // "es-MX" matches "es".
+    var home = homes[wanted[i]] || homes[wanted[i].split("-")[0]];
+    if (home) return location.replace(home.href);
+  }
+  location.replace(homes.en.href);
+})();`;
+
+export const head: Levels["(home).page"]["head"] = {
+  title: "Example",
+  elements: [{ tagName: "script", key: "language", textContent: REDIRECT }],
+};
+
+export default function Home() {
+  return (
+    <noscript>
+      <ul>
+        {Object.entries(HOMES).map(([lang, { name, href }]) => (
+          <li key={lang}>
+            <a href={href} lang={lang} hrefLang={lang}>
+              {name}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </noscript>
+  );
+}
+```
+
+- **The page is outside the language folder, so it has no addresses.** It responds at its own path, `/`.
+- **Add `"/"` to the list that `prerender`'s `paths` function returns**, so that the build writes `index.html`. The function in [On a static site](#on-a-static-site) only returns the pages under `[lang]`.
+- **The script runs before the first paint.** The browser runs a script in the document's head while it parses the document, before it loads the app's code. See [Running a script before the first paint](running-a-script-before-the-first-paint.md) for a script in a `head`, and for a `Content-Security-Policy` that allows it.
+- **`location.replace()` keeps `/` out of the browser's history.** The Back button returns to the page that the visitor came from.
+- **The visitor's own choice comes before the browser's languages.** The script reads it from `localStorage`. Store it when the visitor uses the [language switcher](#a-language-switcher), in the link's `onClick`: `if (language) localStorage.setItem("lang", language)`. On a server, the [`language` option](#the-options-of-localizedroutes) does the same with a cookie.
+- **A visitor who prefers none of the site's languages** is redirected to the English home page, by the script's last line.
+- **A browser that runs no scripts shows the links.** A browser that runs them shows an empty page until the redirect.
+- **A link to `/` inside the site redirects too.** The browser adds the script to the head when it navigates to the page, and the script runs. Link to `site.href("/{lang}", { lang })` for a home page that the browser shows without loading a document.
+- **A host that redirects by the request's `Accept-Language` header needs no such page.** See Netlify's [Redirect by country or language](https://docs.netlify.com/manage/routing/redirects/redirect-options/#redirect-by-country-or-language) for such rules in its `_redirects` file.
+
+`site.hreflang()` returns an `x-default` link for a home page with `root`, which a static site doesn't set. Add the link to the `head` of the home page in the language folder:
+
+```tsx
+// src/routes/[lang]/(home).page.tsx
+import { site } from "../../addresses.ts";
+import type { Levels } from "../../routes.gen.ts";
+
+const ORIGIN = "https://example.com";
+
+export const head: Levels["[lang]/(home).page"]["head"] = {
+  elements: [
+    ...site.hreflang("/{lang}", ORIGIN),
+    { hreflang: "x-default", href: ORIGIN + "/" },
+  ].map((link) => ({ tagName: "link", rel: "alternate", ...link })),
+};
+```
+
+Add the same elements to the `head` of the page at `/`, beside its script: Google requires each version of a page to list every version, itself included. See [`x-default`](https://developers.google.com/search/docs/specialty/international/localized-versions#xdefault) in Google's documentation for how Google uses the link.
 
 ### A 404 page on a static site
 
