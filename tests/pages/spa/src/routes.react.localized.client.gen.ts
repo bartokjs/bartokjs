@@ -5,6 +5,7 @@
 import "@vitejs/plugin-react/preamble";
 import { localizedFind } from "@bartokjs/pages/client";
 import { site as addresses } from "./addresses.ts";
+import { chosen as language } from "./language.ts";
 
 const l0 = () => import("./routes/layout.tsx");
 const l1 = () => import("./routes/private/layout.tsx");
@@ -77,4 +78,7 @@ export const routes = [
 export const find = localizedFind(
 	addresses,
 	routes.map((route) => route.pattern),
+	undefined,
+	undefined,
+	language,
 );

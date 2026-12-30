@@ -2051,6 +2051,72 @@ describe("addressMatcher()", () => {
 		}
 	});
 
+	test("asks its `language` function first, as the server asks its option", async () => {
+		const patterns = ["/{lang}", "/{lang}{+missing}"];
+		const site = addresses(
+			byLanguage({ languages: { en: {}, tr: {}, pt: {} }, root: true }),
+		);
+		// What the visitor chose, which both sides read when they are asked.
+		let chosen: string | null | undefined;
+		const seen: (readonly string[])[] = [];
+		const handle = createFetchHandler(
+			bartok()
+				.use(localizedRoutes(site, { language: () => chosen }))
+				.get("/{lang}", (ctx) => json({ route: 0, params: ctx.params }))
+				.get("/{lang}{+missing}", (ctx) =>
+					json({ route: 1, params: ctx.params }),
+				)
+				.createHandler(),
+		);
+		const matcher = addressMatcher(
+			site,
+			patterns,
+			"example.com",
+			["tr-TR", "en"],
+			(languages) => {
+				seen.push(languages);
+				return chosen;
+			},
+		);
+
+		// One matcher for all of them: the choice is read for each match.
+		for (const [choice, lang] of [
+			["pt", "pt"],
+			[undefined, "tr"],
+			// No language of the route's, and a tag that only a header matches.
+			["de", "tr"],
+			["pt-BR", "tr"],
+			[null, "tr"],
+			["en", "en"],
+		] as const) {
+			chosen = choice;
+			for (const path of ["/nope", "/de/x"]) {
+				const response = await handle(
+					new Request(`http://example.com${path}`, {
+						headers: { "accept-language": "tr-TR,en;q=0.5" },
+					}),
+				);
+				const answer = await response.json();
+				expect(answer, `${path} with ${choice}`).toEqual({
+					route: 1,
+					params: { lang, missing: path },
+				});
+				expect(matcher.match(path), `${path} with ${choice}`).toEqual(answer);
+			}
+			// A path under a language has that language, whatever was chosen,
+			// and a path that redirects is the server's.
+			expect(matcher.match("/en/nope")).toEqual({
+				route: 1,
+				params: { lang: "en", missing: "/nope" },
+			});
+			expect(matcher.match("/")).toEqual({ negotiated: true });
+		}
+		// Asked at an address that is negotiated in place alone, with the
+		// route's languages.
+		expect(seen).toHaveLength(12);
+		expect(seen[0]).toEqual(["en", "tr", "pt"]);
+	});
+
 	test("says which route a path is, and with which parameters", () => {
 		const matcher = addressMatcher(own, patterns, "example.com");
 		expect(matcher.match("/tr/hakkinda")).toEqual({

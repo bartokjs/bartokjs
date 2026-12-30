@@ -361,6 +361,41 @@ function suite(renderer: string, dev: boolean, localized: boolean) {
 					.toEqual(["tr", "Dükkânda yok: /nope"]);
 				expect(errors).toEqual([]);
 
+				// What the visitor chose comes before the browser's languages
+				// (`src/language.ts`). It is read for each path, so a choice
+				// that was made on this page counts on the next navigation.
+				await open("/shop/en");
+				await expect.poll(() => page.locator("h1").textContent()).toBe("Shop");
+				await page.evaluate(() => {
+					document.cookie = "lang=tr; path=/";
+				});
+				await page.click("#to-missing");
+				await expect
+					.poll(() => heading(page))
+					.toEqual(["tr", "Dükkânda yok: /sold/out"]);
+				// And for a document, and not where the path has a language.
+				await open("/shop/nope");
+				await expect
+					.poll(() => heading(page))
+					.toEqual(["tr", "Dükkânda yok: /nope"]);
+				await open("/shop/en/nope");
+				await expect
+					.poll(() => heading(page))
+					.toEqual(["en", "Not in the shop: /nope"]);
+				// A choice that is no language of the page's leaves it to the
+				// browser's languages.
+				await page.evaluate(() => {
+					document.cookie = "lang=de; path=/";
+				});
+				await open("/shop/nope");
+				await expect
+					.poll(() => heading(page))
+					.toEqual(["en", "Not in the shop: /nope"]);
+				await page.evaluate(() => {
+					document.cookie = "lang=; path=/; max-age=0";
+				});
+				expect(errors).toEqual([]);
+
 				const turkish = await browser!.newContext({ locale: "tr-TR" });
 				try {
 					const other = await turkish.newPage();

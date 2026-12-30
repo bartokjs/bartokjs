@@ -452,6 +452,12 @@ describe("the file of the routes", () => {
 		);
 	});
 
+	it("refuses a choice of the language for the browser without addresses", () => {
+		expect(() => routes({ clientLanguage: "src/language.ts" })).toThrow(
+			"`clientLanguage` requires `addresses`",
+		);
+	});
+
 	it("gives the pages their addresses on both sides, where it is told of them", () => {
 		const routes = ["a", "b/{id}"].map((name) => ({
 			pattern: "/" + name,
@@ -533,6 +539,38 @@ describe("the file of the routes", () => {
 			expect(generateClientRoutes(routes, exports, withOptions)).toBe(client);
 		}
 		expect(server).not.toContain("localized.server");
+
+		// The app's choice of the visitor's language, for the browser alone:
+		// after the host and the browser's languages, which the finder reads.
+		for (const [name, line] of [
+			["chosen", `import { chosen as language } from "./language.ts";`],
+			["language", `import { language } from "./language.ts";`],
+			["default", `import language from "./language.ts";`],
+		] as const) {
+			const withLanguage = {
+				...options,
+				clientLanguage: { module: "src/language.ts", export: name },
+			};
+			const written = generateClientRoutes(routes, exports, withLanguage);
+			expect(written).toContain(
+				[`import { site as addresses } from "./addresses.ts";`, line].join(
+					"\n",
+				),
+			);
+			expect(written).toContain(
+				[
+					`export const find = localizedFind(`,
+					`\taddresses,`,
+					`\troutes.map((route) => route.pattern),`,
+					`\tundefined,`,
+					`\tundefined,`,
+					`\tlanguage,`,
+					`);`,
+				].join("\n"),
+			);
+			expect(generateRoutes(routes, exports, withLanguage)).toBe(server);
+		}
+		expect(client).not.toContain("language");
 
 		expect(generateRoutes(routes, exports, OPTIONS)).not.toContain("ddresses");
 		expect(generateClientRoutes(routes, exports, OPTIONS)).not.toContain(

@@ -47,9 +47,12 @@ export default defineConfig({
 			// language that a visitor chose.
 			localized: { module: "src/localized.server.ts", export: "localized" },
 			trailingSlash: "redirect",
-			// One page at an address of its own is written as a file.
+			// One page at an address of its own is written as a file, and the
+			// 404 page once for each language's folder, for a host of files
+			// that sends the nearest one.
 			prerender: {
 				paths: ["/tr/hakkinda"],
+				notFound: ["/404", "/tr/404"],
 				command: `node ${dist}/server/entry.server.${renderer}.js`,
 			},
 		}),

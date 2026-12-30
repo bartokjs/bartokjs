@@ -13,7 +13,9 @@ const renderer = process.env.RENDERER === "preact" ? "preact" : "react";
 
 // With `ADDRESSES=1` the pages under `/intl` have localized addresses
 // (`src/addresses.ts`), and the browser finds every page with the finder of
-// those. It is a build of its own, with its own generated routes.
+// those, which asks the app for the language that the visitor chose
+// (`src/language.ts`). It is a build of its own, with its own generated
+// routes.
 const localized = process.env.ADDRESSES === "1";
 const name = localized ? `${renderer}.localized` : renderer;
 
@@ -52,6 +54,7 @@ export default defineConfig({
 			clientFile: `src/routes.${name}.client.gen.ts`,
 			...(localized && {
 				addresses: { module: "src/addresses.ts", export: "site" },
+				clientLanguage: { module: "src/language.ts", export: "chosen" },
 			}),
 		}),
 	],

@@ -17,9 +17,9 @@ const CATCH_ALL = /\{\+([^}]+)\}$/;
  * there either. A negotiated address that redirects is not found, so that
  * the browser requests it from the server. A page that responds at a path
  * in the visitor's language, such as a catch-all page of `byLanguage()` at
- * a path without a language, is found with the first of `languages` that
- * the page has. The routes plugin writes the call when it is given
- * `addresses`.
+ * a path without a language, is found with the language that `language`
+ * returns, or with the first of `languages` that the page has. The routes
+ * plugin writes the call when it is given `addresses`.
  *
  * It matches with the server's route matcher and the rules of
  * `localizedRoutes()`, so the browser finds the page that the server would. A
@@ -31,14 +31,26 @@ const CATCH_ALL = /\{\+([^}]+)\}$/;
  * with a `host`. By default, `location.host`.
  * @param languages The languages that the visitor prefers, the first one
  * first. By default, `navigator.languages`.
+ * @param language Chooses the language before `languages` are read, such as
+ * the language that the visitor chose earlier. It is called each time such
+ * a page is found, with the page's languages, and `languages` decide when
+ * it returns none of them. The routes plugin passes the function that its
+ * `clientLanguage` option names.
  */
 export function localizedFind(
 	addresses: Addresses<any>,
 	patterns: readonly string[],
 	host: string = location.host,
 	languages: readonly string[] = navigator.languages,
+	language?: (languages: readonly string[]) => string | null | undefined,
 ): Find {
-	const matcher = addressMatcher(addresses, patterns, host, languages);
+	const matcher = addressMatcher(
+		addresses,
+		patterns,
+		host,
+		languages,
+		language,
+	);
 
 	const find: Find = (_method, path) => {
 		const bare = withoutTrailingSlash(path);
