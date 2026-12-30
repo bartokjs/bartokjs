@@ -1,6 +1,6 @@
 # Localized routes
 
-A site in several languages has a URL for each language's version of a page: `/about` and `/es/acerca-de`, or `example.com/about` and `example.es/acerca-de`. A path parameter gets you `/en/about` and `/es/about`, but not translated paths, a default language without a prefix, or a domain for each language. `localizedRoutes()` does. You write each route once, with the language as a path parameter, and the route responds at an address for each language:
+A site in several languages has a URL for each language's version of a page: `/en/about` and `/es/acerca-de`, or `example.com/about` and `example.es/acerca-de`. A path parameter gets you `/en/about` and `/es/about`, but not translated paths, a default language without a prefix, or a domain for each language. `localizedRoutes()` does. You write each route once, with the language as a path parameter, and the route responds at an address for each language:
 
 ```ts
 import { bartok, html } from "bartokjs";
@@ -13,7 +13,7 @@ import {
 export const site = addresses(
   byLanguage({
     languages: {
-      en: { prefix: "/" },
+      en: {},
       es: {
         paths: {
           "/about": "/acerca-de",
@@ -36,14 +36,16 @@ const app = bartok()
 
 | Request               | Response                                         |
 | --------------------- | ------------------------------------------------ |
-| `GET /about`          | The first route, with `ctx.params.lang` as `en`  |
+| `GET /en/about`       | The first route, with `ctx.params.lang` as `en`  |
 | `GET /es/acerca-de`   | The first route, with `ctx.params.lang` as `es`  |
 | `GET /es/productos/5` | The second route, with `lang` as `es`, `id` as 5 |
 | `GET /es/about`       | 404                                              |
-| `GET /en/about`       | 404                                              |
+| `GET /about`          | 404                                              |
 | `GET /de/about`       | 404                                              |
 
 There are three parts. `addresses()` holds the addresses of every route, and has no server code, so the browser can import it for its links. `byLanguage()` creates the addresses from each language's translated paths. `localizedRoutes()` is the plugin that makes the routes respond at them.
+
+Every language has a prefix here, which is the language's tag by default. See [A language without a prefix](#a-language-without-a-prefix) for a site with `/about` and `/es/acerca-de`.
 
 ## Addresses
 
@@ -54,7 +56,7 @@ import { addresses, byLanguage } from "bartokjs/localized-routes";
 
 const languages = byLanguage({
   languages: {
-    en: { prefix: "/" },
+    en: {},
     es: { paths: { "/about": "/acerca-de" } },
   },
 });
@@ -62,7 +64,7 @@ const languages = byLanguage({
 // The press page is in English only: /es/press is a 404.
 export const site = addresses((pattern) =>
   pattern === "/{lang}/press"
-    ? [{ pattern: "/press", params: { lang: "en" } }]
+    ? [{ pattern: "/en/press", params: { lang: "en" } }]
     : languages(pattern),
 );
 ```
@@ -82,7 +84,7 @@ The function is called once for each pattern. When it returns `undefined` or an 
 `byLanguage()` creates an address in each language for every route whose pattern starts with the language parameter, such as `/{lang}/products/{id}`. Each language has a table of translated paths.
 
 - **`languages`** has the languages, by the value that the parameter has for each: `en`, `es`, or `pt-BR`. Each language can have these options:
-  - **`prefix`** is what the language's paths start with. By default, it's a slash and the language's tag: `/es`. Use `"/"` for a language without a prefix.
+  - **`prefix`** is what the language's paths start with. By default, it's a slash and the language's tag: `/es`. Use `"/"` for [a language without a prefix](#a-language-without-a-prefix).
   - **`paths`** has the language's translated paths. A key is the path that a route's pattern has after the language parameter, and its value is that path in the language: `{ "/products/{id}": "/productos/{id}" }` puts `/{lang}/products/{id}` at `/es/productos/{id}`. The key for `/{lang}` is `/`. A path without an entry stays as it is.
   - **`host`** is the host of the language's pages. With `{ prefix: "/", host: "example.es" }`, the Spanish pages are at `example.es/…`.
 - **`param`** is the name of the language parameter. By default, it's `lang`.
@@ -99,6 +101,33 @@ A catch-all route after the language has addresses too, such as the route of a 4
 - **A language's `paths` don't apply to it.** Its path is the parameter alone.
 - **It handles another route's own path** where that route has another address: `/es/about` reaches it when the Spanish page is at `/es/acerca-de`, with `ctx.params.lang` as `es`.
 - **For a language whose prefix is its tag, the route responds at its own path**, `/es/…` for `es`: The address has the route's own pattern. So every other route that matches a path comes first there. [`use`](#hooks-and-meta-for-one-address) isn't called for such an address.
+
+### A language without a prefix
+
+A language's `prefix` can be `"/"`, for a site whose main language has the shorter URLs: `/about` and `/es/acerca-de`.
+
+```ts
+import { addresses, byLanguage } from "bartokjs/localized-routes";
+
+export const site = addresses(
+  byLanguage({
+    languages: {
+      en: { prefix: "/" },
+      es: { paths: { "/about": "/acerca-de" } },
+    },
+  }),
+);
+```
+
+| Request             | Response                                                  |
+| ------------------- | --------------------------------------------------------- |
+| `GET /about`        | The route `/{lang}/about`, with `ctx.params.lang` as `en` |
+| `GET /es/acerca-de` | The same route, with `ctx.params.lang` as `es`            |
+| `GET /en/about`     | 404                                                       |
+
+- **The language's home page is at `/`.** So [`root`](#redirecting-to-the-visitors-language) can't be set: `byLanguage()` throws a `TypeError` for it.
+- **Every path under no other language's prefix belongs to that language.** A catch-all route after the language responds to `/de/about` with `ctx.params.lang` as `en`, whatever the visitor's language is. With a prefix for every language, the route responds there in the visitor's language.
+- **Only one language can have the prefix `/`**, unless each has its own `host`.
 
 ### A file for each language
 
@@ -131,7 +160,7 @@ const es: Record<string, string> = {
 export const site = addresses(
   byLanguage({
     languages: {
-      en: { prefix: "/" },
+      en: {},
       es: {
         paths(path) {
           if (!Object.hasOwn(es, path)) {
@@ -153,7 +182,7 @@ import { addresses, byLanguage, bySegment } from "bartokjs/localized-routes";
 export const site = addresses(
   byLanguage({
     languages: {
-      en: { prefix: "/" },
+      en: {},
       es: { paths: bySegment({ about: "acerca-de", products: "productos" }) },
     },
   }),
@@ -169,7 +198,7 @@ It's less to write for a small site, but a word then has one translation in ever
 
 ```ts
 site.href("/{lang}/products/{id}", { lang: "es", id: "5" }); // "/es/productos/5"
-site.href("/{lang}/products/{id}", { lang: "en", id: "5" }); // "/products/5"
+site.href("/{lang}/products/{id}", { lang: "en", id: "5" }); // "/en/products/5"
 ```
 
 - **The parameters are typed** by the pattern. `addresses<Patterns>()` limits the patterns that `href()` accepts to a union of your own.
@@ -182,7 +211,7 @@ site.href("/{lang}/products/{id}", { lang: "en", id: "5" }); // "/products/5"
 ```ts
 site.alternates("/{lang}/products/{id}", { id: "5" });
 // [
-//   { params: { lang: "en" }, href: "/products/5", language: "en" },
+//   { params: { lang: "en" }, href: "/en/products/5", language: "en" },
 //   { params: { lang: "es" }, href: "/es/productos/5", language: "es" },
 // ]
 ```
@@ -248,6 +277,7 @@ export const site = addresses(
 - **The language is chosen as [`acceptLanguage()`](content-negotiation.md) chooses it**, among the languages in `languages`. A client that accepts none of them gets the first one. Search engine crawlers usually send no `Accept-Language` header.
 - **A key with a region matches that region and the language without a region.** With the key `pt-PT`, a client that sends `pt-PT` or `pt` gets Portuguese. A client that sends `pt-BR` alone doesn't: It gets the next language that it accepts, or the first one. A browser usually sends the language without a region too (`pt-BR, pt;q=0.9, en;q=0.8`), and gets `pt-PT` for it. With the key `pt`, every Portuguese client gets Portuguese, whatever its region.
 - **The response is a 302** with the request's query string and `vary: accept-language`, for `GET` and `HEAD` requests.
+- **A route of your own at a redirecting path comes first.** With `.get("/", …)` beside `root`, that route responds, and the redirect only handles a request that the route [declines](declining-a-request.md). `negotiated()` and `hreflang()` still return the path.
 - **A page in a language is never redirected to another language.** Only these paths redirect. Google [recommends against](https://developers.google.com/search/docs/specialty/international/managing-multi-regional-sites) redirecting a visitor from one language's page to another's, and recommends links between the versions instead.
 
 `site.negotiated()` returns a route's redirecting path, for a link that goes to readers of every language:
@@ -351,7 +381,7 @@ function rename(queryString: string, names: Record<string, string>) {
 export const site = addresses(
   byLanguage({
     languages: {
-      en: { prefix: "/" },
+      en: {},
       es: {
         paths: { "/products": "/productos" },
         query: {
@@ -368,7 +398,7 @@ export const site = addresses(
 | Request                                                | Result                                        |
 | ------------------------------------------------------ | --------------------------------------------- |
 | `GET /es/productos?pagina=2`                           | `schema({ query })` validates `{ page: "2" }` |
-| `GET /products?page=2`                                 | `schema({ query })` validates `{ page: "2" }` |
+| `GET /en/products?page=2`                              | `schema({ query })` validates `{ page: "2" }` |
 | `GET /auto/products?page=2` with `Accept-Language: es` | A 302 redirect to `/es/productos?pagina=2`    |
 
 - **Both functions receive a query string without its `?`** and return one. The string is empty for a request without a query string.
@@ -431,7 +461,7 @@ const app = bartok()
 | ------------------------------------ | -------------------- |
 | `GET /es/acerca-de`                  | 404                  |
 | `GET /es/acerca-de` with `x-preview` | The route            |
-| `GET /about`                         | The route, as before |
+| `GET /en/about`                      | The route, as before |
 
 - **`use` is called once for each address of each route**, when the app's handler is created. `route` is the route as a [route hook](route-hooks.md) receives it, with its `method`, its `pattern`, and its meta.
 - **The chain's hooks run for requests for that address only.** They run at the position of `localizedRoutes()`: after the hooks that come before it, and before the hooks that come after it.
@@ -466,7 +496,7 @@ const app = bartok()
   .get("/{lang}/products/{id}", describe({ tags: ["products"] }), (ctx) =>
     json({ id: ctx.params.id }),
   );
-// The document's paths: /products/{id} and /es/productos/{id}.
+// The document's paths: /en/products/{id} and /es/productos/{id}.
 ```
 
 `describe()` in `use` changes the words that it names. The address keeps the route's other words, such as `tags` here.
@@ -498,7 +528,7 @@ import {
 const site = addresses(
   byLanguage({
     languages: {
-      en: { prefix: "/" },
+      en: {},
       es: {
         paths: {
           "/about": "/acerca-de",
@@ -523,7 +553,7 @@ matcher.match("/de/about"); // undefined
 - **The second argument** has the routes' own patterns. A match names a route by its index in that array.
 - **The third argument** is the host that the requests would have, which decides between addresses with a `host`. In a browser, it's `location.host`. An address on another host doesn't match.
 - **`match(path)`** takes a path without a query string, and returns what a `GET` request for it gets: the route with its parameters, or `undefined` when none of the routes responds there. A route's own path is `undefined` too, unless it's one of the route's addresses or another route matches it.
-- **A path that redirects to the visitor's language** matches as `{ negotiated: true }`. Only the server can choose the language, so a router should load that URL as a document.
+- **A path that redirects to the visitor's language** matches as `{ negotiated: true }`. Only the server can choose the language, so a router should load that URL as a document. A route of the app's own at such a path matches as that route.
 - **The fourth argument** has the visitor's languages, the preferred one first: `navigator.languages` in a browser. An address with `negotiated: "in-place"` matches as its route, with the `params` of the first of those languages that the route has an address for. The server chooses the same way from a request's `Accept-Language` header. Without the argument, the `params` are those of the route's first language.
 
 Bartok Pages uses it for its navigation, so an app with pages doesn't call it.
@@ -532,6 +562,6 @@ Bartok Pages uses it for its navigation, so an app with pages doesn't call it.
 import { addresses, byLanguage } from "bartokjs/localized-routes";
 
 const site = addresses(
-  byLanguage({ languages: { en: { prefix: "/" }, es: {} } }),
+  byLanguage({ languages: { en: {}, es: {} } }),
 );
 -->

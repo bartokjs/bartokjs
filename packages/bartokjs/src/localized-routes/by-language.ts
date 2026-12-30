@@ -47,10 +47,10 @@ export interface ByLanguageOptions {
 	languages: Readonly<Record<string, LanguageOptions>>;
 	/**
 	 * Prefix of the paths that redirect to the client's language, such as
-	 * `"/auto"`: `/auto/products/5` then redirects to `/products/5` or to
-	 * `/es/productos/5`, by the request's `Accept-Language` header. The rest
-	 * of such a path is the route's own, without a translation. A catch-all
-	 * route has no such path. By default, there are no such paths.
+	 * `"/auto"`: `/auto/products/5` then redirects to `/en/products/5` or
+	 * to `/es/productos/5`, by the request's `Accept-Language` header. The
+	 * rest of such a path is the route's own, without a translation. A
+	 * catch-all route has no such path. By default, there are no such paths.
 	 */
 	auto?: string;
 	/**
@@ -71,7 +71,7 @@ export interface ByLanguageOptions {
  * export const site = addresses(
  * 	byLanguage({
  * 		languages: {
- * 			en: { prefix: "/" },
+ * 			en: {},
  * 			es: {
  * 				paths: {
  * 					"/about": "/acerca-de",
@@ -81,7 +81,7 @@ export interface ByLanguageOptions {
  * 		},
  * 	}),
  * );
- * // /{lang}/articles/{id} is at /articles/{id} and at /es/articulos/{id}.
+ * // /{lang}/articles/{id} is at /en/articles/{id} and /es/articulos/{id}.
  * ```
  *
  * A catch-all route after the language, `/{lang}{+rest}`, has an address

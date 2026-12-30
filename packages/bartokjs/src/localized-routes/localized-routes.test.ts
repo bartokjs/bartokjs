@@ -777,6 +777,60 @@ describe("a negotiated address", () => {
 		expect(await at("/about", "tr")).toEqual([404, null]);
 	});
 
+	test("a route of the app's own at the address comes before the redirect", async () => {
+		const prefixed = addresses(
+			byLanguage({ languages: { en: {}, tr: {} }, root: true, auto: "/auto" }),
+		);
+		const make = (declines: boolean) => {
+			const own = () => (declines ? NO_MATCH : text("own"));
+			const handle = createFetchHandler(
+				bartok()
+					.use(localizedRoutes(prefixed))
+					.get("/{lang}", show)
+					.get("/{lang}/about", show)
+					// After the routes whose addresses they are at.
+					.get("/", own)
+					.get("/auto/about", own)
+					.createHandler(),
+			);
+			return async (path: string) => {
+				const response = await handle(
+					new Request("http://example.com" + path, {
+						headers: { "accept-language": "tr" },
+					}),
+				);
+				return [
+					response.status,
+					response.headers.get("location") ?? (await response.text()),
+				];
+			};
+		};
+
+		const responding = make(false);
+		expect(await responding("/")).toEqual([200, "own"]);
+		expect(await responding("/auto/about")).toEqual([200, "own"]);
+
+		// The redirect is behind it, for a request that it declines.
+		const declining = make(true);
+		expect(await declining("/")).toEqual([302, "/tr"]);
+		expect(await declining("/auto/about")).toEqual([302, "/tr/about"]);
+
+		// The address is still the route's, for a link and for `x-default`.
+		expect(prefixed.negotiated("/{lang}")).toBe("/");
+		expect(prefixed.hreflang("/{lang}", "https://example.com").at(-1)).toEqual({
+			hreflang: "x-default",
+			href: "https://example.com/",
+		});
+
+		// The browser's matcher finds the app's own route there too, wherever
+		// it is among the patterns.
+		const patterns = ["/", "/{lang}", "/{lang}/about", "/auto/about"];
+		const matcher = addressMatcher(prefixed, patterns, "example.com");
+		expect(matcher.match("/")).toEqual({ route: 0, params: {} });
+		expect(matcher.match("/auto/about")).toEqual({ route: 3, params: {} });
+		expect(matcher.match("/auto")).toEqual({ negotiated: true });
+	});
+
 	test("with a host, redirects on that host alone", async () => {
 		const hosted = addresses(() => [
 			{ pattern: "/en", params: { lang: "en" }, language: "en" },

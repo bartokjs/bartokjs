@@ -315,6 +315,41 @@ describe("a negotiated address", () => {
 		});
 		expect(response.status).toBe(404);
 	});
+
+	test("is a page of the app's own, where the app has one there", async () => {
+		// Every language under a prefix, and the root for all of them: where
+		// no server redirects, as on a static site, a page of the app is
+		// there, and the address is still the home page's `x-default`.
+		const prefixed = addresses(
+			byLanguage({ languages: { en: {}, tr: {} }, root: true }),
+		);
+		const patterns = ["/", "/{lang}"];
+		const pages: PageModule[] = [
+			{ default: () => h("main", null, "Choose a language") },
+			{ default: () => h("main", null, "Home") },
+		];
+		let routes: any = bartok().use(localizedPages(prefixed)).use(reserved());
+		patterns.forEach((pattern, id) => {
+			routes = routes.use(page({ renderer, pattern, id, page: pages[id]! }));
+		});
+		const handle = createFetchHandler(routes.createHandler());
+
+		const response = await handle(
+			new Request(ORIGIN + "/", { headers: { "accept-language": "tr" } }),
+		);
+		expect(response.status).toBe(200);
+		expect(await response.text()).toContain("Choose a language");
+		expect(prefixed.negotiated("/{lang}")).toBe("/");
+
+		// The browser finds the page too, and loads no document for it.
+		const find = localizedFind(prefixed, patterns, "localhost", ["tr"]);
+		expect(find("GET", "/")).toEqual({ found: true, data: 0, params: {} });
+		expect(find("GET", "/tr")).toEqual({
+			found: true,
+			data: 1,
+			params: { lang: "tr" },
+		});
+	});
 });
 
 describe("the options of localizedRoutes()", () => {
