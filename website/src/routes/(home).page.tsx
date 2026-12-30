@@ -1,6 +1,7 @@
 import { markup, type MarkupHandle } from "@bartokjs/pages";
 import { Link, Markup } from "@bartokjs/preact";
 import type { ComponentChildren } from "preact";
+import { act, hide, point } from "../actions.ts";
 import { CopyButton } from "../copy.tsx";
 import { ORIGIN, REPOSITORY } from "../doc-paths.ts";
 import { sampleOf } from "../docs.server.ts";
@@ -479,7 +480,12 @@ function Sample(props: { sample: SampleData; name?: string }) {
 	return (
 		<figure class="sample">
 			{name !== undefined && <figcaption>{name}</figcaption>}
-			<Markup value={props.sample.code} />
+			<Markup
+				value={props.sample.code}
+				onClick={act}
+				onMouseOver={point}
+				onMouseLeave={hide}
+			/>
 		</figure>
 	);
 }

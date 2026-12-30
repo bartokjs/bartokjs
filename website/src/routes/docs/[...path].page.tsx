@@ -5,6 +5,7 @@ import {
 	type BoundaryProps,
 } from "@bartokjs/pages";
 import { Link, Markup } from "@bartokjs/preact";
+import { act, hide, point } from "../../actions.ts";
 import { CopyButton } from "../../copy.tsx";
 import { markdownPath, ORIGIN, REPOSITORY } from "../../doc-paths.ts";
 import {
@@ -13,6 +14,7 @@ import {
 	docAt,
 	neighboursOf,
 } from "../../docs.server.ts";
+import { OnThisPage } from "../../on-this-page.tsx";
 import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["docs/[...path].page"];
@@ -105,7 +107,13 @@ export default function DocPage(props: Level["props"]) {
 	return (
 		<>
 			<main class="doc">
-				<Markup class="prose" value={props.body} />
+				<Markup
+					class="prose"
+					value={props.body}
+					onClick={act}
+					onMouseOver={point}
+					onMouseLeave={hide}
+				/>
 				{(props.previous || props.next) && (
 					<nav class="neighbours" aria-label="Previous and next page">
 						{props.previous && (
@@ -139,20 +147,7 @@ export default function DocPage(props: Level["props"]) {
 					</CopyButton>
 				</p>
 			</main>
-			<nav class="on-this-page" aria-label="On this page">
-				{props.headings.length > 0 && (
-					<>
-						<h2>On this page</h2>
-						<ul>
-							{props.headings.map((heading) => (
-								<li key={heading.id} class={`level-${heading.level}`}>
-									<a href={`#${heading.id}`}>{heading.text}</a>
-								</li>
-							))}
-						</ul>
-					</>
-				)}
-			</nav>
+			<OnThisPage headings={props.headings} />
 		</>
 	);
 }

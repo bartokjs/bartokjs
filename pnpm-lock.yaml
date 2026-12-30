@@ -973,6 +973,78 @@ importers:
         specifier: ^8.4.6
         version: 8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(yaml@2.9.1)
 
+  tests/docs:
+    devDependencies:
+      '@cyco130/oxlint-config':
+        specifier: ^0.1.0
+        version: 0.1.0(oxlint-tsgolint@7.1.2000)(oxlint@1.99.0(oxlint-tsgolint@7.1.2000))
+      '@opentelemetry/api':
+        specifier: ^1.10.0
+        version: 1.10.0
+      '@opentelemetry/context-async-hooks':
+        specifier: ^3.2.0
+        version: 3.2.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/core':
+        specifier: ^3.2.0
+        version: 3.2.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace-base':
+        specifier: ^2.12.2
+        version: 2.12.2(@opentelemetry/api@1.10.0)
+      '@types/compression':
+        specifier: ^1.8.1
+        version: 1.8.1
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
+      '@types/qs':
+        specifier: ^6.15.1
+        version: 6.15.1
+      aws4fetch:
+        specifier: ^1.0.20
+        version: 1.0.20
+      better-auth:
+        specifier: ^1.7.32
+        version: 1.7.32(@opentelemetry/api@1.10.0)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(yaml@2.9.1)))
+      compression:
+        specifier: ^1.8.2
+        version: 1.8.2(supports-color@10.2.2)
+      devalue:
+        specifier: ^6.0.4
+        version: 6.0.4
+      express:
+        specifier: ^5.3.0
+        version: 5.3.0(supports-color@10.2.2)
+      graphql:
+        specifier: ^17.1.0
+        version: 17.1.0
+      graphql-yoga:
+        specifier: ^6.2.1
+        version: 6.2.1(graphql@17.1.0)(pino@10.4.0)
+      hono:
+        specifier: ^5.0.6
+        version: 5.0.6
+      oxlint:
+        specifier: ^1.99.0
+        version: 1.99.0(oxlint-tsgolint@7.1.2000)
+      pino:
+        specifier: ^10.4.0
+        version: 10.4.0
+      qs:
+        specifier: ^6.17.1
+        version: 6.17.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(yaml@2.9.1))
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   tests/e2e:
     dependencies:
       '@bartokjs/uwebsockets':

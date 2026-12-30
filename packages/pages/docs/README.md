@@ -19,7 +19,7 @@ Each page of this documentation covers one part of Bartok Pages, and can be read
 - [Running a script before the first paint](running-a-script-before-the-first-paint.md): an inline script in the head, for a dark mode
 - [Navigating outside a component](navigating-outside-a-component.md): the navigation that `start()` returns
 - [Refetching a page's data](refetching-a-pages-data.md): `useRefetch()`, on demand, at an interval, or when the visitor returns
-- [HTML in a page's data](html-in-a-pages-data.md): `markup()` and `<Markup>`, for HTML from Markdown or a CMS that a document contains once
+- [HTML in a page's data](html-in-a-pages-data.md): `markup()` and `<Markup>`, for HTML from Markdown or a CMS that a document contains once, and buttons in that HTML
 - [Markdown](markdown.md): a folder of Markdown files behind one page, and a page that's a Markdown file
 - [The app's context in the pages' types](app-context.md): a session or another hook before the pages, in every level's types
 - [Server-only and client-only files](server-only-and-client-only-files.md): `*.server.*` and `*.client.*`

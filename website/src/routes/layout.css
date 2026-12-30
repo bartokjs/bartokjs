@@ -418,6 +418,14 @@ h3 {
 	color: var(--text);
 }
 
+/*
+ * The section that the reader is in. Its link has a colour and no weight,
+ * so that no line of the list wraps differently while the page scrolls.
+ */
+.on-this-page a[aria-current] {
+	color: var(--accent);
+}
+
 .contents a[aria-current] {
 	font-weight: 600;
 }
@@ -498,6 +506,33 @@ h3 {
 	margin-top: 2rem;
 }
 
+/*
+ * The link to a heading, after the heading's text: a sign that shows while
+ * the pointer is on the heading or the link has the focus, and always where
+ * there is no pointer to hover with. The sign is here and not in the HTML,
+ * so that a heading's text is the heading alone.
+ */
+.prose .anchor {
+	margin-left: 0.4em;
+	font-weight: 400;
+	color: var(--soft);
+	text-decoration: none;
+	opacity: 0;
+}
+
+.prose .anchor::before {
+	content: "#";
+}
+
+.prose .anchor:hover {
+	color: var(--link);
+}
+
+.prose :hover > .anchor,
+.prose .anchor:focus-visible {
+	opacity: 1;
+}
+
 .prose code {
 	font-family: var(--mono);
 	font-size: 0.875em;
@@ -517,6 +552,93 @@ h3 {
 	background: var(--surface);
 	line-height: 1.5;
 	tab-size: 2;
+}
+
+/*
+ * A block of code with the button that copies it, which is in the block's
+ * corner and shows as the heading's link does.
+ */
+.code {
+	position: relative;
+}
+
+.code .copy {
+	position: absolute;
+	top: 0.4rem;
+	right: 0.4rem;
+	padding: 0.1rem 0.55rem;
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	font: inherit;
+	font-size: 0.75rem;
+	color: var(--soft);
+	background: var(--paper);
+	cursor: pointer;
+	opacity: 0;
+}
+
+.code .copy:hover {
+	color: var(--text);
+}
+
+.code:hover .copy,
+.code .copy:focus-visible {
+	opacity: 1;
+}
+
+/*
+ * A name of a snippet that has a type to show. The names are marked while
+ * the pointer is on their block, and one's type shows in an element of the
+ * document's own (`src/actions.ts`), which is placed by its script.
+ */
+.code:hover .typed {
+	text-decoration: underline dotted;
+	text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+	text-underline-offset: 0.25em;
+}
+
+.type-popover {
+	position: fixed;
+	z-index: 10;
+	max-width: min(44rem, calc(100vw - 1rem));
+	padding: 0.5rem 0.75rem;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	font-size: 0.8rem;
+	line-height: 1.5;
+	background: var(--paper);
+	box-shadow: 0 10px 28px -10px rgb(0 0 0 / 0.35);
+	pointer-events: none;
+}
+
+.type-popover pre {
+	margin: 0;
+	font-family: var(--mono);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.type-popover p {
+	margin: 0;
+	color: var(--soft);
+}
+
+.type-popover pre + p {
+	margin-top: 0.4rem;
+	padding-top: 0.4rem;
+	border-top: 1px solid var(--line);
+}
+
+.type-popover code {
+	font-family: var(--mono);
+	font-size: 0.9em;
+}
+
+@media (hover: none) {
+	.prose .anchor,
+	.code .copy {
+		opacity: 1;
+	}
 }
 
 .prose blockquote {

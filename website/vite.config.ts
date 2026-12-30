@@ -7,6 +7,7 @@ import { defineConfig, type Plugin } from "vite";
 import { FOLDERS, ORIGIN, pathOfFile } from "./src/doc-paths.ts";
 import { markdownFiles } from "./src/markdown-files.ts";
 import { buildSearchIndex } from "./src/search-index.ts";
+import { buildHovers } from "./src/type-hovers.ts";
 
 const repository = fileURLToPath(new URL("..", import.meta.url));
 
@@ -39,6 +40,28 @@ function searchIndex(): Plugin {
 				code: `export default JSON.parse(${JSON.stringify(json)});`,
 				// No source map: in development Vite would send one with the
 				// module, several times its size.
+				map: { mappings: "" },
+			};
+		},
+	};
+}
+
+// The types that the site shows over the names of the docs' snippets, as a
+// module of the server, which writes them into a page's HTML. They are
+// asked of TypeScript when the module is first loaded, and are as old as
+// that until Vite is started again.
+function typeHovers(): Plugin {
+	const id = "virtual:type-hovers";
+	return {
+		name: "website:type-hovers",
+		resolveId(source) {
+			return source === id ? `\0${id}` : undefined;
+		},
+		load(loaded) {
+			if (loaded !== `\0${id}`) return undefined;
+			const json = JSON.stringify(buildHovers());
+			return {
+				code: `export default JSON.parse(${JSON.stringify(json)});`,
 				map: { mappings: "" },
 			};
 		},
@@ -117,6 +140,7 @@ export default defineConfig({
 	plugins: [
 		preact(),
 		searchIndex(),
+		typeHovers(),
 		crawlerFiles(),
 		markdown(),
 		// A static site: the build writes every page as a file. The pages of

@@ -40,6 +40,59 @@ export default function PostPage(props: Level["props"]) {
 - **The same HTML leaves the element as it is.** When the page's data arrives again with the same HTML, after a [refetch](refetching-a-pages-data.md) or a navigation to a page whose layout shows the same value, `<Markup>` doesn't touch the element's content. A `<details>` that the visitor opened stays open, and a selection stays selected. Different HTML replaces the content.
 - **Don't rely on a `<script>` in the HTML.** It runs when the browser loads the document. It doesn't run after a navigation, when the browser sets the HTML as the element's content.
 - **With React, a document can lack a value's HTML**, and the browser then requests the page's data, which has it. The element is empty until the data arrives. It happens in two cases. In the first, the server rendered the value inside a `<Suspense>` that failed afterwards, so React rendered the fallback in its place, and the browser renders that part. In the second, a component shows a value that the server didn't render while a streamed document is still arriving. The end of the document, which has that value's HTML, isn't there yet. Preact's documents aren't streamed, so neither case occurs.
-- **Not available yet**: components inside the HTML. For content with components in it, a page can be an MDX file. See [Pages in another file format](writing-a-plugin.md#pages-in-another-file-format) for the plugin that it needs.
+- **Not available yet**: components inside the HTML. For content with components in it, a page can be an MDX file. See [Pages in another file format](writing-a-plugin.md#pages-in-another-file-format) for the plugin that it needs. A button in the HTML doesn't need a component. See [Buttons in the HTML](#buttons-in-the-html) for how to handle its clicks.
+
+## Buttons in the HTML
+
+No component renders the HTML, so a button inside it can't have an `onClick` of its own. Use event delegation instead: The server writes the button into the HTML, with an attribute that names what the button does, and one `onClick` on `<Markup>` handles the clicks on every button.
+
+This example adds a "Copy" button to each block of code. The server renders a block of code like this:
+
+```html
+<div class="code">
+  <pre><code>npm install bartokjs</code></pre>
+  <button type="button" data-action="copy">Copy</button>
+</div>
+```
+
+The page's handler finds the button that was clicked, and copies the text of the block that the button is in:
+
+```tsx
+// src/routes/posts/[slug].page.tsx
+import type { MouseEvent } from "react";
+
+function act(event: MouseEvent<HTMLDivElement>) {
+  if (!(event.target instanceof Element)) return;
+
+  const button = event.target.closest('[data-action="copy"]');
+  const code = button?.closest(".code")?.querySelector("pre")?.textContent;
+  if (!button || !code) return;
+
+  void navigator.clipboard.writeText(code).then(() => {
+    button.textContent = "Copied";
+    setTimeout(() => {
+      button.textContent = "Copy";
+    }, 2000);
+  });
+}
+
+export default function PostPage(props: Level["props"]) {
+  return (
+    <article>
+      <h1>{props.title}</h1>
+      <Markup className="prose" value={props.body} onClick={act} />
+    </article>
+  );
+}
+```
+
+With Preact, the handler's parameter is the DOM's `MouseEvent`, and the rest is the same.
+
+- **Write the button on the server**, when the HTML is rendered. Most Markdown libraries let you replace how a block of code is rendered. TanStack Markdown has extensions for it, with a `renderHtml()` function.
+- **The handler works for every `markup()` value that the element shows.** The listener is on the `<Markup>` element, so it also handles the buttons of the next page's HTML after a navigation. A `<script>` in the HTML wouldn't run then.
+- **Keep a button's state in the DOM**, as the example does with the button's label. `<Markup>` doesn't touch the element's content while the HTML is the same, so a label or a class that the handler changed stays. Different HTML replaces the content, and the state with it.
+- **Links in the HTML still navigate.** `<Markup>` calls your `onClick` first, and then handles a click on a link. To keep a link from navigating, call `event.preventDefault()` in your handler.
+- **A component beside `<Markup>` can read the HTML's elements.** A list of the page's headings that marks the current section is an example. The load function returns the headings and their IDs as separate data, and the component finds each heading with `document.getElementById()`, in an effect that depends on that data.
+- **Event delegation is for clicks and other events that bubble.** Content that renders from its own state, such as a chart, needs a component, which the HTML can't contain yet.
 
 See [Markdown](markdown.md) for two complete setups: a folder of Markdown files behind one page, and a page that's a Markdown file.

@@ -165,6 +165,17 @@ body:has(.home) .logo .around {
 	font-family: inherit;
 }
 
+/* The button that copies a sample, in the card's colours. */
+.sample .code .copy {
+	border-color: var(--card-line);
+	color: #a59d8e;
+	background: var(--card);
+}
+
+.sample .code .copy:hover {
+	color: var(--on-card);
+}
+
 .band {
 	padding: 5rem 0;
 }
