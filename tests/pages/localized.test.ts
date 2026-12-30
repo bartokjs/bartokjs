@@ -447,6 +447,37 @@ function suite(renderer: string, dev: boolean) {
 			);
 		});
 
+		test("a page that the build wrote was rendered for its path alone, whatever query string it is opened with", async () => {
+			const rendered = () => page.locator("#rendered-for").textContent();
+
+			// A page of the server is rendered for each request.
+			await open("/about?from=a");
+			expect(await rendered()).toBe("/about?from=a");
+			expect(errors).toEqual([]);
+			if (dev) return;
+
+			// The file is the same at every query string, and the browser
+			// takes it over as what it is.
+			const file = fs.readFileSync(
+				path.join(ROOT, `dist/${renderer}/client/tr/hakkinda.html`),
+				"utf8",
+			);
+			expect(file).toContain('<p id="rendered-for">/tr/hakkinda</p>');
+			await open("/tr/hakkinda?from=a");
+			expect(new URL(page.url()).search).toBe("?from=a");
+			expect(await rendered()).toBe("/tr/hakkinda");
+			expect(errors).toEqual([]);
+
+			// A navigation to the same address is the browser's to render,
+			// and it renders the page for the address that it is at.
+			await page.click("#switch-en");
+			await expect.poll(heading).toBe("About");
+			await page.goBack();
+			await expect.poll(heading).toBe("Hakkında");
+			expect(await rendered()).toBe("/tr/hakkinda?from=a");
+			expect(errors).toEqual([]);
+		});
+
 		test("the build wrote a 404.html for each language's folder, in that language", () => {
 			if (dev) return;
 			const client = path.join(ROOT, `dist/${renderer}/client`);
@@ -487,6 +518,15 @@ function suite(renderer: string, dev: boolean) {
 				expect(await page.locator("#asked").textContent()).toBe(
 					"Asked for /tr/olmayan.",
 				);
+				// The page is told which URL it was written for, as the build
+				// was: what it renders of that is the same in the browser.
+				expect(file).toContain('<p id="written-for">Written for /tr/404.</p>');
+				const written = () =>
+					page.evaluate(() => [
+						document.querySelector("#written-for")!.textContent,
+						document.body.dataset.writtenFor,
+					]);
+				expect(await written()).toEqual(["Written for /tr/404.", "/tr/404"]);
 				const current = () =>
 					page.evaluate(() =>
 						[...document.querySelectorAll("a[aria-current]")].map(

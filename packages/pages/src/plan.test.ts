@@ -206,6 +206,22 @@ describe("what the levels of a page say of the head", () => {
 		common: { shared: true },
 	});
 
+	test("a function is also given the URL that the page was rendered for, which is the page's unless the payload says another", () => {
+		const said: Level = {
+			default: "Page",
+			head: (_props, { url, renderedUrl }) => ({
+				title: url.pathname + url.hash + " as " + renderedUrl.href,
+			}),
+		};
+
+		expect(headOf([], said, given(), URL_OF_PAGE)).toEqual([
+			{ title: "/admin/7 as https://app.test/admin/7?tab=a" },
+		]);
+		expect(
+			headOf([], said, { ...given(), rendered: "/404" }, URL_OF_PAGE),
+		).toEqual([{ title: "/admin/7 as https://app.test/404" }]);
+	});
+
 	test("the head of each level from the outside in, a function with the props of the level's component and where the page is", () => {
 		expect(headOf([outer, data, admin], page, given(), URL_OF_PAGE)).toEqual([
 			{ title: "App", description: "An app" },

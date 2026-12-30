@@ -80,6 +80,7 @@ function Root(props: { source: Source<Component>; reach: Reach }) {
 		source.url(parts),
 		source.params(parts),
 		source.pattern(parts),
+		source.rendered(parts),
 	);
 }
 

@@ -26,7 +26,7 @@ http("app", createNodeListener(app, { proxy: 1 }));
   "main": "src/function.ts",
   "dependencies": {
     "@google-cloud/functions-framework": "^5.0.0",
-    "bartokjs": "^0.14.0"
+    "bartokjs": "^0.15.0"
   }
 }
 ```

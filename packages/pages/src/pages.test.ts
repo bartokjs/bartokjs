@@ -203,7 +203,12 @@ describe("a page with its layouts", () => {
 		const document = await (
 			await ask("/admin/users/7", { "x-user": "ada" })
 		).text();
-		expect(embedded(document)).toEqual(envelope);
+		// A document also says which URL it was rendered for: it can be kept
+		// as a file, and sent at another address.
+		expect(embedded(document)).toEqual({
+			...envelope,
+			rendered: "/admin/users/7",
+		});
 
 		const response = await ask(dataPath("/admin/users/7"), { "x-user": "ada" });
 		expect(response.status).toBe(200);
@@ -229,6 +234,7 @@ describe("a page with its layouts", () => {
 			pages: "dev",
 			route: "/about",
 			params: {},
+			rendered: "/about",
 			data: [{}],
 			common: { title: "About" },
 		});
@@ -408,6 +414,8 @@ describe("a before-load that does not go on", () => {
 			pages: "dev",
 			route: 1,
 			params: { id: "7" },
+			// The browser asked for another page's data.
+			rendered: "/new/7",
 			data: [{ id: "7" }],
 			common: {},
 		});
@@ -1883,9 +1891,12 @@ describe("a page that the browser renders", () => {
 				`</script>` +
 				SCRIPT,
 		);
-		expect(embedded(document)).toEqual(
-			parse(await (await ask(dataPath("/inbox"), { "x-user": "ada" })).text()),
-		);
+		expect(embedded(document)).toEqual({
+			...parse(
+				await (await ask(dataPath("/inbox"), { "x-user": "ada" })).text(),
+			),
+			rendered: "/inbox",
+		});
 		expect(reported).toEqual([]);
 	});
 
@@ -2028,6 +2039,80 @@ describe("a renderer", () => {
 			`{"current":"http://app.test/old?x=1"}`,
 			`{"current":"http://app.test/new"}`,
 		]);
+	});
+
+	test("is told the URL that the page is rendered for: the rewrite's target, with the query string", async () => {
+		const seen: string[] = [];
+		const renderer: ServerRenderer<string> = {
+			Boundary: "Plain",
+			render: (_parts, { navigation, rendered }) => {
+				seen.push(navigation.location().current + " as " + rendered);
+				return "";
+			},
+		};
+		const handle = createFetchHandler(
+			bartok()
+				.use(
+					page({
+						pattern: "/old/{id}",
+						renderer,
+						page: {
+							default: "Old",
+							serverLoad: (ctx: any) =>
+								ctx.params.id === "7" ? rewrite("/new") : {},
+						},
+					}),
+				)
+				.use(
+					page({
+						pattern: "/new",
+						renderer,
+						page: {
+							default: "New",
+							head: (_props: object, { url, renderedUrl }) => ({
+								title: `${url.pathname} as ${renderedUrl.pathname}`,
+								canonical: renderedUrl.href,
+							}),
+						},
+					}),
+				)
+				.createHandler(),
+		);
+		const at = async (path: string) => {
+			const response = await handle(new Request("http://app.test" + path));
+			return response.text();
+		};
+
+		const rewritten = await at("/old/7?x=1");
+		expect(embedded(rewritten).rendered).toBe("/new?x=1");
+		// The head is made of it too, and the browser makes the same head
+		// again from what the document says.
+		expect(rewritten).toContain("<title>/old/7 as /new</title>");
+		expect(rewritten).toContain(
+			`<link rel="canonical" href="http://app.test/new?x=1">`,
+		);
+
+		expect(embedded(await at("/old/8?x=1")).rendered).toBe("/old/8?x=1");
+		expect(embedded(await at("/new")).rendered).toBe("/new");
+		expect(seen).toEqual([
+			"http://app.test/old/7?x=1 as http://app.test/new?x=1",
+			"http://app.test/old/8?x=1 as http://app.test/old/8?x=1",
+			"http://app.test/new as http://app.test/new",
+		]);
+
+		// A page's data says it after a rewrite alone: the browser knows
+		// which page it asked the data of.
+		const data = async (path: string) => {
+			const response = await handle(new Request("http://app.test" + path));
+			return parse(await response.text());
+		};
+		expect(await data(dataPath("/old/7") + "?x=1")).toMatchObject({
+			route: "/new",
+			rendered: "/new?x=1",
+		});
+		expect(await data(dataPath("/old/8") + "?x=1")).not.toHaveProperty(
+			"rendered",
+		);
 	});
 
 	test("may take its time", async () => {

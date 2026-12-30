@@ -35,6 +35,12 @@ export async function serverLoad(ctx: Level["ctx"]) {
 		...(contents?.up ? [contents.up] : []),
 	].filter((link) => link.href !== path);
 
+	// A page that another page lists in a table (a platform's, which the
+	// deploying page lists) is under that page, on the way to it.
+	const listing = contents?.groups
+		.flatMap((group) => group.links)
+		.find((link) => link.pages?.some((page) => page.href === path));
+
 	// The tab's title ends with those, since two pages can have one title:
 	// "Routes | Bartok" in the guide, and "Routes | Reference | Bartok". A
 	// documentation's own contents page has the documentation's name as its
@@ -47,7 +53,11 @@ export async function serverLoad(ctx: Level["ctx"]) {
 				? [own, ...above.map((link) => link.title)].join(" | ")
 				: `Documentation | ${own}`,
 		description: await descriptionAt(path),
-		crumbs: [...above.reverse(), { title: own, href: path }],
+		crumbs: [
+			...above.reverse(),
+			...(listing ? [{ title: listing.title, href: listing.href }] : []),
+			{ title: own, href: path },
+		],
 		headings: doc.headings,
 		file: doc.file,
 		// The page as Markdown, which the build writes beside it.
@@ -57,9 +67,9 @@ export async function serverLoad(ctx: Level["ctx"]) {
 }
 
 // The description is the page's own or none: the site's is the home
-// page's. The way to the page through the contents pages is structured data
-// (JSON-LD), which a search engine shows in the place of the page's
-// address.
+// page's. The way to the page through the contents pages, which the page
+// shows above its title, is structured data too (JSON-LD), which a search
+// engine shows in the place of the page's address.
 export const head: Level["head"] = ({
 	title,
 	description = null,
@@ -107,6 +117,46 @@ export default function DocPage(props: Level["props"]) {
 	return (
 		<>
 			<main class="doc">
+				<div class="above">
+					{props.crumbs.length > 1 && (
+						<nav class="crumbs" aria-label="Breadcrumb">
+							<ol>
+								{props.crumbs.map((crumb, index) => (
+									<li key={crumb.href}>
+										{index < props.crumbs.length - 1 ? (
+											<Link href={crumb.href}>{crumb.title}</Link>
+										) : (
+											<span aria-current="page">{crumb.title}</span>
+										)}
+									</li>
+								))}
+							</ol>
+						</nav>
+					)}
+					{/* The links under the page, without the pages' titles. */}
+					{(props.previous || props.next) && (
+						<p class="turn">
+							{props.previous && (
+								<Link
+									rel="prev"
+									href={props.previous.href}
+									title={props.previous.title}
+								>
+									← Previous
+								</Link>
+							)}
+							{props.next && (
+								<Link
+									rel="next"
+									href={props.next.href}
+									title={props.next.title}
+								>
+									Next →
+								</Link>
+							)}
+						</p>
+					)}
+				</div>
 				<Markup
 					class="prose"
 					value={props.body}

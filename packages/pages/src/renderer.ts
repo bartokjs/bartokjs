@@ -44,6 +44,16 @@ export interface Reach {
 	 */
 	readonly pattern: string;
 	/**
+	 * The URL that the page that is shown was rendered for, without a
+	 * fragment: a rewrite's target where a request was rewritten, and the
+	 * URL that a build requested for a document that a static host sends
+	 * elsewhere. The parameters and the pattern belong to it, and it is the
+	 * same on the server and when the browser hydrates the page. In the
+	 * browser, the parts of a page that is not on the screen yet have their
+	 * own page's in `Source.rendered()`.
+	 */
+	readonly rendered: string;
+	/**
 	 * The `markup()` values of the page: what a `<Markup>` component renders
 	 * a value with. On the server, it has the ID of each value that the
 	 * document refers to. In the browser, it reads such a value's HTML from
@@ -165,6 +175,13 @@ export interface Source<Component = unknown> {
 	 * for a document without a payload that the server sent for a failure.
 	 */
 	pattern(parts: readonly Part<Component>[]): string;
+	/**
+	 * Returns the URL that the page that parts from `current()` belong to
+	 * was rendered for, without a fragment. The renderer's hook returns it
+	 * beside the page's own URL, so that a component has it from its first
+	 * render.
+	 */
+	rendered(parts: readonly Part<Component>[]): string;
 	/**
 	 * Called by the renderer when parts from `current()` are on the screen.
 	 * The navigation then finishes, and the page is scrolled to its

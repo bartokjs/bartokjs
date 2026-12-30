@@ -90,6 +90,17 @@ export interface PagePayload {
 	route: string | number;
 	/** The parameters of the rendered page's path. */
 	params: Readonly<Record<string, string>>;
+	/**
+	 * The path and the query string that the page was rendered for: the
+	 * request's own, or a rewrite's target. The browser cannot know it from
+	 * its address, since a host of files sends a document at other addresses
+	 * than the one that it was written for, as it does with `404.html`. A
+	 * document's payload always has it. A page's data has it after a rewrite
+	 * alone, since the browser knows which page it asked the data of, and a
+	 * payload that the browser makes itself has none: `renderedUrlOf()`
+	 * then returns the page's own URL.
+	 */
+	rendered?: string;
 	/** The data of each level, from the outermost. */
 	data: object[];
 	/** The common data, as the levels left it. */
@@ -163,6 +174,31 @@ export function pagePathOf(request: { readonly path: string }): string {
 	}
 
 	return path.slice(DATA_PREFIX.length, -DATA_SUFFIX.length) || "/";
+}
+
+/**
+ * Returns the URL that a page was rendered for, without a fragment: the
+ * payload's `rendered`, at the origin of the page's URL, or the page's URL
+ * when the payload has none.
+ *
+ * @param url The page's URL, as the browser or the request has it.
+ */
+export function renderedUrlOf(
+	payload: { readonly rendered?: string | undefined },
+	url: string | URL,
+): string {
+	const at = new URL(url);
+	at.hash = "";
+	const { rendered } = payload;
+	if (rendered !== undefined) {
+		// Set by its parts, and not resolved: a path that begins with two
+		// slashes would be another host's.
+		const query = rendered.indexOf("?");
+		at.pathname = query < 0 ? rendered : rendered.slice(0, query);
+		at.search = query < 0 ? "" : rendered.slice(query);
+	}
+
+	return at.href;
 }
 
 /**

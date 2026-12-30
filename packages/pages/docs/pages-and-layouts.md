@@ -38,7 +38,7 @@ A page or a layout can export:
   - **On the server**, `Boundary` is used for such a level too, and the page is rendered again for it. The server can't tell which level threw, so the page is rendered again with the page's own level as failed. If that throws as well, it's rendered with the layout around it as failed, and so on outward, until a render succeeds. The status is 500, the boundary receives no `error` (the thrown value stays on the server, where it's reported once), and none of the inner levels' data is sent, as when a load function throws. A page that doesn't throw is rendered once.
   - **An error inside a `<Suspense>` of a page that streams** isn't handled this way: The response has already started by then, and the browser renders that part.
   - **In development, the browser receives what was thrown on the server**, and shows it over the page in the error overlay of Vite's client. It shows the message and the stack trace, with the locations in the original source files, for a hook, a before-load function, a load function, a component that the server renders, a server form, a mutation, and a query. (When Vite itself runs on Bun or on Deno, the stack trace has the lines of Vite's transformed code, unless Vite's module runner is configured to map them itself: `sourcemapInterceptor: "prepareStackTrace"` in the `runnerOptions` of the server's environment. Otherwise, the module runner leaves the mapping to the runtime, and Bun and Deno don't do it.) The page under the overlay is the boundary, as it will be in the built app, where the thrown value never leaves the server.
-- `head`: the title and the tags that the level adds to the document's head. It's an object (`{ title, description, canonical, "og:title", htmlAttributes, bodyAttributes, htmlClassNames, bodyClassNames, elements }`), or a function that returns one from the props of the level's component and from the page's location: `(props, { url, params }) => ({ title: props.name })`. It isn't a component, and it can't call hooks: The server and the browser both call it, with the same data, before anything is rendered. `Levels["…"]["head"]` is its type for a level, with the level's props and the parameters of its path. Use it for the export: A function's `props` and `params` then have their types, and a misspelled property of an object is an error. `HeadOf` is the type without the level's props and parameters, and `HeadProps` is the type of the object alone, for a function of your own that creates one. A head that such a function returns is already checked, so `export const head = pageHead({ … })` needs no annotation. An inner level's head overrides an outer level's, tag by tag. A script in its `elements` is written unchanged, and before the style sheets if it has no `async`, `defer`, or `type`. See [Running a script before the first paint](running-a-script-before-the-first-paint.md).
+- `head`: the title and the tags that the level adds to the document's head. It's an object (`{ title, description, canonical, "og:title", htmlAttributes, bodyAttributes, htmlClassNames, bodyClassNames, elements }`), or a function that returns one from the props of the level's component and from the page's location: `(props, { url, params }) => ({ title: props.name })`. Its second argument also has `renderedUrl`; see [The URL that a page was rendered for](#the-url-that-a-page-was-rendered-for). It isn't a component, and it can't call hooks: The server and the browser both call it, with the same data, before anything is rendered. `Levels["…"]["head"]` is its type for a level, with the level's props and the parameters of its path. Use it for the export: A function's `props` and `params` then have their types, and a misspelled property of an object is an error. `HeadOf` is the type without the level's props and parameters, and `HeadProps` is the type of the object alone, for a function of your own that creates one. A head that such a function returns is already checked, so `export const head = pageHead({ … })` needs no annotation. An inner level's head overrides an outer level's, tag by tag. A script in its `elements` is written unchanged, and before the style sheets if it has no `async`, `defer`, or `type`. See [Running a script before the first paint](running-a-script-before-the-first-paint.md).
 - `boundaryHead`: the same for the level's `Boundary`, while the boundary is shown. Its props are the boundary's (`{ status, data }`, and `error` for a value that was thrown in the browser). The levels outside the failed level add their `head` as usual, and the levels from the failed one inward add nothing. Its type is `BoundaryHead`.
 
 ## A guard in a layout's hooks
@@ -120,3 +120,54 @@ function returnPathOf(request: BartokRequest): string | undefined {
 - **The redirect takes the browser to the sign-in page for all three kinds of requests.** For a page's data, the browser navigates there without a full page load. A server function's call navigates there too, and the call is rejected with a `ServerCallError`; see [Mutations](mutations.md).
 - **Check `next` in the sign-in page before redirecting to it.** Anyone can write a link with a `next` of their choice, and the `Referer` header comes from the client. See [Responses](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/responses.md) for what makes such a redirect an open redirect.
 - **`redirect()` is the one from `bartokjs`**, because a hook stops a request with a response. The `redirect()` of `@bartokjs/pages` is an outcome of a load function or a server form.
+
+## The URL that a page was rendered for
+
+The browser's URL isn't always the URL that a page was rendered for. `useLocation()` returns both: `current` is the browser's URL, and `rendered` is the URL that the page was rendered for. They differ in two cases:
+
+- **After a rewrite on the server.** A hook or a `serverLoad` that returns Bartok's `rewrite("/links/new")` for a request to `/new` renders `links/new.page.tsx`. `current` is `/new`, and `rendered` is `/links/new`.
+- **In a prerendered document that the host sends at another URL.** A static site's `404.html` is the catch-all page as the build rendered it for `/404`, and the host sends it for every path that has no file. At `/no-such-page`, `current` is `/no-such-page`, and `rendered` is `/404`. A prerendered page that's opened with a query string is the same case: The build requested the path alone, so `rendered` has no query string.
+
+The server, the build, and the browser's first render have the same `rendered`, so a component can render from it. This link marks the section that the page is in:
+
+```tsx
+// src/components/section-link.tsx
+import type { ReactNode } from "react";
+import { Link, useLocation } from "@bartokjs/react";
+
+export function SectionLink(props: { href: string; children: ReactNode }) {
+  const { pathname } = useLocation().rendered;
+  const open = pathname === props.href || pathname.startsWith(props.href + "/");
+
+  return (
+    <Link href={props.href} className={open ? "open" : undefined}>
+      {props.children}
+    </Link>
+  );
+}
+```
+
+With `current` in its place, the build renders `404.html` for `/404` without the class name, and the browser hydrates the file at `/docs/no-such-page`, where the component returns the class name. The link keeps what the build rendered, because hydration doesn't change an element's attributes.
+
+- **The path parameters, the pattern, and the page's data belong to `rendered`.** `useParams()` and `usePattern()` return the rendered page's: after a rewrite, those of the rewrite's target.
+- **Read `current` for what depends on the browser's URL**, such as a message that names the missing path. Render it inside a `ClientOnly`, or set it in an effect; see [Rendering a part of a page in the browser only](rendering-modes.md#rendering-a-part-of-a-page-in-the-browser-only). `Link` sets its `aria-current` that way.
+- **`rendered` has the request's query string, and no fragment.** A rewrite changes the path alone. The `_action` parameter of a server form isn't part of it.
+- **A `head` function gets it as `renderedUrl`**, beside `url`: `(props, { url, renderedUrl, params })`. The browser calls the function again when it hydrates the page. A head that's made from `url` changes then, when the browser is at a URL that the document wasn't rendered for.
+- **After a navigation in the browser, `rendered` is the URL that the browser navigated to.** The browser renders that page itself, so there's nothing to match. When the server rewrote the request for the page's data, `rendered` is the rewrite's target.
+- **A shell that came without the page's data has no rendered page.** The browser renders the page for the URL that it's at, so `rendered` is `current` without the fragment. Every page of a single-page app is such a page.
+- **A `clientLoad` and a `clientBeforeLoad` get `url` alone.** After a navigation, they start before the server has responded, so the rewrite's target isn't known yet.
+- **On the server, `pagePathOf(ctx.request)` returns the rendered path**, in a hook and in a load function. `ctx.request.originalPath` is the path that the request arrived with.
+
+A canonical link from the rendered URL stays the same at every URL that the document is shown at:
+
+```tsx
+// src/routes/links/[slug].page.tsx
+import type { Levels } from "../../routes.gen.ts";
+
+export const head: Levels["links/[slug].page"]["head"] = (
+  _props,
+  { renderedUrl },
+) => ({
+  canonical: "https://example.com" + renderedUrl.pathname,
+});
+```

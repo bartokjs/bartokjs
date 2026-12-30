@@ -43,6 +43,7 @@ const reach = (): Reach => ({
 	markups: stillMarkups(),
 	params: { slug: "here" },
 	pattern: "/links/{slug}",
+	rendered: "http://app.test/links/here",
 });
 
 const part = (component: Component, props: object = {}): Part<Component> => ({
@@ -84,6 +85,7 @@ describe("where a component is", () => {
 						markups: stillMarkups(),
 						params: {},
 						pattern: "",
+						rendered: "http://app.test/here?a=1",
 					},
 					createElement(Where),
 					page,
@@ -127,6 +129,35 @@ describe("where a component is", () => {
 		expectTypeOf<ReturnType<typeof useParams<Level>>>().toEqualTypeOf<
 			Readonly<{ org: string; id: string }>
 		>();
+	});
+	test("has the URL that its own page was rendered for where it is said, and the reach's otherwise", () => {
+		function Rendered(): ReactElement {
+			const { current, rendered } = useLocation();
+			return createElement(
+				"p",
+				null,
+				current.pathname + " as " + rendered.pathname + rendered.search,
+			);
+		}
+		const having = (rendered?: string) =>
+			renderToString(
+				within(
+					reach(),
+					createElement(Rendered),
+					undefined,
+					undefined,
+					undefined,
+					rendered,
+				),
+			);
+
+		// On the server: a request for `/here` that was rewritten.
+		expect(having()).toBe("<p>/here as /links/here</p>");
+		// In the browser, for a document that is shown at another address
+		// than the one that it was written for.
+		expect(having("http://app.test/404?from=build")).toBe(
+			"<p>/here as /404?from=build</p>",
+		);
 	});
 	test("has the pattern of its own page's path where it is said, and the reach's otherwise", () => {
 		const Which = () => {

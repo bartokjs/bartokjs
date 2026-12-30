@@ -472,7 +472,7 @@ function VisitorsMessage() {
 ```
 
 - **`404.html` has every language's message in a `<noscript>`**, for a browser that runs no scripts. A browser that runs them shows one message: in the language of its URL, or in the visitor's language at a path without one.
-- **`useLocation()` returns the URL that the browser is at**, on a page from `404.html` too. `useParams()` and the page's `head` have what the build rendered for `/404`, so the language comes from the URL here.
+- **`useLocation().current` is the URL that the browser is at**, on a page from `404.html` too. `useParams()`, `useLocation().rendered`, and the page's `head` have what the build rendered for `/404`, so the language comes from `current` here, inside the `ClientOnly`.
 - **A path under no language's prefix has no language**, so the component reads the visitor's choice and `navigator.languages` there. `chosenLanguage()` is the function of [The visitor's choice in the browser](#the-visitors-choice-in-the-browser), which reads the language switcher's cookie. `ClientOnly` renders the component in the browser only, where `document` and `navigator` exist. When a language has the prefix `/`, every path under no other language's prefix belongs to that language, and the component needs neither.
 - **The document's `lang` and its `<title>` are what the build rendered**, as with the default language: `lang="en"` at `/es/no-such-page`. Only the message is in the visitor's language.
 - **With Preact, render the `<noscript>`'s content on the server only**: `<noscript>{typeof document === "undefined" && <Messages languages={LANGUAGES} />}</noscript>`. A browser that runs scripts has a `<noscript>`'s content as text, and Preact finds no elements to hydrate there, so `preact/debug` logs a hydration mismatch in development. React doesn't render a `<noscript>`'s content in the browser, and neither does Preact when `preact/compat` is loaded.
@@ -535,16 +535,16 @@ The build writes `404.html`, `en/404.html`, and `es/404.html`. With the page in 
 - **`useParams()` has the path that the build requested**, which is `/404` after the language. A [language switcher](#a-language-switcher) on the page links to `/en/404` and `/es/404`, and none of its links has `aria-current`, because the browser is at another URL. Mark the page's language by `params.lang` there.
 - **The host has a file at each of the switcher's links.** A host that serves `es/404.html` at `/es/404`, as Cloudflare does, responds with the status 200 there. The visitor reads the 404 page in the other language, but a crawler or a monitor receives a page that exists. Add `{ name: "robots", content: "noindex" }` to the `elements` of the page's `head`.
 
-**One page for the root's file and for a language's file.** The root's `404.html` is for a path under no language's prefix, so the page can show its message in the visitor's language there, as in [A 404 page on a static site](#a-404-page-on-a-static-site). A language's file already has its language. The first segment of the path tells the two apart, in the build and in the browser:
+**One page for the root's file and for a language's file.** The root's `404.html` is for a path under no language's prefix, so the page can show its message in the visitor's language there, as in [A 404 page on a static site](#a-404-page-on-a-static-site). A language's file already has its language. `useLocation().rendered` is the URL that the build requested, at every URL that the host sends the file for: `/404` in the root's file, and `/es/404` in the Spanish file. Its first segment tells the two apart:
 
 ```tsx
 // src/routes/[lang]/[...notFound].page.tsx
 import { ClientOnly, useLocation } from "@bartokjs/react";
 
 export default function NotFound() {
-  // `es` at `/es/404`, where the build renders the Spanish file, and at
-  // `/es/no-such-page`, where the browser shows it.
-  const inPath = useLocation().current.pathname.split("/")[1];
+  // `es` in `es/404.html`, which the build rendered for `/es/404`: in the
+  // build, and at `/es/no-such-page`, where the browser shows the file.
+  const inPath = useLocation().rendered.pathname.split("/")[1];
 
   if (isLanguage(inPath)) {
     return (
@@ -570,7 +570,7 @@ export default function NotFound() {
 }
 ```
 
-`Messages`, `isLanguage()`, and `VisitorsMessage` are the ones of [A 404 page on a static site](#a-404-page-on-a-static-site). `useParams().lang` can't tell the two files apart: It's the first language in the root's file, and `en` in `en/404.html`.
+`Messages`, `isLanguage()`, and `VisitorsMessage` are the ones of [A 404 page on a static site](#a-404-page-on-a-static-site). `useParams().lang` can't tell the two files apart: It's the first language in the root's file, and `en` in `en/404.html`. The browser's URL, `useLocation().current`, can't be rendered from: On a host that only sends the root's `404.html`, the browser is at `/es/no-such-page` with the file that the build rendered for `/404`. See [The URL that a page was rendered for](pages-and-layouts.md#the-url-that-a-page-was-rendered-for).
 
 ### With or without the `serverLoad`
 

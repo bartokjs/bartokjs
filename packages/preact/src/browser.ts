@@ -81,6 +81,7 @@ function Root(props: {
 			source.url(parts),
 			source.params(parts),
 			source.pattern(parts),
+			source.rendered(parts),
 		),
 	);
 }

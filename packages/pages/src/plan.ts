@@ -4,7 +4,12 @@
 // parts inside each other. What the levels say of the document's head is
 // collected here too, by the same rule.
 import type { HeadInfo, HeadOf, HeadProps } from "./head.ts";
-import { propsAt, type Failure, type PagePayload } from "./payload.ts";
+import {
+	propsAt,
+	renderedUrlOf,
+	type Failure,
+	type PagePayload,
+} from "./payload.ts";
 
 /** Props of a `Boundary`: the status code, and the data of a refusal. */
 export interface BoundaryProps {
@@ -171,7 +176,11 @@ export function headOf(
 	// the same of a page.
 	const at = new URL(url);
 	at.hash = "";
-	const info: HeadInfo = { url: at, params: payload.params };
+	const info: HeadInfo = {
+		url: at,
+		renderedUrl: new URL(renderedUrlOf(payload, at)),
+		params: payload.params,
+	};
 	const calls: HeadProps[] = [];
 	const say = (head: HeadOf<any, any> | undefined, props: object) => {
 		const said = typeof head === "function" ? head(props, info) : head;

@@ -1027,6 +1027,9 @@ export function createClient(options: ClientOptions): Client {
 				from.payload.params,
 				levels,
 			);
+			// With the parameters, the URL that they are of.
+			const { rendered } = from.payload;
+			if (rendered !== undefined) payload.rendered = rendered;
 		}
 
 		if (started) {

@@ -106,7 +106,7 @@ export const app = bartok()
 - **A chain declares what it needs in its type argument**, and `use` checks it. Using `loggedIn` in an app that has no `user` is a type error.
 - **The guard's 401 is in the type of every route behind it.**
 
-A group isn't the only way to choose a guard's routes. `useGroup("/admin", …)` gives the group's routes a prefix. A single route takes a chain between its pattern and its handler, as in `.get("/links", loggedIn, handler)`. A group that's large enough for a file of its own is another app, with its own hooks, and the main app adds it with `use("/links", links)`.
+A group isn't the only way to choose a guard's routes. `useGroup("/admin", …)` gives the group's routes a prefix. A single route takes a chain between its pattern and its handler, as in `.get("/links", loggedIn, handler)`. A group that's large enough for a file of its own is another app, with its own hooks, and the main app adds it with `use(links)`, or with `use("/links", links)` to put its routes under a prefix.
 
 See [Narrowing with `refine`](guide/context-and-types.md#narrowing-with-refine) and [Splitting up your app](guide/splitting-up-your-app.md) for the details.
 
@@ -149,7 +149,7 @@ See [Errors](guide/errors.md) and [The typed client](guide/the-typed-client.md) 
 - **Safe defaults.** A body has a size limit, and its content type is checked before it's parsed. Keys like `__proto__` are dropped from JSON. Cookies are `HttpOnly`, `Secure`, and `SameSite=Lax` by default, and a proxy's headers aren't trusted until you configure the trusted proxies. See [Security](guide/security.md#what-you-already-have) for the list.
 - **Speed.** The hooks of each route are put together once, when the app starts, so a request only pays for what its route uses. In [the repository's benchmarks](https://github.com/bartokjs/bartokjs/tree/main/tests/speed), Bartok is on par with Fastify on Node.
 - **Tests without a port.** An app's Fetch handler is a function that takes a `Request` and returns a `Response`, so a test calls it without a server. See [Testing](guide/testing.md) for an example.
-- **Splitting up.** An app can `use` another app under a prefix, a chain of hooks, or a plugin with both. A route can also declare something about itself for a hook to read, such as a body limit or a cache time. That's called meta. See [Splitting up your app](guide/splitting-up-your-app.md) for both.
+- **Splitting up.** An app can `use` another app, a chain of hooks, or a plugin with both. Another app's routes can go under a prefix, as in `use("/links", links)`. A route can also declare something about itself for a hook to read, such as a body limit or a cache time. That's called meta. See [Splitting up your app](guide/splitting-up-your-app.md) for both.
 
 Beside the core, [`@bartokjs/openapi`](https://github.com/bartokjs/bartokjs/tree/main/packages/openapi) makes an OpenAPI document from what the routes declare, [`@bartokjs/ws`](https://github.com/bartokjs/bartokjs/tree/main/packages/ws) adds WebSockets, and [Bartok Pages](https://github.com/bartokjs/bartokjs/tree/main/packages/pages) is a metaframework built on top of Bartok and Vite, with React or Preact.
 

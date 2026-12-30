@@ -41,6 +41,7 @@ import {
 	DATA_SUFFIX,
 	dataPath,
 	pagePathOf,
+	renderedUrlOf,
 	TRAILING_SLASH,
 	withoutTrailingSlash,
 	type Failure,
@@ -56,7 +57,7 @@ import {
 	type CallResult,
 } from "./call.ts";
 import { paramsOfCall } from "./server-call-params.ts";
-import { stillForms, withoutAction, type FormResult } from "./form.ts";
+import { ACTION, stillForms, withoutAction, type FormResult } from "./form.ts";
 import { documentMarkups, WHOLE_MARKUP } from "./markup.ts";
 import { stillNavigation } from "./navigation.ts";
 import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
@@ -1161,6 +1162,8 @@ async function respond(
 			data,
 			common,
 		};
+		const rendered = renderedOf(ctx, mode === "data", form !== undefined);
+		if (rendered !== undefined) payload.rendered = rendered;
 		if (failure) payload.failure = failure;
 		if (form) payload.form = form;
 
@@ -1232,6 +1235,7 @@ async function respond(
 					refetch: stillRefetch(),
 					params: payload.params,
 					pattern: options.pattern,
+					rendered: renderedUrlOf(payload, href),
 					markups: marks!.markups,
 				},
 				how,
@@ -1411,6 +1415,30 @@ function hrefOf(ctx: any): string {
 
 	// A host that is none. The page is still somewhere.
 	return `${request.scheme}://localhost${request.originalPath}${request.queryString}`;
+}
+
+// The path and the query string that the page is rendered for: the path
+// as it is now, after a rewrite, and the page's own for a request for its
+// data. The name of a server form is no part of it, as of the page's
+// address. A document always has it, since a document can be kept as a file
+// and sent at another address. The browser knows which page it asked the
+// data of, so the data has it after a rewrite alone.
+function renderedOf(
+	ctx: any,
+	asked: boolean,
+	submitted: boolean,
+): string | undefined {
+	const { request } = ctx;
+	if (asked && request.path === request.originalPath) return undefined;
+
+	const path = pagePathOf(request);
+	const query: string = request.queryString;
+	if (!submitted || query === "") return path + query;
+
+	const left = new URLSearchParams(query);
+	left.delete(ACTION);
+	const kept = left.toString();
+	return kept === "" ? path : path + "?" + kept;
 }
 
 // What the loads that nobody reads threw is still said.

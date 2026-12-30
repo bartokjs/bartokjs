@@ -41,7 +41,12 @@ import {
 	MARKUP_REVIVERS,
 	type MarkupHost,
 } from "./markup.ts";
-import { BUILD_ID_NAME, NONCE_PROPERTY, type PagePayload } from "./payload.ts";
+import {
+	BUILD_ID_NAME,
+	NONCE_PROPERTY,
+	renderedUrlOf,
+	type PagePayload,
+} from "./payload.ts";
 import { headOf, plan, thrownAt, type Level, type Part } from "./plan.ts";
 import type { ClientHooks } from "./plugin.ts";
 import { createRefetch, type RefetchHost } from "./refetch.ts";
@@ -333,6 +338,14 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		);
 	};
 
+	// The URL that a page was rendered for. A page that the browser made
+	// itself was made for the address that it is shown at, and so was a shell,
+	// which has no payload of the server's.
+	const renderedOf = (shown: Shown | undefined): string =>
+		shown
+			? renderedUrlOf(shown.payload, shown.url)
+			: renderedUrlOf({}, navigation.location().current);
+
 	renderer.mount(
 		root,
 		{
@@ -348,6 +361,8 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 				client.current()?.payload.params ??
 				{},
 			pattern: (list) => patternOf(pages.get(list)?.shown ?? client.current()),
+			rendered: (list) =>
+				renderedOf(pages.get(list)?.shown ?? client.current()),
 			committed(done) {
 				const page = pages.get(done);
 				// The head first: a page is not there before its title is.
@@ -418,6 +433,9 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 			},
 			get pattern() {
 				return patternOf(client.current());
+			},
+			get rendered() {
+				return renderedOf(client.current());
 			},
 			// A value whose HTML the document does not have: the page's data
 			// has it. Requested once for a page, when the document has

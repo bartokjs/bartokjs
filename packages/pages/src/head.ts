@@ -125,6 +125,13 @@ export interface HeadProps {
 export interface HeadInfo<Params = Readonly<Record<string, string>>> {
 	/** The page's URL, without a fragment. */
 	readonly url: URL;
+	/**
+	 * The URL that the page was rendered for, without a fragment. It differs
+	 * from `url` after a rewrite, where it is the rewrite's target, and in a
+	 * document that a static host sends at another URL than the one that the
+	 * build requested, such as `404.html`. The parameters belong to it.
+	 */
+	readonly renderedUrl: URL;
 	/** The page's path parameters. */
 	readonly params: Params;
 }

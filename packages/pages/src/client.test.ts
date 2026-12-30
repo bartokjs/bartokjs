@@ -87,6 +87,7 @@ const rendered = (shown: Shown) =>
 			markups: stillMarkups(),
 			params: shown.payload.params,
 			pattern: "",
+			rendered: shown.url,
 		},
 		{},
 		{ take: () => [] },
@@ -484,6 +485,7 @@ describe("the page of a document that has no payload", () => {
 						markups: stillMarkups(),
 						params: shown.payload.params,
 						pattern: "",
+						rendered: shown.url,
 					},
 					{},
 					{ take: () => [] },
@@ -967,6 +969,34 @@ describe("a level's load of the browser", () => {
 
 		const shown = (await client.load("/inbox"))!;
 		expect(shown.payload.data).toEqual([{}, { server: {}, stored: 1 }]);
+		expect(asked).toEqual([]);
+	});
+
+	test("leaves what the server's page was rendered for, at another address too", async () => {
+		// A document of a build, which a host of files sent at another
+		// address than the one that it was written for.
+		const BUILT: PagePayload = { ...SERVER, rendered: "/inbox?from=build" };
+		const { client, asked } = made(
+			{ page: { clientLoad: () => ({ stored: 1 }) } },
+			{ data: false },
+		);
+
+		const adopted = (await client.adopt(BUILT, ORIGIN + "/elsewhere")) as Shown;
+		expect(adopted.url).toBe(ORIGIN + "/elsewhere");
+		expect(await client.complete()).toBeUndefined();
+		expect(client.current()!.payload).toMatchObject({
+			params: { box: "in" },
+			rendered: "/inbox?from=build",
+			data: [{ user: "ada" }, { stored: 1 }],
+		});
+
+		// The page's own loads again, for the same page still.
+		expect(await client.refetch()).toEqual({ ok: true });
+		expect(client.current()!.payload).toMatchObject({
+			params: { box: "in" },
+			rendered: "/inbox?from=build",
+			data: [{}, { stored: 1 }],
+		});
 		expect(asked).toEqual([]);
 	});
 
