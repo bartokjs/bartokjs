@@ -49,6 +49,7 @@ Keep the `#latest`: It's the branch of the last release, where every example wor
 Some of these need one more step:
 
 - **Another platform for an API**, such as Google Cloud Run or Azure Functions: Copy `starter`, and follow the platform's page. See [Deploying](deploying.md) for the list of the platforms.
+- **An API on two platforms**, such as a server on Node and a function on AWS Lambda: Copy the example of the one that the user develops on, which is `starter` for a server. Then add the other platform's entry file and configuration from its page. Both entry files import the same `src/app.ts`.
 - **Deno or uWebSockets.js for an app with pages**: `pages-custom-server` runs on Bun. See [The runtime's own server in development](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/runtime-server-in-development.md) for the other two.
 - **A static site**: Follow [Static sites](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/static-sites.md) after copying `pages-node`.
 - **Preact**: The examples with pages are written for React. Step 2 has the changes.
@@ -73,7 +74,7 @@ Don't edit `src/routes.gen.ts` and `src/routes.client.gen.ts`. Vite generates bo
 
 ## 3. Check that it runs
 
-Start the project with the command that its `readme.md` gives for development, and request a route or a page. Take the server's address from the command's output, and not from the readme: When the port is taken, Vite listens on the next one, and the request would go to whatever has the readme's port, such as another copy of the same example. Then run the `test` script, which type-checks the project. Fix what fails before you add anything.
+Start the project with the command that its `readme.md` gives for development, and request a route or a page. Some of the commands need a tool or an account: the Fastly CLI for `fastly` and `pages-fastly`, and a Vercel login for `vercel dev`. Without a Vercel login, run the `vercel` example with `pnpm dev:node`, which its `readme.md` describes. Without the Fastly CLI, ask the user to install it. Take the server's address from the command's output, and not from the readme: When the port is taken, Vite listens on the next one, and the request would go to whatever has the readme's port, such as another copy of the same example. Then run the `test` script, which type-checks the project. Fix what fails before you add anything.
 
 ## 4. Read the installed docs before you write code
 

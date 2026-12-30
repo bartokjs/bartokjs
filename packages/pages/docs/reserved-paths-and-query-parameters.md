@@ -4,7 +4,7 @@ Bartok Pages reserves two things, and the app is free to name everything else:
 
 - **Paths under `/_app`.**
   - `/_app/data<the page's path>/data.json`: a page's data, which the browser requests when it navigates to the page, with the page's query string. For `/orgs/acme?tab=2`, it's at `/_app/data/orgs/acme/data.json?tab=2`. A hook that depends on the path should call `pagePathOf(ctx.request)`, which returns the page's path for a request for the page and for a request for its data.
-  - `/_app/fn/<id>`: the mutations and the queries. See [Mutations](mutations.md) and [Queries](queries.md) for their URLs.
+  - `/_app/fn/<id>`: the mutations and the queries. See [Mutations](mutations.md) and [Queries](queries.md) for their URLs. The URL doesn't have the path of the page that called the function, so `pagePathOf()` returns the function's own path for a call. A hook that guards by path doesn't run for it; see [A guard in a layout's hooks](pages-and-layouts.md#a-guard-in-a-layouts-hooks).
   - `/_app/assets/…`: the scripts and the style sheets that Vite built.
   - `/_app/shells/…`: the shells that a static site's build writes with `redirectsFile`. See [Static sites](static-sites.md).
   - A request for a path under `/_app/data` or `/_app/fn` that belongs to no page and no server function receives an empty 404 response, for every method. A catch-all page doesn't handle these paths.

@@ -7,7 +7,7 @@ pnpm install
 pnpm start
 ```
 
-It listens on port 3000, or on the `PORT` of the environment.
+It listens on port 3000, or on the `PORT` of the environment. `pnpm dev` starts it too, and restarts it when a file changes.
 
 ```sh
 curl localhost:3000/

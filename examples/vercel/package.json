@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev:node": "node --watch src/dev.ts",
     "test": "tsc -p tsconfig.json"
   },
   "dependencies": {

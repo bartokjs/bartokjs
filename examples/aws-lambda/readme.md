@@ -4,7 +4,15 @@ A small API that runs as a Lambda function behind a function URL: a link shorten
 
 ```sh
 pnpm install
-pnpm build
+pnpm dev
+```
+
+`pnpm dev` runs the app in a server on Node, and restarts it when a file changes. Lambda only invokes the function on AWS, so the app has a second entry file for development. It listens on port 3000, or on the `PORT` of the environment:
+
+```sh
+curl localhost:3000/
+curl localhost:3000/links
+curl -i localhost:3000/docs
 ```
 
 `pnpm build` bundles the function into `dist/index.mjs`, with Rolldown.
@@ -17,6 +25,7 @@ pnpm build
 
 - `src/app.ts` is the app, and `src/links.ts` has its links.
 - `src/lambda.ts` is the function. `createLambdaHandler()` makes its handler from the app.
+- `src/dev.ts` starts the same app with `serve()`, for development. The function's bundle doesn't include it.
 - `build.ts` bundles the function into one file.
 - `template.yaml` is the SAM template: one function for Node.js 24, with a public function URL.
 

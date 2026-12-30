@@ -94,9 +94,21 @@ export function Link(props: LinkProps): ReactElement {
 		}
 	}
 
+	const isCurrent = target !== undefined && samePage(target, current);
+	const given = rest["aria-current"] !== undefined;
+	// A document can be shown at another address than it was rendered for,
+	// as a static site's `404.html` is. Taking a page over changes no
+	// attribute, so the element has the mark of that other address until
+	// this sets it. After the first time it changes nothing.
+	useEffect(() => {
+		if (!element || given) return;
+		if (isCurrent) element.setAttribute("aria-current", "page");
+		else element.removeAttribute("aria-current");
+	}, [element, given, isCurrent]);
+
 	return (
 		<a
-			aria-current={target && samePage(target, current) ? "page" : undefined}
+			aria-current={isCurrent ? "page" : undefined}
 			data-pending={
 				target && pending && samePage(target, pending) ? "" : undefined
 			}

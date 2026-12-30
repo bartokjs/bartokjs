@@ -85,6 +85,24 @@ serve(app, {
 
 AWS bills the two kinds differently. A function is billed for the duration of each request. A Web Function is billed for the CPU time that it uses, and for the memory of each execution environment for as long as the environment exists. So a function is cheaper for low traffic and for traffic in bursts, and a server is cheaper for steady traffic. AWS's page explains how to configure a function as a Web Function.
 
+## Running the app on your machine
+
+Lambda invokes a function's handler on AWS. The app doesn't depend on Lambda, so during development a second entry file can start it with `serve()`, without SAM or Docker:
+
+```ts
+// src/dev.ts
+import { serve } from "bartokjs/serve";
+import { app } from "./app.ts";
+
+serve(app);
+```
+
+```sh
+node --watch src/dev.ts
+```
+
+The server listens on port 3000, and Node restarts it when a file changes. The function's bundle starts from `src/lambda.ts`, so it doesn't include this file. A request reaches the server without passing through AWS, so what AWS does to a request only shows on a deployment; see [What AWS does](#what-aws-does).
+
 ## Files
 
 A function's file system has the files that were deployed with it. Copy the folder next to `index.mjs` and serve it from there:
