@@ -10,7 +10,7 @@
     "test": "tsc -p tsconfig.json && node --test"
   },
   "dependencies": {
-    "bartokjs": "^0.14.1"
+    "bartokjs": "^0.15.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
