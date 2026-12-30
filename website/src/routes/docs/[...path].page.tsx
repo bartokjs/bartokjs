@@ -5,7 +5,7 @@ import {
 	type BoundaryProps,
 } from "@bartokjs/pages";
 import { Link, Markup } from "@bartokjs/preact";
-import { act } from "../../actions.ts";
+import { act, hide, point } from "../../actions.ts";
 import { CopyButton } from "../../copy.tsx";
 import { markdownPath, ORIGIN, REPOSITORY } from "../../doc-paths.ts";
 import {
@@ -107,7 +107,13 @@ export default function DocPage(props: Level["props"]) {
 	return (
 		<>
 			<main class="doc">
-				<Markup class="prose" value={props.body} onClick={act} />
+				<Markup
+					class="prose"
+					value={props.body}
+					onClick={act}
+					onMouseOver={point}
+					onMouseLeave={hide}
+				/>
 				{(props.previous || props.next) && (
 					<nav class="neighbours" aria-label="Previous and next page">
 						{props.previous && (

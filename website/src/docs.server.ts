@@ -24,6 +24,7 @@ import type {
 	MarkdownExtension,
 	RenderOptions,
 } from "@tanstack/markdown";
+import hovers from "virtual:type-hovers";
 import { COPY_BUTTON } from "./actions.ts";
 import {
 	filesOfPath,
@@ -32,6 +33,7 @@ import {
 	siteUrl,
 	type Folder,
 } from "./doc-paths.ts";
+import type { Hover } from "./type-hovers.ts";
 
 // The files where they are, read when a page asks for one. In development
 // an edit to one is an edit to a module of the server, which the page that
@@ -50,9 +52,14 @@ const sources = import.meta.glob<string>(
 // extension below to put one after.
 const bare = new WeakSet<BlockNode>();
 
+// The hovers of the page that is being rendered, by a snippet's code: the
+// types that the browser shows over a snippet's names (`type-hovers.ts`).
+let hoversOfPage: Record<string, Hover[]> | undefined;
+
 // What the site adds to a file's HTML: a link to each heading under the
-// title, and a button that copies each block of code (`src/actions.ts`).
-// The Markdown has nothing of either.
+// title, a button that copies each block of code, and the types of a
+// snippet's names (`src/actions.ts` has the browser's side of each). The
+// Markdown has nothing of them.
 const additions: MarkdownExtension = {
 	name: "site",
 	renderHtml(node, { renderBlock, renderInline }) {
@@ -68,12 +75,85 @@ const additions: MarkdownExtension = {
 		if (node.type === "code" && !bare.has(node)) {
 			const block = { ...node };
 			bare.add(block);
-			return `<div class="code">${renderBlock(block)}${COPY_BUTTON}</div>`;
+			const found = hoversOfPage?.[node.value];
+			const pre = renderBlock(block);
+			return `<div class="code">${found ? withHovers(pre, found) : pre}${COPY_BUTTON}</div>`;
 		}
 
 		return undefined;
 	},
 };
+
+/**
+ * Returns a block of code with an element around each name that has a
+ * hover, which has the hover's type and text as attributes.
+ *
+ * @param pre The block's HTML: its code, with the highlighter's elements
+ *   around its tokens, in a `<code>` in a `<pre>`.
+ */
+function withHovers(pre: string, found: readonly Hover[]): string {
+	const from = pre.indexOf(">", pre.indexOf("<code")) + 1;
+	const to = pre.lastIndexOf("</code>");
+	const html = pre.slice(from, to);
+	const sorted = [...found].sort((a, b) => a.start - b.start);
+
+	let out = "";
+	// How many characters of the code have been written, and how many of
+	// the highlighter's elements are open.
+	let written = 0;
+	let depth = 0;
+	let next = 0;
+	// The name whose element is open: where its tag is in `out`, and how
+	// many elements were open there.
+	let name:
+		| { hover: Hover; at: number; tag: string; depth: number }
+		| undefined;
+
+	for (let i = 0; i < html.length;) {
+		if (html[i] === "<") {
+			const end = html.indexOf(">", i) + 1;
+			depth += html[i + 1] === "/" ? -1 : 1;
+			// A name that begins in one token and ends in another cannot have
+			// an element around it: it has none.
+			if (name && depth < name.depth) {
+				out = out.slice(0, name.at) + out.slice(name.at + name.tag.length);
+				name = undefined;
+			}
+
+			out += html.slice(i, end);
+			i = end;
+			continue;
+		}
+
+		while (sorted[next] && sorted[next]!.start < written) next++;
+		const hover = sorted[next];
+		if (!name && hover?.start === written) {
+			const tag =
+				'<span class="typed"' +
+				(hover.type === undefined
+					? ""
+					: ` data-type="${attribute(hover.type)}"`) +
+				(hover.doc === undefined ? "" : ` data-doc="${attribute(hover.doc)}"`) +
+				">";
+			name = { hover, at: out.length, tag, depth };
+			out += tag;
+			next++;
+		}
+
+		// A character reference is one character of the code.
+		const end = html[i] === "&" ? html.indexOf(";", i) + 1 : i + 1;
+		out += html.slice(i, end);
+		i = end;
+		written++;
+
+		if (name?.hover.end === written) {
+			out += "</span>";
+			name = undefined;
+		}
+	}
+
+	return pre.slice(0, from) + out + pre.slice(to);
+}
 
 function attribute(value: string): string {
 	return value
@@ -191,9 +271,18 @@ export async function docOf(file: string): Promise<Doc | undefined> {
 
 	const { document, options } = parsed;
 	const first = document.children.find((node) => node.type === "heading");
+	// Rendering is synchronous, so no other page is rendered meanwhile.
+	hoversOfPage = hovers[file];
+	let html: string;
+	try {
+		html = renderHtml(document, options);
+	} finally {
+		hoversOfPage = undefined;
+	}
+
 	return {
 		file,
-		html: renderHtml(document, options),
+		html,
 		title: first && textOf(first.children),
 		lead: leadOf(document),
 		headings: (document.headings ?? []).filter(
@@ -237,15 +326,29 @@ export async function sampleOf(
 			inside = textOf(node.children) === under;
 		} else if (node.type === "code" && inside && seen++ === index) {
 			const [comment, name] = /^\/\/ (\S+\.\w+)\n+/.exec(node.value) ?? [];
-			const text = node.value.slice(comment?.length ?? 0);
-			return {
-				name,
-				html: renderHtml(
-					{ ...document, children: [{ ...node, value: text }] },
-					options,
-				),
-				text,
-			};
+			const cut = comment?.length ?? 0;
+			const text = node.value.slice(cut);
+			// The block's hovers, where they are without the comment.
+			const found = hovers[file]?.[node.value]
+				?.filter((hover) => hover.start >= cut)
+				.map((hover) => ({
+					...hover,
+					start: hover.start - cut,
+					end: hover.end - cut,
+				}));
+			hoversOfPage = found && { [text]: found };
+			try {
+				return {
+					name,
+					html: renderHtml(
+						{ ...document, children: [{ ...node, value: text }] },
+						options,
+					),
+					text,
+				};
+			} finally {
+				hoversOfPage = undefined;
+			}
 		}
 	}
 

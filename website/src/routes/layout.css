@@ -586,6 +586,54 @@ h3 {
 	opacity: 1;
 }
 
+/*
+ * A name of a snippet that has a type to show. The names are marked while
+ * the pointer is on their block, and one's type shows in an element of the
+ * document's own (`src/actions.ts`), which is placed by its script.
+ */
+.code:hover .typed {
+	text-decoration: underline dotted;
+	text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+	text-underline-offset: 0.25em;
+}
+
+.type-popover {
+	position: fixed;
+	z-index: 10;
+	max-width: min(44rem, calc(100vw - 1rem));
+	padding: 0.5rem 0.75rem;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	font-size: 0.8rem;
+	line-height: 1.5;
+	background: var(--paper);
+	box-shadow: 0 10px 28px -10px rgb(0 0 0 / 0.35);
+	pointer-events: none;
+}
+
+.type-popover pre {
+	margin: 0;
+	font-family: var(--mono);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.type-popover p {
+	margin: 0;
+	color: var(--soft);
+}
+
+.type-popover pre + p {
+	margin-top: 0.4rem;
+	padding-top: 0.4rem;
+	border-top: 1px solid var(--line);
+}
+
+.type-popover code {
+	font-family: var(--mono);
+	font-size: 0.9em;
+}
+
 @media (hover: none) {
 	.prose .anchor,
 	.code .copy {
