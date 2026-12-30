@@ -30,9 +30,9 @@ const FILES: Record<string, string> = {
 		createServer((request, response) => {
 			const path = request.url!;
 			const type = request.headers.accept;
-			if (path === "/404" || path === "/lost") {
+			if (path === "/404" || path === "/pt/404" || path === "/lost") {
 				response
-					.writeHead(path === "/404" ? 404 : 200, { "content-type": "text/html" })
+					.writeHead(path === "/lost" ? 200 : 404, { "content-type": "text/html" })
 					.end(html("not found at " + path));
 			} else if (path.startsWith("/shell/")) {
 				// As a catch-all page that the browser renders: one document
@@ -290,6 +290,58 @@ describe("pages written as files when the app is built", () => {
 		expect(() => prerender({ paths: [], notFound: "404" })).toThrow(
 			'"404" is not a valid page path',
 		);
+	});
+
+	it("writes a 404.html for each path of a list, in the path's folder", async () => {
+		warnings.length = 0;
+		await build({
+			paths: ["/pricing"],
+			notFound: ["/404", "/pt/404", "/shell/lost"],
+		});
+		expect(await written("404.html")).toContain("not found at /404");
+		expect(await written("pt/404.html")).toContain("not found at /pt/404");
+		// One that the browser renders, whatever the path's last part is.
+		expect(await written("shell/404.html")).toContain("shell");
+		expect(await written("pricing.html")).toContain("/pricing");
+		await expect(written("shell/lost.html")).rejects.toThrow();
+		await expect(written("_app/data/pt/404/data.json")).rejects.toThrow();
+		expect(warnings).toEqual([]);
+
+		// One path is the site's 404.html, wherever the path is.
+		await build({ paths: [], notFound: "/pt/404" });
+		expect(await written("404.html")).toContain("not found at /pt/404");
+		await expect(written("pt/404.html")).rejects.toThrow();
+
+		// Each of them has to be a document.
+		await expect(
+			build({ paths: [], notFound: ["/404", "/gone/404"] }),
+		).rejects.toThrow(
+			"/gone/404 (the not-found page): the content type is nothing",
+		);
+
+		// A path of `paths` is compared with each of them.
+		warnings.length = 0;
+		await build({
+			paths: ["/shell/typo"],
+			notFound: ["/404", "/shell/404"],
+		});
+		expect(warnings).toEqual([
+			expect.stringContaining(
+				"/shell/typo has the same document as the not-found page (/shell/404)",
+			),
+		]);
+
+		expect(() =>
+			prerender({ paths: [], notFound: ["/404", "/pt/404", "/pt/lost"] }),
+		).toThrow(
+			"`notFound` has two paths in one folder, /pt/404 and /pt/lost. Both would be written as pt/404.html. Remove one of them",
+		);
+		expect(() => prerender({ paths: [], notFound: ["/404", "pt"] })).toThrow(
+			'"pt" is not a valid page path',
+		);
+		// An empty list writes none, as `false`.
+		await build({ paths: ["/pricing"], notFound: [] });
+		await expect(written("404.html")).rejects.toThrow();
 	});
 
 	it("writes _redirects with a rewrite to its shell for each page of the browser that has a parameter", async () => {

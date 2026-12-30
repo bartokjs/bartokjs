@@ -279,6 +279,34 @@ describe("a catch-all page under the language", () => {
 				params: { lang: "en", notFound: "/nope" },
 			});
 
+			// What the visitor chose comes before the browser's languages,
+			// and is read each time, since a click changes it.
+			let chosen: string | undefined;
+			const withChoice = localizedFind(
+				site,
+				PATTERNS,
+				"localhost",
+				["en"],
+				() => chosen,
+			);
+			for (const [choice, lang] of [
+				[undefined, "en"],
+				["tr", prefixed ? "tr" : "en"],
+				["de", "en"],
+			] as const) {
+				chosen = choice;
+				expect(withChoice("GET", "/de/x"), String(choice)).toEqual({
+					found: true,
+					data: 1,
+					params: { lang, notFound: "/de/x" },
+				});
+				expect(withChoice("GET", "/tr/nope")).toEqual({
+					found: true,
+					data: 1,
+					params: { lang: "tr", notFound: "/nope" },
+				});
+			}
+
 			// So a language switcher has the page's other languages.
 			expect(
 				site

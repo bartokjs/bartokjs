@@ -270,6 +270,7 @@ export const site = addresses(
 | `GET /`                | `es-MX, en;q=0.5`  | A 302 redirect to `/es`       |
 | `GET /auto/about?ad=1` | `es`               | A 302 to `/es/acerca-de?ad=1` |
 | `GET /auto/about`      | `de`, or no header | A 302 redirect to `/en/about` |
+| `GET /auto`            | `es`               | A 302 redirect to `/es`       |
 | `GET /es/acerca-de`    | `en`               | The Spanish page, as always   |
 
 - **`root`** redirects `/` to the home page, which is the route `/{lang}`. Every language must have a prefix or a host, because a language with the prefix `/` has its home page at `/`.
@@ -326,6 +327,7 @@ const app = bartok()
 - **`language` receives the request context and the route's languages**, and returns a language or a promise of one.
 - **The header decides when the result isn't one of the route's languages**: `undefined`, `null`, or a language that the route has no address for.
 - **Bartok doesn't store the choice.** The cookie here is the app's, set where the visitor picks a language. The function can read a user's profile or a CDN's country header in the same way.
+- **The response has `vary: accept-language`, and no more.** With this function, the response depends on the cookie too. Behind a shared cache, add `Cookie` to the header with [`vary()`](content-negotiation.md), or send `cache-control: private`. Otherwise the cache can send one visitor's language to another visitor.
 - **`localizedRoutes()` requires what the function's `ctx` requires**, so `cookie()` must come before it here.
 
 In a function of your own for `addresses()`, such a path is an address with `negotiated: true` and no `params`. `localizedRoutes()` redirects it to one of the route's addresses that have a `language`, and the first of those is the default.
@@ -355,7 +357,7 @@ const app = bartok()
 ```
 
 - **The language is chosen as for a redirecting path**: the `language` option, then the `Accept-Language` header, then the first address with a `language`.
-- **The response has `vary: accept-language`**, so that a cache keeps a response for each language.
+- **The response has `vary: accept-language`**, so that a cache keeps a response for each language. With a `language` option that reads a cookie, the response depends on the cookie too; see [A language that the visitor chose earlier](#a-language-that-the-visitor-chose-earlier).
 - **`use` isn't called for the address**, and `href()` and `alternates()` leave it out. `negotiated()` returns it, and `hreflang()` has it as `x-default`.
 - **A client that sends no `Accept-Language` header receives the first language**, as search engine crawlers usually do. So a page that's indexed still needs an address for each language, as here. A page that isn't indexed needs no other address, such as a 404 page: `byLanguage()` creates such an address [for a catch-all route](#addresses-from-translated-paths), when every language has a prefix or a host.
 
@@ -512,7 +514,7 @@ const app = bartok()
 - **Only the routes after `localizedRoutes()` are affected.** Put it after `cors()`, so that the redirects have the CORS headers.
 - **The typed client knows each route by its own pattern**, and not by its addresses.
 - **`@bartokjs/openapi` lists the addresses** when `openapi()` comes before `localizedRoutes()`, each as a path of its own beside the route's pattern. When it comes after, the document has the routes' own patterns only. See [An OpenAPI document with the addresses only](#an-openapi-document-with-the-addresses-only) for a document without the routes' patterns.
-- **In Bartok Pages**, give the addresses to the `pages()` plugin in place of using `localizedRoutes()` yourself. The server then renders each page at its addresses, and the browser navigates between them without loading a document. The plugin's `localized` option names a module with the options of `localizedRoutes()`. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/localized-routes.md) in the Bartok Pages readme for the setup.
+- **In Bartok Pages**, give the addresses to the `pages()` plugin in place of using `localizedRoutes()` yourself. The server then renders each page at its addresses, and the browser navigates between them without loading a document. The plugin's `localized` option names a module with the options of `localizedRoutes()`, and its `clientLanguage` option names the function that chooses the visitor's language in the browser. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/localized-routes.md) in the Bartok Pages readme for the setup.
 
 ## Matching a path in the browser
 
@@ -555,6 +557,7 @@ matcher.match("/de/about"); // undefined
 - **`match(path)`** takes a path without a query string, and returns what a `GET` request for it gets: the route with its parameters, or `undefined` when none of the routes responds there. A route's own path is `undefined` too, unless it's one of the route's addresses or another route matches it.
 - **A path that redirects to the visitor's language** matches as `{ negotiated: true }`. Only the server can choose the language, so a router should load that URL as a document. A route of the app's own at such a path matches as that route.
 - **The fourth argument** has the visitor's languages, the preferred one first: `navigator.languages` in a browser. An address with `negotiated: "in-place"` matches as its route, with the `params` of the first of those languages that the route has an address for. The server chooses the same way from a request's `Accept-Language` header. Without the argument, the `params` are those of the route's first language.
+- **The fifth argument** is a function that chooses the language before the fourth argument's languages, as the [`language` option](#a-language-that-the-visitor-chose-earlier) does on the server: `() => chosen`, such as the language in a cookie. `match()` calls it for a path whose address is negotiated in place, with the route's languages. When it returns none of them, the fourth argument's languages decide.
 
 Bartok Pages uses it for its navigation, so an app with pages doesn't call it.
 

@@ -56,7 +56,7 @@ export default function Layout(props: { children: ReactNode }) {
 - **The server renders each page at its addresses.** `about.page.tsx` responds at `/en/about` with `ctx.params.lang` as `en`, and at `/es/acerca-de` with `es`. The page doesn't respond at its own path, `/es/about`, because the Spanish page has another address. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md) in Bartok's reference for the ways to define addresses, such as a domain for each language.
 - **Every language has a prefix**, which is the language's tag by default: `/en` and `/es`. No page is at `/`, so `root` redirects a request for `/` to the home page in the visitor's language. See [Redirecting to the visitor's language](#redirecting-to-the-visitors-language) for the redirect, and [A default language without a prefix](#a-default-language-without-a-prefix) for a site with `/about` and `/es/acerca-de`.
 - **The 404 page goes in the language folder**, as `[lang]/[...notFound].page.tsx`. It then has the folder's layout and an address in each language. See [The 404 page](#the-404-page) for the page, and for the paths without a language.
-- **A language's key is its tag**: the value of `lang`, the default prefix, and the tag that a browser's `Accept-Language` is matched against. Use a tag without a region, `pt`, unless the site has two regions of one language. A browser that asks for `pt-BR` alone gets `pt`, and doesn't get `pt-PT`.
+- **A language's key is its tag**: the value of `lang`, the default prefix, and the tag that a browser's `Accept-Language` is matched against. Use a tag without a region, `pt`, unless the site has two regions of one language. A browser that asks for `pt-BR` alone gets `pt`, and doesn't get `pt-PT`. The document's `lang` attribute can be more exact than the key: A site with the key `pt` and European Portuguese texts can set `lang="pt-PT"` from a table of its own.
 - **A key of `paths` is a page's path without the language**, with its parameters in braces: `/about` for `[lang]/about.page.tsx`, and `/products/{id}` for `[lang]/products/[id].page.tsx`. A page without an entry keeps its path: `[lang]/contact.page.tsx` is at `/es/contact`.
 - **The browser finds a page at the same addresses.** A link to `/es/acerca-de` navigates without loading a document. A link to the page's own path, `/es/about`, shows [the 404 page](#the-404-page), as a request for that path does.
 - **The language is a path parameter, so no load function returns it.** A `head` function receives the parameters, a component reads them with `useParams()`, and a load function has them in `ctx.params`. A layout with a `serverLoad` that only returned the language would make the browser request data for every page under it.
@@ -66,6 +66,7 @@ export default function Layout(props: { children: ReactNode }) {
 - **A page's data is under the page's address**: `/_app/data/es/acerca-de/data.json`. `pagePathOf(ctx.request)` returns `/es/acerca-de` for that request.
 - **Write the addresses in [`prerender`](prerendering-pages.md)**, and not the pages' own paths: `prerender: ["/en/about", "/es/acerca-de"]`. See [On a static site](#on-a-static-site) for a function that returns every page's addresses.
 - **A server form is submitted to the page's address.** A mutation or a query in a module under `[lang]` runs with the language of the page that calls it in `ctx.params.lang`. The URLs under `/_app/fn` aren't localized.
+- **A page's `params.lang` is always one of the languages**, because a page only responds at its addresses. Its type is `string`. A mutation or a query receives its parameters from the browser, so a forged call can have any `lang`. See [Checking and typing the language](#checking-and-typing-the-language) for a hook that checks it, and for a typed `lang`.
 - **An address on another host is another site for the browser.** A link to it loads a document there. The browser compares an address's `host` with `location.host`. When languages have their own hosts, create the links with `site.at(url)`, where `url` is `useLocation().current` in a component and `ctx.request.toURL()` in a load function. A link then has the page's port, so the hosts work on a development server. See [Links between hosts](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#links-between-hosts) for the rules.
 - **An address can have its own form of a query string**, such as translated names of query parameters, with the two functions of its `query`. The server calls `fromRoute()` for the query string of a [redirecting path](#redirecting-to-the-visitors-language). A page reads its query string as the client sent it, so the page calls your function itself to translate the names. See [Translating query parameters](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#translating-query-parameters).
 - **The browser imports the addresses' module**, so that module must not import server code. With `addresses`, the browser's entry has Bartok's route matcher in it, which adds about 6 kB (gzipped).
@@ -129,7 +130,9 @@ export function Languages() {
 - **`usePattern()` returns the page's pattern in Bartok's notation**: `/{lang}/products/{id}` on `[lang]/products/[id].page.tsx`, in every language. Its type parameter is the type of the result.
 - **`useParams()` has the page's other parameters**, such as `id`. Each address has its own language, so the `lang` among them isn't used.
 - **`Link` sets `aria-current="page"`** on the link to the address that's shown.
-- **To remember the visitor's choice, set a cookie in the link's `onClick`**: `` document.cookie = `lang=${language}; path=/; max-age=31536000` ``. On a server, the [`language` option](#the-options-of-localizedroutes) reads the cookie for a [redirecting path](#redirecting-to-the-visitors-language). On a static site, the [page at `/`](#redirecting-to-the-visitors-language-on-a-static-site) reads it.
+- **To remember the visitor's choice, set a cookie in the link's `onClick`**: `` document.cookie = `lang=${language}; path=/; max-age=31536000` ``. On a server, the [`language` option](#the-options-of-localizedroutes) reads the cookie for a [redirecting path](#redirecting-to-the-visitors-language). In the browser, the [`clientLanguage` option](#the-visitors-choice-in-the-browser) reads it. On a static site, the [page at `/`](#redirecting-to-the-visitors-language-on-a-static-site) reads it too.
+- **This cookie remembers a click on the switcher**, and not the language of the last page that the visitor opened. A visitor who follows a link to a Spanish page and never uses the switcher still gets the browser's language at `/`.
+- **Safari deletes a cookie that a script created** when the visitor hasn't used the site for seven days, whatever its `max-age` is. See [Tracking prevention in WebKit](https://webkit.org/tracking-prevention/) for the rule. Safari keeps a cookie from a response's `Set-Cookie` header. An app with a server can set the cookie in a response instead, in a `serverLoad` or a hook that already runs for the page. Leave `HttpOnly` out of that cookie when a script reads or sets it too: A script can't read an `HttpOnly` cookie, and the browser ignores a script's write to one.
 - **A catch-all page in the `[lang]` folder has alternates**, with the path that was asked for: on `/es/no-such-page`, the English link goes to `/en/no-such-page`.
 - **A page without addresses has no alternates**, so the list is empty on a catch-all page outside the `[lang]` folder.
 - **With a host for each language**, call `site.at(useLocation().current).alternates(…)`, as for any link between hosts.
@@ -166,7 +169,7 @@ export default function NotFound() {
 - **A page's own path receives the page too**, when the page has another address in that language: `/es/about` is the Spanish 404 page when the Spanish page is at `/es/acerca-de`. See [How requests are handled](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#how-requests-are-handled) for a redirect from a path that was public before it had a translation.
 - **A path under no language's prefix receives the page too**, such as `/de/about` or `/about`. The page is in the visitor's language there. The server chooses that language as it does for a [redirecting path](#redirecting-to-the-visitors-language): the `language` option first, then the request's `Accept-Language` header, and the first language for a visitor who accepts none. When a language has the prefix `/`, such a path belongs to that language, and the page is in it.
 - **The server doesn't redirect such a path to a language.** `/es/pricing` can be another page's address, so a redirect from `/pricing` could end at a page that the visitor didn't ask for. The server renders the page at the path that was requested, with the status 404 and `Vary: Accept-Language`.
-- **The browser finds the page at the same paths.** A link to a path without a page shows the 404 page without loading a document. For a path without a language, the browser chooses the first of `navigator.languages` that the site has. When the page has a `serverLoad`, as here, the response with the page's data has the server's choice, and the page is rendered in that language.
+- **The browser finds the page at the same paths.** A link to a path without a page shows the 404 page without loading a document. For a path without a language, the browser chooses the first of `navigator.languages` that the site has, after the app's [`clientLanguage` function](#the-visitors-choice-in-the-browser). When the page has a `serverLoad`, as here, the response with the page's data has the server's choice, and the page is rendered in that language.
 - **A catch-all page outside the folder comes first at every path under no language's prefix.** With `src/routes/[...notFound].page.tsx` in the app, the page in the folder only responds under a prefix, such as `/es/no-such-page`.
 - **The page has alternates**, so a [language switcher](#a-language-switcher) links to the same path in the other languages.
 
@@ -203,6 +206,7 @@ export const site = addresses(
 - **`root` can't be set**, because `/` is a page. `byLanguage()` throws a `TypeError` for it.
 - **Every path under no other language's prefix is English.** The 404 page at `/de/about` is in English, whatever the visitor's language is. With a prefix for every language, the page is in the visitor's language there.
 - **On a [static site](#on-a-static-site), `index.html` is the English home page**, and `404.html` has the 404 page in English.
+- **The scheme has two costs.** `/` is the English home page for every visitor, so it never redirects to the visitor's language. And making another language the default later changes every URL of both languages. With a prefix for every language, a URL never depends on which language is the default.
 - **A language can also have its own domain**, with the `host` option. See [Links between hosts](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#links-between-hosts) for the links between the domains.
 
 ## The options of `localizedRoutes()`
@@ -231,11 +235,69 @@ pages({
 ```
 
 - **`language`** receives the request context and the page's languages. When it returns one of them, a redirecting path goes to the page in that language, and the 404 page at a path without a language is in that language. See [A language that the visitor chose earlier](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#a-language-that-the-visitor-chose-earlier).
+- **Those two responses have `Vary: Accept-Language`, and no more.** When `language` reads a cookie, the response depends on the cookie too. Behind a shared cache, add `Cookie` to their `Vary` header, or send `Cache-Control: private`. Otherwise the cache can send one visitor's language to another visitor.
 - **`use`** receives an address and its route, and returns a chain whose hooks run for requests for that address only. It's called with the page's address for the page and for its data, so a guard in the chain protects both. See [Hooks and meta for one address](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#hooks-and-meta-for-one-address).
 - **A chain that `use` returns doesn't run for a prerendered page**, which is a file, or for a mutation or a query, whose paths aren't localized. A layout's `serverHooks` run for mutations and queries.
 - **The options can require what the app's [`context`](app-context.md) adds**, as `ctx.cookie` here. When the context doesn't provide it, the generated routes don't compile.
 - **Only the server imports the module.** It must not import the generated routes. `localized` requires `addresses`, and `spa` doesn't support it.
 - `localized` can also be a string, which names a module whose default export has the options.
+
+## The visitor's choice in the browser
+
+The browser chooses the language itself when it shows the 404 page at a path without a language and doesn't request data from the server. That happens after a link to a path without a page, when the 404 page has no server code, and on a client-rendered 404 page. By default, it takes the first of `navigator.languages` that the page has. `clientLanguage` names a function that chooses before that, as `language` does on the server:
+
+```ts
+// src/language.ts
+/** The language that the visitor chose in the language switcher. */
+export function chosenLanguage() {
+  return /(?:^|; )lang=([^;]*)/.exec(document.cookie)?.[1];
+}
+
+// vite.config.ts
+pages({
+  addresses: { module: "src/addresses.ts", export: "site" },
+  clientLanguage: { module: "src/language.ts", export: "chosenLanguage" },
+});
+```
+
+- **The function receives the page's languages**, and returns one of them. When it returns `undefined`, or a value that isn't one of them, `navigator.languages` decide.
+- **The browser calls it each time it finds such a page.** A choice that the visitor made on the current page applies to the next link.
+- **A path under a language's prefix isn't affected.** `/es/no-such-page` is the Spanish page for every visitor.
+- **The server's choice comes first when the page has a `serverLoad`.** The response with the page's data has the language that the server chose. Read the same cookie in both functions, so that the server and the browser choose alike.
+- **The browser imports the module**, so the module must not import server code. A component can import the function too, such as the 404 page of a [static site](#a-404-page-on-a-static-site).
+- **`clientLanguage` requires `addresses`.** It works with `spa` too, where the browser renders every page.
+- `clientLanguage` can also be a string, which names a module whose default export is the function.
+
+## Checking and typing the language
+
+A page under `[lang]` only responds at its addresses, so its `params.lang` is always one of the languages. A mutation or a query is different: The browser sends the path parameters with the call, and a forged call can have any `lang`. A hook in the language folder's layout checks it for every server function in the folder, and adds the language to the context with its type:
+
+```tsx
+// src/routes/[lang]/layout.tsx
+import { refusal } from "@bartokjs/pages";
+import { chain } from "bartokjs";
+import type { Levels } from "../../routes.gen.ts";
+
+const LANGUAGES = ["en", "es"] as const;
+type Language = (typeof LANGUAGES)[number];
+
+function isLanguage(tag: string): tag is Language {
+  return (LANGUAGES as readonly string[]).includes(tag);
+}
+
+type Level = Levels["[lang]/layout"];
+
+export const serverHooks = chain<Level["outside"]>().derive("lang", (ctx) =>
+  isLanguage(ctx.params.lang) ? ctx.params.lang : refusal(404),
+);
+```
+
+- **`ctx.lang` has the type `Language`** in every load function and server function under the folder. `ctx.params.lang` is still a `string`.
+- **The hook never refuses a page.** It refuses a call with a `lang` that isn't a language, with the status 404.
+- **A hook makes every page under the layout request its data** when the browser navigates to it, and a static site gets a data file for each page. An app without server functions under `[lang]` doesn't need the hook.
+- **A `head` function and a component have `params.lang` as a `string`**, because no hook runs there. Narrow it with the same function: `const lang = isLanguage(params.lang) ? params.lang : "en"`. An app whose layout has a `serverLoad` anyway can return `ctx.lang` from it, and read the typed value from the props.
+
+See [A guard in a layout's hooks](pages-and-layouts.md#a-guard-in-a-layouts-hooks) for the chain's type.
 
 ## On a static site
 
@@ -296,6 +358,7 @@ const REDIRECT = `(function () {
 
 export const head: Levels["(home).page"]["head"] = {
   title: "Example",
+  htmlAttributes: { lang: "en" },
   elements: [{ tagName: "script", key: "language", textContent: REDIRECT }],
 };
 
@@ -316,7 +379,7 @@ export default function Home() {
 }
 ```
 
-- **The page is outside the language folder, so it has no addresses.** It responds at its own path, `/`.
+- **The page is outside the language folder, so it has no addresses.** It responds at its own path, `/`. No layout sets the document's `lang` there, so the page's `head` sets it, and each link has its own.
 - **`root` stays in the addresses.** The page responds in place of `root`'s redirect, in development too. `/` is still the home page's address for every language, so `site.hreflang("/{lang}", origin)` returns it as the `x-default` link.
 - **Add the home page's `hreflang` links to this page too**, beside its script. Google [requires](https://developers.google.com/search/docs/specialty/international/localized-versions) each version of a page to list every version, itself included. See [`hreflang` links](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#hreflang-links) for the elements.
 - **Add `"/"` to the list that `prerender`'s `paths` function returns**, so that the build writes `index.html`. The function in [On a static site](#on-a-static-site) only returns the pages under `[lang]`.
@@ -330,9 +393,9 @@ export default function Home() {
 
 ### A 404 page on a static site
 
-`notFound: true` writes one file, `404.html`, and the host sends it for every path without a file, under every language's prefix. The build requests `/404` for it, which is a path without a language. A static host sends the file with the status 404 itself, so the page needs no `serverLoad`. There are four ways to write the page, and the simplest comes first.
+`notFound: true` writes one file, `404.html`, and the host sends it for every path without a file, under every language's prefix. The build requests `/404` for it, which is a path without a language. A static host sends the file with the status 404 itself, so the page works without its `serverLoad`. See [With or without the `serverLoad`](#with-or-without-the-serverload) for what each choice changes. There are four ways to write the page for one file, and the simplest comes first. A host that sends the nearest `404.html` can have [a file for each language](#a-404html-for-each-language) instead.
 
-**The default language.** Write the page in the language folder, as in [The 404 page](#the-404-page), without its `serverLoad`. `404.html` then has the page in the first language, or in the language whose prefix is `/`. A visitor at `/es/no-such-page` reads the English page. The layout's links and the document's `lang` are English there too, because the browser hydrates what the build rendered. A link inside the site to a path without a page is different: The browser renders the page itself, in the language of the path.
+**The default language.** Write the page in the language folder, as in [The 404 page](#the-404-page). `404.html` then has the page in the first language, or in the language whose prefix is `/`. A visitor at `/es/no-such-page` reads the English page. The layout's links and the document's `lang` are English there too, because the browser hydrates what the build rendered. A link inside the site to a path without a page is different: The browser renders the page itself, in the language of the path.
 
 **Every language on one page.** A catch-all page at the root, outside the language folder, has no layout in one language around it. It shows the message in each language:
 
@@ -370,6 +433,7 @@ export default function NotFound() {
 
 ```tsx
 import { ClientOnly, Link, useLocation } from "@bartokjs/react";
+import { chosenLanguage } from "../language.ts";
 
 export default function NotFound() {
   return (
@@ -393,20 +457,24 @@ function isLanguage(tag: string | undefined): tag is Language {
 
 function VisitorsMessage() {
   const { pathname } = useLocation().current;
-  // The language of the path. A path without one has the first of the
-  // browser's languages that the site has, where "es-MX" matches "es".
+  // The language of the path. A path without one has the language that the
+  // visitor chose, and then the first of the browser's languages that the
+  // site has, where "es-MX" matches "es".
   const inPath = pathname.split("/")[1];
   const language = isLanguage(inPath)
     ? inPath
-    : (navigator.languages.map((tag) => tag.split("-")[0]).find(isLanguage) ??
-      "en");
+    : ([chosenLanguage(), ...navigator.languages]
+        .map((tag) => tag?.split("-")[0])
+        .find(isLanguage) ?? "en");
   return <Messages languages={[language]} />;
 }
 ```
 
 - **`404.html` has every language's message in a `<noscript>`**, for a browser that runs no scripts. A browser that runs them shows one message: in the language of its URL, or in the visitor's language at a path without one.
 - **`useLocation()` returns the URL that the browser is at**, on a page from `404.html` too. `useParams()` and the page's `head` have what the build rendered for `/404`, so the language comes from the URL here.
-- **A path under no language's prefix has no language**, so the component reads `navigator.languages` there. `ClientOnly` renders it in the browser only, where `navigator` exists. When a language has the prefix `/`, every path under no other language's prefix belongs to that language, and the component needs no `navigator.languages`.
+- **A path under no language's prefix has no language**, so the component reads the visitor's choice and `navigator.languages` there. `chosenLanguage()` is the function of [The visitor's choice in the browser](#the-visitors-choice-in-the-browser), which reads the language switcher's cookie. `ClientOnly` renders the component in the browser only, where `document` and `navigator` exist. When a language has the prefix `/`, every path under no other language's prefix belongs to that language, and the component needs neither.
+- **The document's `lang` and its `<title>` are what the build rendered**, as with the default language: `lang="en"` at `/es/no-such-page`. Only the message is in the visitor's language.
+- **With Preact, render the `<noscript>`'s content on the server only**: `<noscript>{typeof document === "undefined" && <Messages languages={LANGUAGES} />}</noscript>`. A browser that runs scripts has a `<noscript>`'s content as text, and Preact finds no elements to hydrate there, so `preact/debug` logs a hydration mismatch in development. React doesn't render a `<noscript>`'s content in the browser, and neither does Preact when `preact/compat` is loaded.
 
 See [Rendering a part of a page in the browser only](rendering-modes.md#rendering-a-part-of-a-page-in-the-browser-only) for `ClientOnly`.
 
@@ -425,3 +493,50 @@ pages({
 
 - **The page and the layouts above it must have no server code**, such as a `serverLoad`. A URL without a file has no data file, so the browser couldn't fetch the page's data.
 - **A browser that runs no scripts shows an empty page**, because a shell has no content.
+- **The visitor's choice comes before `navigator.languages`** with the [`clientLanguage` option](#the-visitors-choice-in-the-browser).
+
+### A `404.html` for each language
+
+Some hosts send the nearest `404.html` above a path without a file: `es/404.html` for `/es/no-such-page`, and the root's `404.html` for `/no-such-page`. `notFound` takes a list of paths for such a host. The build writes each path's document as `404.html` in the path's folder:
+
+```ts
+// vite.config.ts
+import { site } from "./src/addresses.ts";
+import type { Pattern } from "./src/routes.gen.ts";
+
+pages({
+  addresses: { module: "src/addresses.ts", export: "site" },
+  prerender: {
+    paths: (routes) =>
+      routes
+        .map((route) => route.pattern as Pattern)
+        .filter((pattern) => /^\/\{lang\}[^{]*$/.test(pattern))
+        .flatMap((pattern) => site.alternates(pattern).map(({ href }) => href)),
+    notFound: [
+      "/404",
+      // "/en/404" and "/es/404".
+      ...site
+        .alternates("/{lang}{+notFound}", { notFound: "/404" })
+        .map(({ href }) => href),
+    ],
+  },
+});
+```
+
+The build writes `404.html`, `en/404.html`, and `es/404.html`. With the page in the language folder, as in [The 404 page](#the-404-page), each language's file has the whole page in that language: the message, the layout, and the document's `lang`, in a browser that runs no scripts too.
+
+- **Cloudflare sends the nearest `404.html`** for a Worker's static assets with `notFoundHandling: "404-page"`, and on Cloudflare Pages. See [Static site generation](https://developers.cloudflare.com/workers/static-assets/routing/static-site-generation/) in Cloudflare's documentation.
+- **Netlify sends the root's `404.html` by itself**, and a folder's with a line in `public/_redirects`: `/es/* /es/404.html 404`. See [Custom 404 page handling](https://docs.netlify.com/manage/routing/redirects/redirect-options/#custom-404-page-handling) in Netlify's documentation.
+- **A host that only sends the root's `404.html`** ignores the other files. Use one of the four ways above there.
+- **The root's `404.html` is for a path under no language's prefix.** It has the page in the first language.
+- **When a language has the prefix `/`, leave `"/404"` out of the list.** `alternates()` returns `/404` for that language, and two paths in one folder are an error.
+- **The page can keep its `serverLoad`.** `notFound` accepts a document with the status 404 or 200.
+- **`useParams()` has the path that the build requested**, which is `/404` after the language. A [language switcher](#a-language-switcher) on the page links to `/en/404` and `/es/404`. Those are paths without a page, so each link shows the 404 page in its language.
+
+### With or without the `serverLoad`
+
+The 404 page's `serverLoad` only sets the status, and a static host sets the status itself. The page works on a static site with it and without it, and each choice changes something else:
+
+- **Without the `serverLoad`, the development server responds with the status 200** at a path without a page, because nothing else sets the status there. A link inside the site to a path without a page shows the 404 page without a request.
+- **With the `serverLoad`, the development server responds with a 404**, as the host does. A link inside the site to a path without a page then requests the page's data, which has no file. The browser loads the path as a document, and shows the host's `404.html`.
+- **Keep the `serverLoad` when something reads the status in development**, such as a test or `curl`. The client-rendered page, the fourth way, must not have one.

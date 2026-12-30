@@ -56,8 +56,10 @@ interface Entry {
 	guard?: readonly Address[];
 	negotiated?: boolean;
 	// For an address where the route responds in the client's language:
-	// the parameters of each language, and those of the first one.
+	// the parameters of each language, the languages for a function that
+	// chooses one, and the parameters of the first language.
 	offered?: Record<string, Params>;
+	languages?: readonly string[];
 	fallback?: Params;
 }
 
@@ -84,12 +86,19 @@ type Params = Readonly<Record<string, string>>;
  * place, the match has the `params` of the route's address in the first
  * of them that the route has, as the server chooses by a request's
  * `Accept-Language` header. By default, none: the route's first language.
+ * @param language Chooses the language at an address that is negotiated in
+ * place, before `languages` are read, as the `language` option of
+ * `localizedRoutes()` does on the server. Called for each match of such an
+ * address, with the route's languages. When it returns one of them, the
+ * match has the `params` of the route's address in that language. When it
+ * returns `undefined`, `null`, or any other value, `languages` decide.
  */
 export function addressMatcher(
 	addresses: Addresses<any>,
 	patterns: readonly string[],
 	host: string,
 	languages: readonly string[] = [],
+	language?: (languages: readonly string[]) => string | null | undefined,
 ): AddressMatcher {
 	// The languages as a request's `Accept-Language` header has them: the
 	// first one first.
@@ -130,7 +139,14 @@ export function addressMatcher(
 					fallback ??= params;
 					if (!Object.hasOwn(offered, language)) offered[language] = params;
 				}
-				if (fallback) add(address.pattern, { route, offered, fallback });
+				if (fallback) {
+					add(address.pattern, {
+						route,
+						offered,
+						languages: Object.freeze(Object.keys(offered)),
+						fallback,
+					});
+				}
 				continue;
 			}
 			add(
@@ -151,15 +167,22 @@ export function addressMatcher(
 			let declined: Set<number> | undefined;
 			let found = matcher.find("GET", path);
 			while (found.found) {
-				const { route, params, guard, negotiated, offered, fallback } =
-					entries[found.data]!;
+				const entry = entries[found.data]!;
+				const { route, params, guard, negotiated, offered, fallback } = entry;
 				if (negotiated) return { negotiated: true };
 				if (offered) {
+					// As the server chooses: the app's choice, then the
+					// client's languages, then the first language.
+					const chosen = language?.(entry.languages!);
 					return {
 						route,
 						params: {
 							...found.params,
-							...(acceptLanguage(preferred, offered) ?? fallback),
+							...((typeof chosen === "string" && Object.hasOwn(offered, chosen)
+								? offered[chosen]
+								: undefined) ??
+								acceptLanguage(preferred, offered) ??
+								fallback),
 						},
 					};
 				}

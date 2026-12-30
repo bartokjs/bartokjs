@@ -447,6 +447,22 @@ function suite(renderer: string, dev: boolean) {
 			);
 		});
 
+		test("the build wrote a 404.html for each language's folder, in that language", () => {
+			if (dev) return;
+			const client = path.join(ROOT, `dist/${renderer}/client`);
+			const english = fs.readFileSync(path.join(client, "404.html"), "utf8");
+			const turkish = fs.readFileSync(path.join(client, "tr/404.html"), "utf8");
+			for (const [document, lang] of [
+				[english, "en"],
+				[turkish, "tr"],
+			] as const) {
+				expect(document).toContain(`<html lang="${lang}"`);
+				expect(document).toContain("<h1>Not found</h1>");
+			}
+			// The page says 404, and has no data file of its own.
+			expect(fs.existsSync(path.join(client, "_app/data/tr/404"))).toBe(false);
+		});
+
 		test("the browser takes over a page at its address, and navigates to another without loading a document", async () => {
 			await open("/tr");
 			await expect.poll(heading).toBe("Home");

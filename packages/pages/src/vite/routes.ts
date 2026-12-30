@@ -329,6 +329,24 @@ export interface RoutesOptions {
 	 */
 	localized?: string | { module: string; export?: string };
 	/**
+	 * The function that chooses the visitor's language in the browser, such
+	 * as one that reads the cookie of a language switcher: the path of the
+	 * module that exports it, from Vite's root, with its default export or
+	 * the named export. Requires `addresses`.
+	 *
+	 * The browser calls it when it finds a page at a path that has no
+	 * language, such as a catch-all page of `byLanguage()` at a path under
+	 * no language's prefix. It receives the page's languages. When it returns
+	 * one of them, the page is shown in that language. When it returns
+	 * `undefined`, `null`, or any other value, the first of
+	 * `navigator.languages` that the page has decides. The `language` option
+	 * of `localized` does the same on the server.
+	 *
+	 * The browser imports the module, so the module must not import code of
+	 * the server.
+	 */
+	clientLanguage?: string | { module: string; export?: string };
+	/**
 	 * The build ID, which tells the browser that the server's build is not
 	 * the one that its document came from. The browser then navigates with a
 	 * full page load. By default, the ID is the environment variable
@@ -427,6 +445,7 @@ interface Resolved {
 	context?: { module: string; export: string } | undefined;
 	addresses?: { module: string; export: string } | undefined;
 	localized?: { module: string; export: string } | undefined;
+	clientLanguage?: { module: string; export: string } | undefined;
 }
 
 const PAGE_EXPORTS = [
@@ -556,6 +575,11 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			"`localized` requires `addresses`. Its module has the options of `localizedRoutes()` for the pages' addresses",
 		);
 	}
+	if (options.clientLanguage !== undefined && options.addresses === undefined) {
+		throw new Error(
+			"`clientLanguage` requires `addresses`. Its function chooses the language of a page with localized addresses",
+		);
+	}
 
 	const resolved: Resolved = {
 		// Known when Vite's config is.
@@ -596,6 +620,15 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					: {
 							module: options.localized.module,
 							export: options.localized.export ?? "default",
+						},
+		clientLanguage:
+			options.clientLanguage === undefined
+				? undefined
+				: typeof options.clientLanguage === "string"
+					? { module: options.clientLanguage, export: "default" }
+					: {
+							module: options.clientLanguage.module,
+							export: options.clientLanguage.export ?? "default",
 						},
 	};
 
@@ -2425,6 +2458,8 @@ export function generateClientRoutes(
 	// matcher itself: the addresses are the app's code, and the host that
 	// decides between them is the browser's to know.
 	const { addresses } = options;
+	// The app's choice of the visitor's language, for the finder.
+	const language = addresses ? options.clientLanguage : undefined;
 	const { source, constants } = addresses
 		? { source: "", constants: [] }
 		: generate(matcher);
@@ -2447,6 +2482,13 @@ export function generateClientRoutes(
 					addresses.export === "default"
 						? `import addresses from ${specifier(addresses.module)};`
 						: `import { ${addresses.export === "addresses" ? "addresses" : `${addresses.export} as addresses`} } from ${specifier(addresses.module)};`,
+				]
+			: []),
+		...(language
+			? [
+					language.export === "default"
+						? `import language from ${specifier(language.module)};`
+						: `import { ${language.export === "language" ? "language" : `${language.export} as language`} } from ${specifier(language.module)};`,
 				]
 			: []),
 		...pluginHooks.lines,
@@ -2477,6 +2519,9 @@ export function generateClientRoutes(
 					`export const find = localizedFind(`,
 					`\taddresses,`,
 					`\troutes.map((route) => route.pattern),`,
+					// After the host and the browser's languages, which the
+					// finder reads itself.
+					...(language ? [`\tundefined,`, `\tundefined,`, `\tlanguage,`] : []),
 					`);`,
 				]
 			: [

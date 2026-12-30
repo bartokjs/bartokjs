@@ -41,13 +41,22 @@ export interface PrerenderOptions {
 	 * with the status 404 or 200. A catch-all page responds at a path that no
 	 * other page has.
 	 *
+	 * A list of paths writes a `404.html` for each of them, in the path's
+	 * folder: `/404` as `404.html`, and `/es/404` as `es/404.html`. It is for
+	 * a host that sends the nearest `404.html` above a path without a file,
+	 * so that a site in several languages has a file for each language's
+	 * folder.
+	 *
 	 * With this option, the build warns about a path of `paths` whose document
-	 * is the same as this one: a client-rendered catch-all page responds with
-	 * the same document, and the status 200, at a path that no page has.
+	 * is the same as one of these: a client-rendered catch-all page responds
+	 * with the same document, and the status 200, at a path that no page has.
+	 *
+	 * @example
+	 * notFound: ["/404", "/en/404", "/es/404"],
 	 *
 	 * @default false
 	 */
-	notFound?: boolean | string | undefined;
+	notFound?: boolean | string | readonly string[] | undefined;
 	/**
 	 * Writes a `_redirects` file into the client build, for a static file
 	 * host that reads such a file, as Cloudflare Pages and Netlify do. The
@@ -107,8 +116,26 @@ export interface PrerenderOptions {
  * from what runs in production: a runtime, or a platform's local server.
  */
 export function prerender(options: PrerenderOptions): Plugin {
-	const notFound =
-		options.notFound === true ? "/404" : options.notFound || undefined;
+	// The paths that are asked for a not-found page, with the file of each.
+	// One path is the site's `404.html`, and each path of a list is that of
+	// its own folder.
+	const notFound: readonly { path: string; file: string }[] =
+		typeof options.notFound === "object"
+			? options.notFound.map((path) => ({
+					path,
+					file:
+						typeof path === "string"
+							? `${path.slice(1, path.lastIndexOf("/") + 1)}404.html`
+							: "",
+				}))
+			: options.notFound
+				? [
+						{
+							path: options.notFound === true ? "/404" : options.notFound,
+							file: "404.html",
+						},
+					]
+				: [];
 	const check = (path: string) => {
 		if (
 			typeof path !== "string" ||
@@ -122,7 +149,15 @@ export function prerender(options: PrerenderOptions): Plugin {
 	};
 	// Those of a function are checked when it is called, in the build.
 	if (typeof options.paths !== "function") options.paths.forEach(check);
-	if (notFound !== undefined) check(notFound);
+	notFound.forEach(({ path, file }, index) => {
+		check(path);
+		const other = notFound.find((page, at) => at < index && page.file === file);
+		if (other) {
+			throw new TypeError(
+				`prerender: \`notFound\` has two paths in one folder, ${other.path} and ${path}. Both would be written as ${file}. Remove one of them`,
+			);
+		}
+	});
 	if (options.command === false && options.url === undefined) {
 		throw new TypeError(
 			"prerender: `url` is required when `command` is false, since the plugin starts no server then",
@@ -183,7 +218,7 @@ export function prerender(options: PrerenderOptions): Plugin {
 				const shells = options.redirectsFile ? shellsOf(routes) : [];
 				if (
 					paths.length === 0 &&
-					notFound === undefined &&
+					notFound.length === 0 &&
 					shells.length === 0
 				) {
 					return;
@@ -305,25 +340,29 @@ export function prerender(options: PrerenderOptions): Plugin {
 					// What a host of files sends for a path without a file. A
 					// page that says 404 is right here, and so is the shell of
 					// a page that the browser renders, which says 200.
-					if (notFound !== undefined) {
-						const page = await ask(new URL(notFound, at), "text/html", true);
+					const missing: { path: string; body: Uint8Array }[] = [];
+					for (const { path, file } of notFound) {
+						const page = await ask(new URL(path, at), "text/html", true);
 						if (typeof page === "string") {
-							wrong.push(`${notFound} (the not-found page): ${page}`);
-						} else {
-							files.push({ file: "404.html", body: page });
-							// A path that no page has is answered with a 404, and
-							// fails the build above, unless the catch-all page is
-							// client-rendered: its document is the same at every
-							// path, and says 200.
-							for (const { path, body } of documents) {
-								if (path === notFound || Buffer.compare(body, page) !== 0) {
-									continue;
-								}
-								config.logger.warn(
-									`warning: prerender: ${path} has the same document as the not-found page (${notFound}). A client-rendered catch-all page responds with that document at every path that no other page has, so the path may not be a page's. Check the path, or remove it from \`paths\``,
-								);
-							}
+							wrong.push(`${path} (the not-found page): ${page}`);
+							continue;
 						}
+						files.push({ file, body: page });
+						missing.push({ path, body: page });
+					}
+					// A path that no page has is answered with a 404, and fails
+					// the build above, unless the catch-all page is
+					// client-rendered: its document is the same at every path,
+					// and says 200.
+					for (const { path, body } of documents) {
+						if (missing.some((page) => page.path === path)) continue;
+						const same = missing.find(
+							(page) => Buffer.compare(body, page.body) === 0,
+						);
+						if (!same) continue;
+						config.logger.warn(
+							`warning: prerender: ${path} has the same document as the not-found page (${same.path}). A client-rendered catch-all page responds with that document at every path that no other page has, so the path may not be a page's. Check the path, or remove it from \`paths\``,
+						);
 					}
 					// The shell of each page that a rewrite is for. A page that
 					// has data on the server has none: at a path that is not
