@@ -14,6 +14,7 @@ export {
 	type UseRefetchResult,
 } from "./context.ts";
 export type { RefetchError, RefetchOptions } from "@bartokjs/pages/renderer";
+export { ClientOnly, type ClientOnlyProps } from "./client-only.tsx";
 export { Link, type LinkProps } from "./link.tsx";
 export { LinkContainer, type LinkContainerProps } from "./link-container.tsx";
 export { Markup, type MarkupProps } from "./markup.tsx";

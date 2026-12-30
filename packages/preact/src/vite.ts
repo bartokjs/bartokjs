@@ -12,7 +12,8 @@ export interface PagesOptions extends SharedOptions {
 	 * Enables parts that suspend, through `Suspense`, `lazy`, or `use` from
 	 * `preact/compat`. The server then waits for every part, and sends the page
 	 * when it is complete. Without this option, a part that suspends on the
-	 * server throws an error.
+	 * server throws an error. `<ClientOnly>` is then a `Suspense` boundary
+	 * too.
 	 */
 	suspense?: boolean | undefined;
 }
@@ -41,7 +42,10 @@ export function pages(options: PagesOptions = {}): Plugin[] {
 					suspense === true
 						? "@bartokjs/preact/server-suspense"
 						: "@bartokjs/preact/server",
-				browser: "@bartokjs/preact/browser",
+				browser:
+					suspense === true
+						? "@bartokjs/preact/browser-suspense"
+						: "@bartokjs/preact/browser",
 			},
 			package: "@bartokjs/preact",
 		},

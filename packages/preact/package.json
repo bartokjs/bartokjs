@@ -28,6 +28,7 @@
     "./server": "./dist/server.js",
     "./server-suspense": "./dist/server-suspense.js",
     "./browser": "./dist/browser.js",
+    "./browser-suspense": "./dist/browser-suspense.js",
     "./vite": "./dist/vite.js"
   },
   "publishConfig": {

@@ -93,8 +93,9 @@ A route whose pattern doesn't start with the parameter has no addresses, and sta
 A catch-all route after the language has addresses too, such as the route of a 404 page. Its pattern has no slash after the parameter, because a rest parameter includes the slash before it: `/{lang}{+rest}`.
 
 - **It's at each language's prefix**: `/es{+rest}` for Spanish, and `{+rest}` for a language without a prefix. So `ctx.params.lang` is always one of the languages there, and `site.alternates()` returns the path in each language.
-- **A path under no language's prefix**, such as `/de/about` or `/favicon.ico`, reaches the route only when a language has no prefix, and then with that language. When every language has a prefix, the next route that matches handles such a path, and without one the response is a 404.
-- **With `auto`, it has a redirecting path as every route does**: `/auto/nothing` redirects to `/es/nothing`. With `auto: "/"`, every path that no other route matches redirects to the visitor's language.
+- **A path under no language's prefix**, such as `/de/about` or `/favicon.ico`, reaches the route too. When a language has no prefix, `ctx.params.lang` is that language. When every language has a prefix or a host, it's the visitor's language, which `localizedRoutes()` chooses as it does for a [redirecting path](#redirecting-to-the-visitors-language): the `language` option, then the request's `Accept-Language` header, then the first language. The response has `vary: accept-language`.
+- **Such a path isn't redirected**, because `/es/nothing` can be another page's path in Spanish. The route responds at the path that was requested, so a 404 page has the status 404 there. `auto` and `root` add no redirecting path for a catch-all route.
+- **A catch-all route of your own at the root comes first.** A route with the pattern `{+rest}` handles the paths without a language, and the route after the language handles the paths under a language's prefix.
 - **A language's `paths` don't apply to it.** Its path is the parameter alone.
 - **For a language whose prefix is its tag, the route responds at its own path**, `/es/…` for `es`: The address has the route's own pattern. So the routes of other pages come first there, and `/es/about` is still redirected to `/es/acerca-de`. [`use`](#hooks-and-meta-for-one-address) isn't called for such an address.
 
@@ -242,7 +243,7 @@ export const site = addresses(
 | `GET /es/acerca-de`    | `en`               | The Spanish page, as always   |
 
 - **`root`** redirects `/` to the home page, which is the route `/{lang}`. Every language must have a prefix or a host, because a language with the prefix `/` has its home page at `/`.
-- **`auto`** is the prefix of the redirecting paths. The rest of such a path is the route's own, without a translation: `/auto/about`, `/auto/products/5`. With `auto: "/"`, every path without a language redirects.
+- **`auto`** is the prefix of the redirecting paths. The rest of such a path is the route's own, without a translation: `/auto/about`, `/auto/products/5`. With `auto: "/"`, every route's path without a language redirects, such as `/about`. A catch-all route has no redirecting path.
 - **The language is chosen as [`acceptLanguage()`](content-negotiation.md) chooses it**, among the languages in `languages`. A client that accepts none of them gets the first one. Search engine crawlers usually send no `Accept-Language` header.
 - **A key with a region matches that region and the language without a region.** With the key `pt-PT`, a client that sends `pt-PT` or `pt` gets Portuguese. A client that sends `pt-BR` alone doesn't: It gets the next language that it accepts, or the first one. A browser usually sends the language without a region too (`pt-BR, pt;q=0.9, en;q=0.8`), and gets `pt-PT` for it. With the key `pt`, every Portuguese client gets Portuguese, whatever its region.
 - **The response is a 302** with the request's query string and `vary: accept-language`, for `GET` and `HEAD` requests.
@@ -297,6 +298,35 @@ const app = bartok()
 - **`localizedRoutes()` requires what the function's `ctx` requires**, so `cookie()` must come before it here.
 
 In a function of your own for `addresses()`, such a path is an address with `negotiated: true` and no `params`. `localizedRoutes()` redirects it to one of the route's addresses that have a `language`, and the first of those is the default.
+
+### Responding in the visitor's language without a redirect
+
+An address with `negotiated: "in-place"` doesn't redirect. The route responds at the address itself, with the `params` of its address in the visitor's language:
+
+```ts
+import { bartok, text } from "bartokjs";
+import { addresses, localizedRoutes } from "bartokjs/localized-routes";
+
+const site = addresses((pattern) =>
+  pattern === "/{lang}/terms"
+    ? [
+        { pattern: "/en/terms", params: { lang: "en" }, language: "en" },
+        { pattern: "/es/condiciones", params: { lang: "es" }, language: "es" },
+        { pattern: "/terms", negotiated: "in-place" },
+      ]
+    : undefined,
+);
+
+const app = bartok()
+  .use(localizedRoutes(site))
+  .get("/{lang}/terms", (ctx) => text(ctx.params.lang));
+// GET /terms with `Accept-Language: es` responds with "es".
+```
+
+- **The language is chosen as for a redirecting path**: the `language` option, then the `Accept-Language` header, then the first address with a `language`.
+- **The response has `vary: accept-language`**, so that a cache keeps a response for each language.
+- **`use` isn't called for the address**, and `href()` and `alternates()` leave it out. `negotiated()` returns it, and `hreflang()` has it as `x-default`.
+- **A client that sends no `Accept-Language` header receives the first language**, as search engine crawlers usually do. So a page that's indexed still needs an address for each language, as here. A page that isn't indexed needs no other address, such as a 404 page: `byLanguage()` creates such an address [for a catch-all route](#addresses-from-translated-paths), when every language has a prefix or a host.
 
 ## Translating query parameters
 
@@ -493,6 +523,7 @@ matcher.match("/de/about"); // undefined
 - **`match(path)`** takes a path without a query string, and returns what a `GET` request for it gets: the route with its parameters, the address that the path is redirected to, or `undefined` when none of the routes responds there. A redirect to an address with a host starts with `//` and the host.
 - **`match(path, queryString)`** returns a redirect with the request's query string, as the server writes it: the result of the address's `fromRoute()`, when it has one. Without the second argument, a redirect has no query string.
 - **A path that redirects to the visitor's language** matches as `{ negotiated: true }`. Only the server can choose the language, so a router should load that URL as a document.
+- **The fourth argument** has the visitor's languages, the preferred one first: `navigator.languages` in a browser. An address with `negotiated: "in-place"` matches as its route, with the `params` of the first of those languages that the route has an address for. The server chooses the same way from a request's `Accept-Language` header. Without the argument, the `params` are those of the route's first language.
 
 Bartok Pages uses it for its navigation, so an app with pages doesn't call it.
 

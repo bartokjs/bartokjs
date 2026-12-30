@@ -52,7 +52,7 @@ export default function Layout(props: { children: ReactNode }) {
 ```
 
 - **The server renders each page at its addresses.** `about.page.tsx` responds at `/about` with `ctx.params.lang` as `en`, and at `/es/acerca-de` with `es`. A request for the page's own path, `/es/about`, is redirected to `/es/acerca-de`. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md) in Bartok's reference for the ways to define addresses, such as a domain for each language.
-- **The 404 page goes in the language folder**, as `[lang]/[...notFound].page.tsx`. It then has the folder's layout and an address in each language: `/es/no-such-page` receives it with `ctx.params.lang` as `es`. A path that starts with no language's prefix, such as `/de/about`, receives it in the language whose prefix is `/`. When every language has a prefix, such a path gets a 404 without a page, unless the app also has a catch-all page outside the folder, or `auto: "/"`, which redirects it to the visitor's language.
+- **The 404 page goes in the language folder**, as `[lang]/[...notFound].page.tsx`. It then has the folder's layout and an address in each language. See [The 404 page](#the-404-page) for the page, and for the paths without a language.
 - **A language's key is its tag**: the value of `lang`, the default prefix, and the tag that a browser's `Accept-Language` is matched against. Use a tag without a region, `pt`, unless the site has two regions of one language. A browser that asks for `pt-BR` alone gets `pt`, and doesn't get `pt-PT`.
 - **A key of `paths` is a page's path without the language**, with its parameters in braces: `/about` for `[lang]/about.page.tsx`, and `/products/{id}` for `[lang]/products/[id].page.tsx`. A page without an entry keeps its path, as at `/es/about`.
 - **The browser finds a page at the same addresses.** A link to `/es/acerca-de` navigates without loading a document. A link or a `navigate()` to `/es/about` goes to `/es/acerca-de`, without a request for `/es/about`.
@@ -130,11 +130,49 @@ export function Languages() {
 - **A page without addresses has no alternates**, so the list is empty on a catch-all page outside the `[lang]` folder.
 - **With a host for each language**, call `site.at(useLocation().current).alternates(…)`, as for any link between hosts.
 
+## The 404 page
+
+A catch-all page in the language folder is the app's 404 page in every language:
+
+```tsx
+// src/routes/[lang]/[...notFound].page.tsx
+import { loaded } from "@bartokjs/pages";
+import { useParams } from "@bartokjs/react";
+import type { Levels } from "../../routes.gen.ts";
+
+type Level = Levels["[lang]/[...notFound].page"];
+
+const MESSAGES: Record<string, string> = {
+  en: "This page doesn't exist.",
+  es: "Esta página no existe.",
+};
+
+export function serverLoad() {
+  return loaded({}, { status: 404 });
+}
+
+export default function NotFound() {
+  const { lang } = useParams<Level>();
+  return <p>{MESSAGES[lang]}</p>;
+}
+```
+
+- **The page sets the status.** A catch-all page is a page like any other, so its status is 200 unless its `serverLoad` returns `loaded({}, { status: 404 })`.
+- **Under a language's prefix, the page is in that language.** `/es/no-such-page` receives it with `lang` as `es`, inside the folder's layout.
+- **A path under no language's prefix receives the page too**, such as `/de/about`. When a language has the prefix `/`, the page is in that language. When every language has a prefix or a host, the page is in the visitor's language. The server chooses that language as it does for a [redirecting path](#redirecting-to-the-visitors-language): the `language` option first, then the request's `Accept-Language` header, and the first language for a visitor who accepts none.
+- **The server doesn't redirect such a path to a language.** `/es/pricing` can be another page's address, so a redirect from `/pricing` could end at a page that the visitor didn't ask for. The server renders the page at the path that was requested, with the status 404 and `Vary: Accept-Language`.
+- **The browser finds the page at the same paths.** A link to a path without a page shows the 404 page without loading a document. For a path without a language, the browser chooses the first of `navigator.languages` that the site has. When the page has a `serverLoad`, as here, the response with the page's data has the server's choice, and the page is rendered in that language.
+- **A catch-all page outside the folder comes first at every path under no language's prefix.** With `src/routes/[...notFound].page.tsx` in the app, the page in the folder only responds under a prefix, such as `/es/no-such-page`.
+- **The page has alternates**, so a [language switcher](#a-language-switcher) links to the same path in the other languages.
+
+See [A 404 page on a static site](#a-404-page-on-a-static-site) for a site without a server, where one file is the 404 page of every language.
+
 ## Redirecting to the visitor's language
 
 `byLanguage()` can also add paths that redirect to the visitor's language: `/` with its `root` option, and paths such as `/auto/about` with `auto`. See [Redirecting to the visitor's language](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#redirecting-to-the-visitors-language) for the options.
 
 - **The server responds to such a path**, with a redirect to the page's address in the language of the request's `Accept-Language` header. A link to the path loads a document.
+- **A path that no page has isn't redirected**, even with `auto: "/"`. [The 404 page](#the-404-page) responds there, in the visitor's language.
 - **Such a path can't be prerendered**, because its response is a redirect. A [static site](static-sites.md) has no server to choose the language. See [On a static site](#on-a-static-site) for what to do there.
 
 ## The options of `localizedRoutes()`
@@ -162,7 +200,7 @@ pages({
 });
 ```
 
-- **`language`** receives the request context and the page's languages. When it returns one of them, a redirecting path goes to the page in that language. See [A language that the visitor chose earlier](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#a-language-that-the-visitor-chose-earlier).
+- **`language`** receives the request context and the page's languages. When it returns one of them, a redirecting path goes to the page in that language, and the 404 page at a path without a language is in that language. See [A language that the visitor chose earlier](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#a-language-that-the-visitor-chose-earlier).
 - **`use`** receives an address and its route, and returns a chain whose hooks run for requests for that address only. It's called with the page's address for the page and for its data, so a guard in the chain protects both. See [Hooks and meta for one address](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md#hooks-and-meta-for-one-address).
 - **A chain that `use` returns doesn't run for a prerendered page**, which is a file, or for a mutation or a query, whose paths aren't localized. A layout's `serverHooks` run for mutations and queries.
 - **The options can require what the app's [`context`](app-context.md) adds**, as `ctx.cookie` here. When the context doesn't provide it, the generated routes don't compile.
@@ -198,3 +236,92 @@ pages({
 - **Give one language the prefix `/`**, so that the site has a page at `/`. A static site can't redirect to the visitor's language (`root` and `auto`), and when every language has a prefix, no page is at `/`.
 - **Nothing redirects a page's own path.** On a server, `/es/about` is redirected to `/es/acerca-de`. A static host has no file at `/es/about`, and it sends `404.html`. When the browser's script runs there, it loads `/es/acerca-de`. A visitor arrives at the page, after a response with the status 404. For a redirect with a status, add it to the host's configuration, such as `/es/about /es/acerca-de 308` in `public/_redirects` for a host that reads that file.
 - **A page whose levels have no server code has no data file**, and the browser navigates to it without a request for data. The layout above reads the language from the path, so it adds no data file to any page.
+
+### A 404 page on a static site
+
+`notFound: true` writes one file, `404.html`, and the host sends it for every path without a file, under every language's prefix. The build requests `/404` for it, which is a path without a language. A static host sends the file with the status 404 itself, so the page needs no `serverLoad`. There are four ways to write the page, and the simplest comes first.
+
+**The default language.** Write the page in the language folder, as in [The 404 page](#the-404-page), without its `serverLoad`. `404.html` then has the page in the language whose prefix is `/`, or in the first language when every language has a prefix. A visitor at `/es/no-such-page` reads the English page. The layout's links and the document's `lang` are English there too, because the browser hydrates what the build rendered. A link inside the site to a path without a page is different: The browser renders the page itself, in the language of the path.
+
+**Every language on one page.** A catch-all page at the root, outside the language folder, has no layout in one language around it. It shows the message in each language:
+
+```tsx
+// src/routes/[...notFound].page.tsx
+import { Link } from "@bartokjs/react";
+import { site } from "../addresses.ts";
+
+const MESSAGES = {
+  en: { text: "This page doesn't exist.", home: "Home" },
+  es: { text: "Esta página no existe.", home: "Inicio" },
+};
+type Language = keyof typeof MESSAGES;
+const LANGUAGES = Object.keys(MESSAGES) as Language[];
+
+function Messages(props: { languages: Language[] }) {
+  return props.languages.map((lang) => (
+    <p key={lang} lang={lang}>
+      {MESSAGES[lang].text}{" "}
+      <Link href={site.href("/{lang}", { lang })}>{MESSAGES[lang].home}</Link>
+    </p>
+  ));
+}
+
+export default function NotFound() {
+  return (
+    <main>
+      <Messages languages={LANGUAGES} />
+    </main>
+  );
+}
+```
+
+**The visitor's language, rendered in the browser.** `ClientOnly` renders its children after the browser has hydrated the page, so they can differ from the HTML in `404.html`. The same module, with another `NotFound`:
+
+```tsx
+import { ClientOnly, Link, useLocation } from "@bartokjs/react";
+
+export default function NotFound() {
+  return (
+    <main>
+      <ClientOnly
+        fallback={
+          <noscript>
+            <Messages languages={LANGUAGES} />
+          </noscript>
+        }
+      >
+        <VisitorsMessage />
+      </ClientOnly>
+    </main>
+  );
+}
+
+function VisitorsMessage() {
+  const { pathname } = useLocation().current;
+  // English has no prefix, so every path outside `/es` is English.
+  const language = /^\/es(\/|$)/.test(pathname) ? "es" : "en";
+  return <Messages languages={[language]} />;
+}
+```
+
+- **`404.html` has every language's message in a `<noscript>`**, for a browser that runs no scripts. A browser that runs them shows one message, in the language of its URL.
+- **`useLocation()` returns the URL that the browser is at**, on a page from `404.html` too. `useParams()` and the page's `head` have what the build rendered for `/404`, so the language comes from the URL here.
+- **When every language has a prefix, a path without one has no language.** Choose the visitor's language there, from `navigator.languages`.
+
+See [Rendering a part of a page in the browser only](rendering-modes.md#rendering-a-part-of-a-page-in-the-browser-only) for `ClientOnly`.
+
+**The whole page in the visitor's language.** Make the page in the language folder client-rendered:
+
+```ts
+// vite.config.ts
+pages({
+  mode: (route) =>
+    route.pattern === "/{lang}{+notFound}" ? "client" : undefined,
+  // The other options.
+});
+```
+
+`404.html` is then a [shell](rendering-modes.md), and the browser renders the page that matches its URL. At `/es/no-such-page`, the page, its layout, and the document's `lang` are Spanish. A path under no language's prefix has the language whose prefix is `/`. When every language has a prefix, such a path has the first of `navigator.languages` that the site has, and the first language for a visitor who prefers none of them.
+
+- **The page and the layouts above it must have no server code**, such as a `serverLoad`. A URL without a file has no data file, so the browser couldn't fetch the page's data.
+- **A browser that runs no scripts shows an empty page**, because a shell has no content.

@@ -674,10 +674,11 @@ export function localizedPages<
 			// The data of a page, at each of the page's addresses.
 			const page =
 				pattern.slice(DATA_PREFIX.length, -DATA_SUFFIX.length) || "/";
-			// A negotiated address is for a document alone.
+			// An address that redirects to a language is for a document
+			// alone. One where the page itself answers has its data too.
 			return site
 				.of(page)
-				.filter((address) => !address.negotiated)
+				.filter((address) => address.negotiated !== true)
 				.map((address) => {
 					const data = { ...address, pattern: dataPath(address.pattern) };
 					pageOf.set(data, address);

@@ -168,7 +168,36 @@ describe("byLanguage()", () => {
 			"/{lang}{+missing}",
 			"/{lang}{+missing}",
 			"/{lang}{+missing}",
-			"/auto{+missing}",
+			"{+missing}",
+		]);
+		// Every language has a prefix, so the route has every other path
+		// too, in the client's language. Neither `auto` nor `root` adds a
+		// redirect for it.
+		expect(translated("/{lang}{+missing}")![3]).toEqual({
+			pattern: "{+missing}",
+			negotiated: "in-place",
+		});
+		// A language with a host has the paths of its host alone.
+		const hosted = byLanguage({
+			languages: {
+				en: { prefix: "/", host: "example.com" },
+				tr: { prefix: "/", host: "example.com.tr" },
+			},
+		});
+		expect(hosted("/{lang}{+missing}")).toEqual([
+			{
+				pattern: "{+missing}",
+				params: { lang: "en" },
+				language: "en",
+				host: "example.com",
+			},
+			{
+				pattern: "{+missing}",
+				params: { lang: "tr" },
+				language: "tr",
+				host: "example.com.tr",
+			},
+			{ pattern: "{+missing}", negotiated: "in-place" },
 		]);
 		const here = addresses(translated);
 		expect(
@@ -1083,8 +1112,12 @@ describe("localizedRoutes()", () => {
 					.get("/{lang}{+missing}", (ctx) => json(ctx.params, { status: 404 }))
 					.createHandler(),
 			);
-			return async (path: string) => {
-				const response = await handle(new Request("http://example.com" + path));
+			return async (path: string, language?: string) => {
+				const response = await handle(
+					new Request("http://example.com" + path, {
+						headers: language ? { "accept-language": language } : {},
+					}),
+				);
 				const location = response.headers.get("location");
 				if (location !== null) return [response.status, location];
 				const body = await response.text();
@@ -1092,8 +1125,9 @@ describe("localizedRoutes()", () => {
 			};
 		};
 
-		// Every language has a prefix: a path under no language is no
-		// route's, and the parameter is never anything but a language.
+		// Every language has a prefix: the parameter is never anything
+		// but a language, and a path under no language is answered in the
+		// client's language, where it is.
 		const prefixed = ask(
 			addresses(
 				byLanguage({
@@ -1112,10 +1146,39 @@ describe("localizedRoutes()", () => {
 			{ lang: "tr", missing: "/nope/x" },
 		]);
 		expect(await prefixed("/en")).toEqual([404, { lang: "en", missing: "" }]);
-		expect(await prefixed("/english")).toEqual([404, ""]);
-		expect(await prefixed("/de/x")).toEqual([404, ""]);
-		expect(await prefixed("/wp-login.php")).toEqual([404, ""]);
-		expect((await prefixed("/auto/nope"))[1]).toBe("/en/nope");
+		expect(await prefixed("/english")).toEqual([
+			404,
+			{ lang: "en", missing: "/english" },
+		]);
+		expect(await prefixed("/de/x", "tr, en;q=0.5")).toEqual([
+			404,
+			{ lang: "tr", missing: "/de/x" },
+		]);
+		expect(await prefixed("/wp-login.php", "de")).toEqual([
+			404,
+			{ lang: "en", missing: "/wp-login.php" },
+		]);
+		// The root is a path as any other, and the rest of it is the slash.
+		expect(await prefixed("/", "tr")).toEqual([
+			404,
+			{ lang: "tr", missing: "/" },
+		]);
+		// Not a redirect: `/tr/about` is another page's path.
+		expect(await prefixed("/about", "tr")).toEqual([
+			404,
+			{ lang: "tr", missing: "/about" },
+		]);
+		// `auto` is for the paths of the other routes.
+		expect(await prefixed("/auto/about", "tr")).toEqual([302, "/tr/hakkinda"]);
+		expect(await prefixed("/auto/nope", "tr")).toEqual([
+			404,
+			{ lang: "tr", missing: "/auto/nope" },
+		]);
+		// The language of a path that has one is the path's.
+		expect(await prefixed("/en/nope", "tr")).toEqual([
+			404,
+			{ lang: "en", missing: "/nope" },
+		]);
 
 		// A language without a prefix has every other path.
 		const open = ask(
@@ -1144,6 +1207,180 @@ describe("localizedRoutes()", () => {
 		]);
 		// The route's own path, as for any other route.
 		expect(await open("/en/nope")).toEqual([308, "/nope"]);
+		// The language without a prefix has the path, whatever the client
+		// prefers.
+		expect(await open("/nope", "tr")).toEqual([
+			404,
+			{ lang: "en", missing: "/nope" },
+		]);
+	});
+
+	describe("an address that is negotiated in place", () => {
+		const site = addresses(
+			byLanguage({ languages: { en: {}, es: {}, "pt-BR": {} }, auto: "/" }),
+		);
+		const asking = (app: {
+			createHandler(): Parameters<typeof createFetchHandler>[0];
+		}) => {
+			const handle = createFetchHandler(app.createHandler());
+			return async (path: string, headers: Record<string, string> = {}) => {
+				const response = await handle(
+					new Request("http://example.com" + path, { headers }),
+				);
+				return [
+					response.status,
+					response.headers.get("location") ?? (await response.text()),
+					response.headers.get("vary"),
+				];
+			};
+		};
+
+		test("answers in the client's language, and says what the response depends on", async () => {
+			const ask = asking(
+				bartok()
+					.use(localizedRoutes(site))
+					.get("/{lang}/about", (ctx) => text(ctx.params.lang))
+					.get("/{lang}{+missing}", (ctx) =>
+						text(`${ctx.params.lang} ${ctx.params.missing}`, { status: 404 }),
+					),
+			);
+			expect(
+				await ask("/nope", { "accept-language": "es-MX, en;q=0.5" }),
+			).toEqual([404, "es /nope", "accept-language"]);
+			expect(await ask("/a/b", { "accept-language": "pt" })).toEqual([
+				404,
+				"pt-BR /a/b",
+				"accept-language",
+			]);
+			expect(await ask("/nope")).toEqual([404, "en /nope", "accept-language"]);
+			// A path with a language depends on nothing.
+			expect(await ask("/es/nope", { "accept-language": "en" })).toEqual([
+				404,
+				"es /nope",
+				null,
+			]);
+			// With `auto: "/"` the other routes' paths still redirect.
+			expect(await ask("/about", { "accept-language": "es" })).toEqual([
+				302,
+				"/es/about",
+				"accept-language",
+			]);
+		});
+
+		test("the app's `language` chooses first", async () => {
+			const asked: (readonly string[])[] = [];
+			const ask = asking(
+				bartok()
+					.use(
+						localizedRoutes(site, {
+							language: async (ctx, languages) => {
+								asked.push(languages);
+								return await Promise.resolve(
+									ctx.request.headers.get("x-language"),
+								);
+							},
+						}),
+					)
+					.get("/{lang}{+missing}", (ctx) =>
+						text(ctx.params.lang, { status: 404 }),
+					),
+			);
+			const headers = { "accept-language": "es" };
+			expect(await ask("/nope", { ...headers, "x-language": "pt-BR" })).toEqual(
+				[404, "pt-BR", "accept-language"],
+			);
+			expect(await ask("/nope", { ...headers, "x-language": "de" })).toEqual([
+				404,
+				"es",
+				"accept-language",
+			]);
+			expect(asked[0]).toEqual(["en", "es", "pt-BR"]);
+			// Not asked for a path that has its language.
+			asked.length = 0;
+			await ask("/es/nope", { "x-language": "en" });
+			expect(asked).toEqual([]);
+		});
+
+		test("a response that varies already says so once", async () => {
+			const ask = asking(
+				bartok()
+					.use(localizedRoutes(site))
+					.get("/{lang}{+missing}", () =>
+						text("", { headers: { vary: "Accept-Language, Cookie" } }),
+					),
+			);
+			expect((await ask("/nope"))[2]).toBe("Accept-Language, Cookie");
+		});
+
+		test("a catch-all route of the app's own comes first", async () => {
+			const ask = asking(
+				bartok()
+					.use(localizedRoutes(site))
+					.get("/{lang}{+missing}", (ctx) => text("in " + ctx.params.lang))
+					.get("{+rest}", () => text("root")),
+			);
+			expect(await ask("/nope")).toEqual([200, "root", null]);
+			expect(await ask("/es/nope")).toEqual([200, "in es", null]);
+		});
+
+		test("is an address of a function of one's own too, with a host", async () => {
+			const own = addresses((pattern) =>
+				pattern === "/{lang}/terms"
+					? [
+							{ pattern: "/en/terms", params: { lang: "en" }, language: "en" },
+							{
+								pattern: "/es/condiciones",
+								params: { lang: "es" },
+								language: "es",
+							},
+							{
+								pattern: "/terms",
+								negotiated: "in-place",
+								host: "example.com",
+							},
+						]
+					: undefined,
+			);
+			const handle = createFetchHandler(
+				bartok()
+					.use(localizedRoutes(own))
+					.get("/{lang}/terms", (ctx) => text(ctx.params.lang))
+					.createHandler(),
+			);
+			const ask = async (host: string) => {
+				const response = await handle(
+					new Request(`http://${host}/terms`, {
+						headers: { "accept-language": "es" },
+					}),
+				);
+				return [response.status, await response.text()];
+			};
+			expect(await ask("example.com")).toEqual([200, "es"]);
+			expect(await ask("example.com:8080")).toEqual([200, "es"]);
+			expect((await ask("example.org"))[0]).toBe(404);
+			// No link goes there, and it is the address for every language.
+			expect(own.href("/{lang}/terms", { lang: "es" })).toBe("/es/condiciones");
+			expect(own.alternates("/{lang}/terms").map(({ href }) => href)).toEqual([
+				"/en/terms",
+				"/es/condiciones",
+			]);
+			expect(own.negotiated("/{lang}/terms")).toBe("//example.com/terms");
+		});
+
+		test("refuses a route that has no language to respond in", () => {
+			const none = addresses(() => [
+				{ pattern: "/x", params: { lang: "en" } },
+				{ pattern: "/any", negotiated: "in-place" },
+			]);
+			expect(() =>
+				bartok()
+					.use(localizedRoutes(none))
+					.get("/{lang}", () => text(""))
+					.createHandler(),
+			).toThrow(
+				"The route /{lang} has the negotiated address /any, and no address with a `language` to respond in",
+			);
+		});
 	});
 
 	test("a chain that declines an address without a translation ends in no redirect to the same path", async () => {
@@ -1712,41 +1949,69 @@ describe("addressMatcher()", () => {
 				);
 			});
 			const handle = createFetchHandler(app.createHandler());
-			const matcher = addressMatcher(site, patterns, "example.com");
-			for (const path of [
-				"/",
-				"/en",
-				"/tr",
-				"/tr/hakkinda",
-				"/tr/about",
-				"/tr/nope",
-				"/tr/nope/",
-				"/tr/a/b",
-				"/en/nope",
-				"/english",
-				"/nope",
-				"/de/x",
-				"/wp-login.php",
-				"/tr//evil.example",
-				"/en//evil.example",
-				"/auto",
-				"/auto/about",
-				"/auto/nope",
-			]) {
-				const response = await handle(new Request(`http://example.com${path}`));
-				const answer =
-					response.status === 308
-						? { redirect: response.headers.get("location") }
-						: response.status === 302
-							? { negotiated: true }
-							: response.status === 200
-								? await response.json()
-								: undefined;
-				expect(matcher.match(path), path).toEqual(answer);
-				// Another route's own path is redirected, and is no path of
-				// the catch-all route.
-				if (path === "/tr/about") {
-					expect(answer).toEqual({ redirect: "/tr/hakkinda" });
+			for (const preferred of [[], ["tr-TR", "tr", "en"], ["de", "en-US"]]) {
+				const matcher = addressMatcher(
+					site,
+					patterns,
+					"example.com",
+					preferred,
+				);
+				for (const path of [
+					"/",
+					"/en",
+					"/tr",
+					"/tr/hakkinda",
+					"/tr/about",
+					"/tr/nope",
+					"/tr/nope/",
+					"/tr/a/b",
+					"/en/nope",
+					"/english",
+					"/nope",
+					"/de/x",
+					"/wp-login.php",
+					"/tr//evil.example",
+					"/en//evil.example",
+					"/auto",
+					"/auto/about",
+					"/auto/nope",
+				]) {
+					// As a browser sends them.
+					const header = preferred
+						.map((tag, index) =>
+							index === 0 ? tag : `${tag};q=${1 - index / 10}`,
+						)
+						.join(",");
+					const response = await handle(
+						new Request(`http://example.com${path}`, {
+							headers: header ? { "accept-language": header } : {},
+						}),
+					);
+					const answer =
+						response.status === 308
+							? { redirect: response.headers.get("location") }
+							: response.status === 302
+								? { negotiated: true }
+								: response.status === 200
+									? await response.json()
+									: undefined;
+					expect(matcher.match(path), `${path} for ${header}`).toEqual(answer);
+					// Another route's own path is redirected, and is no path of
+					// the catch-all route.
+					if (path === "/tr/about") {
+						expect(answer).toEqual({ redirect: "/tr/hakkinda" });
+					}
+					// A path under no language is the catch-all route's in the
+					// client's language, where every language has a prefix.
+					if (path === "/de/x" && !("prefix" in languages.en)) {
+						expect(answer).toEqual({
+							route: 2,
+							params: {
+								lang: preferred[0] === "tr-TR" ? "tr" : "en",
+								missing: "/de/x",
+							},
+						});
+					}
 				}
 			}
 		}

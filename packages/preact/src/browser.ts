@@ -13,20 +13,46 @@ import type {
 	Reach,
 	Source,
 } from "@bartokjs/pages/renderer";
-import { within } from "./context.ts";
+import { inBrowser, within, type Browser } from "./context.ts";
 import { Boundary, nest, type Component } from "./nest.ts";
 
-export const renderer: BrowserRenderer<Component> = {
-	Boundary,
-	mount(element, source, reach, rendered) {
-		(rendered ? hydrate : render)(h(Root, { source, reach }), element);
-	},
-};
+/**
+ * Creates the browser's half of the renderer.
+ *
+ * @param Suspense The `Suspense` of `preact/compat`, for an app whose
+ * parts wait: `<ClientOnly>` is then such a boundary too.
+ */
+export function browserRenderer(
+	Suspense?: Browser["Suspense"],
+): BrowserRenderer<Component> {
+	return {
+		Boundary,
+		mount(element, source, reach, rendered) {
+			let mounted = !rendered;
+			const browser: Browser = { mounted: () => mounted };
+			if (Suspense) browser.Suspense = Suspense;
+			const onMounted = () => {
+				mounted = true;
+			};
+			(rendered ? hydrate : render)(
+				h(Root, { source, reach, browser, onMounted }),
+				element,
+			);
+		},
+	};
+}
+
+export const renderer: BrowserRenderer<Component> = browserRenderer();
 
 // Hydrated once, or rendered once into an empty element. When the source shows something else, this renders it:
 // nothing is mounted a second time.
-function Root(props: { source: Source<Component>; reach: Reach }) {
-	const { source, reach } = props;
+function Root(props: {
+	source: Source<Component>;
+	reach: Reach;
+	browser: Browser;
+	onMounted: () => void;
+}) {
+	const { source, reach, browser, onMounted } = props;
 	const [parts, setParts] = useState(source.current());
 
 	useEffect(() => {
@@ -39,17 +65,23 @@ function Root(props: { source: Source<Component>; reach: Reach }) {
 	// Before the browser paints: the page is scrolled to where it belongs
 	// in the same frame that it appears in.
 	useLayoutEffect(() => {
+		// After the layout effects of everything inside: a `<ClientOnly>`
+		// that is rendered from now on has nothing of the server's to be.
+		onMounted();
 		source.committed(parts);
-	}, [source, parts]);
+	}, [source, parts, onMounted]);
 
-	return within(
-		reach,
-		nest(parts, (element, index) =>
-			h(Catch, { source, parts, index }, element),
+	return inBrowser(
+		browser,
+		within(
+			reach,
+			nest(parts, (element, index) =>
+				h(Catch, { source, parts, index }, element),
+			),
+			source.url(parts),
+			source.params(parts),
+			source.pattern(parts),
 		),
-		source.url(parts),
-		source.params(parts),
-		source.pattern(parts),
 	);
 }
 

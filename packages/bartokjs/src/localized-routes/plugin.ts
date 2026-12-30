@@ -9,6 +9,7 @@ import { chain, plugin, type Chain, type Plugin } from "../http.ts";
 import { queryParser, queryParserAfter } from "../query.ts";
 import type { BaseContext } from "../request.ts";
 import { BartokResponse } from "../response.ts";
+import { vary } from "../vary.ts";
 import {
 	fitting,
 	hrefOf,
@@ -56,8 +57,9 @@ export interface LocalizedRoutesOptions<
 	 * the language that the visitor chose earlier. Called before the
 	 * request's `Accept-Language` header is read, with the languages of the
 	 * route's addresses. When it returns one of them, the request is
-	 * redirected to the address in that language. When it returns `undefined`,
-	 * `null`, or any other value, the header decides.
+	 * redirected to the address in that language, or the route responds in
+	 * that language where the address is negotiated in place. When it
+	 * returns `undefined`, `null`, or any other value, the header decides.
 	 *
 	 * ```ts
 	 * localizedRoutes(site, {
@@ -100,7 +102,10 @@ export interface LocalizedRoutesOptions<
  * the query string, and `vary: accept-language`. The languages are those
  * of the route's addresses that have a `language`, and the first of them
  * is for a client that accepts none. The `language` option chooses before
- * the request's `Accept-Language` header does.
+ * the request's `Accept-Language` header does. At an address that is
+ * negotiated in place (`negotiated: "in-place"`), the route responds
+ * itself, with the `params` of its address in that language and
+ * `vary: accept-language`.
  *
  * An address with a `query` has its own form of a query string. Its
  * `toRoute()` is called before the route's query parser, and its
@@ -149,6 +154,17 @@ export function localizedRoutes<
 				if (address.pattern === route.pattern) continue;
 
 				const { host } = address;
+				if (address.negotiated === "in-place") {
+					alias(route, address.pattern, {
+						use: inPlace(
+							route.pattern,
+							address,
+							list,
+							options.language as Choose | undefined,
+						),
+					});
+					continue;
+				}
 				if (address.negotiated) {
 					const key = `${host?.toLowerCase() ?? ""} ${address.pattern}`;
 					if (
@@ -214,14 +230,9 @@ type Choose = (
 	languages: readonly string[],
 ) => Awaitable<string | null | undefined>;
 
-// What a request for a negotiated address gets: the way to the route's
-// address in the client's language.
-function negotiate(
-	pattern: string,
-	own: Address,
-	list: readonly Address[],
-	choose: Choose | undefined,
-): (ctx: InRoute) => Awaitable<typeof NO_MATCH | BartokResponse<302>> {
+// The addresses that a negotiated address chooses among: the route's
+// first address in each language.
+function offeredBy(pattern: string, own: Address, list: readonly Address[]) {
 	const offered: Record<string, Address> = {};
 	let first: Address | undefined;
 	for (const address of list) {
@@ -232,23 +243,40 @@ function negotiate(
 	}
 	if (!first) {
 		throw new TypeError(
-			`The route ${pattern} has the negotiated address ${own.pattern}, and no address with a \`language\` to redirect to`,
+			`The route ${pattern} has the negotiated address ${own.pattern}, and no address with a \`language\` ${own.negotiated === "in-place" ? "to respond in" : "to redirect to"}`,
 		);
 	}
 	const fallback = first;
 	const languages: readonly string[] = Object.freeze(Object.keys(offered));
 
-	const declined = (ctx: InRoute) =>
-		own.host !== undefined && !isOnHost(ctx.request.rawHost, own.host);
-
-	const redirect = (ctx: InRoute, chosen?: unknown) => {
-		const { request } = ctx;
-		const address =
+	return {
+		languages,
+		// The address in the language that the app chose, or in the one
+		// that the client prefers, or the first one.
+		pick: (ctx: InRoute, chosen?: unknown): Address =>
 			(typeof chosen === "string" && Object.hasOwn(offered, chosen)
 				? offered[chosen]
 				: undefined) ??
-			acceptLanguage(request.headers.get("accept-language"), offered) ??
-			fallback;
+			acceptLanguage(ctx.request.headers.get("accept-language"), offered) ??
+			fallback,
+		declined: (ctx: InRoute) =>
+			own.host !== undefined && !isOnHost(ctx.request.rawHost, own.host),
+	};
+}
+
+// What a request for a negotiated address gets: the way to the route's
+// address in the client's language.
+function negotiate(
+	pattern: string,
+	own: Address,
+	list: readonly Address[],
+	choose: Choose | undefined,
+): (ctx: InRoute) => Awaitable<typeof NO_MATCH | BartokResponse<302>> {
+	const { languages, pick, declined } = offeredBy(pattern, own, list);
+
+	const redirect = (ctx: InRoute, chosen?: unknown) => {
+		const { request } = ctx;
+		const address = pick(ctx, chosen);
 		const location = hrefOf(
 			address,
 			{ ...ctx.params, ...address.params },
@@ -273,6 +301,32 @@ function negotiate(
 		? async (ctx: InRoute) =>
 				declined(ctx) ? NO_MATCH : redirect(ctx, await choose(ctx, languages))
 		: (ctx: InRoute) => (declined(ctx) ? NO_MATCH : redirect(ctx));
+}
+
+// The chain of the alias at a negotiated address where the route itself
+// responds: the route's parameters are those of its address in the
+// client's language, and the response says what it depends on.
+function inPlace(
+	pattern: string,
+	own: Address,
+	list: readonly Address[],
+	choose: Choose | undefined,
+): Chain<any, any, any> {
+	const { languages, pick, declined } = offeredBy(pattern, own, list);
+	type Params = Readonly<Record<string, string>>;
+	const params = (ctx: InRoute, chosen?: unknown): Params => ({
+		...ctx.params,
+		...pick(ctx, chosen).params,
+	});
+	// Without the app's function no request waits for anything.
+	const resolver: (ctx: InRoute) => Awaitable<typeof NO_MATCH | Params> = choose
+		? async (ctx) =>
+				declined(ctx) ? NO_MATCH : params(ctx, await choose(ctx, languages))
+		: (ctx) => (declined(ctx) ? NO_MATCH : params(ctx));
+
+	return chain<InRoute>()
+		.derive("params", resolver)
+		.afterSerialization((response) => vary(response, "accept-language"));
 }
 
 // What a request for a route's own path gets: the route, where an address

@@ -263,4 +263,16 @@ describe("Preact's plugin", () => {
 			"@bartokjs/preact/server-suspense",
 		);
 	});
+
+	test("names the browser's half with a `Suspense` there too", () => {
+		const browserOf = (plugins: ReturnType<typeof pages>) =>
+			(
+				plugins.find((plugin) => plugin.name === "bartok-pages:preact")!
+					.api as { bartokPages: { renderer: { browser: string } } }
+			).bartokPages.renderer.browser;
+		expect(browserOf(pages())).toBe("@bartokjs/preact/browser");
+		expect(browserOf(pages({ suspense: true }))).toBe(
+			"@bartokjs/preact/browser-suspense",
+		);
+	});
 });

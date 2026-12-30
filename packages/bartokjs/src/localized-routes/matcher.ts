@@ -1,5 +1,6 @@
 // What `localizedRoutes()` does with a request, for code that routes
 // without the server: the router of a browser.
+import { acceptLanguage } from "../accept.ts";
 import { parseRequestTarget } from "../request-target.ts";
 import { RouteMatcher } from "../route-matcher.ts";
 import {
@@ -44,9 +45,9 @@ export interface AddressMatcher {
 	 * Returns what a `GET` request for a path gets from an app with
 	 * `localizedRoutes()`: the route that responds, with its parameters, the
 	 * address that the path is redirected to, or that the path is a
-	 * negotiated address. Returns `undefined` for a
-	 * path that none of the routes responds at, and for a path that is no
-	 * valid request path.
+	 * negotiated address that redirects. Returns `undefined` for a path that
+	 * none of the routes responds at, and for a path that is no valid
+	 * request path.
 	 *
 	 * @param path The path, without a query string.
 	 * @param queryString The request's query string, with its `?`. A
@@ -64,7 +65,13 @@ interface Entry {
 	params?: Readonly<Record<string, string>> | undefined;
 	guard?: readonly Address[];
 	negotiated?: boolean;
+	// For an address where the route responds in the client's language:
+	// the parameters of each language, and those of the first one.
+	offered?: Record<string, Params>;
+	fallback?: Params;
 }
+
+type Params = Readonly<Record<string, string>>;
 
 /**
  * Creates a matcher that finds the route for a path as the server does:
@@ -82,12 +89,23 @@ interface Entry {
  * index.
  * @param host The host of the requests, as in `location.host`. An address
  * with another host does not match.
+ * @param languages The languages that the client prefers, the first one
+ * first, as in `navigator.languages`. At an address that is negotiated in
+ * place, the match has the `params` of the route's address in the first
+ * of them that the route has, as the server chooses by a request's
+ * `Accept-Language` header. By default, none: the route's first language.
  */
 export function addressMatcher(
 	addresses: Addresses<any>,
 	patterns: readonly string[],
 	host: string,
+	languages: readonly string[] = [],
 ): AddressMatcher {
+	// The languages as a request's `Accept-Language` header has them: the
+	// first one first.
+	const preferred = languages
+		.map((tag, index) => `${tag};q=${1 - index / (languages.length + 1)}`)
+		.join();
 	const matcher = new RouteMatcher<number>();
 	const entries: Entry[] = [];
 	const add = (pattern: string, entry: Entry) => {
@@ -111,6 +129,20 @@ export function addressMatcher(
 			if (address.host !== undefined && !isOnHost(host, address.host)) {
 				continue;
 			}
+			if (address.negotiated === "in-place") {
+				// As the server offers them: the first address of each
+				// language, and the first of all for a client that accepts
+				// none.
+				const offered: Record<string, Params> = {};
+				let fallback: Params | undefined;
+				for (const { negotiated, language, params = {} } of lists[route]!) {
+					if (negotiated || language === undefined) continue;
+					fallback ??= params;
+					if (!Object.hasOwn(offered, language)) offered[language] = params;
+				}
+				if (fallback) add(address.pattern, { route, offered, fallback });
+				continue;
+			}
 			add(
 				address.pattern,
 				address.negotiated
@@ -129,8 +161,18 @@ export function addressMatcher(
 			let declined: Set<number> | undefined;
 			let found = matcher.find("GET", path);
 			while (found.found) {
-				const { route, params, guard, negotiated } = entries[found.data]!;
+				const { route, params, guard, negotiated, offered, fallback } =
+					entries[found.data]!;
 				if (negotiated) return { negotiated: true };
+				if (offered) {
+					return {
+						route,
+						params: {
+							...found.params,
+							...(acceptLanguage(preferred, offered) ?? fallback),
+						},
+					};
+				}
 				if (!guard) {
 					return {
 						route,

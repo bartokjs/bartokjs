@@ -274,8 +274,9 @@ function suite(renderer: string, dev: boolean) {
 				302,
 				"/tr/urunler/5",
 			]);
-			// No page: the catch-all page in the visitor's language.
-			expect(await to("/auto/nothing", "tr")).toEqual([302, "/tr/nothing"]);
+			// No page: the catch-all page, where the path is. It is
+			// redirected nowhere, and on this host it is English.
+			expect(await to("/auto/nothing", "tr")).toEqual([404, null]);
 		});
 
 		test("the server redirects a negotiated address to the language that the visitor chose", async () => {
@@ -599,6 +600,80 @@ function suite(renderer: string, dev: boolean) {
 			await expect.poll(heading).toBe("Not found");
 			expect(new URL(page.url()).pathname).toBe("/xx/about");
 			expect(await kept()).toBe(true);
+
+			// The page has a part that the browser alone renders
+			// (`ClientOnly`): at once on a navigation, and in the place of
+			// the server's fallback in a document.
+			expect(await page.locator("#asked").textContent()).toBe(
+				"Asked for /xx/about.",
+			);
+			expect((await get("/xx/about")).html).toContain("Asked for a page.");
+			await open("/xx/about");
+			await expect
+				.poll(() => page.locator("#asked").textContent())
+				.toBe("Asked for /xx/about.");
+			expect(await page.locator("#asked").count()).toBe(1);
+		});
+
+		test("on a host of no language, a path of no language has the catch-all page in the visitor's language", async () => {
+			// English and French have a host each, and Turkish a prefix:
+			// on any other host a path without that prefix is no
+			// language's. The page is rendered there, without a redirect.
+			const name = "elsewhere.localhost";
+			const preferred = "tr-TR, tr;q=0.9, en;q=0.8";
+			const turkish = await getAs(name, "/nothing/here", preferred);
+			expect(turkish.status).toBe(404);
+			expect(turkish.location).toBeNull();
+			expect(turkish.html).toContain(`<html lang="tr">`);
+			expect(turkish.html).toContain("<h1>Not found</h1>");
+			expect((await getAs(name, "/nothing/here", "fr")).html).toContain(
+				`<html lang="fr">`,
+			);
+			// The first language, for a visitor who prefers none of them.
+			expect((await getAs(name, "/nothing/here", "de")).html).toContain(
+				`<html lang="en">`,
+			);
+			expect((await getAs(name, "/about", "fr")).status).toBe(404);
+			// On its own host a language has every such path.
+			expect((await getAs("localhost", "/nothing", "tr")).html).toContain(
+				`<html lang="en">`,
+			);
+
+			const visitor = await browser!.newContext({ locale: "tr-TR" });
+			try {
+				const other = await visitor.newPage();
+				const failed: string[] = [];
+				other.on("pageerror", (error) => failed.push(error.message));
+				const lang = () => other.evaluate(() => document.documentElement.lang);
+				await other.goto(`http://${name}:${port}/nothing/here`);
+				await other.locator("body.hydrated").waitFor();
+				expect(await lang()).toBe("tr");
+				expect(await other.locator("h1").textContent()).toBe("Not found");
+				// The page's other languages, as the layout links to them.
+				expect(await other.locator("#switch-tr").getAttribute("href")).toBe(
+					"/tr/nothing/here",
+				);
+
+				// The browser finds the page of such a path by the
+				// visitor's languages, as the server does by the request's.
+				await other.evaluate(() => {
+					(window as { kept?: boolean }).kept = true;
+				});
+				await other.click("#to-nowhere");
+				await expect
+					.poll(() => new URL(other.url()).pathname)
+					.toBe("/xx/about");
+				await expect
+					.poll(() => other.locator("h1").textContent())
+					.toBe("Not found");
+				expect(await lang()).toBe("tr");
+				expect(
+					await other.evaluate(() => (window as { kept?: boolean }).kept),
+				).toBe(true);
+				expect(failed).toEqual([]);
+			} finally {
+				await visitor.close();
+			}
 		});
 
 		test("the catch-all page has an address in each language, with the path that was asked for", async () => {

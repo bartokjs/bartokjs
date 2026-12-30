@@ -49,8 +49,8 @@ export interface ByLanguageOptions {
 	 * Prefix of the paths that redirect to the client's language, such as
 	 * `"/auto"`: `/auto/products/5` then redirects to `/products/5` or to
 	 * `/es/productos/5`, by the request's `Accept-Language` header. The rest
-	 * of such a path is the route's own, without a translation. By default,
-	 * there are no such paths.
+	 * of such a path is the route's own, without a translation. A catch-all
+	 * route has no such path. By default, there are no such paths.
 	 */
 	auto?: string;
 	/**
@@ -87,7 +87,10 @@ export interface ByLanguageOptions {
  * A catch-all route after the language, `/{lang}{+rest}`, has an address
  * in each language too: the language's prefix before the rest of the
  * path, and the route's own path with the language where the prefix is
- * the language's tag. Its path is not translated.
+ * the language's tag. Its path is not translated. When every language has
+ * a prefix or a host, the route also responds at every other path, in the
+ * language that the client prefers (`negotiated: "in-place"`). `auto` and
+ * `root` add no redirect for it.
  *
  * For a route that needs other addresses, call the returned function from
  * a function of your own.
@@ -114,6 +117,10 @@ export function byLanguage(options: ByLanguageOptions): AddressesOf {
 			);
 		}
 	}
+	// Whether a language has every path that is no other language's.
+	const open = languages.some(
+		([, { prefix, host }]) => prefix === "/" && host === undefined,
+	);
 	if (auto !== undefined && !auto.startsWith("/")) {
 		throw new TypeError(
 			`byLanguage: \`auto\` must start with a slash, as in "/auto". Got ${JSON.stringify(auto)}`,
@@ -173,6 +180,15 @@ export function byLanguage(options: ByLanguageOptions): AddressesOf {
 			if (query !== undefined) address.query = query;
 			return address;
 		});
+
+		// A catch-all route has every path that no language has, where no
+		// language has them all: in the client's language, and at the path
+		// itself. A redirect would go to a path that may be another page's
+		// in that language.
+		if (all) {
+			if (!open) list.push({ pattern: path, negotiated: "in-place" });
+			return list;
+		}
 
 		// The paths without a language, which redirect to one. The root
 		// first: it is the home page's `x-default` and its `negotiated()`.

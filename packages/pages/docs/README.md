@@ -14,7 +14,7 @@ Each page of this documentation covers one part of Bartok Pages, and can be read
 
 - [Pages and layouts](pages-and-layouts.md): file names, path parameters, and everything that a page or a layout can export
 - [Loading data in the browser](loading-data-in-the-browser.md): `clientLoad`, `clientBeforeLoad`, and the path parameters in a component
-- [Rendering modes](rendering-modes.md): server-rendered and hydrated pages, client-rendered pages, and shells
+- [Rendering modes](rendering-modes.md): server-rendered and hydrated pages, client-rendered pages, shells, and `ClientOnly` for a part of a page
 - [Render options](render-options.md): `renderOptions`, and a page that must not be streamed
 - [Running a script before the first paint](running-a-script-before-the-first-paint.md): an inline script in the head, for a dark mode
 - [Navigating outside a component](navigating-outside-a-component.md): the navigation that `start()` returns
