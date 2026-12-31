@@ -3888,6 +3888,48 @@ function suite(renderer: string, mode: Mode) {
 				expect(errors).toEqual([]);
 			});
 
+			test("a load asks the app's own API with the `fetch` of its argument, for the visitor on both sides", async () => {
+				// The server's run asks the app itself, with the cookie of the
+				// request for the document.
+				const answer = await get("/both/fetched", {
+					headers: { cookie: "visitor=ada" },
+				});
+				expect(answer.status).toBe(200);
+				expect(await answer.text()).toContain(
+					"Fetched for ada and ada on the server</p>",
+				);
+				expect((await read("/both/fetched")).html).toContain(
+					"Fetched for nobody and nobody on the server</p>",
+				);
+
+				// The browser's run asks over the network, with its own cookie.
+				await open("/both");
+				await page.evaluate(() => {
+					document.cookie = "visitor=grace; path=/";
+				});
+				try {
+					await mark();
+					const asked = await asks(async () => {
+						await page.locator("#to-fetched").click();
+						await sees("Fetched for grace and grace on the browser");
+					});
+					// Nothing of the page's is on the server.
+					expect(asked).toEqual([]);
+					expect(await marked()).toBe(true);
+
+					// And the document that the browser loads there.
+					await page.goto(host + "/both/fetched");
+					await page.locator("body.hydrated").waitFor();
+					await sees("Fetched for grace and grace on the server");
+				} finally {
+					await page.evaluate(() => {
+						document.cookie = "visitor=; path=/; max-age=0";
+					});
+				}
+
+				expect(errors).toEqual([]);
+			});
+
 			test("a load of the server is given its own level's locals and the page's address, for a document and for a navigation", async () => {
 				const given = [
 					// The layout further in gave another `tenant`, which the

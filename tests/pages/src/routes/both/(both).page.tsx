@@ -56,6 +56,9 @@ export default function BothPage() {
 			<Link id="to-before-other" href="/both/passed/before?as=other">
 				One that rewrites
 			</Link>
+			<Link id="to-fetched" href="/both/fetched">
+				A page whose load asks the API of the app itself
+			</Link>
 			<Link id="to-said" href="/both/said/load">
 				A page whose load says a value of the common data
 			</Link>

@@ -57,6 +57,7 @@ export type {
 	ClientBeforeLoadContext,
 	ClientLoadContext,
 	LoadContext,
+	PageFetch,
 } from "./client.ts";
 export type { FormIssue, FormResult, FormValues, ServerForm } from "./form.ts";
 export {

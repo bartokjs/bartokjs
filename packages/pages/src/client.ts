@@ -38,6 +38,23 @@ export interface LevelModule {
 }
 
 /**
+ * The `fetch` in the argument of a load function or a before-load
+ * function. Takes the same arguments as `fetch`.
+ *
+ * A URL without an origin is resolved against the page's URL, on both
+ * sides. On the server, a request to the app's own origin is sent into the
+ * app without the network (Bartok's `selfFetch()`), with the `Cookie`,
+ * `Authorization`, and `Accept-Language` headers of the request that is
+ * being handled, and a request to another origin goes to the real `fetch`.
+ * In the browser, it is the browser's `fetch`, and a request without a
+ * signal of its own is aborted when the page is not going to be shown.
+ */
+export type PageFetch = (
+	input: string | URL | Request,
+	init?: RequestInit,
+) => Promise<Response>;
+
+/**
  * Argument of a level's `load`, the load function that runs on either
  * side: on the server for a document, and in the browser for a navigation
  * and for a refetch. The browser hydrates a document with the data that
@@ -63,6 +80,12 @@ export interface LoadContext<
 	 * `undefined` on a platform that does not report disconnects.
 	 */
 	signal: AbortSignal | undefined;
+	/**
+	 * A `fetch` that works the same on both sides: On the server, a request
+	 * to the app itself is sent into the app without the network, with the
+	 * visitor's cookies. The typed client accepts it as its `fetch`.
+	 */
+	fetch: PageFetch;
 	/**
 	 * The request's context on the server, as the hooks of the level and
 	 * of the layouts outside it left it, and `undefined` in the browser. A
@@ -107,6 +130,12 @@ export interface BeforeLoadContext<
 	 */
 	signal: AbortSignal | undefined;
 	/**
+	 * A `fetch` that works the same on both sides: On the server, a request
+	 * to the app itself is sent into the app without the network, with the
+	 * visitor's cookies. The typed client accepts it as its `fetch`.
+	 */
+	fetch: PageFetch;
+	/**
 	 * The request's context on the server, as the layout's hooks left it,
 	 * and `undefined` in the browser. A server query takes the whole
 	 * argument, and then works on both sides: `me.run(c)`.
@@ -137,6 +166,12 @@ export interface ClientLoadContext<
 	url: URL;
 	/** Signal that is aborted when the page is not going to be shown. */
 	signal: AbortSignal;
+	/**
+	 * The browser's `fetch`. A URL without an origin is resolved against
+	 * the page's URL, and a request without a signal of its own is aborted
+	 * with `signal`.
+	 */
+	fetch: PageFetch;
 	/**
 	 * Values that the browser's before-load functions (`clientBeforeLoad`)
 	 * returned: the level's own, and those of the layouts outside it.
@@ -198,6 +233,12 @@ export interface ClientBeforeLoadContext<
 	url: URL;
 	/** Signal that is aborted when the page is not going to be shown. */
 	signal: AbortSignal;
+	/**
+	 * The browser's `fetch`. A URL without an origin is resolved against
+	 * the page's URL, and a request without a signal of its own is aborted
+	 * with `signal`.
+	 */
+	fetch: PageFetch;
 	/** Values that the `clientBeforeLoad`s of the outer layouts returned. */
 	locals: Locals;
 }
@@ -693,6 +734,18 @@ export function createClient(options: ClientOptions): Client {
 			url: url.href,
 		};
 
+		// The `fetch` of the loads and of the before-loads. An address
+		// without an origin is read against the page that is loaded, and
+		// not against the one that the browser still shows, and a request
+		// that has no signal of its own is called off with the loads.
+		const send: PageFetch = (input, init) =>
+			input instanceof Request
+				? fetch(input, init)
+				: fetch(
+						new URL(input, url),
+						init?.signal ? init : { ...init, signal: own.signal },
+					);
+
 		// The before-loads: what each level's loads have as `locals`, and
 		// where one stopped the page, by sending the browser elsewhere or
 		// by refusing its level. A layout has one of the browser or one of
@@ -725,6 +778,7 @@ export function createClient(options: ClientOptions): Client {
 										params,
 										url: new URL(url),
 										signal: own.signal,
+										fetch: send,
 										ctx: undefined,
 										locals: sharedSo,
 										[LOADS]: loads,
@@ -733,6 +787,7 @@ export function createClient(options: ClientOptions): Client {
 										params,
 										url: new URL(url),
 										signal: own.signal,
+										fetch: send,
 										locals: so,
 									} satisfies ClientBeforeLoadContext),
 						);
@@ -795,6 +850,7 @@ export function createClient(options: ClientOptions): Client {
 							params,
 							url: new URL(url),
 							signal: own.signal,
+							fetch: send,
 							ctx: undefined,
 							locals: began.shared[index]!,
 							[LOADS]: loads,
@@ -805,6 +861,7 @@ export function createClient(options: ClientOptions): Client {
 						params,
 						url: new URL(url),
 						signal: own.signal,
+						fetch: send,
 						locals: began.locals[index]!,
 						served: here && (here.data[index] ?? {}),
 						serverData() {

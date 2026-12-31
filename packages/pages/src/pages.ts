@@ -22,6 +22,7 @@ import {
 	type Addresses,
 	type LocalizedRoutesOptions,
 } from "bartokjs/localized-routes";
+import { selfFetch } from "bartokjs/fetch";
 import { trailingSlash, trailingSlashPolicy } from "bartokjs/trailing-slash";
 import { stringify } from "devalue";
 import { renderAssets, type Assets, type RenderedAssets } from "./assets.ts";
@@ -57,7 +58,7 @@ import {
 	QUERY_SUFFIX,
 	type CallResult,
 } from "./call.ts";
-import type { BeforeLoadContext, LoadContext } from "./client.ts";
+import type { BeforeLoadContext, LoadContext, PageFetch } from "./client.ts";
 import { paramsOfCall } from "./server-call-params.ts";
 import { ACTION, stillForms, withoutAction, type FormResult } from "./form.ts";
 import { documentMarkups, WHOLE_MARKUP } from "./markup.ts";
@@ -433,6 +434,13 @@ export interface ServerLoadContext<
 	 */
 	signal: AbortSignal | undefined;
 	/**
+	 * A `fetch` that sends a request to the app itself without the network
+	 * (Bartok's `selfFetch()`), with the visitor's cookies, and a request
+	 * to another origin over the network. A URL without an origin is
+	 * resolved against `url`. The typed client accepts it as its `fetch`.
+	 */
+	fetch: PageFetch;
+	/**
 	 * Values that the `serverBeforeLoad`s returned: the level's own, and
 	 * those of the layouts outside it.
 	 */
@@ -470,6 +478,13 @@ export interface ServerBeforeLoadContext<
 	 * on a platform that does not report disconnects.
 	 */
 	signal: AbortSignal | undefined;
+	/**
+	 * A `fetch` that sends a request to the app itself without the network
+	 * (Bartok's `selfFetch()`), with the visitor's cookies, and a request
+	 * to another origin over the network. A URL without an origin is
+	 * resolved against `url`. The typed client accepts it as its `fetch`.
+	 */
+	fetch: PageFetch;
 	/** Values that the `serverBeforeLoad`s of the outer layouts returned. */
 	locals: Locals;
 }
@@ -481,6 +496,7 @@ const NO_LOCALS: object = Object.freeze({});
 // that reads none, and so does a signal.
 function argument(ctx: any, href: () => string, locals: object) {
 	let url: URL | undefined;
+	let send: PageFetch | undefined;
 	return {
 		ctx,
 		params: ctx.params,
@@ -490,8 +506,21 @@ function argument(ctx: any, href: () => string, locals: object) {
 		get signal() {
 			return ctx.request.abortSignal as AbortSignal | undefined;
 		},
+		get fetch() {
+			return (send ??= fetchOf(ctx, href));
+		},
 		locals,
 	} satisfies ServerLoadContext;
+}
+
+// The `fetch` of a load or a before-load on the server: the app's own, for
+// the visitor. An address without an origin is read against the page's, as
+// the browser's half reads it, and not against the request's, which is
+// another one for the page's data.
+function fetchOf(ctx: any, href: () => string): PageFetch {
+	const own = selfFetch(ctx);
+	return (input, init) =>
+		own(input instanceof Request ? input : new URL(input, href()), init);
 }
 
 /**

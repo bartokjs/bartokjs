@@ -1456,6 +1456,66 @@ describe("a level's load of the browser", () => {
 			});
 		});
 
+		test("`fetch` is the browser's, with an address read against the page that is loaded and the load's signal", async () => {
+			const sent: Record<string, RequestInit | undefined> = {};
+			vi.stubGlobal("fetch", (input: unknown, init?: RequestInit) => {
+				sent[String(input instanceof Request ? input.url : input)] = init;
+				return Promise.resolve(new Response("ok"));
+			});
+			try {
+				const signals: Record<string, AbortSignal> = {};
+				const own = new AbortController();
+				const ask =
+					(by: string) =>
+					async (c: {
+						fetch: LoadContext["fetch"];
+						signal: AbortSignal | undefined;
+					}) => {
+						signals[by] = c.signal!;
+						await c.fetch(`/api/who?${by}`);
+						await c.fetch(`notes.txt?${by}`, { method: "POST" });
+						await c.fetch(`https://api.example.com/x?${by}`, {
+							signal: own.signal,
+						});
+						await c.fetch(new Request(`http://elsewhere.example/whole?${by}`));
+						return {};
+					};
+				const { client, asked } = made(
+					{
+						layout: {
+							beforeLoad: ask("beforeLoad"),
+							clientLoad: ask("clientLoad"),
+						},
+						page: { load: ask("load") },
+					},
+					{ data: false },
+				);
+
+				await client.load("/inbox?unread");
+				expect(asked).toEqual([]);
+				for (const by of ["beforeLoad", "clientLoad", "load"]) {
+					// The load's signal, where the request has none of its own.
+					expect(sent[`${ORIGIN}/api/who?${by}`]!.signal, by).toBe(signals[by]);
+					// Beside the page that is loaded, wherever the browser is now.
+					expect(sent[`${ORIGIN}/notes.txt?${by}`], by).toEqual({
+						method: "POST",
+						signal: signals[by],
+					});
+					expect(sent[`https://api.example.com/x?${by}`]!.signal, by).toBe(
+						own.signal,
+					);
+					// A `Request` is sent as it is.
+					expect(`http://elsewhere.example/whole?${by}` in sent, by).toBe(true);
+					expect(
+						sent[`http://elsewhere.example/whole?${by}`],
+						by,
+					).toBeUndefined();
+				}
+			} finally {
+				vi.unstubAllGlobals();
+			}
+		});
+
 		test("gives its value as it is, with what devalue could not have written", async () => {
 			class Money {
 				constructor(readonly cents: number) {}

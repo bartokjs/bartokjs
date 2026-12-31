@@ -8,6 +8,7 @@ import {
 	json,
 	NO_MATCH,
 	rewrite,
+	text,
 	type BaseContext,
 } from "bartokjs";
 import { createFetchHandler } from "bartokjs/fetch";
@@ -348,6 +349,7 @@ describe("what a load and a before-load of the server are given", () => {
 				"params",
 				"url",
 				"signal",
+				"fetch",
 				"locals",
 			]);
 			expect(c!.params, name).toEqual({ org: "acme" });
@@ -467,6 +469,80 @@ describe("what a load and a before-load of the server are given", () => {
 		await ask(dataPath("/orgs/acme"));
 		await ask(dataPath("/orgs/moved"));
 		expect(seen).toEqual([{}, {}, {}, {}]);
+	});
+
+	test("`fetch` asks the app itself for the visitor, and reads an address against the page's, for a document and for the page's data", async () => {
+		const got: Record<string, string[]> = {};
+		const ask =
+			(name: string) =>
+			async ({ fetch }: Pick<ServerLoadContext, "fetch">) => {
+				const who = await fetch("/api/who");
+				// Without a slash at its start: beside the page.
+				const notes = await fetch("notes.txt?of=it");
+				(got[name] ??= []).push(
+					`${await who.text()}, ${notes.status} ${await notes.text()}`,
+				);
+				return {};
+			};
+		const layout: LayoutModule = {
+			default: (props) => h("div", null, props.children),
+			serverBeforeLoad: ask("serverBeforeLoad"),
+			serverLoad: ask("serverLoad"),
+		};
+		const inner: LayoutModule = {
+			default: (props) => h("div", null, props.children),
+			beforeLoad: ask("beforeLoad"),
+		};
+		const handle = createFetchHandler(
+			bartok()
+				.get("/api/who", (ctx) =>
+					text(ctx.request.headers.get("cookie") ?? "nobody"),
+				)
+				.get("/orgs/{org}/notes.txt", (ctx) =>
+					text(`notes of ${ctx.params.org} ${ctx.request.queryString}`),
+				)
+				.use(
+					page({
+						renderer,
+						pattern: "/orgs/{org}/about",
+						layouts: [layout, inner],
+						page: {
+							default: () => h("main", null, "About"),
+							load: ask("load"),
+						},
+						chain: chain<BaseContext>().beforeHandler(
+							serverBefore(0, layout.serverBeforeLoad!),
+						),
+					}),
+				)
+				.createHandler(),
+		);
+		const headers = { cookie: "user=ada" };
+
+		const answer = "user=ada, 200 notes of acme ?of=it";
+		const document = await handle(
+			new Request("http://localhost/orgs/acme/about", { headers }),
+		);
+		expect(document.status).toBe(200);
+		expect(got).toEqual({
+			serverBeforeLoad: [answer],
+			beforeLoad: [answer],
+			serverLoad: [answer],
+			load: [answer],
+		});
+
+		// The browser runs the two of both sides itself, for a navigation.
+		await handle(
+			new Request("http://localhost" + dataPath("/orgs/acme/about"), {
+				headers,
+			}),
+		);
+		expect(got).toEqual({
+			serverBeforeLoad: [answer, answer],
+			beforeLoad: [answer],
+			serverLoad: [answer, answer],
+			load: [answer],
+		});
 	});
 
 	test("an inner level's hook that changes a key of the context changes it for the loads outside too: the context is one object for a request", async () => {
