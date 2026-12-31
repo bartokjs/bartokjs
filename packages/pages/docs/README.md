@@ -32,7 +32,7 @@ Each page of this documentation covers one part of Bartok Pages, and can be read
 
 - [Server forms](server-forms.md): `serverForm()` and `useForm()`, for forms that work without a script
 - [Mutations](mutations.md): `serverMutation()`, a server function that the browser calls with a value
-- [Queries](queries.md): `serverQuery()`, a server function that the browser calls with a GET, and calling it on the server
+- [Queries](queries.md): `serverQuery()`, a server function that the browser calls with a GET, and calling it on the server, with the request's context or through an `AsyncLocalStorage`
 - [Using a query library](using-a-query-library.md): mutations and queries with TanStack Query
 - [Server functions in a build](server-functions-in-a-build.md): which server functions the server build includes
 - [Deploying a new version](deploying-a-new-version.md): tabs that still run the old version, and changing, moving, or removing a server function

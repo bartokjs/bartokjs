@@ -48,7 +48,7 @@ Bartok Pages differs from Next.js, React Router, and TanStack Start in these way
 
 - [Server forms](docs/server-forms.md): `serverForm()` and `useForm()`, for forms that work without a script
 - [Mutations](docs/mutations.md): `serverMutation()`, a server function that the browser calls with a value
-- [Queries](docs/queries.md): `serverQuery()`, a server function that the browser calls with a GET, and calling it on the server
+- [Queries](docs/queries.md): `serverQuery()`, a server function that the browser calls with a GET, and calling it on the server, with the request's context or through an `AsyncLocalStorage`
 - [Using a query library](docs/using-a-query-library.md): mutations and queries with TanStack Query
 - [Server functions in a build](docs/server-functions-in-a-build.md): which server functions the server build includes
 - [Deploying a new version](docs/deploying-a-new-version.md): tabs that still run the old version, and changing, moving, or removing a server function
