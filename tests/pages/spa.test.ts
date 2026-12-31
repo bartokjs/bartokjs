@@ -200,6 +200,21 @@ function suite(renderer: string, dev: boolean, localized: boolean) {
 			expect(errors).toEqual([]);
 		});
 
+		test("runs a load of both sides in the browser, at the start and on a navigation", async () => {
+			await open("/books/8");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("Book: Emma, loaded in the browser");
+			expect(await page.title()).toBe("Emma");
+
+			await page.click("#to-book");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("Book: Dune, loaded in the browser");
+			expect(asked).toEqual([]);
+			expect(errors).toEqual([]);
+		});
+
 		test("navigates without loading a document", async () => {
 			await open("/");
 			await expect.poll(() => page.locator("h1").textContent()).toBe("Home");

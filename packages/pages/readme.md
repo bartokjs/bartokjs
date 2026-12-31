@@ -4,7 +4,7 @@ Bartok Pages is a metaframework (think Next.js, React Router, or TanStack Start)
 
 - **Pages and nested layouts.** File-system routing is the default, and a Vite plugin can provide the routes instead.
 - **A rendering mode for each page**: server-rendered and hydrated, client-rendered, or prerendered when the app is built. With React, a server-rendered page is streamed. An app can also be a single-page app, with no server at all.
-- **Data loading** on the server (`serverLoad`), in the browser (`clientLoad`), or both, with types for each page's props.
+- **Data loading** on the server (`serverLoad`), in the browser (`clientLoad`), or on both sides with one function (`load`), with types for each page's props.
 - **Server functions**: forms that work without JavaScript, mutations, and queries.
 - **HTML from the server that's sent once.** Rendered Markdown or an article from a CMS is in the document's HTML, and not in the page's data again.
 - **Client-side navigation**, with prefetching and scroll restoration.
@@ -45,7 +45,7 @@ See [Setup](docs/setup.md) to set an app up by hand: the packages, the Vite conf
 
 - **[Setup](docs/setup.md)**: the Vite config, the two entries, and the first page. [Coming from a Vite single-page app](docs/coming-from-a-vite-single-page-app.md) lists what changes for an app that had an `index.html` and a client-side router.
 - **[Pages and layouts](docs/pages-and-layouts.md)**: the file names, and everything that a page or a layout can export: its component, `serverLoad`, `serverHooks`, `head`, `Boundary`, and the others.
-- **[Loading data in the browser](docs/loading-data-in-the-browser.md)**, with `clientLoad`.
+- **[Loading data in the browser](docs/loading-data-in-the-browser.md)**, with `clientLoad`, and **[on both sides](docs/loading-data-on-both-sides.md)**, with `load`.
 - **[Rendering modes](docs/rendering-modes.md)**, [prerendering](docs/prerendering-pages.md), [static sites](docs/static-sites.md), and [single-page apps](docs/single-page-apps.md).
 - **[HTML in a page's data](docs/html-in-a-pages-data.md)**, with `markup()`, and [Markdown](docs/markdown.md).
 - **[Server forms](docs/server-forms.md)**, [mutations](docs/mutations.md), and [queries](docs/queries.md), and [what changes for them when a new version is deployed](docs/deploying-a-new-version.md).

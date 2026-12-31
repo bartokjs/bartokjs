@@ -68,4 +68,4 @@ function timeZone() {
 - **A module that the server can't import needs `lazy()`**, as the map here. `ClientOnly` doesn't remove an import from the server build, and the server never loads a lazy component's module inside it.
 - **Make the whole page client-rendered** when most of it depends on the browser. `ClientOnly` is for a part of a page whose other parts the server renders.
 
-Not available yet: a mode for a page that only the server renders, something to show in the root element before the script has run (the app's own CSS can do that for now, with `#root:empty::before`), layouts that the server renders around a page that it doesn't render, and a single load function that runs on both sides (a `serverLoad` and a `clientLoad` that call the same function do that for now).
+Not available yet: a mode for a page that only the server renders, something to show in the root element before the script has run (the app's own CSS can do that for now, with `#root:empty::before`), and layouts that the server renders around a page that it doesn't render.

@@ -14,12 +14,14 @@ import {
 	type ClientBeforeLoadContext,
 	type ClientLoadContext,
 	type ClientOptions,
+	type LoadContext,
 	type ClientRoute,
 	type Find,
 	type LevelModule,
 	type Shown,
 } from "./client.ts";
 import { start } from "./browser.ts";
+import { LOADS } from "./call.ts";
 import { stillForms } from "./form.ts";
 import { stillMarkups } from "./markup.ts";
 import { redirect, refused } from "./outcome.ts";
@@ -1407,6 +1409,230 @@ describe("a level's load of the browser", () => {
 		expect(client.current()).toBe(kept);
 		expect(await client.refetch()).toBeUndefined();
 		expect(client.current()!.payload.failure).toMatchObject({ status: 401 });
+	});
+
+	// `load`: the server's for a document, the browser's for everything
+	// else. The server's side of it is in `pages.test.ts`.
+	describe("a load of both sides", () => {
+		// What the server answers for the page's data: nothing of a level
+		// with such a load.
+		const BARE: PagePayload = { ...SERVER, data: [{ user: "ada" }, {}] };
+
+		test("runs in the browser for a navigation, without the server where nothing else needs it", async () => {
+			const given: LoadContext[] = [];
+			const { client, asked } = made(
+				{
+					page: {
+						load(c: LoadContext) {
+							given.push(c);
+							return { messages: 5, at: new Date(0) };
+						},
+					},
+				},
+				{ data: false },
+			);
+
+			const shown = (await client.load("/inbox?unread"))!;
+			expect(shown.payload.data).toEqual([
+				{},
+				{ messages: 5, at: new Date(0) },
+			]);
+			expect(asked).toEqual([]);
+			expect(given).toHaveLength(1);
+			expect(given[0]!.params).toEqual({ box: "in" });
+			expect(given[0]!.url.href).toBe(ORIGIN + "/inbox?unread");
+			expect(given[0]!.signal!.aborted).toBe(false);
+			// The mark of the browser.
+			expect("ctx" in given[0]!).toBe(true);
+			expect(given[0]!.ctx).toBeUndefined();
+			// And the page that it loads, for a query that is given the
+			// argument: not the page that is shown, which there is none of.
+			expect((given[0] as unknown as { [LOADS]: unknown })[LOADS]).toEqual({
+				route: 0,
+				params: { box: "in" },
+				url: ORIGIN + "/inbox?unread",
+			});
+		});
+
+		test("gives its value as it is, with what devalue could not have written", async () => {
+			class Money {
+				constructor(readonly cents: number) {}
+			}
+			const price = new Money(500);
+			const { client } = made(
+				{ page: { load: () => ({ price }) } },
+				{ data: false },
+			);
+
+			const shown = (await client.load("/inbox"))!;
+			expect((shown.payload.data[1] as { price: Money }).price).toBe(price);
+		});
+
+		test("runs beside the request for the server's data, and the page has both", async () => {
+			const order: string[] = [];
+			const { client, asked, waiting, state } = made(
+				{
+					page: {
+						load() {
+							order.push("load");
+							return { messages: 5 };
+						},
+					},
+				},
+				{ answer: () => BARE },
+			);
+
+			state.hold = true;
+			const loading = client.load("/inbox");
+			await vi.waitFor(() => expect(waiting).toHaveLength(1));
+			// While the server has not answered.
+			await vi.waitFor(() => expect(order).toEqual(["load"]));
+			waiting[0]!();
+
+			const shown = (await loading)!;
+			expect(asked).toEqual(["/_app/data/inbox/data.json"]);
+			expect(shown.payload.data).toEqual([{ user: "ada" }, { messages: 5 }]);
+		});
+
+		test("is not asked for the document that the server rendered, whose data it gave there", async () => {
+			let ran = 0;
+			let browsers = 0;
+			const { client } = made({
+				layout: {
+					// A load of the browser, of another level, runs as ever.
+					clientLoad: async (context: ClientLoadContext) => {
+						browsers++;
+						return { ...(await context.serverData()), theme: "dark" };
+					},
+				},
+				page: { load: () => ({ messages: ++ran }) },
+			});
+
+			await client.adopt(SERVER, ORIGIN + "/inbox");
+			expect(await client.complete()).toBeUndefined();
+			expect(ran).toBe(0);
+			expect(browsers).toBe(1);
+			expect(client.current()!.payload.data).toEqual([
+				{ user: "ada", theme: "dark" },
+				{ messages: 3 },
+			]);
+		});
+
+		test("nor for a shell that came with the page's data", async () => {
+			let ran = 0;
+			const { client } = made({
+				page: { load: () => ({ messages: ++ran }) },
+			});
+
+			const shown = (await client.adopt(
+				SERVER,
+				ORIGIN + "/inbox",
+				false,
+			)) as Shown;
+			expect(ran).toBe(0);
+			expect(shown.payload.data[1]).toEqual({ messages: 3 });
+			// And nothing is left to do once it is on the screen.
+			expect(await client.complete()).toBeUndefined();
+			expect(ran).toBe(0);
+		});
+
+		test("runs for a document that has no payload", async () => {
+			const { client, asked } = made(
+				{ page: { load: () => ({ messages: 5 }) } },
+				{ data: false },
+			);
+
+			const shown = (await client.begin(ORIGIN + "/inbox")) as Shown;
+			expect(shown.payload.data[1]).toEqual({ messages: 5 });
+			expect(asked).toEqual([]);
+		});
+
+		test("runs again when the page's data is asked for again", async () => {
+			let ran = 0;
+			const { client, asked } = made(
+				{ page: { load: () => ({ messages: ++ran }) } },
+				{ answer: () => BARE },
+			);
+
+			await client.adopt(SERVER, ORIGIN + "/inbox");
+			expect(await client.refetch()).toEqual({ ok: true });
+			expect(ran).toBe(1);
+			expect(asked).toEqual(["/_app/data/inbox/data.json"]);
+			expect(client.current()!.payload.data).toEqual([
+				{ user: "ada" },
+				{ messages: 1 },
+			]);
+		});
+
+		test("runs after a form that the browser sent, whose answer has nothing of its level", async () => {
+			let ran = 0;
+			const { client } = made(
+				{ page: { load: () => ({ messages: ++ran }) } },
+				{ answer: () => BARE },
+			);
+
+			await client.adopt(SERVER, ORIGIN + "/inbox");
+			await client.submit("add", new FormData());
+			expect(ran).toBe(1);
+			expect(client.current()!.payload.data).toEqual([
+				{ user: "ada" },
+				{ messages: 1 },
+			]);
+		});
+
+		test("redirects, refuses and throws as a load of the browser does", async () => {
+			let what: "redirect" | "refuse" | "throw" = "redirect";
+			const { client, reported } = made(
+				{
+					page: {
+						load() {
+							if (what === "redirect") return redirect("/login");
+							if (what === "refuse") return refused(403, "Not yours");
+							throw new Error("load");
+						},
+					},
+				},
+				{ data: false },
+			);
+
+			expect((await client.load("/inbox"))!.url).toBe(ORIGIN + "/login");
+
+			what = "refuse";
+			expect((await client.load("/inbox"))!.payload.failure).toEqual({
+				level: 1,
+				status: 403,
+				data: "Not yours",
+			});
+
+			what = "throw";
+			expect((await client.load("/inbox"))!.payload.failure).toEqual({
+				level: 1,
+				status: 500,
+				data: undefined,
+			});
+			expect(reported).toEqual([new Error("load")]);
+		});
+
+		test("is thrown away when the server refuses a level outside it", async () => {
+			const { client } = made(
+				{ page: { load: () => ({ messages: 5 }) } },
+				{
+					answer: () => ({
+						...SERVER,
+						data: [],
+						failure: { level: 0, status: 401, data: "login" },
+					}),
+				},
+			);
+
+			const shown = (await client.load("/inbox"))!;
+			expect(shown.payload.data).toEqual([]);
+			expect(shown.payload.failure).toEqual({
+				level: 0,
+				status: 401,
+				data: "login",
+			});
+		});
 	});
 });
 

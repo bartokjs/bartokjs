@@ -352,6 +352,130 @@ describe("the file of the routes", () => {
 		);
 	});
 
+	it("types a level with a load of both sides by that load, and the load by the level's own context", () => {
+		const code = generate(
+			[
+				{
+					pattern: "/shop/{item}",
+					page: "src/routes/shop/[item].page.tsx",
+					layouts: ["src/routes/shop/layout.tsx"],
+				},
+			],
+			{
+				"src/routes/shop/layout.tsx": ["default", "serverBeforeLoad", "load"],
+				"src/routes/shop/[item].page.tsx": ["default", "load"],
+			},
+		);
+
+		expect(code).toContain(
+			[
+				`\t\tprops: DataOf<typeof l0.load>;`,
+				`\t\tload: LoadContext<PathParams<"/shop/{item}">, Levels["shop/layout"]["ctx"]>;`,
+			].join("\n"),
+		);
+		expect(code).toContain(
+			[
+				`\t\tprops: Levels["shop/layout"]["props"] & DataOf<typeof p0.load>;`,
+				`\t\tload: LoadContext<PathParams<"/shop/{item}">, Levels["shop/[item].page"]["ctx"]>;`,
+			].join("\n"),
+		);
+		// Imported by its whole name, and nothing that ends with it.
+		expect(code).toMatch(/\n\ttype LoadContext,\n/);
+		expect(code).not.toContain("ClientLoadContext");
+	});
+
+	it("does not import the type of a load of both sides for a load of the browser", () => {
+		const code = generate(
+			[{ pattern: "/inbox", page: "src/routes/inbox.page.tsx" }],
+			{ "src/routes/inbox.page.tsx": ["default", "clientLoad"] },
+		);
+		expect(code).toContain("\ttype ClientLoadContext,\n");
+		expect(code).not.toMatch(/\n\ttype LoadContext,\n/);
+	});
+
+	it("refuses a load of both sides beside another load of its level", () => {
+		for (const other of ["serverLoad", "clientLoad"]) {
+			expect(() =>
+				generate([{ pattern: "/a", page: "src/routes/a.page.tsx" }], {
+					"src/routes/a.page.tsx": ["default", "load", other],
+				}),
+			).toThrow(
+				`src/routes/a.page.tsx exports \`load\` and \`${other}\`. \`load\` must be the only load function of a page, since it runs on the server and in the browser. Keep \`load\` alone, or use \`serverLoad\` with \`clientLoad\``,
+			);
+		}
+
+		expect(() =>
+			generate(
+				[
+					{
+						pattern: "/a",
+						page: "src/routes/a.page.tsx",
+						layouts: ["src/routes/layout.tsx"],
+					},
+				],
+				{
+					"src/routes/layout.tsx": ["default", "load", "serverLoad"],
+					"src/routes/a.page.tsx": ["default"],
+				},
+			),
+		).toThrow("must be the only load function of a layout");
+
+		// In another level it is as any other mix.
+		expect(() =>
+			generate(
+				[
+					{
+						pattern: "/a",
+						page: "src/routes/a.page.tsx",
+						layouts: ["src/routes/layout.tsx"],
+					},
+				],
+				{
+					"src/routes/layout.tsx": ["default", "serverLoad", "clientLoad"],
+					"src/routes/a.page.tsx": ["default", "load"],
+				},
+			),
+		).not.toThrow();
+	});
+
+	it("has the browser ask the server for a page with a load of both sides only where a level has something of the server", () => {
+		const pages = (exports: Record<string, string[]>) =>
+			generateClientRoutes(
+				[
+					{
+						pattern: "/shop",
+						page: "src/routes/shop.page.tsx",
+						layouts: ["src/routes/layout.tsx"],
+						renderer: PREACT,
+						plugin: "test",
+					},
+				],
+				(module) => new Set(exports[module]),
+				OPTIONS,
+			);
+
+		// The browser runs the load: nothing is asked.
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default", "load"],
+				"src/routes/shop.page.tsx": ["default", "load"],
+			}),
+		).toContain(`\t\tdata: false,`);
+		// A guard of the server around it runs for every navigation.
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default", "serverBeforeLoad"],
+				"src/routes/shop.page.tsx": ["default", "load"],
+			}),
+		).toContain(`\t\tdata: true,`);
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default"],
+				"src/routes/shop.page.tsx": ["default", "serverHooks", "load"],
+			}),
+		).toContain(`\t\tdata: true,`);
+	});
+
 	it("tells the browser to ask the server when a load of its own asks, where every level of the server has one", () => {
 		const pages = (exports: Record<string, string[]>) =>
 			generateClientRoutes(

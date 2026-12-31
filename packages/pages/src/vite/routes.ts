@@ -456,6 +456,7 @@ const PAGE_EXPORTS = [
 	"common",
 	"serverHooks",
 	"serverLoad",
+	"load",
 	"clientLoad",
 	"renderOptions",
 ];
@@ -500,16 +501,16 @@ const DATA_EXPORTS = ["serverHooks", "serverBeforeLoad", "serverLoad"];
 // other one is read from the module when a page is rendered.
 const WRITTEN_EXPORTS = [
 	...DATA_EXPORTS,
+	"load",
 	"clientLoad",
 	"clientBeforeLoad",
 	"common",
 ];
 // The exports whose types the generated routes read from a page's module.
-const TYPED_EXPORTS = ["serverLoad", "clientLoad", "common"];
+const TYPED_EXPORTS = ["serverLoad", "load", "clientLoad", "common"];
 
 // What somebody may write out of habit, and what was meant.
 const HINTS: Record<string, string> = {
-	load: "serverLoad",
 	loader: "serverLoad",
 	clientLoader: "clientLoad",
 	clientBeforeLoader: "clientBeforeLoad",
@@ -1719,6 +1720,16 @@ export function generateRoutes(
 			);
 		}
 
+		// A load of both sides is its level's only one: beside another,
+		// nobody could say whose data the level has.
+		for (const other of ["serverLoad", "clientLoad"]) {
+			if (names.has("load") && names.has(other)) {
+				throw new Error(
+					`${module} exports \`load\` and \`${other}\`. \`load\` must be the only load function of a ${what}, since it runs on the server and in the browser. Keep \`load\` alone, or use \`serverLoad\` with \`clientLoad\``,
+				);
+			}
+		}
+
 		return names;
 	};
 
@@ -2047,6 +2058,10 @@ export function generateRoutes(
 			: undefined;
 		const parts = [
 			parent ? `Levels[${key(parent.module)}]["props"]` : undefined,
+			// A load of both sides is its level's only one.
+			exports.has("load")
+				? `DataOf<${exported(name, module, "load")}>`
+				: undefined,
 			exports.has("clientLoad")
 				? rendered.has(module)
 					? `(${server ?? "{}"} | DataOf<${exported(name, module, "clientLoad")}>)`
@@ -2090,6 +2105,19 @@ export function generateRoutes(
 				]
 			: [];
 
+	// What a level's `load` is given, on either side: only for a level that
+	// has one.
+	const loadOf = (
+		module: string,
+		exports: ReadonlySet<string>,
+		pattern: string,
+	) =>
+		exports.has("load")
+			? [
+					`\t\tload: LoadContext<PathParams<${JSON.stringify(pattern)}>, Levels[${key(module)}]["ctx"]>;`,
+				]
+			: [];
+
 	for (const layout of layouts.values()) {
 		const params = `{ params: PathParams<${JSON.stringify(prefixOf(layout.patterns))}> }`;
 		levels.push(
@@ -2103,6 +2131,7 @@ export function generateRoutes(
 						`\t\tclientBefore: ClientBeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, ${localsOf(layout.parent)}>;`,
 					]
 				: []),
+			...loadOf(layout.module, layout.exports, prefixOf(layout.patterns)),
 			...clientOf(
 				layout.name,
 				layout.module,
@@ -2162,6 +2191,7 @@ export function generateRoutes(
 			`\t\toutside: CtxOf<typeof ${outside}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
 			`\t\tctx: CtxOf<typeof ${chain}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
 			`\t\tprops: ${propsOf(parent, name, exports, route.page)};`,
+			...loadOf(route.page, exports, route.pattern),
 			...clientOf(name, route.page, exports, route.pattern, parent),
 			`\t\thead: HeadOf<Levels[${key(route.page)}]["props"], PathParams<${JSON.stringify(route.pattern)}>>;`,
 			`\t};`,
@@ -2338,7 +2368,8 @@ export function generateRoutes(
 	const used = (names: string[]) =>
 		names.filter((name) =>
 			name.startsWith("type ")
-				? body.includes(name.slice(5) + "<")
+				? // As a whole name: `LoadContext` ends two others.
+					new RegExp(`(?<![\\w$])${name.slice(5)}<`).test(body)
 				: body.includes(name + "("),
 		);
 	const fromBartok = ["chain", "plugin", ...used(["type PathParams"])];
@@ -2354,6 +2385,7 @@ export function generateRoutes(
 		"reserved",
 		"type ClientBeforeLoadContext",
 		"type ClientLoadContext",
+		"type LoadContext",
 		"type CtxOf",
 		"type DataOf",
 		"type HeadOf",

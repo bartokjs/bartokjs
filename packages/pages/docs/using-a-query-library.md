@@ -54,3 +54,38 @@ export default function ProjectsPage(props: Level["props"]) {
 - **A rejected call is the library's error**: a `ServerCallError`, with the status, the data that the function refused with, and the issues that a schema reported (`mutation.error.issues`). A redirect before the function (from a layout whose visitor is no longer signed in) navigates the browser to its target, as for any call, unless the call has `stay`.
 - **You write the query keys yourself**, as the library expects. A query's argument belongs in its key (`["found", word]`).
 - **With Preact**, the library is one that's written for React. The readme of `@bartokjs/preact` shows how to make it use Preact (`"react": "npm:@preact/compat"` in `package.json`).
+
+## Filling the cache in a load function
+
+A [`load`](loading-data-on-both-sides.md) runs on the server for a document and in the browser for a navigation, so it can fill the query client of the side that it runs on. It needs both clients outside a component. The plugin of [Writing a plugin](writing-a-plugin.md) has them: The request's client is `ctx.queries` on the server, and the plugin's browser module exports the browser's client.
+
+```tsx
+// src/routes/(app)/projects.page.tsx
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { client as browserClient } from "../../queries/browser.ts";
+import { listProjects } from "./projects.ts";
+
+export async function load(c: Level["load"]) {
+  const client = c.ctx ? c.ctx.queries : browserClient;
+  await client.query({
+    queryKey: ["projects"],
+    queryFn: ({ signal }) => listProjects.run(c, undefined, { signal }),
+  });
+
+  return {};
+}
+
+export default function ProjectsPage() {
+  const { data } = useSuspenseQuery({
+    queryKey: ["projects"],
+    queryFn: ({ signal }) => listProjects(undefined, { signal }),
+  });
+  // …
+}
+```
+
+- **For a document, the request's client has the data before the page is rendered.** The component's query fetches nothing on the server, the plugin sends the data with the document, and the browser's client starts with it. The browser sends no request when it hydrates the page, as long as the data isn't stale.
+- **For a navigation, the `load` fills the browser's client.** `client.query()` returns the data that the client already has while that data is fresh, so a second visit to the page sends no request. The library's `staleTime` determines when the data is stale.
+- **The `load` returns no data.** The document has the query's data once, in the plugin's script, and the page's own data is empty.
+- **`run(c, …)` takes the argument of the `load`.** On the server, it calls the query with the request's context. In the browser, it calls the query for the page that's loaded; see [Calling a server query](loading-data-on-both-sides.md#calling-a-server-query).
+- **Only use the browser's client where `c.ctx` is `undefined`.** The server imports the plugin's browser module with the page, and a client in a module is shared by every request there.

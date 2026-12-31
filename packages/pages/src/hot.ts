@@ -17,6 +17,7 @@ export const HOT_EXPORTS: readonly string[] = [
 	"common",
 	"head",
 	"boundaryHead",
+	"load",
 	"clientLoad",
 	"clientBeforeLoad",
 ];
@@ -28,6 +29,7 @@ export const HOT_EXPORTS: readonly string[] = [
  */
 export const HOT_DATA_EXPORTS: readonly string[] = [
 	"common",
+	"load",
 	"clientLoad",
 	"clientBeforeLoad",
 ];

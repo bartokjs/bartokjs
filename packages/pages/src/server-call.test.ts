@@ -18,6 +18,7 @@ import {
 	type ServerMutation,
 	type ServerQuery,
 } from "./call.ts";
+import type { ClientLoadContext, LoadContext } from "./client.ts";
 import { asyncContext, requestContext } from "./entry-async-context.ts";
 import { redirect, refused } from "./outcome.ts";
 import { refusal } from "./refusal.ts";
@@ -680,6 +681,43 @@ describe("a query that the server calls", () => {
 		expect(reported).toEqual([]);
 	});
 
+	test("takes the argument of a load in the place of the context, which that has", async () => {
+		const { asked, get } = site((find, ctx, text) =>
+			find.run(
+				{
+					params: { org: "acme" },
+					url: new URL("http://localhost/orgs/acme/page"),
+					signal: undefined,
+					ctx,
+				} satisfies LoadContext,
+				{ text },
+			),
+		);
+
+		expect(await get("/orgs/acme/page?q=ada", "user=grace")).toEqual({
+			ok: { found: ["ada"], since: new Date(0).toJSON() },
+		});
+		expect(asked).toEqual([
+			{ org: "acme", user: "grace", inside: true, method: "GET" },
+		]);
+
+		// A load's argument without a context is the browser's.
+		const none = site((find, _ctx, text) =>
+			find.run(
+				{
+					params: {},
+					url: new URL("http://localhost/"),
+					signal: undefined,
+					ctx: undefined,
+				},
+				{ text },
+			),
+		);
+		expect((await none.get("/orgs/acme/page?q=ada")).message).toContain(
+			"run() was called on the server without a request context",
+		);
+	});
+
 	test("gives what devalue wrote as it was", async () => {
 		let given: unknown;
 		const { get } = site(async (find, ctx, text) => {
@@ -862,9 +900,15 @@ describe("a query that the server calls", () => {
 
 	test("has `run()` in its type, and a mutation has not", () => {
 		const find = serverQuery(Search, () => ({ found: 1 }));
+		// A request's context, the argument of a load, or nothing.
+		type From =
+			| BaseContext
+			| LoadContext<any, any>
+			| ClientLoadContext<any, any, any>
+			| undefined;
 		expectTypeOf(find.run).toEqualTypeOf<
 			(
-				ctx: BaseContext | undefined,
+				from: From,
 				input: { text: string },
 				options?: CallOptions,
 			) => Promise<{ found: number }>
@@ -872,7 +916,7 @@ describe("a query that the server calls", () => {
 
 		const now = serverQuery(() => "now");
 		expectTypeOf(now.run).parameters.toEqualTypeOf<
-			[ctx: BaseContext | undefined, input?: undefined, options?: CallOptions]
+			[from: From, input?: undefined, options?: CallOptions]
 		>();
 
 		const rename = serverMutation(Rename, () => {});

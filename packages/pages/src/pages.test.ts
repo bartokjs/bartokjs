@@ -36,6 +36,7 @@ import {
 	type PageOptions as AnyPageOptions,
 	type RenderOptionsOf,
 } from "./pages.ts";
+import type { LoadContext } from "./client.ts";
 import type { NamedFailure } from "./payload.ts";
 import { refusal, RefusalResponse } from "./refusal.ts";
 import type { Component } from "@bartokjs/preact";
@@ -2991,5 +2992,173 @@ describe("a slash at the end of the path", () => {
 		);
 		const response = await handle(new Request("http://localhost/about/"));
 		expect(response.headers.get("location")).toBe("/about");
+	});
+});
+
+describe("a load of both sides", () => {
+	function levels() {
+		const given: LoadContext<any, any>[] = [];
+		const layout: LayoutModule = {
+			default: (props) =>
+				h("section", { id: "shop" }, `for ${props.user}`, props.children),
+			serverBeforeLoad: (ctx: BaseContext) => ({
+				user: ctx.request.headers.get("x-user"),
+			}),
+			load(c: LoadContext<{ id: string }, { locals: { user: string } }>) {
+				given.push(c);
+				return { user: c.ctx?.locals.user ?? "the browser" };
+			},
+		};
+		const item: PageModule = {
+			default: (props) => h("p", { id: "item" }, `item ${props.id}`),
+			load(c: LoadContext<{ id: string }>) {
+				given.push(c);
+				if (c.params.id === "gone") return refused(410, "Sold");
+				if (c.params.id === "moved") return redirect("/items/1");
+				if (c.params.id === "odd") return json({ no: "data" });
+				if (c.params.id === "next") return NO_MATCH;
+				return loaded(
+					{ id: c.params.id, at: new Date(0) },
+					{ status: 203, headers: { "x-item": c.params.id } },
+				);
+			},
+		};
+		const options: PageOptions = {
+			pattern: "/items/{id}",
+			layouts: [layout],
+			page: item,
+			chain: chain<BaseContext>().derive(
+				"locals",
+				first(0, layout.serverBeforeLoad!),
+			),
+		};
+		return { given, options };
+	}
+
+	test("runs for a document, with the request's context beside the page's parameters and URL", async () => {
+		const { given, options } = levels();
+		const { ask } = app(options);
+
+		const response = await ask("/items/7?color=red", { "x-user": "ada" });
+		expect(response.status).toBe(203);
+		expect(response.headers.get("x-item")).toBe("7");
+		const document = await response.text();
+		expect(document).toContain(
+			'<section id="shop">for ada<p id="item">item 7</p></section>',
+		);
+		// As any load's data is written.
+		expect(embedded(document).data).toEqual([
+			{ user: "ada" },
+			{ id: "7", at: new Date(0) },
+		]);
+
+		expect(given).toHaveLength(2);
+		for (const c of given) {
+			expect(c.params).toEqual({ id: "7" });
+			expect(c.url.href).toBe("http://localhost/items/7?color=red");
+			expect(c.ctx.locals).toEqual({ user: "ada" });
+			expect(c.ctx.request.path).toBe("/items/7");
+		}
+		// Each its own, as in the browser.
+		expect(given[0]!.url).not.toBe(given[1]!.url);
+	});
+
+	test("does not run for the page's data, whose levels have none of it: the browser runs it", async () => {
+		const { given, options } = levels();
+		const { ask } = app(options);
+
+		const response = await ask(dataPath("/items/7"), { "x-user": "ada" });
+		expect(response.status).toBe(200);
+		expect(response.headers.get("x-item")).toBeNull();
+		expect(parse(await response.text()).data).toEqual([{}, {}]);
+		expect(given).toEqual([]);
+	});
+
+	test("refuses and redirects a document as a load of the server does", async () => {
+		const { options } = levels();
+		const { ask, reported } = app(options);
+
+		const gone = await ask("/items/gone");
+		expect(gone.status).toBe(410);
+		expect(embedded(await gone.text()).failure).toEqual({
+			level: 1,
+			status: 410,
+			data: "Sold",
+		});
+
+		const moved = await ask("/items/moved");
+		expect(moved.status).toBe(302);
+		expect(moved.headers.get("location")).toBe("/items/1");
+		expect(reported).toEqual([]);
+	});
+
+	test("fails its level when it returns what the browser has no use for: a response, or another route", async () => {
+		const { options } = levels();
+		const { ask, reported } = app(options);
+
+		for (const [id, what] of [
+			["odd", "a response"],
+			["next", "`NO_MATCH` or a rewrite"],
+		]) {
+			const response = await ask(`/items/${id}`);
+			expect(response.status).toBe(500);
+			expect(embedded(await response.text()).failure.level).toBe(1);
+			expect((reported.pop() as Error).message).toBe(
+				`A \`load\` of the page /items/{id} returned ${what}, which only a \`serverLoad\` can return: \`load\` also runs in the browser. Return data, \`loaded()\`, \`redirect()\`, or \`refused()\`.`,
+			);
+		}
+	});
+
+	test("reads the request's signal only when the load reads it", async () => {
+		let read = 0;
+		const seen: unknown[] = [];
+		const module: PageModule = {
+			default: () => h("p", null, "page"),
+			load(c: LoadContext) {
+				if (c.url.search === "?signal") seen.push(c.signal);
+				return {};
+			},
+		};
+		const handle = createFetchHandler(
+			(bartok() as any)
+				.beforeHandler((ctx: BaseContext) => {
+					const { request } = ctx;
+					const signal = new AbortController().signal;
+					Object.defineProperty(request, "abortSignal", {
+						get() {
+							read++;
+							return signal;
+						},
+					});
+				})
+				.use(page({ renderer, pattern: "/p", page: module }))
+				.createHandler(),
+		);
+
+		await handle(new Request("http://localhost/p"));
+		expect(read).toBe(0);
+		await handle(new Request("http://localhost/p?signal"));
+		expect(read).toBe(1);
+		expect(seen[0]).toBeInstanceOf(AbortSignal);
+	});
+
+	test("runs for the document of a page that the browser renders, where the document has the page's data", async () => {
+		const { given, options } = levels();
+		const { ask } = app({ ...options, mode: "client", load: true });
+
+		const withData = embedded(
+			await (await ask("/items/7", { "x-user": "ada" })).text(),
+		);
+		expect(withData.data).toEqual([
+			{ user: "ada" },
+			{ id: "7", at: new Date(0) },
+		]);
+		expect(given).toHaveLength(2);
+
+		// A shell alone: nothing of the page runs for it.
+		const shell = app({ ...options, mode: "client" });
+		const document = await (await shell.ask("/items/7")).text();
+		expect(document).not.toContain("bartok-pages-data");
+		expect(given).toHaveLength(2);
 	});
 });

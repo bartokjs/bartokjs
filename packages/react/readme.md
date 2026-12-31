@@ -31,7 +31,7 @@ See [Setup](https://github.com/bartokjs/bartokjs/blob/main/packages/pages/docs/s
     - `"hover"`: when the pointer enters the link, when the link is touched, or when it receives the focus.
     - `"tap"`: when a click or a touch begins.
     - `"never"`: not before the click.
-  - `preload`: whether the page's data is requested from the server at the same time. The default is `false`. The data is kept for ten seconds, and for one URL at a time. A `clientLoad` doesn't run before the navigation.
+  - `preload`: whether the page's data is requested from the server at the same time. The default is `false`. The data is kept for ten seconds, and for one URL at a time. A `clientLoad` or a `load` doesn't run before the navigation.
 
   A navigation to a page whose modules are already loaded only sends a request if the page has data on the server. So a page without server data that was prefetched opens without a network connection.
 

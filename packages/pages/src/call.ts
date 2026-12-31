@@ -4,6 +4,7 @@
 import { parse, stringify } from "devalue";
 import type { FormIssue } from "./form.ts";
 import { MARKUP_REVIVERS } from "./markup.ts";
+import type { ClientLoadContext, LoadContext } from "./client.ts";
 import type { RequestContext } from "./renderer.ts";
 import { showThrown, type Thrown } from "./thrown.ts";
 
@@ -256,23 +257,34 @@ export interface ServerQuery<Input = undefined, Data = unknown> {
 	 */
 	at(address: string): (...args: CallArgs<Input>) => Promise<Data>;
 	/**
-	 * Calls the query from code that runs on both sides, such as a
-	 * component: `search.run(useRequestContext(), { text })`.
+	 * Calls the query from code that runs on both sides: a component, with
+	 * `search.run(useRequestContext(), { text })`, or a load function, with
+	 * its own argument, `search.run(c, { text })`.
 	 *
-	 * On the server, `ctx` is the context of the request that is being
-	 * handled, from a load function, a hook, or a renderer's
-	 * `useRequestContext()`. The call is a request into the app itself,
-	 * without the network (Bartok's `selfFetch()`), with the user's cookies.
-	 * So the query's layouts guard it and its schema validates the
-	 * argument, as for a call from the browser, and the promise resolves
-	 * and rejects in the same way. The path parameters are those of the
-	 * request that `ctx` belongs to. A redirect rejects the call, and
-	 * nothing follows it. `run()` throws on the server when `ctx` is
-	 * `undefined`.
+	 * On the server, `from` is the context of the request that is being
+	 * handled, from a hook, a `serverLoad`, or a renderer's
+	 * `useRequestContext()`, or the argument of a `load`, which has that
+	 * context. The call is a request into the app itself, without the
+	 * network (Bartok's `selfFetch()`), with the user's cookies. So the
+	 * query's layouts guard it and its schema validates the argument, as for
+	 * a call from the browser, and the promise resolves and rejects in the
+	 * same way. The path parameters are those of the request that the
+	 * context belongs to. A redirect rejects the call, and nothing follows
+	 * it. `run()` throws on the server without a context.
 	 *
-	 * In the browser, `ctx` is `undefined`, and `run()` is the plain call.
+	 * In the browser, with `undefined`, `run()` is the plain call, for the
+	 * page that is shown. With the argument of a `load` or a `clientLoad`,
+	 * the call is for the page that the function loads, which during a
+	 * navigation is not yet the page that is shown.
 	 */
-	run(ctx: RequestContext | undefined, ...args: CallArgs<Input>): Promise<Data>;
+	run(
+		from:
+			| RequestContext
+			| LoadContext<any, any>
+			| ClientLoadContext<any, any, any>
+			| undefined,
+		...args: CallArgs<Input>
+	): Promise<Data>;
 	readonly [QUERY]?: true;
 }
 
@@ -295,6 +307,23 @@ export interface Caller {
 	go(url: string): void;
 	/** Function that sends the requests. By default, the global `fetch`. */
 	fetch?: (url: string, init: RequestInit) => Promise<Response>;
+}
+
+/**
+ * Name of the property of a load function's argument, in the browser, that
+ * has the page that the function loads. A query that is given the argument
+ * (`run(c, input)`) is called for that page.
+ */
+export const LOADS = "~loads";
+
+/** The page that a load function of the browser loads. */
+export interface LoadedPage {
+	/** The page's index in the routes. */
+	route: number | undefined;
+	/** The page's path parameters. */
+	params: Readonly<Record<string, string>>;
+	/** The page's URL. */
+	url: string;
 }
 
 let caller: Caller | undefined;
@@ -507,9 +536,19 @@ export function query(
 	under?: readonly number[],
 ): ServerQuery<any, any> {
 	const calling =
-		(address?: string) =>
+		(address?: string, page?: LoadedPage) =>
 		async (input?: unknown, options: CallOptions = {}) => {
-			const from = started();
+			const shown = started();
+			// For the page that a load loads, where the call was given one:
+			// the page that is shown is the one that a navigation leaves.
+			const from: Caller = page
+				? {
+						...shown,
+						route: () => page.route,
+						params: () => page.params,
+						url: () => page.url,
+					}
+				: shown;
 			const { params, search } = placeOf(from, prefix, under, address);
 			return ask(from, ...queryRequest(id, input, params, search), options);
 		};
@@ -517,9 +556,14 @@ export function query(
 	const call = calling();
 	return Object.assign(call, {
 		at: (address: string) => calling(address),
-		// There is no request context in a browser.
-		run: (_ctx: unknown, input?: unknown, options?: CallOptions) =>
-			call(input, options),
+		// There is no request context in a browser: what is given is a
+		// load's argument, or nothing.
+		run: (from: unknown, input?: unknown, options?: CallOptions) => {
+			const page = (from as { [LOADS]?: LoadedPage } | undefined)?.[LOADS];
+			return page
+				? calling(undefined, page)(input, options)
+				: call(input, options);
+		},
 	});
 }
 

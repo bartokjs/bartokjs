@@ -195,13 +195,16 @@ function make(
 				);
 			},
 			run: async (
-				ctx: BaseContext | undefined,
+				from: BaseContext | { ctx?: BaseContext } | undefined,
 				input?: unknown,
 				options?: CallOptions,
 			) => {
+				// The context itself, or the argument of a `load`, which has it.
+				const ctx =
+					from && !("request" in from) ? from.ctx : (from as BaseContext);
 				if (!ctx) {
 					throw new Error(
-						"run() was called on the server without a request context. Pass the context of a load function or a hook, or `useRequestContext()` in a component.",
+						"run() was called on the server without a request context. Pass the context of a `serverLoad` or a hook, the argument of a `load`, or `useRequestContext()` in a component.",
 					);
 				}
 

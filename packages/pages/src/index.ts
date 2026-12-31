@@ -47,7 +47,11 @@ export type {
 	ScriptElement,
 	StyleElement,
 } from "./head.ts";
-export type { ClientBeforeLoadContext, ClientLoadContext } from "./client.ts";
+export type {
+	ClientBeforeLoadContext,
+	ClientLoadContext,
+	LoadContext,
+} from "./client.ts";
 export type { FormIssue, FormResult, FormValues, ServerForm } from "./form.ts";
 export {
 	forms,

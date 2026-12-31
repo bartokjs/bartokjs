@@ -155,6 +155,33 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	// over is what the server rendered.
 	let servers = false;
 
+	// The functions of the server that the page calls are asked from
+	// where the page is. Said before the first page is there: a load of
+	// the browser may call one for a document that the server did not
+	// load, when nothing is shown yet and nothing navigates.
+	const live: { navigation?: BrowserNavigation } = {};
+	setCaller({
+		params: () => client.current()?.payload.params ?? {},
+		route: () => {
+			const route = client.current()?.payload.route;
+			return typeof route === "number" ? route : undefined;
+		},
+		find: (path) => {
+			const found = options.find("GET", path);
+			return found.found
+				? { route: found.data, params: found.params }
+				: undefined;
+		},
+		url: () => live.navigation?.location().current ?? location.href,
+		go: (url) => {
+			const { navigation } = live;
+			if (!navigation) return location.replace(url);
+			void navigation.navigate(url, {
+				replace: url === navigation.location().current,
+			});
+		},
+	});
+
 	let begun;
 	if (payload) {
 		// A document that answered a form which the browser sent by itself
@@ -188,6 +215,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	}
 
 	const navigation = createNavigation({ client, host: browserHost() });
+	live.navigation = navigation;
 
 	// The forms: which are on their way, and what became of the last one.
 	// That is in the payload of the page that is shown, unless the server
@@ -246,26 +274,6 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		host: browserRefetchHost(),
 		go: (url) =>
 			navigation.navigate(url, {
-				replace: url === navigation.location().current,
-			}),
-	});
-	// The functions of the server that the page calls are asked from
-	// where the page is.
-	setCaller({
-		params: () => client.current()?.payload.params ?? {},
-		route: () => {
-			const route = client.current()?.payload.route;
-			return typeof route === "number" ? route : undefined;
-		},
-		find: (path) => {
-			const found = options.find("GET", path);
-			return found.found
-				? { route: found.data, params: found.params }
-				: undefined;
-		},
-		url: () => navigation.location().current,
-		go: (url) =>
-			void navigation.navigate(url, {
 				replace: url === navigation.location().current,
 			}),
 	});

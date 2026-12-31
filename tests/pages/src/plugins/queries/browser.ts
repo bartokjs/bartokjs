@@ -11,11 +11,17 @@ import type { ClientHooks } from "@bartokjs/pages/client";
 
 type Sent = { push(state: DehydratedState): unknown };
 
+/**
+ * The browser's client. A load of both sides fills it for a navigation, as
+ * it fills the request's own on the server: nothing of the server imports
+ * this but such a page, which leaves it alone there.
+ */
+export const client = new QueryClient({
+	defaultOptions: { queries: { staleTime: 60_000, retry: false } },
+});
+
 /** Returns the hooks, for the list of the window that the options name. */
 export default function hooks(options: { name: string }): ClientHooks {
-	const client = new QueryClient({
-		defaultOptions: { queries: { staleTime: 60_000, retry: false } },
-	});
 	const windowWith = window as unknown as Record<string, Sent | undefined> & {
 		navigations?: string[];
 	};

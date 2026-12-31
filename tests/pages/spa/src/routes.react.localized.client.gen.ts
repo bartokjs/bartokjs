@@ -28,6 +28,12 @@ export const routes = [
 		data: false,
 	},
 	{
+		pattern: "/books/{id}",
+		layouts: [l0],
+		page: () => import("./routes/books/[id].page.tsx"),
+		data: false,
+	},
+	{
 		pattern: "/intl/{lang}",
 		layouts: [l0],
 		page: () => import("./routes/intl/[lang]/(home).page.tsx"),

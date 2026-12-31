@@ -2,6 +2,7 @@
 // data. It knows of no renderer and reads nothing of the DOM: what it needs
 // of the browser is given to it, so it runs in a test as it is.
 import { parse } from "devalue";
+import { LOADS, type LoadedPage } from "./call.ts";
 import { ACTION } from "./form.ts";
 import { MARKUP_REVIVERS } from "./markup.ts";
 import { LoadedOutcome, RedirectOutcome, RefusedOutcome } from "./outcome.ts";
@@ -23,8 +24,42 @@ export interface LevelModule {
 	readonly head?: unknown;
 	readonly boundaryHead?: unknown;
 	readonly common?: object;
+	readonly load?: unknown;
 	readonly clientLoad?: unknown;
 	readonly clientBeforeLoad?: unknown;
+}
+
+/**
+ * Argument of a level's `load`, the load function that runs on either
+ * side: on the server for a document, and in the browser for a navigation
+ * and for a refetch. The browser hydrates a document with the data that
+ * the server's run returned, and does not run the function again.
+ *
+ * The function returns the level's data, `loaded()`, `redirect()`, or
+ * `refused()`. On the server, the data is serialized into the document. In
+ * the browser, the component receives the returned value as it is.
+ */
+export interface LoadContext<
+	Params = Readonly<Record<string, string>>,
+	Ctx = unknown,
+> {
+	/** The page's path parameters. */
+	params: Params;
+	/** The page's URL. */
+	url: URL;
+	/**
+	 * Signal that is aborted when the page is not going to be shown. On the
+	 * server, the request's signal (`ctx.request.abortSignal`), which is
+	 * `undefined` on a platform that does not report disconnects.
+	 */
+	signal: AbortSignal | undefined;
+	/**
+	 * The request's context on the server, as the level's hooks and
+	 * before-load functions left it, and `undefined` in the browser. A
+	 * server query takes the whole argument, and then works on both sides:
+	 * `search.run(c, input)`.
+	 */
+	ctx: Ctx | undefined;
 }
 
 /**
@@ -501,12 +536,12 @@ export function createClient(options: ClientOptions): Client {
 	const report = options.report ?? ((error: unknown) => console.error(error));
 
 	// The before-loads and the loads of the browser (`clientBeforeLoad`,
-	// `clientLoad`), for a page of which a level has one. The before-loads
-	// run first, one after the other from the outermost, and the loads
-	// after them, together. Nothing here waits for the server: a load that
-	// asks for its level's data does. Whoever started them says what the
-	// server answered (`settle`), or that it was not this page's data
-	// (`drop`).
+	// `clientLoad`, and a `load` of both sides), for a page of which a
+	// level has one. The before-loads run first, one after the other from
+	// the outermost, and the loads after them, together. Nothing here waits
+	// for the server: a load that asks for its level's data does. Whoever
+	// started them says what the server answered (`settle`), or that it was
+	// not this page's data (`drop`).
 	function loading(
 		levels: readonly LevelModule[],
 		url: URL,
@@ -514,13 +549,23 @@ export function createClient(options: ClientOptions): Client {
 		signal: AbortSignal | undefined,
 		// The server's answer, where it is here before the loads begin.
 		here?: PagePayload,
+		// Whether that answer is a document's, for which the server ran the
+		// loads of both sides: they do not run again, and their levels keep
+		// the data that came.
+		document = false,
+		// The page that is loaded, by its place in the routes: a query that
+		// a load calls with its argument is for that page.
+		route: string | number | undefined = here?.route,
 	) {
+		const both = (level: LevelModule) =>
+			!document && typeof level.load === "function" ? level.load : undefined;
 		if (
 			signal?.aborted ||
 			!levels.some(
 				(level) =>
 					typeof level.clientLoad === "function" ||
-					typeof level.clientBeforeLoad === "function",
+					typeof level.clientBeforeLoad === "function" ||
+					both(level),
 			)
 		) {
 			return undefined;
@@ -600,7 +645,8 @@ export function createClient(options: ClientOptions): Client {
 		})();
 
 		const results = levels.map((level, index) => {
-			const load = level.clientLoad;
+			const either = both(level);
+			const load = either ?? level.clientLoad;
 			if (typeof load !== "function") return undefined;
 
 			return before
@@ -613,6 +659,21 @@ export function createClient(options: ClientOptions): Client {
 						return undefined;
 					}
 
+					const loads: LoadedPage = {
+						route: typeof route === "number" ? route : undefined,
+						params,
+						url: url.href,
+					};
+					if (either) {
+						return (either as (context: unknown) => unknown)({
+							params,
+							url: new URL(url),
+							signal: own.signal,
+							ctx: undefined,
+							[LOADS]: loads,
+						} satisfies LoadContext & { [LOADS]: LoadedPage });
+					}
+
 					return (load as (context: unknown) => unknown)({
 						params,
 						url: new URL(url),
@@ -623,7 +684,8 @@ export function createClient(options: ClientOptions): Client {
 							need(true);
 							return server.then((payload) => payload.data[index] ?? {});
 						},
-					} satisfies ClientLoadContext);
+						[LOADS]: loads,
+					} satisfies ClientLoadContext & { [LOADS]: LoadedPage });
 				})
 				.then(
 					(value) => ({ value }),
@@ -847,7 +909,15 @@ export function createClient(options: ClientOptions): Client {
 			const at = url;
 			let loads = modules.then(
 				([layouts, page]) =>
-					loading([...layouts, page], at, found.params, signal),
+					loading(
+						[...layouts, page],
+						at,
+						found.params,
+						signal,
+						undefined,
+						false,
+						found.data,
+					),
 				() => undefined,
 			);
 
@@ -890,7 +960,15 @@ export function createClient(options: ClientOptions): Client {
 					modules = modulesOf(other);
 					loads = modules.then(
 						([layouts, page]) =>
-							loading([...layouts, page], at, got.params, signal),
+							loading(
+								[...layouts, page],
+								at,
+								got.params,
+								signal,
+								undefined,
+								false,
+								got.route,
+							),
 						() => undefined,
 					);
 				}
@@ -945,7 +1023,15 @@ export function createClient(options: ClientOptions): Client {
 		const levels = [...from.layouts, from.page];
 		// The loads of the browser are asked again as well, beside the
 		// server.
-		const started = loading(levels, url, from.payload.params, undefined);
+		const started = loading(
+			levels,
+			url,
+			from.payload.params,
+			undefined,
+			undefined,
+			false,
+			from.payload.route,
+		);
 
 		let payload: PagePayload;
 		const needed = found.found ? routes[found.data]?.data : false;
@@ -996,6 +1082,9 @@ export function createClient(options: ClientOptions): Client {
 					url,
 					got.params,
 					undefined,
+					undefined,
+					false,
+					got.route,
 				)?.settle(got);
 				if (settled && "redirect" in settled) {
 					return {
@@ -1086,6 +1175,7 @@ export function createClient(options: ClientOptions): Client {
 				payload.params,
 				undefined,
 				payload,
+				true,
 			)?.settle(payload);
 			if (settled && "redirect" in settled) {
 				const result = (await fresh(
@@ -1302,6 +1392,7 @@ export function createClient(options: ClientOptions): Client {
 				from.payload.params,
 				undefined,
 				from.payload,
+				true,
 			)?.settle(from.payload);
 			if (!settled || shown !== from) return undefined;
 			if ("redirect" in settled) {

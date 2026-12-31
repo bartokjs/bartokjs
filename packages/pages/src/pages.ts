@@ -56,6 +56,7 @@ import {
 	QUERY_SUFFIX,
 	type CallResult,
 } from "./call.ts";
+import type { LoadContext } from "./client.ts";
 import { paramsOfCall } from "./server-call-params.ts";
 import { ACTION, stillForms, withoutAction, type FormResult } from "./form.ts";
 import { documentMarkups, WHOLE_MARKUP } from "./markup.ts";
@@ -120,6 +121,13 @@ export interface LayoutModule<Component = unknown> {
 	 */
 	readonly serverLoad?: (ctx: any) => unknown;
 	/**
+	 * Load function that runs on either side (`LoadContext`): here for a
+	 * document, and in the browser for a navigation. It does not run for a
+	 * request of the page's data. A level has it alone, without a
+	 * `serverLoad` or a `clientLoad`.
+	 */
+	readonly load?: (context: any) => unknown;
+	/**
 	 * The browser's load function, which returns the level's data in the
 	 * browser, in place of the server's data (`ClientLoadContext`). The
 	 * server does not use it, and renders with the data that `serverLoad`
@@ -145,6 +153,7 @@ export interface PageModule<Component = unknown> {
 	readonly serverHooks?: unknown;
 	readonly renderOptions?: RenderOptionsOf;
 	readonly serverLoad?: (ctx: any) => unknown;
+	readonly load?: (context: any) => unknown;
 	readonly clientLoad?: (context: any) => unknown;
 }
 
@@ -860,6 +869,22 @@ export const LIST_HEADERS: Set<string> = new Set([
 
 type Settled = { value: unknown } | { error: unknown };
 
+// A load of both sides, held to what the browser can do with its result
+// as well: there a response is nobody's to send, and no other route is
+// tried.
+function onTheServer(load: (context: any) => unknown, options: PageOptions) {
+	return async (context: unknown) => {
+		const value = await load(context);
+		if (isReroute(value) || isAnswer(value)) {
+			throw new Error(
+				`A \`load\` of the page ${options.pattern} returned ${isReroute(value) ? "`NO_MATCH` or a rewrite" : "a response"}, which only a \`serverLoad\` can return: \`load\` also runs in the browser. Return data, \`loaded()\`, \`redirect()\`, or \`refused()\`.`,
+			);
+		}
+
+		return value;
+	};
+}
+
 async function settle(load: (ctx: any) => unknown, ctx: any): Promise<Settled> {
 	try {
 		return { value: await load(ctx) };
@@ -1057,10 +1082,28 @@ async function respond(
 		}
 	}
 
+	// A page that answers a form is where the form was sent from: the name
+	// of the server form is no part of the page's address.
+	const href = form ? withoutAction(hrefOf(ctx)) : hrefOf(ctx);
+
 	// All at once, and none of them rejects: one that nobody waits for
-	// would be an unhandled rejection.
+	// would be an unhandled rejection. A load of both sides is the server's
+	// for a document, and the browser's for everything else: a request for
+	// the page's data has nothing of its level.
 	const loads = levels.map((level) =>
-		level.serverLoad ? settle(level.serverLoad, ctx) : undefined,
+		level.serverLoad
+			? settle(level.serverLoad, ctx)
+			: level.load && mode === "page"
+				? settle(onTheServer(level.load, options), {
+						params: ctx.params,
+						url: new URL(href),
+						// Read when the load reads it: a signal costs a request.
+						get signal() {
+							return ctx.request.abortSignal as AbortSignal | undefined;
+						},
+						ctx,
+					} satisfies LoadContext)
+				: undefined,
 	);
 
 	// With the loads, for a document.
@@ -1129,9 +1172,6 @@ async function respond(
 	reportTheRest(loads, read + 1, ctx);
 
 	const { renderer } = options;
-	// A page that answers a form is where the form was sent from: the name
-	// of the server form is no part of the page's address.
-	const href = form ? withoutAction(hrefOf(ctx)) : hrefOf(ctx);
 	let threw = false;
 	// What the plugins have for this document: asked once, however many
 	// times the page is rendered.
