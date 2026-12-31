@@ -5,6 +5,11 @@ name: Load benchmark
 #
 #   gh workflow run bench.yml
 #   gh workflow run bench.yml -f rounds=3 -f only=bartok-plain,fastify
+#   gh workflow run bench.yml -f only=bartok-plain,bartok-uws,bartok-bun,hono-bun-fast-jwt,elysia-bun-fast-jwt
+#
+# The memory of the same servers is measured after the load
+# (`tests/realworld/load/memory.ts`), at a rate that the slowest server on
+# the slowest runner keeps up with, and not at all with `memory_rate=0`.
 #
 # A runner is a shared machine with four cores, which the load and the server
 # share, and its processor is not the same from one run to the next. So the
@@ -25,6 +30,9 @@ on:
       warm:
         description: Requests before those, which do not count
         default: "20000"
+      memory_rate:
+        description: Requests a second while memory is measured, or 0 to leave that out
+        default: "4000"
 
 permissions:
   contents: read
@@ -97,6 +105,17 @@ jobs:
           --requests "$REQUESTS" --warm "$WARM"
           | tee "$RUNNER_TEMP/load.md"
 
+      - name: Measure the memory
+        if: ${{ inputs.memory_rate != '0' }}
+        shell: bash
+        working-directory: tests/realworld
+        env:
+          ONLY: ${{ inputs.only }}
+          RATE: ${{ inputs.memory_rate }}
+        run: >-
+          node load/memory.ts --only "$ONLY" --rate "$RATE"
+          | tee "$RUNNER_TEMP/memory.md"
+
       - name: Write the report to the run's summary
         if: always()
         run: |
@@ -106,4 +125,10 @@ jobs:
             echo "$(lscpu | sed -n 's/^Model name: *//p'), $(nproc) cores, Linux $(uname -r), at ${GITHUB_SHA}."
             echo
             cat "$RUNNER_TEMP/load.md"
+            if [ -f "$RUNNER_TEMP/memory.md" ]; then
+              echo
+              echo "## Its memory"
+              echo
+              cat "$RUNNER_TEMP/memory.md"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
