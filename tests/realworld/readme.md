@@ -6,7 +6,7 @@ All 19 routes of the API are there, and the API tests pass.
 
 The same API is here three times more, each written the way its framework is meant to be used: on [Fastify](https://fastify.dev) in `fastify/`, on [Hono](https://hono.dev) in `hono/`, and on [Elysia](https://elysiajs.com) in `elysia/`. They use the same store and pass the same tests, so that the four can be read side by side and measured under the same load.
 
-See [Results under load](results.md) for how the four compare on Node.
+See [Benchmark results](results.md) for how the four compare on Node and on Bun.
 
 ```sh
 pnpm build                                   # the app imports the built package
@@ -88,7 +88,7 @@ It starts a server with a filled store for the app on Bartok with each of its tw
 
 Every server is given the same requests, and the same number of them, as fast as it takes them. The load has writes in it, so a run for a fixed time would give a faster server more requests, a larger store to answer from, and with that a lower number than it earned. Since the requests are the same, the answers have to be: the run fails when a server answers with a 5xx, when the load tool could not reach it, or when its count of a status is more than half a percent of the requests away from the first server's. (The apps on Bartok and on Elysia take a path with a slash at its end, and the one on Bartok says 405 where the others say 404; that is 0.4% of the load.) The servers take turns in another order in each round. `fastify-plain-json` is the app on Fastify without its response schemas, so that it writes JSON with `JSON.stringify` like the app on Bartok; it runs only when asked for.
 
-Four more run only when asked for, on Bun: `bartok-bun` is the app on Bartok behind the adapter for Bun's own server, `bartok-node-on-bun` is the same app behind the Node adapter, so that the two adapters can be told apart from the two runtimes, `hono-bun` is the app on Hono on Bun's own server, and `elysia-bun` is the app on Elysia there. `hono-fast-jwt` and `hono-bun-fast-jwt` are the app on Hono with its tokens made and checked by `fast-jwt`, as the apps on Bartok and on Fastify do it, in place of Hono's own helpers, which use Web Crypto and cost several times as much. `elysia-fast-jwt` and `elysia-bun-fast-jwt` are the same for the app on Elysia, in place of `@elysia/jwt`, which goes through Web Crypto too. They run only when asked for as well. So does `bartok-uws`, the app on Bartok on [uWebSockets.js](https://github.com/uNetworking/uWebSockets.js) with `@bartokjs/uwebsockets`, which runs on Node alone.
+Four more run only when asked for, on Bun: `bartok-bun` is the app on Bartok behind the adapter for Bun's own server, `bartok-node-on-bun` is the same app behind the Node adapter, so that the two adapters can be told apart from the two runtimes, `hono-bun` is the app on Hono on Bun's own server, and `elysia-bun` is the app on Elysia there. `fastify-bun` and `fastify-bun-plain-json` are the app on Fastify on Bun, with and without its response schemas: Fastify has no server of Bun's own, so it runs on Bun's `node:http` there. `hono-fast-jwt` and `hono-bun-fast-jwt` are the app on Hono with its tokens made and checked by `fast-jwt`, as the apps on Bartok and on Fastify do it, in place of Hono's own helpers, which use Web Crypto and cost several times as much. `elysia-fast-jwt` and `elysia-bun-fast-jwt` are the same for the app on Elysia, in place of `@elysia/jwt`, which goes through Web Crypto too. They run only when asked for as well. So does `bartok-uws`, the app on Bartok on [uWebSockets.js](https://github.com/uNetworking/uWebSockets.js) with `@bartokjs/uwebsockets`, which runs on Node alone.
 
 And four on Deno, which has to be on the `PATH`: `bartok-deno` is the app on Bartok behind the adapter for Deno's own server, `bartok-node-on-deno` is the same app behind the Node adapter, `hono-deno` is the app on Hono on Deno's own server, and `hono-deno-fast-jwt` is that with the tokens of `fast-jwt`. The apps on Fastify and on Elysia are not run there. Neither are the API tests: on Deno, what says that the servers answer alike is the load itself, status by status.
 
@@ -103,9 +103,9 @@ gh workflow run bench.yml
 gh workflow run bench.yml -f rounds=3 -f only=bartok-plain,fastify
 ```
 
-The workflow `bench.yml` runs `load/run.ts` on one of GitHub's hosted runners and writes the report to the run's summary. It's started by hand only. Its defaults are five rounds of the servers on Node, with `fastify-plain-json`, `hono-fast-jwt`, and `elysia-fast-jwt`.
+The workflow `bench.yml` runs `load/run.ts` on one of GitHub's hosted runners and writes the report to the run's summary. It's started by hand only. Its defaults are five rounds of the servers on Node, with `fastify-plain-json`, `hono-fast-jwt`, and `elysia-fast-jwt`. After the load, it measures the memory of the same servers with `load/memory.ts` (`-f memory_rate=0` leaves that out), and the startup time of each framework on Node and on Bun with `measure/cold-start.ts` (`-f starts=0` leaves that out).
 
-A runner has four virtual CPUs, which the server and Vegeta share, and its processor model changes from run to run. Requests a second from two runs can't be compared. Compare the servers within one run, and start several runs to see how far the ratios between them move. See [Results under load](results.md) for six runs of 2026-12-23.
+A runner has four virtual CPUs, which the server and Vegeta share, and its processor model changes from run to run. Requests a second from two runs can't be compared. Compare the servers within one run, and start several runs to see how far the ratios between them move. See [Benchmark results](results.md) for six runs of 2026-12-31.
 
 ### Memory
 

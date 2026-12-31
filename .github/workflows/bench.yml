@@ -5,6 +5,14 @@ name: Load benchmark
 #
 #   gh workflow run bench.yml
 #   gh workflow run bench.yml -f rounds=3 -f only=bartok-plain,fastify
+#   gh workflow run bench.yml -f only=bartok-plain,bartok-uws,bartok-bun,hono-bun-fast-jwt,elysia-bun-fast-jwt
+#
+# The memory of the same servers is measured after the load
+# (`tests/realworld/load/memory.ts`), at a rate that the slowest server on
+# the slowest runner keeps up with, and not at all with `memory_rate=0`.
+# After that it says how long each framework takes to start
+# (`tests/realworld/measure/cold-start.ts`), on Node and on Bun, and not at
+# all with `starts=0`.
 #
 # A runner is a shared machine with four cores, which the load and the server
 # share, and its processor is not the same from one run to the next. So the
@@ -25,6 +33,12 @@ on:
       warm:
         description: Requests before those, which do not count
         default: "20000"
+      memory_rate:
+        description: Requests a second while memory is measured, or 0 to leave that out
+        default: "4000"
+      starts:
+        description: Starts of each program whose time is measured, or 0 to leave that out
+        default: "20"
 
 permissions:
   contents: read
@@ -97,6 +111,36 @@ jobs:
           --requests "$REQUESTS" --warm "$WARM"
           | tee "$RUNNER_TEMP/load.md"
 
+      - name: Measure the memory
+        if: ${{ inputs.memory_rate != '0' }}
+        shell: bash
+        working-directory: tests/realworld
+        env:
+          ONLY: ${{ inputs.only }}
+          RATE: ${{ inputs.memory_rate }}
+        run: >-
+          node load/memory.ts --only "$ONLY" --rate "$RATE"
+          | tee "$RUNNER_TEMP/memory.md"
+
+      # Every program of `measure/cold-start.ts` but those on Deno.
+      - name: Measure the start
+        if: ${{ inputs.starts != '0' }}
+        shell: bash
+        working-directory: tests/realworld
+        env:
+          STARTS: ${{ inputs.starts }}
+          ONLY: >-
+            none,hello-bartok,hello-fastify,hello-hono,hello-elysia,
+            bartok,fastify,hono,elysia,
+            none-bundled,hello-bartok-bundled,hello-fastify-bundled,
+            hello-hono-bundled,hello-elysia-bundled,
+            bartok-bundled,fastify-bundled,hono-bundled,elysia-bundled,
+            none-bun,hello-bartok-bun,hello-fastify-bun,hello-hono-bun,
+            hello-elysia-bun,bartok-bun,fastify-bun,hono-bun,elysia-bun
+        run: >-
+          node measure/cold-start.ts --runs "$STARTS" --only "${ONLY// /}"
+          | tee "$RUNNER_TEMP/start.md"
+
       - name: Write the report to the run's summary
         if: always()
         run: |
@@ -106,4 +150,16 @@ jobs:
             echo "$(lscpu | sed -n 's/^Model name: *//p'), $(nproc) cores, Linux $(uname -r), at ${GITHUB_SHA}."
             echo
             cat "$RUNNER_TEMP/load.md"
+            if [ -f "$RUNNER_TEMP/memory.md" ]; then
+              echo
+              echo "## Its memory"
+              echo
+              cat "$RUNNER_TEMP/memory.md"
+            fi
+            if [ -f "$RUNNER_TEMP/start.md" ]; then
+              echo
+              echo "## Its start"
+              echo
+              cat "$RUNNER_TEMP/start.md"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

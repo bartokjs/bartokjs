@@ -289,11 +289,11 @@ export default function HomePage(props: Level["props"]) {
 						<h2>Performant</h2>
 						<p>
 							Under realistic load, Bartok performs as well as or better than
-							the fastest frameworks on Node and Bun, in both throughput and
-							memory usage.
+							Fastify on Node and Elysia on Bun, in both throughput and memory
+							usage.
 						</p>
 						<p>
-							For even more throughput on Node, the same app can run on{" "}
+							For about 20% more throughput on Node, the same app can run on{" "}
 							<a href={`${REPOSITORY}/tree/main/packages/uwebsockets`}>
 								uWebSockets.js
 							</a>
@@ -302,7 +302,7 @@ export default function HomePage(props: Level["props"]) {
 						<p>
 							See{" "}
 							<a href={`${REPOSITORY}/blob/main/tests/realworld/results.md`}>
-								Results under load
+								Benchmark results
 							</a>{" "}
 							for the numbers, how they were measured, and their limits.
 						</p>

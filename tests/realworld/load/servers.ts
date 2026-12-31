@@ -152,6 +152,22 @@ const ALL: Variant[] = [
 		env: { RESPONSE_SCHEMAS: "off" },
 		extra: true,
 	},
+	{
+		name: "fastify-bun",
+		title: "Fastify on Bun",
+		file: "server-fastify.ts",
+		env: {},
+		extra: true,
+		onBun: true,
+	},
+	{
+		name: "fastify-bun-plain-json",
+		title: "Fastify on Bun without response schemas",
+		file: "server-fastify.ts",
+		env: { RESPONSE_SCHEMAS: "off" },
+		extra: true,
+		onBun: true,
+	},
 ];
 
 /**
