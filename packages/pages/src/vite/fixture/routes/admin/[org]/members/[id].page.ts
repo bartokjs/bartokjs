@@ -6,16 +6,16 @@ type Level = Levels["admin/[org]/members/[id].page"];
 
 // A page with hooks of its own, which run after those of its layouts.
 export const serverHooks = chain<Level["outside"]>().derive("stamp", (ctx) => {
-	void [ctx.params.org, ctx.params.id, ctx.locals.org.id, ctx.region];
+	void [ctx.params.org, ctx.params.id, ctx.region];
 	return "stamped";
 });
 
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx, params, locals }: Level["serverLoad"]) {
 	return {
-		member: `${ctx.params.org}/${ctx.params.id}`,
+		member: `${params.org}/${params.id}`,
 		stamp: ctx.stamp,
-		by: ctx.locals.user.name,
-		at: ctx.locals.org.site,
+		by: locals.user.name,
+		at: locals.org.site,
 	};
 }
 

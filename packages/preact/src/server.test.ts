@@ -6,13 +6,21 @@ import {
 	stillRefetch,
 	type Part,
 	type Reach,
+	type RequestContext,
 	type Scripts,
 } from "@bartokjs/pages/renderer";
 import { h, type ComponentChildren, type VNode } from "preact";
 import { lazy, Suspense, use } from "preact/compat";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import { renderToString } from "preact-render-to-string";
-import { useLocation, useParams, usePattern, within } from "./context.ts";
+import {
+	useLocation,
+	useParams,
+	usePattern,
+	useRequestContext,
+	useServices,
+	within,
+} from "./context.ts";
 import type { Component } from "./nest.ts";
 import { renderer as waiting } from "./server-suspense.ts";
 import { renderer } from "./server.ts";
@@ -24,6 +32,7 @@ const reach = (): Reach => ({
 	navigation: stillNavigation("http://app.test/here"),
 	forms: stillForms(undefined),
 	refetch: stillRefetch(),
+	services: {},
 	markups: stillMarkups(),
 	params: { slug: "here" },
 	pattern: "/links/{slug}",
@@ -120,6 +129,7 @@ describe("where a component is", () => {
 						navigation: stillNavigation("http://app.test/here?a=1#part"),
 						forms: stillForms(undefined),
 						refetch: stillRefetch(),
+						services: {},
 						markups: stillMarkups(),
 						params: {},
 						pattern: "",
@@ -195,6 +205,50 @@ describe("where a component is", () => {
 		// than the one that it was written for.
 		expect(having("http://app.test/404?from=build")).toBe(
 			"<p>/here as /404?from=build</p>",
+		);
+	});
+	test("has the request's context where the server renders, and none in a browser", () => {
+		type Mine = RequestContext & { user: string };
+		const seen: unknown[] = [];
+		const Asking = (): VNode<any> => {
+			const ctx = useRequestContext<Mine>();
+			expectTypeOf(ctx).toEqualTypeOf<Mine | undefined>();
+			seen.push(ctx);
+			return h("p", null, ctx ? "server" : "browser");
+		};
+
+		// On the server, the reach has the context of the request.
+		const context = { user: "ada" } as Mine;
+		expect(renderToString(within({ ...reach(), context }, h(Asking, {})))).toBe(
+			"<p>server</p>",
+		);
+		// In the browser, it has none, and neither has a component outside a
+		// page.
+		expect(renderToString(within(reach(), h(Asking, {})))).toBe(
+			"<p>browser</p>",
+		);
+		expect(renderToString(h(Asking, {}))).toBe("<p>browser</p>");
+		expect(seen).toEqual([context, undefined, undefined]);
+		expectTypeOf<ReturnType<typeof useRequestContext>>().toEqualTypeOf<
+			RequestContext | undefined
+		>();
+	});
+	test("has the services of the side that renders, and throws outside a page", () => {
+		type Mine = { api: { name: string } };
+		const Asking = (): VNode<any> => {
+			const services = useServices<Mine>();
+			expectTypeOf(services).toEqualTypeOf<Mine>();
+			return h("p", null, services.api.name);
+		};
+
+		// The reach has those of the request on the server, and those that
+		// `start()` made in the browser.
+		const services: Mine = { api: { name: "of the request" } };
+		expect(
+			renderToString(within({ ...reach(), services }, h(Asking, {}))),
+		).toBe("<p>of the request</p>");
+		expect(() => renderToString(h(Asking, {}))).toThrow(
+			"useServices() was called outside a page",
 		);
 	});
 	test("has the pattern of its own page's path where it is said, and the reach's otherwise", () => {

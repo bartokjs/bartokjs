@@ -5,7 +5,7 @@ import type { Levels } from "../../routes.gen.ts";
 type Level = Levels["links/(links).page"];
 
 // Runs in the browser, each time the page is shown.
-export async function clientLoad({ signal }: Level["client"]) {
+export async function clientLoad({ signal }: Level["clientLoad"]) {
 	return {
 		links: await fetchLinks(signal),
 		loadedAt: new Date().toISOString(),

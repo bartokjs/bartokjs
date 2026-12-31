@@ -5,6 +5,7 @@ import { chain, plugin, type PathParams } from "bartokjs";
 import {
 	page,
 	reserved,
+	type ServerLoadContext,
 	type CtxOf,
 	type DataOf,
 	type HeadOf,
@@ -30,40 +31,43 @@ const ap2 = () => import("./routes/[...notFound].page.tsx?assets");
 
 /**
  * The types of each page and layout: the context that its hooks start from
- * (`chain<Levels["layout"]["outside"]>()`), the context of its before-load
- * and of its load, its component's props, and its `head`.
+ * (`chain<Levels["layout"]["outside"]>()`), the context after them (`ctx`),
+ * the argument of each load function and before-load function that it has,
+ * by the function's name, its component's props, and its `head`.
  */
 export interface Levels {
 	"layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
-		before: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: {};
 		head: HeadOf<Levels["layout"]["props"], PathParams<"/">>;
 	};
 	"docs/layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/docs"> };
-		before: CtxOf<typeof base> & { params: PathParams<"/docs"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/docs"> };
 		props: Levels["layout"]["props"] & DataOf<typeof l1.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"/docs">, Levels["docs/layout"]["ctx"], {}>;
 		head: HeadOf<Levels["docs/layout"]["props"], PathParams<"/docs">>;
 	};
 	"(home).page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p0.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"/">, Levels["(home).page"]["ctx"], {}>;
 		head: HeadOf<Levels["(home).page"]["props"], PathParams<"/">>;
 	};
 	"docs/[...path].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/docs{+path}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/docs{+path}"> };
 		props: Levels["docs/layout"]["props"] & DataOf<typeof p1.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"/docs{+path}">, Levels["docs/[...path].page"]["ctx"], {}>;
 		head: HeadOf<Levels["docs/[...path].page"]["props"], PathParams<"/docs{+path}">>;
 	};
 	"[...notFound].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p2.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"{+notFound}">, Levels["[...notFound].page"]["ctx"], {}>;
 		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
 	};
 }

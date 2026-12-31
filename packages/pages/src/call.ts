@@ -4,6 +4,13 @@
 import { parse, stringify } from "devalue";
 import type { FormIssue } from "./form.ts";
 import { MARKUP_REVIVERS } from "./markup.ts";
+import type {
+	BeforeLoadContext,
+	ClientLoadContext,
+	LoadContext,
+} from "./client.ts";
+import type { ServerBeforeLoadContext, ServerLoadContext } from "./pages.ts";
+import type { RequestContext } from "./renderer.ts";
 import { showThrown, type Thrown } from "./thrown.ts";
 
 /** Prefix of every server function's path. */
@@ -241,15 +248,51 @@ declare const QUERY: unique symbol;
  * A server function that reads something, and that the browser calls.
  * `serverQuery()` returns one. It works like a `ServerMutation`, except
  * for the request, which is a GET, so that the response can be cached.
+ *
+ * Unlike a mutation, a query can be called on the server too, with a
+ * request context (`run()`).
  */
 export interface ServerQuery<Input = undefined, Data = unknown> {
 	(...args: CallArgs<Input>): Promise<Data>;
 	/**
 	 * Returns the same function, called for the page at `address` (see
 	 * `ServerMutation`). A query that is called with the address's query
-	 * string has a URL of its own for each query string.
+	 * string has a URL of its own for each query string. Only the browser
+	 * can call it.
 	 */
 	at(address: string): (...args: CallArgs<Input>) => Promise<Data>;
+	/**
+	 * Calls the query from code that runs on both sides: a component, with
+	 * `search.run(useRequestContext(), { text })`, or a load function, with
+	 * its own argument, `search.run(c, { text })`, as a `beforeLoad` does.
+	 *
+	 * On the server, `from` is the argument of a load function or of a
+	 * before-load function, which has the context of the request that is
+	 * being handled, or that context itself, from a hook or a renderer's
+	 * `useRequestContext()`. The call is a request into the app itself, without the
+	 * network (Bartok's `selfFetch()`), with the user's cookies. So the
+	 * query's layouts guard it and its schema validates the argument, as for
+	 * a call from the browser, and the promise resolves and rejects in the
+	 * same way. The path parameters are those of the request that the
+	 * context belongs to. A redirect rejects the call, and nothing follows
+	 * it. `run()` throws on the server without a context.
+	 *
+	 * In the browser, with `undefined`, `run()` is the plain call, for the
+	 * page that is shown. With the argument of a `load`, a `beforeLoad`, or a
+	 * `clientLoad`, the call is for the page that the function loads, which during a
+	 * navigation is not yet the page that is shown.
+	 */
+	run(
+		from:
+			| RequestContext
+			| ServerLoadContext<any, any, any>
+			| ServerBeforeLoadContext<any, any, any>
+			| LoadContext<any, any, any>
+			| BeforeLoadContext<any, any, any>
+			| ClientLoadContext<any, any, any>
+			| undefined,
+		...args: CallArgs<Input>
+	): Promise<Data>;
 	readonly [QUERY]?: true;
 }
 
@@ -274,6 +317,23 @@ export interface Caller {
 	fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
+/**
+ * Name of the property of a load function's argument, in the browser, that
+ * has the page that the function loads. A query that is given the argument
+ * (`run(c, input)`) is called for that page.
+ */
+export const LOADS = "~loads";
+
+/** The page that a load function of the browser loads. */
+export interface LoadedPage {
+	/** The page's index in the routes. */
+	route: number | undefined;
+	/** The page's path parameters. */
+	params: Readonly<Record<string, string>>;
+	/** The page's URL. */
+	url: string;
+}
+
 let caller: Caller | undefined;
 
 /**
@@ -295,13 +355,22 @@ function started(): Caller {
 	return caller;
 }
 
-// Asks the server and makes of its answer what the call gives, or what it
-// is rejected with.
-async function ask(
-	from: Caller,
+/**
+ * Sends a call's request, and returns the call's result from the response,
+ * or throws what the call is rejected with.
+ *
+ * @param from What sends the request, the URL that a redirect is resolved
+ * against, and where a redirect goes.
+ * @param other Returns what the call is rejected with when the response is
+ * not a server function's. By default, a `ServerCallError` with the
+ * response's status code.
+ */
+export async function ask(
+	from: Pick<Caller, "fetch" | "url" | "go">,
 	url: string,
 	init: RequestInit,
 	options: CallOptions,
+	other: (status: number) => Error = (status) => new ServerCallError(status),
 ): Promise<unknown> {
 	if (options.signal) init.signal = options.signal;
 
@@ -330,7 +399,7 @@ async function ask(
 		value === null ||
 		typeof (value as { pages?: unknown }).pages !== "string"
 	) {
-		throw new ServerCallError(status);
+		throw other(status);
 	}
 
 	const answer = value as
@@ -475,35 +544,62 @@ export function query(
 	under?: readonly number[],
 ): ServerQuery<any, any> {
 	const calling =
-		(address?: string) =>
+		(address?: string, page?: LoadedPage) =>
 		async (input?: unknown, options: CallOptions = {}) => {
-			const from = started();
-			const text = input === undefined ? "" : stringify(input);
+			const shown = started();
+			// For the page that a load loads, where the call was given one:
+			// the page that is shown is the one that a navigation leaves.
+			const from: Caller = page
+				? {
+						...shown,
+						route: () => page.route,
+						params: () => page.params,
+						url: () => page.url,
+					}
+				: shown;
 			const { params, search } = placeOf(from, prefix, under, address);
-			const path = callPath(id) + "/" + callKey(params + text) + QUERY_SUFFIX;
-			// What is asked without what the query is called with.
-			const bare = path + queryOf("", params, search);
-			if (text === "") {
-				return ask(
-					from,
-					bare,
-					{ method: "GET", headers: { accept: "application/json" } },
-					options,
-				);
-			}
-
-			const url = path + queryOf(text, params, search);
-			return ask(
-				from,
-				url.length > LONGEST ? bare : url,
-				url.length > LONGEST
-					? { method: "POST", headers: SENT, body: text }
-					: { method: "GET", headers: { accept: "application/json" } },
-				options,
-			);
+			return ask(from, ...queryRequest(id, input, params, search), options);
 		};
 
-	return Object.assign(calling(), {
+	const call = calling();
+	return Object.assign(call, {
 		at: (address: string) => calling(address),
+		// There is no request context in a browser: what is given is a
+		// load's argument, or nothing.
+		run: (from: unknown, input?: unknown, options?: CallOptions) => {
+			const page = (from as { [LOADS]?: LoadedPage } | undefined)?.[LOADS];
+			return page
+				? calling(undefined, page)(input, options)
+				: call(input, options);
+		},
 	});
+}
+
+/**
+ * Returns the request of a query's call: its URL, without an origin, and
+ * what `fetch` is given with it.
+ *
+ * @param params The path parameters that the call sends, serialized, or the
+ * empty string.
+ * @param search The query string that the call sends beside its own
+ * parameters, or the empty string.
+ */
+export function queryRequest(
+	id: string,
+	input: unknown,
+	params: string,
+	search: string,
+): [url: string, init: RequestInit] {
+	const text = input === undefined ? "" : stringify(input);
+	const path = callPath(id) + "/" + callKey(params + text) + QUERY_SUFFIX;
+	// What is asked without what the query is called with.
+	const bare = path + queryOf("", params, search);
+	if (text === "") {
+		return [bare, { method: "GET", headers: { accept: "application/json" } }];
+	}
+
+	const url = path + queryOf(text, params, search);
+	return url.length > LONGEST
+		? [bare, { method: "POST", headers: SENT, body: text }]
+		: [url, { method: "GET", headers: { accept: "application/json" } }];
 }

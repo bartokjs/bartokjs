@@ -3,7 +3,7 @@ import type { Levels } from "../../routes.react.gen.ts";
 
 type Level = Levels["page-params/[param].page"];
 
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
 	return { param: ctx.params.param };
 }
 

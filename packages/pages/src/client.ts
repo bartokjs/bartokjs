@@ -2,13 +2,21 @@
 // data. It knows of no renderer and reads nothing of the DOM: what it needs
 // of the browser is given to it, so it runs in a test as it is.
 import { parse } from "devalue";
+import { LOADS, type LoadedPage } from "./call.ts";
 import { ACTION } from "./form.ts";
 import { MARKUP_REVIVERS } from "./markup.ts";
-import { LoadedOutcome, RedirectOutcome, RefusedOutcome } from "./outcome.ts";
+import {
+	isReroute,
+	LoadedOutcome,
+	RedirectOutcome,
+	RefusedOutcome,
+} from "./outcome.ts";
 import {
 	dataPath,
+	DECLINED,
 	isPayload,
 	payloadWithoutData,
+	renderedUrlOf,
 	TRAILING_SLASH,
 	withoutTrailingSlash,
 	type PagePayload,
@@ -23,8 +31,132 @@ export interface LevelModule {
 	readonly head?: unknown;
 	readonly boundaryHead?: unknown;
 	readonly common?: object;
+	readonly load?: unknown;
 	readonly clientLoad?: unknown;
+	readonly beforeLoad?: unknown;
 	readonly clientBeforeLoad?: unknown;
+}
+
+/**
+ * The `fetch` in the argument of a load function or a before-load
+ * function. Takes the same arguments as `fetch`.
+ *
+ * A URL without an origin is resolved against the page's URL, on both
+ * sides. On the server, a request to the app's own origin is sent into the
+ * app without the network (Bartok's `selfFetch()`), with the `Cookie`,
+ * `Authorization`, and `Accept-Language` headers of the request that is
+ * being handled, and a request to another origin goes to the real `fetch`.
+ * In the browser, it is the browser's `fetch`, and a request without a
+ * signal of its own is aborted when the page is not going to be shown.
+ */
+export type PageFetch = (
+	input: string | URL | Request,
+	init?: RequestInit,
+) => Promise<Response>;
+
+/**
+ * Argument of a level's `load`, the load function that runs on either
+ * side: on the server for a document, and in the browser for a navigation
+ * and for a refetch. The browser hydrates a document with the data that
+ * the server's run returned, and does not run the function again.
+ *
+ * The function returns the level's data, `loaded()`, `redirect()`,
+ * `refused()`, `NO_MATCH`, or `rewrite()`. On the server, the data is
+ * serialized into the document. In the browser, the component receives the
+ * returned value as it is.
+ */
+export interface LoadContext<
+	Params = Readonly<Record<string, string>>,
+	Ctx = unknown,
+	Locals = object,
+	Services = object,
+> {
+	/** The page's path parameters. */
+	params: Params;
+	/** The page's URL. */
+	url: URL;
+	/**
+	 * Signal that is aborted when the page is not going to be shown. On the
+	 * server, the request's signal (`ctx.request.abortSignal`), which is
+	 * `undefined` on a platform that does not report disconnects.
+	 */
+	signal: AbortSignal | undefined;
+	/**
+	 * A `fetch` that works the same on both sides: On the server, a request
+	 * to the app itself is sent into the app without the network, with the
+	 * visitor's cookies. The typed client accepts it as its `fetch`.
+	 */
+	fetch: PageFetch;
+	/**
+	 * The app's services, by their names: the request's on the server, and
+	 * the browser's in the browser. It has the services that both sides
+	 * have. See `serverServices` and `clientServices` of the routes plugin.
+	 */
+	services: Services;
+	/**
+	 * The request's context on the server, as the hooks of the level and
+	 * of the layouts outside it left it, and `undefined` in the browser. A
+	 * server query takes the whole argument, and then works on both sides:
+	 * `search.run(c, input)`.
+	 */
+	ctx: Ctx | undefined;
+	/**
+	 * Values that the before-load functions of both sides (`beforeLoad`)
+	 * returned: the level's own layout's, and those of the layouts outside
+	 * it. They are the values of the side that the function runs on, and
+	 * are not serialized.
+	 */
+	locals: Locals;
+}
+
+/**
+ * Argument of a layout's `beforeLoad`, the before-load function that runs
+ * on either side: on the server for a document, and in the browser for a
+ * navigation and for a refetch. It runs before any `load`, after the
+ * `beforeLoad`s of the outer layouts, and not again when the browser
+ * hydrates a document.
+ *
+ * The function's return value is in the `locals` of the `beforeLoad`s
+ * further in, and of every `load` from its own level inward. It can return
+ * `redirect()`, `refused()`, which is a failure of its level, `NO_MATCH`,
+ * and `rewrite()`.
+ */
+export interface BeforeLoadContext<
+	Params = Readonly<Record<string, string>>,
+	Ctx = unknown,
+	Locals = object,
+	Services = object,
+> {
+	/** The page's path parameters. */
+	params: Params;
+	/** The page's URL. */
+	url: URL;
+	/**
+	 * Signal that is aborted when the page is not going to be shown. On the
+	 * server, the request's signal (`ctx.request.abortSignal`), which is
+	 * `undefined` on a platform that does not report disconnects.
+	 */
+	signal: AbortSignal | undefined;
+	/**
+	 * A `fetch` that works the same on both sides: On the server, a request
+	 * to the app itself is sent into the app without the network, with the
+	 * visitor's cookies. The typed client accepts it as its `fetch`.
+	 */
+	fetch: PageFetch;
+	/**
+	 * The app's services, by their names: the request's on the server, and
+	 * the browser's in the browser. It has the services that both sides
+	 * have. See `serverServices` and `clientServices` of the routes plugin.
+	 */
+	services: Services;
+	/**
+	 * The request's context on the server, as the layout's hooks left it,
+	 * and `undefined` in the browser. A server query takes the whole
+	 * argument, and then works on both sides: `me.run(c)`.
+	 */
+	ctx: Ctx | undefined;
+	/** Values that the `beforeLoad`s of the outer layouts returned. */
+	locals: Locals;
 }
 
 /**
@@ -41,6 +173,7 @@ export interface ClientLoadContext<
 	Params = Readonly<Record<string, string>>,
 	ServerData = object,
 	Locals = object,
+	Services = object,
 > {
 	/** The page's path parameters. */
 	params: Params;
@@ -48,6 +181,17 @@ export interface ClientLoadContext<
 	url: URL;
 	/** Signal that is aborted when the page is not going to be shown. */
 	signal: AbortSignal;
+	/**
+	 * The browser's `fetch`. A URL without an origin is resolved against
+	 * the page's URL, and a request without a signal of its own is aborted
+	 * with `signal`.
+	 */
+	fetch: PageFetch;
+	/**
+	 * The browser's services, by their names: what the factories of
+	 * `clientServices` returned when the app started.
+	 */
+	services: Services;
 	/**
 	 * Values that the browser's before-load functions (`clientBeforeLoad`)
 	 * returned: the level's own, and those of the layouts outside it.
@@ -102,6 +246,7 @@ export interface ClientLoadContext<
 export interface ClientBeforeLoadContext<
 	Params = Readonly<Record<string, string>>,
 	Locals = object,
+	Services = object,
 > {
 	/** The page's path parameters. */
 	params: Params;
@@ -109,6 +254,17 @@ export interface ClientBeforeLoadContext<
 	url: URL;
 	/** Signal that is aborted when the page is not going to be shown. */
 	signal: AbortSignal;
+	/**
+	 * The browser's `fetch`. A URL without an origin is resolved against
+	 * the page's URL, and a request without a signal of its own is aborted
+	 * with `signal`.
+	 */
+	fetch: PageFetch;
+	/**
+	 * The browser's services, by their names: what the factories of
+	 * `clientServices` returned when the app started.
+	 */
+	services: Services;
 	/** Values that the `clientBeforeLoad`s of the outer layouts returned. */
 	locals: Locals;
 }
@@ -139,17 +295,27 @@ export interface ClientRoute {
 	 * a load function. `"asked"` when every such level also has a
 	 * `clientLoad`. The request is then sent when one of them calls
 	 * `serverData()`, and not at all when none does. `"waits"` when a layout
-	 * has a `clientBeforeLoad`. The request is then sent after the
-	 * `clientBeforeLoad`s have let the page continue.
+	 * has a `clientBeforeLoad` or a `beforeLoad`. The request is then sent
+	 * after those have let the page continue.
 	 */
 	readonly data: boolean | "asked" | "waits";
 }
 
 /** Finds the page for a path: its index in the routes, and its parameters. */
-export type Find = (
-	method: string,
-	path: string,
-) =>
+export type Find = {
+	(method: string, path: string): Found;
+	/**
+	 * Finds the page for a path as if the pages in `declined` did not exist:
+	 * the next page that matches the path, after a load function or a
+	 * before-load function returned `NO_MATCH` in the browser. Without it,
+	 * the client matches the pages' patterns with Bartok's route matcher,
+	 * which it imports when the first page declines.
+	 */
+	next?: (path: string, declined: ReadonlySet<number>) => Found;
+};
+
+/** What a `Find` returns. */
+export type Found =
 	| { found: true; data: number; params: Readonly<Record<string, string>> }
 	| { found: false };
 
@@ -228,6 +394,24 @@ export interface Shown {
 	layouts: readonly LevelModule[];
 	page: LevelModule;
 	payload: PagePayload;
+	/**
+	 * Where the page was found, when a load function or a before-load
+	 * function sent the lookup on in the browser, with `NO_MATCH` or
+	 * `rewrite()`. The page's data is requested from there again.
+	 */
+	place?: Place;
+}
+
+/**
+ * Where a page is looked for after a load function or a before-load
+ * function of the browser returned `NO_MATCH` or `rewrite()`, as the
+ * server's router goes on after a route did.
+ */
+export interface Place {
+	/** The path that is matched: the URL's own, or a rewrite's target. */
+	path: string;
+	/** Pages that declined the path, by their indexes in the routes. */
+	declined: readonly number[];
 }
 
 export interface ClientOptions {
@@ -242,6 +426,11 @@ export interface ClientOptions {
 	reload: (url: string) => void;
 	/** Function that sends the requests. By default, the global `fetch`. */
 	fetch?: (url: string, init: RequestInit) => Promise<Response>;
+	/**
+	 * The browser's services, which every load function and before-load
+	 * function has in its argument.
+	 */
+	services?: object | undefined;
 	/**
 	 * ID of the build that the document came from. The client uses only the
 	 * data of that build. By default, it uses the data of any build.
@@ -309,7 +498,8 @@ export type Refetched =
 			/**
 			 * Status of what came back: of a level that refused or failed, of
 			 * a redirect, or of a response that is not page data. 0 when no
-			 * response arrived.
+			 * response arrived, and 200 when a load function of the browser
+			 * declined the page or rewrote.
 			 */
 			status: number;
 			/** Data that a level refused with. */
@@ -469,6 +659,10 @@ export interface Client {
 // A server that redirects in a circle is the browser's to complain about.
 const MAX_REDIRECTS = 10;
 
+// The path of what `rewrite()` returned, and none for `NO_MATCH`.
+const pathOf = (reroute: object) =>
+	(reroute as { path: string | undefined }).path;
+
 // How long data that was asked for early is good for: the time between
 // pointing at a link and clicking it, generously.
 const KEPT_FOR = 10_000;
@@ -476,6 +670,7 @@ const KEPT_FOR = 10_000;
 export function createClient(options: ClientOptions): Client {
 	const { routes, find, origin, reload } = options;
 	const ask = options.fetch ?? ((url, init) => fetch(url, init));
+	const services = options.services ?? {};
 	const { buildId } = options;
 	// Data of another build names other pages by the same numbers.
 	const isOurs = (value: unknown): value is Payload =>
@@ -501,12 +696,12 @@ export function createClient(options: ClientOptions): Client {
 	const report = options.report ?? ((error: unknown) => console.error(error));
 
 	// The before-loads and the loads of the browser (`clientBeforeLoad`,
-	// `clientLoad`), for a page of which a level has one. The before-loads
-	// run first, one after the other from the outermost, and the loads
-	// after them, together. Nothing here waits for the server: a load that
-	// asks for its level's data does. Whoever started them says what the
-	// server answered (`settle`), or that it was not this page's data
-	// (`drop`).
+	// `clientLoad`, and a `beforeLoad` and a `load` of both sides), for a
+	// page of which a level has one. The before-loads run first, one after
+	// the other from the outermost, and the loads after them, together.
+	// Nothing here waits for the server: a load that asks for its level's
+	// data does. Whoever started them says what the server answered
+	// (`settle`), or that it was not this page's data (`drop`).
 	function loading(
 		levels: readonly LevelModule[],
 		url: URL,
@@ -514,13 +709,28 @@ export function createClient(options: ClientOptions): Client {
 		signal: AbortSignal | undefined,
 		// The server's answer, where it is here before the loads begin.
 		here?: PagePayload,
+		// Whether that answer is a document's, for which the server ran the
+		// before-loads and the loads of both sides: they do not run again,
+		// and their levels keep the data that came.
+		document = false,
+		// The page that is loaded, by its place in the routes: a query that
+		// a load calls with its argument is for that page.
+		route: string | number | undefined = here?.route,
 	) {
+		const both = (level: LevelModule) =>
+			!document && typeof level.load === "function" ? level.load : undefined;
+		const bothBefore = (level: LevelModule) =>
+			!document && typeof level.beforeLoad === "function"
+				? level.beforeLoad
+				: undefined;
 		if (
 			signal?.aborted ||
 			!levels.some(
 				(level) =>
 					typeof level.clientLoad === "function" ||
-					typeof level.clientBeforeLoad === "function",
+					typeof level.clientBeforeLoad === "function" ||
+					both(level) ||
+					bothBefore(level),
 			)
 		) {
 			return undefined;
@@ -548,39 +758,89 @@ export function createClient(options: ClientOptions): Client {
 		};
 		signal?.addEventListener("abort", drop, { once: true });
 
+		// The page that is loaded, for a query that is called with the
+		// argument of a load or of a before-load of both sides.
+		const loads: LoadedPage = {
+			route: typeof route === "number" ? route : undefined,
+			params,
+			url: url.href,
+		};
+
+		// The `fetch` of the loads and of the before-loads. An address
+		// without an origin is read against the page that is loaded, and
+		// not against the one that the browser still shows, and a request
+		// that has no signal of its own is called off with the loads.
+		const send: PageFetch = (input, init) =>
+			input instanceof Request
+				? fetch(input, init)
+				: fetch(
+						new URL(input, url),
+						init?.signal ? init : { ...init, signal: own.signal },
+					);
+
 		// The before-loads: what each level's loads have as `locals`, and
 		// where one stopped the page, by sending the browser elsewhere or
-		// by refusing its level.
+		// by refusing its level. A layout has one of the browser or one of
+		// both sides, and each kind has locals of its own: a `clientLoad`
+		// is given the first, and a `load` the second, as on the server,
+		// where the first never ran.
 		const before = (async (): Promise<
 			| { redirect: RedirectOutcome }
-			| { locals: object[]; failure?: NonNullable<PagePayload["failure"]> }
+			| { reroute: string | undefined }
+			| {
+					locals: object[];
+					shared: object[];
+					failure?: NonNullable<PagePayload["failure"]>;
+			  }
 		> => {
 			const locals: object[] = [];
+			const shared: object[] = [];
 			let so: object = {};
+			let sharedSo: object = {};
 			for (let index = 0; index < levels.length; index++) {
-				const run = levels[index]!.clientBeforeLoad;
+				const level = levels[index]!;
+				const either = bothBefore(level);
+				const run = either ?? level.clientBeforeLoad;
 				if (typeof run === "function") {
 					let value: unknown;
 					try {
-						value = await (run as (context: unknown) => unknown)({
-							params,
-							url: new URL(url),
-							signal: own.signal,
-							locals: so,
-						} satisfies ClientBeforeLoadContext);
+						value = await (run as (context: unknown) => unknown)(
+							either
+								? ({
+										params,
+										url: new URL(url),
+										signal: own.signal,
+										fetch: send,
+										services,
+										ctx: undefined,
+										locals: sharedSo,
+										[LOADS]: loads,
+									} satisfies BeforeLoadContext & { [LOADS]: LoadedPage })
+								: ({
+										params,
+										url: new URL(url),
+										signal: own.signal,
+										fetch: send,
+										services,
+										locals: so,
+									} satisfies ClientBeforeLoadContext),
+						);
 					} catch (error) {
 						// Nobody is told what it did after it was called off.
 						if (!own.signal.aborted) report(error);
 						return {
 							locals,
+							shared,
 							failure: { level: index, status: 500, data: undefined },
 						};
 					}
 
 					if (value instanceof RedirectOutcome) return { redirect: value };
+					if (isReroute(value)) return { reroute: pathOf(value) };
 					if (value instanceof RefusedOutcome) {
 						return {
 							locals,
+							shared,
 							failure: {
 								level: index,
 								status: value.status,
@@ -590,17 +850,22 @@ export function createClient(options: ClientOptions): Client {
 					}
 
 					// A copy: what the levels outside were given stays theirs.
-					if (value !== undefined && value !== null) so = { ...so, ...value };
+					if (value !== undefined && value !== null) {
+						if (either) sharedSo = { ...sharedSo, ...value };
+						else so = { ...so, ...value };
+					}
 				}
 
 				locals.push(so);
+				shared.push(sharedSo);
 			}
 
-			return { locals };
+			return { locals, shared };
 		})();
 
 		const results = levels.map((level, index) => {
-			const load = level.clientLoad;
+			const either = both(level);
+			const load = either ?? level.clientLoad;
 			if (typeof load !== "function") return undefined;
 
 			return before
@@ -608,22 +873,39 @@ export function createClient(options: ClientOptions): Client {
 					// A level that is not going to be shown loads nothing.
 					if (
 						"redirect" in began ||
+						"reroute" in began ||
 						(began.failure && index >= began.failure.level)
 					) {
 						return undefined;
+					}
+
+					if (either) {
+						return (either as (context: unknown) => unknown)({
+							params,
+							url: new URL(url),
+							signal: own.signal,
+							fetch: send,
+							services,
+							ctx: undefined,
+							locals: began.shared[index]!,
+							[LOADS]: loads,
+						} satisfies LoadContext & { [LOADS]: LoadedPage });
 					}
 
 					return (load as (context: unknown) => unknown)({
 						params,
 						url: new URL(url),
 						signal: own.signal,
+						fetch: send,
+						services,
 						locals: began.locals[index]!,
 						served: here && (here.data[index] ?? {}),
 						serverData() {
 							need(true);
 							return server.then((payload) => payload.data[index] ?? {});
 						},
-					} satisfies ClientLoadContext);
+						[LOADS]: loads,
+					} satisfies ClientLoadContext & { [LOADS]: LoadedPage });
 				})
 				.then(
 					(value) => ({ value }),
@@ -637,16 +919,19 @@ export function createClient(options: ClientOptions): Client {
 			needs,
 			/**
 			 * Whether the before-load functions let the page continue. Not
-			 * when one of them redirected, in which case no request is sent
-			 * to the server.
+			 * when one of them redirected, declined the page, or rewrote, in
+			 * which case no request is sent to the server for the page.
 			 */
-			passed: before.then((began) => !("redirect" in began)),
+			passed: before.then(
+				(began) => !("redirect" in began) && !("reroute" in began),
+			),
 			/**
 			 * Returns the page's payload with the data that the load
 			 * functions returned, or the same payload when the data is
 			 * unchanged. Returns a redirect when a before-load function or a
-			 * load function redirected, and `undefined` when the signal was
-			 * aborted.
+			 * load function redirected, a reroute when one returned `NO_MATCH`
+			 * (`undefined`) or `rewrite()` (the path), and `undefined` when the
+			 * signal was aborted.
 			 *
 			 * A level that the server refused is shown as the server
 			 * reported it, unless a before-load function in the browser
@@ -655,7 +940,10 @@ export function createClient(options: ClientOptions): Client {
 			async settle(
 				payload: PagePayload,
 			): Promise<
-				PagePayload | { redirect: string; status: number } | undefined
+				| PagePayload
+				| { redirect: string; status: number }
+				| { reroute: string | undefined }
+				| undefined
 			> {
 				const began = await before;
 				if (own.signal.aborted) return undefined;
@@ -666,6 +954,12 @@ export function createClient(options: ClientOptions): Client {
 						redirect: began.redirect.to,
 						status: began.redirect.status,
 					};
+				}
+
+				if ("reroute" in began) {
+					signal?.removeEventListener("abort", drop);
+					drop();
+					return { reroute: began.reroute };
 				}
 
 				if (
@@ -681,6 +975,8 @@ export function createClient(options: ClientOptions): Client {
 				const data = [...payload.data];
 				let { failure } = began;
 				let changed = false;
+				// What each level's load set of the common data.
+				const sets: (object | undefined)[] = [];
 				const until = failure ? failure.level : results.length;
 				for (let index = 0; index < until; index++) {
 					const result = await results[index];
@@ -700,6 +996,12 @@ export function createClient(options: ClientOptions): Client {
 						return { redirect: value.to, status: value.status };
 					}
 
+					if (isReroute(value)) {
+						signal?.removeEventListener("abort", drop);
+						own.abort();
+						return { reroute: pathOf(value) };
+					}
+
 					if (value instanceof RefusedOutcome) {
 						failure = { level: index, status: value.status, data: value.data };
 						break;
@@ -711,23 +1013,141 @@ export function createClient(options: ClientOptions): Client {
 						data[index] = props as object;
 						changed = true;
 					}
+
+					if (value instanceof LoadedOutcome) {
+						sets[index] = value.options.common;
+					}
 				}
 
 				signal?.removeEventListener("abort", drop);
+				// The common data, as the server merges it: from the outermost
+				// level in, a level's `common` export and then what its load
+				// set, on the server and then here. The payload has what the
+				// exports and the server's loads came to, so a value that a
+				// load set here is taken unless a level further in has one of
+				// its own there.
+				const count = failure ? failure.level : levels.length;
+				let common = payload.common as Record<string, unknown>;
+				for (let index = 0; index < count; index++) {
+					const set = sets[index] as Record<string, unknown> | undefined;
+					if (!set) continue;
+					for (const key of Object.keys(set)) {
+						if ((payload.setAt?.[key] ?? -1) > index) continue;
+						let inner = false;
+						for (let at = index + 1; at < count && !inner; at++) {
+							const declared = levels[at]!.common;
+							inner = declared !== undefined && Object.hasOwn(declared, key);
+						}
+
+						if (inner) continue;
+						if (common === payload.common) common = { ...common };
+						common[key] = set[key];
+					}
+				}
+
 				if (failure) {
 					// As the server says it: the levels outside have their
 					// data, and the others have none.
 					data.length = Math.min(data.length, failure.level);
-					return { ...payload, data, failure };
+					return { ...payload, data, common, failure };
 				}
 
-				return changed ? { ...payload, data } : payload;
+				return changed || common !== payload.common
+					? { ...payload, data, common }
+					: payload;
 			},
 		};
 	}
 
 	const dropped = (loads: Promise<ReturnType<typeof loading>>) =>
 		void loads.then((started) => started?.drop());
+
+	// The next page for a path, after pages declined it in the browser: by
+	// the finder where it can skip pages, and otherwise by Bartok's route
+	// matcher over the pages' patterns, which is imported when it is first
+	// needed.
+	let matching: Promise<NonNullable<Find["next"]>> | undefined;
+	async function next(
+		path: string,
+		declined: readonly number[],
+	): Promise<Found> {
+		const left = new Set(declined);
+		if (find.next) return find.next(path, left);
+		matching ??= import("./next-match.ts").then(({ nextMatch }) =>
+			nextMatch(routes.map((route) => route.pattern)),
+		);
+		try {
+			return (await matching)(path, left);
+		} catch {
+			return { found: false };
+		}
+	}
+
+	// Where a page's data is asked for: at the page's path, or where the
+	// browser's own loads sent the lookup on, with the pages that declined
+	// there, whose data routes decline in turn.
+	const dataUrl = (url: URL, place: Place | undefined) =>
+		dataPath(place?.path ?? url.pathname) +
+		url.search +
+		(place?.declined.length
+			? `${url.search ? "&" : "?"}${DECLINED}=${place.declined.join(",")}`
+			: "");
+
+	// Where the lookup goes on after a load of the browser declined a page
+	// or rewrote, as the server's router goes on: at the new path, or at the
+	// same one without the page that declined.
+	function onward(
+		url: URL,
+		place: Place | undefined,
+		payload: PagePayload,
+		to: string | undefined,
+		// The page that the browser found first, where another answered.
+		first?: number,
+	): Place {
+		if (to !== undefined) {
+			return { path: new URL(to, url).pathname, declined: [] };
+		}
+
+		const before = place?.path ?? url.pathname;
+		// The path that the page answered at: the server may have rewritten.
+		const path =
+			payload.rendered === undefined
+				? before
+				: new URL(renderedUrlOf(payload, url)).pathname;
+		const declined = new Set(path === before ? place?.declined : undefined);
+		// A page that the server declined before this one answered.
+		if (path === before && first !== undefined) declined.add(first);
+		if (typeof payload.route === "number") declined.add(payload.route);
+		return { path, declined: [...declined] };
+	}
+
+	// The payload of a page that was found where the browser's own loads
+	// sent the lookup: with the URL that the page is rendered for, as after
+	// a rewrite of the server.
+	const placed = (
+		payload: PagePayload,
+		url: URL,
+		place: Place | undefined,
+	): PagePayload =>
+		place && payload.rendered === undefined && place.path !== url.pathname
+			? { ...payload, rendered: place.path + url.search }
+			: payload;
+
+	// What is shown where nothing can be: a failure outside every level,
+	// which is the renderer's plain boundary.
+	const nowhere = (url: URL, status: number): Shown => ({
+		url: url.href,
+		layouts: [],
+		page: {},
+		payload: {
+			pages: buildId ?? "",
+			route: -1,
+			params: {},
+			data: [],
+			common: {},
+			failure: { level: -1, status, data: undefined },
+		},
+	});
 
 	const { latest } = options;
 	const modulesOf = (route: ClientRoute) =>
@@ -749,10 +1169,11 @@ export function createClient(options: ClientOptions): Client {
 	async function request(
 		url: URL,
 		signal: AbortSignal | undefined,
+		place?: Place,
 	): Promise<{ status: number; payload?: Payload }> {
 		let status = 0;
 		try {
-			const response = await ask(dataPath(url.pathname) + url.search, {
+			const response = await ask(dataUrl(url, place), {
 				headers: { accept: "application/json" },
 				signal,
 			});
@@ -824,19 +1245,48 @@ export function createClient(options: ClientOptions): Client {
 	async function fresh(
 		from: URL,
 		signal: AbortSignal | undefined,
+		// Where a load of the browser sent the lookup on, for a page that is
+		// loaded from there.
+		start?: Place,
 	): Promise<Shown | Leave | undefined> {
 		let url = from;
+		let place = start;
 		const leave = (): Leave => ({ leave: url.href });
+		// For what cannot be shown. A document would not help where the
+		// browser's own loads sent the lookup on: the server knows nothing of
+		// that, and its document would end up here again.
+		const out = (status?: number): Shown | Leave =>
+			place
+				? nowhere(
+						url,
+						// No answer at all is no missing page.
+						status === 0
+							? 500
+							: status !== undefined && status >= 400
+								? status
+								: 404,
+					)
+				: status === undefined
+					? leave()
+					: { ...leave(), status };
 
 		for (let hops = 0; hops <= MAX_REDIRECTS; hops++) {
 			if (url.origin !== origin) return leave();
 			// Where a redirect led to as well.
 			url = addressOf(url);
 
-			const found = find("GET", url.pathname);
+			const path = place?.path ?? url.pathname;
+			let found: Found;
+			if (place?.declined.length) {
+				found = await next(path, place.declined);
+				if (signal?.aborted) return undefined;
+			} else {
+				found = find("GET", path);
+			}
+
 			const route = found.found ? routes[found.data] : undefined;
 			// No page has the path: the server may have something else there.
-			if (!found.found || !route) return leave();
+			if (!found.found || !route) return out();
 
 			// At once, while the data is on its way. If the server answers
 			// with another page, these were for nothing.
@@ -847,11 +1297,22 @@ export function createClient(options: ClientOptions): Client {
 			const at = url;
 			let loads = modules.then(
 				([layouts, page]) =>
-					loading([...layouts, page], at, found.params, signal),
+					loading(
+						[...layouts, page],
+						at,
+						found.params,
+						signal,
+						undefined,
+						false,
+						found.data,
+					),
 				() => undefined,
 			);
 
 			let payload: PagePayload | undefined;
+			// The page that the browser found, where the server answered with
+			// another at the same path.
+			let first: number | undefined;
 			let asks = route.data === true;
 			if (route.data === "asked" || route.data === "waits") {
 				// The loads of the browser say whether the server is asked,
@@ -865,16 +1326,17 @@ export function createClient(options: ClientOptions): Client {
 			}
 
 			if (asks) {
-				const { status, payload: got } = await request(url, signal);
+				const { status, payload: got } = await request(url, signal, place);
 				if (signal?.aborted) return undefined;
 				if (!got) {
 					dropped(loads);
-					return { ...leave(), status };
+					return out(status);
 				}
 
 				if ("redirect" in got) {
 					dropped(loads);
 					url = new URL(got.redirect, url);
+					place = undefined;
 					continue;
 				}
 
@@ -886,11 +1348,25 @@ export function createClient(options: ClientOptions): Client {
 						typeof payload.route === "number"
 							? routes[payload.route]
 							: undefined;
-					if (!other) return leave();
+					// Not a page that declined here: a host of files has one
+					// file for the path, whatever the request names.
+					if (!other || place?.declined.includes(payload.route as number)) {
+						return out();
+					}
+
+					first = found.data;
 					modules = modulesOf(other);
 					loads = modules.then(
 						([layouts, page]) =>
-							loading([...layouts, page], at, got.params, signal),
+							loading(
+								[...layouts, page],
+								at,
+								got.params,
+								signal,
+								undefined,
+								false,
+								got.route,
+							),
 						() => undefined,
 					);
 				}
@@ -919,13 +1395,38 @@ export function createClient(options: ClientOptions): Client {
 				if (!settled) return undefined;
 				if ("redirect" in settled) {
 					url = new URL(settled.redirect, url);
+					place = undefined;
+					continue;
+				}
+
+				if ("reroute" in settled) {
+					// The page declined or rewrote in the browser: the lookup
+					// goes on, at the same address.
+					place = onward(url, place, payload, settled.reroute, first);
 					continue;
 				}
 
 				payload = settled;
 			}
 
-			return { url: url.href, layouts, page, payload };
+			return place
+				? {
+						url: url.href,
+						layouts,
+						page,
+						payload: placed(payload, url, place),
+						place,
+					}
+				: { url: url.href, layouts, page, payload };
+		}
+
+		if (place) {
+			report(
+				new Error(
+					`The page at ${url.pathname} was rewritten or declined more than ${MAX_REDIRECTS} times in the browser, last at ${place.path}`,
+				),
+			);
+			return nowhere(url, 500);
 		}
 
 		return { ...leave(), circle: true };
@@ -941,14 +1442,47 @@ export function createClient(options: ClientOptions): Client {
 		stay: boolean,
 	): Promise<Refetched | undefined> {
 		const url = new URL(from.url);
+		const { place } = from;
 		const found = find("GET", url.pathname);
 		const levels = [...from.layouts, from.page];
+		// A load of the browser declined the page or rewrote: whatever is
+		// there in its place is shown, as a navigation would show it.
+		const elsewhere = async (to: Place): Promise<Refetched | undefined> => {
+			const result = await fresh(url, undefined, to);
+			if (shown !== from || !result) return undefined;
+			if ("leave" in result) {
+				return {
+					ok: false,
+					status: result.status ?? 0,
+					redirect: result.leave,
+				};
+			}
+
+			show(result);
+			return undefined;
+		};
 		// The loads of the browser are asked again as well, beside the
 		// server.
-		const started = loading(levels, url, from.payload.params, undefined);
+		const started = loading(
+			levels,
+			url,
+			from.payload.params,
+			undefined,
+			undefined,
+			false,
+			from.payload.route,
+		);
 
 		let payload: PagePayload;
-		const needed = found.found ? routes[found.data]?.data : false;
+		// Of the page that the browser finds at the URL, which the server is
+		// asked for. Where the browser's own loads sent the lookup on, of the
+		// page that is shown: they are not asked again.
+		const { route } = from.payload;
+		const needed = place
+			? typeof route === "number" && (routes[route]?.data ?? false)
+			: found.found
+				? routes[found.data]?.data
+				: false;
 		if (
 			started && needed === "asked"
 				? await started.needs
@@ -956,7 +1490,7 @@ export function createClient(options: ClientOptions): Client {
 					? await started.passed
 					: needed
 		) {
-			const { status, payload: got } = await request(url, undefined);
+			const { status, payload: got } = await request(url, undefined, place);
 			if (shown !== from) {
 				started?.drop();
 				return undefined;
@@ -996,6 +1530,9 @@ export function createClient(options: ClientOptions): Client {
 					url,
 					got.params,
 					undefined,
+					undefined,
+					false,
+					got.route,
 				)?.settle(got);
 				if (settled && "redirect" in settled) {
 					return {
@@ -1005,12 +1542,22 @@ export function createClient(options: ClientOptions): Client {
 					};
 				}
 
+				if (settled && "reroute" in settled) {
+					return elsewhere(onward(url, place, got, settled.reroute));
+				}
+
 				if (shown !== from) return undefined;
-				show({ url: from.url, layouts, page, payload: settled ?? got });
+				show({
+					url: from.url,
+					layouts,
+					page,
+					payload: placed(settled ?? got, url, place),
+					...(place && { place }),
+				});
 				return undefined;
 			}
 
-			payload = got;
+			payload = placed(got, url, place);
 		} else {
 			// Nothing of the server, or nothing that a load of the browser
 			// asks it for: what the page has is all that there is, but for
@@ -1041,6 +1588,11 @@ export function createClient(options: ClientOptions): Client {
 					status: settled.status,
 					redirect: new URL(settled.redirect, from.url).href,
 				};
+			}
+
+			if ("reroute" in settled) {
+				if (stay) return { ok: false, status: 200 };
+				return elsewhere(onward(url, place, payload, settled.reroute));
 			}
 
 			payload = settled;
@@ -1086,11 +1638,23 @@ export function createClient(options: ClientOptions): Client {
 				payload.params,
 				undefined,
 				payload,
+				true,
 			)?.settle(payload);
 			if (settled && "redirect" in settled) {
 				const result = (await fresh(
 					new URL(settled.redirect, url),
 					undefined,
+				))!;
+				if (!("leave" in result)) show(result);
+				return result;
+			}
+
+			if (settled && "reroute" in settled) {
+				const at = new URL(url);
+				const result = (await fresh(
+					at,
+					undefined,
+					onward(at, undefined, payload, settled.reroute),
 				))!;
 				if (!("leave" in result)) show(result);
 				return result;
@@ -1155,7 +1719,7 @@ export function createClient(options: ClientOptions): Client {
 			let got: Payload | undefined;
 			let others = false;
 			try {
-				const response = await ask(dataPath(url.pathname) + url.search, {
+				const response = await ask(dataUrl(url, from.place), {
 					method: "POST",
 					body,
 					headers: { accept: "application/json" },
@@ -1222,7 +1786,25 @@ export function createClient(options: ClientOptions): Client {
 					return { redirect: new URL(settled.redirect, from.url).href };
 				}
 
-				payload = settled ?? got;
+				if (settled && "reroute" in settled && !stay) {
+					// A load of the browser declined the page or rewrote after
+					// the form: what is there in its place is shown.
+					const at = new URL(from.url);
+					const result = await fresh(
+						at,
+						undefined,
+						onward(at, from.place, got, settled.reroute),
+					);
+					if (!result || "leave" in result) return { failed: status };
+					if (shown === from) show(result);
+					return { shown: result };
+				}
+
+				// For a page that stays, as a level that failed.
+				payload =
+					settled && "reroute" in settled
+						? { ...got, failure: { level: 0, status: 200, data: undefined } }
+						: (settled ?? got);
 				if (stay && payload.failure) {
 					const { form } = got;
 					if (!form) return { failed: payload.failure.status };
@@ -1236,7 +1818,14 @@ export function createClient(options: ClientOptions): Client {
 				}
 			}
 
-			const next: Shown = { url: from.url, layouts, page, payload };
+			const { place } = from;
+			const next: Shown = {
+				url: from.url,
+				layouts,
+				page,
+				payload: placed(payload, new URL(from.url), place),
+				...(place && { place }),
+			};
 			if (shown === from) show(next);
 			return { shown: next };
 		},
@@ -1262,28 +1851,14 @@ export function createClient(options: ClientOptions): Client {
 				if (result.leave !== from.href && !result.circle) return result;
 
 				const { status } = result;
-				result = {
-					url: from.href,
-					layouts: [],
-					page: {},
-					payload: {
-						pages: buildId ?? "",
-						route: -1,
-						params: {},
-						data: [],
-						common: {},
-						failure: {
-							level: -1,
-							status:
-								status !== undefined && status >= 400
-									? status
-									: status === undefined && !routeOf(from)
-										? 404
-										: 500,
-							data: undefined,
-						},
-					},
-				};
+				result = nowhere(
+					from,
+					status !== undefined && status >= 400
+						? status
+						: status === undefined && !routeOf(from)
+							? 404
+							: 500,
+				);
 			}
 
 			show(result);
@@ -1302,10 +1877,26 @@ export function createClient(options: ClientOptions): Client {
 				from.payload.params,
 				undefined,
 				from.payload,
+				true,
 			)?.settle(from.payload);
 			if (!settled || shown !== from) return undefined;
 			if ("redirect" in settled) {
 				return { redirect: new URL(settled.redirect, from.url).href };
+			}
+
+			if ("reroute" in settled) {
+				// After the server's page was taken over: the page that the
+				// lookup goes on to is shown in its place.
+				const at = new URL(from.url);
+				const result = await fresh(
+					at,
+					undefined,
+					onward(at, from.place, from.payload, settled.reroute),
+				);
+				if (!result || shown !== from) return undefined;
+				if ("leave" in result) return { redirect: result.leave };
+				show(result);
+				return undefined;
 			}
 
 			if (settled !== from.payload) {

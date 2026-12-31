@@ -4,7 +4,7 @@ type Level = Levels["page-params/dashed--[param]--end.page"];
 
 // Two dashes in the file's name are a slash in the path:
 // `/page-params/dashed/{param}/end`.
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
 	return { param: ctx.params.param };
 }
 

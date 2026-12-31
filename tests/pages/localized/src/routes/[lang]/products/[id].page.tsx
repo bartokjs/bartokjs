@@ -10,7 +10,7 @@ const WORDS: Record<string, string> = {
 	fr: "Produit",
 };
 
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
 	const { id } = ctx.params;
 	const url = ctx.request.toURL();
 	return {

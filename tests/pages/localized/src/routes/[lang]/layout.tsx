@@ -7,7 +7,7 @@ type Level = Levels["[lang]/layout"];
 
 // The language is a parameter of every page here: of the path where an
 // address has it, and of the address itself where it does not.
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
 	return { lang: ctx.params.lang };
 }
 

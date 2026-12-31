@@ -11,7 +11,7 @@ export function serverLoad() {
 	return made("on the server");
 }
 
-export function clientLoad(context: Level["client"]) {
+export function clientLoad(context: Level["clientLoad"]) {
 	return context.served ?? made("in the browser");
 }
 

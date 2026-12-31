@@ -2,13 +2,10 @@
 // (`vite.config.ts` names these to the pages): TanStack Query for every
 // page, with a client for each request, and the queries that settle while
 // a page streams sent to the browser as they do.
-import {
-	dehydrate,
-	QueryClient,
-	QueryClientProvider,
-} from "@tanstack/react-query";
+import { dehydrate, QueryClient } from "@tanstack/react-query";
 import { chain, plugin, text } from "bartokjs";
 import type { ServerRender } from "@bartokjs/pages";
+import { Queries } from "./provider.tsx";
 
 /**
  * Before the hooks of every level: a client of the request's own, which a
@@ -21,6 +18,16 @@ export const hooks = chain().derive(
 			defaultOptions: { queries: { staleTime: 60_000, retry: false } },
 		}),
 );
+
+/**
+ * The plugin's service for a request: the request's client, by the name
+ * that the browser's client has among the browser's services. So a load of
+ * both sides reads `services.queries` and has the client of its side, and
+ * a server function, which has no services, reads the context.
+ */
+export const services = (ctx: { queries: QueryClient }) => ({
+	queries: ctx.queries,
+});
 
 /** A route beside the pages. */
 export const routes = plugin().get("/plugin/ping", () =>
@@ -38,14 +45,14 @@ export const routes = plugin().get("/plugin/ping", () =>
  */
 export function render(options: {
 	name: string;
-}): ServerRender<{ queries: QueryClient }> {
-	return (ctx, { nonce }) => {
-		const client = ctx.queries;
+}): ServerRender<unknown, unknown, ReturnType<typeof services>> {
+	return (_ctx, { nonce, services }) => {
+		const client = services.queries;
 		const sent = new Set<string>();
 		const nonced = nonce === undefined ? "" : ` nonce="${nonce}"`;
 
 		return {
-			wrap: { component: QueryClientProvider, props: { client } },
+			wrap: { component: Queries, props: {} },
 			beforeFlush() {
 				const fresh = client
 					.getQueryCache()

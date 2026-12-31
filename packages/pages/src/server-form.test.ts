@@ -11,8 +11,7 @@ import { redirect, refused } from "./outcome.ts";
 import { refusal } from "./refusal.ts";
 import {
 	entering,
-	first,
-	further,
+	serverBefore,
 	page,
 	type LayoutModule as AnyLayoutModule,
 	type PageModule as AnyPageModule,
@@ -682,7 +681,7 @@ describe("what guards a page guards its forms", () => {
 			layouts: [layout],
 			chain: layout.serverHooks
 				? signedIn
-				: chain().derive("locals", first(0, layout.serverBeforeLoad!)),
+				: chain().beforeHandler(serverBefore(0, layout.serverBeforeLoad!)),
 			page: { default: () => h("p", null, "admin") },
 			forms: named({ remove }),
 		});
@@ -731,8 +730,10 @@ describe("a server form is behind the layouts above its own module", () => {
 	function protectedFolder() {
 		const order: string[] = [];
 		const signIn = serverForm(
-			(ctx: { locals: Record<string, unknown> }, form: FormData) => {
-				order.push(`signIn ${Object.keys(ctx.locals).join()}`);
+			// What the before-loads returned is the loads', and no part of
+			// the context that a server form has.
+			(ctx: object, form: FormData) => {
+				order.push(`signIn ${"locals" in ctx ? "with" : "without"} locals`);
 				const name = String(form.get("name") ?? "");
 				if (name === "") return refused(422, { name: "Who?" });
 				if (name === "away") return redirect("/admin", { status: 303 });
@@ -749,7 +750,7 @@ describe("a server form is behind the layouts above its own module", () => {
 			Boundary,
 		};
 		const inner: LayoutModule = {
-			serverBeforeLoad: (ctx: any) => {
+			serverBeforeLoad: ({ ctx }: any) => {
 				order.push("inner");
 				return ctx.request.headers.get("x-user")
 					? { user: "somebody" }
@@ -778,8 +779,8 @@ describe("a server form is behind the layouts above its own module", () => {
 						pattern: "/admin",
 						layouts: [root, inner],
 						chain: chain()
-							.derive("locals", first(0, root.serverBeforeLoad!))
-							.refine("locals", further(1, inner.serverBeforeLoad!)),
+							.beforeHandler(serverBefore(0, root.serverBeforeLoad!))
+							.beforeHandler(serverBefore(1, inner.serverBeforeLoad!)),
 						page: module,
 						forms: named({ signIn, remove }, { signIn: 1 }),
 					}),
@@ -814,7 +815,7 @@ describe("a server form is behind the layouts above its own module", () => {
 		expect(response.status).toBe(303);
 		expect(response.headers.get("location")).toBe("/admin");
 		// With what the layouts above it made, and nothing after it.
-		expect(order).toEqual(["root", "signIn site"]);
+		expect(order).toEqual(["root", "signIn without locals"]);
 
 		order.length = 0;
 		const asked = await post(
@@ -822,7 +823,7 @@ describe("a server form is behind the layouts above its own module", () => {
 			fields({ name: "away" }),
 		);
 		expect(asked.status).toBe(200);
-		expect(order).toEqual(["root", "signIn site"]);
+		expect(order).toEqual(["root", "signIn without locals"]);
 	});
 
 	test("the page goes on after it, and may still be refused", async () => {
@@ -840,7 +841,7 @@ describe("a server form is behind the layouts above its own module", () => {
 			failure: { level: 1, status: 401 },
 			form: { id: "signIn", ok: true, data: { welcome: "Ada" } },
 		});
-		expect(order).toEqual(["root", "signIn site", "inner"]);
+		expect(order).toEqual(["root", "signIn without locals", "inner"]);
 	});
 
 	test("the page is shown with what the form left, where nothing refuses it", async () => {
@@ -853,7 +854,7 @@ describe("a server form is behind the layouts above its own module", () => {
 		);
 		expect(response.status).toBe(200);
 		expect(await response.text()).toContain('<p id="admin">welcome Ada</p>');
-		expect(order).toEqual(["root", "signIn site", "inner", "load"]);
+		expect(order).toEqual(["root", "signIn without locals", "inner", "load"]);
 
 		order.length = 0;
 		const asked = await post(

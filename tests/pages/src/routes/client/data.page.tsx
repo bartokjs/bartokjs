@@ -5,7 +5,7 @@ type Level = Levels["client/data.page"];
 
 // Not run for the page's document, which is a shell: the browser asks for
 // the page's data, and what guards the page answers then.
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
 	const query = new URLSearchParams(ctx.request.queryString);
 	if (query.has("redirect")) return redirect("/redirect/target");
 	if (query.has("refuse")) return refused(403, "Not for you");

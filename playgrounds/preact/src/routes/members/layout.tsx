@@ -13,12 +13,12 @@ type Level = Levels["members/layout"];
 // with that it cannot name a user for is this level's failure.
 export const serverHooks = members;
 
-export function serverBeforeLoad(ctx: Level["before"]) {
+export function serverBeforeLoad({ ctx }: Level["serverBeforeLoad"]) {
 	return { member: { name: ctx.user.name } };
 }
 
-export function serverLoad(ctx: Level["ctx"]) {
-	return { greeting: `Hello, ${ctx.locals.member.name}` };
+export function serverLoad({ locals }: Level["serverLoad"]) {
+	return { greeting: `Hello, ${locals.member.name}` };
 }
 
 export default function MembersLayout(

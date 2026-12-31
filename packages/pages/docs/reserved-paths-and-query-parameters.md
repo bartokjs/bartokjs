@@ -10,6 +10,7 @@ Bartok Pages reserves two things, and the app is free to name everything else:
   - A request for a path under `/_app/data` or `/_app/fn` that belongs to no page and no server function receives an empty 404 response, for every method. A catch-all page doesn't handle these paths.
 - **Query parameters whose names begin with an underscore.**
   - `_action`, on a page's own URL and on its data URL: the name of the server form that's submitted there. It's removed from the URL that the visitor ends up at.
+  - `_declined`, on a page's data URL: the pages that declined the path in the browser, by their numbers in the generated routes. The pages' data routes decline such a request, and the next page responds. See [Declining a page and rewriting in the browser](loading-data-in-the-browser.md#declining-a-page-and-rewriting-in-the-browser).
   - `_input`, on a query's URL: the query's argument, as devalue serialized it.
   - `_params`, on the URL of a mutation or a query: the path parameters of the page that it's called for, as JSON.
 

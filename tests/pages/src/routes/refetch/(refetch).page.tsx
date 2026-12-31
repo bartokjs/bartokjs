@@ -6,7 +6,7 @@ type Level = Levels["refetch/(refetch).page"];
 
 // Something new each time that it is asked for. A cookie says what has
 // become of the reader's session since the page was loaded.
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
 	const cookie = ctx.request.headers.get("cookie") ?? "";
 	if (cookie.includes("refetch=refuse")) return refused(401, "Session ended");
 	if (cookie.includes("refetch=redirect")) return redirect("/redirect/target");

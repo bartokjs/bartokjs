@@ -5,7 +5,7 @@ import { said } from "../../mutate/said.ts";
 
 type Level = Levels["page-params/spread/[...rest].page"];
 
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
 	return { rest: ctx.params.rest };
 }
 

@@ -48,7 +48,7 @@ import {
 	type PagePayload,
 } from "./payload.ts";
 import { headOf, plan, thrownAt, type Level, type Part } from "./plan.ts";
-import type { ClientHooks } from "./plugin.ts";
+import type { ClientHooks, ClientServicesFactory } from "./plugin.ts";
 import { createRefetch, type RefetchHost } from "./refetch.ts";
 import type { BrowserRenderer } from "./renderer.ts";
 import { showThrown } from "./thrown.ts";
@@ -65,10 +65,31 @@ export interface StartOptions {
 	 * throws without them when a plugin has hooks for the browser.
 	 */
 	hooks?: readonly ClientHooks[];
+	/**
+	 * The factories of the browser's services, from the same file.
+	 * `start()` throws without them when the app or a plugin has services
+	 * for the browser.
+	 */
+	services?: readonly ClientServicesFactory[];
 }
 
 // Whether the browser's generated routes have hooks of plugins.
 let hooked = false;
+// And whether they have services.
+let serviced = false;
+
+/**
+ * Returns the factories as they are, and records that the browser has
+ * services. The browser's generated routes call it with the factories that
+ * they export, so that `start()` throws when the browser entry does not
+ * pass them on.
+ */
+export function browserServices<
+	Factories extends readonly ClientServicesFactory[],
+>(factories: Factories): Factories {
+	serviced = true;
+	return factories;
+}
 
 /**
  * Returns the hooks as they are, and records that plugins have hooks for the
@@ -100,14 +121,25 @@ export function pluginHooks<Hooks extends readonly ClientHooks[]>(
  * other.
  */
 export async function start(options: StartOptions): Promise<BrowserNavigation> {
-	const { renderer, hooks = [], ...rest } = options;
+	const { renderer, hooks = [], services: factories = [], ...rest } = options;
 	if (hooked && options.hooks === undefined) {
 		throw new Error(
 			"Plugins have hooks for the browser, and `start()` was not given them. Pass `hooks` from the browser's generated routes: `start({ routes, find, renderer, hooks })`",
 		);
 	}
 
-	for (const hook of hooks) await hook.beforeStart?.();
+	if (serviced && options.services === undefined) {
+		throw new Error(
+			"The app has services for the browser, and `start()` was not given them. Pass `services` from the browser's generated routes: `start({ routes, find, renderer, hooks, services })`",
+		);
+	}
+
+	// The browser's services: made once, the plugins' and then the app's,
+	// before anything that may read one.
+	const services: object = {};
+	for (const create of factories) Object.assign(services, create());
+
+	for (const hook of hooks) await hook.beforeStart?.({ services });
 	// The plugins' components around every page, the first one's outermost.
 	const around = hooks.flatMap(({ wrap }) => (wrap ? [wrap] : []));
 	// In development: what an edited level has for the exports that are no
@@ -138,6 +170,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		origin: location.origin,
 		reload: (url) => location.assign(url),
 		report,
+		services,
 		...(import.meta.env.DEV && { latest }),
 	});
 	const root = document.getElementById("root")!;
@@ -154,6 +187,33 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	// run once it is taken over, and not before, so that what is taken
 	// over is what the server rendered.
 	let servers = false;
+
+	// The functions of the server that the page calls are asked from
+	// where the page is. Said before the first page is there: a load of
+	// the browser may call one for a document that the server did not
+	// load, when nothing is shown yet and nothing navigates.
+	const live: { navigation?: BrowserNavigation } = {};
+	setCaller({
+		params: () => client.current()?.payload.params ?? {},
+		route: () => {
+			const route = client.current()?.payload.route;
+			return typeof route === "number" ? route : undefined;
+		},
+		find: (path) => {
+			const found = options.find("GET", path);
+			return found.found
+				? { route: found.data, params: found.params }
+				: undefined;
+		},
+		url: () => live.navigation?.location().current ?? location.href,
+		go: (url) => {
+			const { navigation } = live;
+			if (!navigation) return location.replace(url);
+			void navigation.navigate(url, {
+				replace: url === navigation.location().current,
+			});
+		},
+	});
 
 	let begun;
 	if (payload) {
@@ -188,6 +248,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 	}
 
 	const navigation = createNavigation({ client, host: browserHost() });
+	live.navigation = navigation;
 
 	// The forms: which are on their way, and what became of the last one.
 	// That is in the payload of the page that is shown, unless the server
@@ -246,26 +307,6 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		host: browserRefetchHost(),
 		go: (url) =>
 			navigation.navigate(url, {
-				replace: url === navigation.location().current,
-			}),
-	});
-	// The functions of the server that the page calls are asked from
-	// where the page is.
-	setCaller({
-		params: () => client.current()?.payload.params ?? {},
-		route: () => {
-			const route = client.current()?.payload.route;
-			return typeof route === "number" ? route : undefined;
-		},
-		find: (path) => {
-			const found = options.find("GET", path);
-			return found.found
-				? { route: found.data, params: found.params }
-				: undefined;
-		},
-		url: () => navigation.location().current,
-		go: (url) =>
-			void navigation.navigate(url, {
 				replace: url === navigation.location().current,
 			}),
 	});
@@ -428,6 +469,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 			navigation,
 			forms,
 			refetch,
+			services,
 			get params() {
 				return client.current()?.payload.params ?? {};
 			},

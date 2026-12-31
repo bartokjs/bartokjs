@@ -12,8 +12,10 @@ Each page of this documentation covers one part of Bartok Pages, and can be read
 
 ## Pages
 
-- [Pages and layouts](pages-and-layouts.md): file names, path parameters, everything that a page or a layout can export, and the URL that a page was rendered for
-- [Loading data in the browser](loading-data-in-the-browser.md): `clientLoad`, `clientBeforeLoad`, and the path parameters in a component
+- [Pages and layouts](pages-and-layouts.md): file names, path parameters, everything that a page or a layout can export, which load function to use, the order of the before-load and load functions, and the URL that a page was rendered for
+- [Loading data in the browser](loading-data-in-the-browser.md): `clientLoad`, `clientBeforeLoad`, `NO_MATCH` and `rewrite()` in the browser, and the path parameters in a component
+- [Loading data on both sides](loading-data-on-both-sides.md): `load` and `beforeLoad`, which run on the server for a document and in the browser for a navigation, and a `fetch` for the app's own API on both sides
+- [Services](services.md): objects that are created for each request on the server and once in the browser, such as a typed API client or a query client, for load functions and components
 - [Rendering modes](rendering-modes.md): server-rendered and hydrated pages, client-rendered pages, shells, and `ClientOnly` for a part of a page
 - [Render options](render-options.md): `renderOptions`, and a page that must not be streamed
 - [Running a script before the first paint](running-a-script-before-the-first-paint.md): an inline script in the head, for a dark mode
@@ -31,7 +33,7 @@ Each page of this documentation covers one part of Bartok Pages, and can be read
 
 - [Server forms](server-forms.md): `serverForm()` and `useForm()`, for forms that work without a script
 - [Mutations](mutations.md): `serverMutation()`, a server function that the browser calls with a value
-- [Queries](queries.md): `serverQuery()`, a server function that the browser calls with a GET
+- [Queries](queries.md): `serverQuery()`, a server function that the browser calls with a GET, and calling it on the server, with the request's context or through an `AsyncLocalStorage`
 - [Using a query library](using-a-query-library.md): mutations and queries with TanStack Query
 - [Server functions in a build](server-functions-in-a-build.md): which server functions the server build includes
 - [Deploying a new version](deploying-a-new-version.md): tabs that still run the old version, and changing, moving, or removing a server function
@@ -47,9 +49,9 @@ Each page of this documentation covers one part of Bartok Pages, and can be read
 - [Fastly Compute](fastly-compute.md): the setup with `vite-plugin-fastly` and Fastly's static publisher
 - [Hot reloading on the server](hot-reloading-on-the-server.md): a connection pool or a store that survives an edit
 - [Vite config defaults](vite-config-defaults.md): what `pages()` sets in Vite's config
-- [The package's entries](package-entries.md): `@bartokjs/pages` and its four other entries
+- [The package's entries](package-entries.md): `@bartokjs/pages` and its five other entries
 
 ## Extending Bartok Pages
 
-- [Writing a plugin](writing-a-plugin.md): routes, hooks, a component around every page, HTML in a streamed document, and pages in another file format
+- [Writing a plugin](writing-a-plugin.md): routes, hooks, services, a component around every page, HTML in a streamed document, and pages in another file format
 - [Reserved paths and query parameters](reserved-paths-and-query-parameters.md): `/_app`, and the query parameters that Bartok Pages uses

@@ -26,6 +26,8 @@
 //
 // `TEST_RENDERERS` and `TEST_MODES` name what to run, with commas: all of
 // `react,preact` and the seventeen modes unless they say otherwise.
+// `TEST_OUTPUT` names a folder for what each server printed, a file for
+// each renderer and mode.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -38,7 +40,15 @@ import {
 	type BrowserContext,
 	type Page,
 } from "playwright";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "vitest";
 import {
 	ASIDE_PHRASE,
 	ASIDE_TITLE,
@@ -295,6 +305,8 @@ function suite(renderer: string, mode: Mode) {
 	describe.skipIf(skipped)(title, () => {
 		let host: string;
 		let server: ChildProcess | undefined;
+		// What the server printed.
+		let printed: string[] = [];
 		// What the build for Fastly Compute wrote.
 		let builtForFastly = "";
 		let context: BrowserContext;
@@ -513,6 +525,7 @@ function suite(renderer: string, mode: Mode) {
 			}
 
 			server = started.child;
+			printed = started.output;
 			let gone = false;
 			void started.exited.then(() => (gone = true));
 
@@ -581,7 +594,37 @@ function suite(renderer: string, mode: Mode) {
 				}
 				await exited;
 			}
+
+			// For a failure that only the server's own words explain.
+			if (process.env.TEST_OUTPUT) {
+				fs.mkdirSync(process.env.TEST_OUTPUT, { recursive: true });
+				fs.writeFileSync(
+					path.join(process.env.TEST_OUTPUT, `${renderer}-${mode}.txt`),
+					printed.join(""),
+				);
+			}
 		});
+
+		// In development Fastly's local server runs each request in an
+		// instance of its own, which asks Vite for every module of the app
+		// again, each over a connection of its own (`vite-plugin-fastly`'s
+		// runner): about 145 for one request of this app. A closed
+		// connection keeps its port for 30 seconds on macOS, of 16,384 that
+		// a machine has, and with none left a connection to Vite is refused
+		// and the service answers with a 500. So a test waits there while
+		// too many are kept. (Linux uses such a port again for a connection
+		// of the machine to itself.)
+		if (mode === "dev-fastly" && process.platform === "darwin") {
+			const kept = () =>
+				Number(
+					spawnSync("sh", ["-c", "netstat -an -p tcp | grep -c TIME_WAIT"], {
+						encoding: "utf8",
+					}).stdout,
+				);
+			beforeEach(async () => {
+				while (kept() > 11_000) await sleep(1_000);
+			}, HOOK_TIMEOUT);
+		}
 
 		// Goes to a page and waits until it is the browser's.
 		async function open(pathname: string) {
@@ -3254,6 +3297,839 @@ function suite(renderer: string, mode: Mode) {
 					"/plugin/streamed",
 				]);
 				expect(errors).toEqual([]);
+			});
+
+			// `src/routes/plugin/called`: a query that the page's load calls
+			// with its context, and that a component calls while the page is
+			// rendered, with the context that the renderer's hook gave it. On
+			// the server such a call is a request into the app: the query says
+			// where it was asked from. With React the component calls after
+			// the document was begun, and after the app answered.
+			describe("a query that the server calls", () => {
+				const LOADED = "BETA LOADED at 0 for a reader from the server</p>";
+				const RENDERED = "BETA RENDERED at 0 for a reader from the server</p>";
+				const cookie = { headers: { cookie: "visitor=a reader" } };
+
+				test("a load and a component call it for a document, as the request's reader", async () => {
+					const response = await get("/plugin/called/beta", cookie);
+					expect(response.status).toBe(200);
+					const html = (await response.text()).replaceAll("<!-- -->", "");
+					expect(html).toContain(LOADED);
+					expect(html).toContain(RENDERED);
+					expect(html).not.toContain("without the plugin's hooks");
+					// What the component asked for is sent as any query.
+					expect(html.split(SENT)).toHaveLength(2);
+				});
+
+				test.runIf(comesInBits)(
+					"a component calls it after the document was begun",
+					async () => {
+						const response = await get("/plugin/called/beta", {
+							headers: { ...plainly.headers, ...cookie.headers },
+						});
+						const reader = response
+							.body!.pipeThrough(new TextDecoderStream())
+							.getReader();
+
+						let text = "";
+						while (!text.includes("Asking.")) {
+							const { done, value } = await reader.read();
+							if (done) break;
+							text += value;
+						}
+
+						expect(text).toContain("BETA LOADED");
+						expect(text).not.toContain("BETA RENDERED");
+
+						for (;;) {
+							const { done, value } = await reader.read();
+							if (done) break;
+							text += value;
+						}
+
+						expect(text).toContain(RENDERED);
+					},
+				);
+
+				test("a load calls it for a page's data", async () => {
+					const response = await get(
+						"/_app/data/plugin/called/gamma/data.json",
+						cookie,
+					);
+					expect(response.status).toBe(200);
+					const data = await response.text();
+					expect(data).toContain("GAMMA LOADED");
+					expect(data).toContain("the server");
+					expect(data).not.toContain("the browser");
+				});
+
+				// Not in workerd by itself, as for any stream (see above).
+				test.runIf(mode !== "workerd")(
+					"the browser takes the page over and asks nothing",
+					async () => {
+						await context.addCookies([
+							{ name: "visitor", value: "someone", url: host },
+						]);
+						try {
+							errors = [];
+							const requests = await calls(async () => {
+								await page.goto(host + "/plugin/called/beta");
+								await page.locator("body.hydrated").waitFor();
+								await sees("BETA RENDERED at 0 for someone from the server");
+								await sees("BETA LOADED at 0 for someone from the server");
+							});
+							expect(requests).toEqual([]);
+							expect(errors).toEqual([]);
+						} finally {
+							await context.clearCookies({ name: "visitor" });
+						}
+					},
+				);
+
+				test("after a navigation the load's call is the server's, and the component's is the browser's", async () => {
+					await open("/plugin");
+					await mark();
+					const requests = await calls(async () => {
+						await page.locator("#to-called").click();
+						await sees("BETA RENDERED at 0 for nobody from the browser");
+						await sees("BETA LOADED at 0 for nobody from the server");
+					});
+					expect(requests).toEqual([
+						expect.stringMatching(
+							/^GET \/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]+\.json$/,
+						),
+					]);
+					expect(await marked()).toBe(true);
+					expect(errors).toEqual([]);
+				});
+			});
+
+			// `src/routes/plugin/plain.page.tsx`: the same queries, called as
+			// the browser calls them. The app runs every request inside the
+			// store of `@bartokjs/pages/async-context` (`src/shared.ts`), where
+			// a query finds the request's context: in a load, and in a
+			// component that calls after the document was begun.
+			// Fastly Compute has no `AsyncLocalStorage` to keep it in.
+			describe.skipIf(fastly)(
+				"a query that the server calls plainly, with the request's context in a store",
+				() => {
+					test("a load and a component call it for a document", async () => {
+						const { status, html } = await read("/plugin/plain");
+						expect(status).toBe(200);
+						expect(html).toContain("LOADED at 0</p>");
+						expect(html).toContain("Festina lente</p>");
+					});
+
+					test("after a navigation the same lines ask the server", async () => {
+						await open("/plugin");
+						await mark();
+						const requests = await calls(async () => {
+							await page.locator("#to-plain").click();
+							await sees("Festina lente");
+							await sees("LOADED at 0");
+						});
+						expect(requests).toEqual([
+							expect.stringMatching(
+								/^GET \/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]+\.json$/,
+							),
+						]);
+						expect(await marked()).toBe(true);
+						expect(errors).toEqual([]);
+					});
+				},
+			);
+		});
+
+		// `src/routes/both`: a level's `load`, which the server runs for a
+		// document and the browser for everything else. Each of these loads
+		// calls a query of the server, which says who asked it: the app
+		// itself, where the load ran on the server with the request's
+		// context, or the browser.
+		describe("a load of both sides", () => {
+			const FN = /^GET \/_app\/fn\/[0-9a-f]{10}\/[0-9a-z]+\.json$/;
+			// What the browser asks of the server beside files: a page's data
+			// and the functions of the server.
+			async function asks(during: () => Promise<unknown>) {
+				const urls: string[] = [];
+				const listen = (request: { url(): string; method(): string }) => {
+					const { pathname } = new URL(request.url());
+					if (
+						pathname.startsWith("/_app/fn/") ||
+						pathname.startsWith("/_app/data/")
+					) {
+						urls.push(`${request.method()} ${pathname}`);
+					}
+				};
+				page.on("request", listen);
+				try {
+					await during();
+				} finally {
+					page.off("request", listen);
+				}
+
+				return urls;
+			}
+
+			test("the server runs it for a document, with the request's context", async () => {
+				const { status, html } = await read("/both/item/7?color=red");
+				expect(status).toBe(200);
+				expect(html).toContain("ITEM 7 at 0 from the server</p>");
+				expect(html).toContain("Loaded on the server with ?color=red</p>");
+				expect(html).toContain("<title>ITEM 7</title>");
+			});
+
+			test("the browser takes the page over with the server's data, and runs the load itself when the data is asked for again", async () => {
+				errors = [];
+				const taken = await asks(async () => {
+					await page.goto(host + "/both/item/7");
+					await page.locator("body.hydrated").waitFor();
+					await sees("ITEM 7 at 0 from the server");
+					await sees("Loaded on the server");
+				});
+				expect(taken).toEqual([]);
+
+				const again = await asks(async () => {
+					await page.locator("#again").click();
+					await sees("ITEM 7 at 0 from the browser");
+					await sees("Loaded on the browser");
+				});
+				// The query alone: the page has no data on the server.
+				expect(again).toEqual([expect.stringMatching(FN)]);
+				// The first time that it ran here.
+				expect(await page.locator("#runs").textContent()).toBe("Run 1");
+				expect(errors).toEqual([]);
+			});
+
+			test("the browser runs it for a navigation, and asks the server for nothing of the page", async () => {
+				await open("/both");
+				await mark();
+				const asked = await asks(async () => {
+					await page.locator("#to-item").click();
+					await sees("ITEM 7 at 0 from the browser");
+					await sees("Loaded on the browser");
+				});
+				expect(asked).toEqual([expect.stringMatching(FN)]);
+				expect(await page.title()).toBe("ITEM 7");
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("a guard of the server around it runs for a document and for a navigation, beside which the browser loads", async () => {
+				const { html } = await read("/both/guarded/7");
+				expect(html).toContain("GUARDED 7 from the server</p>");
+				expect(html).toContain("The guard: passed</p>");
+
+				await open("/both");
+				await mark();
+				const asked = await asks(async () => {
+					await page.locator("#to-guarded").click();
+					await sees("GUARDED 7 from the browser");
+					await sees("The guard: not here");
+				});
+				expect([...asked].sort()).toEqual([
+					"GET /_app/data/both/guarded/7/data.json",
+					expect.stringMatching(FN),
+				]);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("a guard that refuses is what is shown, whatever the browser loaded", async () => {
+				const refused = await get("/both/guarded/7?deny");
+				expect(refused.status).toBe(403);
+				expect(await refused.text()).not.toContain("GUARDED 7");
+
+				await open("/both");
+				await mark();
+				await page.locator("#to-refused").click();
+				await sees("403 Not for you");
+				expect(await page.locator("#item").count()).toBe(0);
+				expect(await marked()).toBe(true);
+			});
+
+			test("a query that is given the load's argument is called for the page that is loaded, and not for the one that is left", async () => {
+				const { html } = await read("/both/shelf/a");
+				expect(html).toContain("Shelf a from the server</p>");
+
+				// From a page that the query is not for.
+				await open("/both");
+				await mark();
+				await page.locator("#to-shelf").click();
+				await sees("Shelf a from the browser");
+				// And from a page with another parameter.
+				const asked = await asks(async () => {
+					await page.locator("#other").click();
+					await sees("Shelf b from the browser");
+				});
+				expect(asked).toEqual([expect.stringMatching(FN)]);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			// Fastly Compute has no `AsyncLocalStorage` for the context.
+			test.skipIf(fastly)(
+				"calls a query plainly on both sides, where the app keeps the request's context in a store",
+				async () => {
+					const { html } = await read("/both/plain");
+					expect(html).toContain("Festina lente</p>");
+
+					await open("/both");
+					const asked = await asks(async () => {
+						await page.locator("#to-plain").click();
+						await sees("Festina lente");
+					});
+					expect(asked).toEqual([expect.stringMatching(FN)]);
+					expect(errors).toEqual([]);
+				},
+			);
+
+			test("fills the query client of its side: the request's for a document, which the browser's starts with, and the browser's for a navigation", async () => {
+				const { html } = await read("/plugin/both");
+				expect(html).toContain("CACHED from the server</p>");
+
+				// The server's query came with the document, so the browser
+				// asks for nothing when it takes the page over.
+				const taken = await asks(async () => {
+					await page.goto(host + "/plugin/both");
+					await page.locator("body.hydrated").waitFor();
+					await sees("CACHED from the server");
+				});
+				expect(taken).toEqual([]);
+
+				// A navigation fills the browser's client, once: what it has
+				// is fresh the second time.
+				await open("/both");
+				await mark();
+				const first = await asks(async () => {
+					await page.locator("#to-cached").click();
+					await sees("CACHED from the browser");
+				});
+				expect(first).toEqual([expect.stringMatching(FN)]);
+
+				const second = await asks(async () => {
+					await page.goBack();
+					await sees("Loads of both sides");
+					await page.locator("#to-cached").click();
+					await sees("CACHED from the browser");
+				});
+				expect(second).toEqual([]);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("begins a query that it does not wait for, which a part of the page waits for on either side", async () => {
+				const { html } = await read("/plugin/begun");
+				expect(html).toContain("BEGUN BY THE LOAD from the server</p>");
+
+				// The server's query came with the document.
+				errors = [];
+				const taken = await asks(async () => {
+					await page.goto(host + "/plugin/begun");
+					await page.locator("body.hydrated").waitFor();
+					await sees("BEGUN BY THE LOAD from the server");
+				});
+				expect(taken).toEqual([]);
+				expect(errors).toEqual([]);
+
+				// In the browser the load asks, once, and the part of the page
+				// waits for that.
+				await open("/both");
+				await mark();
+				const asked = await asks(async () => {
+					await page.locator("#to-begun").click();
+					await sees("BEGUN BY THE LOAD from the browser");
+				});
+				expect(asked).toEqual([expect.stringMatching(FN)]);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			// What the browser's console says of a response with that status.
+			const MISSING =
+				"Failed to load resource: the server responded with a status of 404 (Not Found)";
+
+			test("declines and rewrites as a route of the server does: the server for a document, and the browser for a navigation, at the same address", async () => {
+				expect((await read("/both/passed/thing/5")).html).toContain(
+					"Thing 5, loaded on the server</p>",
+				);
+
+				// The next page at the path, and the page of another path.
+				const declined = await read("/both/passed/thing/0?color=red");
+				expect(declined.status).toBe(404);
+				expect(declined.html).toContain(
+					"Nothing at /thing/0 with ?color=red</p>",
+				);
+				const rewritten = await read("/both/passed/thing/9?color=red");
+				expect(rewritten.status).toBe(200);
+				expect(rewritten.html).toContain(
+					"The target, rendered for /both/passed/target?color=red, loaded on the server for /both/passed/thing/9</p>",
+				);
+
+				await open("/both");
+				await mark();
+				const whenDeclined = await asks(async () => {
+					await page.locator("#to-declined").click();
+					// The server is told which page declined, beside the page's
+					// own query string.
+					await page.waitForFunction(() =>
+						/Nothing at \/thing\/0 with \?color=red&_declined=\d+$/.test(
+							document.getElementById("other")?.textContent ?? "",
+						),
+					);
+				});
+				// The data of the next page alone: the one that declined has
+				// nothing on the server.
+				expect(whenDeclined).toEqual([
+					"GET /_app/data/both/passed/thing/0/data.json",
+				]);
+				expect(new URL(page.url()).pathname).toBe("/both/passed/thing/0");
+				expect(await page.title()).toBe("Nothing there");
+
+				await page.goBack();
+				await sees("Loads of both sides");
+				const whenRewritten = await asks(async () => {
+					await page.locator("#to-rewritten").click();
+					await sees(
+						"The target, rendered for /both/passed/target?color=red, loaded on the browser for /both/passed/thing/9",
+					);
+				});
+				expect(whenRewritten).toEqual([]);
+				expect(page.url()).toBe(host + "/both/passed/thing/9?color=red");
+
+				// A thing that does neither, after both.
+				await page.goBack();
+				await sees("Loads of both sides");
+				await page.locator("#to-thing").click();
+				await sees("Thing 5, loaded on the browser");
+				expect(await marked()).toBe(true);
+				// The next page is a 404, and so is its data.
+				expect(errors).toEqual([MISSING]);
+			});
+
+			test("a load of the browser that declines leaves the page to the next one: once the server's page was taken over, and at once after a navigation", async () => {
+				// Nothing of the server declines, so the server renders it.
+				const { status, html } = await read("/both/passed/kept/0");
+				expect(status).toBe(200);
+				expect(html).toContain("Kept by the server</p>");
+
+				errors = [];
+				await page.goto(host + "/both/passed/kept/0");
+				await sees("Nothing at /kept/0");
+				expect(new URL(page.url()).pathname).toBe("/both/passed/kept/0");
+				expect(errors).toEqual([MISSING]);
+
+				await open("/both");
+				await mark();
+				const asked = await asks(async () => {
+					await page.locator("#to-kept").click();
+					await sees("Nothing at /kept/0");
+				});
+				// The page's own data, and then the next page's, from a
+				// request that names the page that declined.
+				expect(asked).toEqual([
+					"GET /_app/data/both/passed/kept/0/data.json",
+					"GET /_app/data/both/passed/kept/0/data.json",
+				]);
+				expect(await page.locator("#kept").count()).toBe(0);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([MISSING]);
+			});
+
+			test("a before-load of both sides runs on the server for a document and in the browser for a navigation, and the loads under it have what it returned", async () => {
+				// Where the server ran it, a query that it calls is asked from
+				// inside the app, and a function that it returned is the load's
+				// to call: nothing writes it into the document.
+				const { status, html } = await read("/both/passed/before");
+				expect(status).toBe(200);
+				expect(html).toContain(
+					"The before-load ran on the server and asked from the server, and the load on the server: made!</p>",
+				);
+
+				// Taken over with what the server's run gave: neither runs again.
+				errors = [];
+				const taken = await asks(async () => {
+					await page.goto(host + "/both/passed/before");
+					await sees(
+						"The before-load ran on the server and asked from the server, and the load on the server: made!",
+					);
+					await mark();
+				});
+				expect(taken).toEqual([]);
+				// Asked again, both are the browser's.
+				const again = await asks(async () => {
+					await page.locator("#before-again").click();
+					await sees(
+						"The before-load ran on the browser and asked from the browser, and the load on the browser: made!",
+					);
+				});
+				expect(again).toEqual([expect.stringMatching(FN)]);
+				expect(await page.locator("#before-runs").textContent()).toBe("Run 1");
+				expect(await marked()).toBe(true);
+
+				await open("/both");
+				await mark();
+				const navigated = await asks(async () => {
+					await page.locator("#to-before").click();
+					await sees(
+						"The before-load ran on the browser and asked from the browser, and the load on the browser: made!",
+					);
+				});
+				// The query alone: no level has data of the server.
+				expect(navigated).toEqual([expect.stringMatching(FN)]);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("a before-load of both sides redirects, refuses, declines and rewrites: the server in the document's own answer, and the browser without asking the server for the page", async () => {
+				const at = "/both/passed/before";
+				const redirected = await fetch(host + at + "?as=nobody", {
+					redirect: "manual",
+				});
+				expect(redirected.status).toBe(302);
+				expect(redirected.headers.get("location")).toBe(
+					"/both/passed/target?from=before",
+				);
+				const refusedAt = await read(at + "?as=refused");
+				expect(refusedAt.status).toBe(403);
+				expect(refusedAt.html).toContain("403 Not for you</p>");
+				expect(refusedAt.html).not.toContain('id="before-ran"');
+				const gone = await read(at + "?as=gone");
+				expect(gone.status).toBe(404);
+				expect(gone.html).toContain("Nothing at /before with ?as=gone</p>");
+				const other = await read(at + "?as=other");
+				expect(other.status).toBe(200);
+				expect(other.html).toContain(
+					"The target, rendered for /both/passed/target?as=other, loaded on the server for /both/passed/before</p>",
+				);
+
+				await open("/both");
+				await mark();
+				// A page with data of the server under it: the before-load is
+				// first, and nothing is asked for a page that is not shown.
+				const led = await asks(async () => {
+					await page.locator("#to-before-nobody").click();
+					await sees(
+						"The target, rendered for /both/passed/target?from=before, loaded on the browser for /both/passed/target",
+					);
+				});
+				expect(led).toEqual([]);
+				expect(page.url()).toBe(host + "/both/passed/target?from=before");
+
+				await page.goBack();
+				await sees("Loads of both sides");
+				const refusedIn = await asks(async () => {
+					await page.locator("#to-before-refused").click();
+					await sees("403 Not for you");
+				});
+				expect(refusedIn).toEqual([]);
+				expect(await page.locator("#before-ran").count()).toBe(0);
+
+				await page.goBack();
+				await sees("Loads of both sides");
+				const declined = await asks(async () => {
+					await page.locator("#to-before-gone").click();
+					await page.waitForFunction(() =>
+						/Nothing at \/before with \?as=gone&_declined=\d+$/.test(
+							document.getElementById("other")?.textContent ?? "",
+						),
+					);
+				});
+				expect(declined).toEqual([
+					"GET /_app/data/both/passed/before/data.json",
+				]);
+				expect(page.url()).toBe(host + at + "?as=gone");
+
+				await page.goBack();
+				await sees("Loads of both sides");
+				const rewritten = await asks(async () => {
+					await page.locator("#to-before-other").click();
+					await sees(
+						"The target, rendered for /both/passed/target?as=other, loaded on the browser for /both/passed/before",
+					);
+				});
+				expect(rewritten).toEqual([]);
+				expect(page.url()).toBe(host + at + "?as=other");
+
+				expect(await marked()).toBe(true);
+				// The next page of the path that declined is a 404, and so is
+				// its data.
+				expect(errors).toEqual([MISSING]);
+			});
+
+			test("the server's data of a page under a before-load of both sides is asked for once that has let the page go on, and has nothing of what it returned", async () => {
+				// For a document the server ran both.
+				expect((await read("/both/passed/before/served")).html).toContain(
+					"Served with no locals</p>",
+				);
+
+				await open("/both");
+				await mark();
+				const asked = await asks(async () => {
+					await page.locator("#to-before-served").click();
+					await sees("Served with no locals");
+				});
+				// The before-load's query, and then the page's data.
+				expect(asked).toEqual([
+					expect.stringMatching(FN),
+					"GET /_app/data/both/passed/before/served/data.json",
+				]);
+
+				await page.goBack();
+				await sees("Loads of both sides");
+				const stopped = await asks(async () => {
+					await page.locator("#to-before-served-nobody").click();
+					await sees(
+						"The target, rendered for /both/passed/target?from=before",
+					);
+				});
+				expect(stopped).toEqual([]);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("a load says a value of the common data on both sides, for the layout above it", async () => {
+				// The server's run of the load, for a document.
+				const { html } = await read("/both/said/load");
+				expect(html).toContain("Section: Said by a load</p>");
+				expect(html).toContain("Loaded on the server</p>");
+
+				// And the browser's, for a navigation.
+				await open("/both");
+				await mark();
+				const asked = await asks(async () => {
+					await page.locator("#to-said").click();
+					await sees("Loaded on the browser");
+				});
+				expect(asked).toEqual([]);
+				expect(await page.locator("#said").textContent()).toBe(
+					"Section: Said by a load",
+				);
+
+				// A page's `common` export says one without a load, and a load
+				// of the browser says one where the page is.
+				await page.locator("#said-fixed").click();
+				await sees("Section: Said without a load");
+				await page.locator("#said-client").click();
+				await sees("Section: Said by the browser");
+				await page.locator("#said-load").click();
+				await sees("Section: Said by a load");
+
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("a load of the browser says a value of the common data once the server's page was taken over", async () => {
+				// The server ran no such load: the layout's default.
+				expect((await read("/both/said/client")).html).toContain(
+					"Section: Nowhere</p>",
+				);
+
+				errors = [];
+				await page.goto(host + "/both/said/client");
+				await page.locator("body.hydrated").waitFor();
+				await sees("Section: Said by the browser");
+				expect(errors).toEqual([]);
+			});
+
+			test("the services of each side are every load's and every component's, the plugin's and the app's own", async () => {
+				// On the server a load of both sides has the request's: its
+				// client of the API asks the app itself, for the visitor.
+				const answer = await get("/services/loaded", {
+					headers: { cookie: "visitor=ada" },
+				});
+				expect(answer.status).toBe(200);
+				expect(await answer.text()).toContain(
+					"Loaded for ada with the services of the server</p>",
+				);
+
+				await open("/services");
+				await page.evaluate(() => {
+					document.cookie = "visitor=grace; path=/";
+				});
+				try {
+					// In the browser it has the browser's, and asks the network.
+					await mark();
+					const asked = await asks(async () => {
+						await page.locator("#to-loaded").click();
+						await sees("Loaded for grace with the services of the browser");
+					});
+					expect(asked).toEqual([]);
+					// And so has a component, whatever rendered it first.
+					await page.locator("#ask").click();
+					await sees("Asked for grace with the services of the browser");
+
+					await page.goto(host + "/services/loaded");
+					await page.locator("body.hydrated").waitFor();
+					await sees("Loaded for grace with the services of the server");
+					await page.locator("#ask").click();
+					await sees("Asked for grace with the services of the browser");
+				} finally {
+					await page.evaluate(() => {
+						document.cookie = "visitor=; path=/; max-age=0";
+					});
+				}
+
+				// A load of one side has the services of its side, the same
+				// ones as the before-load of that side. The browser's are
+				// made once for a document, however many pages it shows.
+				await open("/services");
+				await mark();
+				await page.locator("#to-kinds").click();
+				await sees("Of the server, the before-load's own");
+				await sees("Of the browser, the before-load's own, made 1 time(s)");
+				await page.goBack();
+				await page.locator("#to-kinds").waitFor();
+				await page.locator("#to-kinds").click();
+				await sees("Of the browser, the before-load's own, made 1 time(s)");
+				expect(await marked()).toBe(true);
+
+				expect(errors).toEqual([]);
+			});
+
+			test("a load asks the app's own API with the `fetch` of its argument, for the visitor on both sides", async () => {
+				// The server's run asks the app itself, with the cookie of the
+				// request for the document.
+				const answer = await get("/both/fetched", {
+					headers: { cookie: "visitor=ada" },
+				});
+				expect(answer.status).toBe(200);
+				expect(await answer.text()).toContain(
+					"Fetched for ada and ada on the server</p>",
+				);
+				expect((await read("/both/fetched")).html).toContain(
+					"Fetched for nobody and nobody on the server</p>",
+				);
+
+				// The browser's run asks over the network, with its own cookie.
+				await open("/both");
+				await page.evaluate(() => {
+					document.cookie = "visitor=grace; path=/";
+				});
+				try {
+					await mark();
+					const asked = await asks(async () => {
+						await page.locator("#to-fetched").click();
+						await sees("Fetched for grace and grace on the browser");
+					});
+					// Nothing of the page's is on the server.
+					expect(asked).toEqual([]);
+					expect(await marked()).toBe(true);
+
+					// And the document that the browser loads there.
+					await page.goto(host + "/both/fetched");
+					await page.locator("body.hydrated").waitFor();
+					await sees("Fetched for grace and grace on the server");
+				} finally {
+					await page.evaluate(() => {
+						document.cookie = "visitor=; path=/; max-age=0";
+					});
+				}
+
+				expect(errors).toEqual([]);
+			});
+
+			test("a load of the server is given its own level's locals and the page's address, for a document and for a navigation", async () => {
+				const given = [
+					// The layout further in gave another `tenant`, which the
+					// outer layout's load has nothing of.
+					'The outer layout was given {"tenant":"outer","plan":"free"}</p>',
+					"The inner layout was given inner, under outer, free</p>",
+					// The page's own address, and not that of its data.
+					"The page was given acme of the inner tenant at /given/acme?tab=members</p>",
+					"No locals on the context</p>",
+				];
+
+				const { html } = await read("/given/acme?tab=members");
+				const text = html.replaceAll("&quot;", '"');
+				for (const line of given) expect(text).toContain(line);
+
+				await open("/given");
+				await mark();
+				await page.locator("#to-given-org").click();
+				await sees("The organization ACME");
+				const shown = await page.locator("body").innerHTML();
+				for (const line of given) {
+					expect(shown.replaceAll("&quot;", '"')).toContain(line);
+				}
+
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			// Of Bartok itself the browser has `NO_MATCH`, and the route
+			// matcher in a file that is loaded when a page first declines.
+			test.runIf(!dev)(
+				"the browser's files have nothing of Bartok's server, and its route matcher in a file of its own",
+				() => {
+					const files = fs
+						.readdirSync(path.join(ROOT, clientFiles, "_app/assets"), {
+							withFileTypes: true,
+							recursive: true,
+						})
+						.filter((entry) => entry.isFile() && /\.m?js$/.test(entry.name))
+						.map((entry): [string, string] => [
+							entry.name,
+							fs.readFileSync(path.join(entry.parentPath, entry.name), "utf8"),
+						]);
+					expect(files.length).toBeGreaterThan(10);
+
+					// What the router and the app say when they fail.
+					for (const [file, code] of files) {
+						expect(code, file).not.toContain(
+							"The request was rewritten more than",
+						);
+						expect(code, file).not.toContain("An app cannot be used in itself");
+					}
+
+					// What the matcher says of a pattern.
+					const matcher = files.filter(([, code]) =>
+						code.includes("Invalid route pattern"),
+					);
+					expect(matcher.map(([file]) => file)).toEqual([
+						expect.stringMatching(/^next-match-/),
+					]);
+					// Imported when it is asked for, and by nothing before that.
+					const [name] = matcher[0]!;
+					for (const [file, code] of files) {
+						if (file === name) continue;
+						expect(code, file).not.toMatch(
+							new RegExp(`from\\s*["'\`]\\./${name.replaceAll(".", "\\.")}`),
+						);
+					}
+					expect(
+						files.some(([, code]) =>
+							new RegExp(
+								`import\\(["'\`]\\./${name.replaceAll(".", "\\.")}`,
+							).test(code),
+						),
+					).toBe(true);
+				},
+			);
+
+			test("the browser runs it for the shell of a page that it renders, and not where the shell came with the page's data", async () => {
+				// Nothing of the page ran for the shell.
+				const shell = await read("/client/both");
+				expect(shell.status).toBe(200);
+				expect(shell.html).not.toContain("SHELL");
+
+				const alone = await asks(async () => {
+					await open("/client/both");
+					await sees("SHELL from the browser, loaded on the browser");
+				});
+				expect(alone).toEqual([expect.stringMatching(FN)]);
+				expect(errors).toEqual([]);
+
+				const withData = await asks(async () => {
+					await open("/client/loaded/both");
+					await sees("LOADED SHELL from the server, loaded on the server");
+				});
+				expect(withData).toEqual([]);
+				expect(errors).toEqual([]);
+
+				// A navigation to either is the browser's.
+				await open("/both");
+				await page.locator("#to-shell").click();
+				await sees("SHELL from the browser, loaded on the browser");
 			});
 		});
 

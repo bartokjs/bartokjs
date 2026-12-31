@@ -3,7 +3,7 @@ import type { Levels } from "../../routes.react.gen.ts";
 type Level = Levels["users/[id].page"];
 
 // The data is the browser's: there is no server to ask.
-export async function clientLoad({ params }: Level["client"]) {
+export async function clientLoad({ params }: Level["clientLoad"]) {
 	await new Promise((resolve) => setTimeout(resolve, 10));
 	return { name: params.id === "7" ? "Ada" : "Grace" };
 }

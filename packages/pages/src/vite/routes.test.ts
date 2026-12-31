@@ -329,27 +329,253 @@ describe("the file of the routes", () => {
 			[
 				`\t"layout": {`,
 				`\t\toutside: CtxOf<typeof base> & { params: PathParams<"/inbox/{box}"> };`,
-				`\t\tbefore: CtxOf<typeof base> & { params: PathParams<"/inbox/{box}"> };`,
 				`\t\tctx: CtxOf<typeof base> & { params: PathParams<"/inbox/{box}"> };`,
 				`\t\tprops: ({} | DataOf<typeof l0.clientLoad>);`,
 				// A before-load has the locals of the layouts outside, and a
 				// load its own level's too.
-				`\t\tclientBefore: ClientBeforeLoadContext<PathParams<"/inbox/{box}">, {}>;`,
-				`\t\tclient: ClientLoadContext<PathParams<"/inbox/{box}">, {}, DataOf<typeof l0.clientBeforeLoad>>;`,
+				`\t\tclientBeforeLoad: ClientBeforeLoadContext<PathParams<"/inbox/{box}">, {}>;`,
+				`\t\tclientLoad: ClientLoadContext<PathParams<"/inbox/{box}">, {}, DataOf<typeof l0.clientBeforeLoad>>;`,
 			].join("\n"),
 		);
 		expect(code).toContain(
 			[
 				`\t\tprops: Levels["layout"]["props"] & (DataOf<typeof p0.serverLoad> | DataOf<typeof p0.clientLoad>);`,
-				`\t\tclient: ClientLoadContext<PathParams<"/inbox/{box}">, DataOf<typeof p0.serverLoad>, DataOf<typeof l0.clientBeforeLoad>>;`,
+				// The server's load has the server's locals, of which there are
+				// none here.
+				`\t\tserverLoad: ServerLoadContext<PathParams<"/inbox/{box}">, Levels["inbox/[box].page"]["ctx"], {}>;`,
+				`\t\tclientLoad: ClientLoadContext<PathParams<"/inbox/{box}">, DataOf<typeof p0.serverLoad>, DataOf<typeof l0.clientBeforeLoad>>;`,
 			].join("\n"),
 		);
 		expect(code).toContain(
-			`\t\tprops: DataOf<typeof p1.serverLoad>;\n\t\thead`,
+			`\t\tprops: DataOf<typeof p1.serverLoad>;\n\t\tserverLoad: ServerLoadContext<PathParams<"/plain">, Levels["plain.page"]["ctx"], {}>;\n\t\thead`,
 		);
 		expect(code).toMatch(
 			/type ClientBeforeLoadContext,\n\ttype ClientLoadContext,/,
 		);
+	});
+
+	it("types a level with a load of both sides by that load, and the load by the level's own context", () => {
+		const code = generate(
+			[
+				{
+					pattern: "/shop/{item}",
+					page: "src/routes/shop/[item].page.tsx",
+					layouts: ["src/routes/shop/layout.tsx"],
+				},
+			],
+			{
+				"src/routes/shop/layout.tsx": ["default", "serverBeforeLoad", "load"],
+				"src/routes/shop/[item].page.tsx": ["default", "load"],
+			},
+		);
+
+		expect(code).toContain(
+			[
+				`\t\tprops: DataOf<typeof l0.load>;`,
+				// A before-load of the server stands beside it. What that
+				// returns is no part of the load's `locals`.
+				`\t\tserverBeforeLoad: ServerBeforeLoadContext<PathParams<"/shop/{item}">, Levels["shop/layout"]["ctx"], {}>;`,
+				`\t\tload: LoadContext<PathParams<"/shop/{item}">, Levels["shop/layout"]["ctx"]>;`,
+			].join("\n"),
+		);
+		expect(code).toContain(
+			[
+				`\t\tprops: Levels["shop/layout"]["props"] & DataOf<typeof p0.load>;`,
+				`\t\tload: LoadContext<PathParams<"/shop/{item}">, Levels["shop/[item].page"]["ctx"]>;`,
+			].join("\n"),
+		);
+		// Imported by its whole name, and nothing that ends with it.
+		expect(code).toMatch(/\n\ttype LoadContext,\n/);
+		expect(code).not.toContain("ClientLoadContext");
+	});
+
+	it("does not import the type of a load of both sides for a load of the browser", () => {
+		const code = generate(
+			[{ pattern: "/inbox", page: "src/routes/inbox.page.tsx" }],
+			{ "src/routes/inbox.page.tsx": ["default", "clientLoad"] },
+		);
+		expect(code).toContain("\ttype ClientLoadContext,\n");
+		expect(code).not.toMatch(/\n\ttype LoadContext,\n/);
+	});
+
+	it("types a before-load of both sides by the context after its layout's hooks, and the loads of both sides further in by what it gives", () => {
+		const code = generate(
+			[
+				{
+					pattern: "/shop/{item}",
+					page: "src/routes/shop/[item].page.tsx",
+					layouts: ["src/routes/layout.tsx", "src/routes/shop/layout.tsx"],
+				},
+				{
+					pattern: "/plain",
+					page: "src/routes/plain.page.tsx",
+					layouts: ["src/routes/layout.tsx"],
+				},
+			],
+			{
+				"src/routes/layout.tsx": ["default", "beforeLoad", "clientLoad"],
+				"src/routes/shop/layout.tsx": [
+					"default",
+					"serverHooks",
+					"beforeLoad",
+					"load",
+				],
+				"src/routes/shop/[item].page.tsx": ["default", "load"],
+				"src/routes/plain.page.tsx": ["default", "load"],
+			},
+		);
+
+		// The outermost has nobody's locals, and a load of the browser in
+		// its level has none of its own either: those are the browser's.
+		expect(code).toContain(
+			[
+				`\t\tbeforeLoad: BeforeLoadContext<PathParams<"/">, Levels["layout"]["ctx"], {}>;`,
+				`\t\tclientLoad: ClientLoadContext<PathParams<"/">, {}, {}>;`,
+			].join("\n"),
+		);
+		// One further in has the outer one's, and its level's load its own
+		// too.
+		expect(code).toContain(
+			[
+				`\t\tbeforeLoad: BeforeLoadContext<PathParams<"/shop/{item}">, Levels["shop/layout"]["ctx"], DataOf<typeof l0.beforeLoad>>;`,
+				`\t\tload: LoadContext<PathParams<"/shop/{item}">, Levels["shop/layout"]["ctx"], DataOf<typeof l0.beforeLoad> & DataOf<typeof l1.beforeLoad>>;`,
+			].join("\n"),
+		);
+		expect(code).toContain(
+			`\t\tload: LoadContext<PathParams<"/shop/{item}">, Levels["shop/[item].page"]["ctx"], DataOf<typeof l0.beforeLoad> & DataOf<typeof l1.beforeLoad>>;`,
+		);
+		expect(code).toContain(
+			`\t\tload: LoadContext<PathParams<"/plain">, Levels["plain.page"]["ctx"], DataOf<typeof l0.beforeLoad>>;`,
+		);
+		expect(code).toMatch(/\n\ttype BeforeLoadContext,\n/);
+		expect(code).not.toContain("ClientBeforeLoadContext");
+		// It is no hook of the server: the layout's chain is the one outside.
+		expect(code).not.toContain("l0.beforeLoad)");
+	});
+
+	it("refuses a before-load of both sides beside another before-load of its layout", () => {
+		const layout = (exports: string[]) => () =>
+			generate(
+				[
+					{
+						pattern: "/a",
+						page: "src/routes/a.page.tsx",
+						layouts: ["src/routes/layout.tsx"],
+					},
+				],
+				{
+					"src/routes/layout.tsx": ["default", ...exports],
+					"src/routes/a.page.tsx": ["default"],
+				},
+			);
+
+		for (const other of ["serverBeforeLoad", "clientBeforeLoad"]) {
+			expect(layout(["beforeLoad", other])).toThrow(
+				`src/routes/layout.tsx exports \`beforeLoad\` and \`${other}\`. \`beforeLoad\` must be the only before-load function of a layout, since it runs on the server and in the browser. Keep \`beforeLoad\` alone, or use \`serverBeforeLoad\` with \`clientBeforeLoad\``,
+			);
+		}
+
+		// Beside the hooks and any load it is as any other mix.
+		expect(
+			layout(["beforeLoad", "serverHooks", "serverLoad", "clientLoad"]),
+		).not.toThrow();
+	});
+
+	it("refuses a load of both sides beside another load of its level", () => {
+		for (const other of ["serverLoad", "clientLoad"]) {
+			expect(() =>
+				generate([{ pattern: "/a", page: "src/routes/a.page.tsx" }], {
+					"src/routes/a.page.tsx": ["default", "load", other],
+				}),
+			).toThrow(
+				`src/routes/a.page.tsx exports \`load\` and \`${other}\`. \`load\` must be the only load function of a page, since it runs on the server and in the browser. Keep \`load\` alone, or use \`serverLoad\` with \`clientLoad\``,
+			);
+		}
+
+		expect(() =>
+			generate(
+				[
+					{
+						pattern: "/a",
+						page: "src/routes/a.page.tsx",
+						layouts: ["src/routes/layout.tsx"],
+					},
+				],
+				{
+					"src/routes/layout.tsx": ["default", "load", "serverLoad"],
+					"src/routes/a.page.tsx": ["default"],
+				},
+			),
+		).toThrow("must be the only load function of a layout");
+
+		// In another level it is as any other mix.
+		expect(() =>
+			generate(
+				[
+					{
+						pattern: "/a",
+						page: "src/routes/a.page.tsx",
+						layouts: ["src/routes/layout.tsx"],
+					},
+				],
+				{
+					"src/routes/layout.tsx": ["default", "serverLoad", "clientLoad"],
+					"src/routes/a.page.tsx": ["default", "load"],
+				},
+			),
+		).not.toThrow();
+	});
+
+	it("has the browser ask the server for a page with a load of both sides only where a level has something of the server", () => {
+		const pages = (exports: Record<string, string[]>) =>
+			generateClientRoutes(
+				[
+					{
+						pattern: "/shop",
+						page: "src/routes/shop.page.tsx",
+						layouts: ["src/routes/layout.tsx"],
+						renderer: PREACT,
+						plugin: "test",
+					},
+				],
+				(module) => new Set(exports[module]),
+				OPTIONS,
+			);
+
+		// The browser runs the load: nothing is asked.
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default", "load"],
+				"src/routes/shop.page.tsx": ["default", "load"],
+			}),
+		).toContain(`\t\tdata: false,`);
+		// A guard of the server around it runs for every navigation.
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default", "serverBeforeLoad"],
+				"src/routes/shop.page.tsx": ["default", "load"],
+			}),
+		).toContain(`\t\tdata: true,`);
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default"],
+				"src/routes/shop.page.tsx": ["default", "serverHooks", "load"],
+			}),
+		).toContain(`\t\tdata: true,`);
+		// A before-load of both sides is the browser's for a navigation:
+		// nothing is asked for it, and what is asked waits for it.
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default", "beforeLoad"],
+				"src/routes/shop.page.tsx": ["default", "load"],
+			}),
+		).toContain(`\t\tdata: false,`);
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default", "beforeLoad"],
+				"src/routes/shop.page.tsx": ["default", "serverLoad"],
+			}),
+		).toContain(`\t\tdata: "waits" as const,`);
 	});
 
 	it("tells the browser to ask the server when a load of its own asks, where every level of the server has one", () => {
@@ -761,6 +987,7 @@ describe("the file of the routes", () => {
 				`\t\toutside: CtxOf<typeof base> & { params: PathParams<"/a"> };`,
 				`\t\tctx: CtxOf<typeof base> & { params: PathParams<"/a"> };`,
 				`\t\tprops: DataOf<typeof p1.serverLoad>;`,
+				`\t\tserverLoad: ServerLoadContext<PathParams<"/a">, Levels["a.page"]["ctx"], {}>;`,
 				`\t\thead: HeadOf<Levels["a.page"]["props"], PathParams<"/a">>;`,
 				`\t};`,
 			].join("\n"),
@@ -888,10 +1115,10 @@ describe("the file of the routes", () => {
 		);
 
 		expect(code).toContain(
-			`const cl0 = chain<Within<"/orgs/{org}">>().derive("locals", first(0, l0.serverBeforeLoad));`,
+			`const cl0 = chain<Within<"/orgs/{org}">>().beforeHandler(serverBefore(0, l0.serverBeforeLoad));`,
 		);
 		expect(code).toContain(
-			`\t\tbefore: CtxOf<typeof base> & { params: PathParams<"/orgs/{org}"> };`,
+			`\t\tserverBeforeLoad: ServerBeforeLoadContext<PathParams<"/orgs/{org}">, Levels["orgs/[org]/layout"]["ctx"], {}>;`,
 		);
 	});
 
@@ -923,14 +1150,14 @@ describe("the file of the routes", () => {
 			[
 				`\t"layout": {`,
 				`\t\toutside: CtxOf<typeof base> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
-				`\t\tbefore: CtxOf<typeof hl0> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
+				`\t\tctx: CtxOf<typeof hl0> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
 			].join("\n"),
 		);
 		expect(code).toContain(
 			[
 				`\t"orgs/[org]/layout": {`,
 				`\t\toutside: CtxOf<typeof cl0> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
-				`\t\tbefore: CtxOf<typeof hl1> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
+				`\t\tctx: CtxOf<typeof hl1> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
 			].join("\n"),
 		);
 		expect(code).toContain(
@@ -965,10 +1192,10 @@ describe("the file of the routes", () => {
 		);
 
 		expect(code).toContain(
-			`const cl0 = chain<Within<"/{lang}">>().derive("locals", first(0, l0.serverBeforeLoad));`,
+			`const cl0 = chain<Within<"/{lang}">>().beforeHandler(serverBefore(0, l0.serverBeforeLoad));`,
 		);
 		expect(code).toContain(
-			`\t\tbefore: CtxOf<typeof base> & { params: PathParams<"/{lang}"> };`,
+			`\t\tserverBeforeLoad: ServerBeforeLoadContext<PathParams<"/{lang}">, Levels["[lang]/layout"]["ctx"], {}>;`,
 		);
 		expect(code).toContain(
 			`\t\thead: HeadOf<Levels["[lang]/layout"]["props"], PathParams<"/{lang}">>;`,
@@ -1002,12 +1229,19 @@ describe("the file of the routes", () => {
 				],
 				{
 					"src/routes/a.page.tsx": ["default"],
-					"src/routes/layout.tsx": ["default", "beforeLoad"],
+					"src/routes/layout.tsx": ["default", "beforeLoader"],
 				},
 			),
 		).toThrow(
-			"src/routes/layout.tsx: a layout cannot export `beforeLoad`. Did you mean `serverBeforeLoad`?",
+			"src/routes/layout.tsx: a layout cannot export `beforeLoader`. Did you mean `beforeLoad`?",
 		);
+
+		// One of both sides too.
+		expect(() =>
+			generate([{ pattern: "/", page: "src/routes/a.page.tsx" }], {
+				"src/routes/a.page.tsx": ["default", "beforeLoad"],
+			}),
+		).toThrow(/a page cannot export `beforeLoad`\. What it can export/);
 	});
 
 	it("refuses a page without a component", () => {
@@ -1029,7 +1263,7 @@ describe("the file of the routes", () => {
 			);
 
 		expect(both("a/b.page.tsx", "a--b.page.tsx")).toThrow(
-			"a--b.page.tsx and a/b.page.tsx are pages at the same path, /a/b, and the second would never be reached: the first has no export that can return `NO_MATCH` (serverHooks, serverBeforeLoad, serverLoad), neither its own nor a layout's that the second is not in",
+			"a--b.page.tsx and a/b.page.tsx are pages at the same path, /a/b, and the second would never be reached: the first has no export that can return `NO_MATCH` (serverHooks, serverBeforeLoad, serverLoad, beforeLoad, load, clientBeforeLoad, clientLoad), neither its own nor a layout's that the second is not in",
 		);
 		// A parameter by another name.
 		expect(both("x/[id].page.tsx", "x/[slug].page.tsx")).toThrow(
@@ -1074,6 +1308,20 @@ describe("the file of the routes", () => {
 			// The second has nothing of the server, and a data route all the
 			// same: the browser asks for the first, and is answered by it.
 			expect(written).not.toContain("data: false");
+		}
+
+		// Or one that the browser runs, which can say it there.
+		for (const name of ["load", "clientLoad"]) {
+			const written = pair({ "(in)/(home).page.tsx": ["default", name] });
+			expect(written).toContain(`"(out)/(home).page"`);
+		}
+		for (const name of ["clientBeforeLoad", "beforeLoad"]) {
+			expect(
+				pair({ "(in)/layout.tsx": ["default", name] }, [
+					["(in)/layout.tsx"],
+					[],
+				]),
+			).toContain(`"(out)/(home).page"`);
 		}
 
 		// Or a layout of its own has.
@@ -1163,6 +1411,8 @@ describe("the file of the routes", () => {
 			serverRoutes: [],
 			serverRender: [],
 			clientHooks: [],
+			serverServices: [],
+			clientServices: [],
 		};
 
 		it("begins the outermost chain with the hooks, in the order of the plugins, and gives it to every level and every server function", () => {
@@ -1290,8 +1540,134 @@ describe("the file of the routes", () => {
 			);
 		});
 
+		it("has the factories of the services in both files, the plugins' and then the app's, and the types of each side's", () => {
+			const modules = {
+				...NONE,
+				serverServices: [
+					{ module: "@test/db", export: "services", options: `{"pool":4}` },
+					{ module: "/app/src/services.server.ts", export: "default" },
+				],
+				clientServices: [
+					{ module: "@test/db/browser", export: "services", options: `{}` },
+					{ module: "/app/src/services.client.ts", export: "default" },
+				],
+			};
+			const exports = (module: string) =>
+				new Set([
+					...(EXPORTS[module] ?? []),
+					...(module === "src/routes/admin/layout.tsx"
+						? ["serverBeforeLoad", "clientBeforeLoad", "serverLoad"]
+						: []),
+					...(module === "src/routes/admin/(admin).page.tsx"
+						? ["load"]
+						: ["clientLoad"]),
+				]);
+			const code = generateRoutes(
+				ROUTES,
+				exports,
+				OPTIONS,
+				[
+					{
+						kind: "query",
+						file: "src/find.ts",
+						name: "find",
+						id: "f1",
+					} as never,
+				],
+				[],
+				modules,
+			);
+			expect(code).toContain(
+				[
+					`import { services as services0Of } from "@test/db";`,
+					`import services1 from "./services.server.ts";`,
+					`const services0 = services0Of({"pool":4});`,
+					`import type { services as clientServices0 } from "@test/db/browser";`,
+					`import type clientServices1 from "./services.client.ts";`,
+				].join("\n"),
+			);
+			expect(code).toContain(`const services = [services0, services1];`);
+			// Every page and every group of server functions is given them.
+			expect(code.match(/^\t\t\tservices,$/gm)).toHaveLength(3);
+			expect(code).toMatch(/queries\(\{\n(.*\n)*?\t\t\tservices,\n\t\t\}\),/);
+
+			// A function of the server has the server's, one of the browser
+			// the browser's, and one of both sides those that both have.
+			expect(code).toContain(
+				[
+					`export type ServerServices = MergedServices<[ReturnType<typeof services0>, ReturnType<typeof services1>]>;`,
+					``,
+					`/** The browser's services, which the browser's functions have. */`,
+					// One with options is a function that returns the factory.
+					`export type ClientServices = MergedServices<[ReturnType<ReturnType<typeof clientServices0>>, ReturnType<typeof clientServices1>]>;`,
+				].join("\n"),
+			);
+			expect(code).toContain(
+				`export type Services = SharedServices<ServerServices, ClientServices>;`,
+			);
+			expect(code).toContain(
+				`serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/admin">, Levels["admin/layout"]["ctx"], {}, ServerServices>;`,
+			);
+			expect(code).toContain(
+				`serverLoad: ServerLoadContext<PathParams<"/admin">, Levels["admin/layout"]["ctx"], DataOf<typeof l0.serverBeforeLoad>, ServerServices>;`,
+			);
+			expect(code).toContain(
+				`clientBeforeLoad: ClientBeforeLoadContext<PathParams<"/admin">, {}, ClientServices>;`,
+			);
+			expect(code).toContain(
+				`clientLoad: ClientLoadContext<PathParams<"/app">, {}, {}, ClientServices>;`,
+			);
+			expect(code).toContain(
+				`load: LoadContext<PathParams<"/admin">, Levels["admin/(admin).page"]["ctx"], {}, Services>;`,
+			);
+
+			const client = generateClientRoutes(ROUTES, exports, OPTIONS, modules);
+			expect(client).toContain(
+				[
+					`import { browserServices, matcher } from "./lib/client.ts";`,
+					`import { services as services0Of } from "@test/db/browser";`,
+					`import services1 from "./services.client.ts";`,
+					`const services0 = services0Of({});`,
+				].join("\n"),
+			);
+			expect(client).toContain(
+				`export const services = browserServices([services0, services1]);`,
+			);
+			expect(client).not.toContain(`services.server`);
+
+			// One factory alone is its own type, and a side without any has
+			// no service.
+			const one = generateRoutes(ROUTES, exports, OPTIONS, [], [], {
+				...NONE,
+				clientServices: modules.clientServices.slice(1),
+			});
+			expect(one).toContain(`export type ServerServices = {};`);
+			expect(one).toContain(
+				`export type ClientServices = ReturnType<typeof clientServices0>;`,
+			);
+			expect(one).not.toContain(`MergedServices`);
+			expect(one).not.toContain(`\t\t\tservices,`);
+
+			// A single-page app has the browser's alone, for every function.
+			expect(
+				generateRoutes(ROUTES, exports, { ...OPTIONS, spa: true }, [], [], {
+					...NONE,
+					clientServices: modules.clientServices,
+				}),
+			).toContain(`export type Services = ClientServices;`);
+
+			// An app without services has nothing of them, but what the
+			// browser's entry gives to `start()`.
+			const without = generateRoutes(ROUTES, exports, OPTIONS, [], [], NONE);
+			expect(without).not.toMatch(/services/i);
+			expect(generateClientRoutes(ROUTES, exports, OPTIONS)).toContain(
+				`export const services = [];`,
+			);
+		});
+
 		it("exports the hooks for the browser from the browser's file, which has nothing else of a plugin", () => {
 			const code = generateClientRoutes(ROUTES, exportsOf, OPTIONS, {
+				...NONE,
 				serverHooks: [{ module: "@test/server", export: "default" }],
 				serverRoutes: [{ module: "@test/server", export: "routes" }],
 				serverRender: [{ module: "@test/server", export: "render" }],
@@ -1358,6 +1734,18 @@ describe("the fixture's routes", () => {
 		],
 		clientHooks: [
 			{ module: "/app/src/vite/fixture/plugin-browser.ts", export: "default" },
+		],
+		// The plugin's, and then the app's own.
+		serverServices: [
+			{ module: PLUGIN, export: "services" },
+			{ module: "/app/src/vite/fixture/services-server.ts", export: "default" },
+		],
+		clientServices: [
+			{ module: "/app/src/vite/fixture/plugin-browser.ts", export: "services" },
+			{
+				module: "/app/src/vite/fixture/services-browser.ts",
+				export: "default",
+			},
 		],
 	};
 
@@ -1474,6 +1862,8 @@ describe("the fixture's routes", () => {
 				{ owner: "ada", region: "eu", since: new Date(0) },
 			],
 			common: { title: "Org acme" },
+			// The page's load set it.
+			setAt: { title: 3 },
 		});
 
 		// A page with nothing of the server has a data route when a layout
@@ -1493,15 +1883,35 @@ describe("the fixture's routes", () => {
 		const home = await ask("/", { "x-plugged": "1", "x-tenant": "acme" });
 		const text = await home.text();
 		expect(text).toContain(
-			`<meta name="plugged" content="plugged for acme"></head>`,
+			`<meta name="stamped" content="stamped for acme"><meta name="plugged" content="plugged for acme"></head>`,
 		);
 		expect(text).toContain(
 			`<!--part 0--><div id="root"><div data-mark="plugged"><div id="root" data-title="Fixture"><main>home</main></div></div></div>`,
 		);
 
 		// The hooks are in the types of every level, from its before-load on.
-		expectTypeOf<Levels["admin/layout"]["before"]["plugged"]>().toBeString();
+		expectTypeOf<
+			Levels["admin/layout"]["serverBeforeLoad"]["ctx"]["plugged"]
+		>().toBeString();
 		expectTypeOf<Levels["(home).page"]["ctx"]["plugged"]>().toBeString();
+	});
+
+	it("have the services of a request, the plugin's and then the app's own, which replaces the plugin's of the same name", async () => {
+		const ask = await asking();
+		// The plugin's is made of what its hooks added to the context, and
+		// the app's of what the app has before the pages.
+		const rest = await ask("/nowhere", { "x-tenant": "acme" });
+		expect(rest.headers.get("x-services")).toBe("stamped for acme, acme");
+
+		expectTypeOf<
+			Levels["[...rest].page"]["serverLoad"]["services"]["tenant"]
+		>().toEqualTypeOf<{ name: string }>();
+		expectTypeOf<
+			Levels["[...rest].page"]["serverLoad"]["services"]["onServer"]
+		>().toEqualTypeOf<true>();
+		expectTypeOf<
+			Levels["admin/layout"]["serverBeforeLoad"]["services"]["stamp"]
+		>().toBeString();
 	});
 
 	it("leave the rest of the paths to the last page", async () => {
@@ -1708,6 +2118,67 @@ describe("in Vite", () => {
 		);
 		expect(client).toContain(
 			`export const hooks = pluginHooks([hooks0, hooks1]);`,
+		);
+	});
+
+	it("writes the app's own services after the plugins', by the module that each option names", async () => {
+		const plugin: Plugin = {
+			name: "services-plugin",
+			api: {
+				bartokPages: {
+					serverServices: {
+						module: "@test/db",
+						export: "services",
+						options: { pool: 4 },
+					},
+					clientServices: "@test/db/browser",
+				} satisfies PagesApi,
+			},
+		};
+
+		await resolveConfig(
+			{
+				root,
+				configFile: false,
+				logLevel: "silent",
+				plugins: [
+					renderer(),
+					fsRoutes(),
+					plugin,
+					routes({
+						// A path from Vite's root, and a named export.
+						serverServices: "src/services.server.ts",
+						clientServices: { module: "src/services.ts", export: "browser" },
+					}),
+				],
+			},
+			"build",
+		);
+
+		const code = await generated();
+		expect(code).toContain(
+			[
+				`import { services as services0Of } from "@test/db";`,
+				`import services1 from "./services.server.ts";`,
+				`const services0 = services0Of({"pool":4});`,
+				`import type clientServices0 from "@test/db/browser";`,
+				`import type { browser as clientServices1 } from "./services.ts";`,
+			].join("\n"),
+		);
+		expect(code).toContain(`const services = [services0, services1];`);
+
+		const client = await readFile(
+			join(root, "src/routes.client.gen.ts"),
+			"utf8",
+		);
+		expect(client).toContain(
+			[
+				`import services0 from "@test/db/browser";`,
+				`import { browser as services1 } from "./services.ts";`,
+			].join("\n"),
+		);
+		expect(client).toContain(
+			`export const services = browserServices([services0, services1]);`,
 		);
 	});
 
@@ -2817,7 +3288,7 @@ describe("in Vite", () => {
 			// The layout's before-load is in the chain, and the page's load in
 			// its types: with a load, its module is imported for them.
 			expect(code).toMatch(
-				/const cl1 = .*\.derive\("locals", first\(1, l1\.serverBeforeLoad\)\);/,
+				/const cl1 = .*\.beforeHandler\(serverBefore\(1, l1\.serverBeforeLoad\)\);/,
 			);
 			const name =
 				/import type \* as (p\d+) from ".\/routes\/docs\/\(docs\)\.page\.mdx";/.exec(

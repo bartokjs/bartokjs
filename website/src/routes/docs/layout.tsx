@@ -9,7 +9,7 @@ type Level = Levels["docs/layout"];
 
 // The links beside a page are those of its documentation's contents page,
 // or of the contents page of its own folder (the reference).
-export async function serverLoad(ctx: Level["ctx"]) {
+export async function serverLoad({ ctx }: Level["serverLoad"]) {
 	return { contents: await contentsAt(pagePathOf(ctx.request)) };
 }
 

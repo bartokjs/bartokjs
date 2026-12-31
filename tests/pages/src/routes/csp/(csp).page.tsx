@@ -12,7 +12,7 @@ export const head: Level["head"] = { title: "A policy with a nonce" };
 // the page streams where the renderer can, with a script of the renderer's
 // that puts the part into its place, and with what the app's plugin writes
 // before that part, a script and a style. Each of them needs the nonce.
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
 	if (!ctx.request.path.startsWith("/_app/data/")) {
 		// Where the tests cannot be heard (`hold.ts`).
 		const limit = ctx.request.adapter.name === "fastly" ? 3_000 : undefined;

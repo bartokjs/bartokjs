@@ -16,12 +16,11 @@ const Name: StandardSchema<{ name: string }> = {
 };
 
 // Behind the layout of this folder: its context is what the layout's
-// before-load left, and the organisation is the one of the page that
-// calls.
+// hooks left, and the organisation is the one of the page that calls.
 export const rename = serverMutation(
 	Name,
 	(ctx: Levels["mutate/[org]/layout"]["ctx"], input) =>
-		ctx.locals.role === "owner"
+		ctx.role === "owner"
 			? { org: ctx.params.org, name: input.name }
 			: refused(403, "Owners only"),
 );

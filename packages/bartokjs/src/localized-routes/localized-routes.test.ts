@@ -2138,6 +2138,26 @@ describe("addressMatcher()", () => {
 		expect(alone.match("/fr/about")).toBeUndefined();
 		expect(alone.match("/xx/about")).toBeUndefined();
 	});
+
+	test("skips the routes that declined, at every address that they have", () => {
+		const matcher = addressMatcher(own, patterns, "example.com");
+		// As after the route's own code returned `NO_MATCH`: the next route
+		// that answers at the path.
+		expect(matcher.match("/tr/hakkinda", new Set([1]))).toEqual({
+			route: 6,
+			params: { rest: "/tr/hakkinda" },
+		});
+		expect(matcher.match("/tr/hakkinda", new Set([1, 6]))).toBeUndefined();
+		// Other routes are found as they are.
+		expect(matcher.match("/tr/hakkinda", new Set([2]))).toEqual({
+			route: 1,
+			params: { lang: "tr" },
+		});
+		expect(matcher.match("/health", new Set([3]))).toEqual({
+			route: 6,
+			params: { rest: "/health" },
+		});
+	});
 });
 
 describe("two uses of localizedRoutes()", () => {

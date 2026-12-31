@@ -1,22 +1,41 @@
-import { bartok, chain, empty, fail, type StandardSchema } from "bartokjs";
-import { createFetchHandler } from "bartokjs/fetch";
+import {
+	bartok,
+	chain,
+	empty,
+	fail,
+	json,
+	type BaseContext,
+	type StandardSchema,
+} from "bartokjs";
+import { csrf } from "bartokjs/csrf";
+import { createFetchHandler, parentOf } from "bartokjs/fetch";
 import { parse, stringify } from "devalue";
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import {
 	callKey,
+	ServerCallError,
 	type CallOptions,
 	type ServerMutation,
 	type ServerQuery,
 } from "./call.ts";
+import type {
+	BeforeLoadContext,
+	ClientLoadContext,
+	LoadContext,
+} from "./client.ts";
+import { asyncContext, requestContext } from "./entry-async-context.ts";
 import { redirect, refused } from "./outcome.ts";
 import { refusal } from "./refusal.ts";
 import {
 	entering,
-	first,
 	mutations,
 	queries,
+	serverBefore,
 	type CallsOptions,
+	type ServerBeforeLoadContext,
+	type ServerLoadContext,
 } from "./pages.ts";
+import { requestContextFrom } from "./request-context.ts";
 import { FORMS_EXPORT } from "./server-form.ts";
 import { serverMutation, serverQuery } from "./server-call.ts";
 
@@ -413,10 +432,9 @@ describe("a query", () => {
 			...app({
 				queries: true,
 				prefix: "/orgs/{org}",
-				chain: chain().derive(
-					"locals",
-					first(0, (ctx: any) =>
-						ctx.params.org === "closed" ? refused(403, "Closed") : {},
+				chain: chain().beforeHandler(
+					serverBefore(0, ({ params }: any) =>
+						params.org === "closed" ? refused(403, "Closed") : {},
 					),
 				),
 				load: named({ f1: find, n1: now }),
@@ -515,13 +533,16 @@ describe("a query", () => {
 		expect((await send(fn(`r1/${callKey("")}.json`), {})).status).toBe(404);
 	});
 
-	test("is not to be called on the server", () => {
+	test("is not to be called on the server without a request context", async () => {
 		const find = serverQuery(Search, () => ({}));
-		expect(() => find({ text: "ada" })).toThrow(
-			/A query was called on the server/,
+		await expect(find({ text: "ada" })).rejects.toThrow(
+			/A query was called on the server without a request context/,
+		);
+		await expect(find.run(undefined, { text: "ada" })).rejects.toThrow(
+			/run\(\) was called on the server without a request context/,
 		);
 		expect(() => find.at("/orgs/acme")).toThrow(
-			/A query was called on the server/,
+			/at\(\) was called on the server/,
 		);
 	});
 
@@ -543,13 +564,388 @@ describe("a query", () => {
 	});
 });
 
+describe("a query that the server calls", () => {
+	const Search: StandardSchema<{ text: string }> = {
+		"~standard": {
+			version: 1,
+			vendor: "test",
+			validate(value) {
+				const text = (value as { text?: unknown } | undefined)?.text;
+				return typeof text === "string"
+					? { value: { text } }
+					: { issues: [{ message: "A text is needed", path: ["text"] }] };
+			},
+		},
+	};
+
+	// What a call was rejected with, as a route can say it.
+	const rejection = (error: unknown) =>
+		error instanceof ServerCallError
+			? {
+					call: true,
+					status: error.status,
+					data: error.data,
+					issues: error.issues,
+					redirect: error.redirect,
+				}
+			: { call: false, message: (error as Error).message };
+
+	// An organisation's folder with a query, and routes that call it as a
+	// load function, a hook or a component would: with their own context.
+	function site(
+		calling: (
+			find: ServerQuery<{ text: string }, any>,
+			ctx: BaseContext,
+			text: string,
+		) => Promise<unknown> = (find, ctx, text) => find.run(ctx, { text }),
+		before: any = chain(),
+	) {
+		const asked: unknown[] = [];
+		const find = serverQuery(Search, (ctx: any, input) => {
+			asked.push({
+				org: ctx.params.org,
+				user: ctx.user,
+				inside: parentOf(ctx.request) !== undefined,
+				method: ctx.request.method,
+			});
+			if (input.text === "nothing") return refused(404, "Nothing found");
+			if (input.text === "elsewhere") return redirect("/sign-in");
+			if (input.text === "boom") throw new Error("boom");
+			return { found: [input.text], since: new Date(0) };
+		});
+
+		const call = async (ctx: BaseContext) => {
+			const text = new URLSearchParams(ctx.request.queryString).get("q") ?? "";
+			try {
+				return json({ ok: await calling(find, ctx, text) });
+			} catch (error) {
+				return json(rejection(error));
+			}
+		};
+
+		const reported: unknown[] = [];
+		const handle = createFetchHandler(
+			bartok()
+				.use(before)
+				.use(
+					queries({
+						prefix: "/orgs/{org}",
+						chain: chain()
+							.derive(
+								"user",
+								(ctx: any) =>
+									/(?:^|; )user=([^;]*)/.exec(
+										ctx.request.headers.get("cookie") ?? "",
+									)?.[1],
+							)
+							.beforeHandler(
+								serverBefore(0, ({ params }: any) =>
+									params.org === "closed" ? refused(403, "Closed") : {},
+								),
+							),
+						load: named({ f1: find }),
+					}),
+				)
+				.get("/orgs/{org}/page", call)
+				.get("/other/{team}", call)
+				.get("/plain", call)
+				.createHandler({
+					onUnhandledError: (error: unknown) => void reported.push(error),
+				}),
+		);
+
+		return {
+			asked,
+			reported,
+			find,
+			get: async (path: string, cookie?: string) => {
+				const response = await handle(
+					new Request("http://localhost" + path, {
+						headers: cookie ? { cookie } : {},
+					}),
+				);
+				return response.json() as Promise<any>;
+			},
+		};
+	}
+
+	test("with a context is a request into the app, for the page of that context", async () => {
+		const { asked, get, reported } = site();
+
+		expect(await get("/orgs/acme/page?q=ada", "user=grace")).toEqual({
+			// What JSON has no notation for was a string on the way out of this
+			// test's route alone: the call gave a date.
+			ok: { found: ["ada"], since: new Date(0).toJSON() },
+		});
+		// With the parameters of the page that asked, the user's cookie, and
+		// through the query's own chain.
+		expect(asked).toEqual([
+			{ org: "acme", user: "grace", inside: true, method: "GET" },
+		]);
+		expect(reported).toEqual([]);
+	});
+
+	test("takes the argument of a load in the place of the context, which that has", async () => {
+		const { asked, get } = site((find, ctx, text) =>
+			find.run(
+				{
+					params: { org: "acme" },
+					url: new URL("http://localhost/orgs/acme/page"),
+					signal: undefined,
+					fetch,
+					services: {},
+					ctx,
+					locals: {},
+				} satisfies LoadContext,
+				{ text },
+			),
+		);
+
+		expect(await get("/orgs/acme/page?q=ada", "user=grace")).toEqual({
+			ok: { found: ["ada"], since: new Date(0).toJSON() },
+		});
+		expect(asked).toEqual([
+			{ org: "acme", user: "grace", inside: true, method: "GET" },
+		]);
+
+		// A load's argument without a context is the browser's.
+		const none = site((find, _ctx, text) =>
+			find.run(
+				{
+					params: {},
+					url: new URL("http://localhost/"),
+					signal: undefined,
+					fetch,
+					services: {},
+					ctx: undefined,
+					locals: {},
+				},
+				{ text },
+			),
+		);
+		expect((await none.get("/orgs/acme/page?q=ada")).message).toContain(
+			"run() was called on the server without a request context",
+		);
+	});
+
+	test("gives what devalue wrote as it was", async () => {
+		let given: unknown;
+		const { get } = site(async (find, ctx, text) => {
+			given = await find.run(ctx, { text });
+			return null;
+		});
+
+		await get("/orgs/acme/page?q=ada");
+		expect(given).toEqual({ found: ["ada"], since: new Date(0) });
+	});
+
+	test("is rejected as a call of the browser is", async () => {
+		const { get, asked } = site();
+
+		// The query refused.
+		expect(await get("/orgs/acme/page?q=nothing")).toEqual({
+			call: true,
+			status: 404,
+			data: "Nothing found",
+		});
+		// Its layout refused, and it did not run.
+		asked.length = 0;
+		expect(await get("/orgs/closed/page?q=ada")).toEqual({
+			call: true,
+			status: 403,
+			data: "Closed",
+		});
+		expect(asked).toEqual([]);
+	});
+
+	test("is rejected for what its schema does not take", async () => {
+		const { get, asked } = site((find, ctx) =>
+			find.run(ctx, { text: 1 } as unknown as { text: string }),
+		);
+
+		expect(await get("/orgs/acme/page")).toEqual({
+			call: true,
+			status: 422,
+			issues: [{ message: "A text is needed", path: ["text"] }],
+		});
+		expect(asked).toEqual([]);
+	});
+
+	test("is rejected with a redirect's target, which nothing follows", async () => {
+		const { get, asked } = site();
+
+		expect(await get("/orgs/acme/page?q=elsewhere")).toEqual({
+			call: true,
+			status: 302,
+			redirect: "http://localhost/sign-in",
+		});
+		expect(asked).toHaveLength(1);
+	});
+
+	test("that throws is a 500 for who called, and is reported once", async () => {
+		const { get, reported } = site();
+
+		expect(await get("/orgs/acme/page?q=boom")).toMatchObject({
+			call: true,
+			status: 500,
+		});
+		expect(reported).toHaveLength(1);
+		expect((reported[0] as Error).message).toBe("boom");
+	});
+
+	test("is rejected with a 400 from a page without the parameter of its folder", async () => {
+		const { get, asked } = site();
+
+		// Another folder's parameter is not this one's, and a page without
+		// parameters has none to send.
+		for (const path of ["/other/acme?q=ada", "/plain?q=ada"]) {
+			expect(await get(path)).toEqual({ call: true, status: 400 });
+		}
+		expect(asked).toEqual([]);
+	});
+
+	test("is posted where its argument is long, past a check of the request's site", async () => {
+		const { get, asked } = site(undefined, csrf());
+
+		const long = "a".repeat(3000);
+		expect(await get(`/orgs/acme/page?q=${long}`, "user=grace")).toEqual({
+			ok: { found: [long], since: new Date(0).toJSON() },
+		});
+		expect(asked).toEqual([
+			{ org: "acme", user: "grace", inside: true, method: "POST" },
+		]);
+	});
+
+	test("is ended by the signal that it was called with", async () => {
+		const { get } = site((find, ctx, text) =>
+			find.run(ctx, { text }, { signal: AbortSignal.abort(new Error("left")) }),
+		);
+
+		expect(await get("/orgs/acme/page?q=ada")).toEqual({
+			call: false,
+			message: "left",
+		});
+	});
+
+	test("says that it has no route where a build left it out", async () => {
+		// Named, and in no list of routes.
+		const gone = serverQuery(() => "gone");
+		named({ g1: gone });
+		const { get } = site((_find, ctx) => gone.run(ctx));
+
+		expect(await get("/orgs/acme/page")).toEqual({
+			call: false,
+			message: expect.stringMatching(
+				/^The query g1 has no route in this build/,
+			),
+		});
+	});
+
+	test("says that it has no name where the plugin has not seen it", async () => {
+		const unnamed = serverQuery(() => "unnamed");
+		const { get } = site((_find, ctx) => unnamed.run(ctx));
+
+		expect(await get("/orgs/acme/page")).toEqual({
+			call: false,
+			message: expect.stringMatching(/before the routes plugin named it/),
+		});
+	});
+
+	test("without a context finds the one that the app keeps", async () => {
+		let current: BaseContext | undefined;
+		requestContextFrom(() => current);
+		try {
+			const { get, asked } = site((find, ctx, text) => {
+				current = ctx;
+				return find({ text });
+			});
+
+			expect(await get("/orgs/acme/page?q=ada", "user=grace")).toEqual({
+				ok: { found: ["ada"], since: new Date(0).toJSON() },
+			});
+			expect(asked).toEqual([
+				{ org: "acme", user: "grace", inside: true, method: "GET" },
+			]);
+
+			// Outside a request there is none.
+			current = undefined;
+			await expect(site().find({ text: "ada" })).rejects.toThrow(
+				/without a request context/,
+			);
+		} finally {
+			requestContextFrom(undefined);
+		}
+	});
+
+	test("without a context finds the one of `asyncContext()`, each request its own", async () => {
+		const seen: unknown[] = [];
+		try {
+			const { get, asked } = site(async (find, ctx, text) => {
+				// Two requests are inside one another's waits here.
+				await new Promise((resolve) => setTimeout(resolve, text.length));
+				seen.push([text, requestContext() === ctx]);
+				return find({ text });
+			}, asyncContext());
+
+			expect(requestContext()).toBeUndefined();
+			const [first, second] = await Promise.all([
+				get("/orgs/acme/page?q=slower", "user=grace"),
+				get("/orgs/beta/page?q=fast", "user=ada"),
+			]);
+			expect(first.ok.found).toEqual(["slower"]);
+			expect(second.ok.found).toEqual(["fast"]);
+			expect(seen).toEqual([
+				["fast", true],
+				["slower", true],
+			]);
+			expect(asked).toEqual([
+				{ org: "beta", user: "ada", inside: true, method: "GET" },
+				{ org: "acme", user: "grace", inside: true, method: "GET" },
+			]);
+			expect(requestContext()).toBeUndefined();
+		} finally {
+			requestContextFrom(undefined);
+		}
+	});
+
+	test("has `run()` in its type, and a mutation has not", () => {
+		const find = serverQuery(Search, () => ({ found: 1 }));
+		// A request's context, the argument of a load or of a before-load
+		// of either side, or nothing.
+		type From =
+			| BaseContext
+			| ServerLoadContext<any, any, any>
+			| ServerBeforeLoadContext<any, any, any>
+			| LoadContext<any, any, any>
+			| BeforeLoadContext<any, any, any>
+			| ClientLoadContext<any, any, any>
+			| undefined;
+		expectTypeOf(find.run).toEqualTypeOf<
+			(
+				from: From,
+				input: { text: string },
+				options?: CallOptions,
+			) => Promise<{ found: number }>
+		>();
+
+		const now = serverQuery(() => "now");
+		expectTypeOf(now.run).parameters.toEqualTypeOf<
+			[from: From, input?: undefined, options?: CallOptions]
+		>();
+
+		const rename = serverMutation(Rename, () => {});
+		expectTypeOf(rename).not.toHaveProperty("run");
+	});
+});
+
 describe("a mutation behind layouts", () => {
 	// A folder of an organisation: a hook that knows who asks, and a
-	// before-load that lets members in.
-	function org(member: (ctx: any) => unknown) {
+	// before-load that lets members in. What the before-load returns is the
+	// loads', and no part of the context that the mutation has.
+	function org(member: (c: any) => unknown) {
 		const seen: unknown[] = [];
 		const rename = serverMutation(Rename, (ctx: any, input) => {
-			seen.push([ctx.params.org, ctx.user, ctx.locals.role, input.name]);
+			seen.push([ctx.params.org, ctx.user, "locals" in ctx, input.name]);
 			return { org: ctx.params.org };
 		});
 
@@ -559,7 +955,7 @@ describe("a mutation behind layouts", () => {
 				prefix: "/orgs/{org}",
 				chain: chain()
 					.derive("user", (ctx: any) => ctx.request.headers.get("x-user"))
-					.derive("locals", first(0, member)),
+					.beforeHandler(serverBefore(0, member)),
 				load: named({ r1: rename }),
 			}),
 		};
@@ -578,7 +974,7 @@ describe("a mutation behind layouts", () => {
 			ok: true,
 			data: { org: "a/b" },
 		});
-		expect(seen).toEqual([["a/b", "ada", "owner", "Ada"]]);
+		expect(seen).toEqual([["a/b", "ada", false, "Ada"]]);
 	});
 
 	test("is at one address, which says nothing of where it is", async () => {
@@ -616,8 +1012,8 @@ describe("a mutation behind layouts", () => {
 
 	test("is refused before anything runs for parameters that no page has", async () => {
 		const ran: unknown[] = [];
-		const { call, seen } = org((ctx) => {
-			ran.push(ctx.params);
+		const { call, seen } = org(({ params }) => {
+			ran.push(params);
 			return {};
 		});
 

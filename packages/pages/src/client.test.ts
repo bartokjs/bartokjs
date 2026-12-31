@@ -11,18 +11,22 @@ import { h } from "preact";
 import { describe, expect, test, vi } from "vitest";
 import {
 	createClient,
+	type BeforeLoadContext,
 	type ClientBeforeLoadContext,
 	type ClientLoadContext,
 	type ClientOptions,
+	type LoadContext,
 	type ClientRoute,
 	type Find,
 	type LevelModule,
 	type Shown,
 } from "./client.ts";
 import { start } from "./browser.ts";
+import { LOADS } from "./call.ts";
 import { stillForms } from "./form.ts";
 import { stillMarkups } from "./markup.ts";
-import { redirect, refused } from "./outcome.ts";
+import { nextMatch } from "./next-match.ts";
+import { loaded, NO_MATCH, redirect, refused, rewrite } from "./outcome.ts";
 import { stillNavigation } from "./navigation.ts";
 import type { PagePayload } from "./payload.ts";
 import { plan, type Level } from "./plan.ts";
@@ -84,6 +88,7 @@ const rendered = (shown: Shown) =>
 			navigation: stillNavigation(shown.url),
 			forms: stillForms(shown.payload.form),
 			refetch: stillRefetch(),
+			services: {},
 			markups: stillMarkups(),
 			params: shown.payload.params,
 			pattern: "",
@@ -482,6 +487,7 @@ describe("the page of a document that has no payload", () => {
 						navigation: stillNavigation(shown.url),
 						forms: stillForms(undefined),
 						refetch: stillRefetch(),
+						services: {},
 						markups: stillMarkups(),
 						params: shown.payload.params,
 						pattern: "",
@@ -1408,6 +1414,676 @@ describe("a level's load of the browser", () => {
 		expect(await client.refetch()).toBeUndefined();
 		expect(client.current()!.payload.failure).toMatchObject({ status: 401 });
 	});
+
+	// `load`: the server's for a document, the browser's for everything
+	// else. The server's side of it is in `pages.test.ts`.
+	describe("a load of both sides", () => {
+		// What the server answers for the page's data: nothing of a level
+		// with such a load.
+		const BARE: PagePayload = { ...SERVER, data: [{ user: "ada" }, {}] };
+
+		test("runs in the browser for a navigation, without the server where nothing else needs it", async () => {
+			const given: LoadContext[] = [];
+			const { client, asked } = made(
+				{
+					page: {
+						load(c: LoadContext) {
+							given.push(c);
+							return { messages: 5, at: new Date(0) };
+						},
+					},
+				},
+				{ data: false },
+			);
+
+			const shown = (await client.load("/inbox?unread"))!;
+			expect(shown.payload.data).toEqual([
+				{},
+				{ messages: 5, at: new Date(0) },
+			]);
+			expect(asked).toEqual([]);
+			expect(given).toHaveLength(1);
+			expect(given[0]!.params).toEqual({ box: "in" });
+			expect(given[0]!.url.href).toBe(ORIGIN + "/inbox?unread");
+			expect(given[0]!.signal!.aborted).toBe(false);
+			// The mark of the browser.
+			expect("ctx" in given[0]!).toBe(true);
+			expect(given[0]!.ctx).toBeUndefined();
+			// And the page that it loads, for a query that is given the
+			// argument: not the page that is shown, which there is none of.
+			expect((given[0] as unknown as { [LOADS]: unknown })[LOADS]).toEqual({
+				route: 0,
+				params: { box: "in" },
+				url: ORIGIN + "/inbox?unread",
+			});
+		});
+
+		test("`fetch` is the browser's, with an address read against the page that is loaded and the load's signal", async () => {
+			const sent: Record<string, RequestInit | undefined> = {};
+			vi.stubGlobal("fetch", (input: unknown, init?: RequestInit) => {
+				sent[String(input instanceof Request ? input.url : input)] = init;
+				return Promise.resolve(new Response("ok"));
+			});
+			try {
+				const signals: Record<string, AbortSignal> = {};
+				const own = new AbortController();
+				const ask =
+					(by: string) =>
+					async (c: {
+						fetch: LoadContext["fetch"];
+						signal: AbortSignal | undefined;
+					}) => {
+						signals[by] = c.signal!;
+						await c.fetch(`/api/who?${by}`);
+						await c.fetch(`notes.txt?${by}`, { method: "POST" });
+						await c.fetch(`https://api.example.com/x?${by}`, {
+							signal: own.signal,
+						});
+						await c.fetch(new Request(`http://elsewhere.example/whole?${by}`));
+						return {};
+					};
+				const { client, asked } = made(
+					{
+						layout: {
+							beforeLoad: ask("beforeLoad"),
+							clientLoad: ask("clientLoad"),
+						},
+						page: { load: ask("load") },
+					},
+					{ data: false },
+				);
+
+				await client.load("/inbox?unread");
+				expect(asked).toEqual([]);
+				for (const by of ["beforeLoad", "clientLoad", "load"]) {
+					// The load's signal, where the request has none of its own.
+					expect(sent[`${ORIGIN}/api/who?${by}`]!.signal, by).toBe(signals[by]);
+					// Beside the page that is loaded, wherever the browser is now.
+					expect(sent[`${ORIGIN}/notes.txt?${by}`], by).toEqual({
+						method: "POST",
+						signal: signals[by],
+					});
+					expect(sent[`https://api.example.com/x?${by}`]!.signal, by).toBe(
+						own.signal,
+					);
+					// A `Request` is sent as it is.
+					expect(`http://elsewhere.example/whole?${by}` in sent, by).toBe(true);
+					expect(
+						sent[`http://elsewhere.example/whole?${by}`],
+						by,
+					).toBeUndefined();
+				}
+			} finally {
+				vi.unstubAllGlobals();
+			}
+		});
+
+		test("has the browser's services, as every load and before-load of the browser has", async () => {
+			const services = { api: {}, queries: {} };
+			const seen: Record<string, unknown> = {};
+			const keep = (name: string) => (c: { services: object }) => {
+				seen[name] = c.services;
+				return {};
+			};
+			const routes: ClientRoute[] = [
+				{
+					layouts: [
+						() =>
+							Promise.resolve({
+								beforeLoad: keep("beforeLoad"),
+								clientLoad: keep("clientLoad"),
+							}),
+						() =>
+							Promise.resolve({ clientBeforeLoad: keep("clientBeforeLoad") }),
+					],
+					page: () => Promise.resolve({ load: keep("load") }),
+					data: false,
+				},
+			];
+			const find: Find = () => ({ found: true, data: 0, params: {} });
+			const options = { routes, find, origin: ORIGIN, reload: () => {} };
+
+			await createClient({ ...options, services }).load("/inbox");
+			expect(Object.keys(seen).sort()).toEqual([
+				"beforeLoad",
+				"clientBeforeLoad",
+				"clientLoad",
+				"load",
+			]);
+			for (const [name, given] of Object.entries(seen)) {
+				expect(given, name).toBe(services);
+			}
+
+			// An app without any has an empty object.
+			await createClient(options).load("/inbox");
+			expect(seen.load).toEqual({});
+		});
+
+		test("gives its value as it is, with what devalue could not have written", async () => {
+			class Money {
+				constructor(readonly cents: number) {}
+			}
+			const price = new Money(500);
+			const { client } = made(
+				{ page: { load: () => ({ price }) } },
+				{ data: false },
+			);
+
+			const shown = (await client.load("/inbox"))!;
+			expect((shown.payload.data[1] as { price: Money }).price).toBe(price);
+		});
+
+		test("runs beside the request for the server's data, and the page has both", async () => {
+			const order: string[] = [];
+			const { client, asked, waiting, state } = made(
+				{
+					page: {
+						load() {
+							order.push("load");
+							return { messages: 5 };
+						},
+					},
+				},
+				{ answer: () => BARE },
+			);
+
+			state.hold = true;
+			const loading = client.load("/inbox");
+			await vi.waitFor(() => expect(waiting).toHaveLength(1));
+			// While the server has not answered.
+			await vi.waitFor(() => expect(order).toEqual(["load"]));
+			waiting[0]!();
+
+			const shown = (await loading)!;
+			expect(asked).toEqual(["/_app/data/inbox/data.json"]);
+			expect(shown.payload.data).toEqual([{ user: "ada" }, { messages: 5 }]);
+		});
+
+		test("is not asked for the document that the server rendered, whose data it gave there", async () => {
+			let ran = 0;
+			let browsers = 0;
+			const { client } = made({
+				layout: {
+					// A load of the browser, of another level, runs as ever.
+					clientLoad: async (context: ClientLoadContext) => {
+						browsers++;
+						return { ...(await context.serverData()), theme: "dark" };
+					},
+				},
+				page: { load: () => ({ messages: ++ran }) },
+			});
+
+			await client.adopt(SERVER, ORIGIN + "/inbox");
+			expect(await client.complete()).toBeUndefined();
+			expect(ran).toBe(0);
+			expect(browsers).toBe(1);
+			expect(client.current()!.payload.data).toEqual([
+				{ user: "ada", theme: "dark" },
+				{ messages: 3 },
+			]);
+		});
+
+		test("nor for a shell that came with the page's data", async () => {
+			let ran = 0;
+			const { client } = made({
+				page: { load: () => ({ messages: ++ran }) },
+			});
+
+			const shown = (await client.adopt(
+				SERVER,
+				ORIGIN + "/inbox",
+				false,
+			)) as Shown;
+			expect(ran).toBe(0);
+			expect(shown.payload.data[1]).toEqual({ messages: 3 });
+			// And nothing is left to do once it is on the screen.
+			expect(await client.complete()).toBeUndefined();
+			expect(ran).toBe(0);
+		});
+
+		test("runs for a document that has no payload", async () => {
+			const { client, asked } = made(
+				{ page: { load: () => ({ messages: 5 }) } },
+				{ data: false },
+			);
+
+			const shown = (await client.begin(ORIGIN + "/inbox")) as Shown;
+			expect(shown.payload.data[1]).toEqual({ messages: 5 });
+			expect(asked).toEqual([]);
+		});
+
+		test("runs again when the page's data is asked for again", async () => {
+			let ran = 0;
+			const { client, asked } = made(
+				{ page: { load: () => ({ messages: ++ran }) } },
+				{ answer: () => BARE },
+			);
+
+			await client.adopt(SERVER, ORIGIN + "/inbox");
+			expect(await client.refetch()).toEqual({ ok: true });
+			expect(ran).toBe(1);
+			expect(asked).toEqual(["/_app/data/inbox/data.json"]);
+			expect(client.current()!.payload.data).toEqual([
+				{ user: "ada" },
+				{ messages: 1 },
+			]);
+		});
+
+		test("runs after a form that the browser sent, whose answer has nothing of its level", async () => {
+			let ran = 0;
+			const { client } = made(
+				{ page: { load: () => ({ messages: ++ran }) } },
+				{ answer: () => BARE },
+			);
+
+			await client.adopt(SERVER, ORIGIN + "/inbox");
+			await client.submit("add", new FormData());
+			expect(ran).toBe(1);
+			expect(client.current()!.payload.data).toEqual([
+				{ user: "ada" },
+				{ messages: 1 },
+			]);
+		});
+
+		test("redirects, refuses and throws as a load of the browser does", async () => {
+			let what: "redirect" | "refuse" | "throw" = "redirect";
+			const { client, reported } = made(
+				{
+					page: {
+						load() {
+							if (what === "redirect") return redirect("/login");
+							if (what === "refuse") return refused(403, "Not yours");
+							throw new Error("load");
+						},
+					},
+				},
+				{ data: false },
+			);
+
+			expect((await client.load("/inbox"))!.url).toBe(ORIGIN + "/login");
+
+			what = "refuse";
+			expect((await client.load("/inbox"))!.payload.failure).toEqual({
+				level: 1,
+				status: 403,
+				data: "Not yours",
+			});
+
+			what = "throw";
+			expect((await client.load("/inbox"))!.payload.failure).toEqual({
+				level: 1,
+				status: 500,
+				data: undefined,
+			});
+			expect(reported).toEqual([new Error("load")]);
+		});
+
+		test("is thrown away when the server refuses a level outside it", async () => {
+			const { client } = made(
+				{ page: { load: () => ({ messages: 5 }) } },
+				{
+					answer: () => ({
+						...SERVER,
+						data: [],
+						failure: { level: 0, status: 401, data: "login" },
+					}),
+				},
+			);
+
+			const shown = (await client.load("/inbox"))!;
+			expect(shown.payload.data).toEqual([]);
+			expect(shown.payload.failure).toEqual({
+				level: 0,
+				status: 401,
+				data: "login",
+			});
+		});
+	});
+
+	describe("a before-load of both sides", () => {
+		// What the server answers for the page's data: nothing of a level
+		// with a load of both sides.
+		const BARE: PagePayload = { ...SERVER, data: [{ user: "ada" }, {}] };
+
+		test("runs in the browser for a navigation, before the loads and before the server is asked, and gives what it returns to the loads of both sides", async () => {
+			const order: string[] = [];
+			const given: BeforeLoadContext[] = [];
+			const { client, asked, state, waiting } = made(
+				{
+					layout: {
+						async beforeLoad(c: BeforeLoadContext) {
+							order.push("before");
+							given.push(c);
+							await new Promise((resolve) => setTimeout(resolve));
+							order.push("before is done");
+							return { user: "ada" };
+						},
+						load(c: LoadContext) {
+							order.push("layout");
+							return { has: c.locals };
+						},
+					},
+					page: {
+						// A load of the browser has the locals of the browser's
+						// own before-loads, which this is none of.
+						clientLoad(c: ClientLoadContext) {
+							order.push("page");
+							return { has: c.locals };
+						},
+					},
+				},
+				{ data: "waits" },
+			);
+
+			state.hold = true;
+			const loading = client.load("/inbox?unread");
+			await vi.waitFor(() => expect(asked).toHaveLength(1));
+			await vi.waitFor(() => expect(order).toHaveLength(4));
+			expect(order).toEqual(["before", "before is done", "layout", "page"]);
+
+			// A load's argument: no context in a browser, and the page that
+			// is loaded, for a query that is called with it.
+			expect(given).toHaveLength(1);
+			expect(given[0]!.params).toEqual({ box: "in" });
+			expect(given[0]!.url.href).toBe(ORIGIN + "/inbox?unread");
+			expect(given[0]!.signal!.aborted).toBe(false);
+			expect("ctx" in given[0]!).toBe(true);
+			expect(given[0]!.ctx).toBeUndefined();
+			expect(given[0]!.locals).toEqual({});
+			expect((given[0] as unknown as { [LOADS]: unknown })[LOADS]).toEqual({
+				route: 0,
+				params: { box: "in" },
+				url: ORIGIN + "/inbox?unread",
+			});
+
+			waiting.shift()!();
+			expect((await loading)!.payload.data).toEqual([
+				{ has: { user: "ada" } },
+				{ has: {} },
+			]);
+		});
+
+		test("the locals of the two kinds are apart, each from its own layouts", async () => {
+			const { client } = made(
+				{
+					layout: {
+						clientBeforeLoad: () => ({ cache: "a cache" }),
+						load: (c: LoadContext) => ({ has: c.locals }),
+					},
+					page: {
+						clientLoad: (c: ClientLoadContext) => ({ has: c.locals }),
+					},
+				},
+				{ data: false },
+			);
+
+			expect((await client.load("/inbox"))!.payload.data).toEqual([
+				{ has: {} },
+				{ has: { cache: "a cache" } },
+			]);
+		});
+
+		test("needs nothing of the server where nothing else does", async () => {
+			const { client, asked } = made(
+				{
+					layout: { beforeLoad: () => ({ user: "ada" }) },
+					page: { load: (c: LoadContext) => c.locals },
+				},
+				{ data: false },
+			);
+
+			const shown = (await client.load("/inbox"))!;
+			expect(shown.payload.data).toEqual([{}, { user: "ada" }]);
+			expect(asked).toEqual([]);
+		});
+
+		test("does not run for the server's page when it is taken over, and runs when the page's data is asked for again", async () => {
+			let ran = 0;
+			const { client } = made(
+				{
+					layout: {
+						beforeLoad() {
+							ran++;
+							return { run: ran };
+						},
+					},
+					page: { load: (c: LoadContext) => ({ ...c.locals }) },
+				},
+				{ answer: () => BARE },
+			);
+
+			await client.adopt(SERVER, ORIGIN + "/inbox");
+			expect(await client.complete()).toBeUndefined();
+			expect(ran).toBe(0);
+			// What the server's run of the load gave stays.
+			expect(client.current()!.payload.data[1]).toEqual({ messages: 3 });
+
+			expect(await client.refetch()).toEqual({ ok: true });
+			expect(ran).toBe(1);
+			expect(client.current()!.payload.data[1]).toEqual({ run: 1 });
+
+			await client.submit("add", new FormData());
+			expect(ran).toBe(2);
+		});
+
+		test("redirects without the server, refuses its level, and fails it when it throws", async () => {
+			let what: "redirect" | "refuse" | "throw" = "redirect";
+			let loaded = 0;
+			const { client, asked, reported } = made(
+				{
+					layout: {
+						beforeLoad() {
+							if (what === "redirect") return redirect("/login");
+							if (what === "refuse") return refused(403, "Not yours");
+							throw new Error("before");
+						},
+						load: () => ({ loaded: ++loaded }),
+					},
+					page: { load: () => ({ loaded: ++loaded }) },
+				},
+				{ data: "waits" },
+			);
+
+			expect((await client.load("/inbox"))!.url).toBe(ORIGIN + "/login");
+			// The page's data was not asked for: the other page's alone.
+			expect(asked).toEqual(["/_app/data/login/data.json"]);
+
+			what = "refuse";
+			expect((await client.load("/inbox"))!.payload).toMatchObject({
+				data: [],
+				failure: { level: 0, status: 403, data: "Not yours" },
+			});
+
+			what = "throw";
+			expect((await client.load("/inbox"))!.payload).toMatchObject({
+				data: [],
+				failure: { level: 0, status: 500 },
+			});
+			expect(reported).toEqual([new Error("before")]);
+			expect(loaded).toBe(0);
+		});
+	});
+
+	describe("the common data that a load of the browser sets", () => {
+		test("a `clientLoad` sets a value, over the default of a level outside", async () => {
+			const { client, asked } = made(
+				{
+					layout: { common: { section: "Home", wide: false } },
+					page: {
+						clientLoad: () =>
+							loaded({ messages: 5 }, { common: { section: "Inbox" } }),
+					},
+				},
+				{ data: false },
+			);
+
+			const shown = (await client.load("/inbox"))!;
+			expect(shown.payload.data).toEqual([{}, { messages: 5 }]);
+			expect(shown.payload.common).toEqual({ section: "Inbox", wide: false });
+			expect(asked).toEqual([]);
+		});
+
+		test("a `load` sets a value after a navigation, as the server sets it for a document", async () => {
+			const { client } = made(
+				{
+					layout: { common: { section: "Home" } },
+					page: {
+						load: () => loaded({}, { common: { section: "Inbox" } }),
+					},
+				},
+				{ data: false },
+			);
+
+			expect((await client.load("/inbox"))!.payload.common).toEqual({
+				section: "Inbox",
+			});
+		});
+
+		test("of two levels that set a value, the one further in wins", async () => {
+			const { client } = made(
+				{
+					layout: {
+						clientLoad: () =>
+							loaded({}, { common: { section: "Mail", tone: "plain" } }),
+					},
+					page: {
+						load: () => loaded({}, { common: { section: "Inbox" } }),
+					},
+				},
+				{ data: false },
+			);
+
+			expect((await client.load("/inbox"))!.payload.common).toEqual({
+				section: "Inbox",
+				tone: "plain",
+			});
+		});
+
+		test("the `common` export of a level further in wins over what a load outside it set", async () => {
+			const { client } = made(
+				{
+					layout: {
+						load: () => loaded({}, { common: { section: "Mail" } }),
+					},
+					page: { common: { section: "Inbox" } },
+				},
+				{ data: false },
+			);
+
+			expect((await client.load("/inbox"))!.payload.common).toEqual({
+				section: "Inbox",
+			});
+		});
+
+		test("a load's value wins over its own level's `common` export", async () => {
+			const { client } = made(
+				{
+					page: {
+						common: { section: "Inbox" },
+						load: () => loaded({}, { common: { section: "Unread" } }),
+					},
+				},
+				{ data: false },
+			);
+
+			expect((await client.load("/inbox"))!.payload.common).toEqual({
+				section: "Unread",
+			});
+		});
+
+		test("is merged with what the server's loads set, level by level", async () => {
+			// The server's load of the page set `section`, and that of the
+			// layout set `tone` and `user`.
+			const answer = (): PagePayload => ({
+				...SERVER,
+				common: { section: "Inbox", tone: "plain", user: "ada" },
+				setAt: { section: 1, tone: 0, user: 0 },
+			});
+			const { client } = made(
+				{
+					layout: {
+						// Outside the server's `section`, and at the level of its
+						// `tone`.
+						clientLoad: () =>
+							loaded({}, { common: { section: "Mail", tone: "loud" } }),
+					},
+					page: {},
+				},
+				{ answer },
+			);
+
+			expect((await client.load("/inbox"))!.payload.common).toEqual({
+				section: "Inbox",
+				tone: "loud",
+				user: "ada",
+			});
+		});
+
+		test("a `clientLoad` sets a value once the server's page was taken over, and again when the data is asked for again", async () => {
+			let section = "Unread";
+			// What the server says for the document, and for its data again.
+			const document: PagePayload = {
+				...SERVER,
+				common: { section: "Home" },
+			};
+			const { client } = made(
+				{
+					layout: { common: { section: "Home" } },
+					page: {
+						clientLoad: () =>
+							section ? loaded({}, { common: { section } }) : {},
+					},
+				},
+				{ answer: () => document },
+			);
+
+			const adopted = (await client.adopt(
+				document,
+				ORIGIN + "/inbox",
+			)) as Shown;
+			client.show(adopted);
+			expect(adopted.payload.common).toEqual({ section: "Home" });
+
+			await client.complete();
+			expect(client.current()!.payload.common).toEqual({ section: "Unread" });
+
+			// What the load no longer sets is the default again.
+			section = "";
+			expect(await client.refetch()).toEqual({ ok: true });
+			expect(client.current()!.payload.common).toEqual({ section: "Home" });
+		});
+
+		test("a level that is not shown sets nothing", async () => {
+			const { client } = made(
+				{
+					layout: {
+						common: { section: "Home" },
+						clientLoad: () => refused(403, "Not yours"),
+					},
+					page: {
+						clientLoad: () => loaded({}, { common: { section: "Inbox" } }),
+					},
+				},
+				{ data: false },
+			);
+
+			expect((await client.load("/inbox"))!.payload).toMatchObject({
+				common: { section: "Home" },
+				failure: { level: 0, status: 403 },
+			});
+		});
+
+		test("the same payload when no load set a value", async () => {
+			const { client } = made({
+				page: { clientLoad: (c: ClientLoadContext) => c.served },
+			});
+
+			const adopted = (await client.adopt(SERVER, ORIGIN + "/inbox")) as Shown;
+			client.show(adopted);
+			await client.complete();
+			expect(client.current()!.payload).toBe(SERVER);
+		});
+	});
 });
 
 describe("a slash at the end of a page's path", () => {
@@ -1483,5 +2159,404 @@ describe("the plugins' hooks for the browser", () => {
 		).rejects.toThrow(
 			"Plugins have hooks for the browser, and `start()` was not given them. Pass `hooks` from the browser's generated routes: `start({ routes, find, renderer, hooks })`",
 		);
+	});
+});
+
+// What a load or a before-load of the browser sends on, as a route of the
+// server does: to the next page at the path, or to another path.
+describe("a page that declines or rewrites in the browser", () => {
+	const PATTERNS = ["/things/{id}", "/new", "{+rest}", "/things/{id}/more"];
+	const [THING, NEW, REST] = [0, 1, 2];
+
+	function made(
+		pages: {
+			thing?: LevelModule;
+			fresh?: LevelModule;
+			rest?: LevelModule;
+			layout?: LevelModule;
+		},
+		options: {
+			// Which pages have something on the server, and what it answers.
+			data?: Partial<Record<number, ClientRoute["data"]>>;
+			answer?: (url: string) => unknown;
+			find?: Find;
+		} = {},
+	) {
+		const asked: string[] = [];
+		const reported: unknown[] = [];
+		const reloaded: string[] = [];
+		const modules = [pages.thing ?? {}, pages.fresh ?? {}, pages.rest ?? {}];
+		const first = nextMatch(PATTERNS);
+		const made = createClient({
+			routes: PATTERNS.map((pattern, index) => ({
+				pattern,
+				layouts:
+					index === THING && pages.layout
+						? [() => Promise.resolve(pages.layout!)]
+						: [],
+				page: () => Promise.resolve(modules[index] ?? {}),
+				data: options.data?.[index] ?? false,
+			})),
+			// The first page alone, as the generated finder knows it.
+			find: options.find ?? ((_method, path) => first(path, new Set())),
+			origin: ORIGIN,
+			buildId: "dev",
+			reload: (url) => void reloaded.push(url),
+			report: (error) => void reported.push(error),
+			fetch: (url) => {
+				asked.push(url);
+				const value = options.answer?.(url);
+				return Promise.resolve(
+					value === undefined
+						? new Response("<h1>Not here</h1>", { status: 404 })
+						: new Response(stringify(value)),
+				);
+			},
+		});
+
+		return { client: made, asked, reported, reloaded };
+	}
+
+	const payload = (
+		route: number,
+		params: Record<string, string>,
+		data: object[],
+	): PagePayload => ({ pages: "dev", route, params, data, common: {} });
+
+	test("a load that declines leaves the page to the next one at the path, at the same address", async () => {
+		const given: ClientLoadContext[] = [];
+		const { client, asked, reloaded } = made({
+			thing: { clientLoad: () => NO_MATCH },
+			rest: {
+				clientLoad(context: ClientLoadContext) {
+					given.push(context);
+					return { missing: context.params.rest };
+				},
+			},
+		});
+
+		const shown = (await client.load("/things/7?color=red"))!;
+		expect(shown.url).toBe(ORIGIN + "/things/7?color=red");
+		expect(shown.payload.route).toBe(REST);
+		expect(shown.payload.params).toEqual({ rest: "/things/7" });
+		expect(shown.payload.data).toEqual([{ missing: "/things/7" }]);
+		// Where it was found, for when its data is asked for again.
+		expect(shown.place).toEqual({ path: "/things/7", declined: [THING] });
+		// The same path: nothing to say of the URL that it is rendered for.
+		expect(shown.payload.rendered).toBeUndefined();
+		expect(given[0]!.url.href).toBe(ORIGIN + "/things/7?color=red");
+		expect(asked).toEqual([]);
+		expect(reloaded).toEqual([]);
+	});
+
+	test("a load of both sides and a before-load decline as well, and a before-load before the server is asked", async () => {
+		const both = made({
+			thing: { load: () => NO_MATCH },
+			rest: { load: () => ({ missing: true }) },
+		});
+		const loaded = (await both.client.load("/things/7"))!;
+		expect(loaded.payload.route).toBe(REST);
+		expect(loaded.payload.data).toEqual([{ missing: true }]);
+
+		for (const name of ["clientBeforeLoad", "beforeLoad"]) {
+			const before = made(
+				{ thing: {}, layout: { [name]: () => NO_MATCH } },
+				{
+					data: { [THING]: "waits" },
+					answer: () => payload(THING, { id: "7" }, [{}, {}]),
+				},
+			);
+			const guarded = (await before.client.load("/things/7"))!;
+			expect(guarded.payload.route).toBe(REST);
+			expect(before.asked).toEqual([]);
+		}
+
+		// One of both sides rewrites too.
+		const rewritten = made({
+			thing: {},
+			layout: { beforeLoad: () => rewrite("/new") },
+			fresh: { load: () => ({ fresh: true }) },
+		});
+		const shown = (await rewritten.client.load("/things/7"))!;
+		expect(shown.payload.route).toBe(NEW);
+		expect(shown.payload.rendered).toBe("/new");
+	});
+
+	test("a rewrite shows the page of another path at the same address, with the URL that it is rendered for", async () => {
+		const given: LoadContext[] = [];
+		const { client, asked } = made({
+			thing: {
+				load: (c: LoadContext<{ id: string }>) =>
+					c.params.id === "7" ? rewrite("/new") : {},
+			},
+			fresh: {
+				load(c: LoadContext) {
+					given.push(c);
+					return { fresh: true };
+				},
+			},
+		});
+
+		const shown = (await client.load("/things/7?color=red#top"))!;
+		expect(shown.url).toBe(ORIGIN + "/things/7?color=red#top");
+		expect(shown.payload.route).toBe(NEW);
+		expect(shown.payload.data).toEqual([{ fresh: true }]);
+		expect(shown.payload.rendered).toBe("/new?color=red");
+		expect(shown.place).toEqual({ path: "/new", declined: [] });
+		// The load of the other page has the address, as on the server.
+		expect(given[0]!.url.href).toBe(ORIGIN + "/things/7?color=red#top");
+		expect(given[0]!.params).toEqual({});
+		expect(asked).toEqual([]);
+	});
+
+	test("the server is asked for the data of the page that the lookup went on to, and told which pages declined", async () => {
+		const { client, asked } = made(
+			{
+				thing: {
+					load: (c: LoadContext<{ id: string }>) =>
+						c.params.id === "7"
+							? NO_MATCH
+							: c.params.id === "8"
+								? rewrite("/new")
+								: {},
+				},
+			},
+			{
+				data: { [THING]: true, [NEW]: true, [REST]: true },
+				answer: (url) =>
+					url.startsWith("/_app/data/new/")
+						? payload(NEW, {}, [{ fresh: "server" }])
+						: url.includes("_declined=0")
+							? payload(REST, { rest: "/things/7" }, [{ missing: "server" }])
+							: payload(THING, { id: "7" }, [{}]),
+			},
+		);
+
+		const declined = (await client.load("/things/7?color=red"))!;
+		expect(declined.payload.route).toBe(REST);
+		expect(declined.payload.data).toEqual([{ missing: "server" }]);
+		expect(asked).toEqual([
+			// For the page that the browser found, before its load declined.
+			"/_app/data/things/7/data.json?color=red",
+			"/_app/data/things/7/data.json?color=red&_declined=0",
+		]);
+
+		asked.length = 0;
+		const rewritten = (await client.load("/things/8"))!;
+		expect(rewritten.payload.route).toBe(NEW);
+		expect(rewritten.payload.data).toEqual([{ fresh: "server" }]);
+		// The server was asked for that page itself, and rewrote nothing.
+		expect(rewritten.payload.rendered).toBe("/new");
+		expect(asked).toEqual([
+			"/_app/data/things/8/data.json",
+			"/_app/data/new/data.json",
+		]);
+
+		// Asked for again from where the page was found.
+		asked.length = 0;
+		client.show(declined);
+		expect(await client.refetch()).toEqual({ ok: true });
+		expect(asked).toEqual([
+			"/_app/data/things/7/data.json?color=red&_declined=0",
+		]);
+		expect(client.current()!.place).toEqual(declined.place);
+
+		asked.length = 0;
+		client.show(rewritten);
+		expect(await client.refetch()).toEqual({ ok: true });
+		expect(asked).toEqual(["/_app/data/new/data.json"]);
+		expect(client.current()!.payload.rendered).toBe("/new");
+	});
+
+	test("where no page is left, or a rewrite leads nowhere, the plain boundary is shown with a 404, without a document", async () => {
+		const { client, reloaded, asked } = made({
+			thing: {
+				load: (c: LoadContext<{ id: string }>) =>
+					c.params.id === "7" ? NO_MATCH : rewrite("/not/a/page"),
+			},
+			rest: { load: () => NO_MATCH },
+		});
+
+		for (const path of ["/things/7", "/things/8"]) {
+			const shown = (await client.load(path))!;
+			expect(shown.url).toBe(ORIGIN + path);
+			expect(shown.layouts).toEqual([]);
+			expect(shown.payload.failure).toEqual({
+				level: -1,
+				status: 404,
+				data: undefined,
+			});
+		}
+
+		// The server would send the page that declined again.
+		expect(reloaded).toEqual([]);
+		expect(asked).toEqual([]);
+	});
+
+	test("a host that sends the data of the page that declined is not asked twice", async () => {
+		// A host of files has one file for the path, whatever the request
+		// names.
+		const { client, asked, reloaded } = made(
+			{ thing: { load: () => NO_MATCH } },
+			{
+				data: { [REST]: true },
+				answer: () => payload(THING, { id: "7" }, [{}]),
+			},
+		);
+
+		const shown = (await client.load("/things/7"))!;
+		expect(shown.payload.failure).toMatchObject({ level: -1, status: 404 });
+		expect(asked).toEqual(["/_app/data/things/7/data.json?_declined=0"]);
+		expect(reloaded).toEqual([]);
+
+		// Where nothing answers at all, the failure is no missing page.
+		const offline = made(
+			{ thing: { load: () => NO_MATCH } },
+			{
+				data: { [REST]: true },
+				answer() {
+					throw new TypeError("Failed to fetch");
+				},
+			},
+		);
+		expect(
+			(await offline.client.load("/things/7"))!.payload.failure,
+		).toMatchObject({ level: -1, status: 500 });
+		expect(offline.reloaded).toEqual([]);
+	});
+
+	test("rewrites in a circle end with a failure that is reported", async () => {
+		const { client, reported, reloaded } = made({
+			thing: { load: () => rewrite("/new") },
+			fresh: { load: () => rewrite("/things/7") },
+		});
+
+		const shown = (await client.load("/things/7"))!;
+		expect(shown.payload.failure).toMatchObject({ level: -1, status: 500 });
+		expect((reported[0] as Error).message).toBe(
+			"The page at /things/7 was rewritten or declined more than 10 times in the browser, last at /new",
+		);
+		expect(reloaded).toEqual([]);
+	});
+
+	test("a redirect after it begins the lookup again", async () => {
+		const { client } = made({
+			thing: { load: () => NO_MATCH },
+			rest: { load: () => redirect("/new") },
+			fresh: { load: () => ({ fresh: true }) },
+		});
+
+		const shown = (await client.load("/things/7"))!;
+		expect(shown.url).toBe(ORIGIN + "/new");
+		expect(shown.payload.route).toBe(NEW);
+		expect(shown.place).toBeUndefined();
+		expect(shown.payload.rendered).toBeUndefined();
+	});
+
+	test("a load of the browser that declines after the server's page was taken over has the next page shown in its place", async () => {
+		const { client } = made({
+			thing: { clientLoad: () => NO_MATCH },
+			rest: { clientLoad: () => ({ missing: true }) },
+		});
+		const shows: number[] = [];
+		client.subscribe((shown) => void shows.push(shown.payload.route as number));
+
+		await client.adopt(
+			{ ...payload(THING, { id: "7" }, [{}]), rendered: "/things/7" },
+			ORIGIN + "/things/7",
+		);
+		expect(await client.complete()).toBeUndefined();
+		expect(shows).toEqual([THING, REST]);
+		expect(client.current()!.url).toBe(ORIGIN + "/things/7");
+		expect(client.current()!.place).toEqual({
+			path: "/things/7",
+			declined: [THING],
+		});
+	});
+
+	test("a shell with the page's data whose load of the browser rewrites shows the other page at once", async () => {
+		const { client } = made({
+			thing: { clientLoad: () => rewrite("/new") },
+			fresh: { clientLoad: () => ({ fresh: true }) },
+		});
+
+		const adopted = await client.adopt(
+			{ ...payload(THING, { id: "7" }, [{}]), rendered: "/things/7" },
+			ORIGIN + "/things/7",
+			false,
+		);
+		expect("leave" in adopted).toBe(false);
+		expect(client.current()!.payload.route).toBe(NEW);
+		expect(client.current()!.payload.rendered).toBe("/new");
+	});
+
+	test("a page that declines when its data is asked for again leaves the place to the next one, or stays", async () => {
+		let declines = false;
+		const { client } = made({
+			thing: { load: () => (declines ? NO_MATCH : { thing: true }) },
+			rest: { load: () => ({ missing: true }) },
+		});
+
+		const shown = (await client.load("/things/7"))!;
+		client.show(shown);
+		declines = true;
+		// Only data takes the place of data, for a page that stays.
+		expect(await client.refetch(true)).toEqual({ ok: false, status: 200 });
+		expect(client.current()).toBe(shown);
+
+		expect(await client.refetch()).toBeUndefined();
+		expect(client.current()!.payload.route).toBe(REST);
+		expect(client.current()!.url).toBe(ORIGIN + "/things/7");
+	});
+
+	test("a form of the page that the lookup went on to is sent to where that page was found", async () => {
+		const { client, asked } = made(
+			{ thing: { load: () => NO_MATCH } },
+			{
+				data: { [REST]: true },
+				answer: (url) => ({
+					...payload(REST, { rest: "/things/7" }, [{ missing: true }]),
+					...(url.includes("_action=") && {
+						form: { id: "add", ok: true, data: undefined },
+					}),
+				}),
+			},
+		);
+
+		client.show((await client.load("/things/7"))!);
+		asked.length = 0;
+		const sent = await client.submit("add", new FormData());
+		expect(asked).toEqual([
+			"/_app/data/things/7/data.json?_action=add&_declined=0",
+		]);
+		expect("shown" in sent && sent.shown.payload.route).toBe(REST);
+		expect(client.current()!.place).toEqual({
+			path: "/things/7",
+			declined: [THING],
+		});
+	});
+
+	test("a finder that can skip pages is asked for the next one, in the place of the matcher", async () => {
+		const first = nextMatch(PATTERNS);
+		const skipped: number[][] = [];
+		const find: Find = (_method, path) => first(path, new Set());
+		find.next = (path, declined) => {
+			skipped.push([...declined]);
+			// Its own rules: the page of another path.
+			return path === "/things/7"
+				? { found: true, data: NEW, params: {} }
+				: { found: false };
+		};
+		const { client } = made(
+			{
+				thing: { load: () => NO_MATCH },
+				fresh: { load: () => ({ fresh: true }) },
+			},
+			{ find },
+		);
+
+		const shown = (await client.load("/things/7"))!;
+		expect(shown.payload.route).toBe(NEW);
+		expect(skipped).toEqual([[THING]]);
 	});
 });

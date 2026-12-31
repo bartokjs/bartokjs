@@ -18,6 +18,15 @@ export default function Layout(props: { children: ReactNode }) {
 				<Link id="to-user" href="/users/7">
 					User 7
 				</Link>
+				<Link id="to-book" href="/books/7">
+					Book 7
+				</Link>
+				<Link id="to-no-book" href="/books/0">
+					Book 0
+				</Link>
+				<Link id="to-other-book" href="/books/9">
+					Book 9
+				</Link>
 				<Link id="to-private" href="/private">
 					Private
 				</Link>

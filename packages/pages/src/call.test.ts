@@ -4,6 +4,7 @@ import {
 	callKey,
 	callParams,
 	callPath,
+	LOADS,
 	mutation,
 	query,
 	ServerCallError,
@@ -142,6 +143,59 @@ describe("a query in the browser", () => {
 		expect(
 			new URL(asked[0]!.url, "http://localhost").searchParams.get("_input"),
 		).toBe(text);
+	});
+
+	test("is the same call through `run()`, where there is no request context", async () => {
+		const { asked } = browser(() =>
+			says({ pages: "dev", ok: true, data: ["ada"] }),
+		);
+		const search = query("abc", "/orgs/{org}");
+		const input = { text: "ada" };
+		const signal = new AbortController().signal;
+
+		expect(await search.run(undefined, input, { signal })).toEqual(["ada"]);
+		expect(await search(input, { signal })).toEqual(["ada"]);
+		expect(asked[0]).toEqual(asked[1]);
+		expect(asked[0]!.init.signal).toBe(signal);
+	});
+
+	test("is called for the page that a load loads, where `run()` is given the load's argument", async () => {
+		const { asked, went } = browser(() =>
+			says({ pages: "dev", redirect: "sign-in", status: 302 }),
+		);
+		const search = query("abc", "/orgs/{org}", [1, 2]);
+		// A navigation from the page of `acme` to the page of `globex`: what
+		// the browser gives the load of the page that is on its way.
+		const c = {
+			params: { org: "globex" },
+			url: new URL("http://localhost/orgs/globex"),
+			signal: undefined,
+			fetch,
+			services: {},
+			ctx: undefined,
+			locals: {},
+			[LOADS]: {
+				route: 1,
+				params: { org: "globex" },
+				url: "http://localhost/orgs/globex",
+			},
+		};
+
+		const rejected = await search.run(c, { text: "ada" }).catch((e) => e);
+		expect(asked).toHaveLength(1);
+		expect(
+			new URL(asked[0]!.url, "http://localhost").searchParams.get("_params"),
+		).toBe('{"org":"globex"}');
+		// A redirect is from where the load's page is.
+		expect(rejected.redirect).toBe("http://localhost/orgs/sign-in");
+		expect(went).toEqual(["http://localhost/orgs/sign-in"]);
+
+		// A page that the query is not for, as for the page that is shown.
+		const elsewhere = { ...c, [LOADS]: { ...c[LOADS], route: 3 } };
+		await expect(search.run(elsewhere, { text: "" })).rejects.toThrow(
+			"was called from a page that is not under /orgs/{org}",
+		);
+		expect(asked).toHaveLength(1);
 	});
 
 	test("asks at one address where it is called with nothing", async () => {

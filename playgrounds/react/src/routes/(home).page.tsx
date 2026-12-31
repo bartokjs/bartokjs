@@ -1,7 +1,7 @@
 import { Counter } from "../components/Counter.tsx";
 import type { Levels } from "../routes.gen.ts";
 
-export function serverLoad(ctx: Levels["(home).page"]["ctx"]) {
+export function serverLoad({ ctx }: Levels["(home).page"]["serverLoad"]) {
 	return {
 		runtime: `Node ${process.versions.node}`,
 		// What the app's own hook said, before the pages.

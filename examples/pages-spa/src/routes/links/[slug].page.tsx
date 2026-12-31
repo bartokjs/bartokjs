@@ -9,7 +9,7 @@ import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["links/[slug].page"];
 
-export async function clientLoad({ params, signal }: Level["client"]) {
+export async function clientLoad({ params, signal }: Level["clientLoad"]) {
 	const link = (await fetchLinks(signal)).find(
 		(link) => link.slug === params.slug,
 	);

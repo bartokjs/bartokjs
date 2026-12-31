@@ -4,14 +4,14 @@ import type { Levels } from "../../../routes.gen.ts";
 
 type Level = Levels["admin/[org]/(org).page"];
 
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ params, locals }: Level["serverLoad"]) {
 	return loaded(
 		{
-			owner: ctx.locals.org.owner,
-			region: ctx.locals.org.region,
+			owner: locals.org.owner,
+			region: locals.org.region,
 			since: new Date(0),
 		},
-		{ common: { title: `Org ${ctx.params.org}` } },
+		{ common: { title: `Org ${params.org}` } },
 	);
 }
 

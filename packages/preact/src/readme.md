@@ -6,7 +6,7 @@ This page describes the modules of `@bartokjs/preact`, for someone who reads or 
 - `server.ts` and `browser.ts`: the two halves of the renderer. Each exports `renderer`.
 - `server-suspense.ts`: the server half that waits for the parts that suspend.
 - `browser-suspense.ts`: the browser half for the same apps. It gives `<ClientOnly>` the `Suspense` of `preact/compat`.
-- `context.ts`, `link.tsx`, `link-container.tsx`, `markup.tsx`, and `client-only.tsx`: what a page imports through `index.ts` (`Link`, `LinkContainer`, `Markup`, `ClientOnly`, `useLocation()`, `useParams()`, `useNavigate()`, `useNavigationBlocker(condition)`). `<Markup value>` is a `LinkContainer` whose content is the HTML of a `markup()` value, so the links inside it navigate as a `<Link>` does.
+- `context.ts`, `link.tsx`, `link-container.tsx`, `markup.tsx`, and `client-only.tsx`: what a page imports through `index.ts` (`Link`, `LinkContainer`, `Markup`, `ClientOnly`, `useLocation()`, `useParams()`, `useRequestContext()`, `useServices()`, `useNavigate()`, `useNavigationBlocker(condition)`). `<Markup value>` is a `LinkContainer` whose content is the HTML of a `markup()` value, so the links inside it navigate as a `<Link>` does.
 - `vite.ts`: `pages()`.
 
 `browser.ts` puts an error boundary around each part of a page. The boundary tells Bartok Pages about an error that the part threw while it was rendered, and Bartok Pages then shows the level's `Boundary`.

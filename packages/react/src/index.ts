@@ -7,6 +7,8 @@ export {
 	useParams,
 	usePattern,
 	useRefetch,
+	useRequestContext,
+	useServices,
 	type NavigationBlocker,
 	type UseFormOptions,
 	type UseFormResult,

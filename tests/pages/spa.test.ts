@@ -200,6 +200,89 @@ function suite(renderer: string, dev: boolean, localized: boolean) {
 			expect(errors).toEqual([]);
 		});
 
+		test("runs a load of both sides in the browser, at the start and on a navigation", async () => {
+			await open("/books/8");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("Book: Emma, loaded in the browser");
+			expect(await page.title()).toBe("Emma");
+			// From the before-load of both sides of the layout around it.
+			expect(await page.locator("#shelf").textContent()).toBe(
+				"On the browser's shelf",
+			);
+			// What the load said of the common data, which the layout shows.
+			expect(await page.locator("#section").textContent()).toBe("Books: Emma");
+
+			await page.click("#to-book");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("Book: Dune, loaded in the browser");
+			expect(await page.locator("#section").textContent()).toBe("Books: Dune");
+			expect(asked).toEqual([]);
+			expect(errors).toEqual([]);
+		});
+
+		test("a load that declines leaves the address to the next page, and one that rewrites shows the page of another, for a document and on a navigation", async () => {
+			await open("/books/0");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("Not found");
+			expect(await page.title()).toBe("Not found");
+			expect(new URL(page.url()).pathname).toBe("/books/0");
+
+			await open("/books/9");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("Book: Dune, loaded in the browser");
+			expect(new URL(page.url()).pathname).toBe("/books/9");
+
+			await page.evaluate(() => {
+				(window as { kept?: boolean }).kept = true;
+			});
+			await page.click("#to-no-book");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("Not found");
+			expect(new URL(page.url()).pathname).toBe("/books/0");
+
+			await page.click("#to-book");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("Book: Dune, loaded in the browser");
+			await page.click("#to-other-book");
+			await expect.poll(() => page.url()).toBe(host + "/books/9");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("Book: Dune, loaded in the browser");
+			expect(await page.title()).toBe("Dune");
+
+			expect(
+				await page.evaluate(() => (window as { kept?: boolean }).kept),
+			).toBe(true);
+			expect(asked).toEqual([]);
+			expect(errors).toEqual([]);
+		});
+
+		test("a guard of the browser that declines leaves the address to the next page", async () => {
+			await open("/");
+			await page.evaluate(() => localStorage.setItem("signed-in", "never"));
+			await page.click("#to-private");
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("Not found");
+			expect(new URL(page.url()).pathname).toBe("/private");
+			expect(await page.locator("#private").count()).toBe(0);
+
+			// The same for the document.
+			await page.reload();
+			await expect
+				.poll(() => page.locator("h1").textContent())
+				.toBe("Not found");
+			await page.evaluate(() => localStorage.removeItem("signed-in"));
+			expect(asked).toEqual([]);
+			expect(errors).toEqual([]);
+		});
+
 		test("navigates without loading a document", async () => {
 			await open("/");
 			await expect.poll(() => page.locator("h1").textContent()).toBe("Home");

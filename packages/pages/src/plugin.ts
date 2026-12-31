@@ -42,8 +42,59 @@ export interface ServerRenderHooks<Component = unknown> {
 	beforeFlush?(): string | undefined;
 }
 
-/** What a plugin's `serverRender` function is told about the document. */
-export interface ServerRenderInfo {
+/**
+ * A factory of services for the server (`serverServices` of the routes
+ * plugin's options, or of a plugin's `api.bartokPages`). It is called once
+ * for a request, when the request's services are first read, with the
+ * request's context, and returns an object with the services by their
+ * names. A request that reads no service does not call it.
+ *
+ * The services are for the one request: every load function and before-load
+ * function of the server has them in its argument, and a component has them
+ * from the renderer's `useServices()` while the server renders the page.
+ */
+export type ServerServicesFactory<
+	Ctx = any,
+	Services extends object = object,
+> = (ctx: Ctx) => Services;
+
+/**
+ * A factory of services for the browser (`clientServices` of the routes
+ * plugin's options, or of a plugin's `api.bartokPages`). It is called once,
+ * when the app starts in the browser, and returns an object with the
+ * services by their names. They last as long as the document does.
+ */
+export type ClientServicesFactory<Services extends object = object> =
+	() => Services;
+
+/**
+ * The services that several factories return together, in the factories'
+ * order: a later factory's service replaces an earlier one's of the same
+ * name. The generated routes name the services of each side with it.
+ */
+export type MergedServices<Made extends readonly object[]> =
+	Made extends readonly [
+		...infer Before extends readonly object[],
+		infer Last extends object,
+	]
+		? Omit<MergedServices<Before>, keyof Last> & Last
+		: {};
+
+/**
+ * The services that a function which runs on both sides has: the names
+ * that both sides have, each with the type of either side's. A `load`, a
+ * `beforeLoad`, and a component receive this type.
+ */
+export type SharedServices<Server, Client> = {
+	[Name in keyof Server & keyof Client]: Server[Name] | Client[Name];
+};
+
+/**
+ * What a plugin's `serverRender` function is told about the document.
+ * `Services` is the type of the services that the plugin reads, such as
+ * what its own `serverServices` factory returns.
+ */
+export interface ServerRenderInfo<Services extends object = object> {
 	/**
 	 * The nonce of the document's content security policy: the request
 	 * context's `cspNonce`, when it has one. A content security policy with a
@@ -53,6 +104,25 @@ export interface ServerRenderInfo {
 	 * an attribute without escaping.
 	 */
 	readonly nonce?: string | undefined;
+	/**
+	 * The request's services: what the factories of `serverServices`
+	 * returned, the app's and the plugins'. They are created when this is
+	 * first read for the request.
+	 */
+	readonly services: Services;
+}
+
+/**
+ * What a plugin's `beforeStart` hook is told, in the browser. `Services` is
+ * the type of the services that the plugin reads, such as what its own
+ * `clientServices` factory returns.
+ */
+export interface ClientStartInfo<Services extends object = object> {
+	/**
+	 * The browser's services: what the factories of `clientServices`
+	 * returned, the app's and the plugins'.
+	 */
+	readonly services: Services;
 }
 
 /**
@@ -65,9 +135,13 @@ export interface ServerRenderInfo {
  * The context has what the hooks before the page added. When one of those
  * hooks failed, the context only has what the hooks before it added.
  */
-export type ServerRender<Ctx = any, Component = unknown> = (
+export type ServerRender<
+	Ctx = any,
+	Component = unknown,
+	Services extends object = object,
+> = (
 	ctx: Ctx,
-	info: ServerRenderInfo,
+	info: ServerRenderInfo<Services>,
 ) =>
 	| ServerRenderHooks<Component>
 	| undefined
@@ -79,12 +153,15 @@ export type ServerRender<Ctx = any, Component = unknown> = (
  * `api.bartokPages`). The browser's generated routes export every plugin's
  * hooks as `hooks`, and the browser entry gives them to `start()`.
  */
-export interface ClientHooks<Component = unknown> {
+export interface ClientHooks<
+	Component = unknown,
+	Services extends object = object,
+> {
 	/**
-	 * Called once, before the page is hydrated or rendered. A promise is
-	 * awaited.
+	 * Called once, before the page is hydrated or rendered, with the
+	 * browser's services. A promise is awaited.
 	 */
-	beforeStart?(): void | Promise<void>;
+	beforeStart?(info: ClientStartInfo<Services>): void | Promise<void>;
 	/**
 	 * A component that is rendered around every page, with its props. It
 	 * receives the page as its children. When the server renders a component

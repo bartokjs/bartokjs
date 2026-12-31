@@ -5,6 +5,7 @@ import {
 	ErrorResponse,
 	html,
 	meta,
+	NO_MATCH,
 	plugin,
 	redirect,
 	responseProtocol,
@@ -21,6 +22,7 @@ import {
 	type Addresses,
 	type LocalizedRoutesOptions,
 } from "bartokjs/localized-routes";
+import { selfFetch } from "bartokjs/fetch";
 import { trailingSlash, trailingSlashPolicy } from "bartokjs/trailing-slash";
 import { stringify } from "devalue";
 import { renderAssets, type Assets, type RenderedAssets } from "./assets.ts";
@@ -32,7 +34,6 @@ import {
 	RedirectOutcome,
 	RefusedOutcome,
 	type Answer,
-	type GivenBy,
 	type LoadedOptions,
 } from "./outcome.ts";
 import {
@@ -40,6 +41,7 @@ import {
 	DATA_PREFIX,
 	DATA_SUFFIX,
 	dataPath,
+	DECLINED,
 	pagePathOf,
 	renderedUrlOf,
 	TRAILING_SLASH,
@@ -56,12 +58,17 @@ import {
 	QUERY_SUFFIX,
 	type CallResult,
 } from "./call.ts";
+import type { BeforeLoadContext, LoadContext, PageFetch } from "./client.ts";
 import { paramsOfCall } from "./server-call-params.ts";
 import { ACTION, stillForms, withoutAction, type FormResult } from "./form.ts";
 import { documentMarkups, WHOLE_MARKUP } from "./markup.ts";
 import { stillNavigation } from "./navigation.ts";
 import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
-import type { ServerRender, ServerRenderHooks } from "./plugin.ts";
+import type {
+	ServerRender,
+	ServerRenderHooks,
+	ServerServicesFactory,
+} from "./plugin.ts";
 import { stillRefetch } from "./refetch.ts";
 import { RefusalResponse } from "./refusal.ts";
 import type { RenderOptions, ServerRenderer } from "./renderer.ts";
@@ -113,12 +120,20 @@ export interface LayoutModule<Component = unknown> {
 	 * Before-load function, which runs before the load functions, and after
 	 * the before-load functions of the outer levels.
 	 */
-	readonly serverBeforeLoad?: (ctx: any) => unknown;
+	readonly serverBeforeLoad?: (context: any) => unknown;
 	/**
-	 * Load function that returns the level's data. The load functions of a
-	 * page's levels run concurrently.
+	 * Load function that returns the level's data
+	 * (`ServerLoadContext`). The load functions of a page's levels run
+	 * concurrently.
 	 */
-	readonly serverLoad?: (ctx: any) => unknown;
+	readonly serverLoad?: (context: any) => unknown;
+	/**
+	 * Load function that runs on either side (`LoadContext`): here for a
+	 * document, and in the browser for a navigation. It does not run for a
+	 * request of the page's data. A level has it alone, without a
+	 * `serverLoad` or a `clientLoad`.
+	 */
+	readonly load?: (context: any) => unknown;
 	/**
 	 * The browser's load function, which returns the level's data in the
 	 * browser, in place of the server's data (`ClientLoadContext`). The
@@ -126,6 +141,14 @@ export interface LayoutModule<Component = unknown> {
 	 * returned.
 	 */
 	readonly clientLoad?: (context: any) => unknown;
+	/**
+	 * Before-load function that runs on either side (`BeforeLoadContext`):
+	 * here for a document, after the hooks and the `serverBeforeLoad`s of
+	 * all the page's levels, and in the browser for a navigation. It does
+	 * not run for a request of the page's data. A layout has it alone,
+	 * without a `serverBeforeLoad` or a `clientBeforeLoad`.
+	 */
+	readonly beforeLoad?: (context: any) => unknown;
 	/**
 	 * The browser's before-load function, which runs in the browser before
 	 * the request to the server and before the load functions
@@ -144,7 +167,8 @@ export interface PageModule<Component = unknown> {
 	readonly common?: object;
 	readonly serverHooks?: unknown;
 	readonly renderOptions?: RenderOptionsOf;
-	readonly serverLoad?: (ctx: any) => unknown;
+	readonly serverLoad?: (context: any) => unknown;
+	readonly load?: (context: any) => unknown;
 	readonly clientLoad?: (context: any) => unknown;
 }
 
@@ -191,8 +215,8 @@ export interface PageOptions<Component = unknown> {
 	/**
 	 * The hooks and the before-load functions of the levels, in the levels'
 	 * order. `serverHooks` are used as they are, and a before-load function
-	 * is a `derive` or a `refine` of `locals` (see `first()` and
-	 * `further()`).
+	 * is a hook that keeps what the function returned for the load
+	 * functions (see `serverBefore()`).
 	 */
 	chain?: unknown;
 	/**
@@ -262,7 +286,13 @@ export interface PageOptions<Component = unknown> {
 	 * request's context, before the page is rendered. The component of the
 	 * first one's `wrap` is the outermost.
 	 */
-	render?: readonly ServerRender<any, any>[];
+	render?: readonly ServerRender<any, any, any>[];
+	/**
+	 * The factories of the request's services, the plugins' and then the
+	 * app's. A later one's service replaces an earlier one's of the same
+	 * name.
+	 */
+	services?: readonly ServerServicesFactory[] | undefined;
 }
 
 type Mode = "page" | "data";
@@ -285,6 +315,14 @@ interface Run {
 	due?: number;
 	// What became of the form, where the page goes on after it.
 	form?: FormResult;
+	// What the `serverBeforeLoad`s returned: after each level that has one,
+	// what the load functions from that level inward have as `locals`, and
+	// the last of them, which the next before-load has as its own.
+	locals?: object;
+	localsAt?: (object | undefined)[];
+	// The factories of the request's services, of the page or of the
+	// function of the server that the request came to.
+	services?: readonly ServerServicesFactory[] | undefined;
 }
 
 const HANDLER = -1;
@@ -379,65 +417,194 @@ class Stop {
 	constructor(readonly outcome: RedirectOutcome | RefusedOutcome) {}
 }
 
-type BeforeLoad = (ctx: any) => unknown;
-// The responses among what a before-load returns: it is the chain that
-// they are returned into, as from any hook.
-type AnswerOf<F> = F extends (...args: any[]) => infer R
-	? Extract<Awaited<R>, Answer>
-	: never;
-type LocalsOf<Ctx> = Ctx extends { locals: infer Locals } ? Locals : {};
-// The context that a before-load takes. One that takes none is given any.
-type CtxIn<F> = F extends (ctx: infer Ctx) => unknown ? Ctx : never;
-
 /**
- * Creates a `derive` of the outermost before-load function:
- * `derive("locals", first(level, serverBeforeLoad))`. The function's
- * return value is the `locals` of the levels from there inward.
+ * Argument of a level's `serverLoad`, the server's load function: the
+ * request's context, and what the level has of the page beside it. It has
+ * the names that the arguments of a `load` and of a `clientLoad` have, so a
+ * function reads `params`, `url`, and `locals` the same way on either
+ * side.
  */
-export function first<F extends BeforeLoad>(
-	level: number,
-	fn: F,
-): (ctx: CtxIn<F>) => Promise<GivenBy<F> | AnswerOf<F> | NoMatch | Rewrite> {
-	return async (ctx) => {
-		const run = mark(ctx, level);
-		if (run.due !== undefined && run.due <= level) {
-			const answered = await sendForm(run, ctx);
-			if (answered !== undefined) return answered as AnswerOf<F>;
-		}
-
-		const given = stopOrGiven(await fn(ctx));
-		if (isReroute(given)) return rerouted(given, ctx);
-		// A copy: the before-loads further in assign into it.
-		return (isAnswer(given) ? given : { ...given }) as GivenBy<F>;
-	};
+export interface ServerLoadContext<
+	Params = Readonly<Record<string, string>>,
+	Ctx = unknown,
+	Locals = object,
+	Services = object,
+> {
+	/**
+	 * The request's context, as the hooks of the level and of the layouts
+	 * outside it left it.
+	 */
+	ctx: Ctx;
+	/** The page's path parameters. */
+	params: Params;
+	/**
+	 * The URL that the browser requested the page at: the path before a
+	 * rewrite, and without the name of a server form.
+	 */
+	url: URL;
+	/**
+	 * The request's signal (`ctx.request.abortSignal`), which is `undefined`
+	 * on a platform that does not report disconnects.
+	 */
+	signal: AbortSignal | undefined;
+	/**
+	 * A `fetch` that sends a request to the app itself without the network
+	 * (Bartok's `selfFetch()`), with the visitor's cookies, and a request
+	 * to another origin over the network. A URL without an origin is
+	 * resolved against `url`. The typed client accepts it as its `fetch`.
+	 */
+	fetch: PageFetch;
+	/**
+	 * The request's services, by their names: what the factories of
+	 * `serverServices` returned. They are created when this is first read
+	 * for the request.
+	 */
+	services: Services;
+	/**
+	 * Values that the `serverBeforeLoad`s returned: the level's own, and
+	 * those of the layouts outside it.
+	 */
+	locals: Locals;
 }
 
 /**
- * Creates a `refine` of a before-load function further in:
- * `refine("locals", further(level, serverBeforeLoad))`. The function's
- * return value is assigned into the existing `locals`, so a request's
- * `locals` object is created once.
+ * Argument of a layout's `serverBeforeLoad`, the server's before-load
+ * function. The function runs for every request that is behind the
+ * layout, after the layout's hooks and the `serverBeforeLoad`s of the
+ * outer layouts, and before any load function.
+ *
+ * The function's return value is in the `locals` of the layouts further
+ * in, and of every `serverLoad` from its own level inward. It is not in
+ * the request's context: a hook, a server form, a mutation, and a query
+ * read the context, which a layout's `serverHooks` add to.
  */
-export function further<F extends BeforeLoad>(
-	level: number,
-	fn: F,
-): (
-	ctx: CtxIn<F>,
-) => Promise<
-	(LocalsOf<CtxIn<F>> & GivenBy<F>) | AnswerOf<F> | NoMatch | Rewrite
+export interface ServerBeforeLoadContext<
+	Params = Readonly<Record<string, string>>,
+	Ctx = unknown,
+	Locals = object,
+	Services = object,
 > {
-	return async (ctx) => {
+	/** The request's context, as the layout's hooks left it. */
+	ctx: Ctx;
+	/** The page's path parameters. */
+	params: Params;
+	/**
+	 * The URL that the browser requested the page at: the path before a
+	 * rewrite, and without the name of a server form. For a mutation or a
+	 * query, it is the URL of the call.
+	 */
+	url: URL;
+	/**
+	 * The request's signal (`ctx.request.abortSignal`), which is `undefined`
+	 * on a platform that does not report disconnects.
+	 */
+	signal: AbortSignal | undefined;
+	/**
+	 * A `fetch` that sends a request to the app itself without the network
+	 * (Bartok's `selfFetch()`), with the visitor's cookies, and a request
+	 * to another origin over the network. A URL without an origin is
+	 * resolved against `url`. The typed client accepts it as its `fetch`.
+	 */
+	fetch: PageFetch;
+	/**
+	 * The request's services, by their names: what the factories of
+	 * `serverServices` returned. They are created when this is first read
+	 * for the request.
+	 */
+	services: Services;
+	/** Values that the `serverBeforeLoad`s of the outer layouts returned. */
+	locals: Locals;
+}
+
+const NO_LOCALS: object = Object.freeze({});
+
+// What a load function or a before-load function of the server is given.
+// The URL and the signal are made when they are read: a URL costs a request
+// that reads none, and so does a signal.
+function argument(ctx: any, href: () => string, locals: object) {
+	let url: URL | undefined;
+	let send: PageFetch | undefined;
+	return {
+		ctx,
+		params: ctx.params,
+		get url() {
+			return (url ??= new URL(href()));
+		},
+		get signal() {
+			return ctx.request.abortSignal as AbortSignal | undefined;
+		},
+		get fetch() {
+			return (send ??= fetchOf(ctx, href));
+		},
+		get services() {
+			return servicesOf(ctx);
+		},
+		locals,
+	} satisfies ServerLoadContext;
+}
+
+// The services of a request: what the factories return, the plugins' and
+// then the app's, made when the first of them is read and kept for the
+// request, and not for a run of it, so that the page which answers after
+// another declined has the same ones. A request that the app sent into
+// itself is another request, with services of its own.
+const made = new WeakMap<object, object>();
+
+function servicesOf(ctx: any): object {
+	const { request } = ctx;
+	let services = made.get(request);
+	if (!services) {
+		services = {};
+		for (const create of runs.get(request)?.services ?? []) {
+			Object.assign(services, create(ctx));
+		}
+		made.set(request, services);
+	}
+
+	return services;
+}
+
+// The `fetch` of a load or a before-load on the server: the app's own, for
+// the visitor. An address without an origin is read against the page's, as
+// the browser's half reads it, and not against the request's, which is
+// another one for the page's data.
+function fetchOf(ctx: any, href: () => string): PageFetch {
+	const own = selfFetch(ctx);
+	return (input, init) =>
+		own(input instanceof Request ? input : new URL(input, href()), init);
+}
+
+/**
+ * Creates the hook (a `beforeHandler`) that runs a layout's
+ * `serverBeforeLoad`: `.beforeHandler(serverBefore(level,
+ * serverBeforeLoad))`. The function's return value is the `locals` of the
+ * before-load functions further in and of the load functions from that
+ * level inward. It is kept for the request, and not in the request's
+ * context.
+ *
+ * A response that the function returns answers the request, as from any
+ * hook.
+ */
+export function serverBefore(
+	level: number,
+	fn: (context: any) => unknown,
+): (ctx: object) => Promise<void> {
+	return async (ctx: any) => {
 		const run = mark(ctx, level);
 		if (run.due !== undefined && run.due <= level) {
 			const answered = await sendForm(run, ctx);
-			if (answered !== undefined) return answered as AnswerOf<F>;
+			if (answered !== undefined) return answered as unknown as undefined;
 		}
 
-		const given = stopOrGiven(await fn(ctx));
-		if (isReroute(given)) return rerouted(given, ctx);
-		return (
-			isAnswer(given) ? given : Object.assign(ctx.locals, given)
-		) as LocalsOf<CtxIn<F>> & GivenBy<F>;
+		const outside = run.locals ?? NO_LOCALS;
+		const given = stopOrGiven(
+			await fn(argument(ctx, () => addressOf(ctx), outside)),
+		);
+		if (isReroute(given)) return rerouted(given, ctx) as unknown as undefined;
+		if (isAnswer(given)) return given as unknown as undefined;
+		// A copy: what the levels outside were given stays theirs.
+		run.locals = { ...outside, ...given };
+		(run.localsAt ??= [])[level] = run.locals;
 	};
 }
 
@@ -465,7 +632,7 @@ export type Within<Pattern extends string> = BaseContext & {
 };
 
 /**
- * Context that a chain's handler receives, which is the context of a
+ * Context that a chain's handler receives, which is the `ctx` of a
  * level's load function or before-load function.
  */
 export type CtxOf<C> = C extends {
@@ -498,13 +665,23 @@ export function page<Component>(
 	const front = (
 		mode: Mode,
 		begin: (ctx: any) => unknown = (ctx) => {
-			runs.set(ctx.request, { mode, level: 0, ctx });
+			runs.set(ctx.request, {
+				mode,
+				level: 0,
+				ctx,
+				services: options.services,
+			});
 		},
 	) =>
 		chain()
 			.onError((error, ctx) => failed(options, mode, error, ctx))
 			.afterHandler((response, ctx) => returned(options, mode, response, ctx))
-			.beforeHandler(begin as (ctx: any) => any);
+			.beforeHandler(
+				mode === "data"
+					? (ctx: any) =>
+							declinedIn(ctx, options.id) ? NO_MATCH : (begin(ctx) as never)
+					: (begin as (ctx: any) => any),
+			);
 
 	const handler = (mode: Mode) => (ctx: any) => {
 		mark(ctx, HANDLER);
@@ -513,7 +690,7 @@ export function page<Component>(
 
 	// A form that was sent. Its server form runs behind the layouts above
 	// its own module: before the first level of the page that is not one of
-	// them (`entering()`, `first()` and `further()` see to that), or here,
+	// them (`entering()` and `serverBefore()` see to that), or here,
 	// after everything that may refuse the page. The page then answers with
 	// what the form left.
 	const { forms } = options;
@@ -525,6 +702,7 @@ export function page<Component>(
 				ctx,
 				forms: forms!,
 				due: levelOf(forms!, actionOfRequest(ctx)),
+				services: options.services,
 			};
 			runs.set(ctx.request, run);
 			// Behind no layout at all: before the outermost level's hooks.
@@ -711,6 +889,11 @@ export interface CallsOptions {
 	chain?: unknown;
 	/** Functions that import each server function's module, by its name. */
 	load: Readonly<Record<string, () => Promise<unknown>>>;
+	/**
+	 * The factories of the request's services, for the before-load
+	 * functions of those layouts.
+	 */
+	services?: readonly ServerServicesFactory[] | undefined;
 }
 
 /**
@@ -749,7 +932,12 @@ function callRoutes(
 			.onError((error, ctx) => callFailed(error, ctx))
 			.afterHandler((response, ctx) => callReturned(response, ctx))
 			.beforeHandler(((ctx: any) => {
-				runs.set(ctx.request, { mode: "call", level: 0, ctx });
+				runs.set(ctx.request, {
+					mode: "call",
+					level: 0,
+					ctx,
+					services: options.services,
+				});
 			}) as (ctx: any) => any);
 
 	// In the place of the parameters of the function's own path, before
@@ -859,6 +1047,41 @@ export const LIST_HEADERS: Set<string> = new Set([
 ]);
 
 type Settled = { value: unknown } | { error: unknown };
+
+// A load or a before-load of both sides, held to what the browser can do
+// with its result as well: there a response is nobody's to send.
+function onTheServer(
+	load: (context: any) => unknown,
+	options: PageOptions,
+	before = false,
+) {
+	return async (context: unknown) => {
+		const value = await load(context);
+		if (isAnswer(value)) {
+			throw new Error(
+				before
+					? `A \`beforeLoad\` of the page ${options.pattern} returned a response, which only a \`serverBeforeLoad\` can return: \`beforeLoad\` also runs in the browser. Return values for \`locals\`, \`redirect()\`, \`refused()\`, \`NO_MATCH\`, or \`rewrite()\`.`
+					: `A \`load\` of the page ${options.pattern} returned a response, which only a \`serverLoad\` can return: \`load\` also runs in the browser. Return data, \`loaded()\`, \`redirect()\`, \`refused()\`, \`NO_MATCH\`, or \`rewrite()\`.`,
+			);
+		}
+
+		return value;
+	};
+}
+
+// Whether a request for a page's data names the page among those that
+// declined its path in the browser: the page's data declines then too, and
+// the next page's answers. Only at the path that was asked for: after a
+// rewrite the lookup begins again, as the browser's does.
+function declinedIn(ctx: any, id: string | number | undefined): boolean {
+	if (id === undefined) return false;
+	const { request } = ctx;
+	const query: string = request.queryString;
+	if (!query.includes(DECLINED + "=")) return false;
+	if (request.path !== request.originalPath) return false;
+	const named = new URLSearchParams(query).get(DECLINED);
+	return named !== null && named.split(",").includes(String(id));
+}
 
 async function settle(load: (ctx: any) => unknown, ctx: any): Promise<Settled> {
 	try {
@@ -1057,10 +1280,82 @@ async function respond(
 		}
 	}
 
+	// A page that answers a form is where the form was sent from: the name
+	// of the server form is no part of the page's address.
+	const href = form ? withoutAction(hrefOf(ctx)) : hrefOf(ctx);
+
+	// The before-loads of both sides, which are the server's for a document
+	// and the browser's for everything else, as the loads of both sides
+	// are: one after the other from the outermost, before any load, as the
+	// browser runs them. What each returns is in the `locals` of the loads
+	// of both sides from its level inward, and of no other load: a request
+	// for the page's data has none of it. One that stops the page is a
+	// failure of its level, as a `serverBeforeLoad` is, and where a hook
+	// further in had stopped it already, the outer one has the say.
+	const shared: object[] = [];
+	if (mode === "page") {
+		let so: object = {};
+		for (let index = 0; index < levels.length; index++) {
+			const before = (levels[index] as LayoutModule).beforeLoad;
+			if (before) {
+				const settled = await settle(
+					onTheServer(before, options, true),
+					argument(ctx, () => href, so) satisfies BeforeLoadContext,
+				);
+				const value = "value" in settled ? settled.value : undefined;
+				if (isReroute(value)) return rerouted(value, ctx);
+				if (value instanceof RedirectOutcome) return redirected(mode, value);
+				const refused = value instanceof RefusedOutcome ? value : undefined;
+				if ("error" in settled || refused) {
+					if (refused) {
+						failure = {
+							level: index,
+							status: refused.status,
+							data: refused.data,
+						};
+					} else {
+						const { error } = settled as { error: unknown };
+						ctx.request.reportError(error);
+						failure = failureOf(index, error);
+					}
+
+					failedWith = undefined;
+					levels.length = index;
+					break;
+				}
+
+				// A copy: what the levels outside were given stays theirs.
+				if (value !== undefined && value !== null) so = { ...so, ...value };
+			}
+
+			shared.push(so);
+		}
+	}
+
+	// What the `serverBeforeLoad`s returned, for each level's `serverLoad`:
+	// that of the innermost layout from the level outward that has one.
+	const own: object[] = [];
+	// For a document the page's address is known already.
+	const at = mode === "page" ? () => href : () => addressOf(ctx);
+	const { localsAt } = runs.get(ctx.request) ?? {};
+	for (let index = 0, so = NO_LOCALS; index < levels.length; index++) {
+		so = localsAt?.[index] ?? so;
+		own.push(so);
+	}
+
 	// All at once, and none of them rejects: one that nobody waits for
-	// would be an unhandled rejection.
-	const loads = levels.map((level) =>
-		level.serverLoad ? settle(level.serverLoad, ctx) : undefined,
+	// would be an unhandled rejection. A load of both sides is the server's
+	// for a document, and the browser's for everything else: a request for
+	// the page's data has nothing of its level.
+	const loads = levels.map((level, index) =>
+		level.serverLoad
+			? settle(level.serverLoad, argument(ctx, at, own[index]!))
+			: level.load && mode === "page"
+				? settle(
+						onTheServer(level.load, options),
+						argument(ctx, () => href, shared[index]!) satisfies LoadContext,
+					)
+				: undefined,
 	);
 
 	// With the loads, for a document.
@@ -1129,9 +1424,6 @@ async function respond(
 	reportTheRest(loads, read + 1, ctx);
 
 	const { renderer } = options;
-	// A page that answers a form is where the form was sent from: the name
-	// of the server form is no part of the page's address.
-	const href = form ? withoutAction(hrefOf(ctx)) : hrefOf(ctx);
 	let threw = false;
 	// What the plugins have for this document: asked once, however many
 	// times the page is rendered.
@@ -1142,11 +1434,21 @@ async function respond(
 	for (;;) {
 		// What the levels that are shown say with their data.
 		const common: object = {};
+		// The level of the innermost load that set each value, for the
+		// browser, whose own loads set values too: the one further in wins
+		// there as here.
+		let setAt: Record<string, number> | undefined;
 		const headers = new Map<string, string[]>();
 		let status = form && !form.ok ? form.status : 200;
 		for (let level = 0; level < data.length; level++) {
 			const extras = given[level];
 			Object.assign(common, levels[level]!.common, extras?.common);
+			if (extras?.common) {
+				for (const key of Object.keys(extras.common)) {
+					(setAt ??= {})[key] = level;
+				}
+			}
+
 			if (extras?.status !== undefined) status = extras.status;
 			if (extras?.headers) fold(headers, Object.entries(extras.headers));
 		}
@@ -1164,6 +1466,7 @@ async function respond(
 		};
 		const rendered = renderedOf(ctx, mode === "data", form !== undefined);
 		if (rendered !== undefined) payload.rendered = rendered;
+		if (setAt) payload.setAt = setAt;
 		if (failure) payload.failure = failure;
 		if (form) payload.form = form;
 
@@ -1217,7 +1520,12 @@ async function respond(
 		if (!hooks) {
 			hooks = [];
 			for (const render of options.render ?? []) {
-				const given = await render(ctx, { nonce });
+				const given = await render(ctx, {
+					nonce,
+					get services() {
+						return servicesOf(ctx);
+					},
+				});
 				if (given) hooks.push(given);
 			}
 		}
@@ -1237,6 +1545,11 @@ async function respond(
 					pattern: options.pattern,
 					rendered: renderedUrlOf(payload, href),
 					markups: marks!.markups,
+					context: ctx,
+					// Made when a component reads them, and not before.
+					get services() {
+						return servicesOf(ctx);
+					},
 				},
 				how,
 				{
@@ -1417,6 +1730,37 @@ function hrefOf(ctx: any): string {
 	return `${request.scheme}://localhost${request.originalPath}${request.queryString}`;
 }
 
+// The page's address, as the browser has it, for the `url` of a load or a
+// before-load of the server: the path as it came, before a rewrite. For a
+// request for the page's data it is the page's own path, so that a load is
+// given the same URL for a navigation as for a document. The name of a
+// server form and the pages that declined in the browser are no part of
+// it.
+function addressOf(ctx: any): string {
+	const { request } = ctx;
+	const path = pagePathOf({ path: request.originalPath });
+	let query: string = request.queryString;
+	const submitted = request.method === "POST" && query.includes(ACTION + "=");
+	const declined = query.includes(DECLINED + "=");
+	if (submitted || declined) {
+		const left = new URLSearchParams(query);
+		if (submitted) left.delete(ACTION);
+		if (declined) left.delete(DECLINED);
+		const kept = left.toString();
+		query = kept === "" ? "" : "?" + kept;
+	}
+
+	const url: URL | null = request.toURL();
+	if (url) {
+		url.pathname = path;
+		url.search = query;
+		return url.href;
+	}
+
+	// A host that is none. The page is still somewhere.
+	return `${request.scheme}://localhost${path}${query}`;
+}
+
 // The path and the query string that the page is rendered for: the path
 // as it is now, after a rewrite, and the page's own for a request for its
 // data. The name of a server form is no part of it, as of the page's
@@ -1433,10 +1777,14 @@ function renderedOf(
 
 	const path = pagePathOf(request);
 	const query: string = request.queryString;
-	if (!submitted || query === "") return path + query;
+	// Neither the name of a server form nor the pages that declined in the
+	// browser are a part of the page's address.
+	const declined = query.includes(DECLINED + "=");
+	if ((!submitted && !declined) || query === "") return path + query;
 
 	const left = new URLSearchParams(query);
-	left.delete(ACTION);
+	if (submitted) left.delete(ACTION);
+	if (declined) left.delete(DECLINED);
 	const kept = left.toString();
 	return kept === "" ? path : path + "?" + kept;
 }

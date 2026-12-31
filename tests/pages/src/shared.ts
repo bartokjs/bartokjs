@@ -1,6 +1,6 @@
 import { chain, rewrite, type BaseContext } from "bartokjs";
 import { pagePathOf } from "@bartokjs/pages";
-import { store } from "./request-context.ts";
+import { asyncContext } from "@bartokjs/pages/async-context";
 
 /**
  * What the app has before its pages: the server uses it, and the written
@@ -12,7 +12,8 @@ import { store } from "./request-context.ts";
  * for a page's data at another path.
  *
  * And, around all of it, a middleware that runs the request inside a store
- * of `AsyncLocalStorage`, for `requestContext()`.
+ * of `AsyncLocalStorage` (`asyncContext()`), for `requestContext()` and for
+ * a query that the server calls without a context.
  *
  * And a content security policy for the pages under `/csp`, with a nonce
  * of the request's own, which the pages find in the context as `cspNonce`.
@@ -21,7 +22,7 @@ import { store } from "./request-context.ts";
  * or a file of the app's own (no `'self'`).
  */
 export const shared = chain<BaseContext>()
-	.use((_ctx, next, current) => store.run(current, next))
+	.use(asyncContext())
 	.beforeHandler((ctx) => {
 		const path = pagePathOf(ctx.request);
 		if (path === "/before-route/redirect") {

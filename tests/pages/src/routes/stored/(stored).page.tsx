@@ -11,7 +11,7 @@ export function serverLoad() {
 // What only the browser has, added to what the server gave. It runs when
 // the browser puts the page together, and for the page that the server
 // rendered once the browser has taken it over.
-export async function clientLoad(context: Level["client"]) {
+export async function clientLoad(context: Level["clientLoad"]) {
 	// Read by the layout's before-load of the browser.
 	const { stored } = context.locals;
 	if (stored === "redirect") return redirect("/redirect/target");

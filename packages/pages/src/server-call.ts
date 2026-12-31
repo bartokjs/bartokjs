@@ -9,10 +9,15 @@ import {
 	type Rewrite,
 	type StandardSchema,
 } from "bartokjs";
+import { selfFetch } from "bartokjs/fetch";
 import { parse } from "devalue";
 import {
+	ask,
 	CALL_INPUT,
 	CALL_TYPE,
+	queryRequest,
+	ServerCallError,
+	type CallOptions,
 	type CallResult,
 	type ServerMutation,
 	type ServerQuery,
@@ -27,6 +32,7 @@ import {
 } from "./outcome.ts";
 import type { NamedFailure } from "./payload.ts";
 import { RefusalResponse } from "./refusal.ts";
+import { foundRequestContext } from "./request-context.ts";
 import { thrownOf } from "./thrown.ts";
 import {
 	FORMS_EXPORT,
@@ -121,7 +127,11 @@ export function serverMutation(
  * the response can be a static file. So a query must not change anything,
  * since it can be requested again, or not at all.
  *
- * Calling a query on the server throws.
+ * A query can be called on the server too, with a request context:
+ * `search.run(ctx, { text })`. The call is then a request into the app
+ * itself, without the network. A plain call on the server throws, unless
+ * the app keeps its context where a query finds it (`asyncContext()` of
+ * `@bartokjs/pages/async-context`).
  */
 export function serverQuery<Ctx, R>(
 	handler: (ctx: Ctx) => R,
@@ -144,25 +154,124 @@ function make(
 	first: StandardSchema<any, any> | ((ctx: any, input?: any) => unknown),
 	second: ((ctx: any, input?: any) => unknown) | object | undefined,
 ): Made {
-	const refuse = (): never => {
-		throw new Error(
-			`A ${kind} was called on the server, and only the browser can call one. Move what the server needs into a plain function, and call that function from the ${kind} too.`,
-		);
-	};
-	return Object.assign(
-		// Not `refuse` itself, which is also what `at` is.
-		(): never => refuse(),
-		// Not by what is a function: a schema of ArkType is one.
+	// Not by what is a function: a schema of ArkType is one.
+	const given =
 		"~standard" in first
-			? {
-					id: "",
-					kind,
-					schema: first,
-					handler: second as Made["handler"],
-					at: refuse,
+			? { schema: first, handler: second as Made["handler"] }
+			: { schema: undefined, handler: first };
+
+	if (kind === "mutation") {
+		const refuse = (): never => {
+			throw new Error(
+				"A mutation was called on the server, and only the browser can call one. Move what the server needs into a plain function, and call that function from the mutation too.",
+			);
+		};
+		return Object.assign(
+			// Not `refuse` itself, which is also what `at` is.
+			(): never => refuse(),
+			{ id: "", kind, ...given, at: refuse },
+		);
+	}
+
+	const made: Made = Object.assign(
+		// Without a context: the one that the app keeps for such a call.
+		async (input?: unknown, options?: CallOptions) => {
+			const ctx = foundRequestContext();
+			if (!ctx) {
+				throw new Error(
+					"A query was called on the server without a request context. Call it as `query.run(c, input)` with the argument of a load function or of a before-load function, as `query.run(ctx, input)` with the context of a hook, or with `useRequestContext()` in a component. With `asyncContext()` of `@bartokjs/pages/async-context` before the pages, a plain call finds the context.",
+				);
+			}
+
+			return sent(made, ctx, input, options);
+		},
+		{
+			id: "",
+			kind,
+			...given,
+			at: (): never => {
+				throw new Error(
+					"at() was called on the server, and only the browser can name the page of a call. On the server, a query takes its path parameters from the request context that run() is given.",
+				);
+			},
+			run: async (
+				from: BaseContext | { ctx?: BaseContext } | undefined,
+				input?: unknown,
+				options?: CallOptions,
+			) => {
+				// The context itself, or the argument of a load or of a
+				// before-load, which has it.
+				const ctx =
+					from && !("request" in from) ? from.ctx : (from as BaseContext);
+				if (!ctx) {
+					throw new Error(
+						"run() was called on the server without a request context. Pass the argument of a load function or of a before-load function, the context of a hook, or `useRequestContext()` in a component.",
+					);
 				}
-			: { id: "", kind, schema: undefined, handler: first, at: refuse },
+
+				return sent(made, ctx, input, options);
+			},
+		},
 	);
+	return made;
+}
+
+// A query that the server calls: a request into the app, as the browser's
+// half would send it, from the request that is being handled. So the
+// query's own layouts guard it, whoever calls.
+async function sent(
+	made: Made,
+	ctx: BaseContext,
+	input: unknown,
+	options: CallOptions = {},
+): Promise<unknown> {
+	if (made.id === "") {
+		throw new Error(
+			"A query was called on the server before the routes plugin named it. A query must be the value of a `const` at the top level of a module under the app's source folder.",
+		);
+	}
+
+	// The parameters of the request that asks, which is the page that the
+	// call is for. All of them: the query's route takes the ones of its own
+	// path, and no module here knows which those are.
+	const { params } = ctx as { params?: Readonly<Record<string, string>> };
+	const has = params !== undefined && Object.keys(params).length > 0;
+	const [url, init] = queryRequest(
+		made.id,
+		input,
+		has ? JSON.stringify(params) : "",
+		"",
+	);
+
+	// A request into the app is answered whatever its signal says, where a
+	// request over the network is not sent, or is given up.
+	const { signal } = options;
+	signal?.throwIfAborted();
+
+	const fetch = selfFetch(ctx);
+	const here = ctx.request.toURL()?.href;
+	const result = await ask(
+		{
+			// A redirect is the call's answer, as in a browser.
+			fetch: (url, init) => fetch(url, { ...init, redirect: "manual" }),
+			url: () => here ?? "http://localhost/",
+			go() {},
+		},
+		url,
+		init,
+		// Nothing navigates on the server.
+		{ ...options, stay: true },
+		// The plain 404 of a path without a route. A query that refuses with
+		// a 404 says so in an answer of its own.
+		(status) =>
+			status === 404
+				? new Error(
+						`The query ${made.id} has no route in this build. A build only has the routes of the server functions that the browser's code uses. Where only the server calls, call a plain function, and call that function from the query too.`,
+					)
+				: new ServerCallError(status),
+	);
+	signal?.throwIfAborted();
+	return result;
 }
 
 /** Result of a call. */

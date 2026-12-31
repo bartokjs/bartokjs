@@ -3,9 +3,9 @@ import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["members/(members).page"];
 
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ locals }: Level["serverLoad"]) {
 	return loaded(
-		{ since: new Date(Date.UTC(2026, 11, 17)), name: ctx.locals.member.name },
+		{ since: new Date(Date.UTC(2026, 11, 17)), name: locals.member.name },
 		{ common: { section: "Members" } },
 	);
 }

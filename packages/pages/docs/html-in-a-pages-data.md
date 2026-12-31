@@ -12,8 +12,8 @@ import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["posts/[slug].page"];
 
-export async function serverLoad(ctx: Level["ctx"]) {
-  const post = await findPost(ctx.params.slug);
+export async function serverLoad({ params }: Level["serverLoad"]) {
+  const post = await findPost(params.slug);
   if (!post) return refused(404);
 
   return { title: post.title, body: markup(renderMarkdown(post.markdown)) };

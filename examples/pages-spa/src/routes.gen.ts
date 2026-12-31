@@ -23,13 +23,13 @@ const base = chain();
 
 /**
  * The types of each page and layout: the context that its hooks start from
- * (`chain<Levels["layout"]["outside"]>()`), the context of its before-load
- * and of its load, its component's props, and its `head`.
+ * (`chain<Levels["layout"]["outside"]>()`), the context after them (`ctx`),
+ * the argument of each load function and before-load function that it has,
+ * by the function's name, its component's props, and its `head`.
  */
 export interface Levels {
 	"layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
-		before: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: {};
 		head: HeadOf<Levels["layout"]["props"], PathParams<"/">>;
@@ -44,14 +44,14 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/links"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/links"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p1.clientLoad>;
-		client: ClientLoadContext<PathParams<"/links">, {}, {}>;
+		clientLoad: ClientLoadContext<PathParams<"/links">, {}, {}>;
 		head: HeadOf<Levels["links/(links).page"]["props"], PathParams<"/links">>;
 	};
 	"links/[slug].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/links/{slug}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/links/{slug}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p2.clientLoad>;
-		client: ClientLoadContext<PathParams<"/links/{slug}">, {}, {}>;
+		clientLoad: ClientLoadContext<PathParams<"/links/{slug}">, {}, {}>;
 		head: HeadOf<Levels["links/[slug].page"]["props"], PathParams<"/links/{slug}">>;
 	};
 	"[...notFound].page": {

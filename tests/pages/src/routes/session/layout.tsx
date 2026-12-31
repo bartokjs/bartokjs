@@ -3,7 +3,9 @@ import type { ReactNode } from "react";
 import type { Levels } from "../../routes.react.gen.ts";
 
 // Only a reader with a session sees what is in this folder.
-export function serverBeforeLoad(ctx: Levels["session/layout"]["before"]) {
+export function serverBeforeLoad({
+	ctx,
+}: Levels["session/layout"]["serverBeforeLoad"]) {
 	const cookie = ctx.request.headers.get("cookie") ?? "";
 	if (!cookie.includes("session=in")) return refused(401, "Signed out");
 }

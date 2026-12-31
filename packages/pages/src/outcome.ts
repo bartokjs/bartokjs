@@ -7,6 +7,10 @@ import {
 	type TypedResponse,
 } from "bartokjs";
 
+// Bartok's own two, for a page to import with the others. They are the
+// same values, so a hook can return them too.
+export { NO_MATCH, rewrite, type NoMatch, type Rewrite } from "bartokjs";
+
 /**
  * Outcomes that a load function or a before-load function can return in
  * place of data: Bartok's `NO_MATCH` and `rewrite(path)`, a redirect, and a
@@ -193,11 +197,3 @@ export type CommonOf<F> =
 			? Common
 			: {}
 		: never;
-
-/**
- * Locals that a before-load function passes to the levels inside, inferred
- * from the function's type.
- */
-export type GivenBy<F> = [Returned<F>] extends [never]
-	? {}
-	: Exclude<Returned<F>, Outcome | Answer | undefined | void>;

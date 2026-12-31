@@ -10,7 +10,7 @@ export function serverLoad() {
 // Every level of this page that has something of the server has a load
 // of the browser, so the server is asked only when this asks: as a cache
 // would have it, unless something fresh is wanted.
-export function clientLoad(context: Level["client"]) {
+export function clientLoad(context: Level["clientLoad"]) {
 	return context.url.searchParams.has("fresh")
 		? context.serverData()
 		: { from: "the browser" };

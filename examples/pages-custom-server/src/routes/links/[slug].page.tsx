@@ -9,11 +9,11 @@ import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["links/[slug].page"];
 
-export function serverLoad(ctx: Level["ctx"]) {
-	const link = links.find((link) => link.slug === ctx.params.slug);
+export function serverLoad({ params }: Level["serverLoad"]) {
+	const link = links.find((link) => link.slug === params.slug);
 
 	// A refused page is rendered as its `Boundary`, with this status.
-	return link ? { link } : refused(404, ctx.params.slug);
+	return link ? { link } : refused(404, params.slug);
 }
 
 export const head: Level["head"] = ({ link }) => ({

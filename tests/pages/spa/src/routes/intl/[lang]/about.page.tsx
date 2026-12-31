@@ -6,7 +6,7 @@ type Level = Levels["intl/[lang]/about.page"];
 
 const TITLES: Record<string, string> = { en: "About", tr: "Hakkında" };
 
-export function clientLoad({ params }: Level["client"]) {
+export function clientLoad({ params }: Level["clientLoad"]) {
 	return { lang: params.lang };
 }
 

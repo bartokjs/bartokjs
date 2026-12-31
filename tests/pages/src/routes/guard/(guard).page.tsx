@@ -4,7 +4,9 @@ import type { Levels } from "../../routes.react.gen.ts";
 
 // The inner guard: it lets the reader in, or not, or sends them elsewhere,
 // with or without them knowing.
-export function serverLoad(ctx: Levels["guard/(guard).page"]["ctx"]) {
+export function serverLoad({
+	ctx,
+}: Levels["guard/(guard).page"]["serverLoad"]) {
 	const query = new URLSearchParams(ctx.request.queryString);
 	// The query stays with a rewrite, so the outer guard lets it by again.
 	if (query.has("rewrite")) return rewrite("/guard/rewritten");

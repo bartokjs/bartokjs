@@ -11,6 +11,9 @@ export default defineConfig([
 			renderer: "./src/entry-renderer.ts",
 			// For a server with a file system: the client's files
 			static: "./src/static.ts",
+			// For a server that keeps the request's context in an
+			// `AsyncLocalStorage`: the one entry with `node:async_hooks`
+			"async-context": "./src/entry-async-context.ts",
 			// The plugins for Vite
 			vite: "./src/vite/index.ts",
 		},

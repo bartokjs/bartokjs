@@ -105,6 +105,13 @@ export interface PagePayload {
 	data: object[];
 	/** The common data, as the levels left it. */
 	common: object;
+	/**
+	 * The level of the innermost load function of the server that set each
+	 * value of the common data, for the values that such a load set. The
+	 * browser merges what its own load functions set by it: a value of a
+	 * level further in wins, on whichever side it was set.
+	 */
+	setAt?: Readonly<Record<string, number>>;
 	failure?: Failure;
 	/** Result of the form that the request submitted, if any. */
 	form?: FormResult;
@@ -131,6 +138,14 @@ export function isPayload(value: unknown): value is Payload {
 /** Prefix and suffix of a data route's path. */
 export const DATA_PREFIX = "/_app/data";
 export const DATA_SUFFIX = "/data.json";
+
+/**
+ * Name of the query parameter of a request for a page's data that names
+ * the pages that declined the path in the browser, by their IDs, with
+ * commas between them. The data route of such a page declines the request
+ * in turn, so that the next page's data responds.
+ */
+export const DECLINED = "_declined";
 
 /**
  * Returns the path of a page's data, from the page's path in a URL (not

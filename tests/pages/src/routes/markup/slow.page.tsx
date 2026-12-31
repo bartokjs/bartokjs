@@ -7,7 +7,7 @@ import { slowLoad, SlowParts } from "../../slow.tsx";
 
 type Level = Levels["markup/slow.page"];
 
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
 	return { ...slowLoad(ctx), aside: markup(ASIDE) };
 }
 

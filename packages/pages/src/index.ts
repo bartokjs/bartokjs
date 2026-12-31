@@ -1,20 +1,22 @@
 // What a page, a layout and the generated routes take from here.
 export {
 	loaded,
+	NO_MATCH,
 	redirect,
 	refused,
+	rewrite,
 	type CommonOf,
 	type DataOf,
 	type Loaded,
 	type LoadedOptions,
+	type NoMatch,
 	type Redirect,
 	type Refused,
+	type Rewrite,
 } from "./outcome.ts";
 export {
 	dataPath,
 	entering,
-	first,
-	further,
 	LIST_HEADERS,
 	localizedPages,
 	mutations,
@@ -22,6 +24,7 @@ export {
 	queries,
 	pagePathOf,
 	reserved,
+	serverBefore,
 	type BoundaryHead,
 	type BoundaryProps,
 	type CtxOf,
@@ -30,6 +33,8 @@ export {
 	type PageModule,
 	type PageOptions,
 	type RenderOptionsOf,
+	type ServerBeforeLoadContext,
+	type ServerLoadContext,
 	type Within,
 } from "./pages.ts";
 export type {
@@ -47,7 +52,13 @@ export type {
 	ScriptElement,
 	StyleElement,
 } from "./head.ts";
-export type { ClientBeforeLoadContext, ClientLoadContext } from "./client.ts";
+export type {
+	BeforeLoadContext,
+	ClientBeforeLoadContext,
+	ClientLoadContext,
+	LoadContext,
+	PageFetch,
+} from "./client.ts";
 export type { FormIssue, FormResult, FormValues, ServerForm } from "./form.ts";
 export {
 	forms,
@@ -59,6 +70,7 @@ export {
 export { markup, type MarkupHandle } from "./markup.ts";
 export { refusal, RefusalResponse } from "./refusal.ts";
 export { serverMutation, serverQuery } from "./server-call.ts";
+export { requestContextFrom } from "./request-context.ts";
 export {
 	ServerCallError,
 	type CallOptions,
@@ -69,14 +81,20 @@ export type { NamedFailure } from "./payload.ts";
 export type { Level, Part } from "./plan.ts";
 export type {
 	ClientHooks,
+	ClientServicesFactory,
+	ClientStartInfo,
+	MergedServices,
 	ServerRender,
 	ServerRenderHooks,
 	ServerRenderInfo,
+	ServerServicesFactory,
+	SharedServices,
 } from "./plugin.ts";
 export type {
 	BrowserRenderer,
 	Rendered,
 	RenderOptions,
+	RequestContext,
 	Scripts,
 	ServerRenderer,
 	Source,
