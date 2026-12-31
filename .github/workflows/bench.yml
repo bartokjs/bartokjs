@@ -135,8 +135,8 @@ jobs:
             none-bundled,hello-bartok-bundled,hello-fastify-bundled,
             hello-hono-bundled,hello-elysia-bundled,
             bartok-bundled,fastify-bundled,hono-bundled,elysia-bundled,
-            none-bun,hello-bartok-bun,hello-hono-bun,hello-elysia-bun,
-            bartok-bun,hono-bun,elysia-bun
+            none-bun,hello-bartok-bun,hello-fastify-bun,hello-hono-bun,
+            hello-elysia-bun,bartok-bun,fastify-bun,hono-bun,elysia-bun
         run: >-
           node measure/cold-start.ts --runs "$STARTS" --only "${ONLY// /}"
           | tee "$RUNNER_TEMP/start.md"

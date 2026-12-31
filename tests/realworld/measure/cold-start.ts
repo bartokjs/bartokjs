@@ -99,7 +99,7 @@ const on = (place: Where, frameworks: Framework[]): Variant[] => [
 const ALL: Variant[] = [
 	...on("", ["bartok", "fastify", "hono", "elysia"]),
 	...on("bundled", ["bartok", "fastify", "hono", "elysia"]),
-	...on("bun", ["bartok", "hono", "elysia"]),
+	...on("bun", ["bartok", "fastify", "hono", "elysia"]),
 	...on("deno", ["bartok", "hono"]),
 ];
 
