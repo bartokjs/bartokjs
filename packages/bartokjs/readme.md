@@ -80,9 +80,9 @@ The package has an entry for each part, so a program only loads what it uses: `b
 - **[The reference](docs/reference/README.md)** has every function, every option, and every caveat.
 - **[Frequently asked questions](docs/faq.md)**
 - **[`llms.txt`](llms.txt)** is for coding agents. It lists every page with a short description, and the ways in which Bartok differs from other frameworks. See [Getting started](docs/guide/getting-started.md#working-with-a-coding-agent) for how to point your agent at it.
-- **[The release notes](https://github.com/bartokjs/bartokjs/releases)** list each version's changes, with the breaking changes first. Read them before you upgrade.
+- **[The changelog](CHANGELOG.md)** lists each version's changes, with the breaking changes first. Read it before you upgrade. The same notes are on GitHub, as [releases](https://github.com/bartokjs/bartokjs/releases).
 
-All of it is in the package as well: the pages under `docs/`, and `llms.txt` beside them.
+All of it is in the package as well: the pages under `docs/`, with `llms.txt` and `CHANGELOG.md` beside them.
 
 ## Questions and bug reports
 

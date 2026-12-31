@@ -119,7 +119,7 @@ The app's `tsconfig.json` needs these options:
 
 ## Working with a coding agent
 
-A coding agent that hasn't read these docs writes what it knows from Next.js or React Router: a `page.tsx` in a folder, or a `loader` export. In Bartok Pages, a page is a file whose name ends with `.page.tsx`, and it loads its data in a `serverLoad` or a `clientLoad`. The docs are installed with the package, along with an index for agents, `llms.txt`. The renderer's readme and Bartok's docs are installed too. Add this to your project's `AGENTS.md`, or to the instructions file that your agent reads:
+A coding agent that hasn't read these docs writes what it knows from Next.js or React Router: a `page.tsx` in a folder, or a `loader` export. In Bartok Pages, a page is a file whose name ends with `.page.tsx`, and it loads its data in a `serverLoad`, a `clientLoad`, or a `load`. The docs are installed with the package, along with an index for agents, `llms.txt`. The renderer's readme and Bartok's docs are installed too. Add this to your project's `AGENTS.md`, or to the instructions file that your agent reads:
 
 ```md
 This app is built with Bartok Pages and React. Read `node_modules/@bartokjs/pages/llms.txt` before you write or change a page or a layout. It lists how Bartok Pages differs from other frameworks, and every page of its docs. The pages are in `node_modules/@bartokjs/pages/docs`. See `node_modules/@bartokjs/react/readme.md` for the hooks and the link component.

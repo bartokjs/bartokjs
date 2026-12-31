@@ -52,6 +52,14 @@ jobs:
           git config --global user.name "GitHub Action Bot"
           git config --global user.email "<>"
 
+      # The package includes the changelog, so a version's notes are written
+      # before the version is published. This fails without them.
+      - name: Check that the changelog has the version's notes
+        if: ${{ github.event.inputs.tag == 'latest' }}
+        run: node packages/bartokjs/scripts/changelog.ts "$VERSION" > /dev/null
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+
       - name: Bump version
         run: "./version ${{ github.event.inputs.version }}"
 

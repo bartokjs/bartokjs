@@ -24,7 +24,8 @@
   "files": [
     "dist",
     "docs",
-    "llms.txt"
+    "llms.txt",
+    "CHANGELOG.md"
   ],
   "type": "module",
   "sideEffects": false,
@@ -102,6 +103,7 @@
     "test:lint": "oxlint --deny-warnings",
     "test:package": "publint",
     "test:llms": "node scripts/llms.ts --check",
+    "test:changelog": "node scripts/changelog.ts --check",
     "test:declarations": "tsc -p declarations/tsconfig.emit.json && tsc -p declarations/tsconfig.json"
   },
   "devDependencies": {

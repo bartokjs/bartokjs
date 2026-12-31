@@ -17,14 +17,14 @@ const INTRO = `# Bartok Pages
 
 The links below are relative to this file. The pages are Markdown files in the package's \`docs\` folder, so an installed package has them in \`node_modules/@bartokjs/pages/docs\`.
 
-Before you upgrade the package, read the release notes: https://github.com/bartokjs/bartokjs/releases. Each release lists its breaking changes first.
+When you upgrade the package, read the changelog for every version after the one that was installed. All of Bartok's packages have the same version and one changelog, which the \`bartokjs\` package includes: \`node_modules/bartokjs/CHANGELOG.md\`, once the new version is installed. A version with breaking changes lists them first, under "Breaking changes", and a table at the top of the file names those versions. The same notes are at https://github.com/bartokjs/bartokjs/releases.
 
 Bartok Pages differs from Next.js, React Router, and TanStack Start in these ways:
 
 - A page is a file in \`src/routes\` whose name ends with \`.page.tsx\`: \`links/[slug].page.tsx\` is at \`/links/{slug}\`. A layout is \`layout.tsx\`. A \`page.tsx\` in a folder isn't a page.
 - A name in parentheses isn't part of the path, so \`(home).page.tsx\` is the index page of its folder. \`[...rest].page.tsx\` is a catch-all.
-- A page loads its data in \`serverLoad\` on the server, or in \`clientLoad\` in the browser. There's no \`loader\` export. The component receives the data as its props, and \`Levels["links/[slug].page"]["props"]\` from \`src/routes.gen.ts\` is their type.
-- A page or a layout can only export the names that Bartok Pages reads (\`default\`, \`serverLoad\`, \`clientLoad\`, \`serverHooks\`, \`head\`, \`Boundary\`, and a few more), and types. Any other export fails the build.
+- A page loads its data in a load function: \`serverLoad\` runs on the server, \`clientLoad\` runs in the browser, and \`load\` runs on the server for a document and in the browser for a navigation. There's no \`loader\` export. The component receives the data as its props, and \`Levels["links/[slug].page"]["props"]\` from \`src/routes.gen.ts\` is their type.
+- A page or a layout can only export the names that Bartok Pages reads (\`default\`, \`serverLoad\`, \`clientLoad\`, \`load\`, \`serverHooks\`, \`head\`, \`Boundary\`, and a few more), and types. Any other export fails the build.
 - The document's title and tags are the \`head\` export of a page or a layout. There's no component and no hook for the head.
 - A link is the renderer's \`Link\`, from \`@bartokjs/react\` or \`@bartokjs/preact\`. A plain \`<a>\` loads a new document. The hooks (\`useParams()\`, \`useLocation()\`, \`useNavigate()\`, \`useForm()\`) come from the renderer too.
 - A guard is a Bartok hook: a layout's \`serverHooks\` export is a Bartok chain, and it runs for the pages under the layout and for their data.

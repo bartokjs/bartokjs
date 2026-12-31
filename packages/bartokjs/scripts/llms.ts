@@ -17,7 +17,7 @@ const INTRO = `# Bartok
 
 The links below are relative to this file. The pages are Markdown files in the package's \`docs\` folder, so an installed package has them in \`node_modules/bartokjs/docs\`.
 
-Before you upgrade the package, read the release notes: https://github.com/bartokjs/bartokjs/releases. Each release lists its breaking changes first.
+When you upgrade the package, read its changelog for every version after the one that was installed: \`CHANGELOG.md\` in the package, which is \`node_modules/bartokjs/CHANGELOG.md\` once the new version is installed. A version with breaking changes lists them first, under "Breaking changes", and a table at the top of the file names those versions. The same notes are at https://github.com/bartokjs/bartokjs/releases.
 
 Bartok differs from Express, Fastify, Hono, and Elysia in these ways:
 
