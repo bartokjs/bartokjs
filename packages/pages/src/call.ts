@@ -4,7 +4,11 @@
 import { parse, stringify } from "devalue";
 import type { FormIssue } from "./form.ts";
 import { MARKUP_REVIVERS } from "./markup.ts";
-import type { ClientLoadContext, LoadContext } from "./client.ts";
+import type {
+	BeforeLoadContext,
+	ClientLoadContext,
+	LoadContext,
+} from "./client.ts";
 import type { RequestContext } from "./renderer.ts";
 import { showThrown, type Thrown } from "./thrown.ts";
 
@@ -259,12 +263,12 @@ export interface ServerQuery<Input = undefined, Data = unknown> {
 	/**
 	 * Calls the query from code that runs on both sides: a component, with
 	 * `search.run(useRequestContext(), { text })`, or a load function, with
-	 * its own argument, `search.run(c, { text })`.
+	 * its own argument, `search.run(c, { text })`, as a `beforeLoad` does.
 	 *
 	 * On the server, `from` is the context of the request that is being
 	 * handled, from a hook, a `serverLoad`, or a renderer's
-	 * `useRequestContext()`, or the argument of a `load`, which has that
-	 * context. The call is a request into the app itself, without the
+	 * `useRequestContext()`, or the argument of a `load` or a `beforeLoad`,
+	 * which has that context. The call is a request into the app itself, without the
 	 * network (Bartok's `selfFetch()`), with the user's cookies. So the
 	 * query's layouts guard it and its schema validates the argument, as for
 	 * a call from the browser, and the promise resolves and rejects in the
@@ -273,14 +277,15 @@ export interface ServerQuery<Input = undefined, Data = unknown> {
 	 * it. `run()` throws on the server without a context.
 	 *
 	 * In the browser, with `undefined`, `run()` is the plain call, for the
-	 * page that is shown. With the argument of a `load` or a `clientLoad`,
-	 * the call is for the page that the function loads, which during a
+	 * page that is shown. With the argument of a `load`, a `beforeLoad`, or a
+	 * `clientLoad`, the call is for the page that the function loads, which during a
 	 * navigation is not yet the page that is shown.
 	 */
 	run(
 		from:
 			| RequestContext
-			| LoadContext<any, any>
+			| LoadContext<any, any, any>
+			| BeforeLoadContext<any, any, any>
 			| ClientLoadContext<any, any, any>
 			| undefined,
 		...args: CallArgs<Input>

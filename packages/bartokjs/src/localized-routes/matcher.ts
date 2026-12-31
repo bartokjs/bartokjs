@@ -44,8 +44,12 @@ export interface AddressMatcher {
 	 * that is no valid request path.
 	 *
 	 * @param path The path, without a query string.
+	 * @param declined Routes to skip, by their indexes, as after a route
+	 * returned `NO_MATCH` on the server: the match is the next route that
+	 * responds at the path. A browser's router passes the routes whose own
+	 * code declined the path.
 	 */
-	match(path: string): AddressMatch | undefined;
+	match(path: string, declined?: ReadonlySet<number>): AddressMatch | undefined;
 }
 
 // A pattern of the matcher: a route's address, or a route's own pattern
@@ -159,7 +163,7 @@ export function addressMatcher(
 	});
 
 	return {
-		match(raw) {
+		match(raw, skipped) {
 			// The server's spelling of the path, which the patterns have too.
 			const path = parseRequestTarget(raw)?.path;
 			if (path === undefined) return undefined;
@@ -169,6 +173,13 @@ export function addressMatcher(
 			while (found.found) {
 				const entry = entries[found.data]!;
 				const { route, params, guard, negotiated, offered, fallback } = entry;
+				if (skipped?.has(route)) {
+					// A route that declined: at none of its addresses.
+					declined = (declined ?? new Set()).add(found.data);
+					found = matcher.findNext("GET", path, declined);
+					continue;
+				}
+
 				if (negotiated) return { negotiated: true };
 				if (offered) {
 					// As the server chooses: the app's choice, then the

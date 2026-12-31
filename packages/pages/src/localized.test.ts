@@ -317,6 +317,57 @@ describe("a catch-all page under the language", () => {
 	}
 });
 
+describe("a page that declined in the browser", () => {
+	test("leaves its address to the next page there, in the browser's finder and for a data request that names it", async () => {
+		const PATTERNS = ["/{lang}/about", "/{lang}{+notFound}"];
+		const site = addresses(
+			byLanguage({
+				languages: { en: {}, tr: { paths: { "/about": "/hakkinda" } } },
+			}),
+		);
+		const modules: PageModule[] = [
+			{
+				default: () => h("main", null, "About"),
+				serverLoad: (ctx: any) => ({ lang: ctx.params.lang }),
+			},
+			{
+				default: () => h("main", null, "Not found"),
+				serverLoad: (ctx: any) =>
+					loaded({ missing: ctx.params.notFound }, { status: 404 }),
+			},
+		];
+		let routes: any = bartok().use(localizedPages(site)).use(reserved());
+		PATTERNS.forEach((pattern, id) => {
+			routes = routes.use(page({ renderer, pattern, id, page: modules[id]! }));
+		});
+		const handle = createFetchHandler(routes.createHandler());
+		const data = async (query: string) =>
+			parse(
+				await (
+					await handle(new Request(ORIGIN + dataPath("/tr/hakkinda") + query))
+				).text(),
+			) as { route: number; params: object };
+		const find = localizedFind(site, PATTERNS, "localhost", []);
+
+		expect(find("GET", "/tr/hakkinda")).toMatchObject({ found: true, data: 0 });
+		expect((await data("")).route).toBe(0);
+
+		const next = find.next!("/tr/hakkinda", new Set([0]));
+		expect(next).toEqual({
+			found: true,
+			data: 1,
+			params: { lang: "tr", notFound: "/hakkinda" },
+		});
+		const answered = await data("?_declined=0");
+		expect(answered.route).toBe(1);
+		expect(answered.params).toEqual(next.found && next.params);
+
+		expect(find.next!("/tr/hakkinda", new Set([0, 1]))).toEqual({
+			found: false,
+		});
+	});
+});
+
 describe("a negotiated address", () => {
 	test("redirects a document to the page in the client's language", async () => {
 		const ask = server();

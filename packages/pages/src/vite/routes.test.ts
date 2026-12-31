@@ -393,6 +393,89 @@ describe("the file of the routes", () => {
 		expect(code).not.toMatch(/\n\ttype LoadContext,\n/);
 	});
 
+	it("types a before-load of both sides by the context after its layout's hooks, and the loads of both sides further in by what it gives", () => {
+		const code = generate(
+			[
+				{
+					pattern: "/shop/{item}",
+					page: "src/routes/shop/[item].page.tsx",
+					layouts: ["src/routes/layout.tsx", "src/routes/shop/layout.tsx"],
+				},
+				{
+					pattern: "/plain",
+					page: "src/routes/plain.page.tsx",
+					layouts: ["src/routes/layout.tsx"],
+				},
+			],
+			{
+				"src/routes/layout.tsx": ["default", "beforeLoad", "clientLoad"],
+				"src/routes/shop/layout.tsx": [
+					"default",
+					"serverHooks",
+					"beforeLoad",
+					"load",
+				],
+				"src/routes/shop/[item].page.tsx": ["default", "load"],
+				"src/routes/plain.page.tsx": ["default", "load"],
+			},
+		);
+
+		// The outermost has nobody's locals, and a load of the browser in
+		// its level has none of its own either: those are the browser's.
+		expect(code).toContain(
+			[
+				`\t\tbeforeLoad: BeforeLoadContext<PathParams<"/">, Levels["layout"]["before"], {}>;`,
+				`\t\tclient: ClientLoadContext<PathParams<"/">, {}, {}>;`,
+			].join("\n"),
+		);
+		// One further in has the outer one's, and its level's load its own
+		// too.
+		expect(code).toContain(
+			[
+				`\t\tbeforeLoad: BeforeLoadContext<PathParams<"/shop/{item}">, Levels["shop/layout"]["before"], DataOf<typeof l0.beforeLoad>>;`,
+				`\t\tload: LoadContext<PathParams<"/shop/{item}">, Levels["shop/layout"]["ctx"], DataOf<typeof l0.beforeLoad> & DataOf<typeof l1.beforeLoad>>;`,
+			].join("\n"),
+		);
+		expect(code).toContain(
+			`\t\tload: LoadContext<PathParams<"/shop/{item}">, Levels["shop/[item].page"]["ctx"], DataOf<typeof l0.beforeLoad> & DataOf<typeof l1.beforeLoad>>;`,
+		);
+		expect(code).toContain(
+			`\t\tload: LoadContext<PathParams<"/plain">, Levels["plain.page"]["ctx"], DataOf<typeof l0.beforeLoad>>;`,
+		);
+		expect(code).toMatch(/\n\ttype BeforeLoadContext,\n/);
+		expect(code).not.toContain("ClientBeforeLoadContext");
+		// It is no hook of the server: the layout's chain is the one outside.
+		expect(code).not.toContain("l0.beforeLoad)");
+	});
+
+	it("refuses a before-load of both sides beside another before-load of its layout", () => {
+		const layout = (exports: string[]) => () =>
+			generate(
+				[
+					{
+						pattern: "/a",
+						page: "src/routes/a.page.tsx",
+						layouts: ["src/routes/layout.tsx"],
+					},
+				],
+				{
+					"src/routes/layout.tsx": ["default", ...exports],
+					"src/routes/a.page.tsx": ["default"],
+				},
+			);
+
+		for (const other of ["serverBeforeLoad", "clientBeforeLoad"]) {
+			expect(layout(["beforeLoad", other])).toThrow(
+				`src/routes/layout.tsx exports \`beforeLoad\` and \`${other}\`. \`beforeLoad\` must be the only before-load function of a layout, since it runs on the server and in the browser. Keep \`beforeLoad\` alone, or use \`serverBeforeLoad\` with \`clientBeforeLoad\``,
+			);
+		}
+
+		// Beside the hooks and any load it is as any other mix.
+		expect(
+			layout(["beforeLoad", "serverHooks", "serverLoad", "clientLoad"]),
+		).not.toThrow();
+	});
+
 	it("refuses a load of both sides beside another load of its level", () => {
 		for (const other of ["serverLoad", "clientLoad"]) {
 			expect(() =>
@@ -474,6 +557,20 @@ describe("the file of the routes", () => {
 				"src/routes/shop.page.tsx": ["default", "serverHooks", "load"],
 			}),
 		).toContain(`\t\tdata: true,`);
+		// A before-load of both sides is the browser's for a navigation:
+		// nothing is asked for it, and what is asked waits for it.
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default", "beforeLoad"],
+				"src/routes/shop.page.tsx": ["default", "load"],
+			}),
+		).toContain(`\t\tdata: false,`);
+		expect(
+			pages({
+				"src/routes/layout.tsx": ["default", "beforeLoad"],
+				"src/routes/shop.page.tsx": ["default", "serverLoad"],
+			}),
+		).toContain(`\t\tdata: "waits" as const,`);
 	});
 
 	it("tells the browser to ask the server when a load of its own asks, where every level of the server has one", () => {
@@ -1126,12 +1223,19 @@ describe("the file of the routes", () => {
 				],
 				{
 					"src/routes/a.page.tsx": ["default"],
-					"src/routes/layout.tsx": ["default", "beforeLoad"],
+					"src/routes/layout.tsx": ["default", "beforeLoader"],
 				},
 			),
 		).toThrow(
-			"src/routes/layout.tsx: a layout cannot export `beforeLoad`. Did you mean `serverBeforeLoad`?",
+			"src/routes/layout.tsx: a layout cannot export `beforeLoader`. Did you mean `beforeLoad`?",
 		);
+
+		// One of both sides too.
+		expect(() =>
+			generate([{ pattern: "/", page: "src/routes/a.page.tsx" }], {
+				"src/routes/a.page.tsx": ["default", "beforeLoad"],
+			}),
+		).toThrow(/a page cannot export `beforeLoad`\. What it can export/);
 	});
 
 	it("refuses a page without a component", () => {
@@ -1153,7 +1257,7 @@ describe("the file of the routes", () => {
 			);
 
 		expect(both("a/b.page.tsx", "a--b.page.tsx")).toThrow(
-			"a--b.page.tsx and a/b.page.tsx are pages at the same path, /a/b, and the second would never be reached: the first has no export that can return `NO_MATCH` (serverHooks, serverBeforeLoad, serverLoad), neither its own nor a layout's that the second is not in",
+			"a--b.page.tsx and a/b.page.tsx are pages at the same path, /a/b, and the second would never be reached: the first has no export that can return `NO_MATCH` (serverHooks, serverBeforeLoad, serverLoad, beforeLoad, load, clientBeforeLoad, clientLoad), neither its own nor a layout's that the second is not in",
 		);
 		// A parameter by another name.
 		expect(both("x/[id].page.tsx", "x/[slug].page.tsx")).toThrow(
@@ -1198,6 +1302,20 @@ describe("the file of the routes", () => {
 			// The second has nothing of the server, and a data route all the
 			// same: the browser asks for the first, and is answered by it.
 			expect(written).not.toContain("data: false");
+		}
+
+		// Or one that the browser runs, which can say it there.
+		for (const name of ["load", "clientLoad"]) {
+			const written = pair({ "(in)/(home).page.tsx": ["default", name] });
+			expect(written).toContain(`"(out)/(home).page"`);
+		}
+		for (const name of ["clientBeforeLoad", "beforeLoad"]) {
+			expect(
+				pair({ "(in)/layout.tsx": ["default", name] }, [
+					["(in)/layout.tsx"],
+					[],
+				]),
+			).toContain(`"(out)/(home).page"`);
 		}
 
 		// Or a layout of its own has.

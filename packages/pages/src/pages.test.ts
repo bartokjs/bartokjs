@@ -36,8 +36,8 @@ import {
 	type PageOptions as AnyPageOptions,
 	type RenderOptionsOf,
 } from "./pages.ts";
-import type { LoadContext } from "./client.ts";
-import type { NamedFailure } from "./payload.ts";
+import type { BeforeLoadContext, LoadContext } from "./client.ts";
+import type { NamedFailure, PagePayload } from "./payload.ts";
 import { refusal, RefusalResponse } from "./refusal.ts";
 import type { Component } from "@bartokjs/preact";
 import { renderer } from "@bartokjs/preact/server";
@@ -2995,6 +2995,350 @@ describe("a slash at the end of the path", () => {
 	});
 });
 
+describe("a page's data that the browser declined", () => {
+	function pages() {
+		const ran: string[] = [];
+		const { ask, reported } = app(
+			{
+				pattern: "/things/{id}",
+				id: 0,
+				page: {
+					default: () => h("main", null, "Thing"),
+					serverLoad: (ctx) => ({ thing: ctx.params.id }),
+				},
+				chain: chain().beforeHandler(() => void ran.push("thing")),
+			},
+			{
+				pattern: "/old",
+				id: 1,
+				page: {
+					default: () => h("main", null, "Old"),
+					serverLoad: () => rewrite("/things/7"),
+				},
+			},
+			{
+				pattern: "{+rest}",
+				id: 2,
+				page: {
+					default: () => h("main", null, "Nothing here"),
+					serverLoad: (ctx) => loaded({ at: ctx.params.rest }, { status: 404 }),
+				},
+			},
+		);
+		const data = async (path: string, query: string) =>
+			parse(await (await ask(dataPath(path) + query)).text()) as PagePayload;
+		return { ran, ask, reported, data };
+	}
+
+	test("the page that the request names declines, before any of its hooks, and the next page's data answers", async () => {
+		const { ran, data, reported } = pages();
+
+		expect(await data("/things/7", "")).toMatchObject({
+			route: 0,
+			data: [{ thing: "7" }],
+		});
+		expect(ran).toEqual(["thing"]);
+
+		expect(await data("/things/7", "?_declined=0")).toMatchObject({
+			route: 2,
+			params: { rest: "/things/7" },
+			data: [{ at: "/things/7" }],
+		});
+		// Among others, and beside the page's own query string.
+		expect(await data("/things/7", "?color=red&_declined=5,0")).toMatchObject({
+			route: 2,
+		});
+		expect(ran).toEqual(["thing"]);
+
+		// A page that the request does not name answers as it does.
+		expect(await data("/things/7", "?_declined=2,10")).toMatchObject({
+			route: 0,
+		});
+		expect(reported).toEqual([]);
+	});
+
+	test("a document is not declined by it", async () => {
+		const { ask } = pages();
+		const response = await ask("/things/7?_declined=0");
+		expect(await response.text()).toContain("<main>Thing</main>");
+	});
+
+	test("after a rewrite of the server the lookup begins again, and the parameter is no part of the URL that the page is rendered for", async () => {
+		const { data } = pages();
+
+		// The page that the rewrite leads to is named, for the path that was
+		// asked for: it answers at the other one.
+		expect(await data("/old", "?color=red&_declined=0")).toMatchObject({
+			route: 0,
+			rendered: "/things/7?color=red",
+			data: [{ thing: "7" }],
+		});
+	});
+});
+
+describe("a before-load of both sides", () => {
+	function levels() {
+		const ran: string[] = [];
+		const given: Record<string, object> = {};
+		const outer: LayoutModule = {
+			default: (props) =>
+				h("div", { id: "outer" }, `for ${props.user}`, props.children),
+			Boundary: (props) => h("p", { id: "outer-boundary" }, props.status),
+			beforeLoad(c: BeforeLoadContext<{ id: string }, BaseContext>) {
+				ran.push("outer before");
+				given["outer before"] = c;
+				const how = c.url.searchParams.get("outer");
+				if (how === "redirect") return redirect("/sign-in");
+				if (how === "decline") return NO_MATCH;
+				if (how === "rewrite") return rewrite("/elsewhere");
+				if (how === "throw") throw new Error("outer");
+				return { user: c.ctx?.request.headers.get("x-user") ?? "nobody" };
+			},
+			load(c: LoadContext<{ id: string }, BaseContext, { user: string }>) {
+				ran.push("outer load");
+				given["outer load"] = c.locals;
+				return { user: c.locals.user };
+			},
+		};
+		const inner: LayoutModule = {
+			default: (props) => h("section", { id: "inner" }, props.children),
+			Boundary: (props) =>
+				h("p", { id: "inner-boundary" }, `${props.status} ${props.data}`),
+			async beforeLoad(
+				c: BeforeLoadContext<{ id: string }, BaseContext, { user: string }>,
+			) {
+				// The loads wait for it.
+				await Promise.resolve();
+				ran.push("inner before");
+				given["inner before"] = c.locals;
+				const how = c.url.searchParams.get("inner");
+				if (how === "refuse") return refused(403, "Not yours");
+				if (how === "respond") return json({ no: "locals" });
+				if (how === "nothing") return;
+				return { cart: `${c.locals.user}'s cart` };
+			},
+			// A load of the server has nothing of them: they are no part of
+			// the request's context.
+			serverLoad(ctx: BaseContext & { locals?: object }) {
+				ran.push("inner load");
+				return { seen: ctx.locals === undefined };
+			},
+		};
+		const item: PageModule = {
+			default: (props) => h("p", { id: "item" }, `item ${props.id}`),
+			load(
+				c: LoadContext<
+					{ id: string },
+					BaseContext,
+					{ user: string; cart: string }
+				>,
+			) {
+				ran.push("page load");
+				given["page load"] = c.locals;
+				return { id: c.params.id, cart: c.locals.cart };
+			},
+		};
+		const options: PageOptions = {
+			pattern: "/items/{id}",
+			layouts: [outer, inner],
+			page: item,
+		};
+		return { ran, given, options };
+	}
+
+	const elsewhere: PageOptions = {
+		pattern: "/elsewhere",
+		page: { default: () => h("main", null, "Elsewhere") },
+	};
+	const rest: PageOptions = {
+		pattern: "{+rest}",
+		page: {
+			default: () => h("main", null, "Nothing here"),
+			serverLoad: () => loaded({}, { status: 404 }),
+		},
+	};
+
+	test("runs for a document, from the outermost in and before any load, and gives what it returns to the loads of both sides from its level inward", async () => {
+		const { ran, given, options } = levels();
+		const { ask, reported } = app(options);
+
+		const response = await ask("/items/7?color=red", { "x-user": "ada" });
+		expect(response.status).toBe(200);
+		const document = await response.text();
+		expect(document).toContain(
+			'<div id="outer">for ada<section id="inner"><p id="item">item 7</p></section></div>',
+		);
+		expect(embedded(document).data).toEqual([
+			{ user: "ada" },
+			{ seen: true },
+			{ id: "7", cart: "ada's cart" },
+		]);
+
+		expect(ran.slice(0, 2)).toEqual(["outer before", "inner before"]);
+		expect(ran.slice(2).sort()).toEqual([
+			"inner load",
+			"outer load",
+			"page load",
+		]);
+		// Its argument is a load's, with the locals of the layouts outside.
+		const first = given["outer before"] as BeforeLoadContext<any, any>;
+		expect(first.params).toEqual({ id: "7" });
+		expect(first.url.href).toBe("http://localhost/items/7?color=red");
+		expect(first.ctx.request.path).toBe("/items/7");
+		expect(first.locals).toEqual({});
+		expect(given["inner before"]).toEqual({ user: "ada" });
+		// A level's load has its own layout's, and each level a copy.
+		expect(given["outer load"]).toEqual({ user: "ada" });
+		expect(given["page load"]).toEqual({ user: "ada", cart: "ada's cart" });
+		expect(reported).toEqual([]);
+	});
+
+	test("one that returns nothing gives nothing", async () => {
+		const { given, options } = levels();
+		const { ask } = app(options);
+
+		const response = await ask("/items/7?inner=nothing");
+		expect(response.status).toBe(200);
+		expect(given["page load"]).toEqual({ user: "nobody" });
+	});
+
+	test("does not run for the page's data: the browser runs it", async () => {
+		const { ran, options } = levels();
+		const { ask } = app(options);
+
+		const response = await ask(dataPath("/items/7") + "?inner=refuse");
+		expect(response.status).toBe(200);
+		expect(parse(await response.text()).data).toEqual([{}, { seen: true }, {}]);
+		expect(ran).toEqual(["inner load"]);
+	});
+
+	test("one that refuses is a failure of its level: the levels outside are loaded and shown, and nothing from it inward is", async () => {
+		const { ran, options } = levels();
+		const { ask, reported } = app(options);
+
+		const response = await ask("/items/7?inner=refuse", { "x-user": "ada" });
+		expect(response.status).toBe(403);
+		const document = await response.text();
+		expect(document).toContain(
+			'<div id="outer">for ada<p id="inner-boundary">403 Not yours</p></div>',
+		);
+		const payload = embedded(document);
+		expect(payload.data).toEqual([{ user: "ada" }]);
+		expect(payload.failure).toEqual({
+			level: 1,
+			status: 403,
+			data: "Not yours",
+		});
+		expect(ran).toEqual(["outer before", "inner before", "outer load"]);
+		expect(reported).toEqual([]);
+	});
+
+	test("one that redirects, declines or rewrites does so for the document, and no load runs", async () => {
+		const { ran, options } = levels();
+		const { ask, reported } = app(options, elsewhere, rest);
+
+		const redirected = await ask("/items/7?outer=redirect");
+		expect(redirected.status).toBe(302);
+		expect(redirected.headers.get("location")).toBe("/sign-in");
+
+		const declined = await ask("/items/7?outer=decline");
+		expect(declined.status).toBe(404);
+		expect(await declined.text()).toContain("<main>Nothing here</main>");
+
+		const rewritten = await ask("/items/7?outer=rewrite");
+		expect(rewritten.status).toBe(200);
+		const document = await rewritten.text();
+		expect(document).toContain("<main>Elsewhere</main>");
+		expect(embedded(document).rendered).toBe("/elsewhere?outer=rewrite");
+
+		expect(ran).toEqual(["outer before", "outer before", "outer before"]);
+		expect(reported).toEqual([]);
+	});
+
+	test("one that throws, or returns a response, fails its level with a 500, and is reported", async () => {
+		const { options } = levels();
+		const { ask, reported } = app(options);
+
+		const thrown = await ask("/items/7?outer=throw");
+		expect(thrown.status).toBe(500);
+		const document = await thrown.text();
+		expect(document).toContain('<p id="outer-boundary">500</p>');
+		expect(embedded(document).failure.level).toBe(0);
+		expect(reported).toEqual([new Error("outer")]);
+
+		const answered = await ask("/items/7?inner=respond");
+		expect(answered.status).toBe(500);
+		expect(embedded(await answered.text()).failure.level).toBe(1);
+		expect((reported.pop() as Error).message).toBe(
+			"A `beforeLoad` of the page /items/{id} returned a response, which only a `serverBeforeLoad` can return: `beforeLoad` also runs in the browser. Return values for `locals`, `redirect()`, `refused()`, `NO_MATCH`, or `rewrite()`.",
+		);
+	});
+
+	test("runs after the hooks and the before-loads of the server, of every level, and has the say where one further in had refused", async () => {
+		const ran: string[] = [];
+		const outer: LayoutModule = {
+			default: (props) => h("div", { id: "outer" }, props.children),
+			beforeLoad(c: BeforeLoadContext) {
+				ran.push("both");
+				if (c.url.search === "?go") return redirect("/sign-in");
+				return {};
+			},
+		};
+		const inner: LayoutModule = {
+			default: (props) => h("section", null, props.children),
+			Boundary: (props) => h("p", { id: "inner-boundary" }, props.status),
+			serverBeforeLoad: (ctx: BaseContext) => {
+				ran.push("server");
+				if (ctx.request.headers.get("x-user") === null) return refused(401);
+				return {};
+			},
+		};
+		const options: PageOptions = {
+			pattern: "/p",
+			layouts: [outer, inner],
+			page: { default: () => h("main", null, "page") },
+			chain: chain<BaseContext>()
+				.beforeHandler(entering(1))
+				.derive("locals", first(1, inner.serverBeforeLoad!)),
+		};
+		const { ask } = app(options);
+
+		const shown = await ask("/p", { "x-user": "ada" });
+		expect(await shown.text()).toContain("<main>page</main>");
+		expect(ran).toEqual(["server", "both"]);
+
+		// The layouts outside a level that refused are loaded, with their
+		// before-loads.
+		const refusedInside = await ask("/p");
+		expect(refusedInside.status).toBe(401);
+		expect(await refusedInside.text()).toContain(
+			'<div id="outer"><p id="inner-boundary">401</p></div>',
+		);
+
+		const sent = await ask("/p?go");
+		expect(sent.status).toBe(302);
+		expect(sent.headers.get("location")).toBe("/sign-in");
+	});
+
+	test("runs for the document of a page that the browser renders where the document has the page's data, and not for a bare shell", async () => {
+		const { ran, options } = levels();
+		const withData = app({ ...options, mode: "client", load: true });
+		const document = await (
+			await withData.ask("/items/7", { "x-user": "ada" })
+		).text();
+		expect(embedded(document).data).toEqual([
+			{ user: "ada" },
+			{ seen: true },
+			{ id: "7", cart: "ada's cart" },
+		]);
+
+		ran.length = 0;
+		const bare = app({ ...options, mode: "client" });
+		expect((await bare.ask("/items/7?outer=redirect")).status).toBe(200);
+		expect(ran).toEqual([]);
+	});
+});
+
 describe("a load of both sides", () => {
 	function levels() {
 		const given: LoadContext<any, any>[] = [];
@@ -3092,21 +3436,48 @@ describe("a load of both sides", () => {
 		expect(reported).toEqual([]);
 	});
 
-	test("fails its level when it returns what the browser has no use for: a response, or another route", async () => {
+	test("fails its level when it returns a response, which the browser has no use for", async () => {
 		const { options } = levels();
 		const { ask, reported } = app(options);
 
-		for (const [id, what] of [
-			["odd", "a response"],
-			["next", "`NO_MATCH` or a rewrite"],
-		]) {
-			const response = await ask(`/items/${id}`);
-			expect(response.status).toBe(500);
-			expect(embedded(await response.text()).failure.level).toBe(1);
-			expect((reported.pop() as Error).message).toBe(
-				`A \`load\` of the page /items/{id} returned ${what}, which only a \`serverLoad\` can return: \`load\` also runs in the browser. Return data, \`loaded()\`, \`redirect()\`, or \`refused()\`.`,
-			);
-		}
+		const response = await ask("/items/odd");
+		expect(response.status).toBe(500);
+		expect(embedded(await response.text()).failure.level).toBe(1);
+		expect((reported.pop() as Error).message).toBe(
+			"A `load` of the page /items/{id} returned a response, which only a `serverLoad` can return: `load` also runs in the browser. Return data, `loaded()`, `redirect()`, `refused()`, `NO_MATCH`, or `rewrite()`.",
+		);
+	});
+
+	test("declines and rewrites for a document, as a load of the server does", async () => {
+		const { options } = levels();
+		const { ask, reported } = app(
+			options,
+			{
+				pattern: "/items/{id}/moved",
+				page: {
+					default: (props) => h("p", { id: "to" }, `moved ${props.to}`),
+					load: (c: LoadContext<{ id: string }>) =>
+						c.params.id === "9" ? rewrite("/items/1") : { to: c.params.id },
+				},
+			},
+			{
+				pattern: "{+rest}",
+				page: {
+					default: () => h("main", null, "Nothing here"),
+					serverLoad: () => loaded({}, { status: 404 }),
+				},
+			},
+		);
+
+		const declined = await ask("/items/next");
+		expect(declined.status).toBe(404);
+		expect(await declined.text()).toContain("<main>Nothing here</main>");
+
+		const rewritten = await ask("/items/9/moved");
+		const document = await rewritten.text();
+		expect(document).toContain('<p id="item">item 1</p>');
+		expect(embedded(document).rendered).toBe("/items/1");
+		expect(reported).toEqual([]);
 	});
 
 	test("reads the request's signal only when the load reads it", async () => {

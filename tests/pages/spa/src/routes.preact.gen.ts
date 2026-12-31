@@ -5,6 +5,7 @@ import { chain, plugin, type PathParams } from "bartokjs";
 import {
 	page,
 	reserved,
+	type BeforeLoadContext,
 	type ClientBeforeLoadContext,
 	type ClientLoadContext,
 	type LoadContext,
@@ -14,7 +15,8 @@ import {
 } from "@bartokjs/pages";
 import { renderer as r0 } from "@bartokjs/preact/server";
 import * as l0 from "./routes/layout.tsx";
-import * as l1 from "./routes/private/layout.tsx";
+import * as l1 from "./routes/books/layout.tsx";
+import * as l2 from "./routes/private/layout.tsx";
 import type * as p0 from "./routes/(home).page.tsx";
 import type * as p1 from "./routes/books/[id].page.tsx";
 import type * as p2 from "./routes/intl/[lang]/(home).page.tsx";
@@ -42,6 +44,14 @@ export interface Levels {
 		props: {};
 		head: HeadOf<Levels["layout"]["props"], PathParams<"/">>;
 	};
+	"books/layout": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/books/{id}"> };
+		before: CtxOf<typeof base> & { params: PathParams<"/books/{id}"> };
+		ctx: CtxOf<typeof base> & { params: PathParams<"/books/{id}"> };
+		props: Levels["layout"]["props"];
+		beforeLoad: BeforeLoadContext<PathParams<"/books/{id}">, Levels["books/layout"]["before"], {}>;
+		head: HeadOf<Levels["books/layout"]["props"], PathParams<"/books/{id}">>;
+	};
 	"private/layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/private"> };
 		before: CtxOf<typeof base> & { params: PathParams<"/private"> };
@@ -59,8 +69,8 @@ export interface Levels {
 	"books/[id].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/books/{id}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/books/{id}"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p1.load>;
-		load: LoadContext<PathParams<"/books/{id}">, Levels["books/[id].page"]["ctx"]>;
+		props: Levels["books/layout"]["props"] & DataOf<typeof p1.load>;
+		load: LoadContext<PathParams<"/books/{id}">, Levels["books/[id].page"]["ctx"], DataOf<typeof l1.beforeLoad>>;
 		head: HeadOf<Levels["books/[id].page"]["props"], PathParams<"/books/{id}">>;
 	};
 	"intl/[lang]/(home).page": {
@@ -146,7 +156,7 @@ export const pages = plugin()
 			pattern: "/books/{id}",
 			id: 1,
 			renderer: r0,
-			layouts: [l0],
+			layouts: [l0, l1],
 			page: () => import("./routes/books/[id].page.tsx"),
 			data: false,
 			mode: "client",
@@ -179,7 +189,7 @@ export const pages = plugin()
 			pattern: "/private",
 			id: 4,
 			renderer: r0,
-			layouts: [l0, l1],
+			layouts: [l0, l2],
 			page: () => import("./routes/private/(private).page.tsx"),
 			data: false,
 			mode: "client",

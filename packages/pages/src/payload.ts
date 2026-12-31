@@ -133,6 +133,14 @@ export const DATA_PREFIX = "/_app/data";
 export const DATA_SUFFIX = "/data.json";
 
 /**
+ * Name of the query parameter of a request for a page's data that names
+ * the pages that declined the path in the browser, by their IDs, with
+ * commas between them. The data route of such a page declines the request
+ * in turn, so that the next page's data responds.
+ */
+export const DECLINED = "_declined";
+
+/**
  * Returns the path of a page's data, from the page's path in a URL (not
  * from its pattern): `/foo` has its data at `/_app/data/foo/data.json`, and
  * `/` at `/_app/data/data.json`. The path ends with a file name of its own

@@ -29,6 +29,42 @@ export default function BothPage() {
 			<Link id="to-begun" href="/plugin/begun">
 				A load that begins a query
 			</Link>
+			<Link id="to-thing" href="/both/passed/thing/5">
+				A thing
+			</Link>
+			<Link id="to-declined" href="/both/passed/thing/0?color=red">
+				A thing whose load declines
+			</Link>
+			<Link id="to-rewritten" href="/both/passed/thing/9?color=red">
+				A thing whose load rewrites
+			</Link>
+			<Link id="to-kept" href="/both/passed/kept/0">
+				A page whose load of the browser declines
+			</Link>
+			<Link id="to-before" href="/both/passed/before">
+				A page under a before-load of both sides
+			</Link>
+			<Link id="to-before-nobody" href="/both/passed/before?as=nobody">
+				One that redirects
+			</Link>
+			<Link id="to-before-refused" href="/both/passed/before?as=refused">
+				One that refuses
+			</Link>
+			<Link id="to-before-gone" href="/both/passed/before?as=gone">
+				One that declines
+			</Link>
+			<Link id="to-before-other" href="/both/passed/before?as=other">
+				One that rewrites
+			</Link>
+			<Link id="to-before-served" href="/both/passed/before/served">
+				A page with data of the server under it
+			</Link>
+			<Link
+				id="to-before-served-nobody"
+				href="/both/passed/before/served?as=nobody"
+			>
+				The same, where it redirects
+			</Link>
 		</main>
 	);
 }

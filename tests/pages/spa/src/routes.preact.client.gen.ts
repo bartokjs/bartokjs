@@ -5,7 +5,8 @@
 import { matcher } from "@bartokjs/pages/client";
 
 const l0 = () => import("./routes/layout.tsx");
-const l1 = () => import("./routes/private/layout.tsx");
+const l1 = () => import("./routes/books/layout.tsx");
+const l2 = () => import("./routes/private/layout.tsx");
 
 /** The pages' renderer. */
 export { renderer } from "@bartokjs/preact/browser";
@@ -26,7 +27,7 @@ export const routes = [
 	},
 	{
 		pattern: "/books/{id}",
-		layouts: [l0],
+		layouts: [l0, l1],
 		page: () => import("./routes/books/[id].page.tsx"),
 		data: false,
 	},
@@ -44,7 +45,7 @@ export const routes = [
 	},
 	{
 		pattern: "/private",
-		layouts: [l0, l1],
+		layouts: [l0, l2],
 		page: () => import("./routes/private/(private).page.tsx"),
 		data: false,
 	},

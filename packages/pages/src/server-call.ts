@@ -199,12 +199,13 @@ function make(
 				input?: unknown,
 				options?: CallOptions,
 			) => {
-				// The context itself, or the argument of a `load`, which has it.
+				// The context itself, or the argument of a `load` or of a
+				// `beforeLoad`, which has it.
 				const ctx =
 					from && !("request" in from) ? from.ctx : (from as BaseContext);
 				if (!ctx) {
 					throw new Error(
-						"run() was called on the server without a request context. Pass the context of a `serverLoad` or a hook, the argument of a `load`, or `useRequestContext()` in a component.",
+						"run() was called on the server without a request context. Pass the context of a `serverLoad` or a hook, the argument of a `load` or a `beforeLoad`, or `useRequestContext()` in a component.",
 					);
 				}
 

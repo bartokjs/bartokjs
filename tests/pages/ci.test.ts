@@ -3601,6 +3601,299 @@ function suite(renderer: string, mode: Mode) {
 				expect(errors).toEqual([]);
 			});
 
+			// What the browser's console says of a response with that status.
+			const MISSING =
+				"Failed to load resource: the server responded with a status of 404 (Not Found)";
+
+			test("declines and rewrites as a route of the server does: the server for a document, and the browser for a navigation, at the same address", async () => {
+				expect((await read("/both/passed/thing/5")).html).toContain(
+					"Thing 5, loaded on the server</p>",
+				);
+
+				// The next page at the path, and the page of another path.
+				const declined = await read("/both/passed/thing/0?color=red");
+				expect(declined.status).toBe(404);
+				expect(declined.html).toContain(
+					"Nothing at /thing/0 with ?color=red</p>",
+				);
+				const rewritten = await read("/both/passed/thing/9?color=red");
+				expect(rewritten.status).toBe(200);
+				expect(rewritten.html).toContain(
+					"The target, rendered for /both/passed/target?color=red, loaded on the server for /both/passed/thing/9</p>",
+				);
+
+				await open("/both");
+				await mark();
+				const whenDeclined = await asks(async () => {
+					await page.locator("#to-declined").click();
+					// The server is told which page declined, beside the page's
+					// own query string.
+					await page.waitForFunction(() =>
+						/Nothing at \/thing\/0 with \?color=red&_declined=\d+$/.test(
+							document.getElementById("other")?.textContent ?? "",
+						),
+					);
+				});
+				// The data of the next page alone: the one that declined has
+				// nothing on the server.
+				expect(whenDeclined).toEqual([
+					"GET /_app/data/both/passed/thing/0/data.json",
+				]);
+				expect(new URL(page.url()).pathname).toBe("/both/passed/thing/0");
+				expect(await page.title()).toBe("Nothing there");
+
+				await page.goBack();
+				await sees("Loads of both sides");
+				const whenRewritten = await asks(async () => {
+					await page.locator("#to-rewritten").click();
+					await sees(
+						"The target, rendered for /both/passed/target?color=red, loaded on the browser for /both/passed/thing/9",
+					);
+				});
+				expect(whenRewritten).toEqual([]);
+				expect(page.url()).toBe(host + "/both/passed/thing/9?color=red");
+
+				// A thing that does neither, after both.
+				await page.goBack();
+				await sees("Loads of both sides");
+				await page.locator("#to-thing").click();
+				await sees("Thing 5, loaded on the browser");
+				expect(await marked()).toBe(true);
+				// The next page is a 404, and so is its data.
+				expect(errors).toEqual([MISSING]);
+			});
+
+			test("a load of the browser that declines leaves the page to the next one: once the server's page was taken over, and at once after a navigation", async () => {
+				// Nothing of the server declines, so the server renders it.
+				const { status, html } = await read("/both/passed/kept/0");
+				expect(status).toBe(200);
+				expect(html).toContain("Kept by the server</p>");
+
+				errors = [];
+				await page.goto(host + "/both/passed/kept/0");
+				await sees("Nothing at /kept/0");
+				expect(new URL(page.url()).pathname).toBe("/both/passed/kept/0");
+				expect(errors).toEqual([MISSING]);
+
+				await open("/both");
+				await mark();
+				const asked = await asks(async () => {
+					await page.locator("#to-kept").click();
+					await sees("Nothing at /kept/0");
+				});
+				// The page's own data, and then the next page's, from a
+				// request that names the page that declined.
+				expect(asked).toEqual([
+					"GET /_app/data/both/passed/kept/0/data.json",
+					"GET /_app/data/both/passed/kept/0/data.json",
+				]);
+				expect(await page.locator("#kept").count()).toBe(0);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([MISSING]);
+			});
+
+			test("a before-load of both sides runs on the server for a document and in the browser for a navigation, and the loads under it have what it returned", async () => {
+				// Where the server ran it, a query that it calls is asked from
+				// inside the app, and a function that it returned is the load's
+				// to call: nothing writes it into the document.
+				const { status, html } = await read("/both/passed/before");
+				expect(status).toBe(200);
+				expect(html).toContain(
+					"The before-load ran on the server and asked from the server, and the load on the server: made!</p>",
+				);
+
+				// Taken over with what the server's run gave: neither runs again.
+				errors = [];
+				const taken = await asks(async () => {
+					await page.goto(host + "/both/passed/before");
+					await sees(
+						"The before-load ran on the server and asked from the server, and the load on the server: made!",
+					);
+					await mark();
+				});
+				expect(taken).toEqual([]);
+				// Asked again, both are the browser's.
+				const again = await asks(async () => {
+					await page.locator("#before-again").click();
+					await sees(
+						"The before-load ran on the browser and asked from the browser, and the load on the browser: made!",
+					);
+				});
+				expect(again).toEqual([expect.stringMatching(FN)]);
+				expect(await page.locator("#before-runs").textContent()).toBe("Run 1");
+				expect(await marked()).toBe(true);
+
+				await open("/both");
+				await mark();
+				const navigated = await asks(async () => {
+					await page.locator("#to-before").click();
+					await sees(
+						"The before-load ran on the browser and asked from the browser, and the load on the browser: made!",
+					);
+				});
+				// The query alone: no level has data of the server.
+				expect(navigated).toEqual([expect.stringMatching(FN)]);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("a before-load of both sides redirects, refuses, declines and rewrites: the server in the document's own answer, and the browser without asking the server for the page", async () => {
+				const at = "/both/passed/before";
+				const redirected = await fetch(host + at + "?as=nobody", {
+					redirect: "manual",
+				});
+				expect(redirected.status).toBe(302);
+				expect(redirected.headers.get("location")).toBe(
+					"/both/passed/target?from=before",
+				);
+				const refusedAt = await read(at + "?as=refused");
+				expect(refusedAt.status).toBe(403);
+				expect(refusedAt.html).toContain("403 Not for you</p>");
+				expect(refusedAt.html).not.toContain('id="before-ran"');
+				const gone = await read(at + "?as=gone");
+				expect(gone.status).toBe(404);
+				expect(gone.html).toContain("Nothing at /before with ?as=gone</p>");
+				const other = await read(at + "?as=other");
+				expect(other.status).toBe(200);
+				expect(other.html).toContain(
+					"The target, rendered for /both/passed/target?as=other, loaded on the server for /both/passed/before</p>",
+				);
+
+				await open("/both");
+				await mark();
+				// A page with data of the server under it: the before-load is
+				// first, and nothing is asked for a page that is not shown.
+				const led = await asks(async () => {
+					await page.locator("#to-before-nobody").click();
+					await sees(
+						"The target, rendered for /both/passed/target?from=before, loaded on the browser for /both/passed/target",
+					);
+				});
+				expect(led).toEqual([]);
+				expect(page.url()).toBe(host + "/both/passed/target?from=before");
+
+				await page.goBack();
+				await sees("Loads of both sides");
+				const refusedIn = await asks(async () => {
+					await page.locator("#to-before-refused").click();
+					await sees("403 Not for you");
+				});
+				expect(refusedIn).toEqual([]);
+				expect(await page.locator("#before-ran").count()).toBe(0);
+
+				await page.goBack();
+				await sees("Loads of both sides");
+				const declined = await asks(async () => {
+					await page.locator("#to-before-gone").click();
+					await page.waitForFunction(() =>
+						/Nothing at \/before with \?as=gone&_declined=\d+$/.test(
+							document.getElementById("other")?.textContent ?? "",
+						),
+					);
+				});
+				expect(declined).toEqual([
+					"GET /_app/data/both/passed/before/data.json",
+				]);
+				expect(page.url()).toBe(host + at + "?as=gone");
+
+				await page.goBack();
+				await sees("Loads of both sides");
+				const rewritten = await asks(async () => {
+					await page.locator("#to-before-other").click();
+					await sees(
+						"The target, rendered for /both/passed/target?as=other, loaded on the browser for /both/passed/before",
+					);
+				});
+				expect(rewritten).toEqual([]);
+				expect(page.url()).toBe(host + at + "?as=other");
+
+				expect(await marked()).toBe(true);
+				// The next page of the path that declined is a 404, and so is
+				// its data.
+				expect(errors).toEqual([MISSING]);
+			});
+
+			test("the server's data of a page under a before-load of both sides is asked for once that has let the page go on, and has nothing of what it returned", async () => {
+				// For a document the server ran both.
+				expect((await read("/both/passed/before/served")).html).toContain(
+					"Served with no locals</p>",
+				);
+
+				await open("/both");
+				await mark();
+				const asked = await asks(async () => {
+					await page.locator("#to-before-served").click();
+					await sees("Served with no locals");
+				});
+				// The before-load's query, and then the page's data.
+				expect(asked).toEqual([
+					expect.stringMatching(FN),
+					"GET /_app/data/both/passed/before/served/data.json",
+				]);
+
+				await page.goBack();
+				await sees("Loads of both sides");
+				const stopped = await asks(async () => {
+					await page.locator("#to-before-served-nobody").click();
+					await sees(
+						"The target, rendered for /both/passed/target?from=before",
+					);
+				});
+				expect(stopped).toEqual([]);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			// Of Bartok itself the browser has `NO_MATCH`, and the route
+			// matcher in a file that is loaded when a page first declines.
+			test.runIf(!dev)(
+				"the browser's files have nothing of Bartok's server, and its route matcher in a file of its own",
+				() => {
+					const files = fs
+						.readdirSync(path.join(ROOT, clientFiles, "_app/assets"), {
+							withFileTypes: true,
+							recursive: true,
+						})
+						.filter((entry) => entry.isFile() && /\.m?js$/.test(entry.name))
+						.map((entry): [string, string] => [
+							entry.name,
+							fs.readFileSync(path.join(entry.parentPath, entry.name), "utf8"),
+						]);
+					expect(files.length).toBeGreaterThan(10);
+
+					// What the router and the app say when they fail.
+					for (const [file, code] of files) {
+						expect(code, file).not.toContain(
+							"The request was rewritten more than",
+						);
+						expect(code, file).not.toContain("An app cannot be used in itself");
+					}
+
+					// What the matcher says of a pattern.
+					const matcher = files.filter(([, code]) =>
+						code.includes("Invalid route pattern"),
+					);
+					expect(matcher.map(([file]) => file)).toEqual([
+						expect.stringMatching(/^next-match-/),
+					]);
+					// Imported when it is asked for, and by nothing before that.
+					const [name] = matcher[0]!;
+					for (const [file, code] of files) {
+						if (file === name) continue;
+						expect(code, file).not.toMatch(
+							new RegExp(`from\\s*["'\`]\\./${name.replaceAll(".", "\\.")}`),
+						);
+					}
+					expect(
+						files.some(([, code]) =>
+							new RegExp(
+								`import\\(["'\`]\\./${name.replaceAll(".", "\\.")}`,
+							).test(code),
+						),
+					).toBe(true);
+				},
+			);
+
 			test("the browser runs it for the shell of a page that it renders, and not where the shell came with the page's data", async () => {
 				// Nothing of the page ran for the shell.
 				const shell = await read("/client/both");

@@ -36,7 +36,8 @@ export default function LinkPage(props: Level["props"]) {
 - **For a navigation, `load` runs in the browser**, and the browser doesn't request the level's data from the server. The browser also runs it for a refetch (`useRefetch()`) and after a form that the browser's script submitted. When no level of the page has server code (hooks, a before-load function, or a `serverLoad`), a navigation sends no request to the app's server at all.
 - **It doesn't run again when the browser hydrates the page.** SvelteKit runs a universal load function a second time there. A `load` runs once for each time that the page is loaded. For data that only the browser can add to the server's, export a `serverLoad` and a `clientLoad`; see [Loading data in the browser](loading-data-in-the-browser.md).
 - **`load` must be the only load function of its level.** A page or a layout that exports `load` and a `serverLoad` or a `clientLoad` fails the build. The other levels of the same page can have any of the three.
-- **Its return value is the level's data**: the props, or `loaded()`, `redirect()`, or `refused()`, as for a `serverLoad`. If it throws, the level fails with a 500. A response, `NO_MATCH`, and `rewrite()` are server-only, and a `load` that returns one of them fails on the server with an error that says so. The options of `loaded()` (`common`, a status, headers) only apply on the server, so a `load` that needs them behaves differently for a document and for a navigation. Use a `serverLoad` for those.
+- **Its return value is the level's data**: the props, or `loaded()`, `redirect()`, or `refused()`, as for a `serverLoad`. If it throws, the level fails with a 500. A response is server-only, and a `load` that returns one fails on the server with an error that says so. The options of `loaded()` (`common`, a status, headers) only apply on the server, so a `load` that needs them behaves differently for a document and for a navigation. Use a `serverLoad` for those.
+- **`NO_MATCH` and `rewrite()` work on both sides.** A `load` that returns `NO_MATCH` leaves the URL to the next page that matches it, and `rewrite("/links/new")` renders the page at another path under the same URL: on the server for a document, and in the browser for a navigation. Import both from `@bartokjs/pages`. See [Declining a page and rewriting in the browser](loading-data-in-the-browser.md#declining-a-page-and-rewriting-in-the-browser) for what the browser does.
 - **Both builds include `load` and everything that it imports.** A `serverLoad` is removed from the browser build, and a `load` can't be. Code that must stay on the server belongs in a [`*.server.*` file](server-only-and-client-only-files.md), or behind a [server query](#calling-a-server-query).
 
 ## The argument
@@ -48,7 +49,9 @@ export default function LinkPage(props: Level["props"]) {
 - **`signal`**: In the browser, it's aborted when the page isn't going to be shown after all. On the server, it's the request's signal (`ctx.request.abortSignal`), which is `undefined` on a platform that doesn't report that the client disconnected.
 - **`ctx`**: the request's context on the server, and `undefined` in the browser. It's the `ctx` that a `serverLoad` gets, with the request (`c.ctx?.request`) and everything that the hooks and the before-load functions of the levels added, such as `c.ctx?.locals` under a layout with a `serverBeforeLoad`.
 
-It has no `locals` and no `serverData()`. The return value of a layout's `clientBeforeLoad` goes to the `clientLoad`s under it, and not to a `load`.
+- **`locals`**: what the `beforeLoad`s of the layouts around the level returned. See [A before-load function on both sides](#a-before-load-function-on-both-sides).
+
+It has no `serverData()`. The return value of a layout's `clientBeforeLoad` goes to the `clientLoad`s under it, and not to a `load`.
 
 `ctx` shows which side the function runs on, for the few lines that differ:
 
@@ -73,6 +76,52 @@ export async function load(c: Level["load"]) {
 On the server, the return value is serialized into the document, with [devalue](https://github.com/sveltejs/devalue): a `Date`, a `Map`, a `Set`, and a `bigint` arrive as they were. In the browser, the component receives the value that `load` returned, and nothing serializes it.
 
 So a value that devalue can't serialize, such as a class instance or a function, works after a navigation and fails in a document, where the response is a 500. Return plain data from a `load`, and create the instance in the component.
+
+## A before-load function on both sides
+
+A layout's `beforeLoad` runs where a `load` runs: on the server for a document, and in the browser for a navigation. Use it for a decision that both sides can make, and for values that the `load`s under the layout share:
+
+```tsx
+// src/routes/orgs/[org]/layout.tsx
+import { NO_MATCH, serverQuery } from "@bartokjs/pages";
+import type { Levels } from "../../../routes.gen.ts";
+
+type Level = Levels["orgs/[org]/layout"];
+
+const findOrg = serverQuery((ctx: Level["ctx"]) => orgs.find(ctx.params.org));
+
+export async function beforeLoad(c: Level["beforeLoad"]) {
+  const org = await findOrg.run(c);
+  // No such organization: the app's catch-all page is shown.
+  if (!org) return NO_MATCH;
+
+  return { org };
+}
+```
+
+A `load` under the layout has the organization in its `locals`:
+
+```tsx
+// src/routes/orgs/[org]/(home).page.tsx
+import type { Levels } from "../../../routes.gen.ts";
+
+type Level = Levels["orgs/[org]/(home).page"];
+
+export function load(c: Level["load"]) {
+  return { name: c.locals.org.name };
+}
+```
+
+- **For a document, `beforeLoad` runs on the server**, after the hooks and the `serverBeforeLoad`s of all the page's levels, and before any load function. **For a navigation, it runs in the browser**, before any load function and before the request for the page's data. The browser also runs it for a refetch and after a form that the browser's script submitted. It doesn't run again when the browser hydrates the page.
+- **The `beforeLoad`s of a page's layouts run one after the other**, from the outermost layout inward. The load functions start when the last one has returned.
+- **Its return value is in `locals`**, for the `beforeLoad`s of the layouts further in, and for every `load` from its own layout inward. Nothing serializes the value, so it can be anything: The `load`s that receive it run on the same side.
+- **A `serverLoad` and a `clientLoad` don't receive it.** For a navigation, the server didn't run the function, and for a document, the browser didn't. `ctx.locals` has what the `serverBeforeLoad`s returned, and a `clientLoad`'s `locals` have what the `clientBeforeLoad`s returned.
+- **It can return `redirect()`, `refused()`, `NO_MATCH`, and `rewrite()`.** `refused()`, or an error that it throws, is a failure of the layout's level: The levels from it inward load nothing, and the outer layouts are shown with their data. In the browser, it returns before the request for the page's data is sent, so the server receives no request for a page that isn't shown. See [Declining a page and rewriting in the browser](loading-data-in-the-browser.md#declining-a-page-and-rewriting-in-the-browser) for what the browser does after a `NO_MATCH` or a rewrite. A `beforeLoad` that returns a response fails on the server with an error that says so, as a `load` does.
+- **Its argument** (`Levels["…"]["beforeLoad"]`) has what a `load`'s argument has: `params`, `url`, `signal`, `ctx`, and `locals`, with what the outer layouts' `beforeLoad`s returned. A server query's `run()` accepts it, as above.
+- **`beforeLoad` must be the only before-load function of its layout.** A layout that exports `beforeLoad` and a `serverBeforeLoad` or a `clientBeforeLoad` fails the build. The other layouts of the same page can have any of the three, and the layout itself can have hooks and any load function.
+- **The request for the server's data waits for it**, as it waits for a `clientBeforeLoad`.
+- **It doesn't guard anything on the server.** The server doesn't run it for a request for a page's data, a server form, a mutation, or a query, and a visitor can send those requests without the browser's code. A `beforeLoad` decides what's shown. A decision that must hold belongs in `serverHooks` or in a `serverBeforeLoad`, as described below.
+- **Both builds include `beforeLoad` and everything that it imports**, as they include a `load`.
 
 ## A guard on the server
 
@@ -109,6 +158,6 @@ export async function load(c: Level["load"]) {
 
 ## Client-rendered pages, static sites, and single-page apps
 
-- **A client-rendered page's shell** contains none of the page's data, so the browser runs the `load` for the document too. With `{ mode: "client", data: true }`, the server runs it for the document, and the shell has its data. See [Rendering modes](rendering-modes.md).
-- **In a single-page app**, `load` always runs in the browser, and `ctx` is always `undefined`.
-- **A prerendered page's `load` runs when the app is built**, for the page's file, and in the browser for a navigation. So what it fetches must be reachable from the browser. A server query needs a server, and it doesn't work on a static site.
+- **A client-rendered page's shell** contains none of the page's data, so the browser runs the `load` for the document too, after the `beforeLoad`s. With `{ mode: "client", data: true }`, the server runs them for the document, and the shell has the data. See [Rendering modes](rendering-modes.md).
+- **In a single-page app**, `load` and `beforeLoad` always run in the browser, and `ctx` is always `undefined`.
+- **A prerendered page's `load` runs when the app is built**, for the page's file, and in the browser for a navigation, and so do the `beforeLoad`s of its layouts. So what it fetches must be reachable from the browser. A server query needs a server, and it doesn't work on a static site.

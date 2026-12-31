@@ -5,6 +5,7 @@ import {
 	ErrorResponse,
 	html,
 	meta,
+	NO_MATCH,
 	plugin,
 	redirect,
 	responseProtocol,
@@ -40,6 +41,7 @@ import {
 	DATA_PREFIX,
 	DATA_SUFFIX,
 	dataPath,
+	DECLINED,
 	pagePathOf,
 	renderedUrlOf,
 	TRAILING_SLASH,
@@ -56,7 +58,7 @@ import {
 	QUERY_SUFFIX,
 	type CallResult,
 } from "./call.ts";
-import type { LoadContext } from "./client.ts";
+import type { BeforeLoadContext, LoadContext } from "./client.ts";
 import { paramsOfCall } from "./server-call-params.ts";
 import { ACTION, stillForms, withoutAction, type FormResult } from "./form.ts";
 import { documentMarkups, WHOLE_MARKUP } from "./markup.ts";
@@ -134,6 +136,14 @@ export interface LayoutModule<Component = unknown> {
 	 * returned.
 	 */
 	readonly clientLoad?: (context: any) => unknown;
+	/**
+	 * Before-load function that runs on either side (`BeforeLoadContext`):
+	 * here for a document, after the hooks and the `serverBeforeLoad`s of
+	 * all the page's levels, and in the browser for a navigation. It does
+	 * not run for a request of the page's data. A layout has it alone,
+	 * without a `serverBeforeLoad` or a `clientBeforeLoad`.
+	 */
+	readonly beforeLoad?: (context: any) => unknown;
 	/**
 	 * The browser's before-load function, which runs in the browser before
 	 * the request to the server and before the load functions
@@ -513,7 +523,12 @@ export function page<Component>(
 		chain()
 			.onError((error, ctx) => failed(options, mode, error, ctx))
 			.afterHandler((response, ctx) => returned(options, mode, response, ctx))
-			.beforeHandler(begin as (ctx: any) => any);
+			.beforeHandler(
+				mode === "data"
+					? (ctx: any) =>
+							declinedIn(ctx, options.id) ? NO_MATCH : (begin(ctx) as never)
+					: (begin as (ctx: any) => any),
+			);
 
 	const handler = (mode: Mode) => (ctx: any) => {
 		mark(ctx, HANDLER);
@@ -869,20 +884,39 @@ export const LIST_HEADERS: Set<string> = new Set([
 
 type Settled = { value: unknown } | { error: unknown };
 
-// A load of both sides, held to what the browser can do with its result
-// as well: there a response is nobody's to send, and no other route is
-// tried.
-function onTheServer(load: (context: any) => unknown, options: PageOptions) {
+// A load or a before-load of both sides, held to what the browser can do
+// with its result as well: there a response is nobody's to send.
+function onTheServer(
+	load: (context: any) => unknown,
+	options: PageOptions,
+	before = false,
+) {
 	return async (context: unknown) => {
 		const value = await load(context);
-		if (isReroute(value) || isAnswer(value)) {
+		if (isAnswer(value)) {
 			throw new Error(
-				`A \`load\` of the page ${options.pattern} returned ${isReroute(value) ? "`NO_MATCH` or a rewrite" : "a response"}, which only a \`serverLoad\` can return: \`load\` also runs in the browser. Return data, \`loaded()\`, \`redirect()\`, or \`refused()\`.`,
+				before
+					? `A \`beforeLoad\` of the page ${options.pattern} returned a response, which only a \`serverBeforeLoad\` can return: \`beforeLoad\` also runs in the browser. Return values for \`locals\`, \`redirect()\`, \`refused()\`, \`NO_MATCH\`, or \`rewrite()\`.`
+					: `A \`load\` of the page ${options.pattern} returned a response, which only a \`serverLoad\` can return: \`load\` also runs in the browser. Return data, \`loaded()\`, \`redirect()\`, \`refused()\`, \`NO_MATCH\`, or \`rewrite()\`.`,
 			);
 		}
 
 		return value;
 	};
+}
+
+// Whether a request for a page's data names the page among those that
+// declined its path in the browser: the page's data declines then too, and
+// the next page's answers. Only at the path that was asked for: after a
+// rewrite the lookup begins again, as the browser's does.
+function declinedIn(ctx: any, id: string | number | undefined): boolean {
+	if (id === undefined) return false;
+	const { request } = ctx;
+	const query: string = request.queryString;
+	if (!query.includes(DECLINED + "=")) return false;
+	if (request.path !== request.originalPath) return false;
+	const named = new URLSearchParams(query).get(DECLINED);
+	return named !== null && named.split(",").includes(String(id));
 }
 
 async function settle(load: (ctx: any) => unknown, ctx: any): Promise<Settled> {
@@ -1086,11 +1120,64 @@ async function respond(
 	// of the server form is no part of the page's address.
 	const href = form ? withoutAction(hrefOf(ctx)) : hrefOf(ctx);
 
+	// The before-loads of both sides, which are the server's for a document
+	// and the browser's for everything else, as the loads of both sides
+	// are: one after the other from the outermost, before any load, as the
+	// browser runs them. What each returns is in the `locals` of the loads
+	// of both sides from its level inward, and of no other load: a request
+	// for the page's data has none of it. One that stops the page is a
+	// failure of its level, as a `serverBeforeLoad` is, and where a hook
+	// further in had stopped it already, the outer one has the say.
+	const shared: object[] = [];
+	if (mode === "page") {
+		let so: object = {};
+		for (let index = 0; index < levels.length; index++) {
+			const before = (levels[index] as LayoutModule).beforeLoad;
+			if (before) {
+				const settled = await settle(onTheServer(before, options, true), {
+					params: ctx.params,
+					url: new URL(href),
+					get signal() {
+						return ctx.request.abortSignal as AbortSignal | undefined;
+					},
+					ctx,
+					locals: so,
+				} satisfies BeforeLoadContext);
+				const value = "value" in settled ? settled.value : undefined;
+				if (isReroute(value)) return rerouted(value, ctx);
+				if (value instanceof RedirectOutcome) return redirected(mode, value);
+				const refused = value instanceof RefusedOutcome ? value : undefined;
+				if ("error" in settled || refused) {
+					if (refused) {
+						failure = {
+							level: index,
+							status: refused.status,
+							data: refused.data,
+						};
+					} else {
+						const { error } = settled as { error: unknown };
+						ctx.request.reportError(error);
+						failure = failureOf(index, error);
+					}
+
+					failedWith = undefined;
+					levels.length = index;
+					break;
+				}
+
+				// A copy: what the levels outside were given stays theirs.
+				if (value !== undefined && value !== null) so = { ...so, ...value };
+			}
+
+			shared.push(so);
+		}
+	}
+
 	// All at once, and none of them rejects: one that nobody waits for
 	// would be an unhandled rejection. A load of both sides is the server's
 	// for a document, and the browser's for everything else: a request for
 	// the page's data has nothing of its level.
-	const loads = levels.map((level) =>
+	const loads = levels.map((level, index) =>
 		level.serverLoad
 			? settle(level.serverLoad, ctx)
 			: level.load && mode === "page"
@@ -1102,6 +1189,7 @@ async function respond(
 							return ctx.request.abortSignal as AbortSignal | undefined;
 						},
 						ctx,
+						locals: shared[index]!,
 					} satisfies LoadContext)
 				: undefined,
 	);
@@ -1474,10 +1562,14 @@ function renderedOf(
 
 	const path = pagePathOf(request);
 	const query: string = request.queryString;
-	if (!submitted || query === "") return path + query;
+	// Neither the name of a server form nor the pages that declined in the
+	// browser are a part of the page's address.
+	const declined = query.includes(DECLINED + "=");
+	if ((!submitted && !declined) || query === "") return path + query;
 
 	const left = new URLSearchParams(query);
-	left.delete(ACTION);
+	if (submitted) left.delete(ACTION);
+	if (declined) left.delete(DECLINED);
 	const kept = left.toString();
 	return kept === "" ? path : path + "?" + kept;
 }

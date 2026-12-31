@@ -52,9 +52,12 @@ export function localizedFind(
 		language,
 	);
 
-	const find: Find = (_method, path) => {
+	const at = (
+		path: string,
+		declined?: ReadonlySet<number>,
+	): ReturnType<Find> => {
 		const bare = withoutTrailingSlash(path);
-		const found = matcher.match(bare || "/");
+		const found = matcher.match(bare || "/", declined);
 		// A negotiated address that redirects is the server's to answer: the
 		// client loads its document.
 		if (!found || !("route" in found)) return NOT_FOUND;
@@ -69,5 +72,9 @@ export function localizedFind(
 		};
 	};
 
+	const find: Find = (_method, path) => at(path);
+	// After a page declined in the browser: the next page at the path, by
+	// the same rules.
+	find.next = at;
 	return find;
 }

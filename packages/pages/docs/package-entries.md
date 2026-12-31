@@ -2,7 +2,7 @@
 
 The package has six entries:
 
-- `@bartokjs/pages` exports the functions and the types that pages and layouts use (`loaded()`, `redirect()`, `refused()`, `refusal()`, `serverForm()`, `serverMutation()`, `serverQuery()`), and the functions that the generated routes call.
+- `@bartokjs/pages` exports the functions and the types that pages and layouts use (`loaded()`, `redirect()`, `refused()`, `refusal()`, `NO_MATCH`, `rewrite()`, `serverForm()`, `serverMutation()`, `serverQuery()`), and the functions that the generated routes call.
 - `@bartokjs/pages/client` exports `start()`, which the browser entry calls.
 - `@bartokjs/pages/static` exports `staticFiles()`, which serves the client build's files on a server with a file system.
 - `@bartokjs/pages/vite` exports the Vite plugins.

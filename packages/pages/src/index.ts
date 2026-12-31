@@ -1,14 +1,18 @@
 // What a page, a layout and the generated routes take from here.
 export {
 	loaded,
+	NO_MATCH,
 	redirect,
 	refused,
+	rewrite,
 	type CommonOf,
 	type DataOf,
 	type Loaded,
 	type LoadedOptions,
+	type NoMatch,
 	type Redirect,
 	type Refused,
+	type Rewrite,
 } from "./outcome.ts";
 export {
 	dataPath,
@@ -48,6 +52,7 @@ export type {
 	StyleElement,
 } from "./head.ts";
 export type {
+	BeforeLoadContext,
 	ClientBeforeLoadContext,
 	ClientLoadContext,
 	LoadContext,

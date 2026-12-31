@@ -126,8 +126,8 @@ export interface PagesApi {
 	 *
 	 * Called each time the routes are generated, and again when the file is
 	 * compiled: the build fails when the compiled module's `serverHooks`,
-	 * `serverBeforeLoad`, `serverLoad`, `clientLoad`, `clientBeforeLoad`, or
-	 * `common` is not as reported. When several plugins have this function,
+	 * `serverBeforeLoad`, `serverLoad`, `load`, `clientLoad`, `beforeLoad`,
+	 * `clientBeforeLoad`, or `common` is not as reported. When several plugins have this function,
 	 * the names of the first plugin that returns any are used.
 	 *
 	 * @param file The path of the file from Vite's root, with forward slashes.
@@ -463,6 +463,7 @@ const PAGE_EXPORTS = [
 const LAYOUT_EXPORTS = [
 	...PAGE_EXPORTS,
 	"serverBeforeLoad",
+	"beforeLoad",
 	"clientBeforeLoad",
 ];
 
@@ -496,6 +497,15 @@ const SCRIPT = /\.[cm]?[jt]sx?$/;
 // Those of them that the server has to be asked for before the browser
 // shows the page. How a page is rendered says nothing of its data.
 const DATA_EXPORTS = ["serverHooks", "serverBeforeLoad", "serverLoad"];
+// Those that can say `NO_MATCH`, on the server or in the browser: what the
+// first of two pages at one path has to have one of.
+const DECLINING_EXPORTS = [
+	...DATA_EXPORTS,
+	"beforeLoad",
+	"load",
+	"clientBeforeLoad",
+	"clientLoad",
+];
 // The exports of a level that the generated routes are written by: the
 // chains, the types, and when the browser requests a page's data. Every
 // other one is read from the module when a page is rendered.
@@ -503,6 +513,7 @@ const WRITTEN_EXPORTS = [
 	...DATA_EXPORTS,
 	"load",
 	"clientLoad",
+	"beforeLoad",
 	"clientBeforeLoad",
 	"common",
 ];
@@ -514,7 +525,7 @@ const HINTS: Record<string, string> = {
 	loader: "serverLoad",
 	clientLoader: "clientLoad",
 	clientBeforeLoader: "clientBeforeLoad",
-	beforeLoad: "serverBeforeLoad",
+	beforeLoader: "beforeLoad",
 	hooks: "serverHooks",
 	ErrorBoundary: "Boundary",
 	renderOption: "renderOptions",
@@ -1730,6 +1741,15 @@ export function generateRoutes(
 			}
 		}
 
+		// And so is a before-load of both sides, among the before-loads.
+		for (const other of ["serverBeforeLoad", "clientBeforeLoad"]) {
+			if (names.has("beforeLoad") && names.has(other)) {
+				throw new Error(
+					`${module} exports \`beforeLoad\` and \`${other}\`. \`beforeLoad\` must be the only before-load function of a ${what}, since it runs on the server and in the browser. Keep \`beforeLoad\` alone, or use \`serverBeforeLoad\` with \`clientBeforeLoad\``,
+				);
+			}
+		}
+
 		return names;
 	};
 
@@ -1760,9 +1780,9 @@ export function generateRoutes(
 
 	// Two pages at one path are a page behind a condition and the page for
 	// when it does not hold: the first, in the order of their files, says
-	// `NO_MATCH` and Bartok asks the next. So the first has to have
-	// something that can say it, in a level that the next is not behind
-	// too. Without one the next is never reached, and that is two files
+	// `NO_MATCH` and Bartok asks the next, as the browser does after a load
+	// of its own said it. So the first has to have something that can say
+	// it, in a level that the next is not behind too. Without one the next is never reached, and that is two files
 	// which say one path by mistake (a folder or two dashes, a parameter
 	// by another name, a character or its percent-encoding). Bartok's own
 	// matcher says what is the same path to it.
@@ -1778,11 +1798,11 @@ export function generateRoutes(
 			![...before.layouts, before.page].some(
 				(module) =>
 					!route.layouts.includes(module) &&
-					DATA_EXPORTS.some((name) => exportsOfModule(module).has(name)),
+					DECLINING_EXPORTS.some((name) => exportsOfModule(module).has(name)),
 			)
 		) {
 			throw new Error(
-				`${before.page} and ${route.page} are pages at the same path, ${route.pattern}, and the second would never be reached: the first has no export that can return \`NO_MATCH\` (${DATA_EXPORTS.join(", ")}), neither its own nor a layout's that the second is not in`,
+				`${before.page} and ${route.page} are pages at the same path, ${route.pattern}, and the second would never be reached: the first has no export that can return \`NO_MATCH\` (${DECLINING_EXPORTS.join(", ")}), neither its own nor a layout's that the second is not in`,
 			);
 		}
 
@@ -2086,6 +2106,19 @@ export function generateRoutes(
 
 		return parts.length > 0 ? parts.join(" & ") : "{}";
 	};
+	// What the before-loads of both sides give, from a layout outward. They
+	// are apart from the browser's: a `load` has these alone, on the server
+	// as in the browser, and a `clientLoad` the others.
+	const sharedOf = (layout: Layout | undefined): string => {
+		const parts: string[] = [];
+		for (let at = layout; at; at = at.parent) {
+			if (at.exports.has("beforeLoad")) {
+				parts.unshift(`DataOf<${exported(at.name, at.module, "beforeLoad")}>`);
+			}
+		}
+
+		return parts.length > 0 ? parts.join(" & ") : "{}";
+	};
 	// What a level's `clientLoad` is given: only for a level that has one.
 	// Its `locals` are those of the layout that it is, or is under.
 	const clientOf = (
@@ -2107,16 +2140,20 @@ export function generateRoutes(
 
 	// What a level's `load` is given, on either side: only for a level that
 	// has one.
+	// Its `locals` are those of the layout that it is, or is under, and are
+	// written only where a layout has a before-load of both sides.
 	const loadOf = (
 		module: string,
 		exports: ReadonlySet<string>,
 		pattern: string,
-	) =>
-		exports.has("load")
-			? [
-					`\t\tload: LoadContext<PathParams<${JSON.stringify(pattern)}>, Levels[${key(module)}]["ctx"]>;`,
-				]
-			: [];
+		layout: Layout | undefined,
+	) => {
+		if (!exports.has("load")) return [];
+		const locals = sharedOf(layout);
+		return [
+			`\t\tload: LoadContext<PathParams<${JSON.stringify(pattern)}>, Levels[${key(module)}]["ctx"]${locals === "{}" ? "" : `, ${locals}`}>;`,
+		];
+	};
 
 	for (const layout of layouts.values()) {
 		const params = `{ params: PathParams<${JSON.stringify(prefixOf(layout.patterns))}> }`;
@@ -2131,7 +2168,17 @@ export function generateRoutes(
 						`\t\tclientBefore: ClientBeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, ${localsOf(layout.parent)}>;`,
 					]
 				: []),
-			...loadOf(layout.module, layout.exports, prefixOf(layout.patterns)),
+			...(layout.exports.has("beforeLoad")
+				? [
+						`\t\tbeforeLoad: BeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, Levels[${key(layout.module)}]["before"], ${sharedOf(layout.parent)}>;`,
+					]
+				: []),
+			...loadOf(
+				layout.module,
+				layout.exports,
+				prefixOf(layout.patterns),
+				layout,
+			),
 			...clientOf(
 				layout.name,
 				layout.module,
@@ -2191,7 +2238,7 @@ export function generateRoutes(
 			`\t\toutside: CtxOf<typeof ${outside}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
 			`\t\tctx: CtxOf<typeof ${chain}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
 			`\t\tprops: ${propsOf(parent, name, exports, route.page)};`,
-			...loadOf(route.page, exports, route.pattern),
+			...loadOf(route.page, exports, route.pattern, parent),
 			...clientOf(name, route.page, exports, route.pattern, parent),
 			`\t\thead: HeadOf<Levels[${key(route.page)}]["props"], PathParams<${JSON.stringify(route.pattern)}>>;`,
 			`\t};`,
@@ -2383,6 +2430,7 @@ export function generateRoutes(
 		"page",
 		"queries",
 		"reserved",
+		"type BeforeLoadContext",
 		"type ClientBeforeLoadContext",
 		"type ClientLoadContext",
 		"type LoadContext",
@@ -2681,7 +2729,8 @@ const needsData = (
 
 // When the browser asks: at once, or, where every level that has something
 // of the server has a load of the browser too, when one of those asks, or,
-// where a layout has a before-load of the browser, when those have run.
+// where a layout has a before-load that the browser runs (its own, or
+// one of both sides), when those have run.
 const asksData = (
 	route: ResolvedRoute,
 	exportsOfModule: (module: string) => ReadonlySet<string>,
@@ -2694,9 +2743,10 @@ const asksData = (
 		);
 	})
 		? "asked"
-		: route.layouts.some((module) =>
-					exportsOfModule(module).has("clientBeforeLoad"),
-			  )
+		: route.layouts.some((module) => {
+					const names = exportsOfModule(module);
+					return names.has("clientBeforeLoad") || names.has("beforeLoad");
+			  })
 			? "waits"
 			: true);
 

@@ -18,7 +18,11 @@ import {
 	type ServerMutation,
 	type ServerQuery,
 } from "./call.ts";
-import type { ClientLoadContext, LoadContext } from "./client.ts";
+import type {
+	BeforeLoadContext,
+	ClientLoadContext,
+	LoadContext,
+} from "./client.ts";
 import { asyncContext, requestContext } from "./entry-async-context.ts";
 import { redirect, refused } from "./outcome.ts";
 import { refusal } from "./refusal.ts";
@@ -689,6 +693,7 @@ describe("a query that the server calls", () => {
 					url: new URL("http://localhost/orgs/acme/page"),
 					signal: undefined,
 					ctx,
+					locals: {},
 				} satisfies LoadContext,
 				{ text },
 			),
@@ -709,6 +714,7 @@ describe("a query that the server calls", () => {
 					url: new URL("http://localhost/"),
 					signal: undefined,
 					ctx: undefined,
+					locals: {},
 				},
 				{ text },
 			),
@@ -900,10 +906,12 @@ describe("a query that the server calls", () => {
 
 	test("has `run()` in its type, and a mutation has not", () => {
 		const find = serverQuery(Search, () => ({ found: 1 }));
-		// A request's context, the argument of a load, or nothing.
+		// A request's context, the argument of a load or of a before-load
+		// of both sides, or nothing.
 		type From =
 			| BaseContext
-			| LoadContext<any, any>
+			| LoadContext<any, any, any>
+			| BeforeLoadContext<any, any, any>
 			| ClientLoadContext<any, any, any>
 			| undefined;
 		expectTypeOf(find.run).toEqualTypeOf<

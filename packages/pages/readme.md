@@ -45,7 +45,7 @@ See [Setup](docs/setup.md) to set an app up by hand: the packages, the Vite conf
 
 - **[Setup](docs/setup.md)**: the Vite config, the two entries, and the first page. [Coming from a Vite single-page app](docs/coming-from-a-vite-single-page-app.md) lists what changes for an app that had an `index.html` and a client-side router.
 - **[Pages and layouts](docs/pages-and-layouts.md)**: the file names, and everything that a page or a layout can export: its component, `serverLoad`, `serverHooks`, `head`, `Boundary`, and the others.
-- **[Loading data in the browser](docs/loading-data-in-the-browser.md)**, with `clientLoad`, and **[on both sides](docs/loading-data-on-both-sides.md)**, with `load`.
+- **[Loading data in the browser](docs/loading-data-in-the-browser.md)**, with `clientLoad`, and **[on both sides](docs/loading-data-on-both-sides.md)**, with `load` and `beforeLoad`.
 - **[Rendering modes](docs/rendering-modes.md)**, [prerendering](docs/prerendering-pages.md), [static sites](docs/static-sites.md), and [single-page apps](docs/single-page-apps.md).
 - **[HTML in a page's data](docs/html-in-a-pages-data.md)**, with `markup()`, and [Markdown](docs/markdown.md).
 - **[Server forms](docs/server-forms.md)**, [mutations](docs/mutations.md), and [queries](docs/queries.md), and [what changes for them when a new version is deployed](docs/deploying-a-new-version.md).
