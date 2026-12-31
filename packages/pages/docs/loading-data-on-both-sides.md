@@ -111,7 +111,7 @@ export function load(c: Level["load"]) {
 }
 ```
 
-- **For a document, `beforeLoad` runs on the server**, after the hooks and the `serverBeforeLoad`s of all the page's levels, and before any load function. **For a navigation, it runs in the browser**, before any load function and before the request for the page's data. The browser also runs it for a refetch and after a form that the browser's script submitted. It doesn't run again when the browser hydrates the page.
+- **For a document, `beforeLoad` runs on the server**, after the hooks and the `serverBeforeLoad`s of all the page's levels, and before any load function. **For a navigation, it runs in the browser**, before any load function and before the request for the page's data. The browser also runs it for a refetch and after a form that the browser's script submitted. It doesn't run again when the browser hydrates the page. See [The order of before-load and load functions](pages-and-layouts.md#the-order-of-before-load-and-load-functions) for the whole sequence, with the other kinds of before-load function.
 - **The `beforeLoad`s of a page's layouts run one after the other**, from the outermost layout inward. The load functions start when the last one has returned.
 - **Its return value is in `locals`**, for the `beforeLoad`s of the layouts further in, and for every `load` from its own layout inward. Nothing serializes the value, so it can be anything: The `load`s that receive it run on the same side.
 - **A `serverLoad` and a `clientLoad` don't receive it.** For a navigation, the server didn't run the function, and for a document, the browser didn't. A `serverLoad`'s `locals` have what the `serverBeforeLoad`s returned, and a `clientLoad`'s `locals` have what the `clientBeforeLoad`s returned.

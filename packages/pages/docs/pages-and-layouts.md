@@ -153,6 +153,31 @@ export function serverLoad({ locals }: Level["serverLoad"]) {
 - **`url` is the page's URL as the browser has it.** For a request for the page's data, it's the page's URL and not the URL of the data, and after a rewrite it's the URL before the rewrite. So a function reads the same query string for a document and for a navigation. For a mutation or a query, `url` is the URL of the call, under `/_app/fn`.
 - **The request's context is one object.** When an inner layout's hook replaces a key that an outer layout's hook added (with `refine`), every load function reads the new value through `ctx`, the outer layout's too. Give the inner value a key of its own.
 
+## The order of before-load and load functions
+
+A page's levels can export three kinds of before-load function and three kinds of load function. Within a kind, the order is always the same: The before-load functions run one after the other, from the outermost layout inward, and the load functions start together when the last before-load function has returned. The order between the kinds depends on which side runs first.
+
+**For a document, the server runs first:**
+
+1. On the server, each level's `serverHooks` and then its `serverBeforeLoad` run, from the outermost layout inward.
+2. The layouts' `beforeLoad`s run on the server, from the outermost layout inward.
+3. The `serverLoad`s and the `load`s of all levels run on the server concurrently, and the server renders the page.
+4. Once the browser has hydrated the page, the `clientBeforeLoad`s run from the outermost layout inward, and then the `clientLoad`s run concurrently. The browser doesn't run `beforeLoad` or `load` for a document.
+
+**For a navigation, the browser runs first:**
+
+1. In the browser, the layouts' `clientBeforeLoad`s and `beforeLoad`s run, from the outermost layout inward. A layout has one or the other.
+2. The `clientLoad`s and the `load`s of all levels start in the browser. At the same time, the browser requests the page's data when a level has `serverHooks`, a `serverBeforeLoad`, or a `serverLoad`. For that request, the server runs each level's `serverHooks` and `serverBeforeLoad` from the outermost layout inward, and then the `serverLoad`s concurrently. The server doesn't run `beforeLoad` or `load` for it.
+3. The browser shows the page when its own load functions have returned and the server has responded.
+
+A refetch runs in the same order as a navigation.
+
+- **A before-load function that redirects stops every function after it, of every kind.** For a document, a `serverBeforeLoad` that redirects is the response, and nothing else runs. For a navigation, a `clientBeforeLoad` or a `beforeLoad` that redirects sends the browser to the other URL, and the server receives no request for the page.
+- **When layouts of one page have before-load functions of different kinds, the kind that runs first decides.** That's the server's kind for a document and the browser's kinds for a navigation. A before-load function can't rely on a before-load function of another kind having run, and it doesn't receive that function's values: Each kind has `locals` of its own.
+- **Only `serverHooks` and `serverBeforeLoad` run for every request behind a layout**, which includes a server form, a mutation, and a query. A decision that must hold belongs there. `clientBeforeLoad` and `beforeLoad` decide what the browser shows.
+- **Without a `clientBeforeLoad` or a `beforeLoad` in any layout, the request for the page's data is sent at once**, together with the request for the page's modules. When every level with `serverHooks`, a `serverBeforeLoad`, or a `serverLoad` also has a `clientLoad`, the request is sent when a `clientLoad` calls `serverData()`. See [Loading data in the browser](loading-data-in-the-browser.md) for the details.
+- **A client-rendered page, a static site, and a single-page app run parts of this sequence.** See [Loading data on both sides](loading-data-on-both-sides.md#client-rendered-pages-static-sites-and-single-page-apps) for which functions run there.
+
 ## The URL that a page was rendered for
 
 The browser's URL isn't always the URL that a page was rendered for. `useLocation()` returns both: `current` is the browser's URL, and `rendered` is the URL that the page was rendered for. They differ in two cases:
