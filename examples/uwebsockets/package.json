@@ -8,8 +8,8 @@
     "test": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@bartokjs/uwebsockets": "^0.15.0",
-    "bartokjs": "^0.15.0",
+    "@bartokjs/uwebsockets": "^0.16.0",
+    "bartokjs": "^0.16.0",
     "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"
   },
   "devDependencies": {
