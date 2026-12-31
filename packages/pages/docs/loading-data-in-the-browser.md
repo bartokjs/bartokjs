@@ -34,7 +34,7 @@ export default function Inbox(props: Level["props"]) {
 - **When the server responds with something else** (a redirect, a level that refused, another page), the browser acts on that response, and the `clientLoad`s' return values are discarded.
 - **A refetch** (`useRefetch()`) and a submitted form run `clientLoad` again, as they send a request to the server again.
 - **`clientLoad` is removed from the server build**, along with the imports that only it used, just as `serverLoad` is removed from the browser build.
-- **Not available in a `clientLoad`**: The options of `loaded()` (`common`, a status, headers) only apply on the server, and they aren't read from a `clientLoad`.
+- **A `clientLoad` can set common data** with `loaded(props, { common })`, for a layout above it to read. See [Pages and layouts](pages-and-layouts.md#exports) for the `common` export. The server doesn't run a `clientLoad`, so a document is rendered with the layout's default, or with what a `serverLoad` set, and the value changes once the browser has run the `clientLoad`. After a navigation, the page is shown with the value from the start. The other options of `loaded()`, a status and headers, only apply on the server, and they aren't read from a `clientLoad`.
 
 A layout's `clientBeforeLoad` is the browser's before-load function. Use it for values that the load functions under it share, and for decisions that don't need the server:
 

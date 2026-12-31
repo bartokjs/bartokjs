@@ -26,7 +26,7 @@ import { LOADS } from "./call.ts";
 import { stillForms } from "./form.ts";
 import { stillMarkups } from "./markup.ts";
 import { nextMatch } from "./next-match.ts";
-import { NO_MATCH, redirect, refused, rewrite } from "./outcome.ts";
+import { loaded, NO_MATCH, redirect, refused, rewrite } from "./outcome.ts";
 import { stillNavigation } from "./navigation.ts";
 import type { PagePayload } from "./payload.ts";
 import { plan, type Level } from "./plan.ts";
@@ -1798,6 +1798,187 @@ describe("a level's load of the browser", () => {
 			});
 			expect(reported).toEqual([new Error("before")]);
 			expect(loaded).toBe(0);
+		});
+	});
+
+	describe("the common data that a load of the browser sets", () => {
+		test("a `clientLoad` sets a value, over the default of a level outside", async () => {
+			const { client, asked } = made(
+				{
+					layout: { common: { section: "Home", wide: false } },
+					page: {
+						clientLoad: () =>
+							loaded({ messages: 5 }, { common: { section: "Inbox" } }),
+					},
+				},
+				{ data: false },
+			);
+
+			const shown = (await client.load("/inbox"))!;
+			expect(shown.payload.data).toEqual([{}, { messages: 5 }]);
+			expect(shown.payload.common).toEqual({ section: "Inbox", wide: false });
+			expect(asked).toEqual([]);
+		});
+
+		test("a `load` sets a value after a navigation, as the server sets it for a document", async () => {
+			const { client } = made(
+				{
+					layout: { common: { section: "Home" } },
+					page: {
+						load: () => loaded({}, { common: { section: "Inbox" } }),
+					},
+				},
+				{ data: false },
+			);
+
+			expect((await client.load("/inbox"))!.payload.common).toEqual({
+				section: "Inbox",
+			});
+		});
+
+		test("of two levels that set a value, the one further in wins", async () => {
+			const { client } = made(
+				{
+					layout: {
+						clientLoad: () =>
+							loaded({}, { common: { section: "Mail", tone: "plain" } }),
+					},
+					page: {
+						load: () => loaded({}, { common: { section: "Inbox" } }),
+					},
+				},
+				{ data: false },
+			);
+
+			expect((await client.load("/inbox"))!.payload.common).toEqual({
+				section: "Inbox",
+				tone: "plain",
+			});
+		});
+
+		test("the `common` export of a level further in wins over what a load outside it set", async () => {
+			const { client } = made(
+				{
+					layout: {
+						load: () => loaded({}, { common: { section: "Mail" } }),
+					},
+					page: { common: { section: "Inbox" } },
+				},
+				{ data: false },
+			);
+
+			expect((await client.load("/inbox"))!.payload.common).toEqual({
+				section: "Inbox",
+			});
+		});
+
+		test("a load's value wins over its own level's `common` export", async () => {
+			const { client } = made(
+				{
+					page: {
+						common: { section: "Inbox" },
+						load: () => loaded({}, { common: { section: "Unread" } }),
+					},
+				},
+				{ data: false },
+			);
+
+			expect((await client.load("/inbox"))!.payload.common).toEqual({
+				section: "Unread",
+			});
+		});
+
+		test("is merged with what the server's loads set, level by level", async () => {
+			// The server's load of the page set `section`, and that of the
+			// layout set `tone` and `user`.
+			const answer = (): PagePayload => ({
+				...SERVER,
+				common: { section: "Inbox", tone: "plain", user: "ada" },
+				setAt: { section: 1, tone: 0, user: 0 },
+			});
+			const { client } = made(
+				{
+					layout: {
+						// Outside the server's `section`, and at the level of its
+						// `tone`.
+						clientLoad: () =>
+							loaded({}, { common: { section: "Mail", tone: "loud" } }),
+					},
+					page: {},
+				},
+				{ answer },
+			);
+
+			expect((await client.load("/inbox"))!.payload.common).toEqual({
+				section: "Inbox",
+				tone: "loud",
+				user: "ada",
+			});
+		});
+
+		test("a `clientLoad` sets a value once the server's page was taken over, and again when the data is asked for again", async () => {
+			let section = "Unread";
+			// What the server says for the document, and for its data again.
+			const document: PagePayload = {
+				...SERVER,
+				common: { section: "Home" },
+			};
+			const { client } = made(
+				{
+					layout: { common: { section: "Home" } },
+					page: {
+						clientLoad: () =>
+							section ? loaded({}, { common: { section } }) : {},
+					},
+				},
+				{ answer: () => document },
+			);
+
+			const adopted = (await client.adopt(
+				document,
+				ORIGIN + "/inbox",
+			)) as Shown;
+			client.show(adopted);
+			expect(adopted.payload.common).toEqual({ section: "Home" });
+
+			await client.complete();
+			expect(client.current()!.payload.common).toEqual({ section: "Unread" });
+
+			// What the load no longer sets is the default again.
+			section = "";
+			expect(await client.refetch()).toEqual({ ok: true });
+			expect(client.current()!.payload.common).toEqual({ section: "Home" });
+		});
+
+		test("a level that is not shown sets nothing", async () => {
+			const { client } = made(
+				{
+					layout: {
+						common: { section: "Home" },
+						clientLoad: () => refused(403, "Not yours"),
+					},
+					page: {
+						clientLoad: () => loaded({}, { common: { section: "Inbox" } }),
+					},
+				},
+				{ data: false },
+			);
+
+			expect((await client.load("/inbox"))!.payload).toMatchObject({
+				common: { section: "Home" },
+				failure: { level: 0, status: 403 },
+			});
+		});
+
+		test("the same payload when no load set a value", async () => {
+			const { client } = made({
+				page: { clientLoad: (c: ClientLoadContext) => c.served },
+			});
+
+			const adopted = (await client.adopt(SERVER, ORIGIN + "/inbox")) as Shown;
+			client.show(adopted);
+			await client.complete();
+			expect(client.current()!.payload).toBe(SERVER);
 		});
 	});
 });

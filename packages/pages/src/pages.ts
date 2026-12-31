@@ -1270,11 +1270,21 @@ async function respond(
 	for (;;) {
 		// What the levels that are shown say with their data.
 		const common: object = {};
+		// The level of the innermost load that set each value, for the
+		// browser, whose own loads set values too: the one further in wins
+		// there as here.
+		let setAt: Record<string, number> | undefined;
 		const headers = new Map<string, string[]>();
 		let status = form && !form.ok ? form.status : 200;
 		for (let level = 0; level < data.length; level++) {
 			const extras = given[level];
 			Object.assign(common, levels[level]!.common, extras?.common);
+			if (extras?.common) {
+				for (const key of Object.keys(extras.common)) {
+					(setAt ??= {})[key] = level;
+				}
+			}
+
 			if (extras?.status !== undefined) status = extras.status;
 			if (extras?.headers) fold(headers, Object.entries(extras.headers));
 		}
@@ -1292,6 +1302,7 @@ async function respond(
 		};
 		const rendered = renderedOf(ctx, mode === "data", form !== undefined);
 		if (rendered !== undefined) payload.rendered = rendered;
+		if (setAt) payload.setAt = setAt;
 		if (failure) payload.failure = failure;
 		if (form) payload.form = form;
 

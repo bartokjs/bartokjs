@@ -50,7 +50,7 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/books/{id}"> };
 		before: CtxOf<typeof base> & { params: PathParams<"/books/{id}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/books/{id}"> };
-		props: Levels["layout"]["props"];
+		props: Levels["layout"]["props"] & typeof l1.common;
 		beforeLoad: BeforeLoadContext<PathParams<"/books/{id}">, Levels["books/layout"]["before"], {}>;
 		head: HeadOf<Levels["books/layout"]["props"], PathParams<"/books/{id}">>;
 	};

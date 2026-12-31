@@ -56,6 +56,12 @@ export default function BothPage() {
 			<Link id="to-before-other" href="/both/passed/before?as=other">
 				One that rewrites
 			</Link>
+			<Link id="to-said" href="/both/said/load">
+				A page whose load says a value of the common data
+			</Link>
+			<Link id="to-said-client" href="/both/said/client">
+				A page whose load of the browser says one
+			</Link>
 			<Link id="to-before-served" href="/both/passed/before/served">
 				A page with data of the server under it
 			</Link>

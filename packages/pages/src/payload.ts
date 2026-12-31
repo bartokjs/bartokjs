@@ -105,6 +105,13 @@ export interface PagePayload {
 	data: object[];
 	/** The common data, as the levels left it. */
 	common: object;
+	/**
+	 * The level of the innermost load function of the server that set each
+	 * value of the common data, for the values that such a load set. The
+	 * browser merges what its own load functions set by it: a value of a
+	 * level further in wins, on whichever side it was set.
+	 */
+	setAt?: Readonly<Record<string, number>>;
 	failure?: Failure;
 	/** Result of the form that the request submitted, if any. */
 	form?: FormResult;

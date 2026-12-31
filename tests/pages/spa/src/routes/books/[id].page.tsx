@@ -1,4 +1,4 @@
-import { NO_MATCH, rewrite } from "@bartokjs/pages";
+import { loaded, NO_MATCH, rewrite } from "@bartokjs/pages";
 import type { Levels } from "../../routes.react.gen.ts";
 
 type Level = Levels["books/[id].page"];
@@ -11,11 +11,12 @@ export function load(c: Level["load"]) {
 	if (c.params.id === "0") return NO_MATCH;
 	if (c.params.id === "9") return rewrite("/books/7");
 
-	return {
-		title: c.params.id === "7" ? "Dune" : "Emma",
-		side: c.ctx ? "server" : "browser",
-		shelf: c.locals.shelf,
-	};
+	const title = c.params.id === "7" ? "Dune" : "Emma";
+	return loaded(
+		{ title, side: c.ctx ? "server" : "browser", shelf: c.locals.shelf },
+		// For the layout around the page.
+		{ common: { section: `Books: ${title}` } },
+	);
 }
 
 export const head: Level["head"] = (props) => ({ title: props.title });

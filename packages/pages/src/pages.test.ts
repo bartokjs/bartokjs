@@ -199,6 +199,10 @@ describe("a page with its layouts", () => {
 				{ person: { name: "user 7", born: new Date(0) } },
 			],
 			common: { title: "User 7", sidebar: true },
+			// The level whose load set a value of the common data, for the
+			// loads of the browser, which set values too. Nothing of a value
+			// that is a level's default.
+			setAt: { title: 2 },
 		};
 
 		const document = await (
@@ -589,6 +593,8 @@ describe("a component that throws while it is rendered", () => {
 		});
 		expect(payload.data).toEqual([{ throwing: "page" }, {}]);
 		expect(payload.common).toEqual({ title: "Inner", section: "inner" });
+		// And nothing of the level that set it.
+		expect(payload.setAt).toBeUndefined();
 		// Said once, though it was thrown once only as well.
 		expect(reported).toEqual([new Error("page")]);
 	});

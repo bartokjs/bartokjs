@@ -10,6 +10,18 @@ export function beforeLoad(c: Level["beforeLoad"]) {
 	return { shelf: c.ctx ? "the server's" : "the browser's" };
 }
 
-export default function BooksLayout(props: { children: ReactNode }) {
-	return <section id="books">{props.children}</section>;
+// What the layout reads from the common data, which the load of the page
+// under it sets: in an app without a server, a load of the browser is all
+// that can.
+export const common = { section: "Books" };
+
+export default function BooksLayout(
+	props: Level["props"] & { children: ReactNode },
+) {
+	return (
+		<section id="books">
+			<p id="section">{props.section}</p>
+			{props.children}
+		</section>
+	);
 }

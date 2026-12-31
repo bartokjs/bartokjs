@@ -3844,6 +3844,50 @@ function suite(renderer: string, mode: Mode) {
 				expect(errors).toEqual([]);
 			});
 
+			test("a load says a value of the common data on both sides, for the layout above it", async () => {
+				// The server's run of the load, for a document.
+				const { html } = await read("/both/said/load");
+				expect(html).toContain("Section: Said by a load</p>");
+				expect(html).toContain("Loaded on the server</p>");
+
+				// And the browser's, for a navigation.
+				await open("/both");
+				await mark();
+				const asked = await asks(async () => {
+					await page.locator("#to-said").click();
+					await sees("Loaded on the browser");
+				});
+				expect(asked).toEqual([]);
+				expect(await page.locator("#said").textContent()).toBe(
+					"Section: Said by a load",
+				);
+
+				// A page's `common` export says one without a load, and a load
+				// of the browser says one where the page is.
+				await page.locator("#said-fixed").click();
+				await sees("Section: Said without a load");
+				await page.locator("#said-client").click();
+				await sees("Section: Said by the browser");
+				await page.locator("#said-load").click();
+				await sees("Section: Said by a load");
+
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
+			test("a load of the browser says a value of the common data once the server's page was taken over", async () => {
+				// The server ran no such load: the layout's default.
+				expect((await read("/both/said/client")).html).toContain(
+					"Section: Nowhere</p>",
+				);
+
+				errors = [];
+				await page.goto(host + "/both/said/client");
+				await page.locator("body.hydrated").waitFor();
+				await sees("Section: Said by the browser");
+				expect(errors).toEqual([]);
+			});
+
 			// Of Bartok itself the browser has `NO_MATCH`, and the route
 			// matcher in a file that is loaded when a page first declines.
 			test.runIf(!dev)(

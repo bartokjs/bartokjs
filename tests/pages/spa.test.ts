@@ -210,11 +210,14 @@ function suite(renderer: string, dev: boolean, localized: boolean) {
 			expect(await page.locator("#shelf").textContent()).toBe(
 				"On the browser's shelf",
 			);
+			// What the load said of the common data, which the layout shows.
+			expect(await page.locator("#section").textContent()).toBe("Books: Emma");
 
 			await page.click("#to-book");
 			await expect
 				.poll(() => page.locator("h1").textContent())
 				.toBe("Book: Dune, loaded in the browser");
+			expect(await page.locator("#section").textContent()).toBe("Books: Dune");
 			expect(asked).toEqual([]);
 			expect(errors).toEqual([]);
 		});

@@ -882,6 +882,8 @@ export function createClient(options: ClientOptions): Client {
 				const data = [...payload.data];
 				let { failure } = began;
 				let changed = false;
+				// What each level's load set of the common data.
+				const sets: (object | undefined)[] = [];
 				const until = failure ? failure.level : results.length;
 				for (let index = 0; index < until; index++) {
 					const result = await results[index];
@@ -918,17 +920,48 @@ export function createClient(options: ClientOptions): Client {
 						data[index] = props as object;
 						changed = true;
 					}
+
+					if (value instanceof LoadedOutcome) {
+						sets[index] = value.options.common;
+					}
 				}
 
 				signal?.removeEventListener("abort", drop);
+				// The common data, as the server merges it: from the outermost
+				// level in, a level's `common` export and then what its load
+				// set, on the server and then here. The payload has what the
+				// exports and the server's loads came to, so a value that a
+				// load set here is taken unless a level further in has one of
+				// its own there.
+				const count = failure ? failure.level : levels.length;
+				let common = payload.common as Record<string, unknown>;
+				for (let index = 0; index < count; index++) {
+					const set = sets[index] as Record<string, unknown> | undefined;
+					if (!set) continue;
+					for (const key of Object.keys(set)) {
+						if ((payload.setAt?.[key] ?? -1) > index) continue;
+						let inner = false;
+						for (let at = index + 1; at < count && !inner; at++) {
+							const declared = levels[at]!.common;
+							inner = declared !== undefined && Object.hasOwn(declared, key);
+						}
+
+						if (inner) continue;
+						if (common === payload.common) common = { ...common };
+						common[key] = set[key];
+					}
+				}
+
 				if (failure) {
 					// As the server says it: the levels outside have their
 					// data, and the others have none.
 					data.length = Math.min(data.length, failure.level);
-					return { ...payload, data, failure };
+					return { ...payload, data, common, failure };
 				}
 
-				return changed ? { ...payload, data } : payload;
+				return changed || common !== payload.common
+					? { ...payload, data, common }
+					: payload;
 			},
 		};
 	}

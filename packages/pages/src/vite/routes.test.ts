@@ -1716,6 +1716,8 @@ describe("the fixture's routes", () => {
 				{ owner: "ada", region: "eu", since: new Date(0) },
 			],
 			common: { title: "Org acme" },
+			// The page's load set it.
+			setAt: { title: 3 },
 		});
 
 		// A page with nothing of the server has a data route when a layout
